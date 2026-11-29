@@ -14,10 +14,14 @@ Register-ScheduledTask -TaskName 'Express Killer' -Action $a -Trigger $t -Settin
 Write-Host "Installed: ExpressVPN restarts every day at $time."
 Write-Host "Log: $dir\log.txt"
 Write-Host "If you move this folder, run Install.cmd again from its new spot."
+# The folder's own icon (desktop.ini + folder attributes). The path in desktop.ini is relative, so it moves with the folder.
+$ini = Join-Path $dir 'desktop.ini'
+"[.ShellClassInfo]`r`nIconResource=ExpressKiller.ico,0`r`n" | Set-Content -LiteralPath $ini -Encoding Unicode -Force
+attrib +h +s "$ini"; attrib +r "$dir"
 # A "Test now" button (shortcut with the icon) in this folder.
 $sh = New-Object -ComObject WScript.Shell
 $l = $sh.CreateShortcut((Join-Path $dir 'Test now.lnk'))
-$l.TargetPath = 'schtasks.exe'; $l.Arguments = '/Run /TN "Express Killer"'; $l.IconLocation = (Join-Path $dir 'ExpressKiller.ico'); $l.WorkingDirectory = $dir
+$l.TargetPath = 'schtasks.exe'; $l.Arguments = '/Run /TN "Express Killer"'; $l.IconLocation = 'shell32.dll,238'; $l.WorkingDirectory = $dir
 $l.Description = 'Restart ExpressVPN now (Express Killer)'; $l.Save()
 Write-Host "Made 'Test now' in this folder: double-click it to restart ExpressVPN right away."
 if ((Read-Host 'Run it once now to test? (y/n)') -eq 'y') { Start-ScheduledTask 'Express Killer'; Write-Host 'Started. Check the log in about 30 seconds.' }
