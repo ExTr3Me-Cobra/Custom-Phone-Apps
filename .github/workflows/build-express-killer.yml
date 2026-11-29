@@ -1,0 +1,11 @@
+name: Build Express Killer
+on: { push: { branches: [claude/express-killer-app] }, workflow_dispatch: {} }
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: zip -r ExpressKiller.zip ExpressKiller
+      - env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: gh release create "express-killer-${{ github.run_number }}" ExpressKiller.zip --target "${{ github.sha }}" --title "Express Killer (build ${{ github.run_number }})" --notes "Download ExpressKiller.zip, unzip, run Install.cmd."
