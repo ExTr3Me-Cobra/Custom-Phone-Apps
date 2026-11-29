@@ -47,6 +47,24 @@ def key_label(s):
     return s[2:]
 
 
+class Tip:
+    """A small pop-up with the button's name (and a short explanation) while the mouse is over it."""
+    def __init__(self, w, name, text=None):
+        self.w, self.name, self.text, self.tw = w, name, text, None
+        w.bind('<Enter>', self.show, add='+'); w.bind('<Leave>', self.hide, add='+'); w.bind('<ButtonPress>', self.hide, add='+')
+
+    def show(self, e=None):
+        self.hide()
+        tw = self.tw = tk.Toplevel(self.w); tw.overrideredirect(True); tw.attributes('-topmost', True)
+        tw.geometry(f'+{self.w.winfo_rootx()}+{self.w.winfo_rooty() + self.w.winfo_height() + 4}')
+        f = tk.Frame(tw, bg='#111', padx=6, pady=3); f.pack()
+        tk.Label(f, text=self.name, bg='#111', fg='white', font=('Segoe UI', 9, 'bold')).pack(anchor='w')
+        if self.text: tk.Label(f, text=self.text, bg='#111', fg='#bbb', font=('Segoe UI', 8), wraplength=220, justify='left').pack(anchor='w')
+
+    def hide(self, e=None):
+        if self.tw: self.tw.destroy(); self.tw = None
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -54,7 +72,7 @@ class App:
         except Exception: self.s = {}
         self.hot = self.s.get('hot', {'rec': 'Key.f9', 'play': 'Key.f10', 'stop': 'Key.f11'})
         self.events = []; self.recording = False; self.playing = False; self.stop_flag = threading.Event()
-        self.speed_i = 0; self.remap_wait = None; self.remap_armed = False; self.held_hot = set()
+        self.speed_i = 0; self.pick = False; self.remap_wait = None; self.remap_armed = False; self.held_hot = set()
         self.kb = keyboard.Controller(); self.ms = mouse.Controller()
         log.info('=== %s start', APP)
         self.build()
@@ -65,31 +83,72 @@ class App:
     def build(self):
         r = self.root; r.title(APP); r.overrideredirect(True); r.attributes('-topmost', True); r.attributes('-alpha', 0.85)
         r.configure(bg='#202024'); r.geometry(self.s.get('pos', '+40+40'))
-        bar = tk.Label(r, text='⠿ Action Mirror', bg='#2c2c32', fg='#ddd', font=('Segoe UI', 9, 'bold'), anchor='w', padx=6)
-        bar.grid(row=0, column=0, columnspan=4, sticky='ew')
-        bar.bind('<ButtonPress-1>', lambda e: setattr(self, 'drag', (e.x, e.y)))
-        bar.bind('<B1-Motion>', self.move)
-        tk.Button(r, text='✕', command=self.quit, bg='#2c2c32', fg='#ddd', bd=0).grid(row=0, column=4, sticky='e')
+        top = tk.Frame(r, bg='#2c2c32'); top.pack(fill='x')
+        bar = tk.Label(top, text='⠿ Action Mirror', bg='#2c2c32', fg='#ddd', font=('Segoe UI', 9, 'bold'), anchor='w', padx=6)
+        bar.pack(side='left', fill='x', expand=True)
+        bar.bind('<ButtonPress-1>', lambda e: setattr(self, 'drag', (e.x, e.y))); bar.bind('<B1-Motion>', self.move)
+        self.title = bar
+        x = tk.Button(top, text='✕', command=self.quit, bg='#2c2c32', fg='#ddd', bd=0); x.pack(side='right')
+        Tip(x, 'Close')
+        self.b_mode = tk.Button(top, command=self.switch_mode, bg='#2c2c32', fg='#7cc4ff', bd=0, font=('Segoe UI', 8)); self.b_mode.pack(side='right', padx=4)
+        self.body = None; self.mode = self.s.get('mode', 'mirror'); self.build_body()
+
+    def switch_mode(self):
+        if self.recording or self.playing or self.pick: return
+        self.mode = 'clicker' if self.mode == 'mirror' else 'mirror'; self.s['mode'] = self.mode; log.info('mode %s', self.mode)
+        self.build_body()
+
+    def build_body(self):
+        if self.body: self.save_settings(); self.body.destroy()
+        r = tk.Frame(self.root, bg='#202024'); r.pack(fill='both'); self.body = r
         B = dict(bg='#34343c', fg='white', activebackground='#4a4a55', bd=0, font=('Segoe UI', 9), width=9, pady=4)
-        self.b_rec = tk.Button(r, command=self.toggle_rec, **B); self.b_rec.grid(row=1, column=0, padx=2, pady=2)
-        self.b_play = tk.Button(r, command=self.play, **B); self.b_play.grid(row=1, column=1, padx=2, pady=2)
-        self.b_stop = tk.Button(r, command=self.stop, **B); self.b_stop.grid(row=1, column=2, padx=2, pady=2)
-        self.b_speed = tk.Button(r, text='x1', command=self.speed, **{**B, 'width': 4}); self.b_speed.grid(row=1, column=3, padx=2)
-        self.b_remap = tk.Button(r, text='Remap', command=self.remap, **{**B, 'width': 6}); self.b_remap.grid(row=1, column=4, padx=2)
         L = dict(bg='#202024', fg='#ccc', font=('Segoe UI', 9))
-        tk.Label(r, text='Repeat', **L).grid(row=2, column=0, sticky='e')
-        self.rep = tk.StringVar(value=str(self.s.get('rep', 1))); tk.Entry(r, textvariable=self.rep, width=6).grid(row=2, column=1, sticky='w')
-        self.inf = tk.BooleanVar(value=self.s.get('inf', False))
-        tk.Checkbutton(r, text='Infinite', variable=self.inf, selectcolor='#202024', activebackground='#202024', **L).grid(row=2, column=2, sticky='w')
-        tk.Label(r, text='Offset ms', **L).grid(row=2, column=3, sticky='e')
-        self.off = tk.StringVar(value=str(self.s.get('off', 0))); tk.Entry(r, textvariable=self.off, width=5).grid(row=2, column=4, sticky='w')
-        tk.Button(r, text='Save', command=self.save, **{**B, 'width': 6}).grid(row=3, column=0, pady=2)
-        tk.Button(r, text='Load', command=self.load, **{**B, 'width': 6}).grid(row=3, column=1, pady=2)
-        self.status = tk.Label(r, text='Ready', anchor='w', **L); self.status.grid(row=3, column=2, columnspan=3, sticky='ew')
+        def btn(text, cmd, tip, col, row=0, w=9):
+            b = tk.Button(r, text=text, command=cmd, **{**B, 'width': w}); b.grid(row=row, column=col, padx=2, pady=2); Tip(b, *tip); return b
+        def entry(label, var, tip, col, row, w=6):
+            l = tk.Label(r, text=label, **L); l.grid(row=row, column=col, sticky='e'); Tip(l, *tip)
+            e = tk.Entry(r, textvariable=var, width=w); e.grid(row=row, column=col + 1, sticky='w'); Tip(e, *tip)
+        self.rep = tk.StringVar(value=str(self.s.get('rep', 1))); self.inf = tk.BooleanVar(value=self.s.get('inf', False))
+        self.off = tk.StringVar(value=str(self.s.get('off', 0)))
+        self.b_mode.config(text='Auto clicker ▸' if self.mode == 'mirror' else '◂ Action Mirror')
+        Tip(self.b_mode, 'Switch mode', 'Auto clicker clicks one spot over and over.' if self.mode == 'mirror' else 'Back to recording and replaying everything.')
+        if self.mode == 'mirror':
+            self.title.config(text='⠿ Action Mirror')
+            self.b_rec = btn('', self.toggle_rec, ('Record', 'Records mouse moves, clicks, scrolls and keys. Press again to stop.'), 0)
+            self.b_play = btn('', self.play, ('Play', 'Plays back the recording.'), 1)
+            self.b_stop = btn('', self.stop, ('Stop', 'Stops playback.'), 2)
+            self.b_speed = btn(f'x{SPEEDS[self.speed_i]}', self.speed, ('Speed', 'Click to change how fast it plays back.'), 3, w=4)
+            btn('Remap', self.remap, ('Remap', 'Press this, then a button, then the new key for it.'), 4, w=6)
+            entry('Repeat', self.rep, ('Repeat', 'How many times to play it.'), 0, 1)
+            entry('Offset ms', self.off, ('Offset', 'Random shift of up to this many ms on each click and key, and a few pixels on the mouse.'), 3, 1, 5)
+            btn('Save', self.save, ('Save', 'Name and save this recording.'), 0, 2, 6)
+            btn('Load', self.load, ('Load', 'Open a saved recording.'), 1, 2, 6)
+            irow, icol = 1, 2
+        else:
+            self.title.config(text='⠿ Auto clicker')
+            self.ivl = tk.StringVar(value=str(self.s.get('ivl', 100)))
+            self.b_rec = btn('', self.toggle_rec, ('Record point', 'Your next mouse click sets the spot (and button) to click.'), 0)
+            self.b_play = btn('', self.play, ('Play', 'Starts clicking.'), 1)
+            self.b_stop = btn('', self.stop, ('Stop', 'Stops clicking.'), 2)
+            btn('Remap', self.remap, ('Remap', 'Press this, then a button, then the new key for it.'), 3, w=6)
+            entry('ms between', self.ivl, ('Interval', 'Milliseconds between clicks.'), 0, 1)
+            entry('Offset ms', self.off, ('Offset', 'Random shift of up to this many ms on each click, and a few pixels.'), 2, 1, 5)
+            entry('Repeat', self.rep, ('Repeat', 'How many clicks.'), 0, 2)
+            irow, icol = 2, 2
+        c = tk.Checkbutton(r, text='Infinite', variable=self.inf, selectcolor='#202024', activebackground='#202024', **L)
+        c.grid(row=irow, column=icol, sticky='w'); Tip(c, 'Infinite', 'Keep going until you press Stop.')
+        self.status = tk.Label(r, text='Ready' if self.mode == 'mirror' else self.point_text(), anchor='w', **L)
+        self.status.grid(row=3, column=0, columnspan=5, sticky='ew')
         self.labels()
 
+    def point_text(self):
+        p = self.s.get('point'); return f'Point: {p[0]}, {p[1]} ({p[2]})' if p else 'No point yet: press Record point'
+
     def labels(self):
-        self.b_rec.config(text=('■ Stop rec' if self.recording else '● Record') + f'\n{key_label(self.hot["rec"])}')
+        if self.mode == 'mirror':
+            self.b_rec.config(text=('■ Stop rec' if self.recording else '● Record') + f'\n{key_label(self.hot["rec"])}')
+        else:
+            self.b_rec.config(text=('Click a spot…' if self.pick else '◎ Record point') + f'\n{key_label(self.hot["rec"])}')
         self.b_play.config(text=f'▶ Play\n{key_label(self.hot["play"])}')
         self.b_stop.config(text=f'⏹ Stop\n{key_label(self.hot["stop"])}')
 
@@ -110,6 +169,7 @@ class App:
 
     def save_settings(self):
         self.s.update(hot=self.hot, rep=self.rep.get(), inf=self.inf.get(), off=self.off.get())
+        if getattr(self, 'mode', '') == 'clicker': self.s['ivl'] = self.ivl.get()
         try: SETTINGS.write_text(json.dumps(self.s))
         except Exception: log.exception('settings')
 
@@ -137,7 +197,7 @@ class App:
         self.rec(('k', kid, False))
 
     def remap(self):
-        if self.recording or self.playing: return
+        if self.recording or self.playing or self.pick: return
         self.remap_armed = True; self.say('Remap: click Record, Play or Stop')
 
     def armed(self, which):
@@ -150,11 +210,19 @@ class App:
         if self.recording: self.events.append((time.perf_counter() - self.t0, *ev))
 
     def m_move(self, x, y): self.rec(('m', x, y))
-    def m_click(self, x, y, b, p): self.rec(('c', x, y, b.name, p))
+    def m_click(self, x, y, b, p):
+        if self.pick and p:
+            self.pick = False; self.s['point'] = [x, y, b.name]; log.info('clicker point %s,%s %s', x, y, b.name)
+            self.root.after(0, lambda: (self.click_through(False), self.save_settings(), self.labels(), self.say(self.point_text())))
+            return
+        self.rec(('c', x, y, b.name, p))
     def m_scroll(self, x, y, dx, dy): self.rec(('s', x, y, dx, dy))
 
     def toggle_rec(self):
         if self.armed('rec') or self.playing: return
+        if self.mode == 'clicker':
+            self.pick = not self.pick; self.click_through(self.pick); self.labels()
+            return self.say('Click the spot to auto-click…' if self.pick else self.point_text())
         if not self.recording:
             self.events = []; self.t0 = time.perf_counter(); self.recording = True
             self.click_through(True); self.say('Recording…'); log.info('record start')
@@ -170,6 +238,7 @@ class App:
 
     def play(self):
         if self.armed('play') or self.recording or self.playing: return
+        if self.mode == 'clicker': return self.play_clicker()
         if not self.events: return self.say('Nothing recorded')
         try:
             reps = 0 if self.inf.get() else max(1, int(self.rep.get()))
@@ -178,6 +247,33 @@ class App:
             return self.say('Repeat and offset must be numbers')
         self.save_settings(); self.stop_flag.clear(); self.playing = True
         threading.Thread(target=self.run, args=(reps, SPEEDS[self.speed_i], off), name='play', daemon=True).start()
+
+    def play_clicker(self):
+        p = self.s.get('point')
+        if not p: return self.say('Press Record point first')
+        try:
+            reps = 0 if self.inf.get() else max(1, int(self.rep.get()))
+            off = max(0.0, float(self.off.get() or 0)) / 1000; ivl = max(1.0, float(self.ivl.get() or 0)) / 1000
+        except ValueError:
+            return self.say('Fields must be numbers')
+        self.save_settings(); self.stop_flag.clear(); self.playing = True
+        threading.Thread(target=self.run_clicker, args=(p, reps, ivl, off), name='clicker', daemon=True).start()
+
+    def run_clicker(self, p, reps, ivl, off):
+        log.info('clicker: %s reps=%s every %.0fms offset %.0fms', p, reps or 'inf', ivl * 1000, off * 1000)
+        b = getattr(mouse.Button, p[2]); n = 0; jx = PIXEL_JITTER if off > 0 else 0; t = time.perf_counter()
+        try:
+            while not self.stop_flag.is_set() and (reps == 0 or n < reps):
+                self.wait_until(t + (random.uniform(-off, off) if off else 0))
+                if self.stop_flag.is_set(): break
+                self.ms.position = (p[0] + random.randint(-jx, jx), p[1] + random.randint(-jx, jx))
+                self.ms.press(b); self.ms.release(b); n += 1
+                if n % 10 == 0 or n == reps: self.say(f'Clicked {n}/{reps or "∞"}')
+                t += ivl
+        except Exception:
+            log.exception('clicker failed')
+        finally:
+            self.ms.release(b); self.playing = False; log.info('clicker end: %d clicks', n); self.say(f'Stopped after {n} clicks')
 
     def stop(self):
         if self.armed('stop'): return
