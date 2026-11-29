@@ -137,8 +137,6 @@ class App:
         bar.bind('<ButtonPress-1>', lambda e: setattr(self, 'drag', (e.x, e.y))); bar.bind('<B1-Motion>', self.move)
         self.title = bar
         x = tk.Button(top, text='✕', command=self.quit, bg='#2c2c32', fg='#ddd', bd=0); x.pack(side='right')
-        lg = tk.Button(top, text='Log', command=lambda: __import__('os').startfile(HERE), bg='#2c2c32', fg='#aaa', bd=0, font=('Segoe UI', 8))
-        lg.pack(side='right', padx=2); Tip(lg, 'Log', 'Opens the folder with action_mirror.log (send it to Claude).')
         Tip(x, 'Close')
         self.b_mode = tk.Button(top, command=self.switch_mode, bg='#2c2c32', fg='#7cc4ff', bd=0, font=('Segoe UI', 8)); self.b_mode.pack(side='right', padx=4)
         self.body = None; self.mode = self.s.get('mode', 'mirror'); self.build_body()
@@ -170,11 +168,16 @@ class App:
             self.b_stop = btn('', self.stop, ('Stop', 'Stops playback.'), 2)
             self.b_speed = btn(f'x{SPEEDS[self.speed_i]}', self.speed, ('Speed', 'Click to change how fast it plays back.'), 3, w=4)
             btn('Remap', self.remap, ('Remap', 'Press this, then a button, then the new key for it.'), 4, w=6)
-            entry('Repeat', self.rep, ('Repeat', 'How many times to play it.'), 0, 1)
-            entry('Offset ms', self.off, ('Offset', 'Random shift of up to this many ms on each click and key, and a few pixels on the mouse.'), 3, 1, 5)
-            btn('Save', self.save, ('Save', 'Name and save this recording.'), 0, 2, 6)
-            btn('Load', self.load, ('Load', 'Open a saved recording.'), 1, 2, 6)
-            irow, icol = 1, 2
+            fb = tk.Frame(r, bg='#202024'); fb.grid(row=1, column=0, columnspan=5, sticky='w', padx=4, pady=2)
+            for row, (label, var, tip) in enumerate((('Offset (ms)', self.off, ('Offset', 'Random shift of up to this many ms on each click and key, and a few pixels on the mouse.')),
+                                                    ('Repeat', self.rep, ('Repeat', 'How many times to play it.')))):
+                l = tk.Label(fb, text=label, anchor='w', **L); l.grid(row=row, column=0, sticky='w', padx=(0, 6)); Tip(l, *tip)
+                e = tk.Entry(fb, textvariable=var, width=8); e.grid(row=row, column=1, sticky='w', pady=1); Tip(e, *tip)
+            c = tk.Checkbutton(fb, text='Infinite', variable=self.inf, selectcolor='#202024', activebackground='#202024', **L)
+            c.grid(row=1, column=2, sticky='w', padx=6); Tip(c, 'Infinite', 'Keep going until you press Stop.')
+            for col, (t, cmd, tip) in enumerate((('Save', self.save, ('Save', 'Name and save this recording.')), ('Load', self.load, ('Load', 'Open a saved recording.')))):
+                b = tk.Button(fb, text=t, command=cmd, **{**B, 'width': 0, 'padx': 8}); b.grid(row=0, column=3 + col, padx=(12 if col == 0 else 2, 0)); Tip(b, *tip)
+            irow = None
         else:
             self.title.config(text='⠿ Auto clicker')
             self.ivl = tk.StringVar(value=str(self.s.get('ivl', 100)))
