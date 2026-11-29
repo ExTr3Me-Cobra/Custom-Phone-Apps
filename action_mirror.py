@@ -56,8 +56,11 @@ class Tip:
         self.w, self.name, self.text, self.tw = w, name, text, None
         w.bind('<Enter>', self.show, add='+'); w.bind('<Leave>', self.hide, add='+'); w.bind('<ButtonPress>', self.hide, add='+')
 
+    blocked = staticmethod(lambda: False)  # set by the app: no tips while recording
+
     def show(self, e=None):
         self.hide()
+        if Tip.blocked(): return
         tw = self.tw = tk.Toplevel(self.w); tw.overrideredirect(True); tw.attributes('-topmost', True)
         tw.geometry(f'+{self.w.winfo_rootx()}+{self.w.winfo_rooty() + self.w.winfo_height() + 4}')
         f = tk.Frame(tw, bg='#111', padx=6, pady=3); f.pack()
@@ -78,7 +81,8 @@ class App:
         self.speed_i = 0; self.pick = False; self.remap_wait = None; self.remap_armed = False; self.held_hot = set()
         self.kb = keyboard.Controller(); self.ms = mouse.Controller(); self.ui = queue.Queue()
         log.info('=== %s start', APP)
-        self.build(); self.pump()
+        Tip.blocked = staticmethod(lambda: self.recording or self.pick)
+        self.build(); self.pump(); self.blink_on = False; self.blink()
         keyboard.Listener(on_press=self.k_down, on_release=self.k_up, daemon=True).start()
         mouse.Listener(on_move=self.m_move, on_click=self.m_click, on_scroll=self.m_scroll, daemon=True).start()
 
@@ -144,6 +148,21 @@ class App:
         self.status = tk.Label(r, text='Ready' if self.mode == 'mirror' else self.point_text(), anchor='w', **L)
         self.status.grid(row=3, column=0, columnspan=5, sticky='ew')
         self.labels()
+
+    def blink(self):
+        """Record flashes red while recording, Play flashes green while playing (slowly, every 0.6 s)."""
+        self.blink_on = not self.blink_on
+        try:
+            rec = self.recording or self.pick
+            self.b_rec.config(bg='#d02a3a' if rec and self.blink_on else ('#7a1f28' if rec else '#34343c'))
+            self.b_play.config(bg='#21a64a' if self.playing and self.blink_on else ('#145c2a' if self.playing else '#34343c'))
+        except tk.TclError: pass
+        self.root.after(600, self.blink)
+
+    def flash_stop(self):
+        try:
+            self.b_stop.config(bg='#d02a3a'); self.root.after(350, lambda: self.b_stop.config(bg='#34343c'))
+        except tk.TclError: pass
 
     def point_text(self):
         p = self.s.get('point'); return f'Point: {p[0]}, {p[1]} ({p[2]})' if p else 'No point yet: press Record point'
@@ -289,6 +308,7 @@ class App:
 
     def stop(self):
         if self.armed('stop'): return
+        self.flash_stop()
         self.stop_flag.set()
 
     def wait_until(self, t):
