@@ -16,10 +16,16 @@ ctypes.windll.winmm.timeBeginPeriod(1)  # 1 ms timer resolution while running
 
 APP = 'Action Mirror'
 HERE = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).parent
+def _writable(d):
+    try: d.mkdir(parents=True, exist_ok=True); (d / '.w').write_text('x'); (d / '.w').unlink(); return True
+    except Exception: return False
+# Settings, recordings and the log live next to the app; if Windows won't let it write there, in %LOCALAPPDATA%\ActionMirror.
+if not _writable(HERE): HERE = Path(__import__('os').environ.get('LOCALAPPDATA', Path.home())) / 'ActionMirror'; HERE.mkdir(parents=True, exist_ok=True)
 SETTINGS = HERE / 'settings.json'
 logging.basicConfig(filename=HERE / 'action_mirror.log', level=logging.INFO, encoding='utf-8',
                     format='%(asctime)s.%(msecs)03d %(levelname)s [%(threadName)s] %(message)s', datefmt='%Y-%m-%d %H:%M:%S')
 log = logging.getLogger('am')
+import faulthandler; _crash = open(HERE / 'action_mirror_crash.log', 'a'); faulthandler.enable(_crash)  # native crashes
 sys.excepthook = lambda t, v, tb: log.critical(''.join(traceback.format_exception(t, v, tb)))
 threading.excepthook = lambda a: log.critical(''.join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback)))
 try:
@@ -83,8 +89,28 @@ class App:
         log.info('=== %s start', APP)
         Tip.blocked = staticmethod(lambda: self.recording or self.pick)
         self.build(); self.pump(); self.blink_on = False; self.blink()
-        keyboard.Listener(on_press=self.k_down, on_release=self.k_up, daemon=True).start()
-        mouse.Listener(on_move=self.m_move, on_click=self.m_click, on_scroll=self.m_scroll, daemon=True).start()
+        # A callback that raises stops pynput's listener for good, so every callback is wrapped (errors go to the log).
+        def safe(fn):
+            def w(*a):
+                try: fn(*a)
+                except Exception: log.exception('in %s', fn.__name__)
+            return w
+        self.kw = {'kl': dict(on_press=safe(self.k_down), on_release=safe(self.k_up)),
+                   'ml': dict(on_move=safe(self.m_move), on_click=safe(self.m_click), on_scroll=safe(self.m_scroll))}
+        self.kl = keyboard.Listener(**self.kw['kl']); self.kl.daemon = True; self.kl.start()
+        self.ml = mouse.Listener(**self.kw['ml']); self.ml.daemon = True; self.ml.start()
+        log.info('log folder %s | hotkeys %s', HERE, self.hot)
+        self.root.after(2000, self.watch)
+
+    def watch(self):
+        """Restarts a hook listener if it ever stops."""
+        for name in ('kl', 'ml'):
+            l = getattr(self, name)
+            if not l.is_alive():
+                log.error('%s listener stopped; restarting', name)
+                cls = keyboard.Listener if name == 'kl' else mouse.Listener
+                n = cls(**self.kw[name]); n.daemon = True; n.start(); setattr(self, name, n)
+        self.root.after(2000, self.watch)
 
     # ---------- overlay ----------
     def build(self):
@@ -96,6 +122,8 @@ class App:
         bar.bind('<ButtonPress-1>', lambda e: setattr(self, 'drag', (e.x, e.y))); bar.bind('<B1-Motion>', self.move)
         self.title = bar
         x = tk.Button(top, text='✕', command=self.quit, bg='#2c2c32', fg='#ddd', bd=0); x.pack(side='right')
+        lg = tk.Button(top, text='Log', command=lambda: __import__('os').startfile(HERE), bg='#2c2c32', fg='#aaa', bd=0, font=('Segoe UI', 8))
+        lg.pack(side='right', padx=2); Tip(lg, 'Log', 'Opens the folder with action_mirror.log (send it to Claude).')
         Tip(x, 'Close')
         self.b_mode = tk.Button(top, command=self.switch_mode, bg='#2c2c32', fg='#7cc4ff', bd=0, font=('Segoe UI', 8)); self.b_mode.pack(side='right', padx=4)
         self.body = None; self.mode = self.s.get('mode', 'mirror'); self.build_body()
@@ -217,7 +245,7 @@ class App:
         if kid in self.hot.values():
             if kid in self.held_hot: return  # held down: ignore repeats
             self.held_hot.add(kid)
-            act = next(a for a, v in self.hot.items() if v == kid)
+            act = next(a for a, v in self.hot.items() if v == kid); log.info('hotkey %s -> %s', kid, act)
             self.ui.put({'rec': self.toggle_rec, 'play': self.play, 'stop': self.stop}[act]); return
         self.rec(('k', kid, True))
 
