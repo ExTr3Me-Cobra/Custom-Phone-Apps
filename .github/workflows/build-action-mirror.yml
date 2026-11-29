@@ -1,0 +1,16 @@
+name: Build Action Mirror
+on: { push: { branches: [claude/action-mirror-app] }, workflow_dispatch: {} }
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
+          pip install pynput pyinstaller
+          pyinstaller --noconfirm --onefile --windowed --uac-admin --icon icon.ico --name "Action Mirror" action_mirror.py
+          mkdir ActionMirror; copy "dist\Action Mirror.exe" ActionMirror\; Compress-Archive -Path ActionMirror -DestinationPath ActionMirror.zip
+      - env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: gh release create "action-mirror-${{ github.run_number }}" ActionMirror.zip --target "${{ github.sha }}" --title "Action Mirror (build ${{ github.run_number }})" --notes "Unzip and run Action Mirror.exe."
