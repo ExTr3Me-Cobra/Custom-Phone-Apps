@@ -1,3 +1,4 @@
+2. Double-click "Test now" (made by Install) to restart ExpressVPN right away.
 Express Killer
 
 1. Unzip, double-click Install.cmd, allow admin, pick a time (Enter = 3 AM).
