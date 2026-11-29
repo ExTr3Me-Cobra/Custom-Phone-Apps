@@ -87,6 +87,7 @@ class App:
         self.speed_i = 0; self.pick = False; self.remap_wait = None; self.remap_armed = False; self.held_hot = set()
         self.kb = keyboard.Controller(); self.ms = mouse.Controller(); self.ui = queue.Queue()
         log.info('=== %s start', APP)
+        self.folder_icon()
         Tip.blocked = staticmethod(lambda: self.recording or self.pick)
         self.build(); self.pump(); self.blink_on = False; self.blink()
         # A callback that raises stops pynput's listener for good, so every callback is wrapped (errors go to the log).
@@ -111,6 +112,20 @@ class App:
                 cls = keyboard.Listener if name == 'kl' else mouse.Listener
                 n = cls(**self.kw[name]); n.daemon = True; n.start(); setattr(self, name, n)
         self.root.after(2000, self.watch)
+
+    def folder_icon(self):
+        """Gives the app's folder the app's icon (desktop.ini + folder attributes), once."""
+        if not getattr(sys, 'frozen', False): return
+        try:
+            d = Path(sys.executable).parent; ini = d / 'desktop.ini'
+            if ini.exists(): return
+            ini.write_text(f'[.ShellClassInfo]\r\nIconResource={Path(sys.executable).name},0\r\n', encoding='utf-16')
+            k = ctypes.windll.kernel32
+            k.SetFileAttributesW(str(ini), 0x2 | 0x4)                       # hidden + system
+            k.SetFileAttributesW(str(d), k.GetFileAttributesW(str(d)) | 0x1)  # read-only flag tells Explorer to use desktop.ini
+            log.info('folder icon set for %s', d)
+        except Exception:
+            log.exception('folder icon')
 
     # ---------- overlay ----------
     def build(self):
