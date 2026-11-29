@@ -140,7 +140,7 @@ class App:
         B = dict(bg='#34343c', fg='white', activebackground='#4a4a55', bd=0, font=('Segoe UI', 9), width=9, pady=4)
         L = dict(bg='#202024', fg='#ccc', font=('Segoe UI', 9))
         def btn(text, cmd, tip, col, row=0, w=9):
-            b = tk.Button(r, text=text, command=cmd, **{**B, 'width': w}); b.grid(row=row, column=col, padx=2, pady=2); Tip(b, *tip); return b
+            b = tk.Button(r, text=text, command=cmd, **{**B, 'width': 0, 'padx': 8}); b.grid(row=row, column=col, padx=2, pady=2, sticky='ew'); Tip(b, *tip); return b
         def entry(label, var, tip, col, row, w=6):
             l = tk.Label(r, text=label, **L); l.grid(row=row, column=col, sticky='e'); Tip(l, *tip)
             e = tk.Entry(r, textvariable=var, width=w); e.grid(row=row, column=col + 1, sticky='w'); Tip(e, *tip)
@@ -167,13 +167,20 @@ class App:
             self.b_play = btn('', self.play, ('Play', 'Starts clicking.'), 1)
             self.b_stop = btn('', self.stop, ('Stop', 'Stops clicking.'), 2)
             btn('Remap', self.remap, ('Remap', 'Press this, then a button, then the new key for it.'), 3, w=6)
-            entry('ms between', self.ivl, ('Interval', 'Milliseconds between clicks.'), 0, 1)
-            entry('Offset ms', self.off, ('Offset', 'Random shift of up to this many ms on each click, and a few pixels.'), 2, 1, 5)
-            entry('Repeat', self.rep, ('Repeat', 'How many clicks.'), 0, 2)
-            irow, icol = 2, 2
-        c = tk.Checkbutton(r, text='Infinite', variable=self.inf, selectcolor='#202024', activebackground='#202024', **L)
-        c.grid(row=irow, column=icol, sticky='w'); Tip(c, 'Infinite', 'Keep going until you press Stop.')
-        self.status = tk.Label(r, text='Ready' if self.mode == 'mirror' else self.point_text(), anchor='w', **L)
+            # Fields in their own box so the labels get the room they need.
+            fb = tk.Frame(r, bg='#202024'); fb.grid(row=1, column=0, columnspan=5, rowspan=2, sticky='w', padx=4, pady=2)
+            for row, (label, var, tip) in enumerate((('ms between clicks', self.ivl, ('Interval', 'Milliseconds between clicks.')),
+                                                    ('Offset (ms)', self.off, ('Offset', 'Random shift of up to this many ms on each click, and a few pixels.')),
+                                                    ('Repeat', self.rep, ('Repeat', 'How many clicks.')))):
+                l = tk.Label(fb, text=label, anchor='w', **L); l.grid(row=row, column=0, sticky='w', padx=(0, 6)); Tip(l, *tip)
+                e = tk.Entry(fb, textvariable=var, width=8); e.grid(row=row, column=1, sticky='w', pady=1); Tip(e, *tip)
+            c = tk.Checkbutton(fb, text='Infinite', variable=self.inf, selectcolor='#202024', activebackground='#202024', **L)
+            c.grid(row=2, column=2, sticky='w', padx=6); Tip(c, 'Infinite', 'Keep going until you press Stop.')
+            irow = None
+        if irow is not None:
+            c = tk.Checkbutton(r, text='Infinite', variable=self.inf, selectcolor='#202024', activebackground='#202024', **L)
+            c.grid(row=irow, column=icol, sticky='w'); Tip(c, 'Infinite', 'Keep going until you press Stop.')
+        self.status = tk.Label(r, text='Ready' if self.mode == 'mirror' else self.point_text(), anchor='w', wraplength=330, justify='left', **L)
         self.status.grid(row=3, column=0, columnspan=5, sticky='ew')
         self.labels()
 
