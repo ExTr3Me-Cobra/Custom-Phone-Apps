@@ -1,7 +1,12 @@
 # Portable: the task runs the script right here in this folder, and the log is kept here too.
 $dir = $PSScriptRoot
 $time = Read-Host 'Restart ExpressVPN every day at (24-hour time, Enter for 03:00)'; if (-not $time) { $time = '03:00' }
-$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dir\ExpressKiller.ps1`""
+# If the folder has moved, the task can't find the script: it pops up a message saying to run Install.cmd again.
+$script = Join-Path $dir 'ExpressKiller.ps1'
+$check = "if (Test-Path -LiteralPath '$script') { & '$script' } else { Add-Type -AssemblyName PresentationFramework; " +
+         "[System.Windows.MessageBox]::Show('Express Killer could not find its folder (it used to be at $dir). If you moved it, open the folder in its new spot and run Install.cmd again.', 'Express Killer', 'OK', 'Warning') | Out-Null }"
+$enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($check))
+$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand $enc"
 $t = New-ScheduledTaskTrigger -Daily -At $time
 $s = New-ScheduledTaskSettingsSet -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
 $p = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
