@@ -225,13 +225,19 @@ class RecoveryPipeline(
         // remaining frames use the lighter mode and fewer of them are read.
         val lite = AtomicBoolean(opt.forceLite)
         val frameLimit = AtomicInteger(total)
+        val started = AtomicInteger(0)
         val phase2Start = System.currentTimeMillis()
         try {
             val futures = order.mapIndexed { rank, fi ->
                 pool.submit<FrameWork> {
                     if (rank >= frameLimit.get()) return@submit FrameWork(fi, skipped = true)
+                    started.incrementAndGet()
                     val r = processFrame(fi, work[fi], opt, collectPrivacy = fi == order[0], rank = rank, lite = lite.get()) { stop.get() || cancelled() }
-                    progress(Progress("Read ${finished.incrementAndGet()} of ${frameLimit.get()} frames", finished.get(), frameLimit.get()))
+                    // Out of how many: the planned count, or more when frames already being read when
+                    // the plan was cut (slow phone: lighter mode) still finish ("Read 8 of 4" before).
+                    val done = finished.incrementAndGet()
+                    val of = maxOf(frameLimit.get(), started.get(), done)
+                    progress(Progress("Read $done of $of frames", done, of))
                     r
                 }
             }
