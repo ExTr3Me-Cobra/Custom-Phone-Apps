@@ -1,6 +1,6 @@
 """Action Mirror: records mouse movement, clicks, scrolling and keys exactly, and plays them back.
 Small always-on-top overlay. Hotkeys (F9 record, F10 play, F11 stop by default) are never recorded."""
-import ctypes, json, logging, random, sys, threading, time, traceback
+import ctypes, json, logging, queue, random, sys, threading, time, traceback
 from ctypes import wintypes
 from pathlib import Path
 import tkinter as tk
@@ -13,7 +13,6 @@ except Exception:
     except Exception: pass
 ctypes.windll.winmm.timeBeginPeriod(1)  # 1 ms timer resolution while running
 
-from pynput import keyboard, mouse  # noqa: E402
 
 APP = 'Action Mirror'
 HERE = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).parent
@@ -23,6 +22,10 @@ logging.basicConfig(filename=HERE / 'action_mirror.log', level=logging.INFO, enc
 log = logging.getLogger('am')
 sys.excepthook = lambda t, v, tb: log.critical(''.join(traceback.format_exception(t, v, tb)))
 threading.excepthook = lambda a: log.critical(''.join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback)))
+try:
+    from pynput import keyboard, mouse
+except Exception:
+    log.critical('could not load the input library %s', traceback.format_exc()); raise
 SPEEDS = [1, 2, 5, 10, 15]
 PIXEL_JITTER = 2  # mouse positions move up to this many pixels when an offset is set
 
@@ -73,9 +76,9 @@ class App:
         self.hot = self.s.get('hot', {'rec': 'Key.f9', 'play': 'Key.f10', 'stop': 'Key.f11'})
         self.events = []; self.recording = False; self.playing = False; self.stop_flag = threading.Event()
         self.speed_i = 0; self.pick = False; self.remap_wait = None; self.remap_armed = False; self.held_hot = set()
-        self.kb = keyboard.Controller(); self.ms = mouse.Controller()
+        self.kb = keyboard.Controller(); self.ms = mouse.Controller(); self.ui = queue.Queue()
         log.info('=== %s start', APP)
-        self.build()
+        self.build(); self.pump()
         keyboard.Listener(on_press=self.k_down, on_release=self.k_up, daemon=True).start()
         mouse.Listener(on_move=self.m_move, on_click=self.m_click, on_scroll=self.m_scroll, daemon=True).start()
 
@@ -95,11 +98,12 @@ class App:
 
     def switch_mode(self):
         if self.recording or self.playing or self.pick: return
+        self.save_settings()  # keep this mode's fields before switching
         self.mode = 'clicker' if self.mode == 'mirror' else 'mirror'; self.s['mode'] = self.mode; log.info('mode %s', self.mode)
         self.build_body()
 
     def build_body(self):
-        if self.body: self.save_settings(); self.body.destroy()
+        if self.body: self.body.destroy()
         r = tk.Frame(self.root, bg='#202024'); r.pack(fill='both'); self.body = r
         B = dict(bg='#34343c', fg='white', activebackground='#4a4a55', bd=0, font=('Segoe UI', 9), width=9, pady=4)
         L = dict(bg='#202024', fg='#ccc', font=('Segoe UI', 9))
@@ -165,11 +169,19 @@ class App:
         ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, st)
         self.root.attributes('-alpha', 0.45 if on else 0.85)
 
-    def say(self, t): self.root.after(0, lambda: self.status.config(text=t))
+    def say(self, t): self.ui.put(lambda: self.status.config(text=t))
+
+    def pump(self):
+        """Runs UI updates sent from the hook and playback threads (Tk may only be touched here)."""
+        try:
+            while True: self.ui.get_nowait()()
+        except queue.Empty: pass
+        except Exception: log.exception('ui update')
+        self.root.after(30, self.pump)
 
     def save_settings(self):
         self.s.update(hot=self.hot, rep=self.rep.get(), inf=self.inf.get(), off=self.off.get())
-        if getattr(self, 'mode', '') == 'clicker': self.s['ivl'] = self.ivl.get()
+        if getattr(self, 'mode', '') == 'clicker' and hasattr(self, 'ivl'): self.s['ivl'] = self.ivl.get()
         try: SETTINGS.write_text(json.dumps(self.s))
         except Exception: log.exception('settings')
 
@@ -182,12 +194,12 @@ class App:
                 self.say(f'{key_label(kid)} is already used')
             else:
                 self.hot[which] = kid; self.save_settings(); self.say(f'{which} → {key_label(kid)}'); log.info('remap %s -> %s', which, kid)
-            self.held_hot.add(kid); self.root.after(0, self.labels); return
+            self.held_hot.add(kid); self.ui.put(self.labels); return
         if kid in self.hot.values():
             if kid in self.held_hot: return  # held down: ignore repeats
             self.held_hot.add(kid)
             act = next(a for a, v in self.hot.items() if v == kid)
-            self.root.after(0, {'rec': self.toggle_rec, 'play': self.play, 'stop': self.stop}[act]); return
+            self.ui.put({'rec': self.toggle_rec, 'play': self.play, 'stop': self.stop}[act]); return
         self.rec(('k', kid, True))
 
     def k_up(self, k):
@@ -213,7 +225,7 @@ class App:
     def m_click(self, x, y, b, p):
         if self.pick and p:
             self.pick = False; self.s['point'] = [x, y, b.name]; log.info('clicker point %s,%s %s', x, y, b.name)
-            self.root.after(0, lambda: (self.click_through(False), self.save_settings(), self.labels(), self.say(self.point_text())))
+            self.ui.put(lambda: (self.click_through(False), self.save_settings(), self.labels(), self.say(self.point_text())))
             return
         self.rec(('c', x, y, b.name, p))
     def m_scroll(self, x, y, dx, dy): self.rec(('s', x, y, dx, dy))
@@ -345,4 +357,11 @@ class App:
 
 
 if __name__ == '__main__':
-    root = tk.Tk(); App(root); root.mainloop()
+    root = tk.Tk()
+    # Any error in a button or key handler goes to the log (and a message), instead of vanishing.
+    root.report_callback_exception = lambda t, v, tb: (log.critical('UI error %s', ''.join(traceback.format_exception(t, v, tb))),
+                                                        messagebox.showerror(APP, f'Something went wrong: {v}\nThe log is action_mirror.log next to the app.'))
+    try: App(root)
+    except Exception:
+        log.critical('startup failed %s', traceback.format_exc()); messagebox.showerror(APP, traceback.format_exc()); raise
+    root.mainloop()

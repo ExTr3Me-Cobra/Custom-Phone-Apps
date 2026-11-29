@@ -10,7 +10,7 @@ jobs:
         with: { python-version: '3.11' }
       - run: |
           pip install pynput pyinstaller
-          pyinstaller --noconfirm --onefile --windowed --uac-admin --icon icon.ico --name "Action Mirror" action_mirror.py
+          pyinstaller --noconfirm --onefile --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 --collect-submodules pynput --windowed --uac-admin --icon icon.ico --name "Action Mirror" action_mirror.py
           mkdir ActionMirror; copy "dist\Action Mirror.exe" ActionMirror\; Compress-Archive -Path ActionMirror -DestinationPath ActionMirror.zip
       - env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
         run: gh release create "action-mirror-${{ github.run_number }}" ActionMirror.zip --target "${{ github.sha }}" --title "Action Mirror (build ${{ github.run_number }})" --notes "Unzip and run Action Mirror.exe."
