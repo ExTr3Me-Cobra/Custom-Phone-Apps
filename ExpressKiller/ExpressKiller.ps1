@@ -1,6 +1,6 @@
 # Express Killer: fully closes ExpressVPN (app, helpers and service), then starts it again.
-$dir = Join-Path $env:LOCALAPPDATA 'ExpressKiller'; New-Item -ItemType Directory -Force $dir | Out-Null
-$logFile = Join-Path $dir 'log.txt'
+# Everything lives in this script's own folder (portable).
+$logFile = Join-Path $PSScriptRoot 'log.txt'
 function Log($m) { "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $m" | Tee-Object -FilePath $logFile -Append | Out-Null }
 try {
   Log "=== run as $env:USERNAME on $env:COMPUTERNAME (admin: $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')))"
