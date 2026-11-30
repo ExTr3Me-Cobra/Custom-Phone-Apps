@@ -305,6 +305,7 @@ fun ActiveWorkoutScreen() {
     var dragY by remember { mutableStateOf(0f) }   // finger, in the list's coordinates
     var listTop by remember { mutableStateOf(0f) } // where the short list starts (scrolls while you drag near an edge)
     var boxH by remember { mutableStateOf(1f) }    // height of the list area
+    val navInset = androidx.compose.foundation.layout.WindowInsets.navigationBars.getBottom(density).toFloat()
     var released by remember { mutableStateOf(0L) }
     fun dragTo(): Int = ((dragY - listTop) / rowH).toInt().coerceIn(0, (Store.active.value?.items?.lastIndex ?: 0).coerceAtLeast(0))
     fun dragModifier(i: Int) = Modifier.pointerInput(i, w.items.size) {
@@ -368,7 +369,10 @@ fun ActiveWorkoutScreen() {
         }
         androidx.compose.material3.HorizontalDivider(color = Card2)
         // Lots of room at the bottom so the last sets can scroll up above the keyboard.
-      Box(Modifier.weight(1f).onSizeChanged { boxH = it.height.toFloat() }) {
+      Box(Modifier.weight(1f).onSizeChanged {
+          // The usable height stops above the phone's navigation buttons, which are drawn over the bottom of the list.
+          boxH = it.height.toFloat() - navInset
+      }) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 400.dp)) {
             items(w.items.size) { i ->
                 val item = w.items[i]
