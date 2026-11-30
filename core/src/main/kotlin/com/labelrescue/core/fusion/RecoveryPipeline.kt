@@ -87,6 +87,8 @@ class RecoveryPipeline(
         @JvmStatic var DATAMATRIX_RESCUE = System.getenv("LR_NO_DM_RESCUE") == null && System.getenv("LR_NO_FULL") == null
         /** Tests only: never take a full decode, so intact labels exercise the recovery too. */
         @JvmStatic var NO_FULL_DECODE = System.getenv("LR_NO_FULL") != null
+        /** Frames read at once (capped by the cores). The app raises it on phones with many cores. */
+        @JvmStatic var MAX_WORKERS = 4
         /** Frames processed before the first checkpoint. */
         const val MIN_FRAMES = 4
         /** A scan projected to take longer than this (a slow phone) switches to the lighter mode. */
@@ -216,7 +218,7 @@ class RecoveryPipeline(
 
         val finished = AtomicInteger(0)
         val stop = AtomicBoolean(false)
-        val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, MAX_WORKERS)
         val pool = Executors.newFixedThreadPool(threads)
         val results = ArrayList<FrameWork>()
         val checkpoints = ArrayList<Checkpoint>()

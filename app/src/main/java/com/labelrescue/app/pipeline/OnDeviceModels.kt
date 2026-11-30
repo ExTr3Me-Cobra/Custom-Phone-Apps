@@ -22,7 +22,7 @@ import java.nio.channels.FileChannel
  * One bundled .tflite model run with the LiteRT interpreter: GPU delegate when this device
  * supports it, otherwise (or if the delegate fails) the CPU with several threads.
  */
-class LiteRtRunner(ctx: Context, asset: String) : NetRunner, AutoCloseable {
+class LiteRtRunner(ctx: Context, asset: String, tryGpu: Boolean = true, cpuThreads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)) : NetRunner, AutoCloseable {
     /**
      * Everything LiteRT does happens on this one thread. A GPU delegate is bound to the thread
      * that created it: the scan's frame workers used to call the model from up to four threads in
@@ -44,7 +44,7 @@ class LiteRtRunner(ctx: Context, asset: String) : NetRunner, AutoCloseable {
             var it: Interpreter? = null
             try {
                 val compat = CompatibilityList()
-                if (compat.isDelegateSupportedOnThisDevice) {
+                if (tryGpu && compat.isDelegateSupportedOnThisDevice) {
                     delegate = GpuDelegate(compat.bestOptionsForThisDevice)
                     it = Interpreter(model, Interpreter.Options().addDelegate(delegate))
                 }
@@ -54,7 +54,7 @@ class LiteRtRunner(ctx: Context, asset: String) : NetRunner, AutoCloseable {
             }
             gpuDelegate = delegate
             usesGpu = it != null
-            interpreter = it ?: Interpreter(model, Interpreter.Options().setNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4)))
+            interpreter = it ?: Interpreter(model, Interpreter.Options().setNumThreads(cpuThreads))
             inShape = interpreter.getInputTensor(0).shape()
             outCount = interpreter.getOutputTensor(0).shape().fold(1) { a, b -> a * b }
             inBuf = ByteBuffer.allocateDirect(4 * inShape.fold(1) { a, b -> a * b }).order(ByteOrder.nativeOrder())
@@ -88,6 +88,34 @@ class LiteRtRunner(ctx: Context, asset: String) : NetRunner, AutoCloseable {
 }
 
 /**
+ * Several copies of one model run side by side: the GPU copy and [cpuCopies] CPU copies, each read
+ * going to whichever copy is free (so the faster one takes more). Each copy keeps to its own thread.
+ */
+class RunnerPool(ctx: Context, asset: String, cpuCopies: Int, cpuThreads: Int) : NetRunner, AutoCloseable {
+    private val copies: List<LiteRtRunner> = buildList {
+        add(LiteRtRunner(ctx, asset))
+        repeat(cpuCopies) { runCatching { LiteRtRunner(ctx, asset, tryGpu = false, cpuThreads = cpuThreads) }.onSuccess { add(it) } }
+    }
+    private val idle = java.util.concurrent.LinkedBlockingQueue(copies)
+    val usesGpu get() = copies.any { it.usesGpu }
+    val description get() = (if (usesGpu) "GPU + " else "") + "${copies.count { !it.usesGpu }} CPU"
+
+    override fun run(input: FloatArray, h: Int, w: Int): FloatArray {
+        val r = idle.take()
+        try { return r.run(input, h, w) } finally { idle.put(r) }
+    }
+
+    override fun close() { copies.forEach { runCatching { it.close() } } }
+
+    companion object {
+        /** CPU copies of each PaddleOCR model next to the GPU one, and their threads: the rest of the cores. */
+        val cores = Runtime.getRuntime().availableProcessors()
+        val CPU_COPIES = ((cores - 4) / 2).coerceIn(1, 3)
+        const val CPU_THREADS = 2
+    }
+}
+
+/**
  * Loads the bundled models that the accuracy benchmark kept (assets/models/manifest.json says
  * which). A model that's missing or failed to load is simply not used.
  */
@@ -106,8 +134,8 @@ object OnDeviceModels {
         if (!paddleTried) {
             paddleTried = true
             paddle = try {
-                val runner = LiteRtRunner(ctx, "models/ppocr/rec.tflite")
-                paddleOn = if (runner.usesGpu) "GPU" else "CPU"
+                val runner = RunnerPool(ctx, "models/ppocr/rec.tflite", RunnerPool.CPU_COPIES, RunnerPool.CPU_THREADS)
+                paddleOn = runner.description
                 val dict = ctx.assets.open("models/ppocr/dict.txt").bufferedReader().use { r -> r.readLines() }
                 val classes = dict.size + 2 // CTC blank + characters + space
                 PaddleLineRecognizer(
@@ -137,7 +165,7 @@ object OnDeviceModels {
             pageTried = true
             page = try {
                 val rec = paddle(ctx) ?: throw IllegalStateException("recognizer not loaded")
-                com.labelrescue.core.ocr.PaddlePage(LiteRtRunner(ctx, "models/ppocr/det.tflite"), rec)
+                com.labelrescue.core.ocr.PaddlePage(RunnerPool(ctx, "models/ppocr/det.tflite", RunnerPool.CPU_COPIES, RunnerPool.CPU_THREADS), rec)
             } catch (e: Throwable) {
                 Log.w("LabelRescueModels", "PaddleOCR detector unavailable: ${e.message}")
                 null
