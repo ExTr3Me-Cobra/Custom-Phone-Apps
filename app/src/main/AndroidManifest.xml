@@ -26,6 +26,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Text recognition helpers, one process each (ML Kit crashed when sharing a process). -->
+        <service android:name=".pipeline.OcrService1" android:process=":ocr1" android:exported="false" />
+        <service android:name=".pipeline.OcrService2" android:process=":ocr2" android:exported="false" />
+        <service android:name=".pipeline.OcrService3" android:process=":ocr3" android:exported="false" />
+        <service android:name=".pipeline.OcrService4" android:process=":ocr4" android:exported="false" />
+        <service android:name=".pipeline.OcrService5" android:process=":ocr5" android:exported="false" />
+        <service android:name=".pipeline.OcrService6" android:process=":ocr6" android:exported="false" />
         <!-- Bundled models: nothing is downloaded from Play Services. -->
         <!-- The camera app writes the UPS sticker photo here (the app's cache). -->
         <provider

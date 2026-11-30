@@ -427,7 +427,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val out = try {
                 withContext(Dispatchers.Default) {
                     MlKitBarcode().use { mb ->
-                        MlKitText().use { mt ->
+                        // Text recognition in helper processes (see OcrProcessPool).
+                        com.labelrescue.app.pipeline.OcrProcessPool.get(getApplication()).let { mt ->
                             val app = getApplication<Application>()
                             val models = OnDeviceModels.load(app)
                             val paddle = OnDeviceModels.paddle(app)
@@ -438,7 +439,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             log.line("learned barcode positions: ${layout?.size ?: 0}")
                             log.section("Label Rescue ${com.labelrescue.app.BuildConfig.VERSION_NAME} diagnostic log")
                             log.line("device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), ${Runtime.getRuntime().availableProcessors()} cores")
-                            log.line("models: ${OnDeviceModels.status}; PaddleOCR runs on ${OnDeviceModels.paddleOn ?: "(not loaded)"}")
+                            log.line("models: ${OnDeviceModels.status}; PaddleOCR runs on ${OnDeviceModels.paddleOn ?: "(not loaded)"}; text recognition helpers: ${mt.level}")
                             RecoveryPipeline(
                                 listOf(mb, ZxingCppDecoder(), ZxingDecoder()), mt,
                                 models = models, text2 = paddle, log = log,
