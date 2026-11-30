@@ -113,6 +113,8 @@ class RecoveryPipeline(
         @JvmStatic var DATAMATRIX_RESCUE = System.getenv("LR_NO_DM_RESCUE") == null && System.getenv("LR_NO_FULL") == null
         /** Tests only: never take a full decode, so intact labels exercise the recovery too. */
         @JvmStatic var NO_FULL_DECODE = System.getenv("LR_NO_FULL") != null
+        /** Digit boxes from the label's fitted digit grid (a switch for comparison runs). */
+        @JvmStatic var DIGIT_GRID = System.getenv("LR_NO_GRID") == null
         /** Clean barcode reads of one UPS number that end a user-mode scan. */
         const val UPS_STOP_READS = 2
         /** Time limit for one frame's DataMatrix rescue. */
@@ -443,6 +445,15 @@ class RecoveryPipeline(
             }
             if (best != null) locations[i] = Location(fi, best.boxes[i]!!, Source.OCR)
         }
+        // Training crops from the digit grid (the barcode proved every digit, so every read box of
+        // the right digit is an anchor).
+        if (DIGIT_GRID) same.sortedByDescending { o -> o.weight * o.boxes.indices.count { o.boxes[it] != null && o.slots[it]?.best == tracking[it] } }.firstOrNull()?.let { o ->
+            DigitGrid.fit(frame, tracking.length, o.boxes) { i -> o.slots.getOrNull(i)?.best == tracking[i] }?.let { g ->
+                val inside = IntRect(0, 0, frame.width, frame.height)
+                locations.clear()
+                for ((i, b) in g.withIndex()) if (!b.intersect(inside).isEmpty) locations[i] = Location(fi, b.intersect(inside), Source.OCR)
+            }
+        }
         val reads = same.map { "${it.source}/${it.variant}=" + it.slots.joinToString("") { s -> s?.best?.toString() ?: "?" } }
         return Learned(locations, if (same.isNotEmpty()) Fusion.consensus(same, fmt) else emptyList(), reads, labelText,
             Redactor.blankBoxes(privacyLines, frame.width, frame.height), privacyLines, lineBoxes)
@@ -603,7 +614,10 @@ class RecoveryPipeline(
                 val frame = work.getOrNull(fi) ?: return@mapNotNull null
                 val o = os.maxBy { o -> o.weight * o.boxes.count { it != null } }
                 val m = 2
-                val boxes = o.boxes.map { b -> b?.takeIf { !it.isEmpty && it.left >= m && it.top >= m && it.right <= frame.width - m && it.bottom <= frame.height - m } }
+                // Every digit's box from the label's digit grid (fitted to the clear digits), where it fits.
+                val grid = if (DIGIT_GRID) DigitGrid.fit(frame, format.length, o.boxes) { i -> (ocr.getOrNull(i)?.bestP ?: 0.0) >= 0.8 } else null
+                if (grid != null) log?.line("digit grid f$fi: pitch %.1f px".format(grid[1].centerX - grid[0].centerX))
+                val boxes = (grid ?: o.boxes).map { b -> b?.takeIf { !it.isEmpty && it.left >= m && it.top >= m && it.right <= frame.width - m && it.bottom <= frame.height - m } }
                 val found = boxes.map { b -> b?.let { com.labelrescue.core.ml.CharCrop.glyphAt(frame, it) } }
                 val glyphs = distinctGlyphs(boxes, found)
                 // A position whose glyph went to its neighbour has no glyph of its own to read: no vote.
@@ -668,7 +682,9 @@ class RecoveryPipeline(
             perSource[Source.BARCODE_PARTIAL] = partial.trackingDigits
             notes += "Damaged barcode read as ${partial.structure.name}; ${partial.recovered.size} digits filled in or checked by the barcode checksums."
         }
-        val locs = Fusion.locations(format, ocrObs + observations.filter { it.source == Source.OCR }, partial) { p, t -> barcodeLocation(p, t, evidence) }
+        val locs0 = Fusion.locations(format, ocrObs + observations.filter { it.source == Source.OCR }, partial) { p, t -> barcodeLocation(p, t, evidence) }
+        // The digit crops shown and saved: all from one frame's digit grid, when it fits.
+        val locs = gridLocations(format, ocrObs.filter { it.format == format }, work, { i -> (ocr.getOrNull(i)?.bestP ?: 0.0) >= 0.8 }) ?: locs0
         val zip = partial?.zipDigits?.takeIf { z -> z.isNotEmpty() && z.all { it.bestP >= 0.5 } }?.joinToString("") { it.best.toString() }
         notes += "${ocrObs.count { it.format == format }} printed-number reads, ${evidence.size} barcode measurements" +
             (if (models.names.isNotEmpty()) "; models: ${models.names.joinToString()}" else "") + "."
@@ -1091,6 +1107,18 @@ class RecoveryPipeline(
             IntRect(0, 0, tw, th), IntRect(w - tw, 0, w, th), IntRect(0, h - th, tw, h), IntRect(w - tw, h - th, w, h),
             IntRect((w - tw) / 2, (h - th) / 2, (w + tw) / 2, (h + th) / 2),
         )
+    }
+
+    /** Every position's location from the digit grid of the frame with the most located digits. */
+    private fun gridLocations(format: TrackingFormat, obs: List<Observation>, work: List<GrayImage>, anchor: (Int) -> Boolean): Map<Int, Location>? {
+        if (!DIGIT_GRID || format == TrackingFormat.S10) return null
+        for (o in obs.sortedByDescending { o -> o.weight * o.boxes.count { it != null } }.take(4)) {
+            val frame = work.getOrNull(o.frame) ?: continue
+            val g = DigitGrid.fit(frame, format.length, o.boxes, anchor) ?: continue
+            val inside = IntRect(0, 0, frame.width, frame.height)
+            return g.withIndex().filter { (_, b) -> !b.intersect(inside).isEmpty }.associate { (i, b) -> i to Location(o.frame, b.intersect(inside), Source.OCR) }
+        }
+        return null
     }
 
     private fun barcodeLocation(p: PartialResult, t: Int, evidence: List<LocatedEvidence>): Location? {
