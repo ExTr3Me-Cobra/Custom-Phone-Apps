@@ -44,15 +44,26 @@ class CancelledException : RuntimeException("cancelled")
  */
 class RecoveryPipeline(
     private val decoders: List<BarcodeDecoder>,
-    private val text: TextRecognizer?,
+    text: TextRecognizer?,
     private val partialDecoder: Code128Partial = Code128Partial(),
     /** Optional on-device models (digit classifier, restoration, region detector). */
     private val models: Models = Models.NONE,
     /** Optional second OCR engine for the number line (PaddleOCR); fused as its own source. */
-    private val text2: TextRecognizer? = null,
+    text2: TextRecognizer? = null,
     /** Optional detailed log for development. */
     private val log: DiagnosticLog? = null,
 ) {
+    /** Time spent per stage, summed over the frame workers (for the log: where a slow scan went). */
+    private val stageMs = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
+    private fun <T> timed(stage: String, f: () -> T): T {
+        val t = System.nanoTime()
+        try { return f() } finally { stageMs.getOrPut(stage) { java.util.concurrent.atomic.AtomicLong() }.addAndGet((System.nanoTime() - t) / 1_000_000) }
+    }
+    private val text: TextRecognizer? = text?.let { t -> TextRecognizer { img -> timed("text reading") { t.recognize(img) } } }
+    private val text2: TextRecognizer? = text2?.let { t -> TextRecognizer { img -> timed("text reading (2nd)") { t.recognize(img) } } }
+    /** "text reading 61.2 s, barcode decoders 40.1 s, ..." (summed over threads), longest first. */
+    fun stageTimes(): String = stageMs.entries.sortedByDescending { it.value.get() }.joinToString { "${it.key} ${"%.1f".format(it.value.get() / 1000.0)} s" }
+
     data class Options(
         val barcodeCrop: NormRect? = null,
         val numberCrop: NormRect? = null,
@@ -87,6 +98,8 @@ class RecoveryPipeline(
         @JvmStatic var DATAMATRIX_RESCUE = System.getenv("LR_NO_DM_RESCUE") == null && System.getenv("LR_NO_FULL") == null
         /** Tests only: never take a full decode, so intact labels exercise the recovery too. */
         @JvmStatic var NO_FULL_DECODE = System.getenv("LR_NO_FULL") != null
+        /** Time limit for one frame's DataMatrix rescue. */
+        const val RESCUE_BUDGET_MS = 15_000L
         /** Frames read at once (capped by the cores). The app raises it on phones with many cores. */
         @JvmStatic var MAX_WORKERS = 4
         /** Frames processed before the first checkpoint. */
@@ -310,6 +323,7 @@ class RecoveryPipeline(
         } ?: results.firstOrNull()?.let { w -> mainBarcode(work[w.frame], w.zones)?.let { Location(w.frame, it, Source.BARCODE) } }
         out.framesStoppedEarly = stoppedEarly
         out.checkpoints = checkpoints
+        log?.line("time by stage (summed over ${'$'}{MAX_WORKERS} workers): ${'$'}{stageTimes()}")
         log?.line("checkpoints: " + checkpoints.joinToString { "${it.frames}f=${it.top} ${(it.confidence * 100).toInt()}%" })
         return out
     }
@@ -491,7 +505,7 @@ class RecoveryPipeline(
         val labelText = results.flatMap { it.labelText.lines() }.map { it.trim() }.filter { it.isNotEmpty() }
             .distinct().joinToString("\n")
 
-        val partials = partialDecoder.decodeAll(evidence.map { it.ev })
+        val partials = timed("barcode partial decode") { partialDecoder.decodeAll(evidence.map { it.ev }) }
         log?.partials(partials)
         val groundSaver = Fusion.GROUND_SAVER.containsMatchIn(labelText) || results.any { it.zones.ups != null }
         val format = Fusion.chooseFormat(observations, partials, groundSaver)
@@ -550,7 +564,7 @@ class RecoveryPipeline(
                 val found = boxes.map { b -> b?.let { com.labelrescue.core.ml.CharCrop.glyphAt(frame, it) } }
                 val glyphs = distinctGlyphs(boxes, found)
                 // A position whose glyph went to its neighbour has no glyph of its own to read: no vote.
-                val ds = boxes.mapIndexed { i, b -> b?.takeIf { found[i] == null || glyphs[i] != null || System.getenv("LR_DEDUPE_RAW") != null }?.let { SlotDist(SlotDist.DIGITS, digits.classify(frame, it, glyphs[i])) } }
+                val ds = boxes.mapIndexed { i, b -> b?.takeIf { found[i] == null || glyphs[i] != null || System.getenv("LR_DEDUPE_RAW") != null }?.let { SlotDist(SlotDist.DIGITS, timed("digit model") { digits.classify(frame, it, glyphs[i]) }) } }
                 // A frame whose reads mostly contradict clearly printed digits is reading noise
                 // (a very faded photo comes out as runs of 4s and 9s): left out.
                 val clear = ds.indices.filter { i -> ocr.getOrNull(i)?.let { it.bestP >= 0.9 } == true && ds[i] != null }
@@ -585,7 +599,7 @@ class RecoveryPipeline(
             val perFrame = ocrObs.filter { it.format == format }.groupBy { it.frame }.mapNotNull { (fi, os) ->
                 val frame = work.getOrNull(fi) ?: return@mapNotNull null
                 val o = os.maxBy { o -> o.weight * o.boxes.count { it != null } }
-                try { SelfTemplates.read(frame, format, o.boxes, anchorOf) } catch (e: Exception) { null }
+                timed("self templates") { try { SelfTemplates.read(frame, format, o.boxes, anchorOf) } catch (e: Exception) { null } }
             }
             if (perFrame.isNotEmpty()) {
                 selfT = List(format.length) { i ->
@@ -891,8 +905,10 @@ class RecoveryPipeline(
                 full(v.image, "frame ${fi + 1} $tag${v.name}")
                 val toFrame = v.toFrame.then(outer)
                 // Dead print-head columns, if found, are read as unknown rather than white.
-                val ms = if (dead.isEmpty()) partialDecoder.measure(v.image)
-                else partialDecoder.measure(v.image) { x, y -> DeadLines.covers(dead, toFrame.mapX(x + 0.5, y + 0.5).toInt(), toFrame.mapY(x + 0.5, y + 0.5).toInt(), MASK_BLUR) }
+                val ms = timed("barcode measuring") {
+                    if (dead.isEmpty()) partialDecoder.measure(v.image)
+                    else partialDecoder.measure(v.image) { x, y -> DeadLines.covers(dead, toFrame.mapX(x + 0.5, y + 0.5).toInt(), toFrame.mapY(x + 0.5, y + 0.5).toInt(), MASK_BLUR) }
+                }
                 log?.measurements(fi, "$rect $tag${v.name}", ms)
                 for (ev in ms) {
                     val t = toFrame
@@ -952,9 +968,15 @@ class RecoveryPipeline(
             val vs = Variants.make(frame, crop, Variants.Options(maxSide = 1600, rotations = emptyList()))
                 .filter { it.name in setOf("gray", "clahe", "threshold", "upscale2x", "upscale3x") }
             for (v in vs) { w.variants++; full(v.image, "frame ${fi + 1} crop ${v.name}") }
-            // ZXing found no valid code here: read the DataMatrix again with damaged codewords
-            // marked (dead print-head columns, uncertain modules) so Reed-Solomon can fix more.
-            if (DATAMATRIX_RESCUE) rescueDataMatrix(frame.crop(crop), crop, w)?.let { throw FoundException(Found(it, "DataMatrix, damaged codewords corrected (frame ${fi + 1})"), w.labelText, fi) }
+        }
+        // ZXing found no valid code: read the DataMatrix again with damaged codewords marked (dead
+        // print-head columns, uncertain modules) so Reed-Solomon can fix more. Once on the whole
+        // frame (the overlapping crops found the same candidates up to five times), time-limited.
+        if (tileCrops.isNotEmpty() && DATAMATRIX_RESCUE) {
+            check()
+            val t = System.currentTimeMillis()
+            rescueDataMatrix(frame, IntRect(0, 0, frame.width, frame.height), w)?.let { throw FoundException(Found(it, "DataMatrix, damaged codewords corrected (frame ${fi + 1})"), w.labelText, fi) }
+            log?.line("f$fi DataMatrix rescue: nothing valid (${System.currentTimeMillis() - t} ms)")
         }
         if (tileCrops.isNotEmpty()) log?.line("f$fi 2D codes: full decoders found no valid tracking number in ${tileCrops.size} crops")
     }
@@ -963,7 +985,7 @@ class RecoveryPipeline(
     private fun rescueDataMatrix(img: GrayImage, at: IntRect, w: FrameWork): ParsedNumber? {
         val dead = w.deadLines
         val mask: ((Int, Int) -> Boolean)? = if (dead.isEmpty()) null else { x, y -> DeadLines.covers(dead, x + at.left, y + at.top) }
-        val r = try { DataMatrixRescue.decode(img, mask) } catch (e: Exception) { null } ?: return null
+        val r = timed("DataMatrix rescue") { try { DataMatrixRescue.decode(img, mask, RESCUE_BUDGET_MS) } catch (e: Exception) { null } } ?: return null
         val p = ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid } ?: return null
         log?.line("DataMatrix rescue: \"${r.text.replace("\u001D", "<GS>")}\" (${r.erasures} codewords erased, ${r.errors} corrected)")
         return p
@@ -972,7 +994,7 @@ class RecoveryPipeline(
     private fun fullDecode(img: GrayImage, where: String): Found? {
         if (NO_FULL_DECODE) return null
         for (d in decoders) {
-            val reads: List<BarcodeRead> = try { d.decode(img) } catch (e: Exception) { emptyList() }
+            val reads: List<BarcodeRead> = timed("barcode decoders") { try { d.decode(img) } catch (e: Exception) { emptyList() } }
             log?.let { l -> if (reads.isNotEmpty()) l.line("decode $where: " + reads.joinToString { "${it.decoder}/${it.kind}: \"${it.text.replace("\u001D", "<GS>")}\"" }) }
             for (r in reads) {
                 for (u in UpsNumber.find(r.text, "${r.decoder} barcode") + UpsNumber.fromMaxiCode(r.text)) upsFound.putIfAbsent(u.tracking, u)

@@ -31,23 +31,26 @@ class DataMatrixSurveyTest {
             photos++
             val truth = f.name.substringBefore('_').takeIf { it.length >= 20 && it.all(Char::isDigit) }
             val w = img.width; val h = img.height; val tw = (w * 0.6).toInt(); val th = (h * 0.6).toInt()
-            val areas = listOf(IntRect(0, 0, w, h), IntRect(0, 0, tw, th), IntRect(w - tw, 0, w, th), IntRect(0, h - th, tw, h), IntRect(w - tw, h - th, w, h), IntRect((w - tw) / 2, (h - th) / 2, (w + tw) / 2, (h + th) / 2))
+            val t0 = System.currentTimeMillis()
+            // DM_WHOLE=1: the app's way (the whole photo once, time-limited).
+            val whole = System.getenv("DM_WHOLE") != null
+            val areas = if (whole) listOf(IntRect(0, 0, w, h)) else listOf(IntRect(0, 0, w, h), IntRect(0, 0, tw, th), IntRect(w - tw, 0, w, th), IntRect(0, h - th, tw, h), IntRect(w - tw, h - th, w, h), IntRect((w - tw) / 2, (h - th) / 2, (w + tw) / 2, (h + th) / 2))
             val zxRead = LinkedHashSet<String>(); val rsRead = LinkedHashSet<String>()
             var detail = ""
             for (a in areas) {
                 val c = img.crop(a)
                 for (r in zx.decode(c)) ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid }?.let { zxRead += it.tracking }
-                DataMatrixRescue.decode(c)?.let { r -> ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid }?.let { rsRead += it.tracking; detail = " (${r.erasures} erased, ${r.errors} fixed)" } }
+                (if (whole) DataMatrixRescue.decode(c, null, com.labelrescue.core.fusion.RecoveryPipeline.RESCUE_BUDGET_MS) else DataMatrixRescue.decode(c))?.let { r -> ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid }?.let { rsRead += it.tracking; detail = " (${r.erasures} erased, ${r.errors} fixed)" } }
             }
             if (zxRead.isNotEmpty()) zxN++
             if (rsRead.isNotEmpty()) rescueN++
             val gained = rsRead - zxRead
             if (gained.isNotEmpty()) added++
             if (truth != null && (rsRead - setOf(truth)).isNotEmpty()) wrong++
-            out.append("${f.relativeTo(dir).path}: ZXing ${zxRead.ifEmpty { listOf("-") }}; rescue ${rsRead.ifEmpty { listOf("-") }}$detail${if (gained.isNotEmpty()) "  <== ADDED" else ""}${truth?.let { " truth $it" } ?: ""}\n")
+            out.append("${f.relativeTo(dir).path}: ZXing ${zxRead.ifEmpty { listOf("-") }}; rescue ${rsRead.ifEmpty { listOf("-") }}$detail${if (gained.isNotEmpty()) "  <== ADDED" else ""}${truth?.let { " truth $it" } ?: ""} ${System.currentTimeMillis() - t0} ms\n")
         }
         out.append("\n$photos photos: ZXing read a DataMatrix in $zxN, the rescue in $rescueN, rescue-only $added, wrong vs truth $wrong\n")
-        File("build/dm-survey.txt").writeText(out.toString())
+        File("build/dm-survey${System.getenv("TAG") ?: ""}.txt").writeText(out.toString())
         println(out)
     }
 }

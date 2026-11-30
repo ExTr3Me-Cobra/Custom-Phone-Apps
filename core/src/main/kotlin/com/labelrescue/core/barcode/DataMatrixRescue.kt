@@ -34,7 +34,20 @@ object DataMatrixRescue {
     /** Square ECC 200 sizes (modules per side), up to what a tracking number needs. */
     private val SIZES = intArrayOf(10, 12, 14, 16, 18, 20, 22, 24, 26, 32)
 
-    fun decode(img: GrayImage, dead: ((Int, Int) -> Boolean)? = null): Result? {
+    /**
+     * [budgetMs]: stop trying (null) after this long. A label with no DataMatrix (a UPS MaxiCode,
+     * logos, text) can otherwise keep a full-resolution photo busy for minutes.
+     */
+    fun decode(img: GrayImage, dead: ((Int, Int) -> Boolean)? = null, budgetMs: Long = Long.MAX_VALUE / 4): Result? {
+        val prev = deadline.get()
+        deadline.set(System.currentTimeMillis() + budgetMs)
+        try { return decodeWithin(img, dead) } finally { deadline.set(prev) }
+    }
+
+    private val deadline = ThreadLocal.withInitial { Long.MAX_VALUE }
+    private fun late() = System.currentTimeMillis() > deadline.get()
+
+    private fun decodeWithin(img: GrayImage, dead: ((Int, Int) -> Boolean)?): Result? {
         val squares = inkSquares(img)
         decodeLocal(img, dead, squares)?.let { return it }
         // On a big image the patches are found on a shrunken copy, a few pixels off: read each
@@ -78,6 +91,7 @@ object DataMatrixRescue {
     }
 
     private fun decodeOne(img: GrayImage, dead: ((Int, Int) -> Boolean)?, squares: List<com.labelrescue.core.image.IntRect>): Result? {
+        if (late()) return null
         val source = ZxingDecoder.GraySource(img)
         for (bin in listOf(HybridBinarizer(source), GlobalHistogramBinarizer(source))) {
             val det = try { Detector(BinaryBitmap(bin).blackMatrix).detect() } catch (e: Exception) { continue }
