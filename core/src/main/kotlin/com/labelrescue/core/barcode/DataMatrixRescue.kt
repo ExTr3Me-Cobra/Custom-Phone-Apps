@@ -48,7 +48,9 @@ object DataMatrixRescue {
     private fun late() = System.currentTimeMillis() > deadline.get()
 
     private fun decodeWithin(img: GrayImage, dead: ((Int, Int) -> Boolean)?): Result? {
-        val squares = inkSquares(img)
+        // A UPS MaxiCode (bullseye in the middle) looks like a square of ink modules too, but
+        // isn't a DataMatrix and holds no USPS number.
+        val squares = inkSquares(img).filterNot { hasBullseye(img, it) }
         decodeLocal(img, dead, squares)?.let { return it }
         // On a big image the patches are found on a shrunken copy, a few pixels off: read each
         // one again as its own image, with a generous margin (ZXing's detector needs the quiet
@@ -79,6 +81,54 @@ object DataMatrixRescue {
             for (r in 1..3) decodeOne(closeH(crop, r), d, local)?.let { return it }
         }
         return null
+    }
+
+    /**
+     * A MaxiCode's bullseye: from some point near the middle of [box], rays in 8 directions all
+     * cross the same rings (at least 3 dark rings, at about the same radii in every direction).
+     * A DataMatrix's random modules don't line up like that.
+     */
+    fun hasBullseye(img: GrayImage, box: com.labelrescue.core.image.IntRect): Boolean {
+        val size = minOf(box.width, box.height)
+        if (size < 30) return false
+        var lo = 255; var hi = 0
+        for (y in box.top until box.bottom step 3) for (x in box.left until box.right step 3) if (x in 0 until img.width && y in 0 until img.height) { val v = img[x, y]; if (v < lo) lo = v; if (v > hi) hi = v }
+        if (hi - lo < 50) return false
+        val thr = (lo + hi) / 2
+        val maxR = size * 0.22
+        val dirs = (0 until 8).map { Math.toRadians(it * 45.0).let { a -> kotlin.math.cos(a) to kotlin.math.sin(a) } }
+        val cx0 = (box.left + box.right) / 2; val cy0 = (box.top + box.bottom) / 2
+        val stepC = maxOf(1, size / 40)
+        for (dy in -4..4) for (dx in -4..4) {
+            val cx = cx0 + dx * stepC; val cy = cy0 + dy * stepC
+            if (cx !in 0 until img.width || cy !in 0 until img.height) continue
+            // The bullseye's centre is dark.
+            if (img[cx, cy] >= thr) continue
+            val radii = ArrayList<DoubleArray>()
+            var ok = true
+            for ((ux, uy) in dirs) {
+                val t = ArrayList<Double>()
+                var prev = true
+                var r = 1.0
+                while (r < maxR) {
+                    val x = (cx + ux * r).toInt(); val y = (cy + uy * r).toInt()
+                    if (x !in 0 until img.width || y !in 0 until img.height) break
+                    val dark = img[x, y] < thr
+                    if (dark != prev) { t += r; prev = dark }
+                    r += 0.5
+                }
+                if (t.size < 5) { ok = false; break }
+                radii += doubleArrayOf(t[0], t[2], t[4])
+            }
+            if (!ok) continue
+            // Same ring radii in every direction (within 35%).
+            val consistent = (0 until 3).all { k ->
+                val v = radii.map { it[k] }; val mn = v.min(); val mx = v.max()
+                mn > 0 && mx / mn < 1.35
+            }
+            if (consistent) return true
+        }
+        return false
     }
 
     /** [img] with light gaps up to 2·[r] px wide filled between dark pixels, along rows. */

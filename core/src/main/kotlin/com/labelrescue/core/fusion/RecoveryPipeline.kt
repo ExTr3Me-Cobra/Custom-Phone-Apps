@@ -84,6 +84,12 @@ class RecoveryPipeline(
         val timeBudgetMs: Long = Long.MAX_VALUE,
         /** Time limit for one frame's DataMatrix rescue (none in developer mode: training solves all it can). */
         val rescueBudgetMs: Long = RESCUE_BUDGET_MS,
+        /**
+         * Barcode work (measuring, decoders on variants, 2D codes) only on this many of the
+         * sharpest frames, plus the full-resolution one; the other frames get the text reading.
+         * The barcode evidence repeats from frame to frame far more than the text's does.
+         */
+        val barcodeFrames: Int = Int.MAX_VALUE,
         /** Barcode positions learned from intact labels (null: the built-in layout rules only). */
         val layout: com.labelrescue.core.usps.LearnedLayout? = null,
     )
@@ -855,7 +861,8 @@ class RecoveryPipeline(
             val z = com.labelrescue.core.usps.LabelZones.find(grayLines, lineBoxes, frame.width, frame.height, opt.layout)
             lineBoxes.removeAll { z.centerInUps(it) }
         }
-        if (!ocrOnly) barcodeWork(fi, frame, opt, w, grayLines, lineBoxes, detected, rank, lite, ::check, ::full)
+        if (!ocrOnly && (rank < opt.barcodeFrames || isLargest(frame))) barcodeWork(fi, frame, opt, w, grayLines, lineBoxes, detected, rank, lite, ::check, ::full)
+        else if (!ocrOnly) log?.line("f$fi barcode work skipped (not among the ${opt.barcodeFrames} sharpest frames)")
 
         // OCR again, zoomed onto the number line, with every variant (and the second engine).
         if (text != null || text2 != null) {

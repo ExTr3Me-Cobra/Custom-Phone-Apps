@@ -25,12 +25,17 @@ object ScanCropFinder {
             bars += b
             if (bars.size >= 2) break
         }
+        // Top to bottom: with two barcodes, the upper one is the UPS one (Ground Saver) or the ZIP
+        // routing barcode, whose printed text is above it; the USPS tracking barcode is the lowest,
+        // with its number under the bars.
+        bars.sortBy { it.rect.top }
         for ((k, b) in bars.withIndex()) {
             out += Crop("barcode_${k + 1}", b.rect)
-            // The printed number sits right under the bars.
             val h = b.rect.height
             val w = b.barsRight - b.barsLeft
-            val num = IntRect(b.barsLeft - w / 20, b.rect.bottom - h / 10, b.barsRight + w / 20, b.rect.bottom + (h * 0.45).toInt()).intersect(all)
+            val above = bars.size == 2 && k == 0
+            val num = (if (above) IntRect(b.barsLeft - w / 20, b.rect.top - (h * 0.45).toInt(), b.barsRight + w / 20, b.rect.top + h / 10)
+                else IntRect(b.barsLeft - w / 20, b.rect.bottom - h / 10, b.barsRight + w / 20, b.rect.bottom + (h * 0.45).toInt())).intersect(all)
             if (!num.isEmpty) out += Crop("number_${k + 1}", num)
         }
         // DataMatrix codes: square patches of dense ink of a plausible size.
