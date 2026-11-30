@@ -443,7 +443,7 @@ fun ActiveWorkoutScreen() {
                 // rest timer always fits).
                 if (ex != null) DevOneRmBadge(ex.id, item.sets.lastOrNull { it.failure }?.weight, Modifier.fillMaxWidth().padding(end = 16.dp))
                 if (ex != null) {
-                    val prev = remember(workouts, ex.id, w.editOf) { Stats.previous(ex.id, workouts, exclude = w.editOf) }
+                    val prev = remember(workouts, ex.id) { Stats.previous(ex.id, workouts) }
                     val cols = columnsFor(ex.type, true)
                     // 👑 on the ticked set that set a new best (moves to a later set that beats it). Ranked (★) exercises use
                     // the number they're ranked on; others: est. 1-rep max, most reps, longest time, furthest distance,
