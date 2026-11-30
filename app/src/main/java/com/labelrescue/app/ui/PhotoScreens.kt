@@ -112,12 +112,13 @@ fun PhotoResultsScreen(
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (state == null) {
-            Text("No tracking number found.", style = MaterialTheme.typography.titleLarge)
+            val upsOnly = noResult?.ups?.any { !it.corrected } == true
+            Text(if (upsOnly) "UPS number found" else "No tracking number found.", style = MaterialTheme.typography.titleLarge)
             if (!simple) noResult?.notes?.forEach { Text(it) }
             if (stickerBusy) StickerBusyCard()
             noResult?.let { UpsNumberCard(listOfNotNull(stickerUps) + it.ups, uspsConfidence = 0.0, state = null, onUse = onUseUspsNumber, simple = simple) }
             if (simple) {
-                Text("Try again with the label filling the corner marks, in good light.", style = MaterialTheme.typography.bodyLarge)
+                if (!upsOnly) Text("Try again with the label filling the corner marks, in good light.", style = MaterialTheme.typography.bodyLarge)
                 return@Column
             }
             onRetry?.let { Button(onClick = it, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Crop and try again") } }

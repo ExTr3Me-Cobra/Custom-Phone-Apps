@@ -36,11 +36,15 @@ class DataMatrixSurveyTest {
             val whole = System.getenv("DM_WHOLE") != null
             val areas = if (whole) listOf(IntRect(0, 0, w, h)) else listOf(IntRect(0, 0, w, h), IntRect(0, 0, tw, th), IntRect(w - tw, 0, w, th), IntRect(0, h - th, tw, h), IntRect(w - tw, h - th, w, h), IntRect((w - tw) / 2, (h - th) / 2, (w + tw) / 2, (h + th) / 2))
             val zxRead = LinkedHashSet<String>(); val rsRead = LinkedHashSet<String>()
+            // DM_APP=1: as the app does it (the crops, one shared time limit per photo).
+            val appEnd = t0 + com.labelrescue.core.fusion.RecoveryPipeline.RESCUE_BUDGET_MS
             var detail = ""
-            for (a in areas) {
+            for (a in if (System.getenv("DM_APP") != null) areas.drop(1) else areas) {
                 val c = img.crop(a)
                 for (r in zx.decode(c)) ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid }?.let { zxRead += it.tracking }
-                (if (whole) DataMatrixRescue.decode(c, null, com.labelrescue.core.fusion.RecoveryPipeline.RESCUE_BUDGET_MS) else DataMatrixRescue.decode(c))?.let { r -> ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid }?.let { rsRead += it.tracking; detail = " (${r.erasures} erased, ${r.errors} fixed)" } }
+                (if (whole) DataMatrixRescue.decode(c, null, com.labelrescue.core.fusion.RecoveryPipeline.RESCUE_BUDGET_MS)
+                 else if (System.getenv("DM_APP") != null) (appEnd - System.currentTimeMillis()).takeIf { it > 0 }?.let { DataMatrixRescue.decode(c, null, it) }
+                 else DataMatrixRescue.decode(c))?.let { r -> ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid }?.let { rsRead += it.tracking; detail = " (${r.erasures} erased, ${r.errors} fixed)" } }
             }
             if (zxRead.isNotEmpty()) zxN++
             if (rsRead.isNotEmpty()) rescueN++

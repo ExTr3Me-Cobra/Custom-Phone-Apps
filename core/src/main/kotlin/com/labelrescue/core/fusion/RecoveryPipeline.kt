@@ -75,6 +75,13 @@ class RecoveryPipeline(
         val earlyStop: Boolean = true,
         /** Always use the lighter mode (tests: what it costs in accuracy). */
         val forceLite: Boolean = false,
+        /**
+         * User mode: a UPS 1Z number read cleanly by barcode ([UPS_STOP_READS] times, check digit
+         * valid) ends the scan right there: that number tracks the package.
+         */
+        val stopOnUps: Boolean = false,
+        /** User mode: answer with the best so far after this long (once [MIN_FRAMES] are done). */
+        val timeBudgetMs: Long = Long.MAX_VALUE,
         /** Barcode positions learned from intact labels (null: the built-in layout rules only). */
         val layout: com.labelrescue.core.usps.LearnedLayout? = null,
     )
@@ -98,8 +105,10 @@ class RecoveryPipeline(
         @JvmStatic var DATAMATRIX_RESCUE = System.getenv("LR_NO_DM_RESCUE") == null && System.getenv("LR_NO_FULL") == null
         /** Tests only: never take a full decode, so intact labels exercise the recovery too. */
         @JvmStatic var NO_FULL_DECODE = System.getenv("LR_NO_FULL") != null
+        /** Clean barcode reads of one UPS number that end a user-mode scan. */
+        const val UPS_STOP_READS = 2
         /** Time limit for one frame's DataMatrix rescue. */
-        const val RESCUE_BUDGET_MS = 15_000L
+        const val RESCUE_BUDGET_MS = 20_000L
         /** Frames read at once (capped by the cores). The app raises it on phones with many cores. */
         @JvmStatic var MAX_WORKERS = 4
         /** Frames processed before the first checkpoint. */
@@ -157,7 +166,27 @@ class RecoveryPipeline(
 
     private class FoundException(val found: Found, val labelText: String, val frame: Int) : RuntimeException()
 
+    private class UpsStopException(val ups: UpsNumber) : RuntimeException()
+    private val upsReads = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    @Volatile private var stopOnUps = false
+
     fun run(
+        frames: List<GrayImage>,
+        opt: Options = Options(),
+        progress: (Progress) -> Unit = {},
+        cancelled: () -> Boolean = { false },
+    ): RecoveryOutput {
+        val t0 = System.currentTimeMillis()
+        upsReads.clear(); stopOnUps = opt.stopOnUps
+        return try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
+            log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
+            RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
+                PipelineStats(frames = frames.size, millis = System.currentTimeMillis() - t0), listOf("UPS number read by barcode."), log,
+            ).also { o -> o.ups = upsFound.values.sortedBy { it.corrected } }
+        }
+    }
+
+    private fun runAll(
         frames: List<GrayImage>,
         opt: Options = Options(),
         progress: (Progress) -> Unit = {},
@@ -285,6 +314,12 @@ class RecoveryPipeline(
                     val cp = checkpoint(n, results, work)
                     checkpoints += cp
                     val prev = checkpoints.getOrNull(checkpoints.size - 2)
+                    if (System.currentTimeMillis() - t0 > opt.timeBudgetMs) {
+                        stoppedEarly = true
+                        stop.set(true)
+                        log?.line("time limit: answering after $n of $total frames (${(System.currentTimeMillis() - t0) / 1000} s)")
+                        break
+                    }
                     if (opt.earlyStop && prev != null && cp.top != null && cp.top == prev.top && cp.confidence >= STOP_CONFIDENCE) {
                         stoppedEarly = true
                         stop.set(true)
@@ -963,29 +998,33 @@ class RecoveryPipeline(
         // The burst's full-resolution photo (one among preview-sized frames) is the only one where
         // the 2D codes' modules are big enough to read: it always gets the 2D-code pass.
         val tileCrops = if (rank < (if (lite) 1 else TILE_FRAMES) || isLargest(frame)) tiles(frame) else emptyList()
+        // One time limit for the frame's whole DataMatrix rescue, shared by its crops (a label
+        // without a DataMatrix, e.g. with a UPS MaxiCode, kept a full-resolution photo busy for minutes).
+        val rescueEnd = System.currentTimeMillis() + RESCUE_BUDGET_MS
+        var rescueMs = 0L
         for (crop in tileCrops) {
             check()
             val vs = Variants.make(frame, crop, Variants.Options(maxSide = 1600, rotations = emptyList()))
                 .filter { it.name in setOf("gray", "clahe", "threshold", "upscale2x", "upscale3x") }
             for (v in vs) { w.variants++; full(v.image, "frame ${fi + 1} crop ${v.name}") }
+            // ZXing found no valid code here: read the DataMatrix again with damaged codewords
+            // marked (dead print-head columns, uncertain modules) so Reed-Solomon can fix more.
+            val left = rescueEnd - System.currentTimeMillis()
+            if (DATAMATRIX_RESCUE && left > 0) {
+                val t = System.currentTimeMillis()
+                rescueDataMatrix(frame.crop(crop), crop, w, left)?.let { throw FoundException(Found(it, "DataMatrix, damaged codewords corrected (frame ${fi + 1})"), w.labelText, fi) }
+                rescueMs += System.currentTimeMillis() - t
+            }
         }
-        // ZXing found no valid code: read the DataMatrix again with damaged codewords marked (dead
-        // print-head columns, uncertain modules) so Reed-Solomon can fix more. Once on the whole
-        // frame (the overlapping crops found the same candidates up to five times), time-limited.
-        if (tileCrops.isNotEmpty() && DATAMATRIX_RESCUE) {
-            check()
-            val t = System.currentTimeMillis()
-            rescueDataMatrix(frame, IntRect(0, 0, frame.width, frame.height), w)?.let { throw FoundException(Found(it, "DataMatrix, damaged codewords corrected (frame ${fi + 1})"), w.labelText, fi) }
-            log?.line("f$fi DataMatrix rescue: nothing valid (${System.currentTimeMillis() - t} ms)")
-        }
+        if (tileCrops.isNotEmpty() && DATAMATRIX_RESCUE) log?.line("f$fi DataMatrix rescue: nothing valid (${rescueMs} ms${if (System.currentTimeMillis() > rescueEnd) ", time limit reached" else ""})")
         if (tileCrops.isNotEmpty()) log?.line("f$fi 2D codes: full decoders found no valid tracking number in ${tileCrops.size} crops")
     }
 
     /** [DataMatrixRescue] on [img] (frame area [at]), with the frame's dead print-head columns as erasures. */
-    private fun rescueDataMatrix(img: GrayImage, at: IntRect, w: FrameWork): ParsedNumber? {
+    private fun rescueDataMatrix(img: GrayImage, at: IntRect, w: FrameWork, budgetMs: Long = RESCUE_BUDGET_MS): ParsedNumber? {
         val dead = w.deadLines
         val mask: ((Int, Int) -> Boolean)? = if (dead.isEmpty()) null else { x, y -> DeadLines.covers(dead, x + at.left, y + at.top) }
-        val r = timed("DataMatrix rescue") { try { DataMatrixRescue.decode(img, mask, RESCUE_BUDGET_MS) } catch (e: Exception) { null } } ?: return null
+        val r = timed("DataMatrix rescue") { try { DataMatrixRescue.decode(img, mask, budgetMs) } catch (e: Exception) { null } } ?: return null
         val p = ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid } ?: return null
         log?.line("DataMatrix rescue: \"${r.text.replace("\u001D", "<GS>")}\" (${r.erasures} codewords erased, ${r.errors} corrected)")
         return p
@@ -997,7 +1036,11 @@ class RecoveryPipeline(
             val reads: List<BarcodeRead> = timed("barcode decoders") { try { d.decode(img) } catch (e: Exception) { emptyList() } }
             log?.let { l -> if (reads.isNotEmpty()) l.line("decode $where: " + reads.joinToString { "${it.decoder}/${it.kind}: \"${it.text.replace("\u001D", "<GS>")}\"" }) }
             for (r in reads) {
-                for (u in UpsNumber.find(r.text, "${r.decoder} barcode") + UpsNumber.fromMaxiCode(r.text)) upsFound.putIfAbsent(u.tracking, u)
+                for (u in UpsNumber.find(r.text, "${r.decoder} barcode") + UpsNumber.fromMaxiCode(r.text)) {
+                    upsFound.putIfAbsent(u.tracking, u)
+                    val n = if (u.corrected) 0 else upsReads.getOrPut(u.tracking) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+                    if (stopOnUps && n >= UPS_STOP_READS) throw UpsStopException(u)
+                }
                 val found = ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid }
                 if (found != null) return Found(found, "${r.decoder} ${r.kind.name.lowercase().replace('_', ' ')} ($where)")
             }

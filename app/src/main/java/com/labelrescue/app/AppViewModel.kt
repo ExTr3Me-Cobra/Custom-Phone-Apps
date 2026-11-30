@@ -451,7 +451,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 models = models, text2 = if (textEngine == "PaddleOCR") null else paddle, log = log,
                             ).run(
                                 frames,
-                                RecoveryPipeline.Options(barcodeCrop = _barcodeCrop.value, numberCrop = _numberCrop.value, earlyStop = quick, learnFromIntact = learn, layout = layout),
+                                RecoveryPipeline.Options(barcodeCrop = _barcodeCrop.value, numberCrop = _numberCrop.value, earlyStop = quick, learnFromIntact = learn, layout = layout,
+                                    // User mode: done once the UPS number is solid, and an answer within about a minute.
+                                    // Developer mode keeps solving (training).
+                                    stopOnUps = !_devMode.value, timeBudgetMs = if (_devMode.value) Long.MAX_VALUE else 60_000L),
                                 progress = { _progress.value = it },
                                 cancelled = { !isActive },
                             )
