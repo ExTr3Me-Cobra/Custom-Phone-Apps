@@ -147,10 +147,14 @@ fun WorkoutCard(w: Workout) {
 fun WorkoutDetailScreen(id: String) {
     val w = Store.workouts.collectAsState().value.firstOrNull { it.id == id } ?: return closeScreen()
     var menu by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     var deleting by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Box {
-            TopBar("Workout", action = "•••") { menu = true }
+            TopBar("Workout", action = "•••", extra = {
+                Text("Share", color = Blue, fontSize = 17.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clickable { Nav.go(Route.ShareWorkout(w.id)) }.padding(horizontal = 8.dp, vertical = 6.dp))
+            }) { menu = true }
             Box(Modifier.align(Alignment.TopEnd).padding(top = 40.dp)) {
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Save as routine") }, {
@@ -161,6 +165,7 @@ fun WorkoutDetailScreen(id: String) {
                         Store.saveRoutine(r)
                         Nav.go(Route.RoutineView(r.id))
                     })
+                    DropdownMenuItem({ Text("Edit workout") }, { menu = false; Workouts.edit(context, w) })
                     DropdownMenuItem({ Text("Delete workout", color = Red) }, { menu = false; deleting = true })
                 }
             }
@@ -169,7 +174,7 @@ fun WorkoutDetailScreen(id: String) {
             Text(w.name, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Text(Units.date(w.start), color = Sub)
             Spacer(10)
-            FeelPanel(w)
+            FeelPanel(w, editable = false)
             Spacer(10)
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).padding(16.dp)) {
                 StatBox("Duration", Units.duration((w.end ?: w.start) - w.start), Modifier.weight(1f))

@@ -245,6 +245,18 @@ object Workouts {
         Store.saveRoutine(r.copy(items = r.items.map { if (it.exerciseId == exerciseId) it.copy(note = note) else it }))
     }
 
+    /**
+     * Opens a finished workout for editing in the workout screen. Its timer starts paused at the saved duration;
+     * Finish saves the changes over the original (same date), Discard leaves the original untouched.
+     */
+    fun edit(c: Context, done: Workout) {
+        if (Store.active.value != null) { android.widget.Toast.makeText(c, "Finish or discard the workout in progress first.", android.widget.Toast.LENGTH_LONG).show(); return }
+        val now = System.currentTimeMillis()
+        val dur = ((done.end ?: done.start) - done.start).coerceAtLeast(0)
+        Store.setActive(done.copy(id = Store.newId(), editOf = done.id, start = now - dur, end = null, paused = now, lastTouch = now, idleMs = 0))
+        Nav.go(Route.Active)
+    }
+
     /** Ends the workout: keeps finished sets, saves it, and returns its id (null if nothing was done). */
     fun finish(c: Context): String? {
         val now = System.currentTimeMillis()
@@ -259,6 +271,14 @@ object Workouts {
         )
         Store.setActive(null)
         if (kept.items.isEmpty()) return null
+        w.editOf?.let { id ->
+            // An edit: same id and start date as the original, with the (possibly changed) duration.
+            val orig = Store.workouts.value.firstOrNull { it.id == id }
+            val start = orig?.start ?: kept.start
+            Store.saveWorkout(kept.copy(id = id, start = start, end = start + activeMs(w, now), editOf = null))
+            AutoSave.soon(c)
+            return id
+        }
         Store.saveWorkout(kept)
         // Auto-save (Settings → Backup) after every finished workout.
         AutoSave.soon(c)
@@ -266,8 +286,8 @@ object Workouts {
     }
 
     fun discard(c: Context) {
-        // Kept in the Recycle Bin if any set was ticked.
-        Store.active.value?.takeIf { w -> w.items.any { i -> i.sets.any { it.done } } }?.let { RecycleBin.discarded(it) }
+        // Kept in the Recycle Bin if any set was ticked (not for an edit: the original is still saved).
+        Store.active.value?.takeIf { it.editOf == null }?.takeIf { w -> w.items.any { i -> i.sets.any { it.done } } }?.let { RecycleBin.discarded(it) }
         Rest.stop(c)
         WorkoutService.stop(c)
         timers.clear(); chimed.clear()
@@ -423,7 +443,7 @@ fun ActiveWorkoutScreen() {
                 // rest timer always fits).
                 if (ex != null) DevOneRmBadge(ex.id, item.sets.lastOrNull { it.failure }?.weight, Modifier.fillMaxWidth().padding(end = 16.dp))
                 if (ex != null) {
-                    val prev = remember(workouts, ex.id) { Stats.previous(ex.id, workouts) }
+                    val prev = remember(workouts, ex.id, w.editOf) { Stats.previous(ex.id, workouts, exclude = w.editOf) }
                     val cols = columnsFor(ex.type, true)
                     // 👑 on the ticked set that set a new best (moves to a later set that beats it). Ranked (★) exercises use
                     // the number they're ranked on; others: est. 1-rep max, most reps, longest time, furthest distance,
@@ -521,15 +541,17 @@ fun ActiveWorkoutScreen() {
             if (unfinished > 0) "End the workout? $unfinished set${if (unfinished == 1) "" else "s"} not ticked off won't be saved." else "End the workout and save it?",
             {
                 confirmEnd = false
+                val editing = w.editOf != null
                 val id = Workouts.finish(context)
                 Nav.home(0)
-                if (id != null) Nav.go(Route.Summary(id))
+                if (id != null) Nav.go(if (editing) Route.WorkoutDetail(id) else Route.Summary(id))
             },
             { confirmEnd = false }, "End Routine",
         )
     }
     if (confirmDiscard) ConfirmText(
-        "Throw away this workout? It won't be saved, but if you ticked any sets it waits in the Recycle Bin (Settings) for 30 days.",
+        if (w.editOf != null) "Stop editing? Your changes won't be saved; the workout stays as it was."
+        else "Throw away this workout? It won't be saved, but if you ticked any sets it waits in the Recycle Bin (Settings) for 30 days.",
         { confirmDiscard = false; Workouts.discard(context); Nav.home(1) }, { confirmDiscard = false }, "Discard",
     )
 }
@@ -943,7 +965,7 @@ fun DurationDialog(ms: Long, onSet: (Long) -> Unit, onDismiss: () -> Unit) {
 
 /** How you felt about a workout: 1–5 stars, tap to set (tap the same star again to clear). */
 @Composable
-fun FeelPanel(w: Workout) {
+fun FeelPanel(w: Workout, editable: Boolean = true) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text("How did you feel?", color = Sub, fontSize = 13.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -951,7 +973,7 @@ fun FeelPanel(w: Workout) {
                 Text(
                     "★", fontSize = 34.sp, color = if (n <= w.rating) Color(0xFFFFC107) else Color(0xFF48484A),
                     modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                        .clickable { Store.saveWorkout(w.copy(rating = if (w.rating == n) 0 else n)) }.padding(horizontal = 4.dp),
+                        .clickable(enabled = editable) { Store.saveWorkout(w.copy(rating = if (w.rating == n) 0 else n)) }.padding(horizontal = 4.dp),
                 )
             }
             HSpacer(8)

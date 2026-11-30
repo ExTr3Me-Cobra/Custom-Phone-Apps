@@ -128,6 +128,8 @@ data class Workout(
     val paused: Long = 0,
     /** How you felt about it, 1–5 stars (0 = not rated). */
     val rating: Int = 0,
+    /** Editing a finished workout: the id of the one being changed (null for a normal workout in progress). */
+    val editOf: String? = null,
 ) {
     val doneSets get() = items.sumOf { i -> i.sets.count { it.done } }
 }
@@ -235,7 +237,7 @@ object Json {
     fun doneSet(o: JSONObject) = DoneSet(o.optDoubleOrNull("w"), o.optIntOrNull("r"), o.optIntOrNull("t"), o.optDoubleOrNull("d"), o.optBoolean("f"), o.optBoolean("x"), o.optBoolean("wu"))
 
     fun workout(w: Workout) = JSONObject().put("id", w.id).putOpt2("routine", w.routineId).put("name", w.name)
-        .put("start", w.start).putOpt2("end", w.end).putOpt2("bw", w.bodyweight).apply { if (w.test) put("test", true); if (w.rating > 0) put("feel", w.rating); if (w.end == null) { put("lt", w.lastTouch); put("idle", w.idleMs); if (w.paused > 0) put("pz", w.paused) } }
+        .put("start", w.start).putOpt2("end", w.end).putOpt2("bw", w.bodyweight).apply { if (w.test) put("test", true); if (w.rating > 0) put("feel", w.rating); if (w.editOf != null) put("eo", w.editOf); if (w.end == null) { put("lt", w.lastTouch); put("idle", w.idleMs); if (w.paused > 0) put("pz", w.paused) } }
         .put("items", JSONArray(w.items.map { i ->
             JSONObject().put("ex", i.exerciseId).put("rest", i.restSec).put("note", i.note).put("sets", JSONArray(i.sets.map(::doneSet)))
         }))
@@ -247,7 +249,7 @@ object Json {
         },
         o.optDoubleOrNull("bw"),
         o.optBoolean("test"),
-        o.optLong("lt"), o.optLong("idle"), o.optLong("pz"), o.optInt("feel").coerceIn(0, 5),
+        o.optLong("lt"), o.optLong("idle"), o.optLong("pz"), o.optInt("feel").coerceIn(0, 5), o.optString("eo").ifEmpty { null },
     )
 
     /** A time: milliseconds, or (in imports) a local date-time like "2026-10-12T20:12" read in the phone's time zone. */
