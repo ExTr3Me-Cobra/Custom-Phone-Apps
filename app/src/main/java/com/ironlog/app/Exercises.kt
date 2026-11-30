@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
 
-val MUSCLES = Muscles.groups.keys.sorted()
+val MUSCLES get() = (Muscles.groups.keys + if (Store.profile.value.gripRank) setOf(Ranks.GRIP) else emptySet()).sorted()
 val EQUIPMENT = listOf("Barbell", "Dumbbell", "Cable", "Machine", "Kettlebell", "Bodyweight", "EZ Bar", "Bands", "Medicine Ball", "Exercise Ball", "Foam Roll", "Other")
 
 // ---------------- Exercise list / picker ----------------
@@ -89,7 +89,7 @@ fun PickerScreen(req: Route.Picker?) {
     val words = query.lowercase().split(" ").filter { it.isNotBlank() }
     val filtered = sorted.filter { e ->
         (equipment == null || e.equipment == equipment) &&
-            (muscle == null || muscle in e.primary) && // only exercises where it's a main muscle
+            (muscle == null || muscle in Ranks.shownGroups(e, profile)) && // only exercises where it's a main muscle (grip exercises under Grip)
             when (Standards.star(e.id, profile)) {
                 Standards.Star.EXACT -> showGold
                 Standards.Star.ESTIMATE -> showBlue
@@ -436,7 +436,7 @@ fun ExerciseDetailScreen(id: String) {
             Panel("name", "Name & equipment") {
                 Column(Modifier.fillMaxWidth()) {
                     NameText(starredName(e), fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 8.dp, 16.dp, 4.dp))
-                    Text("Primary: " + e.primary.joinToString { titleCase(it) }, modifier = Modifier.padding(horizontal = 16.dp))
+                    Text("Primary: " + Ranks.shownGroups(e).joinToString { titleCase(it) }, modifier = Modifier.padding(horizontal = 16.dp))
                     Text("${e.equipment} · ${e.type.label}", color = Sub, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
             },

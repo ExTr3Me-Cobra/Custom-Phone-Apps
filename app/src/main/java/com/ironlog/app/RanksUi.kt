@@ -194,7 +194,8 @@ fun HomeRankCard() {
             // Muscle groups with rankable exercises that you don't have a rank for yet (e.g. calves, forearms).
             val rankedGroups = Ranks.groupRanks(ranks, profile.picksNow).keys
             Muscles.groups.keys.filter { g -> g !in rankedGroups && g !in Ranks.NOT_ON_HOME }.forEach { g ->
-                val rankable = StandardsData.all.filter { (!it.aiFor(profile.male) || Standards.mode(profile) == Standards.Mode.AI) && !(profile.gripRank && it.flat) }.mapNotNull { Store.exercise(it.id) }.filter { g in it.primary && !it.hidden }
+                val rankable = StandardsData.all.filter { !it.aiFor(profile.male) || Standards.mode(profile) == Standards.Mode.AI }.mapNotNull { Store.exercise(it.id) }
+                    .filter { g in Ranks.groupsOf(it, profile) && !it.hidden }
                 if (rankable.isEmpty()) return@forEach
                 val forYou = rankable.filter { Standards.covers(it.id, profile) }
                 if (forYou.isEmpty()) return@forEach // nothing for this muscle is ranked in your mode: leave it off
@@ -220,7 +221,11 @@ fun HomeRankCard() {
                     Text("Grip", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Sub, modifier = Modifier.weight(1f))
                     Text("Not ranked yet", fontSize = 13.sp, color = Sub)
                 }
-                Text("Do a Grip Dynamometer Test to rank your grip and color your hands. (Turn the Grip rank off in Settings.)",
+                val gripEx = StandardsData.all.mapNotNull { Store.exercise(it.id) }
+                    .filter { Ranks.isGrip(it) && !it.hidden && !Standards.isFlat(it.id) && Standards.covers(it.id, profile) }
+                Text(stars((if (gripEx.isEmpty()) "Do a Grip Dynamometer Test"
+                    else "Log " + gripEx.take(3).joinToString(", ") { it.name } + ", another ★ grip exercise, or do a Grip Dynamometer Test") +
+                    " to rank your grip and color your hands. (Turn the Grip rank off in Settings.)"),
                     color = Sub, fontSize = 11.sp, modifier = Modifier.padding(start = 22.dp))
                 GripTestButton()
             }

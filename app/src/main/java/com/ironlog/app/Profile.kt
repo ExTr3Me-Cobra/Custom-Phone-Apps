@@ -271,8 +271,8 @@ fun SettingsScreen() {
             Row(Modifier.fillMaxWidth().clickable { set(p.copy(gripRank = !p.gripRank)) }, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Separate Grip rank")
-                    Text(if (p.gripRank) "Grip is ranked as its own standalone muscle group on the Home screen, requiring you to own a dynamometer, and perform a Grip Dynamometer Test."
-                        else "Off: no Grip rank – your forearms rank (including the dynamometer) colors your forearms and hands.",
+                    Text(if (p.gripRank) "Grip is its own muscle group on the Home screen and colors your hands: ranked from the Grip Dynamometer Test and finger-flexor exercises (hangs, carries, holds, pinches, grippers, finger curls), which count for Grip instead of Forearms."
+                        else "Off: no Grip rank – grip exercises and the dynamometer count for Forearms, which colors your forearms and hands.",
                         color = Sub, fontSize = 12.sp)
                 }
                 androidx.compose.material3.Switch(p.gripRank, { set(p.copy(gripRank = it)) })

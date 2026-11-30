@@ -78,7 +78,7 @@ fun RankHelpScreen() {
 
             HelpCard("6. Muscle groups and your overall rank") {
                 Point("Muscle group rank", "The average of two ranked exercises for that muscle – your top two, or the two you pick with ✎.")
-                Point("Grip", "With Separate Grip rank on, Grip is its own standalone muscle group, ranked only from the Grip Dynamometer Test (you need a dynamometer), and colors your hands. Off, it's part of Forearms.")
+                Point("Grip", "With Separate Grip rank on, Grip is its own muscle group that colors your hands: it's ranked from the Grip Dynamometer Test and from exercises whose main muscle is the finger flexors (hangs, carries, holds, pinches, grippers, finger curls), which then count for Grip instead of Forearms. Off, they're all part of Forearms.")
                 Point("Overall rank", "The average of all your ranked muscle groups. A group with no ranked exercise doesn't count yet.")
                 Point("Heatmap", "Each ranked group is colored with its rank, front and back. Grey means not ranked yet.")
             }

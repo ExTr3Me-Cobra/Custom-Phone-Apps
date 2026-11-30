@@ -442,9 +442,30 @@ object Ranks {
     const val HANDS = "forearms (finger flexors)"
     const val GRIP = "grip"
 
-    /** The muscle groups an exercise ranks: with the Grip rank on, the dynamometer ranks Grip (and only Grip). */
-    fun groupsOf(e: Exercise, p: Profile = Store.profile.value): List<String> =
-        if (p.gripRank && Standards.isFlat(e.id)) listOf(GRIP) else e.primary.filter { it !in NOT_ON_HOME }
+    /**
+     * A grip exercise: the dynamometer, or one whose main muscle is the finger flexors (hangs, carries, holds,
+     * pinches, grippers, finger curls).
+     */
+    fun isGrip(e: Exercise): Boolean {
+        if (Standards.isFlat(e.id)) return true
+        val f = e.muscles[HANDS] ?: return false
+        return f >= 0.75f && f >= (e.muscles.values.maxOrNull() ?: 0f)
+    }
+
+    /**
+     * The muscle groups an exercise ranks. With the Grip rank on, grip exercises rank Grip instead of Forearms
+     * (the dynamometer ranks only Grip; e.g. a towel pull-up ranks Lats and Grip).
+     */
+    fun groupsOf(e: Exercise, p: Profile = Store.profile.value): List<String> {
+        val main = e.primary.filter { it !in NOT_ON_HOME }
+        if (!p.gripRank || !isGrip(e)) return main
+        if (Standards.isFlat(e.id)) return listOf(GRIP)
+        return main.filter { it != "forearms" } + GRIP
+    }
+
+    /** Main muscle groups as shown to you (Grip in place of Forearms for grip exercises when the Grip rank is on). */
+    fun shownGroups(e: Exercise, p: Profile = Store.profile.value): List<String> =
+        if (p.gripRank && isGrip(e)) e.primary.filter { it != "forearms" } + GRIP else e.primary
 
     /** Muscle groups left off the Home ranks and body map (their exercises still have their own rank). */
     val NOT_ON_HOME = setOf("abductors", "adductors", "neck", "rotator cuff", "hip flexors", "serratus", "shins")
