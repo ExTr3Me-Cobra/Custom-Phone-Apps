@@ -72,7 +72,13 @@ object Workouts {
             name = r?.name ?: "Workout",
             start = System.currentTimeMillis(),
             items = r?.items?.map { i ->
-                WorkoutItem(i.exerciseId, i.sets.map { p -> DoneSet(p.weight, p.reps, p.seconds, p.distance, p.failure, false, p.warmup) }, i.restSec, i.note)
+                // Each set starts with what you did in that set last time (as shown under Previous); the routine's
+                // own numbers are only used where there's no previous set.
+                val prev = Stats.previous(i.exerciseId, Store.workouts.value)
+                WorkoutItem(i.exerciseId, i.sets.mapIndexed { n, p ->
+                    val q = prev.getOrNull(n) ?: prev.lastOrNull()
+                    DoneSet(q?.weight ?: p.weight, q?.reps ?: p.reps, q?.seconds ?: p.seconds, q?.distance ?: p.distance, p.failure, false, p.warmup)
+                }, i.restSec, i.note)
             } ?: exercises.map { WorkoutItem(it, List(3) { DoneSet() }, Store.profile.value.defaultRest) },
             bodyweight = Store.profile.value.bodyweight,
         )
