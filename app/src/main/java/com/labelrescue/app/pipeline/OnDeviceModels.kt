@@ -32,6 +32,8 @@ class LiteRtRunner(ctx: Context, asset: String, tryGpu: Boolean = true, cpuThrea
     private var gpuDelegate: GpuDelegate? = null
     private lateinit var interpreter: Interpreter
     var usesGpu: Boolean = false; private set
+    /** Why the GPU isn't used (null when it is, or wasn't asked for). */
+    var gpuProblem: String? = null; private set
     private lateinit var inShape: IntArray
     private var outCount = 0
     private lateinit var inBuf: ByteBuffer
@@ -44,12 +46,14 @@ class LiteRtRunner(ctx: Context, asset: String, tryGpu: Boolean = true, cpuThrea
             var it: Interpreter? = null
             try {
                 val compat = CompatibilityList()
+                if (tryGpu && !compat.isDelegateSupportedOnThisDevice) gpuProblem = "GPU not supported for LiteRT on this device"
                 if (tryGpu && compat.isDelegateSupportedOnThisDevice) {
                     delegate = GpuDelegate(compat.bestOptionsForThisDevice)
                     it = Interpreter(model, Interpreter.Options().addDelegate(delegate))
                 }
             } catch (e: Throwable) {
                 Log.w(TAG, "GPU delegate unavailable for $asset, using CPU: ${e.message}")
+                gpuProblem = "GPU failed: ${e.javaClass.simpleName}: ${e.message?.take(160)}"
                 delegate?.close(); delegate = null; it = null
             }
             gpuDelegate = delegate
@@ -98,7 +102,7 @@ class RunnerPool(ctx: Context, asset: String, cpuCopies: Int, cpuThreads: Int) :
     }
     private val idle = java.util.concurrent.LinkedBlockingQueue(copies)
     val usesGpu get() = copies.any { it.usesGpu }
-    val description get() = (if (usesGpu) "GPU + " else "") + "${copies.count { !it.usesGpu }} CPU"
+    val description get() = (if (usesGpu) "GPU + " else "") + "${copies.count { !it.usesGpu }} CPU" + (copies.first().gpuProblem?.let { " ($it)" } ?: "")
 
     override fun run(input: FloatArray, h: Int, w: Int): FloatArray {
         val r = idle.take()
@@ -108,9 +112,7 @@ class RunnerPool(ctx: Context, asset: String, cpuCopies: Int, cpuThreads: Int) :
     override fun close() { copies.forEach { runCatching { it.close() } } }
 
     companion object {
-        /** CPU copies of each PaddleOCR model next to the GPU one, and their threads: the rest of the cores. */
-        val cores = Runtime.getRuntime().availableProcessors()
-        val CPU_COPIES = ((cores - 4) / 2).coerceIn(1, 3)
+        /** Threads per CPU copy (how many copies: [ScanSpeed]). */
         const val CPU_THREADS = 2
     }
 }
@@ -134,7 +136,7 @@ object OnDeviceModels {
         if (!paddleTried) {
             paddleTried = true
             paddle = try {
-                val runner = RunnerPool(ctx, "models/ppocr/rec.tflite", RunnerPool.CPU_COPIES, RunnerPool.CPU_THREADS)
+                val runner = RunnerPool(ctx, "models/ppocr/rec.tflite", ScanSpeed.level.cpuCopies, RunnerPool.CPU_THREADS)
                 paddleOn = runner.description
                 val dict = ctx.assets.open("models/ppocr/dict.txt").bufferedReader().use { r -> r.readLines() }
                 val classes = dict.size + 2 // CTC blank + characters + space
@@ -165,7 +167,7 @@ object OnDeviceModels {
             pageTried = true
             page = try {
                 val rec = paddle(ctx) ?: throw IllegalStateException("recognizer not loaded")
-                com.labelrescue.core.ocr.PaddlePage(RunnerPool(ctx, "models/ppocr/det.tflite", RunnerPool.CPU_COPIES, RunnerPool.CPU_THREADS), rec)
+                com.labelrescue.core.ocr.PaddlePage(RunnerPool(ctx, "models/ppocr/det.tflite", ScanSpeed.level.cpuCopies, RunnerPool.CPU_THREADS), rec)
             } catch (e: Throwable) {
                 Log.w("LabelRescueModels", "PaddleOCR detector unavailable: ${e.message}")
                 null

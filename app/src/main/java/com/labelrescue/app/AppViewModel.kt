@@ -432,7 +432,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             val app = getApplication<Application>()
                             val models = OnDeviceModels.load(app)
                             // As many frames at once as the cores allow (PaddleOCR keeps several copies busy).
-                            RecoveryPipeline.MAX_WORKERS = Runtime.getRuntime().availableProcessors().coerceIn(4, 6)
+                            RecoveryPipeline.MAX_WORKERS = com.labelrescue.app.pipeline.ScanSpeed.level.frames
                             val paddle = OnDeviceModels.paddle(app)
                             val quick = settings().quickScan
                             // User mode learns nothing from a scan.
@@ -440,7 +440,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             val layout = runCatching { barcodeLayouts.load() }.getOrNull()?.takeIf { it.size > 0 }
                             log.line("learned barcode positions: ${layout?.size ?: 0}")
                             log.section("Label Rescue ${com.labelrescue.app.BuildConfig.VERSION_NAME} diagnostic log")
-                            log.line("device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), ${Runtime.getRuntime().availableProcessors()} cores, ${RecoveryPipeline.MAX_WORKERS} frames at once")
+                            log.line("device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), ${Runtime.getRuntime().availableProcessors()} cores, speed level ${com.labelrescue.app.pipeline.ScanSpeed.index + 1} of ${com.labelrescue.app.pipeline.ScanSpeed.LEVELS.size}: ${com.labelrescue.app.pipeline.ScanSpeed.level}")
                             log.line("models: ${OnDeviceModels.status}; PaddleOCR runs on ${OnDeviceModels.paddleOn ?: "(not loaded)"}; text reader: $textEngine")
                             RecoveryPipeline(
                                 listOf(mb, ZxingCppDecoder(), ZxingDecoder()), mt,
