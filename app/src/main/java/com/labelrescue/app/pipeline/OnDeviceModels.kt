@@ -70,7 +70,12 @@ class LiteRtRunner(ctx: Context, asset: String, tryGpu: Boolean = true, cpuThrea
     private fun <T> onWorker(f: () -> T): T = try { worker.submit<T> { f() }.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
 
     /** Inputs must match the model's fixed shape (the core wrappers tile/resize to it). */
-    override fun run(input: FloatArray, h: Int, w: Int): FloatArray = onWorker {
+    /** Which copy this is, for the crash log ("rec GPU", "det CPU 2"). */
+    var label: String = asset.substringAfterLast('/').substringBefore('.')
+
+    override fun run(input: FloatArray, h: Int, w: Int): FloatArray = com.labelrescue.app.data.NativeWatch.track("LiteRT $label [${h}x$w]") { runOnWorker(input, h, w) }
+
+    private fun runOnWorker(input: FloatArray, h: Int, w: Int): FloatArray = onWorker {
         require(h == inShape[1] && w == inShape[2]) { "model expects ${inShape[1]}x${inShape[2]}, got ${h}x$w" }
         inBuf.rewind(); inBuf.asFloatBuffer().put(input)
         outBuf.rewind()
@@ -99,6 +104,10 @@ class RunnerPool(ctx: Context, asset: String, cpuCopies: Int, cpuThreads: Int) :
     private val copies: List<LiteRtRunner> = buildList {
         add(LiteRtRunner(ctx, asset))
         repeat(cpuCopies) { runCatching { LiteRtRunner(ctx, asset, tryGpu = false, cpuThreads = cpuThreads) }.onSuccess { add(it) } }
+    }.also { list ->
+        val name = asset.substringAfterLast('/').substringBefore('.')
+        var cpu = 0
+        for (r in list) r.label = if (r.usesGpu) "$name GPU" else "$name CPU ${++cpu}"
     }
     private val idle = java.util.concurrent.LinkedBlockingQueue(copies)
     val usesGpu get() = copies.any { it.usesGpu }

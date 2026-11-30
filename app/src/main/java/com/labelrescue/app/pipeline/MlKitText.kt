@@ -27,7 +27,7 @@ class MlKitText : TextRecognizer, AutoCloseable {
         // OCR pipeline (SIGSEGV, three bug reports, on APKs 87 and 91; none with 2 or fewer);
         // the rest of the scan still runs on all cores.
         gate.acquireUninterruptibly()
-        val text = try { client.process(input).awaitFully(30_000) } finally { gate.release() } ?: return OcrPage(emptyList())
+        val text = try { com.labelrescue.app.data.NativeWatch.track("ML Kit text [${img.width}x${img.height}]") { client.process(input).awaitFully(30_000) } } finally { gate.release() } ?: return OcrPage(emptyList())
         return map(text)
     }
 

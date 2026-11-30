@@ -25,7 +25,7 @@ class MlKitBarcode : BarcodeDecoder, AutoCloseable {
 
     override fun decode(img: GrayImage): List<BarcodeRead> {
         val input = InputImage.fromByteArray(Images.toNv21(img), img.width, img.height, 0, InputImage.IMAGE_FORMAT_NV21)
-        val result = client.process(input).awaitFully(20_000) ?: return emptyList()
+        val result = com.labelrescue.app.data.NativeWatch.track("ML Kit barcode [${img.width}x${img.height}]") { client.process(input).awaitFully(20_000) } ?: return emptyList()
         return result.mapNotNull { b ->
             val text = b.rawValue ?: b.displayValue ?: return@mapNotNull null
             val kind = when (b.format) {

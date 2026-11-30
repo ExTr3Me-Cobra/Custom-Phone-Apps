@@ -67,7 +67,19 @@ object CrashLog {
     fun saveProgress() {
         val d = dir ?: return
         val log = current ?: return
-        runCatching { File(d, "scan_in_progress.txt").writeText("SCAN IN PROGRESS, saved $stamp\nRecent app events:\n${crumbsText()}\n\n" + log.text().takeLast(200_000)) }
+        runCatching { File(d, "scan_in_progress.txt").writeText("SCAN IN PROGRESS, saved $stamp\n${memory()}\n${NativeWatch.snapshot()}\nRecent app events:\n${crumbsText()}\n\n" + log.text().takeLast(200_000)) }
+    }
+
+    /** This process's own Android log (LiteRT and ML Kit write their warnings there). */
+    private fun logcat(): String = runCatching {
+        val p = ProcessBuilder("logcat", "-d", "-t", "300", "--pid=${android.os.Process.myPid()}").redirectErrorStream(true).start()
+        p.inputStream.bufferedReader().use { it.readText() }.also { p.waitFor() }.takeLast(60_000)
+    }.getOrElse { "(unavailable: ${it.message})" }
+
+    /** Java heap and native memory (LiteRT, ML Kit and image buffers live in native memory). */
+    fun memory(): String {
+        val rt = Runtime.getRuntime()
+        return "memory: Java ${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} of ${rt.maxMemory() / 1_048_576} MB, native ${android.os.Debug.getNativeHeapAllocatedSize() / 1_048_576} MB"
     }
 
     /** The scan finished normally: its in-progress log is no longer a crash clue. */
@@ -92,7 +104,8 @@ object CrashLog {
         File(d, "scan_in_progress.txt").takeIf { it.exists() }?.let {
             sb.append("=== A scan that never finished (the app stopped during it) ===\n").append(it.readText().takeLast(80_000)).append('\n')
         }
-        sb.append("=== Recent app events ===\n").append(crumbsText()).append("\n\n")
+        sb.append("=== Recent app events ===\n").append(crumbsText()).append("\n").append(memory()).append("\n\n")
+        sb.append("=== Android log of this app run (last 300 lines) ===\n").append(logcat()).append("\n\n")
         lastScanLog?.let { sb.append("=== Last finished scan's log (end) ===\n").append(it.takeLast(60_000)).append('\n') }
         return if (sb.length > limit) sb.substring(0, limit) + "\n[cut at $limit characters]" else sb.toString()
     }
@@ -117,8 +130,14 @@ object CrashLog {
                 ApplicationExitInfo.REASON_OTHER -> "other"
                 else -> "reason ${x.reason}"
             }
-            val trace = if (x.reason == ApplicationExitInfo.REASON_CRASH_NATIVE || x.reason == ApplicationExitInfo.REASON_ANR)
-                runCatching { x.traceInputStream?.bufferedReader()?.use { it.readText().take(30_000) } }.getOrNull()?.let { "\n  trace:\n$it" } ?: "" else ""
+            val trace = when (x.reason) {
+                // Native crash records are binary (protobuf): decoded into readable lines.
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> runCatching { x.traceInputStream?.use { it.readBytes() } }.getOrNull()?.let { b ->
+                    runCatching { com.labelrescue.core.diag.Tombstone.decode(b) }.getOrElse { "(couldn't decode the crash record: ${it.message})" }.take(40_000)
+                }?.let { "\n  crash record (process ${x.processName}):\n$it" } ?: ""
+                ApplicationExitInfo.REASON_ANR -> runCatching { x.traceInputStream?.bufferedReader()?.use { it.readText().take(30_000) } }.getOrNull()?.let { "\n  trace:\n$it" } ?: ""
+                else -> ""
+            }
             "${fmt.format(Date(x.timestamp))}: $reason · ${x.description ?: ""} · status ${x.status} · memory ${x.pss / 1024} MB$trace"
         } + "\n"
     }

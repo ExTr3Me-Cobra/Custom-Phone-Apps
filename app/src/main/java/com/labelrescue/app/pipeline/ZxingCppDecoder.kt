@@ -25,7 +25,7 @@ class ZxingCppDecoder : BarcodeDecoder {
     override fun decode(img: GrayImage): List<BarcodeRead> {
         val bmp = Images.toBitmap(img)
         return try {
-            reader.read(bmp, android.graphics.Rect(), 0).mapNotNull { r ->
+            com.labelrescue.app.data.NativeWatch.track("zxing-cpp [${img.width}x${img.height}]") { reader.read(bmp, android.graphics.Rect(), 0) }.mapNotNull { r ->
                 val text = r.text ?: return@mapNotNull null
                 val kind = when (r.format) {
                     BarcodeReader.Format.CODE_128 -> BarcodeKind.CODE_128

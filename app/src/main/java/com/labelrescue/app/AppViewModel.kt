@@ -396,6 +396,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val log = DiagnosticLog()
         currentLog = log
         com.labelrescue.app.data.CrashLog.current = log
+        com.labelrescue.app.data.NativeWatch.reset()
+        com.labelrescue.app.data.CrashLog.note(com.labelrescue.app.data.CrashLog.memory())
         com.labelrescue.app.data.CrashLog.note("scan started: ${frames.size} frames " + frames.joinToString(",") { "${it.width}x${it.height}" }.take(200))
         // Live view of the log on the progress screen: names and addresses hidden, recent lines
         // only, refreshed a few times a second (lines arrive from several threads).
