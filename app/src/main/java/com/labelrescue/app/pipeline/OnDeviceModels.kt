@@ -125,6 +125,27 @@ object OnDeviceModels {
         paddle
     }
 
+    @Volatile private var page: com.labelrescue.core.ocr.PaddlePage? = null
+    @Volatile private var pageTried = false
+
+    /**
+     * PaddleOCR whole-page reading (text detector + the recognizer above), or null if the detector
+     * isn't bundled or can't load. See [TextReader].
+     */
+    fun paddlePage(ctx: Context): com.labelrescue.core.ocr.PaddlePage? = synchronized(this) {
+        if (!pageTried) {
+            pageTried = true
+            page = try {
+                val rec = paddle(ctx) ?: throw IllegalStateException("recognizer not loaded")
+                com.labelrescue.core.ocr.PaddlePage(LiteRtRunner(ctx, "models/ppocr/det.tflite"), rec)
+            } catch (e: Throwable) {
+                Log.w("LabelRescueModels", "PaddleOCR detector unavailable: ${e.message}")
+                null
+            }
+        }
+        page
+    }
+
     fun load(ctx: Context): Models = cached ?: synchronized(this) {
         cached ?: build(ctx.applicationContext).also { cached = it }
     }
@@ -159,7 +180,7 @@ object OnDeviceModels {
             regions = runner(Models.REGIONS)?.let { RegionModel(it) },
         )
         status = (if (parts.isEmpty()) "no LiteRT model passed the benchmark" else parts.joinToString()) +
-            (if (runCatching { ctx.assets.open("models/ppocr/rec.tflite").close() }.isSuccess) "; PaddleOCR (2nd OCR, LiteRT${paddleOn?.let { " on $it" } ?: ""})" else "")
+            (if (runCatching { ctx.assets.open("models/ppocr/rec.tflite").close() }.isSuccess) "; PaddleOCR (${if (TextReader.USE_ML_KIT) "2nd OCR" else "text reader"}, LiteRT${paddleOn?.let { " on $it" } ?: ""})" else "")
         return models
     }
 }

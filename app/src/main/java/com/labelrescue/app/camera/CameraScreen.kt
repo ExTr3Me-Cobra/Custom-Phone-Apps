@@ -120,7 +120,7 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
     // Live text reading for the overlay, on its own thread so the alignment check stays fast.
     val textExecutor = remember { Executors.newSingleThreadExecutor() }
     val textBusy = remember { AtomicBoolean(false) }
-    val liveText = remember { com.labelrescue.app.pipeline.MlKitText() }
+    val liveText = remember { com.labelrescue.app.pipeline.TextReader.single(ctx) }
     var textLines by remember { mutableStateOf<List<LiveLine>>(emptyList()) }
     val guide = remember { CaptureGuide() }
     var status by remember { mutableStateOf<CaptureGuide.Status?>(null) }
@@ -199,7 +199,7 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
             try { future.get().unbindAll() } catch (_: Exception) {}
             executor.shutdown()
             // Close the reader on its own thread, after any read in progress, then stop the thread.
-            textExecutor.execute { runCatching { liveText.close() } }
+            textExecutor.execute { runCatching { (liveText as? AutoCloseable)?.close() } }
             textExecutor.shutdown()
         }
     }
@@ -344,7 +344,7 @@ data class LiveLine(val box: com.labelrescue.core.fusion.NormRect, val kind: Kin
 
     companion object {
         /** Reads text on a downscaled frame (a few times a second) and classifies each line. */
-        fun read(ocr: com.labelrescue.app.pipeline.MlKitText, frame: GrayImage): List<LiveLine> {
+        fun read(ocr: com.labelrescue.core.ocr.TextRecognizer, frame: GrayImage): List<LiveLine> {
             val small = frame.limited(1280)
             val w = small.width.toFloat(); val h = small.height.toFloat()
             return ocr.recognize(small).lines.mapNotNull { l ->

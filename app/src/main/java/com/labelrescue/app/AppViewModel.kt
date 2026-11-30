@@ -427,8 +427,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val out = try {
                 withContext(Dispatchers.Default) {
                     MlKitBarcode().use { mb ->
-                        // Text recognition in helper processes (see OcrProcessPool).
-                        com.labelrescue.app.pipeline.OcrProcessPool.get(getApplication()).let { mt ->
+                        // Text reading engine: see TextReader (PaddleOCR now, ML Kit kept).
+                        com.labelrescue.app.pipeline.TextReader.forScan(getApplication()).let { (mt, textEngine) ->
                             val app = getApplication<Application>()
                             val models = OnDeviceModels.load(app)
                             val paddle = OnDeviceModels.paddle(app)
@@ -439,7 +439,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             log.line("learned barcode positions: ${layout?.size ?: 0}")
                             log.section("Label Rescue ${com.labelrescue.app.BuildConfig.VERSION_NAME} diagnostic log")
                             log.line("device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), ${Runtime.getRuntime().availableProcessors()} cores")
-                            log.line("models: ${OnDeviceModels.status}; PaddleOCR runs on ${OnDeviceModels.paddleOn ?: "(not loaded)"}; text recognition helpers: ${mt.level}")
+                            log.line("models: ${OnDeviceModels.status}; PaddleOCR runs on ${OnDeviceModels.paddleOn ?: "(not loaded)"}; text reader: $textEngine")
                             RecoveryPipeline(
                                 listOf(mb, ZxingCppDecoder(), ZxingDecoder()), mt,
                                 models = models, text2 = paddle, log = log,
@@ -577,7 +577,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val r = withContext(Dispatchers.Default) {
                 runCatching {
                     val img = Images.fromUri(getApplication(), uri) ?: return@runCatching null
-                    MlKitText().use { com.labelrescue.core.ups.UpsSticker.read(it, img) }
+                    val t = com.labelrescue.app.pipeline.TextReader.single(getApplication())
+                    try { com.labelrescue.core.ups.UpsSticker.read(t, img) } finally { (t as? AutoCloseable)?.close() }
                 }.getOrNull()
             }
             _stickerBusy.value = false
