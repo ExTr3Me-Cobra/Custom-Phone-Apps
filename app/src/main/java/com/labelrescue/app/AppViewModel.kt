@@ -446,7 +446,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             log.line("models: ${OnDeviceModels.status}; PaddleOCR runs on ${OnDeviceModels.paddleOn ?: "(not loaded)"}; text reader: $textEngine")
                             RecoveryPipeline(
                                 listOf(mb, ZxingCppDecoder(), ZxingDecoder()), mt,
-                                models = models, text2 = paddle, log = log,
+                                // PaddleOCR as the main reader already reads every line: a second PaddleOCR pass
+                                // changed nothing on the 20 damaged test labels and doubled the line reading.
+                                models = models, text2 = if (textEngine == "PaddleOCR") null else paddle, log = log,
                             ).run(
                                 frames,
                                 RecoveryPipeline.Options(barcodeCrop = _barcodeCrop.value, numberCrop = _numberCrop.value, earlyStop = quick, learnFromIntact = learn, layout = layout),
