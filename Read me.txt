@@ -1,0 +1,28 @@
+AUDIO MIRROR
+Plays the same sound on two or more outputs at once (for example two pairs of Bluetooth
+headphones), lined up with each other.
+
+FIRST-TIME SETUP
+1. Install the free VB-CABLE driver from https://vb-audio.com/Cable/ (run the installer as
+   administrator, then restart if it asks).
+2. Put "Audio Mirror.exe" in a folder you will keep (for example Documents\Audio Mirror) and run it.
+3. In the "Audio Mirror device" box, pick "CABLE Input" and click "Use this output". Windows asks
+   for permission once: Audio Mirror renames it to "Audio Mirror" and sets itself to start when
+   you sign in.
+4. In the Windows volume menu (bottom right of the taskbar), choose "Audio Mirror" as the output.
+5. Click the big + tiles and choose your outputs.
+
+LINING THEM UP
+Play something with a clear beat. The output marked "Fastest" is the one that plays early; raise
+its "Sync delay" until both sound together (the - and + buttons move 1 ms at a time). The delay
+is saved for that exact pair, and separately for every group of three or more.
+
+GOOD TO KNOW
+* Closing the window keeps Audio Mirror running in the tray. Use Quit to stop it.
+* If a headset turns off (for example its battery dies), the others keep playing. When it comes
+  back, it reconnects by itself, already lined up.
+* The volume slider in the Windows volume menu changes all outputs together; each tile also has
+  its own volume.
+* If an output does not appear in the + list, check that it is connected in Windows' Bluetooth
+  settings. Bluetooth "Hands-Free" outputs are hidden (they are low quality); tick
+  "Show all outputs" in the + list to see them.

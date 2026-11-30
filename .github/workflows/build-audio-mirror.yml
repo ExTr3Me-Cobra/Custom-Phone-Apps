@@ -1,0 +1,75 @@
+name: Build Audio Mirror
+on: { push: { branches: [claude/audio-mirror-app] }, workflow_dispatch: {} }
+permissions: { contents: write }
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+
+      - name: Tests (sync, drift correction, resampling, saved offsets)
+        run: dotnet test tests/AudioMirror.Core.Tests -c Release --logger "console;verbosity=normal"
+
+      - name: Build the app
+        run: dotnet publish src/AudioMirror -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=0.1.${{ github.run_number }} -o out
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory AudioMirror | Out-Null
+          Copy-Item "out\Audio Mirror.exe" AudioMirror\
+          Copy-Item "Read me.txt" AudioMirror\
+          Compress-Archive -Path AudioMirror -DestinationPath AudioMirror.zip
+
+      - uses: actions/upload-artifact@v4
+        with: { name: AudioMirror, path: AudioMirror.zip }
+
+      - name: Publish on the Releases page
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: gh release create "audio-mirror-${{ github.run_number }}" AudioMirror.zip --target "${{ github.sha }}" --title "Audio Mirror (build ${{ github.run_number }})" --notes "Download AudioMirror.zip, unzip it anywhere you want to keep it, and run Audio Mirror.exe. See Read me.txt inside."
+
+  # Best effort: GitHub's Windows machines have no sound hardware. This installs a virtual audio
+  # driver there so the app's real Windows audio code (capture, output streams) gets exercised.
+  device-test:
+    needs: build
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: AudioMirror }
+      - name: Start Windows Audio and install a virtual audio device
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Expand-Archive AudioMirror.zip -DestinationPath .
+          Set-Service audiosrv -StartupType Automatic -ErrorAction SilentlyContinue
+          Start-Service AudioEndpointBuilder -ErrorAction SilentlyContinue
+          Start-Service audiosrv -ErrorAction SilentlyContinue
+          Get-Service audiosrv, AudioEndpointBuilder | Format-Table Name, Status
+          $zip = "drv.zip"
+          Invoke-WebRequest "https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/download/25.7.14/Virtual.Audio.Driver.Signed.-.25.7.14.zip" -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne "DD10560994DE65A7E587FB8B93C0D7E9838292D9C3566A0976C2786D727292BD") { throw "driver download changed" }
+          Expand-Archive $zip -DestinationPath drv
+          $dir = (Get-ChildItem drv -Recurse -Filter *.inf | Select-Object -First 1).DirectoryName
+          $sig = Get-AuthenticodeSignature (Join-Path $dir "virtualaudiodriver.cat")
+          $sig | Format-List Status, StatusMessage
+          $sig.SignerCertificate | Export-Certificate -FilePath signer.cer | Out-Null
+          Import-Certificate signer.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+          $devcon = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Tools" -Recurse -Filter devcon.exe -ErrorAction SilentlyContinue | Where-Object FullName -like "*x64*" | Select-Object -First 1
+          if (-not $devcon) { Write-Host "devcon not on this machine"; exit 0 }
+          & $devcon.FullName install (Join-Path $dir "VirtualAudioDriver.inf") "ROOT\VirtualAudioDriver"
+          Start-Sleep 5
+          Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Format-Table Status, FriendlyName, InstanceId -AutoSize
+      - name: Self-test
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "AudioMirror\Audio Mirror.exe" -ArgumentList '--selftest', "$PWD\selftest.txt" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); Write-Host "self-test timed out" }
+          Get-Content selftest.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: selftest-report, path: selftest.txt }
