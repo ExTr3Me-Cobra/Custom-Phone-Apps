@@ -52,9 +52,9 @@ object DigitGrid {
         repeat(3) {
             val xs = use.map { snapped[it]!!.centerX }; val ys = use.map { (snapped[it]!!.top + snapped[it]!!.bottom) / 2.0 }
             fx = if (free) {
-                // Rows (1, i, group) plus a soft row "gap - 0.5 pitch = 0" worth two anchors.
-                val rows = use.map { doubleArrayOf(1.0, it.toDouble(), groupOf[it].toDouble()) } + List(2) { doubleArrayOf(0.0, -GAP_PER_PITCH, 1.0) }
-                lsq(rows, xs + List(2) { 0.0 })
+                // Enough clear digits: this label's own pitch and gap (it varies, 0.4-0.8 of a
+                // pitch: a pull toward the usual gap made the faded test labels worse).
+                lsq(use.map { doubleArrayOf(1.0, it.toDouble(), groupOf[it].toDouble()) }, xs)
             } else {
                 // x = a + pitch * (i + gap per pitch * group).
                 lsq(use.map { doubleArrayOf(1.0, it + GAP_PER_PITCH * groupOf[it]) }, xs)?.let { doubleArrayOf(it[0], it[1], GAP_PER_PITCH * it[1]) }
