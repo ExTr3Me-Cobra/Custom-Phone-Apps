@@ -82,6 +82,8 @@ class RecoveryPipeline(
         val stopOnUps: Boolean = false,
         /** User mode: answer with the best so far after this long (once [MIN_FRAMES] are done). */
         val timeBudgetMs: Long = Long.MAX_VALUE,
+        /** Time limit for one frame's DataMatrix rescue (none in developer mode: training solves all it can). */
+        val rescueBudgetMs: Long = RESCUE_BUDGET_MS,
         /** Barcode positions learned from intact labels (null: the built-in layout rules only). */
         val layout: com.labelrescue.core.usps.LearnedLayout? = null,
     )
@@ -1000,7 +1002,7 @@ class RecoveryPipeline(
         val tileCrops = if (rank < (if (lite) 1 else TILE_FRAMES) || isLargest(frame)) tiles(frame) else emptyList()
         // One time limit for the frame's whole DataMatrix rescue, shared by its crops (a label
         // without a DataMatrix, e.g. with a UPS MaxiCode, kept a full-resolution photo busy for minutes).
-        val rescueEnd = System.currentTimeMillis() + RESCUE_BUDGET_MS
+        val rescueEnd = System.currentTimeMillis() + minOf(opt.rescueBudgetMs, Long.MAX_VALUE / 4)
         var rescueMs = 0L
         for (crop in tileCrops) {
             check()
