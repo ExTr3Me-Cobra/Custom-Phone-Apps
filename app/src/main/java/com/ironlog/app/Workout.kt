@@ -41,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -325,7 +327,7 @@ fun ActiveWorkoutScreen() {
     var dragY by remember { mutableStateOf(0f) }   // finger, in the list's coordinates
     var listTop by remember { mutableStateOf(0f) } // where the short list starts (scrolls while you drag near an edge)
     var boxH by remember { mutableStateOf(1f) }    // height of the list area
-    val navInset = androidx.compose.foundation.layout.WindowInsets.navigationBars.getBottom(density).toFloat()
+    val navInset = WindowInsets.navigationBars.getBottom(density).toFloat()
     var released by remember { mutableStateOf(0L) }
     fun dragTo(): Int = ((dragY - listTop) / rowH).toInt().coerceIn(0, (Store.active.value?.items?.lastIndex ?: 0).coerceAtLeast(0))
     fun dragModifier(i: Int) = Modifier.pointerInput(i, w.items.size) {
