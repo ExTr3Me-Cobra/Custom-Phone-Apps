@@ -127,7 +127,9 @@ public sealed class MirrorEngine : IDisposable
 
     private void Post(Action a)
     {
-        if (!_disposed) _queue.Add(a);
+        if (_disposed) return;
+        try { _queue.Add(a); }
+        catch (InvalidOperationException) { } // shutting down
     }
 
     // ----- Engine thread -----

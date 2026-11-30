@@ -39,6 +39,8 @@ jobs:
     continue-on-error: true
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: tools }
       - uses: actions/download-artifact@v4
         with: { name: AudioMirror }
       - name: Start Windows Audio and install a virtual audio device
@@ -59,10 +61,8 @@ jobs:
           $sig | Format-List Status, StatusMessage
           $sig.SignerCertificate | Export-Certificate -FilePath signer.cer | Out-Null
           Import-Certificate signer.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
-          $devcon = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Tools" -Recurse -Filter devcon.exe -ErrorAction SilentlyContinue | Where-Object FullName -like "*x64*" | Select-Object -First 1
-          if (-not $devcon) { Write-Host "devcon not on this machine"; exit 0 }
-          & $devcon.FullName install (Join-Path $dir "VirtualAudioDriver.inf") "ROOT\VirtualAudioDriver"
-          Start-Sleep 5
+          & .\tools\AddRootDevice.ps1 (Join-Path $dir "VirtualAudioDriver.inf") "ROOT\VirtualAudioDriver"
+          Start-Sleep 8
           Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Format-Table Status, FriendlyName, InstanceId -AutoSize
       - name: Self-test
         shell: pwsh
