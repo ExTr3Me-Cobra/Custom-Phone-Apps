@@ -449,9 +449,10 @@ class RecoveryPipeline(
         // the right digit is an anchor).
         if (DIGIT_GRID) same.sortedByDescending { o -> o.weight * o.boxes.indices.count { o.boxes[it] != null && o.slots[it]?.best == tracking[it] } }.firstOrNull()?.let { o ->
             DigitGrid.fit(frame, tracking.length, o.boxes) { i -> o.slots.getOrNull(i)?.best == tracking[i] }?.let { g ->
+                // Only digits OCR read as the barcode's digit become examples (a misread one may be
+                // damaged print): their boxes move onto the grid.
                 val inside = IntRect(0, 0, frame.width, frame.height)
-                locations.clear()
-                for ((i, b) in g.withIndex()) if (!b.intersect(inside).isEmpty) locations[i] = Location(fi, b.intersect(inside), Source.OCR)
+                for (i in locations.keys.toList()) { val b = g[i].intersect(inside); if (!b.isEmpty) locations[i] = Location(fi, b, Source.OCR) }
             }
         }
         val reads = same.map { "${it.source}/${it.variant}=" + it.slots.joinToString("") { s -> s?.best?.toString() ?: "?" } }
