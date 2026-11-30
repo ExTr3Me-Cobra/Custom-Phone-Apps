@@ -8,8 +8,8 @@ import com.labelrescue.core.ocr.TextRecognizer
  *
  * PaddleOCR for now (the user is trying it on real labels). ML Kit is kept, complete, and comes
  * back by setting [USE_ML_KIT] to true: the scan then reads text in the ML Kit helper processes
- * ([OcrProcessPool]) with PaddleOCR as the second reader, as in app 0.1.95 (git tag
- * label-rescue-mlkit-ocr). ML Kit is also the fallback if PaddleOCR can't load.
+ * ([OcrProcessPool]) with PaddleOCR as the second reader, as in APK 95 (commit 543c825,
+ * the last one built that way). ML Kit is also the fallback if PaddleOCR can't load.
  */
 object TextReader {
     const val USE_ML_KIT = false
