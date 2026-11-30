@@ -172,6 +172,10 @@ class RecoveryPipeline(
         var measurements: Int = 0,
         /** Where the UPS and the USPS barcode sit on this frame, from the printed text. */
         var zones: com.labelrescue.core.usps.LabelZones = com.labelrescue.core.usps.LabelZones.NONE,
+        /** Kept from the text stage for the barcode stage: page OCR lines, number-line boxes, detector regions. */
+        var grayLines: List<Pair<com.labelrescue.core.ocr.OcrLine, IntRect?>> = emptyList(),
+        var lineBoxes: MutableList<IntRect> = ArrayList(),
+        var detected: List<DetectedRegion> = emptyList(),
     )
 
     private class FoundException(val found: Found, val labelText: String, val frame: Int) : RuntimeException()
@@ -268,76 +272,89 @@ class RecoveryPipeline(
             quickRead(work, order.take(2), opt, stats, t0, notes)?.let { return withUps(it) }
         }
 
-        val finished = AtomicInteger(0)
         val stop = AtomicBoolean(false)
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, MAX_WORKERS)
         val pool = Executors.newFixedThreadPool(threads)
         val results = ArrayList<FrameWork>()
         val checkpoints = ArrayList<Checkpoint>()
         var stoppedEarly = false
-        // Adaptive: after the first frame, estimate the whole scan's time. On a slow phone, the
-        // remaining frames use the lighter mode and fewer of them are read.
         val lite = AtomicBoolean(opt.forceLite)
-        val frameLimit = AtomicInteger(total)
-        val started = AtomicInteger(0)
-        val phase2Start = System.currentTimeMillis()
+        fun <T> await(fu: java.util.concurrent.Future<T>): T? = try { fu.get() } catch (e: ExecutionException) {
+            when (val c = e.cause) {
+                is FoundException -> throw c
+                is CancelledException -> throw c
+                else -> throw (c ?: e)
+            }
+        }
         try {
-            val futures = order.mapIndexed { rank, fi ->
+            // Stage 1, the printed number: text reading on every frame (no barcode work), in parallel.
+            val textDone = AtomicInteger(0)
+            progress(Progress("Reading the printed number", 0, total))
+            val textFutures = order.mapIndexed { rank, fi ->
                 pool.submit<FrameWork> {
-                    if (rank >= frameLimit.get()) return@submit FrameWork(fi, skipped = true)
-                    started.incrementAndGet()
-                    val r = processFrame(fi, work[fi], opt, collectPrivacy = fi == order[0], rank = rank, lite = lite.get()) { stop.get() || cancelled() }
-                    // Out of how many: the planned count, or more when frames already being read when
-                    // the plan was cut (slow phone: lighter mode) still finish ("Read 8 of 4" before).
-                    val done = finished.incrementAndGet()
-                    val of = maxOf(frameLimit.get(), started.get(), done)
-                    progress(Progress("Read $done of $of frames", done, of))
+                    val r = processFrame(fi, work[fi], opt, collectPrivacy = fi == order[0], rank = rank, lite = lite.get(), barcodes = false) { stop.get() || cancelled() }
+                    progress(Progress("Read the number on ${textDone.incrementAndGet()} of $total frames", textDone.get(), total))
                     r
                 }
             }
-            progress(Progress("Reading $total frames", 0, total))
-            for (fu in futures) {
-                try {
-                    val got = fu.get()
-                    if (got.skipped) continue
-                    results += got
-                    if (results.size == 1 && total > 1) {
-                        val first = System.currentTimeMillis() - phase2Start
-                        val projected = first * ((total + threads - 1) / threads)
-                        if (projected > SLOW_BUDGET_MS) {
-                            lite.set(true)
-                            // The lighter mode takes about half as long per frame.
-                            val affordable = (SLOW_BUDGET_MS / (first * 0.5) * threads).toInt()
-                            frameLimit.set(affordable.coerceIn(minOf(total, MIN_FRAMES), total))
-                            log?.line("adaptive: first frame took ${first} ms (whole scan ~${projected / 1000} s): lighter mode, ${frameLimit.get()} of $total frames")
-                        } else log?.line("adaptive: first frame took ${first} ms (whole scan ~${projected / 1000} s): full mode")
-                    }
-                } catch (e: ExecutionException) {
-                    when (val c = e.cause) {
-                        is FoundException -> { stop.set(true); return done(c.found, c.labelText, c.frame) }
-                        is CancelledException -> { stop.set(true); throw c }
-                        else -> throw (c ?: e)
-                    }
+            val byFrame = HashMap<Int, FrameWork>()
+            for (fu in textFutures) await(fu)?.let { results += it; byFrame[it.frame] = it }
+            val afterText = checkpoint(results.size, results, work)
+            checkpoints += afterText
+            log?.line("stage 1 (printed number, ${results.size} frames, ${(System.currentTimeMillis() - t0) / 1000} s): ${afterText.top} ${(afterText.confidence * 100).toInt()}%")
+
+            // Stage 2, the barcodes, sharpest frames first (the full-resolution photo early: its 2D
+            // code is the only one big enough to read). The first is an audit run always: barcode
+            // measurement checks every digit at once, so a confidently wrong text read is caught.
+            // Then frame by frame while the answer isn't settled.
+            val largest = order.filter { isLargest(work[it]) }
+            val bOrder = (order.take(1) + largest + order.drop(1)).distinct()
+                .filterIndexed { k, fi -> k < opt.barcodeFrames || fi in largest }
+            var bDone = 0
+            val bStart = System.currentTimeMillis()
+            var limit = bOrder.size
+            var k = 0
+            while (k < minOf(limit, bOrder.size)) {
+                check()
+                // In parallel batches; the first batch is the audit frame alone.
+                val batch = if (k == 0) bOrder.take(1) else bOrder.subList(k, minOf(limit, k + threads))
+                val fs = batch.map { fi ->
+                    val w = byFrame[fi] ?: FrameWork(fi)
+                    val rank = order.indexOf(fi)
+                    pool.submit<Unit> { barcodeStage(w, work[fi], opt, rank, lite.get()) { stop.get() || cancelled() } }
                 }
-                val n = results.size
-                if (n < total && n >= MIN_FRAMES && n % 2 == 0) {
-                    val cp = checkpoint(n, results, work)
-                    checkpoints += cp
-                    val prev = checkpoints.getOrNull(checkpoints.size - 2)
-                    if (System.currentTimeMillis() - t0 > opt.timeBudgetMs) {
-                        stoppedEarly = true
-                        stop.set(true)
-                        log?.line("time limit: answering after $n of $total frames (${(System.currentTimeMillis() - t0) / 1000} s)")
-                        break
-                    }
-                    if (opt.earlyStop && prev != null && cp.top != null && cp.top == prev.top && cp.confidence >= STOP_CONFIDENCE) {
-                        stoppedEarly = true
-                        stop.set(true)
-                        log?.line("early stop after $n of $total frames: ${cp.top} ${(cp.confidence * 100).toInt()}% (same at ${prev.frames} frames)")
-                        break
-                    }
+                for (fu in fs) await(fu)
+                k += batch.size; bDone += batch.size
+                progress(Progress("Barcodes: read $bDone of ${minOf(limit, bOrder.size)} frames", bDone, minOf(limit, bOrder.size)))
+                if (k == 1 && bOrder.size > 1) {
+                    // Adaptive, from the audit frame's time: a slow phone gets the lighter mode and fewer frames.
+                    val first = System.currentTimeMillis() - bStart
+                    val projected = first * ((bOrder.size - 1 + threads - 1) / threads)
+                    if (projected > SLOW_BUDGET_MS) {
+                        lite.set(true)
+                        limit = (1 + (SLOW_BUDGET_MS / (first * 0.5) * threads).toInt()).coerceIn(minOf(bOrder.size, 2), bOrder.size)
+                        log?.line("adaptive: audit frame's barcodes took $first ms (rest ~${projected / 1000} s): lighter mode, $limit of ${bOrder.size} frames")
+                    } else log?.line("adaptive: audit frame's barcodes took $first ms (rest ~${projected / 1000} s): full mode")
+                }
+                val cp = checkpoint(results.size, results, work)
+                checkpoints += cp
+                val prev = checkpoints.getOrNull(checkpoints.size - 2)
+                log?.line("stage 2 after $bDone barcode frames: ${cp.top} ${(cp.confidence * 100).toInt()}%")
+                if (System.currentTimeMillis() - t0 > opt.timeBudgetMs) {
+                    stoppedEarly = true
+                    log?.line("time limit: answering after $bDone barcode frames (${(System.currentTimeMillis() - t0) / 1000} s)")
+                    break
+                }
+                // Settled: the same number before and after the latest barcode frames, very sure.
+                if (opt.earlyStop && prev != null && cp.top != null && cp.top == prev.top && cp.confidence >= STOP_CONFIDENCE) {
+                    stoppedEarly = k < bOrder.size
+                    log?.line("settled after $bDone barcode frames: ${cp.top} ${(cp.confidence * 100).toInt()}% (same before)")
+                    break
                 }
             }
+        } catch (e: FoundException) {
+            stop.set(true); pool.shutdownNow()
+            return done(e.found, e.labelText, e.frame)
         } finally {
             stop.set(true)
             pool.shutdownNow()
@@ -825,6 +842,8 @@ class RecoveryPipeline(
         fi: Int, frame: GrayImage, opt: Options, collectPrivacy: Boolean, rank: Int = 0, lite: Boolean = false,
         /** The quick read: the printed number only (no barcodes, no second OCR, a few image variants). */
         ocrOnly: Boolean = false,
+        /** False: the text stage (every text layer, no barcode work; see [barcodeStage]). */
+        barcodes: Boolean = true,
         stopped: () -> Boolean,
     ): FrameWork {
         val w = FrameWork(fi)
@@ -874,12 +893,14 @@ class RecoveryPipeline(
             if (extra.isNotEmpty()) w.labelText += extra.toString()
         }
 
-        if (ocrOnly) {
+        if (ocrOnly || !barcodes) {
             val z = com.labelrescue.core.usps.LabelZones.find(grayLines, lineBoxes, frame.width, frame.height, opt.layout)
             lineBoxes.removeAll { z.centerInUps(it) }
+            w.zones = z
         }
-        if (!ocrOnly && (rank < opt.barcodeFrames || isLargest(frame))) barcodeWork(fi, frame, opt, w, grayLines, lineBoxes, detected, rank, lite, ::check, ::full)
-        else if (!ocrOnly) log?.line("f$fi barcode work skipped (not among the ${opt.barcodeFrames} sharpest frames)")
+        w.grayLines = grayLines; w.lineBoxes = lineBoxes; w.detected = detected
+        if (!ocrOnly && barcodes && (rank < opt.barcodeFrames || isLargest(frame))) barcodeWork(fi, frame, opt, w, grayLines, lineBoxes, detected, rank, lite, ::check, ::full)
+        else if (!ocrOnly && barcodes) log?.line("f$fi barcode work skipped (not among the ${opt.barcodeFrames} sharpest frames)")
 
         // OCR again, zoomed onto the number line, with every variant (and the second engine).
         if (text != null || text2 != null) {
@@ -917,6 +938,16 @@ class RecoveryPipeline(
         }
 
         return w
+    }
+
+    /** The barcode stage for a frame the text stage read ([w], filled further). */
+    private fun barcodeStage(w: FrameWork, frame: GrayImage, opt: Options, rank: Int, lite: Boolean, stopped: () -> Boolean) {
+        fun check() { if (stopped()) throw CancelledException() }
+        fun full(img: GrayImage, where: String) {
+            w.barcodeDecodes += decoders.size
+            fullDecode(img, where)?.let { throw FoundException(it, w.labelText, w.frame) }
+        }
+        barcodeWork(w.frame, frame, opt, w, w.grayLines, w.lineBoxes, w.detected, rank, lite, ::check, ::full)
     }
 
     /** The barcode layers of [processFrame]: located areas, partial measurements, 2D codes. */
