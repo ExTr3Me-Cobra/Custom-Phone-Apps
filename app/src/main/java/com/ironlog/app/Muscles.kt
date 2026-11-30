@@ -141,6 +141,8 @@ object Muscles {
         "Trebs 2010" to "Trebs AA, Brandenburg JP, Pitney WA. An electromyography analysis of 3 muscles surrounding the shoulder joint during the performance of a chest press exercise at several angles. J Strength Cond Res. 2010;24(7):1925-1930.",
         "Turpin 2011" to "Turpin NA, Guevel A, Durand S, Hug F. Effect of power output on muscle coordination during rowing. Eur J Appl Physiol. 2011;111(12):3017-3029.",
         "Vigotsky 2015" to "Vigotsky AD, Harper EN, Ryan DR, Contreras B. Effects of load on good morning kinematics and EMG activity. PeerJ. 2015;3:e708.",
+        "Youdas 2016" to "Youdas JW, Keith JM, Nonn DE, Squires AC, Hollman JH. Activation of spinal stabilizers and shoulder complex muscles during an inverted row using a portable pull-up device and body weight resistance. J Strength Cond Res. 2016;30(7):1933-1941.",
+        "Coratella 2023" to "Coratella G, Tornatore G, Longo S, Toninelli N, Padovan R, Esposito F, Ce E. Biceps brachii and brachioradialis excitation in biceps curl exercise: different handgrips, different synergy. Sports (Basel). 2023;11(3):64.",
         "Youdas 2010" to "Youdas JW, Amundson CL, Cicero KS, et al. Surface electromyographic activation patterns and elbow joint motion during a pull-up, chin-up, or perfect-pullup rotational exercise. J Strength Cond Res. 2010;24(12):3404-3414.",
         "Estimate" to "Estimated from biomechanics and EMG studies of similar exercises; no study measured this exercise directly.",
     )
