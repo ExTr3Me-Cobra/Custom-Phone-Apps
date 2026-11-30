@@ -15,4 +15,14 @@ class DigitGridTest {
         assertNotNull(g)
         for (i in 0 until n) assertEquals("position $i", cx(i).toDouble(), g!![i].centerX, 2.0)
     }
+
+    @Test fun twoClearDigitsAreEnoughWithTheLearnedShape() {
+        val n = 22
+        fun cx(i: Int) = 50 + 20 * i + 10 * (i / 4)
+        // Height 28: pitch/height 0.71, gap half the pitch, as measured on real labels.
+        val boxes = (0 until n).map { i -> if (i == 2 || i == 13) IntRect(cx(i) - 8, 100, cx(i) + 8, 128) else null }
+        val g = DigitGrid.fit(null, n, boxes) { true }
+        assertNotNull(g)
+        for (i in 0 until n) assertEquals("position $i", cx(i).toDouble(), g!![i].centerX, 2.0)
+    }
 }

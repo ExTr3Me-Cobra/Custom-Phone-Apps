@@ -20,6 +20,22 @@ object DigitGrid {
      * read clearly enough to trust their box. With [frame], anchor boxes are first snapped to
      * their glyph's ink.
      */
+    /**
+     * The grid's usual shape, measured on labels with known numbers (17 labels, phone photos and
+     * the redacted batch): the gap between groups is about half a digit pitch, and a digit's
+     * pitch about 0.72 of its height (0.68-0.80 on most labels).
+     */
+    const val GAP_PER_PITCH = 0.5
+    const val PITCH_PER_HEIGHT = 0.72
+
+    /**
+     * Boxes for all [n] positions, or null when there aren't enough clear digits. With 5 or more
+     * across two groups the pitch and group gap are fitted (the gap pulled gently toward
+     * [GAP_PER_PITCH]); with 2 to 4 the gap is taken as [GAP_PER_PITCH] and the pitch must agree
+     * with the digits' height. [boxes]: each position's OCR box (frame pixels); [anchor]:
+     * positions read clearly enough to trust their box. With [frame], anchor boxes are first
+     * snapped to their glyph's ink.
+     */
     fun fit(frame: GrayImage?, n: Int, boxes: List<IntRect?>, anchor: (Int) -> Boolean): List<IntRect>? {
         if (n < 8 || boxes.size < n) return null
         val groupOf = IntArray(n).also { g -> var i = 0; for ((gi, len) in TrackingFormat.groups(n).withIndex()) repeat(len) { if (i < n) g[i++] = gi } }
@@ -28,24 +44,36 @@ object DigitGrid {
             (frame?.let { com.labelrescue.core.ml.CharCrop.glyphAt(it, b) } ?: b)
         }
         var use = (0 until n).filter { snapped[it] != null }
-        if (use.size < 5 || use.map { groupOf[it] }.distinct().size < 2) return null
+        if (use.size < 2) return null
+        fun heightOf(idx: List<Int>) = idx.map { snapped[it]!!.height }.sorted().let { it[it.size / 2].toDouble() }
+        val free = use.size >= 5 && use.map { groupOf[it] }.distinct().size >= 2
         var fx: DoubleArray? = null; var fy: DoubleArray? = null
         // Fit, drop the anchors far off the line (a box on the neighbour), fit again.
         repeat(3) {
             val xs = use.map { snapped[it]!!.centerX }; val ys = use.map { (snapped[it]!!.top + snapped[it]!!.bottom) / 2.0 }
-            fx = lsq(use.map { doubleArrayOf(1.0, it.toDouble(), groupOf[it].toDouble()) }, xs) ?: return null
-            fy = lsq(use.map { doubleArrayOf(1.0, it.toDouble()) }, ys) ?: return null
+            fx = if (free) {
+                // Rows (1, i, group) plus a soft row "gap - 0.5 pitch = 0" worth two anchors.
+                val rows = use.map { doubleArrayOf(1.0, it.toDouble(), groupOf[it].toDouble()) } + List(2) { doubleArrayOf(0.0, -GAP_PER_PITCH, 1.0) }
+                lsq(rows, xs + List(2) { 0.0 })
+            } else {
+                // x = a + pitch * (i + gap per pitch * group).
+                lsq(use.map { doubleArrayOf(1.0, it + GAP_PER_PITCH * groupOf[it]) }, xs)?.let { doubleArrayOf(it[0], it[1], GAP_PER_PITCH * it[1]) }
+            } ?: return null
+            fy = if (use.size >= 3) lsq(use.map { doubleArrayOf(1.0, it.toDouble()) }, ys) else doubleArrayOf(ys.average(), 0.0)
+            if (fy == null) return null
             val pitch = fx!![1]
             val keep = use.filter { i -> abs(fx!![0] + pitch * i + fx!![2] * groupOf[i] - snapped[i]!!.centerX) < 0.3 * abs(pitch) }
-            if (keep.size == use.size || keep.size < 5 || keep.map { groupOf[it] }.distinct().size < 2) return@repeat
+            if (keep.size == use.size || keep.size < (if (free) 5 else 2)) return@repeat
             use = keep
         }
         val a = fx ?: return null; val b = fy ?: return null
-        val heights = use.map { snapped[it]!!.height }.sorted()
-        val h = heights[heights.size / 2].toDouble()
+        val h = heightOf(use)
         val pitch = a[1]
-        // A plausible print: digits narrower than tall and not crowded, a group gap that isn't negative.
-        if (pitch < 0.3 * h || pitch > 1.5 * h || a[2] < -0.2 * pitch || a[2] > 2.5 * pitch) return null
+        // A plausible print: the pitch about what the digits' height says, the group gap sane.
+        val ratio = pitch / h
+        if (free && (ratio < 0.3 || ratio > 1.5)) return null
+        if (!free && (ratio < 0.45 || ratio > 1.1)) return null
+        if (a[2] < -0.2 * pitch || a[2] > 2.5 * pitch) return null
         val cw = 0.95 * pitch; val ch = 1.08 * h
         return (0 until n).map { i ->
             val cx = a[0] + pitch * i + a[2] * groupOf[i]; val cy = b[0] + b[1] * i
