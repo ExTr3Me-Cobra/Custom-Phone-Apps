@@ -112,7 +112,6 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
         val spans = elements.map { e -> (e.box?.left ?: 0) to (e.box?.right ?: 0) }
         // The line's text rows, from all its words (a faded word alone has too little ink).
         val lineRows = textRows(img, max(0, spans.minOf { it.first }), min(w - 1, spans.maxOf { it.second }), thr) ?: return
-        val refined = arrayOfNulls<Double>(elements.size)
         for ((ei, e) in elements.withIndex()) {
             val n = e.symbols.size
             val (l0, r0) = spans[ei]
@@ -144,30 +143,18 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
                     val bw = (bl[1] + 1 - bl[0]).toDouble() / counts[k]
                     for (i in 0 until counts[k]) boxes += IntRect(left + (bl[0] + i * bw).roundToInt(), top, left + (bl[0] + (i + 1) * bw).roundToInt(), bottom + 1)
                 }
-            } else {
+            } else if (span.toDouble() / n in 0.75 * pitch..1.3 * pitch) {
+                // One clean block about as wide as the characters CTC read in it.
                 val cw = span.toDouble() / n
                 for (i in 0 until n) boxes += IntRect((left + i * cw).roundToInt(), top, (left + (i + 1) * cw).roundToInt(), bottom + 1)
+            } else continue
+            // A character takes its ink box only where that agrees with where the recognizer read
+            // it (faded or broken print gives misleading ink edges: there the CTC box stays).
+            val syms = e.symbols.mapIndexed { i, sy ->
+                val old = sy.box; val nb = boxes[i]
+                if (old != null && kotlin.math.abs(old.centerX - nb.centerX) > 0.4 * pitch) sy else OcrSymbol(sy.text, sy.confidence, nb, sy.alternatives)
             }
-            val syms = e.symbols.mapIndexed { i, sy -> OcrSymbol(sy.text, sy.confidence, boxes[i], sy.alternatives) }
-            elements[ei] = OcrElement(e.text, e.confidence, IntRect(left, top, right + 1, bottom + 1), syms)
-            refined[ei] = span.toDouble() / n
-        }
-        // Faded words (too little ink for their edges): the clear words' character pitch, centred
-        // where the recognizer read them.
-        val good = refined.filterNotNull().sorted()
-        if (good.isEmpty()) return
-        val linePitch = good[good.size / 2]
-        for ((ei, e) in elements.withIndex()) {
-            val n = e.symbols.size
-            val (l0, r0) = spans[ei]
-            if (n == 0) continue
-            val inkPitch = refined[ei]
-            if (inkPitch != null && inkPitch > 0.7 * linePitch) continue
-            val cx = (l0 + r0) / 2.0
-            val x0 = cx - n * linePitch / 2
-            val (top, bottom) = lineRows
-            val syms = e.symbols.mapIndexed { i, sy -> OcrSymbol(sy.text, sy.confidence, IntRect(max(0, (x0 + i * linePitch).roundToInt()), top, min(w, (x0 + (i + 1) * linePitch).roundToInt()), bottom + 1), sy.alternatives) }
-            elements[ei] = OcrElement(e.text, e.confidence, IntRect(max(0, x0.roundToInt()), top, min(w, (x0 + n * linePitch).roundToInt()), bottom + 1), syms)
+            elements[ei] = OcrElement(e.text, e.confidence, e.box, syms)
         }
     }
 
