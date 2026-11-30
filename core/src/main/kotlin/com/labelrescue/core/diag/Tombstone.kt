@@ -11,7 +11,7 @@ object Tombstone {
     private class Frame(val relPc: Long, val pc: Long, val function: String, val functionOffset: Long, val file: String, val buildId: String)
     private class Thread(val id: Long, val name: String, val frames: List<Frame>, val notes: List<String>)
 
-    fun decode(bytes: ByteArray, maxLogLines: Int = 120): String {
+    fun decode(bytes: ByteArray, maxLogLines: Int = 40): String {
         val top = fields(bytes, 0, bytes.size)
         val sb = StringBuilder()
         val tid = top.num(6)
@@ -35,7 +35,7 @@ object Tombstone {
         val app = threads.filter { it !== crashing && it.frames.any { f -> appLib(f.file) } }
         if (app.isNotEmpty()) {
             sb.append("\nOther threads inside app libraries at the time:\n")
-            for (t in app) { sb.append("thread ").append(t.id).append(" \"").append(t.name).append("\":\n"); appendFrames(sb, t, 12) }
+            for (t in app) { sb.append("thread ").append(t.id).append(" \"").append(t.name).append("\":\n"); appendFrames(sb, t, 6) }
         }
         sb.append("\nAll threads: ").append(threads.joinToString { "${it.id} ${it.name}" }).append('\n')
         val logs = top.msgs(18).flatMap { (o, e) ->
@@ -51,7 +51,7 @@ object Tombstone {
 
     private fun appLib(file: String) = "base.apk" in file || "com.labelrescue" in file
 
-    private fun appendFrames(sb: StringBuilder, t: Thread, max: Int = 40) {
+    private fun appendFrames(sb: StringBuilder, t: Thread, max: Int = 25) {
         for (n in t.notes) sb.append("  note: ").append(n).append('\n')
         for ((i, f) in t.frames.take(max).withIndex()) {
             sb.append("  #").append(i.toString().padStart(2, '0')).append(" pc ").append(java.lang.Long.toHexString(f.relPc).padStart(8, '0')).append("  ")

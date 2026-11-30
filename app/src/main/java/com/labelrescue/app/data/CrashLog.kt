@@ -70,10 +70,31 @@ object CrashLog {
         runCatching { File(d, "scan_in_progress.txt").writeText("SCAN IN PROGRESS, saved $stamp\n${memory()}\n${NativeWatch.snapshot()}\nRecent app events:\n${crumbsText()}\n\n" + log.text().takeLast(200_000)) }
     }
 
+    /**
+     * The in-progress file, shortened: its header (memory, native calls, events) and the scan
+     * log's last lines without the per-character and label-text dumps.
+     */
+    private fun shortScan(text: String): String {
+        val head = text.substringBefore("\n\n", text)
+        val log = text.substringAfter("\n\n", "")
+        return head + "\n\nLast lines of the scan log:\n" + importantLines(log).takeLast(40).joinToString("\n")
+    }
+
+    /** Scan log lines worth reading in a bug report (no OCR character dumps, no label text). */
+    private fun importantLines(log: String): List<String> {
+        var inLabelText = false
+        return log.lines().filter { l ->
+            if (l.endsWith("label text:")) { inLabelText = true; return@filter false }
+            if (inLabelText) { if (l.startsWith("[")) inLabelText = false else return@filter false }
+            val body = l.substringAfter("] ", l).trimStart()
+            !(body.contains("  chars ") || body.startsWith("chars ") || body.contains("  line \"") || body.contains("OCR ML Kit") && body.contains(" lines,"))
+        }
+    }
+
     /** This process's own Android log (LiteRT and ML Kit write their warnings there). */
     private fun logcat(): String = runCatching {
-        val p = ProcessBuilder("logcat", "-d", "-t", "300", "--pid=${android.os.Process.myPid()}").redirectErrorStream(true).start()
-        p.inputStream.bufferedReader().use { it.readText() }.also { p.waitFor() }.takeLast(60_000)
+        val p = ProcessBuilder("logcat", "-d", "-t", "60", "--pid=${android.os.Process.myPid()}", "*:W").redirectErrorStream(true).start()
+        p.inputStream.bufferedReader().use { it.readText() }.also { p.waitFor() }.takeLast(12_000).ifBlank { "(none)" }
     }.getOrElse { "(unavailable: ${it.message})" }
 
     /** Java heap and native memory (LiteRT, ML Kit and image buffers live in native memory). */
@@ -93,20 +114,20 @@ object CrashLog {
     }
 
     /** Everything for a bug report, newest first, at most [limit] characters. */
-    fun report(ctx: Context, lastScanLog: String?, limit: Int = 250_000): String {
+    fun report(ctx: Context, lastScanLog: String?, limit: Int = 60_000): String {
         val d = dir ?: File(ctx.filesDir, "crash_logs")
         val sb = StringBuilder()
         sb.append("Label Rescue bug report, $stamp\n${header(ctx)}\n\n")
         sb.append("=== Why the app last stopped (Android's record) ===\n").append(exitReasons(ctx)).append('\n')
         val crashes = d.listFiles { f -> f.name.startsWith("crash-") }?.sortedByDescending { it.name }.orEmpty()
         sb.append("=== Crashes in the app's code: ${crashes.size} ===\n")
-        for (f in crashes.take(3)) sb.append("--- ${f.name}\n").append(f.readText().take(60_000)).append('\n')
+        for (f in crashes.take(2)) sb.append("--- ${f.name}\n").append(f.readText().take(15_000)).append('\n')
         File(d, "scan_in_progress.txt").takeIf { it.exists() }?.let {
-            sb.append("=== A scan that never finished (the app stopped during it) ===\n").append(it.readText().takeLast(80_000)).append('\n')
+            sb.append("=== A scan that never finished (the app stopped during it) ===\n").append(shortScan(it.readText())).append('\n')
         }
-        sb.append("=== Recent app events ===\n").append(crumbsText()).append("\n").append(memory()).append("\n\n")
-        sb.append("=== Android log of this app run (last 300 lines) ===\n").append(logcat()).append("\n\n")
-        lastScanLog?.let { sb.append("=== Last finished scan's log (end) ===\n").append(it.takeLast(60_000)).append('\n') }
+        sb.append("=== Recent app events ===\n").append(crumbsText().lines().takeLast(25).joinToString("\n")).append("\n").append(memory()).append("\n\n")
+        sb.append("=== Warnings and errors in Android's log since the app started ===\n").append(logcat()).append("\n\n")
+        lastScanLog?.let { sb.append("=== Last finished scan (summary) ===\n").append(importantLines(it).takeLast(40).joinToString("\n")).append('\n') }
         return if (sb.length > limit) sb.substring(0, limit) + "\n[cut at $limit characters]" else sb.toString()
     }
 
@@ -116,6 +137,7 @@ object CrashLog {
         val list = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 5) }.getOrNull().orEmpty()
         if (list.isEmpty()) return "(none recorded)\n"
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+        var detailed = false
         return list.joinToString("\n") { x ->
             val reason = when (x.reason) {
                 ApplicationExitInfo.REASON_CRASH -> "crash (app code)"
@@ -132,10 +154,10 @@ object CrashLog {
             }
             val trace = when (x.reason) {
                 // Native crash records are binary (protobuf): decoded into readable lines.
-                ApplicationExitInfo.REASON_CRASH_NATIVE -> runCatching { x.traceInputStream?.use { it.readBytes() } }.getOrNull()?.let { b ->
-                    runCatching { com.labelrescue.core.diag.Tombstone.decode(b) }.getOrElse { "(couldn't decode the crash record: ${it.message})" }.take(40_000)
-                }?.let { "\n  crash record (process ${x.processName}):\n$it" } ?: ""
-                ApplicationExitInfo.REASON_ANR -> runCatching { x.traceInputStream?.bufferedReader()?.use { it.readText().take(30_000) } }.getOrNull()?.let { "\n  trace:\n$it" } ?: ""
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> if (detailed) "" else runCatching { x.traceInputStream?.use { it.readBytes() } }.getOrNull()?.let { b ->
+                    runCatching { com.labelrescue.core.diag.Tombstone.decode(b) }.getOrElse { "(couldn't decode the crash record: ${it.message})" }.take(15_000)
+                }?.let { detailed = true; "\n  crash record (process ${x.processName}):\n$it" } ?: ""
+                ApplicationExitInfo.REASON_ANR -> if (detailed) "" else runCatching { detailed = true; x.traceInputStream?.bufferedReader()?.use { it.readText().take(12_000) } }.getOrNull()?.let { "\n  trace:\n$it" } ?: ""
                 else -> ""
             }
             "${fmt.format(Date(x.timestamp))}: $reason · ${x.description ?: ""} · status ${x.status} · memory ${x.pss / 1024} MB$trace"
