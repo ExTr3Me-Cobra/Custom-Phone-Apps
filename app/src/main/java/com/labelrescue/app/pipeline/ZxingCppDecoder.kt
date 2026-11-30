@@ -23,9 +23,13 @@ class ZxingCppDecoder : BarcodeDecoder {
 
     @Synchronized
     override fun decode(img: GrayImage): List<BarcodeRead> {
-        val bmp = Images.toBitmap(img)
+        // zxing-cpp 3.1.1 read just past the end of the image on a phone (native crash, fault on a
+        // page boundary). The image goes in with a white border and zxing-cpp is told to read
+        // only its inner part, so any overread lands in the border, not unmapped memory.
+        val bmp = Images.toBitmap(padded(img))
+        val crop = android.graphics.Rect(PAD - QUIET, PAD - QUIET, PAD + img.width + QUIET, PAD + img.height + QUIET)
         return try {
-            com.labelrescue.app.data.NativeWatch.track("zxing-cpp [${img.width}x${img.height}]") { reader.read(bmp, android.graphics.Rect(), 0) }.mapNotNull { r ->
+            com.labelrescue.app.data.NativeWatch.track("zxing-cpp [${img.width}x${img.height}]") { reader.read(bmp, crop, 0) }.mapNotNull { r ->
                 val text = r.text ?: return@mapNotNull null
                 val kind = when (r.format) {
                     BarcodeReader.Format.CODE_128 -> BarcodeKind.CODE_128
@@ -36,7 +40,8 @@ class ZxingCppDecoder : BarcodeDecoder {
                 val box = p?.let {
                     val xs = listOf(it.topLeft.x, it.topRight.x, it.bottomLeft.x, it.bottomRight.x)
                     val ys = listOf(it.topLeft.y, it.topRight.y, it.bottomLeft.y, it.bottomRight.y)
-                    IntRect(xs.min(), ys.min(), xs.max(), ys.max())
+                    // Positions are in the crop: back to the image (the crop starts QUIET px before it).
+                    IntRect(xs.min() - QUIET, ys.min() - QUIET, xs.max() - QUIET, ys.max() - QUIET)
                 }
                 BarcodeRead(kind, text, "zxing-cpp", box)
             }
@@ -45,5 +50,17 @@ class ZxingCppDecoder : BarcodeDecoder {
         } finally {
             bmp.recycle()
         }
+    }
+
+    private fun padded(img: GrayImage): GrayImage {
+        val out = GrayImage.filled(img.width + 2 * PAD, img.height + 2 * PAD, 255)
+        for (y in 0 until img.height) System.arraycopy(img.data, y * img.width, out.data, (y + PAD) * out.width + PAD, img.width)
+        return out
+    }
+
+    private companion object {
+        /** White border added around the image, and how much of it zxing-cpp sees (quiet zone). */
+        const val PAD = 48
+        const val QUIET = 16
     }
 }

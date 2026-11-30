@@ -61,7 +61,7 @@ class PhoneLikeTest {
             val burst = burst(img, frames, Random(file.hashCode()))
             val log = DiagnosticLog()
             val t = System.currentTimeMillis()
-            val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = Models(digits = digits), text2 = line, log = log).run(burst)
+            val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = Models(digits = digits), text2 = if (System.getenv("LR_NO_OCR2") != null) null else line, log = log).run(burst)
             val ms = System.currentTimeMillis() - t
             val f = out.format
             val ranked = if (f != null) CandidateEngine().rank(f, out.slots, out.prior(HistoryStats.EMPTY), out.exactEvidence()) else null

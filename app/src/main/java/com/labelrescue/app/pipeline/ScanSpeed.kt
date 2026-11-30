@@ -26,6 +26,11 @@ object ScanSpeed {
         val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
         if (prefs.getString("version", "") != version) prefs.edit().clear().putString("version", version).apply()
         index = prefs.getInt("level", 0).coerceIn(0, LEVELS.lastIndex)
+        // The app died while a GPU was starting: no GPU from now on (until an update).
+        if (prefs.getBoolean("gpu_starting", false)) {
+            prefs.edit().putBoolean("gpu_starting", false).putBoolean("gpu_crashed", true).apply()
+            CrashLog.note("the app stopped while the GPU was starting; PaddleOCR will use the CPU")
+        }
         // Did the last scan die in a native crash? (Its progress file is left behind.)
         val am = ctx.getSystemService(ActivityManager::class.java) ?: return
         val exit = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 5) }.getOrNull().orEmpty()
