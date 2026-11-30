@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -302,7 +303,8 @@ fun ActiveWorkoutScreen() {
     val rowH = with(density) { 56.dp.toPx() }
     var dragFrom by remember { mutableStateOf<Int?>(null) }
     var dragY by remember { mutableStateOf(0f) }   // finger, in the list's coordinates
-    var listTop by remember { mutableStateOf(0f) } // where the short list starts
+    var listTop by remember { mutableStateOf(0f) } // where the short list starts (scrolls while you drag near an edge)
+    var boxH by remember { mutableStateOf(1f) }    // height of the list area
     var released by remember { mutableStateOf(0L) }
     fun dragTo(): Int = ((dragY - listTop) / rowH).toInt().coerceIn(0, (Store.active.value?.items?.lastIndex ?: 0).coerceAtLeast(0))
     fun dragModifier(i: Int) = Modifier.pointerInput(i, w.items.size) {
@@ -312,7 +314,8 @@ fun ActiveWorkoutScreen() {
                 val top = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }?.offset ?: return@detectDragAfterHold
                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 dragY = top + o.y
-                listTop = (dragY - rowH * i - rowH / 2).coerceAtLeast(0f)
+                // The held row starts under your finger; the short list never hangs past either end of the screen.
+                listTop = (dragY - rowH * i - rowH / 2).coerceIn(minOf(0f, boxH - rowH * w.items.size), 0f)
                 dragFrom = i
             },
             onDrag = { d -> dragY += d },
@@ -365,7 +368,7 @@ fun ActiveWorkoutScreen() {
         }
         androidx.compose.material3.HorizontalDivider(color = Card2)
         // Lots of room at the bottom so the last sets can scroll up above the keyboard.
-      Box(Modifier.weight(1f)) {
+      Box(Modifier.weight(1f).onSizeChanged { boxH = it.height.toFloat() }) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 400.dp)) {
             items(w.items.size) { i ->
                 val item = w.items[i]
@@ -465,6 +468,21 @@ fun ActiveWorkoutScreen() {
             }
         }
         // While moving: every exercise as a short row with just its name; the held one follows your finger.
+        // Near the top or bottom while moving: the short list scrolls (faster the closer you are to the edge).
+        LaunchedEffect(dragFrom) {
+            if (dragFrom == null) return@LaunchedEffect
+            val edge = rowH * 1.2f
+            while (true) {
+                val minTop = minOf(0f, boxH - rowH * w.items.size)
+                val v = when {
+                    dragY < edge -> (edge - dragY) / edge * 18f
+                    dragY > boxH - edge -> -(dragY - (boxH - edge)) / edge * 18f
+                    else -> 0f
+                }
+                if (v != 0f) listTop = (listTop + v).coerceIn(minTop, 0f)
+                kotlinx.coroutines.delay(16)
+            }
+        }
         dragFrom?.let { from ->
             val to = dragTo()
             val order = w.items.indices.toMutableList().also { if (from in it.indices) it.add(to, it.removeAt(from)) }
