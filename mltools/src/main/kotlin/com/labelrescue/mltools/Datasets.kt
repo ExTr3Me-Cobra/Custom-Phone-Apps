@@ -43,18 +43,44 @@ object Damage {
         return out
     }
 
-    /** A fold line: brightness step plus a 1-2 px shift across the line. */
+    /**
+     * A fold line, as on the user's photos: at any angle and gently bent, a dark shadow on one side
+     * and a bright highlight on the other (the paper's ridge catching the light), the print on one
+     * side shifted a pixel or two across the fold, and sometimes a second, fainter wrinkle.
+     */
     fun crease(img: GrayImage, rnd: Random): GrayImage {
+        var out = foldLine(img, rnd, 1.0)
+        if (rnd.nextInt(3) == 0) out = foldLine(out, rnd, 0.5)
+        return out
+    }
+
+    private fun foldLine(img: GrayImage, rnd: Random, strength: Double): GrayImage {
         val out = img.copy()
-        val horizontal = rnd.nextBoolean()
-        val pos = if (horizontal) rnd.nextInt(img.height) else rnd.nextInt(img.width)
-        val shift = 1 + rnd.nextInt(2); val dark = rnd.nextInt(20, 60)
-        if (horizontal) {
-            for (y in pos until min(img.height, pos + 3)) for (x in 0 until img.width) out[x, y] = img[x, y] - dark
-            for (y in pos + 3 until img.height) for (x in 0 until img.width) out[x, y] = img.getClamped(x - shift, y)
-        } else {
-            for (x in pos until min(img.width, pos + 3)) for (y in 0 until img.height) out[x, y] = img[x, y] - dark
-            for (x in pos + 3 until img.width) for (y in 0 until img.height) out[x, y] = img.getClamped(x, y - shift)
+        val w = img.width; val h = img.height
+        // Through a random point, mostly across the short side (how labels get folded), any angle.
+        val px = rnd.nextDouble() * w; val py = rnd.nextDouble() * h
+        val ang = if (rnd.nextInt(3) == 0) rnd.nextDouble() * Math.PI else (if (w > h) Math.PI / 2 else 0.0) + (rnd.nextDouble() - 0.5) * 0.9
+        val dx = kotlin.math.cos(ang); val dy = kotlin.math.sin(ang)
+        val bend = rnd.nextDouble() * 3.0; val freq = 0.005 + rnd.nextDouble() * 0.02
+        // Width and shift scale with the image: a fold is a few percent of a digit's height wide.
+        val unit = minOf(w, h) / 40.0
+        val width = maxOf(1.5, unit * (0.4 + rnd.nextDouble() * 1.2)) * strength.coerceAtLeast(0.6)
+        val dark = (40 + rnd.nextInt(80)) * strength; val bright = (15 + rnd.nextInt(45)) * strength
+        val shift = maxOf(0.0, unit * rnd.nextDouble() * 0.6) * strength
+        val shadowFirst = rnd.nextBoolean()
+        for (y in 0 until h) for (x in 0 until w) {
+            val along = (x - px) * dx + (y - py) * dy
+            // Signed distance from the (slightly bent) fold.
+            val d = (x - px) * -dy + (y - py) * dx - bend * kotlin.math.sin(along * freq)
+            val side = if (shadowFirst) d else -d
+            // The far side's print shifts across the fold.
+            var v = if (d > 0 && shift > 0.3) img.getClamped((x + -dy * shift).roundToInt(), (y + dx * shift).roundToInt()) else img[x, y]
+            val ad = kotlin.math.abs(d)
+            if (ad < width * 2.5) {
+                val shade = kotlin.math.exp(-(ad * ad) / (width * width))
+                v = if (side < 0) (v - dark * shade).roundToInt() else (v + bright * shade).roundToInt()
+            }
+            out[x, y] = v.coerceIn(0, 255)
         }
         return out
     }
