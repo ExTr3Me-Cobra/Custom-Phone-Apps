@@ -16,7 +16,7 @@ namespace EmptyFolderFinder
 
             // Give the folder scan plenty of threads straight away instead of growing slowly.
             ThreadPool.GetMinThreads(out int workers, out int io);
-            ThreadPool.SetMinThreads(Math.Max(workers, Environment.ProcessorCount * 2), io);
+            ThreadPool.SetMinThreads(Math.Max(workers, Environment.ProcessorCount * 4), io);
 
             // Folders dropped onto the .exe (or passed on the command line) are added straight away.
             Application.Run(new MainForm(args));

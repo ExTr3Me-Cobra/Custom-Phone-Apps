@@ -33,7 +33,15 @@ namespace EmptyFolderFinder
     /// </summary>
     internal sealed class Scanner
     {
-        private const int ParallelDepth = 3;
+        // Folders this close to the top are split across threads; deeper ones run on the thread that found them.
+        private const int ParallelDepth = 6;
+
+        /// <summary>The whole job, in work units. Each folder hands its share on to its subfolders.</summary>
+        public const long TotalWork = 1L << 60;
+        private long done;
+
+        /// <summary>Estimated share finished, 0 to 1. Moves as branches of the folder tree finish.</summary>
+        public double Progress => Math.Min(1.0, Interlocked.Read(ref done) / (double)TotalWork);
 
         private readonly CancellationToken cancel;
         private readonly ParallelOptions parallel;
@@ -53,14 +61,17 @@ namespace EmptyFolderFinder
             parallel = new ParallelOptions
             {
                 CancellationToken = cancel,
-                MaxDegreeOfParallelism = Math.Max(2, Math.Min(8, Environment.ProcessorCount)),
+                // Listing folders mostly waits on the disk, so more threads than cores keeps it busy.
+                MaxDegreeOfParallelism = Math.Max(4, Math.Min(64, Environment.ProcessorCount * 2)),
             };
         }
 
         public void Run(IList<string> roots)
         {
-            if (roots.Count == 1) Analyze(roots[0], 0, keep: true);
-            else Parallel.ForEach(roots, parallel, r => Analyze(r, 0, keep: true));
+            long share = TotalWork / roots.Count;
+            Interlocked.Add(ref done, TotalWork - share * roots.Count);
+            if (roots.Count == 1) Analyze(roots[0], 0, true, share);
+            else Parallel.ForEach(roots, parallel, r => Analyze(r, 0, true, share));
         }
 
         internal static string Join(string dir, string name) => dir.EndsWith("\\") ? dir + name : dir + "\\" + name;
@@ -69,7 +80,7 @@ namespace EmptyFolderFinder
         /// Returns -1 if the folder has content (or must be kept), otherwise the number of folders in
         /// its empty tree, itself included.
         /// </summary>
-        private int Analyze(string dir, int depth, bool keep)
+        private int Analyze(string dir, int depth, bool keep, long work)
         {
             cancel.ThrowIfCancellationRequested();
             Interlocked.Increment(ref FoldersScanned);
@@ -79,6 +90,7 @@ namespace EmptyFolderFinder
             if (!Native.TryList(dir, entries))
             {
                 Interlocked.Increment(ref Unreadable);
+                Interlocked.Add(ref done, work);
                 return -1;
             }
 
@@ -105,9 +117,15 @@ namespace EmptyFolderFinder
                 }
             }
 
-            if (subs == null) return content || keep ? -1 : 0;
+            if (subs == null)
+            {
+                Interlocked.Add(ref done, work);
+                return content || keep ? -1 : 0;
+            }
 
             int n = subs.Count;
+            long share = work / n;
+            Interlocked.Add(ref done, work - share * n);
             var paths = new string[n];
             var kinds = new FolderKind[n];
             var results = new int[n];
@@ -122,9 +140,10 @@ namespace EmptyFolderFinder
                 if (kinds[i] == FolderKind.Protected)
                 {
                     Interlocked.Increment(ref LeftAlone);
+                    Interlocked.Add(ref done, share);
                     results[i] = -1;
                 }
-                else results[i] = Analyze(paths[i], depth + 1, kinds[i] == FolderKind.Keep);
+                else results[i] = Analyze(paths[i], depth + 1, kinds[i] == FolderKind.Keep, share);
             }
 
             if (depth < ParallelDepth && n > 1) Parallel.For(0, n, parallel, Visit);

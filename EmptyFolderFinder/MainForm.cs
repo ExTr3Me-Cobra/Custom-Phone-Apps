@@ -26,12 +26,10 @@ namespace EmptyFolderFinder
         private TabPage filesTab, foldersTab;
         private BufferedListView fileList, folderList;
         private ToolStripStatusLabel statusLabel, markedLabel;
-        private ToolStripProgressBar progress;
-        private System.Windows.Forms.Timer ticker;
+        private ImageList rowIcons;
+        private readonly string appTitle;
 
         private CancellationTokenSource cancel;
-        private Scanner scanner;
-        private Stopwatch watch;
         private bool busy, bulkChecking;
 
         private int S(int v) => (int)Math.Round(v * scale);
@@ -41,7 +39,8 @@ namespace EmptyFolderFinder
             using (Graphics g = CreateGraphics()) scale = g.DpiX / 96f;
 
             Version v = typeof(MainForm).Assembly.GetName().Version;
-            Text = "Empty Folder Finder   (version " + v.Major + "." + v.Minor + "." + v.Build + ")";
+            appTitle = "Empty Folder Finder   (version " + v.Major + "." + v.Minor + "." + v.Build + ")";
+            Text = appTitle;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Segoe UI", 10f);
@@ -61,6 +60,15 @@ namespace EmptyFolderFinder
 
         private void BuildUi()
         {
+            int iconSize = S(20);
+            rowIcons = new ImageList { ColorDepth = ColorDepth.Depth32Bit, ImageSize = new Size(iconSize, iconSize) };
+            rowIcons.Images.Add(Icons.Render(iconSize, (g, r) =>
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                Icons.FolderShape(g, new RectangleF(r.X, r.Y + r.Height * 0.12f, r.Width, r.Height * 0.76f));
+            }));
+            rowIcons.Images.Add(Icons.Render(iconSize, (g, r) => Icons.FileShape(g, new RectangleF(r.X, r.Y + 1, r.Width, r.Height - 2))));
+
             // Results (fill) first, then the rows above it, so docking stacks them correctly.
             var tabsHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(S(14), S(4), S(14), S(10)) };
             tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(S(18), S(6)) };
@@ -83,12 +91,8 @@ namespace EmptyFolderFinder
             var status = new StatusStrip { SizingGrip = true, BackColor = Color.FromArgb(246, 246, 246) };
             statusLabel = new ToolStripStatusLabel("Add a folder, then click Scan Now.") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
             markedLabel = new ToolStripStatusLabel("") { Padding = new Padding(S(10), 0, S(10), 0) };
-            progress = new ToolStripProgressBar { Style = ProgressBarStyle.Marquee, Visible = false, Size = new Size(S(160), S(16)) };
-            status.Items.AddRange(new ToolStripItem[] { statusLabel, markedLabel, progress });
+            status.Items.AddRange(new ToolStripItem[] { statusLabel, markedLabel });
             Controls.Add(status);
-
-            ticker = new System.Windows.Forms.Timer { Interval = 120 };
-            ticker.Tick += (s, e) => ShowScanProgress();
         }
 
         private Control BuildHeader()
@@ -215,6 +219,7 @@ namespace EmptyFolderFinder
                 Dock = DockStyle.Fill, View = View.Details, CheckBoxes = true, FullRowSelect = true, HideSelection = false,
                 BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 10f), ShowItemToolTips = true,
             };
+            list.SmallImageList = rowIcons;
             list.Columns.Add("Name", S(260));
             list.Columns.Add("Path", S(500));
             if (folders) list.Columns.Add("Inside", S(170));
@@ -330,12 +335,7 @@ namespace EmptyFolderFinder
 
         private async void ScanOrStop()
         {
-            if (busy)
-            {
-                cancel?.Cancel();
-                scanButton.Text = "Stopping...";
-                return;
-            }
+            if (busy) return;
             if (roots.Count == 0)
             {
                 AddPaths(FolderPicker.Pick(this));
@@ -353,55 +353,85 @@ namespace EmptyFolderFinder
             }
 
             cancel = new CancellationTokenSource();
-            scanner = new Scanner(cancel.Token);
+            var scanner = new Scanner(cancel.Token);
             var list = roots.ToList();
-            SetBusy(true, scanning: true);
             fileList.Items.Clear();
             folderList.Items.Clear();
             UpdateCounts();
-            watch = Stopwatch.StartNew();
-            ticker.Start();
+            SetBusy(true);
+
+            var watch = Stopwatch.StartNew();
+            Task task = Task.Run(() => scanner.Run(list));
+            using (var dialog = new ProgressDialog("Scanning", "Searching for empty folders and files...", "Stop", "Stopping the search..."))
+            {
+                dialog.StopRequested = () => cancel.Cancel();
+                dialog.Poll = () => new ProgressState
+                {
+                    Fraction = scanner.Progress,
+                    Stats = (scanner.Progress * 100).ToString("0") + "%     " + scanner.FoldersScanned.ToString("N0") + " folders and " +
+                            scanner.FilesSeen.ToString("N0") + " files checked     " + Clock(watch.Elapsed),
+                    Current = scanner.Current,
+                };
+                HighPriority(true);
+                dialog.Run(this, task);
+                HighPriority(false);
+            }
+            watch.Stop();
 
             bool stopped = false;
             string failure = null;
-            try
-            {
-                await Task.Run(() => scanner.Run(list));
-            }
+            try { await task; }
             catch (Exception ex)
             {
                 if (cancel.IsCancellationRequested) stopped = true;
                 else failure = ex is AggregateException ag ? ag.Flatten().InnerExceptions.First().Message : ex.Message;
             }
-            watch.Stop();
-            ticker.Stop();
 
             FillLists(scanner);
             SetBusy(false);
 
-            double secs = watch.Elapsed.TotalSeconds;
             int nFolders = folderList.Items.Count, nFiles = fileList.Items.Count;
-            subtitle.Text = (stopped ? "Stopped. So far: " : "Found ") + Plural(nFolders, "empty folder") + " and " + Plural(nFiles, "empty file") +
-                            " in " + (secs < 10 ? secs.ToString("0.0") : secs.ToString("0")) + " s.";
+            string done = stopped ? "Scan Stopped" : "Scan Completed";
+            Text = done + "   |   " + appTitle;
+            subtitle.Text = "Empty Files: " + nFiles.ToString("N0") + " And Folders: " + nFolders.ToString("N0") +
+                            "     (" + (stopped ? "stopped after " : "took ") + Seconds(watch.Elapsed) + ")";
             var sb = new StringBuilder();
             sb.Append("Searched ").Append(Plural(scanner.FoldersScanned, "folder")).Append(" and ").Append(Plural(scanner.FilesSeen, "file")).Append(".");
             if (scanner.LeftAlone > 0) sb.Append(" Left alone: ").Append(scanner.LeftAlone.ToString("N0")).Append(" hidden, system, linked or protected items.");
             if (scanner.Unreadable > 0) sb.Append(" ").Append(Plural(scanner.Unreadable, "folder")).Append(" couldn't be opened (no permission) and count as not empty.");
             statusLabel.Text = sb.ToString();
-            if (failure != null)
-                MessageBox.Show(this, "The search stopped because of an error:" + Environment.NewLine + Environment.NewLine + failure,
-                    "Empty Folder Finder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
             if (nFolders == 0 && nFiles > 0) tabs.SelectedTab = filesTab;
             else if (nFolders > 0) tabs.SelectedTab = foldersTab;
+
+            string message;
+            if (failure != null) message = "The search stopped because of an error: " + failure;
+            else
+            {
+                message = stopped ? "You stopped the scan early, so these are what was found so far. " : "";
+                message += nFolders + nFiles > 0
+                    ? "Next, mark the items you want to delete by ticking their boxes, or use Mark All. Delete works on the tab that's open."
+                    : "Nothing to clean up here.";
+                if (scanner.Unreadable > 0) message += " " + Plural(scanner.Unreadable, "folder") + " couldn't be opened and were left alone.";
+            }
+            using (var summary = new SummaryDialog(done, new[]
+                   {
+                       new KeyValuePair<string, string>(nFiles.ToString("N0"), "Empty Files"),
+                       new KeyValuePair<string, string>(nFolders.ToString("N0"), "Empty Folders"),
+                   }, message, failure == null))
+                summary.ShowDialog(this);
         }
 
-        private void ShowScanProgress()
+        private static string Clock(TimeSpan t) => ((int)t.TotalMinutes).ToString() + ":" + t.Seconds.ToString("00");
+
+        private static string Seconds(TimeSpan t) =>
+            t.TotalSeconds < 10 ? t.TotalSeconds.ToString("0.0") + " s" : t.TotalSeconds < 120 ? t.TotalSeconds.ToString("0") + " s" : Clock(t) + " min";
+
+        /// <summary>Lets the scan or delete take priority over other programs while it runs.</summary>
+        private static void HighPriority(bool on)
         {
-            if (scanner == null) return;
-            subtitle.Text = "Searching... " + scanner.FoldersScanned.ToString("N0") + " folders, " +
-                            scanner.FilesSeen.ToString("N0") + " files (" + watch.Elapsed.TotalSeconds.ToString("0") + " s)";
-            statusLabel.Text = scanner.Current;
+            try { Process.GetCurrentProcess().PriorityClass = on ? ProcessPriorityClass.AboveNormal : ProcessPriorityClass.Normal; }
+            catch { /* not allowed: keep normal priority */ }
         }
 
         private void FillLists(Scanner s)
@@ -411,15 +441,15 @@ namespace EmptyFolderFinder
             {
                 var item = new ListViewItem(new[]
                 {
-                    h.Name, h.Parent, h.Nested == 0 ? "Nothing" : Plural(h.Nested, "empty folder"), FormatDate(h.Modified),
-                }) { Tag = h, ToolTipText = h.Path };
+                    h.Name, WithSlash(h.Parent), h.Nested == 0 ? "Nothing" : Plural(h.Nested, "empty folder"), FormatDate(h.Modified),
+                }, 0) { Tag = h, ToolTipText = h.Path };
                 return item;
             }).ToArray());
             folderList.EndUpdate();
 
             fileList.BeginUpdate();
             fileList.Items.AddRange(s.Files.OrderBy(h => h.Path, StringComparer.OrdinalIgnoreCase).Select(h =>
-                new ListViewItem(new[] { h.Name, h.Parent, FormatDate(h.Modified) }) { Tag = h, ToolTipText = h.Path }).ToArray());
+                new ListViewItem(new[] { h.Name, WithSlash(h.Parent), FormatDate(h.Modified) }, 1) { Tag = h, ToolTipText = h.Path }).ToArray());
             fileList.EndUpdate();
 
             foreach (var l in new[] { fileList, folderList }) ((HitSorter)l.ListViewItemSorter).Reset();
@@ -465,79 +495,103 @@ namespace EmptyFolderFinder
             if (MessageBox.Show(this, question, "Delete " + what + "s", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 return;
 
-            SetBusy(true, scanning: false);
-            progress.Style = ProgressBarStyle.Continuous;
-            progress.Maximum = items.Count;
-            progress.Value = 0;
+            SetBusy(true);
             var paths = items.Select(PathOf).ToList();
-            var outcomes = new Deleter.Outcome[paths.Count];
+            var outcomes = new Deleter.Outcome?[paths.Count];
             var errors = new List<string>();
-            var reporter = new Progress<int>(done =>
-            {
-                progress.Value = Math.Min(done, progress.Maximum);
-                statusLabel.Text = "Deleting... " + done.ToString("N0") + " of " + paths.Count.ToString("N0");
-            });
-            IProgress<int> report = reporter;
+            var stop = new CancellationTokenSource();
+            int finished = 0;
+            string current = "";
 
-            await Task.Run(() =>
+            Task task = Task.Run(() =>
             {
-                for (int i = 0; i < paths.Count; i++)
+                // Each marked item is its own folder tree, so several can be deleted at the same time.
+                var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(4, Math.Min(32, Environment.ProcessorCount * 2)) };
+                Parallel.For(0, paths.Count, options, (i, loop) =>
                 {
+                    if (stop.IsCancellationRequested) { loop.Stop(); return; }
+                    current = paths[i];
                     string err;
-                    try
-                    {
-                        outcomes[i] = folders ? Deleter.DeleteFolder(paths[i], out err) : Deleter.DeleteFile(paths[i], out err);
-                    }
+                    try { outcomes[i] = folders ? Deleter.DeleteFolder(paths[i], out err) : Deleter.DeleteFile(paths[i], out err); }
                     catch (Exception ex) { outcomes[i] = Deleter.Outcome.Failed; err = paths[i] + ": " + ex.Message; }
                     if (err != null && outcomes[i] == Deleter.Outcome.Failed) lock (errors) errors.Add(err);
-                    if (i % 25 == 0 || i == paths.Count - 1) report.Report(i + 1);
-                }
+                    Interlocked.Increment(ref finished);
+                });
             });
+
+            bool cancelled;
+            using (var dialog = new ProgressDialog("Deleting", "Deleting " + Plural(paths.Count, what) + "...", "Cancel", "Finishing the ones already started..."))
+            {
+                dialog.StopRequested = () => stop.Cancel();
+                dialog.Poll = () =>
+                {
+                    int n = Volatile.Read(ref finished);
+                    return new ProgressState
+                    {
+                        Fraction = n / (double)paths.Count,
+                        Stats = n.ToString("N0") + " of " + paths.Count.ToString("N0") + " done     (" + (n * 100 / paths.Count) + "%)",
+                        Current = current,
+                    };
+                };
+                HighPriority(true);
+                dialog.Run(this, task);
+                HighPriority(false);
+                cancelled = dialog.WasStopped;
+            }
+            try { await task; }
+            catch (Exception ex) { lock (errors) errors.Add(ex.Message); }
 
             list.BeginUpdate();
             for (int i = 0; i < items.Count; i++)
+            {
                 if (outcomes[i] == Deleter.Outcome.Deleted || outcomes[i] == Deleter.Outcome.Gone) list.Items.Remove(items[i]);
-                else if (outcomes[i] == Deleter.Outcome.NoLongerEmpty) { items[i].Checked = false; items[i].ForeColor = Color.Gray; items[i].ToolTipText = "Not empty any more, left alone."; }
+                else if (outcomes[i] == Deleter.Outcome.NoLongerEmpty)
+                {
+                    items[i].Checked = false;
+                    items[i].ForeColor = Color.Gray;
+                    items[i].ToolTipText = "Not empty any more, left alone.";
+                }
+            }
             list.EndUpdate();
-            progress.Style = ProgressBarStyle.Marquee;
             SetBusy(false);
             UpdateCounts();
 
-            int deleted = outcomes.Count(o => o == Deleter.Outcome.Deleted);
+            int deleted = outcomes.Count(o => o == Deleter.Outcome.Deleted || o == Deleter.Outcome.Gone);
             int changed = outcomes.Count(o => o == Deleter.Outcome.NoLongerEmpty);
-            var sb = new StringBuilder("Deleted " + Plural(deleted, what) + ".");
-            if (changed > 0) sb.Append(" " + Plural(changed, what) + " had changed and " + (changed == 1 ? "was" : "were") + " left alone.");
-            if (errors.Count > 0) sb.Append(" " + Plural(errors.Count, what) + " couldn't be deleted.");
-            if (!folders && deleted > 0) sb.Append(" Scan again to find folders this left empty.");
+            int failed = outcomes.Count(o => o == Deleter.Outcome.Failed);
+            int notDone = outcomes.Count(o => o == null);
+
+            var numbers = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>(deleted.ToString("N0"), "Deleted") };
+            if (changed > 0) numbers.Add(new KeyValuePair<string, string>(changed.ToString("N0"), "Left Alone"));
+            if (failed > 0) numbers.Add(new KeyValuePair<string, string>(failed.ToString("N0"), "Couldn't Delete"));
+            if (notDone > 0) numbers.Add(new KeyValuePair<string, string>(notDone.ToString("N0"), "Cancelled"));
+
+            var sb = new StringBuilder();
+            sb.Append(deleted > 0 ? Plural(deleted, "empty " + what) + " deleted." : "Nothing was deleted.");
+            if (changed > 0) sb.Append(" " + Plural(changed, what) + " had changed since the scan and " + (changed == 1 ? "was" : "were") + " left alone.");
+            if (notDone > 0) sb.Append(" You cancelled before " + Plural(notDone, what) + " " + (notDone == 1 ? "was" : "were") + " done; " + (notDone == 1 ? "it's" : "they're") + " still marked.");
+            if (failed > 0) sb.Append(" Some couldn't be deleted (something is using them, or there's no permission). Click OK to see which.");
+            else if (!folders && deleted > 0) sb.Append(" Scan again to find folders this left empty.");
+
+            string done = cancelled ? "Delete Cancelled" : "Delete Completed";
+            Text = done + "   |   " + appTitle;
+            subtitle.Text = "Empty Files: " + fileList.Items.Count.ToString("N0") + " And Folders: " + folderList.Items.Count.ToString("N0");
             statusLabel.Text = sb.ToString();
-            subtitle.Text = sb.ToString();
+            using (var summary = new SummaryDialog(done, numbers, sb.ToString(), failed == 0 && errors.Count == 0))
+                summary.ShowDialog(this);
 
             if (errors.Count > 0)
-                MessageBox.Show(this, "These couldn't be deleted (usually because something is using them, or there's no permission):" +
-                    Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, errors.Take(20)) +
+                MessageBox.Show(this, "These couldn't be deleted:" + Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, errors.Take(20)) +
                     (errors.Count > 20 ? Environment.NewLine + "...and " + (errors.Count - 20) + " more." : ""),
                     "Some items weren't deleted", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         // ---------------------------------------------------------------- state
 
-        private void SetBusy(bool on, bool scanning = false)
+        private void SetBusy(bool on)
         {
             busy = on;
-            progress.Visible = on;
-            if (on && scanning)
-            {
-                scanButton.Text = "Stop";
-                scanButton.DrawIcon = (g, r, c) => Icons.Stop(g, r);
-            }
-            else if (!on)
-            {
-                scanButton.Text = "Scan Now";
-                scanButton.DrawIcon = (g, r, c) => Icons.Scan(g, r, c);
-            }
-            scanButton.Invalidate();
             UpdateButtons();
-            Cursor = on && !scanning ? Cursors.WaitCursor : Cursors.Default;
         }
 
         private void UpdateButtons()
@@ -546,7 +600,7 @@ namespace EmptyFolderFinder
             markButton.Text = "Mark All " + what;
             deleteButton.Text = "Delete " + what;
             bool hasItems = CurrentList.Items.Count > 0;
-            scanButton.Enabled = !busy || cancel != null && !cancel.IsCancellationRequested;
+            scanButton.Enabled = !busy;
             markButton.Enabled = clearMarkButton.Enabled = deleteButton.Enabled = !busy && hasItems;
             addPathButton.Enabled = clearPathsButton.Enabled = !busy;
             clearPathsButton.Enabled = !busy && roots.Count > 0;
@@ -598,6 +652,8 @@ namespace EmptyFolderFinder
         }
 
         private static string Plural(long n, string word) => n.ToString("N0") + " " + word + (n == 1 ? "" : "s");
+
+        private static string WithSlash(string p) => p.EndsWith("\\") ? p : p + "\\";
 
         private static string FormatDate(DateTime d) => d == DateTime.MinValue ? "" : d.ToString("g");
 

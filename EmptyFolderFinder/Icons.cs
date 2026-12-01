@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Linq;
 
 namespace EmptyFolderFinder
 {
@@ -137,6 +138,80 @@ namespace EmptyFolderFinder
             using (var path = Rounded(box, r.Width * 0.1f))
             using (var b = new SolidBrush(Red))
                 g.FillPath(b, path);
+        }
+
+        /// <summary>The red / orange / green pie on the summary popups.</summary>
+        public static void Pie(Graphics g, RectangleF r)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float off = r.Width * 0.05f;
+            var main = new RectangleF(r.X, r.Y + off, r.Width - off * 2, r.Height - off * 2);
+            FillSlice(g, main, 90, 225, Color.FromArgb(232, 60, 50), Color.FromArgb(170, 20, 20));
+            var orange = main; orange.Offset(off * 1.4f, -off * 0.6f);
+            FillSlice(g, orange, 318, 52, Color.FromArgb(250, 200, 60), Color.FromArgb(220, 140, 20));
+            var green = main; green.Offset(off * 1.6f, off * 0.6f);
+            FillSlice(g, green, 2, 86, Color.FromArgb(90, 210, 70), Color.FromArgb(30, 150, 40));
+        }
+
+        private static void FillSlice(Graphics g, RectangleF r, float start, float sweep, Color light, Color dark)
+        {
+            using (var b = new LinearGradientBrush(r, light, dark, 45f)) g.FillPie(b, r.X, r.Y, r.Width, r.Height, start, sweep);
+            using (var p = new Pen(Color.White, Math.Max(1f, r.Width * 0.012f))) g.DrawPie(p, r.X, r.Y, r.Width, r.Height, start, sweep);
+        }
+
+        public static void Check(Graphics g, RectangleF r)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var pts = new[]
+            {
+                new PointF(r.X + r.Width * 0.08f, r.Y + r.Height * 0.55f),
+                new PointF(r.X + r.Width * 0.38f, r.Y + r.Height * 0.85f),
+                new PointF(r.X + r.Width * 0.92f, r.Y + r.Height * 0.12f),
+            };
+            using (var shadow = MakePen(Color.FromArgb(40, 0, 0, 0), r.Width * 0.2f))
+            {
+                var s = pts.Select(p => new PointF(p.X + r.Width * 0.03f, p.Y + r.Width * 0.05f)).ToArray();
+                g.DrawLines(shadow, s);
+            }
+            using (var pen = MakePen(Color.FromArgb(110, 190, 40), r.Width * 0.17f)) g.DrawLines(pen, pts);
+        }
+
+        public static void Warn(Graphics g, RectangleF r)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var b = new SolidBrush(Color.FromArgb(240, 160, 30)))
+                g.FillPolygon(b, new[] { new PointF(r.X + r.Width / 2, r.Y + r.Height * 0.05f), new PointF(r.Right, r.Bottom - r.Height * 0.08f), new PointF(r.X, r.Bottom - r.Height * 0.08f) });
+            using (var pen = MakePen(Color.White, r.Width * 0.1f))
+            {
+                g.DrawLine(pen, r.X + r.Width / 2, r.Y + r.Height * 0.35f, r.X + r.Width / 2, r.Y + r.Height * 0.62f);
+                g.DrawLine(pen, r.X + r.Width / 2, r.Y + r.Height * 0.76f, r.X + r.Width / 2, r.Y + r.Height * 0.77f);
+            }
+        }
+
+        public static void FileShape(Graphics g, RectangleF r)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float w = r.Width * 0.7f, x = r.X + (r.Width - w) / 2, fold = w * 0.32f;
+            var pts = new[]
+            {
+                new PointF(x, r.Y), new PointF(x + w - fold, r.Y), new PointF(x + w, r.Y + fold),
+                new PointF(x + w, r.Bottom - 0.5f), new PointF(x, r.Bottom - 0.5f),
+            };
+            using (var b = new SolidBrush(Color.White)) g.FillPolygon(b, pts);
+            using (var p = new Pen(Color.FromArgb(150, 150, 150), Math.Max(1f, r.Width * 0.06f))) g.DrawPolygon(p, pts);
+            using (var p = new Pen(Color.FromArgb(150, 150, 150), Math.Max(1f, r.Width * 0.06f)))
+                g.DrawLines(p, new[] { new PointF(x + w - fold, r.Y), new PointF(x + w - fold, r.Y + fold), new PointF(x + w, r.Y + fold) });
+        }
+
+        public static Bitmap Render(int size, Action<Graphics, RectangleF> draw)
+        {
+            var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                draw(g, new RectangleF(0.5f, 0.5f, size - 1, size - 1));
+            }
+            return bmp;
         }
 
         public static void Drop(Graphics g, RectangleF r, Color c)

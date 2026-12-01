@@ -14,12 +14,15 @@ delete them. It's one portable `.exe` with nothing to install, so it runs straig
 
 1. Drag folders onto the gray box, or click **Add Path** (hold Ctrl to pick several). You can also
    drop folders onto the `.exe` itself.
-2. Click **Scan Now** (or press F5). Click **Stop** (or press Esc) to stop early. Results found so
-   far are still correct.
+2. Click **Scan Now** (or press F5). It finds empty folders and empty files together, whichever
+   tab is open. A popup shows the progress. Click **Stop** (or press Esc) to stop early. What was
+   found up to then is still correct. When it's done, a popup shows how many of each it found.
 3. Look through the **Empty Folders** and **Empty Files** tabs. Tick what you want to delete, or use
    **Mark All** / **Clear Mark**. Double-click an item to show it in File Explorer. Click a column
    header to sort.
-4. Click **Delete Folders** / **Delete Files** and confirm.
+   **Mark All** and **Delete** work on the tab that's open.
+4. Click **Delete Folders** / **Delete Files** and confirm. A popup shows the delete progress (you
+   can cancel it), then a summary of what was deleted.
 
 ## What counts as empty
 
@@ -52,8 +55,16 @@ delete them. It's one portable `.exe` with nothing to install, so it runs straig
 ## Speed
 
 It lists each folder with a single direct Windows call that fetches names, attributes and sizes
-in large batches, reads every folder only once, and searches several branches at the same time.
-It also handles paths longer than 260 characters.
+in large batches, and reads every folder only once. It searches many branches at the same time
+(up to twice as many threads as your CPU has cores), deletes several items at once, and runs at
+raised priority while it works. It also handles paths longer than 260 characters.
+
+The real limit is how fast the drive can list folders. The graphics card can't help with that, and
+memory use stays small even for whole drives.
+
+The scan progress bar is an estimate. It moves as each branch of the folder tree finishes, so it
+can speed up or slow down. Windows can't say how many folders there are without counting them
+all first, and that would double the scan time.
 
 ## Building it yourself
 
