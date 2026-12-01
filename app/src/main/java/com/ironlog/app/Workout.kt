@@ -881,6 +881,27 @@ fun MuscleBreakdown(w: Workout) {
     }
 }
 
+/** Each muscle group's share of the workout, biggest first, with bars (for the share picture). */
+@Composable
+fun GroupBreakdown(w: Workout) {
+    val shares = remember(w.id, w.items) { Stats.groupShares(w) }
+    if (shares.isEmpty()) return
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).padding(14.dp)) {
+        Text("Muscles worked", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        val top = shares.first().second.coerceAtLeast(1)
+        shares.forEach { (g, pct) ->
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(titleCase(g), Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Box(Modifier.size(width = 110.dp, height = 10.dp).clip(RoundedCornerShape(5.dp)).background(Card2)) {
+                    Box(Modifier.fillMaxWidth(pct.toFloat() / top).fillMaxHeight().background(Color(BodyMap.heat(pct.toFloat() / top))))
+                }
+                Text("$pct%", Modifier.size(width = 52.dp, height = 22.dp), textAlign = TextAlign.End, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Text("Each muscle group's share of this workout's sets.", color = Sub, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+    }
+}
+
 @Composable
 fun WorkoutHeatmap(w: Workout) = Heatmap(remember(w.id, w.end, w.items) { Stats.muscleLoad(w) }, "Muscles worked")
 

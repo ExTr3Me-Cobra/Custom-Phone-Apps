@@ -116,6 +116,33 @@ object Stats {
      * Each individual muscle's share of a workout, adding up to 100, largest first. Every exercise counts the same,
      * however many sets, reps or pounds: each one's own split (as on its details page) is averaged.
      */
+    /**
+     * Each muscle group's share of the workout's work, in whole percent adding up to 100: every ticked set shares 1 point
+     * between the exercise's muscles by how hard each works, and muscles add up into their group (the finger flexors into
+     * Grip when the Grip rank is on). Groups under 1% are left out.
+     */
+    fun groupShares(w: Workout): List<Pair<String, Int>> {
+        val grip = Store.profile.value.gripRank
+        val sum = HashMap<String, Double>()
+        for (item in w.items) {
+            val n = item.sets.count { it.done }
+            if (n == 0) continue
+            val m = Store.exercise(item.exerciseId)?.muscles ?: continue
+            val total = m.values.sumOf { it.toDouble() }
+            if (total <= 0) continue
+            m.forEach { (k, v) ->
+                val g = if (grip && k == Ranks.HANDS) Ranks.GRIP else Muscles.group(k)
+                sum[g] = (sum[g] ?: 0.0) + n * v / total
+            }
+        }
+        val all = sum.values.sum().takeIf { it > 0 } ?: return emptyList()
+        val list = sum.entries.sortedByDescending { it.value }
+        val raw = list.map { it.value / all * 100 }
+        val shares = raw.map { kotlin.math.floor(it).toInt() }.toIntArray()
+        raw.indices.sortedByDescending { raw[it] - shares[it] }.take(100 - shares.sum()).forEach { shares[it]++ }
+        return list.mapIndexed { i, e -> e.key to shares[i] }.filter { it.second >= 1 }
+    }
+
     fun muscleShares(w: Workout): List<Pair<String, Int>> {
         val sum = HashMap<String, Double>()
         val ids = w.items.filter { it.sets.any { s -> s.done } }.map { it.exerciseId }.distinct()
