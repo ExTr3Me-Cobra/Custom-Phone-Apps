@@ -21,7 +21,7 @@ delete them. It's one portable `.exe` with nothing to install, so it runs straig
    **Mark All** / **Clear Mark**. Double-click an item to show it in File Explorer. Click a column
    header to sort.
    **Mark All** and **Delete** work on the tab that's open.
-4. Click **Delete Folders** / **Delete Files** and confirm. A popup shows the delete progress (you
+4. Click **Delete Folders** / **Delete Files** and confirm. Deleted items go to the Recycle Bin. A popup shows the delete progress (you
    can cancel it), then a summary of what was deleted.
 
 ## What counts as empty
@@ -46,10 +46,10 @@ delete them. It's one portable `.exe` with nothing to install, so it runs straig
   not be on the disk.
 * **Empty files programs need** (`__init__.py`, `.gitkeep`, `.nomedia`, lock files) are not offered
   for deleting.
-* **Checked again before deleting.** Each folder is re-checked with the same rules, then removed
-  deepest first with the Windows call that only removes empty folders. If something was added
-  since the scan, it's left alone. Deleting is permanent (not the Recycle Bin), and you always get
-  a confirmation first.
+* **Checked again before deleting.** Each item is re-checked with the same rules just before it's
+  deleted, and anything that isn't empty any more is left alone.
+* **Deleted items go to the Recycle Bin**, so you can restore them. If a drive has no Recycle Bin
+  (some USB sticks and network drives), Windows asks before deleting anything for good.
 * Folders it isn't allowed to open count as not empty.
 
 ## Speed

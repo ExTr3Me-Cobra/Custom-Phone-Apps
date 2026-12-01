@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -88,18 +87,6 @@ namespace EmptyFolderFinder
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetFileAttributesExW(string lpFileName, int fInfoLevelId, out WIN32_FILE_ATTRIBUTE_DATA lpFileInformation);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool SetFileAttributesW(string lpFileName, uint dwFileAttributes);
-
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool RemoveDirectoryW(string lpPathName);
-
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool DeleteFileW(string lpFileName);
-
         /// <summary>Adds the \\?\ prefix so Windows accepts paths of any length.</summary>
         public static string LongPath(string path)
         {
@@ -159,25 +146,70 @@ namespace EmptyFolderFinder
             return false;
         }
 
-        /// <summary>Removes the read-only flag, which otherwise blocks deleting.</summary>
-        public static void ClearReadOnly(string path, uint attributes)
+        // ---------------------------------------------------------------- Recycle Bin
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct SHFILEOPSTRUCT
         {
-            if ((attributes & ReadOnly) == 0) return;
-            uint rest = attributes & ~ReadOnly & ~Directory;
-            SetFileAttributesW(LongPath(path), rest == 0 ? Normal : rest);
+            public IntPtr hwnd;
+            public uint wFunc;
+            public string pFrom;
+            public string pTo;
+            public ushort fFlags;
+            [MarshalAs(UnmanagedType.Bool)] public bool fAnyOperationsAborted;
+            public IntPtr hNameMappings;
+            public string lpszProgressTitle;
         }
 
-        /// <summary>Removes one folder, which must already be empty (Windows refuses otherwise).</summary>
-        public static string RemoveEmptyDirectory(string path)
+        // 32-bit Windows packs this structure tightly.
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 1)]
+        private struct SHFILEOPSTRUCT32
         {
-            return RemoveDirectoryW(LongPath(path)) ? null : LastError();
+            public IntPtr hwnd;
+            public uint wFunc;
+            public string pFrom;
+            public string pTo;
+            public ushort fFlags;
+            [MarshalAs(UnmanagedType.Bool)] public bool fAnyOperationsAborted;
+            public IntPtr hNameMappings;
+            public string lpszProgressTitle;
         }
 
-        public static string DeleteOneFile(string path)
-        {
-            return DeleteFileW(LongPath(path)) ? null : LastError();
-        }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHFileOperationW")]
+        private static extern int SHFileOperation(ref SHFILEOPSTRUCT op);
 
-        private static string LastError() => new Win32Exception(Marshal.GetLastWin32Error()).Message;
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHFileOperationW")]
+        private static extern int SHFileOperation32(ref SHFILEOPSTRUCT32 op);
+
+        private const uint FoDelete = 3;
+        private const ushort FofSilent = 0x4, FofNoConfirmation = 0x10, FofAllowUndo = 0x40, FofNoErrorUi = 0x400, FofWantNukeWarning = 0x4000;
+
+        /// <summary>The Recycle Bin only takes paths shorter than this.</summary>
+        public const int MaxRecyclePath = 260;
+
+        /// <summary>
+        /// Moves the items to the Recycle Bin in one go. If an item can't go to the Recycle Bin
+        /// (some USB sticks and network drives have none), Windows asks before deleting it for good.
+        /// Returns 0 on success; <paramref name="aborted"/> is true if that question was answered No.
+        /// </summary>
+        public static int Recycle(IList<string> paths, IntPtr owner, out bool aborted)
+        {
+            string from = string.Join("\0", paths) + "\0"; // the list must end with two nulls
+            ushort flags = FofAllowUndo | FofNoConfirmation | FofSilent | FofNoErrorUi | FofWantNukeWarning;
+            int result;
+            if (IntPtr.Size == 8)
+            {
+                var op = new SHFILEOPSTRUCT { hwnd = owner, wFunc = FoDelete, pFrom = from, fFlags = flags };
+                result = SHFileOperation(ref op);
+                aborted = op.fAnyOperationsAborted;
+            }
+            else
+            {
+                var op = new SHFILEOPSTRUCT32 { hwnd = owner, wFunc = FoDelete, pFrom = from, fFlags = flags };
+                result = SHFileOperation32(ref op);
+                aborted = op.fAnyOperationsAborted;
+            }
+            return result;
+        }
     }
 }

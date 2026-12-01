@@ -422,6 +422,20 @@ namespace EmptyFolderFinder
                 summary.ShowDialog(this);
         }
 
+        /// <summary>The Recycle Bin call needs a single-threaded (STA) thread, like the UI's.</summary>
+        private static Task RunOnStaThread(Action work)
+        {
+            var done = new TaskCompletionSource<bool>();
+            var thread = new Thread(() =>
+            {
+                try { work(); done.SetResult(true); }
+                catch (Exception ex) { done.SetException(ex); }
+            }) { IsBackground = true, Name = "Recycle" };
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            return done.Task;
+        }
+
         private static string Clock(TimeSpan t) => ((int)t.TotalMinutes).ToString() + ":" + t.Seconds.ToString("00");
 
         private static string Seconds(TimeSpan t) =>
@@ -487,12 +501,8 @@ namespace EmptyFolderFinder
                 return;
             }
 
-            int nested = folders ? items.Sum(i => ((FolderHit)i.Tag).Nested) : 0;
-            string question = "Delete " + Plural(items.Count, "empty " + what) + "?" +
-                (nested > 0 ? Environment.NewLine + "(plus the " + Plural(nested, "empty folder") + " inside them)" : "") +
-                Environment.NewLine + Environment.NewLine +
-                "They're deleted for good, not sent to the Recycle Bin. Each one is checked again first, and anything that isn't empty any more is left alone.";
-            if (MessageBox.Show(this, question, "Delete " + what + "s", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            string question = "Are you sure you want to delete " + Plural(items.Count, what) + "?";
+            if (MessageBox.Show(this, question, folders ? "Delete Folders" : "Delete Files", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
 
             SetBusy(true);
@@ -500,32 +510,65 @@ namespace EmptyFolderFinder
             var outcomes = new Deleter.Outcome?[paths.Count];
             var errors = new List<string>();
             var stop = new CancellationTokenSource();
-            int finished = 0;
+            bool refusedPermanent = false;
             string current = "";
 
-            Task task = Task.Run(() =>
-            {
-                // Each marked item is its own folder tree, so several can be deleted at the same time.
-                var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(4, Math.Min(32, Environment.ProcessorCount * 2)) };
-                Parallel.For(0, paths.Count, options, (i, loop) =>
-                {
-                    if (stop.IsCancellationRequested) { loop.Stop(); return; }
-                    current = paths[i];
-                    string err;
-                    try { outcomes[i] = folders ? Deleter.DeleteFolder(paths[i], out err) : Deleter.DeleteFile(paths[i], out err); }
-                    catch (Exception ex) { outcomes[i] = Deleter.Outcome.Failed; err = paths[i] + ": " + ex.Message; }
-                    if (err != null && outcomes[i] == Deleter.Outcome.Failed) lock (errors) errors.Add(err);
-                    Interlocked.Increment(ref finished);
-                });
-            });
-
             bool cancelled;
-            using (var dialog = new ProgressDialog("Deleting", "Deleting " + Plural(paths.Count, what) + "...", "Cancel", "Finishing the ones already started..."))
+            using (var dialog = new ProgressDialog("Deleting", "Moving " + Plural(paths.Count, what) + " to the Recycle Bin...", "Cancel", "Finishing the ones already started..."))
             {
+                IntPtr owner = dialog.Handle; // any question Windows asks appears over the progress popup
+
+                Task task = RunOnStaThread(() =>
+                {
+                    // 1. Check every item again with the scan's rules (this only reads, so it runs in parallel).
+                    var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(4, Math.Min(32, Environment.ProcessorCount * 2)) };
+                    var ready = new bool[paths.Count];
+                    Parallel.For(0, paths.Count, options, i =>
+                    {
+                        try { outcomes[i] = folders ? Deleter.VerifyFolder(paths[i]) : Deleter.VerifyFile(paths[i]); }
+                        catch (Exception ex) { outcomes[i] = Deleter.Outcome.Failed; lock (errors) errors.Add(paths[i] + ": " + ex.Message); }
+                        if (outcomes[i] != null) return;
+                        if (paths[i].Length >= Native.MaxRecyclePath)
+                        {
+                            outcomes[i] = Deleter.Outcome.Failed;
+                            lock (errors) errors.Add(paths[i] + ": the path is too long for the Recycle Bin.");
+                        }
+                        else ready[i] = true;
+                    });
+
+                    // 2. Send them to the Recycle Bin in batches (much faster than one at a time).
+                    var queue = Enumerable.Range(0, paths.Count).Where(i => ready[i]).ToList();
+                    const int batchSize = 100;
+                    for (int start = 0; start < queue.Count && !stop.IsCancellationRequested; start += batchSize)
+                    {
+                        var batch = queue.Skip(start).Take(batchSize).ToList();
+                        current = paths[batch[0]];
+                        int code = Native.Recycle(batch.Select(i => paths[i]).ToList(), owner, out bool aborted);
+                        var left = new List<int>();
+                        foreach (int i in batch)
+                            if (Deleter.Exists(paths[i])) left.Add(i); else outcomes[i] = Deleter.Outcome.Deleted;
+                        if (aborted) { refusedPermanent = true; break; }
+                        if (left.Count == 0) continue;
+
+                        // Something in the batch failed: try those one by one to find which.
+                        foreach (int i in left)
+                        {
+                            if (stop.IsCancellationRequested) break;
+                            current = paths[i];
+                            code = batch.Count == 1 ? code : Native.Recycle(new[] { paths[i] }, owner, out aborted);
+                            if (aborted) { refusedPermanent = true; break; }
+                            if (!Deleter.Exists(paths[i])) { outcomes[i] = Deleter.Outcome.Deleted; continue; }
+                            outcomes[i] = Deleter.Outcome.Failed;
+                            lock (errors) errors.Add(paths[i] + ": Windows couldn't move it to the Recycle Bin (it may be in use). Code " + code + ".");
+                        }
+                        if (refusedPermanent) break;
+                    }
+                });
+
                 dialog.StopRequested = () => stop.Cancel();
                 dialog.Poll = () =>
                 {
-                    int n = Volatile.Read(ref finished);
+                    int n = outcomes.Count(o => o != null);
                     return new ProgressState
                     {
                         Fraction = n / (double)paths.Count,
@@ -537,9 +580,9 @@ namespace EmptyFolderFinder
                 dialog.Run(this, task);
                 HighPriority(false);
                 cancelled = dialog.WasStopped;
+                try { await task; }
+                catch (Exception ex) { lock (errors) errors.Add(ex.Message); }
             }
-            try { await task; }
-            catch (Exception ex) { lock (errors) errors.Add(ex.Message); }
 
             list.BeginUpdate();
             for (int i = 0; i < items.Count; i++)
@@ -567,9 +610,10 @@ namespace EmptyFolderFinder
             if (notDone > 0) numbers.Add(new KeyValuePair<string, string>(notDone.ToString("N0"), "Cancelled"));
 
             var sb = new StringBuilder();
-            sb.Append(deleted > 0 ? Plural(deleted, "empty " + what) + " deleted." : "Nothing was deleted.");
+            sb.Append(deleted > 0 ? Plural(deleted, "empty " + what) + " moved to the Recycle Bin." : "Nothing was deleted.");
             if (changed > 0) sb.Append(" " + Plural(changed, what) + " had changed since the scan and " + (changed == 1 ? "was" : "were") + " left alone.");
-            if (notDone > 0) sb.Append(" You cancelled before " + Plural(notDone, what) + " " + (notDone == 1 ? "was" : "were") + " done; " + (notDone == 1 ? "it's" : "they're") + " still marked.");
+            if (refusedPermanent) sb.Append(" This drive has no Recycle Bin, and you chose not to delete them for good.");
+            if (notDone > 0 && !refusedPermanent) sb.Append(" You cancelled before " + Plural(notDone, what) + " " + (notDone == 1 ? "was" : "were") + " done; " + (notDone == 1 ? "it's" : "they're") + " still marked.");
             if (failed > 0) sb.Append(" Some couldn't be deleted (something is using them, or there's no permission). Click OK to see which.");
             else if (!folders && deleted > 0) sb.Append(" Scan again to find folders this left empty.");
 

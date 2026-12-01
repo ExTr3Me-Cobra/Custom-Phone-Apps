@@ -120,7 +120,7 @@ namespace EmptyFolderFinder
             if (subs == null)
             {
                 Interlocked.Add(ref done, work);
-                return content || keep ? -1 : 0;
+                return content || keep ? -1 : 1; // an empty folder with nothing inside counts as 1
             }
 
             int n = subs.Count;
@@ -176,35 +176,18 @@ namespace EmptyFolderFinder
         public enum Outcome { Deleted, NoLongerEmpty, Gone, Failed }
 
         /// <summary>
-        /// Checks the folder again with the same rules as the scan, then removes it and the empty
-        /// folders inside it, deepest first. Each removal only succeeds on an empty folder, so even
-        /// if something appears at the last moment, nothing with content is ever deleted.
+        /// Checks a folder again with the same rules as the scan. Returns null if it's still an
+        /// empty folder tree and safe to remove, otherwise why not.
         /// </summary>
-        public static Outcome DeleteFolder(string path, out string error)
+        public static Outcome? VerifyFolder(string path)
         {
-            error = null;
             if (!Native.TryGetInfo(path, out uint attrs, out _)) return Outcome.Gone;
             if ((attrs & Native.Directory) == 0 || (attrs & Native.DoNotTouch) != 0) return Outcome.NoLongerEmpty;
             if (Safety.Classify(path, Safety.NameOf(path)) != FolderKind.Normal) return Outcome.NoLongerEmpty;
-
-            var order = new List<KeyValuePair<string, uint>>();
-            if (!CollectEmptyTree(path, attrs, order)) return Outcome.NoLongerEmpty;
-
-            foreach (var d in order)
-            {
-                Native.ClearReadOnly(d.Key, d.Value);
-                error = Native.RemoveEmptyDirectory(d.Key);
-                if (error != null)
-                {
-                    if (!Native.TryGetInfo(path, out _, out _)) return Outcome.Gone;
-                    error = d.Key + ": " + error;
-                    return Outcome.Failed;
-                }
-            }
-            return Outcome.Deleted;
+            return IsEmptyTree(path) ? (Outcome?)null : Outcome.NoLongerEmpty;
         }
 
-        private static bool CollectEmptyTree(string dir, uint attrs, List<KeyValuePair<string, uint>> order)
+        private static bool IsEmptyTree(string dir)
         {
             var entries = new List<Native.Entry>();
             if (!Native.TryList(dir, entries)) return false;
@@ -213,24 +196,19 @@ namespace EmptyFolderFinder
                 if (!e.IsDirectory || (e.Attributes & Native.DoNotTouch) != 0) return false;
                 string child = Scanner.Join(dir, e.Name);
                 if (Safety.Classify(child, e.Name) != FolderKind.Normal) return false;
-                if (!CollectEmptyTree(child, e.Attributes, order)) return false;
+                if (!IsEmptyTree(child)) return false;
             }
-            order.Add(new KeyValuePair<string, uint>(dir, attrs));
             return true;
         }
 
-        /// <summary>Deletes a file only if it is still empty and still an ordinary file.</summary>
-        public static Outcome DeleteFile(string path, out string error)
+        /// <summary>Returns null if the file is still an ordinary empty file, otherwise why not.</summary>
+        public static Outcome? VerifyFile(string path)
         {
-            error = null;
             if (!Native.TryGetInfo(path, out uint attrs, out long size)) return Outcome.Gone;
             if ((attrs & Native.Directory) != 0 || (attrs & Native.DoNotTouch) != 0 || size != 0) return Outcome.NoLongerEmpty;
-            Native.ClearReadOnly(path, attrs);
-            error = Native.DeleteOneFile(path);
-            if (error == null) return Outcome.Deleted;
-            if (!Native.TryGetInfo(path, out _, out _)) return Outcome.Gone;
-            error = path + ": " + error;
-            return Outcome.Failed;
+            return null;
         }
+
+        public static bool Exists(string path) => Native.TryGetInfo(path, out _, out _);
     }
 }
