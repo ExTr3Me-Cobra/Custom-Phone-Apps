@@ -191,7 +191,7 @@ class RecoveryPipeline(
         cancelled: () -> Boolean = { false },
     ): RecoveryOutput {
         val t0 = System.currentTimeMillis()
-        upsReads.clear(); stopOnUps = opt.stopOnUps
+        upsReads.clear(); stopOnUps = opt.stopOnUps; decodeVotes.clear(); pendingFound.clear()
         return try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
             log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
             RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
@@ -371,6 +371,7 @@ class RecoveryPipeline(
             val lineText = results.flatMap { it.pages }.joinToString("\n") { it.page.text }
             for (u in UpsNumber.find(lineText, "printed text", allowCorrection = true)) upsFound.putIfAbsent(u.tracking, u)
         })
+        unconfirmed(out)?.let { return done(it, out.labelText, 0) }
         if (!stoppedEarly && out.format != null) {
             val r = rankQuick(out)
             checkpoints += Checkpoint(results.size, r?.best?.tracking, r?.best?.confidence ?: 0.0)
@@ -1098,9 +1099,41 @@ class RecoveryPipeline(
                     val n = if (u.corrected) 0 else upsReads.getOrPut(u.tracking) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
                     if (stopOnUps && n >= UPS_STOP_READS) throw UpsStopException(u)
                 }
-                val found = ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid }
-                if (found != null) return Found(found, "${r.decoder} ${r.kind.name.lowercase().replace('_', ' ')} ($where)")
+                val found = ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid } ?: continue
+                val f = Found(found, "${r.decoder} ${r.kind.name.lowercase().replace('_', ' ')} ($where)")
+                // Confirmed by a second reader or a second frame (one damaged barcode once decoded
+                // to a wrong number whose check digit happened to pass). DataMatrix reads carry
+                // Reed-Solomon error correction: one is enough.
+                if (r.kind == com.labelrescue.core.barcode.BarcodeKind.DATA_MATRIX) return f
+                val frameNo = Regex("frame (\\d+)").find(where)?.groupValues?.get(1) ?: where
+                val sources = decodeVotes.getOrPut(found.tracking) { java.util.Collections.synchronizedSet(HashSet()) }
+                sources += "${r.decoder}|$frameNo"
+                if (sources.size >= 2) return f
+                if (pendingFound.putIfAbsent(found.tracking, f) == null) log?.line("barcode read ${found.tracking} by ${r.decoder} once so far: waiting for a second read or the printed number to agree")
             }
+        }
+        return null
+    }
+
+    /** Full decodes seen, by tracking number: which reader on which frame. */
+    private val decodeVotes = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+    /** Full decodes read only once so far. */
+    private val pendingFound = java.util.concurrent.ConcurrentHashMap<String, Found>()
+
+    /**
+     * A full decode read only once, accepted at the end if the printed number agrees with it (at
+     * least 3 of 4 digits where the text was read), or if there's no printed number to compare.
+     */
+    private fun unconfirmed(out: RecoveryOutput): Found? {
+        for (f in pendingFound.values) {
+            val t = f.parsed.tracking
+            if (out.format == null || out.slots.isEmpty()) return f
+            if (out.format != f.parsed.format.trackingFormat || out.slots.size != t.length) continue
+            val read = out.slots.indices.filter { out.slots[it].bestP >= 0.5 }
+            if (read.isEmpty()) return f
+            val agree = read.count { out.slots[it].best == t[it] }
+            log?.line("barcode read $t (once): the printed number agrees at $agree of ${read.size} read digits")
+            if (agree >= 0.75 * read.size) return f
         }
         return null
     }

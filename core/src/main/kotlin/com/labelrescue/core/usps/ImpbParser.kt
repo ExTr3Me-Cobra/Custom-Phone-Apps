@@ -33,6 +33,18 @@ data class ParsedNumber(
 object ImpbParser {
 
     val CHANNELS = setOf("92", "93", "94", "95")
+    /** How a real 22/26-digit USPS number can start (91: older special services numbers). */
+    private val STARTS = CHANNELS + "91"
+
+    /**
+     * Could this be a real USPS number? A check digit alone passes 1 in 10 random misreads (a
+     * damaged barcode once decoded as "8605 1859 ..."): 22 and 26-digit numbers must also start
+     * with 91-95.
+     */
+    fun plausible(p: ParsedNumber): Boolean = when (p.format.trackingFormat) {
+        TrackingFormat.IMPB_20, TrackingFormat.S10 -> true
+        else -> p.tracking.take(2) in STARTS
+    }
 
     /** Splits [number] (digits, or S10 letters + digits) into its parts, or null if no format fits. */
     fun parse(number: String): ParsedNumber? {
@@ -144,7 +156,7 @@ object ImpbParser {
             if (t.any { it !in '0'..'9' }) continue
             if (t.startsWith("420") && (t.length == 8 || t.length == 12)) { pendingZip = t.substring(3); continue }
             val direct = parse(t)
-            if (direct != null && direct.checkValid) {
+            if (direct != null && direct.checkValid && plausible(direct)) {
                 out[direct.tracking] = if (direct.zip == null && pendingZip != null) direct.copy(zip = pendingZip) else direct
                 continue
             }
@@ -154,7 +166,7 @@ object ImpbParser {
                 for (start in 0..t.length - len) {
                     val sub = t.substring(start, start + len)
                     val p = parse(sub) ?: continue
-                    if (p.checkValid && (p.channel in CHANNELS || len >= 30)) out.putIfAbsent(p.tracking, p)
+                    if (p.checkValid && plausible(p) && (p.channel in CHANNELS || len >= 30)) out.putIfAbsent(p.tracking, p)
                 }
             }
         }

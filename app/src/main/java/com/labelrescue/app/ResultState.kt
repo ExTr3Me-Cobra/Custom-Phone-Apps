@@ -18,8 +18,20 @@ data class ResultState(
     /** Photo evidence (crops, sources). Null for manual entry. */
     val photo: PhotoEvidence? = null,
 ) {
+    /**
+     * The evidence with the user's picks. A pick that contradicts a digit the scan was certain of
+     * (e.g. a full barcode decode, which locks every digit) unlocks the other certain digits a
+     * little, so a valid number can still be found (the check digit, or another misread digit,
+     * then moves) instead of none.
+     */
     val slots: List<SlotDist>
-        get() = baseSlots.mapIndexed { i, s -> overrides[i]?.let { s.fixedTo(it) } ?: s }
+        get() {
+            val contradicts = overrides.any { (i, c) -> baseSlots.getOrNull(i)?.let { it.p(c) < 0.05 } == true }
+            return baseSlots.mapIndexed { i, s ->
+                overrides[i]?.let { s.fixedTo(it) }
+                    ?: if (contradicts && !s.userFixed && s.bestP > 0.97) SlotDist.likely(s.best, 0.9, s.alphabet) else s
+            }
+        }
 
     val current: Candidate? get() = ranked?.candidates?.getOrNull(selected) ?: ranked?.best
 
