@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- .NET Framework 4.8 is built into Windows 10 and 11, so the result is one small .exe that
+       runs anywhere (a USB stick included) with nothing to install and nothing unpacked. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>EmptyFolderFinder</AssemblyName>
+    <RootNamespace>EmptyFolderFinder</RootNamespace>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <!-- 64-bit on 64-bit Windows, so it sees the real folders (no 32-bit redirection). -->
+    <Prefer32Bit>false</Prefer32Bit>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <DebugType>none</DebugType>
+    <Version>1.0.0</Version>
+    <Product>Empty Folder Finder</Product>
+    <AssemblyTitle>Empty Folder Finder</AssemblyTitle>
+    <Description>Finds and deletes empty folders and empty files.</Description>
+    <Copyright>Made for personal use</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lets it build without a separately installed .NET Framework developer pack. -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

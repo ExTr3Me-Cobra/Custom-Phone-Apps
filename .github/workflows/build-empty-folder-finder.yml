@@ -1,0 +1,17 @@
+name: Build Empty Folder Finder
+on: { push: { branches: [claude/empty-folder-finder-app] }, workflow_dispatch: {} }
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app
+        run: dotnet build EmptyFolderFinder/EmptyFolderFinder.csproj -c Release -p:Version=1.0.${{ github.run_number }} -o out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EmptyFolderFinder-exe
+          path: out/EmptyFolderFinder.exe
+      - name: Publish
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: gh release create "empty-folder-finder-${{ github.run_number }}" out/EmptyFolderFinder.exe --target "${{ github.sha }}" --latest=false --title "Empty Folder Finder (build ${{ github.run_number }})" --notes "Download EmptyFolderFinder.exe and run it. Nothing to install, so it also runs from a USB stick. Needs Windows 10 or 11."
