@@ -194,7 +194,7 @@ fun WorkoutShareScreen(id: String) {
     val scope = rememberCoroutineScope()
     val w = Store.workouts.collectAsState().value.firstOrNull { it.id == id } ?: return closeScreen()
     var pickSummary by rememberSaveable { mutableStateOf(true) }
-    var pickMuscles by rememberSaveable { mutableStateOf(false) }
+    val pickMuscles = false // the Muscle breakdown picture isn't offered for a finished workout
     var busy by remember { mutableStateOf(false) }
     val layers = remember { mutableMapOf<Int, androidx.compose.ui.graphics.layer.GraphicsLayer>() }
     Column(Modifier.fillMaxSize()) {
@@ -212,7 +212,6 @@ fun WorkoutShareScreen(id: String) {
                 }
             }
             Pick(pickSummary, "Workout + muscles worked map") { pickSummary = it }
-            Pick(pickMuscles, "Muscle breakdown") { pickMuscles = it }
             val picked = listOfNotNull("summary".takeIf { pickSummary }, "muscles".takeIf { pickMuscles })
             Text(if (picked.size == 1) "Preview" else "Preview (${picked.size} pictures)", fontWeight = FontWeight.Bold, fontSize = 17.sp,
                 modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
