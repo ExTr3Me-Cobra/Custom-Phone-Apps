@@ -57,6 +57,15 @@ object Store {
         overrides = read("overrides.json")?.let { JSONArray(it).objs().map { o -> Exercise.fromJson(o, false).copy(edited = true) } }
             ?.associateBy { it.id } ?: emptyMap()
         overrides = overrides.mapValues { (id, o) -> original[id]?.let { withNewMuscles(c, o, it) } ?: o }
+        // One time (Dec 2026 muscle research update): every edited built-in exercise takes the app's muscle numbers,
+        // main groups and sources, even if you'd changed them. Your other edits stay. Runs once.
+        if (read("muscles_reset_2026_12") == null) {
+            overrides = overrides.mapValues { (id, o) ->
+                original[id]?.let { b -> o.copy(primary = b.primary, secondary = b.secondary, secondaryWeights = b.secondaryWeights, detail = b.detail, refs = b.refs) } ?: o
+            }
+            if (overrides.isNotEmpty()) write("overrides.json", JSONArray(overrides.values.map { it.toJson() }).toString())
+            write("muscles_reset_2026_12", "done")
+        }
         _exercises.value = (builtIn.map { overrides[it.id] ?: it } + custom).associateBy { it.id }
         _routines.value = read("routines.json")?.let { JSONArray(it).objs().map(Json::routine) } ?: emptyList()
         _workouts.value = read("workouts.json")?.let { JSONArray(it).objs().map(Json::workout) }?.sortedByDescending { it.start } ?: emptyList()
