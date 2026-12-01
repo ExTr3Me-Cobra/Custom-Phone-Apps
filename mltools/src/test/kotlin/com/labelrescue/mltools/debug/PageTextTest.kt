@@ -1,0 +1,26 @@
+package com.labelrescue.mltools.debug
+
+import com.labelrescue.core.image.GrayImage
+import com.labelrescue.core.ocr.PaddleLineRecognizer
+import com.labelrescue.core.ocr.PaddlePage
+import com.labelrescue.core.usps.ServiceHints
+import com.labelrescue.mltools.OrtDetNet
+import com.labelrescue.mltools.OrtSequenceNet
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import javax.imageio.ImageIO
+
+/** The whole label's text as the app reads it (IMGS = image paths, one per line) and its postage hint. */
+class PageTextTest {
+    @Test fun text() {
+        val list = System.getenv("IMGS"); assumeTrue(list != null)
+        val dict = File("../models/ppocr/dict.txt").readLines()
+        val page = PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
+        for (path in File(list!!).readLines().filter { it.isNotBlank() }) {
+            val bi = ImageIO.read(File(path)); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
+            val text = page.recognize(GrayImage.fromArgb(bi.width, bi.height, px).limited(1440)).text
+            println("== $path: hint ${ServiceHints.postageHint(text)}\n$text")
+        }
+    }
+}

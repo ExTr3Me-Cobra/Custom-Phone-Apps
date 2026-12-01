@@ -37,6 +37,9 @@ class BannerChannelTest {
             assertEquals(v, "94", h?.channel)
             assertTrue(v, h?.strong == false)
         }
+        // As the app's text reader read the logos on real Click-N-Ship and EasyPost labels.
+        assertEquals("94", ServiceHints.postageHint("UNSTEPSEAVE.\nClick-N-Ship@\nusps.com")?.channel)
+        assertEquals("94", ServiceHints.postageHint("Ceasypost\nUS POSTAGE PAID MI")?.channel)
         assertNull(ServiceHints.postageHint("1 EVERGREEN AVE\nDEVS LLC\nPOSTAGE DUE"))
     }
 }
