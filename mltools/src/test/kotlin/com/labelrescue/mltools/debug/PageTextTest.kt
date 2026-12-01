@@ -20,7 +20,7 @@ class PageTextTest {
         for (path in File(list!!).readLines().filter { it.isNotBlank() }) {
             val bi = ImageIO.read(File(path)); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
             val text = page.recognize(GrayImage.fromArgb(bi.width, bi.height, px).limited(1440)).text
-            println("== $path: hint ${ServiceHints.postageHint(text)}\n$text")
+            println("== $path: signs ${com.labelrescue.core.usps.PostageCues.explain(text)}\n$text")
         }
     }
 }

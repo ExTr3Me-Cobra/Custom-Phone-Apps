@@ -1,6 +1,7 @@
 package com.labelrescue.core.candidates
 
 import com.labelrescue.core.usps.ImpbParser
+import com.labelrescue.core.usps.PostageCues
 import com.labelrescue.core.usps.ServiceHints
 import com.labelrescue.core.usps.ServiceTypeCodes
 import com.labelrescue.core.usps.TrackingFormat
@@ -38,8 +39,8 @@ class CompositePrior(private val parts: List<RankingPrior>) : RankingPrior {
 class StructurePrior(
     private val hints: List<ServiceHints.Hint> = emptyList(),
     private val zips: List<String> = emptyList(),
-    /** How the printed label says postage was paid ("eVS" → 92, "ePostage" → 93, PC Postage vendor → 94). */
-    private val postage: ServiceHints.PostageHint? = null,
+    /** Signs on the printed label of how postage was paid, weighed by how they went on the user's labels. */
+    private val postage: List<PostageCues.Cue> = emptyList(),
 ) : RankingPrior {
 
     override fun logPrior(number: String, format: TrackingFormat): Double {
@@ -60,13 +61,7 @@ class StructurePrior(
             if (!ServiceTypeCodes.isValid(stc)) lp += ln(0.08)
             if (channel == "92" && t[5] != '9') lp += ln(0.03)
             if (channel == "93" && t[5] == '9') lp += ln(0.1)
-            postage?.let { h ->
-                lp += when {
-                    channel == h.channel -> ln(3.0)
-                    h.strong -> ln(0.02)
-                    else -> ln(0.15)
-                }
-            }
+            lp += PostageCues.logRatio(channel, if (tf == TrackingFormat.IMPB_26) postage + PostageCues.LONG_26 else postage)
             if (hints.isNotEmpty()) {
                 when {
                     hints.any { stc in it.serviceTypeCodes } -> lp += ln(8.0)
@@ -84,7 +79,7 @@ class StructurePrior(
         val tf = format.trackingFormat
         if (tf == TrackingFormat.IMPB_22 || tf == TrackingFormat.IMPB_26) {
             for (h in hints) for (stc in h.serviceTypeCodes) out += stc.withIndex().associate { (i, c) -> off + 2 + i to c }
-            postage?.channel?.let { ch -> out += mapOf(off to ch[0], off + 1 to ch[1]) }
+            PostageCues.likelyChannel(if (tf == TrackingFormat.IMPB_26) postage + PostageCues.LONG_26 else postage)?.let { ch -> out += mapOf(off to ch[0], off + 1 to ch[1]) }
         }
         if (format.isRouted) {
             for (z in zips) if (z.length == format.routingLength - 3) out += ("420$z").withIndex().associate { (i, c) -> i to c }

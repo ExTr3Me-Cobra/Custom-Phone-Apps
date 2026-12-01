@@ -83,7 +83,7 @@ class RecoveryOutput(
     val serviceHints: List<ServiceHints.Hint> get() = ServiceHints.serviceHints(labelText)
 
     fun prior(history: HistoryStats): RankingPrior = CompositePrior(
-        listOf(StructurePrior(serviceHints, listOfNotNull(zip) + ServiceHints.zips(labelText), ServiceHints.postageHint(labelText)), HistoryPrior(history), SuggestionPrior(suggestions)),
+        listOf(StructurePrior(serviceHints, listOfNotNull(zip) + ServiceHints.zips(labelText), com.labelrescue.core.usps.PostageCues.found(labelText)), HistoryPrior(history), SuggestionPrior(suggestions)),
     )
 
     /**
