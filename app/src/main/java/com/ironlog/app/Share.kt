@@ -201,8 +201,6 @@ fun WorkoutShareScreen(id: String) {
         TopBar("Share workout")
         Column(Modifier.fillMaxSize().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Pictures to make", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Text("Each one you tick is its own picture.", color = Sub, fontSize = 13.sp)
             val count = listOf(pickSummary, pickMuscles).count { it }
             @Composable fun Pick(on: Boolean, label: String, set: (Boolean) -> Unit) {
                 val flip = { if (!on || count > 1) set(!on) }
@@ -211,7 +209,6 @@ fun WorkoutShareScreen(id: String) {
                     Text(label)
                 }
             }
-            Pick(pickSummary, "Workout + muscles worked map") { pickSummary = it }
             val picked = listOfNotNull("summary".takeIf { pickSummary }, "muscles".takeIf { pickMuscles })
             Text(if (picked.size == 1) "Preview" else "Preview (${picked.size} pictures)", fontWeight = FontWeight.Bold, fontSize = 17.sp,
                 modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))

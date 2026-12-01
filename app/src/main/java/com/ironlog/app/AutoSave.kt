@@ -288,7 +288,16 @@ object AutoSave {
         // A remade (empty) file is filled first; otherwise the older of A and B.
         val i = gone.firstOrNull() ?: if ((st.lasts[0] ?: 0) <= (st.lasts[1] ?: 0)) 0 else 1
         if (signedIn(st.uris[i])) {
-            val e = runCatching { DriveSync.upload(c, s.names[i]) }.exceptionOrNull()
+            // A network error right after an update or when the phone has just woken is often only a moment's wait:
+            // try again a few times (3 s, 10 s, 30 s) before calling it "no internet".
+            var e = runCatching { DriveSync.upload(c, s.names[i]) }.exceptionOrNull()
+            for (wait in longArrayOf(3_000, 10_000, 30_000)) {
+                if (e !is java.io.IOException) break
+                CloudBackup.log(c, "Drive upload failed (${e.javaClass.simpleName}: ${e.message}); retrying in ${wait / 1000}s")
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) break
+                Thread.sleep(wait)
+                e = runCatching { DriveSync.upload(c, s.names[i]) }.exceptionOrNull()
+            }
             if (e is SecurityException) { lost(c, s, "Google needs you to sign in to Drive again" + (DriveSync.account?.let { " ($it)" } ?: "") + "."); return false }
             states[s] = State(st.uris, st.lasts.toMutableList().also { if (e == null) it[i] = System.currentTimeMillis() }, st.on,
                 e?.let { if (it is java.io.IOException) "No internet – it'll save to Drive next time." else (it.message ?: "couldn't upload") })
