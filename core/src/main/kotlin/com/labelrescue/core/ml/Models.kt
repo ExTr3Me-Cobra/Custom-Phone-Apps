@@ -103,8 +103,8 @@ object CharCrop {
             val pieces = if (rw > 0.95 * h) max(2, (rw / (0.62 * h)).roundToInt()) else 1
             for (p in 0 until pieces) {
                 val a0 = x + rw * p / pieces; val a1 = x + rw * (p + 1) / pieces
-                var top = sh; var bottom = -1
-                for (y in 0 until sh) if (!rule[y]) for (xx in a0 until a1) if (v[y * sw + xx] < t) { if (y < top) top = y; if (y > bottom) bottom = y }
+                val rowInk = BooleanArray(sh) { y -> !rule[y] && (a0 until a1).any { xx -> v[y * sw + xx] < t } }
+                val (top, bottom) = mainBand(rowInk)
                 val gh = bottom - top + 1
                 // Too short for a character (an underline, a speck): skip.
                 if (bottom >= 0 && gh >= 0.45 * h) {
@@ -115,6 +115,27 @@ object CharCrop {
             x = end + 1
         }
         return joinSplit(out, h)
+    }
+
+    /**
+     * First and last inked row of the glyph, leaving out a thin band split off above or below by
+     * clear paper: a ruled line under or over the number that, on a tilted label, isn't straight
+     * enough across the strip to be caught as a rule. (-1, -1 when nothing is inked.)
+     */
+    private fun mainBand(ink: BooleanArray): Pair<Int, Int> {
+        val bands = ArrayList<IntArray>()
+        for (y in ink.indices) if (ink[y]) { if (bands.isNotEmpty() && bands.last()[1] == y - 1) bands.last()[1] = y else bands += intArrayOf(y, y) }
+        if (bands.isEmpty()) return ink.size to -1
+        val tall = bands.maxBy { it[1] - it[0] }
+        val th = tall[1] - tall[0] + 1
+        // Bands close to the tallest (a broken stroke's pieces) stay; a short band across a wide gap goes.
+        val keep = bands.filter { b ->
+            val bh = b[1] - b[0] + 1
+            val gap = if (b[0] > tall[1]) b[0] - tall[1] - 1 else if (b[1] < tall[0]) tall[0] - b[1] - 1 else 0
+            b === tall || bh >= 0.35 * th || gap < 0.25 * th
+        }
+        // Only a band at the top or bottom edge can be dropped: keep everything between the kept extremes.
+        return keep.minOf { it[0] } to keep.maxOf { it[1] }
     }
 
     /**
@@ -139,14 +160,51 @@ object CharCrop {
 
     fun extract(img: GrayImage, box: IntRect): FloatArray = extract(img, box, glyphAt(img, box))
 
+    /**
+     * [box] trimmed top and bottom to the band of ink the digits form. A text line's box often
+     * runs well past the digits (a ruled line under the number, blank margin), so a digit looks
+     * too short to count and the crop takes in the line. Null if no clear band is found.
+     */
+    fun inkBand(img: GrayImage, box: IntRect): IntRect? {
+        val x0 = max(0, box.left); val x1 = min(img.width, box.right)
+        val y0 = max(0, box.top); val y1 = min(img.height, box.bottom)
+        val sw = x1 - x0; val sh = y1 - y0
+        if (sw < 3 || sh < 8) return null
+        val v = IntArray(sw * sh) { img[x0 + it % sw, y0 + it / sw] }
+        val sorted = v.sortedArray()
+        val lo = sorted[(v.size * 0.05).toInt()]; val hi = sorted[(v.size * 0.95).toInt()]
+        if (hi - lo < 30) return null
+        val t = lo + (hi - lo) * 0.45
+        val ink = IntArray(sh) { y -> var c = 0; for (x in 0 until sw) if (v[y * sw + x] < t) c++; c }
+        // Rows inked nearly all the way across are a ruled line, not digit strokes.
+        val used = BooleanArray(sh) { y -> ink[y] >= max(1, sw / 15) && ink[y] <= 0.7 * sw }
+        var best = -1 to -1; var y = 0
+        while (y < sh) {
+            if (!used[y]) { y++; continue }
+            var end = y; var k = y; var gap = 0
+            while (k < sh) { if (used[k]) { end = k; gap = 0 } else if (++gap > max(1, sh / 25)) break; k++ }
+            if (end - y > best.second - best.first) best = y to end
+            y = end + 1
+        }
+        val bh = best.second - best.first + 1
+        if (best.first < 0 || bh < 0.2 * sh || bh > 0.85 * sh) return null
+        return IntRect(box.left, y0 + best.first, box.right, y0 + best.second + 1)
+    }
+
     /** As [extract], with the glyph already found ([found] null: none, crop the box as it is). */
-    fun extract(img: GrayImage, box: IntRect, found0: IntRect?): FloatArray {
+    fun extract(img: GrayImage, box0: IntRect, found1: IntRect?): FloatArray {
+        // No glyph in a box much taller than the digits: look again inside the digits' ink band.
+        val band = if (found1 == null) inkBand(img, box0) else null
+        val box = band ?: box0
+        val found0 = found1 ?: band?.let { glyphAt(img, it) }
         // Small print: neighbouring digits touch and the ink found spans two. The box (one digit's
         // cell, e.g. from the label's digit grid) then sets the glyph's sides.
         val found = if (found0 != null && found0.width > box.width * 1.3) IntRect(maxOf(found0.left, box.left), found0.top, minOf(found0.right, box.right), found0.bottom) else found0
         val g = found ?: box
         // The square follows the glyph's height (the box's if the glyph came out short, like a dash).
-        val sizing = if (g.height >= box.height * 0.8) g else IntRect(g.left, box.top, g.right, box.bottom)
+        // A box much taller than the digits (its text line took in a ruled line) sizes by the ink band.
+        val ref = if (g.height < box.height * 0.8) inkBand(img, box) ?: box else box
+        val sizing = if (g.height >= ref.height * 0.8) g else IntRect(g.left, ref.top, g.right, ref.bottom)
         val r = square(IntRect(g.left, sizing.top, g.right, sizing.bottom))
         val out = FloatArray(SIZE * SIZE)
         val sx = r.width.toDouble() / SIZE; val sy = r.height.toDouble() / SIZE

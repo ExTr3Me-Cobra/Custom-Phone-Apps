@@ -38,8 +38,8 @@ class CompositePrior(private val parts: List<RankingPrior>) : RankingPrior {
 class StructurePrior(
     private val hints: List<ServiceHints.Hint> = emptyList(),
     private val zips: List<String> = emptyList(),
-    /** Channel named by the printed barcode banner ("92" for "USPS TRACKING # eVS"), if any. */
-    private val bannerChannel: String? = null,
+    /** How the printed label says postage was paid ("eVS" → 92, "ePostage" → 93, PC Postage vendor → 94). */
+    private val postage: ServiceHints.PostageHint? = null,
 ) : RankingPrior {
 
     override fun logPrior(number: String, format: TrackingFormat): Double {
@@ -60,7 +60,13 @@ class StructurePrior(
             if (!ServiceTypeCodes.isValid(stc)) lp += ln(0.08)
             if (channel == "92" && t[5] != '9') lp += ln(0.03)
             if (channel == "93" && t[5] == '9') lp += ln(0.1)
-            if (bannerChannel != null) lp += if (channel == bannerChannel) ln(3.0) else ln(0.02)
+            postage?.let { h ->
+                lp += when {
+                    channel == h.channel -> ln(3.0)
+                    h.strong -> ln(0.02)
+                    else -> ln(0.15)
+                }
+            }
             if (hints.isNotEmpty()) {
                 when {
                     hints.any { stc in it.serviceTypeCodes } -> lp += ln(8.0)
@@ -78,7 +84,7 @@ class StructurePrior(
         val tf = format.trackingFormat
         if (tf == TrackingFormat.IMPB_22 || tf == TrackingFormat.IMPB_26) {
             for (h in hints) for (stc in h.serviceTypeCodes) out += stc.withIndex().associate { (i, c) -> off + 2 + i to c }
-            bannerChannel?.let { ch -> out += mapOf(off to ch[0], off + 1 to ch[1]) }
+            postage?.channel?.let { ch -> out += mapOf(off to ch[0], off + 1 to ch[1]) }
         }
         if (format.isRouted) {
             for (z in zips) if (z.length == format.routingLength - 3) out += ("420$z").withIndex().associate { (i, c) -> i to c }

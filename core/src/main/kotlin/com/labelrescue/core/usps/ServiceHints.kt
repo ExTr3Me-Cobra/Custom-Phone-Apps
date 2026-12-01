@@ -84,15 +84,37 @@ object ServiceHints {
         return prev[p.length] <= k
     }
 
+    /** What the printed label says about how postage was paid, and so how the number starts. */
+    data class PostageHint(val channel: String, val why: String, val strong: Boolean)
+
     /**
-     * The channel the barcode banner names. eVS labels print "USPS TRACKING # eVS" and their
-     * numbers always start with 92 (24 of 24 of the user's scans; OCR often reads it as "EVS",
-     * "e-VS", "-VS" or "VS"). Other banners say nothing reliable about the channel.
+     * The channel the label's printing names (USPS "Identifying & Collecting Postage" guide):
+     * - eVS: "eVS" after "USPS TRACKING #" or in the postage box → 92. All 24 of the user's eVS
+     *   labels start with 92; OCR often reads it as "EVS", "e-VS", "-VS" or "VS".
+     * - ePostage (a kind of eVS): "ePostage" in the same places → 93.
+     * - PC Postage / Click-N-Ship: the vendor's name, usually top right → 94. Weaker: a vendor
+     *   name can also appear in an address or a return note.
      */
-    fun bannerChannel(labelText: String): String? =
-        if (EVS_BANNER.containsMatchIn(labelText)) "92" else null
+    fun postageHint(labelText: String): PostageHint? {
+        EPOSTAGE.find(labelText)?.let { return PostageHint("93", "ePostage", true) }
+        (EVS_BANNER.find(labelText) ?: EVS_WORD.find(labelText))?.let { return PostageHint("92", "eVS", true) }
+        PC_VENDORS.firstOrNull { (_, r) -> r.containsMatchIn(labelText) }?.let { return PostageHint("94", it.first, false) }
+        return null
+    }
 
     private val EVS_BANNER = Regex("TRACKING\\s*(?:#|NUMBER|N[O0]\\.?)?:?\\s*[eE]?\\s*[-\u2013]?\\s*V\\s*S(?![A-Za-z])")
+    private val EVS_WORD = Regex("(?<![A-Za-z])[eE]\\s?[-\u2013]?\\s?VS(?![A-Za-z])")
+    private val EPOSTAGE = Regex("(?<![A-Za-z])[eE]\\s?[-\u2013]?\\s?P[O0]STAGE(?![A-Za-z])", RegexOption.IGNORE_CASE)
+    private val PC_VENDORS = listOf(
+        "Click-N-Ship" to "CLICK\\s*[-\u2013]?\\s*N\\s*[-\u2013]?\\s*SHIP",
+        "Stamps.com" to "STAMPS\\s*[.,]\\s*C[O0]M",
+        "Endicia" to "ENDICIA",
+        "Pitney Bowes" to "PITNEY\\s*B[O0]WES",
+        "EasyPost" to "EASY\\s*P[O0]ST(?![A-Z])",
+        "PayPal" to "PAY\\s*PAL",
+        "eBay" to "(?<![A-Z])EBAY(?![A-Z])",
+        "Pirate Ship" to "PIRATE\\s*SHIP",
+    ).map { (n, r) -> n to Regex(r, RegexOption.IGNORE_CASE) }
 
     /** ZIP codes printed on the label (5 digits, optional +4). The last one is usually the destination. */
     fun zips(labelText: String): List<String> =
