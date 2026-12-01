@@ -1,0 +1,84 @@
+# file | number | what I see (banner text above barcode; postage box; header/vendor; other)
+072 | 92001903 | banner "USPS TRACKING # USPS Ship"; box "GROUND ADVANTAGE U.S. POSTAGE PAID LEM USPS Ship"
+015 | 92001904 | banner "USPS Ship"; USPS header w/ usps.com + U.S. POSTAGE PAID stamp
+123 | 92020903 | banner "USPS Ship"; Ground Advantage RETURN, "NO POSTAGE NECESSARY" box
+059 | 9205590 | banner plain "USPS TRACKING #"; Priority; small "US POSTAGE PAID ... USPS" box
+084 | 92144903 | header "USPS APIs"; banner "USPS Ship"
+069 | 92346902 | header "USPS APIs"; banner "USPS Ship"
+020 | 92346902 | banner unreadable (crumpled); same APIs style header
+118 | 92346903 | header "USPS APIs"; banner "USPS Ship"
+112 | 92359903 | header "USPS APIs"; banner "USPS Ship"
+074 | 92419902 | banner "USPS TRACKING # eVS"; box "PRSRT BPM U.S. POSTAGE PAID UPS MAIL INNOVATIONS eVS"; UPS Mail Innovations block
+055 | 92419902 | banner "USPS TRACKING # e-VS" (flat envelope)
+054 | 92419963 | banner "USPS Ship"
+083 | 9261 2903 (26) | UPS GROUND SAVER block + MaxiCode; box "US POSTAGE PAID UPS eVS"; banner "USPS Ship"; Parcel Select
+078 | 9261 2903 (26) | same UPS Ground Saver layout; box "UPS eVS"; banner "USPS Ship"
+067 | 9261 2903 (26) | same; banner "USPS Ship"
+049 | 9261 2903 (26) | same; banner "USPS Ship"
+075 | 9261 2903 (26) | same; banner "USPS Ship"
+130 | 9261 2903 (26) | same (VT 056 0-01 C); box "UPS eVS"; banner "USPS Ship"
+106 | 9261 2903 (22) | DHL eCommerce: box "US Postage Paid DHL eCommerce USPS Ship", MAX; banner "USPS Ship"; Parcel Select
+085 | 9261 2903 (26) | UPS Ground Saver; banner "USPS TRACKING # eVS"
+073 | 9261 2903 (26) | UPS Ground Saver; box "UPS eVS"; banner "eVS"
+070 | 9261 2904 (22) | OSM: box "PARCEL SELECT U.S. POSTAGE & FEES PAID OSM USPS SHIP"; banner "USPS SHIP"
+125 | 9261 2904 (22) | FedEx Ground Economy: box "Parcel Select US Postage Paid FedEx Ground e-VS"; banner "e-VS"
+010 | 9261 2909 (26) | UPS Ground Saver; box "PARCEL SELECT US POSTAGE ... eVS"; banner "#eVS"
+052 | 9261 2999 (26) | box "PARCEL SELECT U.S. POSTAGE PAID ... eVS"; Parcel Select; "MI"
+011 | (app screenshot, not a label) | skip
+122 | 9300 1208 | Shippo: box "USPS GROUND ADVANTAGE U.S. POSTAGE PAID Shippo USPS Ship"; shippo logo bottom; banner "USPS Ship"
+124 | 9300 1208 | Shippo, same
+119 | 9300 1208 | Shippo, same
+046 | 9300 1896 | box "USPS GROUND ADVANTAGE U.S. POSTAGE PAID" (name redacted); banner redacted; 4 DataMatrix strip at bottom
+071 | 9305 5208 | header "USPS APIs"; Priority; banner "USPS Ship"; Etsy "Climate Impact Plan" footer
+037 | 9334 6105 | header "USPS APIs"; banner "USPS Ship"
+033 | 9334 6109 | "CUBIC"; box "USPS GROUND ADVANTAGE U.S. POSTAGE PAID" (redacted); banner "USPS TRACKING # EP"
+041 | 9334 6110 | USPS header (usps.com, US POSTAGE, stamp box); banner redacted
+013 | 9334 6110 | USPS header (usps.com, Cubic); banner "USPS Ship"
+019 | 9334 6207 | box "USPS GROUND ADVANTAGE U.S. POSTAGE PAID USPS Ship"; banner "USPS Ship"
+080 | 9334 6207 | Shippo: box "U.S. POSTAGE PAID Shippo USPS Ship"; banner "USPS Ship"
+060 | 9339 5896 | Amazon design: H (hazmat) Parcel Select, box "PARCEL SELECT U.S. POSTAGE PAID" (redacted), 4-DataMatrix row + sort boxes (A/K/C 525) at bottom; banner redacted
+043 | 9339 5896 | Amazon: box "U.S. POSTAGE PAID AFS eVS"; banner "USPS TRACKING # HAZMAT eVS"; 4-DM row; "XB01 / B OS5 / C 525"
+109 | 9339 5896 | Amazon: box "PARCEL SELECT U.S. POSTAGE PAID AFS eVS"; "AMAZON FULFILLMENT SERVICES"; banner "HAZMAT eVS"; 4-DM row; LGA9 BOS5
+056 | 9349 0110 | USPS header (POSTAL SERVICE, usps.com, US POSTAGE, stamp box); Media Mail; banner "USPS Ship"
+053 | 9361 2896 | Amazon design: Parcel Select, box "PARCEL SELECT U.S. POSTAGE PAID" (rest redacted), 4-DM row, C 525
+030 | 9361 2896 | Amazon: box "PARCEL SELECT U.S. POSTAGE PAID AFS eVS"; AMAZON FULFILLMENT SERVICES; banner "eVS"; 4-DM row; BOS5
+061 | 9361 2896 | Amazon design: box "PARCEL SELECT U.S. POSTAGE PAID eVS"; 4-DM row
+026 | 9361 2896 | Amazon design (faded): 4-DM row; banner redacted
+034 | 9361 2896 | Amazon design: box "PARCEL SELECT U.S. POSTAGE PAID ... eVS"; 4-DM row; C 525
+116 | 9361 2896 | Amazon: box "PARCEL SELECT U.S. POSTAGE PAID AFS eVS"; banner "eVS"; 4-DM; BOS5
+111 | 9361 2896 | Amazon: box "U.S. POSTAGE PAID AFS eVS"; banner "eVS"; 4-DM; BOS5
+113 | 9361 2896 | Amazon: "AMAZON.COM SERVICES"; box "PARCEL SELECT U.S. POSTAGE PAID AFS eVS"; banner "eVS"; 4-DM; BOS5
+107 | 9361 2896 | Amazon: AFS eVS box; banner "eVS"; 4-DM; BOS5
+104 | 9361 2897 | "amazon shipping" logo; box "PARCEL SELECT U.S. POSTAGE PAID AFS eVS"; banner "eVS"; 4-DM; BOS5
+040 | 9400 1081 | PC postage design: wide 2D indicia barcode in top box, "US POSTAGE", "Zone 5", "NO SURCHARGE", G outline; banner plain "USPS TRACKING #"
+128 | 9400 1081 | "US POSTAGE PAID IMI"; "Pitney Bowes CommPrice"; wide 2D indicia; banner plain
+134 | 9400 1362 | "US POSTAGE PAID IMI" + easypost logo; wide 2D indicia; Commercial ZONE 8; Vinted.com; banner plain
+022 | 9400 1362 | wide 2D indicia; Commercial ZONE 5; (vendor redacted); banner plain
+025 | 9400 1362 | same design; Commercial ZONE 6; banner plain
+117 | 9400 1362 | easypost; IMI; Commercial; Vinted.com; banner plain
+105 | 9400 1362 | easypost; IMI; Commercial; Vinted.com; banner plain
+066 | 9400 1508 | wide 2D indicia; Commercial ZONE 6; banner plain
+064 | 9434 6081 | "US POSTAGE & FEES PD IMI"; Pitney Bowes CommPrice; wide 2D indicia; Zone 4; banner plain
+068 | 9434 6081 | "US POSTAGE PAID IMI"; Pitney Bowes CommPrice; wide 2D indicia; Zone 6; banner plain
+126 | 9434 6301 | header "Click-N-Ship"; stamp "U.S. POSTAGE PAID Click-N-Ship"; small square DM in top box; 34-digit line above; banner plain
+133 | 9434 6301 | header "Click-N-Ship"; same; banner plain
+076 | 9434 6362 | easypost; IMI; Commercial; Vinted.com; banner plain
+115 | 9434 6362 | easypost; IMI; Commercial; Vinted; banner plain
+077 | 9434 6362 | easypost; IMI; Commercial; banner plain
+058 | 9434 6362 | IMI; Commercial; ZONE 4; wide 2D; banner plain
+051 | 9434 6501 | wide 2D indicia (redacted text); banner plain
+082 | 9434 6508 | "US POSTAGE & FEES PAID IMI"; Stamps.com logo; Commercial; wide 2D; banner plain
+065 | 9434 6508 | "US POSTAGE & FEES PAID IMI"; endicia; Commercial; wide 2D; banner plain
+038 | 9434 6508 | square 2D indicia; RATE ZONE 4; Commercial; banner plain
+127 | 9434 6508 | "US POSTAGE AND FEES PAID ... IMI"; endicia (vertical); square 2D; Commercial; POSHMARK footer; banner plain
+079 | 9434 6519 | "US POSTAGE & FEES PAID IMI"; endicia; Cubic; Commercial; wide 2D; banner plain
+120 | 9449 0081 | "US POSTAGE PAID IMI"; Pitney Bowes; NO SURCHARGE; wide 2D; Media Mail; banner plain
+001-009,014 | not labels (logos, crop sheets, app screenshot) | skip
+016,017,021,023,027,028,029,031,044 | not USPS labels (screens, logos, UPS sort sticker) | skip
+018 | number hidden | Amazon design: box "U.S. POSTAGE PAID eVS", 4-DM row, C 525 (no number to count)
+024 | 9339 5896 8407 0651 0963 78 (same package as 043) | Amazon hazmat; banner "HAZMAT eVS"; AFS box
+042 | 9234 6902 7597 6500 2117 09 (same as 020) | header "USPS APIs"; banner "USPS Ship"
+045,048,050 | not labels | skip
+057 | 9434 6501 | endicia (vertical); square 2D; RATE ZONE 3; Commercial; banner plain
+110 | 92?? (digits torn) | header "USPS APIs"; banner "USPS Ship" (not counted: number unreadable)
+131 | 9261 2999 | FedEx Ground; box "Parcel Select U.S. Postage Paid FedEx..."; banner "e-VS"

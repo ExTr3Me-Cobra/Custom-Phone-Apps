@@ -12,25 +12,31 @@ class PostageCuesTest {
     @Test fun readerTextFindsSigns() {
         // As the app's text reader read real labels.
         assertEquals(listOf("Click-N-Ship"), names("UNSTEPSEAVE.\nClick-N-Ship@\nusps.com"))
-        assertEquals(listOf("EasyPost", "IMI"), names("Ceasypost\nUS POSTAGE PAID IMI"))
+        assertEquals(listOf("IMI", "EasyPost"), names("Ceasypost\nUS POSTAGE PAID IMI"))
         for (t in listOf("USPS TRACKING #eVS", "USPS TRACKING # EVS", "USPS TRACKING #e-VS", "USPS TRACKING #-VS", "USPS TRACKING #VS", "PERMIT NO #\neVS"))
-            assertEquals(t, listOf("eVS"), names(t))
-        for (t in listOf("USPS TRACKING #", "USPS TRACKING # HAZMAT", "1 EVERGREEN AVE\nDEVS LLC", "USPS TRACKING #\nVSA LLC"))
+            assertEquals(t, listOf("eVS, not Amazon"), names(t))
+        assertEquals(listOf("Amazon"), names("U.S. POSTAGE PAID AFS eVS\nUSPS TRACKING # eVS"))
+        assertEquals(listOf("Amazon"), names("5 HCAFST1\nUSPS TRACKING #eVS\nBIOS5\n10525"))
+        assertEquals(listOf("USPS Ship"), names("USPS TRACKING # USPS Ship"))
+        assertEquals(listOf("plain USPS TRACKING #"), names("USPS GROUND ADVANTAGE\nUSPS TRACKING #\n9400 1362"))
+        // The banner word on its own line still counts as a banner word, not a plain banner.
+        assertEquals(listOf("USPS Ship"), names("USPS TRACKING #\nUSPS Ship"))
+        for (t in listOf("USPS TRACKING # HAZMAT", "1 EVERGREEN AVE\nDEVS LLC"))
             assertTrue(t, names(t).isEmpty())
     }
 
     @Test fun weightFollowsTheCounts() {
         val evs = PostageCues.found("USPS TRACKING #eVS")
-        // eVS went with 92 and 93 alike: it rules out 94 but doesn't choose between 92 and 93.
-        assertTrue(PostageCues.logRatio("94", evs) < -3)
-        assertEquals(PostageCues.logRatio("92", evs), PostageCues.logRatio("93", evs), 0.1)
-        assertNull(PostageCues.likelyChannel(evs))
-        // eVS + Amazon: 93.
+        assertEquals("92", PostageCues.likelyChannel(evs))
         assertEquals("93", PostageCues.likelyChannel(PostageCues.found("amazon\nUSPS TRACKING #eVS")))
-        // Commercial (12 of 12 with 94) weighs more than Endicia (2 of 2).
-        assertTrue(PostageCues.logRatio("92", PostageCues.found("Commercial")) < PostageCues.logRatio("92", PostageCues.found("endicia")) - 1)
-        // Never-seen signs do nothing; never-seen channels are never raised.
-        assertTrue(PostageCues.found("ePostage stamps.com").isEmpty())
+        // USPS Ship: 92 or 93, never 94.
+        val ship = PostageCues.found("USPS TRACKING # USPS Ship")
+        assertTrue(PostageCues.logRatio("94", ship) < -3)
+        assertNull(PostageCues.likelyChannel(ship))
+        assertEquals("94", PostageCues.likelyChannel(PostageCues.found("US POSTAGE PAID IMI\nCommercial\n15.9 OZ ZONE 8\nUSPS TRACKING #")))
+        // Commercial (16 of 16) weighs more than Stamps.com (1 of 1).
+        assertTrue(PostageCues.logRatio("92", PostageCues.found("Commercial")) < PostageCues.logRatio("92", PostageCues.found("stamps.com")) - 1)
+        assertTrue(PostageCues.found("paypal pirate ship").isEmpty())
         assertTrue(PostageCues.logRatio("95", evs) <= 0.0)
     }
 

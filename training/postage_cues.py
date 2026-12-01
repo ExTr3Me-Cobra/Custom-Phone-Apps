@@ -1,4 +1,8 @@
-"""Count, per package, which first two digits go with each postage cue on the user's label photos.
+"""Check how often the app's text reader finds each postage sign, per first two digits.
+
+The counts the app uses (core/.../usps/PostageCues.kt) come from looking at every photo by eye
+(training/postage_eye_notes.txt); this script only shows what the reader picks up, to spot signs it
+misses or misreads.
 
 Input: survey.tsv from LabelSurveyTest (DIR=photos OUT=survey.tsv) and survey_truth.json from
 postage_truth.py (true number per photo: barcode decode, check-digit-valid printed number, or a

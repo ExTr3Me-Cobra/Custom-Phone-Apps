@@ -3,40 +3,60 @@ package com.labelrescue.core.usps
 import kotlin.math.ln
 
 /**
- * What the printed label says about how postage was paid, and how often each sign went with each
- * first two digits on the user's own label photos (one count per package; training/postage_cues.py
- * recounts them, and its regexes must match these).
+ * Signs on the printed label of how postage was paid, with how often each went with each first two
+ * digits. The counts come from looking at every one of the user's label photos by eye (75 packages,
+ * Dec 2026: 26 starting 92, 25 starting 93, 24 starting 94); one count per package. The app's text
+ * reader only finds the signs; whether a sign means anything is decided by these counts.
  *
- * The weight comes from the counts alone: a sign seen many times with one channel and never another
- * becomes close to a rule; a sign seen with two channels only favours those two; a sign never seen
- * on a photo (ePostage, Stamps.com, PayPal, eBay, Pirate Ship so far) has no effect yet.
+ * The weight follows the counts: a sign seen many times with one start and never another is close to
+ * a rule; a sign seen with two starts only rules out the others; a sign never seen on a photo yet
+ * (ePostage, PayPal, eBay, Pirate Ship) has no effect.
  */
 object PostageCues {
     data class Cue(val name: String, val counts: Map<String, Int>, val pattern: Regex)
 
-    private fun cue(name: String, counts: Map<String, Int>, re: String) = Cue(name, counts, Regex(re, RegexOption.IGNORE_CASE))
+    private fun cue(name: String, counts: Map<String, Int>, re: String) =
+        Cue(name, counts, Regex(re, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)))
 
-    /** Counted on 74 packages (25 starting 92, 26 starting 93, 23 starting 94), Dec 2026. */
-    val BASE = mapOf("92" to 25, "93" to 26, "94" to 23)
+    val BASE = mapOf("92" to 26, "93" to 25, "94" to 24)
+
+    private const val EVS_RE = "(?<![a-z])e\\s?[-–]?\\s?vs(?![a-z])|tracking\\s*(?:#|number)?\\s*[-–]?\\s*v\\s*s(?![a-z])"
+    private const val SHIP_RE = "usps\\s*ship"
+    private const val EP_RE = "tracking\\s*(?:#|number)?\\s*ep(?![a-z])|(?<![a-z])e\\s?[-–]?\\s?p[o0]stage(?![a-z])"
+
+    /** Amazon: "Amazon", "AFS" (Amazon Fulfillment Services) in the postage box, its "B OS5" sort box (read as "BIOS5" on a damaged one). 14 of 14 started 93. */
+    val AMAZON = cue("Amazon", mapOf("93" to 14), "amaz[o0]n|(?<![a-z])afs(?![a-z])|(?<![a-z0-9])[b8]\\W?[il1|]?\\s?[o0]s5(?![0-9])")
+
+    /** "eVS" (banner or postage box) on a label with no Amazon sign: 14 of 14 started 92 (UPS, FedEx, permit mailers). */
+    val EVS_NOT_AMAZON = cue("eVS, not Amazon", mapOf("92" to 14), EVS_RE)
+
+    /** "USPS TRACKING #" with nothing after it: 24 of 24 PC Postage labels (94), one Priority Mail label starting 92. */
+    val PLAIN_BANNER = cue("plain USPS TRACKING #", mapOf("94" to 24, "92" to 1), "^\\s*usps\\s*tracking\\s*(?:#|number|n[o0]\\.?)?\\s*[:.]?\\s*$")
 
     val CUES = listOf(
-        // Both eVS channels print it: 92, and 93 (ePostage is a kind of eVS; Amazon's 9361… labels say "eVS").
-        cue("eVS", mapOf("92" to 10, "93" to 10), "(?<![a-z])e\\s?[-–]?\\s?vs(?![a-z])|tracking\\s*(?:#|number)?\\s*[-–]?\\s*v\\s*s(?![a-z])"),
-        cue("ePostage", emptyMap(), "(?<![a-z])e\\s?[-–]?\\s?p[o0]stage(?![a-z])"),
-        cue("Click-N-Ship", mapOf("94" to 2), "click\\s*[-–]?\\s*n\\s*[-–]?\\s*ship"),
-        cue("Stamps.com", emptyMap(), "stamps\\s*[.,]\\s*c[o0]m"),
+        AMAZON,
+        cue("ePostage", mapOf("93" to 1), EP_RE),
+        // Banner "USPS TRACKING # USPS Ship" or "USPS Ship" in the postage box: never on a 94 label.
+        cue("USPS Ship", mapOf("92" to 17, "93" to 9), SHIP_RE),
+        cue("Shippo", mapOf("93" to 4), "shippo"),
+        cue("UPS", mapOf("92" to 10), "gr[o0]und\\s*saver|mail\\s*innovations|(?<![a-z])ups(?![a-z])"),
+        cue("FedEx", mapOf("92" to 2), "fed\\s*ex"),
+        cue("DHL eCommerce", mapOf("92" to 1), "(?<![a-z])dhl(?![a-z])"),
+        cue("OSM", mapOf("92" to 1), "(?<![a-z])osm(?![a-z])"),
+        cue("USPS APIs", mapOf("92" to 5, "93" to 2), "usps\\s*apis"),
+        cue("IMI", mapOf("94" to 15), "(?<![a-z])imi(?![a-z])"),
+        cue("Commercial", mapOf("94" to 16), "commercial"),
+        cue("Zone", mapOf("94" to 20), "(?<![a-z])zone\\s*\\d(?![0-9])"),
         cue("EasyPost", mapOf("94" to 6), "easy\\s*p[o0]st"),
         cue("Pitney Bowes", mapOf("94" to 4), "pitney\\s*b[o0]wes"),
-        cue("Endicia", mapOf("94" to 2), "endicia"),
+        cue("Endicia", mapOf("94" to 4), "endicia"),
+        cue("Stamps.com", mapOf("94" to 1), "stamps\\s*[.,]\\s*c[o0]m"),
+        cue("Click-N-Ship", mapOf("94" to 2), "click\\s*[-–]?\\s*n\\s*[-–]?\\s*ship"),
+        cue("Vinted", mapOf("94" to 5), "vinted"),
+        cue("Poshmark", mapOf("94" to 1), "p[o0]shmark"),
         cue("PayPal", emptyMap(), "pay\\s*pal"),
         cue("eBay", emptyMap(), "(?<![a-z])ebay(?![a-z])"),
         cue("Pirate Ship", emptyMap(), "pirate\\s*ship"),
-        cue("Shippo", mapOf("93" to 4), "shippo"),
-        cue("Amazon", mapOf("93" to 7), "amaz[o0]n"),
-        cue("Ground Saver", mapOf("92" to 9), "gr[o0]und\\s*saver"),
-        cue("IMI", mapOf("93" to 2, "94" to 9), "(?<![a-z])imi(?![a-z])"),
-        cue("Commercial", mapOf("94" to 12), "commercial"),
-        cue("Vinted", mapOf("94" to 5), "vinted"),
     )
 
     /** Every 26-digit number on the photos (11 of 11) started 92. */
@@ -44,16 +64,25 @@ object PostageCues {
 
     private val CHANNELS = listOf("91", "92", "93", "94", "95")
     private const val SMOOTH = 0.1
+    private val evs = Regex(EVS_RE, RegexOption.IGNORE_CASE)
+    private val suffix = Regex("$SHIP_RE|$EVS_RE|$EP_RE", RegexOption.IGNORE_CASE)
 
-    fun found(labelText: String): List<Cue> = CUES.filter { it.counts.isNotEmpty() && it.pattern.containsMatchIn(labelText) }
+    fun found(labelText: String): List<Cue> {
+        val out = CUES.filter { it.counts.isNotEmpty() && it.pattern.containsMatchIn(labelText) }.toMutableList()
+        // eVS is printed by both eVS channels: 92, and Amazon's 93 labels. Without an Amazon sign it was always 92.
+        if (AMAZON !in out && evs.containsMatchIn(labelText)) out += EVS_NOT_AMAZON
+        // A banner with nothing after "#" counts only if no banner word (USPS Ship, eVS, EP) was read anywhere.
+        if (!suffix.containsMatchIn(labelText) && PLAIN_BANNER.pattern.containsMatchIn(labelText)) out += PLAIN_BANNER
+        return out
+    }
 
     private fun p(counts: Map<String, Int>, ch: String) =
         ((counts[ch] ?: 0) + SMOOTH) / (counts.values.sum() + SMOOTH * CHANNELS.size)
 
     /**
-     * How much more (or less) likely [channel] is given the signs on the label than without them:
-     * the sum of each sign's log likelihood ratio, held to [ln 0.01, ln 5] since signs on one label
-     * go together (EasyPost labels also say Commercial and IMI) and aren't independent evidence.
+     * How much more (or less) likely [channel] is given the signs than without them: the sum of each
+     * sign's log likelihood ratio, held to [ln 0.01, ln 5] since signs on one label go together
+     * (EasyPost labels also say Commercial, IMI and Zone) and aren't independent evidence.
      */
     fun logRatio(channel: String, cues: List<Cue>): Double {
         if (cues.isEmpty()) return 0.0
