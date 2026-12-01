@@ -82,3 +82,23 @@
 057 | 9434 6501 | endicia (vertical); square 2D; RATE ZONE 3; Commercial; banner plain
 110 | 92?? (digits torn) | header "USPS APIs"; banner "USPS Ship" (not counted: number unreadable)
 131 | 9261 2999 | FedEx Ground; box "Parcel Select U.S. Postage Paid FedEx..."; banner "e-VS"
+# --- Dec 1 evening export (21 photos; new packages only) ---
+151157 | 9581 7137 (95) | USPS header with "Retail" top right; box "US POSTAGE PAID $39.70 Origin: 05641"; Priority Mail Express; banner "USPS SIGNATURE® TRACKING #"
+151249 | 9400 1362 0800 0312 | easypost; IMI; Commercial; ZONE 6; Vinted; banner plain
+153136 | 9400 1362 0800 0305 | (same package as before) | not counted again
+153522 | 9305 5206 | header "USPS APIs"; Priority; banner "USPS Ship"
+153545 | 9534 6137 (95) | USPS header "Retail"; box "US POSTAGE PAID $13.05 Origin: 05486"; banner "USPS TRACKING® #"
+153558 | 9202 0903 | header "USPS APIs"; banner "USPS Ship"
+180835 | 9434 6501 0615 | top hidden; banner plain
+180850 | 9261 2903 (26) | UPS Ground Saver; box "UPS eVS"; banner "USPS Ship"
+180927 | 9200 1902 | header "USPS APIs"; banner "USPS Ship"
+180948 | 9261 2909 (26) | UPS Ground Saver; box "UPS eVS"; banner "eVS"
+181003 | 9261 2901 (26) | UPS Ground Saver; box "UPS eVS"; banner "USPS Ship"
+181050 | LO...GB | Royal Mail international (S10) | not counted
+181115 | 9334 6207 | Shippo box "U.S. POSTAGE PAID Shippo USPS Ship"; banner "USPS Ship"
+181230 | 9214 4904 | header "USPS APIs"; banner "USPS Ship"
+181243 | 9400 1362 0800 0281 | easypost; IMI; Commercial; ZONE 5; Vinted; banner plain
+181315 | 9214 4904 | header "USPS APIs"; banner "USPS Ship"
+181336 | 9261 2999 (26) | UPS Ground Saver; box "PARCEL SELECT U.S. POSTAGE PAID UPS eVS"; banner "#eVS"
+181508 | 9261 2903 (26) | UPS Ground Saver; box "UPS eVS"; banner "USPS Ship"
+181712 | 9261 2999 (26) | UPS SurePost; box "PARCEL SELECT U.S. POSTAGE PAID UPS eVS"; banner "eVS"; 4-DataMatrix row + "EWR4 / T CRB" (Amazon-like design, but 92: the row is not Amazon-only)

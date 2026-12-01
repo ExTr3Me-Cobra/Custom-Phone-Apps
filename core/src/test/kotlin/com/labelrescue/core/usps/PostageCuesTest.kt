@@ -37,6 +37,8 @@ class PostageCuesTest {
         // Commercial (16 of 16) weighs more than Stamps.com (1 of 1).
         assertTrue(PostageCues.logRatio("92", PostageCues.found("Commercial")) < PostageCues.logRatio("92", PostageCues.found("stamps.com")) - 1)
         assertTrue(PostageCues.found("paypal pirate ship").isEmpty())
+        // Retail counter label, its banner read without the ®.
+        assertEquals("95", PostageCues.likelyChannel(PostageCues.found("UNITED STATES POSTAL SERVICE Retail\nUS POSTAGE PAID\n$13.05\nUSPS TRACKING #")))
         assertTrue(PostageCues.logRatio("95", evs) <= 0.0)
     }
 

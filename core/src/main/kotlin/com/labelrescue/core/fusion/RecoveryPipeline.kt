@@ -203,10 +203,16 @@ class RecoveryPipeline(
     private fun runAll(
         frames: List<GrayImage>,
         opt: Options = Options(),
-        progress: (Progress) -> Unit = {},
+        progress0: (Progress) -> Unit = {},
         cancelled: () -> Boolean = { false },
     ): RecoveryOutput {
         val t0 = System.currentTimeMillis()
+        // One bar for the whole scan, in percent, that never moves back.
+        val shown = AtomicInteger(0)
+        fun progress(phase: String, pct: Int) {
+            val v = shown.updateAndGet { maxOf(it, pct.coerceIn(0, 100)) }
+            progress0(Progress(phase, v, 100))
+        }
         var stats = PipelineStats(frames = frames.size)
         val notes = ArrayList<String>()
         fun check() { if (cancelled()) throw CancelledException() }
@@ -231,7 +237,7 @@ class RecoveryPipeline(
             if (opt.learnFromIntact && text != null && frame != null && fmt != TrackingFormat.S10) {
                 // Intact label: the barcode proved the number, so the printed digits are labeled
                 // training examples. Read and line them up against the known number.
-                progress(Progress("Reading the printed digits for training", 0, 1))
+                progress("Finishing: saving the digits for training", 98)
                 val l = learnIntact(fi, frame, fmt, p.tracking)
                 notes += "Learn mode: ${l.locations.size} of ${fmt.length} printed digits located for training."
                 log?.line("learn from intact label: ${l.locations.size} digits located; reads: " + l.reads.joinToString(" | "))
@@ -251,7 +257,7 @@ class RecoveryPipeline(
         // Phase 1: quick full decode on every frame as-is.
         for ((fi, frame) in frames.withIndex()) {
             check()
-            progress(Progress("Quick barcode scan", fi, frames.size))
+            progress("Looking for a readable barcode", 5 * fi / frames.size.coerceAtLeast(1))
             fullDecode(frame.limited(2400), "frame ${fi + 1}")?.let { return done(it, "", fi) }
             stats = stats.copy(barcodeDecodes = stats.barcodeDecodes + decoders.size)
         }
@@ -268,7 +274,7 @@ class RecoveryPipeline(
         // Quick read: a clearly printed number needs no barcode work. The printed number alone, on
         // the two sharpest frames; if enough reads agree exactly (and the check digit holds), done.
         if (opt.earlyStop && text != null && opt.barcodeCrop == null) {
-            progress(Progress("Reading the printed number", 0, 1))
+            progress("Reading the printed number", 5)
             quickRead(work, order.take(2), opt, stats, t0, notes)?.let { return withUps(it) }
         }
 
@@ -289,11 +295,12 @@ class RecoveryPipeline(
         try {
             // Stage 1, the printed number: text reading on every frame (no barcode work), in parallel.
             val textDone = AtomicInteger(0)
-            progress(Progress("Reading the printed number", 0, total))
+            progress("Step 1 of 2: reading the printed number", 5)
             val textFutures = order.mapIndexed { rank, fi ->
                 pool.submit<FrameWork> {
                     val r = processFrame(fi, work[fi], opt, collectPrivacy = fi == order[0], rank = rank, lite = lite.get(), barcodes = false) { stop.get() || cancelled() }
-                    progress(Progress("Read the number on ${textDone.incrementAndGet()} of $total frames", textDone.get(), total))
+                    val n = textDone.incrementAndGet()
+                    progress("Step 1 of 2: reading the printed number ($n of $total photos)", 5 + 35 * n / total)
                     r
                 }
             }
@@ -314,8 +321,15 @@ class RecoveryPipeline(
             val bStart = System.currentTimeMillis()
             var limit = bOrder.size
             var k = 0
+            confirmedByText(afterText.out)?.let { throw FoundException(it, "", order[0]) }
             while (k < minOf(limit, bOrder.size)) {
                 check()
+                val todo = minOf(limit, bOrder.size)
+                progress(
+                    if (k == 0) "Step 2 of 2: checking barcodes (sharpest photo first, the slowest)"
+                    else "Step 2 of 2: checking barcodes ($k of $todo photos)",
+                    40 + 55 * k / todo,
+                )
                 // In parallel batches; the first batch is the audit frame alone.
                 val batch = if (k == 0) bOrder.take(1) else bOrder.subList(k, minOf(limit, k + threads))
                 val fs = batch.map { fi ->
@@ -325,7 +339,7 @@ class RecoveryPipeline(
                 }
                 for (fu in fs) await(fu)
                 k += batch.size; bDone += batch.size
-                progress(Progress("Barcodes: read $bDone of ${minOf(limit, bOrder.size)} frames", bDone, minOf(limit, bOrder.size)))
+                progress("Step 2 of 2: checking barcodes ($bDone of ${minOf(limit, bOrder.size)} photos)", 40 + 55 * bDone / minOf(limit, bOrder.size))
                 if (k == 1 && bOrder.size > 1) {
                     // Adaptive, from the audit frame's time: a slow phone gets the lighter mode and fewer frames.
                     val first = System.currentTimeMillis() - bStart
@@ -336,6 +350,8 @@ class RecoveryPipeline(
                         log?.line("adaptive: audit frame's barcodes took $first ms (rest ~${projected / 1000} s): lighter mode, $limit of ${bOrder.size} frames")
                     } else log?.line("adaptive: audit frame's barcodes took $first ms (rest ~${projected / 1000} s): full mode")
                 }
+                // A barcode read once, which the printed number (read before any barcode work) confirms: done.
+                confirmedByText(afterText.out)?.let { throw FoundException(it, "", order[0]) }
                 val cp = checkpoint(results.size, results, work)
                 checkpoints += cp
                 val prev = checkpoints.getOrNull(checkpoints.size - 2)
@@ -349,6 +365,7 @@ class RecoveryPipeline(
                 if (opt.earlyStop && prev != null && cp.top != null && cp.top == prev.top && cp.confidence >= STOP_CONFIDENCE) {
                     stoppedEarly = k < bOrder.size
                     log?.line("settled after $bDone barcode frames: ${cp.top} ${(cp.confidence * 100).toInt()}% (same before)")
+                    progress("Answer settled: finishing", 96)
                     break
                 }
             }
@@ -360,7 +377,7 @@ class RecoveryPipeline(
             pool.shutdownNow()
         }
         check()
-        progress(Progress("Combining evidence", total, total))
+        progress("Finishing: ranking the answers", 97)
         stats = stats.copy(
             variants = results.sumOf { it.variants }, ocrReads = results.sumOf { it.ocrReads },
             barcodeDecodes = stats.barcodeDecodes + results.sumOf { it.barcodeDecodes },
@@ -550,12 +567,12 @@ class RecoveryPipeline(
     }
 
     /** Ranked answer after the first [frames] processed frames (for early stop and the training report). */
-    class Checkpoint(val frames: Int, val top: String?, val confidence: Double)
+    class Checkpoint(val frames: Int, val top: String?, val confidence: Double, internal val out: RecoveryOutput? = null)
 
     private fun checkpoint(n: Int, results: List<FrameWork>, work: List<GrayImage>): Checkpoint {
         val out = combine(results.toList(), work, PipelineStats(), System.currentTimeMillis(), null, ArrayList())
         val r = if (out.format != null) rankQuick(out) else null
-        return Checkpoint(n, r?.best?.tracking, r?.best?.confidence ?: 0.0)
+        return Checkpoint(n, r?.best?.tracking, r?.best?.confidence ?: 0.0, out)
     }
 
     /** The app's ranking without the learned history prior (which the core doesn't have). */
@@ -1135,6 +1152,27 @@ class RecoveryPipeline(
             val agree = read.count { out.slots[it].best == t[it] }
             log?.line("barcode read $t (once): the printed number agrees at $agree of ${read.size} read digits")
             if (agree >= 0.75 * read.size) return f
+        }
+        return null
+    }
+
+    /**
+     * A barcode read once that the printed number already confirms: the text (read before any
+     * barcode work, so independent of it) covers at least half the digits and agrees at 3 of 4 of
+     * them. Until now such a read waited for the end of the scan, minutes on a hard label.
+     */
+    private fun confirmedByText(text: RecoveryOutput?): Found? {
+        if (text?.format == null) return null
+        for (f in pendingFound.values) {
+            val t = f.parsed.tracking
+            if (text.format != f.parsed.format.trackingFormat || text.slots.size != t.length) continue
+            val read = text.slots.indices.filter { text.slots[it].bestP >= 0.5 }
+            if (read.size < t.length / 2) continue
+            val agree = read.count { text.slots[it].best == t[it] }
+            if (agree >= 0.75 * read.size) {
+                log?.line("barcode read $t (once) confirmed by the printed number: $agree of ${read.size} read digits agree")
+                return f
+            }
         }
         return null
     }
