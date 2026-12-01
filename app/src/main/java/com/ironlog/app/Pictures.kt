@@ -366,53 +366,58 @@ object Pictures {
     }
 
     /**
-     * Saves your pictures as zip files of up to ~20 MB each (small enough for GitHub's upload
-     * page) into [folder]. Returns how many pictures and files.
+     * The "changes pack": everything you've changed from the app's defaults, to send in so they can become the defaults.
+     * Zip files of up to ~20 MB each in [folder]. The first holds changes.json (edited exercises next to the built-in
+     * version, your own exercises, app text edits, panel layouts) and a summary; the parts hold pictures that differ from
+     * the built-in ones (exercise and badge pictures). No workouts, routines, body data or settings.
+     * The files are deleted from the folder 10 minutes later (ExportCleanup). Returns pictures and files.
      */
     fun exportPack(c: Context, folder: Uri): Pair<Int, Int> {
-        val files = Store.imagesDir().listFiles { f -> f.name.endsWith(".jpg") }?.sortedBy { it.name } ?: emptyList()
-        val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(
-            folder, android.provider.DocumentsContract.getTreeDocumentId(folder),
-        )
+        runCatching { c.contentResolver.takePersistableUriPermission(folder, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        val exPics = Store.imagesDir().listFiles { f -> f.name.endsWith(".jpg") }?.filterNot(Store::isBuiltInCopy)?.sortedBy { it.name }.orEmpty()
+        val badgePics = File(Store.dataDir(), "badges").listFiles { f -> f.isFile && f.name.endsWith(".png") }?.sortedBy { it.name }.orEmpty()
+        val files = exPics.map { "pictures/" + it.name to it } + badgePics.map { "badges/" + it.name to it }
+        val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(folder, android.provider.DocumentsContract.getTreeDocumentId(folder))
         val limit = 20L * 1024 * 1024
-        val parts = mutableListOf<MutableList<File>>(mutableListOf())
+        val parts = mutableListOf<MutableList<Pair<String, File>>>(mutableListOf())
         var size = 0L
         for (f in files) {
-            if (size + f.length() > limit && parts.last().isNotEmpty()) { parts += mutableListOf<File>(); size = 0 }
-            parts.last() += f
-            size += f.length()
+            if (size + f.second.length() > limit && parts.last().isNotEmpty()) { parts += mutableListOf<Pair<String, File>>(); size = 0 }
+            parts.last() += f; size += f.second.length()
         }
+        val edited = Store.exercises.value.values.filter { it.edited }.sortedBy { it.name.lowercase() }
+        val custom = Store.exercises.value.values.filter { it.custom }.sortedBy { it.name.lowercase() }
+        val changes = org.json.JSONObject()
+            .put("app_version", runCatching { c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode }.getOrDefault(0L))
+            .put("edited_exercises", org.json.JSONArray(edited.map { e ->
+                org.json.JSONObject().put("yours", e.toJson()).put("built_in", Store.builtIn(e.id)?.toJson())
+            }))
+            .put("new_exercises", org.json.JSONArray(custom.map { it.toJson() }))
+            .put("app_text", AppText.export())
+            .put("panel_layouts", org.json.JSONObject(Store.profile.value.layouts.mapValues { org.json.JSONArray(it.value) } as Map<*, *>))
+        val summary = "Loadout changes pack (${java.time.LocalDateTime.now().withNano(0)})\n" +
+            "Edited exercises: ${edited.size}\nNew exercises: ${custom.size}\nApp text changes: ${AppText.count}\n" +
+            "Panel layouts: ${Store.profile.value.layouts.size}\nChanged exercise pictures: ${exPics.size}\nBadge pictures: ${badgePics.size}\n"
         val stamp = java.time.LocalDate.now().toString()
+        val made = mutableListOf<Uri>()
         parts.forEachIndexed { i, part ->
-            val name = "iron-log-pictures-$stamp-part${i + 1}-of-${parts.size}.zip"
+            val name = "loadout-changes-$stamp-part${i + 1}-of-${parts.size}.zip"
             val doc = android.provider.DocumentsContract.createDocument(c.contentResolver, parent, "application/zip", name)
                 ?: error("Couldn't create $name")
+            made += doc
             c.contentResolver.openOutputStream(doc)!!.use { os ->
                 java.util.zip.ZipOutputStream(os).use { zip ->
-                    // The first file also carries every exercise as it is now (names, directions, muscles, ...) –
-                    // no routines, workouts or settings.
                     if (i == 0) {
-                        zip.putNextEntry(java.util.zip.ZipEntry("exercises.json"))
-                        val all = org.json.JSONArray(Store.exercises.value.values.sortedBy { it.name.lowercase() }.map { ex ->
-                            ex.toJson().put("custom", ex.custom).put("edited", ex.edited).put("ownPhoto", isOwn(ex.id))
-                        })
-                        zip.write(all.toString(1).toByteArray())
-                        zip.closeEntry()
-                        // Your changes to the app's wording (developer: Edit app text), if any.
-                        if (AppText.edits.isNotEmpty()) {
-                            zip.putNextEntry(java.util.zip.ZipEntry("modified_app_text.json"))
-                            zip.write(AppText.export().toString(1).toByteArray())
-                            zip.closeEntry()
-                        }
+                        zip.putNextEntry(java.util.zip.ZipEntry("changes.json")); zip.write(changes.toString(1).toByteArray()); zip.closeEntry()
+                        zip.putNextEntry(java.util.zip.ZipEntry("summary.txt")); zip.write(summary.toByteArray()); zip.closeEntry()
                     }
-                    for (f in part) {
-                        zip.putNextEntry(java.util.zip.ZipEntry("pictures/" + f.name))
-                        f.inputStream().use { it.copyTo(zip) }
-                        zip.closeEntry()
+                    for ((path, f) in part) {
+                        zip.putNextEntry(java.util.zip.ZipEntry(path)); f.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
                     }
                 }
             }
         }
+        ExportCleanup.schedule(c, made)
         return files.size to parts.size
     }
 

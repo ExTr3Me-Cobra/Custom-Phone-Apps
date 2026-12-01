@@ -123,7 +123,7 @@ fun SettingsScreen() {
                 packMsg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     runCatching {
                         val (pics, parts) = Pictures.exportPack(context, uri)
-                        "Exported $pics pictures and every exercise's details in $parts zip file${if (parts == 1) "" else "s"}."
+                        "Exported your changes ($pics pictures) in $parts zip file${if (parts == 1) "" else "s"}. They delete themselves from your phone in 10 minutes."
                     }.getOrElse { "Export failed: ${it.message}" }
                 }
             }
@@ -338,7 +338,6 @@ fun SettingsScreen() {
                     androidx.compose.material3.Switch(AppText.on, { AppText.turn(it) })
                 }
                 if (AppText.on || AppText.count > 0) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GreyButton("Export Modified App Text (${AppText.count})", Modifier.weight(1.6f)) { exportText.launch("loadout-modified-app-text.json") }
                     GreyButton("Undo all", Modifier.weight(1f), Red) { AppText.clear(); textMsg = "All text changes undone." }
                 }
                 textMsg?.let { androidx.compose.material3.Text(it, color = Blue) }
@@ -445,15 +444,16 @@ fun SettingsScreen() {
             Text("You can also make or add a picture on any exercise's page.", color = Sub, fontSize = 13.sp)
 
             Spacer(8)
-            Text("Picture pack", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Changes pack", fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Export saves all your exercise pictures as zip files (split into parts under 20 MB) in a folder you pick – " +
-                    "share them, or upload them to the app's GitHub page to have them built into the app. " +
+                "Export saves everything you've changed from the app's defaults – pictures that differ from the built-in ones (exercises and badges), " +
+                    "edited and new exercises (names, directions, muscle percentages), app text edits and panel layouts – as zip files under 20 MB in a folder you pick, " +
+                    "to send to Claude so they can become the app's defaults. No workouts or personal data. The files delete themselves from your phone after 10 minutes. " +
                     "Import adds pictures from those zip files (pick all the parts at once).",
                 color = Sub, fontSize = 13.sp,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GreyButton("Export pictures", Modifier.weight(1f)) { exportPics.launch(null) }
+                GreyButton("Export changes", Modifier.weight(1f)) { exportPics.launch(null) }
                 GreyButton("Import pictures", Modifier.weight(1f)) { importPics.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
             }
             packMsg?.let { Text(it, color = Blue) }

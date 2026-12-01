@@ -294,6 +294,14 @@ object Store {
      * backup status are left out. backup.json and pictures/ are kept too, so older versions can still read it.
      * Returns how many pictures went in.
      */
+    /** The built-in version of an exercise (before your edits), or null for your own exercises. */
+    fun builtIn(id: String): Exercise? = original[id]
+
+    /** A picture file that's just a copy of the one built into the app. */
+    fun isBuiltInCopy(f: File): Boolean = f.name in bundled && (runCatching {
+        assets?.open("pictures/" + f.name)?.use { it.readBytes() }?.contentEquals(f.readBytes()) == true
+    }.getOrDefault(false) || looksSame(f))
+
     fun writeBackup(out: java.io.OutputStream): Int {
         // Skip copies of built-in pictures (e.g. from an imported picture pack): a new install has those already.
         // Only pictures you've changed (your photos, made or edited ones) are kept.

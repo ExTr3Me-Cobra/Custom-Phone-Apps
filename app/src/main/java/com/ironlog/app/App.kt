@@ -165,6 +165,7 @@ class MainActivity : ComponentActivity() {
         StandardsData.init(this)
         OneRm.init(this)
         Store.load(this)
+        ExportCleanup.run(this) // changes packs older than 10 minutes
         AutoSave.load(this)
         DriveSync.load(this)
         BodyMap.init(this)

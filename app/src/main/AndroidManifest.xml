@@ -71,6 +71,11 @@
             android:name=".RestReceiver"
             android:exported="false" />
 
+        <!-- Deletes exported changes packs 10 minutes after they're made. -->
+        <receiver
+            android:name=".ExportCleanupReceiver"
+            android:exported="false" />
+
         <!-- Loadout's data folder in the Files app (read-only). -->
         <provider
             android:name=".DataFiles"
