@@ -84,6 +84,16 @@ object ServiceHints {
         return prev[p.length] <= k
     }
 
+    /**
+     * The channel the barcode banner names. eVS labels print "USPS TRACKING # eVS" and their
+     * numbers always start with 92 (24 of 24 of the user's scans; OCR often reads it as "EVS",
+     * "e-VS", "-VS" or "VS"). Other banners say nothing reliable about the channel.
+     */
+    fun bannerChannel(labelText: String): String? =
+        if (EVS_BANNER.containsMatchIn(labelText)) "92" else null
+
+    private val EVS_BANNER = Regex("TRACKING\\s*(?:#|NUMBER|N[O0]\\.?)?:?\\s*[eE]?\\s*[-\u2013]?\\s*V\\s*S(?![A-Za-z])")
+
     /** ZIP codes printed on the label (5 digits, optional +4). The last one is usually the destination. */
     fun zips(labelText: String): List<String> =
         Regex("(?<![0-9])([0-9]{5})(?:[-\\s]([0-9]{4}))?(?![0-9])").findAll(labelText)
