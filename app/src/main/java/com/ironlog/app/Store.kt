@@ -51,8 +51,12 @@ object Store {
         }.getOrDefault(emptyList())
         val custom = read("custom.json")?.let { JSONArray(it).objs().map { o -> Exercise.fromJson(o, true) } } ?: emptyList()
         original = builtIn.associateBy { it.id }
+        editBase = read("overrides_base.json")?.let { t ->
+            val o = JSONObject(t); o.keys().asSequence().associateWith { k -> o.getJSONObject(k).let { m -> m.keys().asSequence().associateWith { m.getDouble(it).toFloat() } } }
+        } ?: emptyMap()
         overrides = read("overrides.json")?.let { JSONArray(it).objs().map { o -> Exercise.fromJson(o, false).copy(edited = true) } }
             ?.associateBy { it.id } ?: emptyMap()
+        overrides = overrides.mapValues { (id, o) -> original[id]?.let { withNewMuscles(c, o, it) } ?: o }
         _exercises.value = (builtIn.map { overrides[it.id] ?: it } + custom).associateBy { it.id }
         _routines.value = read("routines.json")?.let { JSONArray(it).objs().map(Json::routine) } ?: emptyList()
         _workouts.value = read("workouts.json")?.let { JSONArray(it).objs().map(Json::workout) }?.sortedByDescending { it.start } ?: emptyList()
@@ -99,9 +103,39 @@ object Store {
     private var original: Map<String, Exercise> = emptyMap()
     private var overrides: Map<String, Exercise> = emptyMap()
 
+    /**
+     * Your edited version of a built-in exercise keeps your changes, but if you never changed its muscles, it takes the
+     * app's latest muscle numbers (and main groups and sources). "Never changed" = they still match the built-in muscles
+     * from when you edited it (overrides_base.json), or, for older edits, an earlier version of the app (muscles_prev.json).
+     */
+    private fun withNewMuscles(c: Context, o: Exercise, built: Exercise): Exercise {
+        fun same(a: Map<String, Float>, b: Map<String, Float>) = a.keys == b.keys && a.all { (k, v) -> kotlin.math.abs(v - (b[k] ?: -1f)) < 0.001f }
+        if (same(o.detail, built.detail)) return o
+        val base = editBase[o.id]
+        val untouched = if (base != null) same(o.detail, base) else prevMuscles(c)[o.id].orEmpty().any { same(o.detail, it) }
+        return if (untouched) o.copy(primary = built.primary, secondary = built.secondary, secondaryWeights = built.secondaryWeights,
+            detail = built.detail, refs = built.refs) else o
+    }
+
+    private var editBase: Map<String, Map<String, Float>> = emptyMap()
+    private var prev: Map<String, List<Map<String, Float>>>? = null
+    private fun prevMuscles(c: Context): Map<String, List<Map<String, Float>>> = prev ?: runCatching {
+        val o = JSONObject(c.assets.open("muscles_prev.json").bufferedReader().readText())
+        o.keys().asSequence().associateWith { k ->
+            val a = o.getJSONArray(k); List(a.length()) { i -> a.getJSONObject(i).let { m -> m.keys().asSequence().associateWith { m.getDouble(it).toFloat() } } }
+        }
+    }.getOrDefault(emptyMap()).also { prev = it }
+
     /** Saves a changed exercise (your own, or your version of a built-in one). */
     fun saveExercise(e: Exercise) {
         if (e.custom) return saveCustomExercise(e)
+        // Remember the built-in muscles at the time of this edit, so later app updates can tell whether you changed them.
+        original[e.id]?.let { b ->
+            if (e.id !in editBase) {
+                editBase = editBase + (e.id to b.detail)
+                write("overrides_base.json", JSONObject().apply { editBase.forEach { (k, m) -> put(k, JSONObject().apply { m.forEach { (n, v) -> put(n, v.toDouble()) } }) } }.toString())
+            }
+        }
         val changed = e.copy(edited = true)
         overrides = overrides + (e.id to changed)
         write("overrides.json", JSONArray(overrides.values.map { it.toJson() }).toString())
