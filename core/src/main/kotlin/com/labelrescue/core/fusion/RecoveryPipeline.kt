@@ -466,7 +466,8 @@ class RecoveryPipeline(
         // Training crops from the digit grid (the barcode proved every digit, so every read box of
         // the right digit is an anchor).
         if (DIGIT_GRID) same.sortedByDescending { o -> o.weight * o.boxes.indices.count { o.boxes[it] != null && o.slots[it]?.best == tracking[it] } }.firstOrNull()?.let { o ->
-            DigitGrid.fit(frame, tracking.length, o.boxes) { i -> o.slots.getOrNull(i)?.best == tracking[i] }?.let { g ->
+            DigitGrid.fit(frame, tracking.length, o.boxes, { log?.line("learn: no digit grid ($it); OCR boxes used") }) { i -> o.slots.getOrNull(i)?.best == tracking[i] }?.let { g ->
+                log?.line("learn: digit grid, pitch %.1f px".format(g[1].centerX - g[0].centerX))
                 // Only digits OCR read as the barcode's digit become examples (a misread one may be
                 // damaged print): their boxes move onto the grid.
                 val inside = IntRect(0, 0, frame.width, frame.height)
@@ -634,7 +635,7 @@ class RecoveryPipeline(
                 val o = os.maxBy { o -> o.weight * o.boxes.count { it != null } }
                 val m = 2
                 // Every digit's box from the label's digit grid (fitted to the clear digits), where it fits.
-                val grid = if (DIGIT_GRID) DigitGrid.fit(frame, format.length, o.boxes) { i -> (ocr.getOrNull(i)?.bestP ?: 0.0) >= 0.8 } else null
+                val grid = if (DIGIT_GRID) DigitGrid.fit(frame, format.length, o.boxes, { log?.line("digit model f$fi: no digit grid ($it)") }) { i -> (ocr.getOrNull(i)?.bestP ?: 0.0) >= 0.8 } else null
                 if (grid != null) log?.line("digit grid f$fi: pitch %.1f px".format(grid[1].centerX - grid[0].centerX))
                 val boxes = (grid ?: o.boxes).map { b -> b?.takeIf { !it.isEmpty && it.left >= m && it.top >= m && it.right <= frame.width - m && it.bottom <= frame.height - m } }
                 val found = boxes.map { b -> b?.let { com.labelrescue.core.ml.CharCrop.glyphAt(frame, it) } }
@@ -1179,7 +1180,7 @@ class RecoveryPipeline(
         if (!DIGIT_GRID || format == TrackingFormat.S10) return null
         for (o in obs.sortedByDescending { o -> o.weight * o.boxes.count { it != null } }.take(4)) {
             val frame = work.getOrNull(o.frame) ?: continue
-            val g = DigitGrid.fit(frame, format.length, o.boxes, anchor) ?: continue
+            val g = DigitGrid.fit(frame, format.length, o.boxes, { log?.line("digit crops f${o.frame}: no digit grid ($it)") }, anchor) ?: continue
             val inside = IntRect(0, 0, frame.width, frame.height)
             return g.withIndex().filter { (_, b) -> !b.intersect(inside).isEmpty }.associate { (i, b) -> i to Location(o.frame, b.intersect(inside), Source.OCR) }
         }

@@ -1,0 +1,52 @@
+package com.labelrescue.mltools.debug
+
+import com.labelrescue.core.barcode.ZxingDecoder
+import com.labelrescue.core.fusion.DiagnosticLog
+import com.labelrescue.core.fusion.RecoveryPipeline
+import com.labelrescue.core.image.GrayImage
+import com.labelrescue.core.ml.CharCrop
+import com.labelrescue.core.ocr.PaddleLineRecognizer
+import com.labelrescue.core.ocr.PaddlePage
+import com.labelrescue.mltools.OrtDetNet
+import com.labelrescue.mltools.OrtSequenceNet
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.awt.image.BufferedImage
+import java.io.File
+import javax.imageio.ImageIO
+
+/**
+ * The app's training crops (learn mode on an intact label), cut on the desktop from full-resolution
+ * photos: PHOTOS = "path|truth" lines, OUT = folder for <truth>_<pos>_<digit>.png and the log.
+ */
+class CropsFromPhotoTest {
+    @Test fun crops() {
+        val list = System.getenv("PHOTOS"); val outDir = System.getenv("OUT")?.let { File(it) }
+        assumeTrue(list != null && outDir != null)
+        outDir!!.mkdirs()
+        val dict = File("../models/ppocr/dict.txt").readLines()
+        val page = PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
+        val summary = StringBuilder()
+        for (row in File(list!!).readLines().filter { "|" in it }) {
+            val (path, truth) = row.split("|").map { it.trim() }
+            val bi = ImageIO.read(File(path)); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
+            val img = GrayImage.fromArgb(bi.width, bi.height, px)
+            val frames = listOf(img.limited(1440), img)
+            val log = DiagnosticLog()
+            val out = RecoveryPipeline(listOf(ZxingDecoder()), page, log = log).run(frames, RecoveryPipeline.Options(learnFromIntact = true))
+            val got = out.fullDecode?.tracking
+            var n = 0
+            if (got == truth) for ((pos, loc) in out.locations) {
+                val f = frames[loc.frame]
+                val c = CharCrop.extract(f, loc.box)
+                val o = BufferedImage(CharCrop.SIZE, CharCrop.SIZE, BufferedImage.TYPE_BYTE_GRAY)
+                for (i in c.indices) { val v = 255 - (c[i] * 255).toInt().coerceIn(0, 255); o.raster.setSample(i % CharCrop.SIZE, i / CharCrop.SIZE, 0, v) }
+                ImageIO.write(o, "png", File(outDir, "${truth}_${pos}_${truth[pos]}.png")); n++
+            }
+            val grid = log.text().lines().filter { "learn:" in it }.joinToString(" / ") { it.substringAfter("] ") }
+            summary.append("${File(path).name}: decode ${got ?: "-"}${if (got != null && got != truth) " (NOT the truth)" else ""}; $n crops; $grid\n")
+            File(outDir, "${File(path).nameWithoutExtension}.log").writeText(log.text())
+        }
+        File(outDir, "summary.txt").writeText(summary.toString()); println(summary)
+    }
+}

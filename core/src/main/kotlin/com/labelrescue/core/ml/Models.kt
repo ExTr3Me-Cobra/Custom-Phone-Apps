@@ -80,8 +80,11 @@ object CharCrop {
         if (hi - lo < 30) return emptyList()
         // Strokes are dark; the gaps between characters, even blurred, are closer to the paper.
         val t = lo + (hi - lo) * 0.45
+        // A ruled line touching the digits (above or below the number on many labels) is ink in
+        // every column: its rows are left out, or the whole strip reads as one glyph twice too tall.
+        val rule = BooleanArray(sh) { y -> var c = 0; for (x in 0 until sw) if (v[y * sw + x] < t) c++; c > 0.7 * sw }
         val colInk = IntArray(sw)
-        for (y in 0 until sh) for (x in 0 until sw) if (v[y * sw + x] < t) colInk[x]++
+        for (y in 0 until sh) if (!rule[y]) for (x in 0 until sw) if (v[y * sw + x] < t) colInk[x]++
         val minInk = max(1, (0.06 * sh).roundToInt())
         // Gaps narrower than a hairline (a broken stroke) don't split a glyph.
         val maxGap = (0.035 * h).toInt()
@@ -101,7 +104,7 @@ object CharCrop {
             for (p in 0 until pieces) {
                 val a0 = x + rw * p / pieces; val a1 = x + rw * (p + 1) / pieces
                 var top = sh; var bottom = -1
-                for (y in 0 until sh) for (xx in a0 until a1) if (v[y * sw + xx] < t) { if (y < top) top = y; if (y > bottom) bottom = y }
+                for (y in 0 until sh) if (!rule[y]) for (xx in a0 until a1) if (v[y * sw + xx] < t) { if (y < top) top = y; if (y > bottom) bottom = y }
                 val gh = bottom - top + 1
                 // Too short for a character (an underline, a speck): skip.
                 if (bottom >= 0 && gh >= 0.45 * h) {
@@ -137,7 +140,10 @@ object CharCrop {
     fun extract(img: GrayImage, box: IntRect): FloatArray = extract(img, box, glyphAt(img, box))
 
     /** As [extract], with the glyph already found ([found] null: none, crop the box as it is). */
-    fun extract(img: GrayImage, box: IntRect, found: IntRect?): FloatArray {
+    fun extract(img: GrayImage, box: IntRect, found0: IntRect?): FloatArray {
+        // Small print: neighbouring digits touch and the ink found spans two. The box (one digit's
+        // cell, e.g. from the label's digit grid) then sets the glyph's sides.
+        val found = if (found0 != null && found0.width > box.width * 1.3) IntRect(maxOf(found0.left, box.left), found0.top, minOf(found0.right, box.right), found0.bottom) else found0
         val g = found ?: box
         // The square follows the glyph's height (the box's if the glyph came out short, like a dash).
         val sizing = if (g.height >= box.height * 0.8) g else IntRect(g.left, box.top, g.right, box.bottom)
