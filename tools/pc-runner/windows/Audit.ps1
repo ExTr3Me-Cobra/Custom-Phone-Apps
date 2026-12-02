@@ -4,12 +4,13 @@
 $Flags = "C:\ProgramData\LabelRescueRunner"
 $fail = New-Object System.Collections.Generic.List[string]
 $boxSid = (Get-LocalUser LRBox).SID.Value
+$betweenJobs = (Get-Content "C:\LabelRescueRunner\jobs\audit_mode.txt" -ErrorAction SilentlyContinue | Select-Object -First 1) -eq "between"
 $nonce = (Get-Content "C:\LabelRescueRunner\jobs\nonce.txt" -ErrorAction SilentlyContinue | Select-Object -First 1) -replace '[^0-9a-f]', ''
 
 # Processes and BITS jobs owned by LRBox.
 Get-CimInstance Win32_Process | ForEach-Object {
     $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue
-    if ($o.Sid -eq $boxSid -and $env:LR_AUDIT_BETWEEN_JOBS) { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    if ($o.Sid -eq $boxSid -and $betweenJobs) { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 Get-BitsTransfer -AllUsers -ErrorAction SilentlyContinue | Where-Object { $_.OwnerAccount -like "*\LRBox" } | ForEach-Object { $fail.Add("BITS job"); Remove-BitsTransfer $_ }
 

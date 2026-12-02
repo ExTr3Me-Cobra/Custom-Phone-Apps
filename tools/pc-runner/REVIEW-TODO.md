@@ -10,9 +10,8 @@ Nothing here has run on Windows yet. Check each against DESIGN.md before the own
   URL + SHA; install-time verification list is only partly implemented (seal self-test + audit).
 - BoxRun.ps1: bundle read into one array (2 GB .NET limit; stream in chunks); `Run-Wsl` argument
   quoting; WSL under S4U untested; Identification-level pipe client; cleanup of $Dir.
-- Helper.ps1: `LR_AUDIT_BETWEEN_JOBS` env var doesn't reach the SYSTEM task (pass mode via a
-  file LRHelper writes); photo blob read via temp file (should stream from git cat-file stdout
-  into memory); git safe flags and askpass; results commit signing with ssh key (Windows OpenSSH
+- Helper.ps1 (fixed since the draft: audit mode via `audit_mode.txt`; photos read from git straight
+  into memory; LRBox write grant on selftest.txt): git safe flags and askpass; results commit signing with ssh key (Windows OpenSSH
   ssh-keygen path for gpg.ssh.program); main loop rate limit; WaitForConnectionAsync exists on
   .NET Framework 4.6+; jobs repo history (each id once even if re-added).
 - Audit.ps1: process kill only between jobs; Run-key check; registry allowlist details; it reads
@@ -24,3 +23,7 @@ Nothing here has run on Windows yet. Check each against DESIGN.md before the own
   expects ../build/ppocr (symlinked) and ../models (in the source tree).
 - cloud/pcjob.py: allowed_signers bootstrap (from installer output).
 - Fresh-agent security review of the whole folder at a tagged commit before install.
+- Box image: built by `.github/workflows/pc-runner-rootfs.yml` ([build rootfs]); pin its release URL and
+  SHA-256 in Install-Runner.ps1 ($RootfsUrl, $RootfsSha) once it succeeds.
+- PowerShell syntax check couldn't run in the cloud session (installing pwsh was blocked): parse every
+  .ps1 in the review (e.g. on the PC: `[System.Management.Automation.Language.Parser]::ParseFile`).

@@ -20,6 +20,17 @@ $GitSafe = @("-c", "core.hooksPath=NUL", "-c", "core.fsmonitor=false", "-c", "pr
 function Log($m) { "$([DateTime]::Now.ToString('s')) $($m -replace '[^\x20-\x7E]', '?')" | Add-Content $Log }
 function G { param([string[]]$a) & $Git @GitSafe @a; if ($LASTEXITCODE) { throw "git failed: $($a[0..2] -join ' ')" } }
 
+function Read-GitBlob($repo, $spec) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $Git
+    $psi.Arguments = (@($GitSafe) + @("-C", "`"$repo`"", "cat-file", "blob", $spec)) -join ' '
+    $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $ms = New-Object IO.MemoryStream
+    $p.StandardOutput.BaseStream.CopyTo($ms)
+    if (-not $p.WaitForExit(60000) -or $p.ExitCode) { throw "git cat-file failed" }
+    ,$ms.ToArray()
+}
+
 function Sync($name, $url) {
     $d = "$State\$name"
     if (-not (Test-Path "$d\HEAD")) { G @("clone", "--bare", "--single-branch", $url, $d) }
@@ -94,7 +105,7 @@ function Run-Job($job) {
         foreach ($l in $lines) {
             $p, $t = $l.Trim() -split '\|', 2
             if (-not $t -or $t -cnotmatch '^\d{20,34}\z' -or $p -cnotmatch '^photos/[A-Za-z0-9_./-]+\.(jpg|jpeg|png)\z') { continue }
-            $bytes = & { $o = New-Object IO.MemoryStream; $proc = Start-Process -FilePath $Git -ArgumentList (@($GitSafe) + @("-C", $ph, "cat-file", "blob", "HEAD:$p")) -NoNewWindow -PassThru -RedirectStandardOutput "$State\jobs\blob.tmp" -Wait; [IO.File]::ReadAllBytes("$State\jobs\blob.tmp") }
+            $bytes = Read-GitBlob $ph "HEAD:$p"     # straight into memory: no plaintext photo on disk
             if ($bytes.Length -gt 15MB -or $bytes.Length -lt 4) { continue }
             $isJpg = $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xD8; $isPng = $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50
             if (-not ($isJpg -or $isPng)) { continue }
@@ -102,7 +113,6 @@ function Run-Job($job) {
             Add-TarEntry $ms "photos/$nm.jpg" $bytes
             [void]$list.Append("$nm|$t`n")
         }
-        Remove-Item "$State\jobs\blob.tmp" -Force -ErrorAction SilentlyContinue
     }
     Add-TarEntry $ms "photos.list" ([Text.Encoding]::ASCII.GetBytes($list.ToString()))
     $ms.Write((New-Object byte[] 1024), 0, 1024)
@@ -110,7 +120,7 @@ function Run-Job($job) {
 
     # Audit must pass for this job (nonce + fresh time).
     $nonce = -join ((1..16) | ForEach-Object { "{0:x2}" -f (Get-Random -Maximum 256) })
-    $nonce | Set-Content "$State\jobs\nonce.txt"
+    $nonce | Set-Content "$State\jobs\nonce.txt"; "job" | Set-Content "$State\jobs\audit_mode.txt"
     Start-ScheduledTask -TaskName "LabelRescue\Audit"; Start-Sleep 25
     $a = Get-Content "$Flags\audit.txt"
     if ($a[0] -ne "PASS" -or $a[1] -ne "NONCE $nonce" -or ([DateTime]::UtcNow - [DateTime]::Parse(($a[2] -replace '^TIME ', ''))).TotalMinutes -gt 5) { throw "audit: $($a[0])" }
@@ -182,7 +192,7 @@ while ($true) {
             } catch { Log "job $id refused: $($_.Exception.Message)" }
             finally {
                 Start-ScheduledTask -TaskName "LabelRescue\BoxReset"
-                $env:LR_AUDIT_BETWEEN_JOBS = "1"; Start-ScheduledTask -TaskName "LabelRescue\Audit"
+                "between" | Set-Content "$State\jobs\audit_mode.txt"; Start-ScheduledTask -TaskName "LabelRescue\Audit"
             }
         }
     } catch { Log "loop: $($_.Exception.Message)" }

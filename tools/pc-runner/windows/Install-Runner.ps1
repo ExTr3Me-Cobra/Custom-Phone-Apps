@@ -60,6 +60,9 @@ Copy-Item "$here\*.ps1" $Install -Force
 icacls $Install /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
 icacls $State /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)M" | Out-Null
 icacls "$State\secrets" /inheritance:r /grant:r "Administrators:(OI)(CI)F" "*${helperSid}:(OI)(CI)R" | Out-Null
+# LRBox writes its seal self-test result to this one file and nothing else in LRHelper's state.
+New-Item -ItemType File -Force "$State\jobs\selftest.txt" | Out-Null
+icacls "$State\jobs\selftest.txt" /grant "*${boxSid}:(M)" | Out-Null
 icacls $Flags /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)R" | Out-Null
 
 # --- Box image ---
