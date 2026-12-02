@@ -194,6 +194,14 @@ Nothing the owner sends is only for the question at hand: every file is archived
   (check digit confirms, never trusted alone); frame-value test (replay damaged scans with the first
   2/4/8/14 frames: accuracy vs time) to decide a shorter or adaptive burst (intact labels: the first
   full-res still decoded 67 of 74). No training before then.
+- **Friday to-do, export-work speed (owner's call: no accuracy loss):** (1) one intake script for SOP
+  steps 1-3 (unzip, private archive, photos.list from each scan's REAL NUMBER, DataMatrix crops, flag
+  list), printing counts checked against README.txt; (2) PC runner runs PhoneLikeTest/ToolBench/region
+  rebuild per export, Claude reads the summary; (3) batch small exports (urgent bugs at once); (4) fresh
+  session per export, CLAUDE.md updated after every decision; (5) medium effort for scripted steps.
+  **Crops keep Claude's full attention** (every crop studied, no marked-first shortcut) until the app
+  crops reliably on its own; the Friday layout work (exact digit slots per design) is meant to get
+  there. Re-decide a faster crop review only then, after a side-by-side test on one export.
 - Learned barcode positions (done Dec 2): every intact label kept (exact repeats dropped, 40 per
   design), the design's own spot used once it has 3 labels (design guessed from the number line's
   start), else all designs weighted equally. Only the first place searched; the full search follows.
