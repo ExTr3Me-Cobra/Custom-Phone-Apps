@@ -3,19 +3,21 @@
 name: PC runner rootfs
 on:
   workflow_dispatch:
-    inputs:
-      gradle_sha:
-        description: "Published SHA-256 of gradle-9.6.1-bin.zip"
-        required: true
+  # Or a push whose commit message contains "[build rootfs]".
+  push:
+env:
+  # Published at https://services.gradle.org/distributions/gradle-9.6.1-bin.zip.sha256
+  GRADLE_SHA: 9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14
 permissions:
   contents: write
 jobs:
   build:
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build rootfs]') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -q && sudo apt-get install -y -q libseccomp-dev gnupg unzip python3-pip && pip3 install --break-system-packages onnxruntime onnx
-      - run: sudo -E GRADLE_SHA=${{ inputs.gradle_sha }} tools/pc-runner/rootfs/build-rootfs.sh "$PWD/out"
+      - run: sudo -E GRADLE_SHA=$GRADLE_SHA tools/pc-runner/rootfs/build-rootfs.sh "$PWD/out"
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
