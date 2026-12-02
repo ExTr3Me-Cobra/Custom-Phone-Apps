@@ -27,3 +27,4 @@ Nothing here has run on Windows yet. Check each against DESIGN.md before the own
   SHA-256 in Install-Runner.ps1 ($RootfsUrl, $RootfsSha) once it succeeds.
 - PowerShell syntax check couldn't run in the cloud session (installing pwsh was blocked): parse every
   .ps1 in the review (e.g. on the PC: `[System.Management.Automation.Language.Parser]::ParseFile`).
+- `get-installer.ps1` (named in OWNER-STEPS.md) is not written yet: a small bootstrap that downloads `windows/*.ps1` at the reviewed commit, checks each SHA-256 against values pinned in it, then runs Install-Runner.ps1.

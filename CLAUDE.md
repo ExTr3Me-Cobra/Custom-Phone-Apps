@@ -172,12 +172,16 @@ Nothing the owner sends is only for the question at hand: every file is archived
   the real samples after each export.
 
 ## Known state / pending (update as things change)
-- Region detector was turned off by the last benchmark (run 125) after the benchmark got harder
-  creases; re-evaluate on real labels.
-- Realistic crease augmentation is in `mltools/.../Datasets.kt` (Damage.crease); the first retrain
-  with it was rejected (real damaged digits 93.5% vs 94.6%); retry with more data.
-- PC test runner (`tools/pc-runner/`): security design final (DESIGN.md, five red-team rounds);
-  build in progress. Windows Remote Control can't serve folders to cloud sessions (known bug,
-  anthropics/claude-code#108825); the owner doesn't want to copy photos to the PC by hand.
+- Digit model (Dec 2 2026, run 145): OLD recipe trained on all 1,861 real crops, 11 epochs; clean damaged
+  exam 97.6%. CV: OLD 99.62% vs NEW 99.36% out of fold (NEW lost); SCAN (scan-line copies, soft edges)
+  99.62% vs OLD 99.41%, equal to seed noise (+0.21): a tie, kept OLD. The owner believes scan lines help:
+  rerun the SCAN trial (`digits-cv.yml` dispatch: runs=old1,old2,scan1 challenger=scan1 only_if_win=true)
+  whenever the crops/exam have grown noticeably.
+- Region detector off (synthetic benchmark); re-decide on real photos. Restore frozen.
+- PC test runner (`tools/pc-runner/`): design final (DESIGN.md); draft code written at low effort, NOT
+  reviewed; Friday Dec 4 12:30 ET reminder for the high-effort review + independent fresh-agent review,
+  then OWNER-STEPS.md. Open items in REVIEW-TODO.md. Box image build: `pc-runner-rootfs.yml`
+  ("[build rootfs]" in a commit message). Windows Remote Control can't serve folders to cloud sessions
+  (anthropics/claude-code#108825).
 - After all current work: consult a fresh agent on the ToolBenchTest results, then give the owner
   the final link plus a plain-language summary (up to 9 sentences) of everything built.
