@@ -70,7 +70,8 @@ class StructurePrior(
                 }
             }
         }
-        if (tf == TrackingFormat.S10 && t.substring(11) != "US") lp += ln(0.05)
+        // Inbound international mail (GB, CN, DE...) is common on a carrier route: only a mild lean to US.
+        if (tf == TrackingFormat.S10 && t.substring(11) != "US") lp += ln(0.6)
         return lp
     }
 
