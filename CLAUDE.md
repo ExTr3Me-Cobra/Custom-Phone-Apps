@@ -183,5 +183,11 @@ Nothing the owner sends is only for the question at hand: every file is archived
   then OWNER-STEPS.md. Open items in REVIEW-TODO.md. Box image build: the `rootfs` job in build.yml
   ("[build rootfs]" in a commit message). Windows Remote Control can't serve folders to cloud sessions
   (anthropics/claude-code#108825).
+- **Friday Dec 4 (owner's order, don't forget):** the first PC-runner jobs include the held retrain
+  (digits; region detector on real photos) plus timing every scan stage on the owner's full-res photos,
+  then speed work: (1) barcode work only over the bars covering missing digits, (2) read frames while
+  still capturing. No training before then.
+- Learn-mode limits (5 labels per layout) count by `LayoutFamily` (UPS Ground Saver = one family,
+  EasyPost/Vinted, Endicia, Pitney Bowes ID runs = one each), not raw Mailer ID (UPS leaked: 21 labels, 16 IDs).
 - After all current work: consult a fresh agent on the ToolBenchTest results, then give the owner
   the final link plus a plain-language summary (up to 9 sentences) of everything built.

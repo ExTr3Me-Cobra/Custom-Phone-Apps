@@ -88,7 +88,7 @@ class TrainingCrops(ctx: Context) {
     fun count(): Int = items().size
 
     /**
-     * How many different labels from the same shipper (Mailer ID) are already saved. Same shipper
+     * How many different labels of the same layout family ([com.labelrescue.core.usps.LayoutFamily]) are already saved. Same family
      * means the same printer, font and layout, so a few labels of it are enough.
      */
     fun labelsFromSameShipper(tracking: String): Int {
@@ -99,7 +99,7 @@ class TrainingCrops(ctx: Context) {
 
     private fun File.readLinesOrEmpty(): List<String> = if (exists()) readLines().filter { it.isNotBlank() } else emptyList()
 
-    private fun shipperKey(t: String): String? = com.labelrescue.core.usps.ImpbParser.parse(t)?.mailerId
+    private fun shipperKey(t: String): String? = com.labelrescue.core.usps.LayoutFamily.of(t)
 
     /** Digit crops in training_crops/, plus [extra] files (e.g. damaged-barcode examples) under their folder name. */
     fun exportZip(ctx: Context, uri: Uri, extra: Map<String, List<File>> = emptyMap()) {

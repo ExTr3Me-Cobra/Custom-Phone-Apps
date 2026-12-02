@@ -14,7 +14,7 @@ data class LayoutSample(
     val target: Target,
     val anchor: Anchor,
     val left: Double, val right: Double, val top: Double, val bottom: Double,
-    /** Mailer ID (or "ups"): each shipper counts at most [LearnedLayout.PER_SHIPPER] times. */
+    /** Layout family ([LayoutFamily], or "ups"): each counts at most [LearnedLayout.PER_SHIPPER] times. */
     val shipper: String,
 ) {
     enum class Target { USPS, UPS }
@@ -70,8 +70,8 @@ data class LayoutSample(
 
 /** What the app learned about barcode positions (see [LayoutSample]). */
 class LearnedLayout(samples: List<LayoutSample>) {
-    /** At most [PER_SHIPPER] samples per shipper and kind, most recent last, so one shipper can't dominate. */
-    val samples: List<LayoutSample> = samples.filter { it.plausible }.groupBy { Triple(it.target, it.anchor, it.shipper) }.values.flatMap { it.takeLast(PER_SHIPPER) }
+    /** At most [PER_SHIPPER] samples per layout family and kind, most recent last, so one shipper can't dominate. */
+    val samples: List<LayoutSample> = samples.filter { it.plausible }.groupBy { Triple(it.target, it.anchor, LayoutFamily.ofMailer(it.shipper)) }.values.flatMap { it.takeLast(PER_SHIPPER) }
 
     val size: Int get() = samples.size
 

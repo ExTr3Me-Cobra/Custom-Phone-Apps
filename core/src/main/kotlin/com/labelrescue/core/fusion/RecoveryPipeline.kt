@@ -436,7 +436,7 @@ class RecoveryPipeline(
             if (uspsBar == null && texts.any { t -> ImpbParser.extractFromPayload(t).any { it.tracking == p.tracking } }) uspsBar = r.rect
             else if (upsBar == null && texts.any { t -> UpsNumber.find(t, "").isNotEmpty() }) upsBar = r.rect
         }
-        val samples = com.labelrescue.core.usps.LayoutSample.fromLabel(anchors, uspsBar, upsBar, p.mailerId ?: "")
+        val samples = com.labelrescue.core.usps.LayoutSample.fromLabel(anchors, uspsBar, upsBar, com.labelrescue.core.usps.LayoutFamily.of(p.tracking) ?: p.mailerId ?: "")
         log?.line("layout: USPS barcode ${uspsBar ?: "not located"}, UPS barcode ${upsBar ?: "none"}; anchors $anchors; learned ${samples.size} position(s)")
         return samples
     }
