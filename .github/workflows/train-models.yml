@@ -14,7 +14,14 @@ on:
         description: "Commit the trained models to this branch"
         type: boolean
         default: true
-  # Pushes run it only when asked: put "[train models]" in the commit message. (The manual
+      digit_recipe:
+        description: "Digit recipe chosen by digits-cv (old/new); empty = the old single-split gate"
+        default: ""
+      digit_epochs:
+        description: "Epochs for the final digit model (from digits-cv)"
+        default: "12"
+  # Pushes run it only with "[train models only]" in the commit message ("[train models]" runs
+  # digits-cv.yml first, which then starts this with the chosen digit recipe). (The manual
   # "Run workflow" button appears once this file is on the default branch.)
   push:
 
@@ -26,7 +33,7 @@ permissions:
 # Ordinary pushes (no "[train models]") land in a separate group, so they never cancel a
 # training run that is in progress; a newer training run waits for the current one.
 concurrency:
-  group: train-models-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[train models]') }}
+  group: train-models-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[train models only]') }}
   cancel-in-progress: false
 
 env:
@@ -35,7 +42,7 @@ env:
 
 jobs:
   train:
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[train models]') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[train models only]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -70,6 +77,8 @@ jobs:
         env:
           PYTHON: python
           KERAS_DIR: ${{ runner.temp }}/keras
+          DIGIT_RECIPE: ${{ inputs.digit_recipe }}
+          DIGIT_EPOCHS: ${{ inputs.digit_epochs }}
         run: training/train_all.sh "${{ inputs.scale || '1.0' }}"
 
       - name: Check the JVM reference matches LiteRT
@@ -90,6 +99,7 @@ jobs:
             models/manifest.json
             models/BENCHMARK.md
             models/TRAINING.json
+            build/candidates/**
 
       # A release is a convenience: if GitHub refuses it (a renamed branch once did, with 403),
       # the models must still be committed below.

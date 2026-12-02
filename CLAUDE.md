@@ -88,6 +88,21 @@ Unzip into its own scratchpad folder. Contents: `training_crops/` (+ `labels.csv
   once). `modes` takes hours at full size; use BENCH_N=0.3 BENCH_REAL_EVERY=6 for a quick check.
 - Text-reader model files for desktop tests: `python3 training/fetch_test_models.py` (build/ppocr).
 
+## How models are trained and judged (Dec 2026 methodology review with a fresh agent)
+- `[train models]` in a commit runs `digits-cv.yml`: 5-fold cross-validation of digit-training recipes on
+  all real crops (whole labels, shippers spread over folds), OLD twice (seed noise) + NEW (real crops at
+  30% of the training weight, light augmentation, early stopping on real crops). `cv_decide.py` compares
+  out-of-fold: McNemar + label-grouped bootstrap 90% range + log-loss. NEW wins only if the range's lower
+  edge is above -0.5 points, the gain beats seed noise, and log-loss isn't worse; a tie keeps OLD. No
+  hard cut-offs. It then starts `train-models.yml` with the recipe: the shipped digit model is that
+  recipe trained on ALL real crops (no permanent hold-out) for the median best epoch.
+- The synthetic benchmark only guards against breakage for the digit model (REAL_GATED: on unless it
+  breaks > 5 cases net). `[train models only]` runs train-models directly (old single-split gate).
+- Restore is frozen (TRAIN_RESTORE=1 to train). Region detector: re-decide on real photos (private).
+- Rejected candidates and every fold model are kept as CI artifacts (build/candidates, digits-cv-fold-*).
+- The damaged exam (training/real_damaged_test, 83 clean digits, 4 labels) is reported, not decisive;
+  grow it from exports.
+
 ## Training on real data
 - Digit model: real crops + synthetic digits minus near-destroyed ones (train_digits.py). Scan-line
   copies of real crops exist (`scan_lines`, SCAN_COPIES) but are off: two retrains with them read fewer

@@ -243,7 +243,9 @@ def main():
             print(f"real damaged digits: new model {new_d:.3f}, current model {old_d if old_d is None else round(old_d, 3)}")
             if old_d is not None and new_d < old_d:
                 reject = reject or "reads fewer real damaged digits"
-        os.remove(tmp)
+        # Kept, not deleted: rejected candidates are uploaded as CI artifacts for later comparison.
+        os.makedirs("build/candidates", exist_ok=True)
+        os.replace(tmp, os.path.join("build/candidates", "digit_classifier.candidate.tflite"))
         if reject and not a.force:
             print(f"New model {reject}; keeping the current model (use --force to override).")
             return

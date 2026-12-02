@@ -1,0 +1,95 @@
+"""Decides the digit-model recipe from cross-validation (cv_digits.py output in build/cv).
+
+  python training/cv_decide.py build/cv  ->  build/cv/decision.json + build/cv/REPORT.md
+
+Compares NEW with OLD (seed 1) on every real crop, out of fold:
+- accuracy and log-loss, overall and per shipper;
+- exact McNemar test on the crops where they disagree;
+- 90% bootstrap range of the accuracy difference, resampling whole labels (paired);
+- the noise floor: OLD seed 1 vs OLD seed 2, same statistics.
+Rule (no hard cut-off): NEW wins if the lower edge of its 90% range is above -0.5 points AND its
+accuracy gain is larger than the seed noise AND its log-loss is not worse beyond its own range;
+a tie keeps OLD. The damaged exam is reported (from the 5 fold models) but doesn't decide.
+The shipped model is the winning recipe retrained on all real crops for the median best epoch.
+"""
+import csv, glob, json, math, os, sys
+import numpy as np
+
+
+def load(d, run):
+    rows = []
+    for f in sorted(glob.glob(os.path.join(d, f"fold*_{run}.csv"))):
+        rows += list(csv.DictReader(open(f)))
+    cv = [r for r in rows if r["set"] == "cv"]
+    cv.sort(key=lambda r: r["file"])
+    exam = [r for r in rows if r["set"] == "exam"]
+    def arr(rs):
+        p = np.array([[float(r[f"p{i}"]) for i in range(10)] for r in rs]); y = np.array([int(r["digit"]) for r in rs])
+        return p, y, [r["label"] for r in rs], [r["shipper"] for r in rs]
+    return arr(cv), arr(exam)
+
+
+def mcnemar(a_ok, b_ok):
+    b = int((a_ok & ~b_ok).sum()); c = int((~a_ok & b_ok).sum()); n = b + c
+    if n == 0: return 1.0, b, c
+    k = min(b, c)
+    p = 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n
+    return min(1.0, p), b, c
+
+
+def boot(labels, a_ok, b_ok, a_ll, b_ll, n=2000, seed=0):
+    rng = np.random.default_rng(seed)
+    u = sorted(set(labels)); idx = {l: [] for l in u}
+    for i, l in enumerate(labels): idx[l].append(i)
+    groups = [np.array(idx[l]) for l in u]
+    da, dl = [], []
+    for _ in range(n):
+        pick = np.concatenate([groups[j] for j in rng.integers(0, len(groups), len(groups))])
+        da.append(b_ok[pick].mean() - a_ok[pick].mean()); dl.append(b_ll[pick].mean() - a_ll[pick].mean())
+    return np.percentile(da, [5, 95]) * 100, np.percentile(dl, [5, 95])
+
+
+def compare(A, B):
+    (pa, y, lab, ship), (pb, _, _, _) = A, B
+    a_ok = pa.argmax(1) == y; b_ok = pb.argmax(1) == y
+    a_ll = -np.log(np.clip(pa[np.arange(len(y)), y], 1e-6, 1)); b_ll = -np.log(np.clip(pb[np.arange(len(y)), y], 1e-6, 1))
+    p, b, c = mcnemar(a_ok, b_ok)
+    ci, cil = boot(lab, a_ok, b_ok, a_ll, b_ll)
+    return dict(acc_a=a_ok.mean() * 100, acc_b=b_ok.mean() * 100, diff=(b_ok.mean() - a_ok.mean()) * 100,
+                ci=ci.tolist(), ll_a=a_ll.mean(), ll_b=b_ll.mean(), ll_ci=cil.tolist(), mcnemar_p=p,
+                only_a=b, only_b=c, n=len(y))
+
+
+def main():
+    d = sys.argv[1] if len(sys.argv) > 1 else "build/cv"
+    (cvo1, exo1), (cvo2, exo2), (cvn, exn) = load(d, "old1"), load(d, "old2"), load(d, "new1")
+    new = compare(cvo1, cvn); noise = compare(cvo1, cvo2)
+    floor = abs(noise["diff"])
+    wins = new["ci"][0] > -0.5 and new["diff"] > floor and new["ll_ci"][1] <= 0.02
+    recipe = "new" if wins else "old"
+    run = "new1" if wins else "old1"
+    epochs = int(np.median([json.load(open(f))["best_epoch"] for f in glob.glob(os.path.join(d, f"fold*_{run}.json"))]))
+    ex = lambda E: float((E[0].argmax(1) == E[1]).mean() * 100)
+    per = {}
+    for s in sorted(set(cvo1[3])):
+        m = np.array([x == s for x in cvo1[3]])
+        if m.sum() >= 20:
+            per[s] = (float((cvo1[0][m].argmax(1) == cvo1[1][m]).mean() * 100), float((cvn[0][m].argmax(1) == cvn[1][m]).mean() * 100), int(m.sum()))
+    rep = [f"# Digit model: recipe comparison (5-fold, out of fold, {new['n']} real crops)", "",
+           f"| | OLD | NEW | OLD seed 2 (noise) |", "|---|---|---|---|",
+           f"| accuracy | {new['acc_a']:.2f}% | {new['acc_b']:.2f}% | {noise['acc_b']:.2f}% |",
+           f"| log-loss | {new['ll_a']:.4f} | {new['ll_b']:.4f} | {noise['ll_b']:.4f} |",
+           f"| damaged exam (fold models, avg) | {ex(exo1):.1f}% | {ex(exn):.1f}% | {ex(exo2):.1f}% |", "",
+           f"NEW - OLD: {new['diff']:+.2f} points, 90% range [{new['ci'][0]:+.2f}, {new['ci'][1]:+.2f}], "
+           f"McNemar p={new['mcnemar_p']:.3f} (only OLD right {new['only_a']}, only NEW right {new['only_b']}); "
+           f"log-loss change 90% range [{new['ll_ci'][0]:+.4f}, {new['ll_ci'][1]:+.4f}].",
+           f"Seed noise (OLD vs OLD): {noise['diff']:+.2f} points, p={noise['mcnemar_p']:.3f}.", "",
+           "Per shipper (OLD / NEW / crops): " + "; ".join(f"{k} {v[0]:.1f}/{v[1]:.1f} ({v[2]})" for k, v in per.items()), "",
+           f"**Decision: recipe {recipe.upper()}**, final model on all real crops for {epochs} epochs."]
+    open(os.path.join(d, "REPORT.md"), "w").write("\n".join(rep) + "\n")
+    json.dump({"recipe": recipe, "epochs": epochs, "new": new, "noise": noise}, open(os.path.join(d, "decision.json"), "w"), indent=1)
+    print("\n".join(rep))
+
+
+if __name__ == "__main__":
+    main()

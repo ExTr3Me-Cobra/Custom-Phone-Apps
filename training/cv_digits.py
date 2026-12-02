@@ -1,0 +1,181 @@
+"""Cross-validation of digit-model training recipes on the owner's real crops.
+
+  python training/cv_digits.py --data build/datasets --fold K [--folds 5] --out build/cv
+
+Trains, for fold K: recipe OLD (seed 1 and seed 2: the noise floor) and recipe NEW (seed 1), each on
+synthetic digits + the real crops of the other folds, and writes every held-out real crop's
+predicted probabilities (plus the always-held-out damaged exam's) to build/cv/fold{K}_{run}.csv,
+and the best epoch to build/cv/fold{K}_{run}.json. Models are saved too (kept as CI artifacts).
+
+Folds: whole labels, each shipper spread evenly over the folds. Early stopping never sees the fold
+being tested: OLD stops on the synthetic validation set (as it always has), NEW on real crops from a
+separate inner split of the training labels.
+
+Recipes:
+  OLD: synthetic + real (trusted 3x, per-shipper cap) + real-damage copies (0.5), as train_digits.py.
+  NEW: the same data, but the real crops carry 30% of the total training weight (instead of a few %),
+       with light augmentation (shift +-2 px, scale +-8%, rotation +-3 deg, blur, contrast), and early
+       stopping on real crops. Weights are applied once: trusted x shipper cap, then one scale factor.
+"""
+import argparse, json, os, sys, zlib
+import numpy as np
+import tensorflow as tf
+from tensorflow import keras
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: E402
+import train_digits as td  # noqa: E402
+
+REAL_SHARE = 0.30
+
+
+def assign_folds(labels, k):
+    """Whole labels to folds, each shipper's labels round-robin over the folds (balanced sizes)."""
+    by_ship = {}
+    for l in sorted(set(labels), key=lambda s: zlib.crc32(s.encode())):
+        by_ship.setdefault(td.shipper(l), []).append(l)
+    fold, size, i = {}, [0] * k, 0
+    for ship in sorted(by_ship, key=lambda s: -len(by_ship[s])):
+        for l in by_ship[ship]:
+            f = min(range(k), key=lambda j: (size[j], (j - i) % k))
+            fold[l] = f; size[f] += 1; i += 1
+    return fold
+
+
+def augment(x):
+    x = tf.expand_dims(x, 0)
+    s = tf.random.uniform([], 0.92, 1.08); a = tf.random.uniform([], -3.0, 3.0) * np.pi / 180
+    dx = tf.random.uniform([], -2.0, 2.0); dy = tf.random.uniform([], -2.0, 2.0)
+    c, sn = tf.cos(a) / s, tf.sin(a) / s
+    cx = 16.0
+    t = [c, -sn, cx - c * cx + sn * cx - dx, sn, c, cx - sn * cx - c * cx - dy, 0.0, 0.0]
+    x = tf.raw_ops.ImageProjectiveTransformV3(images=x, transforms=tf.reshape(tf.stack(t), [1, 8]),
+                                              output_shape=[32, 32], fill_value=0.0, interpolation="BILINEAR")
+    if tf.random.uniform([]) < 0.3:
+        k = tf.constant([[1, 2, 1], [2, 4, 2], [1, 2, 1]], tf.float32) / 16.0
+        x = tf.nn.conv2d(x, tf.reshape(k, [3, 3, 1, 1]), 1, "SAME")
+    x = x * tf.random.uniform([], 0.75, 1.15)
+    return tf.clip_by_value(x[0], 0.0, 1.0)
+
+
+def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed=False):
+    tf.keras.utils.set_random_seed(seed)
+    if recipe == "new":
+        wr = wr * (REAL_SHARE / (1 - REAL_SHARE)) * ws.sum() / max(wr.sum(), 1e-9)
+    x = np.concatenate([xs, xr]); y = np.concatenate([ys, yr]); w = np.concatenate([ws, wr]).astype(np.float32)
+    real = np.concatenate([np.zeros(len(ys), bool), np.ones(len(yr), bool)])
+    ds = tf.data.Dataset.from_tensor_slices((x, y, w, real)).shuffle(len(y), seed=seed, reshuffle_each_iteration=True)
+    if recipe == "new":
+        ds = ds.map(lambda a, b, c, r: (tf.cond(r, lambda: augment(a), lambda: a), b, c), num_parallel_calls=tf.data.AUTOTUNE)
+    else:
+        ds = ds.map(lambda a, b, c, r: (a, b, c))
+    ds = ds.batch(128).prefetch(tf.data.AUTOTUNE)
+    m = td.build()
+    m.compile(optimizer=keras.optimizers.Adam(2e-3), loss="sparse_categorical_crossentropy", metrics=["accuracy"])
+    if fixed:  # the final model: a fixed epoch count from the folds, nothing held out
+        m.fit(ds, epochs=epochs, verbose=2, callbacks=[keras.callbacks.ReduceLROnPlateau(monitor="loss", patience=2, factor=0.5)])
+        return m, epochs
+    val = real_val if recipe == "new" else syn_val
+    cb = [keras.callbacks.ReduceLROnPlateau(patience=2, factor=0.5),
+          keras.callbacks.EarlyStopping(patience=4, restore_best_weights=True)]
+    h = m.fit(ds, validation_data=val, epochs=epochs, verbose=2, callbacks=cb)
+    best = int(np.argmin(h.history["val_loss"])) + 1
+    return m, best
+
+
+def load_inputs(data, extra, damaged):
+    _, xs, ys = common.load_lrd(os.path.join(data, "digits_train.lrd"))
+    _, xv, yv = common.load_lrd(os.path.join(data, "digits_val.lrd"))
+    xs = xs.astype(np.float32) / 255; xv = xv.astype(np.float32) / 255
+    ys = ys[:, 0].astype(np.int32); yv = yv[:, 0].astype(np.int32)
+    ink = xs.reshape(len(xs), -1).sum(1); med = np.array([np.median(ink[ys == d]) for d in range(10)])
+    keep = ink >= 0.15 * med[ys]; xs, ys = xs[keep], ys[keep]
+    xd, yd, _, ld = td.load_extra(damaged)
+    xe, ye, te, le = td.load_extra(extra)
+    ok = np.array([l not in set(ld) for l in le])
+    xe, ye, te, le = xe[ok], ye[ok], te[ok], [l for l, k in zip(le, ok) if k]
+    files = []
+    import csv
+    for r in csv.DictReader(open(os.path.join(extra, "labels.csv"))):
+        if os.path.exists(os.path.join(extra, r["file"])) and r.get("digit", "").isdigit():
+            files.append(r["file"])
+    files = [f for f, k in zip(files, ok) if k]
+    dmg = None
+    p = os.path.join(data, "digits_realdmg.lrd")
+    if os.path.exists(p):
+        _, xr, yr = common.load_lrd(p)
+        tr = open(os.path.join(data, "digits_realdmg.tracking.txt")).read().split("\n")[:len(yr)]
+        dmg = (xr.astype(np.float32) / 255, yr[:, 0].astype(np.int32), tr)
+    return (xs, ys), (xv, yv), (xe, ye, te, le, files), (xd, yd, ld), dmg
+
+
+def final(a):
+    """The shipped model: the winning recipe on ALL real crops (the exam stays out), fixed epochs."""
+    (xs, ys), (xv, yv), (xe, ye, te, le, files), (xd, yd, ld), dmg = load_inputs(a.data, a.extra, a.damaged)
+    wr = (td.shipper_weights(le) * np.where(te, 3.0, 1.0)).astype(np.float32)
+    ws = np.ones(len(ys), np.float32)
+    if dmg is not None:
+        okd = np.array([t not in set(ld) for t in dmg[2]])
+        xs = np.concatenate([xs, dmg[0][okd]]); ys = np.concatenate([ys, dmg[1][okd]])
+        ws = np.concatenate([ws, np.full(int(okd.sum()), 0.5, np.float32)])
+    m, _ = train(a.final, 1, xs, ys, ws, xe, ye, wr, None, None, a.epochs, fixed=True)
+    exam = float((m.predict(xd, verbose=0).argmax(1) == yd).mean())
+    out = a.models_out
+    common.save_keras(m, out, "digit_classifier")
+    tfl = os.path.join(out, "digit_classifier.tflite")
+    size = common.export_tflite(m, tfl, (32, 32, 1))
+    common.export_lrw(m, os.path.join(out, "digit_classifier.lrw"), meta={"classes": 10})
+    common.write_testvec(os.path.join(out, "digit_classifier.testvec.json"), tfl, xv[:3])
+    loss, acc = m.evaluate(xv, yv, verbose=0)
+    common.save_metrics(out, "digit_classifier", {"recipe": a.final, "epochs": a.epochs, "real_crops": int(len(ye)),
+                        "damaged_exam_acc": round(exam, 4), "val_accuracy": round(float(acc), 4), "tflite_bytes": size,
+                        "params": int(m.count_params())})
+    print(f"final digit model ({a.final}, {a.epochs} epochs, all {len(ye)} real crops): damaged exam {exam:.3f}, synthetic val {acc:.4f}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", required=True); ap.add_argument("--fold", type=int, default=-1)
+    ap.add_argument("--final", choices=["old", "new"], help="train the shipped model with this recipe instead of a fold")
+    ap.add_argument("--models-out", default="models")
+    ap.add_argument("--folds", type=int, default=5); ap.add_argument("--out", default="build/cv")
+    ap.add_argument("--extra", default="training/real_crops"); ap.add_argument("--damaged", default="training/real_damaged_test")
+    ap.add_argument("--epochs", type=int, default=12)
+    a = ap.parse_args()
+    if a.final:
+        return final(a)
+    os.makedirs(a.out, exist_ok=True)
+    (xs, ys), (xv, yv), (xe, ye, te, le, files), (xd, yd, ld), dmg = load_inputs(a.data, a.extra, a.damaged)
+    fold = assign_folds(le, a.folds)
+    test = np.array([fold[l] == a.fold for l in le])
+    # Inner split of the training labels for NEW's early stopping (~12% of them).
+    inner = np.array([(not t) and zlib.crc32(("inner" + l).encode()) % 100 < 12 for l, t in zip(le, test)])
+    train_r = ~test & ~inner
+    sw = td.shipper_weights(le)
+    wr = (sw * np.where(te, 3.0, 1.0)).astype(np.float32)
+    xr, yr, wrr = xe[train_r], ye[train_r], wr[train_r]
+    ws = np.ones(len(ys), np.float32)
+    if dmg is not None:
+        held = {l for l, t in zip(le, test | inner) if t} | set(ld)
+        okd = np.array([t not in held for t in dmg[2]])
+        xs = np.concatenate([xs, dmg[0][okd]]); ys = np.concatenate([ys, dmg[1][okd]])
+        ws = np.concatenate([ws, np.full(int(okd.sum()), 0.5, np.float32)])
+    real_val = (xe[inner], ye[inner]); syn_val = (xv, yv)
+    for run, recipe, seed in (("old1", "old", 1), ("old2", "old", 2), ("new1", "new", 1)):
+        m, best = train(recipe, seed, xs, ys, ws, xr, yr, wrr, real_val, syn_val, a.epochs)
+        pt = m.predict(xe[test], verbose=0); pd = m.predict(xd, verbose=0)
+        with open(os.path.join(a.out, f"fold{a.fold}_{run}.csv"), "w") as f:
+            f.write("set,file,label,shipper,digit," + ",".join(f"p{i}" for i in range(10)) + "\n")
+            for i, j in enumerate(np.where(test)[0]):
+                f.write(f"cv,{files[j]},{le[j]},{td.shipper(le[j])},{ye[j]}," + ",".join(f"{v:.5f}" for v in pt[i]) + "\n")
+            for i in range(len(yd)):
+                f.write(f"exam,{i},{ld[i]},{td.shipper(ld[i])},{yd[i]}," + ",".join(f"{v:.5f}" for v in pd[i]) + "\n")
+        json.dump({"best_epoch": best, "recipe": recipe, "seed": seed, "fold": a.fold,
+                   "train_real": int(train_r.sum()), "test_real": int(test.sum())},
+                  open(os.path.join(a.out, f"fold{a.fold}_{run}.json"), "w"))
+        common.export_tflite(m, os.path.join(a.out, f"fold{a.fold}_{run}.tflite"), (32, 32, 1))
+        print(f"fold {a.fold} {run}: best epoch {best}, cv acc {float((pt.argmax(1) == ye[test]).mean()):.4f}, exam acc {float((pd.argmax(1) == yd).mean()):.4f}")
+
+
+if __name__ == "__main__":
+    main()

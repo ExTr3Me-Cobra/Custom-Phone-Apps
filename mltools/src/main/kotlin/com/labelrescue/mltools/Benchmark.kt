@@ -173,7 +173,11 @@ fun main(args: Array<String>) {
         val r = Bench.run(cases, m)
         val gains = (0 until n).count { !base.top1[it] && r.top1[it] }
         val losses = (0 until n).count { base.top1[it] && !r.top1[it] }
-        val keep = gains - losses >= minGain && r.top1Count >= base.top1Count && r.top3Count >= base.top3Count
+        // Models judged on real data first (REAL_GATED, e.g. the digit model after its cross-validation):
+        // the synthetic benchmark is only a breakage guard for them (on unless it breaks > 5 cases net).
+        val realGated = name in (System.getenv("REAL_GATED") ?: "").split(",").map { it.trim() }
+        val keep = if (realGated) losses - gains <= 5
+            else gains - losses >= minGain && r.top1Count >= base.top1Count && r.top3Count >= base.top3Count
         kept[name] = keep
         println("$name: top1 ${r.top1Count}/$n top3 ${r.top3Count}/$n fixed $gains broke $losses -> ${if (keep) "KEEP" else "drop"} (${r.millis / 1000}s)")
         rows += mapOf("model" to name, "top1" to r.top1Count, "top3" to r.top3Count, "fixed" to gains, "broke" to losses, "enabled" to keep, "seconds" to r.millis / 1000)

@@ -1,0 +1,90 @@
+name: Digits CV
+
+# Decides the digit model's training recipe on the owner's real crops: 5-fold cross-validation
+# (whole labels, shippers spread over the folds), recipe OLD twice (seed noise) and NEW once per
+# fold, in parallel; then a paired comparison (McNemar + label-grouped bootstrap, log-loss) picks the
+# recipe and starts "Train models" with it, which trains the final model on all real crops.
+# Runs on pushes with "[train models]" in the commit message, or by hand.
+on:
+  workflow_dispatch:
+  push:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: digits-cv-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[train models]') }}
+  cancel-in-progress: false
+
+env:
+  ANDROID_PLATFORM: "platforms;android-37.2"
+  ANDROID_BUILD_TOOLS: "build-tools;37.0.0"
+
+jobs:
+  fold:
+    if: ${{ github.event_name == 'workflow_dispatch' || (contains(github.event.head_commit.message, '[train models]') && !contains(github.event.head_commit.message, '[train models only]')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        fold: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: training/requirements.txt
+      - run: pip install -r training/requirements.txt
+      - name: Label fonts for the synthetic data
+        run: sudo apt-get update -q && sudo apt-get install -y -q fonts-dejavu-core fonts-liberation fonts-freefont-ttf fonts-noto-mono fonts-jetbrains-mono fonts-crosextra-carlito
+      - name: Android SDK packages (Gradle configures the app project too)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "$ANDROID_PLATFORM" "$ANDROID_BUILD_TOOLS" > /dev/null
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Synthetic digits (same seeds as Train models)
+        run: ./gradlew --no-daemon :mltools:datasets -Pout="$PWD/build/datasets" -Pscale=1.0 -Pwhich=digits
+      - name: Train fold ${{ matrix.fold }} (OLD x2, NEW)
+        env:
+          KERAS_DIR: ${{ runner.temp }}/keras
+        run: python training/cv_digits.py --data build/datasets --fold ${{ matrix.fold }} --out build/cv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digits-cv-fold-${{ matrix.fold }}
+          path: build/cv/
+
+  decide:
+    needs: fold
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digits-cv-fold-*
+          path: build/cv
+          merge-multiple: true
+      - name: Compare recipes
+        run: python training/cv_decide.py build/cv && cat build/cv/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digits-cv-decision
+          path: |
+            build/cv/REPORT.md
+            build/cv/decision.json
+            build/cv/*.csv
+      - name: Train the final models with the chosen recipe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          recipe=$(python -c "import json;print(json.load(open('build/cv/decision.json'))['recipe'])")
+          epochs=$(python -c "import json;print(json.load(open('build/cv/decision.json'))['epochs'])")
+          gh workflow run train-models.yml --ref "${GITHUB_REF_NAME}" -f digit_recipe="$recipe" -f digit_epochs="$epochs" -f commit=true

@@ -18,8 +18,16 @@ EXTRA_ARGS=()
 if [ -f training/real_crops/labels.csv ]; then EXTRA_ARGS=(--extra training/real_crops); fi
 # Real damaged digits (test only): a new digit model must read at least as many as the current one.
 if [ -f training/real_damaged_test/labels.csv ]; then EXTRA_ARGS+=(--damaged-test training/real_damaged_test); fi
-"$PY" training/train_digits.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}" "${EXTRA_ARGS[@]}"
-"$PY" training/train_restore.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}"
+if [ -n "${DIGIT_RECIPE:-}" ]; then
+  # Decided by cross-validation on the real crops (digits-cv.yml): the winning recipe on ALL real
+  # crops; the synthetic benchmark below only guards against breakage for it.
+  "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT"
+  export REAL_GATED=digit_classifier
+else
+  "$PY" training/train_digits.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}" "${EXTRA_ARGS[@]}"
+fi
+# Restore is frozen (never passed; its training damage isn't what defeats the reader). TRAIN_RESTORE=1 to train it.
+if [ "${TRAIN_RESTORE:-0}" = "1" ]; then "$PY" training/train_restore.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}"; fi
 "$PY" training/train_regions.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}"
 ./gradlew --no-daemon :mltools:benchmark -Pcases="${CASES:-96}"
 cat "$OUT/manifest.json"
