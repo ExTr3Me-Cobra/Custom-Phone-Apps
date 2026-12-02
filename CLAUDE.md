@@ -58,30 +58,78 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   the owner's real crops), commits `models/` and triggers a build. Don't push other commits while
   it runs if avoidable (it now rebases, but check its result).
 
-## Processing an owner export (zip "LabelRescue-training-…")
-Unzip into its own scratchpad folder, then archive it whole in the private repo as
-`labelrescue-photos/exports/<YYYYMMDD-HHMM>/` (without `report_photos/`, which go to `photos/`, and
-without `diagnostic_log.txt`). The owner keeps sending exports here; what happens to them is up to
-Claude. Contents: `training_crops/` (+ `labels.csv`),
-`report_photos/`, `scan_crops/`, `barcode_examples/`, `confirmed_numbers.csv`,
-`training_report.txt` (per scan: real number, how it was found), `diagnostic_log.txt` (last scan).
-1. **Digit crops**: make a sheet per label (rows in digit order, truth digit under each) and look at
-   it. Reject crops showing a neighbour digit, two digits, barcode slices, smears, ruled lines from
-   old app versions, or duplicates of packages already in `training/real_crops`. Add the rest to
-   `training/real_crops/` + rows in `labels.csv` (`file,digit,trusted=1,agreed_by,tracking`).
-   Re-cut bad ones from the full photo with `CropsFromPhotoTest` (PHOTOS="path|truth" list, OUT).
-2. **Photos**: copy `report_photos/` into the private photos repo (`photos/<export>/` + `photos.list`) and the
-   full-resolution DataMatrix crops from `scan_crops/` (kind datamatrix_*, truth from scan_crops.csv) into
-   its `datamatrix/` as `<truth>_<n>.png` (test DataMatrix reading on these, scored per label: a label
-   has 2-3 codes and only one holds the number). Then look at every new package by eye; append notes to `training/postage_eye_notes.txt`
-   (banner text after "USPS TRACKING #", postage box, vendor, design) and update counts in
-   `PostageCues.kt` (BASE and each cue). Retail labels -> 95, Amazon -> 93, eVS non-Amazon -> 92, etc.
-3. **Shipper number starts**: run `python3 -I training/shipper_prefixes.py <export>/confirmed_numbers.csv`;
-   for each repeated start, check by eye on the photos which shipper/sign it belongs to, and update
-   the counts in `PostageCues.PREFIXES` (start -> packages). New shippers get a new cue + entry.
-4. **Bug report** text: read crash reasons (Tombstone decoder output), scan timeline, fix causes.
-5. Retrain (`[train models]`) when roughly 100-150 or more new checked crops have accumulated, unless
-   the owner says hold.
+## SOP: whenever the owner sends data (exports, bug reports, logs, photos, screenshots)
+Do every step, every time, in order. Keep a checklist in your working notes and tick each step; the
+final report to the owner lists the steps and their outcome (done / nothing to do / blocked + why).
+Nothing the owner sends is only for the question at hand: every file is archived and mined.
+
+**1. Intake (before anything else)**
+- [ ] List everything received: export zip parts (all parts of one export first: `partNofM`), pasted
+      bug-report text, screenshots, photos sent in chat, and the owner's own words (what they saw,
+      which label was wrong, what they expected). The owner's observations are evidence: note them.
+- [ ] Unzip each export into its own new scratchpad folder (untrusted data; Python with `-I`). Read
+      README.txt: app version, counts (crops, photos, barcode examples, confirmed numbers).
+
+**2. Archive (always, before analysing; private repo `ExTr3Me-Cobra/labelrescue-photos`, add_repo push)**
+- [ ] Whole export -> `exports/<YYYYMMDD-HHMM>/` minus `report_photos/` and `diagnostic_log.txt`.
+- [ ] Report photos -> `photos/<export>/` + lines in `photos.list` (`path|true number`). The number
+      comes from that scan's own "REAL NUMBER" in training_report.txt (match by scan id = photo name;
+      never carry a number across scans; blank if unknown; S10 numbers like LO...GB are valid).
+- [ ] Photos/screenshots sent directly in chat -> `photos/direct/<date>/` (+ number if known).
+- [ ] DataMatrix crops from `scan_crops/` (kind datamatrix_*) -> `datamatrix/<truth>_<n>.png`.
+- [ ] Never put full photos in the public repo.
+
+**3. Read every record and list what went wrong**
+- [ ] training_report.txt, every scan: real number, how it was found, time, confirmed/pasted,
+      top candidates. Flag: wrong top answer, true number not ranked, confident-and-wrong (>=90%),
+      slow (User Mode > 60 s, any scan > 120 s), "not possible"/edit problems, UPS-only answers.
+- [ ] Bug report / log text: crash records (Android's exit reasons, Tombstone decoder output),
+      memory, warnings, scan timeline, stage times, the last scan's per-digit evidence.
+- [ ] diagnostic_log.txt (last scan), barcode_examples/, barcode_layout.txt, confirmed_numbers.csv.
+- [ ] Screenshots: read what the screen shows (progress text, results, errors) and compare with the
+      owner's description.
+
+**4. Digit crops (training_crops/)**
+- [ ] One sheet per label (digits in position order, true digit and position under each), sharp
+      pixels (nearest-neighbour), and look at every crop. Reject: neighbour digit, two/three digits,
+      barcode slices, cut-off/offset, wrong digit, destroyed beyond reading, ruled lines from old app
+      versions, packages already in `training/real_crops` or in the exam. Unsure -> sheet to the owner.
+- [ ] Re-cut rejected ones from the full photo when possible (`CropsFromPhotoTest`), and look again.
+- [ ] Add accepted crops to `training/real_crops/` + `labels.csv` (`file,digit,trusted,agreed_by,tracking`;
+      trusted=1 when the number is barcode/owner-proven; owner "fairly sure" -> trusted=0).
+- [ ] Grow the exam: if the export has a well-cut, genuinely damaged label, move its crops (after the
+      eye check) to `training/real_damaged_test/` instead (never trained on). Target 300+ digits, 30+ labels.
+
+**5. Label knowledge (by eye, owner's rule: only near-100%-consistent signs become rules)**
+- [ ] Look at every new package photo: banner text after "USPS TRACKING #", postage box, vendor /
+      shipper, header, design elements, international markings. Append to
+      `training/postage_eye_notes.txt`; update counts in `PostageCues.kt` (BASE + each cue).
+- [ ] `python3 -I training/shipper_prefixes.py <export>/confirmed_numbers.csv`; assign repeated starts
+      to shippers by eye; update `PostageCues.PREFIXES`.
+- [ ] Anything new (new vendor, new label type, new number format, new damage type): note it and
+      decide whether the app needs to handle it.
+
+**6. Other training data**
+- [ ] Rebuild the region samples from the private photos (`RealRegionsTest`) and commit them privately.
+- [ ] Generated/augmented data changes: blind eye test of ~100 per changed kind (rule above).
+
+**7. Fix what went wrong**
+- [ ] For every flagged scan/crash in step 3: find the cause in the logs/code, fix it, add a test
+      (a core unit test, and for a damaged label with a known number a barcode+number crop in
+      `mltools/src/test/resources/real/cases.txt`). Never fix by weakening a safety check.
+- [ ] `./gradlew :core:test` must pass; run PhoneLikeTest (and a quick ToolBenchTest) when recognition
+      changed; compare with the last results.
+
+**8. Retrain when warranted**
+- [ ] `[train models]` if >= 100-150 new checked crops since the last retrain, or a training/test change,
+      unless the owner said hold. Report the cross-validation REPORT.md numbers when it finishes.
+
+**9. Ship and report**
+- [ ] Commit + push (branch rules above), update "Known state / pending" in this file.
+- [ ] Wait for the build; verify the APK signature; send the direct link + push notification.
+- [ ] Reply concisely: what was received; what was archived; what was learned (crops added/rejected,
+      new label signs, shipper starts); problems found and fixed; model progress with real-label
+      numbers; anything needing the owner (unsure-crop sheet, decisions); the step checklist.
 
 ## Tests
 - `./gradlew :core:test` (fast, must pass before pushing core changes).
