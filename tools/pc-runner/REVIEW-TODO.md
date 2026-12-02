@@ -23,8 +23,7 @@ Nothing here has run on Windows yet. Check each against DESIGN.md before the own
   expects ../build/ppocr (symlinked) and ../models (in the source tree).
 - cloud/pcjob.py: allowed_signers bootstrap (from installer output).
 - Fresh-agent security review of the whole folder at a tagged commit before install.
-- Box image: built by the `rootfs` job in `.github/workflows/build.yml` ([build rootfs]); pin its release URL and
-  SHA-256 in Install-Runner.ps1 ($RootfsUrl, $RootfsSha) once it succeeds.
+- Box image: release pc-runner-rootfs-161 (913 MB, sha256 716052db...554c6b), pinned in Install-Runner.ps1. Rebuild with "[build rootfs]" when the dependencies change; then re-pin.
 - PowerShell syntax check couldn't run in the cloud session (installing pwsh was blocked): parse every
   .ps1 in the review (e.g. on the PC: `[System.Management.Automation.Language.Parser]::ParseFile`).
 - `get-installer.ps1`: drafted; at review time pin the reviewed commit SHA and each file's SHA-256 in it.

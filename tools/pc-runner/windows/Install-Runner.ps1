@@ -11,8 +11,8 @@ Set-StrictMode -Version 3
 $Install = "C:\Program Files\LabelRescueRunner"
 $State   = "C:\LabelRescueRunner"          # LRHelper's working state (mirror, secrets, jobs)
 $Flags   = "C:\ProgramData\LabelRescueRunner"  # SYSTEM-owned: audit flag, expected WSL version
-$RootfsUrl = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/pc-runner-rootfs-REPLACE/lr-rootfs.tar.gz"
-$RootfsSha = "REPLACE_WITH_SHA256"          # pinned at review time
+$RootfsUrl = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/pc-runner-rootfs-161/lr-rootfs.tar.gz"
+$RootfsSha = "716052db741b6ea1579c8366536fe831139e04cd74dde887ed6c64a32b554c6b"  # build run 46934141082 (Canonical signature verified)
 $WslHyperVId = "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}"
 
 function Say($m) { Write-Host "== $m" }
