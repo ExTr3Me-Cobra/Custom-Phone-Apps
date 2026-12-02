@@ -180,7 +180,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - Region detector off (synthetic benchmark); re-decide on real photos. Restore frozen.
 - PC test runner (`tools/pc-runner/`): design final (DESIGN.md); draft code written at low effort, NOT
   reviewed; Friday Dec 4 12:30 ET reminder for the high-effort review + independent fresh-agent review,
-  then OWNER-STEPS.md. Open items in REVIEW-TODO.md. Box image build: `pc-runner-rootfs.yml`
+  then OWNER-STEPS.md. Open items in REVIEW-TODO.md. Box image build: the `rootfs` job in build.yml
   ("[build rootfs]" in a commit message). Windows Remote Control can't serve folders to cloud sessions
   (anthropics/claude-code#108825).
 - After all current work: consult a fresh agent on the ToolBenchTest results, then give the owner
