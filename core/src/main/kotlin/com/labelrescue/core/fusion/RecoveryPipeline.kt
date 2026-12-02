@@ -82,6 +82,12 @@ class RecoveryPipeline(
         val stopOnUps: Boolean = false,
         /** User mode: answer with the best so far after this long (once [MIN_FRAMES] are done). */
         val timeBudgetMs: Long = Long.MAX_VALUE,
+        /**
+         * User mode: give up early when nothing points to a USPS number (no candidate at all after
+         * the printed-number stage, the audit frame's barcodes and one more batch): a label torn
+         * away took about 2 minutes to say "nothing readable" before the UPS sticker question.
+         */
+        val giveUpWhenEmpty: Boolean = false,
         /** Time limit for one frame's DataMatrix rescue (none in developer mode: training solves all it can). */
         val rescueBudgetMs: Long = RESCUE_BUDGET_MS,
         /**
@@ -356,6 +362,11 @@ class RecoveryPipeline(
                 checkpoints += cp
                 val prev = checkpoints.getOrNull(checkpoints.size - 2)
                 log?.line("stage 2 after $bDone barcode frames: ${cp.top} ${(cp.confidence * 100).toInt()}%")
+                if (opt.giveUpWhenEmpty && cp.top == null && afterText.top == null && k >= minOf(bOrder.size, 1 + threads)) {
+                    stoppedEarly = true
+                    log?.line("nothing to read: no USPS candidate after $bDone barcode frames (${(System.currentTimeMillis() - t0) / 1000} s), giving up")
+                    break
+                }
                 if (System.currentTimeMillis() - t0 > opt.timeBudgetMs) {
                     stoppedEarly = true
                     log?.line("time limit: answering after $bDone barcode frames (${(System.currentTimeMillis() - t0) / 1000} s)")
