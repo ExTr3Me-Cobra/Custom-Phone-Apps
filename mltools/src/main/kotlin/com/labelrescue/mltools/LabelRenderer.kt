@@ -119,7 +119,7 @@ object LabelRenderer {
         add(Kind.ZIP, subBounds(dLine, zip, 120, ry + 108, big))
 
         // Barcode.
-        val trackingCaption = text("USPS TRACKING # EP", w / 2 - 150, ry + 170, small)
+        val trackingCaption = text("USPS TRACKING # eVS", w / 2 - 150, ry + 170, small)
         val mods = Code128.encodeModules(Code128.impbValues(tracking, zip), 0)
         val module = 2.6 + rnd.nextDouble() * 1.4
         val bw = (mods.size * module).toInt()

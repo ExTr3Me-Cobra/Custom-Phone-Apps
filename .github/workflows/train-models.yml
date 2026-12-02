@@ -116,7 +116,13 @@ jobs:
           git add models/
           if git diff --cached --quiet; then echo "Models unchanged."; exit 0; fi
           git commit -m "Retrained on-device models (train-models run ${{ github.run_number }})"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          # Commits pushed to the branch while training ran: put the models on top of them.
+          pushed=0
+          for i in 1 2 3; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && { pushed=1; break; }
+            sleep $((i * 10))
+          done
+          [ "$pushed" = 1 ]
           # Pushes made with this workflow's token don't start other workflows: start the app build
           # by hand so an APK with the new models is published.
           gh workflow run build.yml --ref "${GITHUB_REF_NAME}"

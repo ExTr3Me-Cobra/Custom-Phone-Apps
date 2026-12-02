@@ -1,10 +1,10 @@
 {
   "digit_classifier": {
-    "mean_p_true": 0.9912,
+    "mean_p_true": 0.9891,
     "params": 167354,
     "tflite_bytes": 674568,
-    "val_accuracy": 0.9923,
-    "val_loss": 0.0244
+    "val_accuracy": 0.9912,
+    "val_loss": 0.0316
   },
   "region_detector": {
     "params": 92788,
@@ -17,9 +17,9 @@
     }
   },
   "restore": {
-    "identity_mae": 0.09894,
+    "identity_mae": 0.09817,
     "params": 4945,
     "tflite_bytes": 22784,
-    "val_mae": 0.0359
+    "val_mae": 0.03605
   }
 }
