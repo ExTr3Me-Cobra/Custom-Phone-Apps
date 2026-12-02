@@ -211,5 +211,6 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - **Owner's request (Dec 2):** after the Friday job, once things are at a good point (runner working,
   retrain and new work shipped, CLAUDE.md fully up to date, nothing half-done that only this
   session knows), tell the owner it's a good time to consider starting a new session.
+  The owner plans to work on the kiosk setup (`docs/kiosk-plan.md`) in that new session.
 - After all current work: consult a fresh agent on the ToolBenchTest results, then give the owner
   the final link plus a plain-language summary (up to 9 sentences) of everything built.
