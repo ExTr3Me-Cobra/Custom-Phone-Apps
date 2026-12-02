@@ -17,9 +17,9 @@
     }
   },
   "restore": {
-    "identity_mae": 0.09841,
+    "identity_mae": 0.09772,
     "params": 4945,
     "tflite_bytes": 22784,
-    "val_mae": 0.03619
+    "val_mae": 0.03561
   }
 }

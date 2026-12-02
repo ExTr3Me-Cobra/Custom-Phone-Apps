@@ -6,7 +6,7 @@ Synthetic damaged labels (rendered, physically damaged, photographed twice), ZXi
 |---|---|---|---|---|---|
 | No models | 70/96 | 76/96 | | | |
 | + digit_classifier | 76/96 | 79/96 | 6 | 0 | yes |
-| + restore | 70/96 | 76/96 | 2 | 2 | no |
+| + restore | 70/96 | 76/96 | 3 | 3 | no |
 | + region_detector | 73/96 | 74/96 | 4 | 1 | no |
 | Kept models together | 76/96 | 79/96 | | | |
 
