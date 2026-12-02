@@ -67,6 +67,32 @@ object PostageCues {
         cue("Pirate Ship", emptyMap(), "pirate\\s*ship"),
     )
 
+    /**
+     * Number starts the big shippers reuse (their postage account sits right after the first two
+     * digits), counted on the owner's confirmed numbers, by the sign that identifies the shipper.
+     */
+    val PREFIXES: Map<String, Map<String, Int>> = mapOf(
+        "Amazon" to mapOf("936128968407" to 12, "933958968407" to 3, "9361289768770" to 1),
+        "EasyPost" to mapOf("940013620812" to 7, "940013620800" to 4, "943463620812" to 3, "943463620819" to 2),
+        "Vinted" to mapOf("940013620812" to 7, "940013620800" to 4, "943463620812" to 3, "943463620819" to 2),
+        "Pitney Bowes" to mapOf("940010810624" to 3, "943460810624" to 2, "944900810624" to 1),
+        "Endicia" to mapOf("943465089956" to 4, "943465190371" to 1),
+        "UPS" to mapOf("926129" to 30),
+    )
+
+    /** Bonus for a number starting like the shippers the signs name: up to ln 20 for a start seen on most of them. */
+    fun prefixBonus(number: String, cues: List<Cue>): Double {
+        var best = 0.0
+        for (c in cues) {
+            val p = PREFIXES[c.name] ?: continue
+            val total = p.values.sum().toDouble()
+            for ((pre, n) in p) if (number.startsWith(pre)) best = maxOf(best, ln(1.0 + 19.0 * n / total))
+        }
+        return best
+    }
+
+    fun prefixSuggestions(cues: List<Cue>): List<String> = cues.flatMap { PREFIXES[it.name]?.keys.orEmpty() }.distinct()
+
     /** Every 26-digit number on the photos (17 of 17) started 92. */
     val LONG_26 = Cue("26 digits", mapOf("92" to 17), Regex("$^"))
 

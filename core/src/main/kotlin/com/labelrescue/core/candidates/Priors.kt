@@ -62,6 +62,7 @@ class StructurePrior(
             if (channel == "92" && t[5] != '9') lp += ln(0.03)
             if (channel == "93" && t[5] == '9') lp += ln(0.1)
             lp += PostageCues.logRatio(channel, if (tf == TrackingFormat.IMPB_26) postage + PostageCues.LONG_26 else postage)
+            lp += PostageCues.prefixBonus(t, postage)
             if (hints.isNotEmpty()) {
                 when {
                     hints.any { stc in it.serviceTypeCodes } -> lp += ln(8.0)
@@ -79,6 +80,7 @@ class StructurePrior(
         val tf = format.trackingFormat
         if (tf == TrackingFormat.IMPB_22 || tf == TrackingFormat.IMPB_26) {
             for (h in hints) for (stc in h.serviceTypeCodes) out += stc.withIndex().associate { (i, c) -> off + 2 + i to c }
+            for (pre in PostageCues.prefixSuggestions(postage)) if (pre.length <= format.trackingLength) out += pre.withIndex().associate { (i, c) -> off + i to c }
             PostageCues.likelyChannel(if (tf == TrackingFormat.IMPB_26) postage + PostageCues.LONG_26 else postage)?.let { ch -> out += mapOf(off to ch[0], off + 1 to ch[1]) }
         }
         if (format.isRouted) {

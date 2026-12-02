@@ -50,4 +50,12 @@ class PostageCuesTest {
         val f = TrackingFormat.IMPB_22
         assertTrue(p.logPrior("9400136208000316579783", f) > p.logPrior("9300136208000316579783", f) + 2)
     }
+
+    @Test fun shipperStarts() {
+        val amazon = PostageCues.found("AMAZON FULFILLMENT SERVICES\nUSPS TRACKING # eVS")
+        val p = StructurePrior(postage = amazon)
+        val f = TrackingFormat.IMPB_22
+        assertTrue(p.logPrior("9361289684071042579041", f) > p.logPrior("9361555555071042579041", f) + 2)
+        assertTrue(p.suggestions(f).any { it[0] == '9' && it[11] == '7' })
+    }
 }
