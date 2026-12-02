@@ -83,6 +83,8 @@ import androidx.compose.ui.graphics.nativeCanvas
 /** Frames to collect in one burst from the analysis stream (plus [STILLS] full-resolution stills). */
 const val BURST_FRAMES = 12
 const val STILLS = 2
+/** A burst with no new frame for this long finishes with what it has. */
+private const val BURST_STALL_MS = 5000L
 
 /** After this long without a good alignment, offer "Capture anyway" (e.g. barcode torn away). */
 private const val OVERRIDE_AFTER_MS = 8000L
@@ -115,6 +117,9 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
     val executor = remember { Executors.newSingleThreadExecutor() }
     val framesLeft = remember { AtomicInteger(0) }
     val stillsLeft = remember { AtomicInteger(0) }
+    /** Which burst a late callback belongs to: one from an earlier (timed-out) burst is dropped. */
+    val burstId = remember { AtomicInteger(0) }
+    val midStillTaken = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val frameTick = remember { AtomicInteger(0) }
     val checking = remember { AtomicBoolean(false) }
     // Live text reading for the overlay, on its own thread so the alignment check stays fast.
@@ -167,7 +172,7 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
                         // Burst: every third frame, so hand movement and focus vary a little.
                         if (tick % 3 == 0) {
                             val g = Images.fromYuv(image)
-                            if (framesLeft.getAndDecrement() > 0) mainExecutor.execute { onFrame(g); collected++; finishIfDone() }
+                            if (framesLeft.getAndDecrement() > 0) { val id = burstId.get(); mainExecutor.execute { if (id == burstId.get() && burstRunning) { onFrame(g); collected++; finishIfDone() } } }
                         }
                     } else if (tick % 3 == 0 && checking.compareAndSet(false, true)) {
                         // Live alignment + focus check on a downscaled frame.
@@ -234,23 +239,31 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
     }
 
     fun takeStill() {
-        capture.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
-            override fun onCaptureSuccess(image: ImageProxy) {
-                val g = try { Images.fromJpeg(image) } finally { image.close() }
-                mainExecutor.execute {
-                    if (g != null) { onFrame(g); collected++ }
-                    stillsLeft.decrementAndGet(); finishIfDone()
+        val id = burstId.get()
+        try {
+            capture.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    val g = try { Images.fromJpeg(image) } finally { image.close() }
+                    mainExecutor.execute {
+                        if (id != burstId.get() || !burstRunning) return@execute
+                        if (g != null) { onFrame(g); collected++ }
+                        stillsLeft.decrementAndGet(); finishIfDone()
+                    }
                 }
-            }
-            override fun onError(exception: ImageCaptureException) {
-                mainExecutor.execute { stillsLeft.decrementAndGet(); finishIfDone() }
-            }
-        })
+                override fun onError(exception: ImageCaptureException) {
+                    mainExecutor.execute { if (id == burstId.get() && burstRunning) { stillsLeft.decrementAndGet(); finishIfDone() } }
+                }
+            })
+        } catch (e: Exception) {
+            stillsLeft.decrementAndGet(); finishIfDone()
+        }
     }
 
     fun startBurst() {
         if (burstRunning) return
         collected = 0
+        burstId.incrementAndGet()
+        midStillTaken.set(false)
         burstRunning = true
         framesLeft.set(BURST_FRAMES)
         stillsLeft.set(STILLS)
@@ -324,8 +337,20 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
         }
     }
     // One more still near the middle of the burst, for a second sharp full-resolution view.
+    // (At or past the middle: two frames can arrive between screen updates, so the count can skip
+    // the exact middle; waiting for exactly it left the burst hanging on its last picture.)
     LaunchedEffect(collected, burstRunning) {
-        if (burstRunning && collected == BURST_FRAMES / 2) takeStill()
+        if (burstRunning && collected >= BURST_FRAMES / 2 && midStillTaken.compareAndSet(false, true)) takeStill()
+    }
+    // Never hang: if nothing new arrives for a while (a still the camera never returns), finish
+    // with the frames collected so far, or give the Burst button back if there are none.
+    LaunchedEffect(collected, burstRunning) {
+        if (!burstRunning) return@LaunchedEffect
+        delay(BURST_STALL_MS)
+        if (!burstRunning) return@LaunchedEffect
+        burstId.incrementAndGet()
+        framesLeft.set(0); stillsLeft.set(0)
+        if (collected > 0) finishIfDone() else burstRunning = false
     }
 }
 
