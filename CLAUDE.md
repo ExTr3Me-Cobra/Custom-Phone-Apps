@@ -29,6 +29,16 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   100% of the owner's photos. Counts and per-label notes: `training/postage_eye_notes.txt`,
   `core/src/main/kotlin/com/labelrescue/core/usps/PostageCues.kt`.
 - When asked for agent opinions or red-team reviews, actually spawn fresh agents.
+- **Blind eye test is required for anything that goes into any model's training** (owner's rule):
+  - New real crops: a fresh agent (no answers, told to open only the sheets) reads unlabelled numbered
+    sheets of them; anything it reads wrong or marks "?" is left out of training.
+  - Generated or augmented examples (synthetic digits, scan-line copies, any new damage type): a blind
+    random sample of every generator/damage type is read the same way; examples of the kinds it fails on
+    are filtered out (e.g. the ambiguity filter), and a generator that fails often isn't used.
+  - Tools: sheets + hidden key like `scratchpad/eyetest` (see git history of this rule); score and
+    report right / wrong / "?" per kind to the owner.
+  - First result (Dec 2026): scan-line copies 92.5% right, 5.5% wrong, 2% unreadable; real damaged
+    digits 88% by eye (the model reads 94.6%). Failures: a band erasing the deciding stroke (9->0, 8->3, 6->5).
 
 ## GitHub access in cloud sessions
 - `gh api` REST only (GraphQL is refused). Release lookup:
