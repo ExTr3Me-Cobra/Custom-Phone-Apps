@@ -67,7 +67,10 @@ Unzip into its own scratchpad folder. Contents: `training_crops/` (+ `labels.csv
    old app versions, or duplicates of packages already in `training/real_crops`. Add the rest to
    `training/real_crops/` + rows in `labels.csv` (`file,digit,trusted=1,agreed_by,tracking`).
    Re-cut bad ones from the full photo with `CropsFromPhotoTest` (PHOTOS="path|truth" list, OUT).
-2. **Photos**: look at every new package by eye; append notes to `training/postage_eye_notes.txt`
+2. **Photos**: copy `report_photos/` into the private photos repo (`photos/<export>/` + `photos.list`) and the
+   full-resolution DataMatrix crops from `scan_crops/` (kind datamatrix_*, truth from scan_crops.csv) into
+   its `datamatrix/` as `<truth>_<n>.png` (test DataMatrix reading on these, scored per label: a label
+   has 2-3 codes and only one holds the number). Then look at every new package by eye; append notes to `training/postage_eye_notes.txt`
    (banner text after "USPS TRACKING #", postage box, vendor, design) and update counts in
    `PostageCues.kt` (BASE and each cue). Retail labels -> 95, Amazon -> 93, eVS non-Amazon -> 92, etc.
 3. **Shipper number starts**: run `python3 -I training/shipper_prefixes.py <export>/confirmed_numbers.csv`;
