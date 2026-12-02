@@ -88,12 +88,14 @@ def scan_lines(x, labels, per_crop, rng):
                 # Mostly thick (a third to a half of the digit, like real dead bands), some thin.
                 wd = int(round(dw * rng.uniform(0.3, 0.5))) if rng.random() < 0.65 else int(rng.integers(1, 4))
                 x0 = rng.uniform(lo - wd / 2, hi - wd / 2)
+                pure = rng.random() < 0.85
                 for y in range(h):
                     cx = x0 + (y - h / 2) * t
                     for xx in range(int(cx) - 1, int(cx) + wd + 1):
                         if 0 <= xx < w:
                             inside = cx <= xx < cx + wd
-                            c[y, xx] = c[y, xx] * (0.15 if inside else 0.6)   # ink -> paper; soft edges
+                            # Dead dots print nothing: pure paper inside (a few lines keep a trace), soft edges.
+                            c[y, xx] = c[y, xx] * ((0.0 if pure else 0.15) if inside else 0.6)
             out.append(c)
     return np.stack(out) if out else x[:0]
 
