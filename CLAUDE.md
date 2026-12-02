@@ -54,8 +54,11 @@ Unzip into its own scratchpad folder. Contents: `training_crops/` (+ `labels.csv
 2. **Photos**: look at every new package by eye; append notes to `training/postage_eye_notes.txt`
    (banner text after "USPS TRACKING #", postage box, vendor, design) and update counts in
    `PostageCues.kt` (BASE and each cue). Retail labels -> 95, Amazon -> 93, eVS non-Amazon -> 92, etc.
-3. **Bug report** text: read crash reasons (Tombstone decoder output), scan timeline, fix causes.
-4. Retrain (`[train models]`) when roughly 100-150 or more new checked crops have accumulated, unless
+3. **Shipper number starts**: run `python3 -I training/shipper_prefixes.py <export>/confirmed_numbers.csv`;
+   for each repeated start, check by eye on the photos which shipper/sign it belongs to, and update
+   the counts in `PostageCues.PREFIXES` (start -> packages). New shippers get a new cue + entry.
+4. **Bug report** text: read crash reasons (Tombstone decoder output), scan timeline, fix causes.
+5. Retrain (`[train models]`) when roughly 100-150 or more new checked crops have accumulated, unless
    the owner says hold.
 
 ## Tests
