@@ -1,19 +1,21 @@
 {
   "digit_classifier": {
-    "mean_p_true": 0.9891,
+    "damaged_exam_acc": 0.9759,
+    "epochs": 11,
     "params": 167354,
+    "real_crops": 1861,
+    "recipe": "old",
     "tflite_bytes": 674568,
-    "val_accuracy": 0.9912,
-    "val_loss": 0.0316
+    "val_accuracy": 0.9843
   },
   "region_detector": {
     "params": 92788,
     "tflite_bytes": 376860,
     "val_iou": {
-      "barcode": 0.914,
-      "service_banner": 0.807,
-      "tracking_text": 0.801,
-      "zip": 0.712
+      "barcode": 0.955,
+      "service_banner": 0.883,
+      "tracking_text": 0.859,
+      "zip": 0.736
     }
   },
   "restore": {
