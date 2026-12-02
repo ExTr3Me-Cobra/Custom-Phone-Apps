@@ -1,0 +1,86 @@
+# PC Test Runner: design v6 (final candidate). Windows 11 Home, WSL2 (Hyper-V) box.
+
+= v4 + all round-4 fixes; VirtualBox (v5) rejected (weaker hypervisor boundary, needs constant
+patching, adds a host LPE driver). Constraints C1-C3 and the v4 clarifications stand.
+
+## Accounts and privileged parts
+- **LRHelper** (standard, deny interactive/RDP logon): token, age identity, results SSH key (DPAPI);
+  git, job parsing, photo decryption in memory. Never runs WSL. Pipe **server**.
+- **LRBox** (standard, deny interactive/RDP logon, no secrets, firewall blocks its SID): runs WSL.
+  Its profile root is **admin-owned**; LRBox has write/DELETE_CHILD only on the subfolders WSL needs
+  (`AppData\Local\...`), none on the root, so `.wslconfig` (admin-owned, in the root) can't be
+  deleted/replaced. Pipe **client**.
+- **Tasks**: `LRBox-Run` (S4U as LRBox, Run right for LRHelper only, no args, one instance, waits for
+  cleanup) does the job; `LRBox-Reset` (S4U as LRBox, fixed script) does every destructive cleanup
+  **with LRBox's own token**: `wsl --shutdown`, `wsl --unregister`, delete its own VHDX/temp files.
+  `LRAudit` (SYSTEM): **verify only, no file operations, no impersonation, no hive loading**:
+  kills LRBox processes by SID, opens `.wslconfig` with `FILE_FLAG_OPEN_REPARSE_POINT` and checks
+  hash/owner/ACL, checks the profile-root ACL, Hyper-V-for-WSL firewall settings, LRBox firewall
+  rules, outbound-445 block, WebClient disabled, `schtasks /query` for LRBox-owned tasks, Run keys
+  (read as data), no running WSL VM between jobs; writes pass/fail to a SYSTEM-owned flag file that
+  LRHelper can read. Any failure = runner unsafe until reinstall (fail closed). If the account or
+  profile ever needs recreating, that's the installer's job (admin, owner-run), not a scheduled task.
+- **Pipe**: LRHelper creates it with `FILE_FLAG_FIRST_PIPE_INSTANCE` and an ACL for the two SIDs
+  **before** triggering `LRBox-Run`; checks the client's process token SID
+  (`GetNamedPipeClientProcessId` + token); LRBox connects with Identification-level SQOS; framing is
+  length-prefixed with caps; messages from LRBox are parsed only as the fixed result-line formats.
+
+## Box (per job, fresh utility VM)
+- `wsl --shutdown` before import and after unregister; `wsl --list --running` must be empty.
+- `.wslconfig`: `networkingMode=none` required, `dnsTunneling=false`, `autoProxy=false`,
+  `guiApplications=false`, `nestedVirtualization=false`, `swap=0`, memory/CPU caps,
+  `defaultVhdSize` capped; host-side WSL policy keys set where supported; Hyper-V-for-WSL firewall
+  block in/out; system-wide: outbound 139/445 blocked, WebClient disabled.
+- Rootfs: built once at install and on refresh by the **installer step** in an admin-owned staging
+  folder that never runs job code (Ubuntu minimal verified against Canonical's GPG SHA256SUMS,
+  version must not go backwards, setuid/setcap stripped, no sudo/polkit, JDK+Gradle pinned);
+  stored admin-owned RO with its hash; `LRBox-Run` checks the hash before each import. Refresh
+  happens when the owner runs the reviewed updater (rare), not by a scheduled task.
+- In the box: `/etc/wsl.conf` interop/automount off (guest-side, not relied on); photos only in tmpfs;
+  build as `builder` under bubblewrap (`--unshare-all --new-session --die-with-parent`,
+  no_new_privs) with a seccomp filter from a vetted base (Flatpak/Docker default) plus deny
+  `AF_VSOCK` sockets, the mount API (`mount`, `fsopen`, `fsconfig`, `fsmount`, `move_mount`,
+  `open_tree`, `mount_setattr`, `pivot_root`), `bpf`, `userfaultfd`, `io_uring_*`, `keyctl`,
+  `add_key`, `request_key`, `perf_event_open`, `ptrace`, `unshare`, namespace flags on `clone`,
+  `clone3` -> ENOSYS, `init_module`/`finit_module`/`kexec_*`, `open_by_handle_at`, `socketcall`;
+  non-native architectures killed. `/run/WSL`, `/init`, `/mnt`, `/proc/sys` hidden. Output to
+  /dev/null except `result.txt`.
+- Seal self-test each job before photos (as in v4, incl. vsock probes from inside bubblewrap) plus
+  `LRAudit` passing. All `wsl.exe` calls `--exec`, absolute paths, clean env, timeouts, capped output,
+  raw `BaseStream` copies.
+
+## Install / update / owner
+- Installer and helper source reviewed by a fresh session (no untrusted input) at a tagged commit;
+  installer prints its SHA-256. Install-time verification list (S4U + WSL; `networkingMode=none`
+  honoured; drvfs mount fails as builder, and **root's** interop/drvfs reach recorded; vsock;
+  shutdown kills the VM; VHDX cap; photo bytes identical; timeouts fail closed; reparse-safe ACLs;
+  pipe first-instance + SID check; seccomp blocks i386/x32; Device Encryption status). Runner stays
+  off if any required item fails.
+- `wsl --update` weekly via a SYSTEM task (Microsoft-signed packages only, no parsing of job data).
+- Tray: helper-generated ASCII only, jobs as counters, only a **Stop** button.
+
+## Accepted residual risks
+- Hostile code can fake its own job's numbers.
+- Hyper-V / WSL-service 0-days (kept patched).
+- After a guest->LRBox escape: DNS via Dnscache remains a slow leak path for that job's photos;
+  `LRAudit` catches persistence attempts it can see.
+- The agent's own plaintext copies (pre-existing, outside the runner).
+
+## Final-round additions (v7)
+- LRAudit, while LRBox-Run holds LRBox's hive loaded and before any photo is sent, checks
+  `HKU\<LRBoxSID>` against an allowlist (no subkeys under `Software\Classes`, `Environment` only
+  TEMP/TMP, no new values under `Software\Microsoft\Windows\CurrentVersion`) and LRBox's writable
+  folders (only the WSL distro folder and its temp files); fail closed.
+- LRBox scripts run `powershell -NoProfile` and `wsl.exe` by absolute path (never an alias).
+- LRBox-Run refuses unless `%USERPROFILE%` is the expected path (not a TEMP profile) and WSL reports
+  the expected memory/CPU caps.
+- Pass flag: LRHelper writes a per-job nonce; LRAudit echoes nonce + timestamp; must match.
+- The weekly `wsl --update` task records the new expected WSL version in a SYSTEM-owned file.
+- LRAudit checks LRBox has no registered distros (Lxss) and no leftover VHDX between jobs.
+- LRAudit cancels and fails on any BITS job owned by LRBox (`Get-BitsTransfer -AllUsers`).
+- Scheduled tasks audited through COM `ITaskService` by principal SID, not by parsing text.
+- Accepted at install (owner signs off): root inside the box may be able to run Windows programs as
+  LRBox (recorded by the install test); a host-side WSL policy disabling interop is required if
+  the installed WSL offers one.
+- Secrets (token, age identity, SSH key) are files ACL'd to LRHelper + Administrators only (DPAPI may
+  be unavailable to S4U logons; verified at install), covered by Device Encryption where available.
