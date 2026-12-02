@@ -10,16 +10,16 @@
     "params": 92788,
     "tflite_bytes": 376860,
     "val_iou": {
-      "barcode": 0.955,
-      "service_banner": 0.883,
-      "tracking_text": 0.859,
-      "zip": 0.736
+      "barcode": 0.914,
+      "service_banner": 0.807,
+      "tracking_text": 0.801,
+      "zip": 0.712
     }
   },
   "restore": {
-    "identity_mae": 0.09772,
+    "identity_mae": 0.09745,
     "params": 4945,
     "tflite_bytes": 22784,
-    "val_mae": 0.03561
+    "val_mae": 0.03559
   }
 }
