@@ -14,7 +14,7 @@ data class LayoutSample(
     val target: Target,
     val anchor: Anchor,
     val left: Double, val right: Double, val top: Double, val bottom: Double,
-    /** Layout family ([LayoutFamily], or "ups"): each counts at most [LearnedLayout.PER_SHIPPER] times. */
+    /** Mailer ID or layout family (see [LayoutFamily]; "ups" for UPS 1Z barcodes): positions are looked up and weighted per design. */
     val shipper: String,
 ) {
     enum class Target { USPS, UPS }
@@ -68,21 +68,41 @@ data class LayoutSample(
     }
 }
 
-/** What the app learned about barcode positions (see [LayoutSample]). */
+/**
+ * What the app learned about barcode positions (see [LayoutSample]). Every intact label counts
+ * (exact repeats, the same label scanned twice, are dropped). When the damaged label's design is
+ * known (from the start of its number line), that design's own positions are used; otherwise all
+ * designs, each weighted equally, so one common design can't decide the area for everyone.
+ */
 class LearnedLayout(samples: List<LayoutSample>) {
-    /** At most [PER_SHIPPER] samples per layout family and kind, most recent last, so one shipper can't dominate. */
-    val samples: List<LayoutSample> = samples.filter { it.plausible }.groupBy { Triple(it.target, it.anchor, LayoutFamily.ofMailer(it.shipper)) }.values.flatMap { it.takeLast(PER_SHIPPER) }
+    /** Plausible, without exact repeats, at most [KEEP_PER_FAMILY] per design and kind (most recent last). */
+    val samples: List<LayoutSample> = samples.filter { it.plausible }.distinctBy { it.encode() }
+        .groupBy { Triple(it.target, it.anchor, family(it)) }.values.flatMap { it.takeLast(KEEP_PER_FAMILY) }
 
     val size: Int get() = samples.size
 
+    /** How many different designs the positions come from. */
+    val families: Int get() = samples.map { family(it) }.distinct().size
+
     /**
      * Where [target] should be, for an anchor of kind [anchor] at [box]: the span the learned
-     * labels cover (10th to 90th percentile of each edge), padded. Null below [MIN_SAMPLES].
+     * labels cover (10th to 90th percentile of each edge), padded. With [family] and at least
+     * [MIN_FAMILY] of its labels, only that design's; else all, each design weighted equally.
+     * Null below [MIN_SAMPLES].
      */
-    fun area(target: LayoutSample.Target, anchor: LayoutSample.Anchor, box: IntRect): IntRect? {
-        val s = samples.filter { it.target == target && it.anchor == anchor }
-        if (s.size < MIN_SAMPLES) return null
-        fun pct(v: List<Double>, q: Double): Double { val o = v.sorted(); return o[((o.size - 1) * q).roundToInt()] }
+    fun area(target: LayoutSample.Target, anchor: LayoutSample.Anchor, box: IntRect, family: String? = null): IntRect? {
+        val all = samples.filter { it.target == target && it.anchor == anchor }
+        if (all.size < MIN_SAMPLES) return null
+        val own = family?.let { f -> all.filter { family(it) == f } }?.takeIf { it.size >= MIN_FAMILY }
+        val s = own ?: all
+        val perFamily = s.groupingBy { family(it) }.eachCount()
+        val weights = s.map { 1.0 / perFamily.getValue(family(it)) }
+        fun pct(v: List<Double>, q: Double): Double {
+            val o = v.indices.sortedBy { v[it] }
+            val total = weights.sum(); var acc = 0.0
+            for (i in o) { acc += weights[i]; if (acc >= q * total - 1e-9) return v[i] }
+            return v[o.last()]
+        }
         val l = pct(s.map { it.left }, 0.1); val r = pct(s.map { it.right }, 0.9)
         val t = pct(s.map { it.top }, 0.1); val b = pct(s.map { it.bottom }, 0.9)
         val w = box.width.toDouble(); val h = max(4, box.height).toDouble()
@@ -93,13 +113,21 @@ class LearnedLayout(samples: List<LayoutSample>) {
         )
     }
 
+    /** True if [family] has enough labels for its own area. */
+    fun knows(family: String?): Boolean = family != null && samples.count { family(it) == family } >= MIN_FAMILY
+
     fun encode(): String = samples.joinToString("\n") { it.encode() }
 
     companion object {
-        const val PER_SHIPPER = 5
+        /** Labels kept per design and kind: plenty for its own area, and the file stays small. */
+        const val KEEP_PER_FAMILY = 40
         const val MIN_SAMPLES = 2
+        /** Labels of one design before its own positions are used. */
+        const val MIN_FAMILY = 3
         /** Most samples kept in all (oldest dropped first). */
-        const val MAX_SAMPLES = 400
+        const val MAX_SAMPLES = 2000
+
+        private fun family(s: LayoutSample) = LayoutFamily.ofMailer(s.shipper)
 
         fun decode(text: String): LearnedLayout = LearnedLayout(text.lines().mapNotNull { if (it.isBlank()) null else LayoutSample.decode(it) })
     }

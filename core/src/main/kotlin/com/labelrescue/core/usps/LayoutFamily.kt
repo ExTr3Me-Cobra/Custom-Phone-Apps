@@ -23,6 +23,21 @@ object LayoutFamily {
         return p.mailerId?.let(::ofMailer)
     }
 
+    /**
+     * The design a possibly damaged number line ([digits] as read, maybe incomplete) points to:
+     * needs the start through the end of the Mailer ID. Null if that part isn't there.
+     */
+    fun guess(digits: String): String? {
+        var d = digits.filter { it in '0'..'9' }
+        if (d.startsWith("420")) d = listOf(d.drop(8), d.drop(12)).firstOrNull { it.take(2) in ImpbParser.CHANNELS } ?: return null
+        if (d.take(2) !in ImpbParser.CHANNELS) return null
+        if (d.startsWith("926129")) return UPS_MAIL_INNOVATIONS
+        val start = if (d.startsWith("94")) 7 else 5
+        if (d.length <= start) return null
+        val len = if (d[start] == '9') 9 else 6
+        return if (d.length < start + len) null else ofMailer(d.substring(start, start + len))
+    }
+
     /** The design key of a stored Mailer ID (older learned positions keep the raw ID). */
     fun ofMailer(mailerId: String): String =
         if (mailerId.length != 6) mailerId else SAME_DESIGN.firstOrNull { mailerId.startsWith(it.first) }?.second ?: mailerId

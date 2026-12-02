@@ -93,9 +93,11 @@ data class LabelZones(val ups: IntRect?, val usps: IntRect?, val learned: Boolea
                 IntRect(u.left - w / 4, u.top, u.right + w / 3, bottom)
             })?.intersect(bounds)?.takeIf { !it.isEmpty }
 
+            // The design, from the start of the number line as read (only used as a first place to look).
+            val family = number?.let { n -> boxed.firstOrNull { it.second == n }?.first }?.let(LayoutFamily::guess)
             val learnedUsps = learned?.let { l ->
-                number?.let { l.area(LayoutSample.Target.USPS, LayoutSample.Anchor.NUMBER, it) }
-                    ?: uspsLine?.let { l.area(LayoutSample.Target.USPS, LayoutSample.Anchor.USPS_LINE, it) }
+                number?.let { l.area(LayoutSample.Target.USPS, LayoutSample.Anchor.NUMBER, it, family) }
+                    ?: uspsLine?.let { l.area(LayoutSample.Target.USPS, LayoutSample.Anchor.USPS_LINE, it, family) }
             }
             val usps = (learnedUsps ?: when {
                 uspsLine != null && number != null && number.top > uspsLine.bottom ->

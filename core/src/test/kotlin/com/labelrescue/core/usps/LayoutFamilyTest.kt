@@ -29,6 +29,6 @@ class LayoutFamilyTest {
     @Test
     fun oldLearnedPositionsWithRawIdsGroupByFamily() {
         val s = listOf("208000", "208122").flatMap { id -> List(5) { LayoutSample(LayoutSample.Target.USPS, LayoutSample.Anchor.NUMBER, 0.0, 1.0, -8.0, -1.0, id) } }
-        assertEquals(LearnedLayout.PER_SHIPPER, LearnedLayout(s).size)
+        assertEquals(1, LearnedLayout(s).families)
     }
 }

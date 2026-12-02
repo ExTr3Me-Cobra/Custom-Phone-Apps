@@ -41,10 +41,38 @@ class LearnedLayoutTest {
     }
 
     @Test
-    fun oneShipperCountsAtMostFiveTimes() {
+    fun theSameLabelScannedAgainCountsOnce() {
         val (a, bar) = label(1.0, 0, 0)
         val samples = List(12) { LayoutSample.fromLabel(a, bar, null, "same").single() }
-        assertEquals(LearnedLayout.PER_SHIPPER, LearnedLayout(samples).size)
+        assertEquals(1, LearnedLayout(samples).size)
+    }
+
+    private fun at(top: Double, bottom: Double, shipper: String) =
+        LayoutSample(LayoutSample.Target.USPS, LayoutSample.Anchor.NUMBER, 0.0, 1.0, top, bottom, shipper)
+
+    @Test
+    fun aKnownDesignUsesItsOwnPositions() {
+        // 30 labels of one design with a tall barcode high above the number; two other designs lower down.
+        val common = List(30) { at(-12.0 - it * 0.01, -2.0, "896840") }
+        val others = List(3) { at(-6.0 - it * 0.01, -1.0, "111111") } + List(3) { at(-6.5 - it * 0.01, -1.2, "222222") }
+        val l = LearnedLayout(common + others)
+        val number = IntRect(100, 1000, 700, 1020)
+        val own = l.area(LayoutSample.Target.USPS, LayoutSample.Anchor.NUMBER, number, "111111")!!
+        // Its own area: the barcode 6 line heights up (plus the padding), not the common design's 12.
+        assertTrue(own.top > 1000 - 20 * 8)
+        assertTrue(l.knows("111111"))
+        // Unknown design: all designs weighted equally, so the 30 don't hide the others' spot.
+        val mixed = l.area(LayoutSample.Target.USPS, LayoutSample.Anchor.NUMBER, number, "999999")!!
+        assertTrue(mixed.top <= 1000 - 20 * 12)
+        assertTrue(mixed.bottom >= 1000 - 20 * 1)
+    }
+
+    @Test
+    fun theDesignIsGuessedFromTheStartOfADamagedNumberLine() {
+        assertEquals("896840", LayoutFamily.guess("9361 2896 8407 ?? 33"))
+        assertEquals(LayoutFamily.EASYPOST, LayoutFamily.guess("9400 1362 0812 2"))
+        assertEquals(LayoutFamily.UPS_MAIL_INNOVATIONS, LayoutFamily.guess("9261 29"))
+        assertNull(LayoutFamily.guess("9361 28"))
     }
 
     @Test

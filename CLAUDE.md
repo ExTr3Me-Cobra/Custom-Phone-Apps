@@ -186,7 +186,13 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - **Friday Dec 4 (owner's order, don't forget):** the first PC-runner jobs include the held retrain
   (digits; region detector on real photos) plus timing every scan stage on the owner's full-res photos,
   then speed work: (1) barcode work only over the bars covering missing digits, (2) read frames while
-  still capturing. No training before then.
+  still capturing; then layout use (owner wants all in effect, needs real-photo measuring): (a) exact
+  digit slots per design (font/pitch from intact labels) to cut digits through smears, (b) reverse
+  lookup (number line placed from a surviving barcode/banner), (c) early fill of known shipper starts
+  (check digit confirms, never trusted alone). No training before then.
+- Learned barcode positions (done Dec 2): every intact label kept (exact repeats dropped, 40 per
+  design), the design's own spot used once it has 3 labels (design guessed from the number line's
+  start), else all designs weighted equally. Only the first place searched; the full search follows.
 - Learn-mode limits (5 labels per layout) count by `LayoutFamily` (UPS Ground Saver = one family,
   EasyPost/Vinted, Endicia, Pitney Bowes ID runs = one each), not raw Mailer ID (UPS leaked: 21 labels, 16 IDs).
 - After all current work: consult a fresh agent on the ToolBenchTest results, then give the owner
