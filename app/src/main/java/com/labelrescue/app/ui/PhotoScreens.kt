@@ -105,7 +105,9 @@ fun PhotoResultsScreen(
         else -> state.ranked?.best?.confidence ?: 0.0
     }
     val upsBest = out?.ups?.maxOfOrNull { it.confidence }
-    if (!stickerAsked && stickerUps == null && !stickerBusy && upsBest != null && upsBest < STICKER_BELOW &&
+    // No whole UPS number read, but the label says UPS (SurePost, a partial 1Z…): the sticker has it.
+    val upsUnsure = if (upsBest != null) upsBest < STICKER_BELOW else out?.labelText?.let(com.labelrescue.core.ups.UpsSigns::present) == true
+    if (!stickerAsked && stickerUps == null && !stickerBusy && upsUnsure &&
         uspsConfNow != null && uspsConfNow < STICKER_BELOW
     ) {
         UpsStickerDialog(onNo = onStickerNo, onYes = onStickerPhoto)
