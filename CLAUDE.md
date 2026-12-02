@@ -179,7 +179,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
   whenever the crops/exam have grown noticeably.
 - Region detector off (synthetic benchmark); re-decide on real photos. Restore frozen.
 - PC test runner (`tools/pc-runner/`): design final (DESIGN.md); draft code written at low effort, NOT
-  reviewed; Friday Dec 4 12:30 ET reminder for the high-effort review + independent fresh-agent review,
+  reviewed; Friday Dec 4 6:30 PM ET reminder for the high-effort review + independent fresh-agent review,
   then OWNER-STEPS.md. Open items in REVIEW-TODO.md. Box image build: the `rootfs` job in build.yml
   ("[build rootfs]" in a commit message). Windows Remote Control can't serve folders to cloud sessions
   (anthropics/claude-code#108825).
@@ -208,5 +208,8 @@ Nothing the owner sends is only for the question at hand: every file is archived
   start), else all designs weighted equally. Only the first place searched; the full search follows.
 - Learn-mode limits (5 labels per layout) count by `LayoutFamily` (UPS Ground Saver = one family,
   EasyPost/Vinted, Endicia, Pitney Bowes ID runs = one each), not raw Mailer ID (UPS leaked: 21 labels, 16 IDs).
+- **Owner's request (Dec 2):** after the Friday job, once things are at a good point (runner working,
+  retrain and new work shipped, CLAUDE.md fully up to date, nothing half-done that only this
+  session knows), tell the owner it's a good time to consider starting a new session.
 - After all current work: consult a fresh agent on the ToolBenchTest results, then give the owner
   the final link plus a plain-language summary (up to 9 sentences) of everything built.
