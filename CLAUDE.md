@@ -11,8 +11,10 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
 
 ## Owner's standing rules
 - Push only to `claude/label-rescue-app`. No pull requests unless asked. Tags can't be pushed.
-- **Never commit full label photos** (names/addresses of real people). Commit only digit crops (32x32
-  single digits), barcode/number-only crops, numbers. Photos stay in the session's scratchpad.
+- **Never commit full label photos to this public repo** (names/addresses of real people). Commit only
+  digit crops (32x32 single digits), barcode/number-only crops, numbers. Full photos go to the
+  **private** repo `ExTr3Me-Cobra/labelrescue-photos` (`photos/<export>/`, `photos.list` =
+  `path|true number`): add every new export's report photos there (attach it with add_repo, push access).
 - No model names/IDs in the repo. Don't share the owner's email externally. Don't commit secrets.
 - When the owner is just chatting or says hold, don't push.
 - Every finished build: verify the APK signature (SHA-256
