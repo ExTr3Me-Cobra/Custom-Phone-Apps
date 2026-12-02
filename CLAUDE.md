@@ -183,6 +183,8 @@ Nothing the owner sends is only for the question at hand: every file is archived
   then OWNER-STEPS.md. Open items in REVIEW-TODO.md. Box image build: the `rootfs` job in build.yml
   ("[build rootfs]" in a commit message). Windows Remote Control can't serve folders to cloud sessions
   (anthropics/claude-code#108825).
+- **Friday Dec 4, first thing:** ask the owner for the valuable training data they're holding; run the
+  intake SOP on it before the retrain.
 - **Friday Dec 4 (owner's order, don't forget):** the first PC-runner jobs include the held retrain
   (digits; region detector on real photos) plus timing every scan stage on the owner's full-res photos,
   then speed work: (1) barcode work only over the bars covering missing digits, (2) read frames while
