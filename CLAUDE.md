@@ -29,14 +29,18 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   100% of the owner's photos. Counts and per-label notes: `training/postage_eye_notes.txt`,
   `core/src/main/kotlin/com/labelrescue/core/usps/PostageCues.kt`.
 - When asked for agent opinions or red-team reviews, actually spawn fresh agents.
-- **Blind eye test is required for anything that goes into any model's training** (owner's rule):
-  - New real crops: a fresh agent (no answers, told to open only the sheets) reads unlabelled numbered
-    sheets of them; anything it reads wrong or marks "?" is left out of training.
-  - Generated or augmented examples (synthetic digits, scan-line copies, any new damage type): a blind
-    random sample of every generator/damage type is read the same way; examples of the kinds it fails on
-    are filtered out (e.g. the ambiguity filter), and a generator that fails often isn't used.
-  - Tools: sheets + hidden key like `scratchpad/eyetest` (see git history of this rule); score and
-    report right / wrong / "?" per kind to the owner.
+- **Blind eye test for training data** (owner's rule, revised): a fresh agent (no answers, opens only the
+  sheets) reads unlabelled numbered sheets; results are reported to the owner (right / wrong / "?" per kind).
+  - Generated or augmented examples (synthetic digits, scan-line copies, any damage type): a blind random
+    sample of every kind is read. Examples the agent judges **too destroyed to be detrimental** (marked
+    "?" or read as another digit) define what the automatic filter must remove; a damage type that fails
+    often is toned down or dropped. Re-test after changing a generator or filter.
+  - Real crops (digit proven by barcode/owner): **not** removed just because they're hard (the model reads
+    real damage better than Claude: 94.6% vs 88%). The test is a mistake-catcher: a confident read of a
+    different digit means check the crop for mis-cutting/mis-filing; also remove crops the agent judges
+    destroyed beyond any reading.
+  - Other models: region labels/predictions checked by eye on sample photos (boxes drawn, blind to which
+    is which); restore outputs checked as clearer, not just different. Final say: real-label accuracy.
   - First result (Dec 2026): scan-line copies 92.5% right, 5.5% wrong, 2% unreadable; real damaged
     digits 88% by eye (the model reads 94.6%). Failures: a band erasing the deciding stroke (9->0, 8->3, 6->5).
 
