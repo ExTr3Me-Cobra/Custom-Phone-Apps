@@ -28,6 +28,11 @@ class CaptureGuide(
     private val maxTiltDegrees: Double = 6.0,
     /** Absolute sharpness floor (gradient RMS on the downscaled barcode area). */
     private val minSharpness: Double = 14.0,
+    /**
+     * UPS sticker mode: marks for the small landscape sticker (about 1.4:1, no barcode on it); its
+     * white paper decides. Held sideways, the marks turn upright the same way as for labels.
+     */
+    val sticker: Boolean = false,
 ) {
     enum class Issue { NO_BARCODE, TOO_SMALL, TOO_CLOSE, OFF_CENTER, TILTED, TOO_DARK, GLARE, BLURRY }
 
@@ -51,9 +56,10 @@ class CaptureGuide(
     )
 
     /** The marks in use now: [guide], or [LANDSCAPE_GUIDE] while a landscape label is in view. */
-    @Volatile var current: NormRect = guide
+    @Volatile var current: NormRect = if (sticker) STICKER_GUIDE else guide
         private set
-    @Volatile var landscape: Boolean = false
+    /** Sticker mode: true while the sticker is horizontal (the default), false when held sideways. */
+    @Volatile var landscape: Boolean = sticker
         private set
     private var orientationVotes = 0
 
@@ -72,7 +78,7 @@ class CaptureGuide(
             val along = if (r.vertical) h else w; val across = if (r.vertical) w else h
             w * h <= 0.25 * area && along >= 1.4 * across
         }
-        val st = evaluate(small, all.filter { !it.vertical })
+        val st = if (sticker) evaluateSticker(small) else evaluate(small, all.filter { !it.vertical })
         val sx = small.width.toDouble(); val sy = small.height.toDouble()
         return st.copy(guide = current, landscape = landscape, regions = all.map { r -> NormRect((r.rect.left / sx).toFloat(), (r.rect.top / sy).toFloat(), (r.rect.right / sx).toFloat(), (r.rect.bottom / sy).toFloat()) })
     }
@@ -211,6 +217,61 @@ class CaptureGuide(
         return IntRect((bb[0] * f).toInt(), (bb[1] * f).toInt(), min(img.width, (bb[2] * f).toInt()), min(img.height, (bb[3] * f).toInt()))
     }
 
+    /** Sticker mode: the sticker's paper must fill the marks, straight, exposed and sharp. */
+    private fun evaluateSticker(small: GrayImage): Status {
+        val sx = small.width.toDouble(); val sy = small.height.toDouble()
+        fun norm(r: IntRect) = NormRect((r.left / sx).toFloat(), (r.top / sy).toFloat(), (r.right / sx).toFloat(), (r.bottom / sy).toFloat())
+        val paper = paperRect(small)
+        if (paper != null) {
+            val wide = paper.width > paper.height * 1.05
+            if (wide != landscape) {
+                orientationVotes++
+                if (orientationVotes >= ORIENTATION_FRAMES) {
+                    landscape = wide; current = if (wide) STICKER_GUIDE else STICKER_GUIDE_UPRIGHT; orientationVotes = 0
+                }
+            } else orientationVotes = 0
+        }
+        if (paper == null) {
+            readyStreak = 0
+            return Status(false, Issue.NO_BARCODE, "Line the UPS sticker's 4 corners up with the corner marks", false, false, 0.0, 0.0, null, null)
+        }
+        val g = current.toPixels(small.width, small.height)
+        val paperNorm = norm(paper)
+        val small2 = max(paper.width.toDouble() / g.width, paper.height.toDouble() / g.height) < 0.75
+        val off = run {
+            val dx = ((paper.left + paper.right) - (g.left + g.right)) / 2.0 / g.width
+            val dy = ((paper.top + paper.bottom) - (g.top + g.bottom)) / 2.0 / g.height
+            abs(dx) > 0.2 || abs(dy) > 0.2
+        }
+        val big = paper.width > g.width * 1.15 && paper.height > g.height * 1.15
+        var crop = small.crop(paper.intersect(IntRect(0, 0, small.width, small.height)))
+        if (!landscape) crop = crop.rotated90(1).first
+        // (No tilt check: the skew estimate is made for barcode bars and reads text as 45°; the
+        // sticker reader tries small rotations itself.)
+        val tilt = 0.0
+        val mean = crop.mean()
+        val sharp = Filters.sharpness(crop)
+        recentSharpness.addLast(sharp)
+        while (recentSharpness.size > 30) recentSharpness.removeFirst()
+        val peak = recentSharpness.sorted().let { it[((it.size - 1) * 0.8).toInt()] }
+        val aligned = !small2 && !off && !big && abs(tilt) <= maxTiltDegrees
+        val focused = sharp >= minSharpness && sharp >= 0.75 * peak
+        val (issue, msg) = when {
+            small2 -> Issue.TOO_SMALL to "Move closer: the sticker's corners should meet the 4 marks"
+            off -> Issue.OFF_CENTER to "Move the sticker to the middle of the marks"
+            big -> Issue.TOO_CLOSE to "Move back: the whole sticker should fit inside the 4 marks"
+            abs(tilt) > maxTiltDegrees -> Issue.TILTED to "Straighten the phone (sticker tilted ${abs(tilt).toInt()}°)"
+            mean < 45 -> Issue.TOO_DARK to "More light needed (try the torch)"
+            mean > 245 -> Issue.GLARE to "Too much glare: tilt the phone slightly"
+            !focused -> Issue.BLURRY to "Hold steady, focusing…"
+            else -> null to ""
+        }
+        if (issue != null) return notReady(issue, msg, paperNorm, paperNorm, sharp, tilt, aligned, focused)
+        readyStreak++
+        val ready = readyStreak >= 2
+        return Status(ready, null, if (ready) "Sticker lined up and sharp: tap Take sticker photo" else "Hold still…", aligned, focused, sharp, tilt, paperNorm, paperNorm)
+    }
+
     private fun notReady(
         issue: Issue, msg: String, barcode: NormRect?, label: NormRect?,
         sharp: Double = 0.0, tilt: Double = 0.0, aligned: Boolean = false, focused: Boolean = false,
@@ -236,6 +297,18 @@ class CaptureGuide(
         val LANDSCAPE_GUIDE: NormRect = run {
             val w = 0.92f
             val h = w * 3f / 1.5f / 4f
+            NormRect((1 - w) / 2, (1 - h) / 2, (1 + w) / 2, (1 + h) / 2)
+        }
+        /** The UPS sticker, horizontal (about 1.41:1), across most of the 3:4 portrait frame. */
+        val STICKER_GUIDE: NormRect = run {
+            val w = 0.86f
+            val h = w * 3f / (4f * 1.41f)
+            NormRect((1 - w) / 2, (1 - h) / 2, (1 + w) / 2, (1 + h) / 2)
+        }
+        /** The sticker held sideways (upright in the frame). */
+        val STICKER_GUIDE_UPRIGHT: NormRect = run {
+            val h = 0.8f
+            val w = h * 4f / (3f * 1.41f)
             NormRect((1 - w) / 2, (1 - h) / 2, (1 + w) / 2, (1 + h) / 2)
         }
         const val MIN_BARCODE_WIDTH = 0.38

@@ -582,14 +582,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Reads the 1Z number off the sticker photo; it then fills the UPS card with its confidence. */
-    fun readUpsSticker(uri: Uri) {
+    fun readUpsSticker(uri: Uri) = readSticker { Images.fromUri(getApplication(), uri) }
+
+    /** The sticker photo from the in-app sticker camera (already turned upright, maybe upside down). */
+    fun readUpsStickerImage(img: GrayImage) = readSticker { img }
+
+    private fun readSticker(load: () -> GrayImage?) {
         viewModelScope.launch {
             _stickerBusy.value = true
             val r = withContext(Dispatchers.Default) {
                 runCatching {
-                    val img = Images.fromUri(getApplication(), uri) ?: return@runCatching null
+                    val img = load() ?: return@runCatching null
                     val t = com.labelrescue.app.pipeline.TextReader.single(getApplication())
-                    try { com.labelrescue.core.ups.UpsSticker.read(t, img) } finally { (t as? AutoCloseable)?.close() }
+                    // Held sideways the other way round, it arrives upside down: try that too.
+                    try { com.labelrescue.core.ups.UpsSticker.read(t, img) ?: com.labelrescue.core.ups.UpsSticker.read(t, img.rotated90(2).first) }
+                    finally { (t as? AutoCloseable)?.close() }
                 }.getOrNull()
             }
             _stickerBusy.value = false

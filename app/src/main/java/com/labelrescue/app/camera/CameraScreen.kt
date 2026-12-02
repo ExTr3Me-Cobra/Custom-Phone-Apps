@@ -97,7 +97,15 @@ private const val READY_HOLD_MS = 2000L
  * frames from the stream and [STILLS] full-resolution stills.
  */
 @Composable
-fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
+fun CameraScreen(
+    onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit,
+    /**
+     * UPS sticker mode: the same live checks and overlay, with marks for the horizontal sticker
+     * (upright marks when it's held sideways), and one full-resolution photo instead of a burst,
+     * turned upright when the sticker was sideways.
+     */
+    sticker: Boolean = false,
+) {
     val ctx = LocalContext.current
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -127,7 +135,7 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
     val textBusy = remember { AtomicBoolean(false) }
     val liveText = remember { com.labelrescue.app.pipeline.TextReader.single(ctx) }
     var textLines by remember { mutableStateOf<List<LiveLine>>(emptyList()) }
-    val guide = remember { CaptureGuide() }
+    val guide = remember { CaptureGuide(sticker = sticker) }
     var status by remember { mutableStateOf<CaptureGuide.Status?>(null) }
     var notReadySince by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var collected by remember { mutableIntStateOf(0) }
@@ -218,6 +226,8 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
     LaunchedEffect(ready) { if (ready) lastReadyAt = SystemClock.elapsedRealtime() }
     LaunchedEffect(Unit) { while (true) { nowTick = SystemClock.elapsedRealtime(); delay(250) } }
     val canBurst = ready || status?.aligned == true || (lastReadyAt > 0 && nowTick - lastReadyAt < READY_HOLD_MS)
+        // A sticker on a white label doesn't stand out as paper: a readable 1Z line in view will do.
+        || (sticker && textLines.any { com.labelrescue.core.ups.UpsNumber.find(it.text, "live").isNotEmpty() })
     LaunchedEffect(ready) { if (!ready) notReadySince = SystemClock.elapsedRealtime() }
     LaunchedEffect(Unit) {
         while (true) {
@@ -243,7 +253,8 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
         try {
             capture.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
-                    val g = try { Images.fromJpeg(image) } finally { image.close() }
+                    val raw = try { Images.fromJpeg(image) } finally { image.close() }
+                    val g = if (sticker && raw != null && !guide.landscape) raw.rotated90(1).first else raw
                     mainExecutor.execute {
                         if (id != burstId.get() || !burstRunning) return@execute
                         if (g != null) { onFrame(g); collected++ }
@@ -265,8 +276,8 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
         burstId.incrementAndGet()
         midStillTaken.set(false)
         burstRunning = true
-        framesLeft.set(BURST_FRAMES)
-        stillsLeft.set(STILLS)
+        framesLeft.set(if (sticker) 0 else BURST_FRAMES)
+        stillsLeft.set(if (sticker) 1 else STILLS)
         takeStill()
     }
 
@@ -285,7 +296,7 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.5f)).padding(12.dp)) {
             val s = status
             Text(
-                if (burstRunning) "Capturing… hold still" else s?.message ?: "Point at the label: line its 4 corners up with the corner marks",
+                if (burstRunning) "Capturing… hold still" else s?.message ?: if (sticker) "Point at the UPS sticker: line its 4 corners up with the corner marks" else "Point at the label: line its 4 corners up with the corner marks",
                 color = Color.White, style = MaterialTheme.typography.titleMedium,
             )
             if (!burstRunning && s != null) {
@@ -294,13 +305,14 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
                     Indicator("In focus", s.focused)
                     // Informational only: a damaged number may not be readable yet, and that's
                     // exactly the label this app is for.
-                    Indicator("Number seen", textLines.any { it.kind == LiveLine.Kind.NUMBER })
+                    if (sticker) Indicator("1Z seen", textLines.any { com.labelrescue.core.ups.UpsNumber.find(it.text, "live").isNotEmpty() })
+                    else Indicator("Number seen", textLines.any { it.kind == LiveLine.Kind.NUMBER })
                 }
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(16.dp)) {
             if (burstRunning) {
-                LinearProgressIndicator({ collected / (BURST_FRAMES + STILLS).toFloat() }, Modifier.fillMaxWidth())
+                LinearProgressIndicator({ collected / (if (sticker) 1f else (BURST_FRAMES + STILLS).toFloat()) }, Modifier.fillMaxWidth())
                 Spacer(Modifier.size(12.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -318,6 +330,8 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
                     Text(
                         when {
                             burstRunning -> "Capturing $collected…"
+                            sticker && canBurst -> "Take sticker photo"
+                            sticker -> "Line up the sticker"
                             canBurst -> "Burst capture"
                             else -> "Line up the label"
                         },
@@ -327,10 +341,10 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
             }
             if (!burstRunning && !canBurst && overrideOk) {
                 TextButton(onClick = { startBurst() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("Capture anyway (barcode missing or badly damaged)", color = Color.White)
+                    Text(if (sticker) "Take the photo anyway" else "Capture anyway (barcode missing or badly damaged)", color = Color.White)
                 }
             }
-            if (!burstRunning && collected > 0) {
+            if (!sticker && !burstRunning && collected > 0) {
                 Spacer(Modifier.size(8.dp))
                 FilledTonalButton(onClick = onBurstDone, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Use these $collected frames") }
             }
@@ -340,7 +354,7 @@ fun CameraScreen(onFrame: (GrayImage) -> Unit, onBurstDone: () -> Unit) {
     // (At or past the middle: two frames can arrive between screen updates, so the count can skip
     // the exact middle; waiting for exactly it left the burst hanging on its last picture.)
     LaunchedEffect(collected, burstRunning) {
-        if (burstRunning && collected >= BURST_FRAMES / 2 && midStillTaken.compareAndSet(false, true)) takeStill()
+        if (!sticker && burstRunning && collected >= BURST_FRAMES / 2 && midStillTaken.compareAndSet(false, true)) takeStill()
     }
     // Never hang: if nothing new arrives for a while (a still the camera never returns), finish
     // with the frames collected so far, or give the Burst button back if there are none.

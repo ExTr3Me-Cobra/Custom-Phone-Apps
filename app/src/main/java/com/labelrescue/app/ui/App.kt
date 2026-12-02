@@ -32,7 +32,7 @@ import com.labelrescue.app.camera.CropScreen
 
 enum class Screen(val title: String) {
     HOME("Label Rescue"), MANUAL("Type digits"), CAMERA("Scan label"), CROP("Crop (optional)"), PROCESSING("Recovering"), RESULTS("Results"),
-    HISTORY("Confirmed history"), SETTINGS("Settings"), BARCODE("Barcode")
+    HISTORY("Confirmed history"), SETTINGS("Settings"), BARCODE("Barcode"), STICKER("UPS sticker")
 }
 
 /**
@@ -62,7 +62,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     val dev by vm.devMode.collectAsStateWithLifecycle()
     var askDiscard by remember { mutableStateOf(false) }
     fun back() {
-        if (screen == Screen.BARCODE) { screen = Screen.RESULTS; return }
+        if (screen == Screen.BARCODE || screen == Screen.STICKER) { screen = Screen.RESULTS; return }
         // User mode: scan → reading → result, and back to the start (the scan is forgotten).
         if (!dev) {
             if (screen == Screen.PROCESSING) vm.cancelRecovery()
@@ -161,6 +161,13 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     if (dev && SHOW_CROP_SCREEN) screen = Screen.CROP
                     else { screen = Screen.PROCESSING; vm.startRecovery { screen = Screen.RESULTS } }
                 })
+                Screen.STICKER -> {
+                    var shot by remember { mutableStateOf<com.labelrescue.core.image.GrayImage?>(null) }
+                    CameraScreen(onFrame = { shot = it }, onBurstDone = {
+                        shot?.let(vm::readUpsStickerImage) ?: vm.showMessage("No sticker photo was taken.")
+                        screen = Screen.RESULTS
+                    }, sticker = true)
+                }
                 Screen.CROP -> {
                     val preview by vm.preview.collectAsStateWithLifecycle()
                     val frames by vm.frames.collectAsStateWithLifecycle()
@@ -244,9 +251,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         onStickerNo = vm::stickerAnswered,
                         onStickerPhoto = {
                             vm.stickerAnswered()
-                            val u = vm.stickerPhotoUri()
-                            stickerUri = u.toString()
-                            runCatching { takeSticker.launch(u) }.onFailure { vm.showMessage("No camera app to take the sticker photo.") }
+                            screen = Screen.STICKER
                         },
                     )
                 }

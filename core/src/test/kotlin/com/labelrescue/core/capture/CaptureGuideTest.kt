@@ -107,4 +107,39 @@ class CaptureGuideTest {
         val s = CaptureGuide().evaluate(GrayImage.filled(W, H, 180))
         assertEquals(CaptureGuide.Issue.NO_BARCODE, s.issue)
     }
+
+    /** A UPS sticker: white paper with lines of text (no barcode) on a brown box. */
+    private fun stickerFrame(shape: com.labelrescue.core.fusion.NormRect): GrayImage {
+        val f = GrayImage.filled(W, H, 95)
+        val g = shape.toPixels(W, H)
+        for (y in g.top until g.bottom) for (x in g.left until g.right) f[x, y] = 225
+        val wide = g.width > g.height
+        for (k in 0 until 4) for (t in 0 until 6) for (j in 0 until (if (wide) g.width else g.height) * 7 / 10) {
+            val along = j + (if (wide) g.width else g.height) / 10
+            if ((j / 7) % 2 == 0) continue
+            val across = (if (wide) g.height else g.width) * (3 + 2 * k) / 12 + t
+            val x = if (wide) g.left + along else g.left + across
+            val y = if (wide) g.top + across else g.top + along
+            if (x in 0 until W && y in 0 until H) f[x, y] = 30
+        }
+        return f
+    }
+
+    @Test fun stickerModeLinesUpTheStickerAndTurnsUprightWhenHeldSideways() {
+        val g = CaptureGuide(sticker = true)
+        var s = g.evaluate(stickerFrame(CaptureGuide.STICKER_GUIDE))
+        s = g.evaluate(stickerFrame(CaptureGuide.STICKER_GUIDE))
+        assertEquals(CaptureGuide.STICKER_GUIDE, s.guide)
+        assertTrue(s.message, s.aligned)
+        val sideways = stickerFrame(CaptureGuide.STICKER_GUIDE_UPRIGHT)
+        repeat(CaptureGuide.ORIENTATION_FRAMES + 2) { s = g.evaluate(sideways) }
+        assertEquals(CaptureGuide.STICKER_GUIDE_UPRIGHT, s.guide)
+        assertFalse(s.landscape)
+        assertTrue(s.message, s.aligned)
+    }
+
+    @Test fun stickerModeWithNothingInView() {
+        val s = CaptureGuide(sticker = true).evaluate(GrayImage.filled(W, H, 95))
+        assertFalse(s.ready)
+    }
 }
