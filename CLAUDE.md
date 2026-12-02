@@ -121,6 +121,9 @@ Nothing the owner sends is only for the question at hand: every file is archived
       changed; compare with the last results.
 
 **8. Retrain when warranted**
+- [ ] Only after the owner has answered every open question (unsure crops, label signs, anything
+      in step 9's "needs the owner" list): answers change the data, and training before them just
+      means a second training. Ship code fixes meanwhile; hold the retrain.
 - [ ] `[train models]` if >= 100-150 new checked crops since the last retrain, or a training/test change,
       unless the owner said hold. Report the cross-validation REPORT.md numbers when it finishes.
 
