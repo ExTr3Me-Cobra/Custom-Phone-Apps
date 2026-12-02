@@ -189,7 +189,9 @@ Nothing the owner sends is only for the question at hand: every file is archived
   still capturing; then layout use (owner wants all in effect, needs real-photo measuring): (a) exact
   digit slots per design (font/pitch from intact labels) to cut digits through smears, (b) reverse
   lookup (number line placed from a surviving barcode/banner), (c) early fill of known shipper starts
-  (check digit confirms, never trusted alone). No training before then.
+  (check digit confirms, never trusted alone); frame-value test (replay damaged scans with the first
+  2/4/8/14 frames: accuracy vs time) to decide a shorter or adaptive burst (intact labels: the first
+  full-res still decoded 67 of 74). No training before then.
 - Learned barcode positions (done Dec 2): every intact label kept (exact repeats dropped, 40 per
   design), the design's own spot used once it has 3 labels (design guessed from the number line's
   start), else all designs weighted equally. Only the first place searched; the full search follows.
