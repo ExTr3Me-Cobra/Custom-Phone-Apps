@@ -201,7 +201,8 @@ Nothing the owner sends is only for the question at hand: every file is archived
   session per export, CLAUDE.md updated after every decision; (5) medium effort for scripted steps.
   **Crops keep Claude's full attention** (every crop studied, no marked-first shortcut) until the app
   crops reliably on its own; the Friday layout work (exact digit slots per design) is meant to get
-  there. Re-decide a faster crop review only then, after a side-by-side test on one export.
+  there. Whether to speed up the crop review is decided by the high-effort Claude on Friday after all
+  the new work is done (side-by-side test on one export first).
 - Learned barcode positions (done Dec 2): every intact label kept (exact repeats dropped, 40 per
   design), the design's own spot used once it has 3 labels (design guessed from the number line's
   start), else all designs weighted equally. Only the first place searched; the full search follows.
