@@ -62,12 +62,13 @@ def compare(A, B):
 
 def main():
     d = sys.argv[1] if len(sys.argv) > 1 else "build/cv"
-    (cvo1, exo1), (cvo2, exo2), (cvn, exn) = load(d, "old1"), load(d, "old2"), load(d, "new1")
+    chal = sys.argv[2] if len(sys.argv) > 2 else "new1"   # the challenger run (e.g. scan1)
+    (cvo1, exo1), (cvo2, exo2), (cvn, exn) = load(d, "old1"), load(d, "old2"), load(d, chal)
     new = compare(cvo1, cvn); noise = compare(cvo1, cvo2)
     floor = abs(noise["diff"])
     wins = new["ci"][0] > -0.5 and new["diff"] > floor and new["ll_ci"][1] <= 0.02
-    recipe = "new" if wins else "old"
-    run = "new1" if wins else "old1"
+    recipe = chal.rstrip("0123456789") if wins else "old"
+    run = chal if wins else "old1"
     epochs = int(np.median([json.load(open(f))["best_epoch"] for f in glob.glob(os.path.join(d, f"fold*_{run}.json"))]))
     ex = lambda E: float((E[0].argmax(1) == E[1]).mean() * 100)
     per = {}
@@ -76,7 +77,7 @@ def main():
         if m.sum() >= 20:
             per[s] = (float((cvo1[0][m].argmax(1) == cvo1[1][m]).mean() * 100), float((cvn[0][m].argmax(1) == cvn[1][m]).mean() * 100), int(m.sum()))
     rep = [f"# Digit model: recipe comparison (5-fold, out of fold, {new['n']} real crops)", "",
-           f"| | OLD | NEW | OLD seed 2 (noise) |", "|---|---|---|---|",
+           f"| | OLD | {chal.upper()} | OLD seed 2 (noise) |", "|---|---|---|---|",
            f"| accuracy | {new['acc_a']:.2f}% | {new['acc_b']:.2f}% | {noise['acc_b']:.2f}% |",
            f"| log-loss | {new['ll_a']:.4f} | {new['ll_b']:.4f} | {noise['ll_b']:.4f} |",
            f"| damaged exam (fold models, avg) | {ex(exo1):.1f}% | {ex(exn):.1f}% | {ex(exo2):.1f}% |", "",

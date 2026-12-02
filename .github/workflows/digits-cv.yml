@@ -7,6 +7,17 @@ name: Digits CV
 # Runs on pushes with "[train models]" in the commit message, or by hand.
 on:
   workflow_dispatch:
+    inputs:
+      runs:
+        description: "Runs per fold (<recipe><seed>: old/new/scan)"
+        default: "old1,old2,new1"
+      challenger:
+        description: "The run compared with old1"
+        default: "new1"
+      only_if_win:
+        description: "Start the final training only if the challenger wins (a test of one idea)"
+        type: boolean
+        default: false
   push:
 
 permissions:
@@ -52,7 +63,7 @@ jobs:
       - name: Train fold ${{ matrix.fold }} (OLD x2, NEW)
         env:
           KERAS_DIR: ${{ runner.temp }}/keras
-        run: python training/cv_digits.py --data build/datasets --fold ${{ matrix.fold }} --out build/cv
+        run: python training/cv_digits.py --data build/datasets --fold ${{ matrix.fold }} --out build/cv --runs "${{ inputs.runs || 'old1,old2,new1' }}"
       - uses: actions/upload-artifact@v4
         with:
           name: digits-cv-fold-${{ matrix.fold }}
@@ -73,7 +84,7 @@ jobs:
           path: build/cv
           merge-multiple: true
       - name: Compare recipes
-        run: python training/cv_decide.py build/cv && cat build/cv/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+        run: python training/cv_decide.py build/cv "${{ inputs.challenger || 'new1' }}" && cat build/cv/REPORT.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: digits-cv-decision
@@ -87,4 +98,5 @@ jobs:
         run: |
           recipe=$(python -c "import json;print(json.load(open('build/cv/decision.json'))['recipe'])")
           epochs=$(python -c "import json;print(json.load(open('build/cv/decision.json'))['epochs'])")
+          if [ "$recipe" = "old" ] && [ "${{ inputs.only_if_win }}" = "true" ]; then echo "Challenger didn't win: no new training."; exit 0; fi
           gh workflow run train-models.yml --ref "${GITHUB_REF_NAME}" -f digit_recipe="$recipe" -f digit_epochs="$epochs" -f commit=true

@@ -58,8 +58,24 @@ def augment(x):
     return tf.clip_by_value(x[0], 0.0, 1.0)
 
 
-def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed=False):
+def scan_copies(xr, yr, wr, lr, seed, n=2):
+    """Real crops with dead print-head lines (td.scan_lines: at most one thick band, 30-40% of the
+    digit, plus thin lines), edges softened like a camera photo, n copies each at half weight."""
+    rng = np.random.default_rng(seed)
+    out = td.scan_lines(xr, lr, n, rng)
+    k = np.array([0.25, 0.5, 0.25], np.float32)
+    soft = out.copy()
+    for axis in (1, 2):
+        soft = np.apply_along_axis(lambda v: np.convolve(v, k, mode="same"), axis, soft)
+    out = np.where(rng.random((len(out), 1, 1, 1)) < 0.7, soft, out).astype(np.float32)
+    return out, np.repeat(yr, n), np.repeat(wr, n) * 0.5
+
+
+def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed=False, lr=None):
     tf.keras.utils.set_random_seed(seed)
+    if recipe == "scan":
+        xa, ya, wa = scan_copies(xr, yr, wr, lr, seed)
+        xr, yr, wr = np.concatenate([xr, xa]), np.concatenate([yr, ya]), np.concatenate([wr, wa])
     if recipe == "new":
         wr = wr * (REAL_SHARE / (1 - REAL_SHARE)) * ws.sum() / max(wr.sum(), 1e-9)
     x = np.concatenate([xs, xr]); y = np.concatenate([ys, yr]); w = np.concatenate([ws, wr]).astype(np.float32)
@@ -118,7 +134,7 @@ def final(a):
         okd = np.array([t not in set(ld) for t in dmg[2]])
         xs = np.concatenate([xs, dmg[0][okd]]); ys = np.concatenate([ys, dmg[1][okd]])
         ws = np.concatenate([ws, np.full(int(okd.sum()), 0.5, np.float32)])
-    m, _ = train(a.final, 1, xs, ys, ws, xe, ye, wr, None, None, a.epochs, fixed=True)
+    m, _ = train(a.final, 1, xs, ys, ws, xe, ye, wr, None, None, a.epochs, fixed=True, lr=le)
     exam = float((m.predict(xd, verbose=0).argmax(1) == yd).mean())
     out = a.models_out
     common.save_keras(m, out, "digit_classifier")
@@ -136,11 +152,12 @@ def final(a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True); ap.add_argument("--fold", type=int, default=-1)
-    ap.add_argument("--final", choices=["old", "new"], help="train the shipped model with this recipe instead of a fold")
+    ap.add_argument("--final", choices=["old", "new", "scan"], help="train the shipped model with this recipe instead of a fold")
     ap.add_argument("--models-out", default="models")
     ap.add_argument("--folds", type=int, default=5); ap.add_argument("--out", default="build/cv")
     ap.add_argument("--extra", default="training/real_crops"); ap.add_argument("--damaged", default="training/real_damaged_test")
     ap.add_argument("--epochs", type=int, default=12)
+    ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan")
     a = ap.parse_args()
     if a.final:
         return final(a)
@@ -161,8 +178,10 @@ def main():
         xs = np.concatenate([xs, dmg[0][okd]]); ys = np.concatenate([ys, dmg[1][okd]])
         ws = np.concatenate([ws, np.full(int(okd.sum()), 0.5, np.float32)])
     real_val = (xe[inner], ye[inner]); syn_val = (xv, yv)
-    for run, recipe, seed in (("old1", "old", 1), ("old2", "old", 2), ("new1", "new", 1)):
-        m, best = train(recipe, seed, xs, ys, ws, xr, yr, wrr, real_val, syn_val, a.epochs)
+    tr_labels = [l for l, k in zip(le, train_r) if k]
+    for run in a.runs.split(","):
+        recipe, seed = run.rstrip("0123456789"), int(run[len(run.rstrip("0123456789")):])
+        m, best = train(recipe, seed, xs, ys, ws, xr, yr, wrr, real_val, syn_val, a.epochs, lr=tr_labels)
         pt = m.predict(xe[test], verbose=0); pd = m.predict(xd, verbose=0)
         with open(os.path.join(a.out, f"fold{a.fold}_{run}.csv"), "w") as f:
             f.write("set,file,label,shipper,digit," + ",".join(f"p{i}" for i in range(10)) + "\n")
