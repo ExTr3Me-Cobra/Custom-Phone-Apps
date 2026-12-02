@@ -181,11 +181,13 @@ class ToolBenchTest {
         return GrayImage.fromArgb(bi.width, bi.height, px).limited(maxSide)
     }
 
-    private fun realCases(): List<Triple<String, GrayImage, Kind>> = realPhotos().flatMapIndexed { i, (f, truth) ->
+    /** Loaded one photo at a time (all of them at once don't fit in memory). */
+    private fun realCases(): Sequence<Triple<String, GrayImage, Kind>> = realPhotos().asSequence().withIndex().flatMap { (i, ft) ->
+        val (f, truth) = ft
         val img = load(f)
         val rnd = Random(5_000 + i)
         val dmg = kinds.filter { it != Kind.CLEAN }.shuffled(rnd).take(2)
-        listOf(Triple(truth, img, Kind.CLEAN)) + dmg.map { Triple(truth, damage(img, it, rnd), it) }
+        sequenceOf(Triple(truth, img, Kind.CLEAN)) + dmg.asSequence().map { Triple(truth, damage(img, it, rnd), it) }
     }
 
     // ---------------------------------------------------------------- tools
@@ -358,22 +360,21 @@ class ToolBenchTest {
         val user = RecoveryPipeline.Options(stopOnUps = true, timeBudgetMs = 60_000L, rescueBudgetMs = 30_000L, barcodeFrames = 3)
         // Developer Mode has no limits on the phone; capped at 3 minutes here so the bench ends.
         val dev = RecoveryPipeline.Options(timeBudgetMs = 180_000L)
-        val cases = ArrayList<Triple<String, List<GrayImage>, String>>()
+        // Cases made one at a time when their turn comes, so only one burst is in memory.
         val count = n(4)
-        for (k in kinds) for (i in 0 until count) {
-            val s = synthetic(2100 + i * 29 + k.ordinal, k, hard = true)
-            cases += Triple(s.label.tracking, burst(s.image, 4, Random(i)) + s.image, "syn " + k.name)
-        }
         val realEvery = System.getenv("BENCH_REAL_EVERY")?.toInt() ?: 2
-        for ((idx, c) in realCases().withIndex()) if (idx % realEvery == 0) {
-            val (truth, img, k) = c
-            val frames = burst(img.limited(1440), 4, Random(idx)) + img
-            cases += Triple(truth, frames, "real " + k.name)
-        }
+        fun cases(): Sequence<Triple<String, List<GrayImage>, String>> =
+            kinds.asSequence().flatMap { k -> (0 until count).asSequence().map { i ->
+                val s = synthetic(2100 + i * 29 + k.ordinal, k, hard = true)
+                Triple(s.label.tracking, burst(s.image, 4, Random(i)) + s.image, "syn " + k.name)
+            } } + realCases().withIndex().filter { it.index % realEvery == 0 }.map { (idx, c) ->
+                val (truth, img, k) = c
+                Triple(truth, burst(img.limited(1440), 4, Random(idx)) + img, "real " + k.name)
+            }
         val sb = StringBuilder()
         for ((mode, opt) in listOf("user" to user, "developer" to dev)) {
             val rank1 = Tally(); val wrong = Tally(); val crops = Tally(); var upsAnswers = 0
-            for ((truth, frames, key) in cases) {
+            for ((truth, frames, key) in cases()) {
                 val t0 = System.currentTimeMillis()
                 val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = Models(digits = digits)).run(frames, opt)
                 val ms = System.currentTimeMillis() - t0
