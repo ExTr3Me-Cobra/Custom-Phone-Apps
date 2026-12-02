@@ -72,6 +72,16 @@ Unzip into its own scratchpad folder. Contents: `training_crops/` (+ `labels.csv
   once). `modes` takes hours at full size; use BENCH_N=0.3 BENCH_REAL_EVERY=6 for a quick check.
 - Text-reader model files for desktop tests: `python3 training/fetch_test_models.py` (build/ppocr).
 
+## Training on real data
+- Digit model: real crops + scan-line copies (dead print-head lines, mostly 1/3-1/2 of the digit wide,
+  at the label's own tilt) + synthetic digits minus near-destroyed ones (train_digits.py).
+- Digit-area finder: `RealRegionsTest` auto-labels the private photos (barcode where ZXing decoded the
+  true number, number line by the true digits, service banner, ZIP lines) into
+  `labelrescue-photos/regions/regions_real.lrd`; `train_regions.py --real <that folder>` trains on it
+  and keeps the new model only if it isn't worse on held-out real photos. The public CI can't see the
+  private photos, so this runs where they are (this session, or the PC runner once it works). Rebuild
+  the real samples after each export.
+
 ## Known state / pending (update as things change)
 - Region detector was turned off by the last benchmark (run 125) after the benchmark got harder
   creases; re-evaluate on real labels.

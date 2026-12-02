@@ -46,12 +46,21 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--export-only", action="store_true", help="re-export the saved Keras model without training")
+    ap.add_argument("--real", help="folder with regions_real.lrd (the owner's photos, auto-labelled; private): 80%% trained on 3x, 20%% held out to judge the model")
     a = ap.parse_args()
     tf.keras.utils.set_random_seed(3)
     _, xt, yt = common.load_parts(a.data, "regions_train")
     _, xv, yv = common.load_lrd(os.path.join(a.data, "regions_val.lrd"))
     xt = xt.astype(np.float32) / 255; xv = xv.astype(np.float32) / 255
     yt = yt.astype(np.float32); yv = yv.astype(np.float32)
+    real_val = None
+    if a.real and os.path.exists(os.path.join(a.real, "regions_real.lrd")):
+        _, xr, yr = common.load_lrd(os.path.join(a.real, "regions_real.lrd"))
+        xr = xr.astype(np.float32) / 255; yr = yr.astype(np.float32)
+        cut = int(len(xr) * 0.8)
+        xt = np.concatenate([xt] + [xr[:cut]] * 3); yt = np.concatenate([yt] + [yr[:cut]] * 3)
+        real_val = (xr[cut:], yr[cut:])
+        print(f"real region samples: {cut} for training (x3), {len(xr) - cut} held out")
     m = build()
     m.compile(optimizer=keras.optimizers.Adam(2e-3), loss=weighted_bce)
     if a.export_only:
@@ -62,6 +71,17 @@ def main():
               callbacks=[keras.callbacks.ReduceLROnPlateau(patience=2, factor=0.5), keras.callbacks.EarlyStopping(patience=4, restore_best_weights=True)])
     pv = m.predict(xv, verbose=0)
     ious = iou(yv, pv)
+    if real_val is not None and len(real_val[0]):
+        real_ious = iou(real_val[1], m.predict(real_val[0], verbose=0))
+        print(f"region_detector on held-out real photos: IoU {real_ious}")
+        old = os.path.join(a.out, "region_detector.tflite")
+        if os.path.exists(old) and not a.export_only:
+            old_ious = iou(real_val[1], common.tflite_run(old, real_val[0]))
+            print(f"current model on the same photos: IoU {old_ious}")
+            key = ("barcode", "tracking_text")
+            if sum(real_ious[k] for k in key) < sum(old_ious[k] for k in key):
+                print("New region model is worse on real photos; keeping the current one.")
+                return
     os.makedirs(a.out, exist_ok=True)
     if not a.export_only:
         common.save_keras(m, a.out, "region_detector")

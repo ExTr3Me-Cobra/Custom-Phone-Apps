@@ -47,6 +47,57 @@ def load_extra(folder):
     return np.stack(xs), np.array(ys, np.int32), np.array(trusted), labels
 
 
+def label_skew(crops):
+    """One label's tilt in degrees, from all its crops together: the shear that makes the upright
+    strokes sharpest (column ink most peaked). 0 unless clearly tilted (>= 3 degrees)."""
+    best, best_score = 0.0, -1.0
+    h, w = crops.shape[1], crops.shape[2]
+    ys = np.arange(h) - h / 2
+    for deg in np.arange(-8, 8.5, 1.0):
+        t = np.tan(np.radians(deg))
+        score = 0.0
+        for c in crops:
+            cols = np.zeros(w + 16)
+            for y in range(h):
+                sh = int(round(ys[y] * t)) + 8
+                cols[sh:sh + w] += c[y, :, 0] if c.ndim == 3 else c[y]
+            score += float((cols ** 2).sum())
+        if score > best_score: best, best_score = deg, score
+    return best if abs(best) >= 3 else 0.0
+
+
+def scan_lines(x, labels, per_crop, rng):
+    """The most common real damage, on the owner's real crops: dead print-head lines (paper-coloured,
+    slightly soft vertical stripes, 1-2 at a time; mostly a third to a half of the digit wide, some
+    1-3 px), aimed at the digit, drawn at the label's own tilt."""
+    skew = {}
+    for l in set(labels):
+        idx = [i for i, m in enumerate(labels) if m == l]
+        skew[l] = label_skew(x[idx[:26]])
+    out = []
+    h, w = x.shape[1], x.shape[2]
+    for i in range(len(x)):
+        t = np.tan(np.radians(skew[labels[i]]))
+        for _ in range(per_crop):
+            c = x[i].copy()
+            # Aim at the digit itself: its inked columns.
+            cols = np.where((x[i].reshape(h, w).max(0)) > 0.3)[0]
+            lo, hi = (int(cols.min()), int(cols.max()) + 1) if len(cols) else (0, w)
+            dw = max(1, hi - lo)
+            for _ in range(rng.integers(1, 3)):
+                # Mostly thick (a third to a half of the digit, like real dead bands), some thin.
+                wd = int(round(dw * rng.uniform(0.3, 0.5))) if rng.random() < 0.65 else int(rng.integers(1, 4))
+                x0 = rng.uniform(lo - wd / 2, hi - wd / 2)
+                for y in range(h):
+                    cx = x0 + (y - h / 2) * t
+                    for xx in range(int(cx) - 1, int(cx) + wd + 1):
+                        if 0 <= xx < w:
+                            inside = cx <= xx < cx + wd
+                            c[y, xx] = c[y, xx] * (0.15 if inside else 0.6)   # ink -> paper; soft edges
+            out.append(c)
+    return np.stack(out) if out else x[:0]
+
+
 def shipper(tracking):
     """The shipper behind a USPS number: its Mailer ID (IMpb: channel 2 + service 3, then 9 digits
     if they start with 9, else 6). Same shipper means the same printer, font and layout."""
@@ -122,8 +173,21 @@ def main():
         # so a wrongly confirmed label can't outweigh the synthetic data; and each shipper's
         # crops together count like at most LABELS_PER_SHIPPER labels.
         w_real = sw[tr] * np.where(te[tr], 3.0, 1.0)
-        xt = np.concatenate([xt, xe[tr]]); yt = np.concatenate([yt, ye[tr]])
-        weights = np.concatenate([np.ones(len(yt) - int(tr.sum()), np.float32), w_real])
+        # Near-destroyed synthetic digits teach guessing from noise: drop the ones with almost no ink left
+        # (under 15% of their digit's median ink).
+        ink = xt.reshape(len(xt), -1).sum(1)
+        med = np.array([np.median(ink[yt == d]) for d in range(10)])
+        keep_syn = ink >= 0.15 * med[yt]
+        print(f"synthetic digits: dropped {int((~keep_syn).sum())} near-destroyed of {len(yt)}")
+        xt, yt = xt[keep_syn], yt[keep_syn]
+        # Dead print-head lines on the owner's real crops (training labels only; held-out labels untouched).
+        rng = np.random.default_rng(7)
+        tr_labels = [l for l, k in zip(le, tr) if k]
+        xs = scan_lines(xe[tr], tr_labels, 3, rng)
+        ys = np.repeat(ye[tr], 3)
+        print(f"scan-line copies of real crops: {len(ys)}")
+        xt = np.concatenate([xt, xe[tr], xs]); yt = np.concatenate([yt, ye[tr], ys])
+        weights = np.concatenate([np.ones(int(keep_syn.sum()), np.float32), w_real, np.repeat(w_real, 3) * 0.5])
         print(f"real crops: {len(ye)} ({int(te.sum())} trusted) from {len({shipper(l) for l in le})} shippers, "
               f"{int(tr.sum())} for training, {int(hold.sum())} held out (whole labels)")
         # Real crops with real-world damage (from :mltools:datasets), minus held-out and test labels.
