@@ -59,7 +59,10 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   it runs if avoidable (it now rebases, but check its result).
 
 ## Processing an owner export (zip "LabelRescue-training-…")
-Unzip into its own scratchpad folder. Contents: `training_crops/` (+ `labels.csv`),
+Unzip into its own scratchpad folder, then archive it whole in the private repo as
+`labelrescue-photos/exports/<YYYYMMDD-HHMM>/` (without `report_photos/`, which go to `photos/`, and
+without `diagnostic_log.txt`). The owner keeps sending exports here; what happens to them is up to
+Claude. Contents: `training_crops/` (+ `labels.csv`),
 `report_photos/`, `scan_crops/`, `barcode_examples/`, `confirmed_numbers.csv`,
 `training_report.txt` (per scan: real number, how it was found), `diagnostic_log.txt` (last scan).
 1. **Digit crops**: make a sheet per label (rows in digit order, truth digit under each) and look at
