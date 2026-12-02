@@ -89,8 +89,9 @@ Unzip into its own scratchpad folder. Contents: `training_crops/` (+ `labels.csv
 - Text-reader model files for desktop tests: `python3 training/fetch_test_models.py` (build/ppocr).
 
 ## Training on real data
-- Digit model: real crops + scan-line copies (dead print-head lines, mostly 1/3-1/2 of the digit wide,
-  at the label's own tilt) + synthetic digits minus near-destroyed ones (train_digits.py).
+- Digit model: real crops + synthetic digits minus near-destroyed ones (train_digits.py). Scan-line
+  copies of real crops exist (`scan_lines`, SCAN_COPIES) but are off: two retrains with them read fewer
+  real damaged digits (92.4% thick, 87.0% tuned, vs 94.6%). Retry only with camera-like blurred lines.
 - Digit-area finder: `RealRegionsTest` auto-labels the private photos (barcode where ZXing decoded the
   true number, number line by the true digits, service banner, ZIP lines) into
   `labelrescue-photos/regions/regions_real.lrd`; `train_regions.py --real <that folder>` trains on it

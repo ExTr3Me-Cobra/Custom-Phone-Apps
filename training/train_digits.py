@@ -187,11 +187,14 @@ def main():
         # Dead print-head lines on the owner's real crops (training labels only; held-out labels untouched).
         rng = np.random.default_rng(7)
         tr_labels = [l for l, k in zip(le, tr) if k]
-        xs = scan_lines(xe[tr], tr_labels, 3, rng)
-        ys = np.repeat(ye[tr], 3)
+        # Off (0 copies): both tries read fewer real damaged digits (92.4%, 87.0% vs 94.6%). Clean bands
+        # don't look like camera-blurred dead lines. Raise SCAN_COPIES only with a more realistic version.
+        SCAN_COPIES = 0
+        xs = scan_lines(xe[tr], tr_labels, SCAN_COPIES, rng)
+        ys = np.repeat(ye[tr], SCAN_COPIES)
         print(f"scan-line copies of real crops: {len(ys)}")
         xt = np.concatenate([xt, xe[tr], xs]); yt = np.concatenate([yt, ye[tr], ys])
-        weights = np.concatenate([np.ones(int(keep_syn.sum()), np.float32), w_real, np.repeat(w_real, 3) * 0.5])
+        weights = np.concatenate([np.ones(int(keep_syn.sum()), np.float32), w_real, np.repeat(w_real, SCAN_COPIES) * 0.5])
         print(f"real crops: {len(ye)} ({int(te.sum())} trusted) from {len({shipper(l) for l in le})} shippers, "
               f"{int(tr.sum())} for training, {int(hold.sum())} held out (whole labels)")
         # Real crops with real-world damage (from :mltools:datasets), minus held-out and test labels.
