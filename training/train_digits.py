@@ -84,9 +84,11 @@ def scan_lines(x, labels, per_crop, rng):
             cols = np.where((x[i].reshape(h, w).max(0)) > 0.3)[0]
             lo, hi = (int(cols.min()), int(cols.max()) + 1) if len(cols) else (0, w)
             dw = max(1, hi - lo)
-            for _ in range(rng.integers(1, 3)):
-                # Mostly thick (a third to a half of the digit, like real dead bands), some thin.
-                wd = int(round(dw * rng.uniform(0.3, 0.5))) if rng.random() < 0.65 else int(rng.integers(1, 4))
+            # At most one thick band (a third to 40% of the digit: thicker ones erased the deciding stroke
+            # in the blind eye test), plus thin lines.
+            thick = rng.random() < 0.65
+            for j in range(rng.integers(1, 3)):
+                wd = int(round(dw * rng.uniform(0.3, 0.4))) if (thick and j == 0) else int(rng.integers(1, 4))
                 x0 = rng.uniform(lo - wd / 2, hi - wd / 2)
                 pure = rng.random() < 0.85
                 for y in range(h):

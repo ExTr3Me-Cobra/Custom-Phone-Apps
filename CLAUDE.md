@@ -31,6 +31,8 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
 - When asked for agent opinions or red-team reviews, actually spawn fresh agents.
 - **Blind eye test for training data** (owner's rule, revised): a fresh agent (no answers, opens only the
   sheets) reads unlabelled numbered sheets; results are reported to the owner (right / wrong / "?" per kind).
+  - Keep it cheap (owner's call): a blind sample of ~100 per kind, only when a generator or filter
+    changes; no reading every example.
   - Generated or augmented examples (synthetic digits, scan-line copies, any damage type): a blind random
     sample of every kind is read. Examples the agent judges **too destroyed to be detrimental** (marked
     "?" or read as another digit) define what the automatic filter must remove; a damage type that fails
