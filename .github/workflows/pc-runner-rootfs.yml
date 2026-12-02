@@ -1,0 +1,23 @@
+# DRAFT. Builds the PC runner's sealed-box image and publishes it as a release asset
+# (pc-runner-rootfs-N). Run by hand (workflow_dispatch). The installer pins the asset's SHA-256.
+name: PC runner rootfs
+on:
+  workflow_dispatch:
+    inputs:
+      gradle_sha:
+        description: "Published SHA-256 of gradle-9.6.1-bin.zip"
+        required: true
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libseccomp-dev gnupg unzip python3-pip && pip3 install --break-system-packages onnxruntime onnx
+      - run: sudo -E GRADLE_SHA=${{ inputs.gradle_sha }} tools/pc-runner/rootfs/build-rootfs.sh "$PWD/out"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "pc-runner-rootfs-${{ github.run_number }}" out/lr-rootfs.tar.gz out/lr-rootfs.tar.gz.sha256 \
+            --target "${{ github.sha }}" --title "PC runner box image ${{ github.run_number }}" --notes "$(cat out/lr-rootfs.tar.gz.sha256)"

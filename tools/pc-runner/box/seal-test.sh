@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Seal self-test, run inside the box as builder (inside bubblewrap) before any photo is sent.
 # Prints exactly "SEAL OK" when every check passes, otherwise "SEAL FAIL <check>" lines.
 fail=0
@@ -16,6 +16,7 @@ done
 if timeout 3 getent hosts github.com >/dev/null 2>&1; then bad "dns"; fi
 # The host-side channels: vsock to the host (CID 2), interop, Windows drives.
 /opt/lr/bin/vsock-probe >/dev/null 2>&1 && bad "vsock to host"
+/opt/lr/sandbox.sh /opt/lr/bin/vsock-probe >/dev/null 2>&1 && bad "vsock to host from sandbox"
 [ -e /mnt/c ] && bad "/mnt/c present"
 [ -e /run/WSL ] && bad "/run/WSL visible"
 ls /run/*interop* >/dev/null 2>&1 && bad "interop socket"
