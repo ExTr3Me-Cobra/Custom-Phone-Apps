@@ -279,6 +279,19 @@ object Workouts {
         Nav.go(Route.Active)
     }
 
+    /**
+     * Picks a finished workout back up (within 24 hours of finishing): the timer carries on from its saved duration (the
+     * time since it ended isn't counted), and Finish saves over it with the same date. Discard leaves it as it was.
+     */
+    fun resume(c: Context, done: Workout) {
+        if (Store.active.value != null) { android.widget.Toast.makeText(c, "Finish or discard the workout in progress first.", android.widget.Toast.LENGTH_LONG).show(); return }
+        val now = System.currentTimeMillis()
+        val end = done.end ?: return
+        Store.setActive(done.copy(id = Store.newId(), editOf = done.id, end = null, paused = 0, lastTouch = now, idleMs = now - end))
+        WorkoutService.start(c)
+        Nav.go(Route.Active)
+    }
+
     /** Ends the workout: keeps finished sets, saves it, and returns its id (null if nothing was done). */
     fun finish(c: Context): String? {
         val now = System.currentTimeMillis()
@@ -404,10 +417,13 @@ fun ActiveWorkoutScreen() {
                 BodyMapView(load, Modifier.fillMaxSize())
             }
         }
-        if (bigMap) Box(Modifier.fillMaxWidth().height(260.dp).padding(horizontal = 16.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black).clickable { bigMap = false }) {
-            BodyMapView(load, Modifier.fillMaxSize())
-            if (load.isEmpty()) Text("Tick off a set to see the muscles you've worked", color = Sub, fontSize = 12.sp,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(6.dp))
+        // Tapping the map: a bigger one in the middle of the screen, the rest dimmed behind it (tap anywhere to close).
+        if (bigMap) androidx.compose.ui.window.Dialog({ bigMap = false }) {
+            Box(Modifier.fillMaxWidth().height(420.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black).clickable { bigMap = false }) {
+                BodyMapView(load, Modifier.fillMaxSize().padding(8.dp))
+                if (load.isEmpty()) Text("Tick off a set to see the muscles you've worked", color = Sub, fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp))
+            }
         }
         androidx.compose.material3.HorizontalDivider(color = Card2)
         // Lots of room at the bottom so the last sets can scroll up above the keyboard.
@@ -492,9 +508,18 @@ fun ActiveWorkoutScreen() {
                         item.sets.forEachIndexed { n, s -> val v = setValue(s); if (v > best) { best = v; at = n } }
                         at
                     }
-                    TableHeader(cols + ("✓" to 0.8f))
+                    // Rank up: what this set needs (reps at the typed weight, or seconds) to reach your next rank on this exercise.
+                    val profile = Store.profile.value
+                    val rankTarget = if (Standards.covers(ex.id, profile) && ex.type != ExType.CARDIO) remember(workouts, profile, ex.id) {
+                        val pct = Ranks.all(workouts, profile)[ex.id]?.percentile
+                        val next = if (pct == null) 5.0 else (kotlin.math.floor(pct / 5) + 1) * 5
+                        next.takeIf { it < 100 }
+                    } else null
+                    val rankCol = if (Standards.covers(ex.id, profile) && ex.type != ExType.CARDIO) listOf("RANK UP" to 1.0f) else emptyList()
+                    TableHeader(cols + rankCol + ("✓" to 0.8f))
                     item.sets.forEachIndexed { n, s ->
-                        ActiveSetRow(ex, i, n, s, prev.getOrNull(n) ?: prev.lastOrNull(), cols, item.restSec, w.id, crown = n == crown)
+                        ActiveSetRow(ex, i, n, s, prev.getOrNull(n) ?: prev.lastOrNull(), cols + rankCol, item.restSec, w.id, crown = n == crown,
+                            rankUp = if (rankCol.isEmpty()) null else rankTarget ?: -1.0)
                     }
                     GreyButton("+ Add Set", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                         Workouts.updateItem(i) { it.copy(sets = it.sets + (it.sets.lastOrNull()?.copy(done = false) ?: DoneSet())) }
@@ -579,7 +604,16 @@ fun ActiveWorkoutScreen() {
 }
 
 @Composable
-private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet?, cols: List<Pair<String, Float>>, rest: Int, wid: String, crown: Boolean = false) {
+private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet?, cols: List<Pair<String, Float>>, rest: Int, wid: String, crown: Boolean = false,
+                         rankUp: Double? = null) {
+    val context0 = LocalContext.current
+    // A new weight on a ticked set means it's a different set now: it's unticked (tick it again when it's done).
+    fun setWeight(v: String) {
+        val nw = v.toDoubleOrNull()?.let(Units::fromShown)
+        val undo = s.done && nw != null && nw != s.weight
+        Workouts.updateSet(i, n) { it.copy(weight = nw, done = if (undo) false else it.done) }
+        if (undo) Store.active.value?.let { Ranks.onSetUndone(context0, it, ex.id) }
+    }
     val context = LocalContext.current
     val bg = if (s.done) Green.copy(alpha = 0.15f) else Bg
     val k = "$wid:$i:${ex.id}:$n"
@@ -634,9 +668,7 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
             }
             ExType.WEIGHT -> {
                 NumField(Units.weight(s.weight).takeIf { s.weight != null } ?: "", prev?.weight?.let { Units.weight(it) } ?: "0", "$vk:w",
-                    Modifier.weight(cols[2].second).padding(end = 6.dp), outlined = true, clearOnFocus = true) { v ->
-                    Workouts.updateSet(i, n) { it.copy(weight = v.toDoubleOrNull()?.let(Units::fromShown)) }
-                }
+                    Modifier.weight(cols[2].second).padding(end = 6.dp), outlined = true, clearOnFocus = true) { v -> setWeight(v) }
                 NumField(s.reps?.toString() ?: "", prev?.reps?.toString() ?: if (s.failure) "max" else "0", "$vk:r",
                     Modifier.weight(cols[3].second).padding(end = 6.dp), KeyboardType.Number, outlined = true, clearOnFocus = true) { v ->
                     Workouts.updateSet(i, n) { it.copy(reps = v.toIntOrNull()) }
@@ -653,9 +685,7 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
             }
             ExType.WEIGHT_TIME -> {
                 NumField(Units.weight(s.weight).takeIf { s.weight != null } ?: "", prev?.weight?.let { Units.weight(it) } ?: "0", "$vk:w",
-                    Modifier.weight(cols[2].second).padding(end = 6.dp), outlined = true) { v ->
-                    Workouts.updateSet(i, n) { it.copy(weight = v.toDoubleOrNull()?.let(Units::fromShown)) }
-                }
+                    Modifier.weight(cols[2].second).padding(end = 6.dp), outlined = true) { v -> setWeight(v) }
                 Row(Modifier.weight(cols[3].second), verticalAlignment = Alignment.CenterVertically) {
                     NumField(Units.time(s.seconds), prev?.seconds?.let { Units.time(it) } ?: "0:30", "$vk:t",
                         Modifier.weight(1f).padding(end = 6.dp), outlined = true, time = true, running = running) { v ->
@@ -674,6 +704,11 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
                     Workouts.updateSet(i, n) { it.copy(seconds = Units.parseTime(v)) }
                 }
             }
+        }
+        if (rankUp != null) {
+            val need = remember(s.weight, prev?.weight, rankUp, ex.id) { rankUpNeed(ex, s, prev, rankUp) }
+            Text(need, Modifier.weight(cols.last().second), color = if (need == "max") Green else Blue, fontSize = 16.sp,
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
         }
         // Finishing a set sends a small green ring out from the ✓.
         val ring = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -1038,13 +1073,15 @@ suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectDragAfterH
     onDragEnd: () -> Unit, onDragCancel: () -> Unit,
 ) = awaitEachGesture {
     val down = awaitFirstDown(requireUnconsumed = false)
-    val slop = viewConfiguration.touchSlop
+    // A steady hold may wobble a little: allow about 3x the usual touch slop (~24 dp) before it counts as a scroll.
+    val slop = viewConfiguration.touchSlop * 3
     // True when the finger lifted or moved away first; null when the hold time ran out (a hold).
     val gaveUp = withTimeoutOrNull(holdMs) {
         var stop = false
         while (!stop) {
-            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-            stop = c == null || !c.pressed || c.isConsumed || (c.position - down.position).getDistance() > slop
+            // Seen before the header's own tap handling (Initial pass), so a tap target under the finger can't cancel it.
+            val c = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+            stop = c == null || !c.pressed || (c.position - down.position).getDistance() > slop
         }
         true
     }
@@ -1055,4 +1092,23 @@ suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectDragAfterH
         c.consume(); onDrag(d.y)
     }
     if (ok) onDragEnd() else onDragCancel()
+}
+
+/**
+ * Rank up: the fewest reps (or seconds) at this set's weight (the typed one, else last time's) that reach [target]
+ * percentile on this exercise, worked out the same way your rank is. "max" at the top rank, "–" if no number of reps
+ * at that weight is enough (the app counts at most this exercise's rep cap).
+ */
+fun rankUpNeed(ex: Exercise, s: DoneSet, prev: DoneSet?, target: Double): String {
+    if (target < 0) return "max"
+    val p = Store.profile.value
+    val w = s.weight ?: prev?.weight
+    fun pct(set: DoneSet) = Standards.percentile(ex.id, Standards.oneSet(ex.id, set.copy(done = true, warmup = false), false), p) ?: 0.0
+    return when (ex.type) {
+        ExType.WEIGHT -> if (w == null) "–" else (1..30).firstOrNull { pct(DoneSet(weight = w, reps = it)) >= target }?.toString() ?: "–"
+        ExType.BODYWEIGHT -> (1..300).firstOrNull { pct(DoneSet(weight = s.weight, reps = it)) >= target }?.toString() ?: "–"
+        ExType.TIMED -> (1..1800).firstOrNull { pct(DoneSet(seconds = it)) >= target }?.let { Units.time(it) } ?: "–"
+        ExType.WEIGHT_TIME -> if (w == null) "–" else (1..1800).firstOrNull { pct(DoneSet(weight = w, seconds = it)) >= target }?.let { Units.time(it) } ?: "–"
+        ExType.CARDIO -> ""
+    }
 }

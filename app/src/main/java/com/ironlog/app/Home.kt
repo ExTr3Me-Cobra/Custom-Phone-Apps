@@ -165,6 +165,9 @@ fun WorkoutDetailScreen(id: String) {
                         Store.saveRoutine(r)
                         Nav.go(Route.RoutineView(r.id))
                     })
+                    // Only within a day of finishing it.
+                    if (w.end != null && System.currentTimeMillis() - w.end < 24 * 3_600_000L)
+                        DropdownMenuItem({ Text("Resume workout") }, { menu = false; Workouts.resume(context, w) })
                     DropdownMenuItem({ Text("Edit workout") }, { menu = false; Workouts.edit(context, w) })
                     DropdownMenuItem({ Text("Delete workout", color = Red) }, { menu = false; deleting = true })
                 }
