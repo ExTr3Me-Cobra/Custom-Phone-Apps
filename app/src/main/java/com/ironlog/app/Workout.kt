@@ -225,6 +225,26 @@ object Workouts {
         refresh++
     }
 
+    private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
+    private var ticking = false
+
+    /**
+     * Keeps checking the running stopwatches 4 times a second for as long as any is running, whatever screen you're on
+     * or with the phone locked (the workout's notification keeps Loadout running), so passing last time's hold always chimes.
+     */
+    fun startTicker(c: Context) {
+        if (ticking) return
+        ticking = true
+        val app = c.applicationContext
+        ticker.post(object : Runnable {
+            override fun run() {
+                if (timers.isEmpty() || Store.active.value == null) { ticking = false; return }
+                checkTimers(app, System.currentTimeMillis())
+                ticker.postDelayed(this, 250)
+            }
+        })
+    }
+
     /** Checks every running stopwatch: passing last time's hold plays the level-up chime, once per set. */
     fun checkTimers(c: Context, now: Long) {
         for ((k, started) in timers) {
@@ -711,6 +731,7 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
 @Composable
 private fun Stopwatch(key: String, previous: Int?, onStop: (Int) -> Unit) {
     val started = Workouts.timers[key]
+    val context = LocalContext.current
     Text(
         if (started != null) "■" else "▶",
         color = if (started != null) Red else Blue, fontWeight = FontWeight.Bold, fontSize = 18.sp,
@@ -724,6 +745,7 @@ private fun Stopwatch(key: String, previous: Int?, onStop: (Int) -> Unit) {
                 Workouts.timerTargets[key] = previous ?: 0
                 Workouts.timers[key] = now
                 Workouts.clock = now
+                Workouts.startTicker(context)
             }
         }.padding(horizontal = 6.dp, vertical = 4.dp),
     )
