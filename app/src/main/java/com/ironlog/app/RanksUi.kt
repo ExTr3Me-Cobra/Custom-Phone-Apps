@@ -570,7 +570,7 @@ private fun OverallRankUpView(c: Ranks.Celebration) {
     val fall = remember(c) { Animatable(0f) }
     LaunchedEffect(c) {
         runCatching {
-                Haptics.rampThenPulse(context, 5000, 2500) // overall rank up: builds weak to full over 5 s, then fast full-strength pulses
+                Haptics.rampThenPulse(context, 3000, 4500) // overall rank up: builds weak to full over 3 s, then fast full-strength pulses to the end
         }
         kotlinx.coroutines.coroutineScope {
             launch { flash.animateTo(0f, tween(700)) }
