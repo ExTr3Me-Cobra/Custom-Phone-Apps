@@ -419,11 +419,29 @@ class CameraThumbnailService : AccessibilityService() {
         val deadline = started + 45_000
         var lastProbe = ""
         var bridge = false
+        var idleSince = 0L
         fun attempt() {
             val newest = newestCameraFile()
             probeCameraFolder(started).takeIf { it != lastProbe }?.let {
                 lastProbe = it
                 ViperLog.i("CAMERA", "After ${(System.currentTimeMillis() - started) / 100 / 10.0} s: $it")
+            }
+            // Waiting in Samsung's preview with nothing "Processing…" there for a second: that last
+            // shutter tap made no photo (taps while the camera is busy can do that), so the
+            // newest saved one is it.
+            if (bridge && bridgeActive && frontPackage() == SamsungHandoff.GALLERY) {
+                // Only once its filmstrip is up (at first it shows an empty frame).
+                val processing = runCatching {
+                    val root = rootInActiveWindow
+                    root == null || root.findAccessibilityNodeInfosByText("Filmstrip").isNullOrEmpty() ||
+                            !root.findAccessibilityNodeInfosByText("Processing").isNullOrEmpty()
+                }.getOrDefault(true)
+                if (processing) idleSince = 0L
+                else if (idleSince == 0L) idleSince = System.currentTimeMillis()
+                else if (System.currentTimeMillis() - idleSince >= 1_000 && lastShutterAt > 0) {
+                    ViperLog.i("CAMERA", "Samsung's preview has nothing processing: the last shutter tap made no photo")
+                    lastShutterAt = 0L
+                }
             }
             val waitingForShutter = lastShutterAt > 0 && (newest == null || newest.addedMs < lastShutterAt - 2_000)
             val ready = newest != null && !newest.pending && !waitingForShutter
