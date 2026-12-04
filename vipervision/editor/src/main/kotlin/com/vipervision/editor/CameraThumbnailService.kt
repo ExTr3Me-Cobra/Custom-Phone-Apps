@@ -153,6 +153,7 @@ class CameraThumbnailService : AccessibilityService() {
                 // Stopping a video: its file was made when recording started, so there's nothing
                 // newer to wait for (waiting for one kept a just-recorded video from opening).
                 if (isShutter) lastShutterAt = if ("stop" in label || "stop" in id) 0L else System.currentTimeMillis()
+                if (isShutter) lastShutterTapAt = System.currentTimeMillis()
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> if (isCamera(pkg) && !refreshPending) {
                 // Back at the camera after the button was tapped: put it back at once.
@@ -168,6 +169,9 @@ class CameraThumbnailService : AccessibilityService() {
     }
 
     private var refreshPending = false
+
+    /** When the camera's shutter was last tapped (also for video, unlike lastShutterAt). */
+    private var lastShutterTapAt = 0L
 
     /** The camera app in use (Samsung's, or another phone's). */
     private var cameraPackage = CAMERA_PACKAGE
@@ -242,7 +246,24 @@ class CameraThumbnailService : AccessibilityService() {
         val front = rootInActiveWindow?.packageName?.toString()
         if (front != null) cameraOnScreen = isCamera(front) && !onCameraSettings
         if (front != null && isCamera(front)) cameraPackage = front
-        if (!cameraOnScreen || isLocked()) {
+        if (isLocked()) {
+            hide()
+            return
+        }
+        if (!cameraOnScreen) {
+            // Something else in front for a moment right after a photo (the camera's own capture
+            // animation can do that): keep the button a little longer, so a quick tap still
+            // reaches Viper Vision instead of falling through to Samsung's preview. Viper
+            // Vision's own screens, settings and a real switch away remove it at once.
+            // (lastCameraAt: the camera's last activity, kept fresh while it's in front.)
+            val now = System.currentTimeMillis()
+            val brief = button != null && front != packageName && !onCameraSettings &&
+                    now - lastCameraAt < 600 && now - lastShutterTapAt < 5_000
+            if (brief) {
+                schedule(100)
+                return
+            }
+            if (button != null) ViperLog.i("CAMERA", "Thumbnail button removed: ${front ?: "nothing"} in front")
             hide()
             return
         }
@@ -257,6 +278,14 @@ class CameraThumbnailService : AccessibilityService() {
         }
         loadingRetries = 0
         if (bounds == shownAt) return
+        // Samsung's thumbnail shrinks and grows back as a new photo lands in it: the button keeps
+        // its full size meanwhile (following it down left a gap a quick tap fell through).
+        val current = shownAt
+        if (current != null && bounds.width() < current.width() && bounds.height() < current.height() &&
+            abs(bounds.centerX() - current.centerX()) < current.width() / 3 &&
+            abs(bounds.centerY() - current.centerY()) < current.height() / 3
+        ) return
+        if (current != null) ViperLog.i("CAMERA", "Thumbnail button moved: ${current.flattenToString()} → ${bounds.flattenToString()}")
         show(bounds)
         getSharedPreferences("Prefs", MODE_PRIVATE).edit().putString(boundsKey(), bounds.flattenToString()).apply()
     }
