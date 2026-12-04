@@ -709,8 +709,8 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
         }
         if (rankUp != null) {
             val need = remember(s.weight, prev?.weight, rankUp, ex.id) { rankUpNeed(ex, s, prev, rankUp) }
-            Text(need, Modifier.weight(cols.last().second), color = if (need == "max") Green else Blue, fontSize = 16.sp,
-                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
+            Text(need, Modifier.weight(cols.last().second), color = Sub, fontSize = 16.sp,
+                textAlign = TextAlign.Center, maxLines = 1)
         }
         // Finishing a set sends a small green ring out from the ✓.
         val ring = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -1108,12 +1108,12 @@ fun rankUpNeed(ex: Exercise, s: DoneSet, prev: DoneSet?, target: Double): String
     fun pct(set: DoneSet) = Standards.percentile(ex.id, Standards.oneSet(ex.id, set.copy(done = true, warmup = false), false), p) ?: 0.0
     // Grip dynamometer: the squeeze needed (in your units).
     if (Standards.isFlat(ex.id)) return (1..400).firstOrNull { Standards.percentile(ex.id, it.toDouble(), p)?.let { v -> v >= target } == true }
-        ?.let { Units.weight(it.toDouble()) } ?: "–"
+        ?.let { Units.weight(it.toDouble()) } ?: "N/A"
     return when (ex.type) {
-        ExType.WEIGHT -> if (w == null) "–" else (1..30).firstOrNull { pct(DoneSet(weight = w, reps = it)) >= target }?.toString() ?: "–"
-        ExType.BODYWEIGHT -> (1..300).firstOrNull { pct(DoneSet(weight = s.weight, reps = it)) >= target }?.toString() ?: "–"
-        ExType.TIMED -> (1..1800).firstOrNull { pct(DoneSet(seconds = it)) >= target }?.let { Units.time(it) } ?: "–"
-        ExType.WEIGHT_TIME -> if (w == null) "–" else (1..1800).firstOrNull { pct(DoneSet(weight = w, seconds = it)) >= target }?.let { Units.time(it) } ?: "–"
+        ExType.WEIGHT -> if (w == null) "N/A" else (1..30).firstOrNull { pct(DoneSet(weight = w, reps = it)) >= target }?.toString() ?: "N/A"
+        ExType.BODYWEIGHT -> (1..300).firstOrNull { pct(DoneSet(weight = s.weight, reps = it)) >= target }?.toString() ?: "N/A"
+        ExType.TIMED -> (1..1800).firstOrNull { pct(DoneSet(seconds = it)) >= target }?.let { Units.time(it) } ?: "N/A"
+        ExType.WEIGHT_TIME -> if (w == null) "N/A" else (1..1800).firstOrNull { pct(DoneSet(weight = w, seconds = it)) >= target }?.let { Units.time(it) } ?: "N/A"
         ExType.CARDIO -> ""
     }
 }

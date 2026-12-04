@@ -501,7 +501,7 @@ fun OneRmTestScreen(id: String) {
                     // Rank up: reps (or seconds) needed at this weight for your next rank, as in a workout.
                     run {
                         val need = remember(s.weight, pv?.weight, rankTarget) { exObj?.let { rankUpNeed(it, s, pv, rankTarget ?: -1.0) } ?: "" }
-                        Text(need, Modifier.weight(1.1f), color = if (need == "max") Green else Blue, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                        Text(need, Modifier.weight(1.1f), color = Sub, fontSize = 16.sp,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
                     }
                     Row(Modifier.weight(1.2f), verticalAlignment = Alignment.CenterVertically) {
