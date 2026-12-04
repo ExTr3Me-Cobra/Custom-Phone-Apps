@@ -1,4 +1,6 @@
 name: Build Viper Vision APK
+# Viper Vision build 213, rebuilt (same code and signing key) and kept for good: its download is
+# named vipervision-build-213-keep, which the regular builds' cleanup never deletes.
 
 on:
   push:
@@ -22,8 +24,8 @@ permissions:
 # One build at a time. A newer push cancels a build that's still running, since only the newest
 # version matters (the signing key already exists, so a cancelled build can't lose it).
 concurrency:
-  group: vipervision-build
-  cancel-in-progress: true
+  group: vipervision-build-213-keep
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -135,7 +137,7 @@ jobs:
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: vipervision-build-${{ github.run_number }}
+          TAG: vipervision-build-213-keep
         run: |
           cat > notes.md <<'NOTES'
           On your phone, tap **ViperVision.apk** below to download it, then open it to install.
@@ -153,111 +155,5 @@ jobs:
             gh release upload "$TAG" ViperVision.apk --repo "${{ github.repository }}" --clobber
           else
             gh release create "$TAG" ViperVision.apk --repo "${{ github.repository }}" --target "${{ github.sha }}" \
-              --title "Viper Vision (build ${{ github.run_number }})" --notes-file notes.md --latest=false
+              --title "Viper Vision build 213 (kept)" --notes-file notes.md --latest=false
           fi
-
-  # The all-in-one APK: the APK just built plus every AI model from the "vipervision-ai-models"
-  # release (compressed, about 2 GB → 1.7 GB) and a copy of the normal APK, which the app installs
-  # over itself once it has unpacked the models (ModelPack.switchToSlim). GitHub takes files up to
-  # 2 GiB. Its own runner, since the build's runner has little disk left. Only when asked for
-  # (Run workflow with "all-in-one" ticked); pushes make just the normal APK.
-  all-in-one:
-    needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.all_in_one
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      GH_TOKEN: ${{ github.token }}
-      REPO: ${{ github.repository }}
-      TAG: vipervision-build-${{ github.run_number }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Get the signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.VIPERVISION_KEYSTORE_BASE64 || secrets.VIPERVISION_KEYSTORE }}
-          EXPECTED: "2C:DA:3E:98:C1:BE:F1:86:C7:FE:CD:96:8E:4F:4C:AA:DD:3F:2B:7C:FD:63:D4:2D:AA:31:1F:FF:7B:0B:59:9A"
-        run: |
-          mkdir -p signing
-          [ -n "$KEYSTORE_B64" ] || { echo "::error::Add the repository secret VIPERVISION_KEYSTORE (Viper Vision's keystore as base64)."; exit 1; }
-          printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > signing/vipervision.keystore
-          keytool -list -v -keystore signing/vipervision.keystore -storepass android | grep -q "$EXPECTED" || { echo "::error::Not Viper Vision's original signing key."; exit 1; }
-
-      - name: Make the all-in-one APK
-        run: |
-          mkdir -p slim pack/assets/vv_models
-          gh release download "$TAG" --repo "$REPO" --pattern ViperVision.apk --dir slim
-          gh release download vipervision-ai-models --repo "$REPO" --dir pack/assets/vv_models
-          # The names and sizes the app looks for (AndroidDownloadManager.copyBundled).
-          (cd pack/assets/vv_models && for f in *; do [ "$f" = index.txt ] && continue; echo "$f $(stat -c%s "$f")"; done > index.txt)
-          cat pack/assets/vv_models/index.txt
-          grep -q '^siglip2__vocab.bin ' pack/assets/vv_models/index.txt || { echo "::error::The model release has no siglip2__vocab.bin yet (Mirror AI models workflow)"; exit 1; }
-          cp slim/ViperVision.apk pack/assets/vv_slim.apk
-          # Start from the normal APK without its signature, add the models (compressed) and the
-          # normal APK (stored as is, so it can be streamed to the installer).
-          cp slim/ViperVision.apk work.apk
-          for pattern in 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.EC' 'META-INF/*.DSA' 'META-INF/MANIFEST.MF'; do
-            zip -q -d work.apk "$pattern" || true
-          done
-          (cd pack && zip -q -9 -r ../work.apk assets/vv_models && zip -q -0 ../work.apk assets/vv_slim.apk)
-          rm -rf pack slim
-          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)
-          ${BUILD_TOOLS}zipalign -P 16 -f 4 work.apk aligned.apk || ${BUILD_TOOLS}zipalign -p -f 4 work.apk aligned.apk
-          rm work.apk
-          ${BUILD_TOOLS}apksigner sign --ks signing/vipervision.keystore --ks-key-alias vipervision \
-            --ks-pass pass:android --key-pass pass:android --out ViperVision-AllInOne.apk aligned.apk
-          rm aligned.apk
-          ${BUILD_TOOLS}apksigner verify ViperVision-AllInOne.apk
-          size=$(stat -c%s ViperVision-AllInOne.apk)
-          echo "All-in-one APK: $size bytes"
-          [ "$size" -lt 2147483648 ] || { echo "::error::The all-in-one APK is over GitHub's 2 GiB limit"; exit 1; }
-
-      - name: Add it to the release
-        run: gh release upload "$TAG" ViperVision-AllInOne.apk --repo "$REPO" --clobber
-
-  # Keeps GitHub tidy after a good build: only the newest few Viper Vision releases, build logs
-  # and this branch's build caches. Other apps' releases, workflows and caches are left alone,
-  # and no signing key is ever deleted.
-  cleanup:
-    needs: [build, all-in-one]
-    if: always() && needs.build.result == 'success'
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-      REPO: ${{ github.repository }}
-      KEEP: 3
-    steps:
-      - name: Delete old Viper Vision releases and their tags
-        run: |
-          # The newest release with an all-in-one APK is kept too, however old.
-          keep_aio=$(gh api --paginate "repos/$REPO/releases?per_page=100" \
-            --jq '.[] | select(any(.assets[]; .name == "ViperVision-AllInOne.apk")) | .tag_name' \
-            | grep -E '^vipervision-build-[0-9]+$' | sort -t- -k3 -n -r | head -1 || true)
-          echo "Keeping the newest all-in-one: ${keep_aio:-none}"
-          gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[].tag_name' \
-            | grep -E '^vipervision-build-[0-9]+$' | grep -vxF "${keep_aio:-none}" | sort -t- -k3 -n -r | tail -n +$((KEEP + 1)) \
-            | while read -r tag; do
-                echo "Deleting release $tag"
-                gh release delete "$tag" --repo "$REPO" --yes --cleanup-tag || true
-              done
-
-      - name: Delete old build logs
-        run: |
-          gh api --paginate "repos/$REPO/actions/workflows/build-vipervision-apk.yml/runs?status=completed&per_page=100" \
-            --jq '.workflow_runs[].id' | sort -n -r | tail -n +$((KEEP + 1)) \
-            | while read -r id; do
-                gh api -X DELETE "repos/$REPO/actions/runs/$id" || true
-              done
-          # Stored files from older builds (the APK is on the Releases page instead).
-          gh api --paginate "repos/$REPO/actions/artifacts?per_page=100" \
-            --jq '.artifacts[] | select(.name == "ViperVision-apk") | .id' \
-            | while read -r id; do gh api -X DELETE "repos/$REPO/actions/artifacts/$id" || true; done
-
-      - name: Delete build caches this build didn't use
-        run: |
-          # The build just saved and used its caches; anything of this branch untouched for 3
-          # hours is stale. Signing keys (this app's or any other's) are never deleted.
-          cutoff=$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          gh api --paginate "repos/$REPO/actions/caches?per_page=100&ref=${{ github.ref }}" \
-            --jq ".actions_caches[] | select((.key | test(\"sign|keystore\"; \"i\") | not) and .last_accessed_at < \"$cutoff\") | .id" \
-            | while read -r id; do gh api -X DELETE "repos/$REPO/actions/caches/$id" || true; done
