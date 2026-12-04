@@ -524,11 +524,13 @@ fun NameText(
     fontWeight: FontWeight? = null,
     maxLines: Int = Int.MAX_VALUE,
     minScale: Float = 0.88f,
+    /** Where the text sits in its space (e.g. centered in a table column). */
+    center: Boolean = false,
 ) {
     val style = androidx.compose.material3.LocalTextStyle.current
     val base = if (fontSize != androidx.compose.ui.unit.TextUnit.Unspecified) fontSize else style.fontSize
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = if (center) Alignment.Center else Alignment.TopStart) {
         val maxW = constraints.maxWidth
         // 0 = doesn't fit on one line even at the smallest size: wrap instead.
         val scale = remember(text, base, maxW, fontWeight) {

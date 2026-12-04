@@ -621,7 +621,7 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
     val k = "$wid:$i:${ex.id}:$n"
     var typeMenu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().background(bg).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(cols[0].second)) {
+        Box(Modifier.weight(cols[0].second), contentAlignment = Alignment.Center) {
             Box(
                 Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(Card2)
                     .clickable { typeMenu = true },
@@ -650,7 +650,7 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
         }
         // Previous: tap to copy it in.
         NameText(
-            androidx.compose.ui.text.AnnotatedString(prev?.let { Units.set(ex.type, it) } ?: "-"), color = Sub, fontSize = 16.sp, maxLines = 1, minScale = 0.65f,
+            androidx.compose.ui.text.AnnotatedString(prev?.let { Units.set(ex.type, it) } ?: "-"), color = Sub, fontSize = 16.sp, maxLines = 1, minScale = 0.65f, center = true,
             modifier = Modifier.weight(cols[1].second).clickable(enabled = prev != null) {
                 prev?.let { p ->
                     Workouts.updateSet(i, n) { it.copy(weight = p.weight, reps = p.reps, seconds = p.seconds, distance = p.distance) }
