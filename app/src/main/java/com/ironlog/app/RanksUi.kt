@@ -324,7 +324,7 @@ private fun GripTestButton() {
 
 // ---------------- Rank-up celebration ----------------
 
-/** Shows queued rank-ups one at a time over everything. Tap to continue. */
+/** Shows queued rank-ups one at a time over everything; each plays to the end (no skipping). */
 @Composable
 fun RankUpOverlay() {
     val c = Ranks.celebrations.firstOrNull() ?: return
@@ -337,7 +337,7 @@ fun RankUpOverlay() {
     LaunchedEffect(c) {
         runCatching {
             val v = context.getSystemService(android.os.Vibrator::class.java)
-            v?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 60, 60, 120), -1))
+            Haptics.ramp(context, 4900, 0.05f, 1f) // rank up: weak, building to full strength
         }
         kotlinx.coroutines.coroutineScope {
             launch { pop.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessLow)) }
@@ -351,7 +351,7 @@ fun RankUpOverlay() {
     val color = Color(c.tier.color)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f))
-            .clickable(remember { MutableInteractionSource() }, null) { Ranks.celebrations.remove(c) },
+            .clickable(remember { MutableInteractionSource() }, null) {} // can't be skipped: it plays to the end,
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(360.dp)) {
@@ -398,7 +398,6 @@ fun RankUpOverlay() {
             Text(c.title, color = Sub, fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.width(300.dp))
             c.note?.let { Spacer(6); Text(it, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.width(300.dp)) }
             Spacer(18)
-            Text("Tap to continue", color = Sub, fontSize = 12.sp)
         }
     }
 }
@@ -411,7 +410,7 @@ private fun RankDownView(c: Ranks.Celebration) {
     val arrow = remember(c) { Animatable(0f) }
     LaunchedEffect(c) {
         runCatching {
-            context.getSystemService(android.os.Vibrator::class.java)?.vibrate(android.os.VibrationEffect.createOneShot(250, 120))
+            Haptics.ramp(context, 5800, 1f, 0f) // rank down: full strength, fading to nothing
         }
         delay(700)
         kotlinx.coroutines.coroutineScope {
@@ -424,7 +423,7 @@ private fun RankDownView(c: Ranks.Celebration) {
     val red = Color(0xFFFF453A)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.82f))
-            .clickable(remember { MutableInteractionSource() }, null) { Ranks.celebrations.remove(c) },
+            .clickable(remember { MutableInteractionSource() }, null) {} // can't be skipped: it plays to the end,
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -460,7 +459,6 @@ private fun RankDownView(c: Ranks.Celebration) {
             Text(c.note ?: "Your best from your latest session is now lower than your old record.", color = Sub, fontSize = 13.sp,
                 textAlign = TextAlign.Center, modifier = Modifier.width(280.dp))
             Spacer(18)
-            Text("Tap to continue", color = Sub, fontSize = 12.sp)
         }
     }
 }
@@ -572,8 +570,7 @@ private fun OverallRankUpView(c: Ranks.Celebration) {
     val fall = remember(c) { Animatable(0f) }
     LaunchedEffect(c) {
         runCatching {
-            context.getSystemService(android.os.Vibrator::class.java)
-                ?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 80, 70, 80, 70, 80, 120, 400), -1))
+                Haptics.ramp(context, 7500, 0.05f, 1f) // overall rank up: weak, building to full strength
         }
         kotlinx.coroutines.coroutineScope {
             launch { flash.animateTo(0f, tween(700)) }
@@ -595,7 +592,7 @@ private fun OverallRankUpView(c: Ranks.Celebration) {
     }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.85f))
-            .clickable(remember { MutableInteractionSource() }, null) { Ranks.celebrations.remove(c) },
+            .clickable(remember { MutableInteractionSource() }, null) {} // can't be skipped: it plays to the end,
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -650,12 +647,11 @@ private fun OverallRankUpView(c: Ranks.Celebration) {
             Spacer(6)
             Text("Your overall rank across all your lifts", color = Sub, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.width(300.dp))
             Spacer(22)
-            Text("Tap to continue", color = Sub, fontSize = 12.sp)
         }
     }
 }
 
-/** A badge earned mid-workout: the badge pops in with a burst in its ring colour. Tap to continue. */
+/** A badge earned mid-workout: the badge pops in with a burst in its ring colour. */
 @Composable
 private fun BadgeEarnedView(c: Ranks.Celebration, b: Badges.Badge) {
     val context = LocalContext.current
@@ -663,7 +659,7 @@ private fun BadgeEarnedView(c: Ranks.Celebration, b: Badges.Badge) {
     val burst = remember(c) { Animatable(0f) }
     LaunchedEffect(c) {
         runCatching {
-            context.getSystemService(android.os.Vibrator::class.java)?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 50, 50, 50, 50, 150), -1))
+            Haptics.ramp(context, 4800, 1f, 1f) // badge: full strength the whole time
         }
         kotlinx.coroutines.coroutineScope {
             launch { pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessLow)) }
@@ -674,7 +670,7 @@ private fun BadgeEarnedView(c: Ranks.Celebration, b: Badges.Badge) {
     }
     val color = badgeColor(b)
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.8f))
-        .clickable(remember { MutableInteractionSource() }, null) { Ranks.celebrations.remove(c) }, contentAlignment = Alignment.Center) {
+        .clickable(remember { MutableInteractionSource() }, null) {} // can't be skipped: it plays to the end, contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(340.dp)) {
             val center = Offset(size.width / 2, size.height / 2); val t = burst.value
             for (i in 0 until 20) {
@@ -692,7 +688,21 @@ private fun BadgeEarnedView(c: Ranks.Celebration, b: Badges.Badge) {
             Text(b.name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Text(b.requirement, color = Sub, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.width(300.dp).padding(top = 4.dp))
             Spacer(18)
-            Text("Tap to continue", color = Sub, fontSize = 12.sp)
+        }
+    }
+}
+
+/** Vibration that changes strength smoothly over [ms] (0..1 of full strength), e.g. building up or fading out. */
+object Haptics {
+    fun ramp(c: android.content.Context, ms: Long, from: Float, to: Float) {
+        runCatching {
+            val v = c.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
+            val step = 50L
+            val n = (ms / step).toInt().coerceAtLeast(1)
+            val timings = LongArray(n) { step }
+            val amps = IntArray(n) { i -> val f = from + (to - from) * i / (n - 1).coerceAtLeast(1); (f * 255).toInt().coerceIn(0, 255) }
+            if (v.hasAmplitudeControl()) v.vibrate(android.os.VibrationEffect.createWaveform(timings, amps, -1))
+            else v.vibrate(android.os.VibrationEffect.createOneShot(ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
         }
     }
 }
