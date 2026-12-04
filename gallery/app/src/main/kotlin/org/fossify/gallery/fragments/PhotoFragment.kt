@@ -423,6 +423,9 @@ class PhotoFragment : ViewPagerFragment() {
 
         ensureBackgroundThread {
             mImageOrientation = getImageOrientation()
+            // Viper Vision: opened from the camera shortcut, show the photo's small built-in
+            // preview at once while the full photo (up to 200 MP) is decoded.
+            mQuickPreview = if (fromCameraShortcut()) quickPreview(getFilePathToShow()) else null
             activity?.runOnUiThread {
                 when {
                     mMedium.isGIF() -> loadGif()
@@ -503,6 +506,40 @@ class PhotoFragment : ViewPagerFragment() {
         }
     }
 
+    /** Viper Vision: the photo's built-in preview, upright, or null if it has none. */
+    @Volatile
+    private var mQuickPreview: android.graphics.Bitmap? = null
+
+    private fun fromCameraShortcut(): Boolean =
+        activity?.intent?.getBooleanExtra("vv_from_camera_shortcut", false) == true
+
+    private fun quickPreview(path: String): android.graphics.Bitmap? = runCatching {
+        val exif = androidx.exifinterface.media.ExifInterface(path)
+        val thumb = exif.thumbnailBitmap ?: return@runCatching null
+        val degrees = exif.rotationDegrees
+        if (degrees == 0) thumb else {
+            val m = android.graphics.Matrix().apply { postRotate(degrees.toFloat()) }
+            android.graphics.Bitmap.createBitmap(thumb, 0, 0, thumb.width, thumb.height, m, true)
+        }
+    }.getOrNull()
+
+    /** Viper Vision: notes in the diagnostic log how long a photo from the camera shortcut took to show. */
+    private fun logShownFromCamera(hadPreview: Boolean) {
+        val intent = activity?.intent ?: return
+        val tapAt = intent.getLongExtra("vv_tap_at", 0L)
+        if (tapAt <= 0L || !fromCameraShortcut()) return
+        intent.removeExtra("vv_tap_at")
+        val seconds = (System.currentTimeMillis() - tapAt) / 100 / 10.0
+        runCatching {
+            val log = Class.forName("com.vipervision.editor.ViperLog")
+            val instance = log.getField("INSTANCE").get(null)
+            log.getMethod("i", String::class.java, String::class.java).invoke(
+                instance, "CAMERA",
+                "Photo on screen $seconds s after the thumbnail tap" + if (hadPreview) " (its quick preview showed first)" else ""
+            )
+        }
+    }
+
     private fun loadWithGlide(path: String, addZoomableView: Boolean) {
         val priority = if (mIsFragmentVisible) Priority.IMMEDIATE else Priority.NORMAL
         val options = RequestOptions()
@@ -520,9 +557,12 @@ class PhotoFragment : ViewPagerFragment() {
                 }
             }
 
+        val quick = mQuickPreview
+        mQuickPreview = null
+        val withPreview = if (quick != null) options.placeholder(android.graphics.drawable.BitmapDrawable(resources, quick)) else options
         Glide.with(requireContext())
             .load(path)
-            .apply(options)
+            .apply(withPreview)
             .listener(object : RequestListener<Drawable> {
                 override fun onLoadFailed(e: GlideException?, model: Any?, target: Target<Drawable>, isFirstResource: Boolean): Boolean {
                     resetColorModeIfVisible()
@@ -540,6 +580,7 @@ class PhotoFragment : ViewPagerFragment() {
                     isFirstResource: Boolean
                 ): Boolean {
                     applyProperColorMode(resource)
+                    logShownFromCamera(quick != null)
                     val allowZoomingImages = context?.config?.allowZoomingImages ?: true
                     binding.gesturesView.controller.settings.isZoomEnabled = mMedium.isRaw() || mCurrentRotationDegrees != 0 || allowZoomingImages == false
                     if (mIsFragmentVisible && addZoomableView) {

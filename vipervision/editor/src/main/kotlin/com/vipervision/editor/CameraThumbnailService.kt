@@ -111,7 +111,7 @@ class CameraThumbnailService : AccessibilityService() {
         if (coverUntilViewer && pkg == packageName && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             !event.className?.toString().orEmpty().startsWith("android.")
         ) {
-            handler.postDelayed({ liftCover() }, 300)
+            handler.postDelayed({ liftCover() }, 150)
         }
         // Samsung's own preview opened from the camera (its thumbnail): log its layout, to fit
         // Viper Vision's bars over it later.
@@ -416,12 +416,28 @@ class CameraThumbnailService : AccessibilityService() {
     private fun openNewest() {
         // 200 MP photos have taken over 45 s to be saved.
         val started = System.currentTimeMillis()
+        tapAt = started
         val deadline = started + 45_000
         var lastProbe = ""
         var bridge = false
         var idleSince = 0L
+        // Watch the Camera folder itself: a file is there (finished writing) before Android's
+        // media list shows it, sometimes by most of a second.
+        var landed: java.io.File? = null
+        stopWatching()
+        cameraWatcher = watchCameraFolder { file ->
+            if (landed == null) ViperLog.i("CAMERA", "On disk after ${(System.currentTimeMillis() - started) / 100 / 10.0} s: ${file.name}")
+            landed = file
+            handler.post { if (openPending || bridgeActive) attemptNow?.invoke() }
+        }
+        var loop: Runnable? = null
         fun attempt() {
-            val newest = newestCameraFile()
+            val listed = newestCameraFile()
+            // The file that just landed on disk, if it's newer than what Android lists.
+            val onDisk = landed?.takeIf { it.isFile && it.length() > 0 }
+                ?.let { CameraFile(it.absolutePath, it.lastModified(), false) }
+                ?.takeIf { listed == null || it.addedMs >= listed.addedMs || listed.pending }
+            val newest = onDisk ?: listed
             probeCameraFolder(started).takeIf { it != lastProbe }?.let {
                 lastProbe = it
                 ViperLog.i("CAMERA", "After ${(System.currentTimeMillis() - started) / 100 / 10.0} s: $it")
@@ -446,6 +462,9 @@ class CameraThumbnailService : AccessibilityService() {
             val waitingForShutter = lastShutterAt > 0 && (newest == null || newest.addedMs < lastShutterAt - 2_000)
             val ready = newest != null && !newest.pending && !waitingForShutter
             if (ready) {
+                stopWatching()
+                ViperLog.i("CAMERA", "Ready after ${(System.currentTimeMillis() - started) / 100 / 10.0} s" +
+                        if (onDisk != null) " (seen on disk)" else " (listed)")
                 if (bridge) {
                     // Samsung's preview goes, Viper Vision's viewer comes.
                     ViperLog.i("CAMERA", "Photo saved after ${(System.currentTimeMillis() - started) / 1000} s; leaving Samsung's preview")
@@ -455,15 +474,17 @@ class CameraThumbnailService : AccessibilityService() {
                     coverUntilViewer = true
                     if (frontPackage() == SamsungHandoff.GALLERY) performGlobalAction(GLOBAL_ACTION_BACK)
                     val closingSince = System.currentTimeMillis()
+                    // Opens as soon as Samsung's preview has gone (checked often, not after a
+                    // fixed wait).
                     fun openWhenClosed() {
-                        if (frontPackage() == SamsungHandoff.GALLERY && System.currentTimeMillis() - closingSince < 1_200) {
-                            handler.postDelayed({ openWhenClosed() }, 100)
+                        if (frontPackage() == SamsungHandoff.GALLERY && System.currentTimeMillis() - closingSince < 700) {
+                            handler.postDelayed({ openWhenClosed() }, 30)
                             return
                         }
                         open(newest?.path)
                         handler.postDelayed({ liftCover() }, 2_500)
                     }
-                    handler.postDelayed({ openWhenClosed() }, 150)
+                    handler.postDelayed({ openWhenClosed() }, 40)
                 } else {
                     open(newest?.path)
                 }
@@ -481,6 +502,7 @@ class CameraThumbnailService : AccessibilityService() {
                     startBridge()
                 }
             } else if (!bridgeActive) {
+                stopWatching()
                 return // cancelled: nothing opens later
             } else {
                 val front = frontPackage()
@@ -497,8 +519,12 @@ class CameraThumbnailService : AccessibilityService() {
                 endBridge()
                 return
             }
-            handler.postDelayed({ attempt() }, 250)
+            loop?.let { handler.postDelayed(it, 150) }
         }
+        val next = Runnable { attempt() }
+        loop = next
+        // A file landing on disk checks at once (instead of at the next round).
+        attemptNow = { handler.removeCallbacks(next); attempt() }
         attempt()
     }
 
@@ -650,6 +676,7 @@ class CameraThumbnailService : AccessibilityService() {
 
     /** Back to normal: no bars, no pending opening, the thumbnail button allowed again. */
     private fun endBridge() {
+        stopWatching()
         removeBridgeBars()
         bridgeActive = false
         openPending = false
@@ -662,7 +689,9 @@ class CameraThumbnailService : AccessibilityService() {
         cameraOnScreen = false
         hiddenUntil = System.currentTimeMillis() + 2_000
         hide()
-        ViperLog.i("CAMERA", "Opening ${path?.substringAfterLast('/') ?: "nothing (no photos)"}")
+        ViperLog.i("CAMERA", "Opening ${path?.substringAfterLast('/') ?: "nothing (no photos)"}" +
+                if (tapAt > 0) " after ${(System.currentTimeMillis() - tapAt) / 100 / 10.0} s" else "")
+        stopWatching()
         if (path == null) {
             Toast.makeText(this, "No photos or videos in the Camera folder yet", Toast.LENGTH_SHORT).show()
             return
@@ -673,6 +702,8 @@ class CameraThumbnailService : AccessibilityService() {
             putExtra("show_all", false)
             // The viewer closes Viper Vision when you leave it with Back or Home.
             putExtra("vv_from_camera_shortcut", true)
+            // When the thumbnail was tapped, so the viewer can log how long the photo took to show.
+            putExtra("vv_tap_at", tapAt)
             // Its own window, so closing it never closes a Gallery you already had open.
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         }
@@ -683,6 +714,34 @@ class CameraThumbnailService : AccessibilityService() {
     }
 
     private class CameraFile(val path: String, val addedMs: Long, val pending: Boolean)
+
+    /** When the camera's thumbnail was last tapped (for the timing in the log). */
+    private var tapAt = 0L
+    private var cameraWatcher: android.os.FileObserver? = null
+    private var attemptNow: (() -> Unit)? = null
+
+    private fun stopWatching() {
+        cameraWatcher?.stopWatching()
+        cameraWatcher = null
+        attemptNow = null
+    }
+
+    /**
+     * Calls [onLanded] (on a background thread) when a photo or video finishes being written to
+     * DCIM/Camera, or is moved in there finished. Hidden files (Samsung's ".temp-…") are left out.
+     */
+    @Suppress("DEPRECATION")
+    private fun watchCameraFolder(onLanded: (java.io.File) -> Unit): android.os.FileObserver? = runCatching {
+        val dir = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DCIM), "Camera")
+        val media = setOf("jpg", "jpeg", "heic", "heif", "png", "dng", "webp", "mp4", "mov", "3gp")
+        object : android.os.FileObserver(dir.absolutePath, CLOSE_WRITE or MOVED_TO) {
+            override fun onEvent(event: Int, name: String?) {
+                if (name == null || name.startsWith(".")) return
+                if (name.substringAfterLast('.', "").lowercase() !in media) return
+                onLanded(java.io.File(dir, name))
+            }
+        }.also { it.startWatching() }
+    }.getOrNull()
 
     /** The newest Camera folder entries since shortly before [sinceMs], with size and state, for the log. */
     private fun probeCameraFolder(sinceMs: Long): String = runCatching {

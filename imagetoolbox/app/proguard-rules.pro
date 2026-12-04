@@ -186,3 +186,5 @@
 -assumevalues public class androidx.compose.runtime.ComposeRuntimeFlags {
     static boolean isLinkBufferComposerEnabled return true;
 }
+# Viper Vision: the viewer (gallery module) logs through ViperLog by name.
+-keep class com.vipervision.editor.ViperLog { public static final com.vipervision.editor.ViperLog INSTANCE; public *** i(java.lang.String, java.lang.String); }
