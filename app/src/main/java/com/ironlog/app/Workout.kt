@@ -1106,6 +1106,9 @@ fun rankUpNeed(ex: Exercise, s: DoneSet, prev: DoneSet?, target: Double): String
     val p = Store.profile.value
     val w = s.weight ?: prev?.weight
     fun pct(set: DoneSet) = Standards.percentile(ex.id, Standards.oneSet(ex.id, set.copy(done = true, warmup = false), false), p) ?: 0.0
+    // Grip dynamometer: the squeeze needed (in your units).
+    if (Standards.isFlat(ex.id)) return (1..400).firstOrNull { Standards.percentile(ex.id, it.toDouble(), p)?.let { v -> v >= target } == true }
+        ?.let { Units.weight(it.toDouble()) } ?: "–"
     return when (ex.type) {
         ExType.WEIGHT -> if (w == null) "–" else (1..30).firstOrNull { pct(DoneSet(weight = w, reps = it)) >= target }?.toString() ?: "–"
         ExType.BODYWEIGHT -> (1..300).firstOrNull { pct(DoneSet(weight = s.weight, reps = it)) >= target }?.toString() ?: "–"
