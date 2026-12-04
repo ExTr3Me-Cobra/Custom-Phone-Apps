@@ -570,7 +570,7 @@ private fun OverallRankUpView(c: Ranks.Celebration) {
     val fall = remember(c) { Animatable(0f) }
     LaunchedEffect(c) {
         runCatching {
-                Haptics.ramp(context, 7500, 0.05f, 1f) // overall rank up: weak, building to full strength
+                Haptics.rampThenPulse(context, 5000, 2500) // overall rank up: builds weak to full over 5 s, then fast full-strength pulses
         }
         kotlinx.coroutines.coroutineScope {
             launch { flash.animateTo(0f, tween(700)) }
@@ -694,6 +694,19 @@ private fun BadgeEarnedView(c: Ranks.Celebration, b: Badges.Badge) {
 
 /** Vibration that changes strength smoothly over [ms] (0..1 of full strength), e.g. building up or fading out. */
 object Haptics {
+    /** Builds from weak to full strength over [rampMs], then pulses at full strength very fast for [pulseMs]. */
+    fun rampThenPulse(c: android.content.Context, rampMs: Long, pulseMs: Long) {
+        runCatching {
+            val v = c.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
+            val n = (rampMs / 50).toInt()
+            val t = ArrayList<Long>(); val a = ArrayList<Int>()
+            repeat(n) { i -> t += 50L; a += ((0.05f + 0.95f * i / (n - 1).coerceAtLeast(1)) * 255).toInt().coerceIn(1, 255) }
+            repeat((pulseMs / 80).toInt()) { t += 45L; a += 255; t += 35L; a += 0 }
+            if (v.hasAmplitudeControl()) v.vibrate(android.os.VibrationEffect.createWaveform(t.toLongArray(), a.toIntArray(), -1))
+            else v.vibrate(android.os.VibrationEffect.createOneShot(rampMs + pulseMs, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+    }
+
     fun ramp(c: android.content.Context, ms: Long, from: Float, to: Float) {
         runCatching {
             val v = c.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
