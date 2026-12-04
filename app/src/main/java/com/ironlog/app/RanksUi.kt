@@ -329,6 +329,7 @@ private fun GripTestButton() {
 fun RankUpOverlay() {
     val c = Ranks.celebrations.firstOrNull() ?: return
     if (c.down) { RankDownView(c); return }
+    if (c.badge != null) { BadgeEarnedView(c, c.badge); return }
     if (c.title == "Overall rank") { OverallRankUpView(c); return }
     val context = LocalContext.current
     val pop = remember(c) { Animatable(0f) }
@@ -649,6 +650,48 @@ private fun OverallRankUpView(c: Ranks.Celebration) {
             Spacer(6)
             Text("Your overall rank across all your lifts", color = Sub, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.width(300.dp))
             Spacer(22)
+            Text("Tap to continue", color = Sub, fontSize = 12.sp)
+        }
+    }
+}
+
+/** A badge earned mid-workout: the badge pops in with a burst in its ring colour. Tap to continue. */
+@Composable
+private fun BadgeEarnedView(c: Ranks.Celebration, b: Badges.Badge) {
+    val context = LocalContext.current
+    val pop = remember(c) { Animatable(0f) }
+    val burst = remember(c) { Animatable(0f) }
+    LaunchedEffect(c) {
+        runCatching {
+            context.getSystemService(android.os.Vibrator::class.java)?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 50, 50, 50, 50, 150), -1))
+        }
+        kotlinx.coroutines.coroutineScope {
+            launch { pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessLow)) }
+            launch { burst.animateTo(1f, tween(1300)) }
+        }
+        delay(3500)
+        Ranks.celebrations.remove(c)
+    }
+    val color = badgeColor(b)
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.8f))
+        .clickable(remember { MutableInteractionSource() }, null) { Ranks.celebrations.remove(c) }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(340.dp)) {
+            val center = Offset(size.width / 2, size.height / 2); val t = burst.value
+            for (i in 0 until 20) {
+                val a = i * 18.0 * Math.PI / 180
+                val dist = (50 + (i % 4) * 25) * density * t + 50 * density
+                drawCircle(if (i % 2 == 0) color else Color.White, radius = (5 - (i % 3)) * density * (1 - t * 0.6f),
+                    center = Offset(center.x + (dist * cos(a)).toFloat(), center.y + (dist * sin(a)).toFloat()), alpha = (1 - t).coerceIn(0f, 1f))
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("BADGE EARNED!", color = color, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.graphicsLayer { alpha = pop.value.coerceIn(0f, 1f) })
+            Spacer(12)
+            BadgeIcon(b, true, 160.dp, Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value })
+            Spacer(12)
+            Text(b.name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(b.requirement, color = Sub, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.width(300.dp).padding(top = 4.dp))
+            Spacer(18)
             Text("Tap to continue", color = Sub, fontSize = 12.sp)
         }
     }

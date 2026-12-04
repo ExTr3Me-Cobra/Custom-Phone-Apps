@@ -491,7 +491,38 @@ object Ranks {
     class Celebration(
         val title: String, val subtitle: String, val tier: Tier, val percentile: Double,
         val down: Boolean = false, val from: Tier? = null, val note: String? = null,
+        /** A badge earned (shown as a badge pop-up instead of a rank one). */
+        val badge: Badges.Badge? = null,
     )
+
+    // ---- Badges earned mid-workout: checked after each ticked set, off the main thread ----
+    private var badgeBase: Pair<Int, Set<String>>? = null   // (history size, badges already earned before this workout)
+    private val badgesShown = HashSet<String>()
+    private var badgesFor: String? = null
+
+    /** After a ticked set: any badge it completes pops up (after any rank pop-ups already waiting). */
+    fun checkBadges(w: Workout) {
+        val history = Store.workouts.value; val p = Store.profile.value
+        if (badgesFor != w.id) { badgesFor = w.id; badgesShown.clear() }
+        Thread {
+            runCatching {
+                val base = badgeBase?.takeIf { it.first == history.size }?.second
+                    ?: Badges.compute(history.filter { it.id != w.editOf }, p).earned.keys.toSet().also { badgeBase = history.size to it }
+                val live = w.copy(end = System.currentTimeMillis(),
+                    items = w.items.map { it.copy(sets = it.sets.filter { s -> s.done }) }.filter { it.sets.isNotEmpty() })
+                val now = Badges.compute(history.filter { it.id != w.editOf } + live, p).earned.keys
+                val new = now.filter { it !in base && it !in badgesShown }
+                if (new.isEmpty()) return@runCatching
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    for (id in new) {
+                        if (!badgesShown.add(id)) continue
+                        val b = Badges.all.firstOrNull { it.id == id } ?: continue
+                        celebrations += Celebration(b.name, "Badge earned!", Tier.GOLD_1, 0.0, note = b.requirement, badge = b)
+                    }
+                }
+            }
+        }.start()
+    }
 
     val celebrations = androidx.compose.runtime.mutableStateListOf<Celebration>()
 
@@ -529,6 +560,7 @@ object Ranks {
     /** Call after a set is ticked off: a rank going up or down shows straight away. */
     fun onSetDone(w: Workout, exerciseId: String) {
         val p = Store.profile.value
+        checkBadges(w)
         track(w, p)
         if (!Standards.covers(exerciseId, p)) return
         val ex = Store.exercise(exerciseId) ?: return
