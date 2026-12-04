@@ -351,7 +351,7 @@ fun RankUpOverlay() {
     val color = Color(c.tier.color)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f))
-            .clickable(remember { MutableInteractionSource() }, null) {} // can't be skipped: it plays to the end,
+            .clickable(remember { MutableInteractionSource() }, null) {} /* can't be skipped: it plays to the end */,
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(360.dp)) {
@@ -423,7 +423,7 @@ private fun RankDownView(c: Ranks.Celebration) {
     val red = Color(0xFFFF453A)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.82f))
-            .clickable(remember { MutableInteractionSource() }, null) {} // can't be skipped: it plays to the end,
+            .clickable(remember { MutableInteractionSource() }, null) {} /* can't be skipped: it plays to the end */,
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -592,7 +592,7 @@ private fun OverallRankUpView(c: Ranks.Celebration) {
     }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.85f))
-            .clickable(remember { MutableInteractionSource() }, null) {} // can't be skipped: it plays to the end,
+            .clickable(remember { MutableInteractionSource() }, null) {} /* can't be skipped: it plays to the end */,
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -670,7 +670,7 @@ private fun BadgeEarnedView(c: Ranks.Celebration, b: Badges.Badge) {
     }
     val color = badgeColor(b)
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.8f))
-        .clickable(remember { MutableInteractionSource() }, null) {} // can't be skipped: it plays to the end, contentAlignment = Alignment.Center) {
+        .clickable(remember { MutableInteractionSource() }, null) {} /* can't be skipped: it plays to the end */, contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(340.dp)) {
             val center = Offset(size.width / 2, size.height / 2); val t = burst.value
             for (i in 0 until 20) {
