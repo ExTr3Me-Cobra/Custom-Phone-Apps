@@ -349,6 +349,17 @@ fun SettingsScreen() {
                     }
                     androidx.compose.material3.Switch(p.dev1rm, { set(p.copy(dev1rm = it)) })
                 }
+                // Test pop-ups: a fake one of each (with its vibration), to check how they look and feel.
+                Text("Test pop-ups", fontWeight = FontWeight.Medium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GreyButton("Rank up", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank up!", Tier.GOLD_2, 55.0) }
+                    GreyButton("Rank down", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1) }
+                    GreyButton("Badge", Modifier.weight(1f)) { Badges.all.firstOrNull()?.let { b -> Ranks.celebrations += Ranks.Celebration(b.name, "Badge earned!", Tier.GOLD_1, 0.0, note = b.requirement, badge = b) } }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GreyButton("Overall rank up", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Overall rank", "Your overall rank went up!", Tier.PLATINUM_1, 72.0) }
+                    GreyButton("All four", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank up!", Tier.GOLD_2, 55.0); Ranks.celebrations += Ranks.Celebration("Overall rank", "Your overall rank went up!", Tier.PLATINUM_1, 72.0); Badges.all.firstOrNull()?.let { b -> Ranks.celebrations += Ranks.Celebration(b.name, "Badge earned!", Tier.GOLD_1, 0.0, note = b.requirement, badge = b) }; Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1) }
+                }
                 Row(Modifier.fillMaxWidth().clickable { set(p.copy(devResearch = !p.devResearch)) }, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Research mode")
