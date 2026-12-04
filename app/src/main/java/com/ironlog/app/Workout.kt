@@ -515,10 +515,12 @@ fun ActiveWorkoutScreen() {
                         val next = if (pct == null) 5.0 else (kotlin.math.floor(pct / 5) + 1) * 5
                         next.takeIf { it < 100 }
                     } else null
-                    val rankCol = if (Standards.covers(ex.id, profile) && ex.type != ExType.CARDIO) listOf("RANK UP" to 1.0f) else emptyList()
-                    TableHeader(cols + rankCol + ("✓" to 0.8f))
+                    val rankCol = if (Standards.covers(ex.id, profile) && ex.type != ExType.CARDIO) listOf("RANK UP" to 1.1f) else emptyList()
+                    // With the Rank up column, Previous gives up a little room so everything stays on one line.
+                    val cols2 = if (rankCol.isEmpty()) cols else cols.map { if (it.first == "PREVIOUS") it.first to 1.8f else it }
+                    TableHeader(cols2 + rankCol + ("✓" to 0.8f))
                     item.sets.forEachIndexed { n, s ->
-                        ActiveSetRow(ex, i, n, s, prev.getOrNull(n) ?: prev.lastOrNull(), cols + rankCol, item.restSec, w.id, crown = n == crown,
+                        ActiveSetRow(ex, i, n, s, prev.getOrNull(n) ?: prev.lastOrNull(), cols2 + rankCol, item.restSec, w.id, crown = n == crown,
                             rankUp = if (rankCol.isEmpty()) null else rankTarget ?: -1.0)
                     }
                     GreyButton("+ Add Set", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -647,8 +649,8 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
             }
         }
         // Previous: tap to copy it in.
-        Text(
-            prev?.let { Units.set(ex.type, it) } ?: "-", color = Sub, fontSize = 16.sp, maxLines = 1,
+        NameText(
+            androidx.compose.ui.text.AnnotatedString(prev?.let { Units.set(ex.type, it) } ?: "-"), color = Sub, fontSize = 16.sp, maxLines = 1, minScale = 0.65f,
             modifier = Modifier.weight(cols[1].second).clickable(enabled = prev != null) {
                 prev?.let { p ->
                     Workouts.updateSet(i, n) { it.copy(weight = p.weight, reps = p.reps, seconds = p.seconds, distance = p.distance) }

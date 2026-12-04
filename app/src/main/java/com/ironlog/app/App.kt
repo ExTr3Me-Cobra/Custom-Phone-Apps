@@ -472,7 +472,8 @@ fun StatBox(label: String, value: String, modifier: Modifier) {
 @Composable
 fun TableHeader(cols: List<Pair<String, Float>>) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        cols.forEach { (t, w) -> Text(t, color = Sub, fontSize = 13.sp, modifier = Modifier.weight(w), textAlign = TextAlign.Start) }
+        // One line each: a long heading shrinks a little rather than wrapping or running into the next column.
+        cols.forEach { (t, w) -> NameText(androidx.compose.ui.text.AnnotatedString(t), Modifier.weight(w), color = Sub, fontSize = 13.sp, maxLines = 1, minScale = 0.7f) }
     }
 }
 

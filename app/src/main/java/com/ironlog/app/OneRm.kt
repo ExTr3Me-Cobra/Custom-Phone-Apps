@@ -455,7 +455,8 @@ fun OneRmTestScreen(id: String) {
             Row(Modifier.quakeRattle(rattle, 6)) {
                 Text("SET", Modifier.weight(0.6f), color = Sub, fontSize = 12.sp)
                 if (!reps) Text(if (squeeze) "SQUEEZE (${Units.w})" else Units.w.uppercase(), Modifier.weight(1.4f), color = Sub, fontSize = 12.sp)
-                Text(if (squeeze) "HAND" else if (timed) "SECONDS" else "REPS", Modifier.weight(1.2f), color = Sub, fontSize = 12.sp)
+                Text(if (squeeze) "HAND" else if (timed) "SECONDS" else "REPS", Modifier.weight(1.2f), color = Sub, fontSize = 12.sp, maxLines = 1)
+                if (!squeeze) NameText(androidx.compose.ui.text.AnnotatedString("RANK UP"), Modifier.weight(1.1f), color = Sub, fontSize = 12.sp, maxLines = 1, minScale = 0.7f)
                 Text("", Modifier.weight(1.2f))
             }
             // Developer trial: standard vs personal 1 Rep Max estimate, above the next set to do.
@@ -466,6 +467,11 @@ fun OneRmTestScreen(id: String) {
             val prevSets = lastTest?.sets.orEmpty()
             lastTest?.let { t ->
                 Text("Greyed-out numbers: your last test (${Units.date(t.workout.start)})", color = Sub, fontSize = 12.sp, modifier = Modifier.quakeRattle(rattle, 6))
+            }
+            val exObj = Store.exercise(id)
+            val rankTarget = remember(workouts, p, id) {
+                val pct = Ranks.all(workouts, p)[id]?.percentile
+                (if (pct == null) 5.0 else (kotlin.math.floor(pct / 5) + 1) * 5).takeIf { it < 100 }
             }
             OneRm.rows.forEachIndexed { i, s ->
                 val pv = prevSets.getOrNull(i)
@@ -491,6 +497,12 @@ fun OneRmTestScreen(id: String) {
                     }
                     else NumField(s.reps?.toString() ?: "", pv?.reps?.toString() ?: "0", "$k:r", Modifier.weight(1.2f).padding(end = 6.dp), KeyboardType.Number, outlined = true) { v ->
                         OneRm.rows[i] = OneRm.rows[i].copy(reps = v.toIntOrNull())
+                    }
+                    // Rank up: reps (or seconds) needed at this weight for your next rank, as in a workout.
+                    if (!squeeze) {
+                        val need = remember(s.weight, pv?.weight, rankTarget) { exObj?.let { rankUpNeed(it, s, pv, rankTarget ?: -1.0) } ?: "" }
+                        Text(need, Modifier.weight(1.1f), color = if (need == "max") Green else Blue, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
                     }
                     Row(Modifier.weight(1.2f), verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.foundation.layout.Box(
