@@ -698,24 +698,41 @@ object Haptics {
     fun rampThenPulse(c: android.content.Context, rampMs: Long, pulseMs: Long) {
         runCatching {
             val v = c.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
-            val n = (rampMs / 50).toInt()
-            val t = ArrayList<Long>(); val a = ArrayList<Int>()
-            repeat(n) { i -> t += 50L; a += ((0.05f + 0.95f * i / (n - 1).coerceAtLeast(1)) * 255).toInt().coerceIn(1, 255) }
-            repeat((pulseMs / 80).toInt()) { t += 45L; a += 255; t += 35L; a += 0 }
-            if (v.hasAmplitudeControl()) v.vibrate(android.os.VibrationEffect.createWaveform(t.toLongArray(), a.toIntArray(), -1))
-            else v.vibrate(android.os.VibrationEffect.createOneShot(rampMs + pulseMs, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+            v.vibrate(smooth(v, rampMs, 0.05f, 1f))
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                runCatching {
+                    val t = ArrayList<Long>(); val a = ArrayList<Int>()
+                    repeat((pulseMs / 90).toInt()) { t += 55L; a += 255; t += 35L; a += 0 }
+                    v.vibrate(if (v.hasAmplitudeControl()) android.os.VibrationEffect.createWaveform(t.toLongArray(), a.toIntArray(), -1)
+                        else android.os.VibrationEffect.createWaveform(t.toLongArray(), -1))
+                }
+            }, rampMs)
         }
     }
 
     fun ramp(c: android.content.Context, ms: Long, from: Float, to: Float) {
         runCatching {
             val v = c.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
-            val step = 50L
-            val n = (ms / step).toInt().coerceAtLeast(1)
-            val timings = LongArray(n) { step }
-            val amps = IntArray(n) { i -> val f = from + (to - from) * i / (n - 1).coerceAtLeast(1); (f * 255).toInt().coerceIn(0, 255) }
-            if (v.hasAmplitudeControl()) v.vibrate(android.os.VibrationEffect.createWaveform(timings, amps, -1))
-            else v.vibrate(android.os.VibrationEffect.createOneShot(ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+            v.vibrate(smooth(v, ms, from, to))
         }
+    }
+
+    /**
+     * One continuous vibration (not a run of short pieces, which many motors play as fast pulses). A steady one is a
+     * single long buzz; a changing one uses Android 16's smooth envelopes where the phone has them, otherwise a few
+     * long steps.
+     */
+    private fun smooth(v: android.os.Vibrator, ms: Long, from: Float, to: Float): android.os.VibrationEffect {
+        if (kotlin.math.abs(from - to) < 0.01f || !v.hasAmplitudeControl())
+            return android.os.VibrationEffect.createOneShot(ms, (maxOf(from, to) * 255).toInt().coerceIn(1, 255))
+        if (android.os.Build.VERSION.SDK_INT >= 36 && v.areEnvelopeEffectsSupported()) {
+            return android.os.VibrationEffect.BasicEnvelopeBuilder().setInitialSharpness(0.5f)
+                .addControlPoint(from.coerceIn(0f, 1f), 0.5f, 1)
+                .addControlPoint(to.coerceIn(0f, 1f), 0.5f, ms)
+                .build()
+        }
+        val n = (ms / 400).toInt().coerceAtLeast(2)
+        return android.os.VibrationEffect.createWaveform(LongArray(n) { ms / n },
+            IntArray(n) { i -> ((from + (to - from) * i / (n - 1)) * 255).toInt().coerceIn(1, 255) }, -1)
     }
 }
