@@ -109,6 +109,12 @@ fun SettingsScreen() {
     val import = rememberLauncherForActivityResult(AutoSave.OpenBackups()) { uris -> restoreUris(uris) }
 
     var packMsg by remember { mutableStateOf<String?>(null) }
+    val exportLab = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.openOutputStream(uri)!!.use { it.write(VibLab.file(context).readBytes()) }
+            VibLab.status = "Log exported."
+        }.onFailure { VibLab.status = "Couldn't export: ${it.message}" }
+    }
     var textMsg by remember { mutableStateOf<String?>(null) }
     val exportText = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) textMsg = runCatching {
@@ -350,6 +356,15 @@ fun SettingsScreen() {
                     androidx.compose.material3.Switch(p.dev1rm, { set(p.copy(dev1rm = it)) })
                 }
                 // Test pop-ups: a fake one of each (with its vibration), to check how they look and feel.
+                // Vibration lab: runs many patterns and measures each with the accelerometer (phone flat on a table).
+                Text("Vibration lab", fontWeight = FontWeight.Medium)
+                Text("Put the phone flat on a table and don't touch it. Runs about 40 vibration patterns one after another " +
+                    "(about 3-5 minutes) and measures each with the motion sensor. Then export the log.", color = Sub, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GreyButton(if (VibLab.running) "Stop" else "Run lab", Modifier.weight(1f)) { if (VibLab.running) VibLab.stop() else VibLab.run(context) }
+                    GreyButton("Export log", Modifier.weight(1f)) { exportLab.launch("vibration-lab.csv") }
+                }
+                VibLab.status?.let { Text(it, color = Blue, fontSize = 13.sp) }
                 Text("Test pop-ups", fontWeight = FontWeight.Medium)
                 // Fade step: each of the 255 strength levels lasts this long, so the fade takes 255 x this. Find the fastest
                 // that still feels like a fade and ends with the animation (if the phone pads short steps, it runs long).
