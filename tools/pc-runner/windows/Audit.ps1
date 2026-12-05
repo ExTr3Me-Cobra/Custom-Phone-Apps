@@ -24,7 +24,14 @@ Get-CimInstance Win32_Process | ForEach-Object {
         else { $fail.Add("LRBox process $($_.Name)") }
     }
 }
-Get-BitsTransfer -AllUsers -ErrorAction SilentlyContinue | Where-Object { $_.OwnerAccount -like "*\LRBox" } | ForEach-Object { $fail.Add("BITS job"); Remove-BitsTransfer $_ }
+if ($betweenJobs) {   # anything that survived the stop is a failure
+    Start-Sleep 2
+    Get-CimInstance Win32_Process | ForEach-Object {
+        $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue
+        if ($o.Sid -eq $boxSid) { $fail.Add("LRBox process $($_.Name) survived") }
+    }
+}
+Get-BitsTransfer -AllUsers | Where-Object { $_.OwnerAccount -like "*\LRBox" } | ForEach-Object { $fail.Add("BITS job"); Remove-BitsTransfer $_ }
 
 # .wslconfig: not a link, admin-owned, expected hash.
 $prof = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid).LocalPath
@@ -36,18 +43,23 @@ $Admins = "S-1-5-32-544"     # by SID: group names differ by Windows language
 if ((Get-Acl $prof).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $Admins) { $fail.Add("profile root not admin-owned") }
 # LRBox has Modify on its profile root (Windows needs it), never more: no deleting others' files,
 # changing permissions or taking ownership. Its .wslconfig: read-only to LRBox, nothing inherited.
-foreach ($ace in (Get-Acl $prof).Access) {
-    if ($ace.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $boxSid -and $ace.AccessControlType -eq "Allow" -and
+foreach ($ace in (Get-Acl $prof).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+    if ($ace.IdentityReference.Value -eq $boxSid -and $ace.AccessControlType -eq "Allow" -and
         ($ace.FileSystemRights -band ([Security.AccessControl.FileSystemRights]"DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership"))) { $fail.Add("LRBox has more than Modify on its profile root ($($ace.FileSystemRights -replace ',', ''))") }
 }
 $cfgAcl = Get-Acl $cfg -ErrorAction SilentlyContinue
 if ($cfgAcl -and $cfgAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $Admins) { $fail.Add(".wslconfig not admin-owned") }
 if ($cfgAcl -and -not $cfgAcl.AreAccessRulesProtected) { $fail.Add(".wslconfig inherits permissions") }
-foreach ($ace in @(if ($cfgAcl) { $cfgAcl.Access })) {
-    $s = $ace.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+foreach ($ace in @(if ($cfgAcl) { $cfgAcl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) })) {
+    $s = $ace.IdentityReference.Value
     if ($s -notin $Admins, "S-1-5-18" -and $ace.AccessControlType -eq "Allow" -and
         ($ace.FileSystemRights -band ([Security.AccessControl.FileSystemRights]"Write, Delete, ChangePermissions, TakeOwnership"))) { $fail.Add(".wslconfig writable by $s") }
 }
+# The profile root's entries (LRBox can add files there): never a mandatory-profile hive (NTUSER.MAN
+# would replace NTUSER.DAT at its next logon, out of this audit's sight), and nothing new since the
+# starting point (compared with the registry below).
+$rootNames = @(Get-ChildItem -LiteralPath $prof -Force | ForEach-Object { $_.Name } | Where-Object { $_ -notmatch '^ntuser\.(dat|ini$)' })   # NTUSER.DAT + logs; ntuser.ini Windows writes at unload
+foreach ($n in $rootNames) { if ($n -match '\.man$') { $fail.Add("mandatory profile file $n in LRBox profile") } }
 # PowerShell user modules (the runner scripts pin PSModulePath, this catches the attempt).
 foreach ($p in "Documents\WindowsPowerShell", "Documents\PowerShell") { if (Test-Path (Join-Path $prof $p)) { $fail.Add("$p in LRBox profile") } }
 # The AppData folders LRBox may write to must be real folders: a junction there would redirect the
@@ -78,6 +90,17 @@ foreach ($t in Walk $svc.GetFolder("\")) {
     $uid = ([xml]$t.Xml).Task.Principals.Principal.UserId
     if (($uid -eq $boxSid -or $uid -like "*LRBox") -and $t.Path -notin "\LabelRescue\BoxRun", "\LabelRescue\BoxReset") { $fail.Add("task $($t.Path)") }
 }
+# A task whose permissions hide it from SYSTEM wouldn't be listed above: every task in Windows' task
+# store must be visible here.
+$seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+foreach ($t in Walk $svc.GetFolder("")) { [void]$seen.Add($t.Path) }
+$tree = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree"
+foreach ($k in Get-ChildItem $tree -Recurse) {
+    if ($null -ne $k.GetValue("Id")) {
+        $path = "\" + $k.Name.Substring($k.Name.IndexOf("TaskCache\Tree\") + 15)
+        if (-not $seen.Contains($path)) { $fail.Add("task hidden from the audit: $($path -replace '[^\x20-\x7E]', '?')") }
+    }
+}
 
 # LRBox's registry: no extra environment (COR_PROFILER, PSModulePath...), no .NET per-user
 # settings, no shims, no per-user COM classes, no registered WSL distros. Read live if loaded, else
@@ -96,7 +119,7 @@ function Val($k, $n) {
 # Every key and value under a key, as lines ("label\sub\key", "label\sub|value=data").
 function Snap-Key($snapPath, $snapLabel, $snapList, [string[]]$snapSkip) {
     With-Key $snapPath { param($k)
-        foreach ($n in $k.GetValueNames()) { $snapList.Add("$snapLabel|$n=$(Val $k $n)") }
+        foreach ($n in $k.GetValueNames()) { $snapList.Add("$snapLabel|$n|$($k.GetValueKind($n))=$(Val $k $n)") }
         foreach ($s in $k.GetSubKeyNames()) {
             if ($snapSkip -notcontains $s) { $snapList.Add("$snapLabel\$s"); Snap-Key "$snapPath\$s" "$snapLabel\$s" $snapList @() }
         }
@@ -109,6 +132,9 @@ function Snap-Key($snapPath, $snapLabel, $snapList, [string[]]$snapSkip) {
 function Check-Hive($user, $classes, [bool]$live) {
     $snap = New-Object System.Collections.Generic.List[string]
     Snap-Key "$user\Environment" "env" $snap @()
+    Snap-Key "$user\Software\Microsoft\Command Processor" "cmd" $snap @()
+    Snap-Key "$user\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders" "shellfolders" $snap @()
+    foreach ($n in $rootNames) { $snap.Add("root|$n") }
     if ($classes) { Snap-Key $classes "classes" $snap @("Local Settings") }
     foreach ($p in "Software\Microsoft\.NETFramework", "Software\Wow6432Node\Microsoft\.NETFramework", "Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers") {
         With-Key "$user\$p" { param($k) if ($k.ValueCount -or $k.SubKeyCount) { $fail.Add("LRBox $p not empty") } }

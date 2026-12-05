@@ -139,39 +139,60 @@ function Unload-Hive($n) {
     $false
 }
 
-function Remove-Tree($p) {
-    if (-not (Test-Path -LiteralPath $p)) { return }
-    [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p))
-    if (Test-Path -LiteralPath $p) {
-        [void](Native "icacls.exe" @($p, "/setowner", "*S-1-5-32-544", "/T", "/C", "/Q")); [void](Native "icacls.exe" @($p, "/grant", "*S-1-5-32-544:(OI)(CI)F", "/T", "/C", "/Q"))
-        [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p))
-    }
-    if (Test-Path -LiteralPath $p) { throw "files in $p are still in use" }
-}
-# Removes an account's profile. Windows keeps a profile loaded after a stored-password task ran as
-# the account (its logon stays open in Windows' login service and the account's registry can't be
-# unloaded, even by an administrator: seen on Windows 11 Home and Server), so a profile still loaded
-# is removed at the next restart instead: a one-time SYSTEM task deletes it (by SID, and only an LR*
-# folder), then deletes itself. The account itself can go right away.
+# Removes an account's profile: its folder first with rmdir (which removes links inside without
+# following them), then Windows' entry. Windows keeps a profile loaded after a stored-password task
+# ran as the account (its logon stays open in Windows' login service and the account's registry
+# can't be unloaded, even by an administrator: seen on Windows 11 Home and Server); such a profile
+# (and the real folder behind a temporary profile, Windows' "<SID>.bak" entry) is removed at the next
+# restart instead by a one-time SYSTEM task (by SID, only LR* folders), which then deletes itself
+# (or expires after 60 days). The account itself can go right away.
+$ProfileList = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"
 function Remove-Profile($sid) {
+    if ($sid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw "unexpected SID $sid" }
     $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
-    if (-not $p) { return "removed" }
-    if (-not $p.Loaded) { try { Remove-CimInstance $p; return "removed" } catch { } }
-    if ((Split-Path $p.LocalPath -Leaf) -match '^TEMP(\..+)?$') { return "a temporary one (Windows removes it)" }
-    if ((Split-Path $p.LocalPath -Leaf) -notmatch '^LR(Box|Helper|Probe)(\..+)?$') { throw "unexpected profile folder $($p.LocalPath), left alone" }
+    if ($p -and -not $p.Loaded -and (Split-Path $p.LocalPath -Leaf) -match '^LR(Box|Helper|Probe)(\..+)?$') {
+        [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p.LocalPath))
+        if (-not (Test-Path -LiteralPath $p.LocalPath)) {
+            try { Remove-CimInstance $p } catch { }
+            if (Test-Path "$ProfileList\$sid") { Remove-Item "$ProfileList\$sid" -Recurse -Force }
+        }
+    }
+    $left = @(foreach ($k in $sid, "$sid.bak") { if (Test-Path "$ProfileList\$k") { $k } })
+    if (-not $left.Count) { return "removed" }
+    foreach ($k in $left) {
+        $leaf = Split-Path ([Environment]::ExpandEnvironmentVariables((Get-ItemProperty "$ProfileList\$k").ProfileImagePath)) -Leaf
+        if ($leaf -notmatch '^(LR(Box|Helper|Probe)|TEMP)(\..+)?$') { throw "unexpected profile folder $leaf, left alone" }
+    }
     Register-ProfileCleanup $sid
     "removed at the next restart"
 }
 function Register-ProfileCleanup($sid) {
-    if ($sid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw "unexpected SID $sid" }
-    $name = "Profile-$sid"
-    $cmd = @"
-`$p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq '$sid'
-if (`$p -and -not `$p.Loaded -and (Split-Path `$p.LocalPath -Leaf) -match '^LR(Box|Helper|Probe)(\..+)?$') { Remove-CimInstance `$p }
-if (-not (Get-CimInstance Win32_UserProfile | Where-Object SID -eq '$sid')) {
-    Unregister-ScheduledTask -TaskPath '\LabelRescueCleanup\' -TaskName '$name' -Confirm:`$false
-    `$ts = New-Object -ComObject Schedule.Service; `$ts.Connect()
-    if (-not @(`$ts.GetFolder('\LabelRescueCleanup').GetTasks(1)).Count) { `$ts.GetFolder('\').DeleteFolder('LabelRescueCleanup', 0) }
+    $cmd = @'
+$L = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'; $done = $true
+if ([Microsoft.Win32.Registry]::Users.GetSubKeyNames() -contains '__SID__') { $done = $false }
+else {
+    foreach ($k in '__SID__', '__SID__.bak') {
+        if (-not (Test-Path "$L\$k")) { continue }
+        $path = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty "$L\$k").ProfileImagePath); $leaf = Split-Path $path -Leaf
+        if ($leaf -match '^LR(Box|Helper|Probe)(\..+)?$') {
+            if (Test-Path -LiteralPath $path) { cmd.exe /c rmdir /s /q "$path" }
+            if (Test-Path -LiteralPath $path) { $done = $false; continue }
+        } elseif ($leaf -notmatch '^TEMP(\..+)?$') { $done = $false; continue }
+        Remove-Item "$L\$k" -Recurse -Force
+    }
+}
+if ($done) {
+    Unregister-ScheduledTask -TaskPath '\LabelRescueCleanup\' -TaskName 'Profile-__SID__' -Confirm:$false
+    $ts = New-Object -ComObject Schedule.Service; $ts.Connect()
+    if (-not @($ts.GetFolder('\LabelRescueCleanup').GetTasks(1)).Count) { $ts.GetFolder('\').DeleteFolder('LabelRescueCleanup', 0) }
+}
+'@
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd.Replace("__SID__", $sid)))
+    $act = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $enc"
+    $pr = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+    $tr = New-ScheduledTaskTrigger -AtStartup; $tr.EndBoundary = (Get-Date).AddDays(60).ToString("s")
+    $set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -DeleteExpiredTaskAfter (New-TimeSpan -Days 1)
+    Register-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$sid" -Action $act -Trigger $tr -Principal $pr -Settings $set -Force | Out-Null
 }
 "@
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
@@ -228,8 +249,8 @@ function Set-ExactAcl($path, [string[]]$readers) {
         Write-Host "  (permissions on $(Split-Path $path -Leaf) set with icacls instead: $($_.Exception.Message))"
         [void](Native "icacls.exe" @($path, "/setowner", "*S-1-5-32-544"))
         [void](Native "icacls.exe" (@($path, "/inheritance:r", "/grant:r", "*S-1-5-32-544:F", "*S-1-5-18:F") + @($readers | ForEach-Object { "*${_}:R" })))
-        foreach ($r in (Get-Acl -LiteralPath $path).Access) {
-            $s = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+        foreach ($r in (Get-Acl -LiteralPath $path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+            $s = $r.IdentityReference.Value
             if ($want -notcontains $s) { [void](Native "icacls.exe" @($path, "/remove:g", "*$s")); [void](Native "icacls.exe" @($path, "/remove:d", "*$s")) }
         }
     }
@@ -237,8 +258,8 @@ function Set-ExactAcl($path, [string[]]$readers) {
     $bad = @()
     if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne "S-1-5-32-544") { $bad += "owner" }
     if (-not $acl.AreAccessRulesProtected) { $bad += "inherited" }
-    foreach ($r in $acl.Access) {
-        $s = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+    foreach ($r in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        $s = $r.IdentityReference.Value
         if ($r.AccessControlType -ne "Allow" -or $want -notcontains $s) { $bad += "entry $s" }
         elseif ($readers -contains $s -and ($r.FileSystemRights -band [Security.AccessControl.FileSystemRights]"Write, Delete, ChangePermissions, TakeOwnership")) { $bad += "$s can write" }
     }

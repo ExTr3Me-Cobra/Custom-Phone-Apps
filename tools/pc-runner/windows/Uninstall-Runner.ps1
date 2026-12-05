@@ -98,30 +98,60 @@ function Remove-Folder($p) {
     if (Test-Path -LiteralPath $p) { throw "some files are still in use (restart the PC and run this again)" }
     "removed"
 }
-# Removes an account's profile. Windows keeps a profile loaded after a stored-password task ran as
-# the account (its logon stays open in Windows' login service and the account's registry can't be
-# unloaded, even by an administrator: seen on Windows 11 Home and Server), so a profile still loaded
-# is removed at the next restart instead: a one-time SYSTEM task deletes it (by SID, and only an LR*
-# folder), then deletes itself. The account itself can go right away.
+# Removes an account's profile: its folder first with rmdir (which removes links inside without
+# following them), then Windows' entry. Windows keeps a profile loaded after a stored-password task
+# ran as the account (its logon stays open in Windows' login service and the account's registry
+# can't be unloaded, even by an administrator: seen on Windows 11 Home and Server); such a profile
+# (and the real folder behind a temporary profile, Windows' "<SID>.bak" entry) is removed at the next
+# restart instead by a one-time SYSTEM task (by SID, only LR* folders), which then deletes itself
+# (or expires after 60 days). The account itself can go right away.
+$ProfileList = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"
 function Remove-Profile($sid) {
+    if ($sid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw "unexpected SID $sid" }
     $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
-    if (-not $p) { return "removed" }
-    if (-not $p.Loaded) { try { Remove-CimInstance $p; return "removed" } catch { } }
-    if ((Split-Path $p.LocalPath -Leaf) -match '^TEMP(\..+)?$') { return "a temporary one (Windows removes it)" }
-    if ((Split-Path $p.LocalPath -Leaf) -notmatch '^LR(Box|Helper|Probe)(\..+)?$') { throw "unexpected profile folder $($p.LocalPath), left alone" }
+    if ($p -and -not $p.Loaded -and (Split-Path $p.LocalPath -Leaf) -match '^LR(Box|Helper|Probe)(\..+)?$') {
+        [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p.LocalPath))
+        if (-not (Test-Path -LiteralPath $p.LocalPath)) {
+            try { Remove-CimInstance $p } catch { }
+            if (Test-Path "$ProfileList\$sid") { Remove-Item "$ProfileList\$sid" -Recurse -Force }
+        }
+    }
+    $left = @(foreach ($k in $sid, "$sid.bak") { if (Test-Path "$ProfileList\$k") { $k } })
+    if (-not $left.Count) { return "removed" }
+    foreach ($k in $left) {
+        $leaf = Split-Path ([Environment]::ExpandEnvironmentVariables((Get-ItemProperty "$ProfileList\$k").ProfileImagePath)) -Leaf
+        if ($leaf -notmatch '^(LR(Box|Helper|Probe)|TEMP)(\..+)?$') { throw "unexpected profile folder $leaf, left alone" }
+    }
     Register-ProfileCleanup $sid
     "removed at the next restart"
 }
 function Register-ProfileCleanup($sid) {
-    if ($sid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw "unexpected SID $sid" }
-    $name = "Profile-$sid"
-    $cmd = @"
-`$p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq '$sid'
-if (`$p -and -not `$p.Loaded -and (Split-Path `$p.LocalPath -Leaf) -match '^LR(Box|Helper|Probe)(\..+)?$') { Remove-CimInstance `$p }
-if (-not (Get-CimInstance Win32_UserProfile | Where-Object SID -eq '$sid')) {
-    Unregister-ScheduledTask -TaskPath '\LabelRescueCleanup\' -TaskName '$name' -Confirm:`$false
-    `$ts = New-Object -ComObject Schedule.Service; `$ts.Connect()
-    if (-not @(`$ts.GetFolder('\LabelRescueCleanup').GetTasks(1)).Count) { `$ts.GetFolder('\').DeleteFolder('LabelRescueCleanup', 0) }
+    $cmd = @'
+$L = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'; $done = $true
+if ([Microsoft.Win32.Registry]::Users.GetSubKeyNames() -contains '__SID__') { $done = $false }
+else {
+    foreach ($k in '__SID__', '__SID__.bak') {
+        if (-not (Test-Path "$L\$k")) { continue }
+        $path = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty "$L\$k").ProfileImagePath); $leaf = Split-Path $path -Leaf
+        if ($leaf -match '^LR(Box|Helper|Probe)(\..+)?$') {
+            if (Test-Path -LiteralPath $path) { cmd.exe /c rmdir /s /q "$path" }
+            if (Test-Path -LiteralPath $path) { $done = $false; continue }
+        } elseif ($leaf -notmatch '^TEMP(\..+)?$') { $done = $false; continue }
+        Remove-Item "$L\$k" -Recurse -Force
+    }
+}
+if ($done) {
+    Unregister-ScheduledTask -TaskPath '\LabelRescueCleanup\' -TaskName 'Profile-__SID__' -Confirm:$false
+    $ts = New-Object -ComObject Schedule.Service; $ts.Connect()
+    if (-not @($ts.GetFolder('\LabelRescueCleanup').GetTasks(1)).Count) { $ts.GetFolder('\').DeleteFolder('LabelRescueCleanup', 0) }
+}
+'@
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd.Replace("__SID__", $sid)))
+    $act = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $enc"
+    $pr = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+    $tr = New-ScheduledTaskTrigger -AtStartup; $tr.EndBoundary = (Get-Date).AddDays(60).ToString("s")
+    $set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -DeleteExpiredTaskAfter (New-TimeSpan -Days 1)
+    Register-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$sid" -Action $act -Trigger $tr -Principal $pr -Settings $set -Force | Out-Null
 }
 "@
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
@@ -172,7 +202,29 @@ Step "remove the tasks" {
         if (@($ts.GetFolder("\").GetFolders(0) | Where-Object { "\" + $_.Name -eq $f }).Count) { $ts.GetFolder("\").DeleteFolder($f.TrimStart("\"), 0) }
     }
     foreach ($t in Folder-Tasks "\") { if ($t.Name -eq "LRProbe") { $ts.GetFolder("\").DeleteTask("LRProbe", 0); $n++ } }   # an older test version's task
+    # Any other task that runs as a runner account (a box that broke out could have made one).
+    $sids = @($Users | ForEach-Object { Sid-Of $_ } | Where-Object { $_ })
+    function Walk-Tasks($f) { foreach ($t in $f.GetTasks(1)) { $t }; foreach ($sub in $f.GetFolders(0)) { Walk-Tasks $sub } }
+    foreach ($t in @(Walk-Tasks $ts.GetFolder("\"))) {
+        $uid = ([xml]$t.Xml).Task.Principals.Principal.UserId
+        if ($uid -and ($sids -contains $uid -or $uid -match '(^|\\)LR(Box|Helper|Probe)$')) {
+            $folder = Split-Path $t.Path -Parent; if (-not $folder) { $folder = "\" }
+            $ts.GetFolder($folder).DeleteTask($t.Name, 0); $n++
+        }
+    }
     "$n removed"
+}
+# Tasks Windows' task store holds that an administrator can't see (a box that broke out could hide
+# one from everyone else): reported, since their owner can't be read.
+Step "check for hidden tasks" {
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    function Walk-All($f) { foreach ($t in $f.GetTasks(1)) { $t }; foreach ($sub in $f.GetFolders(0)) { Walk-All $sub } }
+    foreach ($t in Walk-All $ts.GetFolder("\")) { [void]$seen.Add($t.Path) }
+    $hidden = @(foreach ($k in Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree" -Recurse) {
+        if ($null -ne $k.GetValue("Id")) { $path = "\" + $k.Name.Substring($k.Name.IndexOf("TaskCache\Tree\") + 15); if (-not $seen.Contains($path)) { $path } }
+    })
+    if ($hidden.Count) { throw "tasks only Windows can see: $($hidden -join ', ') (tell Claude)" }
+    "none"
 }
 
 # 2. Registry copies the audit or the test may have left mounted.
@@ -205,19 +257,12 @@ foreach ($name in $Users) {
     if (-not $sid) { Write-Host "ok    account ${name}: not there"; continue }
     Step "$name logon rights" { foreach ($r in $Rights) { $e = [LsaRights]::Remove($sid, $r); if ($e -and $e -ne 2) { throw "$r (Windows error $e)" } }; "removed" }
     Step "$name profile" {
-        $end = (Get-Date).AddSeconds(30)
-        while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
-        try { Remove-Profile $sid }
-        catch {
-            # WSL keeps the box's disk (and so the profile) in use while it runs: stop it, then try once more.
-            Write-Host "      (stopping WSL to free the box's disk)"
-            Stop-Service WslService -Force -ErrorAction SilentlyContinue; Start-Sleep 5
-            Remove-Profile $sid
-        }
+        # WSL keeps the box's disk (and so the profile) in use while it runs: stop it first.
+        if (@(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Stop-Service WslService -Force -ErrorAction SilentlyContinue; Start-Sleep 5 }
+        Remove-Profile $sid
     }
     Step "$name account" {
-        if (@(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).Count -and -not (Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$sid" -ErrorAction SilentlyContinue) -and
-            -not (@(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and (Split-Path $_.LocalPath -Leaf) -match '^TEMP(\..+)?$' }).Count)) { throw "kept, because its profile is still there" }
+        if (((Test-Path "$ProfileList\$sid") -or (Test-Path "$ProfileList\$sid.bak")) -and -not (Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$sid" -ErrorAction SilentlyContinue)) { throw "kept, because its profile is still there" }
         Remove-LocalUser -SID $sid; "removed"
     }
 }
@@ -275,6 +320,12 @@ foreach ($name in $Users) { if (Sid-Of $name) { $left += "account $name" } }
 foreach ($f in "\LabelRescue", "\LRProbe") { if (@(Folder-Tasks $f).Count) { $left += "tasks in $f" } }
 if (@(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "LabelRescue *" -or $_.DisplayName -like "LRProbe *" }).Count) { $left += "firewall rules" }
 foreach ($p in $State, $Install, $Flags, $Probe) { if (Test-Path -LiteralPath $p) { $left += $p } }
+# Runner profile folders: each must be gone or waiting for its restart cleanup.
+$cleanups = @(Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -ErrorAction SilentlyContinue).Count
+$usersDir = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty $ProfileList).ProfilesDirectory)
+foreach ($d in @(Get-ChildItem -LiteralPath $usersDir -Directory -Force | Where-Object { $_.Name -match '^LR(Box|Helper|Probe)(\..+)?$' })) {
+    if (-not $cleanups) { $left += "folder $($d.FullName)" }
+}
 Write-Host ""
 if ($left.Count -or $script:problems) {
     Write-Host "NOT FINISHED. Still there: $(if ($left.Count) { $left -join '; ' } else { 'nothing, but see PROBLEM lines' }). Restart the PC and run the same line again." -ForegroundColor Yellow

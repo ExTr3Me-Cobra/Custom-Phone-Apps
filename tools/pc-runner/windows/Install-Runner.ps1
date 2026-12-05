@@ -195,8 +195,8 @@ function Set-ExactAcl($path, [string[]]$readers) {
         Write-Host "  (permissions on $(Split-Path $path -Leaf) set with icacls instead: $($_.Exception.Message))"
         [void](Native "icacls.exe" @($path, "/setowner", "*S-1-5-32-544"))
         [void](Native "icacls.exe" (@($path, "/inheritance:r", "/grant:r", "*S-1-5-32-544:F", "*S-1-5-18:F") + @($readers | ForEach-Object { "*${_}:R" })))
-        foreach ($r in (Get-Acl -LiteralPath $path).Access) {
-            $s = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+        foreach ($r in (Get-Acl -LiteralPath $path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+            $s = $r.IdentityReference.Value
             if ($want -notcontains $s) { [void](Native "icacls.exe" @($path, "/remove:g", "*$s")); [void](Native "icacls.exe" @($path, "/remove:d", "*$s")) }
         }
     }
@@ -204,8 +204,8 @@ function Set-ExactAcl($path, [string[]]$readers) {
     $bad = @()
     if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne "S-1-5-32-544") { $bad += "owner" }
     if (-not $acl.AreAccessRulesProtected) { $bad += "inherited" }
-    foreach ($r in $acl.Access) {
-        $s = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+    foreach ($r in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        $s = $r.IdentityReference.Value
         if ($r.AccessControlType -ne "Allow" -or $want -notcontains $s) { $bad += "entry $s" }
         elseif ($readers -contains $s -and ($r.FileSystemRights -band [Security.AccessControl.FileSystemRights]"Write, Delete, ChangePermissions, TakeOwnership")) { $bad += "$s can write" }
     }
@@ -341,17 +341,21 @@ function Remove-IfLink($p) {
 Remove-IfLink $cfgPath
 if (Test-Path $cfgPath) { takeown /f $cfgPath /a | Out-Null; icacls $cfgPath /reset | Out-Null; Remove-Item $cfgPath -Force }
 $wslconfig | Set-Content $cfgPath -Encoding ASCII
-icacls $cfgPath /setowner "*S-1-5-32-544" | Out-Null
-icacls $cfgPath /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${boxSid}:R" | Out-Null
-icacls $boxProfile /setowner "*S-1-5-32-544" | Out-Null
+Set-ExactAcl $cfgPath @($boxSid)        # admin-owned, read-only to LRBox, nothing inherited (verified)
 # Windows needs the account to be able to write its profile root (read-only, it signs the account in
 # to a temporary profile instead; seen in the Windows test), so LRBox gets Modify there, never Full
 # control: it can add files but not delete or replace files it doesn't own (.wslconfig is admin-owned
 # with read access only), change permissions or take ownership. Windows' own Full-control entry goes.
-icacls $boxProfile /remove:g "*$boxSid" | Out-Null
-icacls $boxProfile /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${boxSid}:(OI)(CI)M" | Out-Null
-$tooMuch = @((Get-Acl -LiteralPath $boxProfile).Access | Where-Object {
-    $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $boxSid -and $_.AccessControlType -eq "Allow" -and
+# Skipped when already right (a reinstall), so no grant runs through a tree LRBox has had access to.
+function Box-Aces { @((Get-Acl -LiteralPath $boxProfile).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $boxSid }) }
+$rootOk = ((Get-Acl -LiteralPath $boxProfile).GetOwner([Security.Principal.SecurityIdentifier]).Value -eq "S-1-5-32-544") -and @(Box-Aces).Count -eq 1 -and
+    (@(Box-Aces)[0].FileSystemRights -eq [Security.AccessControl.FileSystemRights]"Modify, Synchronize") -and -not @(Box-Aces)[0].IsInherited
+if (-not $rootOk) {
+    icacls $boxProfile /setowner "*S-1-5-32-544" | Out-Null
+    icacls $boxProfile /remove:g "*$boxSid" | Out-Null
+    icacls $boxProfile /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${boxSid}:(OI)(CI)M" | Out-Null
+}
+$tooMuch = @(Box-Aces | Where-Object { $_.AccessControlType -eq "Allow" -and
     ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]"DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership") })
 if ($tooMuch.Count -or ((Get-Acl -LiteralPath $boxProfile).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne "S-1-5-32-544")) {
     Fail "couldn't limit LRBox's rights on its profile root (ask Claude)"
@@ -384,7 +388,7 @@ if ($CiTest -and -not $hvThere) {
     }
     Set-NetFirewallHyperVVMSetting -Name $WslHyperVId -DefaultInboundAction Block -DefaultOutboundAction Block
 }
-catch { Fail "this Windows version has no Hyper-V firewall for WSL (install Windows updates, then run the installer again)." } }
+catch { Fail "Windows' firewall setting for WSL isn't there (install Windows updates, open WSL once, then run the installer again)." } }
 foreach ($dir in "Inbound", "Outbound") {
     $n = "LabelRescue block LRBox $dir"
     if (-not (Get-NetFirewallRule -DisplayName $n -ErrorAction SilentlyContinue)) {
@@ -404,6 +408,7 @@ Say "GitHub access keys"
 icacls "$State\secrets" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null
 foreach ($k in @(@("token_read", "READ-ONLY key (labelrescue-jobs and labelrescue-photos)"), @("token_results", "RESULTS key (labelrescue-results, read and write)"))) {
     if ($CiTest -and -not (Test-Path "$State\secrets\$($k[0])")) { "github_pat_CITEST_not_a_real_token_0000" | Set-Content "$State\secrets\$($k[0])" -NoNewline -Encoding ASCII }
+    if (-not $CiTest -and (Test-Path "$State\secrets\$($k[0])") -and (Get-Content "$State\secrets\$($k[0])" -Raw) -match 'CITEST') { Remove-Item "$State\secrets\$($k[0])" -Force }   # a test run's dummy key
     if (-not (Test-Path "$State\secrets\$($k[0])")) {
         Write-Host "Paste the $($k[1]), then press Enter:"
         $tok = Read-Host -AsSecureString

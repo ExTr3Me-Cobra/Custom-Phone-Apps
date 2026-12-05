@@ -7,9 +7,12 @@ patching, adds a host LPE driver). Constraints C1-C3 and the v4 clarifications s
 - **LRHelper** (standard, deny interactive/RDP logon): token, age identity, results SSH key (DPAPI);
   git, job parsing, photo decryption in memory. Never runs WSL. Pipe **server**.
 - **LRBox** (standard, deny interactive/RDP logon, no secrets, firewall blocks its SID): runs WSL.
-  Its profile root is **admin-owned**; LRBox has write/DELETE_CHILD only on the subfolders WSL needs
-  (`AppData\Local\...`), none on the root, so `.wslconfig` (admin-owned, in the root) can't be
-  deleted/replaced. Pipe **client**.
+  Its profile root is **admin-owned**; LRBox has **Modify** on it (Windows signs an account in to a
+  temporary profile when it can't write its root: Windows test, Dec 5), never Full control: no
+  DELETE_CHILD, permissions or ownership, so `.wslconfig` (admin-owned, protected, read-only to LRBox)
+  can't be deleted/replaced. Because LRBox can add files there, the audit fails on any `*.man`
+  (mandatory-profile hive, loaded instead of NTUSER.DAT) and on any root entry not in the starting
+  point. Pipe **client**.
 - **Tasks**: `LRBox-Run` (S4U as LRBox, Run right for LRHelper only, no args, one instance, waits for
   cleanup) does the job; `LRBox-Reset` (S4U as LRBox, fixed script) does every destructive cleanup
   **with LRBox's own token**: `wsl --shutdown`, `wsl --unregister`, delete its own VHDX/temp files.
@@ -177,3 +180,22 @@ WebClient service from `C:\ProgramData\LabelRescueRunner\before.txt` (saved by t
 copies job results to Documents\LabelRescue runner results first, and asks before removing Git (only if
 the installer added it) and WSL. After it: delete the two GitHub tokens; remove the runner's line from
 `cloud/allowed_signers`.
+
+## Windows test (Dec 5) and what it changed
+`.github/workflows/pc-runner-windows.yml` runs `ci/ci-test.ps1` on GitHub's Windows Server 2025 and 2022
+(PowerShell 5.1, no WSL): the probe twice (stored-password tasks), install fresh + reinstall in
+`-CiTest` mode, the runner accounts doing their real work through their real tasks (`ci/ci-helper.ps1`,
+`ci/ci-boxrun.ps1`: signing, pipe identity, task rights, file rights, attacks the audit must catch), the
+audit, the uninstaller twice. It must pass before the owner gets a new line to paste. Found and fixed:
+- The probe's account script overwrote its output-file variable (the "signing failed" on the owner's PC).
+- New accounts' registry differs by PC: the audit compares LRBox's environment, per-user classes
+  (except Local Settings), Command Processor, User Shell Folders (value kinds included) and profile-root
+  entries with a starting point recorded by the first audit after the installer creates the profile.
+- LRBox's root grant never removed Windows' own Full-control entry; read-only gave a TEMP profile: Modify.
+- Windows keeps a profile loaded after a stored-password task ran as the account (lsass keeps the logon;
+  `reg unload` is refused even for administrators). Accounts are removed at once; their LR* profile
+  folders (and the real folder behind a TEMP profile, `ProfileList\<SID>.bak`) by a one-time SYSTEM task
+  `\LabelRescueCleanup\Profile-<SID>` at the next restart (rmdir first: links inside aren't followed),
+  which then deletes itself (expires after 60 days).
+- Audit also fails on tasks Windows' task store holds that SYSTEM can't list (a hidden self-made task).
+  The uninstaller removes any task running as a runner account and reports hidden ones.

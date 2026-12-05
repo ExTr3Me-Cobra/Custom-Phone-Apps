@@ -23,6 +23,7 @@ function Gone {
     $left = @()
     foreach ($u in "LRHelper", "LRBox", "LRProbe") { if (Get-LocalUser $u -ErrorAction SilentlyContinue) { $left += "account $u" } }
     foreach ($p in "\LabelRescue\", "\LRProbe\") { if (Get-ScheduledTask -TaskPath $p -ErrorAction SilentlyContinue) { $left += "tasks $p" } }
+    if (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\LRBoxPlanted") { $left += "the box's planted task" }
     if (@(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "LabelRescue *" -or $_.DisplayName -like "LRProbe *" }).Count) { $left += "firewall rules" }
     foreach ($d in $Install, $State, $Flags, "C:\ProgramData\LRProbe") { if (Test-Path $d) { $left += $d } }
     # A profile Windows keeps loaded goes at the next restart: it must have its one-time cleanup task.
@@ -130,6 +131,27 @@ foreach ($round in 1, 2) {
     Check "box can't change its .wslconfig" ($b -contains "box .wslconfig locked (ok)")
     Check "box can't change its profile root permissions" ($b -contains "box can't change its profile root permissions (ok)")
     Check "box can't read the tokens" ($b -contains "box can't read tokens (ok)")
+    # The attacks it tried: the audit (run now as between jobs) must catch each one that worked.
+    Wait-Task "\LabelRescue\" "Audit" 300
+    Start-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Audit"; Wait-Task "\LabelRescue\" "Audit" 300
+    $aud = (Get-Content "$Flags\audit.txt" | Select-Object -First 1)
+    Write-Host "audit after the box's attacks: $aud"
+    Check "box could plant NTUSER.MAN (Modify on its profile root)" ($b -contains "box planted NTUSER.MAN")
+    Check "audit catches NTUSER.MAN" ($aud -match 'mandatory profile file NTUSER\.MAN')
+    $plantedTask = [bool]($b -match '^box planted task: logon type')
+    Write-Host "box's own task: $(($b -match '^box planted task') -join '')"
+    if ($plantedTask) { Check "audit catches the box's own task" ($aud -match 'LRBoxPlanted') }
+    $bp = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq (Get-LocalUser LRBox).SID.Value).LocalPath
+    Remove-Item (Join-Path $bp "NTUSER.MAN") -Force -ErrorAction SilentlyContinue
+    if ($plantedTask -and $round -eq 1) {
+        # Left for the uninstaller in round 2; removed here in round 1 to check an admin can.
+        try { Unregister-ScheduledTask -TaskPath "\" -TaskName "LRBoxPlanted" -Confirm:$false; Write-Host "admin removed the box's task" } catch { Write-Host "admin couldn't remove the box's task: $($_.Exception.Message)" }
+    }
+    Start-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Audit"; Wait-Task "\LabelRescue\" "Audit" 300
+    $aud = (Get-Content "$Flags\audit.txt" | Select-Object -First 1)
+    $rs = if ($aud -like "FAIL *") { $aud.Substring(5) -split '; ' } else { @() }
+    $unexpected = @($rs | Where-Object { $_ -ne "Hyper-V firewall" -and $_ -notlike "audit error:*wsl*" -and -not ($round -eq 2 -and $_ -match 'LRBoxPlanted') })
+    Check "audit clean again after removing them" (-not $unexpected.Count) ($unexpected -join '; ')
     Wait-Task "\LabelRescue\" "Audit" 300
     foreach ($f in "Helper.ps1", "BoxRun.ps1") { [IO.File]::WriteAllBytes((Join-Path $Install $f), [IO.File]::ReadAllBytes("$W\$f")) }
 }
