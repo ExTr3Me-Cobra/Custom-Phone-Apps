@@ -49,22 +49,59 @@
       '.lr-copy{outline:5px solid #e71921!important;outline-offset:4px;border-radius:6px;background:#fff59d!important;animation:lrp .8s infinite;position:relative;z-index:2147483000}' +
       '@keyframes lrb{0%,100%{transform:translateX(0)}50%{transform:translateX(-18px)}}' +
       '#lr-arrow{position:absolute;z-index:2147483647;pointer-events:none;display:flex;align-items:center;gap:6px;animation:lrb .7s infinite;font:900 22px sans-serif;color:#e71921;text-shadow:0 0 4px #fff,0 0 8px #fff}' +
+      '@keyframes lrbu{0%,100%{transform:translateY(0)}50%{transform:translateY(14px)}}' +
       '#lr-arrow svg{filter:drop-shadow(0 0 3px #fff)}';
     document.head.appendChild(st);
   }
-  function arrowAt(e) {
+  function arrowAt(e, label) {
     var a = document.getElementById('lr-arrow');
     if (!a) {
       a = document.createElement('div'); a.id = 'lr-arrow';
-      a.innerHTML = '<svg width="64" height="44" viewBox="0 0 64 44"><path d="M2 22 L24 2 L24 14 L62 14 L62 30 L24 30 L24 42 Z" fill="#e71921" stroke="#fff" stroke-width="2"/></svg><span>Tap Copy</span>';
+      a.innerHTML = '<svg width="64" height="44" viewBox="0 0 64 44"><path d="M2 22 L24 2 L24 14 L62 14 L62 30 L24 30 L24 42 Z" fill="#e71921" stroke="#fff" stroke-width="2"/></svg><span></span>';
       document.body.appendChild(a);
     }
-    var r = e.getBoundingClientRect();
-    a.style.left = (r.right + window.scrollX + 12) + 'px';
-    a.style.top = (r.top + window.scrollY + r.height / 2 - 22) + 'px';
+    a.querySelector('span').textContent = label;
+    var r = e.getBoundingClientRect(), room = window.innerWidth - r.right;
+    if (room >= 190) {
+      a.style.flexDirection = 'row'; a.querySelector('svg').style.transform = '';
+      a.style.animationName = 'lrb';
+      a.style.left = (r.right + window.scrollX + 12) + 'px';
+      a.style.top = (r.top + window.scrollY + r.height / 2 - 22) + 'px';
+    } else {
+      a.style.flexDirection = 'column'; a.querySelector('svg').style.transform = 'rotate(90deg)';
+      a.style.animationName = 'lrbu';
+      a.style.left = (r.left + window.scrollX + Math.min(r.width / 2, 120) - 40) + 'px';
+      a.style.top = (r.bottom + window.scrollY + 14) + 'px';
+    }
+  }
+  function mark(c, label) {
+    style(); c.classList.add('lr-copy'); c.scrollIntoView({ block: 'center' });
+    setTimeout(function () { arrowAt(c, label); }, 400);
+    window.addEventListener('resize', function () { arrowAt(c, label); });
+    window.addEventListener('scroll', function () { arrowAt(c, label); });
+  }
+  // ups.com: the UPS page names the USPS number (Ground Saver / Mail Innovations) as a link to usps.com.
+  function upsStep() {
+    var best = null;
+    document.querySelectorAll('a').forEach(function (a) {
+      if (!visible(a) || best) return;
+      var k = norm(a.innerText);
+      if (/usps\.com/i.test(a.href || '') || /^(9[2-5]\d{18,32})$/.test(k)) best = a;
+    });
+    return best;
   }
   function tick() {
     if (done) return;
+    if (/(^|\.)ups\.com$/.test(location.hostname)) {
+      var u = upsStep(), w = Date.now() - t0;
+      if (!u && w < 25000) { setTimeout(tick, 500); return; }
+      done = true;
+      if (!u) { LRTest.report('UPS: no USPS number on this page (not handed to USPS, or not found)'); return; }
+      mark(u, 'Tap the USPS number');
+      LRTest.report('UPS step 1: USPS number ' + norm(u.innerText) + ' marked after ' + (w / 1000).toFixed(1) + ' s');
+      u.addEventListener('click', function () { LRTest.report('UPS step 1 tapped: going to USPS'); }, true);
+      return;
+    }
     var found = [];
     nums.forEach(function (n) {
       var el = numberEl(n); if (!el) return;
@@ -81,12 +118,9 @@
     if (!found.length) { LRTest.report('no searched number found on the page'); return; }
     if (real.length != 1) { LRTest.report('real results: ' + real.length + ' (need exactly 1 to guide)'); if (!real.length) return; }
     var r = real[0], c = copyEl(r.card, r.el);
-    style(); r.el.classList.add('lr-num');
+    style();
     if (!c) { r.el.scrollIntoView({ block: 'center' }); LRTest.report('guide: no Copy button near ' + r.n); return; }
-    c.classList.add('lr-copy');
-    c.scrollIntoView({ block: 'center' });
-    setTimeout(function () { arrowAt(c); }, 400);
-    window.addEventListener('resize', function () { arrowAt(c); });
+    mark(c, 'Tap Copy');
     c.addEventListener('click', function () { LRTest.copyTapped(r.n); }, true);
     LRTest.chosen(r.n);
     LRTest.report('guide: Copy marked for ' + r.n + ' (<' + c.tagName.toLowerCase() + '>)');

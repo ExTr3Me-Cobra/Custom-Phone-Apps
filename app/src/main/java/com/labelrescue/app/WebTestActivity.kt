@@ -31,6 +31,7 @@ class WebTestActivity : Activity() {
     private var subErrors = 0
     private var chosen = ""
     private var copyTappedAt = 0L
+    private var leaving = false
     private val nums by lazy { intent.getStringArrayListExtra(EXTRA_NUMBERS).orEmpty() }
     private val real by lazy { intent.getStringExtra(EXTRA_REAL).orEmpty() }
     private val clipboard by lazy { getSystemService(android.content.ClipboardManager::class.java) }
@@ -39,14 +40,18 @@ class WebTestActivity : Activity() {
     private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener {
         val text = runCatching { clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() }.getOrNull().orEmpty()
         val n = text.filter { it.isLetterOrDigit() }.uppercase()
+        // Only a USPS number ends the visit (UPS's own copy icon puts the 1Z number there).
+        val usps = Regex("9[2-5]\\d{18,32}|[A-Z]{2}\\d{9}[A-Z]{2}|\\d{20,34}").matches(n)
         val verdict = when {
             n.isEmpty() -> "clipboard changed (couldn't read it)"
             real.isNotEmpty() && n == real -> "copied the REAL number $n (correct)"
-            n in nums -> "copied $n (not the real one${if (real.isNotEmpty()) ": $real" else ""})"
+            n in nums && real.isNotEmpty() -> "copied $n (not the real one: $real)"
+            usps -> "copied USPS number $n"
             else -> "copied something else: ${text.take(40)}"
         }
         note(verdict + (if (copyTappedAt > 0) " · ${System.currentTimeMillis() - copyTappedAt} ms after the tap" else ""))
-        if (n.isNotEmpty()) {
+        if (usps && !leaving) {
+            leaving = true
             android.widget.Toast.makeText(this, "Copied. Back to Label Rescue.", android.widget.Toast.LENGTH_SHORT).show()
             web.postDelayed({ finish() }, 700)
         }
@@ -96,7 +101,10 @@ class WebTestActivity : Activity() {
                 view.evaluateJavascript(CHECK_JS) { r -> note("page check: " + r.trim('"')) }
                 view.evaluateJavascript(TEXT_JS) { r -> WebTestLog.add(this@WebTestActivity, "page text start: " + r.trim('"').take(300)) }
                 val guide = runCatching { assets.open("web_guide.js").bufferedReader().readText() }.getOrDefault("")
-                val list = nums.joinToString(",") { "'" + it.filter(Char::isLetterOrDigit) + "'" }
+                // Step 2 of the UPS guide: the USPS page UPS linked to names its number in origTrackNum.
+                val pageNums = android.net.Uri.parse(u).let { p ->
+                    if (p.host.orEmpty().endsWith("usps.com")) p.getQueryParameter("origTrackNum")?.let { listOf(it) } else null } ?: nums
+                val list = pageNums.joinToString(",") { "'" + it.filter(Char::isLetterOrDigit) + "'" }
                 view.evaluateJavascript("window.LR_NUMS=[$list];\n$guide", null)
             }
 
