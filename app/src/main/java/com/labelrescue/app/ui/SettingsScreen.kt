@@ -67,7 +67,7 @@ fun SettingsScreen(
         fun pick(ups: Boolean) = webScope.launch {
             val n = randomConfirmed(ups)
             if (n != null) webNum = n
-            else android.widget.Toast.makeText(webCtx, if (ups) "No UPS-handled (926129...) numbers in your history yet." else "No USPS numbers in your history yet.", android.widget.Toast.LENGTH_SHORT).show()
+            else android.widget.Toast.makeText(webCtx, "No confirmed USPS numbers in your history yet.", android.widget.Toast.LENGTH_SHORT).show()
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.OutlinedButton(onClick = { pick(false) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Random USPS") }

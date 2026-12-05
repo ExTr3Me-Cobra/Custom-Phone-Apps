@@ -199,10 +199,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteConfirmed(id: Long) { viewModelScope.launch { db.confirmed().delete(id) } }
-    /** A random confirmed number for the browser test: UPS-handled (UPS Mail Innovations / Ground Saver, 926129...) or USPS. */
-    suspend fun randomConfirmed(ups: Boolean): String? = db.confirmed().allOnce().map { it.tracking }
-        .filter { (com.labelrescue.core.usps.LayoutFamily.of(it) == com.labelrescue.core.usps.LayoutFamily.UPS_MAIL_INNOVATIONS) == ups }
-        .randomOrNull()
+    /**
+     * A random number for the browser test. USPS: one of your confirmed numbers. UPS: one of the UPS
+     * 1Z numbers read on earlier exports' labels (all pass UPS's check digit); the phone doesn't keep
+     * UPS numbers itself.
+     */
+    suspend fun randomConfirmed(ups: Boolean): String? =
+        if (ups) UPS_TEST_NUMBERS.random() else db.confirmed().allOnce().map { it.tracking }.randomOrNull()
     suspend fun lastConfirmed(): String? = db.confirmed().allOnce().firstOrNull()?.tracking
     fun clearHistory() { viewModelScope.launch { db.confirmed().clear() } }
 
@@ -643,3 +646,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 }
+
+/** UPS 1Z numbers from the owner's earlier exports, for the developer-mode browser test only. */
+private val UPS_TEST_NUMBERS = listOf(
+        "1Z16D1R0YN93545119",
+        "1Z1969JFYW04614428",
+        "1Z1BR496YW10171700",
+        "1Z1W14X8YN98792941",
+        "1Z207R7YYW05784076",
+        "1Z22X54JYW83747209",
+        "1Z22X54YYW83747209",
+        "1Z299312YP57583007",
+        "1Z2K1W60YW51415838",
+        "1Z2K1W60YW66542860",
+        "1Z2K1W60YW86370615",
+        "1Z2K1W60YW95714656",
+        "1Z2K2880YN24673330",
+        "1Z3004Y3YW00693659",
+        "1Z3Y568WYW00631694",
+        "1Z596A4FYW01906035",
+        "1Z877Y28YN10828353",
+        "1Z8WY430YW26004514",
+        "1ZH5A091YW41469254",
+        "1ZK120V4YW07021715",
+        "1ZK6B764YW65978013",
+        "1ZY64289YN20279818",
+        "1ZY8F962YW00368659",
+        "1ZY8R144YW00767774",
+        "1ZYBF962YW00368659"
+)
