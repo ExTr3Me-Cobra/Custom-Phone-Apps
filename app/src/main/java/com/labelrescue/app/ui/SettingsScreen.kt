@@ -65,6 +65,20 @@ fun SettingsScreen(
             Button(onClick = { com.labelrescue.app.WebTestActivity.open(webCtx, uspsComUrl(listOf(webNum)), webNum) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("USPS in-app") }
             Button(onClick = { com.labelrescue.app.WebTestActivity.open(webCtx, "https://www.ups.com/track?loc=en_US&tracknum=" + webNum, webNum) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("UPS in-app") }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedButton(onClick = {
+                val t = com.labelrescue.app.WebTestLog.text(webCtx)
+                webCtx.getSystemService(android.content.ClipboardManager::class.java)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("Label Rescue browser test log", "Label Rescue browser test log\n" + t.ifBlank { "(empty)" }))
+                android.widget.Toast.makeText(webCtx, "Browser test log copied (${t.lines().size} lines). Paste it to Claude.", android.widget.Toast.LENGTH_SHORT).show()
+            }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Copy browser log") }
+            androidx.compose.material3.OutlinedButton(onClick = {
+                com.labelrescue.app.WebTestLog.clear(webCtx)
+                android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                android.webkit.WebStorage.getInstance().deleteAllData()
+                android.widget.Toast.makeText(webCtx, "Browser log, cookies and site data cleared.", android.widget.Toast.LENGTH_SHORT).show()
+            }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Clear log + site data") }
+        }
         Text("Privacy", style = MaterialTheme.typography.titleLarge)
         Text(
             "Everything runs on this phone with bundled models. Scans never use the network; this test build may go online only for the in-app browser test above (usps.com / ups.com). No accounts, no analytics: nothing you scan leaves the phone unless you share it.",

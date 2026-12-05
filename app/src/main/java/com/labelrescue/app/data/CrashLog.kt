@@ -127,6 +127,9 @@ object CrashLog {
         }
         sb.append("=== Recent app events ===\n").append(crumbsText().lines().takeLast(25).joinToString("\n")).append("\n").append(memory()).append("\n\n")
         sb.append("=== Warnings and errors in Android's log since the app started ===\n").append(logcat()).append("\n\n")
+        com.labelrescue.app.WebTestLog.text(ctx).takeIf { it.isNotBlank() }?.let {
+            sb.append("=== In-app browser test (last 60 lines) ===\n").append(it.lines().takeLast(61).joinToString("\n")).append('\n')
+        }
         lastScanLog?.let { sb.append("=== Last finished scan (summary) ===\n").append(importantLines(it).takeLast(40).joinToString("\n")).append('\n') }
         return if (sb.length > limit) sb.substring(0, limit) + "\n[cut at $limit characters]" else sb.toString()
     }
