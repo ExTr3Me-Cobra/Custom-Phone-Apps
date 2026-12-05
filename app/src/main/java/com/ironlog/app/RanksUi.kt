@@ -696,6 +696,8 @@ private fun BadgeEarnedView(c: Ranks.Celebration, b: Badges.Badge) {
 object Haptics {
     /** Developer setting: how long each strength step lasts in a fading vibration (1–200 ms). */
     var stepMs by androidx.compose.runtime.mutableIntStateOf(400)
+    /** Extra time the phone adds to each vibration step. */
+    private const val STEP_EXTRA = 30L
     fun load(c: android.content.Context) { stepMs = c.getSharedPreferences("haptics", 0).getInt("step", 400) }
     fun saveStep(c: android.content.Context, ms: Int) { stepMs = ms; c.getSharedPreferences("haptics", 0).edit().putInt("step", ms).apply() }
 
@@ -740,8 +742,10 @@ object Haptics {
         // (1–255): extra steps would only repeat the same strength, and each one makes the phone run on a little longer.
         val a0 = (from * 255).toInt().coerceIn(1, 255); val a1 = (to * 255).toInt().coerceIn(1, 255)
         val levels = kotlin.math.abs(a1 - a0) + 1
-        val n = minOf((ms / stepMs.coerceAtLeast(1)).toInt(), levels).coerceAtLeast(2)
-        val each = ms / n
+        // The phone adds about 30 ms of its own to every step (measured on an S26 Ultra), so only as many steps as fit with
+        // that extra time are used, and each asks for that much less: the whole fade then lasts as long as the animation.
+        val n = minOf((ms / (stepMs.coerceAtLeast(1) + STEP_EXTRA)).toInt(), levels).coerceAtLeast(2)
+        val each = (ms / n - STEP_EXTRA).coerceAtLeast(1)
         return android.os.VibrationEffect.createWaveform(LongArray(n) { each },
             IntArray(n) { i -> (a0 + (a1 - a0) * i / (n - 1)).coerceIn(1, 255) }, -1)
     }
