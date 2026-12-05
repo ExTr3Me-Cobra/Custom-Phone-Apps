@@ -153,12 +153,6 @@ if ($done) {
     $set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -DeleteExpiredTaskAfter (New-TimeSpan -Days 1)
     Register-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$sid" -Action $act -Trigger $tr -Principal $pr -Settings $set -Force | Out-Null
 }
-"@
-    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
-    $act = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $enc"
-    $pr = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
-    Register-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName $name -Action $act -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $pr -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10)) -Force | Out-Null
-}
 function Sid-Of($name) { $u = Get-LocalUser $name -ErrorAction SilentlyContinue; if ($u) { $u.SID.Value } }
 
 Write-Host "Removing the Label Rescue PC runner and its test from this PC" -ForegroundColor Cyan
