@@ -13,7 +13,7 @@ $script:failed = @()
 function Check($name, $ok, $detail = "") {
     if ($ok) { Write-Host "PASS  $name" -ForegroundColor Green } else { Write-Host "FAIL  $name $detail" -ForegroundColor Red; $script:failed += $name }
 }
-function PS([string[]]$a) { & powershell.exe -NoProfile -ExecutionPolicy Bypass @a | Out-Host; $LASTEXITCODE }   # output shown, only the exit code returned
+function Invoke-PS([string[]]$a) { & powershell.exe -NoProfile -ExecutionPolicy Bypass @a | Out-Host; $LASTEXITCODE }   # output shown, only the exit code returned
 function Section($m) { Write-Host ""; Write-Host "===== $m" -ForegroundColor Cyan }
 function Wait-Task($path, $name, $sec) {
     $end = (Get-Date).AddSeconds($sec); Start-Sleep 3
@@ -38,7 +38,7 @@ Set-NetFirewallProfile -All -Enabled True        # the runner needs it on (it re
 
 Section "Probe (as the owner runs it, minus WSL; stored-password task)"
 $rep = Join-Path $env:RUNNER_TEMP "probe.txt"
-[void](PS @("-File", "$W\Probe-Wsl.ps1", "-Commit", $Sha, "-NoWsl", "-TaskWay", "password", "-ReportFile", $rep))
+[void](Invoke-PS @("-File", "$W\Probe-Wsl.ps1", "-Commit", $Sha, "-NoWsl", "-TaskWay", "password", "-ReportFile", $rep))
 $r = @(Get-Content $rep)
 Check "probe: background task with stored password" ($r -match '^background task, password \(PowerShell\): ok')
 Check "probe: git signing as the account" ((Get-Content $rep -Raw) -match 'box: git-sign ok')
@@ -49,7 +49,7 @@ Check "probe: cleaned up" ($r -match '^Cleanup done')
 Check "probe: nothing left" (-not @(Gone).Count) (@(Gone) -join '; ')
 
 Section "Probe again (a second run on the same PC)"
-[void](PS @("-File", "$W\Probe-Wsl.ps1", "-Commit", $Sha, "-NoWsl", "-TaskWay", "password", "-ReportFile", $rep))
+[void](Invoke-PS @("-File", "$W\Probe-Wsl.ps1", "-Commit", $Sha, "-NoWsl", "-TaskWay", "password", "-ReportFile", $rep))
 $r = @(Get-Content $rep)
 Check "probe 2: RESULT PASS" ($r -match '^RESULT: PASS')
 Check "probe 2: cleaned up" ($r -match '^Cleanup done')
@@ -64,7 +64,7 @@ function Put-Files {
 foreach ($round in 1, 2) {
     Section "Install, round $round ($(if ($round -eq 1) { 'fresh' } else { 'reinstall over the first' }))"
     Put-Files
-    $e = PS @("-File", "$Install\Install-Runner.ps1", "-Commit", $Sha, "-CiTest")
+    $e = Invoke-PS @("-File", "$Install\Install-Runner.ps1", "-Commit", $Sha, "-CiTest")
     Check "install $round finished" ($e -eq 0) "exit $e"
     if ($e) { break }
     foreach ($t in "Helper", "BoxRun", "BoxReset", "Audit", "WslUpdate") { Check "task $t registered" (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue) }
@@ -108,13 +108,13 @@ foreach ($round in 1, 2) {
 Section "Uninstall"
 New-Item -ItemType Directory -Force "$State\results\ci-job" | Out-Null; "JOB ci-job" | Set-Content "$State\results\ci-job\result.txt"   # a result to keep
 $wcBefore = (Get-Service WebClient -ErrorAction SilentlyContinue).StartType
-$e = PS @("-File", "$W\Uninstall-Runner.ps1", "-KeepPrograms")
+$e = Invoke-PS @("-File", "$W\Uninstall-Runner.ps1", "-KeepPrograms")
 $left = @(Gone)
 Check "uninstall removed everything" (-not $left.Count) ($left -join '; ')
 Check "results copied to Documents" (Test-Path (Join-Path ([Environment]::GetFolderPath("MyDocuments")) "LabelRescue runner results\ci-job\result.txt"))
 Write-Host "WebClient start type: during install $wcBefore, after uninstall $((Get-Service WebClient -ErrorAction SilentlyContinue).StartType)"
 Section "Uninstall again (nothing there)"
-$e = PS @("-File", "$W\Uninstall-Runner.ps1", "-KeepPrograms")
+$e = Invoke-PS @("-File", "$W\Uninstall-Runner.ps1", "-KeepPrograms")
 Check "second uninstall leaves nothing" (-not @(Gone).Count)
 
 Section "Summary"
