@@ -211,11 +211,23 @@ Nothing the owner sends is only for the question at hand: every file is archived
   (2) two intact Target labels (084708, 084940) took ~100 s: slightly faint bars no reader decodes,
   the quick read missed on the phone's two sharpest frames, so all 14 frames got the text pass
   (desktop quick read: 9 s). Candidate: a second quick-read try on more frames (frame-value test).
+- **Owner's decision (Dec 5): real work waits for the PC runner**, and as much as possible (training,
+  benchmarks, region detector, timing/frame-value tests) runs on the owner's PC for speed. Review
+  findings (Dec 5): many draft bugs + the drafted runner only ran ToolBench/core tests with text
+  results; being extended with job kinds, model files back, Python/TensorFlow in the box, and a
+  2-minute WSL-under-S4U probe for the owner before the full install.
 - **PC-runner job after the retrain (owner agreed Dec 5):** a trained damaged-barcode symbol reader.
   Training data from the existing private photos with proven numbers (~170 labels, every symbol labeled
   by the known number; mostly intact, plus generated damage checked by the blind eye test); the real
   damaged barcodes (barcode_examples, damaged photos) are the exam, never trained on. It feeds the
   same checksum search (Code128Partial); kept only if it beats the current decoder on that exam.
+- **Label printing (Dec 5, owner's request):** Print button on the barcode screen (both modes) ->
+  PrintDialog: paired Bluetooth printers (classic SPP, TSPL default, ESC/POS option, 203/300 dpi,
+  invert, gap, shift) or Android printing; prints "USPS TRACKING #" + IMpb (no DataMatrix) + number,
+  whole-dot bars, rotated along long labels, drops the 420+ZIP part only if it can't fit
+  (core `print/LabelPlan.kt`, `PrinterLanguage.kt`; app `print/LabelPrinting.kt`). Untested on the
+  owner's Jadens: waiting for its model, which language works, and the measured label size (the
+  owner's label "7690-13-000-0392 2DPRNT-21-C-007195" is a USPS stock number, size unknown).
 - Learned barcode positions (done Dec 2): every intact label kept (exact repeats dropped, 40 per
   design), the design's own spot used once it has 3 labels (design guessed from the number line's
   start), else all designs weighted equally. Only the first place searched; the full search follows.

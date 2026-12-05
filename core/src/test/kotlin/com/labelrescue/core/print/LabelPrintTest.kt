@@ -1,0 +1,66 @@
+package com.labelrescue.core.print
+
+import com.labelrescue.core.usps.BarcodeImages
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LabelPrintTest {
+    private val tracking = "9205590164917312751089"
+    private val withZip = BarcodeImages.impb(tracking, "12345").width
+    private val plain = BarcodeImages.impb(tracking).width
+
+    @Test
+    fun everyPresetFitsTheBarcodeWithWholeDotBars() {
+        for (size in LabelSize.PRESETS) for (dpi in listOf(203, 300)) {
+            val p = LabelPlanner.plan(size, dpi, withZip, plain)
+            assertNotNull("${size.name} @ $dpi", p); p!!
+            assertTrue(p.module >= 1)
+            assertEquals(p.barW, (if (p.withZip) withZip else plain) * p.module)
+            assertTrue("${size.name}: bars inside the margins", p.barX >= p.margin && p.barX + p.barW <= p.readW - p.margin)
+            assertTrue("${size.name}: text and bars inside", p.titleY >= p.margin && p.numberY + p.numberH <= p.readH - p.margin)
+            assertTrue(p.barY == p.titleY + p.titleH + (p.barY - p.titleY - p.titleH) && p.numberY > p.barY + p.barH - 1)
+            assertEquals(p.rotated, size.alongMm > size.acrossMm)
+        }
+    }
+
+    @Test
+    fun smallDymoAddressLabelDropsTheZipOnlyWhenItMust() {
+        val small = LabelSize.PRESETS.first { it.name.startsWith("DYMO 30252") }
+        val p = LabelPlanner.plan(small, 203, withZip, plain)!!
+        assertTrue(p.rotated)
+        assertEquals(2, p.module) // 0.25 mm bars: the 3.5 in length holds the barcode at 2 dots per bar
+        val tiny = LabelPlanner.plan(LabelSize("tiny", 12.0, 20.0), 203, withZip, plain)
+        assertNull(tiny)
+        val big = LabelPlanner.plan(LabelSize.PRESETS.first { it.name.startsWith("4 x 6") }, 203, withZip, plain)!!
+        assertTrue(big.withZip); assertEquals(4, big.module) // capped at USPS's widest bar
+    }
+
+    @Test
+    fun packsBitsHighFirstEitherPolarity() {
+        val img = MonoImage(10, 1, BooleanArray(10) { it == 0 || it == 9 })
+        assertArrayEquals(byteArrayOf(0x80.toByte(), 0x40), img.packed(oneIsBlack = true).second)
+        assertArrayEquals(byteArrayOf(0x7F, 0xBF.toByte()), img.packed(oneIsBlack = false).second)
+        assertArrayEquals(byteArrayOf(0x40, 0x20), img.packed(oneIsBlack = true, leftPad = 1).second)
+    }
+
+    @Test
+    fun tsplAndEscPosStreams() {
+        val img = MonoImage(16, 2, BooleanArray(32) { it % 2 == 0 })
+        val size = LabelSize("t", 28.6, 88.9)
+        val t = String(PrinterCommands.tspl(img, size, PrintOptions()), Charsets.ISO_8859_1)
+        assertTrue(t.startsWith("SIZE 28.6 mm,88.9 mm\r\nGAP 3 mm,0 mm\r\n"))
+        assertTrue(t.contains("BITMAP 0,0,2,2,0,"))
+        assertTrue(t.endsWith("\r\nPRINT 1,1\r\n"))
+        // TSPL: 0 = black, so a black-first row is 0x55 per byte.
+        val at = t.indexOf("BITMAP 0,0,2,2,0,") + "BITMAP 0,0,2,2,0,".length
+        assertEquals(0x55, t[at].code)
+        val e = PrinterCommands.escPos(img, PrintOptions(language = PrinterLanguage.ESC_POS))
+        assertEquals(listOf(0x1B, 0x40, 0x1D, 0x76, 0x30, 0, 2, 0, 2, 0, 0xAA), e.take(11).map { it.toInt() and 0xFF })
+        assertFalse(e.size < 2 + 8 + 4 + 2)
+    }
+}

@@ -21,7 +21,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,7 +43,7 @@ import com.labelrescue.core.usps.TrackingFormat
  * The confirmed number as scannable USPS barcodes on a white screen: the square GS1 DataMatrix
  * (IMmb) at the top and the bottom, the IMpb barcode with the printed number in the middle, the
  * three equally spaced. Full brightness while shown, so a scanner reads it off the phone. Back
- * returns to the results, Done to the start screen.
+ * returns to the results, Print prints the barcode label (no DataMatrix), Done to the start screen.
  */
 @Composable
 fun BarcodeScreen(tracking: String, zip: String?, onBack: () -> Unit, onDone: () -> Unit) {
@@ -56,6 +58,8 @@ fun BarcodeScreen(tracking: String, zip: String?, onBack: () -> Unit, onDone: ()
             w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
+    var printing by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    if (printing) PrintDialog(tracking, zip, onClose = { printing = false })
     val impb = remember(tracking, zip) { bitmap(BarcodeImages.impb(tracking, zip)) }
     val immb = remember(tracking, zip) { bitmap(BarcodeImages.immb(tracking, zip)) }
     Column(Modifier.fillMaxSize().background(Color.White).padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -69,9 +73,10 @@ fun BarcodeScreen(tracking: String, zip: String?, onBack: () -> Unit, onDone: ()
             Matrix(immb)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            OutlinedButton(onClick = onBack, modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 130.dp)) { Text("Back", color = Color(0xFF004B87), fontSize = 18.sp) }
+            OutlinedButton(onClick = onBack, modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 100.dp)) { Text("Back", color = Color(0xFF004B87), fontSize = 18.sp) }
+            OutlinedButton(onClick = { printing = true }, modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 100.dp)) { Text("Print", color = Color(0xFF004B87), fontSize = 18.sp) }
             Button(
-                onClick = onDone, modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 130.dp),
+                onClick = onDone, modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 100.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF004B87), contentColor = Color.White),
             ) { Text("Done", fontSize = 18.sp) }
         }

@@ -56,6 +56,35 @@ class Settings(ctx: Context) {
         get() = prefs.getBoolean("dev_mode", false)
         set(v) = prefs.edit().putBoolean("dev_mode", v).apply()
 
+    // Label printing (the barcode screen's Print button). Printer choice and label stock only; no scan data.
+    var printerAddress: String?
+        get() = prefs.getString("print_printer", null)
+        set(v) = prefs.edit().putString("print_printer", v).apply()
+    var printLabel: String?
+        get() = prefs.getString("print_label", null)
+        set(v) = prefs.edit().putString("print_label", v).apply()
+    var printCustomAcrossMm: Float
+        get() = prefs.getFloat("print_custom_across", 28.6f)
+        set(v) = prefs.edit().putFloat("print_custom_across", v).apply()
+    var printCustomAlongMm: Float
+        get() = prefs.getFloat("print_custom_along", 88.9f)
+        set(v) = prefs.edit().putFloat("print_custom_along", v).apply()
+    var printLanguage: String
+        get() = prefs.getString("print_language", "TSPL") ?: "TSPL"
+        set(v) = prefs.edit().putString("print_language", v).apply()
+    var printDpi: Int
+        get() = prefs.getInt("print_dpi", 203)
+        set(v) = prefs.edit().putInt("print_dpi", v).apply()
+    var printGapMm: Float
+        get() = prefs.getFloat("print_gap", 3f)
+        set(v) = prefs.edit().putFloat("print_gap", v).apply()
+    var printShiftMm: Float
+        get() = prefs.getFloat("print_shift", 0f)
+        set(v) = prefs.edit().putFloat("print_shift", v).apply()
+    var printInvert: Boolean
+        get() = prefs.getBoolean("print_invert", false)
+        set(v) = prefs.edit().putBoolean("print_invert", v).apply()
+
     private companion object {
         const val FILE = "secure_settings"
     }
