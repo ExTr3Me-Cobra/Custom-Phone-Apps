@@ -91,3 +91,75 @@ object PrinterCommands {
         return out.toByteArray()
     }
 }
+
+/**
+ * Everything the Print button uses, as one line of text the owner can export ("Copy settings")
+ * and Claude can build in as the default, so a fresh install prints with one tap.
+ * [printerName]: matched against the phone's paired devices (the address differs per phone).
+ */
+data class PrintProfile(
+    val printerName: String? = null,
+    val printerAddress: String? = null,
+    /** "system" = Android printing. */
+    val system: Boolean = false,
+    val label: LabelSize = LabelSize.PRESETS.first(),
+    val options: PrintOptions = PrintOptions(),
+    val tweaks: LayoutTweaks = LayoutTweaks(),
+) {
+    fun encode(): String {
+        val o = options; val t = tweaks
+        val kv = linkedMapOf(
+            "v" to "1",
+            "printer" to (printerName ?: ""), "address" to (printerAddress ?: ""), "system" to if (system) "1" else "0",
+            "label" to label.name, "across_mm" to fmt(label.acrossMm), "along_mm" to fmt(label.alongMm),
+            "language" to o.language.name, "dpi" to o.dpi.toString(), "gap_mm" to fmt(o.gapMm),
+            "shift_mm" to fmt(o.shiftMm), "along_shift_mm" to fmt(o.alongMm), "invert" to if (o.invert) "1" else "0",
+            "bar_dots" to t.barDots.toString(), "bar_height_pct" to t.barHeightPct.toString(),
+            "title_pct" to t.titlePct.toString(), "number_pct" to t.numberPct.toString(),
+            "digit_spacing_pct" to t.digitSpacingPct.toString(), "text_gap_mm" to fmt(t.textGapMm),
+            "margin_mm" to fmt(t.marginMm), "offset_x_mm" to fmt(t.offsetXMm), "offset_y_mm" to fmt(t.offsetYMm),
+        )
+        return "LRPRINT " + kv.entries.joinToString(";") { (k, v) -> "$k=" + v.replace(";", ",").replace("=", "-") }
+    }
+
+    companion object {
+        private fun fmt(v: Double) = if (v == Math.floor(v)) v.toInt().toString() else "%.2f".format(java.util.Locale.US, v).trimEnd('0')
+
+        /** Reads [encode]'s text; unknown or bad values fall back to defaults. Null if it isn't a profile. */
+        fun decode(text: String): PrintProfile? {
+            val body = text.trim().substringAfter("LRPRINT ", "").ifEmpty { return null }
+            val m = body.split(';').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }.toMap()
+            fun d(k: String, def: Double, r: ClosedFloatingPointRange<Double>) = m[k]?.toDoubleOrNull()?.takeIf { it in r } ?: def
+            fun i(k: String, def: Int, r: IntRange) = m[k]?.toIntOrNull()?.takeIf { it in r } ?: def
+            val dl = PrintOptions(); val dt = LayoutTweaks()
+            val across = d("across_mm", LabelSize.PRESETS.first().acrossMm, 8.0..120.0)
+            val along = d("along_mm", LabelSize.PRESETS.first().alongMm, 8.0..310.0)
+            return PrintProfile(
+                printerName = m["printer"]?.takeIf { it.isNotEmpty() },
+                printerAddress = m["address"]?.takeIf { Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}").matches(it) },
+                system = m["system"] == "1",
+                label = LabelSize(m["label"]?.takeIf { it.isNotEmpty() } ?: "Custom", across, along),
+                options = PrintOptions(
+                    language = runCatching { PrinterLanguage.valueOf(m["language"] ?: "") }.getOrDefault(dl.language),
+                    dpi = i("dpi", dl.dpi, 100..600), gapMm = d("gap_mm", dl.gapMm, 0.0..10.0),
+                    shiftMm = d("shift_mm", dl.shiftMm, 0.0..60.0), alongMm = d("along_shift_mm", dl.alongMm, -30.0..30.0),
+                    invert = m["invert"] == "1",
+                ),
+                tweaks = LayoutTweaks(
+                    barDots = i("bar_dots", dt.barDots, 0..12), barHeightPct = i("bar_height_pct", dt.barHeightPct, 20..300),
+                    titlePct = i("title_pct", dt.titlePct, 0..300), numberPct = i("number_pct", dt.numberPct, 20..300),
+                    digitSpacingPct = i("digit_spacing_pct", dt.digitSpacingPct, 0..60), textGapMm = d("text_gap_mm", dt.textGapMm, 0.0..10.0),
+                    marginMm = d("margin_mm", dt.marginMm, 0.0..10.0), offsetXMm = d("offset_x_mm", dt.offsetXMm, -30.0..30.0),
+                    offsetYMm = d("offset_y_mm", dt.offsetYMm, -30.0..30.0),
+                ),
+            )
+        }
+
+        /**
+         * Built-in default: used until the phone has its own saved settings. Set from the owner's
+         * exported settings (the owner's JD-268BT and USPS 2DPRNT labels).
+         */
+        const val BUILT_IN = "LRPRINT v=1;printer=JD-268BT;language=TSPL;dpi=203;label=USPS 2DPRNT, 1-1/4 x 4-3/8 in;across_mm=31.75;along_mm=111.1"
+        val DEFAULT: PrintProfile get() = decode(BUILT_IN) ?: PrintProfile()
+    }
+}

@@ -41,6 +41,33 @@ data class LabelPlan(
     val titleY: Int, val titleH: Int,
     val numberY: Int, val numberH: Int,
     val margin: Int,
+    /** Horizontal move of the text (same as the bars'). */
+    val dx: Int = 0,
+    val digitSpacingPct: Int = 0,
+)
+
+/**
+ * Fine adjustments on top of the automatic layout (owner's request: barcode and digit sizes,
+ * spacing, position). Defaults change nothing.
+ */
+data class LayoutTweaks(
+    /** Dots per narrowest bar; 0 = automatic (as wide as fits). Never wider than fits. */
+    val barDots: Int = 0,
+    /** Bar height, percent of the automatic height. */
+    val barHeightPct: Int = 100,
+    /** "USPS TRACKING #" size, percent; 0 hides it. */
+    val titlePct: Int = 100,
+    /** Number size, percent. */
+    val numberPct: Int = 100,
+    /** Extra space between the number's characters, percent of the text size (0-60). */
+    val digitSpacingPct: Int = 0,
+    /** Space between the text and the bars, mm. */
+    val textGapMm: Double = 0.6,
+    /** Edge margin, mm. */
+    val marginMm: Double = 1.2,
+    /** Moves everything on the label as read (right / down), mm. */
+    val offsetXMm: Double = 0.0,
+    val offsetYMm: Double = 0.0,
 )
 
 object LabelPlanner {
@@ -56,7 +83,7 @@ object LabelPlanner {
      * when that can't fit, [modulesPlain] (the same number without "420"+ZIP; null if there's no
      * ZIP version). Null when even that won't fit at the minimum bar width.
      */
-    fun plan(size: LabelSize, dpi: Int, modulesZip: Int, modulesPlain: Int?): LabelPlan? {
+    fun plan(size: LabelSize, dpi: Int, modulesZip: Int, modulesPlain: Int?, t: LayoutTweaks = LayoutTweaks()): LabelPlan? {
         require(dpi in 100..600 && modulesZip > 0)
         val across = dots(size.acrossMm, dpi)
         val along = dots(size.alongMm, dpi)
@@ -64,15 +91,16 @@ object LabelPlanner {
         val rotated = along > across
         val readW = if (rotated) along else across
         val readH = if (rotated) across else along
-        val margin = maxOf(2, dots(1.2, dpi))
+        val margin = maxOf(2, dots(t.marginMm.coerceIn(0.0, 10.0), dpi))
         val usableW = readW - 2 * margin
         val minModule = maxOf(1, ceil(MIN_MODULE_MM / 25.4 * dpi - 1e-9).toInt())
         val maxModule = maxOf(minModule, floor(MAX_MODULE_MM / 25.4 * dpi).toInt())
-        fun moduleFor(n: Int) = minOf(maxModule, usableW / n)
+        fun moduleFor(n: Int) = if (t.barDots > 0) minOf(t.barDots, usableW / n) else minOf(maxModule, usableW / n)
         var withZip = true
         var modules = modulesZip
-        if (moduleFor(modulesZip) < minModule) {
-            if (modulesPlain == null || moduleFor(modulesPlain) < minModule) return null
+        val floorModule = if (t.barDots > 0) 1 else minModule
+        if (moduleFor(modulesZip) < floorModule) {
+            if (modulesPlain == null || moduleFor(modulesPlain) < floorModule) return null
             withZip = false; modules = modulesPlain
         }
         val module = moduleFor(modules)
@@ -80,19 +108,25 @@ object LabelPlanner {
         val usableH = readH - 2 * margin
         // Text: title ~13%, number ~17% of the height (at most 3.5 / 4.5 mm), the bars the rest
         // (at most 25 mm: USPS's IMpb is 19-25 mm tall).
-        val gap = maxOf(1, dots(0.6, dpi))
-        val titleH = minOf((usableH * 0.13).roundToInt(), dots(3.5, dpi))
-        val numberH = minOf((usableH * 0.17).roundToInt(), dots(4.5, dpi))
-        val barH = minOf(usableH - titleH - numberH - 2 * gap, dots(25.0, dpi))
-        if (barH < dots(5.0, dpi)) return null
-        val used = titleH + gap + barH + gap + numberH
-        val top = margin + (usableH - used) / 2
+        val gap = maxOf(1, dots(t.textGapMm.coerceIn(0.0, 10.0), dpi))
+        val autoTitle = minOf((usableH * 0.13).roundToInt(), dots(3.5, dpi))
+        val autoNumber = minOf((usableH * 0.17).roundToInt(), dots(4.5, dpi))
+        val titleH = (autoTitle * t.titlePct.coerceIn(0, 300) / 100.0).roundToInt()
+        val numberH = (autoNumber * t.numberPct.coerceIn(20, 300) / 100.0).roundToInt()
+        val titleGap = if (titleH > 0) gap else 0
+        val room = usableH - titleH - numberH - titleGap - gap
+        val autoBar = minOf(usableH - autoTitle - autoNumber - 2 * gap, dots(25.0, dpi))
+        val barH = minOf(room, (autoBar * t.barHeightPct.coerceIn(20, 300) / 100.0).roundToInt())
+        if (barH < dots(3.0, dpi)) return null
+        val used = titleH + titleGap + barH + gap + numberH
+        val dx = dots(t.offsetXMm, dpi); val dy = dots(t.offsetYMm, dpi)
+        val top = margin + (usableH - used) / 2 + dy
         return LabelPlan(
             dotsAcross = across, dotsAlong = along, rotated = rotated, readW = readW, readH = readH,
             module = module, withZip = withZip,
-            barX = (readW - barW) / 2, barY = top + titleH + gap, barW = barW, barH = barH,
-            titleY = top, titleH = titleH, numberY = top + titleH + gap + barH + gap, numberH = numberH,
-            margin = margin,
+            barX = (readW - barW) / 2 + dx, barY = top + titleH + titleGap, barW = barW, barH = barH,
+            titleY = top, titleH = titleH, numberY = top + titleH + titleGap + barH + gap, numberH = numberH,
+            margin = margin, dx = dx, digitSpacingPct = t.digitSpacingPct.coerceIn(0, 60),
         )
     }
 }

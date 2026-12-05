@@ -27,6 +27,7 @@ import com.google.zxing.common.BitMatrix
 import com.labelrescue.core.print.LabelPlan
 import com.labelrescue.core.print.LabelPlanner
 import com.labelrescue.core.print.LabelSize
+import com.labelrescue.core.print.LayoutTweaks
 import com.labelrescue.core.print.MonoImage
 import com.labelrescue.core.print.PrintOptions
 import com.labelrescue.core.print.PrinterCommands
@@ -43,10 +44,10 @@ class LabelImage(val plan: LabelPlan, val mono: MonoImage, val reading: Bitmap)
  * whole dots per bar, quiet zones kept) and the grouped number. No DataMatrix.
  */
 object LabelRenderer {
-    fun render(tracking: String, zip: String?, size: LabelSize, dpi: Int): LabelImage? {
+    fun render(tracking: String, zip: String?, size: LabelSize, dpi: Int, tweaks: LayoutTweaks = LayoutTweaks()): LabelImage? {
         val full = BarcodeImages.impb(tracking, zip)
         val plain = if (zip != null) BarcodeImages.impb(tracking) else null
-        val plan = LabelPlanner.plan(size, dpi, full.width, plain?.width) ?: return null
+        val plan = LabelPlanner.plan(size, dpi, full.width, plain?.width, tweaks) ?: return null
         val bars: BitMatrix = if (plan.withZip) full else plain!!
         val bmp = Bitmap.createBitmap(plan.readW, plan.readH, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -62,19 +63,19 @@ object LabelRenderer {
                 x = e
             } else x++
         }
-        text(c, "USPS TRACKING #", Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD), plan.titleY, plan.titleH, plan)
-        text(c, TrackingFormat.grouped(tracking), Typeface.create(Typeface.MONOSPACE, Typeface.BOLD), plan.numberY, plan.numberH, plan)
+        if (plan.titleH > 0) text(c, "USPS TRACKING #", Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD), plan.titleY, plan.titleH, plan, 0f)
+        text(c, TrackingFormat.grouped(tracking), Typeface.create(Typeface.MONOSPACE, Typeface.BOLD), plan.numberY, plan.numberH, plan, plan.digitSpacingPct / 100f)
         return LabelImage(plan, toMono(bmp, plan), bmp)
     }
 
     /** Centred text, as large as fits the box's height and the label's width. */
-    private fun text(c: Canvas, s: String, face: Typeface, top: Int, h: Int, plan: LabelPlan) {
-        val p = Paint().apply { color = Color.BLACK; typeface = face; isAntiAlias = true; textAlign = Paint.Align.CENTER }
+    private fun text(c: Canvas, s: String, face: Typeface, top: Int, h: Int, plan: LabelPlan, spacing: Float) {
+        val p = Paint().apply { color = Color.BLACK; typeface = face; isAntiAlias = true; textAlign = Paint.Align.CENTER; letterSpacing = spacing }
         p.textSize = h / 0.72f                    // capitals and digits are ~0.72 of the text size
         val maxW = (plan.readW - 2 * plan.margin).toFloat()
         val w = p.measureText(s)
         if (w > maxW) p.textSize *= maxW / w
-        c.drawText(s, plan.readW / 2f, top + (h + 0.72f * p.textSize) / 2f, p)
+        c.drawText(s, plan.readW / 2f + plan.dx, top + (h + 0.72f * p.textSize) / 2f, p)
     }
 
     /** Threshold to black/white and turn into the printer's frame (dots across x feed). */
@@ -195,5 +196,27 @@ object SystemPrinting {
                 doc.close()
             }
         }
+    }
+}
+
+/** One-tap printing with a saved [com.labelrescue.core.print.PrintProfile]. */
+object QuickPrint {
+    /** The paired printer this profile means: its saved address if still paired, else a paired device with its name. */
+    fun resolve(ctx: Context, p: com.labelrescue.core.print.PrintProfile): PairedPrinter? {
+        val paired = BluetoothPrinting.paired(ctx)
+        return paired.firstOrNull { it.address == p.printerAddress }
+            ?: p.printerName?.let { n -> paired.firstOrNull { it.name.equals(n, ignoreCase = true) } }
+    }
+
+    /** True when Print can go straight to the printer without asking anything. */
+    fun ready(ctx: Context, p: com.labelrescue.core.print.PrintProfile): Boolean =
+        !p.system && BluetoothPrinting.hasPermission(ctx) && BluetoothPrinting.bluetoothOn(ctx) && resolve(ctx, p) != null
+
+    /** Renders and sends; returns a short status. Call off the main thread. */
+    fun print(ctx: Context, p: com.labelrescue.core.print.PrintProfile, tracking: String, zip: String?): String {
+        val dev = resolve(ctx, p) ?: return "Printer ${p.printerName ?: ""} isn't paired with this phone."
+        val img = LabelRenderer.render(tracking, zip, p.label, p.options.dpi, p.tweaks) ?: return "The barcode doesn't fit this label."
+        BluetoothPrinting.send(ctx, dev.address, BluetoothPrinting.job(img, p.label, p.options))
+        return "Printed on ${dev.name}."
     }
 }

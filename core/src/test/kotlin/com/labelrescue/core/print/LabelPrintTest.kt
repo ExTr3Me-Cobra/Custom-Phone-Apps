@@ -65,3 +65,21 @@ class LabelPrintTest {
         assertFalse(e.size < 2 + 8 + 4 + 2)
     }
 }
+
+class PrintProfileTest {
+    @Test
+    fun roundTripsAndDefaultsChangeNothing() {
+        val p = PrintProfile(printerName = "JD-268BT", printerAddress = "AA:BB:CC:DD:EE:FF",
+            label = LabelSize("Custom 1-1/4 x 4-3/8 in", 31.75, 111.1),
+            options = PrintOptions(dpi = 300, gapMm = 2.5, alongMm = -1.5, invert = true),
+            tweaks = LayoutTweaks(barDots = 3, barHeightPct = 80, titlePct = 0, numberPct = 120, digitSpacingPct = 10, offsetYMm = 0.5))
+        assertEquals(p, PrintProfile.decode(p.encode()))
+        assertNull(PrintProfile.decode("hello"))
+        val d = PrintProfile.DEFAULT
+        assertEquals("JD-268BT", d.printerName); assertEquals(31.75, d.label.acrossMm, 1e-9)
+        val w = BarcodeImages.impb("9205590164917312751089", "12345").width
+        assertEquals(LabelPlanner.plan(d.label, 203, w, null), LabelPlanner.plan(d.label, 203, w, null, LayoutTweaks()))
+        val custom = LabelPlanner.plan(d.label, 203, w, null, LayoutTweaks(barDots = 1, titlePct = 0))!!
+        assertEquals(1, custom.module); assertEquals(0, custom.titleH)
+    }
+}
