@@ -278,12 +278,19 @@ foreach ($t in "BoxRun", "BoxReset", "Audit") {
 # --- LRBox profile, admin-owned root, admin-owned .wslconfig ---
 Say "Box account profile"
 $boxProfile = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid | Select-Object -First 1) | ForEach-Object { $_.LocalPath }
+$freshProfile = -not $boxProfile
 if (-not $boxProfile) {
     Task-Start "BoxReset"          # the first S4U run creates the profile
     [void](Wait-Until { Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid } 120)
     $boxProfile = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid | Select-Object -First 1) | ForEach-Object { $_.LocalPath }
 }
 if (-not $boxProfile -or $boxProfile -like "*TEMP*") { Fail "LRBox profile wasn't created normally ($boxProfile)" }
+# The audit compares LRBox's registry with its starting point, recorded by the next audit for a new
+# profile (no job has run as LRBox yet). A reinstall keeps the recorded one.
+if ($freshProfile) { Remove-Item "$Flags\hive-baseline.txt" -Force -ErrorAction SilentlyContinue; "" | Set-Content "$Flags\hive-baseline.pending" }
+elseif (-not (Test-Path "$Flags\hive-baseline.txt") -and -not (Test-Path "$Flags\hive-baseline.pending")) {
+    Fail "the box account has no recorded registry starting point (left from an older install). Run Uninstall-Runner.ps1, then the install line again."
+}
 $mem = [int][Math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB * 0.6)
 $cpu = [Math]::Max(2, (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors - 2)
 $wslconfig = @"
@@ -330,15 +337,17 @@ Say "Network seal"
 # The per-account firewall blocks below only work while Windows Firewall is on (the audit checks too).
 $fwOff = @(Get-NetFirewallProfile | Where-Object { $_.Enabled -eq "False" } | ForEach-Object { $_.Name })
 if ($fwOff.Count) { Fail "Windows Firewall is off ($($fwOff -join ', ')). Turn it on (Settings > Privacy & security > Windows Security > Firewall), then run the install line again." }
-if ($CiTest -and -not (Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue)) {
-    Say "CI test: no Hyper-V firewall on this Windows"
-    if (-not (Test-Path "$Flags\before.txt")) { "WebClient=$((Get-Service WebClient -ErrorAction SilentlyContinue).StartType)" | Set-Content "$Flags\before.txt" -Encoding ASCII }
+function Start-TypeOf($name) { $s = Get-Service $name -ErrorAction SilentlyContinue; if ($s) { "$($s.StartType)" } else { "" } }
+$hvThere = (Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue) -and @(Get-NetFirewallHyperVVMSetting -Name $WslHyperVId -ErrorAction SilentlyContinue).Count
+if ($CiTest -and -not $hvThere) {
+    Say "CI test: no Hyper-V firewall for WSL on this Windows"
+    if (-not (Test-Path "$Flags\before.txt")) { "WebClient=$(Start-TypeOf WebClient)" | Set-Content "$Flags\before.txt" -Encoding ASCII }
 } else { try {
     # Windows-wide settings changed below, saved once (first install) so Uninstall-Runner.ps1 can put them back.
     if (-not (Test-Path "$Flags\before.txt")) {
         $hv = Get-NetFirewallHyperVVMSetting -Name $WslHyperVId
         @("HyperVIn=$($hv.DefaultInboundAction)", "HyperVOut=$($hv.DefaultOutboundAction)",
-          "WebClient=$((Get-Service WebClient -ErrorAction SilentlyContinue).StartType)") | Set-Content "$Flags\before.txt" -Encoding ASCII
+          "WebClient=$(Start-TypeOf WebClient)") | Set-Content "$Flags\before.txt" -Encoding ASCII
     }
     Set-NetFirewallHyperVVMSetting -Name $WslHyperVId -DefaultInboundAction Block -DefaultOutboundAction Block
 }

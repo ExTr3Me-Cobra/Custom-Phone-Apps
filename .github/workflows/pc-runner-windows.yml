@@ -20,6 +20,13 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Sysinternals Handle (diagnostics only)
+        shell: powershell
+        continue-on-error: true
+        run: |
+          Invoke-WebRequest https://download.sysinternals.com/files/Handle.zip -OutFile "$env:RUNNER_TEMP\handle.zip" -UseBasicParsing
+          Expand-Archive "$env:RUNNER_TEMP\handle.zip" "$env:RUNNER_TEMP\handle"
+          "HANDLE_EXE=$env:RUNNER_TEMP\handle\handle64.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
       - name: Runner scripts on Windows
         shell: powershell
         run: |

@@ -81,24 +81,41 @@ function With-Key($path, [scriptblock]$f) {
     try { $k = $HKU.OpenSubKey($path, $false) } catch { $fail.Add("unreadable: $path"); return }
     if ($k) { try { & $f $k } finally { $k.Dispose() } }
 }
-function Check-Hive($user, $classes, [bool]$live) {
-    With-Key "$user\Environment" { param($k)
-        foreach ($n in $k.GetValueNames()) {
-            $v = [string]$k.GetValue($n, "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-            $ok = ($n -in "TEMP", "TMP" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Temp$') -or
-                  ($n -eq "Path" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;?$') -or ($n -match '^OneDrive(Consumer|Commercial)?$' -and $v -match '^(%USERPROFILE%\\OneDrive)?$')   # Windows gives every new account these
-            if (-not $ok) { $fail.Add("LRBox environment variable $n") }
+# One value as text (binary as hex, lists joined), environment names unexpanded.
+function Val($k, $n) {
+    $v = $k.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    if ($v -is [byte[]]) { [BitConverter]::ToString($v) } elseif ($v -is [string[]]) { $v -join '|' } else { [string]$v }
+}
+# Every key and value under a key, as lines ("label\sub\key", "label\sub|value=data").
+function Snap-Key($snapPath, $snapLabel, $snapList, [string[]]$snapSkip) {
+    With-Key $snapPath { param($k)
+        foreach ($n in $k.GetValueNames()) { $snapList.Add("$snapLabel|$n=$(Val $k $n)") }
+        foreach ($s in $k.GetSubKeyNames()) {
+            if ($snapSkip -notcontains $s) { $snapList.Add("$snapLabel\$s"); Snap-Key "$snapPath\$s" "$snapLabel\$s" $snapList @() }
         }
     }
+}
+# What Windows gives a new account differs by PC (OneDrive, PATH entries, app protocol keys), so the
+# environment and per-user classes are compared with the account's own starting point, recorded by
+# the first audit after the installer created the profile (before any job could run): anything
+# added or changed since is a failure.
+function Check-Hive($user, $classes, [bool]$live) {
+    $snap = New-Object System.Collections.Generic.List[string]
+    Snap-Key "$user\Environment" "env" $snap @()
+    if ($classes) { Snap-Key $classes "classes" $snap @("Local Settings") }
     foreach ($p in "Software\Microsoft\.NETFramework", "Software\Wow6432Node\Microsoft\.NETFramework", "Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers") {
         With-Key "$user\$p" { param($k) if ($k.ValueCount -or $k.SubKeyCount) { $fail.Add("LRBox $p not empty") } }
     }
     # Offline, NTUSER's own Software\Classes must be empty (live it is a link to the classes hive).
     if (-not $live) { With-Key "$user\Software\Classes" { param($k) if ($k.SubKeyCount -or $k.ValueCount) { $fail.Add("LRBox Software\Classes not empty") } } }
-    if ($classes) {
-        With-Key $classes { param($k) foreach ($n in $k.GetSubKeyNames()) { if ($n -ne "Local Settings") { $fail.Add("LRBox classes key $n") } } }
-    }
     With-Key "$user\Software\Microsoft\Windows\CurrentVersion\Lxss" { param($k) if ($k.SubKeyCount) { $fail.Add("WSL distro registered for LRBox") } }
+    $bf = "$Flags\hive-baseline.txt"
+    if (-not (Test-Path $bf) -and (Test-Path "$Flags\hive-baseline.pending")) {
+        [IO.File]::WriteAllLines($bf, [string[]]$snap.ToArray()); Remove-Item "$Flags\hive-baseline.pending" -Force
+    }
+    if (-not (Test-Path $bf)) { $fail.Add("no recorded starting point for LRBox's registry"); return }
+    $base = New-Object 'System.Collections.Generic.HashSet[string]' ([string[]][IO.File]::ReadAllLines($bf), [StringComparer]::Ordinal)
+    foreach ($l in $snap) { if (-not $base.Contains($l)) { $fail.Add("LRBox registry added or changed: $(($l -replace '=.*', '') -replace '[^\x20-\x7E]', '?')") } }
 }
 function Reg([string[]]$a) { $o = $ErrorActionPreference; $ErrorActionPreference = "Continue"; & reg.exe @a 2>&1 | Out-Null; $ErrorActionPreference = $o; $LASTEXITCODE }
 function Unload($name) {

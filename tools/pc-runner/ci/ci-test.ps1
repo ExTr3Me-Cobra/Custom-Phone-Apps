@@ -29,6 +29,25 @@ function Gone {
     $left
 }
 
+# Why an account's profile stays loaded (only reported; Sysinternals Handle when the workflow fetched it).
+function Who-Holds($user) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    try {
+        $u = Get-LocalUser $user -ErrorAction SilentlyContinue; if (-not $u) { return }
+        $sid = $u.SID.Value; Write-Host "-- what holds $user's profile ($sid)" -ForegroundColor Yellow
+        Get-CimInstance Win32_UserProfile -ErrorAction Continue | Where-Object SID -eq $sid | ForEach-Object { Write-Host "  profile $($_.LocalPath) Loaded=$($_.Loaded) RefCount=$($_.RefCount)" }
+        Write-Host "  HKU: $(([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -like "$sid*" }) -join ', ')"
+        Get-CimInstance Win32_Process -ErrorAction Continue | ForEach-Object {
+            $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue
+            if ($o -and $o.Sid -eq $sid) { Write-Host "  process $($_.Name) $($_.ProcessId) parent $($_.ParentProcessId)" }
+        }
+        Get-CimInstance Win32_LoggedOnUser -ErrorAction Continue | Where-Object { $_.Antecedent.Name -eq $user } | ForEach-Object { Write-Host "  logon session $($_.Dependent.LogonId)" }
+        if ($env:HANDLE_EXE -and (Test-Path $env:HANDLE_EXE)) {
+            foreach ($q in $sid, "Users\$user") { & $env:HANDLE_EXE -accepteula -nobanner -a $q 2>&1 | Select-Object -First 40 | ForEach-Object { Write-Host "  handle [$q]: $_" } }
+        }
+    } catch { Write-Host "  (diagnostics error: $($_.Exception.Message))" } finally { $ErrorActionPreference = $old }
+}
+
 Section "Machine"
 $os = Get-CimInstance Win32_OperatingSystem
 Write-Host "$($os.Caption) $($os.BuildNumber); PowerShell $($PSVersionTable.PSVersion)"
@@ -43,16 +62,18 @@ $r = @(Get-Content $rep)
 Check "probe: background task with stored password" ($r -match '^background task, password \(PowerShell\): ok')
 Check "probe: git signing as the account" ((Get-Content $rep -Raw) -match 'box: git-sign ok')
 Check "probe: ssh-keygen signing as the account" ((Get-Content $rep -Raw) -match 'box: sign exit=0 sig=True')
-Check "probe: registry audit" ($r -match 'would pass \(ok\)')
+Check "probe: registry reported" ($r -match '^registry of a fresh account: ')
 Check "probe: RESULT PASS" ($r -match '^RESULT: PASS')
 Check "probe: cleaned up" ($r -match '^Cleanup done')
 Check "probe: nothing left" (-not @(Gone).Count) (@(Gone) -join '; ')
+Who-Holds "LRProbe"
 
 Section "Probe again (a second run on the same PC)"
 [void](Invoke-PS @("-File", "$W\Probe-Wsl.ps1", "-Commit", $Sha, "-NoWsl", "-TaskWay", "password", "-ReportFile", $rep))
 $r = @(Get-Content $rep)
 Check "probe 2: RESULT PASS" ($r -match '^RESULT: PASS')
 Check "probe 2: cleaned up" ($r -match '^Cleanup done')
+Who-Holds "LRProbe"
 
 function Put-Files {
     # As get-installer.ps1 does: admin-only folder, files written into it.
@@ -111,6 +132,7 @@ $wcBefore = (Get-Service WebClient -ErrorAction SilentlyContinue).StartType
 $e = Invoke-PS @("-File", "$W\Uninstall-Runner.ps1", "-KeepPrograms")
 $left = @(Gone)
 Check "uninstall removed everything" (-not $left.Count) ($left -join '; ')
+foreach ($u in "LRHelper", "LRBox", "LRProbe") { Who-Holds $u }
 Check "results copied to Documents" (Test-Path (Join-Path ([Environment]::GetFolderPath("MyDocuments")) "LabelRescue runner results\ci-job\result.txt"))
 Write-Host "WebClient start type: during install $wcBefore, after uninstall $((Get-Service WebClient -ErrorAction SilentlyContinue).StartType)"
 Section "Uninstall again (nothing there)"

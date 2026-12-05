@@ -165,7 +165,7 @@ function Cleanup {
         }
         $end = (Get-Date).AddSeconds(180)
         while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
-        Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | ForEach-Object { $prof = $_; Try-Step { Remove-CimInstance $prof } }
+        Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | ForEach-Object { $prof = $_; if ($prof.Loaded) { Write-Host "cleanup: the account's profile is still in use (loaded, RefCount=$($prof.RefCount))" }; Try-Step { Remove-CimInstance $prof } }
         if (-not @(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).Count) { Try-Step { Remove-LocalUser LRProbe } }
     }
     # rmdir /s removes links without following them (Remove-Item in Windows PowerShell may not).
@@ -213,7 +213,7 @@ function Hive-Report($user, $classes, [bool]$live) {
     $bad
 }
 
-$askOk = $false; $hiveOk = $false
+$askOk = $false
 try {
     Report "Label Rescue PC runner probe, commit $Commit"
     Report "Windows: $((Get-CimInstance Win32_OperatingSystem).Caption) $((Get-CimInstance Win32_OperatingSystem).BuildNumber)"
@@ -227,7 +227,7 @@ try {
     # The runner's per-account blocks only work while Windows Firewall is on.
     $fwOff = @(Get-NetFirewallProfile | Where-Object { $_.Enabled -eq "False" } | ForEach-Object { $_.Name })
     Report "Windows Firewall: $(if ($fwOff.Count) { 'OFF for ' + ($fwOff -join ', ') + ' (the runner needs it on)' } else { 'on' })"
-    Report "Hyper-V firewall for WSL: $(if (Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue) { 'available' } else { 'NOT available' })"
+    Report "Hyper-V firewall for WSL: $(if (-not (Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue)) { 'NOT available' } elseif (@(Get-NetFirewallHyperVVMSetting -Name '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -ErrorAction SilentlyContinue).Count) { 'available' } else { 'available, no WSL setting yet' })"
 
     # 5. Syntax of every runner script at the commit.
     $base = "https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/$Commit/tools/pc-runner/windows"
@@ -279,11 +279,11 @@ if (-not (Test-Path "C:\ProgramData\LRProbe\phase2")) {
         & $g init -q --bare $rp 2>&1 | Out-Null
         $env:GIT_INDEX_FILE = "$env:TEMP\lrp-idx"
         $t = (& $g -C $rp write-tree 2>$null | Select-Object -First 1)
-        $o = @(& $g -C $rp -c gpg.format=ssh -c gpg.ssh.program=C:/Windows/System32/OpenSSH/ssh-keygen.exe -c "user.signingkey=C:\ProgramData\LRProbe\key\k" -c user.name=p -c user.email=p@localhost commit-tree -S $t -m probe 2>&1 |
+        $go = @(& $g -C $rp -c gpg.format=ssh -c gpg.ssh.program=C:/Windows/System32/OpenSSH/ssh-keygen.exe -c "user.signingkey=C:\ProgramData\LRProbe\key\k" -c user.name=p -c user.email=p@localhost commit-tree -S $t -m probe 2>&1 |
                ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } })
-        $c = $o | Where-Object { $_ -match '^[0-9a-f]{40}$' } | Select-Object -Last 1
+        $c = $go | Where-Object { $_ -match '^[0-9a-f]{40}$' } | Select-Object -Last 1
         $sig = $c -and ((& $g -C $rp cat-file -p "$c" 2>$null) -match '^gpgsig ')
-        W "git-sign $(if ($sig) { 'ok' } else { "FAILED $(($o | Where-Object { $_ }) -join ' / ')" })"
+        W "git-sign $(if ($sig) { 'ok' } else { "FAILED $(($go | Where-Object { $_ }) -join ' / ')" })"
         Remove-Item Env:\GIT_INDEX_FILE
     }
     exit
@@ -303,9 +303,9 @@ $ErrorActionPreference = "Stop"; try { & $wsl --unregister no-such-box 2>$null |
 }
 # Signing with Windows' ssh-keygen and the admin-owned key (in TEMP, as git does).
 "probe" | Set-Content "$env:TEMP\lrp-msg.txt"; Remove-Item "$env:TEMP\lrp-msg.txt.sig" -ErrorAction SilentlyContinue
-$o = @(& "C:\Windows\System32\OpenSSH\ssh-keygen.exe" -Y sign -n git -f "C:\ProgramData\LRProbe\key\k" "$env:TEMP\lrp-msg.txt" 2>&1 |
+$so = @(& "C:\Windows\System32\OpenSSH\ssh-keygen.exe" -Y sign -n git -f "C:\ProgramData\LRProbe\key\k" "$env:TEMP\lrp-msg.txt" 2>&1 |
        ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } })
-W "sign exit=$LASTEXITCODE sig=$(Test-Path "$env:TEMP\lrp-msg.txt.sig") $(($o | Where-Object { $_ }) -join ' / ')"
+W "sign exit=$LASTEXITCODE sig=$(Test-Path "$env:TEMP\lrp-msg.txt.sig") $(($so | Where-Object { $_ }) -join ' / ')"
 # Starting (and reading) a task in a folder whose ACL lets this account run it.
 try { Start-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Child"; W "task-start ok state=$((Get-ScheduledTask -TaskPath '\LRProbe\' -TaskName 'Child').State)" } catch { W "task-start failed $($_.Exception.Message)" }
 # The firewall's per-account outbound block (the admin added it for this account).
@@ -322,8 +322,6 @@ W "end"
     icacls $D /grant "*${sid}:(OI)(CI)RX" | Out-Null
     icacls "$D\key" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${sid}:(OI)(CI)R" /T | Out-Null
     foreach ($f in "$D\key\k", "$D\key\k.pub") { Set-ExactAcl $f @($sid) }
-    "probe" | Set-Content "$D\key\m.txt"
-    Report "signing as administrator: exit $(Native "C:\Windows\System32\OpenSSH\ssh-keygen.exe" @("-Y", "sign", "-n", "git", "-f", "$D\key\k", "$D\key\m.txt"))"
     icacls "$D\out.txt" /grant "*${sid}:(M)" | Out-Null; icacls "$D\askpass.txt" /grant "*${sid}:(M)" | Out-Null
 
     # What decides whether background tasks can be made here.
@@ -435,8 +433,8 @@ W "end"
     $netOk = ($ifs -contains 'lo=unknown' -or $ifs -contains 'lo=up') -and -not @($ifs | Where-Object { $_ -notlike 'lo=*' -and $_ -notlike '*=down' }).Count
     if (-not $NoWsl) { Report "network inside: $(if ($netOk) { 'only loopback up (ok)' } else { "NOT as expected: $net" })" }
 
-    # 8. The account's registry, checked by the runner audit's rules: offline once Windows has
-    #    unloaded it, else live (as the audit does for a loaded profile).
+    # 8. The account's registry, for information: the runner's audit compares the box account's
+    #    registry with what it held when the installer made it (it differs from PC to PC).
     $end = (Get-Date).AddSeconds(120)
     while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
     $bad = $null; $HKUn = [Microsoft.Win32.Registry]::Users.GetSubKeyNames()
@@ -450,14 +448,13 @@ W "end"
         finally { if (-not (Unload-Hive "LRProbeHiveC") -or -not (Unload-Hive "LRProbeHive")) { Report "registry: a probe mount couldn't be unloaded" } }
     } else { Report "registry audit: couldn't load the account's registry offline" }
     if ($null -ne $bad) {
-        $hiveOk = $bad.Count -eq 0
-        Report "registry audit on a fresh account: $(if ($hiveOk) { 'would pass (ok)' } else { 'would FAIL: ' + ($bad -join '; ') })"
+        Report "registry of a fresh account: $(if (-not $bad.Count) { 'nothing beyond the usual' } else { 'also has ' + ($bad -join '; ') + ' (fine: the audit records each PC''s own starting point)' })"
     }
 
     $wslOk = $NoWsl -or (($out -match 'import exit=0') -and ($out -match 'RUN-OK') -and $netOk -and ($out -match 'clean-env CLEAN-OK'))
     $ok = $wslOk -and -not $fwOff.Count -and $prof2Ok -and (-not $second) -and (($report -join "`n") -match 'identified as the probe account') -and
           ($out -match 'sign exit=0 sig=True') -and ($out -match 'task-start ok') -and (Test-Path "$D\child.txt") -and
-          ($out -match 'firewall blocked') -and $askOk -and $hiveOk
+          ($out -match 'firewall blocked') -and $askOk
     Report "background task way that worked: $taskWay"
     Report ("RESULT: " + $(if ($ok) { "PASS. The PC can host the runner." } else { "FAIL (see the lines above)." }))
 } catch {

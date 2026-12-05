@@ -199,7 +199,8 @@ Step "firewall rules" {
     $r | Remove-NetFirewallRule; "$($r.Count) removed"
 }
 Step "WSL firewall setting" {
-    if (-not (Get-Command Set-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue)) { return "not on this PC" }
+    if (-not (Get-Command Set-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue) -or
+        -not @(Get-NetFirewallHyperVVMSetting -Name $WslHyperVId -ErrorAction SilentlyContinue).Count) { return "not on this PC" }
     $in = if ($before["HyperVIn"]) { $before["HyperVIn"] } else { "NotConfigured" }
     $out = if ($before["HyperVOut"]) { $before["HyperVOut"] } else { "NotConfigured" }
     Set-NetFirewallHyperVVMSetting -Name $WslHyperVId -DefaultInboundAction $in -DefaultOutboundAction $out
