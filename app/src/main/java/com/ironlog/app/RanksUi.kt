@@ -712,7 +712,6 @@ object Haptics {
                         else android.os.VibrationEffect.createWaveform(t.toLongArray(), -1))
                 }
             }, rampMs)
-            stopAt(v, rampMs + pulseMs)
         }
     }
 
@@ -720,20 +719,7 @@ object Haptics {
         runCatching {
             val v = c.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
             v.vibrate(smooth(v, ms, from, to))
-            stopAt(v, ms)
         }
-    }
-
-    private val stopper = android.os.Handler(android.os.Looper.getMainLooper())
-    private var stopRun: Runnable? = null
-
-    /**
-     * Ends the vibration exactly when the animation does. Phones stretch very short steps (e.g. 1 ms) to their own minimum
-     * length, which would otherwise make the vibration run on well past the pop-up.
-     */
-    private fun stopAt(v: android.os.Vibrator, ms: Long) {
-        stopRun?.let { stopper.removeCallbacks(it) }
-        stopRun = Runnable { runCatching { v.cancel() } }.also { stopper.postDelayed(it, ms) }
     }
 
     /**
