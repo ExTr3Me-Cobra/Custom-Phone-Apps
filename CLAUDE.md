@@ -180,7 +180,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - Region detector off (synthetic benchmark); re-decide on real photos. Restore frozen.
 - PC test runner (`tools/pc-runner/`): reviewed (Claude high-effort + two fresh-agent red-team reviews +
   a fresh check of the fixes, Dec 5), all findings fixed. Box image `pc-runner-rootfs-193` (OFFLINE OK,
-  SANDBOX UP in CI) pinned in Install-Runner.ps1; get-installer.ps1 pinned to runner files at ff795b1
+  SANDBOX UP in CI) pinned in Install-Runner.ps1; get-installer.ps1 pinned to runner files at a553e58
   (pin commit 2ff8223; get-installer.ps1 there has SHA-256 5a772f6571b4...; the probe found S4U task registration "Access is denied" on the owner's Windows 11 Home build 26300, cause found: secedit silently did not grant SeBatchLogonRight (owner runs Avast + Total AV + Defender); rights now via the LSA API; the probe also tries 4 task-registration ways and the installer must use the one that works). Next: owner runs the probe line (Probe-Wsl.ps1 at the pin commit, hash-checked) and sends
   the output (install questions answered Dec 5: see DESIGN.md "Owner's install decisions"); then
   OWNER-STEPS with the get-installer line (hash of get-installer.ps1 at the pin commit); then add the installer's signing key line to
