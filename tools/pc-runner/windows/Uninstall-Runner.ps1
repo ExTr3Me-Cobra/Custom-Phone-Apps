@@ -98,6 +98,27 @@ function Remove-Folder($p) {
     if (Test-Path -LiteralPath $p) { throw "some files are still in use (restart the PC and run this again)" }
     "removed"
 }
+# Removes an account's profile. Windows can keep a profile loaded after a stored-password task ran
+# as the account, with no program using it (seen on Windows 11 Home and Server): then the account's
+# registry is unloaded (Windows refuses while anything still has it open) and the profile removed
+# again, else its folder and Windows' entry for it are removed by hand (only an LR* folder).
+function Remove-Profile($sid) {
+    $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
+    if (-not $p) { return "not there" }
+    $path = $p.LocalPath
+    try { Remove-CimInstance $p; return "removed" } catch { $why = $_.Exception.Message }
+    $HKU = [Microsoft.Win32.Registry]::Users
+    foreach ($h in "${sid}_Classes", $sid) { if ($HKU.GetSubKeyNames() -contains $h) { [void](Native "reg.exe" @("unload", "HKU\$h")) } }
+    if ($HKU.GetSubKeyNames() -contains $sid) { throw "still in use ($why)" }
+    $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
+    if (-not $p) { return "removed" }
+    try { Remove-CimInstance $p; return "removed (after unloading its registry)" } catch { }
+    $root = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList").ProfilesDirectory)
+    if ((Split-Path $path -Parent) -ne $root -or (Split-Path $path -Leaf) -notmatch '^LR(Box|Helper|Probe)(\..+)?$') { throw "unexpected profile folder $path, left alone ($why)" }
+    [void](Remove-Folder $path)
+    Remove-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -Recurse -Force
+    "removed (by hand, after unloading its registry)"
+}
 function Sid-Of($name) { $u = Get-LocalUser $name -ErrorAction SilentlyContinue; if ($u) { $u.SID.Value } }
 
 Write-Host "Removing the Label Rescue PC runner and its test from this PC" -ForegroundColor Cyan
@@ -174,18 +195,15 @@ foreach ($name in $Users) {
     if (-not $sid) { Write-Host "ok    account ${name}: not there"; continue }
     Step "$name logon rights" { foreach ($r in $Rights) { $e = [LsaRights]::Remove($sid, $r); if ($e -and $e -ne 2) { throw "$r (Windows error $e)" } }; "removed" }
     Step "$name profile" {
-        $end = (Get-Date).AddSeconds(120)
+        $end = (Get-Date).AddSeconds(30)
         while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
-        $prof = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
-        if (-not $prof) { return "not there" }
-        try { Remove-CimInstance $prof }
+        try { Remove-Profile $sid }
         catch {
-            # Usually its WSL disk still in use: stop WSL for everyone, then try once more.
+            # WSL keeps the box's disk (and so the profile) in use while it runs: stop it, then try once more.
             Write-Host "      (stopping WSL to free the box's disk)"
             Stop-Service WslService -Force -ErrorAction SilentlyContinue; Start-Sleep 5
-            Remove-CimInstance (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid)
+            Remove-Profile $sid
         }
-        "removed"
     }
     Step "$name account" {
         if (@(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).Count) { throw "kept, because its profile is still there" }

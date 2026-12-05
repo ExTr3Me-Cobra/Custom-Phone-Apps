@@ -139,6 +139,36 @@ function Unload-Hive($n) {
     $false
 }
 
+function Remove-Tree($p) {
+    if (-not (Test-Path -LiteralPath $p)) { return }
+    [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p))
+    if (Test-Path -LiteralPath $p) {
+        [void](Native "icacls.exe" @($p, "/setowner", "*S-1-5-32-544", "/T", "/C", "/Q")); [void](Native "icacls.exe" @($p, "/grant", "*S-1-5-32-544:(OI)(CI)F", "/T", "/C", "/Q"))
+        [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p))
+    }
+    if (Test-Path -LiteralPath $p) { throw "files in $p are still in use" }
+}
+# Removes an account's profile. Windows can keep a profile loaded after a stored-password task ran
+# as the account, with no program using it (seen on Windows 11 Home and Server): then the account's
+# registry is unloaded (Windows refuses while anything still has it open) and the profile removed
+# again, else its folder and Windows' entry for it are removed by hand (only an LR* folder).
+function Remove-Profile($sid) {
+    $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
+    if (-not $p) { return "not there" }
+    $path = $p.LocalPath
+    try { Remove-CimInstance $p; return "removed" } catch { $why = $_.Exception.Message }
+    $HKU = [Microsoft.Win32.Registry]::Users
+    foreach ($h in "${sid}_Classes", $sid) { if ($HKU.GetSubKeyNames() -contains $h) { [void](Native "reg.exe" @("unload", "HKU\$h")) } }
+    if ($HKU.GetSubKeyNames() -contains $sid) { throw "still in use ($why)" }
+    $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
+    if (-not $p) { return "removed" }
+    try { Remove-CimInstance $p; return "removed (after unloading its registry)" } catch { }
+    $root = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList").ProfilesDirectory)
+    if ((Split-Path $path -Parent) -ne $root -or (Split-Path $path -Leaf) -notmatch '^LR(Box|Helper|Probe)(\..+)?$') { throw "unexpected profile folder $path, left alone ($why)" }
+    [void](Remove-Tree $path)
+    Remove-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -Recurse -Force
+    "removed (by hand, after unloading its registry)"
+}
 function Cleanup {
     Try-Step { Stop-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Main" -ErrorAction SilentlyContinue }
     foreach ($t in "Main", "Child") { Try-Step { Unregister-ScheduledTask -TaskPath "\LRProbe\" -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue } }
@@ -163,9 +193,9 @@ function Cleanup {
         if (@(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) {
             Try-Step { Stop-Service WslService -Force -ErrorAction SilentlyContinue; Start-Sleep 5 }
         }
-        $end = (Get-Date).AddSeconds(180)
+        $end = (Get-Date).AddSeconds(30)
         while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
-        Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | ForEach-Object { $prof = $_; if ($prof.Loaded) { Write-Host "cleanup: the account's profile is still in use (loaded, RefCount=$($prof.RefCount))" }; Try-Step { Remove-CimInstance $prof } }
+        Try-Step { $r = Remove-Profile $sid; if ($r -ne "removed") { Write-Host "cleanup: profile $r" } }
         if (-not @(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).Count) { Try-Step { Remove-LocalUser LRProbe } }
     }
     # rmdir /s removes links without following them (Remove-Item in Windows PowerShell may not).
@@ -173,13 +203,35 @@ function Cleanup {
 }
 # Exact permissions on a key file: Administrators and SYSTEM full control, the given accounts read,
 # owner Administrators, nothing inherited. (Windows' ssh-keygen gives the account that made the key
-# its own explicit entry, and refuses a key file any other account can read.)
+# its own explicit entry, and refuses a key file any other account can read.) If Windows refuses the
+# one-step way, icacls does it; either way the result is checked.
 function Set-ExactAcl($path, [string[]]$readers) {
-    $a = New-Object Security.AccessControl.FileSecurity; $a.SetAccessRuleProtection($true, $false)
-    foreach ($s in "S-1-5-32-544", "S-1-5-18") { $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "FullControl", "Allow"))) }
-    foreach ($s in $readers) { $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "Read", "Allow"))) }
-    $a.SetOwner((New-Object Security.Principal.SecurityIdentifier "S-1-5-32-544"))
-    [IO.File]::SetAccessControl($path, $a)
+    $want = @("S-1-5-32-544", "S-1-5-18") + @($readers)
+    try {
+        $a = New-Object Security.AccessControl.FileSecurity; $a.SetAccessRuleProtection($true, $false)
+        foreach ($s in "S-1-5-32-544", "S-1-5-18") { $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "FullControl", "Allow"))) }
+        foreach ($s in $readers) { $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "Read", "Allow"))) }
+        $a.SetOwner((New-Object Security.Principal.SecurityIdentifier "S-1-5-32-544"))
+        [IO.File]::SetAccessControl($path, $a)
+    } catch {
+        Write-Host "  (permissions on $(Split-Path $path -Leaf) set with icacls instead: $($_.Exception.Message))"
+        [void](Native "icacls.exe" @($path, "/setowner", "*S-1-5-32-544"))
+        [void](Native "icacls.exe" (@($path, "/inheritance:r", "/grant:r", "*S-1-5-32-544:F", "*S-1-5-18:F") + @($readers | ForEach-Object { "*${_}:R" })))
+        foreach ($r in (Get-Acl -LiteralPath $path).Access) {
+            $s = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+            if ($want -notcontains $s) { [void](Native "icacls.exe" @($path, "/remove:g", "*$s")); [void](Native "icacls.exe" @($path, "/remove:d", "*$s")) }
+        }
+    }
+    $acl = Get-Acl -LiteralPath $path
+    $bad = @()
+    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne "S-1-5-32-544") { $bad += "owner" }
+    if (-not $acl.AreAccessRulesProtected) { $bad += "inherited" }
+    foreach ($r in $acl.Access) {
+        $s = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+        if ($r.AccessControlType -ne "Allow" -or $want -notcontains $s) { $bad += "entry $s" }
+        elseif ($readers -contains $s -and ($r.FileSystemRights -band [Security.AccessControl.FileSystemRights]"Write, Delete, ChangePermissions, TakeOwnership")) { $bad += "$s can write" }
+    }
+    if ($bad.Count) { throw "couldn't set exact permissions on ${path}: $($bad -join ', ')" }
 }
 # What Cleanup couldn't remove (empty when everything is gone).
 function Leftovers {

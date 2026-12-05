@@ -181,13 +181,35 @@ if (-not (Test-Path $Git)) {
 
 # Exact permissions on a key file: Administrators and SYSTEM full control, the given accounts read,
 # owner Administrators, nothing inherited. (Windows' ssh-keygen gives the account that made the key
-# its own explicit entry, and refuses a key file any other account can read.)
+# its own explicit entry, and refuses a key file any other account can read.) If Windows refuses the
+# one-step way, icacls does it; either way the result is checked.
 function Set-ExactAcl($path, [string[]]$readers) {
-    $a = New-Object Security.AccessControl.FileSecurity; $a.SetAccessRuleProtection($true, $false)
-    foreach ($s in "S-1-5-32-544", "S-1-5-18") { $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "FullControl", "Allow"))) }
-    foreach ($s in $readers) { $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "Read", "Allow"))) }
-    $a.SetOwner((New-Object Security.Principal.SecurityIdentifier "S-1-5-32-544"))
-    [IO.File]::SetAccessControl($path, $a)
+    $want = @("S-1-5-32-544", "S-1-5-18") + @($readers)
+    try {
+        $a = New-Object Security.AccessControl.FileSecurity; $a.SetAccessRuleProtection($true, $false)
+        foreach ($s in "S-1-5-32-544", "S-1-5-18") { $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "FullControl", "Allow"))) }
+        foreach ($s in $readers) { $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "Read", "Allow"))) }
+        $a.SetOwner((New-Object Security.Principal.SecurityIdentifier "S-1-5-32-544"))
+        [IO.File]::SetAccessControl($path, $a)
+    } catch {
+        Write-Host "  (permissions on $(Split-Path $path -Leaf) set with icacls instead: $($_.Exception.Message))"
+        [void](Native "icacls.exe" @($path, "/setowner", "*S-1-5-32-544"))
+        [void](Native "icacls.exe" (@($path, "/inheritance:r", "/grant:r", "*S-1-5-32-544:F", "*S-1-5-18:F") + @($readers | ForEach-Object { "*${_}:R" })))
+        foreach ($r in (Get-Acl -LiteralPath $path).Access) {
+            $s = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+            if ($want -notcontains $s) { [void](Native "icacls.exe" @($path, "/remove:g", "*$s")); [void](Native "icacls.exe" @($path, "/remove:d", "*$s")) }
+        }
+    }
+    $acl = Get-Acl -LiteralPath $path
+    $bad = @()
+    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne "S-1-5-32-544") { $bad += "owner" }
+    if (-not $acl.AreAccessRulesProtected) { $bad += "inherited" }
+    foreach ($r in $acl.Access) {
+        $s = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+        if ($r.AccessControlType -ne "Allow" -or $want -notcontains $s) { $bad += "entry $s" }
+        elseif ($readers -contains $s -and ($r.FileSystemRights -band [Security.AccessControl.FileSystemRights]"Write, Delete, ChangePermissions, TakeOwnership")) { $bad += "$s can write" }
+    }
+    if ($bad.Count) { throw "couldn't set exact permissions on ${path}: $($bad -join ', ')" }
 }
 
 # --- Accounts ---
