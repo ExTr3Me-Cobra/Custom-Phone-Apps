@@ -15,7 +15,14 @@ import kotlin.math.min
  * that block, to leave out; [usps] is where the USPS barcode should be, to read first.
  * With a [LearnedLayout] (positions measured on intact labels) those take precedence over the rules.
  */
-data class LabelZones(val ups: IntRect?, val usps: IntRect?, val learned: Boolean = false, val fedex: IntRect? = null) {
+data class LabelZones(
+    val ups: IntRect?, val usps: IntRect?, val learned: Boolean = false, val fedex: IntRect? = null,
+    /**
+     * UPS's sort barcode band above the UPS block ("VT 056 0-01 X"): a Code 128 "420 + ZIP" that the
+     * damaged-barcode decoder took for a torn USPS barcode (export Dec 4: 160533, 084708).
+     */
+    val upsSort: IntRect? = null,
+) {
 
     /** Printed text that locates the barcodes. */
     data class Anchors(val upsLine: IntRect?, val uspsLine: IntRect?, val number: IntRect?)
@@ -25,13 +32,13 @@ data class LabelZones(val ups: IntRect?, val usps: IntRect?, val learned: Boolea
      * number, not the USPS one). FedEx's site doesn't show the USPS number, so FedEx numbers are
      * simply left out.
      */
-    fun inUps(r: IntRect): Boolean = listOfNotNull(ups, fedex).any { u ->
+    fun inUps(r: IntRect): Boolean = listOfNotNull(ups, fedex, upsSort).any { u ->
         val i = u.intersect(r)
         !i.isEmpty && i.width.toLong() * i.height >= 0.6 * r.width.toLong() * r.height
     }
 
     /** True if the middle of [r] lies inside the UPS or FedEx block (for thin barcode scan bands). */
-    fun centerInUps(r: IntRect): Boolean = listOfNotNull(ups, fedex).any { u ->
+    fun centerInUps(r: IntRect): Boolean = listOfNotNull(ups, fedex, upsSort).any { u ->
         val cy = (r.top + r.bottom) / 2; val cx = (r.left + r.right) / 2
         cy in u.top..u.bottom && cx in u.left..u.right
     }
@@ -123,7 +130,13 @@ data class LabelZones(val ups: IntRect?, val usps: IntRect?, val learned: Boolea
                 IntRect(f.left - f.width / 3, f.top - h / 2, f.right + f.width / 3, bottom)
             }?.intersect(bounds)?.takeIf { !it.isEmpty }
             val uspsKept = usps?.takeIf { u -> fedex == null || fedex.intersect(u).height < u.height / 2 }
-            return LabelZones(ups, uspsKept, learned = learnedUps != null || (learnedUsps != null && usps == learnedUsps.intersect(bounds)), fedex = fedex)
+            // The sort barcode sits 3-9 line heights above the UPS tracking line, right of the MaxiCode;
+            // the USPS block is always below the UPS one on these labels.
+            val upsSort = upsLine?.let { u ->
+                val h = max(12, u.height)
+                IntRect(u.left - u.width / 4, u.top - 10 * h, u.right + u.width, u.top)
+            }?.intersect(bounds)?.takeIf { !it.isEmpty && (uspsKept == null || it.bottom <= uspsKept.top) }
+            return LabelZones(ups, uspsKept, learned = learnedUps != null || (learnedUsps != null && usps == learnedUsps.intersect(bounds)), fedex = fedex, upsSort = upsSort)
         }
     }
 }

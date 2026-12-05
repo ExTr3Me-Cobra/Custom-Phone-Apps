@@ -137,7 +137,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
 ## Tests
 - `./gradlew :core:test` (fast, must pass before pushing core changes).
 - 20-label phone-like test: `./gradlew :mltools:test --rerun --tests '*PhoneLikeTest*'`, result last line of
-  `mltools/build/phone-like-rules.txt` (currently 18/20, geometric mean 70%). Real damaged crops in
+  `mltools/build/phone-like.txt` (Dec 5: 19/20, geometric mean 78%; 2 more hard cases). Real damaged crops in
   `mltools/src/test/resources/real/cases.txt`. Doesn't cover postage signs or full-res timing.
 - Tool suite `ToolBenchTest` (per tool; env BENCH=digits|crops|words|datamatrix|barcode|modes,
   BENCH_PHOTOS=list of "path|truth" full photos kept in the scratchpad, BENCH_N scale,
@@ -157,7 +157,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
   breaks > 5 cases net). `[train models only]` runs train-models directly (old single-split gate).
 - Restore is frozen (TRAIN_RESTORE=1 to train). Region detector: re-decide on real photos (private).
 - Rejected candidates and every fold model are kept as CI artifacts (build/candidates, digits-cv-fold-*).
-- The damaged exam (training/real_damaged_test, 83 clean digits, 4 labels) is reported, not decisive;
+- The damaged exam (training/real_damaged_test, 106 clean digits, 5 labels) is reported, not decisive;
   grow it from exports.
 
 ## Training on real data
@@ -203,6 +203,14 @@ Nothing the owner sends is only for the question at hand: every file is archived
   crops reliably on its own; the Friday layout work (exact digit slots per design) is meant to get
   there. Whether to speed up the crop review is decided by the high-effort Claude on Friday after all
   the new work is done (side-by-side test on one export first).
+- **Export Dec 4 (20261204-1909) intake, Dec 5:** 181 crops added (2,068 real crops), 23 to the exam,
+  37 rejected. Fixed: torn routed barcode layout (22/26 start 91-95), UPS sort barcode ("VT 056 0-01",
+  a Code 128 "420+ZIP") no longer read as the USPS barcode (LabelZones.upsSort), stage-time log line.
+  For Friday's work: (1) crop bug reproducible on the desktop: photo 20261204-154838 (private repo;
+  number line right under the barcode, OCR box 79 px tall for 18 px digits, every crop is barcode);
+  (2) two intact Target labels (084708, 084940) took ~100 s: slightly faint bars no reader decodes,
+  the quick read missed on the phone's two sharpest frames, so all 14 frames got the text pass
+  (desktop quick read: 9 s). Candidate: a second quick-read try on more frames (frame-value test).
 - Learned barcode positions (done Dec 2): every intact label kept (exact repeats dropped, 40 per
   design), the design's own spot used once it has 3 labels (design guessed from the number line's
   start), else all designs weighted equally. Only the first place searched; the full search follows.

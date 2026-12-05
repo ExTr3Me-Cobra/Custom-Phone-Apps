@@ -37,6 +37,9 @@ class LabelZonesTest {
         assertTrue(ups!!.bottom <= 520)
         // The UPS line itself is not taken as the USPS number line.
         assertTrue(z.centerInUps(IntRect(180, 340, 640, 364)))
+        // UPS's "420 + ZIP" sort barcode above the UPS block (right of the MaxiCode) is not the USPS one.
+        assertTrue(z.centerInUps(IntRect(480, 150, 900, 260)))
+        assertTrue(z.inUps(IntRect(470, 140, 910, 270)))
     }
 
     @Test

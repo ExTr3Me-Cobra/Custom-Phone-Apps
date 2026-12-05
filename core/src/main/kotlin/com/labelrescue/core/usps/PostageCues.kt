@@ -18,7 +18,7 @@ object PostageCues {
     private fun cue(name: String, counts: Map<String, Int>, re: String) =
         Cue(name, counts, Regex(re, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)))
 
-    val BASE = mapOf("92" to 36, "93" to 27, "94" to 27, "95" to 2)
+    val BASE = mapOf("92" to 47, "93" to 28, "94" to 27, "95" to 2)
 
     private const val EVS_RE = "(?<![a-z])e\\s?[-–]?\\s?vs(?![a-z])|tracking\\s*(?:#|number)?\\s*[-–]?\\s*v\\s*s(?![a-z])"
     private const val SHIP_RE = "usps\\s*ship"
@@ -26,13 +26,14 @@ object PostageCues {
 
     /**
      * Amazon: "Amazon", "AFS" (Amazon Fulfillment Services) in the postage box, its "B OS5" sort box
-     * (read as "BIOS5" on a damaged one). 14 of 14 started 93. (The row of four square codes at the
+     * (read as "BIOS5" on a damaged one). 15 of 16 started 93; the other was a UPS SurePost label
+     * shipped by "AMAZON.COM.DEDC LLC" (92, with the UPS sign). (The row of four square codes at the
      * bottom is not Amazon-only: a UPS SurePost label had it too, with a "T CRB" sort box, and 92.)
      */
-    val AMAZON = cue("Amazon", mapOf("93" to 14), "amaz[o0]n|(?<![a-z])afs(?![a-z])|(?<![a-z0-9])[b8]\\W?[il1|]?\\s?[o0]s5(?![0-9])")
+    val AMAZON = cue("Amazon", mapOf("93" to 15, "92" to 1), "amaz[o0]n|(?<![a-z])afs(?![a-z])|(?<![a-z0-9])[b8]\\W?[il1|]?\\s?[o0]s5(?![0-9])")
 
-    /** "eVS" (banner or postage box) on a label with no Amazon sign: 20 of 20 started 92 (UPS, FedEx, permit mailers). */
-    val EVS_NOT_AMAZON = cue("eVS, not Amazon", mapOf("92" to 20), EVS_RE)
+    /** "eVS" (banner or postage box) on a label with no Amazon sign: 29 of 29 started 92 (UPS, FedEx, permit mailers). */
+    val EVS_NOT_AMAZON = cue("eVS, not Amazon", mapOf("92" to 29), EVS_RE)
 
     /** "USPS TRACKING #" with nothing after it: 27 of 27 PC Postage labels (94), one Priority Mail label starting 92. */
     val PLAIN_BANNER = cue("plain USPS TRACKING #", mapOf("94" to 27, "92" to 1), "^\\s*usps\\s*tracking\\s*(?:#|number|n[o0]\\.?)?\\s*[:.]?\\s*$")
@@ -45,13 +46,13 @@ object PostageCues {
         RETAIL,
         cue("ePostage", mapOf("93" to 1), EP_RE),
         // Banner "USPS TRACKING # USPS Ship" or "USPS Ship" in the postage box: never on a 94 label.
-        cue("USPS Ship", mapOf("92" to 24, "93" to 11), SHIP_RE),
+        cue("USPS Ship", mapOf("92" to 25, "93" to 11), SHIP_RE),
         cue("Shippo", mapOf("93" to 5), "shippo"),
-        cue("UPS", mapOf("92" to 16), "gr[o0]und\\s*saver|sure\\s*p[o0]st|mail\\s*innovations|(?<![a-z])ups(?![a-z])"),
+        cue("UPS", mapOf("92" to 26), "gr[o0]und\\s*saver|sure\\s*p[o0]st|mail\\s*innovations|(?<![a-z])ups(?![a-z])"),
         cue("FedEx", mapOf("92" to 2), "fed\\s*ex"),
         cue("DHL eCommerce", mapOf("92" to 1), "(?<![a-z])dhl(?![a-z])"),
         cue("OSM", mapOf("92" to 1), "(?<![a-z])osm(?![a-z])"),
-        cue("USPS APIs", mapOf("92" to 9, "93" to 3), "usps\\s*apis"),
+        cue("USPS APIs", mapOf("92" to 10, "93" to 3), "usps\\s*apis"),
         cue("IMI", mapOf("94" to 17), "(?<![a-z])imi(?![a-z])"),
         cue("Commercial", mapOf("94" to 18), "commercial"),
         cue("Zone", mapOf("94" to 22), "(?<![a-z])zone\\s*\\d(?![0-9])"),
@@ -72,12 +73,13 @@ object PostageCues {
      * digits), counted on the owner's confirmed numbers, by the sign that identifies the shipper.
      */
     val PREFIXES: Map<String, Map<String, Int>> = mapOf(
-        "Amazon" to mapOf("936128968407" to 12, "933958968407" to 3, "9361289768770" to 1),
+        "Amazon" to mapOf("936128968407" to 13, "933958968407" to 3, "9361289768770" to 1),
         "EasyPost" to mapOf("940013620812" to 7, "940013620800" to 4, "943463620812" to 3, "943463620819" to 2),
         "Vinted" to mapOf("940013620812" to 7, "940013620800" to 4, "943463620812" to 3, "943463620819" to 2),
         "Pitney Bowes" to mapOf("940010810624" to 3, "943460810624" to 2, "944900810624" to 1),
         "Endicia" to mapOf("943465089956" to 4, "943465190371" to 1),
-        "UPS" to mapOf("926129" to 30),
+        "UPS" to mapOf("926129" to 40),
+        "Shippo" to mapOf("930012084550" to 7, "933462076260" to 3),
     )
 
     /** Bonus for a number starting like the shippers the signs name: up to ln 20 for a start seen on most of them. */
@@ -93,8 +95,8 @@ object PostageCues {
 
     fun prefixSuggestions(cues: List<Cue>): List<String> = cues.flatMap { PREFIXES[it.name]?.keys.orEmpty() }.distinct()
 
-    /** Every 26-digit number on the photos (17 of 17) started 92. */
-    val LONG_26 = Cue("26 digits", mapOf("92" to 17), Regex("$^"))
+    /** Every 26-digit number on the photos (27 of 27) started 92. */
+    val LONG_26 = Cue("26 digits", mapOf("92" to 27), Regex("$^"))
 
     private val CHANNELS = listOf("91", "92", "93", "94", "95")
     private const val SMOOTH = 0.1
