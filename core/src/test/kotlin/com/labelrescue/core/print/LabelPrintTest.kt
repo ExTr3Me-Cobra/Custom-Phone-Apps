@@ -83,3 +83,18 @@ class PrintProfileTest {
         assertEquals(1, custom.module); assertEquals(0, custom.titleH)
     }
 }
+
+class BarSizeTest {
+    @Test
+    fun widthAndHeightInMmAreTheSameAtAnyDpi() {
+        val w = BarcodeImages.impb("9205590164917312751089", "12345").width
+        val size = LabelSize("t", 31.75, 111.1)
+        val t = LayoutTweaks(barWidthMm = 90.0, barHeightMm = 15.0)
+        for (dpi in listOf(203, 300)) {
+            val p = LabelPlanner.plan(size, dpi, w, null, t)!!
+            assertEquals(90.0, p.barW * 25.4 / dpi, 0.15)
+            assertEquals(15.0, p.barH * 25.4 / dpi, 0.15)
+            assertEquals(p.barX, p.barEdge(0)); assertEquals(p.barX + p.barW, p.barEdge(p.modules))
+        }
+    }
+}

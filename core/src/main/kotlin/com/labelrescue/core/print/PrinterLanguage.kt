@@ -117,7 +117,7 @@ data class PrintProfile(
             "bar_dots" to t.barDots.toString(), "bar_height_pct" to t.barHeightPct.toString(),
             "title_pct" to t.titlePct.toString(), "number_pct" to t.numberPct.toString(),
             "digit_spacing_pct" to t.digitSpacingPct.toString(), "text_gap_mm" to fmt(t.textGapMm),
-            "margin_mm" to fmt(t.marginMm), "offset_x_mm" to fmt(t.offsetXMm), "offset_y_mm" to fmt(t.offsetYMm),
+            "margin_mm" to fmt(t.marginMm), "offset_x_mm" to fmt(t.offsetXMm), "offset_y_mm" to fmt(t.offsetYMm), "bar_width_mm" to fmt(t.barWidthMm), "bar_height_mm" to fmt(t.barHeightMm),
         )
         return "LRPRINT " + kv.entries.joinToString(";") { (k, v) -> "$k=" + v.replace(";", ",").replace("=", "-") }
     }
@@ -151,6 +151,7 @@ data class PrintProfile(
                     digitSpacingPct = i("digit_spacing_pct", dt.digitSpacingPct, 0..60), textGapMm = d("text_gap_mm", dt.textGapMm, 0.0..10.0),
                     marginMm = d("margin_mm", dt.marginMm, 0.0..10.0), offsetXMm = d("offset_x_mm", dt.offsetXMm, -30.0..30.0),
                     offsetYMm = d("offset_y_mm", dt.offsetYMm, -30.0..30.0),
+                    barWidthMm = d("bar_width_mm", dt.barWidthMm, 0.0..300.0), barHeightMm = d("bar_height_mm", dt.barHeightMm, 0.0..100.0),
                 ),
             )
         }

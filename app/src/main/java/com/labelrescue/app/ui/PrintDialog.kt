@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -110,6 +113,7 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
     var shiftText by remember { mutableStateOf(mm1(p.options.shiftMm)) }
     var feedText by remember { mutableStateOf(mm1(p.options.alongMm)) }
     var showFine by remember { mutableStateOf(false) }
+    var actual by remember { mutableStateOf(false) }
     var showPrinter by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -178,15 +182,16 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
                 val img = image
                 if (size != null && img == null) Text("The barcode doesn't fit this label with these settings. Pick a longer label or make the bars thinner.", color = Color(0xFFB00020))
                 if (img != null) {
-                    Image(
-                        img.reading.asImageBitmap(), "Label preview",
-                        Modifier.fillMaxWidth().aspectRatio(img.reading.width.toFloat() / img.reading.height).border(1.dp, Color.Gray),
-                        contentScale = ContentScale.Fit, filterQuality = FilterQuality.None,
-                    )
+                    val dpi = p.options.dpi
+                    LabelPreview(img, size ?: p.label, current().options, actual)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { actual = !actual }) {
+                        Checkbox(actual, { actual = it }); Text("Actual size (hold a label against the screen)", color = Color.Black)
+                    }
                     Text(
                         (if (img.plan.rotated) "The barcode runs along the label's length. " else "") +
                             (if (!img.plan.withZip) "Printed without the ZIP part (the longer barcode doesn't fit). " else "") +
-                            "Bars %.2f mm (%d dots), %.1f mm tall.".format(Locale.US, img.plan.module * 25.4 / p.options.dpi, img.plan.module, img.plan.barH * 25.4 / p.options.dpi),
+                            "Barcode %.1f x %.1f mm, thinnest bar %.2f mm."
+                                .format(Locale.US, img.plan.barW * 25.4 / dpi, img.plan.barH * 25.4 / dpi, img.plan.barW * 25.4 / dpi / img.plan.modules),
                         fontSize = 13.sp, color = Color.DarkGray,
                     )
                 }
@@ -194,8 +199,18 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
                 TextButton(onClick = { showFine = !showFine }) { Text(if (showFine) "Hide fine adjustments" else "Fine adjustments (barcode and number size, spacing, position)", color = Blue) }
                 if (showFine) {
                     val t = p.tweaks
-                    Stepper("Bar thickness", if (t.barDots == 0) "Auto" else "${t.barDots} dots", { p = p.copy(tweaks = t.copy(barDots = (t.barDots - 1).coerceAtLeast(0))) }, { p = p.copy(tweaks = t.copy(barDots = (t.barDots + 1).coerceAtMost(12))) })
-                    Stepper("Barcode height", "${t.barHeightPct}%", { p = p.copy(tweaks = t.copy(barHeightPct = (t.barHeightPct - 5).coerceAtLeast(20))) }, { p = p.copy(tweaks = t.copy(barHeightPct = (t.barHeightPct + 5).coerceAtMost(300))) })
+                    val autoW = img?.plan?.let { it.barW * 25.4 / p.options.dpi } ?: 80.0
+                    val autoH = img?.plan?.let { it.barH * 25.4 / p.options.dpi } ?: 15.0
+                    Stepper("Barcode width", if (t.barWidthMm == 0.0) "Auto" else "${mm1(t.barWidthMm)} mm",
+                        { p = p.copy(tweaks = t.copy(barWidthMm = ((if (t.barWidthMm == 0.0) autoW else t.barWidthMm) - 1.0).coerceAtLeast(10.0))) },
+                        { p = p.copy(tweaks = t.copy(barWidthMm = ((if (t.barWidthMm == 0.0) autoW else t.barWidthMm) + 1.0).coerceAtMost(300.0))) })
+                    Stepper("Barcode height", if (t.barHeightMm == 0.0) "Auto" else "${mm1(t.barHeightMm)} mm",
+                        { p = p.copy(tweaks = t.copy(barHeightMm = ((if (t.barHeightMm == 0.0) autoH else t.barHeightMm) - 0.5).coerceAtLeast(3.0))) },
+                        { p = p.copy(tweaks = t.copy(barHeightMm = ((if (t.barHeightMm == 0.0) autoH else t.barHeightMm) + 0.5).coerceAtMost(100.0))) })
+                    Stepper("Bar thickness (whole dots)", if (t.barDots == 0) "Auto" else "${t.barDots} dots",
+                        { p = p.copy(tweaks = t.copy(barWidthMm = 0.0, barDots = (t.barDots - 1).coerceAtLeast(0))) },
+                        { p = p.copy(tweaks = t.copy(barWidthMm = 0.0, barDots = (t.barDots + 1).coerceAtMost(12))) })
+                    Text("Width in mm stays the same at any resolution; whole dots give the crispest bars.", fontSize = 13.sp, color = Color.DarkGray)
                     Stepper("Number size", "${t.numberPct}%", { p = p.copy(tweaks = t.copy(numberPct = (t.numberPct - 5).coerceAtLeast(20))) }, { p = p.copy(tweaks = t.copy(numberPct = (t.numberPct + 5).coerceAtMost(300))) })
                     Stepper("Space between digits", "${t.digitSpacingPct}%", { p = p.copy(tweaks = t.copy(digitSpacingPct = (t.digitSpacingPct - 2).coerceAtLeast(0))) }, { p = p.copy(tweaks = t.copy(digitSpacingPct = (t.digitSpacingPct + 2).coerceAtMost(60))) })
                     Stepper("\"USPS TRACKING #\" size", if (t.titlePct == 0) "Hidden" else "${t.titlePct}%", { p = p.copy(tweaks = t.copy(titlePct = (t.titlePct - 10).coerceAtLeast(0))) }, { p = p.copy(tweaks = t.copy(titlePct = (t.titlePct + 10).coerceAtMost(300))) })
@@ -203,13 +218,14 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
                     Stepper("Edge margin", "${mm1(t.marginMm)} mm", { p = p.copy(tweaks = t.copy(marginMm = (t.marginMm - 0.2).coerceAtLeast(0.0))) }, { p = p.copy(tweaks = t.copy(marginMm = (t.marginMm + 0.2).coerceAtMost(10.0))) })
                     Stepper("Move right / left", "${mm1(t.offsetXMm)} mm", { p = p.copy(tweaks = t.copy(offsetXMm = (t.offsetXMm - 0.5).coerceAtLeast(-30.0))) }, { p = p.copy(tweaks = t.copy(offsetXMm = (t.offsetXMm + 0.5).coerceAtMost(30.0))) })
                     Stepper("Move down / up", "${mm1(t.offsetYMm)} mm", { p = p.copy(tweaks = t.copy(offsetYMm = (t.offsetYMm - 0.25).coerceAtLeast(-30.0))) }, { p = p.copy(tweaks = t.copy(offsetYMm = (t.offsetYMm + 0.25).coerceAtMost(30.0))) })
-                    Stepper("Print resolution", "${p.options.dpi} dpi", { p = p.copy(options = p.options.copy(dpi = 203)) }, { p = p.copy(options = p.options.copy(dpi = 300)) })
                     TextButton(onClick = { p = p.copy(tweaks = PrintProfile.DEFAULT.tweaks) }) { Text("Reset adjustments", color = Blue) }
                 }
 
                 if (!p.system) {
                     TextButton(onClick = { showPrinter = !showPrinter }) { Text(if (showPrinter) "Hide printer settings" else "Printer settings (if the print comes out wrong)", color = Blue) }
                     if (showPrinter) {
+                        Text("Printer resolution (must match the printer: the JD-268BT is 203 dpi)", fontWeight = FontWeight.Bold, color = Color.Black)
+                        listOf(203, 300).forEach { d -> Choice(p.options.dpi == d, "$d dpi") { p = p.copy(options = p.options.copy(dpi = d)) } }
                         Text("Printer language", fontWeight = FontWeight.Bold, color = Color.Black)
                         PrinterLanguage.entries.forEach { l -> Choice(p.options.language == l, l.title) { p = p.copy(options = p.options.copy(language = l)) } }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { p = p.copy(options = p.options.copy(invert = !p.options.invert)) }) {
@@ -313,5 +329,54 @@ private fun Choice(selected: Boolean, text: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected, onClick)
         Text(text, color = Color.Black, fontSize = 15.sp)
+    }
+}
+
+/**
+ * The label as it will come out: the whole label at its true proportions (rounded corners, on
+ * its backing), the print placed with the printer nudges, everything outside the label cut off.
+ * [actual]: drawn at true physical size using the screen's real density (scrolls sideways).
+ */
+@Composable
+private fun LabelPreview(img: LabelImage, size: LabelSize, o: com.labelrescue.core.print.PrintOptions, actual: Boolean) {
+    val ctx = LocalContext.current
+    val plan = img.plan
+    val wMm = if (plan.rotated) size.alongMm else size.acrossMm
+    val hMm = if (plan.rotated) size.acrossMm else size.alongMm
+    // Ink only (white made clear), so it can be drawn shifted over the label.
+    val ink = remember(img) {
+        val b = img.reading.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+        val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+        for (i in px.indices) if ((px[i] and 0xFF) > 200) px[i] = 0
+        b.setPixels(px, 0, b.width, 0, 0, b.width, b.height); b.asImageBitmap()
+    }
+    // Printer nudges in the reading frame: across the head = up/down when the label runs lengthwise.
+    val dxMm = if (plan.rotated) o.alongMm else o.shiftMm
+    val dyMm = if (plan.rotated) o.shiftMm else o.alongMm
+    val xdpi = ctx.resources.displayMetrics.xdpi
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val boxMod = if (actual) {
+        val wDp = with(density) { (wMm / 25.4 * xdpi).toFloat().toDp() }
+        val hDp = with(density) { (hMm / 25.4 * xdpi).toFloat().toDp() }
+        Modifier.horizontalScroll(rememberScrollState()).padding(6.dp).width(wDp + 12.dp).height(hDp + 12.dp)
+    } else Modifier.fillMaxWidth().aspectRatio(((wMm + 4) / (hMm + 4)).toFloat())
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().background(Color(0xFFE9E4D8), RoundedCornerShape(6.dp))) {
+        androidx.compose.foundation.Canvas(boxMod) {
+            val pad = if (actual) 6.dp.toPx() else size.let { 2.0 / (wMm + 4) * this.size.width }.toFloat()
+            val pxPerMm = if (actual) (xdpi / 25.4).toFloat() else ((this.size.width - 2 * pad) / wMm).toFloat()
+            val lw = (wMm * pxPerMm).toFloat(); val lh = (hMm * pxPerMm).toFloat()
+            val r = 1.6f * pxPerMm
+            val label = androidx.compose.ui.graphics.Path().apply {
+                addRoundRect(androidx.compose.ui.geometry.RoundRect(pad, pad, pad + lw, pad + lh, r, r))
+            }
+            drawPath(label, Color.White)
+            clipPath(label) {
+                val sx = lw / ink.width; val sy = lh / ink.height
+                withTransform({
+                    translate(pad + (dxMm * pxPerMm).toFloat(), pad + (dyMm * pxPerMm).toFloat()); scale(sx, sy, androidx.compose.ui.geometry.Offset.Zero)
+                }) { drawImage(ink, filterQuality = FilterQuality.None) }
+            }
+            drawPath(label, Color(0xFF9E9E9E), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+        }
     }
 }

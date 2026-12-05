@@ -44,7 +44,12 @@ data class LabelPlan(
     /** Horizontal move of the text (same as the bars'). */
     val dx: Int = 0,
     val digitSpacingPct: Int = 0,
-)
+    /** Modules in the barcode drawn (quiet zones included). */
+    val modules: Int = 1,
+) {
+    /** Where module edge [i] (0..[modules]) falls, in dots: whole modules, or rounded when the width is set in mm. */
+    fun barEdge(i: Int): Int = barX + if (barW == modules * module) i * module else Math.round(i.toDouble() * barW / modules).toInt()
+}
 
 /**
  * Fine adjustments on top of the automatic layout (owner's request: barcode and digit sizes,
@@ -68,6 +73,10 @@ data class LayoutTweaks(
     /** Moves everything on the label as read (right / down), mm. */
     val offsetXMm: Double = 0.0,
     val offsetYMm: Double = 0.0,
+    /** Whole barcode width, mm (quiet zones included); 0 = automatic. Overrides [barDots]; the same at any dpi. */
+    val barWidthMm: Double = 0.0,
+    /** Bar height, mm; 0 = automatic ([barHeightPct]). The same at any dpi. */
+    val barHeightMm: Double = 0.0,
 )
 
 object LabelPlanner {
@@ -103,8 +112,15 @@ object LabelPlanner {
             if (modulesPlain == null || moduleFor(modulesPlain) < floorModule) return null
             withZip = false; modules = modulesPlain
         }
-        val module = moduleFor(modules)
-        val barW = modules * module
+        var module = moduleFor(modules)
+        var barW = modules * module
+        if (t.barWidthMm > 0) {
+            // Exact width: bar edges rounded to the nearest dot (see LabelPlan.barEdge).
+            val want = minOf(dots(t.barWidthMm, dpi), usableW)
+            if (want < modulesZip && modulesPlain != null && withZip) { withZip = false; modules = modulesPlain }
+            if (want < modules) return null
+            barW = want; module = maxOf(1, want / modules)
+        }
         val usableH = readH - 2 * margin
         // Text: title ~13%, number ~17% of the height (at most 3.5 / 4.5 mm), the bars the rest
         // (at most 25 mm: USPS's IMpb is 19-25 mm tall).
@@ -116,14 +132,14 @@ object LabelPlanner {
         val titleGap = if (titleH > 0) gap else 0
         val room = usableH - titleH - numberH - titleGap - gap
         val autoBar = minOf(usableH - autoTitle - autoNumber - 2 * gap, dots(25.0, dpi))
-        val barH = minOf(room, (autoBar * t.barHeightPct.coerceIn(20, 300) / 100.0).roundToInt())
+        val barH = minOf(room, if (t.barHeightMm > 0) dots(t.barHeightMm, dpi) else (autoBar * t.barHeightPct.coerceIn(20, 300) / 100.0).roundToInt())
         if (barH < dots(3.0, dpi)) return null
         val used = titleH + titleGap + barH + gap + numberH
         val dx = dots(t.offsetXMm, dpi); val dy = dots(t.offsetYMm, dpi)
         val top = margin + (usableH - used) / 2 + dy
         return LabelPlan(
             dotsAcross = across, dotsAlong = along, rotated = rotated, readW = readW, readH = readH,
-            module = module, withZip = withZip,
+            module = module, withZip = withZip, modules = modules,
             barX = (readW - barW) / 2 + dx, barY = top + titleH + titleGap, barW = barW, barH = barH,
             titleY = top, titleH = titleH, numberY = top + titleH + titleGap + barH + gap, numberH = numberH,
             margin = margin, dx = dx, digitSpacingPct = t.digitSpacingPct.coerceIn(0, 60),
