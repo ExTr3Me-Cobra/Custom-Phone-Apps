@@ -210,7 +210,7 @@ fun ResultsPanel(
         ranked?.takeIf { it.candidates.isNotEmpty() }?.let { r ->
             var launched by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
             val track = rememberTrackLauncher { n -> launched = false; actions.onUseNumber?.invoke(n) }
-            CheckOnUspsButton(r.candidates.size) {
+            fun lookUp() {
                 launched = true
                 val shown = r.candidates.take(USPS_COM_MAX)
                 track(com.labelrescue.app.TrackActivity.intent(
@@ -218,6 +218,12 @@ fun ResultsPanel(
                     labelZips(state), dev = !simple,
                 ))
             }
+            // User mode + auto mode: the lookup starts by itself once the guesses are ranked (owner, Dec 5), once per scan.
+            var autoStarted by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            androidx.compose.runtime.LaunchedEffect(state.ranking) {
+                if (simple && !autoStarted && !state.ranking && com.labelrescue.app.TrackActivity.autoOn(ctx)) { autoStarted = true; lookUp() }
+            }
+            CheckOnUspsButton(r.candidates.size) { lookUp() }
             if (!simple) actions.onUseNumber?.let { use -> PasteNumberPanel(state, listenAfterReturn = launched, onUse = use) }
             else actions.onUseNumber?.let { use -> ClipboardPopup(state, listenAfterReturn = launched, onUse = use) }
         }
