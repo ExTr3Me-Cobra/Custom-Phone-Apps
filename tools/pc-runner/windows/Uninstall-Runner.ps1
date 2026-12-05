@@ -107,6 +107,7 @@ function Remove-Profile($sid) {
     $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
     if (-not $p) { return "removed" }
     if (-not $p.Loaded) { try { Remove-CimInstance $p; return "removed" } catch { } }
+    if ((Split-Path $p.LocalPath -Leaf) -match '^TEMP(\..+)?$') { return "a temporary one (Windows removes it)" }
     if ((Split-Path $p.LocalPath -Leaf) -notmatch '^LR(Box|Helper|Probe)(\..+)?$') { throw "unexpected profile folder $($p.LocalPath), left alone" }
     Register-ProfileCleanup $sid
     "removed at the next restart"
@@ -215,7 +216,8 @@ foreach ($name in $Users) {
         }
     }
     Step "$name account" {
-        if (@(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).Count -and -not (Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$sid" -ErrorAction SilentlyContinue)) { throw "kept, because its profile is still there" }
+        if (@(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).Count -and -not (Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$sid" -ErrorAction SilentlyContinue) -and
+            -not (@(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and (Split-Path $_.LocalPath -Leaf) -match '^TEMP(\..+)?$' }).Count)) { throw "kept, because its profile is still there" }
         Remove-LocalUser -SID $sid; "removed"
     }
 }

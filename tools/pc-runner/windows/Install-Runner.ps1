@@ -344,19 +344,17 @@ $wslconfig | Set-Content $cfgPath -Encoding ASCII
 icacls $cfgPath /setowner "*S-1-5-32-544" | Out-Null
 icacls $cfgPath /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${boxSid}:R" | Out-Null
 icacls $boxProfile /setowner "*S-1-5-32-544" | Out-Null
-icacls $boxProfile /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${boxSid}:(RX)" | Out-Null
-# LRBox may only read its profile root: every entry it has there is checked, and if one allows more
-# (Windows can add its own), all of LRBox's entries are removed and read-only access granted again.
-function Root-WriteAces { @((Get-Acl -LiteralPath $boxProfile).Access | Where-Object {
+# Windows needs the account to be able to write its profile root (read-only, it signs the account in
+# to a temporary profile instead; seen in the Windows test), so LRBox gets Modify there, never Full
+# control: it can add files but not delete or replace files it doesn't own (.wslconfig is admin-owned
+# with read access only), change permissions or take ownership. Windows' own Full-control entry goes.
+icacls $boxProfile /remove:g "*$boxSid" | Out-Null
+icacls $boxProfile /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${boxSid}:(OI)(CI)M" | Out-Null
+$tooMuch = @((Get-Acl -LiteralPath $boxProfile).Access | Where-Object {
     $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $boxSid -and $_.AccessControlType -eq "Allow" -and
-    ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]"Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership") }) }
-if (@(Root-WriteAces).Count) {
-    Write-Host "  (LRBox's profile root had: $((& icacls.exe $boxProfile 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match 'S-1-5-21|LRBox' }) -join ' | '))"
-    icacls $boxProfile /remove:g "*$boxSid" | Out-Null
-    icacls $boxProfile /grant "*${boxSid}:(RX)" | Out-Null
-}
-if (@(Root-WriteAces).Count -or ((Get-Acl -LiteralPath $boxProfile).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne "S-1-5-32-544")) {
-    Fail "couldn't make LRBox's profile root read-only to it (ask Claude)"
+    ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]"DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership") })
+if ($tooMuch.Count -or ((Get-Acl -LiteralPath $boxProfile).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne "S-1-5-32-544")) {
+    Fail "couldn't limit LRBox's rights on its profile root (ask Claude)"
 }
 foreach ($sub in "AppData", "AppData\Local", "AppData\Local\Temp", "AppData\Local\lr-box") {
     Remove-IfLink "$boxProfile\$sub"

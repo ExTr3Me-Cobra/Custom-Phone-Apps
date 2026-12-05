@@ -157,6 +157,7 @@ function Remove-Profile($sid) {
     $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
     if (-not $p) { return "removed" }
     if (-not $p.Loaded) { try { Remove-CimInstance $p; return "removed" } catch { } }
+    if ((Split-Path $p.LocalPath -Leaf) -match '^TEMP(\..+)?$') { return "a temporary one (Windows removes it)" }
     if ((Split-Path $p.LocalPath -Leaf) -notmatch '^LR(Box|Helper|Probe)(\..+)?$') { throw "unexpected profile folder $($p.LocalPath), left alone" }
     Register-ProfileCleanup $sid
     "removed at the next restart"
@@ -457,7 +458,8 @@ W "end"
     icacls "$prof\.wslconfig" /setowner "*S-1-5-32-544" | Out-Null
     icacls "$prof\.wslconfig" /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${sid}:R" | Out-Null
     icacls $prof /setowner "*S-1-5-32-544" | Out-Null
-    icacls $prof /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${sid}:(RX)" | Out-Null
+    icacls $prof /remove:g "*$sid" | Out-Null      # as the installer: Modify on the profile root, not Full control
+    icacls $prof /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${sid}:(OI)(CI)M" | Out-Null
     foreach ($sub in "AppData", "AppData\Local", "AppData\Local\Temp", "AppData\Local\lrprobe") {
         New-Item -ItemType Directory -Force "$prof\$sub" | Out-Null; icacls "$prof\$sub" /grant "*${sid}:(OI)(CI)M" | Out-Null
     }

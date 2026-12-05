@@ -127,7 +127,8 @@ foreach ($round in 1, 2) {
     Check "box ran as LRBox with its own profile" ($b -match '^box user=LRBox profile=C:\\Users\\LRBox')
     Check "box sees its locked .wslconfig" ($b -contains "box wslconfig ok")
     Check "box reads the box image" ($b -contains "box image readable True")
-    Check "box can't write its profile root" ($b -contains "box profile root read-only (ok)")
+    Check "box can't change its .wslconfig" ($b -contains "box .wslconfig locked (ok)")
+    Check "box can't change its profile root permissions" ($b -contains "box can't change its profile root permissions (ok)")
     Check "box can't read the tokens" ($b -contains "box can't read tokens (ok)")
     Wait-Task "\LabelRescue\" "Audit" 300
     foreach ($f in "Helper.ps1", "BoxRun.ps1") { [IO.File]::WriteAllBytes((Join-Path $Install $f), [IO.File]::ReadAllBytes("$W\$f")) }

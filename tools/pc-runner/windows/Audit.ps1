@@ -34,13 +34,20 @@ if (-not $item -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
 elseif ((Get-FileHash $cfg -Algorithm SHA256).Hash -ne (Get-Content "$Flags\wslconfig.sha256").Trim()) { $fail.Add(".wslconfig changed") }
 $Admins = "S-1-5-32-544"     # by SID: group names differ by Windows language
 if ((Get-Acl $prof).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $Admins) { $fail.Add("profile root not admin-owned") }
-# LRBox may not write to its profile root (only to the AppData subfolders WSL needs).
+# LRBox has Modify on its profile root (Windows needs it), never more: no deleting others' files,
+# changing permissions or taking ownership. Its .wslconfig: read-only to LRBox, nothing inherited.
 foreach ($ace in (Get-Acl $prof).Access) {
     if ($ace.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $boxSid -and $ace.AccessControlType -eq "Allow" -and
-        ($ace.FileSystemRights -band ([Security.AccessControl.FileSystemRights]"Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership"))) { $fail.Add("LRBox can write its profile root ($($ace.FileSystemRights -replace ',', ''), inherited=$($ace.IsInherited))") }
+        ($ace.FileSystemRights -band ([Security.AccessControl.FileSystemRights]"DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership"))) { $fail.Add("LRBox has more than Modify on its profile root ($($ace.FileSystemRights -replace ',', ''))") }
 }
 $cfgAcl = Get-Acl $cfg -ErrorAction SilentlyContinue
 if ($cfgAcl -and $cfgAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $Admins) { $fail.Add(".wslconfig not admin-owned") }
+if ($cfgAcl -and -not $cfgAcl.AreAccessRulesProtected) { $fail.Add(".wslconfig inherits permissions") }
+foreach ($ace in @(if ($cfgAcl) { $cfgAcl.Access })) {
+    $s = $ace.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
+    if ($s -notin $Admins, "S-1-5-18" -and $ace.AccessControlType -eq "Allow" -and
+        ($ace.FileSystemRights -band ([Security.AccessControl.FileSystemRights]"Write, Delete, ChangePermissions, TakeOwnership"))) { $fail.Add(".wslconfig writable by $s") }
+}
 # PowerShell user modules (the runner scripts pin PSModulePath, this catches the attempt).
 foreach ($p in "Documents\WindowsPowerShell", "Documents\PowerShell") { if (Test-Path (Join-Path $prof $p)) { $fail.Add("$p in LRBox profile") } }
 # The AppData folders LRBox may write to must be real folders: a junction there would redirect the
