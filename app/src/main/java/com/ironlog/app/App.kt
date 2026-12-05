@@ -166,7 +166,6 @@ class MainActivity : ComponentActivity() {
         OneRm.init(this)
         Store.load(this)
         ExportCleanup.run(this) // changes packs older than 10 minutes
-        Haptics.load(this)
         AutoSave.load(this)
         DriveSync.load(this)
         BodyMap.init(this)

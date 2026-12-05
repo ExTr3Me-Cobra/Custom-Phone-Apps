@@ -349,7 +349,7 @@ fun RankUpOverlay() {
     }
     Box(Modifier.fillMaxSize()) {
         when {
-            c.down && overall -> OverallRankDownView(c)
+            c.down && overall -> OverallRankDownView(c, done)
             c.down -> RankDownView(c)
             c.badge != null -> BadgeEarnedView(c, c.badge)
             overall -> OverallRankUpView(c)
@@ -717,7 +717,7 @@ private fun OverallRankUpView(c: Ranks.Celebration) {
  * drifting down, and the new badge spinning in backwards.
  */
 @Composable
-private fun OverallRankDownView(c: Ranks.Celebration) {
+private fun OverallRankDownView(c: Ranks.Celebration, done: Boolean) {
     val flash = remember(c) { Animatable(1f) }
     val spinIn = remember(c) { Animatable(0f) }
     val show = remember(c) { Animatable(0f) }
@@ -729,7 +729,9 @@ private fun OverallRankDownView(c: Ranks.Celebration) {
         }
     }
     val loop = rememberInfiniteTransition(label = "overallDown")
-    val beat by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "beat")
+    val beatPhase by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(Haptics.BEAT_MS, easing = LinearEasing), RepeatMode.Restart), label = "beat")
+    // The heartbeat (and its vibration) stops when Continue appears.
+    val beat = if (done) 1f else beatPhase
     val drift by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Restart), label = "ash")
     val red = Color(0xFFD2302A)
     val ash = remember(c) {
@@ -745,7 +747,7 @@ private fun OverallRankDownView(c: Ranks.Celebration) {
             val center = Offset(size.width / 2, size.height * 0.46f)
             drawRect(Color(0xFF961414).copy(alpha = 0.5f * flash.value))
             // Slow heartbeat: two beats, then a pause.
-            val b = maxOf(kotlin.math.exp(-beat * 1.4f * 8f), kotlin.math.exp(-kotlin.math.abs(beat * 1.4f - 0.25f) * 8f) * 0.7f)
+            val b = heartbeat(beat)
             val ringR = 130.dp.toPx() + b * 10.dp.toPx()
             drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(
                 listOf(Color.Transparent, red.copy(alpha = (0.1f + 0.35f * b) * show.value), Color.Transparent), center, ringR * 1.25f), ringR * 1.25f, center)
@@ -760,7 +762,7 @@ private fun OverallRankDownView(c: Ranks.Celebration) {
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text("OVERALL RANK DOWN", color = red, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.graphicsLayer { alpha = show.value; val s = 1f - b(beat) * 0.03f; scaleX = s; scaleY = s })
+                modifier = Modifier.graphicsLayer { alpha = show.value; val s = 1f - heartbeat(beat) * 0.03f; scaleX = s; scaleY = s })
             Spacer(14)
             RankBadge(c.tier, 230.dp, Modifier.graphicsLayer {
                 scaleX = spinIn.value; scaleY = spinIn.value; rotationZ = (1 - spinIn.value) * -360f
@@ -785,7 +787,8 @@ private fun OverallRankDownView(c: Ranks.Celebration) {
     }
 }
 
-private fun b(beat: Float) = maxOf(kotlin.math.exp(-beat * 1.4f * 8f), kotlin.math.exp(-kotlin.math.abs(beat * 1.4f - 0.25f) * 8f) * 0.7f)
+private fun heartbeat(beat: Float) = maxOf(kotlin.math.exp(-beat * 1.4f * 8f), kotlin.math.exp(-kotlin.math.abs(beat * 1.4f - 0.25f) * 8f) * 0.7f)
+    .let { if (beat >= 1f) 0f else it }
 
 /** A badge earned mid-workout: the badge pops in with a burst in its ring colour. */
 @Composable

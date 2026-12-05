@@ -1,23 +1,18 @@
 package com.ironlog.app
 
-import android.content.ContentValues
 import android.content.Context
-import android.os.Build
 import android.os.VibrationEffect
-import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /**
- * Pop-up vibrations. Each pop-up has its own settings (Developer settings), saved under SharedPreferences "haptics2".
+ * Pop-up vibrations. Each pop-up has its own fixed settings (tuned by the owner on an S26 Ultra).
  * A fade steps through strength levels [floor]..[max], [jump] levels per step, [step] ms each (14 ms is the fastest step the
  * S26 Ultra plays on time), then holds (full for a build-up, [floor] for a fade-down) until [ms] is up.
  */
 object Haptics {
-    enum class Kind { FADE_UP, FADE_DOWN, STEADY, FADE_PULSE }
+    enum class Kind { FADE_UP, FADE_DOWN, STEADY, FADE_PULSE, FADE_DOWN_BEAT }
 
     class Set(val key: String, val label: String, val kind: Kind, defMs: Int, defStep: Int = 14, defFloor: Int = 1, defJump: Int = 2,
               defMax: Int = 255, defPulseOn: Int = 55, defPulseOff: Int = 35) {
@@ -54,15 +49,8 @@ object Haptics {
     val rankDown = Set("rankDown", "Rank down", Kind.FADE_DOWN, 5800, defFloor = 10)
     val badge = Set("badge", "Badge earned", Kind.STEADY, 4800)
     val overallUp = Set("overallUp", "Overall rank up", Kind.FADE_PULSE, 8200, defStep = 1, defJump = 1, defPulseOn = 25, defPulseOff = 20)
-    val overallDown = Set("overallDown", "Overall rank down", Kind.FADE_DOWN, 7500, defFloor = 10)
+    val overallDown = Set("overallDown", "Overall rank down", Kind.FADE_DOWN_BEAT, 7500, defFloor = 10)
     val all = listOf(rankUp, rankDown, badge, overallUp, overallDown)
-
-    fun load(c: Context) {
-        val p = c.getSharedPreferences("haptics2", 0)
-        all.forEach { s -> s.defaults.forEach { (n, d) -> s.put(n, p.getInt("${s.key}.$n", d)) } }
-    }
-    fun save(c: Context, s: Set, name: String, v: Int) { s.put(name, v); c.getSharedPreferences("haptics2", 0).edit().putInt("${s.key}.$name", v).apply() }
-    fun reset(c: Context, s: Set) { s.defaults.forEach { (n, d) -> save(c, s, n, d) } }
 
     /** Plays [s]: its fade (or steady buzz) for its full length. */
     fun play(c: Context, s: Set) {
@@ -74,6 +62,7 @@ object Haptics {
                 Kind.STEADY -> v.vibrate(VibrationEffect.createOneShot(ms, s.max.coerceIn(1, 255)))
                 Kind.FADE_UP -> v.vibrate(fade(s, ms, up = true))
                 Kind.FADE_DOWN -> v.vibrate(fade(s, ms, up = false))
+                Kind.FADE_DOWN_BEAT -> v.vibrate(fadeWithBeat(s, ms))
                 Kind.FADE_PULSE -> {
                     // Builds up, then fast full-strength pulses to the end, all in one waveform.
                     val t = ArrayList<Long>(); val a = ArrayList<Int>()
@@ -97,72 +86,28 @@ object Haptics {
         return VibrationEffect.createWaveform(t.toLongArray(), amp.toIntArray(), -1)
     }
 
+    /** Heartbeat on the overall rank down: two beats every [BEAT_MS] (at 0 and [BEAT2_MS]), matching its red ring. */
+    const val BEAT_MS = 1400
+    const val BEAT2_MS = 250
+    private const val BEAT_LEN = 90
+    private const val BEAT_STRENGTH = 30
+
+    /** The fade-down, with heartbeat pulses of strength 30 added on top of it, in one waveform. */
+    private fun fadeWithBeat(s: Set, ms: Long): VibrationEffect {
+        val n = ms.toInt()
+        val amp = IntArray(n)
+        val levels = s.levels().reversed(); val step = s.step.coerceIn(1, 30)
+        for (i in 0 until n) {
+            val base = levels.getOrNull(i / step) ?: levels.last()
+            val ph = i % BEAT_MS
+            val beat = ph < BEAT_LEN || (ph >= BEAT2_MS && ph < BEAT2_MS + BEAT_LEN)
+            amp[i] = (base + if (beat) BEAT_STRENGTH else 0).coerceIn(1, 255)
+        }
+        val t = ArrayList<Long>(); val a = ArrayList<Int>()
+        var start = 0
+        for (i in 1..n) if (i == n || amp[i] != amp[start]) { t += (i - start).toLong(); a += amp[start]; start = i }
+        return VibrationEffect.createWaveform(t.toLongArray(), a.toIntArray(), -1)
+    }
+
     fun stop(c: Context) = runCatching { c.getSystemService(android.os.VibratorManager::class.java).cancel() }
-
-    /** Every pop-up's vibration settings as text. */
-    fun exportText(c: Context): String = buildString {
-        val v = c.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
-        appendLine("Loadout vibration settings")
-        appendLine("App ${runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull()} · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.SDK_INT}")
-        appendLine("Strength control: ${v.hasAmplitudeControl()}")
-        appendLine()
-        all.forEach { s ->
-            appendLine("[${s.label}] (${s.key}, ${s.kind.name.lowercase().replace('_', ' ')})")
-            s.used.forEach { n -> appendLine("  ${names[n]}: ${s.get(n)}${if (s.get(n) != s.defaults[n]) "  (default ${s.defaults[n]})" else ""}") }
-            if (s.kind != Kind.STEADY) appendLine("  fade: ${s.levels().size} steps, ${s.fadeMs} ms")
-            appendLine()
-        }
-    }
-    val names = mapOf("ms" to "length ms", "step" to "step ms", "floor" to "weakest strength", "jump" to "levels per step",
-        "max" to "strongest strength", "on" to "pulse on ms", "off" to "pulse off ms")
-
-    /** Saves [exportText] to Downloads as loadout-vibration-settings.txt; returns the file name. */
-    fun exportToDownloads(c: Context): String {
-        val name = "loadout-vibration-settings.txt"
-        val r = c.contentResolver
-        r.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Downloads._ID), "${MediaStore.Downloads.DISPLAY_NAME}=?", arrayOf(name), null)?.use { cur ->
-            while (cur.moveToNext()) runCatching { r.delete(android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cur.getLong(0)), null, null) }
-        }
-        val uri = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, "text/plain")
-        }) ?: error("couldn't create the file")
-        r.openOutputStream(uri)!!.use { it.write(exportText(c).toByteArray()) }
-        return name
-    }
-}
-
-/** Developer settings: each pop-up's vibration, with its own sliders, plus export to Downloads. */
-@androidx.compose.runtime.Composable
-fun HapticSettings() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-    var msg by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-    androidx.compose.material3.Text("Pop-up vibrations", fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
-    androidx.compose.material3.Text("Tap a pop-up to change its vibration. Under 7 ms per step the phone stretches the fade.", color = Sub, fontSize = 13.sp)
-    Haptics.all.forEach { s ->
-        val isOpen = open == s.key
-        GreyButton((if (isOpen) "▾ " else "▸ ") + s.label) { open = if (isOpen) null else s.key }
-        if (isOpen) {
-            if (s.kind != Haptics.Kind.STEADY)
-                androidx.compose.material3.Text("Fade: ${s.levels().size} steps × ${s.step} ms = ${"%.2f".format(s.fadeMs / 1000f)} s, then " +
-                    when (s.kind) { Haptics.Kind.FADE_UP -> "holds at ${s.max}"; Haptics.Kind.FADE_DOWN -> "holds at ${s.floor}"; else -> "pulses" } +
-                    " until ${"%.1f".format(s.ms / 1000f)} s", color = Sub, fontSize = 13.sp)
-            s.used.forEach { n ->
-                val range = when (n) { "ms" -> 1000f..15000f; "step" -> 1f..30f; "floor" -> 1f..254f; "jump" -> 1f..20f; "max" -> 2f..255f; else -> 5f..300f }
-                var v by androidx.compose.runtime.remember(s.key, n) { androidx.compose.runtime.mutableFloatStateOf(s.get(n).toFloat()) }
-                val shown = if (n == "ms") (v / 100).toInt() * 100 else v.toInt()
-                androidx.compose.material3.Text("${Haptics.names[n]!!.replaceFirstChar { it.uppercase() }}: $shown", color = Sub, fontSize = 13.sp)
-                androidx.compose.material3.Slider(v, { v = it }, valueRange = range,
-                    onValueChangeFinished = { Haptics.save(context, s, n, shown) })
-            }
-            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                GreyButton("Feel it", androidx.compose.ui.Modifier.weight(1f)) { Haptics.play(context, s) }
-                GreyButton("Reset", androidx.compose.ui.Modifier.weight(1f)) { Haptics.reset(context, s); open = null }
-            }
-        }
-    }
-    GreyButton("Export vibration settings (to Downloads)") {
-        msg = runCatching { "Saved ${Haptics.exportToDownloads(context)} in Downloads." }.getOrElse { "Couldn't export: ${it.message}" }
-    }
-    msg?.let { androidx.compose.material3.Text(it, color = Blue, fontSize = 13.sp) }
 }

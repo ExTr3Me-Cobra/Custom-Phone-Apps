@@ -361,7 +361,6 @@ fun SettingsScreen() {
                     GreyButton("Overall rank down", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Overall rank", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1) }
                 }
                 GreyButton("All five") { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank up!", Tier.GOLD_2, 55.0, from = Tier.GOLD_1); Ranks.celebrations += Ranks.Celebration("Overall rank", "Your overall rank went up!", Tier.PLATINUM_1, 72.0); Badges.all.firstOrNull()?.let { b -> Ranks.celebrations += Ranks.Celebration(b.name, "Badge earned!", Tier.GOLD_1, 0.0, note = b.requirement, badge = b) }; Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1); Ranks.celebrations += Ranks.Celebration("Overall rank", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1) }
-                HapticSettings()
                 Row(Modifier.fillMaxWidth().clickable { set(p.copy(devResearch = !p.devResearch)) }, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Research mode")
