@@ -1,0 +1,104 @@
+LOCAL AI STUDIO 2.0 for Windows 10/11
+=====================================
+
+A private, general-purpose AI chat app that runs entirely on your PC, with optional
+tools to analyze your bank CSV files. No account, no API key, no cloud.
+
+INSTALL (one time)
+------------------
+1. Right-click the downloaded ZIP > "Extract All..." > Extract.
+2. In the extracted folder, double-click INSTALL.bat.
+   (If Windows shows "Windows protected your PC", click "More info" > "Run anyway".)
+3. Wait. The installer sets up a private copy of Python, installs Ollama (the local AI
+   engine), and downloads both AI models (about 41 GB total, the long part).
+   If the download is interrupted, just run INSTALL.bat again and it resumes.
+4. The app opens by itself when it's done. After that, use the "Local AI Studio" icon on
+   your desktop or in the Start menu.
+
+Keep the black console window open while you use the app; close it to quit.
+
+THE TWO MODELS (switch at any time: "Model" menu, top right)
+------------------------------------------------------------
+* Qwen3.6 35B-A3B (Fast, default, ~23 GB)
+  Mixture-of-experts: only about 3B of its 35B parameters work on each word, so it stays
+  quick even though most of it sits in system RAM. Best everyday choice for an
+  RTX 2070 (8 GB) + 64 GB RAM. Thinking is on/off only, so Low/Medium/XHigh all mean "on".
+* Qwen3.8 27B (Max quality, ~18 GB)
+  Dense model: every word uses all 27B parameters, so with an 8 GB GPU it is several
+  times slower. Use it when quality matters more than speed. Reasoning levels:
+  Off / Low / Medium / XHigh.
+
+If a model isn't downloaded, the menu says "(not downloaded)" and a Download button
+appears. The "context" menu next to it sets how much of the conversation the model can see:
+bigger needs more memory and puts more of the model on the CPU. Defaults: 16K for Fast,
+8K for Qwen3.8 27B. Use 16K or 32K with XHigh reasoning.
+
+REASONING EFFORT
+----------------
+Automatic picks Off / Low / Medium / XHigh per message with fast local rules (no extra
+AI call). You can also pick a level by hand. The model's thinking is shown in a
+collapsible "Thinking..." box above each answer. The level used, the model and the speed
+(tokens/second) are shown under each reply. The square Stop button cancels a long answer.
+
+GPU / CPU SPLIT
+---------------
+Ollama puts as many model layers on the GPU as fit and runs the rest on the CPU from RAM.
+The app shows the real split under "Privacy & data" (for example 35% GPU / 65% CPU).
+CHECK_GPU_SPLIT.bat in the install folder shows the same, plus NVIDIA memory use.
+The installer turns on flash attention and an 8-bit KV cache for Ollama, which leaves
+more room on the GPU.
+
+OPTIONAL: BANK CSV ANALYSIS
+---------------------------
+In "Financial Data", choose a CSV exported from your bank or credit union and click
+Import. The app understands Date / Description / Amount, separate Debit and Credit
+columns, a Debit/Credit "Type" column, CR/DR amounts, account-info lines above the table,
+files with no header row, US and day-first dates (detected automatically, or choose), and
+UTF-8, Windows or UTF-16 text. Re-importing the same rows is safe: duplicates are skipped.
+
+Then ask things like "How much did I spend last month by category?" or "Show my Amazon
+transactions this year". Every figure comes from exact calculations on your local
+database (integer cents), never from the AI's guesses. The answer says how your question
+was interpreted (period, category, merchant).
+
+How the totals work:
+* Spending = purchases (negative amounts) minus refunds in spending categories.
+* Income = money in that is not a transfer or a refund.
+* Net cash flow = income - spending. Transfers (including card payments) are excluded.
+* Categories are keyword guesses. Change one in the Transactions list and every transaction
+  from that merchant (now and in future imports) follows.
+* Currency is assumed to be USD. This is an organizing tool, not tax or financial advice.
+
+PRIVACY
+-------
+* The app only accepts connections from this PC (127.0.0.1) and only talks to Ollama on
+  this PC. It ignores system proxies, and it refuses Ollama "cloud" models.
+* The internet is only used by the installer and when you click a model's Download button.
+* The app window is a separate Edge profile with no extensions.
+* Your data is in %LOCALAPPDATA%\LocalBankingAI\data (transactions.sqlite3 and
+  settings.json). It is not encrypted by the app: keep Windows Device Encryption/BitLocker
+  on and protect your Windows sign-in.
+* Logs (%LOCALAPPDATA%\LocalBankingAI\logs) never contain your messages or search terms.
+
+BACKUP / UPDATE / UNINSTALL
+---------------------------
+Backup: close the app and copy %LOCALAPPDATA%\LocalBankingAI\data somewhere safe.
+Update: extract a newer version and run its INSTALL.bat. Your data is kept.
+Uninstall: close the app, delete %LOCALAPPDATA%\LocalBankingAI (this deletes your imported
+data too) and the shortcuts. Uninstall Ollama from Windows Settings if nothing else uses it.
+To free the model space: run "ollama rm qwen3.6:35b-a3b" and "ollama rm qwen3.8:27b".
+
+TROUBLESHOOTING
+---------------
+* "Model not downloaded": click Download next to the Model menu, or run INSTALL.bat again.
+* "Local AI not running": wait a few seconds (the app starts Ollama itself). If it stays,
+  open Ollama from the Start menu.
+* Out of memory / very slow: close other heavy apps, pick a smaller context, or use the
+  Fast model. If the split shows 100% CPU, update the NVIDIA driver.
+* Reply cut off ("hit its length limit"): pick a larger context or a lower reasoning effort.
+* Port 8765 busy: close the other Local AI Studio window, or set the Windows environment
+  variable LOCAL_AI_STUDIO_PORT to another port.
+* If Ollama renames a model, put the new name in data\settings.json, for example
+  "model_tags": {"fast": "qwen3.6:35b-a3b"}, then click Download in the app.
+* Logs: %LOCALAPPDATA%\LocalBankingAI\logs\app.log and install.log.
+* What changed since 1.3, and why: REVIEW.md.

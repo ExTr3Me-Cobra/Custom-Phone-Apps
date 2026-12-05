@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local AI Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <div class="brand"><div class="logo">⌁</div><div><h1>Local AI Studio</h1><p>Your private, general-purpose AI. Everything runs on this PC.</p></div></div>
+    <div class="top-right">
+      <div class="modelbox" title="Switch which local model answers your messages">
+        <span class="muted">Model</span>
+        <select id="modelSelect"></select>
+        <button class="btn hidden" id="pullBtn">Download</button>
+        <select id="ctxSelect" title="Context size: how much conversation the model can see. Bigger uses more memory and loads more of the model onto the CPU."></select>
+      </div>
+      <div class="status"><span class="dot" id="ollamaDot"></span><span id="ollamaText">Checking local AI…</span></div>
+    </div>
+  </header>
+  <div class="modelnote" id="modelNote"></div>
+  <div class="warnbar hidden" id="warnBar"></div>
+
+  <div class="layout">
+    <main class="left">
+      <section class="panel chatbox">
+        <div class="panel-head chat-head"><div><h2>Chat with your local AI</h2><div class="sub" id="chatSub">Hybrid GPU/CPU · Adjustable reasoning effort · No cloud AI</div></div><button class="btn" id="clearChat">New chat</button></div>
+        <div class="chat-messages" id="messages"></div>
+        <div class="chat-bottom">
+          <div class="suggestions">
+            <button class="chip" data-prompt="Explain how large language models work in simple terms.">Explain a topic</button>
+            <button class="chip" data-prompt="Help me plan a small Python project from start to finish.">Plan a project</button>
+            <button class="chip" data-prompt="Give me a few creative ideas for a useful Windows desktop app.">Brainstorm ideas</button>
+            <button class="chip" data-prompt="How much have I spent this month, by category?">Analyze my finances</button>
+          </div>
+          <div class="chat-options">
+            <label for="reasoningMode">Reasoning effort</label>
+            <select id="reasoningMode" class="effort-select" title="Automatic picks a level per message; or force one">
+              <option value="auto">Automatic</option>
+              <option value="off">Off · fastest</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="xhigh">XHigh · maximum</option>
+            </select>
+            <span class="effort-hint" id="effortHint"></span>
+          </div>
+          <div class="composer"><textarea id="question" placeholder="Message your local AI… (Enter to send, Shift+Enter for a new line)" rows="1"></textarea><button class="send" id="sendBtn" title="Send">➤</button></div>
+          <div class="mini" style="margin-top:8px" id="modelLine"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><div><h2>Financial overview</h2><div class="sub" id="dateRange">No financial data imported yet. Chat works without importing anything.</div></div><button class="btn" id="refreshBtn">Refresh</button></div>
+        <div class="panel-body"><div class="stats">
+          <div class="stat"><label>TRANSACTIONS</label><strong id="statCount">0</strong><small>Imported records</small></div>
+          <div class="stat"><label>INCOME</label><strong class="income" id="statIncome">$0.00</strong><small>Transfers excluded</small></div>
+          <div class="stat"><label>SPENDING</label><strong class="expense" id="statSpending">$0.00</strong><small>Net of refunds, transfers excluded</small></div>
+          <div class="stat"><label>NET CASH FLOW</label><strong class="net" id="statNet">$0.00</strong><small>Income minus spending</small></div>
+        </div></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><div><h2>Financial Data (Optional)</h2><div class="sub">Import a bank or credit-union CSV to unlock exact transaction answers in chat.</div></div><span class="mini">CSV · 50 MB max</span></div>
+        <div class="panel-body">
+          <div class="uploadzone">
+            <div class="upload-left"><div class="uploadicon">⇧</div><div><div class="uploadtitle">Choose a banking CSV</div><div class="uploaddesc">Needs a date, a description and an amount (or debit and credit). Header lines before the table and header-less exports are handled.</div><div class="file-name" id="fileName">No file selected</div></div></div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="csvFile" type="file" accept=".csv,.txt,text/csv" class="hidden"><button class="btn" id="chooseFile">Choose file</button><button class="btn primary" id="importBtn" disabled>Import CSV</button></div>
+          </div>
+          <div class="importopts">
+            <label class="checkline"><input type="checkbox" id="positiveExpense"> My single Amount column shows purchases as positive numbers</label>
+            <label class="checkline">Dates <select id="dateOrder"><option value="auto">Detect automatically</option><option value="mdy">MM/DD/YYYY (US)</option><option value="dmy">DD/MM/YYYY</option></select></label>
+          </div>
+          <div class="notice">Your file is read on this computer and saved in a local SQLite database. Nothing is uploaded anywhere. With a single Amount column the default is negative = spending, positive = income; tick the box if your bank does the opposite. Debit/Credit columns and Debit/Credit type columns are handled automatically. Importing the same rows twice is safe: duplicates are skipped.</div>
+          <div id="importResult" class="notice hidden"></div><button class="btn hidden" id="undoImportBtn" style="margin-top:9px">Undo latest import</button>
+        </div>
+      </section>
+    </main>
+
+    <aside class="right">
+      <section class="panel">
+        <div class="panel-head"><div><h2>Spending categories</h2><div class="sub">Automatically suggested categories</div></div></div>
+        <div class="panel-body"><div class="barlist" id="categoryBars"><div class="empty">No transactions imported yet.</div></div><div class="mini" style="margin-top:12px">Suggestions are keyword guesses. Change a category below and every transaction from the same merchant (now and in future imports) follows it.</div></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><div><h2>Transactions</h2><div class="sub" id="txCountLabel">Latest imported activity</div></div><button class="btn" id="loadMore">View more</button></div>
+        <div class="list-toolbar"><input class="search" id="txSearch" placeholder="Search merchant…"><select class="search" id="catFilter"><option value="">All categories</option></select><span class="mini" id="txTotal" style="align-self:center"></span></div>
+        <div class="table-wrap"><table class="tx-table"><thead><tr><th>Date</th><th>Description</th><th>Category</th><th style="text-align:right">Amount</th></tr></thead><tbody id="txRows"><tr><td colspan="4" class="empty">Import a CSV in Financial Data to see transactions.</td></tr></tbody></table></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><div><h2>Privacy & data</h2><div class="sub">Where your data lives</div></div></div>
+        <div class="panel-body">
+          <div class="barrow" style="grid-template-columns:92px 1fr"><span class="barname">AI model</span><strong style="font-size:11px">On this PC (Ollama, loopback only)</strong></div>
+          <div class="barrow" style="grid-template-columns:92px 1fr;margin-top:10px"><span class="barname">Database</span><strong style="font-size:11px">Local SQLite file</strong></div>
+          <div class="barrow" style="grid-template-columns:92px 1fr;margin-top:10px"><span class="barname">Network</span><strong style="font-size:11px">127.0.0.1 only, no proxies</strong></div>
+          <div class="barrow" style="grid-template-columns:92px 1fr;margin-top:10px"><span class="barname">GPU / CPU</span><strong style="font-size:11px" id="splitText">Model not loaded yet</strong></div>
+          <div class="notice">The app only answers requests from this PC. The database is not encrypted by the app, so keep Windows BitLocker/Device Encryption on and protect your Windows login. Back up the <b>data</b> folder to keep your history.</div>
+        </div>
+      </section>
+    </aside>
+  </div>
+  <div class="foot" id="foot">LOCAL AI STUDIO · Runs locally on this computer</div>
+</div>
+<div class="toast hidden" id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
