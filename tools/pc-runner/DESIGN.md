@@ -156,3 +156,24 @@ patching, adds a host LPE driver). Constraints C1-C3 and the v4 clarifications s
 - real-regions returns regions_real.lrd to the private results repo: OK.
 - Failed-job log tails (may hold label text): kept, since they're how failures get diagnosed; they only
   go to the private results repo and the PC copy.
+
+## Probe findings on the owner's PC (Dec 5, Windows 11 Home 26300, Avast + Defender)
+- secedit silently didn't grant "log on as a batch job": account rights now go through the LSA API
+  (LsaAddAccountRights) and are read back.
+- Windows 11 Home refuses S4U (password-less) tasks for other accounts (PowerShell, COM and schtasks
+  all "Access is denied"); a task with a stored password works. The runner accounts' tasks now use a
+  fresh random password per install (never shown or written to disk; Windows keeps it with the task).
+  Deny-interactive/remote-logon rights still apply; LRBox stays firewalled per account.
+- Windows' ssh-keygen gives the key's creator an explicit ACL entry and refuses keys other accounts
+  can read: key and token files now get an exact ACL (Admins, SYSTEM, the reading account; owner Admins).
+- Module commands (ScheduledTasks, NetSecurity) ignore $ErrorActionPreference: every script sets
+  $PSDefaultParameterValues "*:ErrorAction" = "Stop".
+- `R` is a built-in alias (Invoke-History) and wins over a function of that name.
+
+## Uninstall
+`windows/Uninstall-Runner.ps1` (fingerprint-checked line from Claude) removes the tasks, accounts (rights,
+profiles with the box's WSL disk), firewall rules and folders, restores the WSL firewall setting and the
+WebClient service from `C:\ProgramData\LabelRescueRunner\before.txt` (saved by the first install),
+copies job results to Documents\LabelRescue runner results first, and asks before removing Git (only if
+the installer added it) and WSL. After it: delete the two GitHub tokens; remove the runner's line from
+`cloud/allowed_signers`.

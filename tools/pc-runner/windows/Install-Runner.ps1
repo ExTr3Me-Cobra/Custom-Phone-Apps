@@ -168,8 +168,20 @@ Say "Git"
 if (-not (Test-Path $Git)) {
     if (Get-Command winget -ErrorAction SilentlyContinue) {
         [void](Native "winget" @("install", "--id", "Git.Git", "-e", "--silent", "--scope", "machine", "--accept-source-agreements", "--accept-package-agreements"))
+        if (Test-Path $Git) { "yes" | Set-Content "$Flags\git-installed-by-runner.txt" }   # for Uninstall-Runner.ps1
     }
     if (-not (Test-Path $Git)) { Fail "Git for Windows isn't installed. Install it from https://git-scm.com/download/win (defaults are fine), then run the installer again." }
+}
+
+# Exact permissions on a key file: Administrators and SYSTEM full control, the given accounts read,
+# owner Administrators, nothing inherited. (Windows' ssh-keygen gives the account that made the key
+# its own explicit entry, and refuses a key file any other account can read.)
+function Set-ExactAcl($path, [string[]]$readers) {
+    $a = New-Object Security.AccessControl.FileSecurity; $a.SetAccessRuleProtection($true, $false)
+    foreach ($s in "S-1-5-32-544", "S-1-5-18") { $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "FullControl", "Allow"))) }
+    foreach ($s in $readers) { $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "Read", "Allow"))) }
+    $a.SetOwner((New-Object Security.Principal.SecurityIdentifier "S-1-5-32-544"))
+    [IO.File]::SetAccessControl($path, $a)
 }
 
 # --- Accounts ---
@@ -178,10 +190,16 @@ function New-Password {
     $b = New-Object byte[] 30; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
     [Convert]::ToBase64String($b) + "aA1!"
 }
+# Each install gives each account a new random password (never shown, never written to disk): the
+# tasks store it in Windows' credential store. Windows 11 Home refuses password-less (S4U) tasks for
+# other accounts (the owner's probe, Dec 5), so the tasks run with these passwords.
+$RunnerPw = @{}
 function New-RunnerUser($name) {
+    $pw = New-Password; $sec = ConvertTo-SecureString $pw -AsPlainText -Force
     if (-not (Get-LocalUser -Name $name -ErrorAction SilentlyContinue)) {
-        New-LocalUser -Name $name -Password (ConvertTo-SecureString (New-Password) -AsPlainText -Force) -PasswordNeverExpires -UserMayNotChangePassword -Description "Label Rescue runner" | Out-Null
-    }
+        New-LocalUser -Name $name -Password $sec -PasswordNeverExpires -UserMayNotChangePassword -Description "Label Rescue runner" | Out-Null
+    } else { Set-LocalUser -Name $name -Password $sec -PasswordNeverExpires $true }
+    $RunnerPw[$name] = $pw
     (Get-LocalUser -Name $name).SID.Value
 }
 $helperSid = New-RunnerUser "LRHelper"
@@ -225,16 +243,16 @@ if ((Get-FileHash $img -Algorithm SHA256).Hash -ne $RootfsSha.ToUpper()) { Remov
 icacls $img /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${boxSid}:R" | Out-Null
 $RootfsSha.ToUpper() | Set-Content "$Flags\rootfs.sha256"
 
-# --- Tasks (S4U, no stored password, limited) ---
+# --- Tasks (runner accounts: stored random password, limited; Audit/WslUpdate: SYSTEM) ---
 Say "Tasks"
 function Register-RunnerTask($name, $user, $script, [TimeSpan]$limit, [switch]$System, $trigger = $null, [switch]$Restart) {
     $action = New-ScheduledTaskAction -Execute "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Install\$script`""
-    $principal = if ($System) { New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest }
-                 else { New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel Limited }
     $s = @{ MultipleInstances = "IgnoreNew"; ExecutionTimeLimit = $limit; StartWhenAvailable = $true; AllowStartIfOnBatteries = $true; DontStopIfGoingOnBatteries = $true }
     if ($Restart) { $s.RestartCount = 999; $s.RestartInterval = (New-TimeSpan -Minutes 1) }
     $settings = New-ScheduledTaskSettingsSet @s
-    $p = @{ TaskPath = "\LabelRescue\"; TaskName = $name; Action = $action; Principal = $principal; Settings = $settings; Force = $true }
+    $p = @{ TaskPath = "\LabelRescue\"; TaskName = $name; Action = $action; Settings = $settings; Force = $true }
+    if ($System) { $p.Principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest }
+    else { $p.User = $user; $p.Password = $RunnerPw[$user]; $p.RunLevel = "Limited" }
     if ($trigger) { $p.Trigger = $trigger }
     Register-ScheduledTask @p | Out-Null
 }
@@ -302,7 +320,15 @@ Write-Host "Box limits: $mem GB memory, $cpu processors"
 
 # --- Network seal ---
 Say "Network seal"
-try { Set-NetFirewallHyperVVMSetting -Name $WslHyperVId -DefaultInboundAction Block -DefaultOutboundAction Block }
+try {
+    # Windows-wide settings changed below, saved once (first install) so Uninstall-Runner.ps1 can put them back.
+    if (-not (Test-Path "$Flags\before.txt")) {
+        $hv = Get-NetFirewallHyperVVMSetting -Name $WslHyperVId
+        @("HyperVIn=$($hv.DefaultInboundAction)", "HyperVOut=$($hv.DefaultOutboundAction)",
+          "WebClient=$((Get-Service WebClient -ErrorAction SilentlyContinue).StartType)") | Set-Content "$Flags\before.txt" -Encoding ASCII
+    }
+    Set-NetFirewallHyperVVMSetting -Name $WslHyperVId -DefaultInboundAction Block -DefaultOutboundAction Block
+}
 catch { Fail "this Windows version has no Hyper-V firewall for WSL (install Windows updates, then run the installer again)." }
 foreach ($dir in "Inbound", "Outbound") {
     $n = "LabelRescue block LRBox $dir"
@@ -335,6 +361,7 @@ if (-not (Test-Path "$State\secrets\results_ed25519")) {
     if (-not (Test-Path "$State\secrets\results_ed25519")) { Fail "couldn't make the results signing key." }
 }
 icacls "$State\secrets" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)R" /T | Out-Null
+foreach ($f in Get-ChildItem "$State\secrets" -File -Force) { Set-ExactAcl $f.FullName @($helperSid) }
 $env:GIT_ASKPASS = "C:/Program Files/LabelRescueRunner/askpass.sh"; $env:GIT_TERMINAL_PROMPT = "0"
 foreach ($r in "labelrescue-jobs", "labelrescue-results", "labelrescue-photos") {
     if (Native $Git @("-c", "credential.helper=", "-c", "credential.useHttpPath=true", "ls-remote", "https://github.com/ExTr3Me-Cobra/$r.git", "HEAD")) {

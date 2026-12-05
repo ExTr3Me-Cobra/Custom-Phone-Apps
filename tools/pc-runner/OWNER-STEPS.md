@@ -45,4 +45,7 @@ Paste them only into the installer (step 2); close Notepad without saving afterw
   labelrescue-results. Your photos stay in the private repo labelrescue-photos (the PC's copy is in
   git's own packed form, not browsable).
 - To stop it: Task Scheduler → Task Scheduler Library → LabelRescue → right-click **Helper** → Disable.
+- To remove everything the runner (or its test) added to your PC: ask Claude for the uninstall line
+  (it runs `Uninstall-Runner.ps1`, fingerprint-checked). It keeps a copy of your job results in
+  Documents\LabelRescue runner results, and asks before removing Git or WSL.
 - If it ever shows "runner unsafe", it has stopped itself on purpose. Tell Claude; don't run anything it suggests.

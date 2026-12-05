@@ -159,6 +159,16 @@ function Cleanup {
     # rmdir /s removes links without following them (Remove-Item in Windows PowerShell may not).
     if (Test-Path $D) { [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $D)) }
 }
+# Exact permissions on a key file: Administrators and SYSTEM full control, the given accounts read,
+# owner Administrators, nothing inherited. (Windows' ssh-keygen gives the account that made the key
+# its own explicit entry, and refuses a key file any other account can read.)
+function Set-ExactAcl($path, [string[]]$readers) {
+    $a = New-Object Security.AccessControl.FileSecurity; $a.SetAccessRuleProtection($true, $false)
+    foreach ($s in "S-1-5-32-544", "S-1-5-18") { $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "FullControl", "Allow"))) }
+    foreach ($s in $readers) { $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "Read", "Allow"))) }
+    $a.SetOwner((New-Object Security.Principal.SecurityIdentifier "S-1-5-32-544"))
+    [IO.File]::SetAccessControl($path, $a)
+}
 # What Cleanup couldn't remove (empty when everything is gone).
 function Leftovers {
     $l = @()
@@ -204,7 +214,7 @@ try {
 
     # 5. Syntax of every runner script at the commit.
     $base = "https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/$Commit/tools/pc-runner/windows"
-    foreach ($f in "Install-Runner.ps1", "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "get-installer.ps1", "Probe-Wsl.ps1") {
+    foreach ($f in "Install-Runner.ps1", "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "get-installer.ps1", "Probe-Wsl.ps1", "Uninstall-Runner.ps1") {
         $src = Invoke-RestMethod "$base/$f"; $tokens = $null; $errs = $null
         [void][Management.Automation.Language.Parser]::ParseInput($src, [ref]$tokens, [ref]$errs)
         Report ("syntax ${f}: " + $(if ($errs.Count) { ($errs | ForEach-Object { "line $($_.Extent.StartLineNumber): $($_.Message)" }) -join "; " } else { "ok" }))
@@ -249,9 +259,11 @@ if (-not (Test-Path "C:\ProgramData\LRProbe\phase2")) {
         & $g init -q --bare $rp 2>&1 | Out-Null
         $env:GIT_INDEX_FILE = "$env:TEMP\lrp-idx"
         $t = (& $g -C $rp write-tree 2>$null | Select-Object -First 1)
-        $c = (& $g -C $rp -c gpg.format=ssh -c gpg.ssh.program=C:/Windows/System32/OpenSSH/ssh-keygen.exe -c "user.signingkey=C:\ProgramData\LRProbe\key\k" -c user.name=p -c user.email=p@localhost commit-tree -S $t -m probe 2>&1 | Select-Object -Last 1)
-        $sig = (& $g -C $rp cat-file -p "$c" 2>$null) -match '^gpgsig '
-        W "git-sign $(if ($sig) { 'ok' } else { "FAILED $c" })"
+        $o = @(& $g -C $rp -c gpg.format=ssh -c gpg.ssh.program=C:/Windows/System32/OpenSSH/ssh-keygen.exe -c "user.signingkey=C:\ProgramData\LRProbe\key\k" -c user.name=p -c user.email=p@localhost commit-tree -S $t -m probe 2>&1 |
+               ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } })
+        $c = $o | Where-Object { $_ -match '^[0-9a-f]{40}$' } | Select-Object -Last 1
+        $sig = $c -and ((& $g -C $rp cat-file -p "$c" 2>$null) -match '^gpgsig ')
+        W "git-sign $(if ($sig) { 'ok' } else { "FAILED $(($o | Where-Object { $_ }) -join ' / ')" })"
         Remove-Item Env:\GIT_INDEX_FILE
     }
     exit
@@ -268,8 +280,9 @@ $p = [Diagnostics.Process]::Start($psi); $out = $p.StandardOutput.ReadToEnd(); [
 $ErrorActionPreference = "Stop"; try { & $wsl --unregister no-such-box 2>$null | Out-Null; W "stderr-redirect no-throw" } catch { W "stderr-redirect throws" }; $ErrorActionPreference = "Continue"
 # Signing with Windows' ssh-keygen and the admin-owned key (in TEMP, as git does).
 "probe" | Set-Content "$env:TEMP\lrp-msg.txt"; Remove-Item "$env:TEMP\lrp-msg.txt.sig" -ErrorAction SilentlyContinue
-& "C:\Windows\System32\OpenSSH\ssh-keygen.exe" -Y sign -n git -f "C:\ProgramData\LRProbe\key\k" "$env:TEMP\lrp-msg.txt" 2>&1 | Out-Null
-W "sign exit=$LASTEXITCODE sig=$(Test-Path "$env:TEMP\lrp-msg.txt.sig")"
+$o = @(& "C:\Windows\System32\OpenSSH\ssh-keygen.exe" -Y sign -n git -f "C:\ProgramData\LRProbe\key\k" "$env:TEMP\lrp-msg.txt" 2>&1 |
+       ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } })
+W "sign exit=$LASTEXITCODE sig=$(Test-Path "$env:TEMP\lrp-msg.txt.sig") $(($o | Where-Object { $_ }) -join ' / ')"
 # Starting (and reading) a task in a folder whose ACL lets this account run it.
 try { Start-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Child"; W "task-start ok state=$((Get-ScheduledTask -TaskPath '\LRProbe\' -TaskName 'Child').State)" } catch { W "task-start failed $($_.Exception.Message)" }
 # The firewall's per-account outbound block (the admin added it for this account).
@@ -283,6 +296,9 @@ W "end"
     Set-Content "$D\out.txt" "" -Encoding ASCII; Set-Content "$D\askpass.txt" "" -Encoding ASCII
     icacls $D /grant "*${sid}:(OI)(CI)RX" | Out-Null
     icacls "$D\key" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${sid}:(OI)(CI)R" /T | Out-Null
+    foreach ($f in "$D\key\k", "$D\key\k.pub") { Set-ExactAcl $f @($sid) }
+    "probe" | Set-Content "$D\key\m.txt"
+    Report "signing as administrator: exit $(Native "C:\Windows\System32\OpenSSH\ssh-keygen.exe" @("-Y", "sign", "-n", "git", "-f", "$D\key\k", "$D\key\m.txt"))"
     icacls "$D\out.txt" /grant "*${sid}:(M)" | Out-Null; icacls "$D\askpass.txt" /grant "*${sid}:(M)" | Out-Null
 
     # What decides whether background tasks can be made here.

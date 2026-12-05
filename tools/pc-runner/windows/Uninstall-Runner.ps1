@@ -1,0 +1,252 @@
+# Removes everything the PC runner's installer (Install-Runner.ps1) and its test (Probe-Wsl.ps1)
+# added to this PC, and puts back the Windows settings they changed. Safe to run more than once, and
+# on a PC where only the test ran or the install stopped halfway. Run as administrator.
+#   - stops and removes the scheduled tasks (\LabelRescue\..., \LRProbe\...)
+#   - copies the runner's job results to Documents\LabelRescue runner results (if there are any)
+#   - removes the accounts LRHelper, LRBox, LRProbe: their logon rights, profiles (with the box's
+#     WSL disk and its locked .wslconfig) and the accounts themselves
+#   - removes the firewall rules, puts back the WSL firewall setting and the WebClient service
+#   - deletes C:\Program Files\LabelRescueRunner, C:\LabelRescueRunner (including the GitHub keys),
+#     C:\ProgramData\LabelRescueRunner, C:\ProgramData\LRProbe
+#   - asks before removing Git (only if the installer put it there) and WSL itself
+# Usage (Claude gives the exact line):
+#   & ([scriptblock]::Create(<this file, fingerprint-checked>))
+$PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }
+$env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Host "Run PowerShell as administrator." -ForegroundColor Red; return
+}
+$Install = "C:\Program Files\LabelRescueRunner"
+$State   = "C:\LabelRescueRunner"
+$Flags   = "C:\ProgramData\LabelRescueRunner"
+$Probe   = "C:\ProgramData\LRProbe"
+$Wsl     = "C:\Program Files\WSL\wsl.exe"
+$WslHyperVId = "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}"
+$Users   = "LRHelper", "LRBox", "LRProbe"
+$Rights  = "SeBatchLogonRight", "SeDenyInteractiveLogonRight", "SeDenyRemoteInteractiveLogonRight"
+$script:problems = 0
+
+# Account rights (log on as a batch job, deny logon) set through Windows' own LSA calls: no policy
+# file to edit, and a refusal comes back as an error code instead of being silently ignored.
+Add-Type @"
+using System; using System.Runtime.InteropServices; using System.Security.Principal;
+public static class LsaRights {
+  [StructLayout(LayoutKind.Sequential)] public struct US { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+  [StructLayout(LayoutKind.Sequential)] public struct OA { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }
+  [DllImport("advapi32.dll")] static extern uint LsaOpenPolicy(IntPtr system, ref OA attr, uint access, out IntPtr handle);
+  [DllImport("advapi32.dll")] static extern uint LsaAddAccountRights(IntPtr h, byte[] sid, US[] rights, uint count);
+  [DllImport("advapi32.dll")] static extern uint LsaRemoveAccountRights(IntPtr h, byte[] sid, [MarshalAs(UnmanagedType.U1)] bool all, US[] rights, uint count);
+  [DllImport("advapi32.dll")] static extern uint LsaEnumerateAccountRights(IntPtr h, byte[] sid, out IntPtr rights, out uint count);
+  [DllImport("advapi32.dll")] static extern uint LsaClose(IntPtr h);
+  [DllImport("advapi32.dll")] static extern uint LsaFreeMemory(IntPtr p);
+  [DllImport("advapi32.dll")] static extern int LsaNtStatusToWinError(uint s);
+  static byte[] Sid(string s) { var i = new SecurityIdentifier(s); var b = new byte[i.BinaryLength]; i.GetBinaryForm(b, 0); return b; }
+  static IntPtr Open() {
+    var a = new OA(); a.Length = Marshal.SizeOf(typeof(OA)); IntPtr h;
+    uint r = LsaOpenPolicy(IntPtr.Zero, ref a, 0x811, out h);   // lookup names, create account, view local
+    if (r != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(r));
+    return h;
+  }
+  // Returns the Windows error code (0 = done).
+  static int Change(string sid, string right, bool add) {
+    IntPtr h = Open(); var u = new US[1];
+    u[0].Buffer = Marshal.StringToHGlobalUni(right); u[0].Length = (ushort)(right.Length * 2); u[0].MaximumLength = (ushort)(right.Length * 2 + 2);
+    try { return LsaNtStatusToWinError(add ? LsaAddAccountRights(h, Sid(sid), u, 1) : LsaRemoveAccountRights(h, Sid(sid), false, u, 1)); }
+    finally { Marshal.FreeHGlobal(u[0].Buffer); LsaClose(h); }
+  }
+  public static int Add(string sid, string right) { return Change(sid, right, true); }
+  public static int Remove(string sid, string right) { return Change(sid, right, false); }
+  public static bool Has(string sid, string right) {
+    IntPtr h = Open();
+    try {
+      IntPtr p; uint n; uint r = LsaEnumerateAccountRights(h, Sid(sid), out p, out n);
+      if (r == 0xC0000034) return false;    // the account has no rights at all
+      if (r != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(r));
+      try {
+        int sz = Marshal.SizeOf(typeof(US));
+        for (int i = 0; i < n; i++) {
+          var s = (US)Marshal.PtrToStructure(new IntPtr(p.ToInt64() + i * sz), typeof(US));
+          if (Marshal.PtrToStringUni(s.Buffer, s.Length / 2) == right) return true;
+        }
+        return false;
+      } finally { LsaFreeMemory(p); }
+    } finally { LsaClose(h); }
+  }
+}
+"@
+
+function Step($what, [scriptblock]$s) {
+    try { $r = & $s; Write-Host "ok    $what$(if ($r) { ": $r" })" }
+    catch { $script:problems++; Write-Host "PROBLEM $what : $($_.Exception.Message)" -ForegroundColor Yellow }
+}
+function Native($exe, [string[]]$a) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    try { & $exe @a 2>&1 | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | Out-Null } finally { $ErrorActionPreference = $old }
+    $LASTEXITCODE
+}
+# Deletes a folder without following links inside it; takes ownership first if that's needed.
+function Remove-Folder($p) {
+    if (-not (Test-Path -LiteralPath $p)) { return "not there" }
+    [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p))
+    if (Test-Path -LiteralPath $p) {
+        [void](Native "icacls.exe" @($p, "/setowner", "*S-1-5-32-544", "/T", "/C", "/Q"))
+        [void](Native "icacls.exe" @($p, "/grant", "*S-1-5-32-544:(OI)(CI)F", "/T", "/C", "/Q"))
+        [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p))
+    }
+    if (Test-Path -LiteralPath $p) { throw "some files are still in use (restart the PC and run this again)" }
+    "removed"
+}
+function Sid-Of($name) { $u = Get-LocalUser $name -ErrorAction SilentlyContinue; if ($u) { $u.SID.Value } }
+
+Write-Host "Removing the Label Rescue PC runner and its test from this PC" -ForegroundColor Cyan
+
+# Read what the installer saved before anything is deleted.
+$before = @{}
+if (Test-Path "$Flags\before.txt") { Get-Content "$Flags\before.txt" | ForEach-Object { $k, $v = $_ -split "=", 2; $before[$k] = $v } }
+$gitByRunner = Test-Path "$Flags\git-installed-by-runner.txt"
+
+# 1. Tasks: turn off and stop, so nothing starts again while this runs.
+$ts = New-Object -ComObject Schedule.Service; $ts.Connect()
+function Folder-Tasks($path) { try { @($ts.GetFolder($path).GetTasks(1)) } catch { @() } }
+Step "stop the runner's tasks" {
+    $n = 0
+    foreach ($f in "\LabelRescue", "\LRProbe") { foreach ($t in Folder-Tasks $f) { $t.Enabled = $false; try { $t.Stop(0) } catch { }; $n++ } }
+    "$n"
+}
+# The box account's own reset (unregisters its WSL box and shuts its WSL down), if it's installed.
+Step "reset the box" {
+    $t = Folder-Tasks "\LabelRescue" | Where-Object { $_.Name -eq "BoxReset" }
+    if (-not $t) { return "not installed" }
+    $t.Enabled = $true; [void]$t.Run($null); Start-Sleep 5
+    $end = (Get-Date).AddMinutes(5); while ((Get-Date) -lt $end -and $t.State -eq 4) { Start-Sleep 3 }
+    "done"
+}
+# Anything still running as the runner's accounts.
+Step "stop the runner accounts' programs" {
+    $sids = @($Users | ForEach-Object { Sid-Of $_ } | Where-Object { $_ }); $n = 0
+    if ($sids.Count) {
+        Get-CimInstance Win32_Process | ForEach-Object {
+            $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue
+            if ($o -and $o.Sid -in $sids) { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $n++ }
+        }
+    }
+    "$n stopped"
+}
+Step "remove the tasks" {
+    $n = 0
+    foreach ($f in "\LabelRescue", "\LRProbe") {
+        foreach ($t in Folder-Tasks $f) { $ts.GetFolder($f).DeleteTask($t.Name, 0); $n++ }
+        if (@($ts.GetFolder("\").GetFolders(0) | Where-Object { "\" + $_.Name -eq $f }).Count) { $ts.GetFolder("\").DeleteFolder($f.TrimStart("\"), 0) }
+    }
+    foreach ($t in Folder-Tasks "\") { if ($t.Name -eq "LRProbe") { $ts.GetFolder("\").DeleteTask("LRProbe", 0); $n++ } }   # an older test version's task
+    "$n removed"
+}
+
+# 2. Registry copies the audit or the test may have left mounted.
+Step "unmount registry copies" {
+    $n = 0
+    foreach ($h in "LRBoxAudit", "LRBoxAuditC", "LRProbeHive", "LRProbeHiveC") {
+        for ($i = 0; $i -lt 3 -and [Microsoft.Win32.Registry]::Users.GetSubKeyNames() -contains $h; $i++) {
+            [GC]::Collect(); [GC]::WaitForPendingFinalizers(); [void](Native "reg.exe" @("unload", "HKU\$h")); Start-Sleep 2
+        }
+        if ([Microsoft.Win32.Registry]::Users.GetSubKeyNames() -contains $h) { throw "$h is still mounted (restart the PC and run this again)" }
+        $n++
+    }
+    "ok"
+}
+
+# 3. Your copy of the job results, before the runner's folders go.
+$script:resultsKept = $false
+Step "keep your job results" {
+    if (-not (Test-Path "$State\results") -or -not @(Get-ChildItem "$State\results" -Force).Count) { $script:resultsKept = $true; return "none" }
+    $to = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "LabelRescue runner results"
+    New-Item -ItemType Directory -Force $to | Out-Null
+    [void](Native "robocopy.exe" @("$State\results", $to, "/E", "/XJ", "/R:1", "/W:1", "/NFL", "/NDL", "/NJH", "/NJS"))
+    if ($LASTEXITCODE -ge 8) { throw "copy failed (robocopy $LASTEXITCODE); C:\LabelRescueRunner will be left alone" }
+    $script:resultsKept = $true; "copied to $to"
+}
+
+# 4. The accounts: rights, then profile (with the box's WSL disk), then the account.
+foreach ($name in $Users) {
+    $sid = Sid-Of $name
+    if (-not $sid) { Write-Host "ok    account ${name}: not there"; continue }
+    Step "$name logon rights" { foreach ($r in $Rights) { $e = [LsaRights]::Remove($sid, $r); if ($e -and $e -ne 2) { throw "$r (Windows error $e)" } }; "removed" }
+    Step "$name profile" {
+        $end = (Get-Date).AddSeconds(120)
+        while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
+        $prof = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
+        if (-not $prof) { return "not there" }
+        try { Remove-CimInstance $prof }
+        catch {
+            # Usually its WSL disk still in use: stop WSL for everyone, then try once more.
+            Write-Host "      (stopping WSL to free the box's disk)"
+            Stop-Service WslService -Force -ErrorAction SilentlyContinue; Start-Sleep 5
+            Remove-CimInstance (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid)
+        }
+        "removed"
+    }
+    Step "$name account" {
+        if (@(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).Count) { throw "kept, because its profile is still there" }
+        Remove-LocalUser -SID $sid; "removed"
+    }
+}
+
+# 5. Network settings.
+Step "firewall rules" {
+    $r = @(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "LabelRescue *" -or $_.DisplayName -like "LRProbe *" })
+    $r | Remove-NetFirewallRule; "$($r.Count) removed"
+}
+Step "WSL firewall setting" {
+    if (-not (Get-Command Set-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue)) { return "not on this PC" }
+    $in = if ($before["HyperVIn"]) { $before["HyperVIn"] } else { "NotConfigured" }
+    $out = if ($before["HyperVOut"]) { $before["HyperVOut"] } else { "NotConfigured" }
+    Set-NetFirewallHyperVVMSetting -Name $WslHyperVId -DefaultInboundAction $in -DefaultOutboundAction $out
+    "inbound $in, outbound $out"
+}
+Step "WebClient service" {
+    if (-not (Get-Service WebClient -ErrorAction SilentlyContinue)) { return "not on this PC" }
+    $t = if ($before["WebClient"]) { $before["WebClient"] } else { "Manual" }
+    if ($t -eq "Disabled" -and -not $before["WebClient"]) { $t = "Manual" }
+    Set-Service WebClient -StartupType $t; "start type $t"
+}
+
+# 6. Folders (the GitHub keys are in C:\LabelRescueRunner\secrets).
+if ($script:resultsKept) { Step "C:\LabelRescueRunner" { Remove-Folder $State } }
+else { $script:problems++; Write-Host "PROBLEM C:\LabelRescueRunner kept: your results couldn't be copied" -ForegroundColor Yellow }
+Step "C:\Program Files\LabelRescueRunner" { Remove-Folder $Install }
+Step "C:\ProgramData\LabelRescueRunner" { Remove-Folder $Flags }
+Step "C:\ProgramData\LRProbe" { Remove-Folder $Probe }
+Step "leftover temporary folders" {
+    $n = 0
+    foreach ($d in @(Get-ChildItem "$env:SystemRoot\Temp" -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^lrp?-[0-9a-f-]{36}$' })) { [void](Remove-Folder $d.FullName); $n++ }
+    "$n removed"
+}
+
+# 7. Programs installed for the runner: only if you say so.
+if ($gitByRunner -and (Get-Command winget -ErrorAction SilentlyContinue)) {
+    if ((Read-Host "The installer added Git for Windows. Remove it too? (y/n)") -match '^y') {
+        Step "Git for Windows" { [void](Native "winget" @("uninstall", "--id", "Git.Git", "-e", "--silent")); "removed" }
+    }
+}
+if (Test-Path $Wsl) {
+    if ((Read-Host "Remove WSL too (installed for the runner; say n if you use WSL or Linux apps yourself)? (y/n)") -match '^y') {
+        Step "WSL" { [void](Native $Wsl @("--uninstall")); "removed" }
+        if ((Read-Host "Also turn off Windows' 'Virtual Machine Platform' (WSL's base; say n if you use Android emulators or other virtual machines)? (y/n)") -match '^y') {
+            Step "Virtual Machine Platform" { Disable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform -NoRestart | Out-Null; "off after a restart" }
+        }
+    }
+}
+
+# 8. What's left.
+$left = @()
+foreach ($name in $Users) { if (Sid-Of $name) { $left += "account $name" } }
+foreach ($f in "\LabelRescue", "\LRProbe") { if (@(Folder-Tasks $f).Count) { $left += "tasks in $f" } }
+if (@(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "LabelRescue *" -or $_.DisplayName -like "LRProbe *" }).Count) { $left += "firewall rules" }
+foreach ($p in $State, $Install, $Flags, $Probe) { if (Test-Path -LiteralPath $p) { $left += $p } }
+Write-Host ""
+if ($left.Count -or $script:problems) {
+    Write-Host "NOT FINISHED. Still there: $(if ($left.Count) { $left -join '; ' } else { 'nothing, but see PROBLEM lines' }). Restart the PC and run the same line again." -ForegroundColor Yellow
+} else {
+    Write-Host "DONE: everything the runner and its test added is gone." -ForegroundColor Green
+}
+Write-Host "Also: delete the two GitHub keys you made for the runner (GitHub > Settings > Developer settings > Personal access tokens), and tell Claude, who removes the runner's signing key from the repo." -ForegroundColor Cyan
