@@ -85,7 +85,7 @@ function Check-Hive($user, $classes, [bool]$live) {
         foreach ($n in $k.GetValueNames()) {
             $v = [string]$k.GetValue($n, "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
             $ok = ($n -in "TEMP", "TMP" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Temp$') -or
-                  ($n -eq "Path" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;?$') -or ($n -eq "OneDrive" -and -not $v)
+                  ($n -eq "Path" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;?$') -or ($n -match '^OneDrive(Consumer|Commercial)?$' -and $v -match '^(%USERPROFILE%\\OneDrive)?$')   # Windows gives every new account these
             if (-not $ok) { $fail.Add("LRBox environment variable $n") }
         }
     }

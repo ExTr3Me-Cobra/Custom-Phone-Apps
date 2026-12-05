@@ -149,8 +149,18 @@ function Cleanup {
         $sid = $u.SID.Value
         # The batch-logon right first (it would outlive the account).
         Try-Step { [void][LsaRights]::Remove($sid, "SeBatchLogonRight") }
-        # The profile can only go once Windows has unloaded it (a minute or so after the task ends);
-        # Windows deletes it as SYSTEM. The account goes only once its profile has.
+        # The profile can only go once Windows has unloaded it, and WSL's service keeps it loaded (and
+        # its files open) while it runs: the account's programs and WSL are stopped first (WSL starts
+        # again by itself when needed). Windows deletes the profile as SYSTEM; the account goes after.
+        Try-Step {
+            Get-CimInstance Win32_Process | ForEach-Object {
+                $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue
+                if ($o -and $o.Sid -eq $sid) { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            }
+        }
+        if (@(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) {
+            Try-Step { Stop-Service WslService -Force -ErrorAction SilentlyContinue; Start-Sleep 5 }
+        }
         $end = (Get-Date).AddSeconds(180)
         while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
         Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | ForEach-Object { $prof = $_; Try-Step { Remove-CimInstance $prof } }
@@ -183,16 +193,17 @@ function Leftovers {
 }
 
 # The same rules as Audit.ps1's Check-Hive, reporting what a fresh background account's registry holds.
-function Hive-Report($user, $classes) {
+function Hive-Report($user, $classes, [bool]$live) {
     $HKU = [Microsoft.Win32.Registry]::Users; $bad = @()
     $k = $HKU.OpenSubKey("$user\Environment")
     if ($k) { foreach ($n in $k.GetValueNames()) {
         $v = [string]$k.GetValue($n, "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
         Report "hive: Environment $n = $v"
         $ok = ($n -in "TEMP", "TMP" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Temp$') -or
-              ($n -eq "Path" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;?$') -or ($n -eq "OneDrive" -and -not $v)
+              ($n -eq "Path" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;?$') -or ($n -match '^OneDrive(Consumer|Commercial)?$' -and $v -match '^(%USERPROFILE%\\OneDrive)?$')   # Windows gives every new account these
         if (-not $ok) { $bad += "Environment $n" } }; $k.Dispose() }
-    foreach ($p in "Software\Microsoft\.NETFramework", "Software\Wow6432Node\Microsoft\.NETFramework", "Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", "Software\Classes") {
+    foreach ($p in "Software\Microsoft\.NETFramework", "Software\Wow6432Node\Microsoft\.NETFramework", "Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", $(if (-not $live) { "Software\Classes" })) {
+        if (-not $p) { continue }   # live, Software\Classes is only a link to the classes hive (as in Audit.ps1)
         $k = $HKU.OpenSubKey("$user\$p"); if ($k) { if ($k.ValueCount -or $k.SubKeyCount) { $bad += $p; Report "hive: $p has $($k.ValueCount) values, subkeys: $($k.GetSubKeyNames() -join ', ')" }; $k.Dispose() }
     }
     if ($classes) { $k = $HKU.OpenSubKey($classes); if ($k) { $names = $k.GetSubKeyNames(); Report "hive: classes keys: $($names -join ', ')"; $bad += @($names | Where-Object { $_ -ne "Local Settings" } | ForEach-Object { "classes $_" }); $k.Dispose() } }
@@ -415,12 +426,12 @@ W "end"
     while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
     $bad = $null; $HKUn = [Microsoft.Win32.Registry]::Users.GetSubKeyNames()
     if ($HKUn -contains $sid) {
-        if ($HKUn -contains "${sid}_Classes") { $bad = @(Hive-Report $sid "${sid}_Classes") } else { Report "registry audit: the account's classes hive isn't loaded" }
+        if ($HKUn -contains "${sid}_Classes") { $bad = @(Hive-Report $sid "${sid}_Classes" $true) } else { Report "registry audit: the account's classes hive isn't loaded" }
         Report "registry: read live (the profile was still loaded)"
     } elseif ((Native "reg.exe" @("load", "HKU\LRProbeHive", "$prof\NTUSER.DAT")) -eq 0) {
         $uc = "$prof\AppData\Local\Microsoft\Windows\UsrClass.dat"
         $haveC = (Test-Path $uc) -and (Native "reg.exe" @("load", "HKU\LRProbeHiveC", $uc)) -eq 0
-        try { if ($haveC) { $bad = @(Hive-Report "LRProbeHive" "LRProbeHiveC") } else { Report "registry audit: couldn't load UsrClass.dat (exists: $(Test-Path $uc))" } }
+        try { if ($haveC) { $bad = @(Hive-Report "LRProbeHive" "LRProbeHiveC" $false) } else { Report "registry audit: couldn't load UsrClass.dat (exists: $(Test-Path $uc))" } }
         finally { if (-not (Unload-Hive "LRProbeHiveC") -or -not (Unload-Hive "LRProbeHive")) { Report "registry: a probe mount couldn't be unloaded" } }
     } else { Report "registry audit: couldn't load the account's registry offline" }
     if ($null -ne $bad) {
