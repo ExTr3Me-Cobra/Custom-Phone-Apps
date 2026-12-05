@@ -736,8 +736,13 @@ object Haptics {
                 .addControlPoint(to.coerceIn(0f, 1f), 0.5f, ms)
                 .build()
         }
-        val n = (ms / stepMs.coerceAtLeast(1)).toInt().coerceAtLeast(2)
-        return android.os.VibrationEffect.createWaveform(LongArray(n) { ms / n },
-            IntArray(n) { i -> ((from + (to - from) * i / (n - 1)) * 255).toInt().coerceIn(1, 255) }, -1)
+        // Steps: as many as the Fade step setting allows, but never more than there are strength levels to pass through
+        // (1–255): extra steps would only repeat the same strength, and each one makes the phone run on a little longer.
+        val a0 = (from * 255).toInt().coerceIn(1, 255); val a1 = (to * 255).toInt().coerceIn(1, 255)
+        val levels = kotlin.math.abs(a1 - a0) + 1
+        val n = minOf((ms / stepMs.coerceAtLeast(1)).toInt(), levels).coerceAtLeast(2)
+        val each = ms / n
+        return android.os.VibrationEffect.createWaveform(LongArray(n) { each },
+            IntArray(n) { i -> (a0 + (a1 - a0) * i / (n - 1)).coerceIn(1, 255) }, -1)
     }
 }
