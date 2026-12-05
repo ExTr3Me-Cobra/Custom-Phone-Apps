@@ -12,6 +12,7 @@ data class LabelSize(val name: String, val acrossMm: Double, val alongMm: Double
     companion object {
         /** Common sizes (DYMO numbers where they apply); the app also takes a measured custom size. */
         val PRESETS = listOf(
+            LabelSize("USPS 2DPRNT, 1-1/4 x 4-3/8 in", 31.75, 111.1),
             LabelSize("DYMO 30252 address, 1-1/8 x 3-1/2 in", 28.6, 88.9),
             LabelSize("DYMO 30320 / 30330, 1 x 2-1/8 in", 25.4, 54.0),
             LabelSize("DYMO 30334, 2-1/4 x 1-1/4 in", 57.0, 32.0),
