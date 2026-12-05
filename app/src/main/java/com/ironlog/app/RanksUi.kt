@@ -696,12 +696,15 @@ private fun BadgeEarnedView(c: Ranks.Celebration, b: Badges.Badge) {
 object Haptics {
     /** Developer setting: how long each strength step lasts in a fading vibration (1–200 ms). */
     var stepMs by androidx.compose.runtime.mutableIntStateOf(400)
+    /** How long each strength level lasts in a rank fade (Developer settings slider, 1–30 ms). */
+    var fadeStep by androidx.compose.runtime.mutableIntStateOf(8)
+    fun saveFade(c: android.content.Context, ms: Int) { fadeStep = ms; c.getSharedPreferences("haptics", 0).edit().putInt("fade", ms).apply() }
     /** Extra time the phone adds to each vibration step (Developer settings slider; about 30 ms on an S26 Ultra). */
     var stepExtra by androidx.compose.runtime.mutableIntStateOf(30)
     private val STEP_EXTRA get() = stepExtra.toLong()
     fun saveExtra(c: android.content.Context, ms: Int) { stepExtra = ms; c.getSharedPreferences("haptics", 0).edit().putInt("extra", ms).apply() }
     fun load(c: android.content.Context) {
-        val p = c.getSharedPreferences("haptics", 0); stepMs = p.getInt("step", 400); stepExtra = p.getInt("extra", 30)
+        val p = c.getSharedPreferences("haptics", 0); stepMs = p.getInt("step", 400); stepExtra = p.getInt("extra", 30); fadeStep = p.getInt("fade", 8)
     }
     fun saveStep(c: android.content.Context, ms: Int) { stepMs = ms; c.getSharedPreferences("haptics", 0).edit().putInt("step", ms).apply() }
 
@@ -709,15 +712,17 @@ object Haptics {
     fun rampThenPulse(c: android.content.Context, rampMs: Long, pulseMs: Long) {
         runCatching {
             val v = c.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
-            v.vibrate(smooth(v, rampMs, 0.05f, 1f))
+            val build = 255L * fadeStep.coerceIn(1, 30)
+            val pulses = rampMs + pulseMs - build
+            v.vibrate(if (v.hasAmplitudeControl()) quickFade(build, 0f, 1f) else smooth(v, build, 0.05f, 1f))
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 runCatching {
                     val t = ArrayList<Long>(); val a = ArrayList<Int>()
-                    repeat((pulseMs / 90).toInt()) { t += 55L; a += 255; t += 35L; a += 0 }
+                    repeat((pulses / 90).toInt()) { t += 55L; a += 255; t += 35L; a += 0 }
                     v.vibrate(if (v.hasAmplitudeControl()) android.os.VibrationEffect.createWaveform(t.toLongArray(), a.toIntArray(), -1)
                         else android.os.VibrationEffect.createWaveform(t.toLongArray(), -1))
                 }
-            }, rampMs)
+            }, build)
         }
     }
 
@@ -737,8 +742,9 @@ object Haptics {
         val dir = if (a1 >= a0) 1 else -1
         val levels = if (dir > 0) (a0..a1).toList() else (a0 downTo a1.coerceAtLeast(1)).toList()
         val t = ArrayList<Long>(); val amp = ArrayList<Int>()
-        levels.forEach { t += 8L; amp += it }
-        val rest = ms - 8L * levels.size
+        val step = fadeStep.coerceIn(1, 30).toLong()
+        levels.forEach { t += step; amp += it }
+        val rest = ms - step * levels.size
         if (rest > 0) { t += rest; amp += if (dir > 0) 255 else 0 }
         return android.os.VibrationEffect.createWaveform(t.toLongArray(), amp.toIntArray(), -1)
     }
