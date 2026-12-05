@@ -24,12 +24,13 @@ Get-CimInstance Win32_Process | ForEach-Object {
         else { $fail.Add("LRBox process $($_.Name)") }
     }
 }
-if ($betweenJobs) {   # anything that survived the stop is a failure
-    Start-Sleep 2
-    Get-CimInstance Win32_Process | ForEach-Object {
-        $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue
-        if ($o.Sid -eq $boxSid) { $fail.Add("LRBox process $($_.Name) survived") }
-    }
+if ($betweenJobs) {   # anything still running 30 s after the stop is a failure (WSL's processes take a moment)
+    $end = (Get-Date).AddSeconds(30)
+    do {
+        Start-Sleep 2
+        $left = @(Get-CimInstance Win32_Process | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue).Sid -eq $boxSid })
+    } while ($left.Count -and (Get-Date) -lt $end)
+    foreach ($p in $left) { $fail.Add("LRBox process $($p.Name) survived") }
 }
 Get-BitsTransfer -AllUsers | Where-Object { $_.OwnerAccount -like "*\LRBox" } | ForEach-Object { $fail.Add("BITS job"); Remove-BitsTransfer $_ }
 
@@ -90,22 +91,28 @@ foreach ($t in Walk $svc.GetFolder("\")) {
     $uid = ([xml]$t.Xml).Task.Principals.Principal.UserId
     if (($uid -eq $boxSid -or $uid -like "*LRBox") -and $t.Path -notin "\LabelRescue\BoxRun", "\LabelRescue\BoxReset") { $fail.Add("task $($t.Path)") }
 }
-# A task whose permissions hide it from SYSTEM wouldn't be listed above: each task in Windows' task
-# store that isn't listed is asked for directly. "Not found" is a stale entry Windows leaves behind
-# (many on a normal PC); "access denied" is a task hidden on purpose (LRBox can make one).
-$seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-foreach ($t in Walk $svc.GetFolder("")) { [void]$seen.Add($t.Path) }
-$tree = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree"
-foreach ($k in Get-ChildItem $tree -Recurse) {
-    if ($null -ne $k.GetValue("Id")) {
+# Tasks hidden on purpose: Windows' task store (TaskCache\Tree) has them but they can't be listed.
+# Each unlisted entry is opened directly: "file/path not found" is a stale entry Windows leaves behind
+# (a dozen on a fresh server); anything else (access denied, in any language) counts as hidden.
+function Find-HiddenTasks($ts) {
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    function Walk-T($f) { foreach ($t in $f.GetTasks(1)) { $t }; foreach ($s in $f.GetFolders(0)) { Walk-T $s } }
+    foreach ($t in Walk-T $ts.GetFolder("\")) { [void]$seen.Add($t.Path) }
+    $tree = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree"
+    $keys = $null
+    for ($try = 0; $try -lt 2 -and $null -eq $keys; $try++) { try { $keys = @(Get-ChildItem $tree -Recurse -ErrorAction Stop) } catch { Start-Sleep 2 } }
+    if ($null -eq $keys) { throw "couldn't read Windows' task store" }
+    foreach ($k in $keys) {
+        if ($null -eq $k.GetValue("Id")) { continue }
         $path = "\" + $k.Name.Substring($k.Name.IndexOf("TaskCache\Tree\") + 15)
-        if (-not $seen.Contains($path)) {
-            $i = $path.LastIndexOf("\"); $parent = if ($i -gt 0) { $path.Substring(0, $i) } else { "\" }
-            try { [void]$svc.GetFolder($parent).GetTask($path.Substring($i + 1)) }
-            catch { if ($_.Exception.HResult -eq -2147024891 -or $_.Exception.Message -match 'denied') { $fail.Add("task hidden from the audit: $($path -replace '[^\x20-\x7E]', '?')") } }
-        }
+        if ($seen.Contains($path)) { continue }
+        $i = $path.LastIndexOf("\"); $parent = if ($i -gt 0) { $path.Substring(0, $i) } else { "\" }; $name = $path.Substring($i + 1)
+        try { [void]$ts.GetFolder($parent).GetTask($name); continue }
+        catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; if ($e.HResult -in -2147024894, -2147024893) { continue } }
+        [pscustomobject]@{ Path = $path; Parent = $parent; Name = $name; Key = $k }
     }
 }
+foreach ($h in @(Find-HiddenTasks $svc)) { $fail.Add("task hidden from the audit: $($h.Path -replace '[^\x20-\x7E]', '?')") }
 
 # LRBox's registry: no extra environment (COR_PROFILER, PSModulePath...), no .NET per-user
 # settings, no shims, no per-user COM classes, no registered WSL distros. Read live if loaded, else

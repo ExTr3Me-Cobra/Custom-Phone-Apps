@@ -105,13 +105,24 @@ function Remove-Folder($p) {
 # (and the real folder behind a temporary profile, Windows' "<SID>.bak" entry) is removed at the next
 # restart instead by a one-time SYSTEM task (by SID, only LR* folders), which then deletes itself
 # (or expires after 60 days). The account itself can go right away.
+# Deletes a folder without following links in it (rmdir removes links themselves); files the account
+# locked even against administrators are deleted with backup rights (robocopy /B, links skipped).
+function Purge-Dir($p) {
+    [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p))
+    if (Test-Path -LiteralPath $p) {
+        $empty = Join-Path $env:TEMP ("lr-empty-" + [guid]::NewGuid()); New-Item -ItemType Directory $empty | Out-Null
+        [void](Native "robocopy.exe" @($empty, $p, "/MIR", "/B", "/XJ", "/R:1", "/W:1", "/NFL", "/NDL", "/NJH", "/NJS"))
+        Remove-Item $empty -Force
+        [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p))
+    }
+    -not (Test-Path -LiteralPath $p)
+}
 $ProfileList = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"
 function Remove-Profile($sid) {
     if ($sid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw "unexpected SID $sid" }
     $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
     if ($p -and -not $p.Loaded -and (Split-Path $p.LocalPath -Leaf) -match '^LR(Box|Helper|Probe)(\..+)?$') {
-        [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p.LocalPath))
-        if (-not (Test-Path -LiteralPath $p.LocalPath)) {
+        if (Purge-Dir $p.LocalPath) {
             try { Remove-CimInstance $p } catch { }
             if (Test-Path "$ProfileList\$sid") { Remove-Item "$ProfileList\$sid" -Recurse -Force }
         }
@@ -135,6 +146,11 @@ else {
         $path = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty "$L\$k").ProfileImagePath); $leaf = Split-Path $path -Leaf
         if ($leaf -match '^LR(Box|Helper|Probe)(\..+)?$') {
             if (Test-Path -LiteralPath $path) { cmd.exe /c rmdir /s /q "$path" }
+            if (Test-Path -LiteralPath $path) {   # files locked even against administrators: backup rights, links skipped
+                $e = Join-Path $env:TEMP ("lr-empty-" + [guid]::NewGuid()); New-Item -ItemType Directory $e | Out-Null
+                robocopy.exe $e "$path" /MIR /B /XJ /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null; Remove-Item $e -Force
+                cmd.exe /c rmdir /s /q "$path"
+            }
             if (Test-Path -LiteralPath $path) { $done = $false; continue }
         } elseif ($leaf -notmatch '^TEMP(\..+)?$') { $done = $false; continue }
         Remove-Item "$L\$k" -Recurse -Force
@@ -208,27 +224,41 @@ Step "remove the tasks" {
     }
     "$n removed"
 }
-# Tasks hidden on purpose (Windows' task store has them, an administrator can't list or open them;
-# a box that broke out can make one): removed when their permissions name a runner account,
-# otherwise reported. Stale entries Windows leaves behind ("not found") are ignored.
-$runnerSids = @($Users | ForEach-Object { Sid-Of $_ } | Where-Object { $_ })
-Step "check for hidden tasks" {
+# Tasks hidden on purpose: Windows' task store (TaskCache\Tree) has them but they can't be listed.
+# Each unlisted entry is opened directly: "file/path not found" is a stale entry Windows leaves behind
+# (a dozen on a fresh server); anything else (access denied, in any language) counts as hidden.
+function Find-HiddenTasks($ts) {
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-    function Walk-All($f) { foreach ($t in $f.GetTasks(1)) { $t }; foreach ($sub in $f.GetFolders(0)) { Walk-All $sub } }
-    foreach ($t in Walk-All $ts.GetFolder("\")) { [void]$seen.Add($t.Path) }
-    $removed = 0; $unknown = @()
-    foreach ($k in @(Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree" -Recurse)) {
+    function Walk-T($f) { foreach ($t in $f.GetTasks(1)) { $t }; foreach ($s in $f.GetFolders(0)) { Walk-T $s } }
+    foreach ($t in Walk-T $ts.GetFolder("\")) { [void]$seen.Add($t.Path) }
+    $tree = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree"
+    $keys = $null
+    for ($try = 0; $try -lt 2 -and $null -eq $keys; $try++) { try { $keys = @(Get-ChildItem $tree -Recurse -ErrorAction Stop) } catch { Start-Sleep 2 } }
+    if ($null -eq $keys) { throw "couldn't read Windows' task store" }
+    foreach ($k in $keys) {
         if ($null -eq $k.GetValue("Id")) { continue }
         $path = "\" + $k.Name.Substring($k.Name.IndexOf("TaskCache\Tree\") + 15)
         if ($seen.Contains($path)) { continue }
         $i = $path.LastIndexOf("\"); $parent = if ($i -gt 0) { $path.Substring(0, $i) } else { "\" }; $name = $path.Substring($i + 1)
-        try { [void]$ts.GetFolder($parent).GetTask($name); continue } catch { if (-not ($_.Exception.HResult -eq -2147024891 -or $_.Exception.Message -match 'denied')) { continue } }
-        $sd = $k.GetValue("SD"); $ours = $false
-        if ($sd -is [byte[]]) { $raw = New-Object Security.AccessControl.RawSecurityDescriptor($sd, 0); if ($raw.DiscretionaryAcl) { foreach ($ace in $raw.DiscretionaryAcl) { if ($ace -is [Security.AccessControl.KnownAce] -and $runnerSids -contains $ace.SecurityIdentifier.Value) { $ours = $true } } } }
-        # (Windows refuses the COM delete for such a task; the ScheduledTasks command works, Windows test.)
-        if ($ours) { Unregister-ScheduledTask -TaskPath ($(if ($parent -eq "\") { "\" } else { "$parent\" })) -TaskName $name -Confirm:$false; $removed++ } else { $unknown += $path }
+        try { [void]$ts.GetFolder($parent).GetTask($name); continue }
+        catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; if ($e.HResult -in -2147024894, -2147024893) { continue } }
+        [pscustomobject]@{ Path = $path; Parent = $parent; Name = $name; Key = $k }
     }
-    if ($unknown.Count) { throw "hidden tasks whose owner can't be told: $($unknown -join ', ') (tell Claude)" }
+}
+# Hidden tasks are removed when their permissions name a runner account (a box that broke out can
+# make one), otherwise reported. Removal goes by exact name: Unregister-ScheduledTask reads names as
+# wildcard patterns, so a name with wildcard characters is only reported (it could match yours).
+$runnerSids = @($Users | ForEach-Object { Sid-Of $_ } | Where-Object { $_ })
+Step "check for hidden tasks" {
+    $removed = 0; $unknown = @()
+    foreach ($h in @(Find-HiddenTasks $ts)) {
+        $sd = $h.Key.GetValue("SD"); $ours = $false
+        if ($sd -is [byte[]]) { $raw = New-Object Security.AccessControl.RawSecurityDescriptor($sd, 0); if ($raw.DiscretionaryAcl) { foreach ($ace in $raw.DiscretionaryAcl) { if ($ace -is [Security.AccessControl.KnownAce] -and $runnerSids -contains $ace.SecurityIdentifier.Value) { $ours = $true } } } }
+        if ($ours -and $h.Path -notmatch '[\[\]\*\?`]') {
+            Unregister-ScheduledTask -TaskPath ($(if ($h.Parent -eq "\") { "\" } else { "$($h.Parent)\" })) -TaskName $h.Name -Confirm:$false; $removed++
+        } else { $unknown += $h.Path }
+    }
+    if ($unknown.Count) { throw "hidden tasks left alone: $($unknown -join ', ') (tell Claude)" }
     "$removed removed"
 }
 
@@ -263,13 +293,36 @@ foreach ($name in $Users) {
     Step "$name logon rights" { foreach ($r in $Rights) { $e = [LsaRights]::Remove($sid, $r); if ($e -and $e -ne 2) { throw "$r (Windows error $e)" } }; "removed" }
     Step "$name profile" {
         # WSL keeps the box's disk (and so the profile) in use while it runs: stop it first.
-        if (@(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Stop-Service WslService -Force -ErrorAction SilentlyContinue; Start-Sleep 5 }
+        if (@(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) {
+            Write-Host "      (stopping WSL for a moment; any WSL of your own starts again when you open it)"
+            Stop-Service WslService -Force -ErrorAction SilentlyContinue; Start-Sleep 5
+        }
         Remove-Profile $sid
     }
     Step "$name account" {
         if (((Test-Path "$ProfileList\$sid") -or (Test-Path "$ProfileList\$sid.bak")) -and -not (Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$sid" -ErrorAction SilentlyContinue)) { throw "kept, because its profile is still there" }
         Remove-LocalUser -SID $sid; "removed"
     }
+}
+
+# Runner profiles whose account is already gone (an earlier uninstall or test): the same removal.
+function Profile-Refs {   # folder (lower case) -> SID, from Windows' profile list
+    $r = @{}
+    foreach ($k in @(Get-ChildItem $ProfileList)) {
+        $path = [Environment]::ExpandEnvironmentVariables([string]$k.GetValue("ProfileImagePath"))
+        if ($path) { $r[$path.ToLowerInvariant()] = $k.PSChildName -replace '\.bak$', '' }
+    }
+    $r
+}
+$usersDir = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty $ProfileList).ProfilesDirectory)
+$refs = Profile-Refs
+foreach ($sid in @($refs.Keys | Where-Object { (Split-Path $_ -Leaf) -match '^lr(box|helper|probe)(\..+)?$' } | ForEach-Object { $refs[$_] } | Select-Object -Unique)) {
+    if ($sid -match '^S-1-5-21-\d+-\d+-\d+-\d+$' -and -not (Get-LocalUser -SID $sid -ErrorAction SilentlyContinue)) { Step "old runner profile $sid" { Remove-Profile $sid } }
+}
+# Runner folders Windows no longer lists as a profile: deleted directly.
+$refs = Profile-Refs
+foreach ($d in @(Get-ChildItem -LiteralPath $usersDir -Directory -Force | Where-Object { $_.Name -match '^LR(Box|Helper|Probe)(\..+)?$' })) {
+    if (-not $refs.ContainsKey($d.FullName.ToLowerInvariant())) { Step "leftover folder $($d.FullName)" { if (-not (Purge-Dir $d.FullName)) { throw "still in use (restart the PC and run this again)" }; "removed" } }
 }
 
 # 5. Network settings.
@@ -325,11 +378,11 @@ foreach ($name in $Users) { if (Sid-Of $name) { $left += "account $name" } }
 foreach ($f in "\LabelRescue", "\LRProbe") { if (@(Folder-Tasks $f).Count) { $left += "tasks in $f" } }
 if (@(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "LabelRescue *" -or $_.DisplayName -like "LRProbe *" }).Count) { $left += "firewall rules" }
 foreach ($p in $State, $Install, $Flags, $Probe) { if (Test-Path -LiteralPath $p) { $left += $p } }
-# Runner profile folders: each must be gone or waiting for its restart cleanup.
-$cleanups = @(Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -ErrorAction SilentlyContinue).Count
-$usersDir = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty $ProfileList).ProfilesDirectory)
+# Runner profile folders: each must be gone or waiting for its own restart cleanup.
+$refs = Profile-Refs
 foreach ($d in @(Get-ChildItem -LiteralPath $usersDir -Directory -Force | Where-Object { $_.Name -match '^LR(Box|Helper|Probe)(\..+)?$' })) {
-    if (-not $cleanups) { $left += "folder $($d.FullName)" }
+    $sid = $refs[$d.FullName.ToLowerInvariant()]
+    if (-not $sid -or -not (Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$sid" -ErrorAction SilentlyContinue)) { $left += "folder $($d.FullName)" }
 }
 Write-Host ""
 if ($left.Count -or $script:problems) {

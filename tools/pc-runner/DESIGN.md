@@ -199,3 +199,12 @@ audit, the uninstaller twice. It must pass before the owner gets a new line to p
   which then deletes itself (expires after 60 days).
 - Audit also fails on tasks Windows' task store holds that SYSTEM can't list (a hidden self-made task).
   The uninstaller removes any task running as a runner account and reports hidden ones.
+- Second fresh check (Dec 5): hidden-task scan goes by error code (only "file/path not found" is a stale
+  entry; anything else, in any language, is hidden); the uninstaller never deletes a hidden task whose
+  name has wildcard characters (Unregister-ScheduledTask would read it as a pattern) and reports it;
+  folder removal falls back to backup rights (robocopy /B, links skipped) for files locked against
+  administrators; re-runs find runner profiles whose account is gone (ProfileList by folder name) and
+  runner folders Windows no longer lists; between jobs the audit allows 30 s for LRBox's processes to
+  exit; the probe reports any task the audit couldn't open on the owner's PC before the install.
+  The registry/profile-root starting point is re-recorded only by uninstall + reinstall (if a Windows
+  feature update ever changes LRBox's environment or shell folders, the audit says what changed).

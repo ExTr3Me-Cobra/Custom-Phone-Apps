@@ -408,7 +408,7 @@ Say "GitHub access keys"
 icacls "$State\secrets" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null
 foreach ($k in @(@("token_read", "READ-ONLY key (labelrescue-jobs and labelrescue-photos)"), @("token_results", "RESULTS key (labelrescue-results, read and write)"))) {
     if ($CiTest -and -not (Test-Path "$State\secrets\$($k[0])")) { "github_pat_CITEST_not_a_real_token_0000" | Set-Content "$State\secrets\$($k[0])" -NoNewline -Encoding ASCII }
-    if (-not $CiTest -and (Test-Path "$State\secrets\$($k[0])") -and (Get-Content "$State\secrets\$($k[0])" -Raw) -match 'CITEST') { Remove-Item "$State\secrets\$($k[0])" -Force }   # a test run's dummy key
+    if (-not $CiTest -and (Test-Path "$State\secrets\$($k[0])") -and (Get-Content "$State\secrets\$($k[0])" -Raw) -ceq "github_pat_CITEST_not_a_real_token_0000") { Remove-Item "$State\secrets\$($k[0])" -Force }   # a test run's dummy key
     if (-not (Test-Path "$State\secrets\$($k[0])")) {
         Write-Host "Paste the $($k[1]), then press Enter:"
         $tok = Read-Host -AsSecureString

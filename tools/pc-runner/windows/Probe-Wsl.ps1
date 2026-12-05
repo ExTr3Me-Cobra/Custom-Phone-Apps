@@ -146,13 +146,24 @@ function Unload-Hive($n) {
 # (and the real folder behind a temporary profile, Windows' "<SID>.bak" entry) is removed at the next
 # restart instead by a one-time SYSTEM task (by SID, only LR* folders), which then deletes itself
 # (or expires after 60 days). The account itself can go right away.
+# Deletes a folder without following links in it (rmdir removes links themselves); files the account
+# locked even against administrators are deleted with backup rights (robocopy /B, links skipped).
+function Purge-Dir($p) {
+    [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p))
+    if (Test-Path -LiteralPath $p) {
+        $empty = Join-Path $env:TEMP ("lr-empty-" + [guid]::NewGuid()); New-Item -ItemType Directory $empty | Out-Null
+        [void](Native "robocopy.exe" @($empty, $p, "/MIR", "/B", "/XJ", "/R:1", "/W:1", "/NFL", "/NDL", "/NJH", "/NJS"))
+        Remove-Item $empty -Force
+        [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p))
+    }
+    -not (Test-Path -LiteralPath $p)
+}
 $ProfileList = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"
 function Remove-Profile($sid) {
     if ($sid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw "unexpected SID $sid" }
     $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
     if ($p -and -not $p.Loaded -and (Split-Path $p.LocalPath -Leaf) -match '^LR(Box|Helper|Probe)(\..+)?$') {
-        [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $p.LocalPath))
-        if (-not (Test-Path -LiteralPath $p.LocalPath)) {
+        if (Purge-Dir $p.LocalPath) {
             try { Remove-CimInstance $p } catch { }
             if (Test-Path "$ProfileList\$sid") { Remove-Item "$ProfileList\$sid" -Recurse -Force }
         }
@@ -176,6 +187,11 @@ else {
         $path = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty "$L\$k").ProfileImagePath); $leaf = Split-Path $path -Leaf
         if ($leaf -match '^LR(Box|Helper|Probe)(\..+)?$') {
             if (Test-Path -LiteralPath $path) { cmd.exe /c rmdir /s /q "$path" }
+            if (Test-Path -LiteralPath $path) {   # files locked even against administrators: backup rights, links skipped
+                $e = Join-Path $env:TEMP ("lr-empty-" + [guid]::NewGuid()); New-Item -ItemType Directory $e | Out-Null
+                robocopy.exe $e "$path" /MIR /B /XJ /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null; Remove-Item $e -Force
+                cmd.exe /c rmdir /s /q "$path"
+            }
             if (Test-Path -LiteralPath $path) { $done = $false; continue }
         } elseif ($leaf -notmatch '^TEMP(\..+)?$') { $done = $false; continue }
         Remove-Item "$L\$k" -Recurse -Force
@@ -193,6 +209,27 @@ if ($done) {
     $tr = New-ScheduledTaskTrigger -AtStartup; $tr.EndBoundary = (Get-Date).AddDays(60).ToString("s")
     $set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -DeleteExpiredTaskAfter (New-TimeSpan -Days 1)
     Register-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$sid" -Action $act -Trigger $tr -Principal $pr -Settings $set -Force | Out-Null
+}
+# Tasks hidden on purpose: Windows' task store (TaskCache\Tree) has them but they can't be listed.
+# Each unlisted entry is opened directly: "file/path not found" is a stale entry Windows leaves behind
+# (a dozen on a fresh server); anything else (access denied, in any language) counts as hidden.
+function Find-HiddenTasks($ts) {
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    function Walk-T($f) { foreach ($t in $f.GetTasks(1)) { $t }; foreach ($s in $f.GetFolders(0)) { Walk-T $s } }
+    foreach ($t in Walk-T $ts.GetFolder("\")) { [void]$seen.Add($t.Path) }
+    $tree = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree"
+    $keys = $null
+    for ($try = 0; $try -lt 2 -and $null -eq $keys; $try++) { try { $keys = @(Get-ChildItem $tree -Recurse -ErrorAction Stop) } catch { Start-Sleep 2 } }
+    if ($null -eq $keys) { throw "couldn't read Windows' task store" }
+    foreach ($k in $keys) {
+        if ($null -eq $k.GetValue("Id")) { continue }
+        $path = "\" + $k.Name.Substring($k.Name.IndexOf("TaskCache\Tree\") + 15)
+        if ($seen.Contains($path)) { continue }
+        $i = $path.LastIndexOf("\"); $parent = if ($i -gt 0) { $path.Substring(0, $i) } else { "\" }; $name = $path.Substring($i + 1)
+        try { [void]$ts.GetFolder($parent).GetTask($name); continue }
+        catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; if ($e.HResult -in -2147024894, -2147024893) { continue } }
+        [pscustomobject]@{ Path = $path; Parent = $parent; Name = $name; Key = $k }
+    }
 }
 function Cleanup {
     Try-Step { Stop-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Main" -ErrorAction SilentlyContinue }
@@ -530,10 +567,14 @@ W "end"
         Report "registry of a fresh account: $(if (-not $bad.Count) { 'nothing beyond the usual' } else { 'also has ' + ($bad -join '; ') + ' (fine: the audit records each PC''s own starting point)' })"
     }
 
+    # Tasks the runner's audit couldn't open on this PC (it would stop the runner for each).
+    $hiddenT = $null
+    try { $tsP = New-Object -ComObject Schedule.Service; $tsP.Connect(); $hiddenT = @(Find-HiddenTasks $tsP | ForEach-Object { $_.Path }) } catch { Report "task check error: $($_.Exception.Message)" }
+    Report "tasks the audit can't open: $(if ($null -eq $hiddenT) { 'unknown' } elseif (-not $hiddenT.Count) { 'none (ok)' } else { ($hiddenT -join ', ') + ' (the audit would stop the runner; tell Claude)' })"
     $wslOk = $NoWsl -or (($out -match 'import exit=0') -and ($out -match 'RUN-OK') -and $netOk -and ($out -match 'clean-env CLEAN-OK'))
     $ok = $wslOk -and -not $fwOff.Count -and $prof2Ok -and (-not $second) -and (($report -join "`n") -match 'identified as the probe account') -and
           ($out -match 'sign exit=0 sig=True') -and ($out -match 'task-start ok') -and (Test-Path "$D\child.txt") -and
-          ($out -match 'firewall blocked') -and $askOk
+          ($out -match 'firewall blocked') -and $askOk -and ($null -ne $hiddenT) -and -not $hiddenT.Count
     Report "background task way that worked: $taskWay"
     Report ("RESULT: " + $(if ($ok) { "PASS. The PC can host the runner." } else { "FAIL (see the lines above)." }))
 } catch {
