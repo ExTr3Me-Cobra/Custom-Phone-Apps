@@ -17,8 +17,9 @@ class Gs1Structure(
     sealed class Slot {
         data object Fnc1 : Slot()
         /** Two data digits at [digitIndex], [digitIndex]+1 of the data string; [fixed] digits are known. */
-        data class Pair(val digitIndex: Int, val fixedTens: Int? = null, val fixedUnits: Int? = null) : Slot() {
-            fun allows(v: Int) = v in 0..99 && (fixedTens == null || v / 10 == fixedTens) && (fixedUnits == null || v % 10 == fixedUnits)
+        data class Pair(val digitIndex: Int, val fixedTens: Int? = null, val fixedUnits: Int? = null, val channel: Boolean = false) : Slot() {
+            fun allows(v: Int) = v in 0..99 && (fixedTens == null || v / 10 == fixedTens) && (fixedUnits == null || v % 10 == fixedUnits) &&
+                (!channel || v in CHANNELS)
         }
     }
 
@@ -44,7 +45,9 @@ class Gs1Structure(
             }
         }
         if (trackingFnc1) s += Slot.Fnc1
-        for (i in 0 until trackingDigits step 2) s += Slot.Pair(routingDigits + i)
+        // A 22 or 26-digit USPS number starts with 91-95 (ImpbParser.plausible). Without this, a
+        // torn routed barcode was read as a bare "26" whose number began with the "420 ZIP" part.
+        for (i in 0 until trackingDigits step 2) s += Slot.Pair(routingDigits + i, channel = i == 0 && trackingDigits != 20)
         slots = s
         symbolCount = s.size + 1
     }
@@ -88,5 +91,7 @@ class Gs1Structure(
             Gs1Structure("20 (no FNC1)", 0, 20, trackingFnc1 = false),
         )
         val SYMBOL_COUNTS = ALL.map { it.symbolCount }.toSortedSet()
+        /** First two digits of a 22/26-digit USPS number. */
+        val CHANNELS = 91..95
     }
 }

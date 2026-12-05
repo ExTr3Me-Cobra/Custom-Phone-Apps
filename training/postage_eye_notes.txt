@@ -102,3 +102,18 @@
 181336 | 9261 2999 (26) | UPS Ground Saver; box "PARCEL SELECT U.S. POSTAGE PAID UPS eVS"; banner "#eVS"
 181508 | 9261 2903 (26) | UPS Ground Saver; box "UPS eVS"; banner "USPS Ship"
 181712 | 9261 2999 (26) | UPS SurePost; box "PARCEL SELECT U.S. POSTAGE PAID UPS eVS"; banner "eVS"; 4-DataMatrix row + "EWR4 / T CRB" (Amazon-like design, but 92: the row is not Amazon-only)
+# --- Dec 4 export (13 photos, 12 new packages; 155058 = same package as 155039) ---
+083847 | 9361 2896 8407 (93) | Amazon: box "PARCEL SELECT U.S. POSTAGE PAID AFS eVS"; header "USPS PARCEL SELECT"; SYR1 / BOS5 / C 525 sort boxes; 4-DataMatrix row; banner "eVS"
+154536 | 9200 1903 (92) | header "USPS APIs"; Ground Advantage; "U.S. POSTAGE PAID"; banner "USPS Ship"
+155250 | 9261 2909 (26) | Target: UPS Ground Saver; box "PARCEL SELECT U.S. POSTAGE PAID UPS eVS"; banner "#eVS"; Cntr#/Order line; UPS "ULD+D001" sticker on top
+160326 | 9261 2909 (26) | shipper "AMAZON.COM.DEDC LLC" on a UPS SurePost label; box "PARCEL SELECT ... UPS eVS"; banner "eVS"; ULD+D001 sticker. Amazon text with 92: the Amazon sign is no longer 100% 93 (15 of 16)
+160533 | 9261 2904 (26) | UPS Ground Saver; banner "eVS"; torn (barcode and number right half gone)
+155635 | 9261 2904 (26) | UPS Ground Saver; banner "eVS"; number start and barcode left part under a hand / plastic
+084708 | 9261 2909 (26) | Target: UPS Ground Saver; box "PARCEL SELECT U.S. POSTAGE PAID UPS eVS"; banner "#eVS"; thick rule under the number
+084940 | 9261 2999 (26) | Target, same design; ULD+D001 sticker over the bottom 2D codes
+154740 | 9261 2903 (26) | UPS Ground Saver (returns); box "UPS eVS"; banner "eVS"; crumpled poly bag
+154838 | 9261 2995 (26) | Kohl's: UPS Ground Saver; box "U.S. POSTAGE PAID UPS eVS"; banner "eVS"
+155039 | 9261 2909 (26) | UPS Ground Saver; box "U.S. POSTAGE PAID UPS eVS"; banner "eVS"
+155348 | 9261 2909 (26) | Kohl's: UPS Ground Saver; box "UPS eVS"; banner "eVS"
+# The UPS sort barcode under "VT 056 0-01 X/C" is a Code 128 "420 + ZIP" barcode: the app mistook it
+# for a damaged USPS barcode (160533, 084708). The UPS "ULD+D001" sticker sits on many Ground Saver labels.

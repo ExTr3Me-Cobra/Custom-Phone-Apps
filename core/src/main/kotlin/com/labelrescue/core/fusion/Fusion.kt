@@ -221,9 +221,25 @@ object Fusion {
     }
 
     /** The best barcode reading for [format], unless it is far less likely than the best overall. */
-    fun partialFor(format: TrackingFormat, partials: List<PartialResult>): PartialResult? {
+    fun partialFor(
+        format: TrackingFormat, partials: List<PartialResult>, ocr: List<SlotDist?> = emptyList(),
+        /** Raw printed reads of any length ("9261?2904…", '?' unknown): a torn number line is read as a shorter format. */
+        reads: List<String> = emptyList(),
+    ): PartialResult? {
         val best = partials.firstOrNull() ?: return null
-        return partials.firstOrNull { it.structure.trackingFormat == format }?.takeIf { it.selectionScore >= best.selectionScore - 4 }
+        val fits = partials.filter { it.structure.trackingFormat == format && it.selectionScore >= best.selectionScore - 4 }
+        val first = fits.firstOrNull() ?: return null
+        // Several layouts of this length (e.g. "26" and "420+ZIP5+26"): take the one the printed
+        // digits agree with, when it agrees clearly more (a torn routed barcode was read as a bare
+        // "26" with every digit shifted by the routing part, against 17 clear printed digits).
+        fun agree(p: PartialResult): Int {
+            val t = p.trackingDigits.map { it.best }
+            val byConsensus = t.indices.count { i -> ocr.getOrNull(i)?.let { o -> o.bestP >= 0.6 && o.best == t[i] } == true }
+            val byRead = reads.maxOfOrNull { r -> r.trimStart('?').withIndex().count { (i, c) -> c != '?' && i < t.size && c == t[i] } } ?: 0
+            return maxOf(byConsensus, byRead)
+        }
+        val byOcr = fits.maxByOrNull { agree(it) } ?: first
+        return if (agree(byOcr) >= agree(first) + 4) byOcr else first
     }
 
     /** Fuses OCR consensus and partial-barcode digits into one distribution per position. */

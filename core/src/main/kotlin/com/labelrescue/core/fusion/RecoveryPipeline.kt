@@ -612,7 +612,6 @@ class RecoveryPipeline(
         val groundSaver = Fusion.GROUND_SAVER.containsMatchIn(labelText) || results.any { it.zones.ups != null }
         val format = Fusion.chooseFormat(observations, partials, groundSaver)
         log?.formatVote(Fusion.formatScores(observations, partials, groundSaver), format)
-        val partial: PartialResult? = format?.let { Fusion.partialFor(it, partials) }
         stats = stats.copy(ocrObservations = observations.size, millis = System.currentTimeMillis() - t0)
         if (format == null) {
             notes += "No tracking number found. Try cropping to the number, more light, or type the digits."
@@ -627,6 +626,9 @@ class RecoveryPipeline(
         fun clearSet(obs: List<Observation>) = Fusion.unanimous(obs, format) - crossed
         var ocr = soften(Fusion.consensus(ocrObs, format), crossed)
         var ocr2 = if (ocr2Obs.any { it.format == format }) soften(Fusion.consensus(ocr2Obs, format), crossed) else emptyList()
+        // The barcode layout for this format that the printed digits agree with (a torn routed
+        // barcode also fits a bare layout, shifted by the "420 ZIP" digits).
+        val partial: PartialResult? = Fusion.partialFor(format, partials, ocr, ocrObs.map { o -> o.slots.joinToString("") { it?.best?.toString() ?: "?" } })
         var digitModel: List<SlotDist?> = emptyList()
         var slots = Fusion.fuse(format, ocr, partial, digitModel, ocr2, clearSet(ocrObs + ocr2Obs))
         // Re-align every OCR read against the fused evidence (twice): reads that dropped a digit
