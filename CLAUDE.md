@@ -181,7 +181,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - PC test runner (`tools/pc-runner/`): reviewed (Claude high-effort + two fresh-agent red-team reviews +
   a fresh check of the fixes, Dec 5), all findings fixed. Box image `pc-runner-rootfs-193` (OFFLINE OK,
   SANDBOX UP in CI) pinned in Install-Runner.ps1; get-installer.ps1 pinned to runner files at b760002
-  (pin commit 5bf3ec5; get-installer.ps1 there has SHA-256 c442e6b0d129...). Next: owner runs the probe line (Probe-Wsl.ps1 at the pin commit, hash-checked) and sends
+  (pin commit 7566522; get-installer.ps1 there has SHA-256 835ba918d898...; the probe found S4U task registration "Access is denied" on the owner's Windows 11 Home build 26300, so the probe now tries 4 ways and the installer must use the one that works). Next: owner runs the probe line (Probe-Wsl.ps1 at the pin commit, hash-checked) and sends
   the output (install questions answered Dec 5: see DESIGN.md "Owner's install decisions"); then
   OWNER-STEPS with the get-installer line (hash of get-installer.ps1 at the pin commit); then add the installer's signing key line to
   `tools/pc-runner/cloud/allowed_signers`. Any runner-file change needs a re-pin of get-installer.ps1.
