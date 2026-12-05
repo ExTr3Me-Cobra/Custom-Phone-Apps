@@ -25,6 +25,22 @@ TWO MODES (tabs at the top: Chat / Money)
   calculations; it can also help with budgets, saving and debt plans.
 Each mode keeps its own conversation, and the app opens in the mode you used last.
 
+WHAT THE CHAT CAN DO
+--------------------
+* Everyday AI help: explain, write, brainstorm, plan, summarize, study, solve problems.
+* Code, including PowerShell, Python and batch files. Each code block has Copy and
+  Save (saves to your Downloads folder, e.g. script.ps1). The AI never runs code on your
+  PC: you read it and run it yourself.
+* Artifacts: ask for a web page, game, calculator, chart or small tool. Press "Run" on
+  the HTML block to use it right in the chat, "Open full size" for a big view, or
+  "Save .html" to keep it. Artifacts run in a locked box: no internet, and no access to
+  your files, bank data or the rest of the app.
+* Attachments (paperclip button, paste, or drag and drop): up to 4 pictures, plus text,
+  code, CSV, Markdown and Word .docx files. PDFs aren't supported yet (copy the text in).
+  Pictures need the Fast model (Qwen3.6 35B-A3B); the 27B model reads text only.
+* Saved chats: every conversation saves automatically on this PC. "History" reopens or
+  deletes old chats; "New chat" starts a fresh one.
+
 THE TWO MODELS (switch at any time: "Model" menu, top right)
 ------------------------------------------------------------
 * Qwen3.6 35B-A3B (Fast, default, ~23 GB)

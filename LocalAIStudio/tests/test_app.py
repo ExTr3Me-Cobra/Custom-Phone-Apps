@@ -233,5 +233,40 @@ class Context(TempDB):
         self.assertIn("MUST call", money[0]["content"])
 
 
+class Attachments(TempDB):
+    def test_docx_and_text(self):
+        import io as _io, zipfile as _zf
+        buf = _io.BytesIO()
+        with _zf.ZipFile(buf, "w") as z:
+            z.writestr("word/document.xml", "<w:document><w:body><w:p><w:r><w:t>Hello &amp; bye</w:t></w:r></w:p>"
+                                            "<w:p><w:r><w:t>Line 2</w:t></w:r></w:p></w:body></w:document>")
+        self.assertEqual(app.extract_text("a.docx", buf.getvalue()), "Hello & bye\nLine 2")
+        self.assertEqual(app.extract_text("s.ps1", b"Get-ChildItem\r\n"), "Get-ChildItem")
+        with self.assertRaises(ValueError):
+            app.extract_text("a.pdf", b"%PDF-1.4")
+        with self.assertRaises(ValueError):
+            app.extract_text("x.bin", b"\x00\x01\x02" * 10)
+
+    def test_images_and_message(self):
+        imgs = app.clean_images(["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ=="])
+        self.assertEqual(imgs, ["/9j/4AAQSkZJRgABAQ=="])
+        with self.assertRaises(ValueError):
+            app.clean_images(["x"] * 3 + ["data:,%%%"])
+        content = app.compose_user_content("summarize", [{"name": "n.txt", "text": "abc"}])
+        self.assertIn("Attached file: n.txt", content)
+        msgs, _ = app.build_messages(content, [], 8192, 2048, images=imgs)
+        self.assertEqual(msgs[-1]["images"], imgs)
+
+    def test_chat_save_cleaning(self):
+        m = app.clean_chat_messages([{"role": "user", "content": "hi"}, {"role": "system", "content": "x"},
+                                     {"role": "assistant", "content": "yo", "meta": "Qwen", "evil": 1}])
+        self.assertEqual(m, [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "yo", "meta": "Qwen"}])
+        self.assertEqual(app.chat_title(m), "hi")
+
+    def test_artifact_store(self):
+        aid = app.store_artifact("<p>x</p>")
+        self.assertEqual(app._ARTIFACTS[aid], b"<p>x</p>")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,11 +6,14 @@ Standard library only, so it runs on the small embedded Python the installer set
 from __future__ import annotations
 
 import csv
+import base64
 import hashlib
+import html as html_lib
 import io
 import json
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import subprocess
@@ -19,7 +22,8 @@ import threading
 import time
 import traceback
 import webbrowser
-from collections import Counter
+import zipfile
+from collections import Counter, OrderedDict
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -65,6 +69,11 @@ _OPENER = build_opener(ProxyHandler({}))
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 MAX_MESSAGE_CHARS = 60_000
+MAX_ATTACHED_TEXT = 400_000      # characters of attached documents per message
+MAX_IMAGES = 4
+MAX_IMAGE_B64 = 8 * 1024 * 1024  # per image, base64 characters
+MAX_DOC_UPLOAD = 20 * 1024 * 1024
+MAX_ARTIFACT_BYTES = 3 * 1024 * 1024
 MAX_HISTORY_ITEMS = 40
 MAX_CSV_ROWS = 500_000
 
@@ -339,6 +348,17 @@ def initialize_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_txn_merchant ON transactions(merchant)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_txn_import ON transactions(import_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_import_hash ON import_log(file_hash)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS chats (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                mode TEXT NOT NULL,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                messages TEXT NOT NULL
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_chats_mode ON chats(mode, updated_at)")
 
 
 # --------------------------------------------------------------------------------------
@@ -1477,8 +1497,17 @@ def _est_tokens(text: str) -> int:
     return len(text) // 3 + 4  # conservative (real ratio is ~3.5-4 chars/token for English)
 
 
+def compose_user_content(message: str, documents: list | None) -> str:
+    parts = []
+    for d in documents or []:
+        fence = "````" if "```" in d["text"] else "```"
+        parts.append(f"Attached file: {d['name']}\n{fence}\n{d['text']}\n{fence}")
+    parts.append(message)
+    return "\n\n".join(parts)
+
+
 def build_messages(user_message: str, history: list, num_ctx: int, out_tokens: int, mode: str = "chat",
-                   finance: bool = False, tools_ok: bool = False) -> tuple[list, int]:
+                   finance: bool = False, tools_ok: bool = False, images: list | None = None) -> tuple[list, int]:
     today = f"Today's date is {date.today().strftime('%A, %B %d, %Y')}."
     if mode != "money":
         # Chat mode: a plain assistant. It is never given banking data or banking tools.
@@ -1487,7 +1516,15 @@ def build_messages(user_message: str, history: list, num_ctx: int, out_tokens: i
                   "Answer directly. Use Markdown (headings, lists, tables, fenced code blocks) when it helps. "
                   f"{today} You have no internet access; say so if asked about very recent events. You cannot see "
                   "the user's bank data in this mode; if they ask about their own transactions, tell them to switch "
-                  "to Money mode (top of the app).")
+                  "to Money mode (top of the app). "
+                  "ARTIFACTS: when the user asks for something visual or interactive (a web page, game, calculator, "
+                  "chart, animation, form, small tool), write ONE complete, self-contained HTML document in a single "
+                  "```html code block, with all CSS and JavaScript inline. Do not load external files, libraries, "
+                  "fonts or CDNs and make no network requests: they are blocked. The app shows a Run button that "
+                  "displays it right in the chat. "
+                  "SCRIPTS: you cannot run code yourself; the user runs it. For Windows scripts, write PowerShell that "
+                  "works in Windows PowerShell 5.1 unless asked otherwise, explain what it does, and warn clearly "
+                  "before anything that deletes, overwrites or changes system settings.")
     else:
         system = ("You are a private personal-finance and money-management assistant running on the user's own PC. "
                   "Help with budgeting, saving, debt payoff plans, spending habits and understanding their "
@@ -1505,10 +1542,10 @@ def build_messages(user_message: str, history: list, num_ctx: int, out_tokens: i
             system += (" No bank data has been imported yet. For questions about their own transactions, tell them "
                        "to import a bank CSV with the Import panel on this page. General money questions are fine.")
     budget = num_ctx - out_tokens - 64
-    used = _est_tokens(system) + _est_tokens(user_message)
+    used = _est_tokens(system) + _est_tokens(user_message) + 1100 * len(images or [])
     if used > budget:
-        raise ValueError(f"That message is too long for the current context size ({num_ctx:,} tokens). "
-                         "Shorten it, or pick a larger Context in the model settings.")
+        raise ValueError(f"That message (with its attachments) is too long for the current context size "
+                         f"({num_ctx:,} tokens). Attach less, or pick a larger context at the top right (up to 32K).")
     kept: list[dict] = []
     for item in reversed((history or [])[-MAX_HISTORY_ITEMS:]):
         if not isinstance(item, dict):
@@ -1524,14 +1561,18 @@ def build_messages(user_message: str, history: list, num_ctx: int, out_tokens: i
     kept.reverse()
     if kept and kept[0]["role"] == "assistant":
         kept = kept[1:]
-    return [{"role": "system", "content": system}] + kept + [{"role": "user", "content": user_message}], used
+    user = {"role": "user", "content": user_message}
+    if images:
+        user["images"] = images
+    return [{"role": "system", "content": system}] + kept + [user], used
 
 
 class ClientGone(Exception):
     pass
 
 
-def chat_stream(emit, user_message: str, history: list, reasoning_mode: str, mode: str = "chat") -> None:
+def chat_stream(emit, user_message: str, history: list, reasoning_mode: str, mode: str = "chat",
+                images: list | None = None, documents: list | None = None) -> None:
     """Run one chat turn, calling emit(dict) for each event sent to the browser."""
     settings = load_settings()
     mid = settings["model"]
@@ -1547,6 +1588,11 @@ def chat_stream(emit, user_message: str, history: list, reasoning_mode: str, mod
                                          "the model switch, or switch to the other model."})
         return
     info = model_info(mid, tag)
+    if images and isinstance(info["capabilities"], list) and "vision" not in info["capabilities"]:
+        other = next((m["label"] for k, m in MODELS.items() if k != mid), "the other model")
+        emit({"type": "error", "error": f"{cfg['label']} can't look at pictures. Switch to {other} with the Model "
+                                         "menu (top right), or remove the picture."})
+        return
     think, tier, label = resolve_reasoning_effort(reasoning_mode, user_message, info["thinking"])
     num_ctx = settings["num_ctx"][mid]
     mode = "money" if mode == "money" else "chat"
@@ -1554,7 +1600,8 @@ def chat_stream(emit, user_message: str, history: list, reasoning_mode: str, mod
     tools_ok = finance and (info["capabilities"] is None or "tools" in info["capabilities"])
     want_out = EFFORT_OUTPUT.get(tier, 4096) if think not in (None, False) else EFFORT_OUTPUT["off"]
     out_tokens = max(1024, min(want_out, num_ctx // 2 if tier != "xhigh" else num_ctx - 2048))
-    messages, prompt_est = build_messages(user_message, history, num_ctx, out_tokens, mode, finance, tools_ok)
+    messages, prompt_est = build_messages(compose_user_content(user_message, documents), history, num_ctx, out_tokens,
+                                         mode, finance, tools_ok, images)
     num_predict = max(1024, min(want_out, num_ctx - prompt_est - 64))
     payload = {"model": tag, "messages": messages, "stream": True, "keep_alive": settings["keep_alive"],
                "options": {"num_ctx": num_ctx, "num_predict": num_predict}}
@@ -1634,8 +1681,133 @@ def chat_stream(emit, user_message: str, history: list, reasoning_mode: str, mod
 
 
 # --------------------------------------------------------------------------------------
+# Artifacts, attachments, saved chats
+# --------------------------------------------------------------------------------------
+_ARTIFACTS: "OrderedDict[str, bytes]" = OrderedDict()
+_ARTIFACT_LOCK = threading.Lock()
+
+
+def store_artifact(html_text: str) -> str:
+    data = html_text.encode("utf-8")
+    if len(data) > MAX_ARTIFACT_BYTES:
+        raise ValueError("That artifact is too large to run (3 MB limit).")
+    aid = secrets.token_urlsafe(18)
+    with _ARTIFACT_LOCK:
+        _ARTIFACTS[aid] = data
+        while len(_ARTIFACTS) > 100:
+            _ARTIFACTS.popitem(last=False)
+    return aid
+
+
+TEXT_EXTENSIONS = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml", ".ini", ".cfg",
+                   ".toml", ".log", ".py", ".ps1", ".psm1", ".bat", ".cmd", ".sh", ".js", ".ts", ".jsx", ".tsx",
+                   ".html", ".htm", ".css", ".java", ".c", ".h", ".cpp", ".hpp", ".cs", ".go", ".rs", ".rb", ".php",
+                   ".sql", ".kt", ".swift", ".lua", ".r", ".m", ".tex", ".rtf", ".srt", ".vbs", ".reg", ""}
+
+
+def extract_text(filename: str, data: bytes) -> str:
+    ext = Path(filename).suffix.lower()
+    if ext == ".docx":
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                info = z.getinfo("word/document.xml")
+                if info.file_size > 50 * 1024 * 1024:
+                    raise ValueError("That Word document is too large.")
+                xml = z.read(info).decode("utf-8", "replace")
+        except (zipfile.BadZipFile, KeyError):
+            raise ValueError("That .docx file could not be read.")
+        xml = re.sub(r"</w:p>", "\n", xml)
+        xml = re.sub(r"<w:tab\s*/>", "\t", xml)
+        xml = re.sub(r"<w:br\s*/>", "\n", xml)
+        text = html_lib.unescape(re.sub(r"<[^>]+>", "", xml))
+    elif ext == ".pdf":
+        raise ValueError("PDF files aren't supported yet. Open the PDF, copy the text, and paste it into the chat "
+                         "(or save it as .txt or .docx).")
+    elif ext in (".doc", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".exe", ".dll"):
+        raise ValueError(f"{ext} files aren't supported. Attach text, code, CSV, Markdown or .docx files, or pictures.")
+    else:
+        if ext not in TEXT_EXTENSIONS and b"\x00" in data[:4096] and data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+            raise ValueError("That file doesn't look like text.")
+        text = _decode_csv(data) if data else ""
+    text = text.replace("\r\n", "\n").replace("\x00", "")
+    text = re.sub(r"\n{4,}", "\n\n\n", text).strip()
+    if not text:
+        raise ValueError("No text was found in that file.")
+    return text[:MAX_ATTACHED_TEXT]
+
+
+def clean_images(raw) -> list[str]:
+    out = []
+    for item in (raw or [])[:MAX_IMAGES + 1]:
+        if not isinstance(item, str):
+            continue
+        b64 = item.split(",", 1)[1] if item.startswith("data:") else item
+        if len(b64) > MAX_IMAGE_B64:
+            raise ValueError("A picture is too large (limit about 6 MB).")
+        try:
+            base64.b64decode(b64[:64] + "=" * (-len(b64[:64]) % 4), validate=True)
+        except Exception:
+            raise ValueError("A picture could not be read.")
+        out.append(b64)
+    if len(out) > MAX_IMAGES:
+        raise ValueError(f"Attach at most {MAX_IMAGES} pictures per message.")
+    return out
+
+
+def clean_documents(raw) -> list[dict]:
+    docs, total = [], 0
+    for d in raw or []:
+        if not isinstance(d, dict):
+            continue
+        name = Path(str(d.get("name") or "file.txt")).name[:120]
+        text = str(d.get("text") or "")
+        total += len(text)
+        if total > MAX_ATTACHED_TEXT:
+            raise ValueError("The attached files are too long. Attach fewer or shorter files.")
+        if text.strip():
+            docs.append({"name": name, "text": text})
+    return docs[:10]
+
+
+def clean_chat_messages(raw) -> list[dict]:
+    if not isinstance(raw, list):
+        raise ValueError("Bad chat data")
+    out, total = [], 0
+    for m in raw[-400:]:
+        if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
+            continue
+        item = {"role": m["role"], "content": str(m.get("content") or "")[:200_000]}
+        for k in ("meta", "attachments", "thinking"):
+            if isinstance(m.get(k), str):
+                item[k] = m[k][:20_000 if k == "thinking" else 1000]
+        total += len(item["content"]) + len(item.get("thinking", ""))
+        out.append(item)
+    if total > 8_000_000:
+        raise ValueError("This chat is too long to save.")
+    return out
+
+
+def chat_title(messages: list[dict]) -> str:
+    first = next((m["content"] for m in messages if m["role"] == "user" and m["content"].strip()), "New chat")
+    t = re.sub(r"\s+", " ", first).strip()
+    return (t[:70] + "...") if len(t) > 70 else t
+
+
+# --------------------------------------------------------------------------------------
 # HTTP
 # --------------------------------------------------------------------------------------
+ARTIFACT_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Referrer-Policy": "no-referrer",
+    # The artifact runs in a sandbox with an opaque origin: it cannot read the app's data or API, and
+    # connect-src/default-src 'none' stop it reaching the network.
+    "Content-Security-Policy": ("sandbox allow-scripts allow-modals allow-forms allow-pointer-lock allow-downloads; "
+                                "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; "
+                                "style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; "
+                                "connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"),
+}
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
@@ -1644,8 +1816,8 @@ SECURITY_HEADERS = {
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
     "Content-Security-Policy": ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-                                "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
-                                "frame-ancestors 'none'"),
+                                "img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; base-uri 'none'; "
+                                "form-action 'none'; frame-ancestors 'none'"),
 }
 
 
@@ -1657,12 +1829,12 @@ class Handler(BaseHTTPRequestHandler):
         # Strip query strings so search terms (merchant names) never reach the log file.
         log((fmt % args).split("?", 1)[0])
 
-    def _headers(self, status: int, content_type: str, length: int | None = None):
+    def _headers(self, status: int, content_type: str, length: int | None = None, headers: dict | None = None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         if length is not None:
             self.send_header("Content-Length", str(length))
-        for k, v in SECURITY_HEADERS.items():
+        for k, v in (headers or SECURITY_HEADERS).items():
             self.send_header(k, v)
         self.end_headers()
 
@@ -1719,6 +1891,28 @@ class Handler(BaseHTTPRequestHandler):
             if path in STATIC_FILES:
                 name, ctype = STATIC_FILES[path]
                 return self._send(200, (STATIC_DIR / name).read_bytes(), ctype)
+            if path.startswith("/artifact/"):
+                with _ARTIFACT_LOCK:
+                    body = _ARTIFACTS.get(path[len("/artifact/"):])
+                if body is None:
+                    body = b"<!doctype html><p style='font:14px sans-serif;color:#888'>This preview expired. Click Run again.</p>"
+                self._headers(200, "text/html; charset=utf-8", len(body), ARTIFACT_HEADERS)
+                self.wfile.write(body)
+                return None
+            if path == "/api/chats":
+                q = parse_qs(urlparse(self.path).query)
+                mode = "money" if q.get("mode", ["chat"])[0] == "money" else "chat"
+                with db() as conn:
+                    rows = conn.execute("SELECT id, title, updated_at FROM chats WHERE mode=? ORDER BY updated_at DESC LIMIT 300",
+                                        (mode,)).fetchall()
+                return self._json(200, {"ok": True, "chats": [dict(r) for r in rows]})
+            if re.fullmatch(r"/api/chats/\d+", path):
+                with db() as conn:
+                    row = conn.execute("SELECT id, mode, title, messages FROM chats WHERE id=?", (int(path.rsplit("/", 1)[1]),)).fetchone()
+                if not row:
+                    return self._json(404, {"ok": False, "error": "That chat no longer exists."})
+                return self._json(200, {"ok": True, "id": row["id"], "mode": row["mode"], "title": row["title"],
+                                        "messages": json.loads(row["messages"])})
             if path == "/favicon.ico":
                 return self._send(204, b"", "image/x-icon")
             if path == "/api/status":
@@ -1762,6 +1956,36 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/chat":
                 return self._chat()
+            if path == "/api/artifact":
+                data = self._read_json(MAX_ARTIFACT_BYTES * 2)
+                return self._json(200, {"ok": True, "id": store_artifact(str(data.get("html") or ""))})
+            if path == "/api/extract":
+                q = parse_qs(urlparse(self.path).query)
+                name = Path(unquote(q.get("filename", ["file.txt"])[0])).name[:120] or "file.txt"
+                text = extract_text(name, self._read_body(MAX_DOC_UPLOAD))
+                return self._json(200, {"ok": True, "name": name, "text": text, "chars": len(text)})
+            if path == "/api/chats/save":
+                data = self._read_json(12 * 1024 * 1024)
+                msgs = clean_chat_messages(data.get("messages"))
+                mode = "money" if data.get("mode") == "money" else "chat"
+                now = datetime.now().isoformat(timespec="seconds")
+                with db() as conn:
+                    cid = data.get("id")
+                    if isinstance(cid, int) and conn.execute("SELECT 1 FROM chats WHERE id=?", (cid,)).fetchone():
+                        conn.execute("UPDATE chats SET title=?, updated_at=?, messages=? WHERE id=?",
+                                     (chat_title(msgs), now, json.dumps(msgs, ensure_ascii=False), cid))
+                    else:
+                        cid = conn.execute("INSERT INTO chats(mode, title, created_at, updated_at, messages) VALUES(?,?,?,?,?)",
+                                           (mode, chat_title(msgs), now, now, json.dumps(msgs, ensure_ascii=False))).lastrowid
+                return self._json(200, {"ok": True, "id": cid})
+            if path == "/api/chats/delete":
+                data = self._read_json()
+                with db() as conn:
+                    if data.get("all") is True:
+                        conn.execute("DELETE FROM chats WHERE mode=?", ("money" if data.get("mode") == "money" else "chat",))
+                    else:
+                        conn.execute("DELETE FROM chats WHERE id=?", (int(data.get("id")),))
+                return self._json(200, {"ok": True})
             if path == "/api/import":
                 q = parse_qs(urlparse(self.path).query)
                 filename = Path(unquote(q.get("filename", ["bank.csv"])[0])).name[:255] or "bank.csv"
@@ -1840,13 +2064,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(500, {"ok": False, "error": "A local application error occurred. See logs\\app.log."})
 
     def _chat(self):
-        data = self._read_json(8 * 1024 * 1024)
+        data = self._read_json(48 * 1024 * 1024)
         message = str(data.get("message") or "").strip()
+        has_files = bool(data.get("images") or data.get("documents"))
+        if not message and has_files:
+            message = "Please look at the attached file(s)."
         if not message:
             return self._json(400, {"ok": False, "error": "Type a message first."})
         if len(message) > MAX_MESSAGE_CHARS:
             return self._json(400, {"ok": False, "error": f"Messages are limited to {MAX_MESSAGE_CHARS:,} characters."})
         history = data.get("history") if isinstance(data.get("history"), list) else []
+        images = clean_images(data.get("images"))
+        documents = clean_documents(data.get("documents"))
         self.close_connection = True
         self._headers(200, "application/x-ndjson; charset=utf-8")
 
@@ -1858,7 +2087,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ClientGone()  # user pressed Stop / closed the window: abort generation
 
         try:
-            chat_stream(emit, message, history, str(data.get("reasoning_mode") or "auto"), str(data.get("mode") or "chat"))
+            chat_stream(emit, message, history, str(data.get("reasoning_mode") or "auto"), str(data.get("mode") or "chat"),
+                        images, documents)
         except ClientGone:
             log("Chat stopped by the user.")
         except ValueError as e:

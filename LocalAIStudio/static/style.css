@@ -32,3 +32,34 @@ details.think .thinktext{white-space:pre-wrap;max-height:260px;overflow:auto;mar
 .mode-money .chat-only{display:none!important}
 .mode-chat .layout{grid-template-columns:minmax(0,1fr);max-width:1000px;margin:0 auto}
 .mode-chat .chatbox{height:calc(100vh - 190px);min-height:520px}
+
+/* artifacts, attachments, history */
+.headbtns{display:flex;gap:8px}
+.chatbox{position:relative}
+.historypanel{position:absolute;right:16px;top:70px;z-index:5;width:min(460px,92%);max-height:60%;overflow:auto;background:#122030;border:1px solid #33506a;border-radius:14px;box-shadow:var(--shadow);padding:8px}
+.histrow{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:8px 10px;border-radius:9px;cursor:pointer;font-size:12px}
+.histrow:hover,.histrow.current{background:#1b3042}
+.histtitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.histdate{color:var(--muted);font-size:10px}
+.histdel{border:0;background:none;color:#c98b8b;font-size:11px;padding:2px 6px}
+.histclear{margin:8px 4px 4px;font-size:11px}
+.codebar{display:flex;justify-content:space-between;align-items:center;margin:-4px -6px 6px;font-size:10px;color:#8ea4b8}
+.codebtns{display:flex;gap:5px}
+.codebar button{font-size:10px;padding:3px 8px;border-radius:6px;border:1px solid #37536b;background:#1a2b3b;color:#cfe0ee;position:static}
+.codebar .runbtn{background:#7bd0a9;color:#092016;border-color:#7bd0a9;font-weight:700}
+.copybtn{position:static}
+.artifact{margin:8px 0;border:1px solid #3b6a5a;border-radius:10px;overflow:hidden;background:#fff}
+.artifact iframe{width:100%;height:420px;border:0;display:block;background:#fff}
+.artbar{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#163028;color:#bfe8d4;font-size:10px;padding:6px 8px}
+.artbar button{font-size:10px;padding:3px 8px;border-radius:6px;border:1px solid #3b6a5a;background:#1e4034;color:#e3f7ee;margin-left:5px}
+.artmodal{position:fixed;inset:0;background:#000a;z-index:20;display:grid;place-items:center}
+.artmodal-inner{width:94vw;height:92vh;display:flex;flex-direction:column;border-radius:12px;overflow:hidden;border:1px solid #3b6a5a;background:#fff}
+.artmodal iframe{flex:1;border:0;width:100%;background:#fff}
+.attach{width:44px;height:44px;border:1px solid #32485d;border-radius:12px;background:#0d1722;color:var(--text);font-size:18px;flex:none}
+.attachlist{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.attchip{display:flex;align-items:center;gap:6px;font-size:11px;background:#162536;border:1px solid #2c4358;border-radius:8px;padding:4px 6px}
+.attchip img{width:28px;height:28px;object-fit:cover;border-radius:5px}
+.attchip small{color:var(--muted)}
+.attchip button{border:0;background:none;color:#c98b8b;font-size:11px}
+.attline{margin-top:6px;font-size:11px;color:#b9d3e2}
+.bubble img.thumb{max-width:160px;max-height:120px;border-radius:8px;margin:6px 6px 0 0;display:inline-block}
+.chatbox.dragging{outline:2px dashed var(--accent);outline-offset:-6px}

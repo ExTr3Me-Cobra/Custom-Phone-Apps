@@ -30,7 +30,8 @@
   <div class="layout">
     <main class="left">
       <section class="panel chatbox">
-        <div class="panel-head chat-head"><div><h2 id="chatTitle">Chat with your local AI</h2><div class="sub" id="chatSub">General-purpose chat · Your bank data is never used here</div></div><button class="btn" id="clearChat">New chat</button></div>
+        <div class="panel-head chat-head"><div><h2 id="chatTitle">Chat with your local AI</h2><div class="sub" id="chatSub">General-purpose chat · Your bank data is never used here</div></div><div class="headbtns"><button class="btn" id="historyBtn">History</button><button class="btn" id="clearChat">New chat</button></div></div>
+        <div class="historypanel hidden" id="historyPanel"></div>
         <div class="chat-messages" id="messagesChat"></div>
         <div class="chat-messages hidden" id="messagesMoney"></div>
         <div class="chat-bottom">
@@ -57,7 +58,8 @@
             </select>
             <span class="effort-hint" id="effortHint"></span>
           </div>
-          <div class="composer"><textarea id="question" placeholder="Message your local AI… (Enter to send, Shift+Enter for a new line)" rows="1"></textarea><button class="send" id="sendBtn" title="Send">➤</button></div>
+          <div class="attachlist hidden" id="attachList"></div>
+          <div class="composer"><button class="attach chat-only" id="attachBtn" type="button" title="Attach pictures or documents (text, code, CSV, Markdown, Word .docx)">📎</button><input id="attachFile" type="file" multiple class="hidden" accept="image/*,.txt,.md,.csv,.tsv,.json,.xml,.yaml,.yml,.ini,.log,.py,.ps1,.psm1,.bat,.cmd,.sh,.js,.ts,.html,.htm,.css,.java,.c,.cpp,.cs,.go,.rs,.sql,.docx,.toml,.reg,.vbs"><textarea id="question" placeholder="Message your local AI… (Enter to send, Shift+Enter for a new line)" rows="1"></textarea><button class="send" id="sendBtn" title="Send">➤</button></div>
           <div class="mini" style="margin-top:8px" id="modelLine"></div>
         </div>
       </section>
@@ -114,6 +116,7 @@
   <div class="foot" id="foot">LOCAL AI STUDIO · Runs locally on this computer</div>
 </div>
 <div class="toast hidden" id="toast"></div>
+<div class="artmodal hidden" id="artModal"><div class="artmodal-inner"><div class="artbar"><span>Artifact (sandboxed)</span><button type="button" id="artModalClose">Close ✕</button></div><iframe id="artFrame" sandbox="allow-scripts allow-modals allow-forms allow-pointer-lock allow-downloads" referrerpolicy="no-referrer"></iframe></div></div>
 <script src="/static/app.js"></script>
 </body>
 </html>

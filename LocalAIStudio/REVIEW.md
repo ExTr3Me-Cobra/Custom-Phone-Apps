@@ -143,6 +143,16 @@ still finds the duplicates.
   its prompt, no finance fallbacks. Money mode has the import, overview, categories and transactions,
   plus its own money-management chat that always uses exact calculations. Each mode keeps its own history.
 
+* **Artifacts.** HTML/SVG code blocks get a Run button. The page is served from `/artifact/<random id>`
+  with a CSP `sandbox` (opaque origin) and `connect-src 'none'`, inside a sandboxed iframe: it can't
+  read the app, its API or your data, and can't reach the network. Copy, Save (any language, e.g. `.ps1`)
+  and Save .html buttons are on every code block.
+* **Attachments.** Up to 4 pictures (shrunk to 1568 px JPEG in the browser, sent only to the local model,
+  and only if the model reports vision) and text/code/CSV/Markdown/.docx documents (text extracted
+  locally, 400,000 character limit). PDFs are refused with an explanation.
+* **Saved chats.** Stored in the local SQLite database (`chats` table), per mode, with a History panel
+  to reopen or delete them.
+
 ## Not verified
 
 * I could not run the Windows installer or the real models here (no Windows machine, no GPU). The

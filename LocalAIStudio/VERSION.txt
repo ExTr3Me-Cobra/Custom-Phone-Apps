@@ -1,6 +1,6 @@
 Local AI Studio for Windows
 Version: 2.0.0
-Release date: 2026-12-05
+Release date: 2026-12-06
 Build: model switch (Qwen3.6 35B-A3B fast MoE / Qwen3.8 27B max quality); streaming replies with live thinking and Stop;
        automatic + manual reasoning effort read from each model's own levels; hybrid GPU/CPU tuning; private embedded Python;
        hardened local-only server; more robust bank CSV import and corrected spending/refund math; unit tests.
