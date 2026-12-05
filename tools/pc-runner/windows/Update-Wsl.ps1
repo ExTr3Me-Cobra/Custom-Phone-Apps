@@ -1,5 +1,7 @@
-# DRAFT (not reviewed). Runs as SYSTEM weekly. Updates WSL (Microsoft-signed) and records the new
+# Runs as SYSTEM weekly. Updates WSL (Microsoft-signed) and records the new
 # expected version so the audit doesn't flag it.
 $Flags = "C:\ProgramData\LabelRescueRunner"
-wsl.exe --update | Out-Null
-(wsl.exe --version | Select-String "WSL" | Select-Object -First 1).ToString() | Set-Content "$Flags\wsl-version.txt"
+$env:WSL_UTF8 = "1"
+$Wsl = "C:\Program Files\WSL\wsl.exe"
+& $Wsl --update | Out-Null
+(& $Wsl --version | Select-String "WSL" | Select-Object -First 1) -as [string] | Set-Content "$Flags\wsl-version.txt"

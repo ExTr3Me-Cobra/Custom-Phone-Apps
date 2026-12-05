@@ -1,6 +1,7 @@
-# DRAFT (not reviewed). Runs as LRBox (S4U). Destructive cleanup with LRBox's own token only:
+# Runs as LRBox (S4U). Destructive cleanup with LRBox's own token only:
 # shut WSL down, unregister every distro, delete its box folder (never following links).
 $Wsl = "C:\Program Files\WSL\wsl.exe"
+$env:WSL_UTF8 = "1"
 & $Wsl --shutdown 2>$null
 foreach ($d in (& $Wsl --list --quiet 2>$null) -split "`r?`n" | ForEach-Object { ($_ -replace "`0", "").Trim() } | Where-Object { $_ }) {
     & $Wsl --unregister $d 2>$null | Out-Null

@@ -1,104 +1,142 @@
-# DRAFT (not reviewed yet: do not run before the review). Label Rescue PC test runner installer.
-# Run once, as administrator:  powershell -ExecutionPolicy Bypass -NoProfile -File Install-Runner.ps1
+# Label Rescue PC test runner installer.
+# Run once, as administrator (get-installer.ps1 starts it after checking every file's hash).
 # Design: tools/pc-runner/DESIGN.md. Creates LRHelper and LRBox, installs the scripts read-only in
 # C:\Program Files\LabelRescueRunner, sets the WSL seal (admin-owned .wslconfig, Hyper-V firewall,
 # per-account firewall, 445 block, WebClient off), registers the tasks, runs the verification list,
-# and enables the runner only if every required check passes.
+# and enables the runner only if every required check passes. Safe to run again (repairs/updates).
 #Requires -RunAsAdministrator
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version 3
+$env:WSL_UTF8 = "1"
 
 $Install = "C:\Program Files\LabelRescueRunner"
 $State   = "C:\LabelRescueRunner"          # LRHelper's working state (mirror, secrets, jobs)
-$Flags   = "C:\ProgramData\LabelRescueRunner"  # SYSTEM-owned: audit flag, expected WSL version
+$Flags   = "C:\ProgramData\LabelRescueRunner"  # SYSTEM-owned: audit flag, expected hashes and versions
+$Wsl     = "C:\Program Files\WSL\wsl.exe"
+$Git     = "C:\Program Files\Git\cmd\git.exe"
 $RootfsUrl = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/pc-runner-rootfs-161/lr-rootfs.tar.gz"
-$RootfsSha = "716052db741b6ea1579c8366536fe831139e04cd74dde887ed6c64a32b554c6b"  # build run 46934141082 (Canonical signature verified)
+$RootfsSha = "716052db741b6ea1579c8366536fe831139e04cd74dde887ed6c64a32b554c6b"  # re-pinned at review time
 $WslHyperVId = "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}"
 
 function Say($m) { Write-Host "== $m" }
 function Fail($m) { Write-Host "INSTALL STOPPED: $m" -ForegroundColor Red; exit 1 }
+function Wait-Until([scriptblock]$ok, [int]$seconds) {
+    $end = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $end) { if (& $ok) { return $true }; Start-Sleep 5 }
+    $false
+}
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-Write-Host "Installer SHA-256: $((Get-FileHash $MyInvocation.MyCommand.Path -Algorithm SHA256).Hash)"
-Write-Host "Compare it with the reviewed value before continuing. Press Enter to go on, Ctrl+C to stop."; [void](Read-Host)
+if ((Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled") {
+    Say "Runner found: it stays off until this install finishes"
+    Remove-Item "$Flags\enabled.txt" -Force
+    Disable-ScheduledTask -TaskName "LabelRescue\Helper" -ErrorAction SilentlyContinue | Out-Null
+}
 
-# --- WSL present and current, networkingMode=none supported ---
+# --- Prerequisites: WSL (reboot if its Windows features were just turned on), Git ---
 Say "WSL"
-wsl.exe --install --no-distribution 2>$null | Out-Null
-wsl.exe --update | Out-Null
-$wslVer = (wsl.exe --version | Select-String "WSL" | Select-Object -First 1).ToString()
-if (-not $wslVer) { Fail "WSL isn't available on this PC." }
+& wsl.exe --install --no-distribution | Out-Null
+& wsl.exe --update | Out-Null
+if (-not (Test-Path $Wsl)) { Fail "WSL isn't installed at $Wsl (restart the PC and run the installer again)." }
+& $Wsl --status *> $null
+if ($LASTEXITCODE) { Fail "WSL needs a restart to finish installing. Restart the PC, then run the same install line again." }
+$wslVer = (& $Wsl --version | Select-String "WSL" | Select-Object -First 1) -as [string]
+if (-not $wslVer) { Fail "WSL didn't report its version." }
+Say "Git"
+if (-not (Test-Path $Git)) {
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        winget install --id Git.Git -e --silent --scope machine --accept-source-agreements --accept-package-agreements | Out-Null
+    }
+    if (-not (Test-Path $Git)) { Fail "Git for Windows isn't installed. Install it from https://git-scm.com/download/win (defaults are fine), then run the installer again." }
+}
 
 # --- Accounts ---
 Say "Accounts"
+function New-Password {
+    $b = New-Object byte[] 30; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+    [Convert]::ToBase64String($b) + "aA1!"
+}
 function New-RunnerUser($name) {
     if (-not (Get-LocalUser -Name $name -ErrorAction SilentlyContinue)) {
-        $pw = [System.Web.Security.Membership]::GeneratePassword(40, 8) 2>$null
-        if (-not $pw) { $pw = -join ((1..40) | ForEach-Object { [char](Get-Random -Minimum 33 -Maximum 126) }) }
-        New-LocalUser -Name $name -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -PasswordNeverExpires -UserMayNotChangePassword -Description "Label Rescue runner" | Out-Null
+        New-LocalUser -Name $name -Password (ConvertTo-SecureString (New-Password) -AsPlainText -Force) -PasswordNeverExpires -UserMayNotChangePassword -Description "Label Rescue runner" | Out-Null
     }
     (Get-LocalUser -Name $name).SID.Value
 }
 $helperSid = New-RunnerUser "LRHelper"
 $boxSid    = New-RunnerUser "LRBox"
-# Deny interactive and remote logon for both.
-$inf = "$env:TEMP\lr-rights.inf"
+# Deny interactive and remote logon; allow batch logon (S4U tasks need it).
+$inf = "$env:TEMP\lr-rights.inf"; $sdb = "$env:TEMP\lr.sdb"
 secedit /export /cfg $inf /areas USER_RIGHTS | Out-Null
-$cfg = Get-Content $inf
-foreach ($right in "SeDenyInteractiveLogonRight", "SeDenyRemoteInteractiveLogonRight") {
-    $line = $cfg | Where-Object { $_ -like "$right*" }
-    $add = "*$helperSid,*$boxSid"
-    if ($line) { $cfg = $cfg -replace [regex]::Escape($line), "$line,$add" } else { $cfg += "$right = $add" }
+$cfg = @(Get-Content $inf)
+foreach ($right in "SeDenyInteractiveLogonRight", "SeDenyRemoteInteractiveLogonRight", "SeBatchLogonRight") {
+    $i = [Array]::FindIndex($cfg, [Predicate[string]]{ param($l) $l -match "^$right\s*=" })
+    $have = if ($i -ge 0) { ($cfg[$i] -split '=', 2)[1].Trim() -split ',' | Where-Object { $_ } } else { @() }
+    $want = @($have) + @("*$helperSid", "*$boxSid") | Select-Object -Unique
+    $line = "$right = $($want -join ',')"
+    if ($i -ge 0) { $cfg[$i] = $line } else { $cfg += $line }
 }
 $cfg | Set-Content $inf -Encoding Unicode
-secedit /configure /db "$env:TEMP\lr.sdb" /cfg $inf /areas USER_RIGHTS | Out-Null
-Remove-Item $inf, "$env:TEMP\lr.sdb" -Force
+secedit /configure /db $sdb /cfg $inf /areas USER_RIGHTS | Out-Null
+Remove-Item $inf, $sdb -Force -ErrorAction SilentlyContinue
 
 # --- Folders and ACLs ---
 Say "Folders"
-New-Item -ItemType Directory -Force $Install, $State, $Flags, "$State\secrets", "$State\mirror", "$State\jobs" | Out-Null
-Copy-Item "$here\*.ps1" $Install -Force
+New-Item -ItemType Directory -Force $Install, $State, $Flags, "$State\secrets", "$State\jobs" | Out-Null
+foreach ($f in "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "askpass.cmd") { Copy-Item "$here\$f" $Install -Force }
 icacls $Install /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
 icacls $State /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)M" | Out-Null
-icacls "$State\secrets" /inheritance:r /grant:r "Administrators:(OI)(CI)F" "*${helperSid}:(OI)(CI)R" | Out-Null
+icacls $Flags /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
 # LRBox writes its seal self-test result to this one file and nothing else in LRHelper's state.
-New-Item -ItemType File -Force "$State\jobs\selftest.txt" | Out-Null
+Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
 icacls "$State\jobs\selftest.txt" /grant "*${boxSid}:(M)" | Out-Null
-icacls $Flags /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)R" | Out-Null
 
 # --- Box image ---
-Say "Box image"
+Say "Box image (about 1 GB)"
 $img = "$Install\lr-rootfs.tar.gz"
-Invoke-WebRequest -UseBasicParsing $RootfsUrl -OutFile $img
+if (-not (Test-Path $img) -or (Get-FileHash $img -Algorithm SHA256).Hash -ne $RootfsSha.ToUpper()) {
+    $ProgressPreference = "SilentlyContinue"
+    Invoke-WebRequest -UseBasicParsing $RootfsUrl -OutFile $img
+}
 if ((Get-FileHash $img -Algorithm SHA256).Hash -ne $RootfsSha.ToUpper()) { Remove-Item $img; Fail "box image hash mismatch" }
-icacls $img /inheritance:r /grant:r "Administrators:F" "*${boxSid}:R" | Out-Null
+icacls $img /inheritance:r /grant:r "Administrators:F" "SYSTEM:F" "*${boxSid}:R" | Out-Null
+$RootfsSha.ToUpper() | Set-Content "$Flags\rootfs.sha256"
 
 # --- Tasks (S4U, no stored password, limited) ---
 Say "Tasks"
-function Register-RunnerTask($name, $user, $script, [switch]$System, $trigger) {
-    $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Install\$script`""
+function Register-RunnerTask($name, $user, $script, [TimeSpan]$limit, [switch]$System, $trigger = $null, [switch]$Restart) {
+    $action = New-ScheduledTaskAction -Execute "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Install\$script`""
     $principal = if ($System) { New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest }
                  else { New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel Limited }
-    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 5) -StartWhenAvailable
-    Register-ScheduledTask -TaskName "LabelRescue\$name" -Action $action -Principal $principal -Settings $settings -Trigger $trigger -Force | Out-Null
+    $s = @{ MultipleInstances = "IgnoreNew"; ExecutionTimeLimit = $limit; StartWhenAvailable = $true; AllowStartIfOnBatteries = $true; DontStopIfGoingOnBatteries = $true }
+    if ($Restart) { $s.RestartCount = 999; $s.RestartInterval = (New-TimeSpan -Minutes 1) }
+    $settings = New-ScheduledTaskSettingsSet @s
+    $p = @{ TaskName = "LabelRescue\$name"; Action = $action; Principal = $principal; Settings = $settings; Force = $true }
+    if ($trigger) { $p.Trigger = $trigger }
+    Register-ScheduledTask @p | Out-Null
 }
-Register-RunnerTask "Helper"   "LRHelper" "Helper.ps1"   -trigger (New-ScheduledTaskTrigger -AtStartup)
-Register-RunnerTask "BoxRun"   "LRBox"    "BoxRun.ps1"
-Register-RunnerTask "BoxReset" "LRBox"    "BoxReset.ps1"
-Register-RunnerTask "Audit"    $null      "Audit.ps1" -System
-Register-RunnerTask "WslUpdate" $null     "Update-Wsl.ps1" -System -trigger (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 3am)
+Register-RunnerTask "Helper"    "LRHelper" "Helper.ps1"     ([TimeSpan]::Zero) -trigger (New-ScheduledTaskTrigger -AtStartup) -Restart
+Register-RunnerTask "BoxRun"    "LRBox"    "BoxRun.ps1"     (New-TimeSpan -Hours 13)
+Register-RunnerTask "BoxReset"  "LRBox"    "BoxReset.ps1"   (New-TimeSpan -Minutes 30)
+Register-RunnerTask "Audit"     $null      "Audit.ps1"      (New-TimeSpan -Minutes 10) -System
+Register-RunnerTask "WslUpdate" $null      "Update-Wsl.ps1" (New-TimeSpan -Hours 1) -System -trigger (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 3am)
+Disable-ScheduledTask -TaskName "LabelRescue\Helper" | Out-Null      # enabled at the end, only if everything passes
 # LRHelper may only start BoxRun, BoxReset and Audit (read + execute on those tasks); LRBox has no rights on any.
 $svc = New-Object -ComObject Schedule.Service; $svc.Connect()
 foreach ($t in "BoxRun", "BoxReset", "Audit") {
-    $task = $svc.GetFolder("\LabelRescue").GetTask($t)
-    $task.SetSecurityDescriptor("D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;$helperSid)", 0)
+    $svc.GetFolder("\LabelRescue").GetTask($t).SetSecurityDescriptor("D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;$helperSid)", 0)
 }
 
 # --- LRBox profile, admin-owned root, admin-owned .wslconfig ---
 Say "Box account profile"
-Start-ScheduledTask -TaskName "LabelRescue\BoxReset"; Start-Sleep 20     # first S4U run creates the profile
-$boxProfile = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid).LocalPath
+$boxProfile = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid | Select-Object -First 1) | ForEach-Object { $_.LocalPath }
+if (-not $boxProfile) {
+    Start-ScheduledTask -TaskName "LabelRescue\BoxReset"          # the first S4U run creates the profile
+    [void](Wait-Until { Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid } 120)
+    $boxProfile = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid | Select-Object -First 1) | ForEach-Object { $_.LocalPath }
+}
 if (-not $boxProfile -or $boxProfile -like "*TEMP*") { Fail "LRBox profile wasn't created normally ($boxProfile)" }
-@"
+$mem = [int][Math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB * 0.6)
+$cpu = [Math]::Max(2, (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors - 2)
+$wslconfig = @"
 [wsl2]
 networkingMode=none
 dnsTunneling=false
@@ -107,49 +145,91 @@ firewall=true
 guiApplications=false
 nestedVirtualization=false
 swap=0
-memory=24GB
-processors=24
-defaultVhdSize=64GB
-"@ | Set-Content "$boxProfile\.wslconfig" -Encoding ASCII
-icacls "$boxProfile\.wslconfig" /inheritance:r /setowner Administrators | Out-Null
-icacls "$boxProfile\.wslconfig" /grant:r "Administrators:F" "*${boxSid}:R" | Out-Null
+memory=$($mem)GB
+processors=$cpu
+defaultVhdSize=96GB
+"@
+$cfgPath = "$boxProfile\.wslconfig"
+if (Test-Path $cfgPath) { takeown /f $cfgPath /a | Out-Null; icacls $cfgPath /reset | Out-Null; Remove-Item $cfgPath -Force }
+$wslconfig | Set-Content $cfgPath -Encoding ASCII
+icacls $cfgPath /setowner Administrators | Out-Null
+icacls $cfgPath /inheritance:r /grant:r "Administrators:F" "SYSTEM:F" "*${boxSid}:R" | Out-Null
 icacls $boxProfile /setowner Administrators | Out-Null
 icacls $boxProfile /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${boxSid}:(RX)" | Out-Null
 foreach ($sub in "AppData", "AppData\Local", "AppData\Local\Temp", "AppData\Local\lr-box") {
     New-Item -ItemType Directory -Force "$boxProfile\$sub" | Out-Null
     icacls "$boxProfile\$sub" /grant "*${boxSid}:(OI)(CI)M" | Out-Null
 }
-(Get-FileHash "$boxProfile\.wslconfig" -Algorithm SHA256).Hash | Set-Content "$Flags\wslconfig.sha256"
+(Get-FileHash $cfgPath -Algorithm SHA256).Hash | Set-Content "$Flags\wslconfig.sha256"
+Write-Host "Box limits: $mem GB memory, $cpu processors"
 
 # --- Network seal ---
 Say "Network seal"
-Set-NetFirewallHyperVVMSetting -Name $WslHyperVId -DefaultInboundAction Block -DefaultOutboundAction Block
+try { Set-NetFirewallHyperVVMSetting -Name $WslHyperVId -DefaultInboundAction Block -DefaultOutboundAction Block }
+catch { Fail "this Windows version has no Hyper-V firewall for WSL (install Windows updates, then run the installer again)." }
 foreach ($dir in "Inbound", "Outbound") {
-    New-NetFirewallRule -DisplayName "LabelRescue block LRBox $dir" -Direction $dir -Action Block -LocalUser "D:(A;;CC;;;$boxSid)" -ErrorAction SilentlyContinue | Out-Null
+    $n = "LabelRescue block LRBox $dir"
+    if (-not (Get-NetFirewallRule -DisplayName $n -ErrorAction SilentlyContinue)) {
+        New-NetFirewallRule -DisplayName $n -Direction $dir -Action Block -LocalUser "D:(A;;CC;;;$boxSid)" | Out-Null
+    }
 }
-New-NetFirewallRule -DisplayName "LabelRescue block SMB out" -Direction Outbound -Protocol TCP -RemotePort 139, 445 -Action Block -ErrorAction SilentlyContinue | Out-Null
+if (-not (Get-NetFirewallRule -DisplayName "LabelRescue block SMB out" -ErrorAction SilentlyContinue)) {
+    New-NetFirewallRule -DisplayName "LabelRescue block SMB out" -Direction Outbound -Protocol TCP -RemotePort 139, 445 -Action Block | Out-Null
+}
 if (Get-Service WebClient -ErrorAction SilentlyContinue) { Stop-Service WebClient -Force; Set-Service WebClient -StartupType Disabled }
 $wslVer | Set-Content "$Flags\wsl-version.txt"
 
-# --- Secrets: relay token (owner pastes once), results signing key ---
+# --- Secrets: GitHub token (owner pastes once), results signing key ---
 Say "GitHub access key"
-Write-Host "Paste the fine-grained GitHub token for labelrescue-jobs, labelrescue-results and labelrescue-photos:"
-$tok = Read-Host -AsSecureString
-[Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($tok)) | Set-Content "$State\secrets\token" -NoNewline
-& "C:\Windows\System32\OpenSSH\ssh-keygen.exe" -q -t ed25519 -N '""' -C "labelrescue-runner" -f "$State\secrets\results_ed25519"
-icacls "$State\secrets" /inheritance:r /grant:r "Administrators:(OI)(CI)F" "*${helperSid}:(OI)(CI)R" | Out-Null
-Write-Host "Results signing key (tell Claude, or it reads it from the results repo):"
-Get-Content "$State\secrets\results_ed25519.pub"
+if (-not (Test-Path "$State\secrets\token")) {
+    Write-Host "Paste the fine-grained GitHub token for labelrescue-jobs, labelrescue-results and labelrescue-photos, then press Enter:"
+    $tok = Read-Host -AsSecureString
+    $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($tok))
+    if ($plain -notmatch '^github_pat_[A-Za-z0-9_]{20,}$') { Fail "that doesn't look like a fine-grained token (it starts with github_pat_)." }
+    $plain | Set-Content "$State\secrets\token" -NoNewline -Encoding ASCII
+}
+if (-not (Test-Path "$State\secrets\results_ed25519")) {
+    & "C:\Windows\System32\OpenSSH\ssh-keygen.exe" -q -t ed25519 -N '""' -C "labelrescue-runner" -f "$State\secrets\results_ed25519"
+}
+icacls "$State\secrets" /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)R" | Out-Null
+$env:GIT_ASKPASS = "$Install\askpass.cmd"; $env:GIT_TERMINAL_PROMPT = "0"
+foreach ($r in "labelrescue-jobs", "labelrescue-results", "labelrescue-photos") {
+    & $Git -c credential.helper= ls-remote "https://github.com/ExTr3Me-Cobra/$r.git" HEAD *> $null
+    if ($LASTEXITCODE) { Fail "the GitHub key can't open $r (check the token's repositories and 'Contents: Read and write')." }
+}
 
 # --- Verification list (required checks; the runner stays off if any fails) ---
-Say "Verification"
-Start-ScheduledTask -TaskName "LabelRescue\BoxRun"     # BoxRun with no job pending runs its self-test mode
-Start-Sleep 120
-$v = Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue
+Say "Verification: pipe"
+$p1 = New-Object System.IO.Pipes.NamedPipeServerStream("LabelRescueInstallTest", "InOut", 1)
+$second = $true; try { $p2 = New-Object System.IO.Pipes.NamedPipeServerStream("LabelRescueInstallTest", "InOut", 1); $p2.Dispose() } catch { $second = $false }
+$p1.Dispose()
+if ($second) { Fail "a second copy of a single-instance pipe could be created." }
+
+Say "Verification: the sealed box (a few minutes: import + seal self-test)"
+Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
+Start-ScheduledTask -TaskName "LabelRescue\BoxRun"     # with no job waiting, BoxRun only runs its self-test
+[void](Wait-Until { (Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue) -match '\S' } 1200)
+$v = @(Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue)
 Write-Host ($v -join "`n")
-if (-not ($v -match "^SEAL OK$")) { Fail "the box failed its seal self-test (see above). The runner is off." }
-Start-ScheduledTask -TaskName "LabelRescue\Audit"; Start-Sleep 20
-if (-not ((Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue) -match "^PASS")) { Fail "the audit failed. The runner is off." }
+if (-not ($v -contains "SEAL OK")) { Fail "the box failed its seal self-test (see above). The runner is off." }
+[void](Wait-Until { (Get-ScheduledTask -TaskName "BoxRun" -TaskPath "\LabelRescue\").State -ne "Running" } 300)
+
+Say "Verification: audit"
+$nonce = -join ((1..16) | ForEach-Object { "{0:x2}" -f (Get-Random -Maximum 256) })
+$nonce | Set-Content "$State\jobs\nonce.txt"; "between" | Set-Content "$State\jobs\audit_mode.txt"
+Start-ScheduledTask -TaskName "LabelRescue\Audit"
+[void](Wait-Until { (Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue) -contains "NONCE $nonce" } 300)
+$a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
+if (-not ($a -contains "NONCE $nonce") -or $a[0] -ne "PASS") { Fail "the audit failed: $($a -join ' | '). The runner is off." }
+
+Say "Verification: other"
+$bl = Get-BitLockerVolume -MountPoint C: -ErrorAction SilentlyContinue
+Write-Host "Drive encryption on C: $(if ($bl) { $bl.ProtectionStatus } else { 'unknown' })"
+
 "enabled" | Set-Content "$Flags\enabled.txt"
+Enable-ScheduledTask -TaskName "LabelRescue\Helper" | Out-Null
 Start-ScheduledTask -TaskName "LabelRescue\Helper"
+Write-Host ""
+Write-Host "Results signing key (send this line to Claude):"
+Write-Host "runner@localhost $((Get-Content "$State\secrets\results_ed25519.pub") -replace ' labelrescue-runner$', '')"
 Say "Done. The runner starts with Windows. To stop it: Task Scheduler > LabelRescue > disable Helper."

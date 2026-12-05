@@ -1,4 +1,4 @@
-# DRAFT (not reviewed). Bootstrap for the owner's one-line install command (OWNER-STEPS.md):
+# Bootstrap for the owner's one-line install command (OWNER-STEPS.md):
 # downloads the runner scripts from the REVIEWED commit, checks every file's SHA-256 against the
 # values pinned below (filled in at review time), and only then runs Install-Runner.ps1 as admin.
 # Any mismatch stops before anything is installed.

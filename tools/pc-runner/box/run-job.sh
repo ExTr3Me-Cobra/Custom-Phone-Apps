@@ -1,25 +1,84 @@
 #!/bin/sh
 # Runs the job unpacked by receive.sh, inside bubblewrap (see sandbox.sh). Writes
-# /home/builder/out/result.txt. Build output goes nowhere (it could carry anything).
+# /home/builder/out/result.txt (text) and /home/builder/out/files/ (the files this kind may return;
+# the helper keeps only names on its own list for the kind). Build output goes nowhere else.
+#
+# job.env holds only KEY=value lines the helper wrote from validated values (lookup tables, ranges):
+#   LR_KIND, BENCH, BENCH_N, BENCH_REAL_EVERY, LR_RECIPE, LR_EPOCHS, LR_RUNS, LR_CHALLENGER,
+#   LR_SCALE, LR_TEST
 set -u
-J=/home/builder/job; O=/home/builder/out
-rm -rf "$O"; mkdir -p "$O/bench"
+set -f                                   # no globbing of job values
+# $P (photos, region samples) and $O are tmpfs binds (see sandbox.sh): nothing private touches the disk.
+J=/home/builder/job; P=/home/builder/private; O=/home/builder/out
+F=$O/files
+mkdir -p "$O/bench" "$F"
 mkdir -p "$J/src" && tar -x -C "$J/src" -f "$J/src.tar" --no-same-owner --no-same-permissions
 mkdir -p "$J/src/build" && ln -sfn /opt/lr/ppocr "$J/src/build/ppocr"
-# Photo list: the bundle's "NNNN|truth" lines turned into paths inside the box.
-sed "s#^\\([0-9]\\{4\\}\\)|#$J/photos/\\1.jpg|#" "$J/photos.list" > "$J/photos.paths" 2>/dev/null || :
-# job.env holds only KEY=value lines the helper wrote from its lookup tables.
-set -a; . "$J/job.env"; set +a
+. "$J/job.env"
+# Photo lists (the photos stay in $P, read-only tmpfs): absolute paths for ToolBenchTest, paths
+# relative to the list's folder for the others (a link to $P/photos next to the list).
+if [ -f "$P/photos.list" ]; then
+  ln -sfn "$P/photos" "$J/photos"
+  sed "s#^\\([0-9]\\{4\\}\\)|#$P/photos/\\1.jpg|#" "$P/photos.list" > "$J/photos.abs"
+  sed "s#^\\([0-9]\\{4\\}\\)|#photos/\\1.jpg|#" "$P/photos.list" > "$J/photos.rel"
+fi
 export GRADLE_USER_HOME="$J/gradle-home" GRADLE_RO_DEP_CACHE=/opt/lr/gradle-ro-cache
-export BENCH_PHOTOS="$J/photos.paths" BENCH_OUT="$O/bench" JAVA_HOME=/opt/lr/jdk
+export JAVA_HOME=/opt/lr/jdk PATH=/opt/lr/py/bin:/opt/lr/gradle/bin:/usr/bin:/bin
+export KERAS_DIR="$J/keras" MPLCONFIGDIR="$J/mpl" TF_CPP_MIN_LOG_LEVEL=2 PYTHONDONTWRITEBYTECODE=1
+export LR_OUT="$O"                       # tests that write a report put it here
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS GRADLE_OPTS
 cd "$J/src"
+G="gradle --offline --no-daemon -q -Dkotlin.compiler.execution.strategy=in-process"
 start=$(date +%s)
-/opt/lr/gradle/bin/gradle --offline --no-daemon -q -Dkotlin.compiler.execution.strategy=in-process \
-  $LR_GRADLE_TASK $LR_GRADLE_ARGS >/dev/null 2>&1
+
+run() { "$@" >>"$J/log.txt" 2>&1; }
+case "$LR_KIND" in
+  core-test)
+    run $G :core:test --rerun ;;
+  phone-like)
+    run $G :mltools:test --rerun --tests '*PhoneLikeTest*'
+    cp mltools/build/phone-like.txt "$O/bench/phone-like.txt" 2>/dev/null ;;
+  bench)
+    BENCH_PHOTOS="$J/photos.abs" BENCH_OUT="$O/bench" run $G :mltools:test --rerun --tests '*ToolBenchTest*' ;;
+  real-regions)
+    PHOTOS="$J/photos.rel" OUT="$F" run $G :mltools:test --rerun --tests '*RealRegionsTest*' ;;
+  photo-test)
+    PHOTOS="$J/photos.rel" run $G :mltools:test --rerun --tests "*${LR_TEST}*" ;;
+  digits-cv)
+    run $G :mltools:datasets -Pout="$J/datasets" -Pscale=1.0 -Pwhich=digits
+    for fold in 0 1 2 3 4; do
+      run python training/cv_digits.py --data "$J/datasets" --fold "$fold" --out "$J/cv" --runs "$LR_RUNS"
+    done
+    run python training/cv_decide.py "$J/cv" "$LR_CHALLENGER"
+    cp "$J/cv/REPORT.md" "$J/cv/decision.json" "$F/" 2>/dev/null ;;
+  train)
+    if [ "$LR_RECIPE" != none ]; then export DIGIT_RECIPE="$LR_RECIPE" DIGIT_EPOCHS="$LR_EPOCHS"; fi
+    PYTHON=python DATA_DIR="$J/datasets" run training/train_all.sh "$LR_SCALE"
+    for f in models/*.tflite models/*.lrw models/*.testvec.json models/manifest.json models/BENCHMARK.md models/TRAINING.json; do
+      [ -f "$f" ] && cp "$f" "$F/"
+    done ;;
+  train-regions-real)
+    run $G :mltools:datasets -Pout="$J/datasets" -Pscale="$LR_SCALE" -Pwhich=regions
+    run python training/train_regions.py --data "$J/datasets" --out "$J/models-out" --real "$P/regions"
+    for f in "$J"/models-out/*; do [ -f "$f" ] && cp "$f" "$F/"; done ;;
+  *)
+    echo "unknown kind" >>"$J/log.txt"; false ;;
+esac
 code=$?
 {
+  echo "KIND $LR_KIND"
   echo "EXIT $code"
   echo "SECONDS $(( $(date +%s) - start ))"
-  for f in "$O"/bench/*.txt; do [ -f "$f" ] || continue; echo "=== $(basename "$f" .txt)"; head -c 60000 "$f"; done
-} > "$O/result.txt"
+  for f in "$O"/bench/*.txt "$O"/*.txt; do
+    [ -f "$f" ] && [ "$f" != "$O/result.txt" ] || continue
+    echo "=== $(basename "$f" .txt)"; head -c 60000 "$f"
+  done
+  # Test outcome without the build's own text (it could carry anything): counts from JUnit XML.
+  for x in core mltools; do
+    d=$x/build/test-results/test; [ -d "$d" ] || continue
+    echo "=== junit $x: $(cat "$d"/*.xml 2>/dev/null | grep -o '<testsuite [^>]*' | sed -n 's/.*tests="\([0-9]*\)".*failures="\([0-9]*\)".*errors="\([0-9]*\)".*/\1 \2 \3/p' | awk '{t+=$1;f+=$2;e+=$3} END {print t+0 " tests, " f+0 " failures, " e+0 " errors"}')"
+  done
+  echo "=== files"; ls -l "$F" | tail -n +2 | awk '{print $5, $9}'
+  # On failure, the end of the build log (private results repo; may show label text).
+  [ "$code" = 0 ] || { echo "=== log tail"; tail -n 80 "$J/log.txt" | cut -c1-200; }
+} > "$O/result.txt" 2>/dev/null

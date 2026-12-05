@@ -1,7 +1,8 @@
-# DRAFT (not reviewed). Runs as SYSTEM. VERIFY ONLY: no file changes in LRBox's areas, no
+# Runs as SYSTEM. VERIFY ONLY: no file changes in LRBox's areas, no
 # impersonation, no hive loading. Writes PASS/FAIL + LRHelper's nonce + time to the SYSTEM-owned
 # flag file. Kills LRBox processes and cancels LRBox BITS jobs (fixed actions, nothing parsed).
 $Flags = "C:\ProgramData\LabelRescueRunner"
+$env:WSL_UTF8 = "1"
 $fail = New-Object System.Collections.Generic.List[string]
 $boxSid = (Get-LocalUser LRBox).SID.Value
 $betweenJobs = (Get-Content "C:\LabelRescueRunner\jobs\audit_mode.txt" -ErrorAction SilentlyContinue | Select-Object -First 1) -eq "between"
@@ -21,6 +22,15 @@ $item = Get-Item $cfg -Force -ErrorAction SilentlyContinue
 if (-not $item -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $fail.Add(".wslconfig missing or a link") }
 elseif ((Get-FileHash $cfg -Algorithm SHA256).Hash -ne (Get-Content "$Flags\wslconfig.sha256").Trim()) { $fail.Add(".wslconfig changed") }
 if ((Get-Acl $prof).Owner -notmatch "Administrators") { $fail.Add("profile root not admin-owned") }
+# LRBox may not write to its profile root (only to the AppData subfolders WSL needs).
+foreach ($ace in (Get-Acl $prof).Access) {
+    if ($ace.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $boxSid -and $ace.AccessControlType -eq "Allow" -and
+        ($ace.FileSystemRights -band ([Security.AccessControl.FileSystemRights]"Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership"))) { $fail.Add("LRBox can write its profile root") }
+}
+$cfgAcl = Get-Acl $cfg -ErrorAction SilentlyContinue
+if ($cfgAcl -and $cfgAcl.Owner -notmatch "Administrators") { $fail.Add(".wslconfig not admin-owned") }
+# The box image must be the pinned one.
+if ((Get-FileHash "C:\Program Files\LabelRescueRunner\lr-rootfs.tar.gz" -Algorithm SHA256).Hash -ne (Get-Content "$Flags\rootfs.sha256").Trim()) { $fail.Add("box image changed") }
 
 # Network seal.
 $hv = Get-NetFirewallHyperVVMSetting -Name "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}" -ErrorAction SilentlyContinue
@@ -48,7 +58,7 @@ if (Test-Path $hku) {
 }
 
 # WSL version unchanged except through Update-Wsl.ps1.
-$ver = (wsl.exe --version | Select-String "WSL" | Select-Object -First 1).ToString()
+$ver = (& "C:\Program Files\WSL\wsl.exe" --version | Select-String "WSL" | Select-Object -First 1) -as [string]
 if ($ver -ne (Get-Content "$Flags\wsl-version.txt" -ErrorAction SilentlyContinue)) { $fail.Add("WSL version changed") }
 
 $status = if ($fail.Count -eq 0) { "PASS" } else { "FAIL " + (($fail | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "; ") }
