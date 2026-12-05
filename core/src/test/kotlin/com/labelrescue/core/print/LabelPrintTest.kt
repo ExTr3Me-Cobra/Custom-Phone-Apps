@@ -98,3 +98,18 @@ class BarSizeTest {
         }
     }
 }
+
+class DataMatrixRowTest {
+    @Test
+    fun fourSquaresFitTheOwnersLabelAndRoundTrip() {
+        val dm = BarcodeImages.immb("9361289684070567760347", "12345").width
+        val w = BarcodeImages.impb("9361289684070567760347", "12345").width
+        val t = LayoutTweaks(dataMatrix = true)
+        val p = LabelPlanner.plan(LabelSize("o", 31.75, 111.1), 203, w, null, t, dm)!!
+        assertEquals(4, p.dmCount); assertTrue(p.module >= 2)
+        assertTrue(p.dmX(3) + dm * p.module <= p.readW - p.margin)
+        val prof = PrintProfile(tweaks = t.copy(dmCount = 3, dmSizeMm = 9.5, dmGapMm = 2.0), options = PrintOptions(density = 6, speed = 2))
+        assertEquals(prof, PrintProfile.decode(prof.encode()))
+        assertTrue(String(PrinterCommands.tspl(MonoImage(8, 1, BooleanArray(8)), LabelSize("o", 31.75, 111.1), prof.options), Charsets.ISO_8859_1).contains("DENSITY 6\r\nSPEED 2\r\n"))
+    }
+}

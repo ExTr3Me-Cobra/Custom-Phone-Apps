@@ -194,8 +194,9 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
                     Text(
                         (if (img.plan.rotated) "The barcode runs along the label's length. " else "") +
                             (if (!img.plan.withZip) "Printed without the ZIP part (the longer barcode doesn't fit). " else "") +
-                            "Barcode %.1f x %.1f mm, thinnest bar %.2f mm."
-                                .format(Locale.US, img.plan.barW * 25.4 / dpi, img.plan.barH * 25.4 / dpi, img.plan.barW * 25.4 / dpi / img.plan.modules),
+                            (if (img.plan.dmCount > 0) "%d squares, %.1f mm each, cells %.2f mm.".format(Locale.US, img.plan.dmCount, img.plan.barH * 25.4 / dpi, img.plan.module * 25.4 / dpi)
+                            else "Barcode %.1f x %.1f mm, thinnest bar %.2f mm."
+                                .format(Locale.US, img.plan.barW * 25.4 / dpi, img.plan.barH * 25.4 / dpi, img.plan.barW * 25.4 / dpi / img.plan.modules)),
                         fontSize = 13.sp, color = Color.DarkGray,
                     )
                 }
@@ -203,6 +204,18 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
                 TextButton(onClick = { showFine = !showFine }) { Text(if (showFine) "Hide fine adjustments" else "Fine adjustments (barcode and number size, spacing, position)", color = Blue) }
                 if (showFine) {
                     val t = p.tweaks
+                    Text("Code", fontWeight = FontWeight.Bold, color = Color.Black)
+                    Choice(!t.dataMatrix, "Barcode (Code 128, like USPS labels)") { p = p.copy(tweaks = t.copy(dataMatrix = false)) }
+                    Choice(t.dataMatrix, "Row of DataMatrix squares (same number, try if bars blur)") { p = p.copy(tweaks = t.copy(dataMatrix = true)) }
+                    if (t.dataMatrix) {
+                        val autoS = img?.plan?.let { it.barH * 25.4 / p.options.dpi } ?: 10.0
+                        Stepper("How many squares", "${t.dmCount}", { p = p.copy(tweaks = t.copy(dmCount = (t.dmCount - 1).coerceAtLeast(1))) }, { p = p.copy(tweaks = t.copy(dmCount = (t.dmCount + 1).coerceAtMost(8))) })
+                        Stepper("Square size", if (t.dmSizeMm == 0.0) "Auto" else "${mm1(t.dmSizeMm)} mm",
+                            { p = p.copy(tweaks = t.copy(dmSizeMm = ((if (t.dmSizeMm == 0.0) autoS else t.dmSizeMm) - 0.5).coerceAtLeast(3.0))) },
+                            { p = p.copy(tweaks = t.copy(dmSizeMm = ((if (t.dmSizeMm == 0.0) autoS else t.dmSizeMm) + 0.5).coerceAtMost(100.0))) })
+                        Stepper("Space between squares", "${mm1(t.dmGapMm)} mm", { p = p.copy(tweaks = t.copy(dmGapMm = (t.dmGapMm - 0.5).coerceAtLeast(0.0))) }, { p = p.copy(tweaks = t.copy(dmGapMm = (t.dmGapMm + 0.5).coerceAtMost(30.0))) })
+                        Text("Squares use whole dots per cell, so sizes step in small jumps.", fontSize = 13.sp, color = Color.DarkGray)
+                    } else {
                     val autoW = img?.plan?.let { it.barW * 25.4 / p.options.dpi } ?: 80.0
                     val autoH = img?.plan?.let { it.barH * 25.4 / p.options.dpi } ?: 15.0
                     Stepper("Barcode width", if (t.barWidthMm == 0.0) "Auto" else "${mm1(t.barWidthMm)} mm",
@@ -215,6 +228,7 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
                         { p = p.copy(tweaks = t.copy(barWidthMm = 0.0, barDots = (t.barDots - 1).coerceAtLeast(0))) },
                         { p = p.copy(tweaks = t.copy(barWidthMm = 0.0, barDots = (t.barDots + 1).coerceAtMost(12))) })
                     Text("Width in mm stays the same at any resolution; whole dots give the crispest bars.", fontSize = 13.sp, color = Color.DarkGray)
+                    }
                     Stepper("Number size", "${t.numberPct}%", { p = p.copy(tweaks = t.copy(numberPct = (t.numberPct - 5).coerceAtLeast(20))) }, { p = p.copy(tweaks = t.copy(numberPct = (t.numberPct + 5).coerceAtMost(300))) })
                     Stepper("Space between digits", "${t.digitSpacingPct}%", { p = p.copy(tweaks = t.copy(digitSpacingPct = (t.digitSpacingPct - 2).coerceAtLeast(0))) }, { p = p.copy(tweaks = t.copy(digitSpacingPct = (t.digitSpacingPct + 2).coerceAtMost(60))) })
                     Stepper("\"USPS TRACKING #\" size", if (t.titlePct == 0) "Hidden" else "${t.titlePct}%", { p = p.copy(tweaks = t.copy(titlePct = (t.titlePct - 10).coerceAtLeast(0))) }, { p = p.copy(tweaks = t.copy(titlePct = (t.titlePct + 10).coerceAtMost(300))) })
@@ -230,6 +244,11 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
                     if (showPrinter) {
                         Text("Printer resolution (must match the printer: the JD-268BT is 203 dpi)", fontWeight = FontWeight.Bold, color = Color.Black)
                         listOf(203, 300).forEach { d -> Choice(p.options.dpi == d, "$d dpi") { p = p.copy(options = p.options.copy(dpi = d)) } }
+                        val o = p.options
+                        Stepper("Darkness", if (o.density < 0) "Printer's" else "${o.density}", { p = p.copy(options = o.copy(density = if (o.density < 0) 7 else (o.density - 1).coerceAtLeast(0))) }, { p = p.copy(options = o.copy(density = if (o.density < 0) 9 else (o.density + 1).coerceAtMost(15))) })
+                        Stepper("Speed", if (o.speed == 0) "Printer's" else "${o.speed} in/s", { p = p.copy(options = o.copy(speed = if (o.speed == 0) 2 else (o.speed - 1).coerceAtLeast(1))) }, { p = p.copy(options = o.copy(speed = if (o.speed == 0) 4 else (o.speed + 1).coerceAtMost(6))) })
+                        Text("If the white gaps between bars blur: lower the darkness a step or two and slow the speed.", fontSize = 13.sp, color = Color.DarkGray)
+                        TextButton(onClick = { p = p.copy(options = o.copy(density = -1, speed = 0)) }) { Text("Use the printer's darkness and speed", color = Blue) }
                         Text("Printer language", fontWeight = FontWeight.Bold, color = Color.Black)
                         PrinterLanguage.entries.forEach { l -> Choice(p.options.language == l, l.title) { p = p.copy(options = p.options.copy(language = l)) } }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { p = p.copy(options = p.options.copy(invert = !p.options.invert)) }) {

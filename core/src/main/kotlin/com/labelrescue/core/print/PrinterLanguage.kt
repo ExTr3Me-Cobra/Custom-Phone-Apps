@@ -43,6 +43,10 @@ data class PrintOptions(
     /** Moves the print along the feed (+ later on the label, - earlier): TSPL SHIFT. */
     val alongMm: Double = 0.0,
     val invert: Boolean = false,
+    /** Print darkness 0-15 (TSPL DENSITY); -1 = the printer's own setting. Lower if gaps between bars fill in. */
+    val density: Int = -1,
+    /** Print speed, inches per second (TSPL SPEED); 0 = the printer's own. Slower is usually sharper. */
+    val speed: Int = 0,
     val copies: Int = 1,
 )
 
@@ -64,6 +68,8 @@ object PrinterCommands {
             append("DIRECTION 1,0\r\n")
             append("REFERENCE ${maxOf(0, shift)},0\r\n")
             append("SHIFT ${LabelPlanner.dots(o.alongMm, o.dpi)}\r\n")
+            if (o.density in 0..15) append("DENSITY ${o.density}\r\n")
+            if (o.speed in 1..6) append("SPEED ${o.speed}\r\n")
             append("CLS\r\n")
             append("BITMAP 0,0,$bpr,${img.height},0,")
         }.toByteArray(Charsets.US_ASCII)
@@ -113,11 +119,11 @@ data class PrintProfile(
             "printer" to (printerName ?: ""), "address" to (printerAddress ?: ""), "system" to if (system) "1" else "0",
             "label" to label.name, "across_mm" to fmt(label.acrossMm), "along_mm" to fmt(label.alongMm),
             "language" to o.language.name, "dpi" to o.dpi.toString(), "gap_mm" to fmt(o.gapMm),
-            "shift_mm" to fmt(o.shiftMm), "along_shift_mm" to fmt(o.alongMm), "invert" to if (o.invert) "1" else "0",
+            "shift_mm" to fmt(o.shiftMm), "along_shift_mm" to fmt(o.alongMm), "invert" to if (o.invert) "1" else "0", "density" to o.density.toString(), "speed" to o.speed.toString(),
             "bar_dots" to t.barDots.toString(), "bar_height_pct" to t.barHeightPct.toString(),
             "title_pct" to t.titlePct.toString(), "number_pct" to t.numberPct.toString(),
             "digit_spacing_pct" to t.digitSpacingPct.toString(), "text_gap_mm" to fmt(t.textGapMm),
-            "margin_mm" to fmt(t.marginMm), "offset_x_mm" to fmt(t.offsetXMm), "offset_y_mm" to fmt(t.offsetYMm), "bar_width_mm" to fmt(t.barWidthMm), "bar_height_mm" to fmt(t.barHeightMm),
+            "margin_mm" to fmt(t.marginMm), "offset_x_mm" to fmt(t.offsetXMm), "offset_y_mm" to fmt(t.offsetYMm), "bar_width_mm" to fmt(t.barWidthMm), "bar_height_mm" to fmt(t.barHeightMm), "style" to if (t.dataMatrix) "datamatrix" else "code128", "dm_count" to t.dmCount.toString(), "dm_size_mm" to fmt(t.dmSizeMm), "dm_gap_mm" to fmt(t.dmGapMm),
         )
         return "LRPRINT " + kv.entries.joinToString(";") { (k, v) -> "$k=" + v.replace(";", ",").replace("=", "-") }
     }
@@ -143,7 +149,7 @@ data class PrintProfile(
                     language = runCatching { PrinterLanguage.valueOf(m["language"] ?: "") }.getOrDefault(dl.language),
                     dpi = i("dpi", dl.dpi, 100..600), gapMm = d("gap_mm", dl.gapMm, 0.0..10.0),
                     shiftMm = d("shift_mm", dl.shiftMm, 0.0..60.0), alongMm = d("along_shift_mm", dl.alongMm, -30.0..30.0),
-                    invert = m["invert"] == "1",
+                    invert = m["invert"] == "1", density = i("density", dl.density, -1..15), speed = i("speed", dl.speed, 0..6),
                 ),
                 tweaks = LayoutTweaks(
                     barDots = i("bar_dots", dt.barDots, 0..12), barHeightPct = i("bar_height_pct", dt.barHeightPct, 20..300),
@@ -152,6 +158,8 @@ data class PrintProfile(
                     marginMm = d("margin_mm", dt.marginMm, 0.0..10.0), offsetXMm = d("offset_x_mm", dt.offsetXMm, -30.0..30.0),
                     offsetYMm = d("offset_y_mm", dt.offsetYMm, -30.0..30.0),
                     barWidthMm = d("bar_width_mm", dt.barWidthMm, 0.0..300.0), barHeightMm = d("bar_height_mm", dt.barHeightMm, 0.0..100.0),
+                    dataMatrix = m["style"] == "datamatrix", dmCount = i("dm_count", dt.dmCount, 1..8),
+                    dmSizeMm = d("dm_size_mm", dt.dmSizeMm, 0.0..100.0), dmGapMm = d("dm_gap_mm", dt.dmGapMm, 0.0..30.0),
                 ),
             )
         }

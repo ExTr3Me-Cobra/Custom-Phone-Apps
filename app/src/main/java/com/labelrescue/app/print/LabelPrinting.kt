@@ -47,15 +47,20 @@ object LabelRenderer {
     fun render(tracking: String, zip: String?, size: LabelSize, dpi: Int, tweaks: LayoutTweaks = LayoutTweaks()): LabelImage? {
         val full = BarcodeImages.impb(tracking, zip)
         val plain = if (zip != null) BarcodeImages.impb(tracking) else null
-        val plan = LabelPlanner.plan(size, dpi, full.width, plain?.width, tweaks) ?: return null
+        val dm = if (tweaks.dataMatrix) BarcodeImages.immb(tracking, zip) else null
+        val plan = LabelPlanner.plan(size, dpi, full.width, plain?.width, tweaks, dm?.width) ?: return null
         val bars: BitMatrix = if (plan.withZip) full else plain!!
         val bmp = Bitmap.createBitmap(plan.readW, plan.readH, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.WHITE)
         val fill = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false }
+        if (dm != null) for (k in 0 until plan.dmCount) for (y in 0 until dm.height) for (x in 0 until dm.width) if (dm.get(x, y)) {
+            val l = plan.dmX(k) + x * plan.module; val t = plan.barY + y * plan.module
+            c.drawRect(l.toFloat(), t.toFloat(), (l + plan.module).toFloat(), (t + plan.module).toFloat(), fill)
+        }
         // Bars: one rectangle per run of black modules.
         var x = 0
-        while (x < bars.width) {
+        while (dm == null && x < bars.width) {
             if (bars.get(x, 0)) {
                 var e = x; while (e < bars.width && bars.get(e, 0)) e++
                 c.drawRect(plan.barEdge(x).toFloat(), plan.barY.toFloat(),

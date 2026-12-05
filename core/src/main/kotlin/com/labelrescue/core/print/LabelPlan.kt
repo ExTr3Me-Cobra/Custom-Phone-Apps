@@ -46,7 +46,12 @@ data class LabelPlan(
     val digitSpacingPct: Int = 0,
     /** Modules in the barcode drawn (quiet zones included). */
     val modules: Int = 1,
+    /** DataMatrix row: how many codes (0 = Code 128) and the space between them, dots. Cell size = [module]. */
+    val dmCount: Int = 0,
+    val dmGap: Int = 0,
 ) {
+    /** Left edge of DataMatrix code [i]. */
+    fun dmX(i: Int): Int = barX + i * (modules * module + dmGap)
     /** Where module edge [i] (0..[modules]) falls, in dots: whole modules, or rounded when the width is set in mm. */
     fun barEdge(i: Int): Int = barX + if (barW == modules * module) i * module else Math.round(i.toDouble() * barW / modules).toInt()
 }
@@ -77,6 +82,12 @@ data class LayoutTweaks(
     val barWidthMm: Double = 0.0,
     /** Bar height, mm; 0 = automatic ([barHeightPct]). The same at any dpi. */
     val barHeightMm: Double = 0.0,
+    /** A row of DataMatrix codes instead of the Code 128 (an experiment for print quality). */
+    val dataMatrix: Boolean = false,
+    val dmCount: Int = 4,
+    /** Each code's side, mm; 0 = as big as fits. */
+    val dmSizeMm: Double = 0.0,
+    val dmGapMm: Double = 3.0,
 )
 
 object LabelPlanner {
@@ -92,7 +103,7 @@ object LabelPlanner {
      * when that can't fit, [modulesPlain] (the same number without "420"+ZIP; null if there's no
      * ZIP version). Null when even that won't fit at the minimum bar width.
      */
-    fun plan(size: LabelSize, dpi: Int, modulesZip: Int, modulesPlain: Int?, t: LayoutTweaks = LayoutTweaks()): LabelPlan? {
+    fun plan(size: LabelSize, dpi: Int, modulesZip: Int, modulesPlain: Int?, t: LayoutTweaks = LayoutTweaks(), dmModules: Int? = null): LabelPlan? {
         require(dpi in 100..600 && modulesZip > 0)
         val across = dots(size.acrossMm, dpi)
         val along = dots(size.alongMm, dpi)
@@ -132,8 +143,19 @@ object LabelPlanner {
         val titleGap = if (titleH > 0) gap else 0
         val room = usableH - titleH - numberH - titleGap - gap
         val autoBar = minOf(usableH - autoTitle - autoNumber - 2 * gap, dots(25.0, dpi))
-        val barH = minOf(room, if (t.barHeightMm > 0) dots(t.barHeightMm, dpi) else (autoBar * t.barHeightPct.coerceIn(20, 300) / 100.0).roundToInt())
-        if (barH < dots(3.0, dpi)) return null
+        var barH = minOf(room, if (t.barHeightMm > 0) dots(t.barHeightMm, dpi) else (autoBar * t.barHeightPct.coerceIn(20, 300) / 100.0).roundToInt())
+        var dmModule = 0; var dmGap = 0; var dmCount = 0
+        if (t.dataMatrix && dmModules != null) {
+            // A row of identical DataMatrix codes in place of the Code 128: whole dots per cell.
+            dmCount = t.dmCount.coerceIn(1, 8); dmGap = dots(t.dmGapMm.coerceIn(0.0, 30.0), dpi)
+            val maxSide = minOf(room, (usableW - (dmCount - 1) * dmGap) / dmCount)
+            val want = if (t.dmSizeMm > 0) minOf(dots(t.dmSizeMm, dpi), maxSide) else maxSide
+            dmModule = want / dmModules
+            if (dmModule < 1) return null
+            val side = dmModule * dmModules
+            barH = side; barW = dmCount * side + (dmCount - 1) * dmGap; withZip = true; modules = dmModules; module = dmModule
+        }
+        if (barH < dots(3.0, dpi) && dmModule == 0) return null
         val used = titleH + titleGap + barH + gap + numberH
         val dx = dots(t.offsetXMm, dpi); val dy = dots(t.offsetYMm, dpi)
         val top = margin + (usableH - used) / 2 + dy
@@ -142,7 +164,7 @@ object LabelPlanner {
             module = module, withZip = withZip, modules = modules,
             barX = (readW - barW) / 2 + dx, barY = top + titleH + titleGap, barW = barW, barH = barH,
             titleY = top, titleH = titleH, numberY = top + titleH + titleGap + barH + gap, numberH = numberH,
-            margin = margin, dx = dx, digitSpacingPct = t.digitSpacingPct.coerceIn(0, 60),
+            margin = margin, dx = dx, digitSpacingPct = t.digitSpacingPct.coerceIn(0, 60), dmCount = dmCount, dmGap = dmGap,
         )
     }
 }
