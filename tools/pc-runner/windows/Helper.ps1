@@ -178,6 +178,8 @@ function Wait-Audit($mode) {
 
 function Run-Job($job) {
     if ((Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -ne "enabled") { throw "runner not enabled" }
+    # This job's box text only (BoxRun appends to the file; a failure report must not show the last job's).
+    Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
     $kind = $Kinds[$job.kind]
     # Code: only the public branch, at or after the reviewed commit (the floor the installer pinned).
     $pub = Sync "mirror" "$Owner/Custom-Phone-Apps.git"

@@ -60,14 +60,29 @@ function Native($exe, [string[]]$a) {
     $LASTEXITCODE
 }
 function Try-Step([scriptblock]$s) { try { & $s } catch { Write-Host "cleanup step: $($_.Exception.Message)" } }
-# A new folder only Administrators and SYSTEM can touch, created with that ACL in one step (fails if
-# the path exists, so nobody can have prepared it).
+# A new folder only Administrators and SYSTEM can touch, created with that ACL in one step. Creating
+# returns an existing folder unchanged, so the result is checked: someone who slipped one in first
+# would own it (nobody can make Administrators the owner without being one).
 function Locked-Dir($p) {
     $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetAccessRuleProtection($true, $false)
     foreach ($s in "S-1-5-32-544", "S-1-5-18") { $ds.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "FullControl", "ContainerInherit, ObjectInherit", "None", "Allow"))) }
     $ds.SetOwner((New-Object Security.Principal.SecurityIdentifier "S-1-5-32-544"))
     if (Test-Path $p) { throw "$p already exists" }
     [void][IO.Directory]::CreateDirectory($p, $ds)
+    $i = Get-Item -LiteralPath $p -Force; $a = Get-Acl -LiteralPath $p
+    $who = @($a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique)
+    if (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $a.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne "S-1-5-32-544" -or
+        -not $a.AreAccessRulesProtected -or ($who -join ",") -ne "S-1-5-18,S-1-5-32-544") { throw "$p was tampered with while being created" }
+}
+# Unloads a registry hive mounted under HKU (handles released first; retried, as Audit.ps1 does).
+function Unload-Hive($n) {
+    for ($i = 0; $i -lt 3; $i++) {
+        if ([Microsoft.Win32.Registry]::Users.GetSubKeyNames() -notcontains $n) { return $true }
+        [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+        if ((Native "reg.exe" @("unload", "HKU\$n")) -eq 0) { return $true }
+        Start-Sleep 2
+    }
+    $false
 }
 
 function Cleanup {
@@ -76,30 +91,40 @@ function Cleanup {
     Try-Step { Unregister-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Child" -Confirm:$false -ErrorAction SilentlyContinue }
     Try-Step { $ts = New-Object -ComObject Schedule.Service; $ts.Connect(); if (@($ts.GetFolder("\").GetFolders(0) | Where-Object Name -eq "LRProbe").Count) { $ts.GetFolder("\").DeleteFolder("LRProbe", 0) } }
     Try-Step { Get-NetFirewallRule -DisplayName "LRProbe block out" -ErrorAction SilentlyContinue | Remove-NetFirewallRule }
-    foreach ($n in "LRProbeHive", "LRProbeHiveC") { if ([Microsoft.Win32.Registry]::Users.GetSubKeyNames() -contains $n) { [GC]::Collect(); [void](Native "reg.exe" @("unload", "HKU\$n")) } }
+    foreach ($n in "LRProbeHive", "LRProbeHiveC") { [void](Unload-Hive $n) }
     $u = Get-LocalUser LRProbe -ErrorAction SilentlyContinue
     if ($u) {
         $sid = $u.SID.Value
-        # The profile can only go once Windows has unloaded it (a minute or so after the task ends).
-        $end = (Get-Date).AddSeconds(120)
-        while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
-        Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | ForEach-Object {
-            $lp = $_.LocalPath
-            if ($lp) { [void](Native "icacls.exe" @($lp, "/setowner", "*S-1-5-32-544", "/T", "/C", "/Q")); [void](Native "icacls.exe" @($lp, "/reset", "/T", "/C", "/Q")) }
-            $prof = $_; Try-Step { Remove-CimInstance $prof }
-        }
-        Try-Step { Remove-LocalUser LRProbe }
+        # The batch-logon right first (afterwards the SID can't be found any more).
         Try-Step {
             $t = Join-Path $env:SystemRoot ("Temp\lrp-" + [guid]::NewGuid()); Locked-Dir $t
             $inf = "$t\lrp.inf"; $sdb = "$t\lrp.sdb"
             [void](Native "secedit.exe" @("/export", "/cfg", $inf, "/areas", "USER_RIGHTS"))
-            (Get-Content $inf) -replace (",?\*" + [regex]::Escape($sid)), "" | Set-Content $inf -Encoding Unicode
+            (Get-Content $inf) -replace (",?\*" + [regex]::Escape($sid) + '(?=,|\s*$)'), "" -replace '=\s*,', '= ' | Set-Content $inf -Encoding Unicode
             [void](Native "secedit.exe" @("/configure", "/db", $sdb, "/cfg", $inf, "/areas", "USER_RIGHTS"))
             [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $t))
         }
+        # The profile can only go once Windows has unloaded it (a minute or so after the task ends);
+        # Windows deletes it as SYSTEM. The account goes only once its profile has.
+        $end = (Get-Date).AddSeconds(180)
+        while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
+        Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | ForEach-Object { $prof = $_; Try-Step { Remove-CimInstance $prof } }
+        if (-not @(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).Count) { Try-Step { Remove-LocalUser LRProbe } }
     }
     # rmdir /s removes links without following them (Remove-Item in Windows PowerShell may not).
     if (Test-Path $D) { [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $D)) }
+}
+# What Cleanup couldn't remove (empty when everything is gone).
+function Leftovers {
+    $l = @()
+    $u = Get-LocalUser LRProbe -ErrorAction SilentlyContinue
+    if ($u) { $l += "the account LRProbe"; if (@(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $u.SID.Value).Count) { $l += "its profile folder" } }
+    if (Get-ScheduledTask -TaskName "LRProbe" -ErrorAction SilentlyContinue) { $l += "the task LRProbe" }
+    if (Get-ScheduledTask -TaskPath "\LRProbe\" -ErrorAction SilentlyContinue) { $l += "the task \LRProbe\Child" }
+    if (Get-NetFirewallRule -DisplayName "LRProbe block out" -ErrorAction SilentlyContinue) { $l += "the firewall rule" }
+    foreach ($n in "LRProbeHive", "LRProbeHiveC") { if ([Microsoft.Win32.Registry]::Users.GetSubKeyNames() -contains $n) { $l += "registry mount $n" } }
+    if (Test-Path $D) { $l += $D }
+    $l
 }
 
 # The same rules as Audit.ps1's Check-Hive, reporting what a fresh background account's registry holds.
@@ -141,7 +166,8 @@ try {
     }
 
     Cleanup
-    if (Test-Path $D) { R "RESULT: $D couldn't be removed; delete it and run the test again."; return }
+    $left = @(Leftovers)
+    if ($left.Count) { R "RESULT: an earlier test left things that couldn't be removed yet: $($left -join '; '). Restart the PC and run the test again."; return }
     Locked-Dir $D
 
     $ProgressPreference = "SilentlyContinue"
@@ -153,8 +179,9 @@ try {
     New-LocalUser LRProbe -Password (ConvertTo-SecureString ([Convert]::ToBase64String($b) + "aA1!") -AsPlainText -Force) -Description "Label Rescue probe (temporary)" | Out-Null
     $sid = (Get-LocalUser LRProbe).SID.Value
     $inf = "$D\lrp.inf"; [void](Native "secedit.exe" @("/export", "/cfg", $inf, "/areas", "USER_RIGHTS"))
-    $cfg = @(Get-Content $inf); $i = [Array]::FindIndex($cfg, [Predicate[string]]{ param($l) $l -match '^SeBatchLogonRight\s*=' })
-    if ($i -ge 0) { $cfg[$i] += ",*$sid" } else { $cfg += "SeBatchLogonRight = *$sid" }
+    $cfg = [Collections.Generic.List[string]]@(Get-Content $inf); $i = -1
+    for ($j = 0; $j -lt $cfg.Count; $j++) { if ($cfg[$j] -match '^SeBatchLogonRight\s*=') { $i = $j } }
+    if ($i -ge 0) { $cfg[$i] += ",*$sid" } else { $cfg.Add("SeBatchLogonRight = *$sid") }
     $cfg | Set-Content $inf -Encoding Unicode; [void](Native "secedit.exe" @("/configure", "/db", "$D\lrp.sdb", "/cfg", $inf, "/areas", "USER_RIGHTS"))
 
     # The signing key (admin-owned, readable by the account) and the prompt-recording askpass.sh.
@@ -189,7 +216,7 @@ if (-not (Test-Path "C:\ProgramData\LRProbe\phase2")) {
 W "phase2 profile=$env:USERPROFILE"
 $dir = Join-Path $env:USERPROFILE "AppData\Local\lrprobe"; New-Item -ItemType Directory -Force $dir | Out-Null
 $r = & $wsl --import lrprobe $dir "C:\ProgramData\LRProbe\alpine.tar.gz" --version 2 2>&1; W "import exit=$LASTEXITCODE $($r -join ' ')"
-$r = & $wsl -d lrprobe --exec /bin/sh -c 'echo RUN-OK; for d in /sys/class/net/*; do [ -d $d ] && printf "%s=%s " $(basename $d) $(cat $d/operstate); done; echo; id -u' 2>&1; W "run exit=$LASTEXITCODE $($r -join ' | ')"
+$r = & $wsl -d lrprobe --exec /bin/sh -c 'echo RUN-OK; for d in /sys/class/net/*; do echo NET-$(basename $d)=$(cat $d/operstate); done; id -u' 2>&1; W "run exit=$LASTEXITCODE $($r -join ' | ')"
 # wsl.exe with a cleared environment (as BoxRun runs it).
 $psi = New-Object Diagnostics.ProcessStartInfo $wsl; $psi.Arguments = "-d lrprobe --exec /bin/echo CLEAN-OK"; $psi.UseShellExecute = $false
 $psi.RedirectStandardOutput = $true; $psi.EnvironmentVariables.Clear(); $psi.EnvironmentVariables["SystemRoot"] = $env:SystemRoot; $psi.EnvironmentVariables["WSL_UTF8"] = "1"
@@ -275,21 +302,30 @@ W "end"
     $out = Get-Content "$D\out.txt" -Raw
     $prof2Ok = ($out -match ('phase2 profile=' + [regex]::Escape($prof) + '\r?\n'))
     # Only lo may be up (WSL's kernel always lists idle bond0/dummy0/sit0/tunl0), and lo must be up.
-    $net = [regex]::Match($out, 'RUN-OK \| ([^|]*)\|').Groups[1].Value
-    $netOk = $net -match 'lo=(unknown|up)' -and -not ([regex]::Matches($net, '(\S+)=(\S+)') | Where-Object { $_.Groups[1].Value -ne 'lo' -and $_.Groups[2].Value -ne 'down' })
+    # (wsl.exe arguments carry no double quotes: Windows PowerShell 5.1 doesn't escape them.)
+    $ifs = @([regex]::Matches($out, 'NET-([A-Za-z0-9._-]+)=([a-z]*)') | ForEach-Object { "$($_.Groups[1].Value)=$($_.Groups[2].Value)" })
+    $net = $ifs -join ' '
+    $netOk = ($ifs -contains 'lo=unknown' -or $ifs -contains 'lo=up') -and -not @($ifs | Where-Object { $_ -notlike 'lo=*' -and $_ -notlike '*=down' }).Count
     R "network inside: $(if ($netOk) { 'only loopback up (ok)' } else { "NOT as expected: $net" })"
 
-    # 8. The account's registry, read offline the way the runner's audit does (once Windows unloaded it).
+    # 8. The account's registry, checked by the runner audit's rules: offline once Windows has
+    #    unloaded it, else live (as the audit does for a loaded profile).
     $end = (Get-Date).AddSeconds(120)
     while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
-    if ((Native "reg.exe" @("load", "HKU\LRProbeHive", "$prof\NTUSER.DAT")) -eq 0) {
+    $bad = $null; $HKUn = [Microsoft.Win32.Registry]::Users.GetSubKeyNames()
+    if ($HKUn -contains $sid) {
+        if ($HKUn -contains "${sid}_Classes") { $bad = @(Hive-Report $sid "${sid}_Classes") } else { R "registry audit: the account's classes hive isn't loaded" }
+        R "registry: read live (the profile was still loaded)"
+    } elseif ((Native "reg.exe" @("load", "HKU\LRProbeHive", "$prof\NTUSER.DAT")) -eq 0) {
         $uc = "$prof\AppData\Local\Microsoft\Windows\UsrClass.dat"
         $haveC = (Test-Path $uc) -and (Native "reg.exe" @("load", "HKU\LRProbeHiveC", $uc)) -eq 0
-        try { $bad = @(Hive-Report "LRProbeHive" $(if ($haveC) { "LRProbeHiveC" } else { $null })) }
-        finally { [GC]::Collect(); [GC]::WaitForPendingFinalizers(); if ($haveC) { [void](Native "reg.exe" @("unload", "HKU\LRProbeHiveC")) }; [void](Native "reg.exe" @("unload", "HKU\LRProbeHive")) }
+        try { if ($haveC) { $bad = @(Hive-Report "LRProbeHive" "LRProbeHiveC") } else { R "registry audit: couldn't load UsrClass.dat (exists: $(Test-Path $uc))" } }
+        finally { if (-not (Unload-Hive "LRProbeHiveC") -or -not (Unload-Hive "LRProbeHive")) { R "registry: a probe mount couldn't be unloaded" } }
+    } else { R "registry audit: couldn't load the account's registry offline" }
+    if ($null -ne $bad) {
         $hiveOk = $bad.Count -eq 0
         R "registry audit on a fresh account: $(if ($hiveOk) { 'would pass (ok)' } else { 'would FAIL: ' + ($bad -join '; ') })"
-    } else { R "registry audit: couldn't load the account's registry offline" }
+    }
 
     $ok = ($out -match 'import exit=0') -and ($out -match 'RUN-OK') -and $netOk -and $prof2Ok -and (-not $second) -and (($report -join "`n") -match 'identified as the probe account') -and
           ($out -match 'clean-env CLEAN-OK') -and ($out -match 'sign exit=0 sig=True') -and ($out -match 'task-start ok') -and (Test-Path "$D\child.txt") -and
@@ -298,8 +334,10 @@ W "end"
 } catch {
     R "RESULT: the test stopped: $($_.Exception.Message)"
 } finally {
-    Cleanup
-    R "Cleanup done (temporary account, profile, task and files removed)."
+    try { Cleanup } catch { R "cleanup error: $($_.Exception.Message)" }
+    $left = @(Leftovers)
+    if ($left.Count) { R "CLEANUP INCOMPLETE, still there: $($left -join '; '). Run the test line again later (it cleans up first), or tell Claude." }
+    else { R "Cleanup done (temporary account, profile, tasks, firewall rule and files removed)." }
     Write-Host ""
     Write-Host "Copy everything above (or take a screenshot) and send it to Claude." -ForegroundColor Cyan
 }

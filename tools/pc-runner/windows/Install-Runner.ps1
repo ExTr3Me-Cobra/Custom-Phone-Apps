@@ -48,6 +48,13 @@ foreach ($t in "Helper", "BoxRun", "Audit") {
     Disable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue | Out-Null
     Stop-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue
 }
+# An audit stopped mid-check can leave LRBox's hive mounted (BoxReset would then get a temporary profile).
+foreach ($n in "LRBoxAudit", "LRBoxAuditC") {
+    for ($k = 0; $k -lt 3 -and [Microsoft.Win32.Registry]::Users.GetSubKeyNames() -contains $n; $k++) {
+        [GC]::Collect(); [GC]::WaitForPendingFinalizers(); [void](Native "reg.exe" @("unload", "HKU\$n")); Start-Sleep 2
+    }
+    if ([Microsoft.Win32.Registry]::Users.GetSubKeyNames() -contains $n) { Fail "registry mount $n is stuck. Restart the PC and run the install line again." }
+}
 if (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "BoxReset" -ErrorAction SilentlyContinue) {
     Task-Start "BoxReset"; Start-Sleep 5
     [void](Wait-Until { (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "BoxReset").State -ne "Running" } 600)
@@ -68,13 +75,30 @@ function Locked-Dir($p) {
             "FullControl", "ContainerInherit, ObjectInherit", "None", "Allow")))
     }
     $ds.SetOwner((New-Object Security.Principal.SecurityIdentifier $AdminSid))
+    if (Test-Path $p) { Fail "$p already exists" }
     [void][IO.Directory]::CreateDirectory($p, $ds)
+    # CreateDirectory returns a folder someone slipped in first unchanged: check what we got (nobody
+    # but an administrator can make Administrators the owner).
+    $i = Get-Item -LiteralPath $p -Force; $a = Get-Acl -LiteralPath $p
+    $who = @($a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique)
+    if (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $a.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $AdminSid -or
+        -not $a.AreAccessRulesProtected -or ($who -join ",") -ne "$SystemSid,$AdminSid") { Fail "$p was tampered with while being created. Run the install line again." }
 }
+# Walks the tree by hand without entering links (Windows PowerShell's -Recurse follows junctions).
 function Check-Tree($p, [string[]]$owners) {
-    foreach ($i in @(Get-Item -LiteralPath $p -Force) + @(Get-ChildItem -LiteralPath $p -Recurse -Force)) {
+    $check = {
+        param($i)
         if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { Fail "$($i.FullName) is a link. Delete $p (as administrator) and run the install line again." }
         $o = (Get-Acl -LiteralPath $i.FullName).GetOwner([Security.Principal.SecurityIdentifier]).Value
         if ($o -notin $owners) { Fail "$($i.FullName) belongs to another account. Delete $p (as administrator) and run the install line again." }
+    }
+    & $check (Get-Item -LiteralPath $p -Force)
+    $todo = New-Object Collections.Generic.Stack[string]; $todo.Push($p)
+    while ($todo.Count) {
+        foreach ($i in @(Get-ChildItem -LiteralPath $todo.Pop() -Force)) {
+            & $check $i                                   # links stop the install, so none is entered
+            if ($i.PSIsContainer) { $todo.Push($i.FullName) }
+        }
     }
 }
 $oldHelper = (Get-LocalUser LRHelper -ErrorAction SilentlyContinue)
@@ -113,19 +137,22 @@ function New-RunnerUser($name) {
 $helperSid = New-RunnerUser "LRHelper"
 $boxSid    = New-RunnerUser "LRBox"
 # Deny interactive and remote logon; allow batch logon (S4U tasks need it).
-$inf = "$Flags\lr-rights.inf"; $sdb = "$Flags\lr.sdb"      # in the locked folder, not %TEMP%
+# In a new locked folder (verified), not %TEMP%: whoever could edit the file between export and
+# configure could grant themselves any right.
+$secDir = Join-Path $env:SystemRoot ("Temp\lr-" + [guid]::NewGuid()); Locked-Dir $secDir
+$inf = "$secDir\lr-rights.inf"; $sdb = "$secDir\lr.sdb"
 secedit /export /cfg $inf /areas USER_RIGHTS | Out-Null
-$cfg = @(Get-Content $inf)
+$cfg = [Collections.Generic.List[string]]@(Get-Content $inf)
 foreach ($right in "SeDenyInteractiveLogonRight", "SeDenyRemoteInteractiveLogonRight", "SeBatchLogonRight") {
-    $i = [Array]::FindIndex($cfg, [Predicate[string]]{ param($l) $l -match "^$right\s*=" })
+    $i = -1; for ($j = 0; $j -lt $cfg.Count; $j++) { if ($cfg[$j] -match "^$right\s*=") { $i = $j } }
     $have = if ($i -ge 0) { ($cfg[$i] -split '=', 2)[1].Trim() -split ',' | Where-Object { $_ } } else { @() }
     $want = @($have) + @("*$helperSid", "*$boxSid") | Select-Object -Unique
     $line = "$right = $($want -join ',')"
-    if ($i -ge 0) { $cfg[$i] = $line } else { $cfg += $line }
+    if ($i -ge 0) { $cfg[$i] = $line } else { $cfg.Add($line) }
 }
 $cfg | Set-Content $inf -Encoding Unicode
 secedit /configure /db $sdb /cfg $inf /areas USER_RIGHTS | Out-Null
-Remove-Item $inf, $sdb -Force -ErrorAction SilentlyContinue
+[void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $secDir))
 
 # --- Folders and ACLs ---
 Say "Folders"
@@ -202,6 +229,16 @@ processors=$cpu
 defaultVhdSize=96GB
 "@
 $cfgPath = "$boxProfile\.wslconfig"
+# LRBox could have left a link in the folders it may write (or, before the first install, anywhere
+# in its profile): links are removed (never followed) before any grant is made through these paths.
+function Remove-IfLink($p) {
+    $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+    if ($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        if ($i.PSIsContainer) { [IO.Directory]::Delete($p, $false) } else { [IO.File]::Delete($p) }   # deletes the link itself
+        if (Test-Path -LiteralPath $p) { Fail "couldn't remove the link $p" }
+    }
+}
+Remove-IfLink $cfgPath
 if (Test-Path $cfgPath) { takeown /f $cfgPath /a | Out-Null; icacls $cfgPath /reset | Out-Null; Remove-Item $cfgPath -Force }
 $wslconfig | Set-Content $cfgPath -Encoding ASCII
 icacls $cfgPath /setowner "*S-1-5-32-544" | Out-Null
@@ -209,7 +246,9 @@ icacls $cfgPath /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${boxS
 icacls $boxProfile /setowner "*S-1-5-32-544" | Out-Null
 icacls $boxProfile /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${boxSid}:(RX)" | Out-Null
 foreach ($sub in "AppData", "AppData\Local", "AppData\Local\Temp", "AppData\Local\lr-box") {
+    Remove-IfLink "$boxProfile\$sub"
     New-Item -ItemType Directory -Force "$boxProfile\$sub" | Out-Null
+    if ((Get-Item -LiteralPath "$boxProfile\$sub" -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { Fail "$boxProfile\$sub is a link" }
     icacls "$boxProfile\$sub" /grant "*${boxSid}:(OI)(CI)M" | Out-Null
 }
 (Get-FileHash $cfgPath -Algorithm SHA256).Hash | Set-Content "$Flags\wslconfig.sha256"

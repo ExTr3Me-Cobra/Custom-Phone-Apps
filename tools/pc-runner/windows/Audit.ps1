@@ -7,6 +7,9 @@ $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
 $Flags = "C:\ProgramData\LabelRescueRunner"
 $env:WSL_UTF8 = "1"
 $fail = New-Object System.Collections.Generic.List[string]
+# Fail closed: any error stops the remaining checks and is itself a failure.
+$ErrorActionPreference = "Stop"
+try {
 $boxSid = (Get-LocalUser LRBox).SID.Value
 $mode = (Get-Content "C:\LabelRescueRunner\jobs\audit_mode.txt" -ErrorAction SilentlyContinue | Select-Object -First 1)
 $betweenJobs = $mode -ne "job"
@@ -39,6 +42,12 @@ $cfgAcl = Get-Acl $cfg -ErrorAction SilentlyContinue
 if ($cfgAcl -and $cfgAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $Admins) { $fail.Add(".wslconfig not admin-owned") }
 # PowerShell user modules (the runner scripts pin PSModulePath, this catches the attempt).
 foreach ($p in "Documents\WindowsPowerShell", "Documents\PowerShell") { if (Test-Path (Join-Path $prof $p)) { $fail.Add("$p in LRBox profile") } }
+# The AppData folders LRBox may write to must be real folders: a junction there would redirect the
+# installer's grants and this audit's hive loading elsewhere.
+foreach ($sub in "AppData", "AppData\Local", "AppData\Local\Temp", "AppData\Local\lr-box", "AppData\Local\Microsoft", "AppData\Local\Microsoft\Windows") {
+    $i = Get-Item -LiteralPath (Join-Path $prof $sub) -Force -ErrorAction SilentlyContinue
+    if ($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $fail.Add("$sub is a link") }
+}
 # No box left behind (BoxReset ran before either audit).
 if (Get-ChildItem (Join-Path $prof "AppData\Local\lr-box") -Filter *.vhdx -Force -ErrorAction SilentlyContinue) { $fail.Add("leftover box disk") }
 # The box image must be the pinned one.
@@ -97,12 +106,14 @@ function Unload($name) {
 # A temporary mount left by an earlier audit would lock LRBox's hive: unload it first.
 foreach ($n in "LRBoxAudit", "LRBoxAuditC") { if ($HKU.GetSubKeyNames() -contains $n -and -not (Unload $n)) { $fail.Add("old $n still loaded") } }
 if ($HKU.GetSubKeyNames() -contains $boxSid) {
+    if ($HKU.GetSubKeyNames() -notcontains "${boxSid}_Classes") { $fail.Add("LRBox classes hive not loaded") }
     Check-Hive $boxSid $(if ($HKU.GetSubKeyNames() -contains "${boxSid}_Classes") { "${boxSid}_Classes" } else { $null }) $true
 } else {
     $nt = Join-Path $prof "NTUSER.DAT"; $uc = Join-Path $prof "AppData\Local\Microsoft\Windows\UsrClass.dat"
     if ((Reg @("load", "HKU\LRBoxAudit", $nt)) -ne 0) { $fail.Add("LRBox hive unreadable") }
     else {
         $haveC = (Test-Path $uc) -and (Reg @("load", "HKU\LRBoxAuditC", $uc)) -eq 0
+        if ((Test-Path $uc) -and -not $haveC) { $fail.Add("LRBox classes hive unreadable") }
         try { Check-Hive "LRBoxAudit" $(if ($haveC) { "LRBoxAuditC" } else { $null }) $false }
         finally {
             if ($haveC -and -not (Unload "LRBoxAuditC")) { $fail.Add("LRBox hive not unloaded") }
@@ -119,6 +130,7 @@ if ($ver -ne (Get-Content "$Flags\wsl-version.txt" -ErrorAction SilentlyContinue
     if ($sig.Status -eq "Valid" -and $sig.SignerCertificate.Subject -match 'O=Microsoft Corporation') { $ver | Set-Content "$Flags\wsl-version.txt" }
     else { $fail.Add("WSL changed and isn't Microsoft-signed") }
 }
+} catch { $fail.Add("audit error: $($_.Exception.Message)") }
 
 $status = if ($fail.Count -eq 0) { "PASS" } else { "FAIL " + (($fail | Select-Object -Unique | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "; ") }
 "$status`nNONCE $nonce`nTIME $([DateTime]::UtcNow.ToString('o'))" | Set-Content "$Flags\audit.txt" -Encoding ASCII
