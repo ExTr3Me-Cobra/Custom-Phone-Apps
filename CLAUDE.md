@@ -227,7 +227,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
   whole-dot bars, rotated along long labels, drops the 420+ZIP part only if it can't fit
   (core `print/LabelPlan.kt`, `PrinterLanguage.kt`; app `print/LabelPrinting.kt`). Untested on the
   owner's Jadens: waiting for its model, which language works, and the measured label size (the
-  owner's USPS 2DPRNT label is 1-1/4 x 4-3/8 in, now the first preset; printer JD-268BT, never used with the Jadens app).
+  owner's USPS 2DPRNT label is 1-1/4 x 4-3/8 in, now the first preset; printer JD-268BT, never used with the Jadens app). Dec 5: first print landed across two labels; "Calibrate to these labels" (GAPDETECT, build 181) fixed it.
 - Learned barcode positions (done Dec 2): every intact label kept (exact repeats dropped, 40 per
   design), the design's own spot used once it has 3 labels (design guessed from the number line's
   start), else all designs weighted equally. Only the first place searched; the full search follows.
