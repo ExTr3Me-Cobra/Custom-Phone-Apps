@@ -9,6 +9,7 @@ $env:WSL_UTF8 = "1"
 $fail = New-Object System.Collections.Generic.List[string]
 # Fail closed: any error stops the remaining checks and is itself a failure.
 $ErrorActionPreference = "Stop"
+$PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }   # module commands (tasks, firewall) ignore the line above
 try {
 $boxSid = (Get-LocalUser LRBox).SID.Value
 $mode = (Get-Content "C:\LabelRescueRunner\jobs\audit_mode.txt" -ErrorAction SilentlyContinue | Select-Object -First 1)

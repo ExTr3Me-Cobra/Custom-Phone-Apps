@@ -8,6 +8,7 @@
 #Requires -RunAsAdministrator
 param([Parameter(Mandatory = $true)][string]$Commit)
 $ErrorActionPreference = "Stop"
+$PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }   # module commands (tasks, firewall) ignore the line above
 Set-StrictMode -Version 3
 $env:WSL_UTF8 = "1"
 $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"   # Windows' own modules only

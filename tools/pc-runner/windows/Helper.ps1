@@ -5,6 +5,7 @@
 # LRBox over a locked pipe, validate the returned text and files, and push them signed to the
 # results repo (built with git plumbing: nothing from a repo is ever checked out here).
 $ErrorActionPreference = "Stop"
+$PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }   # module commands (tasks, firewall) ignore the line above
 Set-StrictMode -Version 3
 # Only Windows' own modules (LRBox can't write here, but keep the same rule everywhere).
 $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"

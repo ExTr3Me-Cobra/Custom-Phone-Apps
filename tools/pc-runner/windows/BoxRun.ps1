@@ -4,6 +4,7 @@
 # back the capped result text and the returned-files tar. Everything else in the box is thrown away.
 $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"   # no user modules
 $ErrorActionPreference = "Stop"
+$PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }   # module commands (tasks, firewall) ignore the line above
 $Install = "C:\Program Files\LabelRescueRunner"
 $Flags   = "C:\ProgramData\LabelRescueRunner"
 $Wsl     = "C:\Program Files\WSL\wsl.exe"

@@ -16,6 +16,8 @@
 #   & ([scriptblock]::Create((irm <url of this file at a commit>))) -Commit <that commit>
 param([Parameter(Mandatory = $true)][string]$Commit)
 $ErrorActionPreference = "Stop"
+# Module commands (scheduled tasks, firewall) don't see the line above; this makes their errors stop too.
+$PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Write-Host "Run PowerShell as administrator." -ForegroundColor Red; return
 }
@@ -87,9 +89,9 @@ function Unload-Hive($n) {
 }
 
 function Cleanup {
-    Try-Step { Stop-ScheduledTask -TaskName "LRProbe" -ErrorAction SilentlyContinue }
-    Try-Step { Unregister-ScheduledTask -TaskName "LRProbe" -Confirm:$false -ErrorAction SilentlyContinue }
-    Try-Step { Unregister-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Child" -Confirm:$false -ErrorAction SilentlyContinue }
+    Try-Step { Stop-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Main" -ErrorAction SilentlyContinue }
+    foreach ($t in "Main", "Child") { Try-Step { Unregister-ScheduledTask -TaskPath "\LRProbe\" -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue } }
+    Try-Step { Unregister-ScheduledTask -TaskPath "\" -TaskName "LRProbe" -Confirm:$false -ErrorAction SilentlyContinue }   # older probe versions
     Try-Step { $ts = New-Object -ComObject Schedule.Service; $ts.Connect(); if (@($ts.GetFolder("\").GetFolders(0) | Where-Object Name -eq "LRProbe").Count) { $ts.GetFolder("\").DeleteFolder("LRProbe", 0) } }
     Try-Step { Get-NetFirewallRule -DisplayName "LRProbe block out" -ErrorAction SilentlyContinue | Remove-NetFirewallRule }
     foreach ($n in "LRProbeHive", "LRProbeHiveC") { [void](Unload-Hive $n) }
@@ -120,8 +122,8 @@ function Leftovers {
     $l = @()
     $u = Get-LocalUser LRProbe -ErrorAction SilentlyContinue
     if ($u) { $l += "the account LRProbe"; if (@(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $u.SID.Value).Count) { $l += "its profile folder" } }
-    if (Get-ScheduledTask -TaskName "LRProbe" -ErrorAction SilentlyContinue) { $l += "the task LRProbe" }
-    if (Get-ScheduledTask -TaskPath "\LRProbe\" -ErrorAction SilentlyContinue) { $l += "the task \LRProbe\Child" }
+    if (Get-ScheduledTask -TaskPath "\" -TaskName "LRProbe" -ErrorAction SilentlyContinue) { $l += "the task LRProbe" }
+    if (Get-ScheduledTask -TaskPath "\LRProbe\" -ErrorAction SilentlyContinue) { $l += "tasks in \LRProbe" }
     if (Get-NetFirewallRule -DisplayName "LRProbe block out" -ErrorAction SilentlyContinue) { $l += "the firewall rule" }
     foreach ($n in "LRProbeHive", "LRProbeHiveC") { if ([Microsoft.Win32.Registry]::Users.GetSubKeyNames() -contains $n) { $l += "registry mount $n" } }
     if (Test-Path $D) { $l += $D }
@@ -177,7 +179,8 @@ try {
 
     # Temporary account (random password, never shown), allowed to run as a batch job.
     $b = New-Object byte[] 30; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
-    New-LocalUser LRProbe -Password (ConvertTo-SecureString ([Convert]::ToBase64String($b) + "aA1!") -AsPlainText -Force) -Description "Label Rescue probe (temporary)" | Out-Null
+    $pwPlain = [Convert]::ToBase64String($b) + "aA1!"
+    New-LocalUser LRProbe -Password (ConvertTo-SecureString $pwPlain -AsPlainText -Force) -Description "Label Rescue probe (temporary)" | Out-Null
     $sid = (Get-LocalUser LRProbe).SID.Value
     $inf = "$D\lrp.inf"; [void](Native "secedit.exe" @("/export", "/cfg", $inf, "/areas", "USER_RIGHTS"))
     $cfg = [Collections.Generic.List[string]]@(Get-Content $inf); $i = -1
@@ -243,15 +246,56 @@ W "end"
     icacls "$D\key" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${sid}:(OI)(CI)R" /T | Out-Null
     icacls "$D\out.txt" /grant "*${sid}:(M)" | Out-Null; icacls "$D\askpass.txt" /grant "*${sid}:(M)" | Out-Null
 
-    $action = New-ScheduledTaskAction -Execute "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$D\inner.ps1`""
-    $principal = New-ScheduledTaskPrincipal -UserId "LRProbe" -LogonType S4U -RunLevel Limited
+    # What decides whether background tasks can be made here.
+    $pol = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" -ErrorAction SilentlyContinue
+    Report "running as: $([Security.Principal.WindowsIdentity]::GetCurrent().Name); EnableLUA=$($pol.EnableLUA) TypeOfAdminApprovalMode=$($pol.TypeOfAdminApprovalMode) (2 = Administrator protection)"
+    $av = @(Get-CimInstance -Namespace "root/SecurityCenter2" -ClassName AntiVirusProduct -ErrorAction SilentlyContinue | ForEach-Object { $_.displayName }) -join ", "
+    Report "antivirus: $(if ($av) { $av } else { 'none reported' })"
+    $lsa = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Lsa" -ErrorAction SilentlyContinue
+    Report "no stored credentials policy (disabledomaincreds): $($lsa.disabledomaincreds)"
+    [void](Native "secedit.exe" @("/export", "/cfg", "$D\lrp2.inf", "/areas", "USER_RIGHTS"))
+    Report "batch logon right granted: $([bool]((Get-Content "$D\lrp2.inf") -match ('^SeBatchLogonRight\s*=.*\*' + [regex]::Escape($sid) + '(,|\s*$)')))"
+
+    # A SYSTEM task first (the one phase 2 starts; registering it shows whether tasks can be made at all).
+    $ts = New-Object -ComObject Schedule.Service; $ts.Connect()
+    $ca = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c echo child> C:\ProgramData\LRProbe\child.txt"
+    $sysOk = $false
+    try { Register-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Child" -Action $ca -Principal (New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount) -Force | Out-Null; $sysOk = $true; Report "task as SYSTEM: ok" }
+    catch { Report "task as SYSTEM: FAILED $($_.Exception.Message) (0x$('{0:X8}' -f $_.Exception.HResult))" }
+
+    # The background account's task, made each of the ways Windows offers until one works (the
+    # installer then uses that way). S4U keeps no password; "password" stores the account's password.
+    $exe = "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"; $arg = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File $D\inner.ps1"
+    $action = New-ScheduledTaskAction -Execute $exe -Argument $arg
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    Register-ScheduledTask -TaskName "LRProbe" -Action $action -Principal $principal -Settings $settings -Force | Out-Null
+    $ways = [ordered]@{
+        "S4U (PowerShell)" = { Register-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Main" -Action $action -Settings $settings -Force `
+                                   -Principal (New-ScheduledTaskPrincipal -UserId "LRProbe" -LogonType S4U -RunLevel Limited) | Out-Null }
+        "S4U (COM)" = {
+            $td = $ts.NewTask(0); $td.Principal.UserId = "LRProbe"; $td.Principal.LogonType = 2; $td.Principal.RunLevel = 0
+            $td.Settings.ExecutionTimeLimit = "PT10M"; $td.Settings.DisallowStartIfOnBatteries = $false; $td.Settings.StopIfGoingOnBatteries = $false
+            $a = $td.Actions.Create(0); $a.Path = $exe; $a.Arguments = $arg
+            $f = try { $ts.GetFolder("\LRProbe") } catch { $ts.GetFolder("\").CreateFolder("LRProbe") }
+            [void]$f.RegisterTaskDefinition("Main", $td, 6, "LRProbe", $null, 2) }
+        "S4U (schtasks)" = {
+            $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+            $o = (& schtasks.exe /create /tn "\LRProbe\Main" /tr "$exe $arg" /sc once /st 23:59 /ru LRProbe /np /f 2>&1 | ForEach-Object { "$_" }) -join " "
+            $ErrorActionPreference = $old; if ($LASTEXITCODE) { throw "schtasks: $o" } }
+        "password (PowerShell)" = { Register-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Main" -Action $action -Settings $settings -Force `
+                                        -User "LRProbe" -Password $pwPlain -RunLevel Limited | Out-Null }
+    }
+    $taskWay = $null
+    foreach ($w in $ways.Keys) {
+        try { & $ways[$w]; $taskWay = $w; Report "background task, ${w}: ok"; break }
+        catch { Report "background task, ${w}: FAILED $($_.Exception.Message -replace '\s+', ' ') (0x$('{0:X8}' -f $_.Exception.HResult))" }
+    }
+    if (-not $taskWay) { Report "RESULT: Windows refused every way of making the background account's task (see the lines above)."; return }
+    if (-not $sysOk) { Report "RESULT: Windows refused a SYSTEM task (the runner's audit needs one; see above)."; return }
     function Wait-Line($pat, $sec) { $end = (Get-Date).AddSeconds($sec); while ((Get-Date) -lt $end) { if ((Get-Content "$D\out.txt") -match $pat) { return $true }; Start-Sleep 2 }; $false }
-    function Wait-Idle($sec) { $end = (Get-Date).AddSeconds($sec); while ((Get-Date) -lt $end -and (Get-ScheduledTask -TaskName "LRProbe").State -eq "Running") { Start-Sleep 2 } }
+    function Wait-Idle($sec) { $end = (Get-Date).AddSeconds($sec); while ((Get-Date) -lt $end -and (Get-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Main").State -eq "Running") { Start-Sleep 2 } }
 
     # 1. Phase 1: the background account runs at all, gets a normal profile; git as that account.
-    Start-ScheduledTask -TaskName "LRProbe"
+    Start-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Main"
     if (-not (Wait-Line '^phase1' 120)) { Report "RESULT: the background account's task didn't run (S4U)."; return }
     Wait-Idle 120
     $prof = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).LocalPath
@@ -273,9 +317,6 @@ W "end"
         New-Item -ItemType Directory -Force "$prof\$sub" | Out-Null; icacls "$prof\$sub" /grant "*${sid}:(OI)(CI)M" | Out-Null
     }
     # 6. A task the account may start (by folder path), and its firewall block.
-    $ca = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c echo child> C:\ProgramData\LRProbe\child.txt"
-    Register-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Child" -Action $ca -Principal (New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount) -Force | Out-Null
-    $ts = New-Object -ComObject Schedule.Service; $ts.Connect()
     $ts.GetFolder("\LRProbe").GetTask("Child").SetSecurityDescriptor("D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;$sid)", 0)
     New-NetFirewallRule -DisplayName "LRProbe block out" -Direction Outbound -Action Block -LocalUser "D:(A;;CC;;;$sid)" | Out-Null
     New-Item "$D\phase2" -ItemType File | Out-Null
@@ -287,7 +328,7 @@ W "end"
     $srv = New-Object IO.Pipes.NamedPipeServerStream("LRProbePipe", [IO.Pipes.PipeDirection]::InOut, 1, [IO.Pipes.PipeTransmissionMode]::Byte, [IO.Pipes.PipeOptions]::Asynchronous, 4096, 4096, $sec)
     $second = $true; try { (New-Object IO.Pipes.NamedPipeServerStream("LRProbePipe", [IO.Pipes.PipeDirection]::InOut, 1)).Dispose() } catch { $second = $false }
     Report "pipe single instance: $(if ($second) { 'NO (a second copy was allowed)' } else { 'ok' })"
-    Start-ScheduledTask -TaskName "LRProbe"
+    Start-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Main"
     $wait = $srv.WaitForConnectionAsync()
     if ($wait.Wait(240000)) {
         $br = New-Object IO.BinaryReader($srv)
@@ -331,6 +372,7 @@ W "end"
     $ok = ($out -match 'import exit=0') -and ($out -match 'RUN-OK') -and $netOk -and $prof2Ok -and (-not $second) -and (($report -join "`n") -match 'identified as the probe account') -and
           ($out -match 'clean-env CLEAN-OK') -and ($out -match 'sign exit=0 sig=True') -and ($out -match 'task-start ok') -and (Test-Path "$D\child.txt") -and
           ($out -match 'firewall blocked') -and $askOk -and $hiveOk
+    Report "background task way that worked: $taskWay"
     Report ("RESULT: " + $(if ($ok) { "PASS. The PC can host the runner." } else { "FAIL (see the lines above)." }))
 } catch {
     Report "RESULT: the test stopped: $($_.Exception.Message)"
