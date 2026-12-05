@@ -227,7 +227,9 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
                     Stepper("Bar thickness (whole dots)", if (t.barDots == 0) "Auto" else "${t.barDots} dots",
                         { p = p.copy(tweaks = t.copy(barWidthMm = 0.0, barDots = (t.barDots - 1).coerceAtLeast(0))) },
                         { p = p.copy(tweaks = t.copy(barWidthMm = 0.0, barDots = (t.barDots + 1).coerceAtMost(12))) })
+                    Stepper("Thin each bar by", "${t.barThinDots} dots", { p = p.copy(tweaks = t.copy(barThinDots = (t.barThinDots - 1).coerceAtLeast(0))) }, { p = p.copy(tweaks = t.copy(barThinDots = (t.barThinDots + 1).coerceAtMost(3))) })
                     Text("Width in mm stays the same at any resolution; whole dots give the crispest bars.", fontSize = 13.sp, color = Color.DarkGray)
+                    Text("Thermal printers spread black a little; thinning bars by 1 dot keeps the white gaps open.", fontSize = 13.sp, color = Color.DarkGray)
                     }
                     Stepper("Number size", "${t.numberPct}%", { p = p.copy(tweaks = t.copy(numberPct = (t.numberPct - 5).coerceAtLeast(20))) }, { p = p.copy(tweaks = t.copy(numberPct = (t.numberPct + 5).coerceAtMost(300))) })
                     Stepper("Space between digits", "${t.digitSpacingPct}%", { p = p.copy(tweaks = t.copy(digitSpacingPct = (t.digitSpacingPct - 2).coerceAtLeast(0))) }, { p = p.copy(tweaks = t.copy(digitSpacingPct = (t.digitSpacingPct + 2).coerceAtMost(60))) })

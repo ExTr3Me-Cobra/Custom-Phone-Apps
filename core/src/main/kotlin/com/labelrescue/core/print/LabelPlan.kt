@@ -49,6 +49,7 @@ data class LabelPlan(
     /** DataMatrix row: how many codes (0 = Code 128) and the space between them, dots. Cell size = [module]. */
     val dmCount: Int = 0,
     val dmGap: Int = 0,
+    val barThin: Int = 0,
 ) {
     /** Left edge of DataMatrix code [i]. */
     fun dmX(i: Int): Int = barX + i * (modules * module + dmGap)
@@ -88,13 +89,15 @@ data class LayoutTweaks(
     /** Each code's side, mm; 0 = as big as fits. */
     val dmSizeMm: Double = 0.0,
     val dmGapMm: Double = 3.0,
+    /** Dots shaved off each black bar's right edge (thermal printers spread black into the white gaps). */
+    val barThinDots: Int = 0,
 )
 
 object LabelPlanner {
     /** The narrowest bar we print: 0.19 mm (0.0075 in). USPS wants 0.33 mm+; scanners read far less. */
     const val MIN_MODULE_MM = 0.19
-    /** USPS's widest IMpb bar: 0.021 in. */
-    const val MAX_MODULE_MM = 0.533
+    /** Widest automatic bar: 0.38 mm (3 dots at 203 dpi), like real USPS labels (spec allows up to 0.533). */
+    const val MAX_MODULE_MM = 0.38
 
     fun dots(mm: Double, dpi: Int): Int = (mm / 25.4 * dpi).roundToInt()
 
@@ -164,7 +167,7 @@ object LabelPlanner {
             module = module, withZip = withZip, modules = modules,
             barX = (readW - barW) / 2 + dx, barY = top + titleH + titleGap, barW = barW, barH = barH,
             titleY = top, titleH = titleH, numberY = top + titleH + titleGap + barH + gap, numberH = numberH,
-            margin = margin, dx = dx, digitSpacingPct = t.digitSpacingPct.coerceIn(0, 60), dmCount = dmCount, dmGap = dmGap,
+            margin = margin, dx = dx, digitSpacingPct = t.digitSpacingPct.coerceIn(0, 60), dmCount = dmCount, dmGap = dmGap, barThin = t.barThinDots.coerceIn(0, 3),
         )
     }
 }

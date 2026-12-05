@@ -63,8 +63,9 @@ object LabelRenderer {
         while (dm == null && x < bars.width) {
             if (bars.get(x, 0)) {
                 var e = x; while (e < bars.width && bars.get(e, 0)) e++
-                c.drawRect(plan.barEdge(x).toFloat(), plan.barY.toFloat(),
-                    plan.barEdge(e).toFloat(), (plan.barY + plan.barH).toFloat(), fill)
+                val l = plan.barEdge(x); val r = plan.barEdge(e)
+                c.drawRect(l.toFloat(), plan.barY.toFloat(),
+                    (if (r - l > plan.barThin) r - plan.barThin else r).toFloat(), (plan.barY + plan.barH).toFloat(), fill)
                 x = e
             } else x++
         }

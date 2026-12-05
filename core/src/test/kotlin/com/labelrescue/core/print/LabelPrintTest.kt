@@ -37,7 +37,7 @@ class LabelPrintTest {
         val tiny = LabelPlanner.plan(LabelSize("tiny", 12.0, 20.0), 203, withZip, plain)
         assertNull(tiny)
         val big = LabelPlanner.plan(LabelSize.PRESETS.first { it.name.startsWith("4 x 6") }, 203, withZip, plain)!!
-        assertTrue(big.withZip); assertEquals(4, big.module) // capped at USPS's widest bar
+        assertTrue(big.withZip); assertEquals(3, big.module) // capped at 0.38 mm
     }
 
     @Test

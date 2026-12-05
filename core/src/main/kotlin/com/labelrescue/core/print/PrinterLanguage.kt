@@ -123,7 +123,7 @@ data class PrintProfile(
             "bar_dots" to t.barDots.toString(), "bar_height_pct" to t.barHeightPct.toString(),
             "title_pct" to t.titlePct.toString(), "number_pct" to t.numberPct.toString(),
             "digit_spacing_pct" to t.digitSpacingPct.toString(), "text_gap_mm" to fmt(t.textGapMm),
-            "margin_mm" to fmt(t.marginMm), "offset_x_mm" to fmt(t.offsetXMm), "offset_y_mm" to fmt(t.offsetYMm), "bar_width_mm" to fmt(t.barWidthMm), "bar_height_mm" to fmt(t.barHeightMm), "style" to if (t.dataMatrix) "datamatrix" else "code128", "dm_count" to t.dmCount.toString(), "dm_size_mm" to fmt(t.dmSizeMm), "dm_gap_mm" to fmt(t.dmGapMm),
+            "margin_mm" to fmt(t.marginMm), "offset_x_mm" to fmt(t.offsetXMm), "offset_y_mm" to fmt(t.offsetYMm), "bar_width_mm" to fmt(t.barWidthMm), "bar_height_mm" to fmt(t.barHeightMm), "style" to if (t.dataMatrix) "datamatrix" else "code128", "dm_count" to t.dmCount.toString(), "dm_size_mm" to fmt(t.dmSizeMm), "dm_gap_mm" to fmt(t.dmGapMm), "bar_thin_dots" to t.barThinDots.toString(),
         )
         return "LRPRINT " + kv.entries.joinToString(";") { (k, v) -> "$k=" + v.replace(";", ",").replace("=", "-") }
     }
@@ -159,7 +159,7 @@ data class PrintProfile(
                     offsetYMm = d("offset_y_mm", dt.offsetYMm, -30.0..30.0),
                     barWidthMm = d("bar_width_mm", dt.barWidthMm, 0.0..300.0), barHeightMm = d("bar_height_mm", dt.barHeightMm, 0.0..100.0),
                     dataMatrix = m["style"] == "datamatrix", dmCount = i("dm_count", dt.dmCount, 1..8),
-                    dmSizeMm = d("dm_size_mm", dt.dmSizeMm, 0.0..100.0), dmGapMm = d("dm_gap_mm", dt.dmGapMm, 0.0..30.0),
+                    dmSizeMm = d("dm_size_mm", dt.dmSizeMm, 0.0..100.0), dmGapMm = d("dm_gap_mm", dt.dmGapMm, 0.0..30.0), barThinDots = i("bar_thin_dots", dt.barThinDots, 0..3),
                 ),
             )
         }
