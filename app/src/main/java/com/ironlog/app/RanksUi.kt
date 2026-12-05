@@ -379,20 +379,29 @@ private fun androidx.compose.foundation.layout.BoxScope.ContinueButton(onClick: 
     }
 }
 
-/** An exercise ranking up: the badge pops in with turning rays and sparkles. */
+/**
+ * An exercise ranking up: the mirror of a rank down. The old badge rises and fades, the new one comes up into place
+ * under a green arrow, with spinning gold rays and sparkles bursting as they swap.
+ */
 @Composable
 private fun RankUpView(c: Ranks.Celebration) {
-    val pop = remember(c) { Animatable(0f) }
+    val rise = remember(c) { Animatable(0f) }   // 0 = old badge, 1 = new badge
+    val arrow = remember(c) { Animatable(0f) }
     val burst = remember(c) { Animatable(0f) }
+    val show = remember(c) { Animatable(0f) }
     LaunchedEffect(c) {
+        launch { show.animateTo(1f, tween(500)) }
+        delay(700)
         kotlinx.coroutines.coroutineScope {
-            launch { pop.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessLow)) }
-            launch { burst.animateTo(1f, tween(1400)) }
+            launch { arrow.animateTo(1f, tween(500)) }
+            launch { rise.animateTo(1f, tween(1100)) }
+            launch { delay(500); burst.animateTo(1f, tween(1400)) }
         }
     }
     val spin = rememberInfiniteTransition(label = "rays")
     val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart), label = "angle")
-    val color = Color(c.tier.color)
+    val gold = Color(0xFFFFD54F)
+    val green = Color(0xFF30D158)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f))
             .clickable(remember { MutableInteractionSource() }, null) {} /* only the Continue button closes it */,
@@ -400,7 +409,7 @@ private fun RankUpView(c: Ranks.Celebration) {
     ) {
         Canvas(Modifier.size(360.dp)) {
             val center = Offset(size.width / 2, size.height / 2)
-            // Turning rays.
+            // Spinning gold rays.
             rotate(angle, center) {
                 for (i in 0 until 16) {
                     val a = Math.toRadians(i * 22.5).toFloat()
@@ -412,16 +421,16 @@ private fun RankUpView(c: Ranks.Celebration) {
                         lineTo(center.x + r * cos(a2), center.y + r * sin(a2))
                         close()
                     }
-                    drawPath(path, color.copy(alpha = 0.18f * pop.value))
+                    drawPath(path, gold.copy(alpha = 0.2f * show.value))
                 }
             }
-            // Sparkles flying out.
+            // Gold sparkles bursting out as the badges swap.
             val t = burst.value
-            for (i in 0 until 24) {
+            if (t > 0f) for (i in 0 until 24) {
                 val a = i * 15.0 * Math.PI / 180 + (i % 3) * 0.2
                 val dist = (60 + (i % 5) * 22) * density * t + 40 * density
                 drawCircle(
-                    if (i % 2 == 0) color else Color.White,
+                    if (i % 2 == 0) gold else Color.White,
                     radius = (5 - (i % 3)) * density * (1 - t * 0.6f),
                     center = Offset(center.x + (dist * cos(a)).toFloat(), center.y + (dist * sin(a)).toFloat()),
                     alpha = (1 - t).coerceIn(0f, 1f),
@@ -429,14 +438,32 @@ private fun RankUpView(c: Ranks.Celebration) {
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text(c.subtitle.uppercase(), color = color, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.graphicsLayer { alpha = pop.value.coerceIn(0f, 1f) })
+            Text(c.subtitle.uppercase(), color = green, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.graphicsLayer { alpha = show.value })
             Spacer(8)
-            RankBadge(c.tier, 170.dp, Modifier.graphicsLayer {
-                scaleX = pop.value; scaleY = pop.value; rotationZ = (1 - pop.value) * -40f
-            })
+            Box(Modifier.size(width = 220.dp, height = 210.dp), contentAlignment = Alignment.Center) {
+                val t = rise.value
+                Text("▲", color = green, fontSize = 40.sp, modifier = Modifier.align(Alignment.TopCenter)
+                    .graphicsLayer { alpha = arrow.value; translationY = -arrow.value * 20f })
+                // The old rank rises, shrinks and fades.
+                c.from?.let { old ->
+                    RankBadge(old, 150.dp, Modifier.graphicsLayer {
+                        translationY = -t * 160f; alpha = 1f - t; scaleX = 1f - t * 0.4f; scaleY = 1f - t * 0.4f
+                    })
+                }
+                // The new rank comes up into place.
+                RankBadge(c.tier, 150.dp, Modifier.graphicsLayer {
+                    translationY = (1f - t) * 160f; alpha = t
+                })
+            }
             Spacer(8)
-            Text(c.tier.label, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text(
+                buildAnnotatedString {
+                    c.from?.let { withStyle(SpanStyle(color = Sub)) { append(it.label + "  →  ") } }
+                    append(c.tier.label)
+                },
+                color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+            )
             Text(topLabel(c.percentile), color = Color.White, fontSize = 18.sp)
             Spacer(6)
             Text(c.title, color = Sub, fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.width(300.dp))

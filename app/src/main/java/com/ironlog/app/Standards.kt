@@ -574,7 +574,7 @@ object Ranks {
             if (holdDowns) heldDowns.removeAll { it.title == ex.name }
             when {
                 t < was && !lastSetDone -> return@let
-                t > was -> celebrations += Celebration(ex.name, if (was < 0) "Ranked!" else "Rank up!", a.tier, a.percentile)
+                t > was -> celebrations += Celebration(ex.name, if (was < 0) "Ranked!" else "Rank up!", a.tier, a.percentile, from = if (was < 0) null else Tier.entries[was])
                 t < was && holdDowns -> heldDowns += Celebration(ex.name, "Rank down", a.tier, a.percentile, down = true, from = Tier.entries[was])
                 t < was -> celebrations += Celebration(ex.name, "Rank down", a.tier, a.percentile, down = true, from = Tier.entries[was])
             }
