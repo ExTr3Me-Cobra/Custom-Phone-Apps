@@ -60,6 +60,8 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
         }
     }
     val dev by vm.devMode.collectAsStateWithLifecycle()
+    /** User mode: the clean barcode read that already went straight to printing (once per scan). */
+    var cleanShown by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var askDiscard by remember { mutableStateOf(false) }
     fun back() {
         if (screen == Screen.BARCODE || screen == Screen.STICKER) { screen = Screen.RESULTS; return }
@@ -220,6 +222,11 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                 }
                 Screen.RESULTS -> {
                     val st by vm.photo.state.collectAsStateWithLifecycle()
+                    // User mode: a barcode read cleanly (certain) skips the online check and goes right to print.
+                    val clean = st?.photo?.output?.fullDecode?.tracking
+                    androidx.compose.runtime.LaunchedEffect(clean, dev) {
+                        if (!dev && clean != null && cleanShown != clean) { cleanShown = clean; barcodeNumber = clean; screen = Screen.BARCODE }
+                    }
                     val none by vm.noResult.collectAsStateWithLifecycle()
                     val stickerUps by vm.stickerUps.collectAsStateWithLifecycle()
                     val stickerAsked by vm.stickerAsked.collectAsStateWithLifecycle()

@@ -221,7 +221,7 @@ fun ResultsPanel(
             // User mode + auto mode: the lookup starts by itself once the guesses are ranked (owner, Dec 5), once per scan.
             var autoStarted by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
             androidx.compose.runtime.LaunchedEffect(state.ranking) {
-                if (simple && !autoStarted && !state.ranking && com.labelrescue.app.TrackActivity.autoOn(ctx)) { autoStarted = true; lookUp() }
+                if (simple && !autoStarted && !state.ranking && state.photo?.output?.fullDecode == null && com.labelrescue.app.TrackActivity.autoOn(ctx)) { autoStarted = true; lookUp() }
             }
             CheckOnUspsButton(r.candidates.size) { lookUp() }
             if (!simple) actions.onUseNumber?.let { use -> PasteNumberPanel(state, listenAfterReturn = launched, onUse = use) }
