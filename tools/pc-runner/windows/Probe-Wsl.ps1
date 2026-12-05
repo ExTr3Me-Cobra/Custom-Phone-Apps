@@ -26,7 +26,8 @@ $Wsl = "C:\Program Files\WSL\wsl.exe"
 $AlpineUrl = "https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/x86_64/alpine-minirootfs-3.20.3-x86_64.tar.gz"
 $AlpineSha = "D4E6FD67DCF75E40C451560AC7265166C2B72A0F38DDC9AAE756A7DE3D1EFA0C"
 $report = New-Object Collections.Generic.List[string]
-function R($m) { $report.Add($m); Write-Host $m }
+# Not "R": that is a built-in alias (Invoke-History), and aliases win over functions.
+function Report($m) { $report.Add($m); Write-Host $m }
 
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -133,46 +134,46 @@ function Hive-Report($user, $classes) {
     $k = $HKU.OpenSubKey("$user\Environment")
     if ($k) { foreach ($n in $k.GetValueNames()) {
         $v = [string]$k.GetValue($n, "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-        R "hive: Environment $n = $v"
+        Report "hive: Environment $n = $v"
         $ok = ($n -in "TEMP", "TMP" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Temp$') -or
               ($n -eq "Path" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;?$') -or ($n -eq "OneDrive" -and -not $v)
         if (-not $ok) { $bad += "Environment $n" } }; $k.Dispose() }
     foreach ($p in "Software\Microsoft\.NETFramework", "Software\Wow6432Node\Microsoft\.NETFramework", "Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", "Software\Classes") {
-        $k = $HKU.OpenSubKey("$user\$p"); if ($k) { if ($k.ValueCount -or $k.SubKeyCount) { $bad += $p; R "hive: $p has $($k.ValueCount) values, subkeys: $($k.GetSubKeyNames() -join ', ')" }; $k.Dispose() }
+        $k = $HKU.OpenSubKey("$user\$p"); if ($k) { if ($k.ValueCount -or $k.SubKeyCount) { $bad += $p; Report "hive: $p has $($k.ValueCount) values, subkeys: $($k.GetSubKeyNames() -join ', ')" }; $k.Dispose() }
     }
-    if ($classes) { $k = $HKU.OpenSubKey($classes); if ($k) { $names = $k.GetSubKeyNames(); R "hive: classes keys: $($names -join ', ')"; $bad += @($names | Where-Object { $_ -ne "Local Settings" } | ForEach-Object { "classes $_" }); $k.Dispose() } }
+    if ($classes) { $k = $HKU.OpenSubKey($classes); if ($k) { $names = $k.GetSubKeyNames(); Report "hive: classes keys: $($names -join ', ')"; $bad += @($names | Where-Object { $_ -ne "Local Settings" } | ForEach-Object { "classes $_" }); $k.Dispose() } }
     $k = $HKU.OpenSubKey("$user\Software\Microsoft\Windows\CurrentVersion\Lxss"); if ($k) { if ($k.SubKeyCount) { $bad += "Lxss distros" }; $k.Dispose() }
     $bad
 }
 
 $askOk = $false; $hiveOk = $false
 try {
-    R "Label Rescue PC runner probe, commit $Commit"
-    R "Windows: $((Get-CimInstance Win32_OperatingSystem).Caption) $((Get-CimInstance Win32_OperatingSystem).BuildNumber)"
+    Report "Label Rescue PC runner probe, commit $Commit"
+    Report "Windows: $((Get-CimInstance Win32_OperatingSystem).Caption) $((Get-CimInstance Win32_OperatingSystem).BuildNumber)"
     $cs = Get-CimInstance Win32_ComputerSystem
-    R "PC: $([Math]::Round($cs.TotalPhysicalMemory / 1GB)) GB memory, $($cs.NumberOfLogicalProcessors) logical processors"
-    if (-not (Test-Path $Wsl)) { R "RESULT: WSL is not installed. Run 'wsl --install --no-distribution', restart, then run this test again."; return }
-    R "WSL: $((& $Wsl --version | Select-String 'WSL' | Select-Object -First 1) -as [string])"
+    Report "PC: $([Math]::Round($cs.TotalPhysicalMemory / 1GB)) GB memory, $($cs.NumberOfLogicalProcessors) logical processors"
+    if (-not (Test-Path $Wsl)) { Report "RESULT: WSL is not installed. Run 'wsl --install --no-distribution', restart, then run this test again."; return }
+    Report "WSL: $((& $Wsl --version | Select-String 'WSL' | Select-Object -First 1) -as [string])"
     $GitExe = "C:\Program Files\Git\cmd\git.exe"
-    R "Git: $(if (Test-Path $GitExe) { 'installed' } else { 'NOT installed (the installer will need it)' })"
-    R "Hyper-V firewall for WSL: $(if (Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue) { 'available' } else { 'NOT available' })"
+    Report "Git: $(if (Test-Path $GitExe) { 'installed' } else { 'NOT installed (the installer will need it)' })"
+    Report "Hyper-V firewall for WSL: $(if (Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue) { 'available' } else { 'NOT available' })"
 
     # 5. Syntax of every runner script at the commit.
     $base = "https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/$Commit/tools/pc-runner/windows"
     foreach ($f in "Install-Runner.ps1", "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "get-installer.ps1", "Probe-Wsl.ps1") {
         $src = Invoke-RestMethod "$base/$f"; $tokens = $null; $errs = $null
         [void][Management.Automation.Language.Parser]::ParseInput($src, [ref]$tokens, [ref]$errs)
-        R ("syntax ${f}: " + $(if ($errs.Count) { ($errs | ForEach-Object { "line $($_.Extent.StartLineNumber): $($_.Message)" }) -join "; " } else { "ok" }))
+        Report ("syntax ${f}: " + $(if ($errs.Count) { ($errs | ForEach-Object { "line $($_.Extent.StartLineNumber): $($_.Message)" }) -join "; " } else { "ok" }))
     }
 
     Cleanup
     $left = @(Leftovers)
-    if ($left.Count) { R "RESULT: an earlier test left things that couldn't be removed yet: $($left -join '; '). Restart the PC and run the test again."; return }
+    if ($left.Count) { Report "RESULT: an earlier test left things that couldn't be removed yet: $($left -join '; '). Restart the PC and run the test again."; return }
     Locked-Dir $D
 
     $ProgressPreference = "SilentlyContinue"
     Invoke-WebRequest -UseBasicParsing $AlpineUrl -OutFile "$D\alpine.tar.gz"
-    if ((Get-FileHash "$D\alpine.tar.gz" -Algorithm SHA256).Hash -ne $AlpineSha) { R "RESULT: test image download didn't match its checksum."; return }
+    if ((Get-FileHash "$D\alpine.tar.gz" -Algorithm SHA256).Hash -ne $AlpineSha) { Report "RESULT: test image download didn't match its checksum."; return }
 
     # Temporary account (random password, never shown), allowed to run as a batch job.
     $b = New-Object byte[] 30; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
@@ -251,16 +252,16 @@ W "end"
 
     # 1. Phase 1: the background account runs at all, gets a normal profile; git as that account.
     Start-ScheduledTask -TaskName "LRProbe"
-    if (-not (Wait-Line '^phase1' 120)) { R "RESULT: the background account's task didn't run (S4U)."; return }
+    if (-not (Wait-Line '^phase1' 120)) { Report "RESULT: the background account's task didn't run (S4U)."; return }
     Wait-Idle 120
     $prof = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).LocalPath
-    R "profile: $prof"
-    if (-not $prof -or $prof -like "*TEMP*") { R "RESULT: the background account got no normal profile."; return }
+    Report "profile: $prof"
+    if (-not $prof -or $prof -like "*TEMP*") { Report "RESULT: the background account got no normal profile."; return }
     if (Test-Path $GitExe) {
         $ask = @(Get-Content "$D\askpass.txt" | Where-Object { $_ })
-        R "git prompt (as the account): $(if ($ask.Count) { "'" + $ask[0] + "'" } else { 'askpass.sh was NOT run' })"
+        Report "git prompt (as the account): $(if ($ask.Count) { "'" + $ask[0] + "'" } else { 'askpass.sh was NOT run' })"
         $askOk = $ask.Count -and $ask[0] -ceq "Username for 'https://github.com/ExTr3Me-Cobra/labelrescue-jobs.git': " -and ((Get-Content "$D\out.txt") -match '^git-sign ok')
-    } else { $askOk = $true; R "git: not tested (no Git yet)" }
+    } else { $askOk = $true; Report "git: not tested (no Git yet)" }
 
     # 2. Lock the profile like the installer does, with networking off.
     "[wsl2]`nnetworkingMode=none`nguiApplications=false`nswap=0`n" | Set-Content "$prof\.wslconfig" -Encoding ASCII
@@ -285,20 +286,20 @@ W "end"
     $sec.AddAccessRule((New-Object IO.Pipes.PipeAccessRule((New-Object Security.Principal.SecurityIdentifier $sid), "ReadWrite", "Allow")))
     $srv = New-Object IO.Pipes.NamedPipeServerStream("LRProbePipe", [IO.Pipes.PipeDirection]::InOut, 1, [IO.Pipes.PipeTransmissionMode]::Byte, [IO.Pipes.PipeOptions]::Asynchronous, 4096, 4096, $sec)
     $second = $true; try { (New-Object IO.Pipes.NamedPipeServerStream("LRProbePipe", [IO.Pipes.PipeDirection]::InOut, 1)).Dispose() } catch { $second = $false }
-    R "pipe single instance: $(if ($second) { 'NO (a second copy was allowed)' } else { 'ok' })"
+    Report "pipe single instance: $(if ($second) { 'NO (a second copy was allowed)' } else { 'ok' })"
     Start-ScheduledTask -TaskName "LRProbe"
     $wait = $srv.WaitForConnectionAsync()
     if ($wait.Wait(240000)) {
         $br = New-Object IO.BinaryReader($srv)
         $hello = $br.ReadInt32()
         $got = [ProbePeer]::ClientSid($srv.SafePipeHandle.DangerousGetHandle())
-        R "pipe client: $(if ($hello -eq 0x5842524C -and $got -eq $sid) { 'identified as the probe account (ok)' } else { "NOT identified ($got)" })"
-    } else { R "pipe client: never connected" }
+        Report "pipe client: $(if ($hello -eq 0x5842524C -and $got -eq $sid) { 'identified as the probe account (ok)' } else { "NOT identified ($got)" })"
+    } else { Report "pipe client: never connected" }
     $srv.Dispose()
     [void](Wait-Line '^end' 180)
     Wait-Idle 120
-    Get-Content "$D\out.txt" | Where-Object { $_ -match '\S' } | ForEach-Object { R "box: $_" }
-    R "child task ran: $(Test-Path "$D\child.txt")"
+    Get-Content "$D\out.txt" | Where-Object { $_ -match '\S' } | ForEach-Object { Report "box: $_" }
+    Report "child task ran: $(Test-Path "$D\child.txt")"
     $out = Get-Content "$D\out.txt" -Raw
     $prof2Ok = ($out -match ('phase2 profile=' + [regex]::Escape($prof) + '\r?\n'))
     # Only lo may be up (WSL's kernel always lists idle bond0/dummy0/sit0/tunl0), and lo must be up.
@@ -306,7 +307,7 @@ W "end"
     $ifs = @([regex]::Matches($out, 'NET-([A-Za-z0-9._-]+)=([a-z]*)') | ForEach-Object { "$($_.Groups[1].Value)=$($_.Groups[2].Value)" })
     $net = $ifs -join ' '
     $netOk = ($ifs -contains 'lo=unknown' -or $ifs -contains 'lo=up') -and -not @($ifs | Where-Object { $_ -notlike 'lo=*' -and $_ -notlike '*=down' }).Count
-    R "network inside: $(if ($netOk) { 'only loopback up (ok)' } else { "NOT as expected: $net" })"
+    Report "network inside: $(if ($netOk) { 'only loopback up (ok)' } else { "NOT as expected: $net" })"
 
     # 8. The account's registry, checked by the runner audit's rules: offline once Windows has
     #    unloaded it, else live (as the audit does for a loaded profile).
@@ -314,30 +315,30 @@ W "end"
     while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
     $bad = $null; $HKUn = [Microsoft.Win32.Registry]::Users.GetSubKeyNames()
     if ($HKUn -contains $sid) {
-        if ($HKUn -contains "${sid}_Classes") { $bad = @(Hive-Report $sid "${sid}_Classes") } else { R "registry audit: the account's classes hive isn't loaded" }
-        R "registry: read live (the profile was still loaded)"
+        if ($HKUn -contains "${sid}_Classes") { $bad = @(Hive-Report $sid "${sid}_Classes") } else { Report "registry audit: the account's classes hive isn't loaded" }
+        Report "registry: read live (the profile was still loaded)"
     } elseif ((Native "reg.exe" @("load", "HKU\LRProbeHive", "$prof\NTUSER.DAT")) -eq 0) {
         $uc = "$prof\AppData\Local\Microsoft\Windows\UsrClass.dat"
         $haveC = (Test-Path $uc) -and (Native "reg.exe" @("load", "HKU\LRProbeHiveC", $uc)) -eq 0
-        try { if ($haveC) { $bad = @(Hive-Report "LRProbeHive" "LRProbeHiveC") } else { R "registry audit: couldn't load UsrClass.dat (exists: $(Test-Path $uc))" } }
-        finally { if (-not (Unload-Hive "LRProbeHiveC") -or -not (Unload-Hive "LRProbeHive")) { R "registry: a probe mount couldn't be unloaded" } }
-    } else { R "registry audit: couldn't load the account's registry offline" }
+        try { if ($haveC) { $bad = @(Hive-Report "LRProbeHive" "LRProbeHiveC") } else { Report "registry audit: couldn't load UsrClass.dat (exists: $(Test-Path $uc))" } }
+        finally { if (-not (Unload-Hive "LRProbeHiveC") -or -not (Unload-Hive "LRProbeHive")) { Report "registry: a probe mount couldn't be unloaded" } }
+    } else { Report "registry audit: couldn't load the account's registry offline" }
     if ($null -ne $bad) {
         $hiveOk = $bad.Count -eq 0
-        R "registry audit on a fresh account: $(if ($hiveOk) { 'would pass (ok)' } else { 'would FAIL: ' + ($bad -join '; ') })"
+        Report "registry audit on a fresh account: $(if ($hiveOk) { 'would pass (ok)' } else { 'would FAIL: ' + ($bad -join '; ') })"
     }
 
     $ok = ($out -match 'import exit=0') -and ($out -match 'RUN-OK') -and $netOk -and $prof2Ok -and (-not $second) -and (($report -join "`n") -match 'identified as the probe account') -and
           ($out -match 'clean-env CLEAN-OK') -and ($out -match 'sign exit=0 sig=True') -and ($out -match 'task-start ok') -and (Test-Path "$D\child.txt") -and
           ($out -match 'firewall blocked') -and $askOk -and $hiveOk
-    R ("RESULT: " + $(if ($ok) { "PASS. The PC can host the runner." } else { "FAIL (see the lines above)." }))
+    Report ("RESULT: " + $(if ($ok) { "PASS. The PC can host the runner." } else { "FAIL (see the lines above)." }))
 } catch {
-    R "RESULT: the test stopped: $($_.Exception.Message)"
+    Report "RESULT: the test stopped: $($_.Exception.Message)"
 } finally {
-    try { Cleanup } catch { R "cleanup error: $($_.Exception.Message)" }
+    try { Cleanup } catch { Report "cleanup error: $($_.Exception.Message)" }
     $left = @(Leftovers)
-    if ($left.Count) { R "CLEANUP INCOMPLETE, still there: $($left -join '; '). Run the test line again later (it cleans up first), or tell Claude." }
-    else { R "Cleanup done (temporary account, profile, tasks, firewall rule and files removed)." }
+    if ($left.Count) { Report "CLEANUP INCOMPLETE, still there: $($left -join '; '). Run the test line again later (it cleans up first), or tell Claude." }
+    else { Report "Cleanup done (temporary account, profile, tasks, firewall rule and files removed)." }
     Write-Host ""
     Write-Host "Copy everything above (or take a screenshot) and send it to Claude." -ForegroundColor Cyan
 }
