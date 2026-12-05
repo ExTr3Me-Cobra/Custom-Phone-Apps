@@ -156,7 +156,7 @@ secedit /configure /db $sdb /cfg $inf /areas USER_RIGHTS | Out-Null
 
 # --- Folders and ACLs ---
 Say "Folders"
-New-Item -ItemType Directory -Force "$State\secrets", "$State\jobs" | Out-Null     # inside the locked folder
+New-Item -ItemType Directory -Force "$State\secrets", "$State\jobs", "$State\results" | Out-Null     # inside the locked folder
 foreach ($d in $Install, $State, $Flags) { icacls $d /setowner "*S-1-5-32-544" | Out-Null }
 icacls $Flags /setowner "*S-1-5-32-544" /T | Out-Null
 icacls "$State\secrets" /setowner "*S-1-5-32-544" /T | Out-Null
@@ -164,6 +164,11 @@ foreach ($f in "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-
 icacls $Install /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
 icacls $State /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)M" | Out-Null
 icacls $Flags /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
+# Every job's result (text + returned files) is also kept in $State\results for the owner: the
+# account running this install may read it there without elevating (read only, nothing else).
+$ownerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+icacls "$State\results" /grant "*${ownerSid}:(OI)(CI)RX" | Out-Null
+icacls $State /grant "*${ownerSid}:(RX)" | Out-Null      # this folder itself only (to open results)
 # LRBox writes its seal self-test result to this one file and nothing else in LRHelper's state.
 Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
 icacls "$State\jobs\selftest.txt" /grant "*${boxSid}:(M)" | Out-Null

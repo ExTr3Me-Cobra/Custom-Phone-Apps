@@ -282,6 +282,12 @@ function Publish([string]$id, [string]$head, $files, [string]$boxText = "") {
     $sha = [Security.Cryptography.SHA256]::Create()
     $manifest = @(); if ($files) { foreach ($nm in $files.Keys) { $manifest += "FILE $nm " + (-join ($sha.ComputeHash($files[$nm]) | ForEach-Object { $_.ToString("x2") })) } }
     $body = (@("JOB $id") + $lines + $manifest) -join "`n"
+    # The owner's own copy on this PC (C:\LabelRescueRunner\results\<id>), kept even if the push fails.
+    # Names were checked already ($id and each kind's file pattern: no folders, no device names).
+    $local = Join-Path "$State\results" $id
+    [void][IO.Directory]::CreateDirectory($local)
+    [IO.File]::WriteAllText((Join-Path $local "result.txt"), ($body -replace "`n", "`r`n") + "`r`n", [Text.Encoding]::ASCII)
+    if ($files) { foreach ($nm in $files.Keys) { [IO.File]::WriteAllBytes((Join-Path $local $nm), $files[$nm]) } }
     $sign = @("-c", "gpg.format=ssh", "-c", "gpg.ssh.program=C:/Windows/System32/OpenSSH/ssh-keygen.exe",
               "-c", "user.signingkey=$State\secrets\results_ed25519", "-c", "user.name=LabelRescue runner", "-c", "user.email=runner@localhost")
     $tmp = "$State\jobs\blob.tmp"; $idx = "$State\jobs\results.index"

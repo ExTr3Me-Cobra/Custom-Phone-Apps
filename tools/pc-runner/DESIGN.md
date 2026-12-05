@@ -147,3 +147,12 @@ patching, adds a host LPE driver). Constraints C1-C3 and the v4 clarifications s
 - **Owner to accept:** `real-regions` returns regions_real.lrd (downscaled whole-label images) to the
   private results repo, as this cloud session already keeps it in the private photos repo; a failed
   job's log tail (private results repo) may show label text.
+
+## Owner's install decisions (Dec 5)
+- Photos mirrored on the PC (inside the admin-only state folder): OK.
+- A copy of everything on the PC and in the private repo: each job's result text and returned files go
+  to labelrescue-results AND to `C:\LabelRescueRunner\results\<id>` (the installing account gets read
+  access there, and list-only on the state folder itself).
+- real-regions returns regions_real.lrd to the private results repo: OK.
+- Failed-job log tails (may hold label text): kept, since they're how failures get diagnosed; they only
+  go to the private results repo and the PC copy.

@@ -40,5 +40,9 @@ Paste them only into the installer (step 2); close Notepad without saving afterw
 
 ## 3. That's it
 - The runner starts with Windows. Leave the PC on; you never need to touch it.
+- Every job's results (the report and any returned files: models, test results) are kept on the PC in
+  `C:\LabelRescueRunner\results\<job>` (your account can open it) and in the private repo
+  labelrescue-results. Your photos stay in the private repo labelrescue-photos (the PC's copy is in
+  git's own packed form, not browsable).
 - To stop it: Task Scheduler → Task Scheduler Library → LabelRescue → right-click **Helper** → Disable.
 - If it ever shows "runner unsafe", it has stopped itself on purpose. Tell Claude; don't run anything it suggests.
