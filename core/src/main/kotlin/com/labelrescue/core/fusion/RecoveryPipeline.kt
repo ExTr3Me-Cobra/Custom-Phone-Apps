@@ -414,7 +414,7 @@ class RecoveryPipeline(
         } ?: results.firstOrNull()?.let { w -> mainBarcode(work[w.frame], w.zones)?.let { Location(w.frame, it, Source.BARCODE) } }
         out.framesStoppedEarly = stoppedEarly
         out.checkpoints = checkpoints
-        log?.line("time by stage (summed over ${'$'}{MAX_WORKERS} workers): ${'$'}{stageTimes()}")
+        log?.line("time by stage (summed over up to $MAX_WORKERS workers): ${stageTimes()}")
         log?.line("checkpoints: " + checkpoints.joinToString { "${it.frames}f=${it.top} ${(it.confidence * 100).toInt()}%" })
         return out
     }
