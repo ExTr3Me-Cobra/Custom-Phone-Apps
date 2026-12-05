@@ -180,7 +180,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - Region detector off (synthetic benchmark); re-decide on real photos. Restore frozen.
 - PC test runner (`tools/pc-runner/`): reviewed (Claude high-effort + two fresh-agent red-team reviews +
   a fresh check of the fixes, Dec 5), all findings fixed. Box image `pc-runner-rootfs-193` (OFFLINE OK,
-  SANDBOX UP in CI) pinned in Install-Runner.ps1; get-installer.ps1 pinned to runner files at a553e58
+  SANDBOX UP in CI) pinned in Install-Runner.ps1; get-installer.ps1 pinned to runner files at 2255d62
   (pin commit bbd1b09; get-installer.ps1 there has SHA-256 841b5db91225...). Probe on the owner's PC (Windows 11 Home 26300, Avast + Defender): WSL box, seal, pipe, firewall, git prompt OK; S4U tasks refused on Home -> tasks now use a stored random password; secedit silently failed -> LSA API; ssh-keygen refused the key (creator's ACL entry) -> exact ACLs; see DESIGN.md "Probe findings". Uninstall-Runner.ps1 exists (owner asked). Next: owner runs the probe line (Probe-Wsl.ps1 at the pin commit, hash-checked) and sends
   the output (install questions answered Dec 5: see DESIGN.md "Owner's install decisions"); then
   OWNER-STEPS with the get-installer line (hash of get-installer.ps1 at the pin commit); then add the installer's signing key line to
