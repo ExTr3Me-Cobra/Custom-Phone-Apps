@@ -8,9 +8,11 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- No network access: the app works entirely offline and cannot send anything. Libraries
-         (ML Kit's usage logging) request these; they are removed from the merged manifest. -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <!-- TEST BUILD (Dec 2026, owner's request): internet only so the developer-mode in-app browser
+         test (WebTestActivity) can open usps.com / ups.com. The scan itself never uses the network.
+         ML Kit's usage logging is cut off below (its transport services are removed). Revert to
+         tools:node="remove" if the in-app browser isn't adopted. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
     <application
@@ -31,6 +33,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".WebTestActivity" android:exported="false" android:screenOrientation="portrait"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi" />
+        <!-- ML Kit usage logging: no backend, no upload job, so nothing is sent. -->
+        <service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove" />
+        <service android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService" tools:node="remove" />
+        <receiver android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver" tools:node="remove" />
         <!-- Text recognition helpers, one process each (ML Kit crashed when sharing a process). -->
         <service android:name=".pipeline.OcrService1" android:process=":ocr1" android:exported="false" />
         <service android:name=".pipeline.OcrService2" android:process=":ocr2" android:exported="false" />

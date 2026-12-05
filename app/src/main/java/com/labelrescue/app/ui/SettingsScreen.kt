@@ -39,6 +39,7 @@ fun SettingsScreen(
     onLeaveDevMode: () -> Unit = {},
     onCopyBugReport: (Boolean) -> Unit = {},
     onClearCrashLogs: () -> Unit = {},
+    lastConfirmed: suspend () -> String? = { null },
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Developer mode", style = MaterialTheme.typography.titleLarge)
@@ -50,9 +51,23 @@ fun SettingsScreen(
         androidx.compose.material3.OutlinedButton(onClick = onLeaveDevMode, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text("Turn off developer mode")
         }
+        Text("In-app browser test", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Opens the tracking page inside the app to see whether the site loads normally or blocks it, and draws a test highlight " +
+                "around the number. The bar at the bottom says what happened (normal, BLOCK SIGNS, HTTP errors). Try a few times on mobile data and Wi-Fi.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        var webNum by remember { mutableStateOf("") }
+        LaunchedEffect(Unit) { if (webNum.isEmpty()) webNum = lastConfirmed().orEmpty() }
+        OutlinedTextField(webNum, { webNum = it.filter { c -> c.isLetterOrDigit() }.uppercase() }, Modifier.fillMaxWidth(), label = { Text("Tracking number (UPS needs its own 1Z or Ground Saver number)") })
+        val webCtx = androidx.compose.ui.platform.LocalContext.current
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { com.labelrescue.app.WebTestActivity.open(webCtx, uspsComUrl(listOf(webNum)), webNum) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("USPS in-app") }
+            Button(onClick = { com.labelrescue.app.WebTestActivity.open(webCtx, "https://www.ups.com/track?loc=en_US&tracknum=" + webNum, webNum) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("UPS in-app") }
+        }
         Text("Privacy", style = MaterialTheme.typography.titleLarge)
         Text(
-            "Everything runs on this phone with bundled models. The app has no network access, no accounts and no analytics: nothing you scan leaves the phone unless you share it.",
+            "Everything runs on this phone with bundled models. Scans never use the network; this test build may go online only for the in-app browser test above (usps.com / ups.com). No accounts, no analytics: nothing you scan leaves the phone unless you share it.",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text("Scanning", style = MaterialTheme.typography.titleLarge)

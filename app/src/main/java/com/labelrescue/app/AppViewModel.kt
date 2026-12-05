@@ -199,6 +199,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteConfirmed(id: Long) { viewModelScope.launch { db.confirmed().delete(id) } }
+    suspend fun lastConfirmed(): String? = db.confirmed().allOnce().firstOrNull()?.tracking
     fun clearHistory() { viewModelScope.launch { db.confirmed().clear() } }
 
     fun exportHistory(uri: Uri) {

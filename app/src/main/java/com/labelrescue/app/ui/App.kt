@@ -204,6 +204,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         onLeaveDevMode = { vm.setDevMode(false); screen = Screen.HOME },
                         onCopyBugReport = vm::copyBugReport,
                         onClearCrashLogs = vm::clearCrashLogs,
+                        lastConfirmed = vm::lastConfirmed,
                     )
                 }
                 Screen.BARCODE -> {
