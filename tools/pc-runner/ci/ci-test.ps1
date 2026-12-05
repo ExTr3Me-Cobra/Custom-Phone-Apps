@@ -25,6 +25,10 @@ function Gone {
     foreach ($p in "\LabelRescue\", "\LRProbe\") { if (Get-ScheduledTask -TaskPath $p -ErrorAction SilentlyContinue) { $left += "tasks $p" } }
     if (@(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "LabelRescue *" -or $_.DisplayName -like "LRProbe *" }).Count) { $left += "firewall rules" }
     foreach ($d in $Install, $State, $Flags, "C:\ProgramData\LRProbe") { if (Test-Path $d) { $left += $d } }
+    # A profile Windows keeps loaded goes at the next restart: it must have its one-time cleanup task.
+    foreach ($p in @(Get-CimInstance Win32_UserProfile | Where-Object { (Split-Path $_.LocalPath -Leaf) -match '^LR(Box|Helper|Probe)' })) {
+        if (-not (Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$($p.SID)" -ErrorAction SilentlyContinue)) { $left += "profile $($p.LocalPath) without restart cleanup" }
+    }
     foreach ($h in "LRBoxAudit", "LRBoxAuditC", "LRProbeHive", "LRProbeHiveC") { if ([Microsoft.Win32.Registry]::Users.GetSubKeyNames() -contains $h) { $left += "HKU\$h" } }
     $left
 }
@@ -138,6 +142,15 @@ Check "uninstall removed everything" (-not $left.Count) ($left -join '; ')
 foreach ($u in "LRHelper", "LRBox", "LRProbe") { Who-Holds $u }
 Check "results copied to Documents" (Test-Path (Join-Path ([Environment]::GetFolderPath("MyDocuments")) "LabelRescue runner results\ci-job\result.txt"))
 Write-Host "WebClient start type: during install $wcBefore, after uninstall $((Get-Service WebClient -ErrorAction SilentlyContinue).StartType)"
+# The restart cleanup's own script: run one now (the profile is still loaded, so it must leave it
+# and itself alone, without error).
+$ct = @(Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -ErrorAction SilentlyContinue)
+Check "restart cleanup tasks registered" ($ct.Count -ge 2) "$($ct.Count)"
+if ($ct.Count) {
+    Start-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName $ct[0].TaskName; Wait-Task "\LabelRescueCleanup\" $ct[0].TaskName 120
+    $res = (Get-ScheduledTaskInfo -TaskPath "\LabelRescueCleanup\" -TaskName $ct[0].TaskName).LastTaskResult
+    Check "restart cleanup runs cleanly and waits for the restart" ($res -eq 0 -and (Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName $ct[0].TaskName -ErrorAction SilentlyContinue)) "result $res"
+}
 Section "Uninstall again (nothing there)"
 $e = Invoke-PS @("-File", "$W\Uninstall-Runner.ps1", "-KeepPrograms")
 Check "second uninstall leaves nothing" (-not @(Gone).Count)

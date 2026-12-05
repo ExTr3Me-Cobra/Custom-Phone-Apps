@@ -98,26 +98,35 @@ function Remove-Folder($p) {
     if (Test-Path -LiteralPath $p) { throw "some files are still in use (restart the PC and run this again)" }
     "removed"
 }
-# Removes an account's profile. Windows can keep a profile loaded after a stored-password task ran
-# as the account, with no program using it (seen on Windows 11 Home and Server): then the account's
-# registry is unloaded (Windows refuses while anything still has it open) and the profile removed
-# again, else its folder and Windows' entry for it are removed by hand (only an LR* folder).
+# Removes an account's profile. Windows keeps a profile loaded after a stored-password task ran as
+# the account (its logon stays open in Windows' login service and the account's registry can't be
+# unloaded, even by an administrator: seen on Windows 11 Home and Server), so a profile still loaded
+# is removed at the next restart instead: a one-time SYSTEM task deletes it (by SID, and only an LR*
+# folder), then deletes itself. The account itself can go right away.
 function Remove-Profile($sid) {
     $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
-    if (-not $p) { return "not there" }
-    $path = $p.LocalPath
-    try { Remove-CimInstance $p; return "removed" } catch { $why = $_.Exception.Message }
-    $HKU = [Microsoft.Win32.Registry]::Users
-    foreach ($h in "${sid}_Classes", $sid) { if ($HKU.GetSubKeyNames() -contains $h) { [void](Native "reg.exe" @("unload", "HKU\$h")) } }
-    if ($HKU.GetSubKeyNames() -contains $sid) { throw "still in use ($why)" }
-    $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
     if (-not $p) { return "removed" }
-    try { Remove-CimInstance $p; return "removed (after unloading its registry)" } catch { }
-    $root = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList").ProfilesDirectory)
-    if ((Split-Path $path -Parent) -ne $root -or (Split-Path $path -Leaf) -notmatch '^LR(Box|Helper|Probe)(\..+)?$') { throw "unexpected profile folder $path, left alone ($why)" }
-    [void](Remove-Folder $path)
-    Remove-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -Recurse -Force
-    "removed (by hand, after unloading its registry)"
+    if (-not $p.Loaded) { try { Remove-CimInstance $p; return "removed" } catch { } }
+    if ((Split-Path $p.LocalPath -Leaf) -notmatch '^LR(Box|Helper|Probe)(\..+)?$') { throw "unexpected profile folder $($p.LocalPath), left alone" }
+    Register-ProfileCleanup $sid
+    "removed at the next restart"
+}
+function Register-ProfileCleanup($sid) {
+    if ($sid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw "unexpected SID $sid" }
+    $name = "Profile-$sid"
+    $cmd = @"
+`$p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq '$sid'
+if (`$p -and -not `$p.Loaded -and (Split-Path `$p.LocalPath -Leaf) -match '^LR(Box|Helper|Probe)(\..+)?$') { Remove-CimInstance `$p }
+if (-not (Get-CimInstance Win32_UserProfile | Where-Object SID -eq '$sid')) {
+    Unregister-ScheduledTask -TaskPath '\LabelRescueCleanup\' -TaskName '$name' -Confirm:`$false
+    `$ts = New-Object -ComObject Schedule.Service; `$ts.Connect()
+    if (-not @(`$ts.GetFolder('\LabelRescueCleanup').GetTasks(1)).Count) { `$ts.GetFolder('\').DeleteFolder('LabelRescueCleanup', 0) }
+}
+"@
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+    $act = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $enc"
+    $pr = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+    Register-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName $name -Action $act -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $pr -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10)) -Force | Out-Null
 }
 function Sid-Of($name) { $u = Get-LocalUser $name -ErrorAction SilentlyContinue; if ($u) { $u.SID.Value } }
 
@@ -206,7 +215,7 @@ foreach ($name in $Users) {
         }
     }
     Step "$name account" {
-        if (@(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).Count) { throw "kept, because its profile is still there" }
+        if (@(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).Count -and -not (Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$sid" -ErrorAction SilentlyContinue)) { throw "kept, because its profile is still there" }
         Remove-LocalUser -SID $sid; "removed"
     }
 }
@@ -268,6 +277,7 @@ Write-Host ""
 if ($left.Count -or $script:problems) {
     Write-Host "NOT FINISHED. Still there: $(if ($left.Count) { $left -join '; ' } else { 'nothing, but see PROBLEM lines' }). Restart the PC and run the same line again." -ForegroundColor Yellow
 } else {
-    Write-Host "DONE: everything the runner and its test added is gone." -ForegroundColor Green
+    $later = @(Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -ErrorAction SilentlyContinue).Count
+    Write-Host "DONE: everything the runner and its test added is gone$(if ($later) { " (the runner accounts' folders are deleted by themselves at the next restart)" })." -ForegroundColor Green
 }
 Write-Host "Also: delete the two GitHub keys you made for the runner (GitHub > Settings > Developer settings > Personal access tokens), and tell Claude, who removes the runner's signing key from the repo." -ForegroundColor Cyan

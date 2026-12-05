@@ -148,26 +148,35 @@ function Remove-Tree($p) {
     }
     if (Test-Path -LiteralPath $p) { throw "files in $p are still in use" }
 }
-# Removes an account's profile. Windows can keep a profile loaded after a stored-password task ran
-# as the account, with no program using it (seen on Windows 11 Home and Server): then the account's
-# registry is unloaded (Windows refuses while anything still has it open) and the profile removed
-# again, else its folder and Windows' entry for it are removed by hand (only an LR* folder).
+# Removes an account's profile. Windows keeps a profile loaded after a stored-password task ran as
+# the account (its logon stays open in Windows' login service and the account's registry can't be
+# unloaded, even by an administrator: seen on Windows 11 Home and Server), so a profile still loaded
+# is removed at the next restart instead: a one-time SYSTEM task deletes it (by SID, and only an LR*
+# folder), then deletes itself. The account itself can go right away.
 function Remove-Profile($sid) {
     $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
-    if (-not $p) { return "not there" }
-    $path = $p.LocalPath
-    try { Remove-CimInstance $p; return "removed" } catch { $why = $_.Exception.Message }
-    $HKU = [Microsoft.Win32.Registry]::Users
-    foreach ($h in "${sid}_Classes", $sid) { if ($HKU.GetSubKeyNames() -contains $h) { [void](Native "reg.exe" @("unload", "HKU\$h")) } }
-    if ($HKU.GetSubKeyNames() -contains $sid) { throw "still in use ($why)" }
-    $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid
     if (-not $p) { return "removed" }
-    try { Remove-CimInstance $p; return "removed (after unloading its registry)" } catch { }
-    $root = [Environment]::ExpandEnvironmentVariables((Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList").ProfilesDirectory)
-    if ((Split-Path $path -Parent) -ne $root -or (Split-Path $path -Leaf) -notmatch '^LR(Box|Helper|Probe)(\..+)?$') { throw "unexpected profile folder $path, left alone ($why)" }
-    [void](Remove-Tree $path)
-    Remove-Item "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -Recurse -Force
-    "removed (by hand, after unloading its registry)"
+    if (-not $p.Loaded) { try { Remove-CimInstance $p; return "removed" } catch { } }
+    if ((Split-Path $p.LocalPath -Leaf) -notmatch '^LR(Box|Helper|Probe)(\..+)?$') { throw "unexpected profile folder $($p.LocalPath), left alone" }
+    Register-ProfileCleanup $sid
+    "removed at the next restart"
+}
+function Register-ProfileCleanup($sid) {
+    if ($sid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw "unexpected SID $sid" }
+    $name = "Profile-$sid"
+    $cmd = @"
+`$p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq '$sid'
+if (`$p -and -not `$p.Loaded -and (Split-Path `$p.LocalPath -Leaf) -match '^LR(Box|Helper|Probe)(\..+)?$') { Remove-CimInstance `$p }
+if (-not (Get-CimInstance Win32_UserProfile | Where-Object SID -eq '$sid')) {
+    Unregister-ScheduledTask -TaskPath '\LabelRescueCleanup\' -TaskName '$name' -Confirm:`$false
+    `$ts = New-Object -ComObject Schedule.Service; `$ts.Connect()
+    if (-not @(`$ts.GetFolder('\LabelRescueCleanup').GetTasks(1)).Count) { `$ts.GetFolder('\').DeleteFolder('LabelRescueCleanup', 0) }
+}
+"@
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+    $act = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $enc"
+    $pr = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+    Register-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName $name -Action $act -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $pr -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10)) -Force | Out-Null
 }
 function Cleanup {
     Try-Step { Stop-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Main" -ErrorAction SilentlyContinue }
@@ -195,8 +204,9 @@ function Cleanup {
         }
         $end = (Get-Date).AddSeconds(30)
         while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
-        Try-Step { $r = Remove-Profile $sid; if ($r -ne "removed") { Write-Host "cleanup: profile $r" } }
-        if (-not @(Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).Count) { Try-Step { Remove-LocalUser LRProbe } }
+        $script:profileGone = $null
+        Try-Step { $script:profileGone = Remove-Profile $sid }
+        if ($script:profileGone) { Try-Step { Remove-LocalUser LRProbe } }
     }
     # rmdir /s removes links without following them (Remove-Item in Windows PowerShell may not).
     if (Test-Path $D) { [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $D)) }
@@ -515,7 +525,7 @@ W "end"
     try { Cleanup } catch { Report "cleanup error: $($_.Exception.Message)" }
     $left = @(Leftovers)
     if ($left.Count) { Report "CLEANUP INCOMPLETE, still there: $($left -join '; '). Run the test line again later (it cleans up first), or tell Claude." }
-    else { Report "Cleanup done (temporary account, profile, tasks, firewall rule and files removed)." }
+    else { Report "Cleanup done (temporary account, tasks, firewall rule and files removed; its profile folder $(if ($script:profileGone -eq 'removed') { 'too' } else { 'at the next restart, by itself' }))." }
     if ($ReportFile) { $report | Set-Content $ReportFile -Encoding UTF8 }
     Write-Host ""
     Write-Host "Copy everything above (or take a screenshot) and send it to Claude." -ForegroundColor Cyan
