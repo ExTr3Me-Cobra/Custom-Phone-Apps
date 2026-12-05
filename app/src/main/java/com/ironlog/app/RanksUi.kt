@@ -745,10 +745,11 @@ object Haptics {
         // Steps: as many as the Fade step setting allows, but never more than there are strength levels to pass through
         // (1–255): extra steps would only repeat the same strength, and each one makes the phone run on a little longer.
         val a0 = (from * 255).toInt().coerceIn(1, 255); val a1 = (to * 255).toInt().coerceIn(1, 255)
-        val levels = kotlin.math.abs(a1 - a0) + 1
         // The phone adds about 30 ms of its own to every step (measured on an S26 Ultra), so only as many steps as fit with
         // that extra time are used, and each asks for that much less: the whole fade then lasts as long as the animation.
-        val n = minOf((ms / (stepMs.coerceAtLeast(1) + STEP_EXTRA)).toInt(), levels).coerceAtLeast(2)
+        // As many steps as fit the animation at the Fade step length (plus the phone's extra time). Steps may repeat a
+        // strength level: on the S26 Ultra steps under ~15 ms play exactly as asked, longer ones get padded.
+        val n = (ms / (stepMs.coerceAtLeast(1) + STEP_EXTRA)).toInt().coerceAtLeast(2)
         val each = (ms / n - STEP_EXTRA).coerceAtLeast(1)
         return android.os.VibrationEffect.createWaveform(LongArray(n) { each },
             IntArray(n) { i -> (a0 + (a1 - a0) * i / (n - 1)).coerceIn(1, 255) }, -1)
