@@ -47,10 +47,20 @@ object VibLab {
     }
 
     fun stop() { cancel = true }
+    @Volatile private var wipe = false
+
+    /** Emergency stop: ends the test now (vibration off) and deletes the log, including what this run had saved. */
+    fun emergency(c: Context) {
+        cancel = true; wipe = true
+        runCatching { c.getSystemService(android.os.VibratorManager::class.java).cancel() }
+        file(c).delete()
+        status = "Emergency stop: tests cancelled and the log deleted."
+        if (!running) wipe = false
+    }
 
     fun run(c: Context) {
         if (running) return
-        running = true; cancel = false
+        running = true; cancel = false; wipe = false
         Thread({
             val app = c.applicationContext
             val sm = app.getSystemService(SensorManager::class.java)
@@ -116,7 +126,7 @@ object VibLab {
                     val env = w.chunked(5).joinToString(" ") { ch -> "%.3f".format(ch.map { it.second }.average()) }
                     log.append("${t.name},${t.stepMs},${t.requestedMs},${first?.let { it - start } ?: -1},$len,${len - t.requestedMs}," +
                         "${"%.2f".format((len - t.requestedMs).toDouble() / steps)},${"%.3f".format(w.maxOfOrNull { it.second } ?: 0f)},$env\n")
-                    file(app).writeText(log.toString())
+                    if (!wipe) file(app).writeText(log.toString())
                     Thread.sleep(800)
                 }
                 status = if (cancel) "Stopped. Partial results saved." else "Done: ${all.size} tests. Export the log and send it to Claude."
@@ -125,7 +135,8 @@ object VibLab {
             } finally {
                 runCatching { vib.cancel() }
                 sm.unregisterListener(listener); ht.quitSafely()
-                file(app).writeText(log.toString())
+                if (wipe) { file(app).delete(); status = "Emergency stop: tests cancelled and the log deleted."; wipe = false }
+                else file(app).writeText(log.toString())
                 running = false
             }
         }, "viblab").start()

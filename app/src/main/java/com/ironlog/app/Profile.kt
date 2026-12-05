@@ -364,6 +364,7 @@ fun SettingsScreen() {
                     GreyButton(if (VibLab.running) "Stop" else "Run lab", Modifier.weight(1f)) { if (VibLab.running) VibLab.stop() else VibLab.run(context) }
                     GreyButton("Export log", Modifier.weight(1f)) { exportLab.launch("vibration-lab.csv") }
                 }
+                GreyButton("⛔ Emergency stop (cancels tests, deletes log)", textColor = Red) { VibLab.emergency(context) }
                 VibLab.status?.let { Text(it, color = Blue, fontSize = 13.sp) }
                 Text("Test pop-ups", fontWeight = FontWeight.Medium)
                 // Fade step: each of the 255 strength levels lasts this long, so the fade takes 255 x this. Find the fastest
