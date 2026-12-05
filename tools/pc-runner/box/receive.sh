@@ -5,10 +5,10 @@
 # never reach the box's disk. Run as builder. Caps: 3 GB total.
 set -eu
 J=/home/builder/job; S=/dev/shm/lr
-rm -rf "$J" "$S"; mkdir -p "$J" "$S/in" "$S/private" "$S/out"
+rm -rf "$J" "$S"; mkdir -p "$J" "$S/in" "$S/out"
 chmod 700 "$S"
 head -c 3221225472 | tar -x -C "$S/in" --no-same-owner --no-same-permissions --no-overwrite-dir
 mv "$S/in/job.env" "$S/in/src.tar" "$J/"
-[ -d "$S/in/private" ] && cp -a "$S/in/private/." "$S/private/"
+if [ -d "$S/in/private" ] && [ ! -L "$S/in/private" ]; then mv "$S/in/private" "$S/private"; else mkdir -p "$S/private"; fi
 rm -rf "$S/in"
 echo "RECEIVED $(du -sk "$J" | cut -f1) KB code, $(du -sk "$S/private" | cut -f1) KB private"

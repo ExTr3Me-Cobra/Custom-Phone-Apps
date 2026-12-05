@@ -195,7 +195,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The build script runs as root, so the text-reader conversion tools go into root's Python.
-      - run: sudo apt-get update -q && sudo apt-get install -y -q libseccomp-dev gnupg unzip python3-pip && sudo pip3 install -q --break-system-packages onnxruntime onnx
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libseccomp-dev gnupg unzip python3-pip bubblewrap && sudo pip3 install -q --break-system-packages onnxruntime onnx
       - run: df -h / && sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
       - run: sudo -E GRADLE_SHA=$GRADLE_SHA tools/pc-runner/rootfs/build-rootfs.sh "$PWD/out"
       - env:

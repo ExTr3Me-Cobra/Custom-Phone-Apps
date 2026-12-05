@@ -1,10 +1,12 @@
 # Label Rescue PC test runner installer.
-# Run once, as administrator (get-installer.ps1 starts it after checking every file's hash).
+# Run once, as administrator: get-installer.ps1 writes the hash-checked files straight into the
+# admin-only install folder and starts this copy there, with the reviewed commit as -Commit.
 # Design: tools/pc-runner/DESIGN.md. Creates LRHelper and LRBox, installs the scripts read-only in
 # C:\Program Files\LabelRescueRunner, sets the WSL seal (admin-owned .wslconfig, Hyper-V firewall,
 # per-account firewall, 445 block, WebClient off), registers the tasks, runs the verification list,
 # and enables the runner only if every required check passes. Safe to run again (repairs/updates).
 #Requires -RunAsAdministrator
+param([Parameter(Mandatory = $true)][string]$Commit)
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version 3
 $env:WSL_UTF8 = "1"
@@ -19,32 +21,41 @@ $RootfsSha = "716052db741b6ea1579c8366536fe831139e04cd74dde887ed6c64a32b554c6b" 
 $WslHyperVId = "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}"
 
 function Say($m) { Write-Host "== $m" }
+# Native commands: stderr dropped, exit code returned (Windows PowerShell 5.1 + "Stop" would throw
+# on any stderr line once it is redirected).
+function Native($exe, [string[]]$a) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    try { & $exe @a 2>&1 | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | Out-Null } finally { $ErrorActionPreference = $old }
+    $LASTEXITCODE
+}
+function Task-Start($n) { Start-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $n }
 function Fail($m) { Write-Host "INSTALL STOPPED: $m" -ForegroundColor Red; exit 1 }
 function Wait-Until([scriptblock]$ok, [int]$seconds) {
     $end = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $end) { if (& $ok) { return $true }; Start-Sleep 5 }
     $false
 }
+if ($Commit -notmatch '^[0-9a-f]{40}$') { Fail "no reviewed commit given (start the install with Claude's line)." }
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+if ($here -ne $Install) { Fail "run the installer through get-installer.ps1 (Claude's line), not directly." }
 if ((Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled") {
     Say "Runner found: it stays off until this install finishes"
     Remove-Item "$Flags\enabled.txt" -Force
-    Disable-ScheduledTask -TaskName "LabelRescue\Helper" -ErrorAction SilentlyContinue | Out-Null
+    Disable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Helper" -ErrorAction SilentlyContinue | Out-Null
 }
 
 # --- Prerequisites: WSL (reboot if its Windows features were just turned on), Git ---
 Say "WSL"
-& wsl.exe --install --no-distribution | Out-Null
-& wsl.exe --update | Out-Null
+[void](Native "wsl.exe" @("--install", "--no-distribution"))
+[void](Native "wsl.exe" @("--update"))
 if (-not (Test-Path $Wsl)) { Fail "WSL isn't installed at $Wsl (restart the PC and run the installer again)." }
-& $Wsl --status *> $null
-if ($LASTEXITCODE) { Fail "WSL needs a restart to finish installing. Restart the PC, then run the same install line again." }
+if ((Native $Wsl @("--status"))) { Fail "WSL needs a restart to finish installing. Restart the PC, then run the same install line again." }
 $wslVer = (& $Wsl --version | Select-String "WSL" | Select-Object -First 1) -as [string]
 if (-not $wslVer) { Fail "WSL didn't report its version." }
 Say "Git"
 if (-not (Test-Path $Git)) {
     if (Get-Command winget -ErrorAction SilentlyContinue) {
-        winget install --id Git.Git -e --silent --scope machine --accept-source-agreements --accept-package-agreements | Out-Null
+        [void](Native "winget" @("install", "--id", "Git.Git", "-e", "--silent", "--scope", "machine", "--accept-source-agreements", "--accept-package-agreements"))
     }
     if (-not (Test-Path $Git)) { Fail "Git for Windows isn't installed. Install it from https://git-scm.com/download/win (defaults are fine), then run the installer again." }
 }
@@ -80,8 +91,19 @@ Remove-Item $inf, $sdb -Force -ErrorAction SilentlyContinue
 
 # --- Folders and ACLs ---
 Say "Folders"
-New-Item -ItemType Directory -Force $Install, $State, $Flags, "$State\secrets", "$State\jobs" | Out-Null
-foreach ($f in "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "askpass.cmd") { Copy-Item "$here\$f" $Install -Force }
+# A folder someone else made first (any user can create folders in C:\ and ProgramData) would let
+# its owner change the ACLs later: only Administrators- or SYSTEM-owned ones are reused.
+foreach ($d in $State, $Flags) {
+    if (Test-Path $d) {
+        $o = (Get-Acl $d).GetOwner([Security.Principal.SecurityIdentifier]).Value
+        if ($o -notin "S-1-5-32-544", "S-1-5-18") { Fail "$d exists and isn't owned by Administrators. Delete it (as administrator) and run the install line again." }
+    }
+}
+New-Item -ItemType Directory -Force $State, $Flags, "$State\secrets", "$State\jobs" | Out-Null
+foreach ($d in $Install, $State, $Flags) { icacls $d /setowner "*S-1-5-32-544" | Out-Null }
+icacls $Flags /setowner "*S-1-5-32-544" /T | Out-Null
+icacls "$State\secrets" /setowner "*S-1-5-32-544" /T | Out-Null
+foreach ($f in "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "askpass.sh") { if (-not (Test-Path "$Install\$f")) { Fail "$f missing from $Install" } }
 icacls $Install /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
 icacls $State /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)M" | Out-Null
 icacls $Flags /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
@@ -109,16 +131,16 @@ function Register-RunnerTask($name, $user, $script, [TimeSpan]$limit, [switch]$S
     $s = @{ MultipleInstances = "IgnoreNew"; ExecutionTimeLimit = $limit; StartWhenAvailable = $true; AllowStartIfOnBatteries = $true; DontStopIfGoingOnBatteries = $true }
     if ($Restart) { $s.RestartCount = 999; $s.RestartInterval = (New-TimeSpan -Minutes 1) }
     $settings = New-ScheduledTaskSettingsSet @s
-    $p = @{ TaskName = "LabelRescue\$name"; Action = $action; Principal = $principal; Settings = $settings; Force = $true }
+    $p = @{ TaskPath = "\LabelRescue\"; TaskName = $name; Action = $action; Principal = $principal; Settings = $settings; Force = $true }
     if ($trigger) { $p.Trigger = $trigger }
     Register-ScheduledTask @p | Out-Null
 }
 Register-RunnerTask "Helper"    "LRHelper" "Helper.ps1"     ([TimeSpan]::Zero) -trigger (New-ScheduledTaskTrigger -AtStartup) -Restart
-Register-RunnerTask "BoxRun"    "LRBox"    "BoxRun.ps1"     (New-TimeSpan -Hours 13)
+Register-RunnerTask "BoxRun"    "LRBox"    "BoxRun.ps1"     (New-TimeSpan -Hours 14)
 Register-RunnerTask "BoxReset"  "LRBox"    "BoxReset.ps1"   (New-TimeSpan -Minutes 30)
 Register-RunnerTask "Audit"     $null      "Audit.ps1"      (New-TimeSpan -Minutes 10) -System
 Register-RunnerTask "WslUpdate" $null      "Update-Wsl.ps1" (New-TimeSpan -Hours 1) -System -trigger (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 3am)
-Disable-ScheduledTask -TaskName "LabelRescue\Helper" | Out-Null      # enabled at the end, only if everything passes
+Disable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Helper" | Out-Null      # enabled at the end, only if everything passes
 # LRHelper may only start BoxRun, BoxReset and Audit (read + execute on those tasks); LRBox has no rights on any.
 $svc = New-Object -ComObject Schedule.Service; $svc.Connect()
 foreach ($t in "BoxRun", "BoxReset", "Audit") {
@@ -129,7 +151,7 @@ foreach ($t in "BoxRun", "BoxReset", "Audit") {
 Say "Box account profile"
 $boxProfile = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid | Select-Object -First 1) | ForEach-Object { $_.LocalPath }
 if (-not $boxProfile) {
-    Start-ScheduledTask -TaskName "LabelRescue\BoxReset"          # the first S4U run creates the profile
+    Task-Start "BoxReset"          # the first S4U run creates the profile
     [void](Wait-Until { Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid } 120)
     $boxProfile = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid | Select-Object -First 1) | ForEach-Object { $_.LocalPath }
 }
@@ -179,24 +201,32 @@ if (-not (Get-NetFirewallRule -DisplayName "LabelRescue block SMB out" -ErrorAct
 if (Get-Service WebClient -ErrorAction SilentlyContinue) { Stop-Service WebClient -Force; Set-Service WebClient -StartupType Disabled }
 $wslVer | Set-Content "$Flags\wsl-version.txt"
 
-# --- Secrets: GitHub token (owner pastes once), results signing key ---
-Say "GitHub access key"
-if (-not (Test-Path "$State\secrets\token")) {
-    Write-Host "Paste the fine-grained GitHub token for labelrescue-jobs, labelrescue-results and labelrescue-photos, then press Enter:"
-    $tok = Read-Host -AsSecureString
-    $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($tok))
-    if ($plain -notmatch '^github_pat_[A-Za-z0-9_]{20,}$') { Fail "that doesn't look like a fine-grained token (it starts with github_pat_)." }
-    $plain | Set-Content "$State\secrets\token" -NoNewline -Encoding ASCII
+# --- Secrets: two GitHub tokens (owner pastes once each), results signing key ---
+# token_read: read-only, labelrescue-jobs + labelrescue-photos. token_results: read/write,
+# labelrescue-results only. askpass.sh hands each only to its own repos' exact URLs.
+Say "GitHub access keys"
+icacls "$State\secrets" /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" | Out-Null
+foreach ($k in @(@("token_read", "READ-ONLY key (labelrescue-jobs and labelrescue-photos)"), @("token_results", "RESULTS key (labelrescue-results, read and write)"))) {
+    if (-not (Test-Path "$State\secrets\$($k[0])")) {
+        Write-Host "Paste the $($k[1]), then press Enter:"
+        $tok = Read-Host -AsSecureString
+        $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($tok))
+        if ($plain -notmatch '^github_pat_[A-Za-z0-9_]{20,}$') { Fail "that doesn't look like a fine-grained token (it starts with github_pat_)." }
+        $plain | Set-Content "$State\secrets\$($k[0])" -NoNewline -Encoding ASCII
+    }
 }
 if (-not (Test-Path "$State\secrets\results_ed25519")) {
-    & "C:\Windows\System32\OpenSSH\ssh-keygen.exe" -q -t ed25519 -N '""' -C "labelrescue-runner" -f "$State\secrets\results_ed25519"
+    [void](Native "C:\Windows\System32\OpenSSH\ssh-keygen.exe" @("-q", "-t", "ed25519", "-N", '""', "-C", "labelrescue-runner", "-f", "$State\secrets\results_ed25519"))
+    if (-not (Test-Path "$State\secrets\results_ed25519")) { Fail "couldn't make the results signing key." }
 }
-icacls "$State\secrets" /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)R" | Out-Null
-$env:GIT_ASKPASS = "$Install\askpass.cmd"; $env:GIT_TERMINAL_PROMPT = "0"
+icacls "$State\secrets" /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)R" /T | Out-Null
+$env:GIT_ASKPASS = "C:/Program Files/LabelRescueRunner/askpass.sh"; $env:GIT_TERMINAL_PROMPT = "0"
 foreach ($r in "labelrescue-jobs", "labelrescue-results", "labelrescue-photos") {
-    & $Git -c credential.helper= ls-remote "https://github.com/ExTr3Me-Cobra/$r.git" HEAD *> $null
-    if ($LASTEXITCODE) { Fail "the GitHub key can't open $r (check the token's repositories and 'Contents: Read and write')." }
+    if (Native $Git @("-c", "credential.helper=", "-c", "credential.useHttpPath=true", "ls-remote", "https://github.com/ExTr3Me-Cobra/$r.git", "HEAD")) {
+        Fail "the GitHub keys can't open $r (check each token's repositories and 'Contents' permission)."
+    }
 }
+$Commit | Set-Content "$Flags\floor.txt" -Encoding ASCII      # jobs may only use this commit or later ones
 
 # --- Verification list (required checks; the runner stays off if any fails) ---
 Say "Verification: pipe"
@@ -207,7 +237,7 @@ if ($second) { Fail "a second copy of a single-instance pipe could be created." 
 
 Say "Verification: the sealed box (a few minutes: import + seal self-test)"
 Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
-Start-ScheduledTask -TaskName "LabelRescue\BoxRun"     # with no job waiting, BoxRun only runs its self-test
+Task-Start "BoxRun"     # with no job waiting, BoxRun only runs its self-test
 [void](Wait-Until { (Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue) -match '\S' } 1200)
 $v = @(Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue)
 Write-Host ($v -join "`n")
@@ -216,8 +246,8 @@ if (-not ($v -contains "SEAL OK")) { Fail "the box failed its seal self-test (se
 
 Say "Verification: audit"
 $nonce = -join ((1..16) | ForEach-Object { "{0:x2}" -f (Get-Random -Maximum 256) })
-$nonce | Set-Content "$State\jobs\nonce.txt"; "between" | Set-Content "$State\jobs\audit_mode.txt"
-Start-ScheduledTask -TaskName "LabelRescue\Audit"
+"between" | Set-Content "$State\jobs\audit_mode.txt"; $nonce | Set-Content "$State\jobs\nonce.txt"
+Task-Start "Audit"
 [void](Wait-Until { (Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue) -contains "NONCE $nonce" } 300)
 $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
 if (-not ($a -contains "NONCE $nonce") -or $a[0] -ne "PASS") { Fail "the audit failed: $($a -join ' | '). The runner is off." }
@@ -227,8 +257,8 @@ $bl = Get-BitLockerVolume -MountPoint C: -ErrorAction SilentlyContinue
 Write-Host "Drive encryption on C: $(if ($bl) { $bl.ProtectionStatus } else { 'unknown' })"
 
 "enabled" | Set-Content "$Flags\enabled.txt"
-Enable-ScheduledTask -TaskName "LabelRescue\Helper" | Out-Null
-Start-ScheduledTask -TaskName "LabelRescue\Helper"
+Enable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Helper" | Out-Null
+Task-Start "Helper"
 Write-Host ""
 Write-Host "Results signing key (send this line to Claude):"
 Write-Host "runner@localhost $((Get-Content "$State\secrets\results_ed25519.pub") -replace ' labelrescue-runner$', '')"

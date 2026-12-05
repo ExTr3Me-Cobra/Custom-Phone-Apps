@@ -51,7 +51,7 @@ unzip -q "$W/gradle.zip" -d "$W" && mv "$W/gradle-$GRADLE_VER" "$R/opt/lr/gradle
 
 # Dependency cache: resolve everything the job kinds use (compile + runtime, main + test), here
 # with network, then copy modules-2 into the image as Gradle's read-only cache.
-export GRADLE_USER_HOME=$W/gh
+export GRADLE_USER_HOME=$W/gh LR_NO_APP=1      # as in the box: no app module (no Android SDK there)
 resolve() {
   (cd "$REPO" && "$R/opt/lr/gradle/bin/gradle" --no-daemon "$@" :core:test :mltools:testClasses \
      :mltools:datasets -Pout="$W/ds" -Pscale=0.002 -Pwhich=digits && \
@@ -79,16 +79,17 @@ chown -R 0:0 "$R/opt/lr" && chmod -R a-w "$R/opt/lr"
 # --- Offline proof: no network, as builder, through sandbox.sh (bubblewrap + seccomp) ---
 # GitHub's Ubuntu runners restrict unprivileged user namespaces with AppArmor; WSL's kernel doesn't.
 sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null 2>&1 || true
-mount -t tmpfs tmpfs "$R/dev/shm"
+for d in proc sys dev; do umount "$R/$d"; done
 H=$R/home/builder
-mkdir -p "$H/job/src" "$R/dev/shm/lr/private" "$R/dev/shm/lr/out"
+mkdir -p "$H/job/src"
 (cd "$REPO" && git archive --format=tar HEAD) | tar -x -C "$H/job/src"
-chown -R 1000:1000 "$H/job" "$R/dev/shm/lr"
+chown -R 1000:1000 "$H/job"
+chmod 755 "$W"
 cat > "$H/job/verify.sh" <<'EOF'
 #!/bin/sh
 set -eu
 cd /home/builder/job/src
-export GRADLE_USER_HOME=/home/builder/job/gh GRADLE_RO_DEP_CACHE=/opt/lr/gradle-ro-cache JAVA_HOME=/opt/lr/jdk
+export GRADLE_USER_HOME=/home/builder/job/gh GRADLE_RO_DEP_CACHE=/opt/lr/gradle-ro-cache JAVA_HOME=/opt/lr/jdk LR_NO_APP=1
 export PATH=/opt/lr/py/bin:/opt/lr/gradle/bin:/usr/bin:/bin KERAS_DIR=/home/builder/job/keras
 mkdir -p build && ln -sfn /opt/lr/ppocr build/ppocr
 G="gradle --offline --no-daemon -q -Dkotlin.compiler.execution.strategy=in-process"
@@ -100,12 +101,20 @@ python training/cv_digits.py --data /home/builder/job/ds --fold 0 --out /home/bu
 echo OFFLINE OK
 EOF
 chmod 755 "$H/job/verify.sh"; chown 1000:1000 "$H/job/verify.sh"
-unshare -n chroot --userspec=1000:1000 "$R" /usr/bin/env -i HOME=/home/builder PATH=/usr/bin:/bin \
-  /opt/lr/sandbox.sh /home/builder/job/verify.sh | tail -5 | tee "$W/verify.txt"
+# The kernel refuses new user namespaces to a chroot()ed process, so the image becomes the root of
+# an outer bubblewrap (pivot_root, not chroot) run as uid 1000 with no network; the job sandbox
+# (sandbox.sh, nested bubblewrap + seccomp) then runs inside it exactly as in the box.
+unshare -n setpriv --reuid=1000 --regid=1000 --clear-groups \
+  bwrap --bind "$R" / --proc /proc --dev /dev --tmpfs /dev/shm --tmpfs /tmp --unshare-user --unshare-pid --die-with-parent \
+  /usr/bin/env -i HOME=/home/builder PATH=/usr/bin:/bin \
+  /bin/sh -c 'mkdir -p /dev/shm/lr/private /dev/shm/lr/out && /opt/lr/sandbox.sh /home/builder/job/verify.sh' 2>&1 | tail -15 | tee "$W/verify.txt"
 grep -q "^OFFLINE OK$" "$W/verify.txt"
-rm -rf "$H/job" "$R/dev/shm/lr"
-umount "$R/dev/shm"
-for d in proc sys dev; do umount "$R/$d"; done
+# The seal test's sandbox checks, the same way (it must say the sandbox starts).
+unshare -n setpriv --reuid=1000 --regid=1000 --clear-groups \
+  bwrap --bind "$R" / --proc /proc --dev /dev --tmpfs /dev/shm --tmpfs /tmp --unshare-user --unshare-pid --die-with-parent \
+  /usr/bin/env -i HOME=/home/builder PATH=/usr/bin:/bin /opt/lr/sandbox.sh /bin/echo SANDBOX UP | tee -a "$W/verify.txt"
+grep -q "^SANDBOX UP$" "$W/verify.txt"
+rm -rf "$H/job"
 trap - EXIT
 
 tar -C "$R" --numeric-owner -czf "$OUT/lr-rootfs.tar.gz" .

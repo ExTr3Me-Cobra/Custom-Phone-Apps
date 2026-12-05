@@ -107,3 +107,43 @@ patching, adds a host LPE driver). Constraints C1-C3 and the v4 clarifications s
 - Feasibility probe (`windows/Probe-Wsl.ps1`): a 2-minute, self-cleaning owner test before install
   (S4U + WSL with an admin-owned profile and locked `.wslconfig`, only `lo` inside, pipe identity, and a
   syntax parse of every runner script).
+
+## v9 (Dec 5): fixes from the fresh-agent red-team review
+- **Git content can't run anything or get a key.** Every git call drops Git LFS (Git for Windows
+  turns it on system-wide: a repo could name its own LFS server and get credentials), hooks,
+  fsmonitor, attributes files, non-https protocols. Results are committed with plumbing in a bare
+  mirror (read-tree / hash-object / update-index / write-tree / commit-tree -S): nothing from any repo
+  is checked out on the PC. `askpass.sh` answers only the exact prompts for our three repo URLs
+  (credential.useHttpPath), so a key never goes to another host or repo.
+- **Two keys:** read-only for jobs + photos, read/write for results only.
+- **Install chain pinned end to end:** the owner's line fetches get-installer.ps1 from a commit and
+  checks its SHA-256 itself; get-installer checks every file in memory and writes it straight into the
+  admin-only install folder (no user-writable temp folder); C:\LabelRescueRunner and
+  C:\ProgramData\LabelRescueRunner are reused only if Administrators/SYSTEM own them.
+- **Commit floor:** jobs may only use the reviewed commit or its descendants (Flags\floor.txt).
+- **Results can't be planted:** the signed results/<id>.txt lists FILE <name> <sha256> for each
+  returned file; pcjob.py reads the text and files from that signed commit's own tree, accepts exactly
+  the listed set (plain files, matching hashes), and refuses if the text was changed later.
+  Publish refuses if results/<id> already exists.
+- **Audit:** in "job" mode any LRBox process fails it; LRBox's registry is read offline when not
+  loaded (reg load of NTUSER.DAT / UsrClass.dat under a temporary name): Environment allowlist, no
+  per-user COM classes, no registered WSL distros; no leftover box disk; no PowerShell user-module
+  folders (every runner script also pins PSModulePath to Windows' own). A WSL version change is
+  accepted only from a Microsoft-signed wsl.exe.
+- **Seal test proves itself:** the sandbox must start (positive control) before the "can't reach X
+  from the sandbox" checks count; TCP probes use bash's /dev/tcp (checked against a refused loopback
+  port); network = no interface but lo up, no routes (WSL's kernel always lists idle bond0/dummy0/
+  sit0/tunl0). The CI offline proof runs the image as the root of an outer bubblewrap (not chroot,
+  which forbids user namespaces) and the job sandbox inside it.
+- Smaller: Windows device names refused as returned files, case collisions refused; blob sizes checked
+  before reading; result/files scripts don't follow planted links; tar list NUL-separated; bundle
+  streamed pipe -> wsl stdin (never held twice); per-kind time limits sent to BoxRun; BoxRun connects
+  first, then imports and seal-tests; back-to-back jobs wait for BoxReset and the between-jobs audit;
+  PS 5.1 native stderr never turned into exceptions; tasks addressed by -TaskPath.
+- **Not implemented (claims above that don't hold):** age encryption of photos (the photos repo is
+  mirrored on the PC as plain git objects, readable by LRHelper and administrators: owner to accept);
+  DPAPI; the tray/Stop button; the install-time items "VHDX cap, seccomp blocks i386/x32, photo bytes
+  identical, root's interop reach". vsock and drvfs (/mnt/c) are checked by the seal test as builder.
+- **Owner to accept:** `real-regions` returns regions_real.lrd (downscaled whole-label images) to the
+  private results repo, as this cloud session already keeps it in the private photos repo; a failed
+  job's log tail (private results repo) may show label text.

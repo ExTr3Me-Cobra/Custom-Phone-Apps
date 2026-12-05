@@ -7,7 +7,7 @@
 #   LR_KIND, BENCH, BENCH_N, BENCH_REAL_EVERY, LR_RECIPE, LR_EPOCHS, LR_RUNS, LR_CHALLENGER,
 #   LR_SCALE, LR_TEST
 set -u
-set -f                                   # no globbing of job values
+set -f                                   # no globbing while job values are read
 # $P (photos, region samples) and $O are tmpfs binds (see sandbox.sh): nothing private touches the disk.
 J=/home/builder/job; P=/home/builder/private; O=/home/builder/out
 F=$O/files
@@ -15,6 +15,7 @@ mkdir -p "$O/bench" "$F"
 mkdir -p "$J/src" && tar -x -C "$J/src" -f "$J/src.tar" --no-same-owner --no-same-permissions
 mkdir -p "$J/src/build" && ln -sfn /opt/lr/ppocr "$J/src/build/ppocr"
 set -a; . "$J/job.env"; set +a          # the tests read BENCH etc. from the environment
+set +f                                   # job values are in; globs below are ours
 # Photo lists (the photos stay in $P, read-only tmpfs): absolute paths for ToolBenchTest, paths
 # relative to the list's folder for the others (a link to $P/photos next to the list).
 if [ -f "$P/photos.list" ]; then
@@ -27,6 +28,7 @@ export JAVA_HOME=/opt/lr/jdk PATH=/opt/lr/py/bin:/opt/lr/gradle/bin:/usr/bin:/bi
 export KERAS_DIR="$J/keras" MPLCONFIGDIR="$J/mpl" TF_CPP_MIN_LOG_LEVEL=2 PYTHONDONTWRITEBYTECODE=1
 export LR_OUT="$O"                       # tests that write a report put it here
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS GRADLE_OPTS
+export LR_NO_APP=1                      # no Android SDK in the box: the app module is left out
 cd "$J/src"
 G="gradle --offline --no-daemon -q -Dkotlin.compiler.execution.strategy=in-process"
 start=$(date +%s)

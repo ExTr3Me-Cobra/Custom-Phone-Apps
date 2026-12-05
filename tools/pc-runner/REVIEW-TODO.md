@@ -16,13 +16,19 @@ values weren't exported to the tests; training called ./gradlew (downloads Gradl
 the seal test failed on /run/WSL, which WSL itself creates (now checked inside the sandbox); the
 rootfs job's dependency step retries (one failed run: plugin not resolved, likely a network blip).
 
+Fresh-agent red-team review (Dec 5): 2 high, 4 medium, several low findings and 9 will-not-work
+bugs; all fixed the same day (DESIGN.md "v9"), except what needs the owner (below).
+
 Open:
-- The probe answers: WSL under S4U with an admin-owned profile root; networkingMode=none honoured;
-  Identification-level pipe identity; PowerShell syntax of every script (couldn't run pwsh here).
-- photo-test classes written (mltools debug/PhotoTests.kt; tried on 3 photos here, Dec 5).
-- Rootfs: rebuild with "[build rootfs]", check "OFFLINE OK", re-pin RootfsUrl/RootfsSha in
-  Install-Runner.ps1 (old pin pc-runner-rootfs-161 lacks Python).
-- labelrescue-jobs / labelrescue-results: README pushed (Dec 5).
+- Owner decisions: (1) photos repo mirrored on the PC as plain git objects (no age encryption);
+  (2) real-regions returns regions_real.lrd (downscaled whole labels) to the private results repo;
+  (3) failed jobs' log tails (may show label text) in the private results repo.
+- Second fresh-agent pass on the v9 fixes; rootfs rebuilt with them ("[build rootfs]", "OFFLINE OK");
+  re-pin RootfsUrl/RootfsSha in Install-Runner.ps1 (old pin pc-runner-rootfs-161 lacks Python).
+- Pin get-installer.ps1 (commit + hashes) and give the owner the probe line, then the install line
+  (both commit-pinned, with the file's own SHA-256 checked before it runs).
+- The probe answers: WSL under S4U with an admin-owned profile; only lo up inside; pipe identity;
+  cleared-env wsl.exe; Windows ssh-keygen signing as the account; task start by folder path; the
+  per-account firewall block; git's exact prompt running askpass.sh; syntax of every script.
 - cloud/allowed_signers: add the installer's last line after install.
-- Fresh-agent security review of the folder at a fixed commit; then pin get-installer.ps1 (commit + hashes).
 - Tray / Stop button not written (the owner can disable the Helper task).
