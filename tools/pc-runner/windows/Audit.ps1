@@ -90,15 +90,20 @@ foreach ($t in Walk $svc.GetFolder("\")) {
     $uid = ([xml]$t.Xml).Task.Principals.Principal.UserId
     if (($uid -eq $boxSid -or $uid -like "*LRBox") -and $t.Path -notin "\LabelRescue\BoxRun", "\LabelRescue\BoxReset") { $fail.Add("task $($t.Path)") }
 }
-# A task whose permissions hide it from SYSTEM wouldn't be listed above: every task in Windows' task
-# store must be visible here.
+# A task whose permissions hide it from SYSTEM wouldn't be listed above: each task in Windows' task
+# store that isn't listed is asked for directly. "Not found" is a stale entry Windows leaves behind
+# (many on a normal PC); "access denied" is a task hidden on purpose (LRBox can make one).
 $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 foreach ($t in Walk $svc.GetFolder("")) { [void]$seen.Add($t.Path) }
 $tree = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree"
 foreach ($k in Get-ChildItem $tree -Recurse) {
     if ($null -ne $k.GetValue("Id")) {
         $path = "\" + $k.Name.Substring($k.Name.IndexOf("TaskCache\Tree\") + 15)
-        if (-not $seen.Contains($path)) { $fail.Add("task hidden from the audit: $($path -replace '[^\x20-\x7E]', '?')") }
+        if (-not $seen.Contains($path)) {
+            $i = $path.LastIndexOf("\"); $parent = if ($i -gt 0) { $path.Substring(0, $i) } else { "\" }
+            try { [void]$svc.GetFolder($parent).GetTask($path.Substring($i + 1)) }
+            catch { if ($_.Exception.HResult -eq -2147024891 -or $_.Exception.Message -match 'denied') { $fail.Add("task hidden from the audit: $($path -replace '[^\x20-\x7E]', '?')") } }
+        }
     }
 }
 

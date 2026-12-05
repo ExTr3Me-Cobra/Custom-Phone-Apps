@@ -208,17 +208,27 @@ Step "remove the tasks" {
     }
     "$n removed"
 }
-# Tasks Windows' task store holds that an administrator can't see (a box that broke out could hide
-# one from everyone else): reported, since their owner can't be read.
+# Tasks hidden on purpose (Windows' task store has them, an administrator can't list or open them;
+# a box that broke out can make one): removed when their permissions name a runner account,
+# otherwise reported. Stale entries Windows leaves behind ("not found") are ignored.
+$runnerSids = @($Users | ForEach-Object { Sid-Of $_ } | Where-Object { $_ })
 Step "check for hidden tasks" {
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     function Walk-All($f) { foreach ($t in $f.GetTasks(1)) { $t }; foreach ($sub in $f.GetFolders(0)) { Walk-All $sub } }
     foreach ($t in Walk-All $ts.GetFolder("\")) { [void]$seen.Add($t.Path) }
-    $hidden = @(foreach ($k in Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree" -Recurse) {
-        if ($null -ne $k.GetValue("Id")) { $path = "\" + $k.Name.Substring($k.Name.IndexOf("TaskCache\Tree\") + 15); if (-not $seen.Contains($path)) { $path } }
-    })
-    if ($hidden.Count) { throw "tasks only Windows can see: $($hidden -join ', ') (tell Claude)" }
-    "none"
+    $removed = 0; $unknown = @()
+    foreach ($k in @(Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree" -Recurse)) {
+        if ($null -eq $k.GetValue("Id")) { continue }
+        $path = "\" + $k.Name.Substring($k.Name.IndexOf("TaskCache\Tree\") + 15)
+        if ($seen.Contains($path)) { continue }
+        $i = $path.LastIndexOf("\"); $parent = if ($i -gt 0) { $path.Substring(0, $i) } else { "\" }; $name = $path.Substring($i + 1)
+        try { [void]$ts.GetFolder($parent).GetTask($name); continue } catch { if (-not ($_.Exception.HResult -eq -2147024891 -or $_.Exception.Message -match 'denied')) { continue } }
+        $sd = $k.GetValue("SD"); $ours = $false
+        if ($sd -is [byte[]]) { $raw = New-Object Security.AccessControl.RawSecurityDescriptor($sd, 0); if ($raw.DiscretionaryAcl) { foreach ($ace in $raw.DiscretionaryAcl) { if ($ace -is [Security.AccessControl.KnownAce] -and $runnerSids -contains $ace.SecurityIdentifier.Value) { $ours = $true } } } }
+        if ($ours) { $ts.GetFolder($parent).DeleteTask($name, 0); $removed++ } else { $unknown += $path }
+    }
+    if ($unknown.Count) { throw "hidden tasks whose owner can't be told: $($unknown -join ', ') (tell Claude)" }
+    "$removed removed"
 }
 
 # 2. Registry copies the audit or the test may have left mounted.
