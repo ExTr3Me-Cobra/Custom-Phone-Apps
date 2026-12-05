@@ -63,9 +63,9 @@ unchanged: no full photos in the public repo, no loss of accuracy, crops studied
 - Models come back in the private results repo. Claude checks them (signature, the ModelsTest
   benchmark, the damaged exam) before copying them into the public `models/` and pushing. That push
   starts the normal CI build.
-- **Owner decision needed when this goes live:** the region model is trained on private photos.
-  Publishing the model file in the public repo was accepted as a risk in DESIGN.md. Confirm with the
-  owner before the first one ships.
+- **Owner's decision (Dec 5):** the region model (trained on private photos at 256x256 grayscale,
+  outputs only boxes) may be published in the public `models/`. Publish only the model file, never
+  its training samples, debug images or per-photo outputs.
 
 **9. Ship: job budget and waiting.**
 - **Job budget per export:** typically `real-regions` + `phone-like` + `bench` (+ `photo-test` when a
