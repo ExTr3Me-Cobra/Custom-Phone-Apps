@@ -696,9 +696,13 @@ private fun BadgeEarnedView(c: Ranks.Celebration, b: Badges.Badge) {
 object Haptics {
     /** Developer setting: how long each strength step lasts in a fading vibration (1–200 ms). */
     var stepMs by androidx.compose.runtime.mutableIntStateOf(400)
-    /** Extra time the phone adds to each vibration step. */
-    private const val STEP_EXTRA = 30L
-    fun load(c: android.content.Context) { stepMs = c.getSharedPreferences("haptics", 0).getInt("step", 400) }
+    /** Extra time the phone adds to each vibration step (Developer settings slider; about 30 ms on an S26 Ultra). */
+    var stepExtra by androidx.compose.runtime.mutableIntStateOf(30)
+    private val STEP_EXTRA get() = stepExtra.toLong()
+    fun saveExtra(c: android.content.Context, ms: Int) { stepExtra = ms; c.getSharedPreferences("haptics", 0).edit().putInt("extra", ms).apply() }
+    fun load(c: android.content.Context) {
+        val p = c.getSharedPreferences("haptics", 0); stepMs = p.getInt("step", 400); stepExtra = p.getInt("extra", 30)
+    }
     fun saveStep(c: android.content.Context, ms: Int) { stepMs = ms; c.getSharedPreferences("haptics", 0).edit().putInt("step", ms).apply() }
 
     /** Builds from weak to full strength over [rampMs], then pulses at full strength very fast for [pulseMs]. */

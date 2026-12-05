@@ -356,6 +356,11 @@ fun SettingsScreen() {
                 Text("Fade step: ${step.toInt()} ms", color = Sub, fontSize = 13.sp)
                 androidx.compose.material3.Slider(step, { step = it }, valueRange = 1f..200f,
                     onValueChangeFinished = { Haptics.saveStep(context, step.toInt()) })
+                // The phone's own extra time per step: raise it if fades run past the animation, lower it if they end early.
+                var extra by remember { androidx.compose.runtime.mutableFloatStateOf(Haptics.stepExtra.toFloat()) }
+                Text("Phone's extra time per step: ${extra.toInt()} ms (raise if the vibration runs long, lower if it ends early)", color = Sub, fontSize = 13.sp)
+                androidx.compose.material3.Slider(extra, { extra = it }, valueRange = 0f..100f,
+                    onValueChangeFinished = { Haptics.saveExtra(context, extra.toInt()) })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GreyButton("Rank up", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank up!", Tier.GOLD_2, 55.0) }
                     GreyButton("Rank down", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1) }
