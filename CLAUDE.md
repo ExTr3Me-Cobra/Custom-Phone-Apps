@@ -218,7 +218,8 @@ Nothing the owner sends is only for the question at hand: every file is archived
   a copied USPS number returns to the app (clipboard popup as before). User mode clears cookies/site
   data on close. Dev: browser test section (random USPS/UPS numbers, 10-guess test with optional ZIP,
   log in Copy browser log + bug report). User mode + auto: the lookup (top 35 guesses) starts by itself once
-  the guesses are ranked, once per scan. Results to collect: auto picks vs truth over real scans.
+  the guesses are ranked, once per scan; if no USPS number was read, or USPS knew none of the guesses,
+  the most likely UPS 1Z number is looked up on UPS and its USPS number used. Results to collect: auto picks vs truth over real scans.
 - **SOP for the PC runner (owner, Dec 5):** a draft is set aside in
   `tools/pc-runner/SOP-PC-RUNNER.md`. Once the runner is installed, audited and has returned its first
   signed real result, merge it into the SOP above and use it from then on (it lists what to change).

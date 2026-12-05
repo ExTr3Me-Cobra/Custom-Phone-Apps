@@ -111,6 +111,12 @@ class TrackActivity : Activity() {
                 progress(55, if (isUpsPage) "Reading UPS's page for the USPS number…" else "Reading USPS's results for ${nums.size} number${if (nums.size == 1) "" else "s"}…") } }
             @android.webkit.JavascriptInterface fun results(json: String) { runOnUiThread { onUspsResults(json) } }
             @android.webkit.JavascriptInterface fun upsUsps(n: String) { runOnUiThread { onUpsUsps(n) } }
+            @android.webkit.JavascriptInterface fun upsNone(why: String) { runOnUiThread {
+                if (!auto || decided) return@runOnUiThread
+                decided = true; note("auto: UPS gave no USPS number ($why)")
+                progress(100, if (why == "invalid") "UPS doesn't know this number." else "UPS shows no USPS number for this package.")
+                setResult(RESULT_NONE); web.postDelayed({ finish() }, 3000)
+            } }
         }, "LRTest")
         clipboard.addPrimaryClipChangedListener(clipListener)
         if (dev) {
@@ -218,7 +224,8 @@ class TrackActivity : Activity() {
             realOnes.isEmpty() -> {
                 note("auto: none of ${found.size} is real")
                 progress(100, "None of the ${found.size} guesses is a real package on USPS.")
-                web.postDelayed({ finish() }, 3500)
+                setResult(RESULT_NONE)
+                web.postDelayed({ finish() }, 3000)
             }
             else -> choose(realOnes, if (zips.isEmpty()) "The label's ZIP wasn't readable." else
                 if (zipMatch.isEmpty()) "None goes to a ZIP read on the label." else "More than one goes to the label's ZIP.")
@@ -304,6 +311,8 @@ class TrackActivity : Activity() {
         private const val EXTRA_DEV = "dev"
         const val RESULT_NUMBER = "number"
         const val RESULT_WHY = "why"
+        /** Auto mode found nothing usable (USPS: no guess is real; UPS: no USPS number). */
+        const val RESULT_NONE = RESULT_FIRST_USER
 
         fun allowed(host: String): Boolean =
             listOf("usps.com", "ups.com").any { host == it || host.endsWith(".$it") }

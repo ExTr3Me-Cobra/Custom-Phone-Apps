@@ -98,9 +98,12 @@
     if (!staged) { staged = true; if (LRTest.stage) LRTest.stage('page'); }
     if (/(^|\.)ups\.com$/.test(location.hostname)) {
       var u = upsStep(), w = Date.now() - t0;
-      if (!u && w < 25000) { setTimeout(tick, 500); return; }
+      var bad = /invalid tracking number|may be invalid or not active/i.test(document.body ? document.body.innerText : '');
+      var delivered = /delivered|out for delivery|in transit|on the way/i.test(document.body ? document.body.innerText : '');
+      // Results without a USPS link: wait a little longer only while the page may still be filling in.
+      if (!u && !bad && w < (delivered ? 8000 : 25000)) { setTimeout(tick, 500); return; }
       done = true;
-      if (!u) { LRTest.report('UPS: no USPS number on this page (not handed to USPS, or not found)'); return; }
+      if (!u) { LRTest.report('UPS: no USPS number on this page' + (bad ? ' (UPS says invalid)' : '')); if (LRTest.upsNone) LRTest.upsNone(bad ? 'invalid' : 'none'); return; }
       var un = norm(u.innerText); if (!/^9[2-5]\d{18,32}$/.test(un)) { var m = /origTrackNum=([0-9]+)/.exec(u.href || ''); if (m) un = m[1]; }
       LRTest.upsUsps(un);
       mark(u, 'Tap the USPS number');

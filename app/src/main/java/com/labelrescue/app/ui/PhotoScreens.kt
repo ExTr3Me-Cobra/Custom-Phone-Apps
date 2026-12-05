@@ -242,6 +242,16 @@ private fun UpsNumberCard(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var launched by androidx.compose.runtime.saveable.rememberSaveable(u.tracking) { androidx.compose.runtime.mutableStateOf(false) }
     val track = rememberTrackLauncher { n -> launched = false; onUse(n) }
+    // User mode + auto: when the USPS number can't be found (none read, or USPS knew none of the
+    // guesses), look up the most likely UPS number and use the USPS number UPS names (owner, Dec 5).
+    val base = androidx.compose.runtime.remember { AutoLookup.uspsNone }
+    var autoUps by androidx.compose.runtime.saveable.rememberSaveable(u.tracking) { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(AutoLookup.uspsNone, state == null) {
+        if (simple && !autoUps && com.labelrescue.app.TrackActivity.autoOn(ctx) && (state == null || AutoLookup.uspsNone > base)) {
+            autoUps = true
+            track(com.labelrescue.app.TrackActivity.intent(ctx, "https://www.ups.com/track?loc=en_US&tracknum=" + u.tracking, listOf(u.tracking), dev = false))
+        }
+    }
     fun openUps() = track(com.labelrescue.app.TrackActivity.intent(ctx, "https://www.ups.com/track?loc=en_US&tracknum=" + u.tracking, listOf(u.tracking), dev = !simple))
     val showButton = u.confidence > UPS_MIN_CONFIDENCE && uspsConfidence != null && uspsConfidence < USPS_MAX_CONFIDENCE
     if (simple) {

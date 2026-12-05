@@ -209,7 +209,7 @@ fun ResultsPanel(
         // Also for a single, certain number: a look at USPS.com confirms it's the right package.
         ranked?.takeIf { it.candidates.isNotEmpty() }?.let { r ->
             var launched by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-            val track = rememberTrackLauncher { n -> launched = false; actions.onUseNumber?.invoke(n) }
+            val track = rememberTrackLauncher(onNone = { AutoLookup.uspsNone++ }) { n -> launched = false; actions.onUseNumber?.invoke(n) }
             fun lookUp() {
                 launched = true
                 val shown = r.candidates.take(USPS_COM_MAX)
@@ -446,10 +446,11 @@ fun openWeb(ctx: Context, url: String) {
  * [onNumber] after the same check as a pasted one.
  */
 @Composable
-fun rememberTrackLauncher(onNumber: (com.labelrescue.core.usps.ParsedNumber) -> Unit): (Intent) -> Unit {
+fun rememberTrackLauncher(onNone: () -> Unit = {}, onNumber: (com.labelrescue.core.usps.ParsedNumber) -> Unit): (Intent) -> Unit {
     val ctx = LocalContext.current
     val l = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { res ->
         val d = res.data
+        if (res.resultCode == com.labelrescue.app.TrackActivity.RESULT_NONE) onNone()
         if (res.resultCode == android.app.Activity.RESULT_OK && d != null) {
             val n = d.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_NUMBER)?.let { com.labelrescue.core.usps.LabelFit.findUsps(it) }
             if (n != null) {
@@ -459,6 +460,12 @@ fun rememberTrackLauncher(onNumber: (com.labelrescue.core.usps.ParsedNumber) -> 
         }
     }
     return { i -> l.launch(i) }
+}
+
+/** User mode's automatic lookups: a USPS lookup that found nothing hands over to the UPS number. */
+object AutoLookup {
+    /** Counts USPS auto lookups that found no real package (watched by the UPS card). */
+    var uspsNone by mutableStateOf(0)
 }
 
 /** ZIPs on the label: the barcode's (when it proved one) and every ZIP in the label's text. */
