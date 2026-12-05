@@ -109,12 +109,6 @@ fun SettingsScreen() {
     val import = rememberLauncherForActivityResult(AutoSave.OpenBackups()) { uris -> restoreUris(uris) }
 
     var packMsg by remember { mutableStateOf<String?>(null) }
-    val exportLab = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) runCatching {
-            context.contentResolver.openOutputStream(uri)!!.use { it.write(VibLab.file(context).readBytes()) }
-            VibLab.status = "Log exported."
-        }.onFailure { VibLab.status = "Couldn't export: ${it.message}" }
-    }
     var textMsg by remember { mutableStateOf<String?>(null) }
     val exportText = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) textMsg = runCatching {
@@ -356,37 +350,7 @@ fun SettingsScreen() {
                     androidx.compose.material3.Switch(p.dev1rm, { set(p.copy(dev1rm = it)) })
                 }
                 // Test pop-ups: a fake one of each (with its vibration), to check how they look and feel.
-                // Vibration lab: runs many patterns and measures each with the accelerometer (phone flat on a table).
-                Text("Vibration lab", fontWeight = FontWeight.Medium)
-                Text("Put the phone flat on a table and don't touch it. Runs about 40 vibration patterns one after another " +
-                    "(about 3-5 minutes) and measures each with the motion sensor. Then export the log.", color = Sub, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GreyButton(if (VibLab.running) "Stop" else "Run lab", Modifier.weight(1f)) { if (VibLab.running) VibLab.stop() else VibLab.run(context) }
-                    GreyButton("Export log", Modifier.weight(1f)) { exportLab.launch("vibration-lab.csv") }
-                }
-                GreyButton("⛔ Emergency stop (cancels tests, deletes log)", textColor = Red) { VibLab.emergency(context) }
-                VibLab.status?.let { Text(it, color = Blue, fontSize = 13.sp) }
                 Text("Test pop-ups", fontWeight = FontWeight.Medium)
-                // Fade tuning: step length, weakest strength and levels per step. Defaults come from the vibration lab.
-                var fade by remember { androidx.compose.runtime.mutableFloatStateOf(Haptics.fadeStep.toFloat()) }
-                var floor by remember { androidx.compose.runtime.mutableFloatStateOf(Haptics.fadeFloor.toFloat()) }
-                var jump by remember { androidx.compose.runtime.mutableFloatStateOf(Haptics.fadeJump.toFloat()) }
-                val n = ((255 - floor.toInt()) / jump.toInt()) + 1 + (if ((255 - floor.toInt()) % jump.toInt() != 0) 1 else 0)
-                Text("Fade: $n steps x ${fade.toInt()} ms = ${"%.2f".format(n * fade.toInt() / 1000f)} s " +
-                    "(rank up, rank down, overall rank up build)", color = Sub, fontSize = 13.sp)
-                Text("Step length: ${fade.toInt()} ms (under 7 ms the phone stretches it)", color = Sub, fontSize = 13.sp)
-                androidx.compose.material3.Slider(fade, { fade = it }, valueRange = 1f..30f, steps = 28,
-                    onValueChangeFinished = { Haptics.saveFade(context, fade.toInt()) })
-                Text("Weakest strength: ${floor.toInt()} of 255", color = Sub, fontSize = 13.sp)
-                androidx.compose.material3.Slider(floor, { floor = it }, valueRange = 1f..200f,
-                    onValueChangeFinished = { floor = floor.toInt().toFloat(); Haptics.saveFloor(context, floor.toInt()) })
-                Text("Levels per step: ${jump.toInt()}", color = Sub, fontSize = 13.sp)
-                androidx.compose.material3.Slider(jump, { jump = it }, valueRange = 1f..10f, steps = 8,
-                    onValueChangeFinished = { Haptics.saveJump(context, jump.toInt()) })
-                GreyButton("Reset fade to defaults (14 ms, 1, 2)") {
-                    fade = 14f; floor = 1f; jump = 2f
-                    Haptics.saveFade(context, 14); Haptics.saveFloor(context, 1); Haptics.saveJump(context, 2)
-                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GreyButton("Rank up", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank up!", Tier.GOLD_2, 55.0) }
                     GreyButton("Rank down", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1) }
@@ -394,8 +358,10 @@ fun SettingsScreen() {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GreyButton("Overall rank up", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Overall rank", "Your overall rank went up!", Tier.PLATINUM_1, 72.0) }
-                    GreyButton("All four", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank up!", Tier.GOLD_2, 55.0); Ranks.celebrations += Ranks.Celebration("Overall rank", "Your overall rank went up!", Tier.PLATINUM_1, 72.0); Badges.all.firstOrNull()?.let { b -> Ranks.celebrations += Ranks.Celebration(b.name, "Badge earned!", Tier.GOLD_1, 0.0, note = b.requirement, badge = b) }; Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1) }
+                    GreyButton("Overall rank down", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Overall rank", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1) }
                 }
+                GreyButton("All five") { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank up!", Tier.GOLD_2, 55.0); Ranks.celebrations += Ranks.Celebration("Overall rank", "Your overall rank went up!", Tier.PLATINUM_1, 72.0); Badges.all.firstOrNull()?.let { b -> Ranks.celebrations += Ranks.Celebration(b.name, "Badge earned!", Tier.GOLD_1, 0.0, note = b.requirement, badge = b) }; Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1); Ranks.celebrations += Ranks.Celebration("Overall rank", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1) }
+                HapticSettings()
                 Row(Modifier.fillMaxWidth().clickable { set(p.copy(devResearch = !p.devResearch)) }, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Research mode")
