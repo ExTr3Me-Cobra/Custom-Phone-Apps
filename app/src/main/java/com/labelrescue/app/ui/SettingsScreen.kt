@@ -53,6 +53,21 @@ fun SettingsScreen(
         androidx.compose.material3.OutlinedButton(onClick = onLeaveDevMode, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text("Turn off developer mode")
         }
+        Text("USPS / UPS lookup", style = MaterialTheme.typography.titleLarge)
+        run {
+            val c = androidx.compose.ui.platform.LocalContext.current
+            var autoTrack by remember { mutableStateOf(com.labelrescue.app.TrackActivity.autoOn(c)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Auto mode (experimental)", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Switch(autoTrack, { autoTrack = it; com.labelrescue.app.TrackActivity.setAuto(c, it) })
+            }
+            Text(
+                if (autoTrack) "On: the app reads USPS's / UPS's page itself. One real package going to the label's ZIP is used at once; " +
+                    "if it can't tell, a popup lists the real ones with their chances for you to check and pick. Applies in user mode too."
+                else "Off: the page opens inside the app with arrows on what to tap (UPS: the USPS number, USPS: Copy); copying brings you back.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         Text("In-app browser test", style = MaterialTheme.typography.titleLarge)
         Text(
             "Opens the tracking page inside the app to see whether the site loads normally or blocks it, and draws a test highlight " +
@@ -63,6 +78,10 @@ fun SettingsScreen(
         LaunchedEffect(Unit) { if (webNum.isEmpty()) webNum = lastConfirmed().orEmpty() }
         OutlinedTextField(webNum, { webNum = it.filter { c -> c.isLetterOrDigit() }.uppercase() }, Modifier.fillMaxWidth(), label = { Text("Tracking number (from your confirmed history)") })
         val webCtx = androidx.compose.ui.platform.LocalContext.current
+        var testZip by remember { mutableStateOf("") }
+        OutlinedTextField(testZip, { testZip = it.filter(Char::isDigit).take(5) }, Modifier.fillMaxWidth(), singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            label = { Text("Label ZIP for the 10-guess test (blank = ZIP not read)") })
         val webScope = androidx.compose.runtime.rememberCoroutineScope()
         fun pick(ups: Boolean) = webScope.launch {
             val n = randomConfirmed(ups)
@@ -74,12 +93,14 @@ fun SettingsScreen(
             androidx.compose.material3.OutlinedButton(onClick = { pick(true) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Random UPS") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { com.labelrescue.app.WebTestActivity.open(webCtx, uspsComUrl(listOf(webNum)), listOf(webNum)) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("USPS in-app") }
-            Button(onClick = { com.labelrescue.app.WebTestActivity.open(webCtx, "https://www.ups.com/track?loc=en_US&tracknum=" + webNum, listOf(webNum)) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("UPS in-app") }
+            Button(onClick = { com.labelrescue.app.TrackActivity.open(webCtx, uspsComUrl(listOf(webNum)), listOf(webNum)) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("USPS in-app") }
+            Button(onClick = { com.labelrescue.app.TrackActivity.open(webCtx, "https://www.ups.com/track?loc=en_US&tracknum=" + webNum, listOf(webNum)) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("UPS in-app") }
         }
         Button(onClick = {
-            val g = com.labelrescue.app.WebTestActivity.guesses(webNum)
-            com.labelrescue.app.WebTestActivity.open(webCtx, uspsComUrl(g), g, real = webNum)
+            val g = com.labelrescue.app.TrackActivity.guesses(webNum)
+            // Made-up chances like the app's (the real one not always first), and the ZIP typed below.
+            val p = g.map { if (it == webNum) 0.3 else 0.7 / (g.size - 1) }
+            webCtx.startActivity(com.labelrescue.app.TrackActivity.intent(webCtx, uspsComUrl(g), g, p, listOfNotNull(testZip.takeIf { it.length == 5 }), real = webNum))
         }, enabled = webNum.length >= 20 && webNum.all { it.isDigit() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text("USPS: 10 guesses, 1 real (like a damaged label)")
         }
@@ -99,7 +120,7 @@ fun SettingsScreen(
         }
         Text("Privacy", style = MaterialTheme.typography.titleLarge)
         Text(
-            "Everything runs on this phone with bundled models. Scans never use the network; this test build may go online only for the in-app browser test above (usps.com / ups.com). No accounts, no analytics: nothing you scan leaves the phone unless you share it.",
+            "Everything runs on this phone with bundled models. Scans never use the network. The app goes online only when you open USPS or UPS tracking (usps.com / ups.com, the numbers you look up). No accounts, no analytics: nothing you scan leaves the phone unless you share it.",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text("Scanning", style = MaterialTheme.typography.titleLarge)

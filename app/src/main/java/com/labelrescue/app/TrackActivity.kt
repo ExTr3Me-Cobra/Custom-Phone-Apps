@@ -1,0 +1,325 @@
+package com.labelrescue.app
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Bundle
+import android.view.Gravity
+import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.json.JSONArray
+
+/**
+ * USPS.com / ups.com inside the app (Dec 2026). Only top-level pages on usps.com / ups.com open here;
+ * any other link goes to the normal browser. The app never clicks or types on the sites.
+ *
+ * - Guided (auto off): web_guide.js marks what to tap (UPS: the USPS number link; USPS: the real
+ *   result's Copy) with a pulse and a bouncing arrow; a copied USPS number brings the user back, where
+ *   the results screen offers it from the clipboard as before.
+ * - Auto (on, experimental): the app reads the page itself. USPS: of the guesses searched, the ones
+ *   with a real status; exactly one real result whose destination ZIP is one printed on the label is
+ *   taken at once. Otherwise a popup lists the real ones (the app's probability among them, USPS
+ *   status, ZIP match) for the user to check on a postal computer and pick. UPS: the USPS number UPS
+ *   names for the package is taken. The number goes back to the results screen as the label's number.
+ * - User mode keeps nothing: cookies and site data are cleared when the page closes.
+ */
+class TrackActivity : Activity() {
+    private lateinit var web: WebView
+    private lateinit var status: TextView
+    private var log = ""
+    private var started = 0L
+    private var subErrors = 0
+    private var copyTappedAt = 0L
+    private var leaving = false
+    private var decided = false
+    private val nums by lazy { intent.getStringArrayListExtra(EXTRA_NUMBERS).orEmpty() }
+    private val probs by lazy { intent.getDoubleArrayExtra(EXTRA_PROBS) ?: DoubleArray(0) }
+    private val zips by lazy { intent.getStringArrayListExtra(EXTRA_ZIPS).orEmpty().map { it.take(5) }.toSet() }
+    private val real by lazy { intent.getStringExtra(EXTRA_REAL).orEmpty() }
+    private val auto by lazy { intent.getBooleanExtra(EXTRA_AUTO, false) }
+    private val dev by lazy { intent.getBooleanExtra(EXTRA_DEV, true) }
+    private val clipboard by lazy { getSystemService(android.content.ClipboardManager::class.java) }
+
+    /** The page's Copy put a number on the clipboard: go back to the app (guided mode). */
+    private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener {
+        val text = runCatching { clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() }.getOrNull().orEmpty()
+        val n = text.filter { it.isLetterOrDigit() }.uppercase()
+        // Only a USPS number ends the visit (UPS's own copy icon puts the 1Z number there).
+        val usps = isUsps(n)
+        val verdict = when {
+            n.isEmpty() -> "clipboard changed (couldn't read it)"
+            real.isNotEmpty() && n == real -> "copied the REAL number $n (correct)"
+            n in nums && real.isNotEmpty() -> "copied $n (not the real one: $real)"
+            usps -> "copied USPS number $n"
+            else -> "copied something else: ${text.take(40)}"
+        }
+        note(verdict + (if (copyTappedAt > 0) " · ${System.currentTimeMillis() - copyTappedAt} ms after the tap" else ""))
+        if (usps && !leaving) {
+            leaving = true
+            android.widget.Toast.makeText(this, "Copied. Back to Label Rescue.", android.widget.Toast.LENGTH_SHORT).show()
+            web.postDelayed({ finish() }, 700)
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val url = intent.getStringExtra(EXTRA_URL) ?: return finish()
+        status = TextView(this).apply {
+            setBackgroundColor(Color.parseColor("#202020")); setTextColor(Color.WHITE)
+            textSize = if (dev) 13f else 16f; setPadding(24, 16, 24, 16); gravity = Gravity.START
+        }
+        web = WebView(this)
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        // Only the guide's report lines come back (usps.com / ups.com pages; anything else opens outside).
+        web.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface fun report(msg: String) { runOnUiThread { note(msg.take(400)) } }
+            @android.webkit.JavascriptInterface fun chosen(n: String) { runOnUiThread {
+                note(if (real.isEmpty()) "guide picked $n" else if (n == real) "guide picked the REAL number (correct)" else "guide picked $n, but the real one is $real (WRONG)") } }
+            @android.webkit.JavascriptInterface fun copyTapped(n: String) { runOnUiThread { note("Copy tapped for $n"); copyTappedAt = System.currentTimeMillis()
+                web.postDelayed({ if (!isFinishing) note("clipboard didn't change within 3 s of the tap") }, 3000) } }
+            @android.webkit.JavascriptInterface fun results(json: String) { runOnUiThread { onUspsResults(json) } }
+            @android.webkit.JavascriptInterface fun upsUsps(n: String) { runOnUiThread { onUpsUsps(n) } }
+        }, "LRTest")
+        clipboard.addPrimaryClipChangedListener(clipListener)
+        if (dev) {
+            WebTestLog.add(this, "---- ${if (auto) "auto" else "guided"} ${android.net.Uri.parse(url).host} · ${nums.size} number(s): ${nums.joinToString(" ")}" +
+                (if (real.isNotEmpty()) " · real $real" else "") + (if (zips.isNotEmpty()) " · label ZIPs ${zips.joinToString(" ")}" else " · no label ZIP"))
+            WebTestLog.add(this, "browser engine: " + (WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" } ?: "unknown"))
+            WebTestLog.add(this, "user agent: " + web.settings.userAgentString)
+        }
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) {
+                started = System.currentTimeMillis(); subErrors = 0
+                if (dev) WebTestLog.add(this@TrackActivity, "page start: " + u.take(200))
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val host = request.url.host.orEmpty()
+                if (allowed(host)) return false
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+                return true
+            }
+
+            override fun onPageFinished(view: WebView, u: String) {
+                if (dev) {
+                    note("loaded ${view.title.orEmpty().take(60)}")
+                    val host = android.net.Uri.parse(u).host.orEmpty()
+                    WebTestLog.add(this@TrackActivity, "page done in ${System.currentTimeMillis() - started} ms: title '${view.title.orEmpty().take(80)}', " +
+                        "cookies for $host: ${CookieManager.getInstance().getCookie(u)?.split(';')?.size ?: 0}, failed sub-requests: $subErrors")
+                    view.evaluateJavascript(TEXT_JS) { r -> WebTestLog.add(this@TrackActivity, "page text start: " + r.trim('"').take(300)) }
+                }
+                view.evaluateJavascript(CHECK_JS) { r -> val v = r.trim('"'); if (dev) note("page check: $v"); if (!dev && v != "normal") say("The site didn't load normally. Try again in a minute.") }
+                val guide = runCatching { assets.open("web_guide.js").bufferedReader().readText() }.getOrDefault("")
+                // Step 2 of the UPS guide: the USPS page UPS linked to names its number in origTrackNum.
+                val pageNums = android.net.Uri.parse(u).let { p ->
+                    if (p.host.orEmpty().endsWith("usps.com")) p.getQueryParameter("origTrackNum")?.let { listOf(it) } else null } ?: nums
+                val list = pageNums.joinToString(",") { "'" + it.filter(Char::isLetterOrDigit) + "'" }
+                view.evaluateJavascript("window.LR_NUMS=[$list];window.LR_AUTO=$auto;\n$guide", null)
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.isForMainFrame) note("HTTP ${response.statusCode} ${response.reasonPhrase.orEmpty()}")
+                else { subErrors++; if (dev && subErrors <= 8) WebTestLog.add(this@TrackActivity, "sub-request HTTP ${response.statusCode}: ${request.url.host}${request.url.path.orEmpty().take(60)}") }
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) note("error: ${error.description}")
+            }
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(status, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        })
+        val site = if (android.net.Uri.parse(url).host.orEmpty().endsWith("ups.com")) "UPS" else "USPS"
+        say(if (dev) "opening ${android.net.Uri.parse(url).host}" else if (auto) "Checking on $site…" else "Opening $site…")
+        web.loadUrl(url)
+        if (!auto) web.postDelayed({ if (!leaving) say("Tap what's marked. Copying the USPS number brings you back.") }, 2500)
+    }
+
+    /** A result card from the page: the number, whether USPS shows a real status, and its text. */
+    private class Found(val n: String, val real: Boolean, val text: String) {
+        val zips: Set<String> = Regex("(?<![0-9])([0-9]{5})(?:-[0-9]{4})?(?![0-9])").findAll(text).map { it.groupValues[1] }.toSet()
+        /** USPS's latest status, without the card's buttons. */
+        val status: String get() = text.substringAfter("Informed Delivery", text).trim().replace(Regex("\\s+"), " ").take(110)
+    }
+
+    private fun onUspsResults(json: String) {
+        if (!auto || decided) return
+        val found = runCatching { JSONArray(json) }.getOrNull()?.let { a ->
+            (0 until a.length()).map { a.getJSONObject(it) }.map { Found(it.getString("n"), it.getBoolean("real"), it.getString("txt")) }
+        }.orEmpty()
+        val realOnes = found.filter { it.real }
+        val zipMatch = realOnes.filter { f -> zips.isNotEmpty() && f.zips.any { it in zips } }
+        decided = true
+        when {
+            zipMatch.size == 1 -> {
+                note("auto: ${zipMatch[0].n} is the only real result going to a ZIP on the label (${zipMatch[0].zips.filter { it in zips }.joinToString()})")
+                if (real.isNotEmpty()) note(if (zipMatch[0].n == real) "auto picked the REAL number (correct)" else "auto picked ${zipMatch[0].n}, real is $real (WRONG)")
+                finishWith(zipMatch[0].n, "USPS confirmed it: the only real package among the guesses, going to the label's ZIP.")
+            }
+            realOnes.isEmpty() -> say(if (found.isEmpty()) "Couldn't read USPS's results. Use the page: tap Copy on the right one." else "None of the ${found.size} guesses is a real package on USPS.")
+            else -> choose(realOnes, if (zips.isEmpty()) "The label's ZIP wasn't readable, so the app can't tell which is yours." else
+                if (zipMatch.isEmpty()) "None goes to a ZIP read on the label." else "More than one goes to the label's ZIP.")
+        }
+    }
+
+    /** Several real results (or one that can't be checked): the user checks on a postal computer and picks. */
+    private fun choose(options: List<Found>, why: String) {
+        note("auto: ${options.size} real result(s); asking. $why")
+        val total = options.sumOf { probOf(it.n) }.takeIf { it > 0 }
+        val items = options.map { f ->
+            val p = total?.let { " · ${Math.round(probOf(f.n) / it * 100)}%" } ?: ""
+            val z = if (zips.isNotEmpty() && f.zips.any { it in zips }) "  ✓ label ZIP" else ""
+            "${com.labelrescue.core.usps.TrackingFormat.grouped(f.n)}$p$z\n${f.status}"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(if (options.size == 1) "Check this number" else "${options.size} real packages: which is this one?")
+            .setItems(items) { _, i -> finishWith(options[i].n, "You picked it from USPS's results.") }
+            .setNegativeButton("None — let me look") { d, _ -> d.dismiss(); say("Look at the page; tap Copy on the right one.") }
+            .setCancelable(false)
+            .show()
+        if (why.isNotEmpty()) android.widget.Toast.makeText(this, why + " Check it on a postal computer, then pick.", android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private fun probOf(n: String): Double = nums.indexOf(n).takeIf { it >= 0 }?.let { probs.getOrNull(it) } ?: 0.0
+
+    /** ups.com named the package's USPS number (it was handed to USPS). */
+    private fun onUpsUsps(n: String) {
+        if (!auto || decided || !isUsps(n)) return
+        decided = true
+        note("auto: UPS hands this package to USPS as $n")
+        finishWith(n, "UPS says USPS delivers it under this number.")
+    }
+
+    private fun finishWith(n: String, why: String) {
+        if (leaving) return
+        leaving = true
+        setResult(RESULT_OK, Intent().putExtra(RESULT_NUMBER, n).putExtra(RESULT_WHY, why))
+        android.widget.Toast.makeText(this, "Found ${com.labelrescue.core.usps.TrackingFormat.grouped(n)}", android.widget.Toast.LENGTH_SHORT).show()
+        web.postDelayed({ finish() }, 600)
+    }
+
+    /** Diagnostics: shown and logged in developer mode only. */
+    private fun note(s: String) {
+        if (!dev) return
+        log = (log + "\n" + s).trim().lines().takeLast(6).joinToString("\n")
+        status.text = log
+        WebTestLog.add(this, s)
+    }
+
+    /** A message for the user, in both modes. */
+    private fun say(s: String) {
+        if (dev) { note(s); return }
+        status.text = s
+    }
+
+    @Deprecated("Activity back")
+    override fun onBackPressed() {
+        if (web.canGoBack()) web.goBack() else super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        clipboard.removePrimaryClipChangedListener(clipListener)
+        web.destroy()
+        if (!dev) {
+            // User mode keeps nothing from the visit.
+            CookieManager.getInstance().removeAllCookies(null)
+            WebStorage.getInstance().deleteAllData()
+            runCatching { java.io.File(cacheDir, "WebView").deleteRecursively() }
+        }
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val EXTRA_URL = "url"
+        private const val EXTRA_NUMBERS = "numbers"
+        private const val EXTRA_PROBS = "probs"
+        private const val EXTRA_ZIPS = "zips"
+        private const val EXTRA_REAL = "real"
+        private const val EXTRA_AUTO = "auto"
+        private const val EXTRA_DEV = "dev"
+        const val RESULT_NUMBER = "number"
+        const val RESULT_WHY = "why"
+
+        fun allowed(host: String): Boolean =
+            listOf("usps.com", "ups.com").any { host == it || host.endsWith(".$it") }
+
+        fun isUsps(n: String) = Regex("9[2-5]\\d{18,32}|[A-Z]{2}\\d{9}[A-Z]{2}|\\d{20,34}").matches(n)
+
+        /** The auto-mode setting (developer settings toggle; on by default). */
+        fun autoOn(ctx: Context) = ctx.getSharedPreferences("track", Context.MODE_PRIVATE).getBoolean("auto", true)
+        fun setAuto(ctx: Context, on: Boolean) = ctx.getSharedPreferences("track", Context.MODE_PRIVATE).edit().putBoolean("auto", on).apply()
+
+        fun intent(
+            ctx: Context, url: String, numbers: List<String>, probs: List<Double> = emptyList(), zips: List<String> = emptyList(),
+            auto: Boolean = autoOn(ctx), dev: Boolean = true, real: String = "",
+        ): Intent = Intent(ctx, TrackActivity::class.java).putExtra(EXTRA_URL, url)
+            .putStringArrayListExtra(EXTRA_NUMBERS, ArrayList(numbers)).putExtra(EXTRA_PROBS, probs.toDoubleArray())
+            .putStringArrayListExtra(EXTRA_ZIPS, ArrayList(zips)).putExtra(EXTRA_AUTO, auto).putExtra(EXTRA_DEV, dev).putExtra(EXTRA_REAL, real)
+
+        /** Developer test: opens [url] (which searches [numbers]); [real] is the one real package when known. */
+        fun open(ctx: Context, url: String, numbers: List<String>, real: String = "") {
+            ctx.startActivity(intent(ctx, url, numbers, real = real))
+        }
+
+        /**
+         * Like the app's own guesses on a damaged label: [count] - 1 numbers that differ from [real] in one
+         * or two digits (never the first two) with the check digit recomputed, plus [real], shuffled.
+         */
+        fun guesses(real: String, count: Int = 10, rnd: kotlin.random.Random = kotlin.random.Random.Default): List<String> {
+            val out = linkedSetOf(real)
+            val digits = real.all { it.isDigit() } && real.length >= 20
+            var tries = 0
+            while (out.size < count && tries++ < 500) {
+                val c = real.toCharArray()
+                val last = if (digits) c.size - 1 else c.size
+                repeat(1 + rnd.nextInt(2)) {
+                    val i = 2 + rnd.nextInt(last - 2)
+                    if (c[i].isDigit()) c[i] = ('0' + (c[i] - '0' + 1 + rnd.nextInt(9)) % 10)
+                }
+                if (digits) c[c.size - 1] = '0' + com.labelrescue.core.usps.CheckDigits.mod10(String(c, 0, c.size - 1))
+                out += String(c)
+            }
+            return out.shuffled(rnd)
+        }
+
+        /** Reports a block page by its usual wording; "normal" otherwise. */
+        private const val CHECK_JS = """(function(){var t=(document.title+' '+(document.body?document.body.innerText:'')).toLowerCase();
+var signs=['access denied','captcha','pardon our interruption','unusual activity','are you a robot','request unsuccessful','not supported','reference #'];
+var hit=signs.filter(function(s){return t.indexOf(s)>=0;});return hit.length?'BLOCK SIGNS: '+hit.join(', '):'normal';})()"""
+
+        private const val TEXT_JS = "(document.body?document.body.innerText:'').replace(/\\s+/g,' ').slice(0,300)"
+
+    }
+}
+
+/** The in-app browser test's diagnostic log (developer mode only): a file kept to its last 400 lines. */
+object WebTestLog {
+    private fun file(ctx: Context) = java.io.File(ctx.filesDir, "web_test_log.txt")
+    private val stamp get() = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+
+    @Synchronized fun add(ctx: Context, line: String) {
+        runCatching {
+            val f = file(ctx)
+            val lines = (if (f.exists()) f.readLines() else emptyList()) + "$stamp $line"
+            f.writeText(lines.takeLast(400).joinToString("\n") + "\n")
+        }
+    }
+
+    fun text(ctx: Context): String = runCatching { file(ctx).readText() }.getOrDefault("")
+    fun clear(ctx: Context) { file(ctx).delete() }
+}

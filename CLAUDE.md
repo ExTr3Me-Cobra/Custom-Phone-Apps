@@ -4,7 +4,7 @@ Read this first in every session. It is how the owner and Claude have worked so 
 this way unless the owner says otherwise. (Last major update: Dec 2026.)
 
 ## What this is
-An offline Android app that recovers USPS tracking numbers from damaged labels (the owner is a mail
+An offline Android app (only the in-app USPS/UPS lookup goes online) that recovers USPS tracking numbers from damaged labels (the owner is a mail
 carrier). Modules: `app` (Android, Compose), `core` (pure Kotlin: OCR fusion, barcode rescue,
 candidates, rules), `mltools` (desktop tests, benchmarks, dataset generators), `training` (Python:
 models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: **`claude/label-rescue-app`**.
@@ -204,6 +204,18 @@ Nothing the owner sends is only for the question at hand: every file is archived
   at the pin commit); then add the installer's signing key line to `tools/pc-runner/cloud/allowed_signers`.
   Any runner-file change needs the Windows test to pass and a re-pin. Open items: REVIEW-TODO.md. Windows
   Remote Control can't serve folders to cloud sessions (anthropics/claude-code#108825).
+- **In-app USPS/UPS lookup (owner, Dec 5):** the results screen's USPS button and the UPS button open
+  `TrackActivity` (a WebView limited to usps.com/ups.com; internet permission is back for this only;
+  ML Kit's logging transport removed). Tested on the owner's phone: both sites load normally (no bot
+  block). `assets/web_guide.js` reads the page by text, never clicks. Dev setting "Auto mode
+  (experimental)", default ON, applies in user mode too: USPS = the one real result (status not "not
+  available") whose destination ZIP is one on the label (barcode ZIP + label text ZIPs) is used at once;
+  otherwise a popup lists the real ones with the app's probability (renormalised among them) and ZIP
+  match for the owner to check on a postal computer. UPS = the USPS number UPS links ("USPS Tracking
+  ID", origTrackNum). Auto off = guided: pulse + bouncing arrow on UPS's USPS link, then USPS Copy;
+  a copied USPS number returns to the app (clipboard popup as before). User mode clears cookies/site
+  data on close. Dev: browser test section (random USPS/UPS numbers, 10-guess test with optional ZIP,
+  log in Copy browser log + bug report). Results to collect: auto picks vs truth over real scans.
 - **SOP for the PC runner (owner, Dec 5):** a draft is set aside in
   `tools/pc-runner/SOP-PC-RUNNER.md`. Once the runner is installed, audited and has returned its first
   signed real result, merge it into the SOP above and use it from then on (it lists what to change).

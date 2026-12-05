@@ -97,6 +97,8 @@
       if (!u && w < 25000) { setTimeout(tick, 500); return; }
       done = true;
       if (!u) { LRTest.report('UPS: no USPS number on this page (not handed to USPS, or not found)'); return; }
+      var un = norm(u.innerText); if (!/^9[2-5]\d{18,32}$/.test(un)) { var m = /origTrackNum=([0-9]+)/.exec(u.href || ''); if (m) un = m[1]; }
+      LRTest.upsUsps(un);
       mark(u, 'Tap the USPS number');
       LRTest.report('UPS step 1: USPS number ' + norm(u.innerText) + ' marked after ' + (w / 1000).toFixed(1) + ' s');
       u.addEventListener('click', function () { LRTest.report('UPS step 1 tapped: going to USPS'); }, true);
@@ -115,6 +117,7 @@
     LRTest.report('results on page: ' + found.length + ' of ' + nums.length + ' after ' + (waited / 1000).toFixed(1) + ' s');
     found.forEach(function (f) { LRTest.report((f.real ? 'REAL ' : 'not  ') + f.n + ': ' + f.txt); });
     var real = found.filter(function (f) { return f.real; });
+    LRTest.results(JSON.stringify(found.map(function (f) { return { n: f.n, real: f.real, txt: (f.card.innerText || '').replace(/\s+/g, ' ').slice(0, 600) }; })));
     if (!found.length) { LRTest.report('no searched number found on the page'); return; }
     if (real.length != 1) { LRTest.report('real results: ' + real.length + ' (need exactly 1 to guide)'); if (!real.length) return; }
     var r = real[0], c = copyEl(r.card, r.el);

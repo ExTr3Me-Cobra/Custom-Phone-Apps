@@ -47,7 +47,7 @@ fun HomeScreen(
     ) {
         Text("Label Rescue", style = MaterialTheme.typography.headlineLarge)
         Text(
-            "Recover USPS tracking numbers from damaged, smudged or torn labels. Everything runs on this phone, offline.",
+            "Recover USPS tracking numbers from damaged, smudged or torn labels. Everything runs on this phone, offline; only USPS / UPS lookups go online.",
             style = MaterialTheme.typography.bodyLarge,
         )
         Spacer(Modifier.size(4.dp))

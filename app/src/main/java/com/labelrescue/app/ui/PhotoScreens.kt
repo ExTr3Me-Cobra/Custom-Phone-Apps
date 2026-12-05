@@ -224,8 +224,8 @@ private val UpsGold = androidx.compose.ui.graphics.Color(0xFFFFB71B)
 /**
  * The UPS 1Z number on the label, read offline (barcode or printed text, check digit valid).
  * When it is clearly readable and the USPS number isn't, a button opens ups.com's tracking page
- * for it in the browser (the app itself has no network access). Copy the USPS number there and
- * come back: the app finds it on the clipboard, checks it against the label, and offers to use it.
+ * for it inside the app (TrackActivity): auto mode reads the USPS number UPS names; guided mode
+ * marks it, then USPS's Copy, and the copied number is offered from the clipboard as before.
  */
 @Composable
 private fun UpsNumberCard(
@@ -241,15 +241,17 @@ private fun UpsNumberCard(
     val u = ups.filter { !it.corrected }.maxByOrNull { it.confidence } ?: return
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var launched by androidx.compose.runtime.saveable.rememberSaveable(u.tracking) { androidx.compose.runtime.mutableStateOf(false) }
+    val track = rememberTrackLauncher { n -> launched = false; onUse(n) }
+    fun openUps() = track(com.labelrescue.app.TrackActivity.intent(ctx, "https://www.ups.com/track?loc=en_US&tracknum=" + u.tracking, listOf(u.tracking), dev = !simple))
     val showButton = u.confidence > UPS_MIN_CONFIDENCE && uspsConfidence != null && uspsConfidence < USPS_MAX_CONFIDENCE
     if (simple) {
         if (!showButton) return
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FindOnUpsButton {
                 launched = true
-                openWeb(ctx, "https://www.ups.com/track?loc=en_US&tracknum=" + u.tracking)
+                openUps()
             }
-            Text("Long-press the USPS tracking number there, tap Copy, then press back.", style = MaterialTheme.typography.bodySmall)
+            Text("Opens UPS inside the app and finds the USPS number for you.", style = MaterialTheme.typography.bodySmall)
             ClipboardPopup(state, listenAfterReturn = launched, onUse = onUse)
         }
         return
@@ -267,10 +269,10 @@ private fun UpsNumberCard(
             if (showButton) {
                 FindOnUpsButton {
                     launched = true
-                    openWeb(ctx, "https://www.ups.com/track?loc=en_US&tracknum=" + u.tracking)
+                    openUps()
                 }
                 Text(
-                    "Opens UPS's tracking page over the app. Long-press the USPS tracking number there, tap Copy, then press back.",
+                    "Opens UPS inside the app. Auto mode reads the USPS number itself; otherwise follow the arrows and tap Copy.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 PasteNumberPanel(state, listenAfterReturn = launched, onUse = onUse)

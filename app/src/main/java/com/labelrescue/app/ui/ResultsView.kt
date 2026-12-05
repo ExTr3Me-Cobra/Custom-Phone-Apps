@@ -209,7 +209,15 @@ fun ResultsPanel(
         // Also for a single, certain number: a look at USPS.com confirms it's the right package.
         ranked?.takeIf { it.candidates.isNotEmpty() }?.let { r ->
             var launched by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-            CheckOnUspsButton(r.candidates.size) { launched = true; openWeb(ctx, uspsComUrl(r.candidates.map { it.tracking })) }
+            val track = rememberTrackLauncher { n -> launched = false; actions.onUseNumber?.invoke(n) }
+            CheckOnUspsButton(r.candidates.size) {
+                launched = true
+                val shown = r.candidates.take(USPS_COM_MAX)
+                track(com.labelrescue.app.TrackActivity.intent(
+                    ctx, uspsComUrl(shown.map { it.tracking }), shown.map { it.tracking }, shown.map { it.confidence },
+                    labelZips(state), dev = !simple,
+                ))
+            }
             if (!simple) actions.onUseNumber?.let { use -> PasteNumberPanel(state, listenAfterReturn = launched, onUse = use) }
             else actions.onUseNumber?.let { use -> ClipboardPopup(state, listenAfterReturn = launched, onUse = use) }
         }
@@ -426,6 +434,31 @@ fun openWeb(ctx: Context, url: String) {
         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
     }
 }
+
+/**
+ * Opens the in-app USPS / UPS page (TrackActivity); a number it brings back (auto mode) goes to
+ * [onNumber] after the same check as a pasted one.
+ */
+@Composable
+fun rememberTrackLauncher(onNumber: (com.labelrescue.core.usps.ParsedNumber) -> Unit): (Intent) -> Unit {
+    val ctx = LocalContext.current
+    val l = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { res ->
+        val d = res.data
+        if (res.resultCode == android.app.Activity.RESULT_OK && d != null) {
+            val n = d.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_NUMBER)?.let { com.labelrescue.core.usps.LabelFit.findUsps(it) }
+            if (n != null) {
+                onNumber(n)
+                d.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_WHY)?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+    return { i -> l.launch(i) }
+}
+
+/** ZIPs on the label: the barcode's (when it proved one) and every ZIP in the label's text. */
+fun labelZips(state: ResultState?): List<String> = state?.photo?.output?.let { o ->
+    listOfNotNull(o.zip) + com.labelrescue.core.usps.ServiceHints.zips(o.labelText)
+}.orEmpty().map { it.take(5) }.distinct()
 
 /** USPS.com tracking for several numbers at once (its tLabels takes up to 35, comma-separated). */
 fun uspsComUrl(numbers: List<String>): String =

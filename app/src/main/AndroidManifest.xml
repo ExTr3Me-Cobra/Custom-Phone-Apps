@@ -8,10 +8,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- TEST BUILD (Dec 2026, owner's request): internet only so the developer-mode in-app browser
-         test (WebTestActivity) can open usps.com / ups.com. The scan itself never uses the network.
-         ML Kit's usage logging is cut off below (its transport services are removed). Revert to
-         tools:node="remove" if the in-app browser isn't adopted. -->
+    <!-- Internet only for the in-app USPS / UPS tracking pages (TrackActivity, usps.com / ups.com,
+         owner's decision Dec 5 2026). Scans never use the network. ML Kit's usage logging stays cut
+         off below (its transport services are removed). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
@@ -33,7 +32,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".WebTestActivity" android:exported="false" android:screenOrientation="portrait"
+        <activity android:name=".TrackActivity" android:exported="false" android:screenOrientation="portrait"
             tools:ignore="LockedOrientationActivity,DiscouragedApi" />
         <!-- ML Kit usage logging: no backend, no upload job, so nothing is sent. -->
         <service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove" />
