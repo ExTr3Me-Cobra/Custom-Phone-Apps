@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,14 +45,21 @@ fun RoleChooserScreen(onChosen: (UserRole) -> Unit) {
     }
 }
 
-/** Developer settings (DORMANT): the only place the role can be changed. */
+/** Developer settings (DORMANT): the only place the role can be changed. Clerk on the left, Carrier on the right. */
 @Composable
 fun RoleSetting(current: UserRole, onChange: (UserRole) -> Unit) {
     Column {
         Text("User role", style = MaterialTheme.typography.titleLarge)
-        for (r in UserRole.entries) Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(current == r, { onChange(r) })
-            Text("${r.title}: ${r.blurb}", style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Clerk", style = MaterialTheme.typography.titleMedium,
+                color = if (current == UserRole.CLERK) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.material3.Switch(
+                checked = current == UserRole.CARRIER,
+                onCheckedChange = { onChange(if (it) UserRole.CARRIER else UserRole.CLERK) },
+            )
+            Text("Carrier", style = MaterialTheme.typography.titleMedium,
+                color = if (current == UserRole.CARRIER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Text(current.blurb, style = MaterialTheme.typography.bodySmall)
     }
 }

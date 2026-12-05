@@ -223,7 +223,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
   (fullDecode) skips the lookup and goes straight to the print screen. Results to collect: auto picks vs truth over real scans.
 - **User roles (owner, Dec 5; DORMANT):** Carrier / Clerk chosen once at first run, locked, changeable only
   in dev settings. Framework built but off: `data/UserRole.kt` (ROLES_ENABLED = false, DEFAULT = CLERK),
-  `ui/RoleScreens.kt` (RoleChooserScreen, RoleSetting; not wired). Barcode screen takes `role`: Carrier =
+  `ui/RoleScreens.kt` (RoleChooserScreen, RoleSetting = a Clerk [switch] Carrier toggle; not wired). Barcode screen takes `role`: Carrier =
   Back + Done (no Print); Clerk (shipped now) = Back, big blue pulsing PRINT, Done styled like Back. Done
   returns home in both. To enable: set ROLES_ENABLED, show RoleChooserScreen when needsChoice, add
   RoleSetting to dev settings.
