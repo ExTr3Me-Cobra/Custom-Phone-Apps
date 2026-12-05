@@ -19,8 +19,9 @@ import androidx.compose.ui.unit.sp
 object Haptics {
     enum class Kind { FADE_UP, FADE_DOWN, STEADY, FADE_PULSE }
 
-    class Set(val key: String, val label: String, val kind: Kind, defMs: Int, defPulseOn: Int = 55, defPulseOff: Int = 35) {
-        val defaults = mapOf("ms" to defMs, "step" to 14, "floor" to 1, "jump" to 2, "max" to 255, "on" to defPulseOn, "off" to defPulseOff)
+    class Set(val key: String, val label: String, val kind: Kind, defMs: Int, defStep: Int = 14, defFloor: Int = 1, defJump: Int = 2,
+              defMax: Int = 255, defPulseOn: Int = 55, defPulseOff: Int = 35) {
+        val defaults = mapOf("ms" to defMs, "step" to defStep, "floor" to defFloor, "jump" to defJump, "max" to defMax, "on" to defPulseOn, "off" to defPulseOff)
         var ms by mutableIntStateOf(defMs)
         var step by mutableIntStateOf(14)
         var floor by mutableIntStateOf(1)
@@ -48,11 +49,12 @@ object Haptics {
         val fadeMs: Long get() = levels().size.toLong() * step.coerceIn(1, 30)
     }
 
-    val rankUp = Set("rankUp", "Rank up", Kind.FADE_UP, 4900)
-    val rankDown = Set("rankDown", "Rank down", Kind.FADE_DOWN, 5800)
+    // Defaults: the owner's tuned settings (exported from 0.14.339 on an S26 Ultra).
+    val rankUp = Set("rankUp", "Rank up", Kind.FADE_UP, 4900, defJump = 1, defMax = 100)
+    val rankDown = Set("rankDown", "Rank down", Kind.FADE_DOWN, 5800, defFloor = 10)
     val badge = Set("badge", "Badge earned", Kind.STEADY, 4800)
-    val overallUp = Set("overallUp", "Overall rank up", Kind.FADE_PULSE, 7500)
-    val overallDown = Set("overallDown", "Overall rank down", Kind.FADE_DOWN, 7500)
+    val overallUp = Set("overallUp", "Overall rank up", Kind.FADE_PULSE, 8200, defStep = 1, defJump = 1, defPulseOn = 25, defPulseOff = 20)
+    val overallDown = Set("overallDown", "Overall rank down", Kind.FADE_DOWN, 7500, defFloor = 10)
     val all = listOf(rankUp, rankDown, badge, overallUp, overallDown)
 
     fun load(c: Context) {
