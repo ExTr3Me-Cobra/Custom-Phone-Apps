@@ -194,7 +194,9 @@ jobs:
       GRADLE_SHA: 9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -y -q libseccomp-dev gnupg unzip python3-pip && pip3 install --break-system-packages onnxruntime onnx
+      # The build script runs as root, so the text-reader conversion tools go into root's Python.
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libseccomp-dev gnupg unzip python3-pip && sudo pip3 install -q --break-system-packages onnxruntime onnx
+      - run: df -h / && sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
       - run: sudo -E GRADLE_SHA=$GRADLE_SHA tools/pc-runner/rootfs/build-rootfs.sh "$PWD/out"
       - env:
           GH_TOKEN: ${{ github.token }}

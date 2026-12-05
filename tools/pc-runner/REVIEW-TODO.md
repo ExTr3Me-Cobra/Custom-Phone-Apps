@@ -1,29 +1,22 @@
-# PC runner: known gaps for the Friday review (draft written at low effort)
+# PC runner: review status (Dec 5)
 
-Nothing here has run on Windows yet. Check each against DESIGN.md before the owner runs anything.
+Nothing here has run on Windows yet. Order: Claude's own review -> rootfs rebuilt and proven offline
+("[build rootfs]") -> fresh-agent security review -> fixes -> pin get-installer.ps1 -> owner runs
+the probe -> owner follows OWNER-STEPS.md.
 
-- Install-Runner.ps1: secedit editing of deny-logon rights; LRBox profile creation via the first
-  S4U run (does S4U create a profile? may need `CreateProfile` P/Invoke); admin-owned profile root
-  vs ProfSvc / WSL registration; `-LocalUser` SDDL firewall rules for outbound; whether
-  `Set-NetFirewallHyperVVMSetting` exists on this build; LRBox needs write on
-  `C:\LabelRescueRunner\jobs\selftest.txt` only (not granted yet); task SD string; pinned rootfs
-  URL + SHA; install-time verification list is only partly implemented (seal self-test + audit).
-- BoxRun.ps1: bundle read into one array (2 GB .NET limit; stream in chunks); `Run-Wsl` argument
-  quoting; WSL under S4U untested; Identification-level pipe client; cleanup of $Dir.
-- Helper.ps1 (fixed since the draft: audit mode via `audit_mode.txt`; photos read from git straight
-  into memory; LRBox write grant on selftest.txt): git safe flags and askpass; results commit signing with ssh key (Windows OpenSSH
-  ssh-keygen path for gpg.ssh.program); main loop rate limit; WaitForConnectionAsync exists on
-  .NET Framework 4.6+; jobs repo history (each id once even if re-added).
-- Audit.ps1: process kill only between jobs; Run-key check; registry allowlist details; it reads
-  the nonce from LRHelper's folder (fine) and writes the SYSTEM-owned flag.
-- Tray / Stop button: not written yet (owner can disable the Helper task meanwhile).
-- rootfs: Canonical cloud-image GPG key fingerprint to verify; Gradle SHA input; JDK 21 path link;
-  dependency cache completeness for --offline (run :mltools:test once offline in CI); size.
-- box: seal-test needs bash (/dev/tcp); run-job.sh job.env quoting of LR_GRADLE_ARGS; ToolBenchTest
-  expects ../build/ppocr (symlinked) and ../models (in the source tree).
-- cloud/pcjob.py: allowed_signers bootstrap (from installer output).
-- Fresh-agent security review of the whole folder at a tagged commit before install.
-- Box image: release pc-runner-rootfs-161 (913 MB, sha256 716052db...554c6b), pinned in Install-Runner.ps1. Rebuild with "[build rootfs]" when the dependencies change; then re-pin.
-- PowerShell syntax check couldn't run in the cloud session (installing pwsh was blocked): parse every
-  .ps1 in the review (e.g. on the PC: `[System.Management.Automation.Language.Parser]::ParseFile`).
-- `get-installer.ps1`: drafted; at review time pin the reviewed commit SHA and each file's SHA-256 in it.
+Done since the draft (Dec 5): results pushed to GitHub (not the local mirror); Helper task without a
+time limit; askpass.cmd copied; Git checked; WSL output read as UTF-8; task triggers never null;
+SeBatchLogonRight; pipe identity by impersonation (hello first); stdout/stderr drained by a capped
+reader; audit time parsed as UTC; photos in tmpfs; flags readable by LRBox; polling instead of fixed
+waits; job kinds for training/tests/photos with returned files; Python + TensorFlow + fonts in the box.
+
+Open:
+- The probe answers: WSL under S4U with an admin-owned profile root; networkingMode=none honoured;
+  Identification-level pipe identity; PowerShell syntax of every script (couldn't run pwsh here).
+- photo-test classes (StageTimingTest, FrameValueTest, RealCropsTest) still to be written.
+- Rootfs: rebuild with "[build rootfs]", check "OFFLINE OK", re-pin RootfsUrl/RootfsSha in
+  Install-Runner.ps1 (old pin pc-runner-rootfs-161 lacks Python).
+- labelrescue-jobs / labelrescue-results repos are empty: seed with a README (done Dec 5 if listed in git log).
+- cloud/allowed_signers: add the installer's last line after install.
+- Fresh-agent security review of the folder at a fixed commit; then pin get-installer.ps1 (commit + hashes).
+- Tray / Stop button not written (the owner can disable the Helper task).

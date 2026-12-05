@@ -84,3 +84,26 @@ patching, adds a host LPE driver). Constraints C1-C3 and the v4 clarifications s
   the installed WSL offers one.
 - Secrets (token, age identity, SSH key) are files ACL'd to LRHelper + Administrators only (DPAPI may
   be unavailable to S4U logons; verified at install), covered by Device Encryption where available.
+
+## v8 (Dec 5): real work on the PC (owner's decision: training, benchmarks and photo tests run here)
+- Job kinds (Helper.ps1 `$Kinds`, each with its private data, allowed returned files and time limit):
+  `core-test`, `phone-like`, `bench` (ToolBench on photos), `real-regions` (region samples from
+  photos), `photo-test` (StageTimingTest / FrameValueTest / RealCropsTest only), `digits-cv`,
+  `train` (digit/region/restore models), `train-regions-real`. Params validated by fixed regexes and
+  ranges; unknown keys refused; each job id runs once; 6 jobs a day.
+- Returned files: a flat tar (<= 64 files, 64 MB each, 256 MB total) whose names must match the kind's
+  pattern (model files, REPORT.md, decision.json, regions_real.lrd, txt/csv/json); pushed signed to
+  results/<id>/ next to results/<id>.txt.
+- Private data in the box only in tmpfs (/dev/shm/lr/private, bind-mounted read-only into the sandbox);
+  photo names replaced by numbers; the box image carries Python 3.12 + hash-locked TensorFlow wheels,
+  the fonts the generators use, and an offline-proven Gradle cache (CI runs core tests, a dataset,
+  ModelsTest and a one-epoch training inside the sandbox with no network before publishing it).
+- Pipe identity: the client sends a hello first; the helper identifies it by
+  ImpersonateNamedPipeClient + the thread token's user SID (Identification level), not by process id.
+- **Accepted risk (new):** job code comes from the owner's public branch at a commit Claude names, so a
+  bad commit there could hide photo content in a returned model file or text. Mitigations: only the
+  `claude/label-rescue-app` branch, only kinds with fixed file-name patterns and size caps, results go
+  only to the private results repo; Claude never submits jobs from commits it hasn't read.
+- Feasibility probe (`windows/Probe-Wsl.ps1`): a 2-minute, self-cleaning owner test before install
+  (S4U + WSL with an admin-owned profile and locked `.wslconfig`, only `lo` inside, pipe identity, and a
+  syntax parse of every runner script).

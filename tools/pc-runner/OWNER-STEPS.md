@@ -2,6 +2,13 @@
 
 Takes about 20 minutes. Everything after this runs by itself.
 
+## 0. Two-minute test first (Claude gives the exact line)
+1. Open PowerShell **as administrator**.
+2. Paste the one line Claude gives you (it runs `Probe-Wsl.ps1` from a fixed, reviewed commit).
+3. It makes a temporary account, tests that WSL works for it with networking off, then deletes
+   everything it made. Send Claude everything it printed (or a screenshot). It ends with
+   **"RESULT: PASS"** or **"RESULT: FAIL"**.
+
 ## 1. One GitHub key (about 3 minutes)
 1. Open https://github.com/settings/personal-access-tokens/new (Fine-grained token).
 2. **Token name:** `LabelRescue PC runner`. **Expiration:** 1 year (custom, the longest offered).
