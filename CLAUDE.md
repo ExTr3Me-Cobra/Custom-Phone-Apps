@@ -209,9 +209,11 @@ Nothing the owner sends is only for the question at hand: every file is archived
   ML Kit's logging transport removed). Tested on the owner's phone: both sites load normally (no bot
   block). `assets/web_guide.js` reads the page by text, never clicks. Dev setting "Auto mode
   (experimental)", default ON, applies in user mode too: USPS = the one real result (status not "not
-  available") whose destination ZIP is one on the label (barcode ZIP + label text ZIPs) is used at once;
-  otherwise a popup lists the real ones with the app's probability (renormalised among them) and ZIP
-  match for the owner to check on a postal computer. UPS = the USPS number UPS links ("USPS Tracking
+  available"); the ZIP (barcode ZIP + label text ZIPs) only breaks ties;
+  exactly one real result is used at once (ZIP only breaks ties); 2+ real -> popup with the app's probability (renormalised among them) and ZIP
+  match for the owner to check on a postal computer (owner: no popup for a single real one). Auto shows
+  no website: a black screen, progress bar and live steps; 0 real -> says so and closes; unreadable or
+  45 s -> reveals the page with the guide. UPS = the USPS number UPS links ("USPS Tracking
   ID", origTrackNum). Auto off = guided: pulse + bouncing arrow on UPS's USPS link, then USPS Copy;
   a copied USPS number returns to the app (clipboard popup as before). User mode clears cookies/site
   data on close. Dev: browser test section (random USPS/UPS numbers, 10-guess test with optional ZIP,

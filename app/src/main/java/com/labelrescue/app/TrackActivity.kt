@@ -43,12 +43,29 @@ class TrackActivity : Activity() {
     private var copyTappedAt = 0L
     private var leaving = false
     private var decided = false
+    private lateinit var cover: LinearLayout
+    private lateinit var bar: android.widget.ProgressBar
+    private lateinit var step: TextView
+
+    /** Auto mode's progress screen: how far along and what the app is doing now. */
+    private fun progress(p: Int, s: String) {
+        bar.progress = maxOf(bar.progress, p); step.text = s
+        if (dev) WebTestLog.add(this, "progress $p%: $s")
+    }
+
+    /** Auto mode can't finish on its own: show the page with the guide's marks. */
+    private fun reveal(why: String) {
+        cover.visibility = android.view.View.GONE
+        status.visibility = android.view.View.VISIBLE
+        say(why)
+    }
     private val nums by lazy { intent.getStringArrayListExtra(EXTRA_NUMBERS).orEmpty() }
     private val probs by lazy { intent.getDoubleArrayExtra(EXTRA_PROBS) ?: DoubleArray(0) }
     private val zips by lazy { intent.getStringArrayListExtra(EXTRA_ZIPS).orEmpty().map { it.take(5) }.toSet() }
     private val real by lazy { intent.getStringExtra(EXTRA_REAL).orEmpty() }
     private val auto by lazy { intent.getBooleanExtra(EXTRA_AUTO, false) }
     private val dev by lazy { intent.getBooleanExtra(EXTRA_DEV, true) }
+    private val isUpsPage get() = web.url.orEmpty().contains("ups.com/")
     private val clipboard by lazy { getSystemService(android.content.ClipboardManager::class.java) }
 
     /** The page's Copy put a number on the clipboard: go back to the app (guided mode). */
@@ -90,6 +107,8 @@ class TrackActivity : Activity() {
                 note(if (real.isEmpty()) "guide picked $n" else if (n == real) "guide picked the REAL number (correct)" else "guide picked $n, but the real one is $real (WRONG)") } }
             @android.webkit.JavascriptInterface fun copyTapped(n: String) { runOnUiThread { note("Copy tapped for $n"); copyTappedAt = System.currentTimeMillis()
                 web.postDelayed({ if (!isFinishing) note("clipboard didn't change within 3 s of the tap") }, 3000) } }
+            @android.webkit.JavascriptInterface fun stage(s: String) { runOnUiThread { if (auto && !decided)
+                progress(55, if (isUpsPage) "Reading UPS's page for the USPS number…" else "Reading USPS's results for ${nums.size} number${if (nums.size == 1) "" else "s"}…") } }
             @android.webkit.JavascriptInterface fun results(json: String) { runOnUiThread { onUspsResults(json) } }
             @android.webkit.JavascriptInterface fun upsUsps(n: String) { runOnUiThread { onUpsUsps(n) } }
         }, "LRTest")
@@ -114,6 +133,7 @@ class TrackActivity : Activity() {
             }
 
             override fun onPageFinished(view: WebView, u: String) {
+                if (auto && !decided) progress(35, "Page loaded. Waiting for the results…")
                 if (dev) {
                     note("loaded ${view.title.orEmpty().take(60)}")
                     val host = android.net.Uri.parse(u).host.orEmpty()
@@ -139,13 +159,33 @@ class TrackActivity : Activity() {
                 if (request.isForMainFrame) note("error: ${error.description}")
             }
         }
+        // Auto mode: the page loads under a black cover with a progress bar and what the app is doing.
+        bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = 5 }
+        step = TextView(this).apply { setTextColor(Color.WHITE); textSize = 20f; gravity = Gravity.CENTER; setPadding(0, 32, 0, 0) }
+        cover = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setBackgroundColor(Color.BLACK); setPadding(64, 0, 64, 0)
+            isClickable = true
+            addView(TextView(this@TrackActivity).apply { text = "Label Rescue"; setTextColor(Color.parseColor("#9E9E9E")); textSize = 16f; gravity = Gravity.CENTER; setPadding(0, 0, 0, 32) })
+            addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(step)
+            visibility = if (auto) android.view.View.VISIBLE else android.view.View.GONE
+        }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(android.widget.FrameLayout(this@TrackActivity).apply {
+                addView(web, android.widget.FrameLayout.LayoutParams(-1, -1))
+                addView(cover, android.widget.FrameLayout.LayoutParams(-1, -1))
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(status, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         })
+        if (auto && !dev) status.visibility = android.view.View.GONE
+        if (auto) {
+            progress(10, "Opening ${if (url.contains("ups.com")) "UPS" else "USPS"} tracking…")
+            // Never stuck: if nothing is decided in 45 s, show the page with the guide.
+            web.postDelayed({ if (!decided && !leaving) reveal("This is taking too long. Here's the page: tap what's marked.") }, 45_000)
+        }
         val site = if (android.net.Uri.parse(url).host.orEmpty().endsWith("ups.com")) "UPS" else "USPS"
-        say(if (dev) "opening ${android.net.Uri.parse(url).host}" else if (auto) "Checking on $site…" else "Opening $site…")
+        if (!auto || dev) say(if (dev) "opening ${android.net.Uri.parse(url).host}" else "Opening $site…")
         web.loadUrl(url)
         if (!auto) web.postDelayed({ if (!leaving) say("Tap what's marked. Copying the USPS number brings you back.") }, 2500)
     }
@@ -165,14 +205,22 @@ class TrackActivity : Activity() {
         val realOnes = found.filter { it.real }
         val zipMatch = realOnes.filter { f -> zips.isNotEmpty() && f.zips.any { it in zips } }
         decided = true
+        progress(85, "USPS knows ${realOnes.size} of the ${found.size} number${if (found.size == 1) "" else "s"}.")
+        fun take(f: Found, why: String) {
+            note("auto: took ${f.n} ($why); ZIPs on its result ${f.zips.joinToString().ifEmpty { "none" }}, label ${zips.joinToString().ifEmpty { "none" }}")
+            if (real.isNotEmpty()) note(if (f.n == real) "auto picked the REAL number (correct)" else "auto picked ${f.n}, real is $real (WRONG)")
+            finishWith(f.n, why)
+        }
         when {
-            zipMatch.size == 1 -> {
-                note("auto: ${zipMatch[0].n} is the only real result going to a ZIP on the label (${zipMatch[0].zips.filter { it in zips }.joinToString()})")
-                if (real.isNotEmpty()) note(if (zipMatch[0].n == real) "auto picked the REAL number (correct)" else "auto picked ${zipMatch[0].n}, real is $real (WRONG)")
-                finishWith(zipMatch[0].n, "USPS confirmed it: the only real package among the guesses, going to the label's ZIP.")
+            realOnes.size == 1 -> take(realOnes[0], "USPS confirmed it: the only real package among the guesses.")
+            zipMatch.size == 1 -> take(zipMatch[0], "USPS confirmed it: the only real package going to the label's ZIP.")
+            realOnes.isEmpty() && found.isEmpty() -> reveal("Couldn't read USPS's results. Here's the page: tap Copy on the right one.")
+            realOnes.isEmpty() -> {
+                note("auto: none of ${found.size} is real")
+                progress(100, "None of the ${found.size} guesses is a real package on USPS.")
+                web.postDelayed({ finish() }, 3500)
             }
-            realOnes.isEmpty() -> say(if (found.isEmpty()) "Couldn't read USPS's results. Use the page: tap Copy on the right one." else "None of the ${found.size} guesses is a real package on USPS.")
-            else -> choose(realOnes, if (zips.isEmpty()) "The label's ZIP wasn't readable, so the app can't tell which is yours." else
+            else -> choose(realOnes, if (zips.isEmpty()) "The label's ZIP wasn't readable." else
                 if (zipMatch.isEmpty()) "None goes to a ZIP read on the label." else "More than one goes to the label's ZIP.")
         }
     }
@@ -187,9 +235,9 @@ class TrackActivity : Activity() {
             "${com.labelrescue.core.usps.TrackingFormat.grouped(f.n)}$p$z\n${f.status}"
         }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle(if (options.size == 1) "Check this number" else "${options.size} real packages: which is this one?")
+            .setTitle("${options.size} real packages: which is this one?")
             .setItems(items) { _, i -> finishWith(options[i].n, "You picked it from USPS's results.") }
-            .setNegativeButton("None — let me look") { d, _ -> d.dismiss(); say("Look at the page; tap Copy on the right one.") }
+            .setNegativeButton("None — let me look") { d, _ -> d.dismiss(); reveal("Look at the page; tap Copy on the right one.") }
             .setCancelable(false)
             .show()
         if (why.isNotEmpty()) android.widget.Toast.makeText(this, why + " Check it on a postal computer, then pick.", android.widget.Toast.LENGTH_LONG).show()
@@ -202,6 +250,7 @@ class TrackActivity : Activity() {
         if (!auto || decided || !isUsps(n)) return
         decided = true
         note("auto: UPS hands this package to USPS as $n")
+        progress(85, "UPS hands it to USPS as ${com.labelrescue.core.usps.TrackingFormat.grouped(n)}.")
         finishWith(n, "UPS says USPS delivers it under this number.")
     }
 
@@ -209,6 +258,7 @@ class TrackActivity : Activity() {
         if (leaving) return
         leaving = true
         setResult(RESULT_OK, Intent().putExtra(RESULT_NUMBER, n).putExtra(RESULT_WHY, why))
+        if (auto) progress(100, "Found ${com.labelrescue.core.usps.TrackingFormat.grouped(n)}. Back to the label…")
         android.widget.Toast.makeText(this, "Found ${com.labelrescue.core.usps.TrackingFormat.grouped(n)}", android.widget.Toast.LENGTH_SHORT).show()
         web.postDelayed({ finish() }, 600)
     }

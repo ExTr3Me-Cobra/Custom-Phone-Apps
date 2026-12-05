@@ -22,8 +22,10 @@
   function cardOf(el, n) {
     var c = el;
     while (c.parentElement && c.parentElement !== document.body) {
-      var k = norm(c.parentElement.innerText);
+      var t = c.parentElement.innerText || '', k = norm(t);
       if (nums.some(function (m) { return m !== n && k.indexOf(m) >= 0; })) break;
+      // Never grow into the page itself (menus, footer): with one number nothing else bounds the card.
+      if (t.length > 2500 || /Quick Tools|Skip all category|Track Another Package/i.test(t)) break;
       c = c.parentElement;
     }
     return c;
@@ -90,8 +92,10 @@
     });
     return best;
   }
+  var staged = false;
   function tick() {
     if (done) return;
+    if (!staged) { staged = true; if (LRTest.stage) LRTest.stage('page'); }
     if (/(^|\.)ups\.com$/.test(location.hostname)) {
       var u = upsStep(), w = Date.now() - t0;
       if (!u && w < 25000) { setTimeout(tick, 500); return; }
