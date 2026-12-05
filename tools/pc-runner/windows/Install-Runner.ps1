@@ -22,6 +22,55 @@ $RootfsUrl = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/downlo
 $RootfsSha = "c4c86a8fc0a030a2a6a2c039709bc75ce71f92bf0b77ba4e936888df47d37b02"  # re-pinned at review time
 $WslHyperVId = "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}"
 
+# Account rights (log on as a batch job, deny logon) set through Windows' own LSA calls: no policy
+# file to edit, and a refusal comes back as an error code instead of being silently ignored.
+Add-Type @"
+using System; using System.Runtime.InteropServices; using System.Security.Principal;
+public static class LsaRights {
+  [StructLayout(LayoutKind.Sequential)] public struct US { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+  [StructLayout(LayoutKind.Sequential)] public struct OA { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }
+  [DllImport("advapi32.dll")] static extern uint LsaOpenPolicy(IntPtr system, ref OA attr, uint access, out IntPtr handle);
+  [DllImport("advapi32.dll")] static extern uint LsaAddAccountRights(IntPtr h, byte[] sid, US[] rights, uint count);
+  [DllImport("advapi32.dll")] static extern uint LsaRemoveAccountRights(IntPtr h, byte[] sid, [MarshalAs(UnmanagedType.U1)] bool all, US[] rights, uint count);
+  [DllImport("advapi32.dll")] static extern uint LsaEnumerateAccountRights(IntPtr h, byte[] sid, out IntPtr rights, out uint count);
+  [DllImport("advapi32.dll")] static extern uint LsaClose(IntPtr h);
+  [DllImport("advapi32.dll")] static extern uint LsaFreeMemory(IntPtr p);
+  [DllImport("advapi32.dll")] static extern int LsaNtStatusToWinError(uint s);
+  static byte[] Sid(string s) { var i = new SecurityIdentifier(s); var b = new byte[i.BinaryLength]; i.GetBinaryForm(b, 0); return b; }
+  static IntPtr Open() {
+    var a = new OA(); a.Length = Marshal.SizeOf(typeof(OA)); IntPtr h;
+    uint r = LsaOpenPolicy(IntPtr.Zero, ref a, 0x811, out h);   // lookup names, create account, view local
+    if (r != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(r));
+    return h;
+  }
+  // Returns the Windows error code (0 = done).
+  static int Change(string sid, string right, bool add) {
+    IntPtr h = Open(); var u = new US[1];
+    u[0].Buffer = Marshal.StringToHGlobalUni(right); u[0].Length = (ushort)(right.Length * 2); u[0].MaximumLength = (ushort)(right.Length * 2 + 2);
+    try { return LsaNtStatusToWinError(add ? LsaAddAccountRights(h, Sid(sid), u, 1) : LsaRemoveAccountRights(h, Sid(sid), false, u, 1)); }
+    finally { Marshal.FreeHGlobal(u[0].Buffer); LsaClose(h); }
+  }
+  public static int Add(string sid, string right) { return Change(sid, right, true); }
+  public static int Remove(string sid, string right) { return Change(sid, right, false); }
+  public static bool Has(string sid, string right) {
+    IntPtr h = Open();
+    try {
+      IntPtr p; uint n; uint r = LsaEnumerateAccountRights(h, Sid(sid), out p, out n);
+      if (r == 0xC0000034) return false;    // the account has no rights at all
+      if (r != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(r));
+      try {
+        int sz = Marshal.SizeOf(typeof(US));
+        for (int i = 0; i < n; i++) {
+          var s = (US)Marshal.PtrToStructure(new IntPtr(p.ToInt64() + i * sz), typeof(US));
+          if (Marshal.PtrToStringUni(s.Buffer, s.Length / 2) == right) return true;
+        }
+        return false;
+      } finally { LsaFreeMemory(p); }
+    } finally { LsaClose(h); }
+  }
+}
+"@
+
 function Say($m) { Write-Host "== $m" }
 # Native commands: stderr dropped, exit code returned (Windows PowerShell 5.1 + "Stop" would throw
 # on any stderr line once it is redirected).
@@ -137,23 +186,14 @@ function New-RunnerUser($name) {
 }
 $helperSid = New-RunnerUser "LRHelper"
 $boxSid    = New-RunnerUser "LRBox"
-# Deny interactive and remote logon; allow batch logon (S4U tasks need it).
-# In a new locked folder (verified), not %TEMP%: whoever could edit the file between export and
-# configure could grant themselves any right.
-$secDir = Join-Path $env:SystemRoot ("Temp\lr-" + [guid]::NewGuid()); Locked-Dir $secDir
-$inf = "$secDir\lr-rights.inf"; $sdb = "$secDir\lr.sdb"
-secedit /export /cfg $inf /areas USER_RIGHTS | Out-Null
-$cfg = [Collections.Generic.List[string]]@(Get-Content $inf)
-foreach ($right in "SeDenyInteractiveLogonRight", "SeDenyRemoteInteractiveLogonRight", "SeBatchLogonRight") {
-    $i = -1; for ($j = 0; $j -lt $cfg.Count; $j++) { if ($cfg[$j] -match "^$right\s*=") { $i = $j } }
-    $have = if ($i -ge 0) { ($cfg[$i] -split '=', 2)[1].Trim() -split ',' | Where-Object { $_ } } else { @() }
-    $want = @($have) + @("*$helperSid", "*$boxSid") | Select-Object -Unique
-    $line = "$right = $($want -join ',')"
-    if ($i -ge 0) { $cfg[$i] = $line } else { $cfg.Add($line) }
+# Deny interactive and remote logon; allow batch logon (S4U tasks need it). Checked afterwards: the
+# owner's PC silently ignored the old policy-file way (secedit).
+foreach ($s in $helperSid, $boxSid) {
+    foreach ($right in "SeDenyInteractiveLogonRight", "SeDenyRemoteInteractiveLogonRight", "SeBatchLogonRight") {
+        $e = [LsaRights]::Add($s, $right)
+        if ($e -or -not [LsaRights]::Has($s, $right)) { Fail "couldn't give a runner account the right $right (Windows error $e). Is antivirus blocking it?" }
+    }
 }
-$cfg | Set-Content $inf -Encoding Unicode
-secedit /configure /db $sdb /cfg $inf /areas USER_RIGHTS | Out-Null
-[void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $secDir))
 
 # --- Folders and ACLs ---
 Say "Folders"

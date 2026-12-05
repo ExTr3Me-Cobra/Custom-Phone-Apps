@@ -55,6 +55,55 @@ public static class ProbePeer {
 }
 "@
 
+# Account rights (log on as a batch job, deny logon) set through Windows' own LSA calls: no policy
+# file to edit, and a refusal comes back as an error code instead of being silently ignored.
+Add-Type @"
+using System; using System.Runtime.InteropServices; using System.Security.Principal;
+public static class LsaRights {
+  [StructLayout(LayoutKind.Sequential)] public struct US { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+  [StructLayout(LayoutKind.Sequential)] public struct OA { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }
+  [DllImport("advapi32.dll")] static extern uint LsaOpenPolicy(IntPtr system, ref OA attr, uint access, out IntPtr handle);
+  [DllImport("advapi32.dll")] static extern uint LsaAddAccountRights(IntPtr h, byte[] sid, US[] rights, uint count);
+  [DllImport("advapi32.dll")] static extern uint LsaRemoveAccountRights(IntPtr h, byte[] sid, [MarshalAs(UnmanagedType.U1)] bool all, US[] rights, uint count);
+  [DllImport("advapi32.dll")] static extern uint LsaEnumerateAccountRights(IntPtr h, byte[] sid, out IntPtr rights, out uint count);
+  [DllImport("advapi32.dll")] static extern uint LsaClose(IntPtr h);
+  [DllImport("advapi32.dll")] static extern uint LsaFreeMemory(IntPtr p);
+  [DllImport("advapi32.dll")] static extern int LsaNtStatusToWinError(uint s);
+  static byte[] Sid(string s) { var i = new SecurityIdentifier(s); var b = new byte[i.BinaryLength]; i.GetBinaryForm(b, 0); return b; }
+  static IntPtr Open() {
+    var a = new OA(); a.Length = Marshal.SizeOf(typeof(OA)); IntPtr h;
+    uint r = LsaOpenPolicy(IntPtr.Zero, ref a, 0x811, out h);   // lookup names, create account, view local
+    if (r != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(r));
+    return h;
+  }
+  // Returns the Windows error code (0 = done).
+  static int Change(string sid, string right, bool add) {
+    IntPtr h = Open(); var u = new US[1];
+    u[0].Buffer = Marshal.StringToHGlobalUni(right); u[0].Length = (ushort)(right.Length * 2); u[0].MaximumLength = (ushort)(right.Length * 2 + 2);
+    try { return LsaNtStatusToWinError(add ? LsaAddAccountRights(h, Sid(sid), u, 1) : LsaRemoveAccountRights(h, Sid(sid), false, u, 1)); }
+    finally { Marshal.FreeHGlobal(u[0].Buffer); LsaClose(h); }
+  }
+  public static int Add(string sid, string right) { return Change(sid, right, true); }
+  public static int Remove(string sid, string right) { return Change(sid, right, false); }
+  public static bool Has(string sid, string right) {
+    IntPtr h = Open();
+    try {
+      IntPtr p; uint n; uint r = LsaEnumerateAccountRights(h, Sid(sid), out p, out n);
+      if (r == 0xC0000034) return false;    // the account has no rights at all
+      if (r != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(r));
+      try {
+        int sz = Marshal.SizeOf(typeof(US));
+        for (int i = 0; i < n; i++) {
+          var s = (US)Marshal.PtrToStructure(new IntPtr(p.ToInt64() + i * sz), typeof(US));
+          if (Marshal.PtrToStringUni(s.Buffer, s.Length / 2) == right) return true;
+        }
+        return false;
+      } finally { LsaFreeMemory(p); }
+    } finally { LsaClose(h); }
+  }
+}
+"@
+
 # Native commands with stderr dropped and no exception (Windows PowerShell 5.1 + "Stop" + a
 # redirected stderr would throw); returns the exit code.
 function Native($exe, [string[]]$a) {
@@ -98,15 +147,8 @@ function Cleanup {
     $u = Get-LocalUser LRProbe -ErrorAction SilentlyContinue
     if ($u) {
         $sid = $u.SID.Value
-        # The batch-logon right first (afterwards the SID can't be found any more).
-        Try-Step {
-            $t = Join-Path $env:SystemRoot ("Temp\lrp-" + [guid]::NewGuid()); Locked-Dir $t
-            $inf = "$t\lrp.inf"; $sdb = "$t\lrp.sdb"
-            [void](Native "secedit.exe" @("/export", "/cfg", $inf, "/areas", "USER_RIGHTS"))
-            (Get-Content $inf) -replace (",?\*" + [regex]::Escape($sid) + '(?=,|\s*$)'), "" -replace '=\s*,', '= ' | Set-Content $inf -Encoding Unicode
-            [void](Native "secedit.exe" @("/configure", "/db", $sdb, "/cfg", $inf, "/areas", "USER_RIGHTS"))
-            [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $t))
-        }
+        # The batch-logon right first (it would outlive the account).
+        Try-Step { [void][LsaRights]::Remove($sid, "SeBatchLogonRight") }
         # The profile can only go once Windows has unloaded it (a minute or so after the task ends);
         # Windows deletes it as SYSTEM. The account goes only once its profile has.
         $end = (Get-Date).AddSeconds(180)
@@ -182,11 +224,8 @@ try {
     $pwPlain = [Convert]::ToBase64String($b) + "aA1!"
     New-LocalUser LRProbe -Password (ConvertTo-SecureString $pwPlain -AsPlainText -Force) -Description "Label Rescue probe (temporary)" | Out-Null
     $sid = (Get-LocalUser LRProbe).SID.Value
-    $inf = "$D\lrp.inf"; [void](Native "secedit.exe" @("/export", "/cfg", $inf, "/areas", "USER_RIGHTS"))
-    $cfg = [Collections.Generic.List[string]]@(Get-Content $inf); $i = -1
-    for ($j = 0; $j -lt $cfg.Count; $j++) { if ($cfg[$j] -match '^SeBatchLogonRight\s*=') { $i = $j } }
-    if ($i -ge 0) { $cfg[$i] += ",*$sid" } else { $cfg.Add("SeBatchLogonRight = *$sid") }
-    $cfg | Set-Content $inf -Encoding Unicode; [void](Native "secedit.exe" @("/configure", "/db", "$D\lrp.sdb", "/cfg", $inf, "/areas", "USER_RIGHTS"))
+    $e = [LsaRights]::Add($sid, "SeBatchLogonRight")
+    Report "batch logon right: $(if ($e) { "FAILED, Windows error $e ($((New-Object ComponentModel.Win32Exception $e).Message))" } elseif ([LsaRights]::Has($sid, "SeBatchLogonRight")) { 'granted (ok)' } else { 'NOT granted (no error reported)' })"
 
     # The signing key (admin-owned, readable by the account) and the prompt-recording askpass.sh.
     New-Item -ItemType Directory -Force "$D\key" | Out-Null
@@ -253,8 +292,7 @@ W "end"
     Report "antivirus: $(if ($av) { $av } else { 'none reported' })"
     $lsa = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Lsa" -ErrorAction SilentlyContinue
     Report "no stored credentials policy (disabledomaincreds): $($lsa.disabledomaincreds)"
-    [void](Native "secedit.exe" @("/export", "/cfg", "$D\lrp2.inf", "/areas", "USER_RIGHTS"))
-    Report "batch logon right granted: $([bool]((Get-Content "$D\lrp2.inf") -match ('^SeBatchLogonRight\s*=.*\*' + [regex]::Escape($sid) + '(,|\s*$)')))"
+    Report "batch logon right still there before the tasks: $([LsaRights]::Has($sid, "SeBatchLogonRight"))"
 
     # A SYSTEM task first (the one phase 2 starts; registering it shows whether tasks can be made at all).
     $ts = New-Object -ComObject Schedule.Service; $ts.Connect()
@@ -278,9 +316,14 @@ W "end"
             $f = try { $ts.GetFolder("\LRProbe") } catch { $ts.GetFolder("\").CreateFolder("LRProbe") }
             [void]$f.RegisterTaskDefinition("Main", $td, 6, "LRProbe", $null, 2) }
         "S4U (schtasks)" = {
-            $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-            $o = (& schtasks.exe /create /tn "\LRProbe\Main" /tr "$exe $arg" /sc once /st 23:59 /ru LRProbe /np /f 2>&1 | ForEach-Object { "$_" }) -join " "
-            $ErrorActionPreference = $old; if ($LASTEXITCODE) { throw "schtasks: $o" } }
+            # (with a time limit and no keyboard: an earlier run seemed to stop here)
+            $psi = New-Object Diagnostics.ProcessStartInfo "$env:SystemRoot\System32\schtasks.exe"
+            $psi.Arguments = "/create /tn \LRProbe\Main /tr `"$exe $arg`" /sc once /st 23:59 /ru LRProbe /np /f"
+            $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+            $p = [Diagnostics.Process]::Start($psi); $p.StandardInput.Close()
+            $ot = $p.StandardOutput.ReadToEndAsync(); $et = $p.StandardError.ReadToEndAsync()
+            if (-not $p.WaitForExit(60000)) { try { $p.Kill() } catch { }; throw "schtasks didn't finish in 60 s" }
+            if ($p.ExitCode) { throw "schtasks exit $($p.ExitCode): $($ot.Result) $($et.Result)" } }
         "password (PowerShell)" = { Register-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Main" -Action $action -Settings $settings -Force `
                                         -User "LRProbe" -Password $pwPlain -RunLevel Limited | Out-Null }
     }
