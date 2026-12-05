@@ -4,6 +4,11 @@ import android.app.Activity
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +52,11 @@ import com.labelrescue.core.usps.TrackingFormat
  * returns to the results, Print prints the barcode label (no DataMatrix), Done to the start screen.
  */
 @Composable
-fun BarcodeScreen(tracking: String, zip: String?, onBack: () -> Unit, onDone: () -> Unit) {
+fun BarcodeScreen(
+    tracking: String, zip: String?, onBack: () -> Unit, onDone: () -> Unit,
+    /** Carrier: no Print. Clerk: Print is the big animated main action. (Roles are dormant: Clerk.) */
+    role: com.labelrescue.app.data.UserRole = com.labelrescue.app.data.UserRole.DEFAULT,
+) {
     val ctx = LocalContext.current
     DisposableEffect(Unit) {
         val w = (ctx as? Activity)?.window
@@ -96,15 +105,49 @@ fun BarcodeScreen(tracking: String, zip: String?, onBack: () -> Unit, onDone: ()
             Matrix(immb)
         }
         printStatus?.let { Text(it, color = if (it == "Printed." || it == "Printing...") Color(0xFF1B5E20) else Color(0xFFB00020), fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            OutlinedButton(onClick = onBack, modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 100.dp)) { Text("Back", color = Color(0xFF004B87), fontSize = 18.sp) }
-            OutlinedButton(onClick = { print() }, enabled = !printBusy, modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 100.dp)) { Text("Print", color = Color(0xFF004B87), fontSize = 18.sp) }
-            Button(
-                onClick = onDone, modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 100.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF004B87), contentColor = Color.White),
-            ) { Text("Done", fontSize = 18.sp) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            val side = Modifier.heightIn(min = 56.dp).widthIn(min = 96.dp)
+            OutlinedButton(onClick = onBack, modifier = side) { Text("Back", color = Color(0xFF004B87), fontSize = 18.sp) }
+            if (role == com.labelrescue.app.data.UserRole.CLERK) PrintButton(busy = printBusy, onClick = { print() }, modifier = Modifier.weight(1f))
+            else androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            OutlinedButton(onClick = onDone, modifier = side) { Text("Done", color = Color(0xFF004B87), fontSize = 18.sp) }
         }
     }
+}
+
+/** Clerk mode's main action: big postal-blue Print, gently pulsing with a sweeping shine. */
+@Composable
+private fun PrintButton(busy: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "print")
+    val pulse by t.animateFloat(
+        1f, 1.05f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(800), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "pulse",
+    )
+    val shine by t.animateFloat(
+        -0.3f, 1.3f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(2000, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "shine",
+    )
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(36.dp)
+    androidx.compose.foundation.layout.Box(
+        modifier.heightIn(min = 72.dp)
+            .graphicsLayer { val k = if (busy) 1f else pulse; scaleX = k; scaleY = k }
+            .clip(shape)
+            .background(if (busy) Color(0xFF6B8FB3) else Color(0xFF004B87))
+            .drawWithContent {
+                drawContent()
+                if (!busy) {
+                    val x = size.width * shine
+                    drawRect(androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(Color.Transparent, Color(0x6680B4FF), Color.Transparent),
+                        start = androidx.compose.ui.geometry.Offset(x - 120f, 0f), end = androidx.compose.ui.geometry.Offset(x + 120f, size.height),
+                    ))
+                }
+            }
+            .clickable(enabled = !busy, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(if (busy) "Printing…" else "PRINT", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
 }
 
 @Composable

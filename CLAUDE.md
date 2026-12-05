@@ -221,6 +221,12 @@ Nothing the owner sends is only for the question at hand: every file is archived
   the guesses are ranked, once per scan; if no USPS number was read, or USPS knew none of the guesses,
   the most likely UPS 1Z number is looked up on UPS and its USPS number used. A clean barcode read
   (fullDecode) skips the lookup and goes straight to the print screen. Results to collect: auto picks vs truth over real scans.
+- **User roles (owner, Dec 5; DORMANT):** Carrier / Clerk chosen once at first run, locked, changeable only
+  in dev settings. Framework built but off: `data/UserRole.kt` (ROLES_ENABLED = false, DEFAULT = CLERK),
+  `ui/RoleScreens.kt` (RoleChooserScreen, RoleSetting; not wired). Barcode screen takes `role`: Carrier =
+  Back + Done (no Print); Clerk (shipped now) = Back, big blue pulsing PRINT, Done styled like Back. Done
+  returns home in both. To enable: set ROLES_ENABLED, show RoleChooserScreen when needsChoice, add
+  RoleSetting to dev settings.
 - **SOP for the PC runner (owner, Dec 5):** a draft is set aside in
   `tools/pc-runner/SOP-PC-RUNNER.md`. Once the runner is installed, audited and has returned its first
   signed real result, merge it into the SOP above and use it from then on (it lists what to change).
