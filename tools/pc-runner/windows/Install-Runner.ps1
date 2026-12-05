@@ -17,8 +17,8 @@ $State   = "C:\LabelRescueRunner"          # LRHelper's working state (mirror, s
 $Flags   = "C:\ProgramData\LabelRescueRunner"  # SYSTEM-owned: audit flag, expected hashes and versions
 $Wsl     = "C:\Program Files\WSL\wsl.exe"
 $Git     = "C:\Program Files\Git\cmd\git.exe"
-$RootfsUrl = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/pc-runner-rootfs-161/lr-rootfs.tar.gz"
-$RootfsSha = "716052db741b6ea1579c8366536fe831139e04cd74dde887ed6c64a32b554c6b"  # re-pinned at review time
+$RootfsUrl = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/pc-runner-rootfs-193/lr-rootfs.tar.gz"
+$RootfsSha = "c4c86a8fc0a030a2a6a2c039709bc75ce71f92bf0b77ba4e936888df47d37b02"  # re-pinned at review time
 $WslHyperVId = "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}"
 
 function Say($m) { Write-Host "== $m" }
