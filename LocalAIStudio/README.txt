@@ -37,7 +37,8 @@ WHAT THE CHAT CAN DO
   your files, bank data or the rest of the app.
 * Attachments (paperclip button, paste, or drag and drop): up to 4 pictures, plus text,
   code, CSV, Markdown and Word .docx files. PDFs aren't supported yet (copy the text in).
-  Pictures need the Fast model (Qwen3.6 35B-A3B); the 27B model reads text only.
+  Pictures work with any model that Ollama says can see images; if one can't, the app
+  tells you and keeps your attachments so you can switch models and resend.
 * Saved chats: every conversation saves automatically on this PC. "History" reopens or
   deletes old chats; "New chat" starts a fresh one.
 
