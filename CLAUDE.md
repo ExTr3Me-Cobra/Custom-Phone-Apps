@@ -178,10 +178,15 @@ Nothing the owner sends is only for the question at hand: every file is archived
   rerun the SCAN trial (`digits-cv.yml` dispatch: runs=old1,old2,scan1 challenger=scan1 only_if_win=true)
   whenever the crops/exam have grown noticeably.
 - Region detector off (synthetic benchmark); re-decide on real photos. Restore frozen.
-- PC test runner (`tools/pc-runner/`): design final (DESIGN.md); draft code written at low effort, NOT
-  reviewed; Friday Dec 4 6:30 PM ET reminder for the high-effort review + independent fresh-agent review,
-  then OWNER-STEPS.md. Open items in REVIEW-TODO.md. Box image build: the `rootfs` job in build.yml
-  ("[build rootfs]" in a commit message). Windows Remote Control can't serve folders to cloud sessions
+- PC test runner (`tools/pc-runner/`): reviewed (Claude high-effort + two fresh-agent red-team reviews +
+  a fresh check of the fixes, Dec 5), all findings fixed. Box image `pc-runner-rootfs-193` (OFFLINE OK,
+  SANDBOX UP in CI) pinned in Install-Runner.ps1; get-installer.ps1 pinned to runner files at ac190f5
+  (pin commit e5ce3d2). Next: owner runs the probe line (Probe-Wsl.ps1 at e5ce3d2, hash-checked) and sends
+  the output; then answers the 3 install questions (photos mirrored on the PC as git objects; region
+  results to the private results repo; failed-job log tails may show label text); then OWNER-STEPS with the
+  get-installer line (b32c8192... at e5ce3d2); then add the installer's signing key line to
+  `tools/pc-runner/cloud/allowed_signers`. Any runner-file change needs a re-pin of get-installer.ps1.
+  Open items: REVIEW-TODO.md. Windows Remote Control can't serve folders to cloud sessions
   (anthropics/claude-code#108825).
 - **Friday Dec 4, first thing:** ask the owner for the valuable training data they're holding; run the
   intake SOP on it before the retrain.
