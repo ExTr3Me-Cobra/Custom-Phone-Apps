@@ -41,6 +41,10 @@ class WebTestActivity : Activity() {
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
+        // Only the test's own report line comes back (usps.com / ups.com pages; anything else opens outside).
+        web.addJavascriptInterface(object {
+            @android.webkit.JavascriptInterface fun report(msg: String) { runOnUiThread { note("highlight: " + msg.take(400)) } }
+        }, "LRTest")
         WebTestLog.add(this, "---- test ${android.net.Uri.parse(url).host} · number ${intent.getStringExtra(EXTRA_NUMBER).orEmpty()}")
         WebTestLog.add(this, "browser engine: " + (WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" } ?: "unknown"))
         WebTestLog.add(this, "user agent: " + web.settings.userAgentString)
@@ -64,9 +68,7 @@ class WebTestActivity : Activity() {
                     "cookies for $host: ${CookieManager.getInstance().getCookie(u)?.split(';')?.size ?: 0}, failed sub-requests: $subErrors")
                 view.evaluateJavascript(CHECK_JS) { r -> note("page check: " + r.trim('"')) }
                 view.evaluateJavascript(TEXT_JS) { r -> WebTestLog.add(this@WebTestActivity, "page text start: " + r.trim('"').take(300)) }
-                view.evaluateJavascript(HIGHLIGHT_JS.replace("__NUM__", intent.getStringExtra(EXTRA_NUMBER).orEmpty())) { r ->
-                    note("highlight: " + r.trim('"'))
-                }
+                view.evaluateJavascript(HIGHLIGHT_JS.replace("__NUM__", intent.getStringExtra(EXTRA_NUMBER).orEmpty().filter { it.isLetterOrDigit() }), null)
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -121,12 +123,26 @@ var hit=signs.filter(function(s){return t.indexOf(s)>=0;});return hit.length?'BL
 
         private const val TEXT_JS = "(document.body?document.body.innerText:'').replace(/\\s+/g,' ').slice(0,300)"
 
-        /** Test guide: a pulsing red outline on the smallest element showing the tracking number. */
-        private const val HIGHLIGHT_JS = """(function(){var n='__NUM__';if(!n)return 'no number';
-var best=null;document.querySelectorAll('body *').forEach(function(e){if(e.children.length<3&&(e.innerText||'').replace(/\s/g,'').indexOf(n)>=0){if(!best||e.innerText.length<best.innerText.length)best=e;}});
-if(!best)return 'number not on page (yet)';
-var st=document.createElement('style');st.textContent='@keyframes lrp{0%,100%{outline-color:#e71921}50%{outline-color:#ffd100}}.lr-hl{outline:4px solid #e71921;outline-offset:3px;animation:lrp 1s infinite;border-radius:4px}';
-document.head.appendChild(st);best.classList.add('lr-hl');best.scrollIntoView({block:'center'});return 'shown';})()"""
+        /**
+         * Test guide: watches the page for up to 20 s (results load after the page itself) for the number,
+         * in any element's text (spaces ignored) or a field's value, and outlines the smallest such element.
+         * Reports through LRTest.report: found (and after how long), or not found with the long digit runs
+         * the page did show (to see how the site writes the number).
+         */
+        private const val HIGHLIGHT_JS = """(function(){var n='__NUM__';if(!n){LRTest.report('no number');return;}
+var t0=Date.now(),done=false;
+function norm(x){return (x||'').replace(/[\s-]/g,'').toUpperCase();}
+function find(){var best=null,bl=1e9;document.querySelectorAll('body *').forEach(function(e){
+ var v=(e.tagName=='INPUT'||e.tagName=='TEXTAREA')?e.value:e.innerText;var k=norm(v);
+ if(k.indexOf(n)>=0&&k.length<bl&&e.offsetParent!==null){best=e;bl=k.length;}});return best;}
+function mark(e){var st=document.createElement('style');st.textContent='@keyframes lrp{0%,100%{outline-color:#e71921}50%{outline-color:#ffd100}}.lr-hl{outline:4px solid #e71921!important;outline-offset:3px;animation:lrp 1s infinite;border-radius:4px}';
+ document.head.appendChild(st);e.classList.add('lr-hl');e.scrollIntoView({block:'center'});}
+function tick(){if(done)return;var e=find();
+ if(e){done=true;mark(e);LRTest.report('shown after '+((Date.now()-t0)/1000).toFixed(1)+' s on <'+e.tagName.toLowerCase()+'>');return;}
+ if(Date.now()-t0>20000){done=true;var b=document.body?document.body.innerText:'';var runs=(b.match(/[0-9A-Z][0-9A-Z \-]{14,40}[0-9A-Z]/g)||[]).map(norm).filter(function(r){return /\d{10,}/.test(r);});
+  var inBody=norm(b).indexOf(n)>=0;LRTest.report('number not found after 20 s; in hidden/raw page text: '+inBody+'; frames: '+document.querySelectorAll('iframe').length+'; long codes on page: '+(runs.slice(0,6).join(' | ')||'none'));return;}
+ setTimeout(tick,500);}
+tick();})()"""
     }
 }
 

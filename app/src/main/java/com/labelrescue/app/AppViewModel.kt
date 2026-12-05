@@ -199,6 +199,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteConfirmed(id: Long) { viewModelScope.launch { db.confirmed().delete(id) } }
+    /** A random confirmed number for the browser test: UPS-handled (UPS Mail Innovations / Ground Saver, 926129...) or USPS. */
+    suspend fun randomConfirmed(ups: Boolean): String? = db.confirmed().allOnce().map { it.tracking }
+        .filter { (com.labelrescue.core.usps.LayoutFamily.of(it) == com.labelrescue.core.usps.LayoutFamily.UPS_MAIL_INNOVATIONS) == ups }
+        .randomOrNull()
     suspend fun lastConfirmed(): String? = db.confirmed().allOnce().firstOrNull()?.tracking
     fun clearHistory() { viewModelScope.launch { db.confirmed().clear() } }
 

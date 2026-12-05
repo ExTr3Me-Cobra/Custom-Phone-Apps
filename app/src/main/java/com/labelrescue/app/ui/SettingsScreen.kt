@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.labelrescue.app.AppViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -40,6 +41,7 @@ fun SettingsScreen(
     onCopyBugReport: (Boolean) -> Unit = {},
     onClearCrashLogs: () -> Unit = {},
     lastConfirmed: suspend () -> String? = { null },
+    randomConfirmed: suspend (Boolean) -> String? = { null },
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Developer mode", style = MaterialTheme.typography.titleLarge)
@@ -59,8 +61,18 @@ fun SettingsScreen(
         )
         var webNum by remember { mutableStateOf("") }
         LaunchedEffect(Unit) { if (webNum.isEmpty()) webNum = lastConfirmed().orEmpty() }
-        OutlinedTextField(webNum, { webNum = it.filter { c -> c.isLetterOrDigit() }.uppercase() }, Modifier.fillMaxWidth(), label = { Text("Tracking number (UPS needs its own 1Z or Ground Saver number)") })
+        OutlinedTextField(webNum, { webNum = it.filter { c -> c.isLetterOrDigit() }.uppercase() }, Modifier.fillMaxWidth(), label = { Text("Tracking number (from your confirmed history)") })
         val webCtx = androidx.compose.ui.platform.LocalContext.current
+        val webScope = androidx.compose.runtime.rememberCoroutineScope()
+        fun pick(ups: Boolean) = webScope.launch {
+            val n = randomConfirmed(ups)
+            if (n != null) webNum = n
+            else android.widget.Toast.makeText(webCtx, if (ups) "No UPS-handled (926129...) numbers in your history yet." else "No USPS numbers in your history yet.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedButton(onClick = { pick(false) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Random USPS") }
+            androidx.compose.material3.OutlinedButton(onClick = { pick(true) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Random UPS") }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { com.labelrescue.app.WebTestActivity.open(webCtx, uspsComUrl(listOf(webNum)), webNum) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("USPS in-app") }
             Button(onClick = { com.labelrescue.app.WebTestActivity.open(webCtx, "https://www.ups.com/track?loc=en_US&tracknum=" + webNum, webNum) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("UPS in-app") }
