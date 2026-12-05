@@ -697,14 +697,27 @@ object Haptics {
     /** Developer setting: how long each strength step lasts in a fading vibration (1–200 ms). */
     var stepMs by androidx.compose.runtime.mutableIntStateOf(400)
     /** How long each strength level lasts in a rank fade (Developer settings slider, 1–30 ms). */
-    var fadeStep by androidx.compose.runtime.mutableIntStateOf(8)
-    fun saveFade(c: android.content.Context, ms: Int) { fadeStep = ms; c.getSharedPreferences("haptics", 0).edit().putInt("fade", ms).apply() }
+    var fadeStep by androidx.compose.runtime.mutableIntStateOf(14)
+    fun saveFade(c: android.content.Context, ms: Int) { fadeStep = ms; c.getSharedPreferences("haptics", 0).edit().putInt("fade14", ms).apply() }
+    /** Weakest strength used in a fade (below about 60 the lab measured nothing you can feel). */
+    var fadeFloor by androidx.compose.runtime.mutableIntStateOf(60)
+    fun saveFloor(c: android.content.Context, v: Int) { fadeFloor = v; c.getSharedPreferences("haptics", 0).edit().putInt("floor", v).apply() }
+    /** Strength levels skipped per step (2 = every other level). */
+    var fadeJump by androidx.compose.runtime.mutableIntStateOf(2)
+    fun saveJump(c: android.content.Context, v: Int) { fadeJump = v; c.getSharedPreferences("haptics", 0).edit().putInt("jump", v).apply() }
+    /** The strength levels a fade-up passes through, weakest first (always ends at 255). */
+    fun fadeLevels(): List<Int> {
+        val l = (fadeFloor.coerceIn(1, 254)..255 step fadeJump.coerceIn(1, 20)).toMutableList()
+        if (l.last() != 255) l += 255
+        return l
+    }
+    val fadeMs get() = fadeLevels().size.toLong() * fadeStep.coerceIn(1, 30)
     /** Extra time the phone adds to each vibration step (Developer settings slider; about 30 ms on an S26 Ultra). */
     var stepExtra by androidx.compose.runtime.mutableIntStateOf(30)
     private val STEP_EXTRA get() = stepExtra.toLong()
     fun saveExtra(c: android.content.Context, ms: Int) { stepExtra = ms; c.getSharedPreferences("haptics", 0).edit().putInt("extra", ms).apply() }
     fun load(c: android.content.Context) {
-        val p = c.getSharedPreferences("haptics", 0); stepMs = p.getInt("step", 400); stepExtra = p.getInt("extra", 30); fadeStep = p.getInt("fade", 8)
+        val p = c.getSharedPreferences("haptics", 0); stepMs = p.getInt("step", 400); stepExtra = p.getInt("extra", 30); fadeStep = p.getInt("fade14", 14); fadeFloor = p.getInt("floor", 60); fadeJump = p.getInt("jump", 2)
     }
     fun saveStep(c: android.content.Context, ms: Int) { stepMs = ms; c.getSharedPreferences("haptics", 0).edit().putInt("step", ms).apply() }
 
@@ -712,7 +725,7 @@ object Haptics {
     fun rampThenPulse(c: android.content.Context, rampMs: Long, pulseMs: Long) {
         runCatching {
             val v = c.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
-            val build = 255L * fadeStep.coerceIn(1, 30)
+            val build = fadeMs
             val pulses = rampMs + pulseMs - build
             v.vibrate(if (v.hasAmplitudeControl()) quickFade(build, 0f, 1f) else smooth(v, build, 0.05f, 1f))
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
@@ -734,18 +747,18 @@ object Haptics {
     }
 
     /**
-     * Rank up / rank down: the strength goes through every level once, 8 ms each (about 2 seconds: steps under ~15 ms
-     * play exactly on the S26 Ultra), then holds at full strength (up) or stays off (down) for the rest of the animation.
+     * Rank up / rank down: the strength steps between the fade floor and full (14 ms per step, 2 levels at a time, about
+     * 2 seconds: the vibration lab found 14 ms the fastest step that plays on time at full strength), then holds at
+     * full strength (up) or the floor (down) for the rest of the animation.
      */
     private fun quickFade(ms: Long, from: Float, to: Float): android.os.VibrationEffect {
-        val a0 = (from * 255).toInt().coerceIn(1, 255); val a1 = (to * 255).toInt().coerceIn(0, 255)
-        val dir = if (a1 >= a0) 1 else -1
-        val levels = if (dir > 0) (a0..a1).toList() else (a0 downTo a1.coerceAtLeast(1)).toList()
+        val up = to >= from
+        val levels = fadeLevels().let { if (up) it else it.reversed() }
         val t = ArrayList<Long>(); val amp = ArrayList<Int>()
         val step = fadeStep.coerceIn(1, 30).toLong()
         levels.forEach { t += step; amp += it }
         val rest = ms - step * levels.size
-        if (rest > 0) { t += rest; amp += if (dir > 0) 255 else 0 }
+        if (rest > 0) { t += rest; amp += if (up) 255 else levels.last() }
         return android.os.VibrationEffect.createWaveform(t.toLongArray(), amp.toIntArray(), -1)
     }
 

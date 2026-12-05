@@ -367,13 +367,26 @@ fun SettingsScreen() {
                 GreyButton("⛔ Emergency stop (cancels tests, deletes log)", textColor = Red) { VibLab.emergency(context) }
                 VibLab.status?.let { Text(it, color = Blue, fontSize = 13.sp) }
                 Text("Test pop-ups", fontWeight = FontWeight.Medium)
-                // Fade step: each of the 255 strength levels lasts this long, so the fade takes 255 x this. Find the fastest
-                // that still feels like a fade and ends with the animation (if the phone pads short steps, it runs long).
+                // Fade tuning: step length, weakest strength and levels per step. Defaults come from the vibration lab.
                 var fade by remember { androidx.compose.runtime.mutableFloatStateOf(Haptics.fadeStep.toFloat()) }
-                Text("Fade step: ${fade.toInt()} ms per level · fade takes ${"%.2f".format(255 * fade.toInt() / 1000f)} s " +
-                    "(rank up, rank down and the overall rank up build)", color = Sub, fontSize = 13.sp)
+                var floor by remember { androidx.compose.runtime.mutableFloatStateOf(Haptics.fadeFloor.toFloat()) }
+                var jump by remember { androidx.compose.runtime.mutableFloatStateOf(Haptics.fadeJump.toFloat()) }
+                val n = ((255 - floor.toInt()) / jump.toInt()) + 1 + (if ((255 - floor.toInt()) % jump.toInt() != 0) 1 else 0)
+                Text("Fade: $n steps x ${fade.toInt()} ms = ${"%.2f".format(n * fade.toInt() / 1000f)} s " +
+                    "(rank up, rank down, overall rank up build)", color = Sub, fontSize = 13.sp)
+                Text("Step length: ${fade.toInt()} ms (under 7 ms the phone stretches it)", color = Sub, fontSize = 13.sp)
                 androidx.compose.material3.Slider(fade, { fade = it }, valueRange = 1f..30f, steps = 28,
                     onValueChangeFinished = { Haptics.saveFade(context, fade.toInt()) })
+                Text("Weakest strength: ${floor.toInt()} of 255", color = Sub, fontSize = 13.sp)
+                androidx.compose.material3.Slider(floor, { floor = it }, valueRange = 1f..200f,
+                    onValueChangeFinished = { floor = floor.toInt().toFloat(); Haptics.saveFloor(context, floor.toInt()) })
+                Text("Levels per step: ${jump.toInt()}", color = Sub, fontSize = 13.sp)
+                androidx.compose.material3.Slider(jump, { jump = it }, valueRange = 1f..10f, steps = 8,
+                    onValueChangeFinished = { Haptics.saveJump(context, jump.toInt()) })
+                GreyButton("Reset fade to defaults (14 ms, 60, 2)") {
+                    fade = 14f; floor = 60f; jump = 2f
+                    Haptics.saveFade(context, 14); Haptics.saveFloor(context, 60); Haptics.saveJump(context, 2)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GreyButton("Rank up", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank up!", Tier.GOLD_2, 55.0) }
                     GreyButton("Rank down", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1) }
