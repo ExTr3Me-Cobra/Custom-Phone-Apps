@@ -1,0 +1,95 @@
+// Label Rescue in-app browser guide (developer-mode test). Injected after a tracking page loads with
+// window.LR_NUMS = the numbers searched. Finds each number's result on the page, decides which one is a
+// real package (its result shows a status; the others say not found / not available), and makes that
+// result's Copy button impossible to miss: a pulsing outline, a glow and a bouncing red arrow with
+// "Tap Copy". Reports through LRTest.report(text) and LRTest.copyTapped(number). Clicks nothing itself.
+(function () {
+  if (window.__lrGuide) return; window.__lrGuide = 1;
+  var nums = (window.LR_NUMS || []).map(norm), t0 = Date.now(), done = false;
+  var NOT_REAL = /(not available|could not locate|couldn.?t find|not found|invalid|no record|isn.?t available|unable to|we do not have|label created, not yet in system)/i;
+  function norm(x) { return (x || '').replace(/[\s-]/g, '').toUpperCase(); }
+  function visible(e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
+  function textOf(e) { return (e.tagName == 'INPUT' || e.tagName == 'TEXTAREA') ? e.value : e.innerText; }
+  // Smallest visible element whose text holds number n.
+  function numberEl(n) {
+    var best = null, bl = 1e9;
+    document.querySelectorAll('body *').forEach(function (e) {
+      var k = norm(textOf(e)); if (k.indexOf(n) >= 0 && k.length < bl && visible(e)) { best = e; bl = k.length; }
+    });
+    return best;
+  }
+  // The largest ancestor that holds this number and no other searched number: that number's result.
+  function cardOf(el, n) {
+    var c = el;
+    while (c.parentElement && c.parentElement !== document.body) {
+      var k = norm(c.parentElement.innerText);
+      if (nums.some(function (m) { return m !== n && k.indexOf(m) >= 0; })) break;
+      c = c.parentElement;
+    }
+    return c;
+  }
+  // The Copy control in the card, else the one nearest below the number.
+  function copyEl(card, numEl) {
+    var r0 = numEl.getBoundingClientRect(), best = null, bd = 1e9;
+    document.querySelectorAll('a,button,span,div,[role=button]').forEach(function (e) {
+      if (!visible(e) || (e.innerText || '').trim().toLowerCase() !== 'copy') return;
+      var r = e.getBoundingClientRect(), d = Math.abs(r.top - r0.bottom) + Math.abs(r.left - r0.left) / 4;
+      if (card.contains(e)) d -= 10000;
+      if (d < bd) { bd = d; best = e; }
+    });
+    // Climb to the clickable wrapper (icon + word) if there is one.
+    if (best) { var p = best.closest('a,button,[role=button]'); if (p && visible(p)) best = p; }
+    return best;
+  }
+  function style() {
+    var st = document.createElement('style');
+    st.textContent =
+      '@keyframes lrp{0%,100%{outline-color:#e71921;box-shadow:0 0 0 6px rgba(231,25,33,.35)}50%{outline-color:#ffd100;box-shadow:0 0 0 14px rgba(255,209,0,.45)}}' +
+      '.lr-num{outline:3px solid #e71921!important;outline-offset:3px;border-radius:4px}' +
+      '.lr-copy{outline:5px solid #e71921!important;outline-offset:4px;border-radius:6px;background:#fff59d!important;animation:lrp .8s infinite;position:relative;z-index:2147483000}' +
+      '@keyframes lrb{0%,100%{transform:translateX(0)}50%{transform:translateX(-18px)}}' +
+      '#lr-arrow{position:absolute;z-index:2147483647;pointer-events:none;display:flex;align-items:center;gap:6px;animation:lrb .7s infinite;font:900 22px sans-serif;color:#e71921;text-shadow:0 0 4px #fff,0 0 8px #fff}' +
+      '#lr-arrow svg{filter:drop-shadow(0 0 3px #fff)}';
+    document.head.appendChild(st);
+  }
+  function arrowAt(e) {
+    var a = document.getElementById('lr-arrow');
+    if (!a) {
+      a = document.createElement('div'); a.id = 'lr-arrow';
+      a.innerHTML = '<svg width="64" height="44" viewBox="0 0 64 44"><path d="M2 22 L24 2 L24 14 L62 14 L62 30 L24 30 L24 42 Z" fill="#e71921" stroke="#fff" stroke-width="2"/></svg><span>Tap Copy</span>';
+      document.body.appendChild(a);
+    }
+    var r = e.getBoundingClientRect();
+    a.style.left = (r.right + window.scrollX + 12) + 'px';
+    a.style.top = (r.top + window.scrollY + r.height / 2 - 22) + 'px';
+  }
+  function tick() {
+    if (done) return;
+    var found = [];
+    nums.forEach(function (n) {
+      var el = numberEl(n); if (!el) return;
+      var card = cardOf(el, n), txt = (card.innerText || '').replace(/\s+/g, ' ');
+      found.push({ n: n, el: el, card: card, real: !NOT_REAL.test(txt), txt: txt.slice(0, 140) });
+    });
+    var waited = Date.now() - t0;
+    // Wait until every searched number has a result (or 25 s), so a slow card isn't missed.
+    if (found.length < nums.length && waited < 25000) { setTimeout(tick, 500); return; }
+    done = true;
+    LRTest.report('results on page: ' + found.length + ' of ' + nums.length + ' after ' + (waited / 1000).toFixed(1) + ' s');
+    found.forEach(function (f) { LRTest.report((f.real ? 'REAL ' : 'not  ') + f.n + ': ' + f.txt); });
+    var real = found.filter(function (f) { return f.real; });
+    if (!found.length) { LRTest.report('no searched number found on the page'); return; }
+    if (real.length != 1) { LRTest.report('real results: ' + real.length + ' (need exactly 1 to guide)'); if (!real.length) return; }
+    var r = real[0], c = copyEl(r.card, r.el);
+    style(); r.el.classList.add('lr-num');
+    if (!c) { r.el.scrollIntoView({ block: 'center' }); LRTest.report('guide: no Copy button near ' + r.n); return; }
+    c.classList.add('lr-copy');
+    c.scrollIntoView({ block: 'center' });
+    setTimeout(function () { arrowAt(c); }, 400);
+    window.addEventListener('resize', function () { arrowAt(c); });
+    c.addEventListener('click', function () { LRTest.copyTapped(r.n); }, true);
+    LRTest.chosen(r.n);
+    LRTest.report('guide: Copy marked for ' + r.n + ' (<' + c.tagName.toLowerCase() + '>)');
+  }
+  tick();
+})();

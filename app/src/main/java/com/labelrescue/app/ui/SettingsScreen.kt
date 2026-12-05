@@ -74,8 +74,14 @@ fun SettingsScreen(
             androidx.compose.material3.OutlinedButton(onClick = { pick(true) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Random UPS") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { com.labelrescue.app.WebTestActivity.open(webCtx, uspsComUrl(listOf(webNum)), webNum) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("USPS in-app") }
-            Button(onClick = { com.labelrescue.app.WebTestActivity.open(webCtx, "https://www.ups.com/track?loc=en_US&tracknum=" + webNum, webNum) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("UPS in-app") }
+            Button(onClick = { com.labelrescue.app.WebTestActivity.open(webCtx, uspsComUrl(listOf(webNum)), listOf(webNum)) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("USPS in-app") }
+            Button(onClick = { com.labelrescue.app.WebTestActivity.open(webCtx, "https://www.ups.com/track?loc=en_US&tracknum=" + webNum, listOf(webNum)) }, enabled = webNum.length >= 10, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("UPS in-app") }
+        }
+        Button(onClick = {
+            val g = com.labelrescue.app.WebTestActivity.guesses(webNum)
+            com.labelrescue.app.WebTestActivity.open(webCtx, uspsComUrl(g), g, real = webNum)
+        }, enabled = webNum.length >= 20 && webNum.all { it.isDigit() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            Text("USPS: 10 guesses, 1 real (like a damaged label)")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.OutlinedButton(onClick = {

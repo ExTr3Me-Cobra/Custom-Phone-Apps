@@ -29,6 +29,28 @@ class WebTestActivity : Activity() {
     private var log = ""
     private var started = 0L
     private var subErrors = 0
+    private var chosen = ""
+    private var copyTappedAt = 0L
+    private val nums by lazy { intent.getStringArrayListExtra(EXTRA_NUMBERS).orEmpty() }
+    private val real by lazy { intent.getStringExtra(EXTRA_REAL).orEmpty() }
+    private val clipboard by lazy { getSystemService(android.content.ClipboardManager::class.java) }
+
+    /** The page's Copy put a number on the clipboard: log it and go back to the app. */
+    private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener {
+        val text = runCatching { clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() }.getOrNull().orEmpty()
+        val n = text.filter { it.isLetterOrDigit() }.uppercase()
+        val verdict = when {
+            n.isEmpty() -> "clipboard changed (couldn't read it)"
+            real.isNotEmpty() && n == real -> "copied the REAL number $n (correct)"
+            n in nums -> "copied $n (not the real one${if (real.isNotEmpty()) ": $real" else ""})"
+            else -> "copied something else: ${text.take(40)}"
+        }
+        note(verdict + (if (copyTappedAt > 0) " · ${System.currentTimeMillis() - copyTappedAt} ms after the tap" else ""))
+        if (n.isNotEmpty()) {
+            android.widget.Toast.makeText(this, "Copied. Back to Label Rescue.", android.widget.Toast.LENGTH_SHORT).show()
+            web.postDelayed({ finish() }, 700)
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,9 +65,14 @@ class WebTestActivity : Activity() {
         web.settings.domStorageEnabled = true
         // Only the test's own report line comes back (usps.com / ups.com pages; anything else opens outside).
         web.addJavascriptInterface(object {
-            @android.webkit.JavascriptInterface fun report(msg: String) { runOnUiThread { note("highlight: " + msg.take(400)) } }
+            @android.webkit.JavascriptInterface fun report(msg: String) { runOnUiThread { note(msg.take(400)) } }
+            @android.webkit.JavascriptInterface fun chosen(n: String) { runOnUiThread { chosen = n
+                note(if (real.isEmpty()) "guide picked $n" else if (n == real) "guide picked the REAL number (correct)" else "guide picked $n, but the real one is $real (WRONG)") } }
+            @android.webkit.JavascriptInterface fun copyTapped(n: String) { runOnUiThread { note("Copy tapped for $n"); copyTappedAt = System.currentTimeMillis()
+                web.postDelayed({ if (!isFinishing) { note("clipboard didn't change within 3 s of the tap"); } }, 3000) } }
         }, "LRTest")
-        WebTestLog.add(this, "---- test ${android.net.Uri.parse(url).host} · number ${intent.getStringExtra(EXTRA_NUMBER).orEmpty()}")
+        clipboard.addPrimaryClipChangedListener(clipListener)
+        WebTestLog.add(this, "---- test ${android.net.Uri.parse(url).host} · ${nums.size} number(s): ${nums.joinToString(" ")}" + (if (real.isNotEmpty()) " · real $real" else ""))
         WebTestLog.add(this, "browser engine: " + (WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" } ?: "unknown"))
         WebTestLog.add(this, "user agent: " + web.settings.userAgentString)
         web.webViewClient = object : WebViewClient() {
@@ -68,7 +95,9 @@ class WebTestActivity : Activity() {
                     "cookies for $host: ${CookieManager.getInstance().getCookie(u)?.split(';')?.size ?: 0}, failed sub-requests: $subErrors")
                 view.evaluateJavascript(CHECK_JS) { r -> note("page check: " + r.trim('"')) }
                 view.evaluateJavascript(TEXT_JS) { r -> WebTestLog.add(this@WebTestActivity, "page text start: " + r.trim('"').take(300)) }
-                view.evaluateJavascript(HIGHLIGHT_JS.replace("__NUM__", intent.getStringExtra(EXTRA_NUMBER).orEmpty().filter { it.isLetterOrDigit() }), null)
+                val guide = runCatching { assets.open("web_guide.js").bufferedReader().readText() }.getOrDefault("")
+                val list = nums.joinToString(",") { "'" + it.filter(Char::isLetterOrDigit) + "'" }
+                view.evaluateJavascript("window.LR_NUMS=[$list];\n$guide", null)
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -90,7 +119,7 @@ class WebTestActivity : Activity() {
     }
 
     private fun note(s: String) {
-        log = (log + "\n" + s).trim().lines().takeLast(5).joinToString("\n")
+        log = (log + "\n" + s).trim().lines().takeLast(6).joinToString("\n")
         status.text = log
         WebTestLog.add(this, s)
     }
@@ -101,19 +130,44 @@ class WebTestActivity : Activity() {
     }
 
     override fun onDestroy() {
+        clipboard.removePrimaryClipChangedListener(clipListener)
         web.destroy()
         super.onDestroy()
     }
 
     companion object {
         private const val EXTRA_URL = "url"
-        private const val EXTRA_NUMBER = "number"
+        private const val EXTRA_NUMBERS = "numbers"
+        private const val EXTRA_REAL = "real"
 
         fun allowed(host: String): Boolean =
             listOf("usps.com", "ups.com").any { host == it || host.endsWith(".$it") }
 
-        fun open(ctx: Context, url: String, number: String) {
-            ctx.startActivity(Intent(ctx, WebTestActivity::class.java).putExtra(EXTRA_URL, url).putExtra(EXTRA_NUMBER, number))
+        /** Opens [url] (which searches [numbers]); [real] is the one real package when the test knows it. */
+        fun open(ctx: Context, url: String, numbers: List<String>, real: String = "") {
+            ctx.startActivity(Intent(ctx, WebTestActivity::class.java).putExtra(EXTRA_URL, url)
+                .putStringArrayListExtra(EXTRA_NUMBERS, ArrayList(numbers)).putExtra(EXTRA_REAL, real))
+        }
+
+        /**
+         * Like the app's own guesses on a damaged label: [count] - 1 numbers that differ from [real] in one
+         * or two digits (never the first two) with the check digit recomputed, plus [real], shuffled.
+         */
+        fun guesses(real: String, count: Int = 10, rnd: kotlin.random.Random = kotlin.random.Random.Default): List<String> {
+            val out = linkedSetOf(real)
+            val digits = real.all { it.isDigit() } && real.length >= 20
+            var tries = 0
+            while (out.size < count && tries++ < 500) {
+                val c = real.toCharArray()
+                val last = if (digits) c.size - 1 else c.size
+                repeat(1 + rnd.nextInt(2)) {
+                    val i = 2 + rnd.nextInt(last - 2)
+                    if (c[i].isDigit()) c[i] = ('0' + (c[i] - '0' + 1 + rnd.nextInt(9)) % 10)
+                }
+                if (digits) c[c.size - 1] = '0' + com.labelrescue.core.usps.CheckDigits.mod10(String(c, 0, c.size - 1))
+                out += String(c)
+            }
+            return out.shuffled(rnd)
         }
 
         /** Reports a block page by its usual wording; "normal" otherwise. */
@@ -123,26 +177,6 @@ var hit=signs.filter(function(s){return t.indexOf(s)>=0;});return hit.length?'BL
 
         private const val TEXT_JS = "(document.body?document.body.innerText:'').replace(/\\s+/g,' ').slice(0,300)"
 
-        /**
-         * Test guide: watches the page for up to 20 s (results load after the page itself) for the number,
-         * in any element's text (spaces ignored) or a field's value, and outlines the smallest such element.
-         * Reports through LRTest.report: found (and after how long), or not found with the long digit runs
-         * the page did show (to see how the site writes the number).
-         */
-        private const val HIGHLIGHT_JS = """(function(){var n='__NUM__';if(!n){LRTest.report('no number');return;}
-var t0=Date.now(),done=false;
-function norm(x){return (x||'').replace(/[\s-]/g,'').toUpperCase();}
-function find(){var best=null,bl=1e9;document.querySelectorAll('body *').forEach(function(e){
- var v=(e.tagName=='INPUT'||e.tagName=='TEXTAREA')?e.value:e.innerText;var k=norm(v);
- if(k.indexOf(n)>=0&&k.length<bl&&e.offsetParent!==null){best=e;bl=k.length;}});return best;}
-function mark(e){var st=document.createElement('style');st.textContent='@keyframes lrp{0%,100%{outline-color:#e71921}50%{outline-color:#ffd100}}.lr-hl{outline:4px solid #e71921!important;outline-offset:3px;animation:lrp 1s infinite;border-radius:4px}';
- document.head.appendChild(st);e.classList.add('lr-hl');e.scrollIntoView({block:'center'});}
-function tick(){if(done)return;var e=find();
- if(e){done=true;mark(e);LRTest.report('shown after '+((Date.now()-t0)/1000).toFixed(1)+' s on <'+e.tagName.toLowerCase()+'>');return;}
- if(Date.now()-t0>20000){done=true;var b=document.body?document.body.innerText:'';var runs=(b.match(/[0-9A-Z][0-9A-Z \-]{14,40}[0-9A-Z]/g)||[]).map(norm).filter(function(r){return /\d{10,}/.test(r);});
-  var inBody=norm(b).indexOf(n)>=0;LRTest.report('number not found after 20 s; in hidden/raw page text: '+inBody+'; frames: '+document.querySelectorAll('iframe').length+'; long codes on page: '+(runs.slice(0,6).join(' | ')||'none'));return;}
- setTimeout(tick,500);}
-tick();})()"""
     }
 }
 
