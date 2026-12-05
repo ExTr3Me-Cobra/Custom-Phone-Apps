@@ -43,8 +43,9 @@ function Who-Holds($user) {
         }
         Get-CimInstance Win32_LoggedOnUser -ErrorAction Continue | Where-Object { $_.Antecedent.Name -eq $user } | ForEach-Object { Write-Host "  logon session $($_.Dependent.LogonId)" }
         if ($env:HANDLE_EXE -and (Test-Path $env:HANDLE_EXE)) {
-            foreach ($q in $sid, "Users\$user") { & $env:HANDLE_EXE -accepteula -nobanner -a $q 2>&1 | Select-Object -First 40 | ForEach-Object { Write-Host "  handle [$q]: $_" } }
+            foreach ($q in $sid, "Users\$user", "\${user}:") { & $env:HANDLE_EXE -accepteula -nobanner -a $q 2>&1 | Select-Object -First 40 | ForEach-Object { Write-Host "  handle [$q]: $_" } }
         }
+        foreach ($h in "${sid}_Classes", $sid) { if ([Microsoft.Win32.Registry]::Users.GetSubKeyNames() -contains $h) { Write-Host "  reg unload HKU\${h}: $((& reg.exe unload "HKU\$h" 2>&1 | ForEach-Object { "$_" }) -join ' ') (exit $LASTEXITCODE)" } }
     } catch { Write-Host "  (diagnostics error: $($_.Exception.Message))" } finally { $ErrorActionPreference = $old }
 }
 
@@ -95,6 +96,8 @@ foreach ($round in 1, 2) {
     $reasons = if ($a.Count -and $a[0] -like "FAIL *") { $a[0].Substring(5) -split '; ' } else { @() }
     $unexpected = @($reasons | Where-Object { $_ -ne "Hyper-V firewall" -and $_ -notlike "audit error:*wsl*" })
     Check "audit ran" ($a.Count -and ($a[0] -eq "PASS" -or $a[0] -like "FAIL *"))
+    $bp = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq (Get-LocalUser LRBox).SID.Value).LocalPath
+    Write-Host "LRBox profile root: $((& icacls.exe $bp 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' | ')"
     Check "audit: no unexpected failures" (-not $unexpected.Count) ($unexpected -join '; ')
 
     Section "The runner accounts at work (round $round)"

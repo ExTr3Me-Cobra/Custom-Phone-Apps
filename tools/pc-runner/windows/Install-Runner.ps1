@@ -345,6 +345,19 @@ icacls $cfgPath /setowner "*S-1-5-32-544" | Out-Null
 icacls $cfgPath /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${boxSid}:R" | Out-Null
 icacls $boxProfile /setowner "*S-1-5-32-544" | Out-Null
 icacls $boxProfile /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${boxSid}:(RX)" | Out-Null
+# LRBox may only read its profile root: every entry it has there is checked, and if one allows more
+# (Windows can add its own), all of LRBox's entries are removed and read-only access granted again.
+function Root-WriteAces { @((Get-Acl -LiteralPath $boxProfile).Access | Where-Object {
+    $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $boxSid -and $_.AccessControlType -eq "Allow" -and
+    ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]"Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership") }) }
+if ((Root-WriteAces).Count) {
+    Write-Host "  (LRBox's profile root had: $((& icacls.exe $boxProfile 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match 'S-1-5-21|LRBox' }) -join ' | '))"
+    icacls $boxProfile /remove:g "*$boxSid" | Out-Null
+    icacls $boxProfile /grant "*${boxSid}:(RX)" | Out-Null
+}
+if ((Root-WriteAces).Count -or ((Get-Acl -LiteralPath $boxProfile).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne "S-1-5-32-544")) {
+    Fail "couldn't make LRBox's profile root read-only to it (ask Claude)"
+}
 foreach ($sub in "AppData", "AppData\Local", "AppData\Local\Temp", "AppData\Local\lr-box") {
     Remove-IfLink "$boxProfile\$sub"
     New-Item -ItemType Directory -Force "$boxProfile\$sub" | Out-Null

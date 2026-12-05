@@ -37,7 +37,7 @@ if ((Get-Acl $prof).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne 
 # LRBox may not write to its profile root (only to the AppData subfolders WSL needs).
 foreach ($ace in (Get-Acl $prof).Access) {
     if ($ace.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $boxSid -and $ace.AccessControlType -eq "Allow" -and
-        ($ace.FileSystemRights -band ([Security.AccessControl.FileSystemRights]"Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership"))) { $fail.Add("LRBox can write its profile root") }
+        ($ace.FileSystemRights -band ([Security.AccessControl.FileSystemRights]"Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership"))) { $fail.Add("LRBox can write its profile root ($($ace.FileSystemRights -replace ',', ''), inherited=$($ace.IsInherited))") }
 }
 $cfgAcl = Get-Acl $cfg -ErrorAction SilentlyContinue
 if ($cfgAcl -and $cfgAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $Admins) { $fail.Add(".wslconfig not admin-owned") }
@@ -55,7 +55,7 @@ if (Get-ChildItem (Join-Path $prof "AppData\Local\lr-box") -Filter *.vhdx -Force
 if ((Get-FileHash "C:\Program Files\LabelRescueRunner\lr-rootfs.tar.gz" -Algorithm SHA256).Hash -ne (Get-Content "$Flags\rootfs.sha256").Trim()) { $fail.Add("box image changed") }
 
 # Network seal.
-$hv = Get-NetFirewallHyperVVMSetting -Name "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}" -ErrorAction SilentlyContinue
+$hv = if (Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue) { Get-NetFirewallHyperVVMSetting -Name "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}" -ErrorAction SilentlyContinue }
 if (-not $hv -or $hv.DefaultOutboundAction -ne "Block" -or $hv.DefaultInboundAction -ne "Block") { $fail.Add("Hyper-V firewall") }
 foreach ($n in "LabelRescue block LRBox Inbound", "LabelRescue block LRBox Outbound", "LabelRescue block SMB out") {
     $r = Get-NetFirewallRule -DisplayName $n -ErrorAction SilentlyContinue
