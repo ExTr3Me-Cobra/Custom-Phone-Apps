@@ -351,6 +351,11 @@ fun SettingsScreen() {
                 }
                 // Test pop-ups: a fake one of each (with its vibration), to check how they look and feel.
                 Text("Test pop-ups", fontWeight = FontWeight.Medium)
+                // How finely fading vibrations step (the phone can't fade smoothly for apps). Try the pop-ups after changing it.
+                var step by remember { androidx.compose.runtime.mutableFloatStateOf(Haptics.stepMs.coerceIn(1, 200).toFloat()) }
+                Text("Fade step: ${step.toInt()} ms", color = Sub, fontSize = 13.sp)
+                androidx.compose.material3.Slider(step, { step = it }, valueRange = 1f..200f,
+                    onValueChangeFinished = { Haptics.saveStep(context, step.toInt()) })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GreyButton("Rank up", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank up!", Tier.GOLD_2, 55.0) }
                     GreyButton("Rank down", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1) }

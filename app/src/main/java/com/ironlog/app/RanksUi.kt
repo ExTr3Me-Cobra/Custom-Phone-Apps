@@ -694,6 +694,11 @@ private fun BadgeEarnedView(c: Ranks.Celebration, b: Badges.Badge) {
 
 /** Vibration that changes strength smoothly over [ms] (0..1 of full strength), e.g. building up or fading out. */
 object Haptics {
+    /** Developer setting: how long each strength step lasts in a fading vibration (1–200 ms). */
+    var stepMs by androidx.compose.runtime.mutableIntStateOf(400)
+    fun load(c: android.content.Context) { stepMs = c.getSharedPreferences("haptics", 0).getInt("step", 400) }
+    fun saveStep(c: android.content.Context, ms: Int) { stepMs = ms; c.getSharedPreferences("haptics", 0).edit().putInt("step", ms).apply() }
+
     /** Builds from weak to full strength over [rampMs], then pulses at full strength very fast for [pulseMs]. */
     fun rampThenPulse(c: android.content.Context, rampMs: Long, pulseMs: Long) {
         runCatching {
@@ -731,7 +736,7 @@ object Haptics {
                 .addControlPoint(to.coerceIn(0f, 1f), 0.5f, ms)
                 .build()
         }
-        val n = (ms / 400).toInt().coerceAtLeast(2)
+        val n = (ms / stepMs.coerceAtLeast(1)).toInt().coerceAtLeast(2)
         return android.os.VibrationEffect.createWaveform(LongArray(n) { ms / n },
             IntArray(n) { i -> ((from + (to - from) * i / (n - 1)) * 255).toInt().coerceIn(1, 255) }, -1)
     }
