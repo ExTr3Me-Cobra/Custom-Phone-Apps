@@ -14,15 +14,6 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
-import android.os.Bundle
-import android.os.CancellationSignal
-import android.os.ParcelFileDescriptor
-import android.print.PageRange
-import android.print.PrintAttributes
-import android.print.PrintDocumentAdapter
-import android.print.PrintDocumentInfo
-import android.print.PrintManager
-import android.print.pdf.PrintedPdfDocument
 import com.google.zxing.common.BitMatrix
 import com.labelrescue.core.print.LabelPlan
 import com.labelrescue.core.print.LabelPlanner
@@ -33,7 +24,6 @@ import com.labelrescue.core.print.PrintOptions
 import com.labelrescue.core.print.PrinterCommands
 import com.labelrescue.core.usps.BarcodeImages
 import com.labelrescue.core.usps.TrackingFormat
-import java.io.FileOutputStream
 import java.util.UUID
 
 /** One drawn label: [mono] in the printer's frame (for Bluetooth), [reading] upright (preview, Android printing). */
@@ -125,9 +115,13 @@ object BluetoothPrinting {
 
     fun bluetoothOn(ctx: Context): Boolean = ctx.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
 
-    /** Sends one job; throws with a short, readable reason on failure. Call off the main thread. */
+    /**
+     * Sends one job and checks the printer before and after (TSPL status query ESC ! ?).
+     * Returns null when it printed (or the printer doesn't answer status), else a short problem
+     * ("out of labels", ...). Throws with a readable reason when it can't connect. Off the main thread.
+     */
     @SuppressLint("MissingPermission")
-    fun send(ctx: Context, address: String, data: ByteArray) {
+    fun send(ctx: Context, address: String, data: ByteArray, checkStatus: Boolean = true): String? {
         val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter ?: error("This phone has no Bluetooth")
         if (!adapter.isEnabled) error("Bluetooth is off")
         val dev: BluetoothDevice = adapter.getRemoteDevice(address)
@@ -141,68 +135,56 @@ object BluetoothPrinting {
         for (make in tries) {
             try { sock = make().also { it.connect() }; break } catch (e: Exception) { last = e; try { sock?.close() } catch (_: Exception) { }; sock = null }
         }
-        val s = sock ?: error("Couldn't connect to the printer (is it on and not connected to another phone or app?)" +
+        val s = sock ?: error("Can't reach the printer. Is it on, and not connected to another phone?" +
             (last?.message?.let { " [$it]" } ?: ""))
         try {
+            if (checkStatus) problem(status(s))?.let { return it }
             val out = s.outputStream
             var i = 0
             while (i < data.size) { val n = minOf(4096, data.size - i); out.write(data, i, n); i += n }
             out.flush()
             // Let the printer take the last bytes before the link closes (closing early cuts the job).
             Thread.sleep(1500L + data.size / 20)
+            if (checkStatus) {
+                // Wait for the label to finish, then look for a jam / running out mid-print.
+                var st = status(s)
+                val end = System.currentTimeMillis() + 8000
+                while (st != null && st and 0x20 != 0 && problem(st) == null && System.currentTimeMillis() < end) { Thread.sleep(400); st = status(s) }
+                problem(st)?.let { return it }
+            }
+            return null
         } finally {
             try { s.close() } catch (_: Exception) { }
         }
     }
 
+    /** TSPL status byte, or null when the printer doesn't answer within 1.5 s. */
+    private fun status(s: BluetoothSocket): Int? {
+        val inp = s.inputStream
+        while (inp.available() > 0) inp.read()
+        s.outputStream.write(byteArrayOf(0x1B, 0x21, 0x3F)); s.outputStream.flush()
+        val end = System.currentTimeMillis() + 1500
+        while (System.currentTimeMillis() < end) {
+            if (inp.available() > 0) return inp.read().takeIf { it >= 0 }
+            Thread.sleep(50)
+        }
+        return null
+    }
+
+    /** TSPL status bits: 0x01 head open, 0x02 jam, 0x04 out of paper, 0x10 pause, 0x40 cover open, 0x80 other error. */
+    internal fun problem(st: Int?): String? {
+        if (st == null) return null
+        return when {
+            st and 0x04 != 0 -> "Printer error: out of labels. Check the printer."
+            st and 0x02 != 0 -> "Printer error: labels jammed. Check the printer."
+            st and 0x41 != 0 -> "Printer error: the lid is open. Check the printer."
+            st and 0x10 != 0 -> "Printer error: the printer is paused. Check the printer."
+            st and 0x80 != 0 -> "Printer error. Check the printer."
+            else -> null
+        }
+    }
+
     fun job(img: LabelImage, size: LabelSize, o: PrintOptions): ByteArray = PrinterCommands.build(img.mono, size, o)
-}
-
-/** Android's print system (Wi-Fi printers, or Bluetooth printers through an installed print service). */
-object SystemPrinting {
-    fun print(ctx: Context, img: LabelImage, size: LabelSize, jobName: String) {
-        val pm = ctx.getSystemService(Context.PRINT_SERVICE) as PrintManager
-        // The page in portrait/landscape as the label reads; Android scales to the chosen paper.
-        val readWmm = if (img.plan.rotated) size.alongMm else size.acrossMm
-        val readHmm = if (img.plan.rotated) size.acrossMm else size.alongMm
-        val media = PrintAttributes.MediaSize("labelrescue_label", size.name,
-            (minOf(readWmm, readHmm) / 25.4 * 1000).toInt(), (maxOf(readWmm, readHmm) / 25.4 * 1000).toInt())
-        val attrs = PrintAttributes.Builder()
-            .setMediaSize(if (readWmm > readHmm) media.asLandscape() else media.asPortrait())
-            .setColorMode(PrintAttributes.COLOR_MODE_MONOCHROME)
-            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
-            .build()
-        pm.print(jobName, LabelAdapter(ctx, img.reading), attrs)
-    }
-
-    private class LabelAdapter(private val ctx: Context, private val bmp: Bitmap) : PrintDocumentAdapter() {
-        private var attrs: PrintAttributes? = null
-        override fun onLayout(old: PrintAttributes?, new: PrintAttributes, cancel: CancellationSignal?, cb: LayoutResultCallback, extras: Bundle?) {
-            attrs = new
-            if (cancel?.isCanceled == true) { cb.onLayoutCancelled(); return }
-            cb.onLayoutFinished(PrintDocumentInfo.Builder("tracking-label.pdf").setContentType(PrintDocumentInfo.CONTENT_TYPE_PHOTO).setPageCount(1).build(), true)
-        }
-
-        override fun onWrite(pages: Array<out PageRange>?, dest: ParcelFileDescriptor, cancel: CancellationSignal?, cb: WriteResultCallback) {
-            val doc = PrintedPdfDocument(ctx, attrs ?: PrintAttributes.Builder().build())
-            try {
-                val page = doc.startPage(0)
-                val c = page.canvas
-                val sw = c.width.toFloat() / bmp.width; val sh = c.height.toFloat() / bmp.height
-                val s = minOf(sw, sh)
-                c.translate((c.width - bmp.width * s) / 2f, (c.height - bmp.height * s) / 2f)
-                c.scale(s, s)
-                c.drawBitmap(bmp, 0f, 0f, Paint().apply { isFilterBitmap = false })
-                doc.finishPage(page)
-                FileOutputStream(dest.fileDescriptor).use { doc.writeTo(it) }
-                cb.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
-            } catch (e: Exception) {
-                cb.onWriteFailed(e.message)
-            } finally {
-                doc.close()
-            }
-        }
-    }
 }
 
 /** One-tap printing with a saved [com.labelrescue.core.print.PrintProfile]. */
@@ -214,15 +196,10 @@ object QuickPrint {
             ?: p.printerName?.let { n -> paired.firstOrNull { it.name.equals(n, ignoreCase = true) } }
     }
 
-    /** True when Print can go straight to the printer without asking anything. */
-    fun ready(ctx: Context, p: com.labelrescue.core.print.PrintProfile): Boolean =
-        !p.system && BluetoothPrinting.hasPermission(ctx) && BluetoothPrinting.bluetoothOn(ctx) && resolve(ctx, p) != null
-
-    /** Renders and sends; returns a short status. Call off the main thread. */
-    fun print(ctx: Context, p: com.labelrescue.core.print.PrintProfile, tracking: String, zip: String?): String {
-        val dev = resolve(ctx, p) ?: return "Printer ${p.printerName ?: ""} isn't paired with this phone."
-        val img = LabelRenderer.render(tracking, zip, p.label, p.options.dpi, p.tweaks) ?: return "The barcode doesn't fit this label."
-        BluetoothPrinting.send(ctx, dev.address, BluetoothPrinting.job(img, p.label, p.options))
-        return "Printed on ${dev.name}."
+    /** Renders with the built-in label and sends; returns null when printed, else what's wrong. Off the main thread. */
+    fun print(ctx: Context, p: com.labelrescue.core.print.PrintProfile, tracking: String, zip: String?): String? {
+        val dev = resolve(ctx, p) ?: return "Printer not found."
+        val img = LabelRenderer.render(tracking, zip, p.label, p.options.dpi, p.tweaks) ?: return "The code doesn't fit the label."
+        return BluetoothPrinting.send(ctx, dev.address, BluetoothPrinting.job(img, p.label, p.options))
     }
 }

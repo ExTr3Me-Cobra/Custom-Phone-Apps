@@ -88,27 +88,13 @@ class Settings(ctx: Context) {
         get() = prefs.getBoolean("print_invert", false)
         set(v) = prefs.edit().putBoolean("print_invert", v).apply()
 
-    /**
-     * The Print button's whole setup (core PrintProfile text). Before the first save: built from
-     * the older separate settings if this phone has any, else the built-in default.
-     */
+    /** The print setup: always the built-in one; only the chosen printer is saved on the phone. */
     var printProfile: com.labelrescue.core.print.PrintProfile
-        get() {
-            prefs.getString("print_profile", null)?.let { com.labelrescue.core.print.PrintProfile.decode(it) }?.let { return it }
-            val d = com.labelrescue.core.print.PrintProfile.DEFAULT
-            if (!prefs.contains("print_printer")) return d
-            val custom = com.labelrescue.core.print.LabelSize("Custom", printCustomAcrossMm.toDouble(), printCustomAlongMm.toDouble())
-            val label = com.labelrescue.core.print.LabelSize.PRESETS.firstOrNull { it.name == printLabel } ?: if (printLabel == "custom") custom else d.label
-            return d.copy(
-                printerAddress = printerAddress?.takeIf { it != "system" }, system = printerAddress == "system",
-                printerName = if (printerAddress == "system") null else d.printerName, label = label,
-                options = com.labelrescue.core.print.PrintOptions(
-                    language = runCatching { com.labelrescue.core.print.PrinterLanguage.valueOf(printLanguage) }.getOrDefault(d.options.language),
-                    dpi = printDpi, gapMm = printGapMm.toDouble(), shiftMm = printShiftMm.toDouble(), alongMm = printAlongMm.toDouble(), invert = printInvert,
-                ),
-            )
+        get() = com.labelrescue.core.print.PrintProfile.DEFAULT.let { d ->
+            val addr = prefs.getString("print_printer_address", null)
+            if (addr == null) d else d.copy(printerAddress = addr, printerName = prefs.getString("print_printer_name", null) ?: d.printerName)
         }
-        set(v) = prefs.edit().putString("print_profile", v.encode()).apply()
+        set(v) = prefs.edit().putString("print_printer_address", v.printerAddress).putString("print_printer_name", v.printerName).apply()
 
     private companion object {
         const val FILE = "secure_settings"

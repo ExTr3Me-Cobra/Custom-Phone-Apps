@@ -165,10 +165,13 @@ data class PrintProfile(
         }
 
         /**
-         * Built-in default: used until the phone has its own saved settings. Set from the owner's
-         * exported settings (the owner's JD-268BT and USPS 2DPRNT labels).
+         * The one print setup the app uses (owner's exported settings, Dec 5, DataMatrix row chosen):
+         * JD-268BT, USPS 2DPRNT labels. Only the printer choice is saved per phone.
          */
-        const val BUILT_IN = "LRPRINT v=1;printer=JD-268BT;language=TSPL;dpi=203;label=USPS 2DPRNT, 1-1/4 x 4-3/8 in;across_mm=31.75;along_mm=111.1"
+        const val BUILT_IN = "LRPRINT v=1;printer=JD-268BT;system=0;label=USPS 2DPRNT, 1-1/4 x 4-3/8 in;across_mm=31.75;along_mm=111.1;" +
+            "language=TSPL;dpi=203;gap_mm=3;shift_mm=0;along_shift_mm=0;invert=0;density=5;speed=1;bar_dots=12;bar_height_pct=90;" +
+            "title_pct=100;number_pct=75;digit_spacing_pct=0;text_gap_mm=1.4;margin_mm=1.2;offset_x_mm=0;offset_y_mm=0;" +
+            "bar_width_mm=101.09;bar_height_mm=17.14;style=datamatrix;dm_count=4;dm_size_mm=18.02;dm_gap_mm=7;bar_thin_dots=0"
         val DEFAULT: PrintProfile get() = decode(BUILT_IN) ?: PrintProfile()
     }
 }

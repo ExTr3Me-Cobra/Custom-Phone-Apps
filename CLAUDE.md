@@ -221,16 +221,13 @@ Nothing the owner sends is only for the question at hand: every file is archived
   by the known number; mostly intact, plus generated damage checked by the blind eye test); the real
   damaged barcodes (barcode_examples, damaged photos) are the exam, never trained on. It feeds the
   same checksum search (Code128Partial); kept only if it beats the current decoder on that exam.
-- **Label printing (Dec 5, owner's request):** Print button on the barcode screen (both modes) ->
-  PrintDialog: paired Bluetooth printers (classic SPP, TSPL default, ESC/POS option, 203/300 dpi,
-  invert, gap, shift) or Android printing; prints "USPS TRACKING #" + IMpb (no DataMatrix) + number,
-  whole-dot bars, rotated along long labels, drops the 420+ZIP part only if it can't fit
-  (core `print/LabelPlan.kt`, `PrinterLanguage.kt`; app `print/LabelPrinting.kt`). Untested on the
-  owner's Jadens: waiting for its model, which language works, and the measured label size (the
-  owner's USPS 2DPRNT label is 1-1/4 x 4-3/8 in, now the first preset; printer JD-268BT, never used with the Jadens app). Dec 5: first print landed across two labels; "Calibrate to these labels" (GAPDETECT, build 181) fixed it. Then (owner): fine adjustments (bar dots, bar height, number/title size, digit spacing, text gap,
-  margin, offsets, barcode width/height in mm (same at any dpi), true-proportion preview with an "actual size" mode, drawn at the printer's real dpi (JD-268BT = 203) with off-label print shown faint; DataMatrix-row option (count/size/gap) and TSPL darkness/speed (owner saw slightly blurred gaps between bars, Dec 5); auto bars capped at 0.38 mm (was 0.53: 4 dots on the owner's label) + "thin each bar" dots; dpi moved to printer settings: it must match the printer, 203 for the JD-268BT) + "Copy settings" (one-line `LRPRINT ...` PrintProfile). When the owner sends
-  that line, paste it into `PrintProfile.BUILT_IN` (drop `address=`, it's per phone) so a fresh install
-  prints with one tap (Print button prints at once when the profile's printer is paired; "Print setup" opens the dialog).
+- **Label printing (Dec 5, owner's final call):** the barcode screen has only a Print button. It prints
+  the built-in setup (`PrintProfile.BUILT_IN`, the owner's exported settings: JD-268BT, USPS 2DPRNT
+  1-1/4 x 4-3/8 in, 203 dpi, TSPL, darkness 5, speed 1, "USPS TRACKING #" + a row of 4 DataMatrix squares
+  ~18 mm + the number); no settings screen. Only the printer choice is saved; if the printer isn't found a
+  picker opens (PrinterPicker). TSPL status (ESC ! ?) before/after printing -> "Printer error: out of
+  labels / jammed / lid open / paused. Check the printer." Calibration needed once per label type (GAPDETECT
+  via the old dialog; now: the printer's feed-button learn). Code: core `print/`, app `print/LabelPrinting.kt`.
 - Learned barcode positions (done Dec 2): every intact label kept (exact repeats dropped, 40 per
   design), the design's own spot used once it has 3 labels (design guessed from the number line's
   start), else all designs weighted equally. Only the first place searched; the full search follows.

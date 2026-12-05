@@ -113,3 +113,18 @@ class DataMatrixRowTest {
         assertTrue(String(PrinterCommands.tspl(MonoImage(8, 1, BooleanArray(8)), LabelSize("o", 31.75, 111.1), prof.options), Charsets.ISO_8859_1).contains("DENSITY 6\r\nSPEED 2\r\n"))
     }
 }
+
+class BuiltInLabelTest {
+    @Test
+    fun ownersBuiltInSetupPrintsFourDataMatrixSquares() {
+        val d = PrintProfile.DEFAULT
+        assertTrue(d.tweaks.dataMatrix); assertNull(d.printerAddress)
+        for (zip in listOf(null, "12345")) {
+            val dm = BarcodeImages.immb("9361289684070567760347", zip).width
+            val p = LabelPlanner.plan(d.label, d.options.dpi, BarcodeImages.impb("9361289684070567760347", zip).width, null, d.tweaks, dm)!!
+            assertEquals(4, p.dmCount)
+            assertTrue(p.dmX(3) + dm * p.module <= p.readW && p.barY + p.barH <= p.numberY)
+            println("BUILTIN zip=$zip side=${p.barH * 25.4 / 203} mm cell=${p.module} dots")
+        }
+    }
+}
