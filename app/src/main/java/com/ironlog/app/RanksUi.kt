@@ -409,7 +409,7 @@ private fun RankUpView(c: Ranks.Celebration) {
     ) {
         Canvas(Modifier.size(360.dp)) {
             val center = Offset(size.width / 2, size.height / 2)
-            // Spinning gold rays.
+            // Spinning rays in the new rank's colour.
             rotate(angle, center) {
                 for (i in 0 until 16) {
                     val a = Math.toRadians(i * 22.5).toFloat()
@@ -421,7 +421,7 @@ private fun RankUpView(c: Ranks.Celebration) {
                         lineTo(center.x + r * cos(a2), center.y + r * sin(a2))
                         close()
                     }
-                    drawPath(path, gold.copy(alpha = 0.2f * show.value))
+                    drawPath(path, Color(c.tier.color).copy(alpha = 0.2f * show.value))
                 }
             }
             // Gold sparkles bursting out as the badges swap.
