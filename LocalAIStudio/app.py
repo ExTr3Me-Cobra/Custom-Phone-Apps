@@ -359,6 +359,8 @@ def initialize_db() -> None:
             )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_chats_mode ON chats(mode, updated_at)")
+        if "title_custom" not in {r["name"] for r in conn.execute("PRAGMA table_info(chats)")}:
+            conn.execute("ALTER TABLE chats ADD COLUMN title_custom INTEGER NOT NULL DEFAULT 0")
 
 
 # --------------------------------------------------------------------------------------
@@ -1571,8 +1573,126 @@ class ClientGone(Exception):
     pass
 
 
+CHAT_TOOLS = [
+    {"type": "function", "function": {
+        "name": "list_chats",
+        "description": "List the titles of the user's other saved chats. Use it when the user refers to another chat "
+                       "and you are not sure of its exact title.",
+        "parameters": {"type": "object", "properties": {}, "required": []}}},
+    {"type": "function", "function": {
+        "name": "read_chat",
+        "description": "Read another saved chat (its messages, code, artifacts and attached documents) for context. Use "
+                       "it when the user asks you to look at, check, use or continue something from another chat.",
+        "parameters": {"type": "object", "properties": {
+            "title": {"type": "string", "description": "The chat's title, or a distinctive part of it"}},
+            "required": ["title"]}}},
+    {"type": "function", "function": {
+        "name": "send_to_chat",
+        "description": "Send something to another saved chat (or a new chat with that title) so it is there when the "
+                       "user opens it. ONLY use this when the user explicitly asks you to send, share, pass, forward "
+                       "or copy something to another chat. Put the full thing to send in 'content' (e.g. the complete "
+                       "code block or artifact, or a summary the user asked for).",
+        "parameters": {"type": "object", "properties": {
+            "title": {"type": "string", "description": "Title of the chat to send to"},
+            "content": {"type": "string", "description": "Exactly what to send, in Markdown"},
+            "include_attachments": {"type": "boolean",
+                                    "description": "Also pass the documents attached to the user's current message"}},
+            "required": ["title", "content"]}}},
+]
+_SEND_WORDS = re.compile(r"\b(send|sent|share|pass|forward|copy|post|move|put|give|add|drop|transfer|export)\b", re.I)
+_MENTION_RE = re.compile(r"@\[([^\]\n]{1,120})\]")
+
+
+def _stream_round(payload: dict, emit) -> tuple[list, list, dict] | None:
+    """One streaming /api/chat call. Returns (content parts, tool calls, final chunk) or None after an error."""
+    content, tool_calls, final = [], [], {}
+    try:
+        with ollama_open("/api/chat", payload, timeout=900) as resp:
+            for line in resp:
+                if not line.strip():
+                    continue
+                obj = json.loads(line)
+                if obj.get("error"):
+                    emit({"type": "error", "error": "Ollama: " + str(obj["error"])[:400]})
+                    return None
+                msg = obj.get("message") or {}
+                if msg.get("thinking"):
+                    emit({"type": "thinking", "text": msg["thinking"]})
+                if msg.get("content"):
+                    content.append(msg["content"])
+                    emit({"type": "content", "text": msg["content"]})
+                if msg.get("tool_calls"):
+                    tool_calls.extend(c for c in msg["tool_calls"] if isinstance(c, dict))
+                if obj.get("done"):
+                    final = obj
+                    break
+    except HTTPError as e:
+        text = _http_error_text(e)
+        log(text)
+        if "memory" in text.lower():
+            text += " Close other memory-heavy apps, choose a smaller Context, or switch to the other model."
+        emit({"type": "error", "error": text})
+        return None
+    except ClientGone:
+        raise
+    except (URLError, TimeoutError, OSError) as e:
+        log(f"Chat connection error: {type(e).__name__}: {e}")
+        emit({"type": "error", "error": "Lost the connection to Ollama. It may have run out of memory or been closed."})
+        return None
+    return content, tool_calls, final
+
+
+def _call_args(call: dict) -> tuple[str, dict]:
+    fn = call.get("function") or {}
+    args = fn.get("arguments") or {}
+    if isinstance(args, str):
+        try:
+            args = json.loads(args or "{}")
+        except json.JSONDecodeError:
+            args = {}
+    return str(fn.get("name") or ""), args if isinstance(args, dict) else {}
+
+
+def run_chat_tool(name: str, args: dict, ctx: dict, emit) -> str:
+    """Chat-mode tools: read or send to the user's other saved chats (same mode only)."""
+    mode, current_id = ctx["mode"], ctx["chat_id"]
+    if name == "list_chats":
+        rows = list_chat_titles(mode, current_id)
+        emit({"type": "tool", "text": "Looked at the list of your saved chats"})
+        return "Saved chats (newest first):\n" + ("\n".join(f"- {r['title']}" for r in rows[:100]) or "(none)")
+    if name == "read_chat":
+        row, cands = find_chat(mode, str(args.get("title") or ""), current_id)
+        if not row:
+            return _not_found(args.get("title"), cands)
+        msgs = json.loads(row["messages"])
+        emit({"type": "tool", "text": f"Read chat \"{row['title']}\""})
+        return f"Contents of the chat \"{row['title']}\" (most recent part):\n\n" + chat_transcript(msgs, ctx["read_chars"])
+    if name == "send_to_chat":
+        if not _SEND_WORDS.search(ctx["user_message"]):
+            return "Not sent: the user did not ask to send anything to another chat. Do not send unless asked."
+        title = re.sub(r"\s+", " ", str(args.get("title") or "")).strip()[:120]
+        text = str(args.get("content") or "").strip()
+        if not title or not text:
+            return "Not sent: both a chat title and the content are required."
+        row, cands = find_chat(mode, title, current_id)
+        if not row and len(cands) > 1:
+            return _not_found(title, cands)
+        docs = ctx["documents"] if _bool_arg(args.get("include_attachments", False)) else []
+        target_id, target_title, created = deliver_to_chat(mode, row, title, text, ctx["source_title"], docs)
+        emit({"type": "tool", "text": ("Created chat" if created else "Sent to chat") + f" \"{target_title}\"",
+              "sent_to": target_id})
+        return f"Done: sent to the chat \"{target_title}\"" + (" (created it)." if created else ".")
+    return "Unknown tool."
+
+
+def _not_found(title, cands) -> str:
+    if cands:
+        return f"Several chats match \"{title}\": " + "; ".join(c["title"] for c in cands[:15]) + ". Ask the user which one."
+    return f"No saved chat matches \"{title}\". Use list_chats to see the titles."
+
+
 def chat_stream(emit, user_message: str, history: list, reasoning_mode: str, mode: str = "chat",
-                images: list | None = None, documents: list | None = None) -> None:
+                images: list | None = None, documents: list | None = None, chat_id: int | None = None) -> None:
     """Run one chat turn, calling emit(dict) for each event sent to the browser."""
     settings = load_settings()
     mid = settings["model"]
@@ -1596,10 +1716,26 @@ def chat_stream(emit, user_message: str, history: list, reasoning_mode: str, mod
     think, tier, label = resolve_reasoning_effort(reasoning_mode, user_message, info["thinking"])
     num_ctx = settings["num_ctx"][mid]
     mode = "money" if mode == "money" else "chat"
+    can_tools = info["capabilities"] is None or "tools" in info["capabilities"]
     finance = mode == "money" and has_transactions()
-    tools_ok = finance and (info["capabilities"] is None or "tools" in info["capabilities"])
+    tools_ok = finance and can_tools
     want_out = EFFORT_OUTPUT.get(tier, 4096) if think not in (None, False) else EFFORT_OUTPUT["off"]
     out_tokens = max(1024, min(want_out, num_ctx // 2 if tier != "xhigh" else num_ctx - 2048))
+
+    # @[Chat title] mentions: include those chats as context, read by the app itself (works even without tools).
+    documents = list(documents or [])
+    mentions = list(dict.fromkeys(m.strip() for m in _MENTION_RE.findall(user_message)))[:3]
+    if mentions:
+        per_chat = max(2000, ((num_ctx - out_tokens) * 3 // 2) // len(mentions))
+        for title in mentions:
+            row, cands = find_chat(mode, title, chat_id)
+            if row:
+                documents.append({"name": f"saved chat \"{row['title']}\"",
+                                  "text": chat_transcript(json.loads(row["messages"]), per_chat)})
+                emit({"type": "tool", "text": f"Included chat \"{row['title']}\""})
+            else:
+                emit({"type": "tool", "text": f"No saved chat called \"{title}\" (ignored)"})
+
     messages, prompt_est = build_messages(compose_user_content(user_message, documents), history, num_ctx, out_tokens,
                                          mode, finance, tools_ok, images)
     num_predict = max(1024, min(want_out, num_ctx - prompt_est - 64))
@@ -1609,65 +1745,72 @@ def chat_stream(emit, user_message: str, history: list, reasoning_mode: str, mod
         payload["think"] = think
     if tools_ok:
         payload["tools"] = TOOL_DEFINITIONS
+    elif mode == "chat" and can_tools:
+        payload["tools"] = CHAT_TOOLS
+        messages[0]["content"] += (" OTHER CHATS: the user's other saved chats are available through the list_chats, "
+                                   "read_chat and send_to_chat tools. Use them only when the user refers to another "
+                                   "chat; never send anything unless asked. Mentions like @[Title] are already "
+                                   "included below as attached files.")
     emit({"type": "meta", "model": cfg["label"], "tag": tag, "reasoning_label": label, "reasoning_effort": tier,
           "num_ctx": num_ctx, "mode": mode})
 
-    content, tool_calls, final = [], [], {}
-    try:
-        with ollama_open("/api/chat", payload, timeout=900) as resp:
-            for line in resp:
-                if not line.strip():
-                    continue
-                obj = json.loads(line)
-                if obj.get("error"):
-                    emit({"type": "error", "error": "Ollama: " + str(obj["error"])[:400]})
-                    return
-                msg = obj.get("message") or {}
-                if msg.get("thinking"):
-                    emit({"type": "thinking", "text": msg["thinking"]})
-                if msg.get("content"):
-                    content.append(msg["content"])
-                    emit({"type": "content", "text": msg["content"]})
-                if msg.get("tool_calls"):
-                    tool_calls.extend(msg["tool_calls"])
-                if obj.get("done"):
-                    final = obj
-                    break
-    except HTTPError as e:
-        text = _http_error_text(e)
-        log(text)
-        if "memory" in text.lower():
-            text += " Close other memory-heavy apps, choose a smaller Context, or switch to the other model."
-        emit({"type": "error", "error": text})
-        return
-    except ClientGone:
-        raise
-    except (URLError, TimeoutError, OSError) as e:
-        log(f"Chat connection error: {type(e).__name__}: {e}")
-        emit({"type": "error", "error": "Lost the connection to Ollama. It may have run out of memory or been closed."})
-        return
+    source_title = "an unsaved chat"
+    if chat_id:
+        with db() as conn:
+            r = conn.execute("SELECT title FROM chats WHERE id=?", (chat_id,)).fetchone()
+        if r:
+            source_title = r["title"]
+    ctx = {"mode": mode, "chat_id": chat_id, "user_message": user_message, "documents": documents,
+           "source_title": source_title, "read_chars": max(3000, num_ctx * 3 // 2)}
+
+    all_content: list[str] = []
+    rounds = 0
+    while True:
+        res = _stream_round(payload, emit)
+        if res is None:
+            return
+        content, tool_calls, final = res
+        all_content += content
+        if mode == "chat" and tool_calls and rounds < 3:
+            rounds += 1
+            messages.append({"role": "assistant", "content": "".join(content), "tool_calls": tool_calls})
+            used = sum(_est_tokens(str(m.get("content") or "")) for m in messages) + 1100 * len(images or [])
+            for call in tool_calls[:4]:
+                name, args = _call_args(call)
+                try:
+                    result = run_chat_tool(name, args, ctx, emit)
+                except (ValueError, sqlite3.Error) as e:
+                    result = f"Tool error: {e}"
+                room = max(800, (num_ctx - used - 1024 - 64) * 3)
+                result = result if len(result) <= room else result[-room:]
+                used += _est_tokens(result)
+                messages.append({"role": "tool", "content": result, "tool_name": name})
+            payload["options"]["num_predict"] = max(512, min(want_out, num_ctx - used - 64))
+            if content:
+                emit({"type": "content", "text": "\n\n"})
+                all_content.append("\n\n")
+            continue
+        break
 
     answer_source = "model"
     replaced = None
-    try:
-        call = next((c for c in tool_calls if isinstance(c, dict)), None)
-        if call:
-            fn = call.get("function") or {}
-            args = fn.get("arguments") or {}
-            if isinstance(args, str):
-                args = json.loads(args or "{}")
-            _, replaced = run_tool(str(fn.get("name")), args, user_message)
-            answer_source = "exact local calculation"
-        elif finance:  # Money mode: if the model skipped the tool, use exact local rules for common questions
-            plan = fallback_tool_plan(user_message)
-            if plan:
-                _, replaced = run_tool(plan[0], plan[1], user_message)
+    if mode == "money":
+        try:
+            call = next(iter(tool_calls), None)
+            if call:
+                name, args = _call_args(call)
+                _, replaced = run_tool(name, args, user_message)
                 answer_source = "exact local calculation"
-    except (ValueError, sqlite3.Error) as e:
-        replaced = f"I couldn't run that calculation on your data: {e}"
+            elif finance:  # if the model skipped the tool, use exact local rules for common questions
+                plan = fallback_tool_plan(user_message)
+                if plan:
+                    _, replaced = run_tool(plan[0], plan[1], user_message)
+                    answer_source = "exact local calculation"
+        except (ValueError, sqlite3.Error) as e:
+            replaced = f"I couldn't run that calculation on your data: {e}"
     if replaced is not None:
         emit({"type": "replace", "text": replaced})
-    elif not "".join(content).strip():
+    elif not "".join(all_content).strip():
         emit({"type": "replace", "text": "The model finished without an answer (it may have used its whole budget "
                                          "thinking). Try again with a lower reasoning effort or a larger Context."})
     stats = {}
@@ -1780,11 +1923,87 @@ def clean_chat_messages(raw) -> list[dict]:
         for k in ("meta", "attachments", "thinking"):
             if isinstance(m.get(k), str):
                 item[k] = m[k][:20_000 if k == "thinking" else 1000]
+        if isinstance(m.get("docs"), list):
+            docs = [{"name": Path(str(d.get("name") or "file.txt")).name[:120], "text": str(d.get("text") or "")[:MAX_ATTACHED_TEXT]}
+                    for d in m["docs"][:10] if isinstance(d, dict) and d.get("text")]
+            if docs:
+                item["docs"] = docs
+                total += sum(len(d["text"]) for d in docs)
         total += len(item["content"]) + len(item.get("thinking", ""))
         out.append(item)
-    if total > 8_000_000:
+    if total > 20_000_000:
         raise ValueError("This chat is too long to save.")
     return out
+
+
+def list_chat_titles(mode: str, exclude_id: int | None = None) -> list:
+    with db() as conn:
+        return conn.execute("SELECT id, title FROM chats WHERE mode=? AND id IS NOT ? ORDER BY updated_at DESC LIMIT 300",
+                            (mode, exclude_id)).fetchall()
+
+
+def find_chat(mode: str, title: str, exclude_id: int | None = None):
+    """Find a saved chat by title (exact, then partial match). Returns (row or None, candidate rows)."""
+    t = re.sub(r"\s+", " ", (title or "")).strip().strip('"\'').casefold()
+    if not t:
+        return None, []
+    with db() as conn:
+        rows = conn.execute("SELECT id, title, messages FROM chats WHERE mode=? AND id IS NOT ? ORDER BY updated_at DESC",
+                            (mode, exclude_id)).fetchall()
+    exact = [r for r in rows if r["title"].casefold() == t]
+    if exact:
+        return exact[0], exact
+    part = [r for r in rows if t in r["title"].casefold()]
+    if len(part) == 1:
+        return part[0], part
+    if not part:
+        words = [w for w in re.findall(r"[a-z0-9]+", t) if len(w) > 2]
+        part = [r for r in rows if words and all(w in r["title"].casefold() for w in words)]
+        if len(part) == 1:
+            return part[0], part
+    return None, part
+
+
+def chat_transcript(messages: list[dict], limit_chars: int) -> str:
+    """Readable transcript, keeping the most recent part that fits in limit_chars."""
+    blocks = []
+    for m in messages:
+        who = "User" if m.get("role") == "user" else "Assistant"
+        text = str(m.get("content") or "")
+        for d in m.get("docs") or []:
+            text += f"\n[Attached document {d.get('name')}]\n{d.get('text', '')}"
+        blocks.append(f"{who}: {text}")
+    out, used = [], 0
+    for b in reversed(blocks):
+        if used + len(b) > limit_chars:
+            if not out:
+                out.append("..." + b[-max(200, limit_chars):])
+            break
+        out.append(b)
+        used += len(b) + 2
+    out.reverse()
+    skipped = len(blocks) - len(out)
+    return (f"[{skipped} earlier messages not shown]\n\n" if skipped > 0 else "") + "\n\n".join(out)
+
+
+def deliver_to_chat(mode: str, row, title: str, text: str, source_title: str, docs: list | None = None):
+    """Append a message from another chat. Creates the chat (with that title) if row is None."""
+    now = datetime.now().isoformat(timespec="seconds")
+    msg = {"role": "user", "content": f"📨 From chat \"{source_title}\":\n\n{text}", "meta": "Sent from another chat"}
+    if docs:
+        msg["docs"] = [{"name": d["name"], "text": d["text"]} for d in docs][:10]
+        msg["attachments"] = ", ".join(d["name"] for d in docs)[:1000]
+    with db() as conn:
+        if row is None:
+            msgs = clean_chat_messages([msg])
+            cid = conn.execute("INSERT INTO chats(mode, title, created_at, updated_at, messages, title_custom) "
+                               "VALUES(?,?,?,?,?,1)", (mode, title[:120], now, now, json.dumps(msgs, ensure_ascii=False))).lastrowid
+            return cid, title[:120], True
+        cur = conn.execute("SELECT messages FROM chats WHERE id=?", (row["id"],)).fetchone()
+        msgs = clean_chat_messages(json.loads(cur["messages"]) + [msg])
+        conn.execute("UPDATE chats SET messages=?, updated_at=? WHERE id=?",
+                     (json.dumps(msgs, ensure_ascii=False), now, row["id"]))
+        return row["id"], row["title"], False
 
 
 def chat_title(messages: list[dict]) -> str:
@@ -1903,7 +2122,7 @@ class Handler(BaseHTTPRequestHandler):
                 q = parse_qs(urlparse(self.path).query)
                 mode = "money" if q.get("mode", ["chat"])[0] == "money" else "chat"
                 with db() as conn:
-                    rows = conn.execute("SELECT id, title, updated_at FROM chats WHERE mode=? ORDER BY updated_at DESC LIMIT 300",
+                    rows = conn.execute("SELECT id, title, title_custom, updated_at FROM chats WHERE mode=? ORDER BY updated_at DESC LIMIT 300",
                                         (mode,)).fetchall()
                 return self._json(200, {"ok": True, "chats": [dict(r) for r in rows]})
             if re.fullmatch(r"/api/chats/\d+", path):
@@ -1972,12 +2191,43 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as conn:
                     cid = data.get("id")
                     if isinstance(cid, int) and conn.execute("SELECT 1 FROM chats WHERE id=?", (cid,)).fetchone():
-                        conn.execute("UPDATE chats SET title=?, updated_at=?, messages=? WHERE id=?",
-                                     (chat_title(msgs), now, json.dumps(msgs, ensure_ascii=False), cid))
+                        conn.execute("UPDATE chats SET title=CASE WHEN title_custom=1 THEN title ELSE ? END, updated_at=?, "
+                                     "messages=? WHERE id=?", (chat_title(msgs), now, json.dumps(msgs, ensure_ascii=False), cid))
                     else:
                         cid = conn.execute("INSERT INTO chats(mode, title, created_at, updated_at, messages) VALUES(?,?,?,?,?)",
                                            (mode, chat_title(msgs), now, now, json.dumps(msgs, ensure_ascii=False))).lastrowid
-                return self._json(200, {"ok": True, "id": cid})
+                    title = conn.execute("SELECT title FROM chats WHERE id=?", (cid,)).fetchone()["title"]
+                return self._json(200, {"ok": True, "id": cid, "title": title})
+            if path == "/api/chats/rename":
+                data = self._read_json()
+                title = re.sub(r"\s+", " ", str(data.get("title") or "")).strip()[:120]
+                if not title:
+                    return self._json(400, {"ok": False, "error": "Type a title."})
+                with db() as conn:
+                    conn.execute("UPDATE chats SET title=?, title_custom=1 WHERE id=?", (title, int(data.get("id"))))
+                return self._json(200, {"ok": True, "title": title})
+            if path == "/api/chats/send":
+                data = self._read_json(12 * 1024 * 1024)
+                mode = "money" if data.get("mode") == "money" else "chat"
+                text = str(data.get("content") or "").strip()[:200_000]
+                docs = clean_documents(data.get("docs"))
+                if not text and not docs:
+                    return self._json(400, {"ok": False, "error": "Nothing to send."})
+                src = "an unsaved chat"
+                row = None
+                with db() as conn:
+                    if isinstance(data.get("source_id"), int):
+                        r = conn.execute("SELECT title FROM chats WHERE id=?", (data["source_id"],)).fetchone()
+                        src = r["title"] if r else src
+                    if isinstance(data.get("target_id"), int):
+                        row = conn.execute("SELECT id, title FROM chats WHERE id=? AND mode=?", (data["target_id"], mode)).fetchone()
+                        if not row:
+                            return self._json(404, {"ok": False, "error": "That chat no longer exists."})
+                new_title = re.sub(r"\s+", " ", str(data.get("new_title") or "")).strip()[:120]
+                if row is None and not new_title:
+                    return self._json(400, {"ok": False, "error": "Pick a chat or type a new chat name."})
+                cid, title, created = deliver_to_chat(mode, row, new_title, text or "(documents attached)", src, docs)
+                return self._json(200, {"ok": True, "id": cid, "title": title, "created": created})
             if path == "/api/chats/delete":
                 data = self._read_json()
                 with db() as conn:
@@ -2088,7 +2338,7 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             chat_stream(emit, message, history, str(data.get("reasoning_mode") or "auto"), str(data.get("mode") or "chat"),
-                        images, documents)
+                        images, documents, data.get("chat_id") if isinstance(data.get("chat_id"), int) else None)
         except ClientGone:
             log("Chat stopped by the user.")
         except ValueError as e:

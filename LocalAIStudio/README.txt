@@ -41,6 +41,16 @@ WHAT THE CHAT CAN DO
   tells you and keeps your attachments so you can switch models and resend.
 * Saved chats: every conversation saves automatically on this PC. "History" reopens or
   deletes old chats; "New chat" starts a fresh one.
+* Chats talking to each other. Each chat gets a name from its first message; rename it
+  with "Rename" under the title or the pencil in History.
+  - Peek: type @ in the message box and pick a chat to include it as context, or just
+    ask, e.g. "check my Trip planning chat for the dates" (the AI reads it).
+  - Send: press "Send to chat" under any message to copy it (with its documents and
+    code/artifacts) into another chat or a new one, or ask the AI, e.g. "send this
+    script to my PowerShell chat". The AI only sends when you ask it to.
+  Chat and Money chats stay separate, so bank conversations never leak into Chat.
+  Pictures are not kept with saved chats, so they can't be passed along; documents are.
+  You can switch models in the middle of a chat: the next reply uses the new model.
 
 THE TWO MODELS (switch at any time: "Model" menu, top right)
 ------------------------------------------------------------

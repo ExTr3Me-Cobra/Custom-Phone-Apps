@@ -107,23 +107,27 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('artModal').clas
 
 /* ---------- chat ---------- */
 const chatIds={chat:null,money:null};
+const chatNames={chat:null,money:null};
 const CHATID_KEY='local-ai-studio-chat-id-';
 function addBubble(role,content,error=false,box=msgBox(mode)){
   const el=document.createElement('div');el.className='bubble '+role+(error?' error':'');
   if(role==='assistant')el.innerHTML=simpleMarkdown(content);else el.innerHTML=escapeHtml(content).replace(/\n/g,'<br>');
   box.appendChild(el);scrollChat(true,box);return el;
 }
+function sendBtnHtml(){return '<button class="sendto" type="button" title="Send this to another chat">↗ Send to chat</button>';}
 function addUserBubble(msg,box){
-  const el=addBubble('user',msg.content,false,box);
+  const el=addBubble('user',msg.content,false,box);el._msg=msg;
   if(msg.attachments)el.insertAdjacentHTML('beforeend','<div class="attline">📎 '+escapeHtml(msg.attachments)+'</div>');
   if(msg.previews)msg.previews.forEach(src=>{const img=document.createElement('img');img.className='thumb';img.src=src;el.appendChild(img);});
+  if(msg.docs&&msg.docs.length)el.insertAdjacentHTML('beforeend','<div>'+sendBtnHtml()+'</div>');
   return el;
 }
 function addAssistantBubble(msg,box){
-  const el=addBubble('assistant','',false,box);el.innerHTML='';
+  const el=addBubble('assistant','',false,box);el.innerHTML='';el._msg=msg;
+  if(msg.tools)el.insertAdjacentHTML('beforeend','<div class="toolnotes">'+msg.tools.split('\n').map(t=>'<div>⚙ '+escapeHtml(t)+'</div>').join('')+'</div>');
   if(msg.thinking){const d=document.createElement('details');d.className='think';d.innerHTML='<summary>Thinking (click to view)</summary><div class="thinktext"></div>';d.querySelector('.thinktext').textContent=msg.thinking;el.appendChild(d);}
   const body=document.createElement('div');body.innerHTML=simpleMarkdown(msg.content||'');el.appendChild(body);
-  if(msg.meta)el.insertAdjacentHTML('beforeend','<div class="effort-tag">'+escapeHtml(msg.meta)+'</div>');
+  if(msg.meta)el.insertAdjacentHTML('beforeend','<div class="effort-tag">'+escapeHtml(msg.meta)+' '+sendBtnHtml()+'</div>');
   return el;
 }
 function scrollChat(force,m=msgBox(mode)){if(force||m.scrollHeight-m.scrollTop-m.clientHeight<120)m.scrollTop=m.scrollHeight;}
@@ -132,15 +136,21 @@ const WELCOME={
   money:"This is **Money** mode: your private money-management assistant.\n\nImport a bank CSV below, then ask things like *How much did I spend last month by category?* or *What are my top merchants this year?* Every figure comes from exact calculations on your local database, not from the AI's guesses.\n\nYou can also ask for help with budgets, saving or paying off debt."};
 function welcome(m){msgBox(m).innerHTML='';addBubble('assistant',WELCOME[m],false,msgBox(m));}
 async function saveChat(m){
-  const msgs=histories[m].map(x=>{const o={role:x.role,content:x.content};for(const k of ['meta','attachments','thinking'])if(x[k])o[k]=x[k];return o;});
+  const msgs=histories[m].map(x=>{const o={role:x.role,content:x.content};for(const k of ['meta','attachments','thinking','tools','docs'])if(x[k])o[k]=x[k];return o;});
   try{const r=await api('/api/chats/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:chatIds[m],mode:m,messages:msgs})});
-    chatIds[m]=r.id;try{localStorage.setItem(CHATID_KEY+m,String(r.id));}catch(e){}}
+    chatIds[m]=r.id;chatNames[m]=r.title;showChatName();try{localStorage.setItem(CHATID_KEY+m,String(r.id));}catch(e){}}
   catch(e){toast('Could not save this chat: '+e.message);}
 }
-function newChat(m){histories[m].length=0;chatIds[m]=null;try{localStorage.removeItem(CHATID_KEY+m);}catch(e){}welcome(m);}
+function showChatName(){$('chatName').textContent=chatNames[mode]||'New chat (saves after the first reply)';$('renameBtn').classList.toggle('hidden',!chatIds[mode]);}
+async function renameChat(id,current){
+  const t=prompt('Chat name (other chats find it by this name):',current||'');if(!t||!t.trim())return null;
+  const r=await api('/api/chats/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,title:t})});
+  for(const m of ['chat','money'])if(chatIds[m]===id)chatNames[m]=r.title;showChatName();titleCache.at=0;return r.title;
+}
+function newChat(m){histories[m].length=0;chatIds[m]=null;chatNames[m]=null;if(m===mode)showChatName();try{localStorage.removeItem(CHATID_KEY+m);}catch(e){}welcome(m);}
 async function openChat(m,id){
   const r=await api('/api/chats/'+id);
-  histories[m].length=0;histories[m].push(...r.messages);chatIds[m]=r.id;try{localStorage.setItem(CHATID_KEY+m,String(r.id));}catch(e){}
+  histories[m].length=0;histories[m].push(...r.messages);chatIds[m]=r.id;chatNames[m]=r.title;if(m===mode)showChatName();try{localStorage.setItem(CHATID_KEY+m,String(r.id));}catch(e){}
   const box=msgBox(m);box.innerHTML='';
   r.messages.forEach(x=>x.role==='user'?addUserBubble(x,box):addAssistantBubble(x,box));
   scrollChat(true,box);
@@ -153,7 +163,7 @@ function setMode(m){
   $('chatTitle').textContent=mode==='money'?'Money assistant':'Chat with your local AI';
   $('chatSub').textContent=mode==='money'?'Exact figures from your imported transactions · Budgeting help':'General-purpose chat · Pictures, documents and runnable artifacts · Your bank data is never used here';
   $('question').placeholder=mode==='money'?'Ask about your money… (Enter to send)':'Message your local AI… (Enter to send, Shift+Enter for a new line, 📎 or paste/drop to attach)';
-  $('historyPanel').classList.add('hidden');
+  $('historyPanel').classList.add('hidden');closeMention();showChatName();
   try{localStorage.setItem(MODE_KEY,mode);}catch(e){}
   if(mode==='money')refresh();
   scrollChat(true);
@@ -167,7 +177,7 @@ async function showHistory(){
   p.classList.remove('hidden');p.innerHTML='<div class="mini">Loading…</div>';
   try{
     const r=await api('/api/chats?mode='+mode);
-    p.innerHTML=(r.chats.length?r.chats.map(c=>`<div class="histrow${c.id===chatIds[mode]?' current':''}" data-id="${c.id}"><span class="histtitle">${escapeHtml(c.title)}</span><span class="histdate">${escapeHtml(c.updated_at.replace('T',' ').slice(0,16))}</span><button class="histdel" type="button" title="Delete" data-id="${c.id}">✕</button></div>`).join(''):'<div class="mini">No saved chats yet. Chats save automatically after each reply.</div>')+
+    p.innerHTML=(r.chats.length?r.chats.map(c=>`<div class="histrow${c.id===chatIds[mode]?' current':''}" data-id="${c.id}"><span class="histtitle">${escapeHtml(c.title)}</span><span class="histdate">${escapeHtml(c.updated_at.replace('T',' ').slice(0,16))}</span><button class="histren" type="button" title="Rename" data-id="${c.id}" data-title="${escapeHtml(c.title)}">✎</button><button class="histdel" type="button" title="Delete" data-id="${c.id}">✕</button></div>`).join(''):'<div class="mini">No saved chats yet. Chats save automatically after each reply.</div>')+
       (r.chats.length?'<button class="btn histclear" type="button">Delete all saved chats in this mode</button>':'');
   }catch(e){p.innerHTML='<div class="mini">'+escapeHtml(e.message)+'</div>';}
 }
@@ -175,6 +185,9 @@ $('historyBtn').addEventListener('click',showHistory);
 $('historyPanel').addEventListener('click',async e=>{
   const t=e.target;
   try{
+    if(t.classList.contains('histren')){
+      await renameChat(Number(t.dataset.id),t.dataset.title);$('historyPanel').classList.add('hidden');showHistory();return;
+    }
     if(t.classList.contains('histdel')){
       if(!confirm('Delete this saved chat?'))return;
       await api('/api/chats/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(t.dataset.id)})});
@@ -230,6 +243,61 @@ chatPanel.addEventListener('dragover',e=>{if(mode==='chat'){e.preventDefault();c
 chatPanel.addEventListener('dragleave',()=>chatPanel.classList.remove('dragging'));
 chatPanel.addEventListener('drop',e=>{chatPanel.classList.remove('dragging');if(mode!=='chat')return;e.preventDefault();addFiles([...e.dataTransfer.files]);});
 
+/* ---------- send to another chat ---------- */
+const titleCache={at:0,mode:null,list:[]};
+async function chatTitles(){
+  if(titleCache.mode!==mode||Date.now()-titleCache.at>10000){
+    const r=await api('/api/chats?mode='+mode);titleCache.list=r.chats;titleCache.at=Date.now();titleCache.mode=mode;}
+  return titleCache.list.filter(c=>c.id!==chatIds[mode]);
+}
+let sendPayload=null;
+async function openSendPicker(msg){
+  sendPayload={content:msg.content||'',docs:msg.docs||[]};
+  const list=await chatTitles();
+  $('sendList').innerHTML=list.length?list.map(c=>`<button type="button" class="sendrow" data-id="${c.id}">${escapeHtml(c.title)}</button>`).join(''):'<div class="mini">No other saved chats yet. Type a name below to create one.</div>';
+  $('sendNew').value='';$('sendModal').classList.remove('hidden');
+}
+async function doSend(body){
+  try{const r=await api('/api/chats/send',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(Object.assign({mode,content:sendPayload.content,docs:sendPayload.docs,source_id:chatIds[mode]},body))});
+    toast((r.created?'Created chat "':'Sent to "')+r.title+'"');titleCache.at=0;$('sendModal').classList.add('hidden');}
+  catch(e){toast(e.message);}
+}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('.sendto');if(!b)return;const bub=b.closest('.bubble');if(bub&&bub._msg)openSendPicker(bub._msg).catch(err=>toast(err.message));});
+$('sendList').addEventListener('click',e=>{const b=e.target.closest('.sendrow');if(b)doSend({target_id:Number(b.dataset.id)});});
+$('sendNewBtn').addEventListener('click',()=>{const t=$('sendNew').value.trim();if(!t){toast('Type a name for the new chat.');return;}doSend({new_title:t});});
+$('sendCancel').addEventListener('click',()=>$('sendModal').classList.add('hidden'));
+$('renameBtn').addEventListener('click',()=>{if(chatIds[mode])renameChat(chatIds[mode],chatNames[mode]).catch(e=>toast(e.message));});
+
+/* ---------- @ mentions: type @ to pull another chat in as context ---------- */
+let mention={open:false,items:[],sel:0,start:0};
+function closeMention(){mention.open=false;$('mentionBox').classList.add('hidden');}
+async function updateMention(){
+  const ta=$('question');const before=ta.value.slice(0,ta.selectionStart);const m=before.match(/(^|\s)@([^@\[\]\n]{0,40})$/);
+  if(!m){closeMention();return;}
+  let list;try{list=await chatTitles();}catch(e){closeMention();return;}
+  const q=m[2].toLowerCase();const items=list.filter(c=>c.title.toLowerCase().includes(q)).slice(0,8);
+  if(!items.length){closeMention();return;}
+  mention={open:true,items,sel:0,start:before.length-m[2].length-1};
+  $('mentionBox').innerHTML='<div class="mini">Include a saved chat as context:</div>'+items.map((c,i)=>`<div class="mentionrow${i===0?' sel':''}" data-i="${i}">${escapeHtml(c.title)}</div>`).join('');
+  $('mentionBox').classList.remove('hidden');
+}
+function pickMention(i){
+  const ta=$('question');const c=mention.items[i];if(!c)return;
+  const after=ta.value.slice(ta.selectionStart);const ins='@['+c.title.replace(/[\[\]]/g,'')+'] ';
+  ta.value=ta.value.slice(0,mention.start)+ins+after;const pos=mention.start+ins.length;ta.setSelectionRange(pos,pos);ta.focus();closeMention();
+}
+$('question').addEventListener('input',()=>{updateMention();});
+$('mentionBox').addEventListener('mousedown',e=>{const r=e.target.closest('.mentionrow');if(r){e.preventDefault();pickMention(Number(r.dataset.i));}});
+$('question').addEventListener('keydown',e=>{
+  if(!mention.open)return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();e.stopImmediatePropagation();mention.sel=(mention.sel+(e.key==='ArrowDown'?1:mention.items.length-1))%mention.items.length;
+    document.querySelectorAll('.mentionrow').forEach((r,i)=>r.classList.toggle('sel',i===mention.sel));}
+  else if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();e.stopImmediatePropagation();pickMention(mention.sel);}
+  else if(e.key==='Escape'){closeMention();}
+},true);
+$('question').addEventListener('blur',()=>setTimeout(closeMention,150));
+
 /* ---------- send ---------- */
 function setBusy(v){
   busy=v;const b=$('sendBtn');
@@ -251,14 +319,16 @@ async function sendQuestion(text){
   if(!question&&!imgs.length&&!docs.length)return;
   $('historyPanel').classList.add('hidden');
   const names=[...docs.map(d=>d.name),...imgs.map(i=>i.name)].join(', ');
-  const userMsg={role:'user',content:question||'Please look at the attached file(s).'};if(names)userMsg.attachments=names;
+  const userMsg={role:'user',content:question||'Please look at the attached file(s).'};if(names)userMsg.attachments=names;if(docs.length)userMsg.docs=docs.map(d=>({name:d.name,text:d.text}));
   addUserBubble(Object.assign({previews:imgs.map(i=>i.dataUrl)},userMsg),box);
   $('question').value='';setBusy(true);
   const bubble=addBubble('assistant','',false,box);bubble.innerHTML='<span class="spinner"></span> Loading the model… (the first message after starting can take a minute)';
-  let thinking='',content='',replaced=null,meta=null,done=null,errorMsg=null,thinkEl=null,bodyEl=null,failed=false;const started=Date.now();
+  let thinking='',content='',replaced=null,meta=null,done=null,errorMsg=null,thinkEl=null,bodyEl=null,failed=false,toolEl=null;const tools=[];const started=Date.now();
   const render=()=>{
     if(failed)return;
     if(!bodyEl){bubble.innerHTML='';bodyEl=document.createElement('div');bubble.appendChild(bodyEl);}
+    if(tools.length){if(!toolEl){toolEl=document.createElement('div');toolEl.className='toolnotes';bubble.insertBefore(toolEl,bubble.firstChild);}
+      toolEl.innerHTML=tools.map(t=>'<div>⚙ '+escapeHtml(t)+'</div>').join('');}
     if(thinking&&!thinkEl){thinkEl=document.createElement('details');thinkEl.className='think';thinkEl.innerHTML='<summary>Thinking…</summary><div class="thinktext"></div>';bubble.insertBefore(thinkEl,bodyEl);}
     if(thinkEl){thinkEl.querySelector('.thinktext').textContent=thinking;
       const secs=Math.round((Date.now()-started)/1000);thinkEl.querySelector('summary').textContent=(content||replaced||done)?`Thought for ${secs}s (click to view)`:`Thinking… ${secs}s`;}
@@ -266,11 +336,15 @@ async function sendQuestion(text){
     scrollChat(false,box);
   };
   // What the model sees later in the conversation: the text plus a note about attachments (not the file contents again).
-  const histForModel=hist.map(x=>({role:x.role,content:x.attachments?x.content+'\n\n[Attached earlier: '+x.attachments+']':x.content}));
+  const fence=t=>t.includes('```')?'````':'```';
+  const histForModel=hist.map(x=>{let c=x.content;
+    if(x.docs&&x.docs.length)c=x.docs.map(d=>`Attached file: ${d.name}\n${fence(d.text)}\n${d.text}\n${fence(d.text)}`).join('\n\n')+'\n\n'+c;
+    else if(x.attachments)c+='\n\n[Attached earlier: '+x.attachments+' (pictures are not kept)]';
+    return {role:x.role,content:c};});
   controller=new AbortController();
   try{
     const r=await fetch('/api/chat',{method:'POST',signal:controller.signal,headers:Object.assign({'Content-Type':'application/json'},API_HEADERS),
-      body:JSON.stringify({message:question,history:histForModel,mode:m,reasoning_mode:$('reasoningMode').value,images:imgs.map(i=>i.dataUrl),documents:docs})});
+      body:JSON.stringify({message:question,history:histForModel,mode:m,reasoning_mode:$('reasoningMode').value,images:imgs.map(i=>i.dataUrl),documents:docs,chat_id:chatIds[m]})});
     if(!r.ok){let d={};try{d=await r.json();}catch(e){}throw new Error(d.error||('Request failed: '+r.status));}
     const reader=r.body.getReader();const dec=new TextDecoder();let buf='';let pendingFrame=false;
     const schedule=()=>{if(!pendingFrame){pendingFrame=true;requestAnimationFrame(()=>{pendingFrame=false;render();});}};
@@ -286,6 +360,7 @@ async function sendQuestion(text){
         else if(ev.type==='replace')replaced=ev.text;
         else if(ev.type==='error')errorMsg=ev.error;
         else if(ev.type==='done')done=ev;
+        else if(ev.type==='tool'){tools.push(ev.text);if(ev.sent_to){toast(ev.text);titleCache.at=0;}}
         schedule();
       }
     }
@@ -300,8 +375,9 @@ async function sendQuestion(text){
     const metaText=bits.join(' · ');
     let tag=escapeHtml(metaText);
     if(done&&done.truncated)tag+='<br>⚠ The reply hit its length limit. Pick a larger context (top right) or a lower reasoning effort.';
-    bubble.insertAdjacentHTML('beforeend','<div class="effort-tag">'+tag+'</div>');
-    hist.push(userMsg,{role:'assistant',content:answer||'',meta:metaText,thinking:thinking.slice(0,20000)});
+    bubble.insertAdjacentHTML('beforeend','<div class="effort-tag">'+tag+' '+sendBtnHtml()+'</div>');
+    const aMsg={role:'assistant',content:answer||'',meta:metaText,thinking:thinking.slice(0,20000)};if(tools.length)aMsg.tools=tools.join('\n');
+    bubble._msg=aMsg;hist.push(userMsg,aMsg);
     saveChat(m);
   }catch(e){
     if(e.name==='AbortError'){

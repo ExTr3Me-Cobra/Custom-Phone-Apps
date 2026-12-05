@@ -139,6 +139,8 @@ still finds the duplicates.
 
 ## Added after the review
 
+- Cross-chat: named chats (auto title, renamable), @[Title] mentions pull another saved chat in as context, model tools list_chats/read_chat/send_to_chat (send only when the user message asks to send/share/pass), and a Send to chat button. Lookups stay inside the current mode, so Money chats never reach Chat. Documents are stored with chats so they travel; pictures are not stored.
+
 * **Separate Chat and Money modes.** Chat mode is a plain assistant: no banking tools, no bank data in
   its prompt, no finance fallbacks. Money mode has the import, overview, categories and transactions,
   plus its own money-management chat that always uses exact calculations. Each mode keeps its own history.

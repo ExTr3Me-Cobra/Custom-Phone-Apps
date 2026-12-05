@@ -63,3 +63,21 @@ details.think .thinktext{white-space:pre-wrap;max-height:260px;overflow:auto;mar
 .attline{margin-top:6px;font-size:11px;color:#b9d3e2}
 .bubble img.thumb{max-width:160px;max-height:120px;border-radius:8px;margin:6px 6px 0 0;display:inline-block}
 .chatbox.dragging{outline:2px dashed var(--accent);outline-offset:-6px}
+
+/* cross-chat */
+.chatname{font-size:11px;color:#a9c3d6;margin-top:2px}
+.linkbtn{border:0;background:none;color:var(--accent2);font-size:11px;padding:0 4px}
+.histren{border:0;background:none;color:#8fb7d0;font-size:11px;padding:2px 6px}
+.histrow{grid-template-columns:1fr auto auto auto}
+.sendto{border:1px solid #33506a;background:#14273a;color:#a9cbe4;border-radius:6px;font-size:10px;padding:2px 7px;margin-left:6px}
+.toolnotes{font-size:11px;color:#8fd0b5;margin-bottom:6px;font-style:italic}
+.chat-bottom{position:relative}
+.mentionbox{position:absolute;bottom:100%;left:16px;z-index:6;width:min(420px,90%);background:#122030;border:1px solid #33506a;border-radius:12px;box-shadow:var(--shadow);padding:6px}
+.mentionrow{padding:7px 10px;border-radius:8px;cursor:pointer;font-size:12px}
+.mentionrow.sel,.mentionrow:hover{background:#1b3042}
+.sendbox{background:#111a26;border:1px solid var(--line);border-radius:16px;padding:18px;width:min(520px,94vw);display:grid;gap:10px}
+.sendbox h2{margin:0;font-size:16px}
+.sendlist{max-height:300px;overflow:auto;display:grid;gap:4px}
+.sendrow{text-align:left;border:1px solid #2c4358;background:#162536;color:var(--text);border-radius:8px;padding:8px 10px;font-size:12px}
+.sendrow:hover{border-color:var(--accent)}
+.sendnew{display:flex;gap:8px}
