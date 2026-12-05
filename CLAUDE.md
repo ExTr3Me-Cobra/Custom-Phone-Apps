@@ -178,15 +178,23 @@ Nothing the owner sends is only for the question at hand: every file is archived
   rerun the SCAN trial (`digits-cv.yml` dispatch: runs=old1,old2,scan1 challenger=scan1 only_if_win=true)
   whenever the crops/exam have grown noticeably.
 - Region detector off (synthetic benchmark); re-decide on real photos. Restore frozen.
-- PC test runner (`tools/pc-runner/`): reviewed (Claude high-effort + two fresh-agent red-team reviews +
-  a fresh check of the fixes, Dec 5), all findings fixed. Box image `pc-runner-rootfs-193` (OFFLINE OK,
-  SANDBOX UP in CI) pinned in Install-Runner.ps1; get-installer.ps1 pinned to runner files at 2255d62
-  (pin commit da8d7b3; get-installer.ps1 there has SHA-256 5c77e76699fd...). Probe on the owner's PC (Windows 11 Home 26300, Avast + Defender): WSL box, seal, pipe, firewall, git prompt OK; S4U tasks refused on Home -> tasks now use a stored random password; secedit silently failed -> LSA API; ssh-keygen refused the key (creator's ACL entry) -> exact ACLs; new accounts get OneDrive env vars (audit allows them); WslService keeps a profile loaded (probe cleanup stops it); see DESIGN.md "Probe findings". Uninstall-Runner.ps1 exists (owner asked). Next: owner runs the probe line (Probe-Wsl.ps1 at the pin commit, hash-checked) and sends
-  the output (install questions answered Dec 5: see DESIGN.md "Owner's install decisions"); then
-  OWNER-STEPS with the get-installer line (hash of get-installer.ps1 at the pin commit); then add the installer's signing key line to
-  `tools/pc-runner/cloud/allowed_signers`. Any runner-file change needs a re-pin of get-installer.ps1.
-  Open items: REVIEW-TODO.md. Windows Remote Control can't serve folders to cloud sessions
-  (anthropics/claude-code#108825).
+- PC test runner (`tools/pc-runner/`): reviewed (Claude high-effort + fresh-agent red-team reviews, Dec 5),
+  then an automatic **Windows test** (`.github/workflows/pc-runner-windows.yml`, `ci/`: probe x2, install
+  fresh + reinstall in -CiTest mode, both runner accounts working through their real tasks, LRBox attacks
+  (NTUSER.MAN, a hidden task) caught by the audit, uninstall x2) on Server 2025 + 2022: ALL PASSED at
+  b426981 after two more fresh-agent checks. **Owner's rule: no new line to paste until this test passes.**
+  Box image `pc-runner-rootfs-193` pinned in Install-Runner.ps1; get-installer.ps1 pinned to runner files at
+  b426981 (pin commit 97f3130; get-installer.ps1 there SHA-256 a321dcf35afb...; Probe-Wsl.ps1 there
+  71f3642b0b59..., Uninstall-Runner.ps1 c66962ac70f2...). Findings (DESIGN.md "Windows test"): S4U
+  refused on Home -> stored random password tasks; LSA API for rights; exact key ACLs; registry/profile-root
+  starting point recorded per PC; LRBox gets Modify (not read-only: TEMP profile) on its profile root;
+  Windows keeps these profiles loaded until restart -> accounts removed at once, LR* profile folders by a
+  one-time SYSTEM startup task \LabelRescueCleanup\Profile-<SID>. Uninstall-Runner.ps1 exists (owner asked).
+  Next: owner runs the probe line at 97f3130 (should print RESULT: PASS and "Cleanup done"; it also clears
+  the old LRProbe leftover), restarts; then OWNER-STEPS with the get-installer line (hash of get-installer.ps1
+  at the pin commit); then add the installer's signing key line to `tools/pc-runner/cloud/allowed_signers`.
+  Any runner-file change needs the Windows test to pass and a re-pin. Open items: REVIEW-TODO.md. Windows
+  Remote Control can't serve folders to cloud sessions (anthropics/claude-code#108825).
 - **Friday Dec 4, first thing:** ask the owner for the valuable training data they're holding; run the
   intake SOP on it before the retrain.
 - **Friday Dec 4 (owner's order, don't forget):** the first PC-runner jobs include the held retrain
