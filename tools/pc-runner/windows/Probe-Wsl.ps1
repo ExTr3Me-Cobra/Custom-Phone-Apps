@@ -9,7 +9,9 @@
 #   6. What the runner relies on as that account: wsl.exe with a cleared environment, Windows'
 #      ssh-keygen signing with an admin-owned key, starting a task whose ACL allows it (by folder
 #      path), the firewall's per-account block, and how Windows PowerShell treats wsl.exe's stderr.
-#   7. Git's exact credential prompt and that it runs askpass.sh (as administrator, no key sent).
+#   7. As that account: git's exact credential prompt runs askpass.sh (no key exists or is sent),
+#      and a signed commit made the runner's way (bare repo, commit-tree -S, Windows' ssh-keygen).
+#   8. The account's registry, read offline, passes the runner's audit rules on this PC.
 # Usage (Claude gives the exact line):
 #   & ([scriptblock]::Create((irm <url of this file at a commit>))) -Commit <that commit>
 param([Parameter(Mandatory = $true)][string]$Commit)
@@ -50,27 +52,75 @@ public static class ProbePeer {
 }
 "@
 
-function Cleanup {
-    try { Stop-ScheduledTask -TaskName "LRProbe" -ErrorAction SilentlyContinue } catch {}
-    try { Unregister-ScheduledTask -TaskName "LRProbe" -Confirm:$false -ErrorAction SilentlyContinue } catch {}
-    try { Unregister-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Child" -Confirm:$false -ErrorAction SilentlyContinue } catch {}
-    try { $ts = New-Object -ComObject Schedule.Service; $ts.Connect(); $ts.GetFolder("\").DeleteFolder("LRProbe", 0) } catch {}
-    Get-NetFirewallRule -DisplayName "LRProbe block out" -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
-    $u = Get-LocalUser LRProbe -ErrorAction SilentlyContinue
-    if ($u) {
-        Get-CimInstance Win32_UserProfile | Where-Object SID -eq $u.SID.Value | ForEach-Object {
-            if ($_.LocalPath) { takeown /f $_.LocalPath /r /d y /a *> $null; icacls $_.LocalPath /reset /t /c /q *> $null }
-            Remove-CimInstance $_ -ErrorAction SilentlyContinue
-        }
-        Remove-LocalUser LRProbe
-        $inf = "$env:TEMP\lrp.inf"; secedit /export /cfg $inf /areas USER_RIGHTS | Out-Null
-        (Get-Content $inf) -replace (",?\*" + [regex]::Escape($u.SID.Value)), "" | Set-Content $inf -Encoding Unicode
-        secedit /configure /db "$env:TEMP\lrp.sdb" /cfg $inf /areas USER_RIGHTS | Out-Null
-        Remove-Item $inf, "$env:TEMP\lrp.sdb" -Force -ErrorAction SilentlyContinue
-    }
-    if (Test-Path $D) { Remove-Item $D -Recurse -Force -ErrorAction SilentlyContinue }
+# Native commands with stderr dropped and no exception (Windows PowerShell 5.1 + "Stop" + a
+# redirected stderr would throw); returns the exit code.
+function Native($exe, [string[]]$a) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    try { & $exe @a 2>&1 | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | Out-Null } finally { $ErrorActionPreference = $old }
+    $LASTEXITCODE
+}
+function Try-Step([scriptblock]$s) { try { & $s } catch { Write-Host "cleanup step: $($_.Exception.Message)" } }
+# A new folder only Administrators and SYSTEM can touch, created with that ACL in one step (fails if
+# the path exists, so nobody can have prepared it).
+function Locked-Dir($p) {
+    $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetAccessRuleProtection($true, $false)
+    foreach ($s in "S-1-5-32-544", "S-1-5-18") { $ds.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $s), "FullControl", "ContainerInherit, ObjectInherit", "None", "Allow"))) }
+    $ds.SetOwner((New-Object Security.Principal.SecurityIdentifier "S-1-5-32-544"))
+    if (Test-Path $p) { throw "$p already exists" }
+    [void][IO.Directory]::CreateDirectory($p, $ds)
 }
 
+function Cleanup {
+    Try-Step { Stop-ScheduledTask -TaskName "LRProbe" -ErrorAction SilentlyContinue }
+    Try-Step { Unregister-ScheduledTask -TaskName "LRProbe" -Confirm:$false -ErrorAction SilentlyContinue }
+    Try-Step { Unregister-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Child" -Confirm:$false -ErrorAction SilentlyContinue }
+    Try-Step { $ts = New-Object -ComObject Schedule.Service; $ts.Connect(); if (@($ts.GetFolder("\").GetFolders(0) | Where-Object Name -eq "LRProbe").Count) { $ts.GetFolder("\").DeleteFolder("LRProbe", 0) } }
+    Try-Step { Get-NetFirewallRule -DisplayName "LRProbe block out" -ErrorAction SilentlyContinue | Remove-NetFirewallRule }
+    foreach ($n in "LRProbeHive", "LRProbeHiveC") { if ([Microsoft.Win32.Registry]::Users.GetSubKeyNames() -contains $n) { [GC]::Collect(); [void](Native "reg.exe" @("unload", "HKU\$n")) } }
+    $u = Get-LocalUser LRProbe -ErrorAction SilentlyContinue
+    if ($u) {
+        $sid = $u.SID.Value
+        # The profile can only go once Windows has unloaded it (a minute or so after the task ends).
+        $end = (Get-Date).AddSeconds(120)
+        while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
+        Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid | ForEach-Object {
+            $lp = $_.LocalPath
+            if ($lp) { [void](Native "icacls.exe" @($lp, "/setowner", "*S-1-5-32-544", "/T", "/C", "/Q")); [void](Native "icacls.exe" @($lp, "/reset", "/T", "/C", "/Q")) }
+            $prof = $_; Try-Step { Remove-CimInstance $prof }
+        }
+        Try-Step { Remove-LocalUser LRProbe }
+        Try-Step {
+            $t = Join-Path $env:SystemRoot ("Temp\lrp-" + [guid]::NewGuid()); Locked-Dir $t
+            $inf = "$t\lrp.inf"; $sdb = "$t\lrp.sdb"
+            [void](Native "secedit.exe" @("/export", "/cfg", $inf, "/areas", "USER_RIGHTS"))
+            (Get-Content $inf) -replace (",?\*" + [regex]::Escape($sid)), "" | Set-Content $inf -Encoding Unicode
+            [void](Native "secedit.exe" @("/configure", "/db", $sdb, "/cfg", $inf, "/areas", "USER_RIGHTS"))
+            [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $t))
+        }
+    }
+    # rmdir /s removes links without following them (Remove-Item in Windows PowerShell may not).
+    if (Test-Path $D) { [void](Native "cmd.exe" @("/c", "rmdir", "/s", "/q", $D)) }
+}
+
+# The same rules as Audit.ps1's Check-Hive, reporting what a fresh background account's registry holds.
+function Hive-Report($user, $classes) {
+    $HKU = [Microsoft.Win32.Registry]::Users; $bad = @()
+    $k = $HKU.OpenSubKey("$user\Environment")
+    if ($k) { foreach ($n in $k.GetValueNames()) {
+        $v = [string]$k.GetValue($n, "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        R "hive: Environment $n = $v"
+        $ok = ($n -in "TEMP", "TMP" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Temp$') -or
+              ($n -eq "Path" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;?$') -or ($n -eq "OneDrive" -and -not $v)
+        if (-not $ok) { $bad += "Environment $n" } }; $k.Dispose() }
+    foreach ($p in "Software\Microsoft\.NETFramework", "Software\Wow6432Node\Microsoft\.NETFramework", "Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", "Software\Classes") {
+        $k = $HKU.OpenSubKey("$user\$p"); if ($k) { if ($k.ValueCount -or $k.SubKeyCount) { $bad += $p; R "hive: $p has $($k.ValueCount) values, subkeys: $($k.GetSubKeyNames() -join ', ')" }; $k.Dispose() }
+    }
+    if ($classes) { $k = $HKU.OpenSubKey($classes); if ($k) { $names = $k.GetSubKeyNames(); R "hive: classes keys: $($names -join ', ')"; $bad += @($names | Where-Object { $_ -ne "Local Settings" } | ForEach-Object { "classes $_" }); $k.Dispose() } }
+    $k = $HKU.OpenSubKey("$user\Software\Microsoft\Windows\CurrentVersion\Lxss"); if ($k) { if ($k.SubKeyCount) { $bad += "Lxss distros" }; $k.Dispose() }
+    $bad
+}
+
+$askOk = $false; $hiveOk = $false
 try {
     R "Label Rescue PC runner probe, commit $Commit"
     R "Windows: $((Get-CimInstance Win32_OperatingSystem).Caption) $((Get-CimInstance Win32_OperatingSystem).BuildNumber)"
@@ -78,7 +128,8 @@ try {
     R "PC: $([Math]::Round($cs.TotalPhysicalMemory / 1GB)) GB memory, $($cs.NumberOfLogicalProcessors) logical processors"
     if (-not (Test-Path $Wsl)) { R "RESULT: WSL is not installed. Run 'wsl --install --no-distribution', restart, then run this test again."; return }
     R "WSL: $((& $Wsl --version | Select-String 'WSL' | Select-Object -First 1) -as [string])"
-    R "Git: $(if (Test-Path 'C:\Program Files\Git\cmd\git.exe') { 'installed' } else { 'NOT installed (the installer will need it)' })"
+    $GitExe = "C:\Program Files\Git\cmd\git.exe"
+    R "Git: $(if (Test-Path $GitExe) { 'installed' } else { 'NOT installed (the installer will need it)' })"
     R "Hyper-V firewall for WSL: $(if (Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue) { 'available' } else { 'NOT available' })"
 
     # 5. Syntax of every runner script at the commit.
@@ -90,21 +141,9 @@ try {
     }
 
     Cleanup
-    New-Item -ItemType Directory -Force $D | Out-Null
+    if (Test-Path $D) { R "RESULT: $D couldn't be removed; delete it and run the test again."; return }
+    Locked-Dir $D
 
-    # 7. Git's credential prompt (as administrator; the askpass script only records the prompt and
-    # answers nothing, so no key is involved).
-    $GitExe = "C:\Program Files\Git\cmd\git.exe"
-    if (Test-Path $GitExe) {
-        "#!/bin/sh`nprintf '%s\n' `"`$1`" >> C:/ProgramData/LRProbe/askpass.txt`nexit 1`n" | Set-Content "$D\askpass.sh" -Encoding ASCII -NoNewline
-        $env:GIT_ASKPASS = "C:/ProgramData/LRProbe/askpass.sh"; $env:GIT_TERMINAL_PROMPT = "0"
-        $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-        & $GitExe -c credential.helper= -c credential.useHttpPath=true -c filter.lfs.process= ls-remote https://github.com/ExTr3Me-Cobra/labelrescue-jobs.git HEAD 2>&1 | Out-Null
-        $ErrorActionPreference = $old; Remove-Item Env:\GIT_ASKPASS
-        $ask = @(Get-Content "$D\askpass.txt" -ErrorAction SilentlyContinue)
-        R "git prompt: $(if ($ask.Count) { "'" + $ask[0] + "'" } else { 'askpass.sh was NOT run' })"
-        $askOk = $ask.Count -and $ask[0] -ceq "Username for 'https://github.com/ExTr3Me-Cobra/labelrescue-jobs.git': "
-    } else { $askOk = $true; R "git prompt: not tested (no Git yet)" }
     $ProgressPreference = "SilentlyContinue"
     Invoke-WebRequest -UseBasicParsing $AlpineUrl -OutFile "$D\alpine.tar.gz"
     if ((Get-FileHash "$D\alpine.tar.gz" -Algorithm SHA256).Hash -ne $AlpineSha) { R "RESULT: test image download didn't match its checksum."; return }
@@ -113,29 +152,51 @@ try {
     $b = New-Object byte[] 30; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
     New-LocalUser LRProbe -Password (ConvertTo-SecureString ([Convert]::ToBase64String($b) + "aA1!") -AsPlainText -Force) -Description "Label Rescue probe (temporary)" | Out-Null
     $sid = (Get-LocalUser LRProbe).SID.Value
-    $inf = "$env:TEMP\lrp.inf"; secedit /export /cfg $inf /areas USER_RIGHTS | Out-Null
+    $inf = "$D\lrp.inf"; [void](Native "secedit.exe" @("/export", "/cfg", $inf, "/areas", "USER_RIGHTS"))
     $cfg = @(Get-Content $inf); $i = [Array]::FindIndex($cfg, [Predicate[string]]{ param($l) $l -match '^SeBatchLogonRight\s*=' })
     if ($i -ge 0) { $cfg[$i] += ",*$sid" } else { $cfg += "SeBatchLogonRight = *$sid" }
-    $cfg | Set-Content $inf -Encoding Unicode; secedit /configure /db "$env:TEMP\lrp.sdb" /cfg $inf /areas USER_RIGHTS | Out-Null
-    Remove-Item $inf, "$env:TEMP\lrp.sdb" -Force -ErrorAction SilentlyContinue
+    $cfg | Set-Content $inf -Encoding Unicode; [void](Native "secedit.exe" @("/configure", "/db", "$D\lrp.sdb", "/cfg", $inf, "/areas", "USER_RIGHTS"))
 
-    # The account's script (admin-owned, read-only to it); it writes only out.txt.
+    # The signing key (admin-owned, readable by the account) and the prompt-recording askpass.sh.
+    New-Item -ItemType Directory -Force "$D\key" | Out-Null
+    [void](Native "C:\Windows\System32\OpenSSH\ssh-keygen.exe" @("-q", "-t", "ed25519", "-N", '""', "-f", "$D\key\k"))
+    "#!/bin/sh`nprintf '%s\n' `"`$1`" >> C:/ProgramData/LRProbe/askpass.txt`nexit 1`n" | Set-Content "$D\askpass.sh" -Encoding ASCII -NoNewline
+
+    # The account's script (admin-owned, read-only to it); it writes only out.txt and askpass.txt.
     @'
 $ErrorActionPreference = "Continue"; $env:WSL_UTF8 = "1"
+$env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
 $o = "C:\ProgramData\LRProbe\out.txt"; function W($m) { Add-Content $o $m }
-$wsl = "C:\Program Files\WSL\wsl.exe"
-if (-not (Test-Path "C:\ProgramData\LRProbe\phase2")) { W "phase1 profile=$env:USERPROFILE"; exit }
+$wsl = "C:\Program Files\WSL\wsl.exe"; $g = "C:\Program Files\Git\cmd\git.exe"
+if (-not (Test-Path "C:\ProgramData\LRProbe\phase2")) {
+    W "phase1 profile=$env:USERPROFILE"
+    if (Test-Path $g) {
+        # Git's credential prompt as this account (askpass.sh only records it; no key exists here).
+        $env:GIT_ASKPASS = "C:/ProgramData/LRProbe/askpass.sh"; $env:GIT_TERMINAL_PROMPT = "0"
+        & $g -c credential.helper= -c credential.useHttpPath=true -c filter.lfs.process= -c filter.lfs.required=false ls-remote https://github.com/ExTr3Me-Cobra/labelrescue-jobs.git HEAD 2>&1 | Out-Null
+        # A signed commit made the runner's way: bare repo, temporary index, commit-tree -S, Windows' ssh-keygen.
+        $rp = "$env:TEMP\lrp-repo"; Remove-Item $rp -Recurse -Force -ErrorAction SilentlyContinue
+        & $g init -q --bare $rp 2>&1 | Out-Null
+        $env:GIT_INDEX_FILE = "$env:TEMP\lrp-idx"
+        $t = (& $g -C $rp write-tree 2>$null | Select-Object -First 1)
+        $c = (& $g -C $rp -c gpg.format=ssh -c gpg.ssh.program=C:/Windows/System32/OpenSSH/ssh-keygen.exe -c "user.signingkey=C:\ProgramData\LRProbe\key\k" -c user.name=p -c user.email=p@localhost commit-tree -S $t -m probe 2>&1 | Select-Object -Last 1)
+        $sig = (& $g -C $rp cat-file -p "$c" 2>$null) -match '^gpgsig '
+        W "git-sign $(if ($sig) { 'ok' } else { "FAILED $c" })"
+        Remove-Item Env:\GIT_INDEX_FILE
+    }
+    exit
+}
 W "phase2 profile=$env:USERPROFILE"
-$dir = Join-Path $env:LOCALAPPDATA "lrprobe"; New-Item -ItemType Directory -Force $dir | Out-Null
+$dir = Join-Path $env:USERPROFILE "AppData\Local\lrprobe"; New-Item -ItemType Directory -Force $dir | Out-Null
 $r = & $wsl --import lrprobe $dir "C:\ProgramData\LRProbe\alpine.tar.gz" --version 2 2>&1; W "import exit=$LASTEXITCODE $($r -join ' ')"
 $r = & $wsl -d lrprobe --exec /bin/sh -c 'echo RUN-OK; for d in /sys/class/net/*; do [ -d $d ] && printf "%s=%s " $(basename $d) $(cat $d/operstate); done; echo; id -u' 2>&1; W "run exit=$LASTEXITCODE $($r -join ' | ')"
 # wsl.exe with a cleared environment (as BoxRun runs it).
 $psi = New-Object Diagnostics.ProcessStartInfo $wsl; $psi.Arguments = "-d lrprobe --exec /bin/echo CLEAN-OK"; $psi.UseShellExecute = $false
 $psi.RedirectStandardOutput = $true; $psi.EnvironmentVariables.Clear(); $psi.EnvironmentVariables["SystemRoot"] = $env:SystemRoot; $psi.EnvironmentVariables["WSL_UTF8"] = "1"
-$p = [Diagnostics.Process]::Start($psi); $o = $p.StandardOutput.ReadToEnd(); [void]$p.WaitForExit(60000); W "clean-env $($o.Trim())"
+$p = [Diagnostics.Process]::Start($psi); $out = $p.StandardOutput.ReadToEnd(); [void]$p.WaitForExit(60000); W "clean-env $($out.Trim())"
 # Windows PowerShell + "Stop" + stderr redirect (the runner scripts avoid it; this records the behaviour).
 $ErrorActionPreference = "Stop"; try { & $wsl --unregister no-such-box 2>$null | Out-Null; W "stderr-redirect no-throw" } catch { W "stderr-redirect throws" }; $ErrorActionPreference = "Continue"
-# Signing with Windows' ssh-keygen and an admin-owned key readable by this account (in TEMP, as git does).
+# Signing with Windows' ssh-keygen and the admin-owned key (in TEMP, as git does).
 "probe" | Set-Content "$env:TEMP\lrp-msg.txt"; Remove-Item "$env:TEMP\lrp-msg.txt.sig" -ErrorAction SilentlyContinue
 & "C:\Windows\System32\OpenSSH\ssh-keygen.exe" -Y sign -n git -f "C:\ProgramData\LRProbe\key\k" "$env:TEMP\lrp-msg.txt" 2>&1 | Out-Null
 W "sign exit=$LASTEXITCODE sig=$(Test-Path "$env:TEMP\lrp-msg.txt.sig")"
@@ -149,40 +210,41 @@ try { $c.Connect(15000); $w = New-Object IO.BinaryWriter($c); $w.Write([int32]0x
 $l = & $wsl --list --running --quiet 2>&1; W "list-running exit=$LASTEXITCODE [$((($l | ForEach-Object { "$_" -replace "`0", '' }) -join ' / ').Trim())]"
 W "end"
 '@ | Set-Content "$D\inner.ps1" -Encoding ASCII
-    Set-Content "$D\out.txt" "" -Encoding ASCII
-    icacls $D /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${sid}:(OI)(CI)RX" | Out-Null
-    icacls "$D\out.txt" /grant "*${sid}:(M)" | Out-Null
+    Set-Content "$D\out.txt" "" -Encoding ASCII; Set-Content "$D\askpass.txt" "" -Encoding ASCII
+    icacls $D /grant "*${sid}:(OI)(CI)RX" | Out-Null
+    icacls "$D\key" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${sid}:(OI)(CI)R" /T | Out-Null
+    icacls "$D\out.txt" /grant "*${sid}:(M)" | Out-Null; icacls "$D\askpass.txt" /grant "*${sid}:(M)" | Out-Null
 
     $action = New-ScheduledTaskAction -Execute "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$D\inner.ps1`""
     $principal = New-ScheduledTaskPrincipal -UserId "LRProbe" -LogonType S4U -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     Register-ScheduledTask -TaskName "LRProbe" -Action $action -Principal $principal -Settings $settings -Force | Out-Null
     function Wait-Line($pat, $sec) { $end = (Get-Date).AddSeconds($sec); while ((Get-Date) -lt $end) { if ((Get-Content "$D\out.txt") -match $pat) { return $true }; Start-Sleep 2 }; $false }
+    function Wait-Idle($sec) { $end = (Get-Date).AddSeconds($sec); while ((Get-Date) -lt $end -and (Get-ScheduledTask -TaskName "LRProbe").State -eq "Running") { Start-Sleep 2 } }
 
-    # 1. Phase 1: the background account runs at all, and gets a normal profile.
+    # 1. Phase 1: the background account runs at all, gets a normal profile; git as that account.
     Start-ScheduledTask -TaskName "LRProbe"
     if (-not (Wait-Line '^phase1' 120)) { R "RESULT: the background account's task didn't run (S4U)."; return }
+    Wait-Idle 120
     $prof = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).LocalPath
     R "profile: $prof"
     if (-not $prof -or $prof -like "*TEMP*") { R "RESULT: the background account got no normal profile."; return }
-    [void](Wait-Line 'zzz' 5)
+    if (Test-Path $GitExe) {
+        $ask = @(Get-Content "$D\askpass.txt" | Where-Object { $_ })
+        R "git prompt (as the account): $(if ($ask.Count) { "'" + $ask[0] + "'" } else { 'askpass.sh was NOT run' })"
+        $askOk = $ask.Count -and $ask[0] -ceq "Username for 'https://github.com/ExTr3Me-Cobra/labelrescue-jobs.git': " -and ((Get-Content "$D\out.txt") -match '^git-sign ok')
+    } else { $askOk = $true; R "git: not tested (no Git yet)" }
 
     # 2. Lock the profile like the installer does, with networking off.
     "[wsl2]`nnetworkingMode=none`nguiApplications=false`nswap=0`n" | Set-Content "$prof\.wslconfig" -Encoding ASCII
-    icacls "$prof\.wslconfig" /setowner Administrators | Out-Null
-    icacls "$prof\.wslconfig" /inheritance:r /grant:r "Administrators:F" "SYSTEM:F" "*${sid}:R" | Out-Null
-    icacls $prof /setowner Administrators | Out-Null
-    icacls $prof /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${sid}:(RX)" | Out-Null
+    icacls "$prof\.wslconfig" /setowner "*S-1-5-32-544" | Out-Null
+    icacls "$prof\.wslconfig" /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${sid}:R" | Out-Null
+    icacls $prof /setowner "*S-1-5-32-544" | Out-Null
+    icacls $prof /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${sid}:(RX)" | Out-Null
     foreach ($sub in "AppData", "AppData\Local", "AppData\Local\Temp", "AppData\Local\lrprobe") {
         New-Item -ItemType Directory -Force "$prof\$sub" | Out-Null; icacls "$prof\$sub" /grant "*${sid}:(OI)(CI)M" | Out-Null
     }
-    # 6. The signing key (admin-owned, readable by the account), a task it may start, its firewall block.
-    New-Item -ItemType Directory -Force "$D\key" | Out-Null
-    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    & "C:\Windows\System32\OpenSSH\ssh-keygen.exe" -q -t ed25519 -N '""' -f "$D\key\k" 2>&1 | Out-Null
-    $ErrorActionPreference = $old
-    icacls "$D\key" /setowner "*S-1-5-32-544" /T | Out-Null
-    icacls "$D\key" /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${sid}:(OI)(CI)R" /T | Out-Null
+    # 6. A task the account may start (by folder path), and its firewall block.
     $ca = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c echo child> C:\ProgramData\LRProbe\child.txt"
     Register-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Child" -Action $ca -Principal (New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount) -Force | Out-Null
     $ts = New-Object -ComObject Schedule.Service; $ts.Connect()
@@ -206,17 +268,32 @@ W "end"
         R "pipe client: $(if ($hello -eq 0x5842524C -and $got -eq $sid) { 'identified as the probe account (ok)' } else { "NOT identified ($got)" })"
     } else { R "pipe client: never connected" }
     $srv.Dispose()
-    [void](Wait-Line '^end' 120)
+    [void](Wait-Line '^end' 180)
+    Wait-Idle 120
     Get-Content "$D\out.txt" | Where-Object { $_ -match '\S' } | ForEach-Object { R "box: $_" }
     R "child task ran: $(Test-Path "$D\child.txt")"
     $out = Get-Content "$D\out.txt" -Raw
-    # Only lo may be up (WSL's kernel always lists idle bond0/dummy0/sit0/tunl0).
+    $prof2Ok = ($out -match ('phase2 profile=' + [regex]::Escape($prof) + '\r?\n'))
+    # Only lo may be up (WSL's kernel always lists idle bond0/dummy0/sit0/tunl0), and lo must be up.
     $net = [regex]::Match($out, 'RUN-OK \| ([^|]*)\|').Groups[1].Value
-    $netOk = $net -match 'lo=' -and -not ([regex]::Matches($net, '(\S+)=(\S+)') | Where-Object { $_.Groups[1].Value -ne 'lo' -and $_.Groups[2].Value -ne 'down' })
-    R "network inside: $(if ($netOk) { 'only loopback up (ok)' } else { "NOT sealed: $net" })"
-    $ok = ($out -match 'import exit=0') -and ($out -match 'RUN-OK') -and $netOk -and (-not $second) -and (($report -join "`n") -match 'identified as the probe account') -and
+    $netOk = $net -match 'lo=(unknown|up)' -and -not ([regex]::Matches($net, '(\S+)=(\S+)') | Where-Object { $_.Groups[1].Value -ne 'lo' -and $_.Groups[2].Value -ne 'down' })
+    R "network inside: $(if ($netOk) { 'only loopback up (ok)' } else { "NOT as expected: $net" })"
+
+    # 8. The account's registry, read offline the way the runner's audit does (once Windows unloaded it).
+    $end = (Get-Date).AddSeconds(120)
+    while ((Get-Date) -lt $end -and @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) { Start-Sleep 3 }
+    if ((Native "reg.exe" @("load", "HKU\LRProbeHive", "$prof\NTUSER.DAT")) -eq 0) {
+        $uc = "$prof\AppData\Local\Microsoft\Windows\UsrClass.dat"
+        $haveC = (Test-Path $uc) -and (Native "reg.exe" @("load", "HKU\LRProbeHiveC", $uc)) -eq 0
+        try { $bad = @(Hive-Report "LRProbeHive" $(if ($haveC) { "LRProbeHiveC" } else { $null })) }
+        finally { [GC]::Collect(); [GC]::WaitForPendingFinalizers(); if ($haveC) { [void](Native "reg.exe" @("unload", "HKU\LRProbeHiveC")) }; [void](Native "reg.exe" @("unload", "HKU\LRProbeHive")) }
+        $hiveOk = $bad.Count -eq 0
+        R "registry audit on a fresh account: $(if ($hiveOk) { 'would pass (ok)' } else { 'would FAIL: ' + ($bad -join '; ') })"
+    } else { R "registry audit: couldn't load the account's registry offline" }
+
+    $ok = ($out -match 'import exit=0') -and ($out -match 'RUN-OK') -and $netOk -and $prof2Ok -and (-not $second) -and (($report -join "`n") -match 'identified as the probe account') -and
           ($out -match 'clean-env CLEAN-OK') -and ($out -match 'sign exit=0 sig=True') -and ($out -match 'task-start ok') -and (Test-Path "$D\child.txt") -and
-          ($out -match 'firewall blocked') -and $askOk
+          ($out -match 'firewall blocked') -and $askOk -and $hiveOk
     R ("RESULT: " + $(if ($ok) { "PASS. The PC can host the runner." } else { "FAIL (see the lines above)." }))
 } catch {
     R "RESULT: the test stopped: $($_.Exception.Message)"

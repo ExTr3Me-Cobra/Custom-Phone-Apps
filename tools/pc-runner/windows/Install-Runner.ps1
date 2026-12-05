@@ -10,6 +10,7 @@ param([Parameter(Mandatory = $true)][string]$Commit)
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version 3
 $env:WSL_UTF8 = "1"
+$env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"   # Windows' own modules only
 
 $Install = "C:\Program Files\LabelRescueRunner"
 $State   = "C:\LabelRescueRunner"          # LRHelper's working state (mirror, secrets, jobs)
@@ -41,8 +42,45 @@ if ($here -ne $Install) { Fail "run the installer through get-installer.ps1 (Cla
 if ((Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled") {
     Say "Runner found: it stays off until this install finishes"
     Remove-Item "$Flags\enabled.txt" -Force
-    Disable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Helper" -ErrorAction SilentlyContinue | Out-Null
 }
+# Stop anything running from an earlier install (disabling alone doesn't stop a running task).
+foreach ($t in "Helper", "BoxRun", "Audit") {
+    Disable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue | Out-Null
+    Stop-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue
+}
+if (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "BoxReset" -ErrorAction SilentlyContinue) {
+    Task-Start "BoxReset"; Start-Sleep 5
+    [void](Wait-Until { (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "BoxReset").State -ne "Running" } 600)
+}
+foreach ($t in "BoxRun", "Audit") { Enable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue | Out-Null }
+
+# --- Locked folders, made before anything is written in them ---
+# Any user can create folders in C:\ and ProgramData, and an object's owner can always change its
+# ACL: so these are created with their ACL (Administrators + SYSTEM only, owner Administrators) in
+# one step, and folders that already exist are reused only if they and everything in them belong
+# to Administrators, SYSTEM (or, in LRHelper's state folder, LRHelper) and hold no links.
+$AdminSid = "S-1-5-32-544"; $SystemSid = "S-1-5-18"
+function Locked-Dir($p) {
+    $ds = New-Object Security.AccessControl.DirectorySecurity
+    $ds.SetAccessRuleProtection($true, $false)
+    foreach ($sid in $AdminSid, $SystemSid) {
+        $ds.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $sid),
+            "FullControl", "ContainerInherit, ObjectInherit", "None", "Allow")))
+    }
+    $ds.SetOwner((New-Object Security.Principal.SecurityIdentifier $AdminSid))
+    [void][IO.Directory]::CreateDirectory($p, $ds)
+}
+function Check-Tree($p, [string[]]$owners) {
+    foreach ($i in @(Get-Item -LiteralPath $p -Force) + @(Get-ChildItem -LiteralPath $p -Recurse -Force)) {
+        if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { Fail "$($i.FullName) is a link. Delete $p (as administrator) and run the install line again." }
+        $o = (Get-Acl -LiteralPath $i.FullName).GetOwner([Security.Principal.SecurityIdentifier]).Value
+        if ($o -notin $owners) { Fail "$($i.FullName) belongs to another account. Delete $p (as administrator) and run the install line again." }
+    }
+}
+$oldHelper = (Get-LocalUser LRHelper -ErrorAction SilentlyContinue)
+$okState = @($AdminSid, $SystemSid) + $(if ($oldHelper) { @($oldHelper.SID.Value) } else { @() })
+if (Test-Path $State) { Say "Checking $State"; Check-Tree $State $okState } else { Locked-Dir $State }
+if (Test-Path $Flags) { Check-Tree $Flags @($AdminSid, $SystemSid) } else { Locked-Dir $Flags }
 
 # --- Prerequisites: WSL (reboot if its Windows features were just turned on), Git ---
 Say "WSL"
@@ -75,7 +113,7 @@ function New-RunnerUser($name) {
 $helperSid = New-RunnerUser "LRHelper"
 $boxSid    = New-RunnerUser "LRBox"
 # Deny interactive and remote logon; allow batch logon (S4U tasks need it).
-$inf = "$env:TEMP\lr-rights.inf"; $sdb = "$env:TEMP\lr.sdb"
+$inf = "$Flags\lr-rights.inf"; $sdb = "$Flags\lr.sdb"      # in the locked folder, not %TEMP%
 secedit /export /cfg $inf /areas USER_RIGHTS | Out-Null
 $cfg = @(Get-Content $inf)
 foreach ($right in "SeDenyInteractiveLogonRight", "SeDenyRemoteInteractiveLogonRight", "SeBatchLogonRight") {
@@ -91,22 +129,14 @@ Remove-Item $inf, $sdb -Force -ErrorAction SilentlyContinue
 
 # --- Folders and ACLs ---
 Say "Folders"
-# A folder someone else made first (any user can create folders in C:\ and ProgramData) would let
-# its owner change the ACLs later: only Administrators- or SYSTEM-owned ones are reused.
-foreach ($d in $State, $Flags) {
-    if (Test-Path $d) {
-        $o = (Get-Acl $d).GetOwner([Security.Principal.SecurityIdentifier]).Value
-        if ($o -notin "S-1-5-32-544", "S-1-5-18") { Fail "$d exists and isn't owned by Administrators. Delete it (as administrator) and run the install line again." }
-    }
-}
-New-Item -ItemType Directory -Force $State, $Flags, "$State\secrets", "$State\jobs" | Out-Null
+New-Item -ItemType Directory -Force "$State\secrets", "$State\jobs" | Out-Null     # inside the locked folder
 foreach ($d in $Install, $State, $Flags) { icacls $d /setowner "*S-1-5-32-544" | Out-Null }
 icacls $Flags /setowner "*S-1-5-32-544" /T | Out-Null
 icacls "$State\secrets" /setowner "*S-1-5-32-544" /T | Out-Null
 foreach ($f in "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "askpass.sh") { if (-not (Test-Path "$Install\$f")) { Fail "$f missing from $Install" } }
-icacls $Install /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
-icacls $State /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)M" | Out-Null
-icacls $Flags /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
+icacls $Install /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
+icacls $State /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)M" | Out-Null
+icacls $Flags /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
 # LRBox writes its seal self-test result to this one file and nothing else in LRHelper's state.
 Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
 icacls "$State\jobs\selftest.txt" /grant "*${boxSid}:(M)" | Out-Null
@@ -119,7 +149,7 @@ if (-not (Test-Path $img) -or (Get-FileHash $img -Algorithm SHA256).Hash -ne $Ro
     Invoke-WebRequest -UseBasicParsing $RootfsUrl -OutFile $img
 }
 if ((Get-FileHash $img -Algorithm SHA256).Hash -ne $RootfsSha.ToUpper()) { Remove-Item $img; Fail "box image hash mismatch" }
-icacls $img /inheritance:r /grant:r "Administrators:F" "SYSTEM:F" "*${boxSid}:R" | Out-Null
+icacls $img /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${boxSid}:R" | Out-Null
 $RootfsSha.ToUpper() | Set-Content "$Flags\rootfs.sha256"
 
 # --- Tasks (S4U, no stored password, limited) ---
@@ -174,10 +204,10 @@ defaultVhdSize=96GB
 $cfgPath = "$boxProfile\.wslconfig"
 if (Test-Path $cfgPath) { takeown /f $cfgPath /a | Out-Null; icacls $cfgPath /reset | Out-Null; Remove-Item $cfgPath -Force }
 $wslconfig | Set-Content $cfgPath -Encoding ASCII
-icacls $cfgPath /setowner Administrators | Out-Null
-icacls $cfgPath /inheritance:r /grant:r "Administrators:F" "SYSTEM:F" "*${boxSid}:R" | Out-Null
-icacls $boxProfile /setowner Administrators | Out-Null
-icacls $boxProfile /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${boxSid}:(RX)" | Out-Null
+icacls $cfgPath /setowner "*S-1-5-32-544" | Out-Null
+icacls $cfgPath /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${boxSid}:R" | Out-Null
+icacls $boxProfile /setowner "*S-1-5-32-544" | Out-Null
+icacls $boxProfile /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${boxSid}:(RX)" | Out-Null
 foreach ($sub in "AppData", "AppData\Local", "AppData\Local\Temp", "AppData\Local\lr-box") {
     New-Item -ItemType Directory -Force "$boxProfile\$sub" | Out-Null
     icacls "$boxProfile\$sub" /grant "*${boxSid}:(OI)(CI)M" | Out-Null
@@ -205,7 +235,7 @@ $wslVer | Set-Content "$Flags\wsl-version.txt"
 # token_read: read-only, labelrescue-jobs + labelrescue-photos. token_results: read/write,
 # labelrescue-results only. askpass.sh hands each only to its own repos' exact URLs.
 Say "GitHub access keys"
-icacls "$State\secrets" /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" | Out-Null
+icacls "$State\secrets" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null
 foreach ($k in @(@("token_read", "READ-ONLY key (labelrescue-jobs and labelrescue-photos)"), @("token_results", "RESULTS key (labelrescue-results, read and write)"))) {
     if (-not (Test-Path "$State\secrets\$($k[0])")) {
         Write-Host "Paste the $($k[1]), then press Enter:"
@@ -219,7 +249,7 @@ if (-not (Test-Path "$State\secrets\results_ed25519")) {
     [void](Native "C:\Windows\System32\OpenSSH\ssh-keygen.exe" @("-q", "-t", "ed25519", "-N", '""', "-C", "labelrescue-runner", "-f", "$State\secrets\results_ed25519"))
     if (-not (Test-Path "$State\secrets\results_ed25519")) { Fail "couldn't make the results signing key." }
 }
-icacls "$State\secrets" /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "*${helperSid}:(OI)(CI)R" /T | Out-Null
+icacls "$State\secrets" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)R" /T | Out-Null
 $env:GIT_ASKPASS = "C:/Program Files/LabelRescueRunner/askpass.sh"; $env:GIT_TERMINAL_PROMPT = "0"
 foreach ($r in "labelrescue-jobs", "labelrescue-results", "labelrescue-photos") {
     if (Native $Git @("-c", "credential.helper=", "-c", "credential.useHttpPath=true", "ls-remote", "https://github.com/ExTr3Me-Cobra/$r.git", "HEAD")) {

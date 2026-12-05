@@ -17,7 +17,7 @@ for d in /sys/class/net/*; do
   [ "$(cat "$d/operstate" 2>/dev/null)" = down ] || bad "network interface $n is $(cat "$d/operstate" 2>/dev/null)"
 done
 [ -z "$(tail -n +2 /proc/net/route 2>/dev/null)" ] || bad "ipv4 route"
-[ -z "$(grep -v '^00000000000000000000000000000000 00 ' /proc/net/ipv6_route 2>/dev/null | grep -v ' lo$')" ] || bad "ipv6 route"
+[ -z "$(grep -v ' lo$' /proc/net/ipv6_route 2>/dev/null)" ] || bad "ipv6 route"
 # Nothing reachable: public addresses, a typical gateway, the WSL host, and DNS (bash's /dev/tcp).
 for target in 1.1.1.1/443 8.8.8.8/53 9.9.9.9/443 192.168.1.1/80 192.168.0.1/80 10.0.0.1/80 172.17.0.1/445; do
   ip=${target%/*}; port=${target#*/}

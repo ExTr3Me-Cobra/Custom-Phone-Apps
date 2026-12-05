@@ -199,7 +199,9 @@ function Run-Job($job) {
     $srcTar = "$State\jobs\src.tar"
     G @("-C", $pub, "archive", "--format=tar", "-o", $srcTar, $job.commit) | Out-Null
 
-    $ms = New-Object IO.MemoryStream
+    # Sized up front (growing a large MemoryStream briefly needs twice its size): the code plus room
+    # for the private data (the owner's photos are well under 256 MB in all).
+    $ms = New-Object IO.MemoryStream ([int]((Get-Item $srcTar).Length + $(if ($kind.private -eq "none") { 16MB } else { 256MB })))
     Add-TarEntry $ms "src.tar" ([IO.File]::ReadAllBytes($srcTar))
     Remove-Item $srcTar -Force
     $sent = 0; $left = 0
@@ -255,23 +257,26 @@ function Run-Job($job) {
         $bw.Write([int64]$ms.Length); $bw.Write($ms.GetBuffer(), 0, [int]$ms.Length); $bw.Flush()
         $ms.Dispose(); $ms = $null; [GC]::Collect()
         $len = $br.ReadInt64(); if ($len -lt 0 -or $len -gt 204800) { throw "bad result length" }
-        $text = [Text.Encoding]::ASCII.GetString($br.ReadBytes([int]$len))
+        $tb = $br.ReadBytes([int]$len); if ($tb.Length -ne $len) { throw "result cut short" }
+        $text = [Text.Encoding]::ASCII.GetString($tb)
         $flen = $br.ReadInt64(); if ($flen -lt 0 -or $flen -gt $MaxFiles + 1MB) { throw "bad files length" }
-        $files = Read-ReturnedFiles ($br.ReadBytes([int]$flen)) $kind.files
+        $fb = $br.ReadBytes([int]$flen); if ($fb.Length -ne $flen) { throw "returned files cut short" }
+        $files = Read-ReturnedFiles $fb $kind.files
     } finally { $srv.Dispose(); if ($ms) { $ms.Dispose() } }
 
     $photos = if ($kind.private -eq "photos") { "PHOTOS sent $sent, left out $left`n" } else { "" }
-    Publish $job.id "KIND $($job.kind)`nCOMMIT $($job.commit)`n$photos$text" $files
+    Publish $job.id "KIND $($job.kind)`nCOMMIT $($job.commit)`n$photos" $files $text
 }
 
 # Adds results/<id>.txt (+ results/<id>/<files>) to the results repo as one signed commit, built
 # with plumbing in the bare mirror (no checkout, so nothing in that repo's content runs here).
 # The text ends with a FILE <name> <sha256> line per returned file; pcjob.py accepts exactly those.
-function Publish([string]$id, [string]$text, $files) {
-    $lines = $text -split "`n" | Select-Object -First 2000 | ForEach-Object {
-        $c = $_ -replace '[^\x20-\x7E]', ''; $c = $c.Substring(0, [Math]::Min(200, $c.Length))
-        if ($c -clike "FILE *" -or $c -clike "JOB *") { "job> $c" } else { $c }
-    }
+# $head is the helper's own lines; $boxText (from the box) is shown with every line prefixed "| ",
+# so the box can't write lines that look like the helper's.
+function Publish([string]$id, [string]$head, $files, [string]$boxText = "") {
+    $lines = @($head.TrimEnd("`n") -split "`n") + @($boxText -split "`n" | Select-Object -First 2000 | ForEach-Object {
+        $c = $_ -replace '[^\x20-\x7E]', ''; "| " + $c.Substring(0, [Math]::Min(200, $c.Length))
+    })
     $sha = [Security.Cryptography.SHA256]::Create()
     $manifest = @(); if ($files) { foreach ($nm in $files.Keys) { $manifest += "FILE $nm " + (-join ($sha.ComputeHash($files[$nm]) | ForEach-Object { $_.ToString("x2") })) } }
     $body = (@("JOB $id") + $lines + $manifest) -join "`n"
@@ -353,7 +358,9 @@ while ($true) {
             } catch {
                 $why = $_.Exception.Message -replace '[^\x20-\x7E]', '?'
                 Log "job $id refused or failed: $why"
-                try { Publish $id "FAILED $why" $null } catch { Log "job ${id}: result not published: $($_.Exception.Message)" }
+                # The box's own reason (seal test lines), if it got that far.
+                $seal = (Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue) -join "`n"
+                try { Publish $id "FAILED $why" $null "box: $seal" } catch { Log "job ${id}: result not published: $($_.Exception.Message)" }
             }
             finally {
                 # Clean the box with LRBox's own token, then the between-jobs audit (kills leftovers).

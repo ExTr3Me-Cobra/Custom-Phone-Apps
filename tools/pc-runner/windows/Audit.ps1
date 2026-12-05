@@ -28,14 +28,15 @@ $cfg = Join-Path $prof ".wslconfig"
 $item = Get-Item $cfg -Force -ErrorAction SilentlyContinue
 if (-not $item -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $fail.Add(".wslconfig missing or a link") }
 elseif ((Get-FileHash $cfg -Algorithm SHA256).Hash -ne (Get-Content "$Flags\wslconfig.sha256").Trim()) { $fail.Add(".wslconfig changed") }
-if ((Get-Acl $prof).Owner -notmatch "Administrators") { $fail.Add("profile root not admin-owned") }
+$Admins = "S-1-5-32-544"     # by SID: group names differ by Windows language
+if ((Get-Acl $prof).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $Admins) { $fail.Add("profile root not admin-owned") }
 # LRBox may not write to its profile root (only to the AppData subfolders WSL needs).
 foreach ($ace in (Get-Acl $prof).Access) {
     if ($ace.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $boxSid -and $ace.AccessControlType -eq "Allow" -and
         ($ace.FileSystemRights -band ([Security.AccessControl.FileSystemRights]"Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership"))) { $fail.Add("LRBox can write its profile root") }
 }
 $cfgAcl = Get-Acl $cfg -ErrorAction SilentlyContinue
-if ($cfgAcl -and $cfgAcl.Owner -notmatch "Administrators") { $fail.Add(".wslconfig not admin-owned") }
+if ($cfgAcl -and $cfgAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $Admins) { $fail.Add(".wslconfig not admin-owned") }
 # PowerShell user modules (the runner scripts pin PSModulePath, this catches the attempt).
 foreach ($p in "Documents\WindowsPowerShell", "Documents\PowerShell") { if (Test-Path (Join-Path $prof $p)) { $fail.Add("$p in LRBox profile") } }
 # No box left behind (BoxReset ran before either audit).
@@ -60,36 +61,52 @@ foreach ($t in Walk $svc.GetFolder("\")) {
     if (($uid -eq $boxSid -or $uid -like "*LRBox") -and $t.Path -notin "\LabelRescue\BoxRun", "\LabelRescue\BoxReset") { $fail.Add("task $($t.Path)") }
 }
 
-# LRBox's registry: no extra environment (COR_PROFILER, PSModulePath...), no per-user COM classes,
-# no registered WSL distros. Read live if loaded, else offline from its hive files.
-function Check-Hive($user, $classes) {
-    $envKey = Get-Item "$user\Environment" -ErrorAction SilentlyContinue
-    if ($envKey) {
-        foreach ($n in $envKey.GetValueNames()) {
-            $v = [string]$envKey.GetValue($n, "", "DoNotExpandEnvironmentNames")
+# LRBox's registry: no extra environment (COR_PROFILER, PSModulePath...), no .NET per-user
+# settings, no shims, no per-user COM classes, no registered WSL distros. Read live if loaded, else
+# offline from its hive files. Keys are opened and closed explicitly (an open handle would keep an
+# offline hive from unloading); a key that exists but can't be read is a failure.
+$HKU = [Microsoft.Win32.Registry]::Users
+function With-Key($path, [scriptblock]$f) {
+    try { $k = $HKU.OpenSubKey($path, $false) } catch { $fail.Add("unreadable: $path"); return }
+    if ($k) { try { & $f $k } finally { $k.Dispose() } }
+}
+function Check-Hive($user, $classes, [bool]$live) {
+    With-Key "$user\Environment" { param($k)
+        foreach ($n in $k.GetValueNames()) {
+            $v = [string]$k.GetValue($n, "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
             $ok = ($n -in "TEMP", "TMP" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Temp$') -or
                   ($n -eq "Path" -and $v -match '^%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps;?$') -or ($n -eq "OneDrive" -and -not $v)
             if (-not $ok) { $fail.Add("LRBox environment variable $n") }
         }
     }
-    foreach ($k in "$user\Software\Classes\CLSID", "$user\Software\Classes\Wow6432Node\CLSID", "$classes\CLSID", "$classes\Wow6432Node\CLSID") {
-        if ((Get-ChildItem $k -ErrorAction SilentlyContinue | Measure-Object).Count) { $fail.Add("COM classes in LRBox hive") }
+    foreach ($p in "Software\Microsoft\.NETFramework", "Software\Wow6432Node\Microsoft\.NETFramework", "Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers") {
+        With-Key "$user\$p" { param($k) if ($k.ValueCount -or $k.SubKeyCount) { $fail.Add("LRBox $p not empty") } }
     }
-    if ((Get-ChildItem "$user\Software\Microsoft\Windows\CurrentVersion\Lxss" -ErrorAction SilentlyContinue | Measure-Object).Count) { $fail.Add("WSL distro registered for LRBox") }
+    # Offline, NTUSER's own Software\Classes must be empty (live it is a link to the classes hive).
+    if (-not $live) { With-Key "$user\Software\Classes" { param($k) if ($k.SubKeyCount -or $k.ValueCount) { $fail.Add("LRBox Software\Classes not empty") } } }
+    if ($classes) {
+        With-Key $classes { param($k) foreach ($n in $k.GetSubKeyNames()) { if ($n -ne "Local Settings") { $fail.Add("LRBox classes key $n") } } }
+    }
+    With-Key "$user\Software\Microsoft\Windows\CurrentVersion\Lxss" { param($k) if ($k.SubKeyCount) { $fail.Add("WSL distro registered for LRBox") } }
 }
 function Reg([string[]]$a) { $o = $ErrorActionPreference; $ErrorActionPreference = "Continue"; & reg.exe @a 2>&1 | Out-Null; $ErrorActionPreference = $o; $LASTEXITCODE }
-if (Test-Path "Registry::HKEY_USERS\$boxSid") {
-    Check-Hive "Registry::HKEY_USERS\$boxSid" "Registry::HKEY_USERS\${boxSid}_Classes"
+function Unload($name) {
+    for ($i = 0; $i -lt 3; $i++) { [GC]::Collect(); [GC]::WaitForPendingFinalizers(); if ((Reg @("unload", "HKU\$name")) -eq 0) { return $true }; Start-Sleep 2 }
+    $false
+}
+# A temporary mount left by an earlier audit would lock LRBox's hive: unload it first.
+foreach ($n in "LRBoxAudit", "LRBoxAuditC") { if ($HKU.GetSubKeyNames() -contains $n -and -not (Unload $n)) { $fail.Add("old $n still loaded") } }
+if ($HKU.GetSubKeyNames() -contains $boxSid) {
+    Check-Hive $boxSid $(if ($HKU.GetSubKeyNames() -contains "${boxSid}_Classes") { "${boxSid}_Classes" } else { $null }) $true
 } else {
     $nt = Join-Path $prof "NTUSER.DAT"; $uc = Join-Path $prof "AppData\Local\Microsoft\Windows\UsrClass.dat"
     if ((Reg @("load", "HKU\LRBoxAudit", $nt)) -ne 0) { $fail.Add("LRBox hive unreadable") }
     else {
         $haveC = (Test-Path $uc) -and (Reg @("load", "HKU\LRBoxAuditC", $uc)) -eq 0
-        try { Check-Hive "Registry::HKEY_USERS\LRBoxAudit" $(if ($haveC) { "Registry::HKEY_USERS\LRBoxAuditC" } else { "Registry::HKEY_USERS\none" }) }
+        try { Check-Hive "LRBoxAudit" $(if ($haveC) { "LRBoxAuditC" } else { $null }) $false }
         finally {
-            [GC]::Collect(); [GC]::WaitForPendingFinalizers()
-            if ($haveC -and (Reg @("unload", "HKU\LRBoxAuditC")) -ne 0) { $fail.Add("LRBox hive not unloaded") }
-            if ((Reg @("unload", "HKU\LRBoxAudit")) -ne 0) { $fail.Add("LRBox hive not unloaded") }
+            if ($haveC -and -not (Unload "LRBoxAuditC")) { $fail.Add("LRBox hive not unloaded") }
+            if (-not (Unload "LRBoxAudit")) { $fail.Add("LRBox hive not unloaded") }
         }
     }
 }

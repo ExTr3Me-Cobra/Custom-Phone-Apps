@@ -110,7 +110,8 @@ try {
         $bw.Write([int64]$files.Length); $bw.Write($files); $bw.Flush()
     }
 } catch {
-    "UNSAFE $($_.Exception.Message -replace '[^\x20-\x7E]', '?')" | Set-Content $SelfTestOut -Encoding ASCII
+    # Added after any "SEAL FAIL <check>" lines, so the reason stays visible.
+    "UNSAFE $($_.Exception.Message -replace '[^\x20-\x7E]', '?')" | Add-Content $SelfTestOut -Encoding ASCII
 } finally {
     if ($c) { try { $c.Dispose() } catch { } }
     Wsl-Quiet @("--unregister", $Box) | Out-Null
