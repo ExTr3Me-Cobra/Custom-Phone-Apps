@@ -337,7 +337,7 @@ fun RankUpOverlay() {
     LaunchedEffect(c) {
         runCatching {
             val v = context.getSystemService(android.os.Vibrator::class.java)
-            Haptics.ramp(context, 4900, 0.05f, 1f) // rank up: weak, building to full strength
+            Haptics.ramp(context, 4900, 0f, 1f) // rank up: builds weak to full in ~2 s, then full strength
         }
         kotlinx.coroutines.coroutineScope {
             launch { pop.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessLow)) }
@@ -410,7 +410,7 @@ private fun RankDownView(c: Ranks.Celebration) {
     val arrow = remember(c) { Animatable(0f) }
     LaunchedEffect(c) {
         runCatching {
-            Haptics.ramp(context, 5800, 1f, 0f) // rank down: full strength, fading to nothing
+            Haptics.ramp(context, 5800, 1f, 0f) // rank down: fades full to nothing in ~2 s, then off
         }
         delay(700)
         kotlinx.coroutines.coroutineScope {
@@ -724,8 +724,23 @@ object Haptics {
     fun ramp(c: android.content.Context, ms: Long, from: Float, to: Float) {
         runCatching {
             val v = c.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
-            v.vibrate(smooth(v, ms, from, to))
+            v.vibrate(if (kotlin.math.abs(from - to) < 0.01f || !v.hasAmplitudeControl()) smooth(v, ms, from, to) else quickFade(ms, from, to))
         }
+    }
+
+    /**
+     * Rank up / rank down: the strength goes through every level once, 8 ms each (about 2 seconds: steps under ~15 ms
+     * play exactly on the S26 Ultra), then holds at full strength (up) or stays off (down) for the rest of the animation.
+     */
+    private fun quickFade(ms: Long, from: Float, to: Float): android.os.VibrationEffect {
+        val a0 = (from * 255).toInt().coerceIn(1, 255); val a1 = (to * 255).toInt().coerceIn(0, 255)
+        val dir = if (a1 >= a0) 1 else -1
+        val levels = if (dir > 0) (a0..a1).toList() else (a0 downTo a1.coerceAtLeast(1)).toList()
+        val t = ArrayList<Long>(); val amp = ArrayList<Int>()
+        levels.forEach { t += 8L; amp += it }
+        val rest = ms - 8L * levels.size
+        if (rest > 0) { t += rest; amp += if (dir > 0) 255 else 0 }
+        return android.os.VibrationEffect.createWaveform(t.toLongArray(), amp.toIntArray(), -1)
     }
 
     /**
