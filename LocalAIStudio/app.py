@@ -1477,26 +1477,33 @@ def _est_tokens(text: str) -> int:
     return len(text) // 3 + 4  # conservative (real ratio is ~3.5-4 chars/token for English)
 
 
-def build_messages(user_message: str, history: list, num_ctx: int, out_tokens: int, finance: bool,
-                   tools_ok: bool = True) -> tuple[list, int]:
-    today = date.today()
-    system = ("You are a capable, general-purpose AI assistant running privately on the user's own PC. Help with "
-              "conversation, explanations, writing, brainstorming, learning, coding, planning and reasoning. "
-              "Answer directly. Use Markdown (headings, lists, tables, fenced code blocks) when it helps. "
-              f"Today's date is {today.strftime('%A, %B %d, %Y')}. You have no internet access; say so if asked "
-              "about very recent events.")
-    if finance and not tools_ok:
-        system += (" The user has imported banking data, but you cannot read it. Never state figures about their "
-                   "transactions; the app computes those itself.")
-    elif finance:
-        system += (" You can also use two tools on the user's locally imported banking transactions. Call them ONLY "
-                   "when the user asks about their own money, spending, income, merchants, categories or transactions. "
-                   "For any figure from their banking data you MUST call a tool; never invent or compute banking "
-                   "figures yourself. Spending excludes transfers. Resolve relative periods with today's date. "
-                   + data_context())
+def build_messages(user_message: str, history: list, num_ctx: int, out_tokens: int, mode: str = "chat",
+                   finance: bool = False, tools_ok: bool = False) -> tuple[list, int]:
+    today = f"Today's date is {date.today().strftime('%A, %B %d, %Y')}."
+    if mode != "money":
+        # Chat mode: a plain assistant. It is never given banking data or banking tools.
+        system = ("You are a capable, general-purpose AI assistant running privately on the user's own PC. Help with "
+                  "conversation, explanations, writing, brainstorming, learning, coding, planning and reasoning. "
+                  "Answer directly. Use Markdown (headings, lists, tables, fenced code blocks) when it helps. "
+                  f"{today} You have no internet access; say so if asked about very recent events. You cannot see "
+                  "the user's bank data in this mode; if they ask about their own transactions, tell them to switch "
+                  "to Money mode (top of the app).")
     else:
-        system += (" No banking data is imported. If the user asks about their own transactions, tell them they can "
-                   "import a bank CSV in the Financial Data section (optional).")
+        system = ("You are a private personal-finance and money-management assistant running on the user's own PC. "
+                  "Help with budgeting, saving, debt payoff plans, spending habits and understanding their "
+                  "transactions. Be practical and clear; use Markdown tables when useful. You are not a licensed "
+                  f"financial, tax or legal adviser; say so when advice would need one. {today}")
+        if finance and tools_ok:
+            system += (" You have two tools that read the user's imported bank transactions. For ANY figure about "
+                       "their own money (totals, averages, counts, categories, merchants, trends, lists) you MUST call "
+                       "a tool; never invent or compute those figures yourself. Spending excludes transfers. Resolve "
+                       "relative periods with today's date. " + data_context())
+        elif finance:
+            system += (" The user has imported bank data, but you cannot read it directly. Never state figures about "
+                       "their transactions; the app computes those itself.")
+        else:
+            system += (" No bank data has been imported yet. For questions about their own transactions, tell them "
+                       "to import a bank CSV with the Import panel on this page. General money questions are fine.")
     budget = num_ctx - out_tokens - 64
     used = _est_tokens(system) + _est_tokens(user_message)
     if used > budget:
@@ -1524,7 +1531,7 @@ class ClientGone(Exception):
     pass
 
 
-def chat_stream(emit, user_message: str, history: list, reasoning_mode: str) -> None:
+def chat_stream(emit, user_message: str, history: list, reasoning_mode: str, mode: str = "chat") -> None:
     """Run one chat turn, calling emit(dict) for each event sent to the browser."""
     settings = load_settings()
     mid = settings["model"]
@@ -1542,11 +1549,12 @@ def chat_stream(emit, user_message: str, history: list, reasoning_mode: str) -> 
     info = model_info(mid, tag)
     think, tier, label = resolve_reasoning_effort(reasoning_mode, user_message, info["thinking"])
     num_ctx = settings["num_ctx"][mid]
-    finance = has_transactions()
+    mode = "money" if mode == "money" else "chat"
+    finance = mode == "money" and has_transactions()
     tools_ok = finance and (info["capabilities"] is None or "tools" in info["capabilities"])
     want_out = EFFORT_OUTPUT.get(tier, 4096) if think not in (None, False) else EFFORT_OUTPUT["off"]
     out_tokens = max(1024, min(want_out, num_ctx // 2 if tier != "xhigh" else num_ctx - 2048))
-    messages, prompt_est = build_messages(user_message, history, num_ctx, out_tokens, finance, tools_ok)
+    messages, prompt_est = build_messages(user_message, history, num_ctx, out_tokens, mode, finance, tools_ok)
     num_predict = max(1024, min(want_out, num_ctx - prompt_est - 64))
     payload = {"model": tag, "messages": messages, "stream": True, "keep_alive": settings["keep_alive"],
                "options": {"num_ctx": num_ctx, "num_predict": num_predict}}
@@ -1555,7 +1563,7 @@ def chat_stream(emit, user_message: str, history: list, reasoning_mode: str) -> 
     if tools_ok:
         payload["tools"] = TOOL_DEFINITIONS
     emit({"type": "meta", "model": cfg["label"], "tag": tag, "reasoning_label": label, "reasoning_effort": tier,
-          "num_ctx": num_ctx})
+          "num_ctx": num_ctx, "mode": mode})
 
     content, tool_calls, final = [], [], {}
     try:
@@ -1603,7 +1611,7 @@ def chat_stream(emit, user_message: str, history: list, reasoning_mode: str) -> 
                 args = json.loads(args or "{}")
             _, replaced = run_tool(str(fn.get("name")), args, user_message)
             answer_source = "exact local calculation"
-        elif finance and is_personal_finance_question(user_message):
+        elif finance:  # Money mode: if the model skipped the tool, use exact local rules for common questions
             plan = fallback_tool_plan(user_message)
             if plan:
                 _, replaced = run_tool(plan[0], plan[1], user_message)
@@ -1850,7 +1858,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ClientGone()  # user pressed Stop / closed the window: abort generation
 
         try:
-            chat_stream(emit, message, history, str(data.get("reasoning_mode") or "auto"))
+            chat_stream(emit, message, history, str(data.get("reasoning_mode") or "auto"), str(data.get("mode") or "chat"))
         except ClientGone:
             log("Chat stopped by the user.")
         except ValueError as e:

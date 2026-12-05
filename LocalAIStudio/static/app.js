@@ -2,8 +2,11 @@
 const $ = id => document.getElementById(id);
 const API_HEADERS = {'X-Local-AI-Studio': '1'};
 const EFFORT_KEY = 'local-ai-studio-reasoning-mode';
-const HISTORY_KEY = 'local-ai-studio-history';
-let chatHistory = [];
+const HISTORY_KEY = 'local-ai-studio-history-';
+const MODE_KEY = 'local-ai-studio-mode';
+let mode = 'chat';
+const histories = {chat: [], money: []};
+const msgBox = m => $(m === 'money' ? 'messagesMoney' : 'messagesChat');
 let txLimit = 25;
 let busy = false;
 let importing = false;
@@ -65,17 +68,30 @@ document.addEventListener('click',e=>{
 });
 
 /* ---------- chat ---------- */
-function addBubble(role,content,error=false){
+function addBubble(role,content,error=false,box=msgBox(mode)){
   const el=document.createElement('div');el.className='bubble '+role+(error?' error':'');
   if(role==='assistant')el.innerHTML=simpleMarkdown(content);else el.innerHTML=escapeHtml(content).replace(/\n/g,'<br>');
-  $('messages').appendChild(el);scrollChat(true);return el;
+  box.appendChild(el);scrollChat(true,box);return el;
 }
-function scrollChat(force){const m=$('messages');if(force||m.scrollHeight-m.scrollTop-m.clientHeight<120)m.scrollTop=m.scrollHeight;}
-function welcome(){
-  $('messages').innerHTML='';
-  addBubble('assistant',"Hi! I'm your private AI assistant running on this PC. Nothing you type leaves this computer.\n\nAsk me about almost anything: explain concepts, write or debug code, brainstorm, plan, summarize, or work through a problem.\n\nYou can also import banking CSV files below. When you ask about your own transactions, the totals come from exact calculations on your local database, not from the AI's guesses.");
+function scrollChat(force,m=msgBox(mode)){if(force||m.scrollHeight-m.scrollTop-m.clientHeight<120)m.scrollTop=m.scrollHeight;}
+const WELCOME={
+  chat:"Hi! I'm your private AI assistant running on this PC. Nothing you type leaves this computer.\n\nAsk me about almost anything: explain concepts, write or debug code, brainstorm, plan, summarize, or work through a problem.\n\nThis chat never looks at your bank data. For that, switch to **Money** at the top.",
+  money:"This is **Money** mode: your private money-management assistant.\n\nImport a bank CSV below, then ask things like *How much did I spend last month by category?* or *What are my top merchants this year?* Every figure comes from exact calculations on your local database, not from the AI's guesses.\n\nYou can also ask for help with budgets, saving or paying off debt."};
+function welcome(m){msgBox(m).innerHTML='';addBubble('assistant',WELCOME[m],false,msgBox(m));}
+function saveHistory(m){try{sessionStorage.setItem(HISTORY_KEY+m,JSON.stringify(histories[m].slice(-40)));}catch(e){}}
+function setMode(m){
+  mode=m==='money'?'money':'chat';
+  document.body.className='mode-'+mode;
+  document.querySelectorAll('.modetab').forEach(t=>t.classList.toggle('active',t.dataset.mode===mode));
+  $('messagesChat').classList.toggle('hidden',mode!=='chat');$('messagesMoney').classList.toggle('hidden',mode!=='money');
+  $('chatTitle').textContent=mode==='money'?'Money assistant':'Chat with your local AI';
+  $('chatSub').textContent=mode==='money'?'Exact figures from your imported transactions · Budgeting help':'General-purpose chat · Your bank data is never used here';
+  $('question').placeholder=mode==='money'?'Ask about your money… (Enter to send)':'Message your local AI… (Enter to send, Shift+Enter for a new line)';
+  try{localStorage.setItem(MODE_KEY,mode);}catch(e){}
+  if(mode==='money')refresh();
+  scrollChat(true);
 }
-function saveHistory(){try{sessionStorage.setItem(HISTORY_KEY,JSON.stringify(chatHistory.slice(-40)));}catch(e){}}
+document.querySelectorAll('.modetab').forEach(t=>t.addEventListener('click',()=>setMode(t.dataset.mode)));
 function setBusy(v){
   busy=v;const b=$('sendBtn');
   b.classList.toggle('stop',v);b.textContent=v?'■':'➤';b.title=v?'Stop generating':'Send';
@@ -91,8 +107,9 @@ function updateEffortHint(){
 async function sendQuestion(text){
   if(busy){if(controller)controller.abort();return;}
   const question=(text??$('question').value).trim();if(!question)return;
-  addBubble('user',question);$('question').value='';setBusy(true);
-  const bubble=addBubble('assistant','');bubble.innerHTML='<span class="spinner"></span> Loading the model… (the first message after starting can take a minute)';
+  const m=mode,box=msgBox(m),hist=histories[m];
+  addBubble('user',question,false,box);$('question').value='';setBusy(true);
+  const bubble=addBubble('assistant','',false,box);bubble.innerHTML='<span class="spinner"></span> Loading the model… (the first message after starting can take a minute)';
   let thinking='',content='',replaced=null,meta=null,done=null,errorMsg=null,thinkEl=null,bodyEl=null,started=Date.now();
   const render=()=>{
     if(!bodyEl){bubble.innerHTML='';
@@ -102,12 +119,12 @@ async function sendQuestion(text){
     if(thinkEl){thinkEl.querySelector('.thinktext').textContent=thinking;
       const secs=Math.round((Date.now()-started)/1000);thinkEl.querySelector('summary').textContent=(content||replaced||done)?`Thought for ${secs}s (click to view)`:`Thinking… ${secs}s`;}
     bodyEl.innerHTML=simpleMarkdown(replaced??content)+(!content&&!replaced&&!done&&!thinking?'<span class="spinner"></span>':'');
-    scrollChat(false);
+    scrollChat(false,box);
   };
   controller=new AbortController();
   try{
     const r=await fetch('/api/chat',{method:'POST',signal:controller.signal,headers:Object.assign({'Content-Type':'application/json'},API_HEADERS),
-      body:JSON.stringify({message:question,history:chatHistory,reasoning_mode:$('reasoningMode').value})});
+      body:JSON.stringify({message:question,history:hist,mode:m,reasoning_mode:$('reasoningMode').value})});
     if(!r.ok){let d={};try{d=await r.json();}catch(e){}throw new Error(d.error||('Request failed: '+r.status));}
     const reader=r.body.getReader();const dec=new TextDecoder();let buf='';let pending=false;
     const schedule=()=>{if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;render();});}};
@@ -137,14 +154,14 @@ async function sendQuestion(text){
     let tag=bits.map(escapeHtml).join(' · ');
     if(done&&done.truncated)tag+='<br>⚠ The reply hit its length limit. Pick a larger Context (top right) or a lower reasoning effort.';
     bubble.insertAdjacentHTML('beforeend','<div class="effort-tag">'+tag+'</div>');
-    chatHistory.push({role:'user',content:question},{role:'assistant',content:answer||''});
-    if(chatHistory.length>40)chatHistory=chatHistory.slice(-40);saveHistory();
+    hist.push({role:'user',content:question},{role:'assistant',content:answer||''});
+    if(hist.length>40)hist.splice(0,hist.length-40);saveHistory(m);
   }catch(e){
     if(e.name==='AbortError'){
       render();bubble.insertAdjacentHTML('beforeend','<div class="effort-tag">Stopped.</div>');
-      const partial=replaced??content;if(partial){chatHistory.push({role:'user',content:question},{role:'assistant',content:partial});saveHistory();}
+      const partial=replaced??content;if(partial){hist.push({role:'user',content:question},{role:'assistant',content:partial});saveHistory(m);}
     }else{bubble.classList.add('error');bubble.textContent=e.message;}
-  }finally{controller=null;setBusy(false);scrollChat(false);}
+  }finally{controller=null;setBusy(false);scrollChat(false,box);}
 }
 
 /* ---------- models / status ---------- */
@@ -170,7 +187,8 @@ function renderStatus(){
   let note=active.description;
   if(pull&&pull.state==='error'&&!active.installed)note+=' Download error: '+pull.error;
   $('modelNote').textContent=note;
-  $('modelLine').textContent=`Model: ${active.label} (${active.tag}) · ${CTX_LABEL(active.num_ctx)} · Runs on this PC · No cloud AI`;
+  const ld=(s.loaded||[])[0];
+  $('modelLine').textContent=`Model: ${active.label} (${active.tag}) · ${CTX_LABEL(active.num_ctx)}`+(ld?` · ${ld.gpu_percent}% GPU / ${ld.cpu_percent}% CPU`:'')+' · Runs on this PC · No cloud AI';
   let text,ok=false;
   if(!s.connected)text=s.ollama_start==='starting'?'Starting Ollama…':(s.ollama_start==='missing'?'Ollama not installed: run INSTALL.bat':'Local AI not running');
   else if(!s.model_ready)text=(pull&&pull.state==='running')?'Downloading model…':'Model not downloaded';
@@ -254,13 +272,17 @@ $('txSearch').addEventListener('input',debounce(()=>{txLimit=25;loadTransactions
 $('catFilter').addEventListener('change',()=>{txLimit=25;loadTransactions();});
 
 /* ---------- wiring ---------- */
-$('clearChat').addEventListener('click',()=>{if(busy&&controller)controller.abort();chatHistory=[];saveHistory();welcome();});
+$('clearChat').addEventListener('click',()=>{if(busy&&controller)controller.abort();histories[mode].length=0;saveHistory(mode);welcome(mode);});
 $('sendBtn').addEventListener('click',()=>sendQuestion());
 $('question').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!busy)sendQuestion();}});
 document.querySelectorAll('.chip').forEach(chip=>chip.addEventListener('click',()=>{if(!busy)sendQuestion(chip.dataset.prompt);}));
 try{const saved=localStorage.getItem(EFFORT_KEY);if(['auto','off','low','medium','xhigh'].includes(saved))$('reasoningMode').value=saved;}catch(e){}
 $('reasoningMode').addEventListener('change',()=>{try{localStorage.setItem(EFFORT_KEY,$('reasoningMode').value);}catch(e){}updateEffortHint();});
-welcome();
-try{const h=JSON.parse(sessionStorage.getItem(HISTORY_KEY)||'[]');if(Array.isArray(h)&&h.length){chatHistory=h;h.forEach(m=>addBubble(m.role,m.content));}}catch(e){}
+for(const m of ['chat','money']){
+  welcome(m);
+  try{const h=JSON.parse(sessionStorage.getItem(HISTORY_KEY+m)||'[]');if(Array.isArray(h)&&h.length){histories[m].push(...h);h.forEach(x=>addBubble(x.role,x.content,false,msgBox(m)));}}catch(e){}
+}
+let savedMode='chat';try{savedMode=localStorage.getItem(MODE_KEY)||'chat';}catch(e){}
+setMode(savedMode);
 updateEffortHint();loadStatus();refresh();
 setInterval(loadStatus,5000);

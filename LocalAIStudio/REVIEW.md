@@ -137,6 +137,12 @@ still finds the duplicates.
 * The chat survives a page reload (session storage).
 * Tokens/second and the model name are shown under each reply.
 
+## Added after the review
+
+* **Separate Chat and Money modes.** Chat mode is a plain assistant: no banking tools, no bank data in
+  its prompt, no finance fallbacks. Money mode has the import, overview, categories and transactions,
+  plus its own money-management chat that always uses exact calculations. Each mode keeps its own history.
+
 ## Not verified
 
 * I could not run the Windows installer or the real models here (no Windows machine, no GPU). The

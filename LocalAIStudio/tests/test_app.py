@@ -219,12 +219,18 @@ class Safety(unittest.TestCase):
 class Context(TempDB):
     def test_history_trimmed_to_fit(self):
         hist = [{"role": "user" if i % 2 == 0 else "assistant", "content": "x" * 9000} for i in range(20)]
-        msgs, used = app.build_messages("hello", hist, 8192, 2048, False)
+        msgs, used = app.build_messages("hello", hist, 8192, 2048)
         self.assertLessEqual(used, 8192 - 2048)
         self.assertEqual(msgs[0]["role"], "system")
         self.assertEqual(msgs[1]["role"], "user")
         with self.assertRaises(ValueError):
-            app.build_messages("y" * 60000, [], 8192, 2048, False)
+            app.build_messages("y" * 60000, [], 8192, 2048)
+
+    def test_modes_separate(self):
+        chat, _ = app.build_messages("how much did I spend", [], 8192, 2048, "chat", True, True)
+        money, _ = app.build_messages("how much did I spend", [], 8192, 2048, "money", True, True)
+        self.assertNotIn("Imported banking data", chat[0]["content"])
+        self.assertIn("MUST call", money[0]["content"])
 
 
 if __name__ == "__main__":

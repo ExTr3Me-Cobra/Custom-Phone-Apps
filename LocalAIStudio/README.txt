@@ -17,6 +17,14 @@ INSTALL (one time)
 
 Keep the black console window open while you use the app; close it to quit.
 
+TWO MODES (tabs at the top: Chat / Money)
+-----------------------------------------
+* Chat: a plain AI chat for anything. It never sees your bank data.
+* Money: your bank imports, overview, categories and transactions, with its own
+  money-management chat. Questions about your money are answered with exact
+  calculations; it can also help with budgets, saving and debt plans.
+Each mode keeps its own conversation, and the app opens in the mode you used last.
+
 THE TWO MODELS (switch at any time: "Model" menu, top right)
 ------------------------------------------------------------
 * Qwen3.6 35B-A3B (Fast, default, ~23 GB)
@@ -48,9 +56,9 @@ CHECK_GPU_SPLIT.bat in the install folder shows the same, plus NVIDIA memory use
 The installer turns on flash attention and an 8-bit KV cache for Ollama, which leaves
 more room on the GPU.
 
-OPTIONAL: BANK CSV ANALYSIS
+MONEY MODE: BANK CSV ANALYSIS
 ---------------------------
-In "Financial Data", choose a CSV exported from your bank or credit union and click
+In Money mode, choose a CSV exported from your bank or credit union and click
 Import. The app understands Date / Description / Amount, separate Debit and Credit
 columns, a Debit/Credit "Type" column, CR/DR amounts, account-info lines above the table,
 files with no header row, US and day-first dates (detected automatically, or choose), and

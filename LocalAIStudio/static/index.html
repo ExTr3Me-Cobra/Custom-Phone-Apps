@@ -6,10 +6,14 @@
 <title>Local AI Studio</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body class="mode-chat">
 <div class="shell">
   <header class="top">
     <div class="brand"><div class="logo">⌁</div><div><h1>Local AI Studio</h1><p>Your private, general-purpose AI. Everything runs on this PC.</p></div></div>
+    <div class="modetabs" role="tablist">
+      <button class="modetab active" data-mode="chat" role="tab">💬 Chat</button>
+      <button class="modetab" data-mode="money" role="tab">💰 Money</button>
+    </div>
     <div class="top-right">
       <div class="modelbox" title="Switch which local model answers your messages">
         <span class="muted">Model</span>
@@ -26,14 +30,21 @@
   <div class="layout">
     <main class="left">
       <section class="panel chatbox">
-        <div class="panel-head chat-head"><div><h2>Chat with your local AI</h2><div class="sub" id="chatSub">Hybrid GPU/CPU · Adjustable reasoning effort · No cloud AI</div></div><button class="btn" id="clearChat">New chat</button></div>
-        <div class="chat-messages" id="messages"></div>
+        <div class="panel-head chat-head"><div><h2 id="chatTitle">Chat with your local AI</h2><div class="sub" id="chatSub">General-purpose chat · Your bank data is never used here</div></div><button class="btn" id="clearChat">New chat</button></div>
+        <div class="chat-messages" id="messagesChat"></div>
+        <div class="chat-messages hidden" id="messagesMoney"></div>
         <div class="chat-bottom">
-          <div class="suggestions">
+          <div class="suggestions chat-only">
             <button class="chip" data-prompt="Explain how large language models work in simple terms.">Explain a topic</button>
             <button class="chip" data-prompt="Help me plan a small Python project from start to finish.">Plan a project</button>
             <button class="chip" data-prompt="Give me a few creative ideas for a useful Windows desktop app.">Brainstorm ideas</button>
-            <button class="chip" data-prompt="How much have I spent this month, by category?">Analyze my finances</button>
+            <button class="chip" data-prompt="Help me write a polite email declining a meeting.">Write something</button>
+          </div>
+          <div class="suggestions money-only">
+            <button class="chip" data-prompt="How much did I spend last month, by category?">Last month by category</button>
+            <button class="chip" data-prompt="What is my average monthly spending?">Average monthly spending</button>
+            <button class="chip" data-prompt="What are my top merchants this year?">Top merchants</button>
+            <button class="chip" data-prompt="Help me make a simple monthly budget.">Make a budget</button>
           </div>
           <div class="chat-options">
             <label for="reasoningMode">Reasoning effort</label>
@@ -51,7 +62,7 @@
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel money-only">
         <div class="panel-head"><div><h2>Financial overview</h2><div class="sub" id="dateRange">No financial data imported yet. Chat works without importing anything.</div></div><button class="btn" id="refreshBtn">Refresh</button></div>
         <div class="panel-body"><div class="stats">
           <div class="stat"><label>TRANSACTIONS</label><strong id="statCount">0</strong><small>Imported records</small></div>
@@ -61,8 +72,8 @@
         </div></div>
       </section>
 
-      <section class="panel">
-        <div class="panel-head"><div><h2>Financial Data (Optional)</h2><div class="sub">Import a bank or credit-union CSV to unlock exact transaction answers in chat.</div></div><span class="mini">CSV · 50 MB max</span></div>
+      <section class="panel money-only">
+        <div class="panel-head"><div><h2>Import bank data</h2><div class="sub">Import a bank or credit-union CSV so the Money chat can answer with exact figures.</div></div><span class="mini">CSV · 50 MB max</span></div>
         <div class="panel-body">
           <div class="uploadzone">
             <div class="upload-left"><div class="uploadicon">⇧</div><div><div class="uploadtitle">Choose a banking CSV</div><div class="uploaddesc">Needs a date, a description and an amount (or debit and credit). Header lines before the table and header-less exports are handled.</div><div class="file-name" id="fileName">No file selected</div></div></div>
@@ -78,7 +89,7 @@
       </section>
     </main>
 
-    <aside class="right">
+    <aside class="right money-only">
       <section class="panel">
         <div class="panel-head"><div><h2>Spending categories</h2><div class="sub">Automatically suggested categories</div></div></div>
         <div class="panel-body"><div class="barlist" id="categoryBars"><div class="empty">No transactions imported yet.</div></div><div class="mini" style="margin-top:12px">Suggestions are keyword guesses. Change a category below and every transaction from the same merchant (now and in future imports) follows it.</div></div>
@@ -86,7 +97,7 @@
       <section class="panel">
         <div class="panel-head"><div><h2>Transactions</h2><div class="sub" id="txCountLabel">Latest imported activity</div></div><button class="btn" id="loadMore">View more</button></div>
         <div class="list-toolbar"><input class="search" id="txSearch" placeholder="Search merchant…"><select class="search" id="catFilter"><option value="">All categories</option></select><span class="mini" id="txTotal" style="align-self:center"></span></div>
-        <div class="table-wrap"><table class="tx-table"><thead><tr><th>Date</th><th>Description</th><th>Category</th><th style="text-align:right">Amount</th></tr></thead><tbody id="txRows"><tr><td colspan="4" class="empty">Import a CSV in Financial Data to see transactions.</td></tr></tbody></table></div>
+        <div class="table-wrap"><table class="tx-table"><thead><tr><th>Date</th><th>Description</th><th>Category</th><th style="text-align:right">Amount</th></tr></thead><tbody id="txRows"><tr><td colspan="4" class="empty">Import a bank CSV to see transactions.</td></tr></tbody></table></div>
       </section>
       <section class="panel">
         <div class="panel-head"><div><h2>Privacy & data</h2><div class="sub">Where your data lives</div></div></div>
