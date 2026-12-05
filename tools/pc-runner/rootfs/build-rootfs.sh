@@ -52,9 +52,13 @@ unzip -q "$W/gradle.zip" -d "$W" && mv "$W/gradle-$GRADLE_VER" "$R/opt/lr/gradle
 # Dependency cache: resolve everything the job kinds use (compile + runtime, main + test), here
 # with network, then copy modules-2 into the image as Gradle's read-only cache.
 export GRADLE_USER_HOME=$W/gh
-(cd "$REPO" && "$R/opt/lr/gradle/bin/gradle" --no-daemon -q :core:test :mltools:testClasses \
-   :mltools:datasets -Pout="$W/ds" -Pscale=0.002 -Pwhich=digits && \
- "$R/opt/lr/gradle/bin/gradle" --no-daemon -q :mltools:test --tests '*ModelsTest*')
+resolve() {
+  (cd "$REPO" && "$R/opt/lr/gradle/bin/gradle" --no-daemon "$@" :core:test :mltools:testClasses \
+     :mltools:datasets -Pout="$W/ds" -Pscale=0.002 -Pwhich=digits && \
+   "$R/opt/lr/gradle/bin/gradle" --no-daemon "$@" :mltools:test --tests '*ModelsTest*')
+}
+# Repositories sometimes fail for a moment: retry, and show why if it keeps failing.
+resolve -q || { sleep 30; resolve -q; } || { sleep 60; resolve --info 2>&1 | grep -iE "could not|error|exception|refused|timed out|status code" | head -40; false; }
 mkdir -p "$R/opt/lr/gradle-ro-cache" && cp -a "$GRADLE_USER_HOME/caches/modules-2" "$R/opt/lr/gradle-ro-cache/"
 
 # Text-reader models for the desktop tests.

@@ -1,0 +1,264 @@
+package com.labelrescue.mltools.debug
+
+import com.labelrescue.core.barcode.ZxingDecoder
+import com.labelrescue.core.candidates.CandidateEngine
+import com.labelrescue.core.candidates.HistoryStats
+import com.labelrescue.core.fusion.DiagnosticLog
+import com.labelrescue.core.fusion.RecoveryOutput
+import com.labelrescue.core.fusion.RecoveryPipeline
+import com.labelrescue.core.image.Filters
+import com.labelrescue.core.image.GrayImage
+import com.labelrescue.core.ml.CharCrop
+import com.labelrescue.core.ml.DigitModel
+import com.labelrescue.core.ml.Models
+import com.labelrescue.core.ml.RefNet
+import com.labelrescue.core.ocr.PaddleLineRecognizer
+import com.labelrescue.core.ocr.PaddlePage
+import com.labelrescue.mltools.OrtDetNet
+import com.labelrescue.mltools.OrtSequenceNet
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import javax.imageio.ImageIO
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * Tests on the owner's full-resolution label photos (the PC runner's "photo-test" jobs; the photos
+ * stay on the PC). PHOTOS = a "path|true number" list (paths relative to the list's folder or
+ * absolute). Text summaries go to $LR_OUT/<test>.txt (the job's result text), tables to
+ * $LR_OUT/files/<test>.csv (returned files); without LR_OUT both go to build/photo-tests/.
+ * EVERY=n uses every n-th photo; LIMIT=n at most n photos.
+ *
+ * One photo per label, so a phone burst is imitated from it: full-resolution stills (the photo
+ * itself, then a slightly moved copy) and stream frames at the camera's analysis size (2560 px),
+ * each with its own small tilt, scale, shift, focus blur and noise. Times are this PC's, not the
+ * phone's: compare stages and settings with each other, not with phone seconds.
+ */
+internal object PhotoKit {
+    class Photo(val name: String, val truth: String, val file: File)
+
+    fun photos(): List<Photo> {
+        val list = System.getenv("PHOTOS")?.let { File(it) }
+        assumeTrue("PHOTOS not set", list != null && list.exists())
+        val every = System.getenv("EVERY")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val limit = System.getenv("LIMIT")?.toIntOrNull() ?: Int.MAX_VALUE
+        return list!!.readLines().mapNotNull { row ->
+            val p = row.split("|").map { it.trim() }
+            if (p.size < 2 || p[1].isEmpty()) return@mapNotNull null
+            val f = File(p[0]).let { if (it.isAbsolute) it else File(list.parentFile, p[0]) }
+            if (f.exists()) Photo(f.nameWithoutExtension, p[1], f) else null
+        }.filterIndexed { i, _ -> i % every == 0 }.take(limit)
+    }
+
+    fun load(f: File): GrayImage {
+        val bi = ImageIO.read(f)
+        val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
+        return GrayImage.fromArgb(bi.width, bi.height, px)
+    }
+
+    private val dict by lazy { File("../models/ppocr/dict.txt").readLines() }
+    fun page() = PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()),
+        PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
+    fun digits() = DigitModel(RefNet.load(File("../models/digit_classifier.lrw").readBytes()).runner())
+    fun modelsPresent() = File("../build/ppocr/det_static.onnx").exists() && File("../build/ppocr/rec.onnx").exists()
+
+    /** The app's User Mode settings (AppViewModel), optionally without the one-minute answer. */
+    fun userMode(timeBudget: Boolean = true) = RecoveryPipeline.Options(
+        stopOnUps = true, timeBudgetMs = if (timeBudget) 60_000L else Long.MAX_VALUE, giveUpWhenEmpty = true,
+        rescueBudgetMs = 30_000L, barcodeFrames = 3)
+
+    /** The app's burst order: still, 6 stream frames, mid-burst still, 6 stream frames (14 in all). */
+    fun burst(photo: GrayImage, rnd: Random, n: Int = 14): List<GrayImage> {
+        val stream = photo.limited(2560)
+        return (0 until n).map { k ->
+            when (k) {
+                0 -> photo
+                7 -> vary(photo, rnd, sharp = true)
+                else -> vary(stream, rnd, sharp = false)
+            }
+        }
+    }
+
+    private fun vary(img: GrayImage, rnd: Random, sharp: Boolean): GrayImage {
+        val paper = img.data.map { it.toInt() and 0xFF }.let { v -> v.sorted()[(v.size * 0.95).toInt()] }
+        val a = Math.toRadians(rnd.nextDouble(-1.0, 1.0)); val s = rnd.nextDouble(0.97, 1.03)
+        val dx = rnd.nextDouble(-0.015, 0.015) * img.width; val dy = rnd.nextDouble(-0.015, 0.015) * img.height
+        val cx = img.width / 2.0; val cy = img.height / 2.0
+        val ca = cos(a) / s; val sa = sin(a) / s
+        var o = GrayImage.filled(img.width, img.height, paper)
+        for (y in 0 until o.height) for (x in 0 until o.width) {
+            val u = x - cx - dx; val v = y - cy - dy
+            o[x, y] = img.sample(ca * u + sa * v + cx, -sa * u + ca * v + cy, paper).roundToInt().coerceIn(0, 255)
+        }
+        val sigma = if (sharp) rnd.nextDouble(0.0, 0.5) else rnd.nextDouble(0.3, 1.2)
+        if (sigma > 0.2) o = Filters.gaussianBlur(o, sigma)
+        val jr = java.util.Random(rnd.nextLong()); val sd = rnd.nextDouble(2.0, 5.0)
+        for (i in o.data.indices) o.data[i] = ((o.data[i].toInt() and 0xFF) + jr.nextGaussian() * sd).roundToInt().coerceIn(0, 255).toByte()
+        return o
+    }
+
+    /** Rank of [truth] among the answers (1 = top, 0 = not listed), the top answer and its confidence. */
+    fun judge(out: RecoveryOutput, truth: String): Triple<Int, String, Int> {
+        out.fullDecode?.let { return Triple(if (it.tracking == truth) 1 else 0, it.tracking, 100) }
+        val f = out.format ?: return Triple(0, "-", 0)
+        val r = CandidateEngine().rank(f, out.slots, out.prior(HistoryStats.EMPTY), out.exactEvidence())
+        val i = r.candidates.indexOfFirst { it.tracking == truth }
+        val best = r.candidates.firstOrNull()
+        return Triple(i + 1, best?.tracking ?: "-", ((best?.confidence ?: 0.0) * 100).roundToInt())
+    }
+
+    fun how(out: RecoveryOutput) = when {
+        out.fullDecode != null -> "decode:${out.fullDecodeBy ?: "?"}"
+        out.format == null && out.ups.isNotEmpty() -> "ups-stop"
+        out.notes.any { "read clearly" in it } -> "quick"
+        else -> "recovered"
+    }
+
+    /** Writes the summary and the table (called after every photo, so a cut-off run still reports). */
+    fun write(test: String, summary: String, csv: String) {
+        val base = System.getenv("LR_OUT")?.let { File(it) } ?: File("build/photo-tests")
+        File(base, "files").mkdirs()
+        File(base, "$test.txt").writeText(summary)
+        File(base, "files/$test.csv").writeText(csv)
+    }
+
+    fun median(v: List<Double>) = if (v.isEmpty()) 0.0 else v.sorted()[v.size / 2]
+}
+
+/**
+ * Where a scan's time goes, per stage, on full-resolution photos in User Mode (the Friday timing
+ * job): total time, the pipeline's own "time by stage" sums, frames used, and the outcome.
+ */
+class StageTimingTest {
+    @Test fun stageTiming() {
+        assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
+        val photos = PhotoKit.photos()
+        val page = PhotoKit.page(); val models = Models(digits = PhotoKit.digits())
+        val rows = ArrayList<String>(); val lines = StringBuilder(); val totals = ArrayList<Double>()
+        val stageSum = HashMap<String, Double>()
+        var rank1 = 0
+        for ((n, ph) in photos.withIndex()) {
+            val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode()))
+            val log = DiagnosticLog()
+            val t = System.nanoTime()
+            val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = models, log = log).run(frames, PhotoKit.userMode())
+            val s = (System.nanoTime() - t) / 1e9
+            File("build/photo-tests").mkdirs(); File("build/photo-tests/${ph.name}.log").writeText(log.text())   // stays in the box
+            val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
+            if (rank == 1) rank1++
+            totals += s
+            // "time by stage (...): text 41.2 s, barcode 12.0 s, ..."
+            val stages = log.text().lines().lastOrNull { "time by stage" in it }?.substringAfter("): ", "")?.split(", ")
+                ?.mapNotNull { e -> Regex("(.+) ([0-9.]+) s").matchEntire(e.trim())?.destructured?.let { (k, v) -> k to v.toDouble() } }.orEmpty()
+            for ((k, v) in stages) stageSum[k] = (stageSum[k] ?: 0.0) + v
+            val stage1 = log.text().lines().firstOrNull { "stage 1 (printed number" in it }?.let { Regex("frames, (\\d+) s").find(it)?.groupValues?.get(1) } ?: ""
+            rows += listOf(ph.name, ph.truth, "%.1f".format(s), out.framesUsed, PhotoKit.how(out), rank, top, conf, stage1,
+                stages.joinToString(";") { "${it.first}=${it.second}" }).joinToString(",")
+            lines.append("${ph.name} ${ph.truth}: ${"%.1f".format(s)} s, ${out.framesUsed} frames, ${PhotoKit.how(out)}, " +
+                "${if (rank == 1) "RIGHT" else if (rank > 1) "rank $rank" else "WRONG/none"} (top $top $conf%); ${stages.take(4).joinToString { "${it.first} ${it.second} s" }}\n")
+            val k = n + 1
+            val head = "Stage timing, User Mode, $k of ${photos.size} photos (this PC's times)\n" +
+                "right $rank1/$k; total time median ${"%.1f".format(PhotoKit.median(totals))} s, mean ${"%.1f".format(totals.average())} s, " +
+                "over 60 s: ${totals.count { it > 60 }}, over 120 s: ${totals.count { it > 120 }}\n" +
+                "time by stage, summed over all photos (worker-seconds): " +
+                stageSum.entries.sortedByDescending { it.value }.joinToString { "${it.key} ${"%.0f".format(it.value)}" } + "\n\n"
+            PhotoKit.write("stage-timing", head + lines,
+                "photo,truth,seconds,frames_used,how,rank,top,top_conf,stage1_s,stages\n" + rows.joinToString("\n") + "\n")
+        }
+    }
+}
+
+/**
+ * How much each extra burst frame is worth (the Friday frame-value test): every photo's burst is
+ * replayed with only its first 2, 4, 8 and 14 frames (FRAME_SETS), User Mode without the one-minute
+ * cut (so the frames, not the clock, decide). Accuracy and time per setting decide whether a
+ * shorter or adaptive burst loses anything.
+ */
+class FrameValueTest {
+    @Test fun frameValue() {
+        assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
+        val sets = (System.getenv("FRAME_SETS") ?: "2,4,8,14").split(",").mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..14 }
+        val photos = PhotoKit.photos()
+        val page = PhotoKit.page(); val models = Models(digits = PhotoKit.digits())
+        val rows = ArrayList<String>()
+        val right = IntArray(sets.size); val decoded = IntArray(sets.size); val times = List(sets.size) { ArrayList<Double>() }
+        // Labels the full burst didn't decode outright (the damaged ones): where frames matter.
+        val hardRight = IntArray(sets.size); var hard = 0
+        for ((n, ph) in photos.withIndex()) {
+            val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode()))
+            val res = sets.map { k ->
+                val t = System.nanoTime()
+                val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = models).run(frames.take(k), PhotoKit.userMode(timeBudget = false))
+                Triple(out, PhotoKit.judge(out, ph.truth), (System.nanoTime() - t) / 1e9)
+            }
+            val isHard = res.last().first.fullDecode == null
+            if (isHard) hard++
+            for ((i, r) in res.withIndex()) {
+                if (r.second.first == 1) { right[i]++; if (isHard) hardRight[i]++ }
+                if (r.first.fullDecode != null) decoded[i]++
+                times[i] += r.third
+                rows += listOf(ph.name, ph.truth, sets[i], "%.1f".format(r.third), PhotoKit.how(r.first), r.second.first, r.second.second, r.second.third).joinToString(",")
+            }
+            val k = n + 1
+            val sb = StringBuilder("Frame value, $k of ${photos.size} photos (User Mode, no time cut; this PC's times)\n")
+            for (i in sets.indices) sb.append("first ${sets[i]} frames: right ${right[i]}/$k, decoded ${decoded[i]}, " +
+                "not-decoded labels right ${hardRight[i]}/$hard, time median ${"%.1f".format(PhotoKit.median(times[i]))} s, mean ${"%.1f".format(times[i].average())} s\n")
+            PhotoKit.write("frame-value", sb.toString(), "photo,truth,frames,seconds,how,rank,top,top_conf\n" + rows.joinToString("\n") + "\n")
+        }
+    }
+}
+
+/**
+ * Does the app cut the printed digits right on its own (learn mode on intact labels, as the app
+ * does)? For every photo whose barcode decodes to the true number, each digit crop is read by the
+ * digit model: a crop it reads as another digit, or with no clear glyph, or a box far off the
+ * label's usual digit height, is flagged (barcode slices, neighbours, cut-off digits). The share of
+ * labels with every crop clean is the "crops reliably" measure for the crop-review decision.
+ */
+class RealCropsTest {
+    @Test fun realCrops() {
+        assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
+        val photos = PhotoKit.photos()
+        val page = PhotoKit.page(); val digits = PhotoKit.digits()
+        val rows = ArrayList<String>(); val lines = StringBuilder()
+        var used = 0; var clean = 0; var crops = 0; var flagged = 0; var notDecoded = 0
+        for ((n, ph) in photos.withIndex()) {
+            val img = PhotoKit.load(ph.file)
+            val frames = listOf(img.limited(1440), img)
+            val out = RecoveryPipeline(listOf(ZxingDecoder()), page).run(frames, RecoveryPipeline.Options(learnFromIntact = true))
+            if (out.fullDecode?.tracking != ph.truth) {
+                notDecoded++
+                lines.append("${ph.name} ${ph.truth}: no decode of the true number (${out.fullDecode?.tracking ?: "none"})\n")
+            } else {
+                used++
+                val hMed = PhotoKit.median(out.locations.values.map { it.box.height.toDouble() })
+                val bad = ArrayList<String>()
+                for ((pos, loc) in out.locations.toSortedMap()) {
+                    val f = frames[loc.frame]
+                    val glyph = CharCrop.glyphAt(f, loc.box)
+                    val p = digits.classify(f, loc.box, glyph)
+                    val read = p.indices.maxByOrNull { p[it] }!!
+                    val want = ph.truth.getOrNull(pos)?.digitToIntOrNull() ?: continue
+                    val why = when {
+                        glyph == null -> "no glyph"
+                        read != want -> "reads $read"
+                        hMed > 0 && (loc.box.height > 1.6 * hMed || loc.box.height < 0.6 * hMed) -> "height ${loc.box.height}/${hMed.toInt()}"
+                        else -> null
+                    }
+                    crops++
+                    if (why != null) { flagged++; bad += "$pos:$want $why" }
+                    rows += listOf(ph.name, ph.truth, pos, want, read, "%.2f".format(p[want]), loc.box.width, loc.box.height, loc.frame, why ?: "").joinToString(",")
+                }
+                if (bad.isEmpty()) clean++
+                lines.append("${ph.name} ${ph.truth}: ${out.locations.size} crops${if (bad.isEmpty()) ", all clean" else "; flagged ${bad.joinToString("; ")}"}\n")
+            }
+            val k = n + 1
+            val head = "Real crops, $k of ${photos.size} photos: $used decoded to the true number ($notDecoded not); " +
+                "labels with every crop clean $clean/$used; crops flagged $flagged/$crops\n\n"
+            PhotoKit.write("real-crops", head + lines, "photo,truth,pos,digit,model_read,p_true,box_w,box_h,frame,flag\n" + rows.joinToString("\n") + "\n")
+        }
+    }
+}

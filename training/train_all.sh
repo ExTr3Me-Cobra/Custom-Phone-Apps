@@ -9,7 +9,8 @@ SCALE="${1:-1.0}"
 DATA="${DATA_DIR:-build/datasets}"
 OUT="models"
 PY="${PYTHON:-python3}"
-./gradlew --no-daemon :mltools:datasets -Pout="$PWD/$DATA" -Pscale="$SCALE"
+GRADLE="${GRADLE:-./gradlew --no-daemon}"   # the PC runner passes its offline gradle
+$GRADLE :mltools:datasets -Pout="$PWD/$DATA" -Pscale="$SCALE"
 EP_SCALE=$("$PY" -c "print(1 if float('$SCALE') >= 0.5 else 0)")
 EPOCHS_ARGS=()
 if [ "$EP_SCALE" = "0" ]; then EPOCHS_ARGS=(--epochs 3); fi
@@ -29,5 +30,5 @@ fi
 # Restore is frozen (never passed; its training damage isn't what defeats the reader). TRAIN_RESTORE=1 to train it.
 if [ "${TRAIN_RESTORE:-0}" = "1" ]; then "$PY" training/train_restore.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}"; fi
 "$PY" training/train_regions.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}"
-./gradlew --no-daemon :mltools:benchmark -Pcases="${CASES:-96}"
+$GRADLE :mltools:benchmark -Pcases="${CASES:-96}"
 cat "$OUT/manifest.json"

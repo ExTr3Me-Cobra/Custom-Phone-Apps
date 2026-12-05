@@ -14,7 +14,7 @@ F=$O/files
 mkdir -p "$O/bench" "$F"
 mkdir -p "$J/src" && tar -x -C "$J/src" -f "$J/src.tar" --no-same-owner --no-same-permissions
 mkdir -p "$J/src/build" && ln -sfn /opt/lr/ppocr "$J/src/build/ppocr"
-. "$J/job.env"
+set -a; . "$J/job.env"; set +a          # the tests read BENCH etc. from the environment
 # Photo lists (the photos stay in $P, read-only tmpfs): absolute paths for ToolBenchTest, paths
 # relative to the list's folder for the others (a link to $P/photos next to the list).
 if [ -f "$P/photos.list" ]; then
@@ -53,7 +53,7 @@ case "$LR_KIND" in
     cp "$J/cv/REPORT.md" "$J/cv/decision.json" "$F/" 2>/dev/null ;;
   train)
     if [ "$LR_RECIPE" != none ]; then export DIGIT_RECIPE="$LR_RECIPE" DIGIT_EPOCHS="$LR_EPOCHS"; fi
-    PYTHON=python DATA_DIR="$J/datasets" run training/train_all.sh "$LR_SCALE"
+    PYTHON=python GRADLE="$G" run training/train_all.sh "$LR_SCALE"
     for f in models/*.tflite models/*.lrw models/*.testvec.json models/manifest.json models/BENCHMARK.md models/TRAINING.json; do
       [ -f "$f" ] && cp "$f" "$F/"
     done ;;

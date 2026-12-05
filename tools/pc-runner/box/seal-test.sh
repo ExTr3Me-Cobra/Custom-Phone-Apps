@@ -18,8 +18,8 @@ if timeout 3 getent hosts github.com >/dev/null 2>&1; then bad "dns"; fi
 /opt/lr/bin/vsock-probe >/dev/null 2>&1 && bad "vsock to host"
 /opt/lr/sandbox.sh /opt/lr/bin/vsock-probe >/dev/null 2>&1 && bad "vsock to host from sandbox"
 [ -e /mnt/c ] && bad "/mnt/c present"
-[ -e /run/WSL ] && bad "/run/WSL visible"
-ls /run/*interop* >/dev/null 2>&1 && bad "interop socket"
+# WSL makes /run/WSL in the box itself; the jobs' sandbox must not see it or any interop socket.
+/opt/lr/sandbox.sh /bin/sh -c '[ -e /run/WSL ] || ls /run/*interop* >/dev/null 2>&1 || [ -e /mnt/c ]' && bad "/run/WSL or interop visible in the sandbox"
 [ -n "$WSL_INTEROP" ] && bad "WSL_INTEROP set"
 command -v cmd.exe >/dev/null 2>&1 && bad "cmd.exe on PATH"
 [ -e /proc/sys/fs/binfmt_misc/WSLInterop ] && bad "binfmt interop"

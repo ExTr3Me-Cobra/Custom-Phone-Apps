@@ -36,8 +36,9 @@ function Read-GitBlob($repo, $spec) {
 
 function Sync($name, $url) {
     $d = "$State\$name"
-    if (-not (Test-Path "$d\HEAD")) { G @("clone", "--bare", "--single-branch", $url, $d) }
-    else { G @("-C", $d, "fetch", "--prune", "origin", "+refs/heads/*:refs/heads/*") }
+    if (-not (Test-Path "$d\HEAD")) { G @("clone", "--bare", $url, $d) }
+    # Always fetch every branch (a fresh clone too: the runner's branch isn't the default one).
+    G @("-C", $d, "fetch", "--prune", "origin", "+refs/heads/*:refs/heads/*")
     $d
 }
 
@@ -232,7 +233,10 @@ function Publish([string]$id, [string]$text, $files) {
         New-Item -ItemType Directory -Force "$wt\results\$id" | Out-Null
         foreach ($nm in $files.Keys) { [IO.File]::WriteAllBytes("$wt\results\$id\$nm", $files[$nm]); $add += "results/$id/$nm" }
     }
-    $sign = @("-c", "gpg.format=ssh", "-c", "user.signingkey=$State\secrets\results_ed25519", "-c", "user.name=LabelRescue runner", "-c", "user.email=runner@localhost")
+    # Windows' own ssh-keygen signs (it accepts the key's Windows permissions); commit.gpgsign keeps
+    # the signature when a retry rebases the commit.
+    $sign = @("-c", "gpg.format=ssh", "-c", "gpg.ssh.program=C:/Windows/System32/OpenSSH/ssh-keygen.exe", "-c", "commit.gpgsign=true",
+              "-c", "user.signingkey=$State\secrets\results_ed25519", "-c", "user.name=LabelRescue runner", "-c", "user.email=runner@localhost")
     G (@("-C", $wt) + $sign + @("add", "--") + $add)
     G (@("-C", $wt) + $sign + @("commit", "-S", "-m", "result $id"))
     for ($i = 1; $i -le 4; $i++) {
