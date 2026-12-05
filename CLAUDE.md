@@ -134,6 +134,15 @@ Nothing the owner sends is only for the question at hand: every file is archived
       new label signs, shipper starts); problems found and fixed; model progress with real-label
       numbers; anything needing the owner (unsure-crop sheet, decisions); the step checklist.
 
+**10. Evaluate the intake (last step, every time; owner's request Dec 5)**
+- [ ] Look back over the whole intake: time per step, repeated manual work, dead ends, re-dos,
+      steps that found nothing, anything the owner had to wait for or answer twice.
+- [ ] A fresh agent (no stake in the work) reviews the step checklist and working notes
+      independently and suggests efficiencies. Never trade away accuracy or the crop review
+      (owner's rule: no accuracy loss).
+- [ ] Put what is adopted into this SOP, a script, or "Known state / pending", and give the owner
+      a short list: what will be faster next time, and anything that needs their OK.
+
 ## Tests
 - `./gradlew :core:test` (fast, must pass before pushing core changes).
 - 20-label phone-like test: `./gradlew :mltools:test --rerun --tests '*PhoneLikeTest*'`, result last line of
