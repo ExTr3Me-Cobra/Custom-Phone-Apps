@@ -204,7 +204,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
   at the pin commit); then add the installer's signing key line to `tools/pc-runner/cloud/allowed_signers`.
   Any runner-file change needs the Windows test to pass and a re-pin. Open items: REVIEW-TODO.md. Windows
   Remote Control can't serve folders to cloud sessions (anthropics/claude-code#108825).
-- **SOP for the PC runner (owner, Dec 5):** a reviewed draft is set aside in
+- **SOP for the PC runner (owner, Dec 5):** a draft is set aside in
   `tools/pc-runner/SOP-PC-RUNNER.md`. Once the runner is installed, audited and has returned its first
   signed real result, merge it into the SOP above and use it from then on (it lists what to change).
 - **Friday Dec 4, first thing:** ask the owner for the valuable training data they're holding; run the
