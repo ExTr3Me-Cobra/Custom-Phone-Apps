@@ -225,7 +225,8 @@ Step "check for hidden tasks" {
         try { [void]$ts.GetFolder($parent).GetTask($name); continue } catch { if (-not ($_.Exception.HResult -eq -2147024891 -or $_.Exception.Message -match 'denied')) { continue } }
         $sd = $k.GetValue("SD"); $ours = $false
         if ($sd -is [byte[]]) { $raw = New-Object Security.AccessControl.RawSecurityDescriptor($sd, 0); if ($raw.DiscretionaryAcl) { foreach ($ace in $raw.DiscretionaryAcl) { if ($ace -is [Security.AccessControl.KnownAce] -and $runnerSids -contains $ace.SecurityIdentifier.Value) { $ours = $true } } } }
-        if ($ours) { $ts.GetFolder($parent).DeleteTask($name, 0); $removed++ } else { $unknown += $path }
+        # (Windows refuses the COM delete for such a task; the ScheduledTasks command works, Windows test.)
+        if ($ours) { Unregister-ScheduledTask -TaskPath ($(if ($parent -eq "\") { "\" } else { "$parent\" })) -TaskName $name -Confirm:$false; $removed++ } else { $unknown += $path }
     }
     if ($unknown.Count) { throw "hidden tasks whose owner can't be told: $($unknown -join ', ') (tell Claude)" }
     "$removed removed"
