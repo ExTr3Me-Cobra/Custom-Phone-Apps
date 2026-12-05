@@ -699,9 +699,9 @@ object Haptics {
     /** How long each strength level lasts in a rank fade (Developer settings slider, 1–30 ms). */
     var fadeStep by androidx.compose.runtime.mutableIntStateOf(14)
     fun saveFade(c: android.content.Context, ms: Int) { fadeStep = ms; c.getSharedPreferences("haptics", 0).edit().putInt("fade14", ms).apply() }
-    /** Weakest strength used in a fade (below about 60 the lab measured nothing you can feel). */
-    var fadeFloor by androidx.compose.runtime.mutableIntStateOf(60)
-    fun saveFloor(c: android.content.Context, v: Int) { fadeFloor = v; c.getSharedPreferences("haptics", 0).edit().putInt("floor", v).apply() }
+    /** Weakest strength used in a fade (1 = the full range). */
+    var fadeFloor by androidx.compose.runtime.mutableIntStateOf(1)
+    fun saveFloor(c: android.content.Context, v: Int) { fadeFloor = v; c.getSharedPreferences("haptics", 0).edit().putInt("floor1", v).apply() }
     /** Strength levels skipped per step (2 = every other level). */
     var fadeJump by androidx.compose.runtime.mutableIntStateOf(2)
     fun saveJump(c: android.content.Context, v: Int) { fadeJump = v; c.getSharedPreferences("haptics", 0).edit().putInt("jump", v).apply() }
@@ -717,7 +717,7 @@ object Haptics {
     private val STEP_EXTRA get() = stepExtra.toLong()
     fun saveExtra(c: android.content.Context, ms: Int) { stepExtra = ms; c.getSharedPreferences("haptics", 0).edit().putInt("extra", ms).apply() }
     fun load(c: android.content.Context) {
-        val p = c.getSharedPreferences("haptics", 0); stepMs = p.getInt("step", 400); stepExtra = p.getInt("extra", 30); fadeStep = p.getInt("fade14", 14); fadeFloor = p.getInt("floor", 60); fadeJump = p.getInt("jump", 2)
+        val p = c.getSharedPreferences("haptics", 0); stepMs = p.getInt("step", 400); stepExtra = p.getInt("extra", 30); fadeStep = p.getInt("fade14", 14); fadeFloor = p.getInt("floor1", 1); fadeJump = p.getInt("jump", 2)
     }
     fun saveStep(c: android.content.Context, ms: Int) { stepMs = ms; c.getSharedPreferences("haptics", 0).edit().putInt("step", ms).apply() }
 
@@ -747,8 +747,8 @@ object Haptics {
     }
 
     /**
-     * Rank up / rank down: the strength steps between the fade floor and full (14 ms per step, 2 levels at a time, about
-     * 2 seconds: the vibration lab found 14 ms the fastest step that plays on time at full strength), then holds at
+     * Rank up / rank down: the strength steps between the fade floor (1) and full (14 ms per step, 2 levels at a time, about
+     * 1.8 seconds: the vibration lab found 14 ms the fastest step that plays on time at full strength), then holds at
      * full strength (up) or the floor (down) for the rest of the animation.
      */
     private fun quickFade(ms: Long, from: Float, to: Float): android.os.VibrationEffect {

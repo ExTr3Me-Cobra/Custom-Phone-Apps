@@ -383,9 +383,9 @@ fun SettingsScreen() {
                 Text("Levels per step: ${jump.toInt()}", color = Sub, fontSize = 13.sp)
                 androidx.compose.material3.Slider(jump, { jump = it }, valueRange = 1f..10f, steps = 8,
                     onValueChangeFinished = { Haptics.saveJump(context, jump.toInt()) })
-                GreyButton("Reset fade to defaults (14 ms, 60, 2)") {
-                    fade = 14f; floor = 60f; jump = 2f
-                    Haptics.saveFade(context, 14); Haptics.saveFloor(context, 60); Haptics.saveJump(context, 2)
+                GreyButton("Reset fade to defaults (14 ms, 1, 2)") {
+                    fade = 14f; floor = 1f; jump = 2f
+                    Haptics.saveFade(context, 14); Haptics.saveFloor(context, 1); Haptics.saveJump(context, 2)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GreyButton("Rank up", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank up!", Tier.GOLD_2, 55.0) }
