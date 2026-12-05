@@ -351,16 +351,6 @@ fun SettingsScreen() {
                 }
                 // Test pop-ups: a fake one of each (with its vibration), to check how they look and feel.
                 Text("Test pop-ups", fontWeight = FontWeight.Medium)
-                // What this phone's vibration motor tells apps it can do (smooth fades need "smooth envelopes: yes").
-                val vibInfo = remember {
-                    runCatching {
-                        val v = context.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
-                        val env = if (android.os.Build.VERSION.SDK_INT >= 36) (if (v.areEnvelopeEffectsSupported()) "yes" else "no") else "needs Android 16"
-                        "Vibration: strength control ${if (v.hasAmplitudeControl()) "yes" else "no"} · smooth envelopes $env · " +
-                            "frequency control ${if (v.hasFrequencyControl()) "yes" else "no"} · Android ${android.os.Build.VERSION.SDK_INT}"
-                    }.getOrDefault("Vibration: couldn't read")
-                }
-                Text(vibInfo, color = Sub, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GreyButton("Rank up", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank up!", Tier.GOLD_2, 55.0) }
                     GreyButton("Rank down", Modifier.weight(1f)) { Ranks.celebrations += Ranks.Celebration("Barbell Bench Press", "Rank down", Tier.SILVER_3, 38.0, down = true, from = Tier.GOLD_1) }
