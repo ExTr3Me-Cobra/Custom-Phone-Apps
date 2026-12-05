@@ -228,7 +228,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
   (core `print/LabelPlan.kt`, `PrinterLanguage.kt`; app `print/LabelPrinting.kt`). Untested on the
   owner's Jadens: waiting for its model, which language works, and the measured label size (the
   owner's USPS 2DPRNT label is 1-1/4 x 4-3/8 in, now the first preset; printer JD-268BT, never used with the Jadens app). Dec 5: first print landed across two labels; "Calibrate to these labels" (GAPDETECT, build 181) fixed it. Then (owner): fine adjustments (bar dots, bar height, number/title size, digit spacing, text gap,
-  margin, offsets, barcode width/height in mm (same at any dpi), true-proportion preview with an "actual size" mode; dpi moved to printer settings: it must match the printer, 203 for the JD-268BT) + "Copy settings" (one-line `LRPRINT ...` PrintProfile). When the owner sends
+  margin, offsets, barcode width/height in mm (same at any dpi), true-proportion preview with an "actual size" mode, drawn at the printer's real dpi (JD-268BT = 203) with off-label print shown faint; dpi moved to printer settings: it must match the printer, 203 for the JD-268BT) + "Copy settings" (one-line `LRPRINT ...` PrintProfile). When the owner sends
   that line, paste it into `PrintProfile.BUILT_IN` (drop `address=`, it's per phone) so a fresh install
   prints with one tap (Print button prints at once when the profile's printer is paired; "Print setup" opens the dialog).
 - Learned barcode positions (done Dec 2): every intact label kept (exact repeats dropped, 40 per

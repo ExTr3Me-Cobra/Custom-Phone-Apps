@@ -183,7 +183,11 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
                 if (size != null && img == null) Text("The barcode doesn't fit this label with these settings. Pick a longer label or make the bars thinner.", color = Color(0xFFB00020))
                 if (img != null) {
                     val dpi = p.options.dpi
-                    LabelPreview(img, size ?: p.label, current().options, actual)
+                    LabelPreview(img, size ?: p.label, current().options, actual, nativeDpi(p))
+                    nativeDpi(p)?.takeIf { it != p.options.dpi }?.let { n ->
+                        Text("This printer prints at $n dpi. Set to ${p.options.dpi}, everything comes out %.2fx %s (the preview shows it).".format(Locale.US, n.toDouble() / p.options.dpi, if (n > p.options.dpi) "smaller" else "larger") + " Printer settings -> $n dpi.",
+                            color = Color(0xFFB00020), fontWeight = FontWeight.Bold)
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { actual = !actual }) {
                         Checkbox(actual, { actual = it }); Text("Actual size (hold a label against the screen)", color = Color.Black)
                     }
@@ -338,7 +342,8 @@ private fun Choice(selected: Boolean, text: String, onClick: () -> Unit) {
  * [actual]: drawn at true physical size using the screen's real density (scrolls sideways).
  */
 @Composable
-private fun LabelPreview(img: LabelImage, size: LabelSize, o: com.labelrescue.core.print.PrintOptions, actual: Boolean) {
+private fun LabelPreview(img: LabelImage, size: LabelSize, o: com.labelrescue.core.print.PrintOptions, actual: Boolean, printerDpi: Int?) {
+    val realDpi = printerDpi ?: o.dpi
     val ctx = LocalContext.current
     val plan = img.plan
     val wMm = if (plan.rotated) size.alongMm else size.acrossMm
@@ -358,25 +363,40 @@ private fun LabelPreview(img: LabelImage, size: LabelSize, o: com.labelrescue.co
     val boxMod = if (actual) {
         val wDp = with(density) { (wMm / 25.4 * xdpi).toFloat().toDp() }
         val hDp = with(density) { (hMm / 25.4 * xdpi).toFloat().toDp() }
-        Modifier.horizontalScroll(rememberScrollState()).padding(6.dp).width(wDp + 12.dp).height(hDp + 12.dp)
-    } else Modifier.fillMaxWidth().aspectRatio(((wMm + 4) / (hMm + 4)).toFloat())
+        Modifier.horizontalScroll(rememberScrollState()).width(wDp + with(density) { (2 * PAD_MM / 25.4 * xdpi).toFloat().toDp() }).height(hDp + with(density) { (2 * PAD_MM / 25.4 * xdpi).toFloat().toDp() })
+    } else Modifier.fillMaxWidth().aspectRatio(((wMm + 2 * PAD_MM) / (hMm + 2 * PAD_MM)).toFloat())
     androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().background(Color(0xFFE9E4D8), RoundedCornerShape(6.dp))) {
         androidx.compose.foundation.Canvas(boxMod) {
-            val pad = if (actual) 6.dp.toPx() else size.let { 2.0 / (wMm + 4) * this.size.width }.toFloat()
-            val pxPerMm = if (actual) (xdpi / 25.4).toFloat() else ((this.size.width - 2 * pad) / wMm).toFloat()
+            val pxPerMm0 = if (actual) (xdpi / 25.4).toFloat() else (this.size.width / (wMm + 2 * PAD_MM)).toFloat()
+            val pad = (PAD_MM * pxPerMm0).toFloat()
+            val pxPerMm = pxPerMm0
             val lw = (wMm * pxPerMm).toFloat(); val lh = (hMm * pxPerMm).toFloat()
             val r = 1.6f * pxPerMm
             val label = androidx.compose.ui.graphics.Path().apply {
                 addRoundRect(androidx.compose.ui.geometry.RoundRect(pad, pad, pad + lw, pad + lh, r, r))
             }
             drawPath(label, Color.White)
+            // Each image dot is one printer dot: at the printer's real resolution (a wrong dpi setting shows as the wrong size).
+            val perDot = (pxPerMm * 25.4 / realDpi).toFloat()
+            val ox = pad + (dxMm * pxPerMm).toFloat(); val oy = pad + (dyMm * pxPerMm).toFloat()
+            withTransform({ translate(ox, oy); scale(perDot, perDot, androidx.compose.ui.geometry.Offset.Zero) }) {
+                drawImage(ink, alpha = 0.3f, filterQuality = FilterQuality.None)   // off the label: faint
+            }
             clipPath(label) {
-                val sx = lw / ink.width; val sy = lh / ink.height
-                withTransform({
-                    translate(pad + (dxMm * pxPerMm).toFloat(), pad + (dyMm * pxPerMm).toFloat()); scale(sx, sy, androidx.compose.ui.geometry.Offset.Zero)
-                }) { drawImage(ink, filterQuality = FilterQuality.None) }
+                withTransform({ translate(ox, oy); scale(perDot, perDot, androidx.compose.ui.geometry.Offset.Zero) }) {
+                    drawImage(ink, filterQuality = FilterQuality.None)
+                }
             }
             drawPath(label, Color(0xFF9E9E9E), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
         }
     }
+}
+
+private const val PAD_MM = 6.0
+
+/** The real resolution of known printers (the setting must match it). */
+private fun nativeDpi(p: PrintProfile): Int? = when {
+    p.system -> null
+    (p.printerName ?: "").contains(Regex("(?i)jd-?268")) -> 203
+    else -> null
 }
