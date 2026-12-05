@@ -1,6 +1,8 @@
 package com.ironlog.app
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -19,8 +21,8 @@ import kotlin.math.sqrt
  * vibration step this phone plays on time. Results go to vibration_lab.csv (Export in Developer settings).
  */
 object VibLab {
-    @Volatile var status by androidx.compose.runtime.mutableStateOf<String?>(null)
-    @Volatile var running by androidx.compose.runtime.mutableStateOf(false)
+    var status by androidx.compose.runtime.mutableStateOf<String?>(null)
+    var running by androidx.compose.runtime.mutableStateOf(false)
     @Volatile private var cancel = false
     fun file(c: Context) = File(c.filesDir, "vibration_lab.csv")
 
