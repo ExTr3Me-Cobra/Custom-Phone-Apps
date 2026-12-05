@@ -54,6 +54,7 @@ class LabelPrintTest {
         val size = LabelSize("t", 28.6, 88.9)
         val t = String(PrinterCommands.tspl(img, size, PrintOptions()), Charsets.ISO_8859_1)
         assertTrue(t.startsWith("SIZE 28.6 mm,88.9 mm\r\nGAP 3 mm,0 mm\r\n"))
+        assertTrue(t.contains("SHIFT 0\r\n"))
         assertTrue(t.contains("BITMAP 0,0,2,2,0,"))
         assertTrue(t.endsWith("\r\nPRINT 1,1\r\n"))
         // TSPL: 0 = black, so a black-first row is 0x55 per byte.

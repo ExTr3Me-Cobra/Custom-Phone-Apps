@@ -81,6 +81,9 @@ class Settings(ctx: Context) {
     var printShiftMm: Float
         get() = prefs.getFloat("print_shift", 0f)
         set(v) = prefs.edit().putFloat("print_shift", v).apply()
+    var printAlongMm: Float
+        get() = prefs.getFloat("print_along", 0f)
+        set(v) = prefs.edit().putFloat("print_along", v).apply()
     var printInvert: Boolean
         get() = prefs.getBoolean("print_invert", false)
         set(v) = prefs.edit().putBoolean("print_invert", v).apply()

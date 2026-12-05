@@ -103,6 +103,7 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
     var invert by remember { mutableStateOf(s.printInvert) }
     var gapText by remember { mutableStateOf(s.printGapMm.toString()) }
     var shiftText by remember { mutableStateOf(s.printShiftMm.toString()) }
+    var feedText by remember { mutableStateOf(s.printAlongMm.toString()) }
     var showMore by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -121,6 +122,7 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
         parseInches(alongText)?.let { s.printCustomAlongMm = (it * 25.4).toFloat() }
         gapText.toFloatOrNull()?.takeIf { it in 0f..10f }?.let { s.printGapMm = it }
         shiftText.toFloatOrNull()?.takeIf { it in 0f..60f }?.let { s.printShiftMm = it }
+        feedText.toFloatOrNull()?.takeIf { it in -30f..30f }?.let { s.printAlongMm = it }
     }
 
     Dialog(onDismissRequest = { if (!busy) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -185,6 +187,20 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { invert = !invert }) {
                             Checkbox(invert, { invert = it }); Text("Swap black and white (if it prints a black block)", color = Color.Black)
                         }
+                        Text("If the print lands across two labels: tap Calibrate once (the printer feeds a few labels and learns where each starts). Still off? Move it along the label (+ later, - earlier).",
+                            fontSize = 13.sp, color = Color.DarkGray)
+                        OutlinedButton(enabled = !busy && size != null && language == PrinterLanguage.TSPL, onClick = {
+                            val sz = size ?: return@OutlinedButton; save(); busy = true; status = "Calibrating..."; val address = printer
+                            scope.launch {
+                                status = try {
+                                    withContext(Dispatchers.IO) { BluetoothPrinting.send(ctx, address, com.labelrescue.core.print.PrinterCommands.calibrate(sz)) }
+                                    "Sent calibration. Tear off the fed labels, then print."
+                                } catch (e: Exception) { e.message ?: "Calibration failed" }
+                                busy = false
+                            }
+                        }) { Text("Calibrate to these labels", color = Blue) }
+                        OutlinedTextField(feedText, { feedText = it }, Modifier.fillMaxWidth(), label = { Text("Move along the label, mm (+/-)") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(gapText, { gapText = it }, Modifier.weight(1f), label = { Text("Gap between labels, mm") }, singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
@@ -194,7 +210,7 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
                     }
                 }
 
-                status?.let { Text(it, color = if (it.startsWith("Sent") || it.startsWith("Opened")) Color(0xFF1B5E20) else Color(0xFFB00020), fontWeight = FontWeight.Bold) }
+                status?.let { Text(it, color = if (it.startsWith("Sent") || it.startsWith("Sent calibration") || it.startsWith("Opened")) Color(0xFF1B5E20) else Color(0xFFB00020), fontWeight = FontWeight.Bold) }
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     OutlinedButton(onClick = onClose, enabled = !busy, modifier = Modifier.heightIn(min = 52.dp)) { Text("Close", color = Blue, fontSize = 17.sp) }
@@ -212,7 +228,8 @@ fun PrintDialog(tracking: String, zip: String?, onClose: () -> Unit) {
                             }
                             val o = PrintOptions(language = language, dpi = dpi, invert = invert,
                                 gapMm = gapText.toDoubleOrNull()?.coerceIn(0.0, 10.0) ?: 3.0,
-                                shiftMm = shiftText.toDoubleOrNull()?.coerceIn(0.0, 60.0) ?: 0.0)
+                                shiftMm = shiftText.toDoubleOrNull()?.coerceIn(0.0, 60.0) ?: 0.0,
+                                alongMm = feedText.toDoubleOrNull()?.coerceIn(-30.0, 30.0) ?: 0.0)
                             busy = true; status = "Sending to the printer..."
                             val address = printer
                             scope.launch {

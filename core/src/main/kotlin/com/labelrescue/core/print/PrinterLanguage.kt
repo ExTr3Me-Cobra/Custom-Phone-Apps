@@ -40,6 +40,8 @@ data class PrintOptions(
     val dpi: Int = 203,
     val gapMm: Double = 3.0,
     val shiftMm: Double = 0.0,
+    /** Moves the print along the feed (+ later on the label, - earlier): TSPL SHIFT. */
+    val alongMm: Double = 0.0,
     val invert: Boolean = false,
     val copies: Int = 1,
 )
@@ -61,12 +63,17 @@ object PrinterCommands {
             append("GAP ${mm(o.gapMm)} mm,0 mm\r\n")
             append("DIRECTION 1,0\r\n")
             append("REFERENCE ${maxOf(0, shift)},0\r\n")
+            append("SHIFT ${LabelPlanner.dots(o.alongMm, o.dpi)}\r\n")
             append("CLS\r\n")
             append("BITMAP 0,0,$bpr,${img.height},0,")
         }.toByteArray(Charsets.US_ASCII)
         val tail = "\r\nPRINT 1,${o.copies.coerceIn(1, 20)}\r\n".toByteArray(Charsets.US_ASCII)
         return head + data + tail
     }
+
+    /** TSPL: the printer feeds a few labels and measures the label length and gap itself. */
+    fun calibrate(size: LabelSize): ByteArray =
+        "SIZE ${mm(size.acrossMm)} mm,${mm(size.alongMm)} mm\r\nGAPDETECT\r\nHOME\r\n".toByteArray(Charsets.US_ASCII)
 
     /** ESC/POS: initialise, raster image (GS v 0, a 1 bit prints black), feed to the next label. */
     fun escPos(img: MonoImage, o: PrintOptions): ByteArray {
