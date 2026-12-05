@@ -11,6 +11,8 @@
 #   - asks before removing Git (only if the installer put it there) and WSL itself
 # Usage (Claude gives the exact line):
 #   & ([scriptblock]::Create(<this file, fingerprint-checked>))
+# -KeepPrograms: don't ask about Git and WSL, keep them (the automatic test uses it).
+param([switch]$KeepPrograms)
 $PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }
 $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -223,12 +225,12 @@ Step "leftover temporary folders" {
 }
 
 # 7. Programs installed for the runner: only if you say so.
-if ($gitByRunner -and (Get-Command winget -ErrorAction SilentlyContinue)) {
+if (-not $KeepPrograms -and $gitByRunner -and (Get-Command winget -ErrorAction SilentlyContinue)) {
     if ((Read-Host "The installer added Git for Windows. Remove it too? (y/n)") -match '^y') {
         Step "Git for Windows" { [void](Native "winget" @("uninstall", "--id", "Git.Git", "-e", "--silent")); "removed" }
     }
 }
-if (Test-Path $Wsl) {
+if (-not $KeepPrograms -and (Test-Path $Wsl)) {
     if ((Read-Host "Remove WSL too (installed for the runner; say n if you use WSL or Linux apps yourself)? (y/n)") -match '^y') {
         Step "WSL" { [void](Native $Wsl @("--uninstall")); "removed" }
         if ((Read-Host "Also turn off Windows' 'Virtual Machine Platform' (WSL's base; say n if you use Android emulators or other virtual machines)? (y/n)") -match '^y') {

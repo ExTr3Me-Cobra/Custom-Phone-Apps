@@ -6,7 +6,10 @@
 # per-account firewall, 445 block, WebClient off), registers the tasks, runs the verification list,
 # and enables the runner only if every required check passes. Safe to run again (repairs/updates).
 #Requires -RunAsAdministrator
-param([Parameter(Mandatory = $true)][string]$Commit)
+# -CiTest: only for the automatic test on GitHub's Windows machines (no WSL there, no real keys). It
+# skips WSL, the box image download, the key prompts and the box check, and leaves the runner off.
+# get-installer.ps1 never passes it.
+param([Parameter(Mandatory = $true)][string]$Commit, [switch]$CiTest)
 $ErrorActionPreference = "Stop"
 $PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }   # module commands (tasks, firewall) ignore the line above
 Set-StrictMode -Version 3
@@ -158,12 +161,15 @@ if (Test-Path $Flags) { Check-Tree $Flags @($AdminSid, $SystemSid) } else { Lock
 
 # --- Prerequisites: WSL (reboot if its Windows features were just turned on), Git ---
 Say "WSL"
-[void](Native "wsl.exe" @("--install", "--no-distribution"))
-[void](Native "wsl.exe" @("--update"))
-if (-not (Test-Path $Wsl)) { Fail "WSL isn't installed at $Wsl (restart the PC and run the installer again)." }
-if ((Native $Wsl @("--status"))) { Fail "WSL needs a restart to finish installing. Restart the PC, then run the same install line again." }
-$wslVer = (& $Wsl --version | Select-String "WSL" | Select-Object -First 1) -as [string]
-if (-not $wslVer) { Fail "WSL didn't report its version." }
+if ($CiTest) { $wslVer = "CI test, no WSL" }
+else {
+    [void](Native "wsl.exe" @("--install", "--no-distribution"))
+    [void](Native "wsl.exe" @("--update"))
+    if (-not (Test-Path $Wsl)) { Fail "WSL isn't installed at $Wsl (restart the PC and run the installer again)." }
+    if ((Native $Wsl @("--status"))) { Fail "WSL needs a restart to finish installing. Restart the PC, then run the same install line again." }
+    $wslVer = (& $Wsl --version | Select-String "WSL" | Select-Object -First 1) -as [string]
+    if (-not $wslVer) { Fail "WSL didn't report its version." }
+}
 Say "Git"
 if (-not (Test-Path $Git)) {
     if (Get-Command winget -ErrorAction SilentlyContinue) {
@@ -235,6 +241,7 @@ icacls "$State\jobs\selftest.txt" /grant "*${boxSid}:(M)" | Out-Null
 # --- Box image ---
 Say "Box image (about 1 GB)"
 $img = "$Install\lr-rootfs.tar.gz"
+if ($CiTest) { [IO.File]::WriteAllBytes($img, [Text.Encoding]::ASCII.GetBytes("ci test image")); $RootfsSha = (Get-FileHash $img -Algorithm SHA256).Hash }
 if (-not (Test-Path $img) -or (Get-FileHash $img -Algorithm SHA256).Hash -ne $RootfsSha.ToUpper()) {
     $ProgressPreference = "SilentlyContinue"
     Invoke-WebRequest -UseBasicParsing $RootfsUrl -OutFile $img
@@ -320,7 +327,13 @@ Write-Host "Box limits: $mem GB memory, $cpu processors"
 
 # --- Network seal ---
 Say "Network seal"
-try {
+# The per-account firewall blocks below only work while Windows Firewall is on (the audit checks too).
+$fwOff = @(Get-NetFirewallProfile | Where-Object { $_.Enabled -eq "False" } | ForEach-Object { $_.Name })
+if ($fwOff.Count) { Fail "Windows Firewall is off ($($fwOff -join ', ')). Turn it on (Settings > Privacy & security > Windows Security > Firewall), then run the install line again." }
+if ($CiTest -and -not (Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue)) {
+    Say "CI test: no Hyper-V firewall on this Windows"
+    if (-not (Test-Path "$Flags\before.txt")) { "WebClient=$((Get-Service WebClient -ErrorAction SilentlyContinue).StartType)" | Set-Content "$Flags\before.txt" -Encoding ASCII }
+} else { try {
     # Windows-wide settings changed below, saved once (first install) so Uninstall-Runner.ps1 can put them back.
     if (-not (Test-Path "$Flags\before.txt")) {
         $hv = Get-NetFirewallHyperVVMSetting -Name $WslHyperVId
@@ -329,7 +342,7 @@ try {
     }
     Set-NetFirewallHyperVVMSetting -Name $WslHyperVId -DefaultInboundAction Block -DefaultOutboundAction Block
 }
-catch { Fail "this Windows version has no Hyper-V firewall for WSL (install Windows updates, then run the installer again)." }
+catch { Fail "this Windows version has no Hyper-V firewall for WSL (install Windows updates, then run the installer again)." } }
 foreach ($dir in "Inbound", "Outbound") {
     $n = "LabelRescue block LRBox $dir"
     if (-not (Get-NetFirewallRule -DisplayName $n -ErrorAction SilentlyContinue)) {
@@ -348,6 +361,7 @@ $wslVer | Set-Content "$Flags\wsl-version.txt"
 Say "GitHub access keys"
 icacls "$State\secrets" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null
 foreach ($k in @(@("token_read", "READ-ONLY key (labelrescue-jobs and labelrescue-photos)"), @("token_results", "RESULTS key (labelrescue-results, read and write)"))) {
+    if ($CiTest -and -not (Test-Path "$State\secrets\$($k[0])")) { "github_pat_CITEST_not_a_real_token_0000" | Set-Content "$State\secrets\$($k[0])" -NoNewline -Encoding ASCII }
     if (-not (Test-Path "$State\secrets\$($k[0])")) {
         Write-Host "Paste the $($k[1]), then press Enter:"
         $tok = Read-Host -AsSecureString
@@ -364,6 +378,7 @@ icacls "$State\secrets" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-
 foreach ($f in Get-ChildItem "$State\secrets" -File -Force) { Set-ExactAcl $f.FullName @($helperSid) }
 $env:GIT_ASKPASS = "C:/Program Files/LabelRescueRunner/askpass.sh"; $env:GIT_TERMINAL_PROMPT = "0"
 foreach ($r in "labelrescue-jobs", "labelrescue-results", "labelrescue-photos") {
+    if ($CiTest) { break }
     if (Native $Git @("-c", "credential.helper=", "-c", "credential.useHttpPath=true", "ls-remote", "https://github.com/ExTr3Me-Cobra/$r.git", "HEAD")) {
         Fail "the GitHub keys can't open $r (check each token's repositories and 'Contents' permission)."
     }
@@ -377,6 +392,7 @@ $second = $true; try { $p2 = New-Object System.IO.Pipes.NamedPipeServerStream("L
 $p1.Dispose()
 if ($second) { Fail "a second copy of a single-instance pipe could be created." }
 
+if ($CiTest) { Say "CI test: no box check" } else {
 Say "Verification: the sealed box (a few minutes: import + seal self-test)"
 Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
 Task-Start "BoxRun"     # with no job waiting, BoxRun only runs its self-test
@@ -385,6 +401,7 @@ $v = @(Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue)
 Write-Host ($v -join "`n")
 if (-not ($v -contains "SEAL OK")) { Fail "the box failed its seal self-test (see above). The runner is off." }
 [void](Wait-Until { (Get-ScheduledTask -TaskName "BoxRun" -TaskPath "\LabelRescue\").State -ne "Running" } 300)
+}
 
 Say "Verification: audit"
 $nonce = -join ((1..16) | ForEach-Object { "{0:x2}" -f (Get-Random -Maximum 256) })
@@ -392,15 +409,18 @@ $nonce = -join ((1..16) | ForEach-Object { "{0:x2}" -f (Get-Random -Maximum 256)
 Task-Start "Audit"
 [void](Wait-Until { (Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue) -contains "NONCE $nonce" } 300)
 $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
-if (-not ($a -contains "NONCE $nonce") -or $a[0] -ne "PASS") { Fail "the audit failed: $($a -join ' | '). The runner is off." }
+if ($CiTest) { Write-Host "CI test: audit said: $($a -join ' | ')" }
+elseif (-not ($a -contains "NONCE $nonce") -or $a[0] -ne "PASS") { Fail "the audit failed: $($a -join ' | '). The runner is off." }
 
 Say "Verification: other"
 $bl = Get-BitLockerVolume -MountPoint C: -ErrorAction SilentlyContinue
 Write-Host "Drive encryption on C: $(if ($bl) { $bl.ProtectionStatus } else { 'unknown' })"
 
-"enabled" | Set-Content "$Flags\enabled.txt"
-Enable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Helper" | Out-Null
-Task-Start "Helper"
+if (-not $CiTest) {
+    "enabled" | Set-Content "$Flags\enabled.txt"
+    Enable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Helper" | Out-Null
+    Task-Start "Helper"
+}
 Write-Host ""
 Write-Host "Results signing key (send this line to Claude):"
 Write-Host "runner@localhost $((Get-Content "$State\secrets\results_ed25519.pub") -replace ' labelrescue-runner$', '')"

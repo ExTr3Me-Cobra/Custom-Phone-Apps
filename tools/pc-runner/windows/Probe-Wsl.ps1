@@ -14,7 +14,9 @@
 #   8. The account's registry, read offline, passes the runner's audit rules on this PC.
 # Usage (Claude gives the exact line):
 #   & ([scriptblock]::Create((irm <url of this file at a commit>))) -Commit <that commit>
-param([Parameter(Mandatory = $true)][string]$Commit)
+# -NoWsl, -TaskWay and -ReportFile are for the automatic test on GitHub's Windows machines (no WSL
+# there); the owner's line passes only -Commit.
+param([Parameter(Mandatory = $true)][string]$Commit, [switch]$NoWsl, [string]$TaskWay = "", [string]$ReportFile = "")
 $ErrorActionPreference = "Stop"
 # Module commands (scheduled tasks, firewall) don't see the line above; this makes their errors stop too.
 $PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }
@@ -217,10 +219,14 @@ try {
     Report "Windows: $((Get-CimInstance Win32_OperatingSystem).Caption) $((Get-CimInstance Win32_OperatingSystem).BuildNumber)"
     $cs = Get-CimInstance Win32_ComputerSystem
     Report "PC: $([Math]::Round($cs.TotalPhysicalMemory / 1GB)) GB memory, $($cs.NumberOfLogicalProcessors) logical processors"
-    if (-not (Test-Path $Wsl)) { Report "RESULT: WSL is not installed. Run 'wsl --install --no-distribution', restart, then run this test again."; return }
-    Report "WSL: $((& $Wsl --version | Select-String 'WSL' | Select-Object -First 1) -as [string])"
+    if ($NoWsl) { Report "WSL: not tested (-NoWsl)" }
+    elseif (-not (Test-Path $Wsl)) { Report "RESULT: WSL is not installed. Run 'wsl --install --no-distribution', restart, then run this test again."; return }
+    else { Report "WSL: $((& $Wsl --version | Select-String 'WSL' | Select-Object -First 1) -as [string])" }
     $GitExe = "C:\Program Files\Git\cmd\git.exe"
     Report "Git: $(if (Test-Path $GitExe) { 'installed' } else { 'NOT installed (the installer will need it)' })"
+    # The runner's per-account blocks only work while Windows Firewall is on.
+    $fwOff = @(Get-NetFirewallProfile | Where-Object { $_.Enabled -eq "False" } | ForEach-Object { $_.Name })
+    Report "Windows Firewall: $(if ($fwOff.Count) { 'OFF for ' + ($fwOff -join ', ') + ' (the runner needs it on)' } else { 'on' })"
     Report "Hyper-V firewall for WSL: $(if (Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue) { 'available' } else { 'NOT available' })"
 
     # 5. Syntax of every runner script at the commit.
@@ -237,8 +243,11 @@ try {
     Locked-Dir $D
 
     $ProgressPreference = "SilentlyContinue"
-    Invoke-WebRequest -UseBasicParsing $AlpineUrl -OutFile "$D\alpine.tar.gz"
-    if ((Get-FileHash "$D\alpine.tar.gz" -Algorithm SHA256).Hash -ne $AlpineSha) { Report "RESULT: test image download didn't match its checksum."; return }
+    if ($NoWsl) { "" | Set-Content "$D\nowsl" }
+    else {
+        Invoke-WebRequest -UseBasicParsing $AlpineUrl -OutFile "$D\alpine.tar.gz"
+        if ((Get-FileHash "$D\alpine.tar.gz" -Algorithm SHA256).Hash -ne $AlpineSha) { Report "RESULT: test image download didn't match its checksum."; return }
+    }
 
     # Temporary account (random password, never shown), allowed to run as a batch job.
     $b = New-Object byte[] 30; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
@@ -280,6 +289,8 @@ if (-not (Test-Path "C:\ProgramData\LRProbe\phase2")) {
     exit
 }
 W "phase2 profile=$env:USERPROFILE"
+$nowsl = Test-Path "C:\ProgramData\LRProbe\nowsl"
+if (-not $nowsl) {
 $dir = Join-Path $env:USERPROFILE "AppData\Local\lrprobe"; New-Item -ItemType Directory -Force $dir | Out-Null
 $r = & $wsl --import lrprobe $dir "C:\ProgramData\LRProbe\alpine.tar.gz" --version 2 2>&1; W "import exit=$LASTEXITCODE $($r -join ' ')"
 $r = & $wsl -d lrprobe --exec /bin/sh -c 'echo RUN-OK; for d in /sys/class/net/*; do echo NET-$(basename $d)=$(cat $d/operstate); done; id -u' 2>&1; W "run exit=$LASTEXITCODE $($r -join ' | ')"
@@ -289,6 +300,7 @@ $psi.RedirectStandardOutput = $true; $psi.EnvironmentVariables.Clear(); $psi.Env
 $p = [Diagnostics.Process]::Start($psi); $out = $p.StandardOutput.ReadToEnd(); [void]$p.WaitForExit(60000); W "clean-env $($out.Trim())"
 # Windows PowerShell + "Stop" + stderr redirect (the runner scripts avoid it; this records the behaviour).
 $ErrorActionPreference = "Stop"; try { & $wsl --unregister no-such-box 2>$null | Out-Null; W "stderr-redirect no-throw" } catch { W "stderr-redirect throws" }; $ErrorActionPreference = "Continue"
+}
 # Signing with Windows' ssh-keygen and the admin-owned key (in TEMP, as git does).
 "probe" | Set-Content "$env:TEMP\lrp-msg.txt"; Remove-Item "$env:TEMP\lrp-msg.txt.sig" -ErrorAction SilentlyContinue
 $o = @(& "C:\Windows\System32\OpenSSH\ssh-keygen.exe" -Y sign -n git -f "C:\ProgramData\LRProbe\key\k" "$env:TEMP\lrp-msg.txt" 2>&1 |
@@ -300,8 +312,10 @@ try { Start-ScheduledTask -TaskPath "\LRProbe\" -TaskName "Child"; W "task-start
 try { Invoke-WebRequest "https://github.com" -UseBasicParsing -TimeoutSec 15 | Out-Null; W "firewall REACHED github" } catch { W "firewall blocked" }
 $c = New-Object System.IO.Pipes.NamedPipeClientStream(".", "LRProbePipe", [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::None, [Security.Principal.TokenImpersonationLevel]::Identification)
 try { $c.Connect(15000); $w = New-Object IO.BinaryWriter($c); $w.Write([int32]0x5842524C); $w.Flush(); Start-Sleep 3; $c.Dispose(); W "pipe sent" } catch { W "pipe error $($_.Exception.Message)" }
-& $wsl --unregister lrprobe 2>&1 | Out-Null; & $wsl --shutdown 2>&1 | Out-Null
-$l = & $wsl --list --running --quiet 2>&1; W "list-running exit=$LASTEXITCODE [$((($l | ForEach-Object { "$_" -replace "`0", '' }) -join ' / ').Trim())]"
+if (-not $nowsl) {
+    & $wsl --unregister lrprobe 2>&1 | Out-Null; & $wsl --shutdown 2>&1 | Out-Null
+    $l = & $wsl --list --running --quiet 2>&1; W "list-running exit=$LASTEXITCODE [$((($l | ForEach-Object { "$_" -replace "`0", '' }) -join ' / ').Trim())]"
+}
 W "end"
 '@ | Set-Content "$D\inner.ps1" -Encoding ASCII
     Set-Content "$D\out.txt" "" -Encoding ASCII; Set-Content "$D\askpass.txt" "" -Encoding ASCII
@@ -356,6 +370,7 @@ W "end"
     }
     $taskWay = $null
     foreach ($w in $ways.Keys) {
+        if ($TaskWay -and $w -notlike "$TaskWay*") { continue }
         try { & $ways[$w]; $taskWay = $w; Report "background task, ${w}: ok"; break }
         catch { Report "background task, ${w}: FAILED $($_.Exception.Message -replace '\s+', ' ') (0x$('{0:X8}' -f $_.Exception.HResult))" }
     }
@@ -418,7 +433,7 @@ W "end"
     $ifs = @([regex]::Matches($out, 'NET-([A-Za-z0-9._-]+)=([a-z]*)') | ForEach-Object { "$($_.Groups[1].Value)=$($_.Groups[2].Value)" })
     $net = $ifs -join ' '
     $netOk = ($ifs -contains 'lo=unknown' -or $ifs -contains 'lo=up') -and -not @($ifs | Where-Object { $_ -notlike 'lo=*' -and $_ -notlike '*=down' }).Count
-    Report "network inside: $(if ($netOk) { 'only loopback up (ok)' } else { "NOT as expected: $net" })"
+    if (-not $NoWsl) { Report "network inside: $(if ($netOk) { 'only loopback up (ok)' } else { "NOT as expected: $net" })" }
 
     # 8. The account's registry, checked by the runner audit's rules: offline once Windows has
     #    unloaded it, else live (as the audit does for a loaded profile).
@@ -439,8 +454,9 @@ W "end"
         Report "registry audit on a fresh account: $(if ($hiveOk) { 'would pass (ok)' } else { 'would FAIL: ' + ($bad -join '; ') })"
     }
 
-    $ok = ($out -match 'import exit=0') -and ($out -match 'RUN-OK') -and $netOk -and $prof2Ok -and (-not $second) -and (($report -join "`n") -match 'identified as the probe account') -and
-          ($out -match 'clean-env CLEAN-OK') -and ($out -match 'sign exit=0 sig=True') -and ($out -match 'task-start ok') -and (Test-Path "$D\child.txt") -and
+    $wslOk = $NoWsl -or (($out -match 'import exit=0') -and ($out -match 'RUN-OK') -and $netOk -and ($out -match 'clean-env CLEAN-OK'))
+    $ok = $wslOk -and -not $fwOff.Count -and $prof2Ok -and (-not $second) -and (($report -join "`n") -match 'identified as the probe account') -and
+          ($out -match 'sign exit=0 sig=True') -and ($out -match 'task-start ok') -and (Test-Path "$D\child.txt") -and
           ($out -match 'firewall blocked') -and $askOk -and $hiveOk
     Report "background task way that worked: $taskWay"
     Report ("RESULT: " + $(if ($ok) { "PASS. The PC can host the runner." } else { "FAIL (see the lines above)." }))
@@ -451,6 +467,7 @@ W "end"
     $left = @(Leftovers)
     if ($left.Count) { Report "CLEANUP INCOMPLETE, still there: $($left -join '; '). Run the test line again later (it cleans up first), or tell Claude." }
     else { Report "Cleanup done (temporary account, profile, tasks, firewall rule and files removed)." }
+    if ($ReportFile) { $report | Set-Content $ReportFile -Encoding UTF8 }
     Write-Host ""
     Write-Host "Copy everything above (or take a screenshot) and send it to Claude." -ForegroundColor Cyan
 }

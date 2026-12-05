@@ -1,0 +1,122 @@
+# Automatic test of the PC runner's Windows scripts on a GitHub Windows machine (Windows PowerShell
+# 5.1, run as administrator). No WSL there, so everything else is tested: the probe (forcing the
+# stored-password task way the owner's Windows 11 Home needs), the installer twice (fresh and
+# reinstall) in -CiTest mode, the runner accounts doing their real work through their real tasks
+# (ci-helper.ps1 / ci-boxrun.ps1), the audit, and the uninstaller twice. Exit 1 if any check fails.
+param([Parameter(Mandatory = $true)][string]$Sha)
+$ErrorActionPreference = "Stop"
+$PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }
+$W = (Resolve-Path "$PSScriptRoot\..\windows").Path
+$Install = "C:\Program Files\LabelRescueRunner"; $State = "C:\LabelRescueRunner"; $Flags = "C:\ProgramData\LabelRescueRunner"
+$Files = "Install-Runner.ps1", "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "askpass.sh"
+$script:failed = @()
+function Check($name, $ok, $detail = "") {
+    if ($ok) { Write-Host "PASS  $name" -ForegroundColor Green } else { Write-Host "FAIL  $name $detail" -ForegroundColor Red; $script:failed += $name }
+}
+function PS([string[]]$a) { & powershell.exe -NoProfile -ExecutionPolicy Bypass @a | Out-Host; $LASTEXITCODE }   # output shown, only the exit code returned
+function Section($m) { Write-Host ""; Write-Host "===== $m" -ForegroundColor Cyan }
+function Wait-Task($path, $name, $sec) {
+    $end = (Get-Date).AddSeconds($sec); Start-Sleep 3
+    while ((Get-Date) -lt $end -and (Get-ScheduledTask -TaskPath $path -TaskName $name).State -eq "Running") { Start-Sleep 3 }
+}
+function Gone {
+    $left = @()
+    foreach ($u in "LRHelper", "LRBox", "LRProbe") { if (Get-LocalUser $u -ErrorAction SilentlyContinue) { $left += "account $u" } }
+    foreach ($p in "\LabelRescue\", "\LRProbe\") { if (Get-ScheduledTask -TaskPath $p -ErrorAction SilentlyContinue) { $left += "tasks $p" } }
+    if (@(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "LabelRescue *" -or $_.DisplayName -like "LRProbe *" }).Count) { $left += "firewall rules" }
+    foreach ($d in $Install, $State, $Flags, "C:\ProgramData\LRProbe") { if (Test-Path $d) { $left += $d } }
+    foreach ($h in "LRBoxAudit", "LRBoxAuditC", "LRProbeHive", "LRProbeHiveC") { if ([Microsoft.Win32.Registry]::Users.GetSubKeyNames() -contains $h) { $left += "HKU\$h" } }
+    $left
+}
+
+Section "Machine"
+$os = Get-CimInstance Win32_OperatingSystem
+Write-Host "$($os.Caption) $($os.BuildNumber); PowerShell $($PSVersionTable.PSVersion)"
+Write-Host "ssh-keygen: $(Test-Path C:\Windows\System32\OpenSSH\ssh-keygen.exe); git: $(Test-Path 'C:\Program Files\Git\cmd\git.exe'); WSL: $(Test-Path 'C:\Program Files\WSL\wsl.exe')"
+Write-Host "Firewall: $((Get-NetFirewallProfile | ForEach-Object { "$($_.Name)=$($_.Enabled)" }) -join ' ')"
+Set-NetFirewallProfile -All -Enabled True        # the runner needs it on (it refuses otherwise)
+
+Section "Probe (as the owner runs it, minus WSL; stored-password task)"
+$rep = Join-Path $env:RUNNER_TEMP "probe.txt"
+[void](PS @("-File", "$W\Probe-Wsl.ps1", "-Commit", $Sha, "-NoWsl", "-TaskWay", "password", "-ReportFile", $rep))
+$r = @(Get-Content $rep)
+Check "probe: background task with stored password" ($r -match '^background task, password \(PowerShell\): ok')
+Check "probe: git signing as the account" ((Get-Content $rep -Raw) -match 'box: git-sign ok')
+Check "probe: ssh-keygen signing as the account" ((Get-Content $rep -Raw) -match 'box: sign exit=0 sig=True')
+Check "probe: registry audit" ($r -match 'would pass \(ok\)')
+Check "probe: RESULT PASS" ($r -match '^RESULT: PASS')
+Check "probe: cleaned up" ($r -match '^Cleanup done')
+Check "probe: nothing left" (-not @(Gone).Count) (@(Gone) -join '; ')
+
+Section "Probe again (a second run on the same PC)"
+[void](PS @("-File", "$W\Probe-Wsl.ps1", "-Commit", $Sha, "-NoWsl", "-TaskWay", "password", "-ReportFile", $rep))
+$r = @(Get-Content $rep)
+Check "probe 2: RESULT PASS" ($r -match '^RESULT: PASS')
+Check "probe 2: cleaned up" ($r -match '^Cleanup done')
+
+function Put-Files {
+    # As get-installer.ps1 does: admin-only folder, files written into it.
+    New-Item -ItemType Directory -Force $Install | Out-Null
+    icacls $Install /setowner "*S-1-5-32-544" | Out-Null
+    icacls $Install /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null
+    foreach ($f in $Files) { [IO.File]::WriteAllBytes((Join-Path $Install $f), [IO.File]::ReadAllBytes("$W\$f")) }
+}
+foreach ($round in 1, 2) {
+    Section "Install, round $round ($(if ($round -eq 1) { 'fresh' } else { 'reinstall over the first' }))"
+    Put-Files
+    $e = PS @("-File", "$Install\Install-Runner.ps1", "-Commit", $Sha, "-CiTest")
+    Check "install $round finished" ($e -eq 0) "exit $e"
+    if ($e) { break }
+    foreach ($t in "Helper", "BoxRun", "BoxReset", "Audit", "WslUpdate") { Check "task $t registered" (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue) }
+    $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
+    Write-Host "audit: $($a -join ' | ')"
+    # In CI only the WSL-related checks may fail (no WSL, no Hyper-V firewall for WSL).
+    $reasons = if ($a.Count -and $a[0] -like "FAIL *") { $a[0].Substring(5) -split '; ' } else { @() }
+    $unexpected = @($reasons | Where-Object { $_ -ne "Hyper-V firewall" -and $_ -notlike "audit error:*wsl*" })
+    Check "audit ran" ($a.Count -and ($a[0] -eq "PASS" -or $a[0] -like "FAIL *"))
+    Check "audit: no unexpected failures" (-not $unexpected.Count) ($unexpected -join '; ')
+
+    Section "The runner accounts at work (round $round)"
+    Copy-Item "$PSScriptRoot\ci-helper.ps1" "$Install\Helper.ps1" -Force
+    Copy-Item "$PSScriptRoot\ci-boxrun.ps1" "$Install\BoxRun.ps1" -Force
+    Remove-Item "$State\jobs\ci-helper.txt" -ErrorAction SilentlyContinue
+    Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
+    Enable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Helper" | Out-Null
+    Start-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Helper"
+    $end = (Get-Date).AddSeconds(300)
+    while ((Get-Date) -lt $end -and -not ((Get-Content "$State\jobs\ci-helper.txt" -ErrorAction SilentlyContinue) -contains "done")) { Start-Sleep 3 }
+    Disable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Helper" | Out-Null
+    Stop-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Helper" -ErrorAction SilentlyContinue
+    $h = @(Get-Content "$State\jobs\ci-helper.txt" -ErrorAction SilentlyContinue); $b = @(Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue)
+    $h + $b | Where-Object { $_ } | ForEach-Object { Write-Host "  | $_" }
+    Check "helper ran as LRHelper with its own profile" ($h -match '^user=LRHelper profile=C:\\Users\\LRHelper')
+    Check "helper reads both tokens" ($h -contains "token_read=True token_results=True")
+    Check "helper signs a result commit" ($h -contains "sign ok")
+    Check "helper starts BoxRun" ($h -contains "start BoxRun ok")
+    Check "pipe identifies LRBox" ($h -contains "pipe identified LRBox")
+    Check "helper starts Audit" ($h -contains "start Audit ok")
+    Check "helper can't change other tasks" ($h -contains "change WslUpdate refused (ok)")
+    Check "box ran as LRBox with its own profile" ($b -match '^box user=LRBox profile=C:\\Users\\LRBox')
+    Check "box sees its locked .wslconfig" ($b -contains "box wslconfig ok")
+    Check "box reads the box image" ($b -contains "box image readable True")
+    Check "box can't write its profile root" ($b -contains "box profile root read-only (ok)")
+    Check "box can't read the tokens" ($b -contains "box can't read tokens (ok)")
+    Wait-Task "\LabelRescue\" "Audit" 300
+    foreach ($f in "Helper.ps1", "BoxRun.ps1") { [IO.File]::WriteAllBytes((Join-Path $Install $f), [IO.File]::ReadAllBytes("$W\$f")) }
+}
+
+Section "Uninstall"
+New-Item -ItemType Directory -Force "$State\results\ci-job" | Out-Null; "JOB ci-job" | Set-Content "$State\results\ci-job\result.txt"   # a result to keep
+$wcBefore = (Get-Service WebClient -ErrorAction SilentlyContinue).StartType
+$e = PS @("-File", "$W\Uninstall-Runner.ps1", "-KeepPrograms")
+$left = @(Gone)
+Check "uninstall removed everything" (-not $left.Count) ($left -join '; ')
+Check "results copied to Documents" (Test-Path (Join-Path ([Environment]::GetFolderPath("MyDocuments")) "LabelRescue runner results\ci-job\result.txt"))
+Write-Host "WebClient start type: during install $wcBefore, after uninstall $((Get-Service WebClient -ErrorAction SilentlyContinue).StartType)"
+Section "Uninstall again (nothing there)"
+$e = PS @("-File", "$W\Uninstall-Runner.ps1", "-KeepPrograms")
+Check "second uninstall leaves nothing" (-not @(Gone).Count)
+
+Section "Summary"
+if ($script:failed.Count) { Write-Host "FAILED: $($script:failed -join '; ')" -ForegroundColor Red; exit 1 }
+Write-Host "ALL PASSED" -ForegroundColor Green

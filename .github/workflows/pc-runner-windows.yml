@@ -1,0 +1,27 @@
+# Tests the PC runner's Windows scripts (probe, installer, runner accounts, audit, uninstaller) on a
+# real Windows machine before the owner runs them. No WSL on GitHub's machines, so the box itself is
+# tested by the rootfs job (build.yml) and by the owner's probe.
+name: PC runner Windows test
+on:
+  push:
+    branches: [claude/label-rescue-app]
+    paths:
+      - 'tools/pc-runner/windows/**'
+      - 'tools/pc-runner/ci/**'
+      - '.github/workflows/pc-runner-windows.yml'
+  workflow_dispatch:
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Runner scripts on Windows
+        shell: powershell
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/pc-runner/ci/ci-test.ps1 -Sha $env:GITHUB_SHA
+          exit $LASTEXITCODE

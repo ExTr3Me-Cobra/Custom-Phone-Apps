@@ -62,6 +62,7 @@ foreach ($n in "LabelRescue block LRBox Inbound", "LabelRescue block LRBox Outbo
     if (-not $r -or $r.Enabled -ne "True") { $fail.Add("firewall rule $n") }
 }
 if ((Get-Service WebClient -ErrorAction SilentlyContinue).StartType -notin @($null, "Disabled")) { $fail.Add("WebClient enabled") }
+if (@(Get-NetFirewallProfile | Where-Object { $_.Enabled -eq "False" }).Count) { $fail.Add("Windows Firewall off") }
 
 # Scheduled tasks run as LRBox other than ours (COM, by principal SID).
 $svc = New-Object -ComObject Schedule.Service; $svc.Connect()
