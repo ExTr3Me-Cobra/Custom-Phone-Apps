@@ -225,8 +225,8 @@ Nothing the owner sends is only for the question at hand: every file is archived
   the built-in setup (`PrintProfile.BUILT_IN`, the owner's exported settings: JD-268BT, USPS 2DPRNT
   1-1/4 x 4-3/8 in, 203 dpi, TSPL, darkness 5, speed 1, "USPS TRACKING #" + a row of 4 DataMatrix squares
   ~18 mm + the number); no settings screen. Only the printer choice is saved; if the printer isn't found a
-  picker opens (PrinterPicker). TSPL status (ESC ! ?) before/after printing -> "Printer error: out of
-  labels / jammed / lid open / paused. Check the printer." Calibration needed once per label type (GAPDETECT
+  picker opens (PrinterPicker). TSPL status (ESC ! ?) before/after printing -> "Printer Error: Out of
+  labels, or lid is open." (JD-268BT can't tell them apart; jammed/paused kept) Calibration needed once per label type (GAPDETECT
   via the old dialog; now: the printer's feed-button learn). Code: core `print/`, app `print/LabelPrinting.kt`.
 - Learned barcode positions (done Dec 2): every intact label kept (exact repeats dropped, 40 per
   design), the design's own spot used once it has 3 labels (design guessed from the number line's

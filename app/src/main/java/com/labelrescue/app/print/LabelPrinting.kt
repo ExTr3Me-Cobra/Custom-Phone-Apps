@@ -175,9 +175,9 @@ object BluetoothPrinting {
     internal fun problem(st: Int?): String? {
         if (st == null) return null
         return when {
-            st and 0x04 != 0 -> "Printer error: out of labels. Check the printer."
+            // The JD-268BT reports out-of-labels and lid-open the same way (owner, Dec 5).
+            st and 0x45 != 0 -> "Printer Error: Out of labels, or lid is open."
             st and 0x02 != 0 -> "Printer error: labels jammed. Check the printer."
-            st and 0x41 != 0 -> "Printer error: the lid is open. Check the printer."
             st and 0x10 != 0 -> "Printer error: the printer is paused. Check the printer."
             st and 0x80 != 0 -> "Printer error. Check the printer."
             else -> null
