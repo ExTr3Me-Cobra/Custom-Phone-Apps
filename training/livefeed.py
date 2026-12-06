@@ -146,7 +146,7 @@ class EpochFeed:
         if self.hist["val_acc"]:
             image("curve_acc.ppm", chart([(self.hist["acc"], BLUE), (self.hist["val_acc"], GREEN)], max_x=self.epochs))
             panels.append(("curve_acc.ppm", "score (blue = practice, green = quiz)"))
-        stats = [("Lesson", f"{epoch + 1}" + (f" of up to {self.epochs}" if self.epochs else ""), "#e6edf3")]
+        stats = [("Study pass", f"{epoch + 1}" + (f" of up to {self.epochs}" if self.epochs else ""), "#e6edf3")]
         if self.hist["val_acc"]:
             stats.append(("Quiz score", f"{100 * self.hist['val_acc'][-1]:.2f}%", "#22c55e"))
         if self.hist["val_loss"]:

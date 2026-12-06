@@ -230,7 +230,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (bench); Mark where the barcode and number are on your photos (real-regions); Scan your photos: how many
   right, and how long each step takes (StageTimingTest); Burst test (determining how many frames is necessary)
   (FrameValueTest); Check the digit cut-outs (RealCropsTest); Digit reader model training method test
-  (digits-cv; folds = Quiz rounds, epochs = lessons); Model training (train);
+  (digits-cv; folds = Quiz rounds, epochs = Study passes); Model training (train);
   Teach the app to find the barcode and number (train-regions-real; region finder = barcode-and-number finder model).
 - **Plain tool names (owner, Dec 6; reports to the owner use these, code keeps its names):** digit
   classifier = digit reader model; PaddleOCR = text reader; region detector = barcode-and-number finder model; restore =
