@@ -178,6 +178,8 @@ $before = @{}
 if (Test-Path "$Flags\before.txt") { Get-Content "$Flags\before.txt" | ForEach-Object { $k, $v = $_ -split "=", 2; $before[$k] = $v } }
 $gitByRunner = Test-Path "$Flags\git-installed-by-runner.txt"
 
+# Windows Update's restart setting back to what it was before the runner (if the runner set it).
+$auBefore = if (Test-Path "$Flags\au-before.txt") { (Get-Content "$Flags\au-before.txt" -TotalCount 1).Trim() } else { $null }
 # 1. Tasks: turn off and stop, so nothing starts again while this runs.
 $ts = New-Object -ComObject Schedule.Service; $ts.Connect()
 function Folder-Tasks($path) { try { @($ts.GetFolder($path).GetTasks(1)) } catch { @() } }
@@ -356,6 +358,12 @@ Step "WebClient service" {
 # 6. Folders (the GitHub keys are in C:\LabelRescueRunner\secrets).
 if ($script:resultsKept) { Step "C:\LabelRescueRunner" { Remove-Folder $State } }
 else { $script:problems++; Write-Host "PROBLEM C:\LabelRescueRunner kept: your results couldn't be copied" -ForegroundColor Yellow }
+Step "Windows Update restart setting" {
+    if (-not $auBefore) { return "not changed by the runner" }
+    $au = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"
+    if ($auBefore -eq "none") { Remove-ItemProperty -Path $au -Name NoAutoRebootWithLoggedOnUsers -ErrorAction SilentlyContinue; "removed" }
+    else { Set-ItemProperty -Path $au -Name NoAutoRebootWithLoggedOnUsers -Value ([int]$auBefore) -Type DWord; "set back to $auBefore" }
+}
 Step "C:\Program Files\LabelRescueRunner" { Remove-Folder $Install }
 Step "C:\ProgramData\LabelRescueRunner" { Remove-Folder $Flags }
 Step "C:\ProgramData\LRProbe" { Remove-Folder $Probe }

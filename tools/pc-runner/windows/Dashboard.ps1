@@ -296,6 +296,7 @@ function Refresh {
     })
     $updated = ParseTime $st["UPDATED"]
     $inJob = $st["STATE"] -eq "job"
+    if (-not $Check) { Chime-OnFinish $hist; try { Shutdown-Guard $inJob } catch { } }
     $inBox = $inJob -and $st["STAGE"] -eq "In the box"
     $stale = -not $updated -or (-not $inBox -and ($now - $updated).TotalMinutes -gt 3)
 
@@ -381,6 +382,45 @@ function Refresh {
 }
 
 if ($Check) { Refresh; "TITLE $($title.Text)"; "STAGE $($stage.Text)"; "CHECKS $($checks.Text -replace "^CHECKS`n", '' -replace "`n", '     ')"; "RINGS $($script:vm.Cpu) $($script:vm.Mem)"; "LIVE $($script:liveKv.Count)"; "JOBS $($list.Items.Count)"; "LOG $($log.Lines.Count)"; return }
+# A chime when a job finishes (owner, Dec 6): three rising notes when it went well, two falling
+# ones when it didn't. Made here as a tiny WAV in memory (no sound files).
+function Make-Chime([double[]]$notes) {
+    $rate = 22050; $per = [int]($rate * 0.16); $n = $per * $notes.Count + [int]($rate * 0.25)
+    $ms = New-Object IO.MemoryStream; $w = New-Object IO.BinaryWriter($ms)
+    $w.Write([Text.Encoding]::ASCII.GetBytes("RIFF")); $w.Write([int](36 + 2 * $n)); $w.Write([Text.Encoding]::ASCII.GetBytes("WAVEfmt "))
+    $w.Write([int]16); $w.Write([int16]1); $w.Write([int16]1); $w.Write([int]$rate); $w.Write([int](2 * $rate)); $w.Write([int16]2); $w.Write([int16]16)
+    $w.Write([Text.Encoding]::ASCII.GetBytes("data")); $w.Write([int](2 * $n))
+    for ($i = 0; $i -lt $n; $i++) {
+        $v = 0.0
+        for ($k = 0; $k -lt $notes.Count; $k++) {
+            $t = ($i - $k * $per) / $rate
+            if ($t -ge 0) { $v += [Math]::Sin(2 * [Math]::PI * $notes[$k] * $t) * [Math]::Exp(-5 * $t) * 0.22 }
+        }
+        $w.Write([int16]([Math]::Max(-1, [Math]::Min(1, $v)) * 32000))
+    }
+    $w.Flush(); $ms.Position = 0; New-Object Media.SoundPlayer($ms)
+}
+$script:chimeOk = $null; $script:chimeBad = $null; $script:lastDone = $null
+function Chime-OnFinish($hist) {
+    $last = @($hist | Sort-Object { $_.Start + $_.Took } | Select-Object -Last 1)
+    $key = if ($last.Count) { "$($last[0].Id)|$($last[0].Took)" } else { "" }
+    if ($null -ne $script:lastDone -and $key -and $key -ne $script:lastDone) {
+        try {
+            if (-not $script:chimeOk) { $script:chimeOk = Make-Chime @(784, 988, 1319); $script:chimeBad = Make-Chime @(523, 392) }
+            if ($last[0].Ok) { $script:chimeOk.Play() } else { $script:chimeBad.Play() }
+        } catch { }
+    }
+    $script:lastDone = $key
+}
+# While a job runs, a shutdown or restart asks first: Windows shows "Label Rescue job running" and
+# the owner can still choose to shut down anyway (nothing can truly block a shutdown).
+Add-Type -Namespace LR -Name Shut -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool ShutdownBlockReasonCreate(IntPtr h, string r); [DllImport("user32.dll")] public static extern bool ShutdownBlockReasonDestroy(IntPtr h);'
+$script:blocking = $false
+function Shutdown-Guard([bool]$inJob) {
+    if ($inJob -and -not $script:blocking) { $script:blocking = [LR.Shut]::ShutdownBlockReasonCreate($f.Handle, "Label Rescue job running: shutting down now stops it") }
+    elseif (-not $inJob -and $script:blocking) { [void][LR.Shut]::ShutdownBlockReasonDestroy($f.Handle); $script:blocking = $false }
+}
+$f.Add_FormClosing({ if ($_.CloseReason -eq [Windows.Forms.CloseReason]::WindowsShutDown -and $script:blocking) { $_.Cancel = $true } })
 $timer = New-Object Windows.Forms.Timer; $timer.Interval = 1500
 $timer.Add_Tick({ try { Refresh } catch { $stage.Text = "Couldn't read the status: $($_.Exception.Message)" } })
 $f.Add_Shown({ try { Refresh } catch { }; $timer.Start() })

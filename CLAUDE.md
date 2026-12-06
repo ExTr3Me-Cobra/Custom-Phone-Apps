@@ -227,7 +227,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   accepted seal lines, live view, always-dark dashboard with CPU/memory/GPU rings and per-job-kind
   layouts, owner's speed picks: same-commit jobs share a box, small jobs first, one audit, vhdx fast start).
   Windows test passed at a2a63ab (live folder fixed). Live producers done (training/livefeed.py,
-  mltools LiveFeed); any photo test class allowed (DESIGN.md v10 item 9). Left: new rootfs, fresh-agent review, Windows test pass, re-pin, owner install line (rollback = 984e670 line).
+  mltools LiveFeed); any photo test class allowed (DESIGN.md v10 item 9). Owner's adds (Dec 6): PC kept awake while jobs run/wait (+10 min), Windows Update no auto-restart
+  while signed in (policy, restored on uninstall), shutdown warning + finish chime in the window. Left: new rootfs, fresh-agent review, Windows test pass, re-pin, owner install line (rollback = 984e670 line).
   Owner's rule: no new install line until the Windows test passes. Open items: REVIEW-TODO.md.
 - **Efficiency checkpoints (owner, Dec 6): a process review after every milestone below**, not only after
   intakes: time per step, tokens (tools/token_audit.py), re-dos, waits on the owner, jobs that could have

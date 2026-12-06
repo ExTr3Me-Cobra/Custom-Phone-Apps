@@ -351,6 +351,16 @@ function Register-RunnerTask($name, $user, $script, [TimeSpan]$limit, [switch]$S
     Register-ScheduledTask @p | Out-Null
 }
 Register-RunnerTask "Helper"    "LRHelper" "Helper.ps1"     ([TimeSpan]::Zero) -trigger (New-ScheduledTaskTrigger -AtStartup) -Restart
+# No automatic restart by Windows Update while someone is signed in (owner, Dec 6: a restart kills
+# a running job). The earlier value is kept once and put back by Uninstall-Runner.ps1. Windows Home
+# may not honour this policy; the runner also keeps the PC awake while it has jobs.
+$au = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"
+if (-not (Test-Path "$Flags\au-before.txt")) {
+    $old = (Get-ItemProperty -Path $au -Name NoAutoRebootWithLoggedOnUsers -ErrorAction SilentlyContinue).NoAutoRebootWithLoggedOnUsers
+    "$(if ($null -eq $old) { 'none' } else { [int]$old })" | Set-Content "$Flags\au-before.txt" -Encoding ASCII
+}
+New-Item -Path $au -Force | Out-Null
+Set-ItemProperty -Path $au -Name NoAutoRebootWithLoggedOnUsers -Value 1 -Type DWord
 Register-RunnerTask "BoxRun"    "LRBox"    "BoxRun.ps1"     (New-TimeSpan -Hours 14)
 Register-RunnerTask "BoxReset"  "LRBox"    "BoxReset.ps1"   (New-TimeSpan -Minutes 30)
 Register-RunnerTask "Audit"     $null      "Audit.ps1"      (New-TimeSpan -Minutes 10) -System

@@ -442,7 +442,17 @@ $script:AuditAt = [DateTime]::MinValue
 $Size = @{ "core-test" = 0; "phone-like" = 1; "real-regions" = 3; "photo-test" = 4; "bench" = 5; "digits-cv" = 6; "train-regions-real" = 6; "train" = 7 }
 $done = "$State\jobs\done.txt"; if (-not (Test-Path $done)) { New-Item $done | Out-Null }
 Log "helper started"
+# The PC stays awake while jobs run or wait, and 10 minutes after the last one (owner, Dec 6: a
+# sleeping PC kills the job). Only the system-required flag: the screen may still turn off.
+Add-Type -Namespace LR -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'
+$script:LastBusy = [DateTime]::MinValue
+function Keep-Awake([bool]$busy) {
+    if ($busy) { $script:LastBusy = [DateTime]::UtcNow }
+    $on = ([DateTime]::UtcNow - $script:LastBusy).TotalMinutes -lt 10
+    [void][LR.Power]::SetThreadExecutionState($(if ($on) { [uint32]0x80000001 } else { [uint32]0x80000000 }))   # ES_CONTINUOUS (| ES_SYSTEM_REQUIRED)
+}
 while ($true) {
+    try { Keep-Awake $false } catch { }
     try {
         $jr = Sync "jobs" "$Owner/labelrescue-jobs.git"
         $day = (Get-Date).ToString('yyyy-MM-dd')
@@ -471,6 +481,7 @@ while ($true) {
             $waiting += [pscustomobject]@{ W = $w; Id = $id; Job = $job }
         }
         if ($waiting.Count -and $today -lt $DailyLimit) {
+            try { Keep-Awake $true } catch { }
             $waiting = @($waiting | Sort-Object W, Id)
             # The first waiting job, plus the others of the same commit (up to 6 jobs in one box).
             $c0 = $waiting[0].Job.commit
@@ -502,6 +513,7 @@ while ($true) {
                 try { Wait-TaskIdle "BoxRun" 3600; Start-RunnerTask "BoxReset"; Start-Sleep 5; Wait-TaskIdle "BoxReset" 1800; Wait-Audit "between"; $script:AuditOk = $true; $script:AuditAt = [DateTime]::UtcNow }
                 catch { $script:AuditOk = $false; Log "after the box: $($_.Exception.Message)" }
                 $script:Job = $null; Status "Waiting for jobs"
+                try { Keep-Awake $true } catch { }   # the 10 minutes count from the end of the batch
             }
             continue
         }
