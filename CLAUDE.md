@@ -209,7 +209,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
   at 1f18934 (pin commit 8b60c93). Installed, key in cloud/allowed_signers; first signed results Dec 6
   (core 128/128 in 81 s; phone-like 19/20, 78% in 146 s, 7 labels at a time). Dashboard window (Dashboard.ps1,
   view only) added; Helper git mirrors moved to $State\git (they collided with jobs/results: no job ran);
-  History->Add-JobHistory (alias clash). Latest pin: runner files a9d554c. GPU: off (fresh-agent review Dec 6:
+  History->Add-JobHistory (alias clash). Latest pin: runner files 24e230a (daily limit 50, hidden dashboard console). GPU: off (fresh-agent review Dec 6:
   small gain, NVIDIA RTX 2070 only, big attack surface); B must also set gpuSupport=false + seal-check /dev/dxg.
   B bundle also gets the live preview (owner, Dec 6): a one-way progress feed from the box (text + raw grayscale
   images decoded by the dashboard itself) showing training curves, crops with guesses, labels ticking off. **Follow-up B (background):**
