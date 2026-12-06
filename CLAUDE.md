@@ -221,7 +221,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (barcode .69 vs .47, number line .80 vs .48) but keep-or-drop on 39 exam photos x 2 seeds: fixed 0, broke 0,
   ~12% slower, and one label already wrong at 89% read wrong at 98% (seed 2) -> rule 1 + tie-on-speed: DROPPED
   (stays off). It may earn its way back once the layout work uses its areas (it isn't wired to help much yet).
-- **Names that say what a job does (owner, Dec 6)**, used in reports and the runner window: Code check
+- **Names that say what a job does (owner, Dec 6)**, used in reports and the runner window: Code check (for bugs)
   (core-test); Quick check: scan 20 sample labels (phone-like); Score every scanning tool on your photos
   (bench); Mark where the barcode and number are on your photos (real-regions); Scan your photos: how many
   right, and how long each step takes (StageTimingTest) / how many camera frames are really needed
