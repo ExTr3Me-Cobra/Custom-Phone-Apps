@@ -28,6 +28,9 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   eye, never by trusting the text reader; a sign is treated as fact only if it held on very close to
   100% of the owner's photos. Counts and per-label notes: `training/postage_eye_notes.txt`,
   `core/src/main/kotlin/com/labelrescue/core/usps/PostageCues.kt`.
+- **Tool review format (owner, Dec 6):** a message with only a tool/test name means: its functions (simple
+  bullets), mission statement, does it do it well, improvements to push or questions, retire/merge verdict.
+  Live old-vs-new name page: https://claude.ai/artifact/HuKszRJxQbh8opZp2Hfrw2 (republish on every name change).
 - When asked for agent opinions or red-team reviews, actually spawn fresh agents.
 - Helper agents for reading (owner, Dec 6): Claude may start one on its own for big one-off reading (CI logs,
   exports, long files where one fact is needed) when worth it; read and summarise only, no changes or decisions;
