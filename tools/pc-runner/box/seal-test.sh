@@ -38,7 +38,7 @@ if timeout 3 getent hosts github.com >/dev/null 2>&1; then bad "dns"; fi
 [ -n "$WSL_INTEROP" ] && bad "WSL_INTEROP set"
 command -v cmd.exe >/dev/null 2>&1 && bad "cmd.exe on PATH"
 [ -e /proc/sys/fs/binfmt_misc/WSLInterop ] && bad "binfmt interop"
-# GPU off (.wslconfig gpuSupport=false): no paravirtual GPU device, no Windows GPU driver libraries.
+# GPU off (.wslconfig gpuSupport=false, and harden.sh removes /dev/dxg): no GPU device, no Windows GPU driver libraries.
 [ -e /dev/dxg ] && bad "GPU device /dev/dxg"
 [ -n "$(ls -A /usr/lib/wsl 2>/dev/null)" ] && bad "GPU libraries /usr/lib/wsl"
 /opt/lr/sandbox.sh /bin/sh -c '[ -e /dev/dxg ]' && bad "GPU device in the sandbox"

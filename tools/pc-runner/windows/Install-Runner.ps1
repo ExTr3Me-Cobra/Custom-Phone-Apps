@@ -331,14 +331,21 @@ if (-not $CiTest) {
     $tn = "lr-template-install"; $td = Join-Path $env:TEMP "lr-template-install"
     [void](Native $Wsl @("--unregister", $tn))
     New-Item -ItemType Directory -Force $td | Out-Null
-    $okImport = -not (Native $Wsl @("--import", $tn, $td, $img, "--version", "2"))
-    $okExport = $okImport -and -not (Native $Wsl @("--export", $tn, $vhd, "--vhd"))
+    # The reason is shown if this fails (first install, Dec 6: "Box disk not made" with no reason).
+    $why = ""; $okImport = $false; $okExport = $false
+    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    $m = (& $Wsl --import $tn $td $img --version 2 2>&1 | Out-String) -replace "`0", ""; $okImport = ($LASTEXITCODE -eq 0)
+    if (-not $okImport) { $why = "import: " + $m.Trim() }
+    else { $m = (& $Wsl --export $tn $vhd --format vhd 2>&1 | Out-String) -replace "`0", ""; $okExport = ($LASTEXITCODE -eq 0)
+           if (-not $okExport) { $m2 = (& $Wsl --export $tn $vhd --vhd 2>&1 | Out-String) -replace "`0", ""; $okExport = ($LASTEXITCODE -eq 0)
+                                 if (-not $okExport) { $why = "export: " + $m.Trim() + " / " + $m2.Trim() } } }
+    $ErrorActionPreference = $old
     [void](Native $Wsl @("--unregister", $tn)); Remove-Item -LiteralPath $td -Recurse -Force -ErrorAction SilentlyContinue
     if ($okExport -and (Test-Path $vhd)) {
         icacls $vhd /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${boxSid}:R" | Out-Null
         (Get-FileHash $vhd -Algorithm SHA256).Hash | Set-Content "$Flags\vhdx.sha256"
         Write-Host "Box disk ready (faster box start)."
-    } else { Remove-Item -LiteralPath $vhd -Force -ErrorAction SilentlyContinue; Write-Host "Box disk not made: boxes unpack the image each time (slower, same safety)." }
+    } else { Remove-Item -LiteralPath $vhd -Force -ErrorAction SilentlyContinue; Write-Host "Box disk not made: boxes unpack the image each time (slower, same safety). Reason: $($why.Substring(0, [Math]::Min(300, $why.Length)))" }
 }
 
 # --- Tasks (runner accounts: stored random password, limited; Audit/WslUpdate: SYSTEM) ---
