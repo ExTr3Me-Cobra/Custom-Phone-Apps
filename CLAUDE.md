@@ -285,6 +285,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   cut-outs for a quick eye check. Owner's guide: any test that only grades a tool belongs in the report card.
   Then (owner, Dec 6): once that new data is in (damaged labels + missing digits scored), fix the digit cutter's
   failures it shows, judged by the same score (and the keep-or-drop rule).
+- **digits-cv improvements (owner OK, Dec 6):** run only for a genuinely new recipe (or a big crop increase), else
+  train straight with the current recipe; count the damaged-digit exam in the decision; stop early once the
+  remaining practice rounds can't change the winner. Stays part of teaching (judges how to teach, not a tool).
 - **Real burst collection (owner OK, Dec 6; app update):** Developer Mode switch "Collect burst samples" saves each
   scan's 14 frames (JPEG q~92-95; 5 scans also lossless to prove compression harmless). Auto-sorts by scan difficulty:
   30 damaged (barcode failed / number recovered) + 10 perfect (clean early decode); kept only once the number is
