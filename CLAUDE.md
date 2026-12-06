@@ -279,6 +279,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **StageTimingTest folded into the report card (owner OK, Dec 6):** no separate test. Its accuracy part is already
   the report card's full scans (and the quick phone simulation); its on/off checks move there too; its step timing
   becomes the report card's "speed" section (fixed ~12 photos, one at a time, runnable alone). Retire it after.
+- **RealCropsTest merged into the report card (owner OK, Dec 6):** it only checks the app's digit cutter (cuts
+  nothing itself), so it becomes the report card's real-photo digit-cutter score. Improvements with it: missing
+  digits count as failures; damaged proven labels too (true digit boxes from the layout tool); a sheet of flagged
+  cut-outs for a quick eye check. Owner's guide: any test that only grades a tool belongs in the report card.
 - **Real burst collection (owner OK, Dec 6; app update):** Developer Mode switch "Collect burst samples" saves each
   scan's 14 frames (JPEG q~92-95; 5 scans also lossless to prove compression harmless). Auto-sorts by scan difficulty:
   30 damaged (barcode failed / number recovered) + 10 perfect (clean early decode); kept only once the number is
