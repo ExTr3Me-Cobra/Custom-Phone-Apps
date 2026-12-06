@@ -29,6 +29,25 @@ import kotlin.math.roundToInt
 class RealRegionsTest {
     private val services = Regex("GROUND ADVANTAGE|PRIORITY MAIL|PARCEL SELECT|MEDIA MAIL|FIRST[- ]CLASS|PRESORTED|LIBRARY MAIL|EXPRESS", RegexOption.IGNORE_CASE)
 
+    /**
+     * ZXing gives a 1D barcode as the one scan line it read (a box 1 px tall), which left every real
+     * barcode mask empty. Grow it up and down while the rows still show the same bars: each row,
+     * thresholded at the line's own mid-grey, must agree with the read line on >= 80% of its pixels.
+     */
+    internal fun barArea(img: GrayImage, b: IntRect): IntRect {
+        if (b.bottom - b.top > 8) return b
+        val l = max(0, b.left); val r = min(img.width, b.right); if (r - l < 20) return b
+        val y0 = ((b.top + b.bottom) / 2).coerceIn(0, img.height - 1)
+        val line = IntArray(r - l) { img[l + it, y0] }
+        val mid = (line.max() + line.min()) / 2
+        val ref = BooleanArray(line.size) { line[it] < mid }
+        fun same(y: Int) = (0 until ref.size).count { (img[l + it, y] < mid) == ref[it] } >= 0.8 * ref.size
+        val cap = (0.6 * (r - l)).roundToInt()
+        var top = y0; while (top > 0 && y0 - top < cap && same(top - 1)) top--
+        var bot = y0; while (bot < img.height - 1 && bot - y0 < cap && same(bot + 1)) bot++
+        return IntRect(l, top, r, bot + 1)
+    }
+
     @Test fun build() {
         val list = System.getenv("PHOTOS")?.let { File(it) }; val out = System.getenv("OUT")?.let { File(it) }
         assumeTrue(list != null && out != null)
@@ -50,7 +69,7 @@ class RealRegionsTest {
                 val img = GrayImage.fromArgb(bi.width, bi.height, px).limited(1440)
                 val boxes = HashMap<DetectedRegion.Kind, MutableList<IntRect>>()
                 for (r in zx.decode(img)) if (r.box != null && ImpbParser.extractFromPayload(r.text).any { it.tracking == truth } || (r.box != null && r.text.endsWith(truth)))
-                    boxes.getOrPut(DetectedRegion.Kind.BARCODE) { ArrayList() } += r.box!!
+                    boxes.getOrPut(DetectedRegion.Kind.BARCODE) { ArrayList() } += barArea(img, r.box!!)
                 for (l in page.recognize(img).lines) {
                     val b = l.box ?: continue
                     val d = l.text.filter { it.isDigit() }

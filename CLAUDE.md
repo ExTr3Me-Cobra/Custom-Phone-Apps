@@ -147,6 +147,8 @@ Nothing the owner sends is only for the question at hand: every file is archived
       prefers one session: Claude says when to type /compact, e.g. after each intake or finished job; CLAUDE.md
       kept current so nothing lives only in the conversation; a new session only for unrelated projects), fewer bigger steps, read only the needed
       part of big files (whole-file reads of the runner scripts were the largest results).
+      Habits (adopted Dec 6): batch checks into one command; filter outputs to the lines needed; one
+      background waiter per long job, no polling; short replies. Cached re-reads cost ~1/10 of new input.
 - [ ] Put what is adopted into this SOP, a script, or "Known state / pending", and give the owner
       a short list: what will be faster next time, and anything that needs their OK.
 
