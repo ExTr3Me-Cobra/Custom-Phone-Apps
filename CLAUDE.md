@@ -113,7 +113,8 @@ Nothing the owner sends is only for the question at hand: every file is archived
       decide whether the app needs to handle it.
 
 **6. Other training data**
-- [ ] Rebuild the region samples from the private photos (`RealRegionsTest`) and commit them privately.
+- [ ] PAUSED (owner, Dec 6) until the layout tool exists: rebuilding the region samples (`RealRegionsTest`).
+      The finder model is off and these samples are intact labels only; the layout tool will produce them.
 - [ ] Generated/augmented data changes: blind eye test of ~100 per changed kind (rule above).
 
 **7. Fix what went wrong**
