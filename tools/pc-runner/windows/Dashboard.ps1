@@ -179,11 +179,22 @@ $script:cpuPrev = $null
 function Read-Vm {
     $p = @(Get-Process -Name "vmmemWSL", "vmmem" -ErrorAction SilentlyContinue)
     if (-not $p.Count) { $script:cpuPrev = $null; return @{ Cpu = 0; Mem = 0; MemGb = 0; Up = $false } }
-    $now = [DateTime]::Now; $cpuT = 0.0; $mem = 0
-    foreach ($x in $p) { try { $cpuT += $x.TotalProcessorTime.TotalSeconds } catch { }; $mem += $x.WorkingSet64 }
+    $now = [DateTime]::Now; $cpuT = 0.0; $mem = 0; $denied = $false
+    foreach ($x in $p) { try { $cpuT += $x.TotalProcessorTime.TotalSeconds } catch { $denied = $true }; $mem += $x.WorkingSet64 }
     $cpu = 0
-    if ($script:cpuPrev) { $dt = ($now - $script:cpuPrev[0]).TotalSeconds; if ($dt -gt 0) { $cpu = [Math]::Min(100, 100 * ($cpuT - $script:cpuPrev[1]) / $dt / $script:cores) } }
-    $script:cpuPrev = @($now, $cpuT)
+    if ($denied) {
+        # The window runs as the owner, who may not read the VM process's times (owner, Dec 6: the ring
+        # always showed 0%). Windows' performance data is readable by every user.
+        try {
+            $pd = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "Name LIKE 'vmmem%'" -ErrorAction Stop)
+            $cpu = [Math]::Min(100, ($pd | Measure-Object PercentProcessorTime -Sum).Sum / $script:cores)
+            if (-not $mem) { $mem = ($pd | Measure-Object WorkingSetPrivate -Sum).Sum }
+        } catch { $cpu = 0 }
+        $script:cpuPrev = $null
+    } else {
+        if ($script:cpuPrev) { $dt = ($now - $script:cpuPrev[0]).TotalSeconds; if ($dt -gt 0) { $cpu = [Math]::Min(100, 100 * ($cpuT - $script:cpuPrev[1]) / $dt / $script:cores) } }
+        $script:cpuPrev = @($now, $cpuT)
+    }
     $gb = $mem / 1GB
     @{ Cpu = [int][Math]::Max(0, $cpu); Mem = [int](100 * $gb / [Math]::Max(1, $script:ramGb)); MemGb = $gb; Up = $true }
 }
