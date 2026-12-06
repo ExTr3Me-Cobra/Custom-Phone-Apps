@@ -237,7 +237,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Plain tool names (owner, Dec 6; reports to the owner use these, code keeps its names):** digit
   classifier = Digit reader model; PaddleOCR = PaddleOCR text reader; region detector = Barcode-and-number finder model; restore =
   Smudge cleaner model; self templates = Same-label digit matcher; crops = Digit Crops (made by the Digit cropper); ZXing =
-  Barcode reader; barcode measuring = Bar measurer; Code128Partial = Broken-barcode solver; DataMatrix rescue =
+  ZXing barcode reader; barcode measuring = Bar measurer; Code128Partial = Broken-barcode solver; DataMatrix rescue =
   Square-code reader; learned barcode positions = Barcode spot memory; damaged-barcode reader = Barcode
   repair model; layout families = Label design memory; exact digit slots = Digit-slot map; postage cues = Label sign
   clues; shipper prefixes = Shipper start numbers; fusion = Answer combiner; confidence checker = Sureness
@@ -260,7 +260,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   run on the PC/GitHub in parallel; a fresh agent reviews the notes; adopted changes go into this file.
   Never trade accuracy. Checkpoints: (E1) after runner v10 is installed (job batching/fast start
   measured: real time saved per job); (E2) after the region finder decision (training-to-decision loop);
-  (E3) after each plan item (confidence checker, shipper hints, barcode reader, each Friday piece);
+  (E3) after each plan item (confidence checker, shipper hints, Barcode repair model, each Friday piece);
   **Test cost (owner, Dec 6: photo tests take far too long):** review at E2 for need and speed. Ideas:
   scan photos in parallel (StageTimingTest runs one photo at a time; phone-like runs 7), reuse the
   "off" baseline for the same commit/models/seed instead of rerunning it per candidate, second seed only
