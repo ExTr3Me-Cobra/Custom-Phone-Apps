@@ -101,10 +101,10 @@ function KindName($k, $sig = "") {
 # --- Window (always dark; the owner's choice, Dec 6) ---
 function C([string]$h) { [Drawing.ColorTranslator]::FromHtml($h) }
 $Bg = C "#151a22"; $Card = C "#1b212a"; $Line = C "#2c3441"; $Fg = C "#e8ecf2"; $Dim = C "#8d99aa"; $Track = C "#2b3240"
-$Accent = @{ "core-test" = "#14b8a6"; "phone-like" = "#3b82f6"; "bench" = "#3b82f6"; "photo-test" = "#3b82f6"; "digits-cv" = "Digit reader model training method test";
+$Accent = @{ "core-test" = "#14b8a6"; "phone-like" = "#3b82f6"; "bench" = "#3b82f6"; "photo-test" = "#3b82f6"; "digits-cv" = "#a78bfa";
              "train" = "#22c55e"; "real-regions" = "#f59e0b"; "train-regions-real" = "#f59e0b" }
 $KindGroup = @{ "core-test" = "CHECKING THE APP'S CODE"; "phone-like" = "CHECKING THE SCANNER"; "bench" = "SCORING THE TOOLS"; "photo-test" = "TESTING ON YOUR PHOTOS";
-                "digits-cv" = "Digit reader model training method test"; "train" = "TEACHING"; "real-regions" = "PREPARING LESSONS"; "train-regions-real" = "TEACHING" }
+                "digits-cv" = "COMPARING TEACHING METHODS"; "train" = "TEACHING"; "real-regions" = "PREPARING LESSONS"; "train-regions-real" = "TEACHING" }
 $script:acc = C "#3b82f6"
 $font = New-Object Drawing.Font("Segoe UI", 10)
 $f = New-Object Windows.Forms.Form
