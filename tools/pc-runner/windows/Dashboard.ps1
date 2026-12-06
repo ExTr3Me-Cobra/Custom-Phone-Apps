@@ -409,6 +409,7 @@ function Chime-OnFinish($hist) {
             if (-not $script:chimeOk) { $script:chimeOk = Make-Chime @(784, 988, 1319); $script:chimeBad = Make-Chime @(523, 392) }
             if ($last[0].Ok) { $script:chimeOk.Play() } else { $script:chimeBad.Play() }
         } catch { }
+        try { if (-not $f.Visible) { Show-FromTray } } catch { }   # a finished job brings the window back
     }
     $script:lastDone = $key
 }
@@ -420,9 +421,32 @@ function Shutdown-Guard([bool]$inJob) {
     if ($inJob -and -not $script:blocking) { $script:blocking = [LR.Shut]::ShutdownBlockReasonCreate($f.Handle, "Label Rescue job running: shutting down now stops it") }
     elseif (-not $inJob -and $script:blocking) { [void][LR.Shut]::ShutdownBlockReasonDestroy($f.Handle); $script:blocking = $false }
 }
-$f.Add_FormClosing({ if ($_.CloseReason -eq [Windows.Forms.CloseReason]::WindowsShutDown -and $script:blocking) { $_.Cancel = $true } })
+# The X sends the window to the system tray (owner, Dec 6): it keeps watching, chiming and guarding
+# shutdowns there, and comes back by itself when a job finishes. "Exit" in the tray menu closes it.
+$tray = New-Object Windows.Forms.NotifyIcon
+$tray.Icon = [Drawing.Icon]::ExtractAssociatedIcon("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe")
+try { $tray.Icon = $f.Icon } catch { }
+$tray.Text = "Label Rescue Runner"
+$menu = New-Object Windows.Forms.ContextMenuStrip
+[void]$menu.Items.Add("Open", $null, { Show-FromTray })
+[void]$menu.Items.Add("Exit (the runner keeps running)", $null, { $script:reallyExit = $true; $tray.Visible = $false; $f.Close() })
+$tray.ContextMenuStrip = $menu
+$tray.Add_MouseDoubleClick({ Show-FromTray })
+$script:reallyExit = $false
+function Show-FromTray {
+    $f.Show(); $f.WindowState = [Windows.Forms.FormWindowState]::Normal; $tray.Visible = $false
+    $f.TopMost = $true; $f.Activate(); $f.TopMost = $false   # in front once, without staying on top
+}
+$f.Add_FormClosing({
+    if ($_.CloseReason -eq [Windows.Forms.CloseReason]::WindowsShutDown) { if ($script:blocking) { $_.Cancel = $true }; return }
+    if ($_.CloseReason -eq [Windows.Forms.CloseReason]::UserClosing -and -not $script:reallyExit) {
+        $_.Cancel = $true; $f.Hide(); $tray.Visible = $true
+        $tray.ShowBalloonTip(3000, "Label Rescue Runner", "Still watching from here. It comes back when a job finishes.", [Windows.Forms.ToolTipIcon]::Info)
+    }
+})
 $timer = New-Object Windows.Forms.Timer; $timer.Interval = 1500
 $timer.Add_Tick({ try { Refresh } catch { $stage.Text = "Couldn't read the status: $($_.Exception.Message)" } })
 $f.Add_Shown({ try { Refresh } catch { }; $timer.Start() })
-[void]$f.ShowDialog()
-$timer.Dispose()
+# Application.Run, not ShowDialog: hiding a dialog would end it; this keeps it alive in the tray.
+[Windows.Forms.Application]::Run($f)
+$timer.Dispose(); $tray.Dispose()
