@@ -176,25 +176,35 @@ $f.Controls.AddRange(@($light, $kindL, $title, $stage, $bar, $time, $live, $ring
 $script:cores = [Environment]::ProcessorCount
 $script:ramGb = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).TotalPhysicalMemory / 1GB
 $script:cpuPrev = $null
+# CPU: Windows' raw performance data for the VM process (readable by every user), turned into a
+# percentage from two readings (owner, Dec 6: the ring stayed blank/0%; the formatted data reads 0 on
+# a single query, and Get-Process gives no times for the VM process to the owner's account, silently).
 function Read-Vm {
     $p = @(Get-Process -Name "vmmemWSL", "vmmem" -ErrorAction SilentlyContinue)
     if (-not $p.Count) { $script:cpuPrev = $null; return @{ Cpu = 0; Mem = 0; MemGb = 0; Up = $false } }
-    $now = [DateTime]::Now; $cpuT = 0.0; $mem = 0; $denied = $false
-    foreach ($x in $p) { try { $cpuT += $x.TotalProcessorTime.TotalSeconds } catch { $denied = $true }; $mem += $x.WorkingSet64 }
-    $cpu = 0
-    if ($denied) {
-        # The window runs as the owner, who may not read the VM process's times (owner, Dec 6: the ring
-        # always showed 0%). Windows' performance data is readable by every user.
-        try {
-            $pd = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "Name LIKE 'vmmem%'" -ErrorAction Stop)
-            $cpu = [Math]::Min(100, ($pd | Measure-Object PercentProcessorTime -Sum).Sum / $script:cores)
+    $mem = 0; foreach ($x in $p) { if ($x.WorkingSet64) { $mem += $x.WorkingSet64 } }
+    $cpu = 0; $ticks = $null; $ts = $null
+    try {
+        $pd = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "Name LIKE 'vmmem%'" -ErrorAction Stop)
+        if ($pd.Count) {
+            $ticks = [double](($pd | Measure-Object PercentProcessorTime -Sum).Sum)
+            $ts = [double]$pd[0].Timestamp_Sys100NS
             if (-not $mem) { $mem = ($pd | Measure-Object WorkingSetPrivate -Sum).Sum }
-        } catch { $cpu = 0 }
-        $script:cpuPrev = $null
-    } else {
-        if ($script:cpuPrev) { $dt = ($now - $script:cpuPrev[0]).TotalSeconds; if ($dt -gt 0) { $cpu = [Math]::Min(100, 100 * ($cpuT - $script:cpuPrev[1]) / $dt / $script:cores) } }
-        $script:cpuPrev = @($now, $cpuT)
+        }
+    } catch { }
+    if ($null -eq $ticks) {
+        # No performance data: the process's own times, when this account may read them.
+        $t = 0.0; $ok = $false
+        foreach ($x in $p) { try { $v = $x.TotalProcessorTime; if ($null -ne $v) { $t += $v.Ticks; $ok = $true } } catch { } }
+        if ($ok) { $ticks = $t; $ts = [double][DateTime]::UtcNow.Ticks }
     }
+    if ($null -ne $ticks) {
+        if ($script:cpuPrev) {
+            $dt = $ts - $script:cpuPrev[0]
+            if ($dt -gt 0) { $cpu = [Math]::Min(100, 100 * ($ticks - $script:cpuPrev[1]) / $dt / $script:cores) }
+        }
+        $script:cpuPrev = @($ts, $ticks)
+    } else { $script:cpuPrev = $null }
     $gb = $mem / 1GB
     @{ Cpu = [int][Math]::Max(0, $cpu); Mem = [int](100 * $gb / [Math]::Max(1, $script:ramGb)); MemGb = $gb; Up = $true }
 }

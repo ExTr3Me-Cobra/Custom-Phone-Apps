@@ -93,6 +93,14 @@ if ($bt) {
     $rc = Invoke-PS @("-Command", "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$src')); [IO.File]::WriteAllText('$d\.a','one'); `$a=[LiveMove]::Swap('$d\.a','$d\live.txt'); [IO.File]::WriteAllText('$d\.a','two'); `$b=[LiveMove]::Swap('$d\.a','$d\live.txt'); if (`$a -and `$b -and [IO.File]::ReadAllText('$d\live.txt') -eq 'two' -and -not (Test-Path '$d\.a')) { exit 0 } else { exit 1 }")
     Check "live view file swap replaces the old copy" ($rc -eq 0)
 } else { Check "live view file swap present in BoxRun.ps1" $false }
+# The CPU ring's reading (Dashboard Read-Vm): raw performance data of a busy process, two readings.
+$busy = Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-Command", "`$e=[DateTime]::Now.AddSeconds(20); while([DateTime]::Now -lt `$e){}") -PassThru -WindowStyle Hidden
+Start-Sleep 2
+$q = { @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess = $($busy.Id)") }
+$r1 = & $q; Start-Sleep 3; $r2 = & $q
+$pct = if ($r1.Count -and $r2.Count) { 100 * ([double]$r2[0].PercentProcessorTime - [double]$r1[0].PercentProcessorTime) / ([double]$r2[0].Timestamp_Sys100NS - [double]$r1[0].Timestamp_Sys100NS) } else { -1 }
+try { Stop-Process -Id $busy.Id -Force } catch { }
+Check "CPU ring reading sees a busy process" ($pct -gt 30) ("{0:0}% of one thread" -f $pct)
 $os = Get-CimInstance Win32_OperatingSystem
 Write-Host "$($os.Caption) $($os.BuildNumber); PowerShell $($PSVersionTable.PSVersion)"
 Write-Host "ssh-keygen: $(Test-Path C:\Windows\System32\OpenSSH\ssh-keygen.exe); git: $(Test-Path 'C:\Program Files\Git\cmd\git.exe'); WSL: $(Test-Path 'C:\Program Files\WSL\wsl.exe')"

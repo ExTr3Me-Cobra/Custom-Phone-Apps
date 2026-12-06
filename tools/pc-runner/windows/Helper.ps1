@@ -246,6 +246,14 @@ function Get-Source([string]$commit) {
     ,$bytes
 }
 
+# A job's time limit in hours (also its weight when batching, so a batch ends inside BoxRun's limit).
+# Report Card photo tests take about half an hour: 2 h each, so up to six share one box and one
+# build (owner, Dec 6); other photo tests keep the kind's 8 h.
+function Job-Hours($job) {
+    if ($job.kind -eq "photo-test" -and [string]$job.test -clike "ReportCard*") { return 2 }
+    return $Kinds[$job.kind].hours
+}
+
 # One job's bundle (tar: src.tar, job.env, private data for its kind) in a MemoryStream.
 function Pack-Job($job, [byte[]]$src) {
     $kind = $Kinds[$job.kind]
@@ -280,7 +288,7 @@ function Pack-Job($job, [byte[]]$src) {
     }
     $envText = "LR_KIND=$($job.kind)`nBENCH=$($job.tests -join ',')`nBENCH_N=$($job.n)`nBENCH_REAL_EVERY=$($job.re)`n" +
                "LR_RECIPE=$($job.recipe)`nLR_EPOCHS=$($job.epochs)`nLR_RUNS=$($job.runs)`nLR_CHALLENGER=$($job.challenger)`n" +
-               "LR_SCALE=$($job.scale)`nLR_TEST=$($job.test)`nLR_HOURS=$($kind.hours)`nLR_TEACH=$($job.teach)`n"
+               "LR_SCALE=$($job.scale)`nLR_TEST=$($job.test)`nLR_HOURS=$(Job-Hours $job)`nLR_TEACH=$($job.teach)`n"
     if ($envText -cnotmatch '^([A-Z_]+=[A-Za-z0-9_.,-]*\n)+\z') { throw "job.env check" }
     Add-TarEntry $ms "job.env" ([Text.Encoding]::ASCII.GetBytes($envText))
     $ms.Write((New-Object byte[] 1024), 0, 1024)
@@ -337,7 +345,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                     $inBox = $true
                     Status "In the box"
                     # Time limit, then the bundle (BoxRun reads the first only after its seal self-test passed).
-                    $bw.Write([int32]$kind.hours)
+                    $bw.Write([int32](Job-Hours $job))
                     $bw.Write([int64]$pk.Ms.Length); $bw.Write($pk.Ms.GetBuffer(), 0, [int]$pk.Ms.Length); $bw.Flush()
                 } finally { $pk.Ms.Dispose(); [GC]::Collect() }
                 # Wait for the result, checking about once a minute whether Claude asked to stop this job
@@ -516,7 +524,7 @@ while ($true) {
             # At most 12 job-hours per box, so a batch always ends inside BoxRun's 14-hour task limit
             # (review Dec 6); the first job always goes (no kind has more than 12).
             $batch = @(); $hrs = 0
-            foreach ($j in $same) { $h = $Kinds[$j.kind].hours; if ($batch.Count -and $hrs + $h -gt 12) { break }; $batch += $j; $hrs += $h }
+            foreach ($j in $same) { $h = Job-Hours $j; if ($batch.Count -and $hrs + $h -gt 12) { break }; $batch += $j; $hrs += $h }
             try {
                 Run-Batch $batch {
                     param($j)
