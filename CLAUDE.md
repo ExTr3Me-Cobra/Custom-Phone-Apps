@@ -243,8 +243,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - **SOP for the PC runner (owner, Dec 5):** a draft is set aside in
   `tools/pc-runner/SOP-PC-RUNNER.md`. Once the runner is installed, audited and has returned its first
   signed real result, merge it into the SOP above and use it from then on (it lists what to change).
-- **Friday Dec 4, first thing:** ask the owner for the valuable training data they're holding; run the
-  intake SOP on it before the retrain.
+- Friday's held training data = export 20261204-1909 (intake done Dec 5). Retrain started on the PC runner Dec 6.
 - **Friday Dec 4 (owner's order, don't forget):** the first PC-runner jobs include the held retrain
   (digits; region detector on real photos) plus timing every scan stage on the owner's full-res photos,
   then speed work: (1) barcode work only over the bars covering missing digits, (2) read frames while
