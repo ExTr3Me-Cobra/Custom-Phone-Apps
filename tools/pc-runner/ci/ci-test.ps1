@@ -135,7 +135,7 @@ foreach ($round in 1, 2) {
     Set-Content "$State\jobs\selftest.txt" "SEAL OK" -Encoding ASCII
     $dash = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "$Install\Dashboard.ps1" -Check 2>&1 | ForEach-Object { "$_" })
     Write-Host "dashboard: $($dash -join ' | ')"
-    Check "dashboard shows the running job" (($dash -contains "TITLE Running: Core tests") -and ($dash -contains "STAGE Running the job in the sealed box") -and ($dash -contains "JOBS 1") -and ($dash -contains "LOG 2"))
+    Check "dashboard shows the running job" (($dash -contains "TITLE Running: Code check (for bugs)") -and ($dash -contains "STAGE Running the job in the sealed box") -and ($dash -contains "JOBS 1") -and ($dash -contains "LOG 2"))
     Check "dashboard shows the checks" (@($dash | Where-Object { $_ -like "CHECKS Runner: on*Safety audit: OK*Jobs left today: 4 of 6" }).Count -eq 1)
     Get-ChildItem "$State\status" -File | Remove-Item -Force
     $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
