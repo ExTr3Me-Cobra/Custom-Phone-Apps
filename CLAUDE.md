@@ -203,6 +203,16 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - Model Training picks models: TEACH=digits,regions,restore (default digits); TEACH_REGIONS_REAL=<folder> teaches
   the Layout Guess Model on real photos (replaces train-regions-real; PC wiring with the next runner update).
 
+## Job routing: PC, GitHub or Claude's container (owner, Dec 6; details + times: docs/job-routing.md)
+- Photos (private) -> PC; never GitHub (public). Public jobs (Code Check, training method test, Model Training)
+  -> PC when idle (1.5-2.3x faster), GitHub when the PC already has > ~30 min queued. Container (4 cores, 6-8x
+  slower) -> fits, verdicts, crop sheets, one-photo debug reruns, at most one short photo job when the PC is busy.
+- By situation: code change = GitHub build/Code Check + PC Quick Phone Simulation; export = PC photo pieces
+  (+ Model Training on GitHub only if the PC queue is long) + container crops/fits; retrain night = PC chain;
+  one tool = PC All On + that tool (one box); explain a scan = container; several recipes = PC one, GitHub rest.
+- No multiple PC boxes, no GPU box (see doc). Every result goes to the results repo AND the PC's results folder
+  (`RAN ON pc|github|container`); to build: R1 PC mirrors GitHub/container results, R2 pcjob --where auto.
+
 ## Keep-or-drop rule for every model/tool (owner, Dec 6)
 Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two runs with different burst seeds:
 1. No new confident-wrong answers (>= 90%) - zero tolerance.
