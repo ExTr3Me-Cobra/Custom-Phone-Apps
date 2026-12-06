@@ -121,7 +121,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
 
 **6. Other training data**
 - [ ] PAUSED (owner, Dec 6) until the layout tool exists: rebuilding the region samples (`RealRegionsTest`).
-      The finder model is off and these samples are intact labels only; the layout tool will produce them.
+      The Layout guess model is off and these samples are intact labels only; the layout tool will produce them.
 - [ ] Generated/augmented data changes: blind eye test of ~100 per changed kind (rule above).
 
 **7. Fix what went wrong**
@@ -235,9 +235,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   right, and how long each step takes (StageTimingTest); Burst test (determining how many frames is necessary)
   (FrameValueTest); Check the digit crops (RealCropsTest); Digit reader model training method test
   (digits-cv; folds = Quiz rounds, epochs = Study passes); Model training (train);
-  Teach the app to find the barcode and number (train-regions-real; region finder = Barcode-and-number finder model).
+  Teach the app to find the barcode and number (train-regions-real; region finder = Layout guess model).
 - **Plain tool names (owner, Dec 6; reports to the owner use these, code keeps its names):** digit
-  classifier = Digit reader model; PaddleOCR = PaddleOCR text reader; region detector = Barcode-and-number finder model; restore =
+  classifier = Digit reader model; PaddleOCR = PaddleOCR text reader; region detector = Layout guess model; restore =
   Smudge cleaner model; self templates = Same-label digit matcher; crops = Digit crops (made by the Digit cropper); ZXing =
   ZXing barcode reader; Code128Partial + barcode measuring = Damaged barcode solver (one tool; measuring is its first step); DataMatrix rescue =
   Data matrix repair; learned barcode positions = Barcode spot memory; damaged-barcode reader = Barcode
@@ -276,10 +276,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   export runs only the parts its new data touches; the whole report card overnight after a retrain/big tool change
   and monthly (switched-off tools' second chance); quick phone simulation after every code change.
 - **Region samples vs the layout tool (owner OK, Dec 6):** RealRegionsTest only keeps photos where the barcode
-  decoded AND the number line was found (intact labels only), so the finder model never practises on damage. Don't
+  decoded AND the number line was found (intact labels only), so the Layout guess model never practises on damage. Don't
   fix that in RealRegionsTest: build the layout tool first, let it produce the region samples (it knows each design,
-  damaged ones too), then the report card decides if the finder model still earns its place (unknown designs, heavy
-  damage, skew); if not, retire both the samples and the finder model.
+  damaged ones too), then the report card decides if the Layout guess model still earns its place (unknown designs, heavy
+  damage, skew); if not, retire both the samples and the Layout guess model.
   Timing (owner, Dec 6): this relevance test runs only once everything else is updated and run.
 - **StageTimingTest folded into the report card (owner OK, Dec 6):** no separate test. Its accuracy part is already
   the report card's full scans (and the quick phone simulation); its on/off checks move there too; its step timing
@@ -294,7 +294,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   train straight with the current recipe; count the damaged-digit exam in the decision; stop early once the
   remaining Quiz rounds can't change the winner. Stays part of teaching (judges how to teach, not a tool).
 - **Model training = the one teaching job (owner OK, Dec 6):** fold train-regions-real into "train" as an option
-  (teach the barcode-and-number finder model on real photos); jobs pick which models to teach (only those whose data
+  (teach the Layout guess model on real photos); jobs pick which models to teach (only those whose data
   or method changed); its made-up-label check stays a "nothing broke" guard, keep-or-drop goes to the report card.
 - **Same-label digit matcher (self templates) keep-or-retire (owner, Dec 6):** never measured alone; the report card
   scores it on/off (keep-or-drop rule). Retire it unless it makes a difference worth keeping. If kept, it takes digit

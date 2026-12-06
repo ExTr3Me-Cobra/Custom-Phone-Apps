@@ -70,7 +70,7 @@ $Status = "$State\status"
 $Names = @{ "core-test" = "Code check (for bugs)"; "phone-like" = "Quick check: scan 20 sample labels"; "bench" = "Report card (checks if tools and models pass the class)";
             "real-regions" = "Mark where the barcode and number are on your photos"; "photo-test" = "Scan your photos";
             "digits-cv" = "Digit reader model training method test"; "train" = "Model training";
-            "train-regions-real" = "Teach the barcode-and-number finder model" }
+            "train-regions-real" = "Teach the Layout guess model" }
 # Scan your photos: which test (the job's settings say).
 $TestNames = @{ "QuickScanTest" = "Quick phone simulation (checking if updates broke anything)"; "StageTimingTest" = "Scan your photos: how many right, and how long each step takes";
                 "FrameValueTest" = "Burst test (determining how many frames is necessary)";
