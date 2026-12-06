@@ -97,10 +97,11 @@ if ((Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enable
     Remove-Item "$Flags\enabled.txt" -Force
 }
 # Stop anything running from an earlier install (disabling alone doesn't stop a running task).
-foreach ($t in "Helper", "BoxRun", "BoxReset", "Audit") {
+foreach ($t in "Helper", "BoxRun", "Audit") {
     Disable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue | Out-Null
     Stop-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue
 }
+Stop-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "BoxReset" -ErrorAction SilentlyContinue   # stopped, not disabled: the reinstall runs it below
 # ...and any process still running as a runner account (review Dec 6: nothing of LRBox may act on
 # its folders while this install, as administrator, works on them).
 foreach ($u in "LRHelper", "LRBox") {
