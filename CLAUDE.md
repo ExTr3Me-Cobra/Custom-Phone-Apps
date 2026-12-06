@@ -273,6 +273,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   fix that in RealRegionsTest: build the layout tool first, let it produce the region samples (it knows each design,
   damaged ones too), then the report card decides if the finder model still earns its place (unknown designs, heavy
   damage, skew); if not, retire both the samples and the finder model.
+- **StageTimingTest update (owner OK, Dec 6):** accuracy scans run in parallel (~7 at a time); step timing on a
+  fixed ~12-photo set one at a time; its on/off candidate checks move to the upgraded report card.
 - **Plan order:** confidence checker; shipper-hints on/off benchmark; damaged-barcode reader (PC job,
   private photos, real damaged = exam); Friday speed + layout work (project-notes: barcode work only over
   missing digits, read while capturing, exact digit slots per design incl. camera skew, reverse lookup,
