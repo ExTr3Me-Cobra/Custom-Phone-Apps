@@ -265,3 +265,12 @@ did, small jobs first. One reinstall at the end. Parts, each tested by the Windo
    the log. Small jobs first: core-test, phone-like, photo-test with scale < 1 before long kinds.
 7. New box image ([build rootfs]), Install-Runner pins it, fresh-agent review of the change only,
    Windows test, re-pin, one reinstall line for the owner.
+8. **Owner's speed picks (Dec 6), at GitHub's level of safety:** (a) jobs of the same commit share one
+   box (up to 6; like the steps of one GitHub job): receive.sh wipes the job folder and the in-memory
+   folders before each, the sandbox's processes end with each job; one audit after the box. A job that
+   fails after reaching the box ends the batch; the rest stay queued for a fresh box. (b) Faster start:
+   the installer unpacks the pinned image once into lr-box.vhdx (as administrator, never started,
+   admin-owned, hash in vhdx.sha256); BoxRun checks the hash, copies it and imports in place; falls
+   back to unpacking the image. (c) The before-box audit is skipped when the after-box audit passed and
+   nothing ran since. Kept: no network, no GPU, sealing, wipe, after-box audit.
+

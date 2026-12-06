@@ -215,21 +215,17 @@ function Wait-Audit($mode) {
     throw "audit: no answer"
 }
 
-function Run-Job($job) {
-    if ((Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -ne "enabled") { throw "runner not enabled" }
-    # This job's box text only (BoxRun appends to the file; a failure report must not show the last job's).
-    Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
-    $kind = $Kinds[$job.kind]
-    Status "Getting the code"
-    # Code: only the public branch, at or after the reviewed commit (the floor the installer pinned).
+# Checks the commit (public branch, at or after the reviewed floor, plain files only) and returns
+# its source tar bytes. Shared by every job of a batch (same commit).
+function Get-Source([string]$commit) {
     $pub = Sync "mirror" "$Owner/Custom-Phone-Apps.git"
     $floor = (Get-Content "$Flags\floor.txt" -ErrorAction SilentlyContinue | Select-Object -First 1)
     if ($floor -cnotmatch '^[0-9a-f]{40}\z') { throw "no floor commit" }
-    Git-Run @("-C", $pub, "merge-base", "--is-ancestor", $job.commit, "refs/heads/$Branch") | Out-Null
+    Git-Run @("-C", $pub, "merge-base", "--is-ancestor", $commit, "refs/heads/$Branch") | Out-Null
     if ($script:GitExit) { throw "commit not on the branch" }
-    Git-Run @("-C", $pub, "merge-base", "--is-ancestor", $floor, $job.commit) | Out-Null
+    Git-Run @("-C", $pub, "merge-base", "--is-ancestor", $floor, $commit) | Out-Null
     if ($script:GitExit) { throw "commit older than the reviewed one" }
-    $tree = G @("-C", $pub, "ls-tree", "-r", "-z", "-l", $job.commit)
+    $tree = G @("-C", $pub, "ls-tree", "-r", "-z", "-l", $commit)
     $entries = ($tree -join "") -split "`0" | Where-Object { $_ }
     if ($entries.Count -gt 20000) { throw "too many files" }
     foreach ($e in $entries) {
@@ -238,15 +234,19 @@ function Run-Job($job) {
         if ($mode -in "120000", "160000") { throw "link or submodule in tree" }
         if ($path -cnotmatch '^[A-Za-z0-9_.@+-]+(/[A-Za-z0-9_.@+-]+)*\z' -or $path.Length -gt 200) { throw "bad path in tree" }
     }
-    Status "Packing the job"
     $srcTar = "$State\jobs\src.tar"
-    G @("-C", $pub, "archive", "--format=tar", "-o", $srcTar, $job.commit) | Out-Null
+    G @("-C", $pub, "archive", "--format=tar", "-o", $srcTar, $commit) | Out-Null
+    $bytes = [IO.File]::ReadAllBytes($srcTar); Remove-Item $srcTar -Force
+    ,$bytes
+}
 
+# One job's bundle (tar: src.tar, job.env, private data for its kind) in a MemoryStream.
+function Pack-Job($job, [byte[]]$src) {
+    $kind = $Kinds[$job.kind]
     # Sized up front (growing a large MemoryStream briefly needs twice its size): the code plus room
     # for the private data (the owner's photos are well under 256 MB in all).
-    $ms = New-Object IO.MemoryStream ([int]((Get-Item $srcTar).Length + $(if ($kind.private -eq "none") { 16MB } else { 256MB })))
-    Add-TarEntry $ms "src.tar" ([IO.File]::ReadAllBytes($srcTar))
-    Remove-Item $srcTar -Force
+    $ms = New-Object IO.MemoryStream ([int]($src.Length + $(if ($kind.private -eq "none") { 16MB } else { 256MB })))
+    Add-TarEntry $ms "src.tar" $src
     $sent = 0; $left = 0
     if ($kind.private -ne "none") {
         # The photos repo is mirrored here as plain git objects (DESIGN v9: accepted, the PC's disk).
@@ -276,43 +276,82 @@ function Run-Job($job) {
     if ($envText -cnotmatch '^([A-Z_]+=[A-Za-z0-9_.,-]*\n)+\z') { throw "job.env check" }
     Add-TarEntry $ms "job.env" ([Text.Encoding]::ASCII.GetBytes($envText))
     $ms.Write((New-Object byte[] 1024), 0, 1024)
-    if ($ms.Length -gt $MaxBundle) { throw "bundle too big" }
+    if ($ms.Length -gt $MaxBundle) { $ms.Dispose(); throw "bundle too big" }
+    @{ Ms = $ms; Photos = $(if ($kind.private -eq "photos") { "PHOTOS sent $sent, left out $left`n" } else { "" }) }
+}
 
-    Status "Safety audit before the job"
-    Wait-Audit "job"
-
-    # Pipe: create first (single instance), then start LRBox's task, check the client is LRBox.
+# Runs a batch of jobs (same commit, DESIGN.md v10) in one sealed box: each job is recorded,
+# published and put in the history on its own. A job that fails before reaching the box is reported
+# and the batch goes on; once the box itself fails, the jobs not yet run stay queued for a fresh box.
+# $onStart (per job) records it as taken (done.txt, daily count).
+function Run-Batch($jobs, [scriptblock]$onStart) {
+    if ((Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -ne "enabled") { throw "runner not enabled" }
+    # This batch's box text only (BoxRun appends to the file; a failure report must not show the last one's).
+    Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
+    $script:Job = $jobs[0]; $script:JobStart = [DateTime]::Now
+    Status "Getting the code"
+    $src = Get-Source $jobs[0].commit
+    # The audit after the last box passed and nothing ran since: no second audit before this one.
+    if (-not $script:AuditOk) { Status "Safety audit before the job"; Wait-Audit "job" }
+    $script:AuditOk = $false
     $boxSid = (Get-LocalUser LRBox).SID
     $sec = New-Object System.IO.Pipes.PipeSecurity
     $sec.AddAccessRule((New-Object System.IO.Pipes.PipeAccessRule([Security.Principal.WindowsIdentity]::GetCurrent().User, "FullControl", "Allow")))
     $sec.AddAccessRule((New-Object System.IO.Pipes.PipeAccessRule($boxSid, "ReadWrite", "Allow")))
     $srv = New-Object System.IO.Pipes.NamedPipeServerStream($Pipe, [System.IO.Pipes.PipeDirection]::InOut, 1,
         [System.IO.Pipes.PipeTransmissionMode]::Byte, [System.IO.Pipes.PipeOptions]::Asynchronous, 65536, 65536, $sec)
+    $br = $null; $bw = $null; $boxOk = $true
     try {
-        Wait-TaskIdle "BoxRun" 1800
-        Status "In the box"   # the dashboard shows the box's own step (starting / running) from selftest.txt
-        Start-RunnerTask "BoxRun"
-        $w = $srv.WaitForConnectionAsync(); if (-not $w.Wait(300000)) { throw "box didn't connect" }
-        $br = New-Object IO.BinaryReader($srv); $bw = New-Object IO.BinaryWriter($srv)
-        # The client must send its hello before it can be identified (ImpersonateNamedPipeClient).
-        if ($br.ReadInt32() -ne 0x5842524C) { throw "bad hello" }
-        if ([PipePeer]::ClientSid($srv.SafePipeHandle.DangerousGetHandle()) -ne $boxSid.Value) { throw "pipe client isn't LRBox" }
-        # Time limit, then the bundle (BoxRun reads it only after its seal self-test passed).
-        $bw.Write([int32]$kind.hours)
-        $bw.Write([int64]$ms.Length); $bw.Write($ms.GetBuffer(), 0, [int]$ms.Length); $bw.Flush()
-        $ms.Dispose(); $ms = $null; [GC]::Collect()
-        $len = $br.ReadInt64(); if ($len -lt 0 -or $len -gt 204800) { throw "bad result length" }
-        $tb = $br.ReadBytes([int]$len); if ($tb.Length -ne $len) { throw "result cut short" }
-        $text = [Text.Encoding]::ASCII.GetString($tb)
-        $flen = $br.ReadInt64(); if ($flen -lt 0 -or $flen -gt $MaxFiles + 1MB) { throw "bad files length" }
-        $fb = $br.ReadBytes([int]$flen); if ($fb.Length -ne $flen) { throw "returned files cut short" }
-        $files = Read-ReturnedFiles $fb $kind.files
-        $nz = @($text -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }); $script:Summary = if ($nz.Count) { $nz[-1] } else { "" }
-    } finally { $srv.Dispose(); if ($ms) { $ms.Dispose() } }
-
-    Status "Checking and sending the results"
-    $photos = if ($kind.private -eq "photos") { "PHOTOS sent $sent, left out $left`n" } else { "" }
-    Publish $job.id "KIND $($job.kind)`nCOMMIT $($job.commit)`n$photos" $files $text
+        foreach ($job in $jobs) {
+            if (-not $boxOk) { break }
+            $kind = $Kinds[$job.kind]; $script:Job = $job; $script:JobStart = [DateTime]::Now; $script:Summary = ""
+            & $onStart $job
+            Log "job $($job.id) ($($job.kind)) start"
+            $inBox = $false
+            try {
+                Status "Packing the job"
+                $pk = Pack-Job $job $src
+                try {
+                    if (-not $br) {
+                        # Pipe: created first (single instance), then LRBox's task; the client must be LRBox.
+                        Wait-TaskIdle "BoxRun" 1800
+                        Status "In the box"   # the dashboard shows the box's own step (starting / running) from selftest.txt
+                        Start-RunnerTask "BoxRun"
+                        $w = $srv.WaitForConnectionAsync(); if (-not $w.Wait(300000)) { throw "box didn't connect" }
+                        $br = New-Object IO.BinaryReader($srv); $bw = New-Object IO.BinaryWriter($srv)
+                        # The client must send its hello before it can be identified (ImpersonateNamedPipeClient).
+                        if ($br.ReadInt32() -ne 0x5842524C) { throw "bad hello" }
+                        if ([PipePeer]::ClientSid($srv.SafePipeHandle.DangerousGetHandle()) -ne $boxSid.Value) { throw "pipe client isn't LRBox" }
+                    }
+                    $inBox = $true
+                    Status "In the box"
+                    # Time limit, then the bundle (BoxRun reads the first only after its seal self-test passed).
+                    $bw.Write([int32]$kind.hours)
+                    $bw.Write([int64]$pk.Ms.Length); $bw.Write($pk.Ms.GetBuffer(), 0, [int]$pk.Ms.Length); $bw.Flush()
+                } finally { $pk.Ms.Dispose(); [GC]::Collect() }
+                $len = $br.ReadInt64(); if ($len -lt 0 -or $len -gt 204800) { throw "bad result length" }
+                $tb = $br.ReadBytes([int]$len); if ($tb.Length -ne $len) { throw "result cut short" }
+                $text = [Text.Encoding]::ASCII.GetString($tb)
+                $flen = $br.ReadInt64(); if ($flen -lt 0 -or $flen -gt $MaxFiles + 1MB) { throw "bad files length" }
+                $fb = $br.ReadBytes([int]$flen); if ($fb.Length -ne $flen) { throw "returned files cut short" }
+                $files = Read-ReturnedFiles $fb $kind.files
+                $nz = @($text -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }); $script:Summary = if ($nz.Count) { $nz[-1] } else { "" }
+                Status "Checking and sending the results"
+                Publish $job.id "KIND $($job.kind)`nCOMMIT $($job.commit)`n$($pk.Photos)" $files $text
+                Log "job $($job.id) done"
+                Add-JobHistory "done: $script:Summary"
+            } catch {
+                # Once anything went to the box, its state is unknown: stop the batch here.
+                if ($inBox) { $boxOk = $false }
+                $why = $_.Exception.Message -replace '[^\x20-\x7E]', '?'
+                Log "job $($job.id) refused or failed: $why"
+                Add-JobHistory "FAILED: $why"
+                $seal = (Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue) -join "`n"
+                try { Publish $job.id "FAILED $why" $null "box: $seal" } catch { Log "job $($job.id): result not published: $($_.Exception.Message)" }
+            }
+        }
+        if ($bw -and $boxOk) { try { $bw.Write([int32]0); $bw.Flush() } catch { } }   # no more jobs: the box ends
+    } finally { $srv.Dispose() }
 }
 
 # Adds results/<id>.txt (+ results/<id>/<files>) to the results repo as one signed commit, built
@@ -391,6 +430,9 @@ public static class PipePeer {
 
 # --- Main loop: one job at a time, max $DailyLimit a day (a runaway guard; owner raised it from 6, Dec 6), each id once ---
 $DailyLimit = 50
+$script:AuditOk = $false   # true only right after a passing audit with nothing run since
+# Order of waiting jobs: small kinds first (photo-test with scale < 1 counts as small).
+$Size = @{ "core-test" = 0; "phone-like" = 1; "real-regions" = 3; "photo-test" = 4; "bench" = 5; "digits-cv" = 6; "train-regions-real" = 6; "train" = 7 }
 $done = "$State\jobs\done.txt"; if (-not (Test-Path $done)) { New-Item $done | Out-Null }
 Log "helper started"
 while ($true) {
@@ -400,35 +442,57 @@ while ($true) {
         $today = @(Get-Content $done | Where-Object { $_ -like "$day *" }).Count
         $script:Today = $today; Status "Waiting for jobs"
         $names = Git-Run @("-C", $jr, "ls-tree", "--name-only", "HEAD", "jobs/")
+        # Waiting jobs, small kinds first (owner, Dec 6), then by id (submit order).
+        $taken = @{}; foreach ($l in Get-Content $done) { $taken[($l -split ' ', 2)[1]] = 1 }
+        $waiting = @()
         foreach ($f in $names) {
             if ($f -cnotmatch '^jobs/[a-z0-9-]{1,40}\.json\z') { continue }
             $id = [IO.Path]::GetFileNameWithoutExtension($f)
-            if (@(Get-Content $done | Where-Object { ($_ -split ' ', 2)[1] -ceq $id }).Count) { continue }
-            if ($today -ge $DailyLimit) { break }
-            "$day $id" | Add-Content $done; $today++
-            $script:Today = $today; $script:Summary = ""
+            if ($taken.ContainsKey($id)) { continue }
             try {
                 $job = Read-Job (Read-GitBlob $jr "HEAD:$f" 4096)
                 if ($job.id -cne $id) { throw "id doesn't match file name" }
-                $script:Job = $job; $script:JobStart = [DateTime]::Now
-                Log "job $id ($($job.kind)) start"; Run-Job $job; Log "job $id done"
-                Add-JobHistory "done: $script:Summary"
             } catch {
                 $why = $_.Exception.Message -replace '[^\x20-\x7E]', '?'
-                Log "job $id refused or failed: $why"
-                if (-not $script:Job) { $script:Job = @{ id = $id; kind = "?" }; $script:JobStart = [DateTime]::Now }
-                Add-JobHistory "FAILED: $why"
-                # The box's own reason (seal test lines), if it got that far.
-                $seal = (Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue) -join "`n"
-                try { Publish $id "FAILED $why" $null "box: $seal" } catch { Log "job ${id}: result not published: $($_.Exception.Message)" }
+                "$day $id" | Add-Content $done; $today++
+                Log "job $id refused: $why"; $script:Job = @{ id = $id; kind = "?" }; $script:JobStart = [DateTime]::Now
+                Add-JobHistory "FAILED: $why"; try { Publish $id "FAILED $why" $null "" } catch { }
+                $script:Job = $null; continue
+            }
+            $w = if ($Size.ContainsKey($job.kind)) { $Size[$job.kind] } else { 9 }
+            if ($job.kind -eq "photo-test" -and $job.scale -lt 1) { $w = 2 }
+            $waiting += [pscustomobject]@{ W = $w; Id = $id; Job = $job }
+        }
+        if ($waiting.Count -and $today -lt $DailyLimit) {
+            $waiting = @($waiting | Sort-Object W, Id)
+            # The first waiting job, plus the others of the same commit (up to 6 jobs in one box).
+            $c0 = $waiting[0].Job.commit
+            $batch = @($waiting | Where-Object { $_.Job.commit -ceq $c0 } | Select-Object -First ([Math]::Min(6, $DailyLimit - $today)) | ForEach-Object { $_.Job })
+            try {
+                Run-Batch $batch {
+                    param($j)
+                    "$day $($j.id)" | Add-Content $done; $script:today++; $script:Today = $script:today
+                }
+            } catch {
+                $why = $_.Exception.Message -replace '[^\x20-\x7E]', '?'
+                Log "batch refused or failed: $why"
+                # Jobs of the batch not yet taken stay queued; the first is recorded as failed so a
+                # refused commit can't loop.
+                $j0 = $batch[0]
+                if (-not (@(Get-Content $done | Where-Object { ($_ -split ' ', 2)[1] -ceq $j0.id }).Count)) {
+                    "$day $($j0.id)" | Add-Content $done
+                    $script:Job = $j0; $script:JobStart = [DateTime]::Now; Add-JobHistory "FAILED: $why"
+                    try { Publish $j0.id "FAILED $why" $null "" } catch { }
+                }
             }
             finally {
                 # Clean the box with LRBox's own token, then the between-jobs audit (kills leftovers).
                 Status "Cleaning up + safety audit"
-                try { Wait-TaskIdle "BoxRun" 3600; Start-RunnerTask "BoxReset"; Start-Sleep 5; Wait-TaskIdle "BoxReset" 1800; Wait-Audit "between" }
-                catch { Log "after job ${id}: $($_.Exception.Message)" }
+                try { Wait-TaskIdle "BoxRun" 3600; Start-RunnerTask "BoxReset"; Start-Sleep 5; Wait-TaskIdle "BoxReset" 1800; Wait-Audit "between"; $script:AuditOk = $true }
+                catch { $script:AuditOk = $false; Log "after the box: $($_.Exception.Message)" }
                 $script:Job = $null; Status "Waiting for jobs"
             }
+            continue
         }
     } catch { Log "loop: $($_.Exception.Message)"; $script:Job = $null; Status "Problem: $($_.Exception.Message)" }
     Start-Sleep 30

@@ -120,8 +120,21 @@ try {
     if ($running.Count) { throw "a WSL VM is still running" }
     Wsl-Quiet @("--unregister", $Box) | Out-Null
     New-Item -ItemType Directory -Force $Dir | Out-Null
-    Wsl-Quiet @("--import", $Box, $Dir, "$Install\lr-rootfs.tar.gz", "--version", "2") | Out-Null
-    if ($LASTEXITCODE) { throw "wsl --import failed" }
+    # Faster start (DESIGN.md v10): a copy of the unpacked box disk the installer made from the same
+    # pinned image (admin-owned, hash checked), imported in place; else the image itself as before.
+    $vhd = "$Install\lr-box.vhdx"; $vhdSum = "$Flags\vhdx.sha256"
+    $fast = $false
+    if ((Test-Path $vhd) -and (Test-Path $vhdSum) -and -not ((Get-Item $vhd -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        if ((Get-FileHash $vhd -Algorithm SHA256).Hash -ne (Get-Content $vhdSum).Trim()) { throw "box disk changed" }
+        Copy-Item -LiteralPath $vhd -Destination "$Dir\ext4.vhdx" -Force
+        Wsl-Quiet @("--import-in-place", $Box, "$Dir\ext4.vhdx") | Out-Null
+        $fast = -not $LASTEXITCODE
+        if (-not $fast) { Wsl-Quiet @("--unregister", $Box) | Out-Null; Remove-Item -LiteralPath "$Dir\ext4.vhdx" -Force -ErrorAction SilentlyContinue }
+    }
+    if (-not $fast) {
+        Wsl-Quiet @("--import", $Box, $Dir, "$Install\lr-rootfs.tar.gz", "--version", "2") | Out-Null
+        if ($LASTEXITCODE) { throw "wsl --import failed" }
+    }
     # Root closes what WSL leaves open to the outer layer (interop handler, /run/WSL) before any
     # builder process starts (DESIGN.md v10); every builder process then runs under novsock.
     $h = (Text (Run-Wsl @("-d", $Box, "-u", "root", "--cd", "/", "--exec", "/opt/lr/harden.sh") -timeoutSec 120)).Trim()
@@ -134,17 +147,26 @@ try {
 
     if ($c) {
         if ((Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -ne "enabled") { throw "runner not enabled" }
-        $len = $br.ReadInt64()
-        if ($len -le 0 -or $len -gt 1500MB) { throw "bad bundle length" }
-        $r = Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/receive.sh") -timeoutSec 1200 -inStream $c -inLen $len)
-        if ($r -notmatch "^RECEIVED") { throw "receive failed" }
-        [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/sandbox.sh", "/opt/lr/run-job.sh") -timeoutSec ($hours * 3600 + 600) -whileRunning {
-            Write-Live (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/live.sh") -timeoutSec 30 -maxOut 4300000)
-        })   # run-job.sh stops itself at the limit; this is a backstop
-        $text = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/result.sh") -timeoutSec 120
-        $files = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/files.sh") -timeoutSec 600 -maxOut 268436480
-        $bw.Write([int64]$text.Length); $bw.Write($text)
-        $bw.Write([int64]$files.Length); $bw.Write($files); $bw.Flush()
+        # One or more jobs of the same code version in this box (DESIGN.md v10, owner Dec 6: like the
+        # steps of one GitHub job). Each job: hours, bundle, results; hours = 0 ends. receive.sh wipes
+        # the job folder and the in-memory folders before each job; the sandbox's processes end with it.
+        $first = $true
+        while ($true) {
+            if (-not $first) { $hrs = $br.ReadInt32(); if ($hrs -eq 0) { break }; $hours = [Math]::Max(1, [Math]::Min(12, $hrs)) }
+            $first = $false
+            $len = $br.ReadInt64()
+            if ($len -le 0 -or $len -gt 1500MB) { throw "bad bundle length" }
+            Clear-Live
+            $r = Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/receive.sh") -timeoutSec 1200 -inStream $c -inLen $len)
+            if ($r -notmatch "^RECEIVED") { throw "receive failed" }
+            [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/sandbox.sh", "/opt/lr/run-job.sh") -timeoutSec ($hours * 3600 + 600) -whileRunning {
+                Write-Live (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/live.sh") -timeoutSec 30 -maxOut 4300000)
+            })   # run-job.sh stops itself at the limit; this is a backstop
+            $text = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/result.sh") -timeoutSec 120
+            $files = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/files.sh") -timeoutSec 600 -maxOut 268436480
+            $bw.Write([int64]$text.Length); $bw.Write($text)
+            $bw.Write([int64]$files.Length); $bw.Write($files); $bw.Flush()
+        }
     }
 } catch {
     # Added after any "SEAL FAIL <check>" lines, so the reason stays visible.

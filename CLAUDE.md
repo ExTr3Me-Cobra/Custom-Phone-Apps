@@ -329,6 +329,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   reading): fix with the speed work. Confident-wrong: 9361289684070570705205 read 94%/97% wrong (two photos).
 - After all current work: consult a fresh agent on the ToolBenchTest results, then give the owner
   the final link plus a plain-language summary (up to 9 sentences) of everything built.
+- **To look into (owner, Dec 6):** is GitHub's training/testing faster than the PC for any job kind;
+  would running different jobs on GitHub and the PC at the same time be faster; several boxes at once on
+  the PC for small jobs (needs a box account/folder per slot and the same audit per box).
 - **Very last item (owner, Dec 6):** the phone app's live scan-progress screen gets visuals in the style of
   the runner dashboard mockups: snippets of the image flashing by as they're processed (barcode, number line,
   digit crops with guesses, frames ticking off), in developer mode and User Mode. Display only: User Mode still stores nothing.

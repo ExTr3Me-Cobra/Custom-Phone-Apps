@@ -291,6 +291,24 @@ if (-not (Test-Path $img) -or (Get-FileHash $img -Algorithm SHA256).Hash -ne $Ro
 if ((Get-FileHash $img -Algorithm SHA256).Hash -ne $RootfsSha.ToUpper()) { Remove-Item $img; Fail "box image hash mismatch" }
 icacls $img /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${boxSid}:R" | Out-Null
 $RootfsSha.ToUpper() | Set-Content "$Flags\rootfs.sha256"
+# Faster box start (DESIGN.md v10): the same image unpacked once into a box disk, here as
+# administrator (imported, never started), exported as a VHDX; BoxRun copies it for each box (hash
+# checked) instead of unpacking 1 GB every time. Without it BoxRun unpacks the image as before.
+$vhd = "$Install\lr-box.vhdx"
+Remove-Item -LiteralPath $vhd, "$Flags\vhdx.sha256" -Force -ErrorAction SilentlyContinue
+if (-not $CiTest) {
+    $tn = "lr-template-install"; $td = Join-Path $env:TEMP "lr-template-install"
+    [void](Native $Wsl @("--unregister", $tn))
+    New-Item -ItemType Directory -Force $td | Out-Null
+    $okImport = -not (Native $Wsl @("--import", $tn, $td, $img, "--version", "2"))
+    $okExport = $okImport -and -not (Native $Wsl @("--export", $tn, $vhd, "--vhd"))
+    [void](Native $Wsl @("--unregister", $tn)); Remove-Item -LiteralPath $td -Recurse -Force -ErrorAction SilentlyContinue
+    if ($okExport -and (Test-Path $vhd)) {
+        icacls $vhd /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${boxSid}:R" | Out-Null
+        (Get-FileHash $vhd -Algorithm SHA256).Hash | Set-Content "$Flags\vhdx.sha256"
+        Write-Host "Box disk ready (faster box start)."
+    } else { Remove-Item -LiteralPath $vhd -Force -ErrorAction SilentlyContinue; Write-Host "Box disk not made: boxes unpack the image each time (slower, same safety)." }
+}
 
 # --- Tasks (runner accounts: stored random password, limited; Audit/WslUpdate: SYSTEM) ---
 Say "Tasks"
