@@ -1,0 +1,13 @@
+# Quick scan test set (QuickScanTest): held-out exam packages chosen Dec 6 to cover every scan path
+# in User Mode: clean barcode, barcode only in a later frame, square code, quick read, broken barcode
+# + text (hard), UPS only. Tracking numbers only (the photos stay in the private repo).
+9200190372362802426482
+9214490424550047043625
+92612903102478541515655740
+92612903368622541526258403
+92612999944005581339340188
+9339589684070534019968
+9339589684070651096378
+9361289684071005786424
+9400136208000312293331
+9400136208122737018570

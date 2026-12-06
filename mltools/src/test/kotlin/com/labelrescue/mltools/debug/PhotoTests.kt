@@ -294,3 +294,44 @@ class RealCropsTest {
         }
     }
 }
+
+/**
+ * Quick scan test: a fast early warning for code changes (owner, Dec 6), replacing the 20-crop
+ * phone-like test for that job. A fixed handful of held-out exam photos (resources/quickscan.txt,
+ * chosen to cover every scan path), the full photo, the phone's 14-frame burst order, User Mode
+ * settings, scanned side by side (CaseParallel, ~7 at a time on the owner's PC): a few minutes.
+ * Reports right / in the list / wrong, confident-wrong reads (>= 90%), time per photo and in all.
+ */
+class QuickScanTest {
+    @Test fun quickScan() {
+        assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
+        val want = File(javaClass.getResource("/quickscan.txt")!!.toURI()).readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
+        val photos = PhotoKit.photos().filter { it.truth in want }
+        assumeTrue("no quick-scan photos in PHOTOS", photos.isNotEmpty())
+        val page = PhotoKit.page(); val models = Models(digits = PhotoKit.digits())
+        val start = System.nanoTime()
+        val lines = StringBuilder(); val rows = ArrayList<String>(); val times = ArrayList<Double>()
+        var right = 0; var listed = 0; var done = 0; val sure = ArrayList<String>()
+        com.labelrescue.mltools.CaseParallel.forEachOrdered(photos.asSequence(), { ph ->
+            val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode()))
+            val t = System.nanoTime()
+            val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = models, log = DiagnosticLog()).run(frames, PhotoKit.userMode())
+            Triple(out, (System.nanoTime() - t) / 1e9, frames[0])
+        }) { ph, (out, s, first) ->
+            val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
+            done++; times += s
+            if (rank == 1) right++ else if (rank > 1) listed++
+            if (rank != 1 && conf >= 90) sure += ph.name
+            com.labelrescue.mltools.LiveFeed.strip("labels.ppm", rank, photos.size)
+            live(done, photos.size, right, times, first, "Scanned ${ph.name}")
+            lines.append("${ph.name}: ${PhotoKit.how(out)}, ${if (rank == 1) "RIGHT" else if (rank > 1) "in the list (rank $rank)" else "WRONG/none"}, top $conf%, ${"%.1f".format(s)} s\n")
+            rows += listOf(ph.name, ph.truth, PhotoKit.how(out).replace(',', ';'), rank, top, conf, "%.1f".format(s)).joinToString(",")
+        }
+        val wall = (System.nanoTime() - start) / 1e9
+        val head = "Quick scan test (User Mode, ${photos.size} exam photos, ${com.labelrescue.mltools.CaseParallel.workers} at a time)\n" +
+            "right $right/${photos.size}, in the list ${listed}, wrong ${photos.size - right - listed}; confident-wrong (>= 90%): ${if (sure.isEmpty()) "none" else sure.joinToString()}\n" +
+            "time: ${"%.0f".format(wall)} s in all; per photo median ${"%.1f".format(PhotoKit.median(times))} s, slowest ${"%.1f".format(times.maxOrNull() ?: 0.0)} s\n\n"
+        PhotoKit.write("quick-scan", head + lines, "photo,truth,how,rank,top,top_conf,seconds\n" + rows.joinToString("\n") + "\n")
+        println(head)
+    }
+}
