@@ -221,10 +221,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (barcode .69 vs .47, number line .80 vs .48) but keep-or-drop on 39 exam photos x 2 seeds: fixed 0, broke 0,
   ~12% slower, and one label already wrong at 89% read wrong at 98% (seed 2) -> rule 1 + tie-on-speed: DROPPED
   (stays off). It may earn its way back once the layout work uses its areas (it isn't wired to help much yet).
-- **Plain names (owner, Dec 6)** for the owner: Code check (core-test), Quick scan check (phone-like), Tool
-  scoreboard (bench), Marking label areas (real-regions), Scan test on your photos (photo-test), Recipe contest
-  (digits-cv; folds = practice rounds), Teaching the models (train), Teaching the area finder
-  (train-regions-real); region finder = area finder; epochs = lessons. Use these in reports and the window.
+- **Names that say what a job does (owner, Dec 6)**, used in reports and the runner window: Code check
+  (core-test); Quick check: scan 20 sample labels (phone-like); Score every scanning tool on your photos
+  (bench); Mark where the barcode and number are on your photos (real-regions); Scan your photos: how many
+  right, and how long each step takes (StageTimingTest) / how many camera frames are really needed
+  (FrameValueTest); Check the digit cut-outs (RealCropsTest); Compare ways to teach the digit reader
+  (digits-cv; folds = practice rounds, epochs = lessons); Teach the digit reader and other models (train);
+  Teach the app to find the barcode and number (train-regions-real; region finder = barcode-and-number finder).
 - **Frame-value test (Dec 6, 39 exam photos):** 2/4/8/14 frames -> 31/31/31/30 right, mean 4.7/4.3/6.6/8.4 s.
   Adaptive shorter burst (~4 frames, more only on disagreement) goes into the speed work.
 - **Withdrawn, rerun overnight:** full exam bench (`bench` BENCH=modes, PHOTO_SET=exam, exam model).

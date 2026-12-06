@@ -66,19 +66,29 @@ if (-not $Check) {
 $State  = "C:\LabelRescueRunner"
 $Status = "$State\status"
 # Plain names (owner, Dec 6: easy to understand, simple). The kind ids stay as they are underneath.
-$Names = @{ "core-test" = "Code check"; "phone-like" = "Quick scan check (20 labels)"; "bench" = "Tool scoreboard";
-            "real-regions" = "Marking label areas on your photos"; "photo-test" = "Scan test on your photos";
-            "digits-cv" = "Recipe contest (digit reader)"; "train" = "Teaching the models"; "train-regions-real" = "Teaching the area finder" }
-
-function KindName($k) { if ($Names.ContainsKey($k)) { $Names[$k] } else { $k } }
+# Names that say what the job does (owner, Dec 6). The kind ids stay as they are underneath.
+$Names = @{ "core-test" = "Code check"; "phone-like" = "Quick check: scan 20 sample labels"; "bench" = "Score every scanning tool on your photos";
+            "real-regions" = "Mark where the barcode and number are on your photos"; "photo-test" = "Scan your photos";
+            "digits-cv" = "Compare ways to teach the digit reader"; "train" = "Teach the digit reader and other models";
+            "train-regions-real" = "Teach the app to find the barcode and number" }
+# Scan your photos: which test (the job's settings say).
+$TestNames = @{ "StageTimingTest" = "Scan your photos: how many right, and how long each step takes";
+                "FrameValueTest" = "Scan your photos: how many camera frames are really needed";
+                "RealCropsTest" = "Check the digit cut-outs from your photos" }
+function KindName($k, $sig = "") {
+    $t = if ($sig) { ($sig -split ';')[1] } else { "" }
+    if ($k -eq "photo-test" -and $t -and $TestNames.ContainsKey($t)) { return $TestNames[$t] }
+    if ($k -eq "photo-test" -and $t) { return "Scan your photos: $t" }
+    if ($Names.ContainsKey($k)) { $Names[$k] } else { $k }
+}
 
 # --- Window (always dark; the owner's choice, Dec 6) ---
 function C([string]$h) { [Drawing.ColorTranslator]::FromHtml($h) }
 $Bg = C "#151a22"; $Card = C "#1b212a"; $Line = C "#2c3441"; $Fg = C "#e8ecf2"; $Dim = C "#8d99aa"; $Track = C "#2b3240"
 $Accent = @{ "core-test" = "#14b8a6"; "phone-like" = "#3b82f6"; "bench" = "#3b82f6"; "photo-test" = "#3b82f6"; "digits-cv" = "#a78bfa";
              "train" = "#22c55e"; "real-regions" = "#f59e0b"; "train-regions-real" = "#f59e0b" }
-$KindGroup = @{ "core-test" = "CHECK - APP CODE"; "phone-like" = "CHECK - QUICK SCAN"; "bench" = "SCOREBOARD - EVERY TOOL"; "photo-test" = "TEST - SCANNING YOUR PHOTOS";
-                "digits-cv" = "CONTEST - DIGIT READER RECIPES"; "train" = "TEACHING - MODELS"; "real-regions" = "PREPARING - LABEL AREAS"; "train-regions-real" = "TEACHING - AREA FINDER" }
+$KindGroup = @{ "core-test" = "CHECKING THE APP'S CODE"; "phone-like" = "CHECKING THE SCANNER"; "bench" = "SCORING THE TOOLS"; "photo-test" = "TESTING ON YOUR PHOTOS";
+                "digits-cv" = "COMPARING TEACHING METHODS"; "train" = "TEACHING"; "real-regions" = "PREPARING LESSONS"; "train-regions-real" = "TEACHING" }
 $script:acc = C "#3b82f6"
 $font = New-Object Drawing.Font("Segoe UI", 10)
 $f = New-Object Windows.Forms.Form
@@ -300,7 +310,7 @@ function Refresh {
         $script:acc = C $(if ($Accent.ContainsKey($st['KIND'])) { $Accent[$st['KIND']] } else { "#3b82f6" })
         $light.Tag = $script:acc; $kindL.ForeColor = $script:acc
         $kindL.Text = $(if ($KindGroup.ContainsKey($st['KIND'])) { $KindGroup[$st['KIND']] } else { "JOB" })
-        $title.Text = "Running: $(KindName $st['KIND'])"
+        $title.Text = "Running: $(KindName $st['KIND'] $st['SIG'])"
         $step = $st["STAGE"]
         if ($inBox) {
             $box = @(Lines "$State\jobs\selftest.txt" 8192 | Where-Object { $_ })
@@ -337,7 +347,7 @@ function Refresh {
         else { $light.Tag = [Drawing.Color]::Gray; $title.Text = "Idle" }
         $stage.Text = "Waiting for jobs (checks every 30 s)"
         $bar.Tag = 0.0
-        $time.Text = if ($last) { "Last: $(KindName $last.Kind), finished $(Span ($now - $last.Start - $last.Took)) ago" } else { "" }
+        $time.Text = if ($last) { "Last: $(KindName $last.Kind $last.Sig), finished $(Span ($now - $last.Start - $last.Took)) ago" } else { "" }
     }
     $light.Invalidate(); $bar.Invalidate(); $live.Invalidate(); $rings.Invalidate()
 
@@ -355,7 +365,7 @@ function Refresh {
         $script:histKey = $key; $list.BeginUpdate(); $list.Items.Clear()
         foreach ($h in ($hist | Select-Object -Last 200 | Sort-Object Start -Descending)) {
             $it = New-Object Windows.Forms.ListViewItem($h.Start.ToString("MMM d  HH:mm"))
-            [void]$it.SubItems.Add((KindName $h.Kind)); [void]$it.SubItems.Add((Span $h.Took)); [void]$it.SubItems.Add($h.Result)
+            [void]$it.SubItems.Add((KindName $h.Kind $h.Sig)); [void]$it.SubItems.Add((Span $h.Took)); [void]$it.SubItems.Add($h.Result)
             $it.ForeColor = if ($h.Ok) { C "#4ade80" } else { C "#f87171" }
             [void]$list.Items.Add($it)
         }
