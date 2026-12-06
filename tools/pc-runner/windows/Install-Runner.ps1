@@ -104,7 +104,8 @@ foreach ($t in "Helper", "BoxRun", "BoxReset", "Audit") {
 # ...and any process still running as a runner account (review Dec 6: nothing of LRBox may act on
 # its folders while this install, as administrator, works on them).
 foreach ($u in "LRHelper", "LRBox") {
-    $sid = (Get-LocalUser $u -ErrorAction SilentlyContinue).SID.Value
+    $lu = Get-LocalUser $u -ErrorAction SilentlyContinue   # none on a fresh install (strict mode)
+    $sid = if ($lu) { $lu.SID.Value } else { $null }
     if ($sid) { Get-CimInstance Win32_Process | Where-Object { try { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction Stop).Sid -eq $sid } catch { $false } } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }
 }
