@@ -29,9 +29,9 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   100% of the owner's photos. Counts and per-label notes: `training/postage_eye_notes.txt`,
   `core/src/main/kotlin/com/labelrescue/core/usps/PostageCues.kt`.
 - **"Crop" is always spelled out (owner, Dec 6):** never a bare "crop"/"cut-out" in replies, reports, notes or
-  the runner window: say Digit crop, Data matrix crop, Barcode crop, Damaged barcode crop, etc. (code names stay).
-- **Names are sentence case (owner, Dec 6):** only the first word capitalised (Data matrix repair, Digit crop,
-  Barcode repair model); product names keep their own spelling (ZXing, PaddleOCR).
+  the runner window: say Digit Crop, Data Matrix Crop, Barcode Crop, Damaged Barcode Crop, etc. (code names stay).
+- **Names are Title Case (owner, Dec 6):** every word capitalised (Data Matrix Repair, Digit Crop, Barcode Repair
+  Model), except words in brackets, which stay as written; product names keep their spelling (ZXing, PaddleOCR).
 - **Tool review format (owner, Dec 6):** a message with only a tool/test name means: its functions (simple
   bullets), mission statement, does it do it well, improvements to push or questions, retire/merge verdict.
   Live old-vs-new name page: https://claude.ai/artifact/HuKszRJxQbh8opZp2Hfrw2 (republish on every name change).
@@ -99,7 +99,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - [ ] Screenshots: read what the screen shows (progress text, results, errors) and compare with the
       owner's description.
 
-**4. Digit crops (training_crops/)**
+**4. Digit Crops (training_crops/)**
 - [ ] One sheet per label (digits in position order, true digit and position under each), sharp
       pixels (nearest-neighbour), and look at every crop. Reject: neighbour digit, two/three digits,
       barcode slices, cut-off/offset, wrong digit, destroyed beyond reading, ruled lines from old app
@@ -121,7 +121,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
 
 **6. Other training data**
 - [ ] PAUSED (owner, Dec 6) until the layout tool exists: rebuilding the region samples (`RealRegionsTest`).
-      The Layout guess model is off and these samples are intact labels only; the layout tool will produce them.
+      The Layout Guess Model is off and these samples are intact labels only; the layout tool will produce them.
 - [ ] Generated/augmented data changes: blind eye test of ~100 per changed kind (rule above).
 
 **7. Fix what went wrong**
@@ -229,22 +229,22 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (barcode .69 vs .47, number line .80 vs .48) but keep-or-drop on 39 exam photos x 2 seeds: fixed 0, broke 0,
   ~12% slower, and one label already wrong at 89% read wrong at 98% (seed 2) -> rule 1 + tie-on-speed: DROPPED
   (stays off). It may earn its way back once the layout work uses its areas (it isn't wired to help much yet).
-- **Names that say what a job does (owner, Dec 6)**, used in reports and the runner window: Code check (for bugs)
-  (core-test); Quick phone simulation (checking if updates broke anything) (QuickScanTest; replaces the 20-label phone-like smoke test); Report card (checks if tools and models pass the class)
-  (bench); Mark where the barcode and number are on your photos (real-regions); Scan your photos: how many
-  right, and how long each step takes (StageTimingTest); Burst test (determining how many frames is necessary)
-  (FrameValueTest); Check the digit crops (RealCropsTest); Digit reader model training method test
-  (digits-cv; folds = Quiz rounds, epochs = Study passes); Model training (train);
-  Teach the app to find the barcode and number (train-regions-real; region finder = Layout guess model).
+- **Names that say what a job does (owner, Dec 6)**, used in reports and the runner window: Code Check (for bugs)
+  (core-test); Quick Phone Simulation (checking if updates broke anything) (QuickScanTest; replaces the 20-label phone-like smoke test); Report Card (checks if tools and models pass the class)
+  (bench); Mark Where The Barcode And Number Are On Your Photos (real-regions); Scan Your Photos: How Many
+  Right, And How Long Each Step Takes (StageTimingTest); Burst Test (determining how many frames is necessary)
+  (FrameValueTest); Check The Digit Crops (RealCropsTest); Digit Reader Model Training Method Test
+  (digits-cv; folds = Quiz Rounds, epochs = Study Passes); Model Training (train);
+  Teach The App To Find The Barcode And Number (train-regions-real; region finder = Layout Guess Model).
 - **Plain tool names (owner, Dec 6; reports to the owner use these, code keeps its names):** digit
-  classifier = Digit reader model; PaddleOCR = PaddleOCR text reader; region detector = Layout guess model; restore =
-  Smudge cleaner model; self templates = Same-label digit matcher; crops = Digit crops (made by the Digit cropper); ZXing =
-  ZXing barcode reader; Code128Partial + barcode measuring = Damaged barcode solver (one tool; measuring is its first step); DataMatrix rescue =
-  Data matrix repair; learned barcode positions = Learned barcode positions (only where the barcode sits, per design); damaged-barcode reader = Barcode
-  repair model; layout families = Mailer ID label sorting (sorts labels into design groups; remembers nothing itself); exact digit slots = Digit position map; postage cues = First 2-digit finder
-  (from context clues); shipper prefixes = Shipper digit patterns (a list of each shipper's usual number starts); fusion = Label Rescue Sherlock (in chat with the owner: "Label Rescue Sherlock (Model)"; elsewhere without "(Model)"); confidence checker = Sureness
-  double-check model; frame stacking = Burst merger (planned: built and tested only once real bursts are collected). Rule (owner): anything we train ends in "model"; Label Rescue Sherlock IS a model: its source weights
-  are fitted on real labels (training/fit_fusion.py) and used on every scan; refit them after each Model training.
+  classifier = Digit Reader Model; PaddleOCR = PaddleOCR Text Reader; region detector = Layout Guess Model; restore =
+  Smudge Cleaner Model; self templates = Same-Label Digit Matcher; crops = Digit Crops (made by the Digit cropper); ZXing =
+  ZXing Barcode Reader; Code128Partial + barcode measuring = Damaged Barcode Solver (one tool; measuring is its first step); DataMatrix rescue =
+  Data Matrix Repair; learned barcode positions = Learned Barcode Positions (only where the barcode sits, per design); damaged-barcode reader = Barcode
+  Repair Model; layout families = Mailer ID Label Sorting (sorts labels into design groups; remembers nothing itself); exact digit slots = Digit Position Map; postage cues = First 2-Digit Finder
+  (from context clues); shipper prefixes = Shipper Digit Patterns (a list of each shipper's usual number starts); fusion = Label Rescue Sherlock (in chat with the owner: "Label Rescue Sherlock (Model)"; elsewhere without "(Model)"); confidence checker = Sureness
+  Double-Check Model; frame stacking = Burst Merger (planned: built and tested only once real bursts are collected). Rule (owner): anything we train ends in "model"; Label Rescue Sherlock IS a model: its source weights
+  are fitted on real labels (training/fit_fusion.py) and used on every scan; refit them after each Model Training.
 - **Frame-value test (Dec 6, 39 exam photos):** 2/4/8/14 frames -> 31/31/31/30 right, mean 4.7/4.3/6.6/8.4 s.
   Adaptive shorter burst (~4 frames, more only on disagreement) goes into the speed work.
 - **Withdrawn, rerun overnight:** full exam bench (`bench` BENCH=modes, PHOTO_SET=exam, exam model).
@@ -262,52 +262,52 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   run on the PC/GitHub in parallel; a fresh agent reviews the notes; adopted changes go into this file.
   Never trade accuracy. Checkpoints: (E1) after runner v10 is installed (job batching/fast start
   measured: real time saved per job); (E2) after the region finder decision (training-to-decision loop);
-  (E3) after each plan item (confidence checker, shipper hints, Barcode repair model, each Friday piece);
+  (E3) after each plan item (confidence checker, shipper hints, Barcode Repair Model, each Friday piece);
   **Test cost (owner, Dec 6: photo tests take far too long):** review at E2 for need and speed. Ideas:
   scan photos in parallel (StageTimingTest runs one photo at a time; phone-like runs 7), reuse the
   "off" baseline for the same commit/models/seed instead of rerunning it per candidate, second seed only
   when the first is close, stop early once the result can't change the decision.
   (E4) after the next export intake (with the intake script); (E5) weekly token audit; (E6) monthly:
   the whole SOP and this file (drop dead steps, merge duplicates, trim).
-- **Report card upgrade (owner OK, Dec 6; after the runner install):** ToolBenchTest covers EVERY tool and model:
+- **Report Card upgrade (owner OK, Dec 6; after the runner install):** ToolBenchTest covers EVERY tool and model:
   each scored alone where meaningful + an on/off full scan each (exam photos, 2 seeds, keep-or-drop rule applied),
   runnable in pieces by tool name, scores saved with change since last run. Today it only scores digits, crops,
   text reader, barcode, square code, sign clues + User/Developer Mode scans (no on/off). SOP change with it: each
-  export runs only the parts its new data touches; the whole report card overnight after a retrain/big tool change
+  export runs only the parts its new data touches; the whole Report Card overnight after a retrain/big tool change
   and monthly (switched-off tools' second chance); quick phone simulation after every code change.
 - **Region samples vs the layout tool (owner OK, Dec 6):** RealRegionsTest only keeps photos where the barcode
-  decoded AND the number line was found (intact labels only), so the Layout guess model never practises on damage. Don't
+  decoded AND the number line was found (intact labels only), so the Layout Guess Model never practises on damage. Don't
   fix that in RealRegionsTest: build the layout tool first, let it produce the region samples (it knows each design,
-  damaged ones too), then the report card decides if the Layout guess model still earns its place (unknown designs, heavy
-  damage, skew); if not, retire both the samples and the Layout guess model.
+  damaged ones too), then the Report Card decides if the Layout Guess Model still earns its place (unknown designs, heavy
+  damage, skew); if not, retire both the samples and the Layout Guess Model.
   Timing (owner, Dec 6): this relevance test runs only once everything else is updated and run.
-- **StageTimingTest folded into the report card (owner OK, Dec 6):** no separate test. Its accuracy part is already
-  the report card's full scans (and the quick phone simulation); its on/off checks move there too; its step timing
-  becomes the report card's "speed" section (fixed ~12 photos, one at a time, runnable alone). Retire it after.
-- **RealCropsTest merged into the report card (owner OK, Dec 6):** it only checks the app's Digit cropper (cuts
-  nothing itself), so it becomes the report card's real-photo digit-cutter score. Improvements with it: missing
+- **StageTimingTest folded into the Report Card (owner OK, Dec 6):** no separate test. Its accuracy part is already
+  the Report Card's full scans (and the quick phone simulation); its on/off checks move there too; its step timing
+  becomes the Report Card's "speed" section (fixed ~12 photos, one at a time, runnable alone). Retire it after.
+- **RealCropsTest merged into the Report Card (owner OK, Dec 6):** it only checks the app's Digit Cropper (cuts
+  nothing itself), so it becomes the Report Card's real-photo digit-cutter score. Improvements with it: missing
   digits count as failures; damaged proven labels too (true digit boxes from the layout tool); a sheet of flagged
-  Digit crops for a quick eye check. Owner's guide: any test that only grades a tool belongs in the report card.
-  Then (owner, Dec 6): once that new data is in (damaged labels + missing digits scored), fix the Digit cropper's
+  Digit Crops for a quick eye check. Owner's guide: any test that only grades a tool belongs in the Report Card.
+  Then (owner, Dec 6): once that new data is in (damaged labels + missing digits scored), fix the Digit Cropper's
   failures it shows, judged by the same score (and the keep-or-drop rule).
 - **digits-cv improvements (owner OK, Dec 6):** run only for a genuinely new recipe (or a big crop increase), else
   train straight with the current recipe; count the damaged-digit exam in the decision; stop early once the
-  remaining Quiz rounds can't change the winner. Stays part of teaching (judges how to teach, not a tool).
-- **Model training = the one teaching job (owner OK, Dec 6):** fold train-regions-real into "train" as an option
-  (teach the Layout guess model on real photos); jobs pick which models to teach (only those whose data
-  or method changed); its made-up-label check stays a "nothing broke" guard, keep-or-drop goes to the report card.
-- **Same-label digit matcher (self templates) keep-or-retire (owner, Dec 6):** never measured alone; the report card
+  remaining Quiz Rounds can't change the winner. Stays part of teaching (judges how to teach, not a tool).
+- **Model Training = the one teaching job (owner OK, Dec 6):** fold train-regions-real into "train" as an option
+  (teach the Layout Guess Model on real photos); jobs pick which models to teach (only those whose data
+  or method changed); its made-up-label check stays a "nothing broke" guard, keep-or-drop goes to the Report Card.
+- **Same-Label Digit Matcher (self templates) keep-or-retire (owner, Dec 6):** never measured alone; the Report Card
   scores it on/off (keep-or-drop rule). Retire it unless it makes a difference worth keeping. If kept, it takes digit
-  positions from the Digit position map once that exists, instead of its own spacing guess.
-- **Damaged barcode solver vs Barcode repair model (owner, Dec 6):** Bar measurer merged into the solver (it was the
-  solver's own measuring step). Later: test the solver alongside the Barcode repair model (how often the solver fails
-  where a model could win; on/off in the report card) and decide from there: build the model or not, and whether
+  positions from the Digit Position Map once that exists, instead of its own spacing guess.
+- **Damaged Barcode Solver vs Barcode Repair Model (owner, Dec 6):** Bar measurer merged into the solver (it was the
+  solver's own measuring step). Later: test the solver alongside the Barcode Repair Model (how often the solver fails
+  where a model could win; on/off in the Report Card) and decide from there: build the model or not, and whether
   the model's reads feed the solver's puzzle step.
 - **Real burst collection (owner OK, Dec 6; app update):** Developer Mode switch "Collect burst samples" saves each
   scan's 14 frames (JPEG q~92-95; 5 scans also lossless to prove compression harmless). Auto-sorts by scan difficulty:
   30 damaged (barcode failed / number recovered) + 10 perfect (clean early decode); kept only once the number is
   confirmed; turns itself off for good when full. Exports -> private repo only. Then the burst test (FrameValueTest)
-  reruns on real frames; retire it once the adaptive burst ships (the report card judges that as a tool).
+  reruns on real frames; retire it once the adaptive burst ships (the Report Card judges that as a tool).
 - **Plan order:** confidence checker; shipper-hints on/off benchmark; damaged-barcode reader (PC job,
   private photos, real damaged = exam); Friday speed + layout work (project-notes: barcode work only over
   missing digits, read while capturing, exact digit slots per design incl. camera skew, reverse lookup,

@@ -67,14 +67,14 @@ $State  = "C:\LabelRescueRunner"
 $Status = "$State\status"
 # Plain names (owner, Dec 6: easy to understand, simple). The kind ids stay as they are underneath.
 # Names that say what the job does (owner, Dec 6). The kind ids stay as they are underneath.
-$Names = @{ "core-test" = "Code check (for bugs)"; "phone-like" = "Quick check: scan 20 sample labels"; "bench" = "Report card (checks if tools and models pass the class)";
-            "real-regions" = "Mark where the barcode and number are on your photos"; "photo-test" = "Scan your photos";
-            "digits-cv" = "Digit reader model training method test"; "train" = "Model training";
-            "train-regions-real" = "Teach the Layout guess model" }
-# Scan your photos: which test (the job's settings say).
-$TestNames = @{ "QuickScanTest" = "Quick phone simulation (checking if updates broke anything)"; "StageTimingTest" = "Scan your photos: how many right, and how long each step takes";
-                "FrameValueTest" = "Burst test (determining how many frames is necessary)";
-                "RealCropsTest" = "Check the digit crops from your photos" }
+$Names = @{ "core-test" = "Code Check (for bugs)"; "phone-like" = "Quick Check: Scan 20 Sample Labels"; "bench" = "Report Card (checks if tools and models pass the class)";
+            "real-regions" = "Mark Where The Barcode And Number Are On Your Photos"; "photo-test" = "Scan Your Photos";
+            "digits-cv" = "Digit Reader Model Training Method Test"; "train" = "Model Training";
+            "train-regions-real" = "Teach The Layout Guess Model" }
+# Scan Your Photos: which test (the job's settings say).
+$TestNames = @{ "QuickScanTest" = "Quick Phone Simulation (checking if updates broke anything)"; "StageTimingTest" = "Scan Your Photos: How Many Right, And How Long Each Step Takes";
+                "FrameValueTest" = "Burst Test (determining how many frames is necessary)";
+                "RealCropsTest" = "Check The Digit Crops From Your Photos" }
 # Reads a small text file (at most 256 KB) as lines; nothing if missing or busy.
 function Lines($path, [int]$max = 262144) {
     try {
@@ -94,7 +94,7 @@ function Span([TimeSpan]$t) {
 function KindName($k, $sig = "") {
     $t = if ($sig) { ($sig -split ';')[1] } else { "" }
     if ($k -eq "photo-test" -and $t -and $TestNames.ContainsKey($t)) { return $TestNames[$t] }
-    if ($k -eq "photo-test" -and $t) { return "Scan your photos: $t" }
+    if ($k -eq "photo-test" -and $t) { return "Scan Your Photos: $t" }
     if ($Names.ContainsKey($k)) { $Names[$k] } else { $k }
 }
 
