@@ -332,6 +332,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **To look into (owner, Dec 6):** is GitHub's training/testing faster than the PC for any job kind;
   would running different jobs on GitHub and the PC at the same time be faster; several boxes at once on
   the PC for small jobs (needs a box account/folder per slot and the same audit per box).
+  **Owner (Dec 6): anything run on GitHub is eventually copied to the PC's results folder, stored as if
+  it had run there** (same layout/history; e.g. the helper pulls GitHub run artifacts into results).
 - **Very last item (owner, Dec 6):** the phone app's live scan-progress screen gets visuals in the style of
   the runner dashboard mockups: snippets of the image flashing by as they're processed (barcode, number line,
   digit crops with guesses, frames ticking off), in developer mode and User Mode. Display only: User Mode still stores nothing.

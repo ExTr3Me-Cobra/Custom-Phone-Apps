@@ -18,7 +18,10 @@ try {
     W "box .wslconfig $(if ($hit.Count) { 'CHANGED: ' + ($hit -join ', ') + ' (bad)' } else { 'locked (ok)' })"
     try { $a = Get-Acl $env:USERPROFILE; $a.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule("Everyone", "FullControl", "Allow"))); Set-Acl $env:USERPROFILE $a -ErrorAction Stop; W "box changed its profile root permissions (bad)" } catch { W "box can't change its profile root permissions (ok)" }
     try { Get-Content "C:\LabelRescueRunner\secrets\token_read" -ErrorAction Stop | Out-Null; W "box can read tokens (bad)" } catch { W "box can't read tokens (ok)" }
-    try { "x" | Set-Content "C:\LabelRescueRunner\status\live\ci.txt" -ErrorAction Stop; Remove-Item "C:\LabelRescueRunner\status\live\ci.txt" -ErrorAction Stop; W "box can write the live folder (ok)" } catch { W "box can't write the live folder: $($_.Exception.Message)" }
+    # The same calls BoxRun's Write-Live/Clear-Live make; each step reported, with the ACLs on failure.
+    $lf = "C:\LabelRescueRunner\status\live\ci.txt"; $step = "create"
+    try { [IO.File]::WriteAllBytes($lf, [byte[]](120)); $step = "replace"; [IO.File]::WriteAllBytes($lf, [byte[]](121)); $step = "delete"; [IO.File]::Delete($lf); W "box can write the live folder (ok)" }
+    catch { W "box can't write the live folder ($step): $($_.Exception.Message) | folder: $((icacls 'C:\LabelRescueRunner\status\live') -join ' ; ') | file: $((icacls $lf 2>&1) -join ' ; ') | me: $((whoami /groups /fo csv 2>&1 | Select-String 'Label|Mandatory|Restricted') -join ' ; ')" }
     try { "x" | Set-Content "C:\LabelRescueRunner\status\status.txt" -ErrorAction Stop; W "box can write the helper's status (bad)" } catch { W "box can't write the helper's status (ok)" }
     # Attacks the audit must catch (ci-test.ps1 checks, then removes them as administrator).
     try { "not a hive" | Set-Content (Join-Path $env:USERPROFILE "NTUSER.MAN") -ErrorAction Stop; W "box planted NTUSER.MAN" } catch { W "box couldn't plant NTUSER.MAN: $($_.Exception.Message)" }

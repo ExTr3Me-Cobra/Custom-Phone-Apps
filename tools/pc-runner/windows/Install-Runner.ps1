@@ -156,6 +156,15 @@ function Check-Tree($p, [string[]]$owners) {
 }
 $oldHelper = (Get-LocalUser LRHelper -ErrorAction SilentlyContinue)
 $okState = @($AdminSid, $SystemSid) + $(if ($oldHelper) { @($oldHelper.SID.Value) } else { @() })
+# The live folder only ever holds the box's passing display files (owned by LRBox): emptied first,
+# links removed without being followed (Directory.Delete on a junction removes only the junction).
+# Only when no folder on the way is a link (else Check-Tree below stops the install as before).
+$way = @($State, "$State\status", "$State\status\live" | ForEach-Object { Get-Item -LiteralPath $_ -Force -ErrorAction SilentlyContinue })
+$plain = $way.Count -eq 3 -and -not ($way | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or -not $_.PSIsContainer })
+if ($plain) { foreach ($i in @(Get-ChildItem -LiteralPath "$State\status\live" -Force)) {
+    if ($i.PSIsContainer) { if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($i.FullName) } else { Fail "$($i.FullName) is a folder. Delete $State (as administrator) and run the install line again." } }
+    else { [IO.File]::Delete($i.FullName) }
+} }
 if (Test-Path $State) { Say "Checking $State"; Check-Tree $State $okState } else { Locked-Dir $State }
 if (Test-Path $Flags) { Check-Tree $Flags @($AdminSid, $SystemSid) } else { Locked-Dir $Flags }
 
