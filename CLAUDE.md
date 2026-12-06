@@ -206,7 +206,13 @@ Nothing the owner sends is only for the question at hand: every file is archived
   Home 26300 -> created; key paste -> clipboard fallback). Seal self-test then failed on the OUTER box layer
   only ("vsock to host", "binfmt interop"); the sandbox was clean. **Owner accepted these two (Dec 6)**:
   BoxRun.ps1 accepts exactly those lines (DESIGN.md "Seal findings accepted by the owner"). Installer pinned
-  at 1f18934 (pin commit 8b60c93, get-installer.ps1 SHA-256 8adf60c9d197...). **Follow-up B (background):**
+  at 1f18934 (pin commit 8b60c93). Installed, key in cloud/allowed_signers; first signed results Dec 6
+  (core 128/128 in 81 s; phone-like 19/20, 78% in 146 s, 7 labels at a time). Dashboard window (Dashboard.ps1,
+  view only) added; Helper git mirrors moved to $State\git (they collided with jobs/results: no job ran);
+  History->Add-JobHistory (alias clash). Latest pin: runner files a9d554c. GPU: off (fresh-agent review Dec 6:
+  small gain, NVIDIA RTX 2070 only, big attack surface); B must also set gpuSupport=false + seal-check /dev/dxg.
+  B bundle also gets the live preview (owner, Dec 6): a one-way progress feed from the box (text + raw grayscale
+  images decoded by the dashboard itself) showing training curves, crops with guesses, labels ticking off. **Follow-up B (background):**
   close both at the outer layer (seccomp no-vsock for all outer processes, hide /init + /run/WSL, capability
   tests, new box image, fresh-agent review of the change only, Windows test, re-pin), then remove the list.
   Any runner-file change needs the Windows test to pass and a re-pin. Open items: REVIEW-TODO.md. Windows
