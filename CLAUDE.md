@@ -29,6 +29,9 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   100% of the owner's photos. Counts and per-label notes: `training/postage_eye_notes.txt`,
   `core/src/main/kotlin/com/labelrescue/core/usps/PostageCues.kt`.
 - When asked for agent opinions or red-team reviews, actually spawn fresh agents.
+- Helper agents for reading (owner, Dec 6): Claude may start one on its own for big one-off reading (CI logs,
+  exports, long files where one fact is needed) when worth it; read and summarise only, no changes or decisions;
+  safety/accuracy-critical findings are checked by Claude directly.
 - **Blind eye test for training data** (owner's rule, revised): a fresh agent (no answers, opens only the
   sheets) reads unlabelled numbered sheets; results are reported to the owner (right / wrong / "?" per kind).
   - Keep it cheap (owner's call): a blind sample of ~100 per kind, only when a generator or filter
