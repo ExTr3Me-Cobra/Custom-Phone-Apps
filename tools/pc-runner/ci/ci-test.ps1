@@ -61,6 +61,14 @@ foreach ($f in $Files | Where-Object { $_ -like "*.ps1" }) {
     $errs = $null; [void][Management.Automation.Language.Parser]::ParseFile("$W\$f", [ref]$null, [ref]$errs)
     Check "$f parses" (-not $errs.Count) (($errs | ForEach-Object { "line $($_.Extent.StartLineNumber): $($_.Message)" }) -join '; ')
 }
+# No runner function may share a name with a built-in command or alias: PowerShell runs the alias
+# instead (Dec 6: a "History" function ran Get-History).
+foreach ($f in $Files | Where-Object { $_ -like "*.ps1" }) {
+    $ast = [Management.Automation.Language.Parser]::ParseFile("$W\$f", [ref]$null, [ref]$null)
+    $names = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
+    $clash = @($names | Where-Object { Get-Alias $_ -ErrorAction SilentlyContinue })
+    Check "$f function names don't clash with aliases" (-not $clash.Count) ($clash -join ', ')
+}
 $os = Get-CimInstance Win32_OperatingSystem
 Write-Host "$($os.Caption) $($os.BuildNumber); PowerShell $($PSVersionTable.PSVersion)"
 Write-Host "ssh-keygen: $(Test-Path C:\Windows\System32\OpenSSH\ssh-keygen.exe); git: $(Test-Path 'C:\Program Files\Git\cmd\git.exe'); WSL: $(Test-Path 'C:\Program Files\WSL\wsl.exe')"

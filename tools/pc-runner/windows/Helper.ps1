@@ -54,7 +54,7 @@ function Status([string]$stage) {
         Move-Item "$StatusDir\log.tmp" "$StatusDir\log.txt" -Force
     } catch { }
 }
-function History([string]$outcome) {
+function Add-JobHistory([string]$outcome) {
     try {
         $end = [DateTime]::Now
         $line = "$($script:JobStart.ToString('o'))|$($end.ToString('o'))|$($script:Job.id)|$($script:Job.kind)|$($outcome -replace '[^\x20-\x7E]', '?' -replace '\|', '/')"
@@ -411,12 +411,12 @@ while ($true) {
                 if ($job.id -cne $id) { throw "id doesn't match file name" }
                 $script:Job = $job; $script:JobStart = [DateTime]::Now
                 Log "job $id ($($job.kind)) start"; Run-Job $job; Log "job $id done"
-                History "done: $script:Summary"
+                Add-JobHistory "done: $script:Summary"
             } catch {
                 $why = $_.Exception.Message -replace '[^\x20-\x7E]', '?'
                 Log "job $id refused or failed: $why"
                 if (-not $script:Job) { $script:Job = @{ id = $id; kind = "?" }; $script:JobStart = [DateTime]::Now }
-                History "FAILED: $why"
+                Add-JobHistory "FAILED: $why"
                 # The box's own reason (seal test lines), if it got that far.
                 $seal = (Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue) -join "`n"
                 try { Publish $id "FAILED $why" $null "box: $seal" } catch { Log "job ${id}: result not published: $($_.Exception.Message)" }
