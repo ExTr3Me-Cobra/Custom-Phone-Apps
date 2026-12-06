@@ -329,6 +329,14 @@ icacls "$State\jobs\selftest.txt" /grant "*${ownerSid}:(R)" | Out-Null
 # Stop asks (Claude's "pcjob.py stop"): the Helper writes "stop" here, the box task only reads it.
 Set-Content "$State\jobs\stop.txt" "" -Encoding ASCII
 icacls "$State\jobs\stop.txt" /grant "*${boxSid}:(R)" | Out-Null
+# A runner window left open from an earlier install keeps running the old code (owner, Dec 6: the
+# window still showed old titles after an update; closing it only hides it in the tray): close it.
+# It is reopened at the end of the install.
+$script:dashWasOpen = $false
+foreach ($pr in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*\Dashboard.ps1*" })) {
+    $script:dashWasOpen = $true
+    try { Stop-Process -Id $pr.ProcessId -Force -ErrorAction Stop } catch { }
+}
 # Shortcuts to the dashboard: Start menu and desktop (all users' folders: admin-only, removed on uninstall).
 $ws = New-Object -ComObject WScript.Shell
 foreach ($lnk in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk", "$env:PUBLIC\Desktop\Label Rescue Runner.lnk") {
@@ -632,5 +640,9 @@ if (-not $CiTest) {
 Write-Host ""
 Write-Host "Results signing key (send this line to Claude):"
 Write-Host "runner@localhost $((Get-Content "$State\secrets\results_ed25519.pub") -replace ' labelrescue-runner$', '')"
+# Reopen the window as the signed-in user (through Explorer, so it does not run as administrator).
+if ($script:dashWasOpen -and -not $CiTest) {
+    try { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk`"" } catch { }
+}
 Say "Done. The runner starts with Windows. To watch it: 'Label Rescue Runner' on the desktop or in the Start menu. To stop it: Task Scheduler > LabelRescue > disable Helper."
 Write-Progress -Id 1 -Activity "Installing the Label Rescue PC runner" -Completed
