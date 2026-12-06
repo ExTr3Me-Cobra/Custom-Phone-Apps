@@ -236,6 +236,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Never trade accuracy. Checkpoints: (E1) after runner v10 is installed (job batching/fast start
   measured: real time saved per job); (E2) after the region finder decision (training-to-decision loop);
   (E3) after each plan item (confidence checker, shipper hints, barcode reader, each Friday piece);
+  **Test cost (owner, Dec 6: photo tests take far too long):** review at E2 for need and speed. Ideas:
+  scan photos in parallel (StageTimingTest runs one photo at a time; phone-like runs 7), reuse the
+  "off" baseline for the same commit/models/seed instead of rerunning it per candidate, second seed only
+  when the first is close, stop early once the result can't change the decision.
   (E4) after the next export intake (with the intake script); (E5) weekly token audit; (E6) monthly:
   the whole SOP and this file (drop dead steps, merge duplicates, trim).
 - **Plan order:** confidence checker; shipper-hints on/off benchmark; damaged-barcode reader (PC job,
