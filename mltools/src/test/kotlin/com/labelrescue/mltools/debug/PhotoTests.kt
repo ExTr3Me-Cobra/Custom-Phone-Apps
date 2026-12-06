@@ -137,13 +137,35 @@ internal object PhotoKit {
  * Where a scan's time goes, per stage, on full-resolution photos in User Mode (the Friday timing
  * job): total time, the pipeline's own "time by stage" sums, frames used, and the outcome.
  */
+/** PC runner dashboard: the label being scanned, the strip of labels done, running score and time. */
+internal fun live(n: Int, total: Int, right: Int, times: List<Double>, photo: com.labelrescue.core.image.GrayImage, step: String) {
+    val f = com.labelrescue.mltools.LiveFeed
+    if (!f.on) return
+    f.gray("photo.pgm", photo, 420)
+    f.update("Label scans (User Mode, ${com.labelrescue.mltools.ExamSplit.set} photos)", step, n.toDouble() / total,
+        listOf(Triple("Labels done", "$n of $total", "#e6edf3"), Triple("Right", "$right", "#22c55e"), Triple("Wrong / missed", "${n - right}", "#ef4444"),
+            Triple("Median time", if (times.isEmpty()) "-" else "%.1f s".format(java.util.Locale.US, PhotoKit.median(times)), "#3b82f6")),
+        listOf("photo.pgm" to "now scanning", "labels.ppm" to "labels done: green right, orange in the list, red wrong"))
+}
+
 class StageTimingTest {
+    /**
+     * Keep-or-drop runs for a candidate model (CLAUDE.md rule): when models/candidates/region_detector.lrw
+     * is in the commit, the job runs the exam with the region finder off and on, burst seeds 1 and 2
+     * (reports stage-timing-off1/on1/off2/on2); else one run as before (REGIONS = a region_detector.lrw
+     * to switch it on, SEED = burst seed).
+     */
     @Test fun stageTiming() {
         assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
+        val cand = File("../models/candidates/region_detector.lrw")
+        if (cand.exists() && System.getenv("REGIONS") == null) {
+            for (sd in 1..2) for (on in listOf(false, true)) timing(if (on) cand else null, sd, "stage-timing-${if (on) "on" else "off"}$sd")
+        } else timing(System.getenv("REGIONS")?.let { File(it) }, System.getenv("SEED")?.toIntOrNull() ?: 0, "stage-timing")
+    }
+
+    private fun timing(regionsFile: File?, seed: Int, name: String) {
         val photos = PhotoKit.photos()
-        // REGIONS = a region_detector.lrw to switch the region finder on (keep-or-drop runs); SEED = burst seed.
-        val regions = System.getenv("REGIONS")?.let { com.labelrescue.core.ml.RegionModel(RefNet.load(File(it).readBytes()).runner()) }
-        val seed = System.getenv("SEED")?.toIntOrNull() ?: 0
+        val regions = regionsFile?.let { com.labelrescue.core.ml.RegionModel(RefNet.load(it.readBytes()).runner()) }
         val page = PhotoKit.page(); val models = Models(digits = PhotoKit.digits(), regions = regions)
         val rows = ArrayList<String>(); val lines = StringBuilder(); val totals = ArrayList<Double>()
         val stageSum = HashMap<String, Double>()
@@ -151,6 +173,7 @@ class StageTimingTest {
         for ((n, ph) in photos.withIndex()) {
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor seed))
             val log = DiagnosticLog()
+            live(n, photos.size, rank1, totals, frames[0], "Scanning label ${n + 1} of ${photos.size}")
             val t = System.nanoTime()
             val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = models, log = log).run(frames, PhotoKit.userMode())
             val s = (System.nanoTime() - t) / 1e9
@@ -158,6 +181,7 @@ class StageTimingTest {
             val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
             if (rank == 1) rank1++
             totals += s
+            com.labelrescue.mltools.LiveFeed.strip("labels.ppm", rank, photos.size)
             // "time by stage (...): text 41.2 s, barcode 12.0 s, ..."
             val stages = log.text().lines().lastOrNull { "time by stage" in it }?.substringAfter("): ", "")?.split(", ")
                 ?.mapNotNull { e -> Regex("(.+) ([0-9.]+) s").matchEntire(e.trim())?.destructured?.let { (k, v) -> k to v.toDouble() } }.orEmpty()
@@ -173,7 +197,7 @@ class StageTimingTest {
                 "over 60 s: ${totals.count { it > 60 }}, over 120 s: ${totals.count { it > 120 }}\n" +
                 "time by stage, summed over all photos (worker-seconds): " +
                 stageSum.entries.sortedByDescending { it.value }.joinToString { "${it.key} ${"%.0f".format(it.value)}" } + "\n\n"
-            PhotoKit.write("stage-timing", head + lines,
+            PhotoKit.write(name, head + lines,
                 "photo,truth,seconds,frames_used,how,rank,top,top_conf,stage1_s,stages\n" + rows.joinToString("\n") + "\n")
         }
     }
