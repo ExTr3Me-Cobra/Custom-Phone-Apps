@@ -306,5 +306,16 @@ Nothing the owner sends is only for the question at hand: every file is archived
   retrain and new work shipped, CLAUDE.md fully up to date, nothing half-done that only this
   session knows), tell the owner it's a good time to consider starting a new session.
   The owner plans to work on the kiosk setup (`docs/kiosk-plan.md`) in that new session.
+- **Accuracy/speed ideas (brainstorm Dec 6, owner's answers):** (1) confidence checker (small model on scan
+  evidence: honest percentages + safe early stop) - planned; (2) same-day neighbour numbers - tested on 102
+  confirmed numbers: 18 share 15+ leading digits with another number confirmed that day, 8 share 18+; owner
+  sees packages arrive randomly -> low priority, maybe a weak hint later; (3) USPS API - NO (owner: its terms
+  forbid what the app does); (4) damaged-barcode reader - planned; (5) digits-only number-line reader -
+  planned after read-less; (6) number-line locator = the region detector already planned (no separate model);
+  (7) frame stacking of the number strip - owner: worth experimenting; (8) newer PaddleOCR - cheap try.
+  Then a shipper-hints on/off benchmark (do they fix anything?). Full timing over all 139 photos ran 8 h on the
+  PC (timed out, no partial result) but finishes in ~45 min here with no hanging photo: cause unknown; rerun
+  once B saves partial results. 11/100 + 7/39 User Mode scans ran past the 60 s budget (up to 146 s, text
+  reading): fix with the speed work. Confident-wrong: 9361289684070570705205 read 94%/97% wrong (two photos).
 - After all current work: consult a fresh agent on the ToolBenchTest results, then give the owner
   the final link plus a plain-language summary (up to 9 sentences) of everything built.
