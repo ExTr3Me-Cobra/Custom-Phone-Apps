@@ -13,6 +13,10 @@ import kotlin.math.ln
  * (ePostage, PayPal, eBay, Pirate Ship) has no effect.
  */
 object PostageCues {
+    /** First 2-Digit Finder (the signs' lean to a channel; a switch for Report Card on/off runs). */
+    @JvmStatic var CUES_ON = System.getenv("LR_NO_CUES") == null
+    /** Shipper Digit Patterns (number starts per shipper; a switch for Report Card on/off runs). */
+    @JvmStatic var PREFIXES_ON = System.getenv("LR_NO_PREFIXES") == null
     data class Cue(val name: String, val counts: Map<String, Int>, val pattern: Regex)
 
     private fun cue(name: String, counts: Map<String, Int>, re: String) =
@@ -84,6 +88,7 @@ object PostageCues {
 
     /** Bonus for a number starting like the shippers the signs name: up to ln 20 for a start seen on most of them. */
     fun prefixBonus(number: String, cues: List<Cue>): Double {
+        if (!PREFIXES_ON) return 0.0
         var best = 0.0
         for (c in cues) {
             val p = PREFIXES[c.name] ?: continue
@@ -93,7 +98,7 @@ object PostageCues {
         return best
     }
 
-    fun prefixSuggestions(cues: List<Cue>): List<String> = cues.flatMap { PREFIXES[it.name]?.keys.orEmpty() }.distinct()
+    fun prefixSuggestions(cues: List<Cue>): List<String> = if (!PREFIXES_ON) emptyList() else cues.flatMap { PREFIXES[it.name]?.keys.orEmpty() }.distinct()
 
     /** Every 26-digit number on the photos (27 of 27) started 92. */
     val LONG_26 = Cue("26 digits", mapOf("92" to 27), Regex("$^"))
@@ -122,7 +127,7 @@ object PostageCues {
      * (EasyPost labels also say Commercial, IMI and Zone) and aren't independent evidence.
      */
     fun logRatio(channel: String, cues: List<Cue>): Double {
-        if (cues.isEmpty()) return 0.0
+        if (cues.isEmpty() || !CUES_ON) return 0.0
         // A channel never seen on the photos (91 so far) has no base rate to compare with: signs only lower it.
         val lr = cues.sumOf { val r = ln(p(it.counts, channel) / p(BASE, channel)); if (channel in BASE) r else minOf(0.0, r) }
         return lr.coerceIn(ln(0.01), ln(50.0))
@@ -130,7 +135,7 @@ object PostageCues {
 
     /** The channel the signs point to, if one has at least 90% of the evidence. */
     fun likelyChannel(cues: List<Cue>): String? {
-        if (cues.isEmpty()) return null
+        if (cues.isEmpty() || !CUES_ON) return null
         val s = CHANNELS.associateWith { logRatio(it, cues) + ln(p(BASE, it)) }
         val z = s.values.sumOf { kotlin.math.exp(it) }
         return s.entries.firstOrNull { kotlin.math.exp(it.value) / z >= 0.9 }?.key

@@ -1,0 +1,176 @@
+package com.labelrescue.mltools.debug
+
+import com.labelrescue.core.barcode.ZxingDecoder
+import com.labelrescue.core.fusion.DiagnosticLog
+import com.labelrescue.core.fusion.RecoveryPipeline
+import com.labelrescue.core.ml.Models
+import com.labelrescue.core.ml.RefNet
+import com.labelrescue.core.usps.LearnedLayout
+import com.labelrescue.core.usps.PostageCues
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import kotlin.random.Random
+
+/**
+ * Report Card (checks if tools and models pass the class): on/off runs, one job per tool (owner, Dec 6).
+ *
+ * Every tool is judged by the keep-or-drop rule (CLAUDE.md) on the held-out exam photos, User Mode,
+ * burst seeds 1 and 2. [ReportCardAllOnTest] is the "everything as shipped" run; each other class
+ * changes ONE tool and runs the same photos and seeds, so a job batch of the same commit compares
+ * like with like (tools/report_card.py does the comparison: fixed / broke / new confident-wrong /
+ * time). Photos are scanned side by side (CaseParallel), the same way for every class, so times
+ * compare between classes of one batch, not with phone seconds.
+ *
+ * Output: $LR_OUT/report-card-<tool>.txt and files/report-card-<tool>.csv
+ * (photo,truth,seed,how,rank,top,top_conf,seconds).
+ */
+internal object ReportCard {
+    val SEEDS = listOf(1, 2)
+
+    fun run(tool: String, change: String, models: (Models) -> Models = { it }, layout: LearnedLayout? = null, setup: () -> Unit = {}) {
+        assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
+        val photos = PhotoKit.photos()
+        assumeTrue("no photos", photos.isNotEmpty())
+        setup()
+        val page = PhotoKit.page(); val m = models(Models(digits = PhotoKit.digits()))
+        val rows = ArrayList<String>(); val lines = StringBuilder()
+        val start = System.nanoTime()
+        var right = 0; var done = 0; val times = ArrayList<Double>(); val sure = ArrayList<String>()
+        val total = photos.size * SEEDS.size
+        val work = SEEDS.asSequence().flatMap { sd -> photos.asSequence().map { sd to it } }
+        com.labelrescue.mltools.CaseParallel.forEachOrdered(work, { (sd, ph) ->
+            val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
+            val t = System.nanoTime()
+            val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = DiagnosticLog())
+                .run(frames, PhotoKit.userMode().copy(layout = layout))
+            Triple(out, (System.nanoTime() - t) / 1e9, frames[0])
+        }) { (sd, ph), (out, s, first) ->
+            val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
+            val how = PhotoKit.how(out)
+            done++; times += s
+            if (rank == 1) right++
+            if (how != "ups-stop" && rank != 1 && conf >= 90) sure += "${ph.name}/seed $sd"
+            com.labelrescue.mltools.LiveFeed.strip("labels.ppm", rank, total)
+            live(done, total, right, times, first, "$tool: ${ph.name}, seed $sd")
+            rows += listOf(ph.name, ph.truth, sd, how.replace(',', ';'), rank, top, conf, "%.1f".format(s)).joinToString(",")
+            lines.append("${ph.name} seed $sd: $how, ${if (rank == 1) "RIGHT" else if (rank > 1) "rank $rank" else "WRONG/none"}, top $conf%, ${"%.1f".format(s)} s\n")
+            val head = "Report Card on/off: $tool ($change)\n" +
+                "$done of $total scans (${photos.size} photos x seeds ${SEEDS.joinToString()}); right $right; " +
+                "confident-wrong (>= 90%): ${if (sure.isEmpty()) "none" else sure.joinToString()}\n" +
+                "time: ${"%.0f".format((System.nanoTime() - start) / 1e9)} s in all, per scan median ${"%.1f".format(PhotoKit.median(times))} s, " +
+                "mean ${"%.1f".format(times.average())} s (${com.labelrescue.mltools.CaseParallel.workers} at a time)\n\n"
+            PhotoKit.write("report-card-$tool", head + lines, "photo,truth,seed,how,rank,top,top_conf,seconds\n" + rows.joinToString("\n") + "\n")
+        }
+    }
+
+    /**
+     * Learned Barcode Positions as the phone would have them: scan the TRAIN photos once in
+     * developer mode's learning setting and keep what intact labels taught (never the exam photos).
+     */
+    fun learnFromTrainPhotos(): LearnedLayout {
+        val list = File(System.getenv("PHOTOS") ?: return LearnedLayout(emptyList()))
+        val train = list.readLines().mapNotNull { row ->
+            val p = row.split("|").map { it.trim() }
+            if (p.size < 2 || p[1].isEmpty() || com.labelrescue.mltools.ExamSplit.isExam(p[1])) return@mapNotNull null
+            File(p[0]).let { if (it.isAbsolute) it else File(list.parentFile, p[0]) }.takeIf { it.exists() }
+        }
+        val page = PhotoKit.page(); val m = Models(digits = PhotoKit.digits())
+        val samples = java.util.Collections.synchronizedList(ArrayList<com.labelrescue.core.usps.LayoutSample>())
+        var n = 0
+        com.labelrescue.mltools.CaseParallel.forEachOrdered(train.asSequence(), { f ->
+            val frames = PhotoKit.burst(PhotoKit.load(f), Random(f.name.hashCode()))
+            RecoveryPipeline(listOf(ZxingDecoder()), page, models = m).run(frames, PhotoKit.userMode().copy(learnFromIntact = true)).layoutSamples
+        }) { f, s ->
+            samples += s; n++
+            com.labelrescue.mltools.LiveFeed.update("Report Card: learning barcode positions from your train photos", "Photo $n of ${train.size} (${f.name})",
+                n.toDouble() / train.size, listOf(Triple("Positions learned", "${samples.size}", "#e6edf3")), emptyList())
+        }
+        println("Learned Barcode Positions: ${samples.size} samples from ${train.size} train photos")
+        return LearnedLayout(samples.toList())
+    }
+}
+
+/** Everything as shipped (the baseline the other Report Card classes compare with). */
+class ReportCardAllOnTest {
+    @Test fun allOn() = ReportCard.run("all-on", "every tool as shipped")
+}
+
+class ReportCardOffSameLabelDigitMatcherTest {
+    @Test fun off() = ReportCard.run("same-label-digit-matcher", "Same-Label Digit Matcher off") { RecoveryPipeline.SELF_TEMPLATES = false }
+}
+
+class ReportCardOffDamagedBarcodeSolverTest {
+    @Test fun off() = ReportCard.run("damaged-barcode-solver", "Damaged Barcode Solver off (no bar measuring, no partial Code 128 decode)") { RecoveryPipeline.BARCODE_SOLVER = false }
+}
+
+class ReportCardOffDataMatrixRepairTest {
+    @Test fun off() = ReportCard.run("data-matrix-repair", "Data Matrix Repair off (ZXing's own square-code reads stay)") { RecoveryPipeline.DATAMATRIX_RESCUE = false }
+}
+
+class ReportCardOffFirstTwoDigitFinderTest {
+    @Test fun off() = ReportCard.run("first-2-digit-finder", "First 2-Digit Finder (from context clues) off") { PostageCues.CUES_ON = false }
+}
+
+class ReportCardOffShipperDigitPatternsTest {
+    @Test fun off() = ReportCard.run("shipper-digit-patterns", "Shipper Digit Patterns off") { PostageCues.PREFIXES_ON = false }
+}
+
+/** The desktop tests never had learned positions (the phone learns them); this switches them ON. */
+class ReportCardOnLearnedBarcodePositionsTest {
+    @Test fun on() = ReportCard.run("learned-barcode-positions", "Learned Barcode Positions on, learned from the train photos", layout = ReportCard.learnFromTrainPhotos())
+}
+
+/** Switched off in the app; this switches it ON (frozen model, models/restore.lrw). */
+class ReportCardOnSmudgeCleanerModelTest {
+    @Test fun on() = ReportCard.run("smudge-cleaner-model", "Smudge Cleaner Model on",
+        models = { it.copy(restore = com.labelrescue.core.ml.RestoreModel(RefNet.load(File("../models/restore.lrw").readBytes()).runner())) })
+}
+
+/** Switched off in the app; for its relevance test (run last, owner Dec 6). */
+class ReportCardOnLayoutGuessModelTest {
+    @Test fun on() = ReportCard.run("layout-guess-model", "Layout Guess Model on",
+        models = { it.copy(regions = com.labelrescue.core.ml.RegionModel(RefNet.load(File("../models/region_detector.lrw").readBytes()).runner())) })
+}
+
+/**
+ * Report Card speed section (StageTimingTest folded in, owner Dec 6): the fixed quick-scan photo set
+ * (resources/quickscan.txt, one per scan path), ONE photo at a time, each scanned 3 times (median),
+ * with the pipeline's own time per stage. Compare two commits' speed-*.txt (same PC, same day).
+ */
+class ReportCardSpeedTest {
+    @Test fun speed() {
+        assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
+        val want = File(javaClass.getResource("/quickscan.txt")!!.toURI()).readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
+        val photos = PhotoKit.photos().filter { it.truth in want }
+        assumeTrue("no quick-scan photos in PHOTOS", photos.isNotEmpty())
+        val page = PhotoKit.page(); val models = Models(digits = PhotoKit.digits())
+        val rows = ArrayList<String>(); val lines = StringBuilder(); val med = ArrayList<Double>()
+        val stageSum = HashMap<String, Double>()
+        var right = 0
+        for ((n, ph) in photos.withIndex()) {
+            val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor 1))
+            val runs = (1..3).map {
+                live(n, photos.size, right, med, frames[0], "Speed: ${ph.name}, run $it of 3")
+                val log = DiagnosticLog(); val t = System.nanoTime()
+                val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = models, log = log).run(frames, PhotoKit.userMode())
+                Triple(out, (System.nanoTime() - t) / 1e9, log.text())
+            }.sortedBy { it.second }
+            val (out, s, log) = runs[1]
+            val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
+            if (rank == 1) right++
+            med += s
+            val stages = log.lines().lastOrNull { "time by stage" in it }?.substringAfter("): ", "")?.split(", ")
+                ?.mapNotNull { e -> Regex("(.+) ([0-9.]+) s").matchEntire(e.trim())?.destructured?.let { (k, v) -> k to v.toDouble() } }.orEmpty()
+            for ((k, v) in stages) stageSum[k] = (stageSum[k] ?: 0.0) + v
+            rows += listOf(ph.name, ph.truth, PhotoKit.how(out).replace(',', ';'), rank, top, conf, "%.1f".format(s),
+                runs.joinToString(";") { "%.1f".format(it.second) }, stages.joinToString(";") { "${it.first}=${it.second}" }).joinToString(",")
+            lines.append("${ph.name}: median ${"%.1f".format(s)} s (runs ${runs.joinToString { "%.1f".format(it.second) }}), ${PhotoKit.how(out)}, " +
+                "${if (rank == 1) "RIGHT" else "rank $rank"}; ${stages.take(4).joinToString { "${it.first} ${it.second} s" }}\n")
+            val head = "Report Card speed section: ${n + 1} of ${photos.size} quick-scan photos, one at a time, median of 3 runs (this PC's times)\n" +
+                "right ${right}; median ${"%.1f".format(PhotoKit.median(med))} s, mean ${"%.1f".format(med.average())} s, sum ${"%.0f".format(med.sum())} s\n" +
+                "time by stage (worker-seconds, median runs): " + stageSum.entries.sortedByDescending { it.value }.joinToString { "${it.key} ${"%.0f".format(it.value)}" } + "\n\n"
+            PhotoKit.write("speed", head + lines, "photo,truth,how,rank,top,top_conf,seconds,runs,stages\n" + rows.joinToString("\n") + "\n")
+        }
+    }
+}

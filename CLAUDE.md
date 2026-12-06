@@ -269,6 +269,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   when the first is close, stop early once the result can't change the decision.
   (E4) after the next export intake (with the intake script); (E5) weekly token audit; (E6) monthly:
   the whole SOP and this file (drop dead steps, merge duplicates, trim).
+- **Report Card on/off built (Dec 6):** photo-test classes ReportCardAllOnTest (baseline), ReportCardOff{SameLabelDigitMatcher,
+  DamagedBarcodeSolver,DataMatrixRepair,FirstTwoDigitFinder,ShipperDigitPatterns}Test, ReportCardOn{LearnedBarcodePositions,
+  SmudgeCleanerModel,LayoutGuessModel}Test (exam photos, seeds 1+2, parallel), ReportCardSpeedTest (quick-scan set, one at
+  a time, median of 3; replaces StageTimingTest), ReportCardDigitCropperTest (was RealCropsTest; missing digits fail;
+  flagged sheet). Switches: LR_NO_SOLVER, LR_NO_CUES, LR_NO_PREFIXES (+ old LR_NO_SELF, LR_NO_DM_RESCUE). Verdicts:
+  `python3 -I tools/report_card.py <all-on csv> <tool csvs>` (same commit/batch only).
 - **Report Card upgrade (owner OK, Dec 6; after the runner install):** ToolBenchTest covers EVERY tool and model:
   each scored alone where meaningful + an on/off full scan each (exam photos, 2 seeds, keep-or-drop rule applied),
   runnable in pieces by tool name, scores saved with change since last run. Today it only scores digits, crops,
@@ -312,8 +318,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   private photos, real damaged = exam); Friday speed + layout work (project-notes: barcode work only over
   missing digits, read while capturing, exact digit slots per design incl. camera skew, reverse lookup,
   early shipper starts, frame stacking); line reader only if cutting still weak; newer PaddleOCR try.
-  Known problems: 11/100 + 7/39 User Mode scans over 60 s (text reading); 9361289684070570705205 read
-  confidently wrong (94%/97%); crop bug photo 20261204-154838; slow intact Target labels (project-notes).
+  Known problems: 11/100 + 7/39 User Mode scans over 60 s (text reading); crop bug photo 20261204-154838; slow
+  intact Target labels (project-notes); clean 3s read as 8 / 5s as 6 by the exam Digit Reader Model on photo
+  20261121-170327 (Digit Cropper score, Dec 6: check the classify path vs training crops).
+  **Photo numbers fixed Dec 6:** 6 photos carried another scan's number (incl. the old "9361289684070570705205
+  confidently wrong" case and 20261201-121100: the app was right), 3 blanks filled, export4_sheet blanked (a sheet
+  of 11 labels). Check: every photo's number vs its own scan's REAL NUMBER (101 photos have no report: check them
+  against confident decodes from the Report Card).
 - **Export-work speed to-dos (owner):** one intake script for SOP steps 1-3; PC runner runs the per-export
   tests; batch small exports; compact (not new sessions) with CLAUDE.md current; crops keep full attention.
   Merge `tools/pc-runner/SOP-PC-RUNNER.md` into the SOP.

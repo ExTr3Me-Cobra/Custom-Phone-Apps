@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Report Card on/off verdicts (keep-or-drop rule, CLAUDE.md).
+
+usage: python3 -I tools/report_card.py <all-on csv> <tool csv> [<tool csv> ...]
+Each csv is a ReportCard*Test table (photo,truth,seed,how,rank,top,top_conf,seconds) from one job
+batch of the same commit. Prints, per tool: fixed / broke (right <-> not right), new confident-wrong
+(>= 90%), right counts per seed, the seed-to-seed difference of the all-on run, mean time change and
+the rule's verdict for the change the class made (switching a tool OFF, or a switched-off one ON).
+"""
+import csv
+import sys
+
+
+def load(path):
+    with open(path, newline="", encoding="ascii") as f:
+        return {(r["photo"], r["seed"]): r for r in csv.DictReader(f)}
+
+
+def right(r):
+    return r["rank"] == "1"
+
+
+def sure_wrong(r):
+    return r["rank"] != "1" and not r["how"].startswith("ups-stop") and int(r["top_conf"]) >= 90
+
+
+def top3(r):
+    return 1 <= int(r["rank"]) <= 3
+
+
+def verdict(base, new, name):
+    keys = sorted(set(base) & set(new))
+    if not keys:
+        return f"{name}: no scans in common with the all-on run"
+    seeds = sorted({k[1] for k in keys})
+    fixed = [k for k in keys if right(new[k]) and not right(base[k])]
+    broke = [k for k in keys if right(base[k]) and not right(new[k])]
+    sure_new = [k for k in keys if sure_wrong(new[k]) and not sure_wrong(base[k])]
+    per_seed = {s: (sum(right(base[k]) for k in keys if k[1] == s), sum(right(new[k]) for k in keys if k[1] == s)) for s in seeds}
+    noise = max(per_seed[s][0] for s in seeds) - min(per_seed[s][0] for s in seeds)
+    tb = sum(float(base[k]["seconds"]) for k in keys); tn = sum(float(new[k]["seconds"]) for k in keys)
+    speed = (tb - tn) / tb if tb else 0.0          # > 0: the changed run is faster
+    net = len(fixed) - len(broke)
+    lost_kept_top3 = all(top3(new[k]) for k in broke)
+    n_labels = len({k[0] for k in keys})
+    # Keep-or-drop on the CHANGED run (CLAUDE.md): 1 no new confident-wrong; 2 a difference within the
+    # seed-to-seed noise is a tie; 3 a clear gain wins (up to ~20% slower); 4 tie -> faster wins;
+    # 5 may lose 1 label net (2% on a bigger exam) only if >= 25% faster and every lost one stays in the top 3.
+    per_seed_net = net / len(seeds)
+    if sure_new:
+        v = "CHANGE LOSES (rule 1: new confident-wrong)"
+    elif per_seed_net > noise and speed >= -0.20:
+        v = "CHANGE WINS (rule 3: clear accuracy gain)"
+    elif abs(per_seed_net) <= noise:
+        v = "TIE -> " + ("CHANGE WINS (rule 4: faster)" if speed > 0.02 else "CHANGE LOSES (rule 4: not faster)" if speed < -0.02 else "NO DIFFERENCE (keep current)")
+    elif per_seed_net < 0 and -per_seed_net <= max(1, 0.02 * n_labels) and speed >= 0.25 and lost_kept_top3:
+        v = "CHANGE WINS (rule 5: small loss, >= 25% faster, lost ones in top 3)"
+    else:
+        v = "CHANGE LOSES (fewer right)" if per_seed_net < 0 else "CHANGE LOSES (gain but > 20% slower)"
+    f = lambda ks: ", ".join(f"{p}/s{s}" for p, s in ks) or "none"
+    return (f"{name}\n  right per seed (all-on -> changed): " + "; ".join(f"seed {s} {a} -> {b}" for s, (a, b) in per_seed.items()) +
+            f"\n  seed-to-seed difference (all-on): {noise}\n  fixed {len(fixed)}: {f(fixed)}\n  broke {len(broke)}: {f(broke)}" +
+            f"\n  new confident-wrong: {f(sure_new)}\n  time: {tn / len(keys):.1f} s vs {tb / len(keys):.1f} s per scan ({-speed * 100:+.0f}%)\n  verdict: {v}")
+
+
+def main():
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    base = load(sys.argv[1])
+    for p in sys.argv[2:]:
+        print(verdict(base, load(p), p.rsplit("/", 1)[-1].removesuffix(".csv")))
+        print()
+
+
+if __name__ == "__main__":
+    main()

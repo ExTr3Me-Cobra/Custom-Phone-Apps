@@ -119,6 +119,8 @@ class RecoveryPipeline(
         @JvmStatic var DATAMATRIX_RESCUE = System.getenv("LR_NO_DM_RESCUE") == null && System.getenv("LR_NO_FULL") == null
         /** Tests only: never take a full decode, so intact labels exercise the recovery too. */
         @JvmStatic var NO_FULL_DECODE = System.getenv("LR_NO_FULL") != null
+        /** Damaged Barcode Solver: bar measuring + partial Code 128 decode (a switch for Report Card on/off runs). */
+        @JvmStatic var BARCODE_SOLVER = System.getenv("LR_NO_SOLVER") == null
         /** Digit boxes from the label's fitted digit grid (a switch for comparison runs). */
         @JvmStatic var DIGIT_GRID = System.getenv("LR_NO_GRID") == null
         /** Clean barcode reads of one UPS number that end a user-mode scan. */
@@ -1029,7 +1031,7 @@ class RecoveryPipeline(
                 full(v.image, "frame ${fi + 1} $tag${v.name}")
                 val toFrame = v.toFrame.then(outer)
                 // Dead print-head columns, if found, are read as unknown rather than white.
-                val ms = timed("barcode measuring") {
+                val ms = if (!BARCODE_SOLVER) emptyList() else timed("barcode measuring") {
                     if (dead.isEmpty()) partialDecoder.measure(v.image)
                     else partialDecoder.measure(v.image) { x, y -> DeadLines.covers(dead, toFrame.mapX(x + 0.5, y + 0.5).toInt(), toFrame.mapY(x + 0.5, y + 0.5).toInt(), MASK_BLUR) }
                 }

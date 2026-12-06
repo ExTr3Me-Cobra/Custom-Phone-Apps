@@ -244,19 +244,23 @@ class FrameValueTest {
 }
 
 /**
- * Does the app cut the printed digits right on its own (learn mode on intact labels, as the app
- * does)? For every photo whose barcode decodes to the true number, each digit crop is read by the
- * digit model: a crop it reads as another digit, or with no clear glyph, or a box far off the
- * label's usual digit height, is flagged (barcode slices, neighbours, cut-off digits). The share of
- * labels with every crop clean is the "crops reliably" measure for the crop-review decision.
+ * Report Card: the Digit Cropper's real-photo score (RealCropsTest merged in, owner Dec 6). Does the
+ * app cut the printed digits right on its own (learn mode on intact labels, as the app does)? For
+ * every photo whose barcode decodes to the true number, each Digit Crop is read by the Digit Reader
+ * Model: a crop it reads as another digit, or with no clear glyph, or a box far off the label's usual
+ * digit height, is flagged (barcode slices, neighbours, cut-off digits), and a digit the cropper
+ * found no box for at all counts as a failure too ("missing"). Flagged Digit Crops go on a sheet
+ * (files/digit-cropper-flagged.png: true digit, position and why under each) for a quick eye check.
+ * Later (needs the layout tool): damaged proven labels, scored against true digit boxes.
  */
-class RealCropsTest {
-    @Test fun realCrops() {
+class ReportCardDigitCropperTest {
+    @Test fun digitCropper() {
         assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
         val photos = PhotoKit.photos()
         val page = PhotoKit.page(); val digits = PhotoKit.digits()
         val rows = ArrayList<String>(); val lines = StringBuilder()
-        var used = 0; var clean = 0; var crops = 0; var flagged = 0; var notDecoded = 0
+        var used = 0; var clean = 0; var crops = 0; var flagged = 0; var notDecoded = 0; var missing = 0
+        val sheet = ArrayList<Pair<GrayImage, String>>()
         for ((n, ph) in photos.withIndex()) {
             val img = PhotoKit.load(ph.file)
             val frames = listOf(img.limited(1440), img)
@@ -281,17 +285,48 @@ class RealCropsTest {
                         else -> null
                     }
                     crops++
-                    if (why != null) { flagged++; bad += "$pos:$want $why" }
+                    if (why != null) {
+                        flagged++; bad += "$pos:$want $why"
+                        if (sheet.size < 400) runCatching { sheet += f.crop(loc.box) to "$want@$pos ${why.take(9)}" }
+                    }
                     rows += listOf(ph.name, ph.truth, pos, want, read, "%.2f".format(p[want]), loc.box.width, loc.box.height, loc.frame, why ?: "").joinToString(",")
                 }
+                val lost = ph.truth.indices.filter { ph.truth[it].isDigit() && it !in out.locations }
+                missing += lost.size; crops += lost.size
+                if (lost.isNotEmpty()) bad += "missing ${lost.joinToString(" ")}"
+                for (pos in lost) rows += listOf(ph.name, ph.truth, pos, ph.truth[pos], "", "", "", "", "", "missing").joinToString(",")
                 if (bad.isEmpty()) clean++
                 lines.append("${ph.name} ${ph.truth}: ${out.locations.size} crops${if (bad.isEmpty()) ", all clean" else "; flagged ${bad.joinToString("; ")}"}\n")
             }
             val k = n + 1
-            val head = "Real crops, $k of ${photos.size} photos: $used decoded to the true number ($notDecoded not); " +
-                "labels with every crop clean $clean/$used; crops flagged $flagged/$crops\n\n"
-            PhotoKit.write("real-crops", head + lines, "photo,truth,pos,digit,model_read,p_true,box_w,box_h,frame,flag\n" + rows.joinToString("\n") + "\n")
+            val head = "Report Card, Digit Cropper on real photos, $k of ${photos.size} photos: $used decoded to the true number ($notDecoded not); " +
+                "labels with every digit cut clean $clean/$used; digits failed ${flagged + missing}/$crops (flagged $flagged, missing $missing)\n\n"
+            if (sheet.isNotEmpty()) flaggedSheet(sheet)
+            PhotoKit.write("digit-cropper", head + lines, "photo,truth,pos,digit,model_read,p_true,box_w,box_h,frame,flag\n" + rows.joinToString("\n") + "\n")
         }
+    }
+
+    /** Flagged Digit Crops, 10 per row, sharp pixels (nearest neighbour), the reason under each. */
+    private fun flaggedSheet(items: List<Pair<GrayImage, String>>) {
+        val cw = 96; val ch = 112; val cols = 10; val rowsN = (items.size + cols - 1) / cols
+        val img = java.awt.image.BufferedImage(cols * cw, rowsN * ch, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g = img.createGraphics()
+        g.color = java.awt.Color.WHITE; g.fillRect(0, 0, img.width, img.height)
+        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
+        g.font = java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.PLAIN, 11)
+        for ((i, it) in items.withIndex()) {
+            val (crop, label) = it
+            val bi = java.awt.image.BufferedImage(crop.width, crop.height, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            for (y in 0 until crop.height) for (x in 0 until crop.width) { val v = crop[x, y]; bi.setRGB(x, y, (v shl 16) or (v shl 8) or v) }
+            val sc = minOf(88.0 / crop.width, 88.0 / crop.height)
+            val x0 = (i % cols) * cw + 4; val y0 = (i / cols) * ch + 4
+            g.drawImage(bi, x0, y0, (crop.width * sc).toInt().coerceAtLeast(1), (crop.height * sc).toInt().coerceAtLeast(1), null)
+            g.color = java.awt.Color.BLACK; g.drawString(label, x0, y0 + 102)
+        }
+        g.dispose()
+        val base = System.getenv("LR_OUT")?.let { File(it) } ?: File("build/photo-tests")
+        File(base, "files").mkdirs()
+        ImageIO.write(img, "png", File(base, "files/digit-cropper-flagged.png"))
     }
 }
 
