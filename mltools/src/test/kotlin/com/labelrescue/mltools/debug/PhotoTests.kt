@@ -311,7 +311,7 @@ class QuickScanTest {
         val page = PhotoKit.page(); val models = Models(digits = PhotoKit.digits())
         val start = System.nanoTime()
         val lines = StringBuilder(); val rows = ArrayList<String>(); val times = ArrayList<Double>()
-        var right = 0; var listed = 0; var done = 0; val sure = ArrayList<String>()
+        var right = 0; var listed = 0; var ups = 0; var done = 0; val sure = ArrayList<String>()
         com.labelrescue.mltools.CaseParallel.forEachOrdered(photos.asSequence(), { ph ->
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode()))
             val t = System.nanoTime()
@@ -320,8 +320,9 @@ class QuickScanTest {
         }) { ph, (out, s, first) ->
             val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
             done++; times += s
-            if (rank == 1) right++ else if (rank > 1) listed++
-            if (rank != 1 && conf >= 90) sure += ph.name
+            val upsOnly = PhotoKit.how(out) == "ups-stop"   // the phone looks these up on ups.com by design
+            if (upsOnly) ups++ else if (rank == 1) right++ else if (rank > 1) listed++
+            if (!upsOnly && rank != 1 && conf >= 90) sure += ph.name
             com.labelrescue.mltools.LiveFeed.strip("labels.ppm", rank, photos.size)
             live(done, photos.size, right, times, first, "Scanned ${ph.name}")
             lines.append("${ph.name}: ${PhotoKit.how(out)}, ${if (rank == 1) "RIGHT" else if (rank > 1) "in the list (rank $rank)" else "WRONG/none"}, top $conf%, ${"%.1f".format(s)} s\n")
@@ -329,7 +330,7 @@ class QuickScanTest {
         }
         val wall = (System.nanoTime() - start) / 1e9
         val head = "Quick scan test (User Mode, ${photos.size} exam photos, ${com.labelrescue.mltools.CaseParallel.workers} at a time)\n" +
-            "right $right/${photos.size}, in the list ${listed}, wrong ${photos.size - right - listed}; confident-wrong (>= 90%): ${if (sure.isEmpty()) "none" else sure.joinToString()}\n" +
+            "right $right/${photos.size - ups}, in the list ${listed}, wrong ${photos.size - ups - right - listed}, UPS-only (looked up on ups.com) $ups; confident-wrong (>= 90%): ${if (sure.isEmpty()) "none" else sure.joinToString()}\n" +
             "time: ${"%.0f".format(wall)} s in all; per photo median ${"%.1f".format(PhotoKit.median(times))} s, slowest ${"%.1f".format(times.maxOrNull() ?: 0.0)} s\n\n"
         PhotoKit.write("quick-scan", head + lines, "photo,truth,how,rank,top,top_conf,seconds\n" + rows.joinToString("\n") + "\n")
         println(head)
