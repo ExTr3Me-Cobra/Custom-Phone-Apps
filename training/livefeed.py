@@ -1,0 +1,161 @@
+"""Live view for the PC runner's dashboard (tools/pc-runner/DESIGN.md v10, item 4).
+
+Writes $LR_OUT/live/live.txt (key=value lines the dashboard reads: title, step, progress, stat.N,
+panel.N) and the pictures it names as binary PPM/PGM. Each file is written under a dot-name and
+renamed, so the box's live.sh never sends half a file. Does nothing when LR_OUT is not set (normal
+runs, GitHub CI). Display only: nothing here feeds back into training.
+"""
+import os
+import numpy as np
+
+_DIR = os.path.join(os.environ["LR_OUT"], "live") if os.environ.get("LR_OUT") else None
+_state = {}
+
+GREEN, RED, BLUE, PURPLE, ORANGE, GREY = (34, 197, 94), (239, 68, 68), (59, 130, 246), (167, 139, 250), (245, 158, 11), (100, 110, 125)
+BG = (21, 26, 34)
+
+
+def on():
+    return _DIR is not None
+
+
+def _write(name, data):
+    os.makedirs(_DIR, exist_ok=True)
+    tmp = os.path.join(_DIR, "." + name)
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, os.path.join(_DIR, name))
+
+
+def image(name, a):
+    """a: HxW uint8 (gray) or HxWx3 uint8 (colour), at most 1024 x 1024."""
+    if not on():
+        return
+    a = np.ascontiguousarray(np.clip(a, 0, 255).astype(np.uint8)[:1024, :1024])
+    head = b"P5" if a.ndim == 2 else b"P6"
+    _write(name, head + b"\n%d %d\n255\n" % (a.shape[1], a.shape[0]) + a.tobytes())
+
+
+def update(**kv):
+    """title=, step=, progress= (0..1), stats=[(label, value, '#hex')], panels=[(file, caption)]."""
+    if not on():
+        return
+    stats = kv.pop("stats", None); panels = kv.pop("panels", None)
+    _state.update({k: v for k, v in kv.items() if v is not None})
+    if stats is not None:
+        for k in [k for k in _state if k.startswith("stat.")]:
+            del _state[k]
+        for i, (lab, val, col) in enumerate(stats):
+            _state[f"stat.{i}"] = f"{lab}|{val}|{col}"
+    if panels is not None:
+        for k in [k for k in _state if k.startswith("panel.")]:
+            del _state[k]
+        for i, (f, cap) in enumerate(panels):
+            _state[f"panel.{i}"] = f"{f}|{cap}"
+    lines = []
+    for k, v in _state.items():
+        v = str(v).replace("\n", " ")[:200]
+        lines.append(f"{k}={v}")
+    _write("live.txt", ("\n".join(lines) + "\n").encode("ascii", "replace"))
+
+
+def _line(img, x0, y0, x1, y1, col):
+    n = int(max(abs(x1 - x0), abs(y1 - y0))) + 1
+    for t in np.linspace(0, 1, n):
+        x = int(round(x0 + (x1 - x0) * t)); y = int(round(y0 + (y1 - y0) * t))
+        if 0 <= y < img.shape[0] and 0 <= x < img.shape[1]:
+            img[max(0, y - 1):y + 1, max(0, x - 1):x + 1] = col
+
+
+def chart(series, w=480, h=220, lo=None, hi=None, max_x=None):
+    """Line chart: series = [(values, colour)]; returns an HxWx3 array (dark background, grid)."""
+    img = np.zeros((h, w, 3), np.uint8); img[:] = BG
+    vals = [v for s, _ in series for v in s]
+    if not vals:
+        return img
+    lo = min(vals) if lo is None else lo; hi = max(vals) if hi is None else hi
+    if hi - lo < 1e-9:
+        hi = lo + 1
+    n = max_x or max(len(s) for s, _ in series)
+    for gy in range(5):
+        img[8 + gy * (h - 16) // 4, 8:w - 8] = (40, 48, 60)
+    for s, col in series:
+        pts = [(8 + (w - 16) * i / max(1, n - 1), h - 8 - (h - 16) * (v - lo) / (hi - lo)) for i, v in enumerate(s)]
+        for (a, b), (c, d) in zip(pts, pts[1:]):
+            _line(img, a, b, c, d, col)
+        for a, b in pts:
+            img[max(0, int(b) - 2):int(b) + 3, max(0, int(a) - 2):int(a) + 3] = col
+    return img
+
+
+def wall(crops, ok, cols=12, scale=2, pad=3):
+    """Crop wall: crops (N x h x w uint8 or float 0..1), ok = list of True/False/None (frame colour)."""
+    crops = np.asarray(crops)
+    if crops.dtype != np.uint8:
+        crops = (np.clip(crops, 0, 1) * 255).astype(np.uint8)
+    crops = crops.reshape(len(crops), crops.shape[1], crops.shape[2])
+    ch, cw = crops.shape[1] * scale, crops.shape[2] * scale
+    rows = (len(crops) + cols - 1) // cols
+    img = np.zeros((rows * (ch + 2 * pad), cols * (cw + 2 * pad), 3), np.uint8); img[:] = BG
+    for i, c in enumerate(crops):
+        y = (i // cols) * (ch + 2 * pad); x = (i % cols) * (cw + 2 * pad)
+        col = GREY if ok[i] is None else (GREEN if ok[i] else RED)
+        img[y:y + ch + 2 * pad, x:x + cw + 2 * pad] = col
+        img[y + pad:y + pad + ch, x + pad:x + pad + cw] = np.kron(c, np.ones((scale, scale), np.uint8))[..., None]
+    return img
+
+
+def grid(values, colours, cell=40, pad=4):
+    """Grid of coloured squares (e.g. folds x runs); values only pick the colour index."""
+    rows = len(values); cols = max(len(r) for r in values)
+    img = np.zeros((rows * (cell + pad) + pad, cols * (cell + pad) + pad, 3), np.uint8); img[:] = BG
+    for r, row in enumerate(values):
+        for c, v in enumerate(row):
+            img[pad + r * (cell + pad):pad + r * (cell + pad) + cell, pad + c * (cell + pad):pad + c * (cell + pad) + cell] = colours[v]
+    return img
+
+
+class EpochFeed:
+    """Keras callback: training curves, plus a crop wall of fixed validation examples when given."""
+
+    def __init__(self, title, x=None, y=None, epochs=None, step="Training", extra_stats=None, extra_panels=None):
+        self.title, self.x, self.y, self.epochs, self.step = title, x, y, epochs, step
+        self.extra = extra_stats or (lambda: [])
+        self.extra_panels = extra_panels or (lambda model: [])   # called with the model
+        self.hist = {"loss": [], "val_loss": [], "acc": [], "val_acc": []}
+
+    def callback(self):
+        import tensorflow as tf
+        feed = self
+
+        class CB(tf.keras.callbacks.Callback):
+            def on_epoch_end(self, epoch, logs=None):
+                feed.epoch_end(self.model, epoch, logs or {})
+        return CB()
+
+    def epoch_end(self, model, epoch, logs):
+        if not on():
+            return
+        for k in self.hist:
+            v = logs.get(k, logs.get(k.replace("acc", "accuracy")))
+            if v is not None:
+                self.hist[k].append(float(v))
+        panels = []
+        losses = [(self.hist["loss"], BLUE)] + ([(self.hist["val_loss"], ORANGE)] if self.hist["val_loss"] else [])
+        image("curve_loss.ppm", chart(losses, max_x=self.epochs)); panels.append(("curve_loss.ppm", "loss (blue train, orange check)"))
+        if self.hist["val_acc"]:
+            image("curve_acc.ppm", chart([(self.hist["acc"], BLUE), (self.hist["val_acc"], GREEN)], max_x=self.epochs))
+            panels.append(("curve_acc.ppm", "accuracy (blue train, green check)"))
+        stats = [("Epoch", f"{epoch + 1}" + (f" of {self.epochs}" if self.epochs else ""), "#e6edf3")]
+        if self.hist["val_acc"]:
+            stats.append(("Check accuracy", f"{100 * self.hist['val_acc'][-1]:.2f}%", "#22c55e"))
+        if self.hist["val_loss"]:
+            stats.append(("Check loss", f"{self.hist['val_loss'][-1]:.4f}", "#f59e0b"))
+        if self.x is not None and len(self.x):
+            p = model.predict(self.x, verbose=0).argmax(-1)
+            ok = [bool(a == b) for a, b in zip(p, self.y)]
+            image("crops.ppm", wall(self.x[..., 0] if self.x.ndim == 4 else self.x, ok))
+            panels.append(("crops.ppm", f"real crops: {sum(ok)}/{len(ok)} read right (red = wrong)"))
+        update(title=self.title, step=f"{self.step}: epoch {epoch + 1}",
+               progress=f"{(epoch + 1) / self.epochs:.3f}" if self.epochs else None,
+               stats=stats + list(self.extra()), panels=panels + list(self.extra_panels(model)))

@@ -8,6 +8,7 @@ import tensorflow as tf
 from tensorflow import keras
 
 import common
+import livefeed
 
 KINDS = ["barcode", "tracking_text", "zip", "service_banner"]
 
@@ -40,6 +41,27 @@ def iou(y, p):
     return {k: round(float(i / max(u, 1)), 3) for k, i, u in zip(KINDS, inter, union)}
 
 
+def live_regions(real_val, epochs):
+    """PC runner dashboard: loss curve + the model's areas painted over held-out real photos each epoch."""
+    sample = None if real_val is None or not len(real_val[0]) else real_val[0][:4]
+    colours = np.array([livefeed.RED, livefeed.GREEN, livefeed.BLUE, livefeed.ORANGE], np.float32)
+
+    def heat(model):
+        if sample is None:
+            return []
+        p = model.predict(sample, verbose=0)
+        tiles = []
+        for x, q in zip(sample, p):
+            im = np.repeat(x.reshape(256, 256, 1) * 255, 3, -1)
+            for k in range(len(KINDS)):
+                a = np.kron(q[..., k], np.ones((8, 8)))[..., None]
+                im = im * (1 - 0.55 * a) + colours[k] * 0.55 * a
+            tiles.append(im)
+        livefeed.image("regions.ppm", np.concatenate(tiles, 1))
+        return [("regions.ppm", "held-out real photos: red barcode, green number line, blue ZIP, orange banner")]
+    return livefeed.EpochFeed("Region finder training", epochs=epochs, extra_panels=heat).callback()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
@@ -68,7 +90,8 @@ def main():
         m.compile(optimizer="adam", loss=weighted_bce)
     else:
         m.fit(xt, yt, validation_data=(xv, yv), epochs=a.epochs, batch_size=32, verbose=2,
-              callbacks=[keras.callbacks.ReduceLROnPlateau(patience=2, factor=0.5), keras.callbacks.EarlyStopping(patience=4, restore_best_weights=True)])
+              callbacks=[keras.callbacks.ReduceLROnPlateau(patience=2, factor=0.5), keras.callbacks.EarlyStopping(patience=4, restore_best_weights=True)]
+              + ([live_regions(real_val, a.epochs)] if livefeed.on() else []))
     pv = m.predict(xv, verbose=0)
     ious = iou(yv, pv)
     if real_val is not None and len(real_val[0]):

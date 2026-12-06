@@ -25,6 +25,7 @@ from tensorflow import keras
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: E402
 import train_digits as td  # noqa: E402
+import livefeed  # noqa: E402
 
 REAL_SHARE = 0.30
 
@@ -94,6 +95,8 @@ def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed
     val = real_val if recipe == "new" else syn_val
     cb = [keras.callbacks.ReduceLROnPlateau(patience=2, factor=0.5),
           keras.callbacks.EarlyStopping(patience=4, restore_best_weights=True)]
+    if LIVE.get("feed") is not None:
+        cb.append(LIVE["feed"].callback())
     h = m.fit(ds, validation_data=val, epochs=epochs, verbose=2, callbacks=cb)
     best = int(np.argmin(h.history["val_loss"])) + 1
     return m, best
@@ -182,6 +185,7 @@ def main():
     if a.final:
         return final(a)
     runs = a.runs.split(",")
+    runs_all = os.environ.get("LR_CV_RUNS", a.runs).split(",")   # every run of the job (live fold grid)
     # Big machine (the owner's PC): each run of this fold in its own process, side by side, with the
     # cores split between them. Each run keeps its own seed; results are written per run as before.
     # LR_CV_PARALLEL=0 turns it off; machines under 8 cores run one at a time (unchanged).
@@ -196,7 +200,8 @@ def main():
                 args[args.index("--runs") + 1] = run
             else:
                 args += ["--runs", run]
-            env = dict(os.environ, LR_TF_THREADS=str(per), LR_CV_PARALLEL="0")
+            env = dict(os.environ, LR_TF_THREADS=str(per), LR_CV_PARALLEL="0",
+                       LR_LIVE_SHOW="1" if run == runs[0] else "0", LR_CV_RUNS=a.runs)   # one run draws the live view
             procs.append((run, subprocess.Popen(args, env=env)))
         failed = [run for run, p in procs if p.wait() != 0]
         if failed:
@@ -222,6 +227,11 @@ def main():
     tr_labels = [l for l, k in zip(le, train_r) if k]
     for run in runs:
         recipe, seed = run.rstrip("0123456789"), int(run[len(run.rstrip("0123456789")):])
+        if livefeed.on() and os.environ.get("LR_LIVE_SHOW", "1") == "1":
+            pick = np.where(test)[0][:96]   # this fold's held-out real crops: what the run is judged on
+            LIVE["feed"] = livefeed.EpochFeed(f"Recipe comparison: fold {a.fold + 1} of {a.folds}, run {run}",
+                                              x=xe[pick], y=ye[pick], epochs=a.epochs, step=f"Fold {a.fold + 1}, {run}",
+                                              extra_panels=lambda _m: fold_grid(a.out, a.folds, runs_all))
         m, best = train(recipe, seed, xs, ys, ws, xr, yr, wrr, real_val, syn_val, a.epochs, lr=tr_labels)
         pt = m.predict(xe[test], verbose=0); pd = m.predict(xd, verbose=0)
         with open(os.path.join(a.out, f"fold{a.fold}_{run}.csv"), "w") as f:
@@ -235,6 +245,31 @@ def main():
                   open(os.path.join(a.out, f"fold{a.fold}_{run}.json"), "w"))
         common.export_tflite(m, os.path.join(a.out, f"fold{a.fold}_{run}.tflite"), (32, 32, 1))
         print(f"fold {a.fold} {run}: best epoch {best}, cv acc {float((pt.argmax(1) == ye[test]).mean()):.4f}, exam acc {float((pd.argmax(1) == yd).mean()):.4f}")
+
+
+LIVE = {}
+
+
+def fold_grid(out, folds, runs):
+    """Live panel: one square per fold (rows) and run (columns), coloured by out-of-fold accuracy."""
+    vals, names = [], []
+    cols = [livefeed.GREY, livefeed.RED, livefeed.ORANGE, livefeed.GREEN]
+    for f in range(folds):
+        row = []
+        for r in runs:
+            p = os.path.join(out, f"fold{f}_{r}.csv")
+            if not os.path.exists(p):
+                row.append(0); continue
+            ok = n = 0
+            for line in open(p).read().split("\n")[1:]:
+                c = line.split(",")
+                if len(c) > 15 and c[0] == "cv":
+                    n += 1; ok += int(np.argmax([float(v) for v in c[5:15]]) == int(c[4]))
+            acc = ok / max(1, n)
+            row.append(3 if acc >= 0.995 else 2 if acc >= 0.985 else 1)
+        vals.append(row)
+    livefeed.image("folds.ppm", livefeed.grid(vals, cols))
+    return [("folds.ppm", "folds (rows) x runs " + ", ".join(runs) + ": green >= 99.5%, orange >= 98.5%, grey = not yet")]
 
 
 if __name__ == "__main__":

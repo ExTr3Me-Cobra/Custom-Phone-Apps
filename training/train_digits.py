@@ -7,6 +7,7 @@ import tensorflow as tf
 from tensorflow import keras
 
 import common
+import livefeed
 
 
 def build():
@@ -164,6 +165,7 @@ def main():
         damaged_test = (xd, yd, None)
         test_labels = set(ld)
         print(f"real damaged test digits: {len(yd)} from {len(test_labels)} labels (never trained on)")
+    xe = ye = None
     if a.extra:
         xe, ye, te, le = load_extra(a.extra)
         # The damaged test's labels stay out of training entirely.
@@ -210,12 +212,17 @@ def main():
             print(f"real crops with real-world damage: {len(yr)} for training (weight 0.5 each)")
     m = build()
     m.compile(optimizer=keras.optimizers.Adam(2e-3), loss="sparse_categorical_crossentropy", metrics=["accuracy"])
+    live = None
+    if livefeed.on():   # PC runner dashboard: curves + a wall of real crops with the model's reads
+        live = livefeed.EpochFeed("Digit model training", x=None if xe is None else xe[:96],
+                                  y=None if ye is None else ye[:96], epochs=a.epochs, step="Training")
     if a.export_only:
         m = keras.models.load_model(common.keras_path(a.out, "digit_classifier"), compile=False)
         m.compile(optimizer="adam", loss="sparse_categorical_crossentropy", metrics=["accuracy"])
     else:
         m.fit(xt, yt, sample_weight=weights, validation_data=(xv, yv), epochs=a.epochs, batch_size=128, verbose=2,
-              callbacks=[keras.callbacks.ReduceLROnPlateau(patience=2, factor=0.5), keras.callbacks.EarlyStopping(patience=4, restore_best_weights=True)])
+              callbacks=[keras.callbacks.ReduceLROnPlateau(patience=2, factor=0.5), keras.callbacks.EarlyStopping(patience=4, restore_best_weights=True)]
+              + ([live.callback()] if live else []))
     loss, acc = m.evaluate(xv, yv, verbose=0)
     # Calibration: mean probability assigned to the true digit.
     p = m.predict(xv, verbose=0)

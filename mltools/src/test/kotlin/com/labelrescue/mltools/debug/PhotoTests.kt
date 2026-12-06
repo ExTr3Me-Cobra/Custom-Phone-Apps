@@ -141,12 +141,15 @@ class StageTimingTest {
     @Test fun stageTiming() {
         assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
         val photos = PhotoKit.photos()
-        val page = PhotoKit.page(); val models = Models(digits = PhotoKit.digits())
+        // REGIONS = a region_detector.lrw to switch the region finder on (keep-or-drop runs); SEED = burst seed.
+        val regions = System.getenv("REGIONS")?.let { com.labelrescue.core.ml.RegionModel(RefNet.load(File(it).readBytes()).runner()) }
+        val seed = System.getenv("SEED")?.toIntOrNull() ?: 0
+        val page = PhotoKit.page(); val models = Models(digits = PhotoKit.digits(), regions = regions)
         val rows = ArrayList<String>(); val lines = StringBuilder(); val totals = ArrayList<Double>()
         val stageSum = HashMap<String, Double>()
         var rank1 = 0
         for ((n, ph) in photos.withIndex()) {
-            val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode()))
+            val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor seed))
             val log = DiagnosticLog()
             val t = System.nanoTime()
             val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = models, log = log).run(frames, PhotoKit.userMode())
@@ -165,7 +168,7 @@ class StageTimingTest {
             lines.append("${ph.name} ${ph.truth}: ${"%.1f".format(s)} s, ${out.framesUsed} frames, ${PhotoKit.how(out)}, " +
                 "${if (rank == 1) "RIGHT" else if (rank > 1) "rank $rank" else "WRONG/none"} (top $top $conf%); ${stages.take(4).joinToString { "${it.first} ${it.second} s" }}\n")
             val k = n + 1
-            val head = "Stage timing, User Mode, $k of ${photos.size} photos (this PC's times)\n" +
+            val head = "Stage timing, User Mode, $k of ${photos.size} photos (this PC's times; region finder ${if (regions != null) "on" else "off"}, seed $seed)\n" +
                 "right $rank1/$k; total time median ${"%.1f".format(PhotoKit.median(totals))} s, mean ${"%.1f".format(totals.average())} s, " +
                 "over 60 s: ${totals.count { it > 60 }}, over 120 s: ${totals.count { it > 120 }}\n" +
                 "time by stage, summed over all photos (worker-seconds): " +
