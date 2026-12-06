@@ -1,0 +1,65 @@
+package com.labelrescue.mltools.debug
+
+import com.labelrescue.core.barcode.ZxingDecoder
+import com.labelrescue.core.candidates.CandidateEngine
+import com.labelrescue.core.fusion.RecoveryPipeline
+import com.labelrescue.core.fusion.Sureness
+import com.labelrescue.core.candidates.HistoryStats
+import com.labelrescue.core.ml.Models
+import com.labelrescue.mltools.ExamSplit
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import kotlin.random.Random
+
+/**
+ * Training rows for the Sureness Double-Check Model (core/fusion/Sureness.kt): every photo with a
+ * proven number (train AND exam, marked in the "set" column), User Mode, burst seeds 1..SEEDS
+ * (default 4), with the exam Digit Reader Model (trained without the exam packages). One row per scan
+ * that did not decode in full: the scan-level signals, whether the top answer was right, and the
+ * ranking's own percentage. training/fit_sureness.py fits on these (leave-one-package-out) and
+ * reports on the exam rows. Output: files/sureness-data.csv (numbers only, no label text).
+ */
+class SurenessDataTest {
+    @Test fun collect() {
+        assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
+        val list = System.getenv("PHOTOS")?.let { File(it) }
+        assumeTrue("PHOTOS not set", list != null && list.exists())
+        val photos = list!!.readLines().mapNotNull { row ->
+            val p = row.split("|").map { it.trim() }
+            if (p.size < 2 || p[1].isEmpty()) return@mapNotNull null
+            val f = File(p[0]).let { if (it.isAbsolute) it else File(list.parentFile, p[0]) }
+            if (f.exists()) PhotoKit.Photo(f.nameWithoutExtension, p[1], f) else null
+        }.let { all -> System.getenv("LIMIT")?.toIntOrNull()?.let { all.take(it) } ?: all }
+        val seeds = (1..(System.getenv("SEEDS")?.toIntOrNull() ?: 4)).toList()
+        val page = PhotoKit.page(); val m = Models(digits = PhotoKit.digits())
+        val head = "photo,truth,set,seed,how,right,share," + Sureness.NAMES.joinToString(",")
+        val rows = ArrayList<String>()
+        var done = 0; var right = 0; var kept = 0
+        val total = photos.size * seeds.size
+        val work = seeds.asSequence().flatMap { sd -> photos.asSequence().map { sd to it } }
+        com.labelrescue.mltools.CaseParallel.forEachOrdered(work, { (sd, ph) ->
+            val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
+            val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = m).run(frames, PhotoKit.userMode())
+            val f = out.format
+            val r = if (out.fullDecode == null && f != null) CandidateEngine().rank(f, out.slots, out.prior(HistoryStats.EMPTY), out.exactEvidence()) else null
+            Triple(out, r, frames[0])
+        }) { (sd, ph), (out, r, first) ->
+            done++
+            val best = r?.best
+            val ok = best?.tracking == ph.truth
+            if (ok) right++
+            val feats = if (r != null) Sureness.features(out, r) else null
+            if (best != null && feats != null) {
+                kept++
+                rows += listOf(ph.name, ph.truth, if (ExamSplit.isExam(ph.truth)) "exam" else "train", sd, PhotoKit.how(out),
+                    if (ok) 1 else 0, "%.4f".format(best.confidence)).joinToString(",") + "," +
+                    feats.joinToString(",") { "%.4f".format(java.util.Locale.US, it) }
+            }
+            live(done, total, right, emptyList(), first, "Sureness rows: ${ph.name}, seed $sd ($kept rows so far)")
+            PhotoKit.write("sureness-data", "Sureness Double-Check Model training rows: $kept rows from $done scans " +
+                "(${photos.size} photos x seeds ${seeds.joinToString()}); scans that decoded in full have no row\n",
+                head + "\n" + rows.joinToString("\n") + "\n")
+        }
+    }
+}

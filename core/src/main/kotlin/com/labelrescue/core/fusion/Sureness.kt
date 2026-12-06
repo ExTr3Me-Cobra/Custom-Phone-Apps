@@ -1,0 +1,91 @@
+package com.labelrescue.core.fusion
+
+import com.labelrescue.core.candidates.RankResult
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Sureness Double-Check Model (owner, Dec 6; plan item 1): an honest "how likely is the top answer
+ * right" for a scan that did not decode in full. The ranking's own percentage is the top answer's
+ * share among the check-digit-valid numbers, which says nothing about whether the evidence itself
+ * is wrong: label 20261130-172055 (seed 1) read 100% wrong because the Text Reader was sure of two
+ * half-erased digits that the Digit Reader Model and the barcode both read differently.
+ *
+ * A small logistic model on scan-level signals ([features], named in [NAMES]), fitted on real scans
+ * of the owner's photos with a proven number (training/fit_sureness.py, train photos only; judged on
+ * the held-out exam photos). Until it is fitted ([W] empty) [check] returns the ranking's share
+ * unchanged, so nothing in the app changes.
+ */
+object Sureness {
+    val NAMES = listOf(
+        "share",            // the ranking's percentage (top answer's share), 0..1
+        "log_margin",       // log(share of #1 / share of #2), capped at 10
+        "min_digit",        // lowest fused probability of a top-answer digit
+        "mean_log_digit",   // mean log fused probability of the top answer's digits
+        "weak_digits",      // positions where the fused probability of the top digit is < 0.9
+        "disagree",         // positions where another source is fairly sure (>= 0.3) of a different digit
+        "ocr_only",         // positions only the text readers support while another source says otherwise
+        "barcode_disagree", // positions where the damaged-barcode reading is fairly sure of a different digit
+        "digit_disagree",   // positions where the Digit Reader Model is fairly sure of a different digit
+        "checkpoint_agree", // share of checkpoints whose top answer is this one
+        "quick",            // 1 when the printed number read clearly (quick path)
+        "dead_crossed",     // positions crossed by a dead print-head line
+        "checksum_filled",  // digits the barcode checksum filled in
+    )
+
+    /** Fitted weights (bias first, then one per [NAMES]); empty = not fitted yet. */
+    @JvmField var W: DoubleArray = doubleArrayOf()
+
+    private val TEXT = setOf(Source.OCR, Source.OCR2)
+
+    fun features(out: RecoveryOutput, r: RankResult): DoubleArray? {
+        val best = r.best ?: return null
+        val n = best.number
+        val slots = out.slots
+        if (slots.size != n.length) return null
+        val second = r.candidates.getOrNull(1)?.confidence ?: 0.0
+        var minP = 1.0; var sumLog = 0.0; var weak = 0
+        var disagree = 0; var ocrOnly = 0; var bcDis = 0; var dmDis = 0
+        for (i in n.indices) {
+            val c = n[i]
+            val p = slots[i].p(c)
+            minP = min(minP, p); sumLog += ln(max(p, 1e-9)); if (p < 0.9) weak++
+            var textFor = false; var otherAgainst = false; var otherFor = false
+            for ((src, list) in out.perSource) {
+                val d = list.getOrNull(i) ?: continue
+                val against = d.best != c && d.bestP >= 0.3
+                if (src in TEXT) { if (d.best == c) textFor = true; continue }
+                if (against) otherAgainst = true
+                if (d.best == c) otherFor = true
+                if (against && src == Source.BARCODE_PARTIAL) bcDis++
+                if (against && src == Source.DIGIT_MODEL) dmDis++
+            }
+            if (otherAgainst) disagree++
+            if (textFor && otherAgainst && !otherFor) ocrOnly++
+        }
+        val cps = out.checkpoints.filter { it.top != null }
+        val agree = if (cps.isEmpty()) 1.0 else cps.count { it.top == best.tracking }.toDouble() / cps.size
+        return doubleArrayOf(
+            best.confidence,
+            min(10.0, ln(max(best.confidence, 1e-9) / max(second, 1e-9))),
+            minP, sumLog / n.length, weak.toDouble(), disagree.toDouble(), ocrOnly.toDouble(),
+            bcDis.toDouble(), dmDis.toDouble(), agree,
+            if (out.notes.any { "read clearly" in it }) 1.0 else 0.0,
+            out.deadCrossed.size.toDouble(), out.recovered.size.toDouble(),
+        )
+    }
+
+    /**
+     * The checked chance that the top answer is right, 0..1 (never above the ranking's own share:
+     * the check can only lower a percentage, never raise it). Null when there is no top answer.
+     */
+    fun check(out: RecoveryOutput, r: RankResult): Double? {
+        val best = r.best ?: return null
+        if (W.size != NAMES.size + 1) return best.confidence
+        val f = features(out, r) ?: return best.confidence
+        var z = W[0]; for (i in f.indices) z += W[i + 1] * f[i]
+        return min(best.confidence, 1.0 / (1.0 + exp(-z)))
+    }
+}
