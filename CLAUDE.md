@@ -145,7 +145,13 @@ Nothing the owner sends is only for the question at hand: every file is archived
 
 ## Tests
 - `./gradlew :core:test` (fast, must pass before pushing core changes).
-- 20-label phone-like test: `./gradlew :mltools:test --rerun --tests '*PhoneLikeTest*'`, result last line of
+- **Owner's decision (Dec 2, recorded Dec 6): the 20-label test is obsolete now that the PC runner works.**
+  Main accuracy check = full User Mode scans of ALL the owner's real full photos (private repo, proven
+  numbers; runner `bench`/photo jobs, ~7 at a time). Every export: full training + tests of everything,
+  including the switched-off models/tools (region finder, restore), so they can earn their way back.
+  The 20-label test stays only as a quick smoke test. Timing: a fixed ~12-photo set chosen by scan path
+  (median of 3, old vs new commit in the same job; phone stage times from exports are the real measure).
+- 20-label phone-like test (smoke test only): `./gradlew :mltools:test --rerun --tests '*PhoneLikeTest*'`, result last line of
   `mltools/build/phone-like.txt` (Dec 5: 19/20, geometric mean 78%; 2 more hard cases). Real damaged crops in
   `mltools/src/test/resources/real/cases.txt`. Doesn't cover postage signs or full-res timing.
 - Tool suite `ToolBenchTest` (per tool; env BENCH=digits|crops|words|datamatrix|barcode|modes,
