@@ -60,6 +60,10 @@ Write-Host "$($os.Caption) $($os.BuildNumber); PowerShell $($PSVersionTable.PSVe
 Write-Host "ssh-keygen: $(Test-Path C:\Windows\System32\OpenSSH\ssh-keygen.exe); git: $(Test-Path 'C:\Program Files\Git\cmd\git.exe'); WSL: $(Test-Path 'C:\Program Files\WSL\wsl.exe')"
 Write-Host "Firewall: $((Get-NetFirewallProfile | ForEach-Object { "$($_.Name)=$($_.Enabled)" }) -join ' ')"
 Set-NetFirewallProfile -All -Enabled True        # the runner needs it on (it refuses otherwise)
+$HvId = "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}"
+$hvCmd = [bool](Get-Command New-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue)
+$hvAtStart = $hvCmd -and @(Get-NetFirewallHyperVVMSetting -Name $HvId -ErrorAction SilentlyContinue).Count
+Write-Host "WSL Hyper-V firewall: cmdlets $hvCmd, setting there at start: $hvAtStart"
 
 Section "Probe (as the owner runs it, minus WSL; stored-password task)"
 $rep = Join-Path $env:RUNNER_TEMP "probe.txt"
@@ -104,6 +108,13 @@ foreach ($round in 1, 2) {
     $bp = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq (Get-LocalUser LRBox).SID.Value).LocalPath
     Write-Host "LRBox profile root: $((& icacls.exe $bp 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' | ')"
     Check "audit: no unexpected failures" (-not $unexpected.Count) ($unexpected -join '; ')
+    if ($hvCmd) {
+        # As on the owner's PC: the setting wasn't there; the installer must make it, blocking both ways.
+        $hv = Get-NetFirewallHyperVVMSetting -Name $HvId -ErrorAction SilentlyContinue
+        Check "WSL firewall setting made and blocking" ($hv -and $hv.DefaultInboundAction -eq "Block" -and $hv.DefaultOutboundAction -eq "Block") "$($hv.DefaultInboundAction)/$($hv.DefaultOutboundAction)"
+        Check "audit: Hyper-V firewall ok" ($reasons -notcontains "Hyper-V firewall")
+        if (-not $hvAtStart) { Check "installer noted it made the setting" ((Get-Content "$Flags\before.txt") -contains "HyperVCreated=1") }
+    }
 
     Section "The runner accounts at work (round $round)"
     Copy-Item "$PSScriptRoot\ci-helper.ps1" "$Install\Helper.ps1" -Force
@@ -162,6 +173,7 @@ $wcBefore = (Get-Service WebClient -ErrorAction SilentlyContinue).StartType
 $e = Invoke-PS @("-File", "$W\Uninstall-Runner.ps1", "-KeepPrograms")
 $left = @(Gone)
 Check "uninstall removed everything" (-not $left.Count) ($left -join '; ')
+if ($hvCmd -and -not $hvAtStart) { Check "WSL firewall setting the installer made is removed" (-not @(Get-NetFirewallHyperVVMSetting -Name $HvId -ErrorAction SilentlyContinue).Count) }
 foreach ($u in "LRHelper", "LRBox", "LRProbe") { Who-Holds $u }
 Check "results copied to Documents" (Test-Path (Join-Path ([Environment]::GetFolderPath("MyDocuments")) "LabelRescue runner results\ci-job\result.txt"))
 Write-Host "WebClient start type: during install $wcBefore, after uninstall $((Get-Service WebClient -ErrorAction SilentlyContinue).StartType)"

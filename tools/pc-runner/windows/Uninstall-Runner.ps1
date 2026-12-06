@@ -333,6 +333,14 @@ Step "firewall rules" {
 Step "WSL firewall setting" {
     if (-not (Get-Command Set-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue) -or
         -not @(Get-NetFirewallHyperVVMSetting -Name $WslHyperVId -ErrorAction SilentlyContinue).Count) { return "not on this PC" }
+    if ($before["HyperVCreated"] -eq "1") {
+        # The installer made it (Windows hadn't): remove it, back to how the PC was.
+        if (Get-Command Remove-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue) {
+            Remove-NetFirewallHyperVVMSetting -Name $WslHyperVId
+            if (@(Get-NetFirewallHyperVVMSetting -Name $WslHyperVId -ErrorAction SilentlyContinue).Count) { throw "still there" }
+            return "removed (the installer had made it)"
+        }
+    }
     $in = if ($before["HyperVIn"]) { $before["HyperVIn"] } else { "NotConfigured" }
     $out = if ($before["HyperVOut"]) { $before["HyperVOut"] } else { "NotConfigured" }
     Set-NetFirewallHyperVVMSetting -Name $WslHyperVId -DefaultInboundAction $in -DefaultOutboundAction $out

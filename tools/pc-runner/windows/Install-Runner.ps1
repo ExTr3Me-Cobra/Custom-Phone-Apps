@@ -376,6 +376,17 @@ $fwOff = @(Get-NetFirewallProfile | Where-Object { $_.Enabled -eq "False" } | Fo
 if ($fwOff.Count) { Fail "Windows Firewall is off ($($fwOff -join ', ')). Turn it on (Settings > Privacy & security > Windows Security > Firewall), then run the install line again." }
 function Start-TypeOf($name) { $s = Get-Service $name -ErrorAction SilentlyContinue; if ($s) { "$($s.StartType)" } else { "" } }
 $hvThere = (Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue) -and @(Get-NetFirewallHyperVVMSetting -Name $WslHyperVId -ErrorAction SilentlyContinue).Count
+# Some PCs (seen on Windows 11 Home 26300, WSL 3.0.5) never get WSL's Hyper-V firewall setting on their
+# own. Windows can still make it: create it here, already blocking, and note that for the uninstaller.
+$hvCreated = $false
+if (-not $hvThere -and (Get-Command New-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue)) {
+    try {
+        New-NetFirewallHyperVVMSetting -Name $WslHyperVId -Enabled True -DefaultInboundAction Block -DefaultOutboundAction Block | Out-Null
+        $hvThere = [bool]@(Get-NetFirewallHyperVVMSetting -Name $WslHyperVId -ErrorAction SilentlyContinue).Count
+        $hvCreated = $hvThere
+        if ($hvCreated) { Write-Host "Made Windows' firewall setting for WSL (it wasn't there)." }
+    } catch { Write-Host "Couldn't make Windows' firewall setting for WSL: $($_.Exception.Message)" }
+}
 if ($CiTest -and -not $hvThere) {
     Say "CI test: no Hyper-V firewall for WSL on this Windows"
     if (-not (Test-Path "$Flags\before.txt")) { "WebClient=$(Start-TypeOf WebClient)" | Set-Content "$Flags\before.txt" -Encoding ASCII }
@@ -383,12 +394,16 @@ if ($CiTest -and -not $hvThere) {
     # Windows-wide settings changed below, saved once (first install) so Uninstall-Runner.ps1 can put them back.
     if (-not (Test-Path "$Flags\before.txt")) {
         $hv = Get-NetFirewallHyperVVMSetting -Name $WslHyperVId
-        @("HyperVIn=$($hv.DefaultInboundAction)", "HyperVOut=$($hv.DefaultOutboundAction)",
+        @("HyperVIn=$(if ($hvCreated) { 'NotConfigured' } else { $hv.DefaultInboundAction })",
+          "HyperVOut=$(if ($hvCreated) { 'NotConfigured' } else { $hv.DefaultOutboundAction })",
+          "HyperVCreated=$(if ($hvCreated) { 1 } else { 0 })",
           "WebClient=$(Start-TypeOf WebClient)") | Set-Content "$Flags\before.txt" -Encoding ASCII
     }
-    Set-NetFirewallHyperVVMSetting -Name $WslHyperVId -DefaultInboundAction Block -DefaultOutboundAction Block
+    Set-NetFirewallHyperVVMSetting -Name $WslHyperVId -Enabled True -DefaultInboundAction Block -DefaultOutboundAction Block
+    $hv = Get-NetFirewallHyperVVMSetting -Name $WslHyperVId
+    if ($hv.DefaultInboundAction -ne "Block" -or $hv.DefaultOutboundAction -ne "Block") { throw "not blocking" }
 }
-catch { Fail "Windows' firewall setting for WSL isn't there (install Windows updates, open WSL once, then run the installer again)." } }
+catch { Fail "Windows' firewall setting for WSL isn't there and couldn't be made ($($_.Exception.Message)). Send this to Claude." } }
 foreach ($dir in "Inbound", "Outbound") {
     $n = "LabelRescue block LRBox $dir"
     if (-not (Get-NetFirewallRule -DisplayName $n -ErrorAction SilentlyContinue)) {
