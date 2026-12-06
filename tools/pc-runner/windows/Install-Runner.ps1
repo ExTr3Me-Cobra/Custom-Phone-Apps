@@ -452,6 +452,12 @@ if (-not $boxProfile) {
     Task-Start "BoxReset"          # the first S4U run creates the profile
     [void](Wait-Until { Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid } 120)
     $boxProfile = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid | Select-Object -First 1) | ForEach-Object { $_.LocalPath }
+    # Let that first run finish before the profile root's permissions change below (Windows test, Dec 6:
+    # changing them while the account was still signed in made its next sign-in a temporary profile,
+    # C:\Users\TEMP; it depended on timing).
+    [void](Wait-Until { (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "BoxReset").State -ne "Running" } 300)
+    [void](Wait-Until { -not (Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $boxSid -and $_.Loaded }) } 60)
+    $boxProfile = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid | Select-Object -First 1) | ForEach-Object { $_.LocalPath }
 }
 if (-not $boxProfile -or $boxProfile -like "*TEMP*") { Fail "LRBox profile wasn't created normally ($boxProfile)" }
 # The audit compares LRBox's registry with its starting point, recorded by the next audit for a new
