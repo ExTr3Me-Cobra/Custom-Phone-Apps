@@ -40,6 +40,9 @@ internal object LiveViews {
         else -> View(Focus.NUMBER, "number line")
     }
 
+    /** Title Case name for the window ("damaged-barcode-solver" -> "Damaged Barcode Solver"; "all-on" -> "Every Tool"). */
+    fun title(tool: String) = if (tool == "all-on") "Every Tool" else tool.split('-').joinToString(" ") { w -> if (w.all { it.isDigit() }) w else w.replaceFirstChar { it.uppercase() } }
+
     /** The small pictures one scan needs, cut from its frames inside the worker. */
     class Snap(val number: GrayImage?, val digits: List<GrayImage>, val barcode: GrayImage?, val label: GrayImage,
                val boxes: List<Pair<IntRect, Int>>) {

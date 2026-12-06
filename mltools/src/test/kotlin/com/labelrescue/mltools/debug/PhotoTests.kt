@@ -138,14 +138,15 @@ internal object PhotoKit {
  * job): total time, the pipeline's own "time by stage" sums, frames used, and the outcome.
  */
 /** PC runner dashboard: the label being scanned, the strip of labels done, running score and time. */
-internal fun live(n: Int, total: Int, right: Int, times: List<Double>, photo: com.labelrescue.core.image.GrayImage, step: String) {
+internal fun live(n: Int, total: Int, right: Int, times: List<Double>, photo: com.labelrescue.core.image.GrayImage, step: String,
+                  title: String? = null, extraStats: List<Triple<String, String, String>> = emptyList(), extraPanels: List<Pair<String, String>> = emptyList()) {
     val f = com.labelrescue.mltools.LiveFeed
     if (!f.on) return
     f.gray("photo.ppm", photo, 420)
-    f.update("Scan test on your photos (User Mode, ${com.labelrescue.mltools.ExamSplit.set} set)", step, n.toDouble() / total,
+    f.update(title ?: "Scan test on your photos (User Mode, ${com.labelrescue.mltools.ExamSplit.set} set)", step, n.toDouble() / total,
         listOf(Triple("Labels done", "$n of $total", "#e6edf3"), Triple("Right", "$right", "#22c55e"), Triple("Wrong / missed", "${n - right}", "#ef4444"),
-            Triple("Median time", if (times.isEmpty()) "-" else "%.1f s".format(java.util.Locale.US, PhotoKit.median(times)), "#3b82f6")),
-        listOf("photo.ppm" to "now scanning", "labels.ppm" to "labels done: green right, orange in the list, red wrong"))
+            Triple("Median time", if (times.isEmpty()) "-" else "%.1f s".format(java.util.Locale.US, PhotoKit.median(times)), "#3b82f6")) + extraStats,
+        listOf("photo.ppm" to "now scanning") + extraPanels + listOf("labels.ppm" to "labels done: green right, orange in the list, red wrong"))
 }
 
 class StageTimingTest {

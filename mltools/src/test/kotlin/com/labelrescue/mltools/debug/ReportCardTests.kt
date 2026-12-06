@@ -38,21 +38,31 @@ internal object ReportCard {
         val start = System.nanoTime()
         var right = 0; var done = 0; val times = ArrayList<Double>(); val sure = ArrayList<String>()
         val total = photos.size * SEEDS.size
+        // This job's own live view (owner, Dec 6): its tool's close-up, the per-tool digit grid, its own count.
+        val view = LiveViews.forTool(tool); var toolHits = 0
         val work = SEEDS.asSequence().flatMap { sd -> photos.asSequence().map { sd to it } }
         com.labelrescue.mltools.CaseParallel.forEachOrdered(work, { (sd, ph) ->
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
             val t = System.nanoTime()
             val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = DiagnosticLog())
                 .run(frames, PhotoKit.userMode().copy(layout = layout))
-            Triple(out, (System.nanoTime() - t) / 1e9, frames[0])
-        }) { (sd, ph), (out, s, first) ->
+            val secs = (System.nanoTime() - t) / 1e9
+            Triple(out, secs, frames[0] to LiveViews.Snap.of(out, frames, view.focus))
+        }) { (sd, ph), (out, s, pics) ->
+            val (first, snap) = pics
             val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
             val how = PhotoKit.how(out)
             done++; times += s
             if (rank == 1) right++
             if (how != "ups-stop" && rank != 1 && conf >= 90) sure += "${ph.name}/seed $sd"
             com.labelrescue.mltools.LiveFeed.strip("labels.ppm", rank, total)
-            live(done, total, right, times, first, "$tool: ${ph.name}, seed $sd")
+            if (view.stat?.invoke(out) == true) toolHits++
+            if (com.labelrescue.mltools.LiveFeed.on) {
+                val extra = try { LiveViews.panels(view, snap, out, ph.truth, top) } catch (e: Exception) { emptyList() }
+                live(done, total, right, times, first, "${ph.name}, seed $sd: ${if (rank == 1) "right" else if (rank > 1) "in the list (rank $rank)" else "wrong / missed"}",
+                    title = "Report Card: ${LiveViews.title(tool)} ($change)",
+                    extraStats = view.statLabel?.let { listOf(Triple(it, "$toolHits of $done", "#facc15")) } ?: emptyList(), extraPanels = extra)
+            }
             rows += listOf(ph.name, ph.truth, sd, how.replace(',', ';'), rank, top, conf, "%.1f".format(s)).joinToString(",")
             lines.append("${ph.name} seed $sd: $how, ${if (rank == 1) "RIGHT" else if (rank > 1) "rank $rank" else "WRONG/none"}, top $conf%, ${"%.1f".format(s)} s\n")
             val head = "Report Card on/off: $tool ($change)\n" +
