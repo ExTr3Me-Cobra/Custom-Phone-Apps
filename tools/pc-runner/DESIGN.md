@@ -231,3 +231,37 @@ of the change only, Windows test, re-pin. Then remove the acceptance list from B
 
 Also fixed: Server 2025 keeps the WSL Hyper-V firewall setting after Remove-NetFirewallHyperVVMSetting;
 the uninstaller then sets it to NotConfigured (as if never set) and the Windows test accepts either.
+
+## v10 plan ("fix B", Dec 6): close the accepted seal findings, live view, less overhead
+Owner's asks: close the two accepted findings, GPU fully off, a live view of what a job is doing (per job
+kind, always dark, CPU/memory/GPU rings for VmmemWSL), faster per-job overhead, long jobs keep what they
+did, small jobs first. One reinstall at the end. Parts, each tested by the Windows test before re-pinning:
+1. **Timeouts keep partial results.** BoxRun: when run-job.sh hits the job's hour limit, the box is
+   still read (result.sh, files.sh) before it is thrown away; the result says TIMED OUT. Tests already
+   rewrite their report after each label, so the work done so far comes back (the Dec 6 8-hour timing
+   job returned nothing). The Helper treats it as a failed job with its text.
+2. **GPU off for real:** `.wslconfig` gpuSupport=false; seal check: no /dev/dxg, no /usr/lib/wsl.
+3. **Outer layer closed** (then the acceptance list in BoxRun is removed):
+   - binfmt: a root step after import (`wsl -u root --exec /opt/lr/harden.sh`) unregisters WSLInterop
+     (`echo -1 > .../WSLInterop`) and hides /run/WSL from builder (mode 0700 root), before any builder
+     process starts; seal-test checks both from builder.
+   - vsock: every builder process BoxRun starts goes through /opt/lr/novsock (a tiny launcher installing
+     a seccomp filter that refuses socket(AF_VSOCK) and socketpair for it, then exec); seal-test runs under
+     it and checks vsock-probe fails. (WSL's own init keeps its channel; nothing of ours can open one.)
+   - Capability tests: builder has no capabilities (CapEff 0), cannot remount, cannot reach /init's fds.
+4. **Live view (one way, box -> dashboard):** jobs write small files to /dev/shm/lr/out/live/: `live.txt`
+   (key=value lines: kind, step, label n/N, labels done with right/wrong/time, epoch curves, fold grid)
+   and up to 32 images `*.pgm` (P5 grayscale, <= 512x512: current label photo scaled down, crops, crop
+   wall). BoxRun polls every 2 s with /opt/lr/live.sh (tar of regular files only, <= 4 MB, no links) and
+   unpacks to C:\LabelRescueRunner\status\live\ (LRBox write, owner read). Dashboard.ps1 parses only
+   `key=value` ASCII and PGM headers it checks itself (no image libraries, no HTML), so a hostile job can
+   only show wrong pictures. Photos shown stay on the PC (the live folder is wiped after each job).
+   Producers: mltools LiveFeed (photo tests, bench, phone-like, core tests via a JUnit listener),
+   train_digits.py / cv_digits.py (epoch curves, crop wall, fold grid), train_regions.py (heat map).
+5. **Dashboard:** always dark; per-kind layout and accent colour (mockups sent Dec 6); three rings from
+   performance counters for the vmmemWSL process (CPU %, private working set, GPU engine use = "off").
+6. **Overhead:** setuid/capability scan moved to image build + install verification (the image hash is
+   checked every job, so a per-job `find /` adds nothing); one audit per job (after); per-step times in
+   the log. Small jobs first: core-test, phone-like, photo-test with scale < 1 before long kinds.
+7. New box image ([build rootfs]), Install-Runner pins it, fresh-agent review of the change only,
+   Windows test, re-pin, one reinstall line for the owner.
