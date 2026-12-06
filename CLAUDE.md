@@ -236,8 +236,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   classifier = Digit reader model; PaddleOCR = PaddleOCR text reader; region detector = Barcode-and-number finder model; restore =
   Smudge cleaner model; self templates = Same-label digit matcher; crops = Digit cut-outs (digit cutter); ZXing =
   Barcode reader; barcode measuring = Bar measurer; Code128Partial = Broken-barcode solver; DataMatrix rescue =
-  Square-code reader; learned barcode positions = Barcode spot memory; damaged-barcode reader = Damaged-bar
-  reader model; layout families = Label design memory; exact digit slots = Digit-slot map; postage cues = Label sign
+  Square-code reader; learned barcode positions = Barcode spot memory; damaged-barcode reader = Barcode
+  repair model; layout families = Label design memory; exact digit slots = Digit-slot map; postage cues = Label sign
   clues; shipper prefixes = Shipper start numbers; fusion = Answer combiner; confidence checker = Sureness
   checker model; frame stacking = Frame stacker. Rule (owner): anything we train ends in "model"; the answer
   combiner becomes "Answer combiner model" only if its fitted weights (fit_fusion.py) are ever used.
