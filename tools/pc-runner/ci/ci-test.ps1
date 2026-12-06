@@ -69,6 +69,30 @@ foreach ($f in $Files | Where-Object { $_ -like "*.ps1" }) {
     $clash = @($names | Where-Object { Get-Alias $_ -ErrorAction SilentlyContinue })
     Check "$f function names don't clash with aliases" (-not $clash.Count) ($clash -join ', ')
 }
+# The C# parts (Add-Type) of every runner script compile (the parse check above can't see inside them),
+# in a separate PowerShell so the CI's own types don't clash.
+foreach ($f in $Files | Where-Object { $_ -like "*.ps1" }) {
+    $ast = [Management.Automation.Language.Parser]::ParseFile("$W\$f", [ref]$null, [ref]$null)
+    $i = 0
+    foreach ($c in @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq "Add-Type" }, $true))) {
+        # Only the plain "Add-Type @"...C#..."@" form (the others name assemblies or members).
+        if ($c.CommandElements.Count -ne 2) { continue }
+        $el = $c.CommandElements[1]
+        if (-not ($el -is [Management.Automation.Language.StringConstantExpressionAst] -or $el -is [Management.Automation.Language.ExpandableStringExpressionAst])) { continue }
+        $i++; $src = Join-Path $env:TEMP "lr-addtype-$f-$i.cs"; [IO.File]::WriteAllText($src, $el.Value)
+        $rc = Invoke-PS @("-Command", "try { Add-Type -TypeDefinition ([IO.File]::ReadAllText('$src')) -ErrorAction Stop; exit 0 } catch { Write-Host `$_.Exception.Message; exit 1 }")
+        Check "$f C# block $i compiles" ($rc -eq 0)
+    }
+}
+# The live view's file swap replaces an existing file (Dec 6: File.Replace froze the live view on its first message).
+$bt = $null
+foreach ($c in @(([Management.Automation.Language.Parser]::ParseFile("$W\BoxRun.ps1", [ref]$null, [ref]$null)).FindAll({ param($n) $n -is [Management.Automation.Language.ExpandableStringExpressionAst] -or $n -is [Management.Automation.Language.StringConstantExpressionAst] }, $true))) { if ($c.Value -match 'class LiveMove') { $bt = $c.Value } }
+if ($bt) {
+    $d = Join-Path $env:TEMP "lr-live-swap"; New-Item -ItemType Directory -Force $d | Out-Null
+    $src = Join-Path $env:TEMP "lr-livemove.cs"; [IO.File]::WriteAllText($src, $bt)
+    $rc = Invoke-PS @("-Command", "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$src')); [IO.File]::WriteAllText('$d\.a','one'); `$a=[LiveMove]::Swap('$d\.a','$d\live.txt'); [IO.File]::WriteAllText('$d\.a','two'); `$b=[LiveMove]::Swap('$d\.a','$d\live.txt'); if (`$a -and `$b -and [IO.File]::ReadAllText('$d\live.txt') -eq 'two' -and -not (Test-Path '$d\.a')) { exit 0 } else { exit 1 }")
+    Check "live view file swap replaces the old copy" ($rc -eq 0)
+} else { Check "live view file swap present in BoxRun.ps1" $false }
 $os = Get-CimInstance Win32_OperatingSystem
 Write-Host "$($os.Caption) $($os.BuildNumber); PowerShell $($PSVersionTable.PSVersion)"
 Write-Host "ssh-keygen: $(Test-Path C:\Windows\System32\OpenSSH\ssh-keygen.exe); git: $(Test-Path 'C:\Program Files\Git\cmd\git.exe'); WSL: $(Test-Path 'C:\Program Files\WSL\wsl.exe')"

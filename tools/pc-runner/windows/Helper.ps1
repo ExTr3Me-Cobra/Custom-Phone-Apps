@@ -366,7 +366,11 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 $files = Read-ReturnedFiles $fb $kind.files
                 $nz = @($text -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }); $script:Summary = if ($nz.Count) { $nz[-1] } else { "" }
                 Status "Checking and sending the results"
-                Publish $job.id "KIND $($job.kind)`nCOMMIT $($job.commit)`n$($pk.Photos)" $files $text
+                # The live view's own report from BoxRun (polls shown / dropped / why it stopped).
+                $liveNote = @(Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -clike "LIVE *" } | Select-Object -Last 2) -join "`n"
+                if ($liveNote) { $liveNote = ($liveNote -replace '[^\x20-\x7E\n]', '?') + "`n" }
+                if ($stopped) { $liveNote = "STOPPED (asked by Claude)`n" + $liveNote }
+                Publish $job.id "KIND $($job.kind)`nCOMMIT $($job.commit)`n$($pk.Photos)$liveNote" $files $text
                 Log "job $($job.id) done"
                 Add-JobHistory "done: $script:Summary"
             } catch {

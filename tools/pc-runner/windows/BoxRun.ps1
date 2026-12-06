@@ -17,6 +17,15 @@ $Live = "C:\LabelRescueRunner\status\live"                # LRBox may write here
 $env:WSL_UTF8 = "1"
 
 Add-Type @"
+using System.Runtime.InteropServices;
+public static class LiveMove {
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+  static extern bool MoveFileExW(string from, string to, uint flags);
+  // MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH: the new copy takes the old one's place in one step.
+  public static bool Swap(string from, string to) { return MoveFileExW(from, to, 0x1 | 0x8); }
+}
+"@
+Add-Type @"
 using System.IO; using System.Threading.Tasks;
 public static class Drain {
   // Reads src to its end on a worker thread; keeps at most max bytes in dst (null: keeps nothing).
@@ -73,12 +82,13 @@ function Run-Wsl([string[]]$argv, [int]$timeoutSec = 300, [int]$maxOut = 204800,
 function Write-Live([byte[]]$b) {
     $pos = 0; $files = @{}
     while ($true) {
-        $nl = [Array]::IndexOf($b, [byte]10, $pos); if ($nl -lt 0 -or $nl - $pos -gt 80) { return }
+        if ($null -eq $b -or $b.Length -eq 0) { return "nothing read" }
+        $nl = [Array]::IndexOf($b, [byte]10, $pos); if ($nl -lt 0 -or $nl - $pos -gt 80) { return "bad frame line at byte $pos of $($b.Length)" }
         $h = [Text.Encoding]::ASCII.GetString($b, $pos, $nl - $pos); $pos = $nl + 1
         if ($h -ceq "END") { break }
-        if ($h -cnotmatch '^FILE ([a-z0-9_-]{1,40}\.(txt|ppm)) ([0-9]{1,7})$' -or $files.Count -ge 40) { return }
+        if ($h -cnotmatch '^FILE ([a-z0-9_-]{1,40}\.(txt|ppm)) ([0-9]{1,7})$' -or $files.Count -ge 40) { return "bad header '$($h.Substring(0, [Math]::Min(40, $h.Length)) -replace '[^\x20-\x7E]', '?')'" }
         $name = $Matches[1]; $n = [int]$Matches[3]
-        if ($n -gt 1MB -or $pos + $n -gt $b.Length) { return }
+        if ($n -gt 1MB -or $pos + $n -gt $b.Length) { return "file $name cut short ($n bytes, $($b.Length - $pos) left)" }
         $d = New-Object byte[] $n; [Array]::Copy($b, $pos, $d, 0, $n); $pos += $n; $files[$name] = $d
     }
     if ((Get-Item $Live -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "live folder is a link" }
@@ -87,15 +97,22 @@ function Write-Live([byte[]]$b) {
     }
     # Only files whose bytes changed, each written under a dot-name and swapped in whole (the dashboard
     # never reads half a picture, and unchanged pictures keep their time so its cache holds).
-    $sha = [Security.Cryptography.SHA256]::Create()
+    $sha = [Security.Cryptography.SHA256]::Create(); $skip = $null
     foreach ($k in $files.Keys) {
         $h = [BitConverter]::ToString($sha.ComputeHash($files[$k]))
         if ($script:liveSeen[$k] -eq $h -and (Test-Path -LiteralPath (Join-Path $Live $k))) { continue }
         $dst = Join-Path $Live $k; $tmp = Join-Path $Live ".$k"
-        [IO.File]::WriteAllBytes($tmp, $files[$k])
-        if ([IO.File]::Exists($dst)) { [IO.File]::Replace($tmp, $dst, $null) } else { [IO.File]::Move($tmp, $dst) }
-        $script:liveSeen[$k] = $h
+        # Swapped in by an atomic rename that replaces the old copy (File.Replace failed on the owner's
+        # PC after the first picture: the live view froze on its first message, Dec 6). A file briefly held
+        # by something else (a virus scan of the new copy) is tried again on the next poll, never fatal.
+        try {
+            [IO.File]::WriteAllBytes($tmp, $files[$k])
+            $ok = $false
+            for ($t = 0; $t -lt 5 -and -not $ok; $t++) { $ok = [LiveMove]::Swap($tmp, $dst); if (-not $ok) { Start-Sleep -Milliseconds 100 } }
+            if ($ok) { $script:liveSeen[$k] = $h } else { $skip = "couldn't swap in $k (error $([Runtime.InteropServices.Marshal]::GetLastWin32Error()))"; try { [IO.File]::Delete($tmp) } catch { } }
+        } catch { $skip = "couldn't write $($k): $($_.Exception.Message -replace '[^\x20-\x7E]', '?')" }
     }
+    $skip
 }
 $script:liveSeen = @{}
 # Removes one entry of the live folder without following it (a junction loses only the link).
@@ -195,7 +212,7 @@ try {
             $first2 = $false
             $r = Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/receive.sh") -timeoutSec 1200 -inStream $c -inLen $len)
             if ($r -notmatch "^RECEIVED") { throw "receive failed" }
-            $script:stopSent = $false; $script:liveOff = $false
+            $script:stopSent = $false; $script:liveOff = $false; $script:livePolls = 0; $script:liveFails = 0; $script:liveOk = 0; $script:liveSkips = 0; $script:liveWhy = ""
             [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/sandbox.sh", "/opt/lr/run-job.sh") -timeoutSec ($hours * 3600 + 600) -whileRunning {
                 # Stop asked by Claude (the Helper writes "stop" into this file, install grants LRBox read).
                 if (-not $script:stopSent -and (Get-Content $StopIn -ErrorAction SilentlyContinue | Select-Object -First 1) -eq "stop") {
@@ -203,10 +220,24 @@ try {
                     [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/stop.sh") -timeoutSec 30 -noShutdown)
                 }
                 if (-not $script:liveOff) {
-                    try { Write-Live (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/live.sh") -timeoutSec 30 -maxOut 4300000 -noShutdown) }
-                    catch { $script:liveOff = $true }   # a failed or slow live poll stops the live view, nothing else
+                    try {
+                        $lb = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/live.sh") -timeoutSec 30 -maxOut 4300000 -noShutdown
+                        $why = Write-Live $lb
+                        $script:livePolls++
+                        $script:liveFails = 0
+                        if ($why) { $script:liveSkips++; $script:liveWhy = $why }
+                        else { $script:liveOk++ }
+                    } catch {
+                        # Failed or slow live polls (10 in a row) stop the live view, nothing else; the reason goes
+                        # into the job's result (owner, Dec 6: the live view showed nothing and nothing said why).
+                        $script:liveFails++
+                        if ($script:liveFails -lt 10) { return }
+                        $script:liveOff = $true
+                        "LIVE OFF after $($script:livePolls) polls: $($_.Exception.Message -replace '[^\x20-\x7E]', '?')" | Add-Content $SelfTestOut -Encoding ASCII
+                    }
                 }
             })   # run-job.sh stops itself at the limit; this is a backstop
+            "LIVE polls $($script:livePolls), shown $($script:liveOk), dropped $($script:liveSkips)$(if ($script:liveWhy) { " (last: $($script:liveWhy))" })" | Add-Content $SelfTestOut -Encoding ASCII
             $text = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/result.sh") -timeoutSec 120
             $files = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/files.sh") -timeoutSec 600 -maxOut 268436480
             $bw.Write([int64]$text.Length); $bw.Write($text)
