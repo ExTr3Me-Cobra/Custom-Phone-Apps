@@ -230,6 +230,14 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   a2a63ab adds per-step diagnostics). Left: fix that, live producers (mltools/python PPM panels), new
   rootfs, fresh-agent review, Windows test pass, re-pin, owner install line (rollback = 984e670 line).
   Owner's rule: no new install line until the Windows test passes. Open items: REVIEW-TODO.md.
+- **Efficiency checkpoints (owner, Dec 6): a process review after every milestone below**, not only after
+  intakes: time per step, tokens (tools/token_audit.py), re-dos, waits on the owner, jobs that could have
+  run on the PC/GitHub in parallel; a fresh agent reviews the notes; adopted changes go into this file.
+  Never trade accuracy. Checkpoints: (E1) after runner v10 is installed (job batching/fast start
+  measured: real time saved per job); (E2) after the region finder decision (training-to-decision loop);
+  (E3) after each plan item (confidence checker, shipper hints, barcode reader, each Friday piece);
+  (E4) after the next export intake (with the intake script); (E5) weekly token audit; (E6) monthly:
+  the whole SOP and this file (drop dead steps, merge duplicates, trim).
 - **Plan order:** confidence checker; shipper-hints on/off benchmark; damaged-barcode reader (PC job,
   private photos, real damaged = exam); Friday speed + layout work (project-notes: barcode work only over
   missing digits, read while capturing, exact digit slots per design incl. camera skew, reverse lookup,
