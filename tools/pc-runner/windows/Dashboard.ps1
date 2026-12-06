@@ -69,8 +69,8 @@ $Status = "$State\status"
 # Names that say what the job does (owner, Dec 6). The kind ids stay as they are underneath.
 $Names = @{ "core-test" = "Code check"; "phone-like" = "Quick check: scan 20 sample labels"; "bench" = "Score every scanning tool on your photos";
             "real-regions" = "Mark where the barcode and number are on your photos"; "photo-test" = "Scan your photos";
-            "digits-cv" = "Compare ways to teach the digit reader"; "train" = "Teach the digit reader and other models";
-            "train-regions-real" = "Teach the app to find the barcode and number" }
+            "digits-cv" = "Compare ways to teach the digit reader model"; "train" = "Teach the digit reader model and the other models";
+            "train-regions-real" = "Teach the barcode-and-number finder model" }
 # Scan your photos: which test (the job's settings say).
 $TestNames = @{ "StageTimingTest" = "Scan your photos: how many right, and how long each step takes";
                 "FrameValueTest" = "Scan your photos: how many camera frames are really needed";
