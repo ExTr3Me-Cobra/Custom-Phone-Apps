@@ -222,7 +222,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   ~12% slower, and one label already wrong at 89% read wrong at 98% (seed 2) -> rule 1 + tie-on-speed: DROPPED
   (stays off). It may earn its way back once the layout work uses its areas (it isn't wired to help much yet).
 - **Names that say what a job does (owner, Dec 6)**, used in reports and the runner window: Code check (for bugs)
-  (core-test); Quick phone simulation (checking if updates broke anything) (QuickScanTest; replaces the 20-label phone-like smoke test); Score every scanning tool on your photos
+  (core-test); Quick phone simulation (checking if updates broke anything) (QuickScanTest; replaces the 20-label phone-like smoke test); Report card (checks if tools and models pass the class)
   (bench); Mark where the barcode and number are on your photos (real-regions); Scan your photos: how many
   right, and how long each step takes (StageTimingTest) / how many camera frames are really needed
   (FrameValueTest); Check the digit cut-outs (RealCropsTest); Compare ways to teach the digit reader
@@ -261,6 +261,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   when the first is close, stop early once the result can't change the decision.
   (E4) after the next export intake (with the intake script); (E5) weekly token audit; (E6) monthly:
   the whole SOP and this file (drop dead steps, merge duplicates, trim).
+- **Report card upgrade (owner OK, Dec 6; after the runner install):** ToolBenchTest covers EVERY tool and model:
+  each scored alone where meaningful + an on/off full scan each (exam photos, 2 seeds, keep-or-drop rule applied),
+  runnable in pieces by tool name, scores saved with change since last run. Today it only scores digits, crops,
+  text reader, barcode, square code, sign clues + User/Developer Mode scans (no on/off). SOP change with it: each
+  export runs only the parts its new data touches; the whole report card overnight after a retrain/big tool change
+  and monthly (switched-off tools' second chance); quick phone simulation after every code change.
 - **Plan order:** confidence checker; shipper-hints on/off benchmark; damaged-barcode reader (PC job,
   private photos, real damaged = exam); Friday speed + layout work (project-notes: barcode work only over
   missing digits, read while capturing, exact digit slots per design incl. camera skew, reverse lookup,
