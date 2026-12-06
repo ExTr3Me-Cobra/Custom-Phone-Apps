@@ -173,7 +173,10 @@ $wcBefore = (Get-Service WebClient -ErrorAction SilentlyContinue).StartType
 $e = Invoke-PS @("-File", "$W\Uninstall-Runner.ps1", "-KeepPrograms")
 $left = @(Gone)
 Check "uninstall removed everything" (-not $left.Count) ($left -join '; ')
-if ($hvCmd -and -not $hvAtStart) { Check "WSL firewall setting the installer made is removed" (-not @(Get-NetFirewallHyperVVMSetting -Name $HvId -ErrorAction SilentlyContinue).Count) }
+if ($hvCmd -and -not $hvAtStart) {
+    $hvEnd = Get-NetFirewallHyperVVMSetting -Name $HvId -ErrorAction SilentlyContinue
+    Check "WSL firewall setting the installer made is removed (or not configured)" ((-not @($hvEnd).Count) -or ("$($hvEnd.DefaultInboundAction)" -eq "NotConfigured" -and "$($hvEnd.DefaultOutboundAction)" -eq "NotConfigured")) "in $($hvEnd.DefaultInboundAction), out $($hvEnd.DefaultOutboundAction)"
+}
 foreach ($u in "LRHelper", "LRBox", "LRProbe") { Who-Holds $u }
 Check "results copied to Documents" (Test-Path (Join-Path ([Environment]::GetFolderPath("MyDocuments")) "LabelRescue runner results\ci-job\result.txt"))
 Write-Host "WebClient start type: during install $wcBefore, after uninstall $((Get-Service WebClient -ErrorAction SilentlyContinue).StartType)"

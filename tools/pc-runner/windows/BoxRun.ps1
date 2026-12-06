@@ -95,8 +95,17 @@ try {
     Wsl-Quiet @("--import", $Box, $Dir, "$Install\lr-rootfs.tar.gz", "--version", "2") | Out-Null
     if ($LASTEXITCODE) { throw "wsl --import failed" }
     $seal = (Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/seal-test.sh") -timeoutSec 600)).Trim()
+    # Owner-accepted findings (owner's decision, Dec 6 2026; DESIGN.md "Seal findings accepted by the
+    # owner"): WSL lets the outer box layer reach the host over vsock and registers its interop handler,
+    # with no setting to turn either off. Job code runs inside bubblewrap, where both are checked and
+    # stay mandatory ("from sandbox" / "visible in the sandbox"). Only these exact lines are accepted;
+    # any other line, or nothing at all, keeps the runner off. To be closed by the outer-layer fix.
+    $accepted = @("SEAL FAIL vsock to host", "SEAL FAIL binfmt interop")
+    $lines = @($seal -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $ok = ($seal -eq "SEAL OK") -or ($lines.Count -gt 0 -and -not @($lines | Where-Object { $accepted -notcontains $_ }).Count)
+    if ($ok -and $seal -ne "SEAL OK") { $seal = (($lines | ForEach-Object { "$_ (accepted by owner)" }) + "SEAL OK") -join "`n" }
     $seal | Set-Content $SelfTestOut -Encoding ASCII
-    if ($seal -ne "SEAL OK") { throw "seal self-test failed" }
+    if (-not $ok) { throw "seal self-test failed" }
 
     if ($c) {
         if ((Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -ne "enabled") { throw "runner not enabled" }

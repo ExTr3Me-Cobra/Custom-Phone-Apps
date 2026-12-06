@@ -208,3 +208,26 @@ audit, the uninstaller twice. It must pass before the owner gets a new line to p
   exit; the probe reports any task the audit couldn't open on the owner's PC before the install.
   The registry/profile-root starting point is re-recorded only by uninstall + reinstall (if a Windows
   feature update ever changes LRBox's environment or shell folders, the audit says what changed).
+
+## Seal findings accepted by the owner (Dec 6)
+On the owner's PC (Windows 11 Home 26300, WSL 3.0.5) the box's seal self-test printed two failures
+for the **outer** box layer (the `builder` user, outside bubblewrap):
+- `SEAL FAIL vsock to host`: builder could open a vsock connection to the host (CID 2).
+- `SEAL FAIL binfmt interop`: `/proc/sys/fs/binfmt_misc/WSLInterop` exists although wsl.conf turns
+  interop off. Microsoft documents no WSL policy or .wslconfig switch that removes either.
+
+Inside the sandbox where job code runs, every check passed (no vsock, no interop, no /run/WSL, no
+network). Exploiting the gap needs hostile job code (jobs run only reviewed commits of the owner's
+branch), then a bubblewrap/kernel escape, and even then it reaches only the LRBox account (no network,
+no admin, audited between jobs). **The owner accepted this risk on Dec 6** to get the runner working.
+BoxRun.ps1 accepts exactly those two lines; any other failure line keeps the runner off, and the
+sandbox-level vsock/interop checks stay mandatory. The self-test file shows them as
+"(accepted by owner)" followed by SEAL OK.
+
+**To do (follow-up update):** close both at the outer layer: run every outer box process under the
+no-vsock seccomp filter, hide `/init` and `/run/WSL`, replace the presence checks with capability tests
+(which vsock port answers; a harmless test .exe must fail to start), new box image, fresh-agent review
+of the change only, Windows test, re-pin. Then remove the acceptance list from BoxRun.ps1.
+
+Also fixed: Server 2025 keeps the WSL Hyper-V firewall setting after Remove-NetFirewallHyperVVMSetting;
+the uninstaller then sets it to NotConfigured (as if never set) and the Windows test accepts either.

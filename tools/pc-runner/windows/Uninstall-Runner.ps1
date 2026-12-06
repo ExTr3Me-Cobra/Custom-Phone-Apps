@@ -336,9 +336,9 @@ Step "WSL firewall setting" {
     if ($before["HyperVCreated"] -eq "1") {
         # The installer made it (Windows hadn't): remove it, back to how the PC was.
         if (Get-Command Remove-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue) {
-            Remove-NetFirewallHyperVVMSetting -Name $WslHyperVId
-            if (@(Get-NetFirewallHyperVVMSetting -Name $WslHyperVId -ErrorAction SilentlyContinue).Count) { throw "still there" }
-            return "removed (the installer had made it)"
+            Remove-NetFirewallHyperVVMSetting -Name $WslHyperVId -ErrorAction SilentlyContinue
+            if (-not @(Get-NetFirewallHyperVVMSetting -Name $WslHyperVId -ErrorAction SilentlyContinue).Count) { return "removed (the installer had made it)" }
+            # Some Windows versions keep it (Server 2025): then back to "not configured", as if never set.
         }
     }
     $in = if ($before["HyperVIn"]) { $before["HyperVIn"] } else { "NotConfigured" }
