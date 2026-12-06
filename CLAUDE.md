@@ -233,7 +233,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (digits-cv; folds = Quiz rounds, epochs = Study passes); Model training (train);
   Teach the app to find the barcode and number (train-regions-real; region finder = barcode-and-number finder model).
 - **Plain tool names (owner, Dec 6; reports to the owner use these, code keeps its names):** digit
-  classifier = Digit reader model; PaddleOCR = text reader; region detector = barcode-and-number finder model; restore =
+  classifier = Digit reader model; PaddleOCR = PaddleOCR text reader; region detector = barcode-and-number finder model; restore =
   smudge cleaner model; self templates = same-label digit matcher; crops = digit cut-outs (digit cutter); ZXing =
   barcode reader; barcode measuring = bar measurer; Code128Partial = broken-barcode solver; DataMatrix rescue =
   square-code reader; learned barcode positions = barcode spot memory; damaged-barcode reader = damaged-bar
