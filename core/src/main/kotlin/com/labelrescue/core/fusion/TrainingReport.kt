@@ -28,6 +28,9 @@ object TrainingReport {
         sb.append(header).append('\n')
         val s = out.stats
         sb.append("frames ${s.frames} · variants ${s.variants} · OCR reads ${s.ocrReads} · ${s.millis / 1000.0}s\n")
+        sb.append("scan path: ${SpeedSummary.path(out)}\n")
+        if (out.stageMs.isNotEmpty()) sb.append(SpeedSummary.STAGES_PREFIX + out.stageMs.entries.sortedByDescending { it.value }
+            .joinToString(", ") { "${it.key} ${"%.1f".format(java.util.Locale.US, it.value / 1000.0)} s" } + "\n")
         if (out.ups.isNotEmpty()) sb.append("UPS: " + out.ups.take(3).joinToString { "${it.tracking} (${it.source}${if (it.corrected) ", corrected" else ""})" } + "\n")
         if (out.checkpoints.isNotEmpty()) {
             sb.append("frames used ${out.framesUsed} of ${s.frames}" + (if (out.framesStoppedEarly) " (stopped early: answer settled)" else "") + "\n")

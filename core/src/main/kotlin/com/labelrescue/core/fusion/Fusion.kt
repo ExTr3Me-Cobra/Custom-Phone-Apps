@@ -76,6 +76,8 @@ class RecoveryOutput(
     var ups: List<com.labelrescue.core.ups.UpsNumber> = emptyList()
     var framesStoppedEarly: Boolean = false
     var checkpoints: List<RecoveryPipeline.Checkpoint> = emptyList()
+    /** Milliseconds per pipeline stage, summed over the frame workers (for the export's speed summary). */
+    var stageMs: Map<String, Long> = emptyMap()
     /** Learn mode: where this intact label's barcodes sat relative to its printed text. */
     var layoutSamples: List<com.labelrescue.core.usps.LayoutSample> = emptyList()
 

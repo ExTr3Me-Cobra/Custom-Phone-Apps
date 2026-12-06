@@ -197,13 +197,13 @@ class RecoveryPipeline(
         cancelled: () -> Boolean = { false },
     ): RecoveryOutput {
         val t0 = System.currentTimeMillis()
-        upsReads.clear(); stopOnUps = opt.stopOnUps; decodeVotes.clear(); pendingFound.clear()
-        return try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
+        upsReads.clear(); stopOnUps = opt.stopOnUps; decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
+        return (try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
             log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
             RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
                 PipelineStats(frames = frames.size, millis = System.currentTimeMillis() - t0), listOf("UPS number read by barcode."), log,
             ).also { o -> o.ups = upsFound.values.sortedBy { it.corrected } }
-        }
+        }).also { o -> o.stageMs = stageMs.mapValues { it.value.get() } }
     }
 
     private fun runAll(

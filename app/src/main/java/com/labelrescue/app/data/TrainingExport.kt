@@ -65,6 +65,7 @@ object TrainingExport {
                 "Only files not exported before are included; label lists are complete.\n",
         )
         if (reportText.isNotBlank()) text("training_report.txt", reportText)
+        com.labelrescue.core.fusion.SpeedSummary.summarize(reportText)?.let { text("speed_summary.txt", it) }
         diagnosticLog?.takeIf { it.isNotBlank() }?.let { text("diagnostic_log.txt", it) }
         if (confirmed.isNotEmpty()) text("confirmed_numbers.csv", "tracking,confirmed_at,source\n" + confirmed.joinToString("") { "${it.tracking},${it.confirmedAt},${it.source}\n" })
         layout?.takeIf { it.exists() && it.length() > 0 }?.let { file("barcode_layout.txt", it, 0) }
