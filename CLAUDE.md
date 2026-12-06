@@ -230,7 +230,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (bench); Mark where the barcode and number are on your photos (real-regions); Scan your photos: how many
   right, and how long each step takes (StageTimingTest); Burst test (determining how many frames is necessary)
   (FrameValueTest); Check the digit cut-outs (RealCropsTest); Digit reader model training method test
-  (digits-cv; folds = practice rounds, epochs = lessons); Teach the digit reader and other models (train);
+  (digits-cv; folds = practice rounds, epochs = lessons); Model training (train);
   Teach the app to find the barcode and number (train-regions-real; region finder = barcode-and-number finder model).
 - **Plain tool names (owner, Dec 6; reports to the owner use these, code keeps its names):** digit
   classifier = digit reader model; PaddleOCR = text reader; region detector = barcode-and-number finder model; restore =
@@ -288,6 +288,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **digits-cv improvements (owner OK, Dec 6):** run only for a genuinely new recipe (or a big crop increase), else
   train straight with the current recipe; count the damaged-digit exam in the decision; stop early once the
   remaining practice rounds can't change the winner. Stays part of teaching (judges how to teach, not a tool).
+- **Model training = the one teaching job (owner OK, Dec 6):** fold train-regions-real into "train" as an option
+  (teach the barcode-and-number finder model on real photos); jobs pick which models to teach (only those whose data
+  or method changed); its made-up-label check stays a "nothing broke" guard, keep-or-drop goes to the report card.
 - **Real burst collection (owner OK, Dec 6; app update):** Developer Mode switch "Collect burst samples" saves each
   scan's 14 frames (JPEG q~92-95; 5 scans also lossless to prove compression harmless). Auto-sorts by scan difficulty:
   30 damaged (barcode failed / number recovered) + 10 perfect (clean early decode); kept only once the number is
