@@ -73,7 +73,7 @@ $Names = @{ "core-test" = "Code check (for bugs)"; "phone-like" = "Quick check: 
             "train-regions-real" = "Teach the barcode-and-number finder model" }
 # Scan your photos: which test (the job's settings say).
 $TestNames = @{ "QuickScanTest" = "Quick phone simulation (checking if updates broke anything)"; "StageTimingTest" = "Scan your photos: how many right, and how long each step takes";
-                "FrameValueTest" = "Scan your photos: how many camera frames are really needed";
+                "FrameValueTest" = "Burst test (determining how many frame is necessary)";
                 "RealCropsTest" = "Check the digit cut-outs from your photos" }
 # Reads a small text file (at most 256 KB) as lines; nothing if missing or busy.
 function Lines($path, [int]$max = 262144) {

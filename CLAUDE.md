@@ -225,7 +225,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Names that say what a job does (owner, Dec 6)**, used in reports and the runner window: Code check (for bugs)
   (core-test); Quick phone simulation (checking if updates broke anything) (QuickScanTest; replaces the 20-label phone-like smoke test); Report card (checks if tools and models pass the class)
   (bench); Mark where the barcode and number are on your photos (real-regions); Scan your photos: how many
-  right, and how long each step takes (StageTimingTest) / how many camera frames are really needed
+  right, and how long each step takes (StageTimingTest) / Burst test (determining how many frame is necessary)
   (FrameValueTest); Check the digit cut-outs (RealCropsTest); Compare ways to teach the digit reader
   (digits-cv; folds = practice rounds, epochs = lessons); Teach the digit reader and other models (train);
   Teach the app to find the barcode and number (train-regions-real; region finder = barcode-and-number finder model).
