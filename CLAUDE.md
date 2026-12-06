@@ -253,8 +253,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Adaptive shorter burst (~4 frames, more only on disagreement) goes into the speed work.
 - **Withdrawn, rerun overnight:** full exam bench (`bench` BENCH=modes, PHOTO_SET=exam, exam model).
 - **PC runner:** installed v10 pin 9da50b0 (runner files 4355f0b, rootfs-314; owner waived the Windows test once). Next
-  install line ready: pin 933e3bf (runner files 615e4d8, rootfs-331, get-installer SHA 57bb7746...; Windows test passed at
-  615e4d8): force stop, live view, CPU ring (performance counters), progress bar fix, titles, build reuse, whole Report Card per box. Rollback = the 9da50b0 line. Key in cloud/allowed_signers. History,
+  install line ready: see the newest "Runner installer line" commit (runner files 15dbd5b, rootfs-331; Windows test passed at
+  15dbd5b): + job runner log in each result (RUNNER/BOX lines), box disk retry with wsl --shutdown, installer restarts the window.
+  Installed now: 933e3bf (owner, Dec 6 evening; box disk failed: sharing violation). Rollback = the 9da50b0 line. Key in cloud/allowed_signers. History,
   pins and Windows-test findings: project-notes + DESIGN.md. **v10 in progress** (DESIGN.md "v10 plan":
   partial results on timeout, GPU off, outer-layer closure harden.sh/novsock replacing the owner's two
   accepted seal lines, live view, always-dark dashboard with CPU/memory/GPU rings and per-job-kind
