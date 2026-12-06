@@ -114,7 +114,8 @@ function addBubble(role,content,error=false,box=msgBox(mode)){
   if(role==='assistant')el.innerHTML=simpleMarkdown(content);else el.innerHTML=escapeHtml(content).replace(/\n/g,'<br>');
   box.appendChild(el);scrollChat(true,box);return el;
 }
-function sendBtnHtml(word){return '<button class="sendto" type="button" title="Send this to another chat">↗ Send to chat</button>'+(word?'<button class="sendto wordbtn" type="button" title="Save this answer as a Word document">⤓ Word</button>':'');}
+function sendBtnHtml(){return '<button class="sendto" type="button" title="Send this to another chat">↗ Send to chat</button>';}
+function filesHtml(files){return (files||[]).map(f=>`<div class="filenote">📄 ${escapeHtml(f.name)} saved to Downloads <button class="sendto openfile" type="button" data-id="${escapeHtml(f.id)}">Show in folder</button></div>`).join('');}
 function addUserBubble(msg,box){
   const el=addBubble('user',msg.content,false,box);el._msg=msg;
   if(msg.attachments)el.insertAdjacentHTML('beforeend','<div class="attline">📎 '+escapeHtml(msg.attachments)+'</div>');
@@ -125,9 +126,10 @@ function addUserBubble(msg,box){
 function addAssistantBubble(msg,box){
   const el=addBubble('assistant','',false,box);el.innerHTML='';el._msg=msg;
   if(msg.tools)el.insertAdjacentHTML('beforeend','<div class="toolnotes">'+msg.tools.split('\n').map(t=>'<div>⚙ '+escapeHtml(t)+'</div>').join('')+'</div>');
+  if(msg.files)el.insertAdjacentHTML('beforeend',filesHtml(msg.files));
   if(msg.thinking){const d=document.createElement('details');d.className='think';d.innerHTML='<summary>Thinking (click to view)</summary><div class="thinktext"></div>';d.querySelector('.thinktext').textContent=msg.thinking;el.appendChild(d);}
   const body=document.createElement('div');body.innerHTML=simpleMarkdown(msg.content||'');el.appendChild(body);
-  if(msg.meta)el.insertAdjacentHTML('beforeend','<div class="effort-tag">'+escapeHtml(msg.meta)+' '+sendBtnHtml(true)+'</div>');
+  if(msg.meta)el.insertAdjacentHTML('beforeend','<div class="effort-tag">'+escapeHtml(msg.meta)+' '+sendBtnHtml()+'</div>');
   return el;
 }
 function scrollChat(force,m=msgBox(mode)){if(force||m.scrollHeight-m.scrollTop-m.clientHeight<120)m.scrollTop=m.scrollHeight;}
@@ -136,7 +138,7 @@ const WELCOME={
   money:"This is **Money** mode: your private money-management assistant.\n\nImport a bank CSV below, then ask things like *How much did I spend last month by category?* or *What are my top merchants this year?* Every figure comes from exact calculations on your local database, not from the AI's guesses.\n\nYou can also ask for help with budgets, saving or paying off debt."};
 function welcome(m){msgBox(m).innerHTML='';addBubble('assistant',WELCOME[m],false,msgBox(m));}
 async function saveChat(m){
-  const msgs=histories[m].map(x=>{const o={role:x.role,content:x.content};for(const k of ['meta','attachments','thinking','tools','docs','images'])if(x[k])o[k]=x[k];return o;});
+  const msgs=histories[m].map(x=>{const o={role:x.role,content:x.content};for(const k of ['meta','attachments','thinking','tools','docs','images','files'])if(x[k])o[k]=x[k];return o;});
   try{const r=await api('/api/chats/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:chatIds[m],mode:m,messages:msgs})});
     chatIds[m]=r.id;chatNames[m]=r.title;showChatName();try{localStorage.setItem(CHATID_KEY+m,String(r.id));}catch(e){}}
   catch(e){toast('Could not save this chat: '+e.message);}
@@ -263,16 +265,9 @@ async function doSend(body){
     toast((r.created?'Created chat "':'Sent to "')+r.title+'"');titleCache.at=0;$('sendModal').classList.add('hidden');}
   catch(e){toast(e.message);}
 }
-async function saveWord(msg){
-  const first=(msg.content.match(/^#+\s+(.+)$/m)||[])[1]||chatNames[mode]||'document';
-  const r=await fetch('/api/export/docx',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},API_HEADERS),body:JSON.stringify({markdown:msg.content,title:first.replace(/[*`#]/g,'').slice(0,60)})});
-  if(!r.ok){toast('Could not make the Word file.');return;}
-  const blob=await r.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;
-  a.download=(first.replace(/[^A-Za-z0-9 _.-]+/g,'').trim().slice(0,60)||'document')+'.docx';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
-  toast('Saved to your Downloads folder');
-}
-document.addEventListener('click',e=>{const w=e.target.closest&&e.target.closest('.wordbtn');if(w){const bub=w.closest('.bubble');if(bub&&bub._msg)saveWord(bub._msg).catch(err=>toast(err.message));return;}});
-document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('.sendto:not(.wordbtn)');if(!b)return;const bub=b.closest('.bubble');if(bub&&bub._msg)openSendPicker(bub._msg).catch(err=>toast(err.message));});
+document.addEventListener('click',async e=>{const f=e.target.closest&&e.target.closest('.openfile');if(!f)return;
+  try{await api('/api/exports/open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:f.dataset.id})});}catch(err){toast(err.message);}});
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('.sendto');if(!b)return;const bub=b.closest('.bubble');if(bub&&bub._msg)openSendPicker(bub._msg).catch(err=>toast(err.message));});
 $('sendList').addEventListener('click',e=>{const b=e.target.closest('.sendrow');if(b)doSend({target_id:Number(b.dataset.id)});});
 $('sendNewBtn').addEventListener('click',()=>{const t=$('sendNew').value.trim();if(!t){toast('Type a name for the new chat.');return;}doSend({new_title:t});});
 $('sendCancel').addEventListener('click',()=>$('sendModal').classList.add('hidden'));
@@ -332,12 +327,12 @@ async function sendQuestion(text){
   addUserBubble(userMsg,box);
   $('question').value='';setBusy(true);
   const bubble=addBubble('assistant','',false,box);bubble.innerHTML='<span class="spinner"></span> Loading the model… (the first message after starting can take a minute)';
-  let thinking='',content='',replaced=null,meta=null,done=null,errorMsg=null,thinkEl=null,bodyEl=null,failed=false,toolEl=null;const tools=[];const started=Date.now();
+  let thinking='',content='',replaced=null,meta=null,done=null,errorMsg=null,thinkEl=null,bodyEl=null,failed=false,toolEl=null;const tools=[],files=[];const started=Date.now();
   const render=()=>{
     if(failed)return;
     if(!bodyEl){bubble.innerHTML='';bodyEl=document.createElement('div');bubble.appendChild(bodyEl);}
     if(tools.length){if(!toolEl){toolEl=document.createElement('div');toolEl.className='toolnotes';bubble.insertBefore(toolEl,bubble.firstChild);}
-      toolEl.innerHTML=tools.map(t=>'<div>⚙ '+escapeHtml(t)+'</div>').join('');}
+      toolEl.innerHTML=tools.map(t=>'<div>⚙ '+escapeHtml(t)+'</div>').join('')+filesHtml(files);}
     if(thinking&&!thinkEl){thinkEl=document.createElement('details');thinkEl.className='think';thinkEl.innerHTML='<summary>Thinking…</summary><div class="thinktext"></div>';bubble.insertBefore(thinkEl,bodyEl);}
     if(thinkEl){thinkEl.querySelector('.thinktext').textContent=thinking;
       const secs=Math.round((Date.now()-started)/1000);thinkEl.querySelector('summary').textContent=(content||replaced||done)?`Thought for ${secs}s (click to view)`:`Thinking… ${secs}s`;}
@@ -370,7 +365,7 @@ async function sendQuestion(text){
         else if(ev.type==='replace')replaced=ev.text;
         else if(ev.type==='error')errorMsg=ev.error;
         else if(ev.type==='done')done=ev;
-        else if(ev.type==='tool'){tools.push(ev.text);if(ev.sent_to){toast(ev.text);titleCache.at=0;}}
+        else if(ev.type==='tool'){tools.push(ev.text);if(ev.file){files.push({id:ev.file,name:ev.file_name});toast('Saved '+ev.file_name+' to Downloads');}if(ev.sent_to){toast(ev.text);titleCache.at=0;}}
         schedule();
       }
     }
@@ -385,8 +380,8 @@ async function sendQuestion(text){
     const metaText=bits.join(' · ');
     let tag=escapeHtml(metaText);
     if(done&&done.truncated)tag+='<br>⚠ The reply hit its length limit. Pick a larger context (top right) or a lower reasoning effort.';
-    bubble.insertAdjacentHTML('beforeend','<div class="effort-tag">'+tag+' '+sendBtnHtml(true)+'</div>');
-    const aMsg={role:'assistant',content:answer||'',meta:metaText,thinking:thinking.slice(0,20000)};if(tools.length)aMsg.tools=tools.join('\n');
+    bubble.insertAdjacentHTML('beforeend','<div class="effort-tag">'+tag+' '+sendBtnHtml()+'</div>');
+    const aMsg={role:'assistant',content:answer||'',meta:metaText,thinking:thinking.slice(0,20000)};if(tools.length)aMsg.tools=tools.join('\n');if(files.length)aMsg.files=files;
     bubble._msg=aMsg;hist.push(userMsg,aMsg);
     saveChat(m);
   }catch(e){

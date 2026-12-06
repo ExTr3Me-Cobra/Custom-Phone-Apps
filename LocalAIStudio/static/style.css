@@ -81,3 +81,4 @@ details.think .thinktext{white-space:pre-wrap;max-height:260px;overflow:auto;mar
 .sendrow{text-align:left;border:1px solid #2c4358;background:#162536;color:var(--text);border-radius:8px;padding:8px 10px;font-size:12px}
 .sendrow:hover{border-color:var(--accent)}
 .sendnew{display:flex;gap:8px}
+.filenote{font-style:normal;color:#cfe6f5;margin-top:4px}

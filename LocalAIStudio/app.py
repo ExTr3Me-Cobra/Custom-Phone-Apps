@@ -1608,6 +1608,41 @@ CHAT_TOOLS = [
                                                    "message's, or the most recent pictures in this chat)"}},
             "required": ["title", "content"]}}},
 ]
+CHAT_TOOLS.append({"type": "function", "function": {
+    "name": "create_word_document",
+    "description": "Save a Microsoft Word (.docx) file to the user's Downloads folder. Use it ONLY when the user asks "
+                   "for a Word document / .docx / to export something to Word. Write the COMPLETE document in "
+                   "'content' as Markdown (# headings, lists, **bold**, *italic*, tables, code blocks); it becomes "
+                   "the Word formatting. Do not paste the whole document into your reply as well: briefly say what "
+                   "you saved.",
+    "parameters": {"type": "object", "properties": {
+        "title": {"type": "string", "description": "Document title, also used as the file name"},
+        "content": {"type": "string", "description": "The full document body in Markdown"}},
+        "required": ["title", "content"]}}})
+_WORD_WORDS = re.compile(r"\b(word|docx|doc|document|export)\b", re.I)
+_EXPORTS: dict = {}
+
+
+def downloads_dir() -> Path:
+    d = Path(os.environ.get("USERPROFILE") or Path.home()) / "Downloads"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def save_word_file(title: str, markdown: str) -> tuple[str, Path]:
+    base = re.sub(r"[^A-Za-z0-9 _.,()-]+", "", title).strip(" .")[:80] or "Document"
+    folder = downloads_dir()
+    path = folder / f"{base}.docx"
+    n = 2
+    while path.exists():
+        path = folder / f"{base} ({n}).docx"
+        n += 1
+    path.write_bytes(markdown_to_docx(markdown, title))
+    fid = secrets.token_urlsafe(12)
+    _EXPORTS[fid] = path
+    return fid, path
+
+
 _SEND_WORDS = re.compile(r"\b(send|sent|share|pass|forward|copy|post|move|put|give|add|drop|transfer|export)\b", re.I)
 _MENTION_RE = re.compile(r"@\[([^\]\n]{1,120})\]")
 
@@ -1665,6 +1700,17 @@ def _call_args(call: dict) -> tuple[str, dict]:
 def run_chat_tool(name: str, args: dict, ctx: dict, emit) -> str:
     """Chat-mode tools: read or send to the user's other saved chats (same mode only)."""
     mode, current_id = ctx["mode"], ctx["chat_id"]
+    if name == "create_word_document":
+        if not _WORD_WORDS.search(ctx["user_message"]):
+            return "Not saved: the user did not ask for a Word document. Answer in the chat instead."
+        title = re.sub(r"\s+", " ", str(args.get("title") or "Document")).strip()[:120]
+        content = str(args.get("content") or "").strip()
+        if not content:
+            return "Not saved: the document content was empty. Call again with the full document in 'content'."
+        fid, path = save_word_file(title, content[:500_000])
+        emit({"type": "tool", "text": f"Saved Word document \"{path.name}\" to Downloads", "file": fid,
+              "file_name": path.name})
+        return f"Done: saved {path.name} in the user's Downloads folder. Tell the user briefly; do not repeat the document."
     if name == "list_chats":
         rows = list_chat_titles(mode, current_id)
         emit({"type": "tool", "text": "Looked at the list of your saved chats"})
@@ -1762,7 +1808,9 @@ def chat_stream(emit, user_message: str, history: list, reasoning_mode: str, mod
         messages[0]["content"] += (" OTHER CHATS: the user's other saved chats are available through the list_chats, "
                                    "read_chat and send_to_chat tools. Use them only when the user refers to another "
                                    "chat; never send anything unless asked. Mentions like @[Title] are already "
-                                   "included below as attached files.")
+                                   "included below as attached files. WORD FILES: when the user asks for a Word "
+                                   "document (.docx) or to export something to Word, call create_word_document with "
+                                   "the full document; it saves to their Downloads folder.")
     emit({"type": "meta", "model": cfg["label"], "tag": tag, "reasoning_label": label, "reasoning_effort": tier,
           "num_ctx": num_ctx, "mode": mode})
 
@@ -1943,9 +1991,14 @@ def clean_chat_messages(raw) -> list[dict]:
         if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
             continue
         item = {"role": m["role"], "content": str(m.get("content") or "")[:200_000]}
-        for k in ("meta", "attachments", "thinking"):
+        for k in ("meta", "attachments", "thinking", "tools"):
             if isinstance(m.get(k), str):
                 item[k] = m[k][:20_000 if k == "thinking" else 1000]
+        if isinstance(m.get("files"), list):
+            files = [{"id": str(f.get("id"))[:40], "name": str(f.get("name"))[:120]} for f in m["files"][:10]
+                     if isinstance(f, dict) and f.get("id") and f.get("name")]
+            if files:
+                item["files"] = files
         if isinstance(m.get("docs"), list):
             docs = [{"name": Path(str(d.get("name") or "file.txt")).name[:120], "text": str(d.get("text") or "")[:MAX_ATTACHED_TEXT]}
                     for d in m["docs"][:10] if isinstance(d, dict) and d.get("text")]
@@ -2427,14 +2480,14 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/chat":
                 return self._chat()
-            if path == "/api/export/docx":
-                data = self._read_json(4 * 1024 * 1024)
-                body = markdown_to_docx(str(data.get("markdown") or ""), str(data.get("title") or ""))
-                name = re.sub(r"[^A-Za-z0-9 _.-]+", "", str(data.get("title") or "document"))[:60].strip() or "document"
-                self._headers(200, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", len(body),
-                              {**SECURITY_HEADERS, "Content-Disposition": f'attachment; filename="{name}.docx"'})
-                self.wfile.write(body)
-                return
+            if path == "/api/exports/open":
+                data = self._read_json()
+                fpath = _EXPORTS.get(str(data.get("id") or ""))
+                if not fpath or not fpath.exists():
+                    return self._json(404, {"ok": False, "error": "File not found here any more. Look in your Downloads folder."})
+                if os.name == "nt":
+                    subprocess.Popen(["explorer", "/select,", str(fpath)])
+                return self._json(200, {"ok": True})
             if path == "/api/artifact":
                 data = self._read_json(MAX_ARTIFACT_BYTES * 2)
                 return self._json(200, {"ok": True, "id": store_artifact(str(data.get("html") or ""))})

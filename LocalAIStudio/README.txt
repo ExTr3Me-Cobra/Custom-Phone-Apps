@@ -40,10 +40,11 @@ WHAT THE CHAT CAN DO
   PDFs aren't supported yet (copy the text in).
   Pictures work with any model that Ollama says can see images; if one can't, the app
   tells you and keeps your attachments so you can switch models and resend.
-* Export: "Word" under any answer saves it as a .docx (headings, lists, bold, tables
-  and code keep their formatting). Code blocks save as their own file type (.ps1,
-  .py, .html and so on) and artifacts as .html. Ask for a letter, report or resume,
-  then press "Word".
+* Word documents: just ask, e.g. "write my cover letter as a Word doc" or "export this
+  plan to Word". The AI saves a .docx to your Downloads folder and shows a "Show in
+  folder" button. Headings, lists, bold, tables and code keep their formatting.
+  (Chat mode only. For a Money answer, send it to a chat and ask there.)
+* Code blocks have Save (as .ps1, .py, .html and so on); artifacts have Save .html.
 * Saved chats: every conversation saves automatically on this PC. "History" reopens or
   deletes old chats; "New chat" starts a fresh one.
 * Chats talking to each other. Each chat gets a name from its first message; rename it

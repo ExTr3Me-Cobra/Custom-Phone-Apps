@@ -272,6 +272,19 @@ class Attachments(TempDB):
 
 
 class CrossChatAndWordTests(TempDB):
+    def test_word_tool_saves_only_when_asked(self):
+        app.downloads_dir = lambda: Path(self.tmp.name)
+        ctx = {"mode": "chat", "chat_id": None, "user_message": "make this a word document", "documents": []}
+        events = []
+        r = app.run_chat_tool("create_word_document", {"title": "My Plan", "content": "# Plan\n\n- one"}, ctx, events.append)
+        self.assertTrue(r.startswith("Done"))
+        self.assertTrue((Path(self.tmp.name) / "My Plan.docx").exists())
+        app.run_chat_tool("create_word_document", {"title": "My Plan", "content": "x"}, ctx, events.append)
+        self.assertTrue((Path(self.tmp.name) / "My Plan (2).docx").exists())
+        ctx["user_message"] = "tell me a joke"
+        r = app.run_chat_tool("create_word_document", {"title": "J", "content": "x"}, ctx, events.append)
+        self.assertTrue(r.startswith("Not saved"))
+
     def test_docx_export_round_trip(self):
         d = app.markdown_to_docx("# Title\n\nSome **bold** & <text>.\n\n- a\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```\ncode\n```", "Doc")
         text = app.extract_text("x.docx", d)
