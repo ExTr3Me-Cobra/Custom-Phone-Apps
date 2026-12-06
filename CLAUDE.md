@@ -202,6 +202,13 @@ Nothing the owner sends is only for the question at hand: every file is archived
   Next: owner runs the probe line at 97f3130 (should print RESULT: PASS and "Cleanup done"; it also clears
   the old LRProbe leftover), restarts; then OWNER-STEPS with the get-installer line (hash of get-installer.ps1
   at the pin commit); then add the installer's signing key line to `tools/pc-runner/cloud/allowed_signers`.
+  **Dec 6:** probe PASSED on the owner's PC; installer fixed twice (WSL Hyper-V firewall setting missing on
+  Home 26300 -> created; key paste -> clipboard fallback). Seal self-test then failed on the OUTER box layer
+  only ("vsock to host", "binfmt interop"); the sandbox was clean. **Owner accepted these two (Dec 6)**:
+  BoxRun.ps1 accepts exactly those lines (DESIGN.md "Seal findings accepted by the owner"). Installer pinned
+  at 1f18934 (pin commit 8b60c93, get-installer.ps1 SHA-256 8adf60c9d197...). **Follow-up B (background):**
+  close both at the outer layer (seccomp no-vsock for all outer processes, hide /init + /run/WSL, capability
+  tests, new box image, fresh-agent review of the change only, Windows test, re-pin), then remove the list.
   Any runner-file change needs the Windows test to pass and a re-pin. Open items: REVIEW-TODO.md. Windows
   Remote Control can't serve folders to cloud sessions (anthropics/claude-code#108825).
 - **In-app USPS/UPS lookup (owner, Dec 5):** the results screen's USPS button and the UPS button open
