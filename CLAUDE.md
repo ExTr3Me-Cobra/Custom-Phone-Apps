@@ -241,7 +241,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Smudge cleaner model; self templates = Same-label digit matcher; crops = Digit crops (made by the Digit cropper); ZXing =
   ZXing barcode reader; Code128Partial + barcode measuring = Damaged barcode solver (one tool; measuring is its first step); DataMatrix rescue =
   Data matrix repair; learned barcode positions = Learned barcode positions (only where the barcode sits, per design); damaged-barcode reader = Barcode
-  repair model; layout families = Mailer ID label sorting (sorts labels into design groups; remembers nothing itself); exact digit slots = Digit-slot map; postage cues = Label sign
+  repair model; layout families = Mailer ID label sorting (sorts labels into design groups; remembers nothing itself); exact digit slots = Digit position map; postage cues = Label sign
   clues; shipper prefixes = Shipper start numbers; fusion = Answer combiner; confidence checker = Sureness
   double-check model; frame stacking = Frame stacker. Rule (owner): anything we train ends in "model"; the answer
   combiner becomes "Answer combiner model" only if its fitted weights (fit_fusion.py) are ever used.
@@ -298,7 +298,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   or method changed); its made-up-label check stays a "nothing broke" guard, keep-or-drop goes to the report card.
 - **Same-label digit matcher (self templates) keep-or-retire (owner, Dec 6):** never measured alone; the report card
   scores it on/off (keep-or-drop rule). Retire it unless it makes a difference worth keeping. If kept, it takes digit
-  positions from the Digit-slot map once that exists, instead of its own spacing guess.
+  positions from the Digit position map once that exists, instead of its own spacing guess.
 - **Damaged barcode solver vs Barcode repair model (owner, Dec 6):** Bar measurer merged into the solver (it was the
   solver's own measuring step). Later: test the solver alongside the Barcode repair model (how often the solver fails
   where a model could win; on/off in the report card) and decide from there: build the model or not, and whether
