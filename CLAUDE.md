@@ -228,6 +228,14 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (FrameValueTest); Check the digit cut-outs (RealCropsTest); Compare ways to teach the digit reader
   (digits-cv; folds = practice rounds, epochs = lessons); Teach the digit reader and other models (train);
   Teach the app to find the barcode and number (train-regions-real; region finder = barcode-and-number finder).
+- **Plain tool names (owner, Dec 6; reports to the owner use these, code keeps its names):** digit
+  classifier = digit reader; PaddleOCR = text reader; region detector = barcode-and-number finder; restore =
+  smudge cleaner; self templates = same-label digit matcher; crops = digit cut-outs (digit cutter); ZXing =
+  barcode reader; barcode measuring = bar measurer; Code128Partial = broken-barcode solver; DataMatrix rescue =
+  square-code reader; learned barcode positions = barcode spot memory; damaged-barcode reader = damaged-bar
+  reader; layout families = label design memory; exact digit slots = digit-slot map; postage cues = label sign
+  clues; shipper prefixes = shipper start numbers; fusion = answer combiner; confidence checker = sureness
+  checker; frame stacking = frame stacker.
 - **Frame-value test (Dec 6, 39 exam photos):** 2/4/8/14 frames -> 31/31/31/30 right, mean 4.7/4.3/6.6/8.4 s.
   Adaptive shorter burst (~4 frames, more only on disagreement) goes into the speed work.
 - **Withdrawn, rerun overnight:** full exam bench (`bench` BENCH=modes, PHOTO_SET=exam, exam model).
