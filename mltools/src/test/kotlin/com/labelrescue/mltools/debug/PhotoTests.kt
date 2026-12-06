@@ -324,7 +324,8 @@ class ReportCardDigitCropperTest {
             g.color = java.awt.Color.BLACK; g.drawString(label, x0, y0 + 102)
         }
         g.dispose()
-        val base = System.getenv("LR_OUT")?.let { File(it) } ?: File("build/photo-tests")
+        // Returned only by runners that take pictures back (LR_FILES_PNG, runner update after v10); else it stays in the box.
+        val base = System.getenv("LR_OUT")?.takeIf { System.getenv("LR_FILES_PNG") != null }?.let { File(it) } ?: File("build/photo-tests")
         File(base, "files").mkdirs()
         ImageIO.write(img, "png", File(base, "files/digit-cropper-flagged.png"))
     }
