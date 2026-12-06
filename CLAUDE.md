@@ -149,6 +149,10 @@ Nothing the owner sends is only for the question at hand: every file is archived
   Main accuracy check = full User Mode scans of ALL the owner's real full photos (private repo, proven
   numbers; runner `bench`/photo jobs, ~7 at a time). Every export: full training + tests of everything,
   including the switched-off models/tools (region finder, restore), so they can earn their way back.
+  Held-out photo exam (Dec 6): packages with crc32("exam:"+tracking)%100 < 28 (training/exam_split.py,
+  mltools ExamSplit; ~30% of packages). Photo tests score only exam photos (PHOTO_SET=exam|train|all) with
+  `digit_classifier_exam.lrw` (trained without exam packages by train_all.sh; never shipped); the shipped
+  model still trains on every crop; region samples use train photos only.
   The 20-label test stays only as a quick smoke test. Timing: a fixed ~12-photo set chosen by scan path
   (median of 3, old vs new commit in the same job; phone stage times from exports are the real measure).
 - 20-label phone-like test (smoke test only): `./gradlew :mltools:test --rerun --tests '*PhoneLikeTest*'`, result last line of

@@ -172,7 +172,8 @@ class ToolBenchTest {
     /** Real photos: "path|truth" lines, each tested clean and with 2 kinds of damage. */
     private fun realPhotos(): List<Pair<File, String>> {
         val f = System.getenv("BENCH_PHOTOS")?.let { File(it) } ?: return emptyList()
-        return f.readLines().filter { "|" in it }.map { it.split("|").let { p -> File(p[0].trim()) to p[1].trim() } }.filter { it.first.exists() }
+        return f.readLines().filter { "|" in it }.map { it.split("|").let { p -> File(p[0].trim()) to p[1].trim() } }
+            .filter { it.first.exists() && com.labelrescue.mltools.ExamSplit.keep(it.second) }   // PHOTO_SET, default the held-out exam
     }
 
     private fun load(f: File, maxSide: Int = 2400): GrayImage {
@@ -196,7 +197,7 @@ class ToolBenchTest {
     private val page: TextRecognizer by lazy {
         PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
     }
-    private val net by lazy { RefNet.load(File("../models/digit_classifier.lrw").readBytes()).runner() }
+    private val net by lazy { RefNet.load(com.labelrescue.mltools.ExamSplit.digitModelFile(File("../models")).readBytes()).runner() }
     private val digits by lazy { DigitModel(net) }
     private fun haveOcr() = File("../build/ppocr/det_static.onnx").exists() && File("../build/ppocr/rec.onnx").exists()
 
@@ -218,7 +219,10 @@ class ToolBenchTest {
         }
     }
 
-    private fun write(name: String, text: String) { File(outDir, "$name.txt").writeText(text); println(text) }
+    private fun write(name: String, text: String) {
+        val note = "(real photos: ${com.labelrescue.mltools.ExamSplit.set} set; digit model ${com.labelrescue.mltools.ExamSplit.digitModelFile(File("../models")).name})\n"
+        File(outDir, "$name.txt").writeText(note + text); println(note + text)
+    }
 
     // ---------------------------------------------------------------- tests
 

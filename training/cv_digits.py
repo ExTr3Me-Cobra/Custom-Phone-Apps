@@ -99,6 +99,9 @@ def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed
     return m, best
 
 
+EXCLUDE_EXAM = False
+
+
 def load_inputs(data, extra, damaged):
     _, xs, ys = common.load_lrd(os.path.join(data, "digits_train.lrd"))
     _, xv, yv = common.load_lrd(os.path.join(data, "digits_val.lrd"))
@@ -109,6 +112,9 @@ def load_inputs(data, extra, damaged):
     xd, yd, _, ld = td.load_extra(damaged)
     xe, ye, te, le = td.load_extra(extra)
     ok = np.array([l not in set(ld) for l in le])
+    if EXCLUDE_EXAM:  # the exam model: no crops from held-out photo-exam packages
+        from exam_split import is_exam
+        ok &= np.array([not is_exam(l) for l in le])
     xe, ye, te, le = xe[ok], ye[ok], te[ok], [l for l, k in zip(le, ok) if k]
     files = []
     import csv
@@ -132,11 +138,18 @@ def final(a):
     ws = np.ones(len(ys), np.float32)
     if dmg is not None:
         okd = np.array([t not in set(ld) for t in dmg[2]])
+        if EXCLUDE_EXAM:
+            from exam_split import is_exam
+            okd &= np.array([not is_exam(t) for t in dmg[2]])
         xs = np.concatenate([xs, dmg[0][okd]]); ys = np.concatenate([ys, dmg[1][okd]])
         ws = np.concatenate([ws, np.full(int(okd.sum()), 0.5, np.float32)])
     m, _ = train(a.final, 1, xs, ys, ws, xe, ye, wr, None, None, a.epochs, fixed=True, lr=le)
     exam = float((m.predict(xd, verbose=0).argmax(1) == yd).mean())
     out = a.models_out
+    if EXCLUDE_EXAM:  # only the JVM weights: used by the photo-exam tests, never shipped
+        common.export_lrw(m, os.path.join(out, "digit_classifier_exam.lrw"), meta={"classes": 10})
+        print(f"exam digit model ({a.final}, {a.epochs} epochs, {len(ye)} real crops without photo-exam packages): damaged exam {exam:.3f}")
+        return
     common.save_keras(m, out, "digit_classifier")
     tfl = os.path.join(out, "digit_classifier.tflite")
     size = common.export_tflite(m, tfl, (32, 32, 1))
@@ -158,7 +171,10 @@ def main():
     ap.add_argument("--extra", default="training/real_crops"); ap.add_argument("--damaged", default="training/real_damaged_test")
     ap.add_argument("--epochs", type=int, default=12)
     ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan")
+    ap.add_argument("--exclude-exam", action="store_true", help="with --final: the photo-exam model (digit_classifier_exam.lrw)")
     a = ap.parse_args()
+    global EXCLUDE_EXAM
+    EXCLUDE_EXAM = a.exclude_exam
     threads = int(os.environ.get("LR_TF_THREADS", "0"))
     if threads > 0:  # set before TensorFlow runs anything
         tf.config.threading.set_intra_op_parallelism_threads(threads)

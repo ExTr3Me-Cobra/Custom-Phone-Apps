@@ -23,6 +23,8 @@ if [ -n "${DIGIT_RECIPE:-}" ]; then
   # Decided by cross-validation on the real crops (digits-cv.yml): the winning recipe on ALL real
   # crops; the synthetic benchmark below only guards against breakage for it.
   "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT"
+  # The photo-exam model: same recipe without the held-out packages (scores the photo exam honestly).
+  "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT" --exclude-exam
   export REAL_GATED=digit_classifier
 else
   "$PY" training/train_digits.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}" "${EXTRA_ARGS[@]}"

@@ -49,7 +49,7 @@ internal object PhotoKit {
             val p = row.split("|").map { it.trim() }
             if (p.size < 2 || p[1].isEmpty()) return@mapNotNull null
             val f = File(p[0]).let { if (it.isAbsolute) it else File(list.parentFile, p[0]) }
-            if (f.exists()) Photo(f.nameWithoutExtension, p[1], f) else null
+            if (f.exists() && com.labelrescue.mltools.ExamSplit.keep(p[1])) Photo(f.nameWithoutExtension, p[1], f) else null
         }.filterIndexed { i, _ -> i % every == 0 }.take(limit)
     }
 
@@ -62,7 +62,9 @@ internal object PhotoKit {
     private val dict by lazy { File("../models/ppocr/dict.txt").readLines() }
     fun page() = PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()),
         PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
-    fun digits() = DigitModel(RefNet.load(File("../models/digit_classifier.lrw").readBytes()).runner())
+    // Photo set (PHOTO_SET, default the held-out exam) and its digit model: see ExamSplit.
+    fun digits() = DigitModel(RefNet.load(com.labelrescue.mltools.ExamSplit.digitModelFile(File("../models")).readBytes()).runner())
+    fun setNote() = "photos: ${com.labelrescue.mltools.ExamSplit.set} set; digit model ${com.labelrescue.mltools.ExamSplit.digitModelFile(File("../models")).name}"
     fun modelsPresent() = File("../build/ppocr/det_static.onnx").exists() && File("../build/ppocr/rec.onnx").exists()
 
     /** The app's User Mode settings (AppViewModel), optionally without the one-minute answer. */
@@ -121,7 +123,7 @@ internal object PhotoKit {
     fun write(test: String, summary: String, csv: String) {
         val base = System.getenv("LR_OUT")?.let { File(it) } ?: File("build/photo-tests")
         File(base, "files").mkdirs()
-        File(base, "$test.txt").writeText(summary)
+        File(base, "$test.txt").writeText("(${setNote()})\n" + summary)
         File(base, "files/$test.csv").writeText(csv)
     }
 

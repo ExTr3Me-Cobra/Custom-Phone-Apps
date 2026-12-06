@@ -43,6 +43,7 @@ class RealRegionsTest {
             for (row in list!!.readLines()) {
                 val (rel, truth) = row.split("|").let { it[0] to it.getOrElse(1) { "" } }
                 if (truth.length !in setOf(13, 22, 26)) continue
+                if (com.labelrescue.mltools.ExamSplit.isExam(truth)) continue // exam photos are never trained on
                 val f = File(list.parentFile, rel); if (!f.exists()) continue
                 val bi = ImageIO.read(f) ?: continue
                 val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
