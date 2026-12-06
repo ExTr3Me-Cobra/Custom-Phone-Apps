@@ -44,6 +44,18 @@ run() {
   [ "$rc" = 124 ] || [ "$rc" = 137 ] && [ "$(date +%s)" -ge "$deadline" ] && timedout=1
   return $rc
 }
+# Live view (DESIGN.md v10): a title and step for every kind; the tests and training scripts then
+# write their own pictures into the same folder (training/livefeed.py, mltools LiveFeed).
+live_step() {
+  mkdir -p "$O/live" && printf 'title=%s\nstep=%s\n' "$LIVE_TITLE" "$1" > "$O/live/.live.txt" && mv -f "$O/live/.live.txt" "$O/live/live.txt"
+}
+case "$LR_KIND" in
+  core-test) LIVE_TITLE="Core tests" ;; phone-like) LIVE_TITLE="Label scans (20-label smoke test)" ;;
+  bench) LIVE_TITLE="Tool benchmark" ;; real-regions) LIVE_TITLE="Region samples from real photos" ;;
+  photo-test) LIVE_TITLE="Label scans (photo test)" ;; digits-cv) LIVE_TITLE="Recipe comparison" ;;
+  train) LIVE_TITLE="Model training" ;; train-regions-real) LIVE_TITLE="Region finder training" ;; *) LIVE_TITLE="Job" ;;
+esac
+live_step "Building and starting (first steps take a minute)"
 case "$LR_KIND" in
   core-test)
     run $G :core:test --rerun ;;
