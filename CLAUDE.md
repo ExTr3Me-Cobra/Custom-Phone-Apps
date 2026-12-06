@@ -275,6 +275,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   when the first is close, stop early once the result can't change the decision.
   (E4) after the next export intake (with the intake script); (E5) weekly token audit; (E6) monthly:
   the whole SOP and this file (drop dead steps, merge duplicates, trim).
+- **Report Card on/off results (Dec 6, commit 742bcab, 38 exam photos x 2 seeds; all-on 61/64 USPS scans right + 12 UPS-stop):**
+  off -> Damaged Barcode Solver LOSES (new confident-wrong 0069/s2, broke 0031/s1); Data Matrix Repair LOSES (0032 lost on
+  both seeds); Shipper Digit Patterns LOSES (new confident-wrong 0031/s2); Same-Label Digit Matcher and First 2-Digit Finder:
+  no difference (matcher: retire candidate per owner's rule; confirm on more photos). On-tests (Learned Barcode Positions,
+  Smudge Cleaner Model, Layout Guess Model) + Digit Cropper requeue after the runner install. report_card.py now counts a
+  label changed on every seed as real (not noise) and treats < 5% time differences as same speed.
 - **Report Card on/off built (Dec 6):** photo-test classes ReportCardAllOnTest (baseline), ReportCardOff{SameLabelDigitMatcher,
   DamagedBarcodeSolver,DataMatrixRepair,FirstTwoDigitFinder,ShipperDigitPatterns}Test, ReportCardOn{LearnedBarcodePositions,
   SmudgeCleanerModel,LayoutGuessModel}Test (exam photos, seeds 1+2, parallel), ReportCardSpeedTest (quick-scan set, one at

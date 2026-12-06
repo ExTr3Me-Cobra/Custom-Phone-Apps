@@ -28,6 +28,10 @@ def top3(r):
     return 1 <= int(r["rank"]) <= 3
 
 
+# Time differences this small are timing noise between runs (scans run side by side): same speed.
+SAME_SPEED = 0.05
+
+
 def verdict(base, new, name):
     keys = sorted(set(base) & set(new))
     if not keys:
@@ -47,12 +51,19 @@ def verdict(base, new, name):
     # seed-to-seed noise is a tie; 3 a clear gain wins (up to ~20% slower); 4 tie -> faster wins;
     # 5 may lose 1 label net (2% on a bigger exam) only if >= 25% faster and every lost one stays in the top 3.
     per_seed_net = net / len(seeds)
+    # A label that changes on EVERY seed is not seed noise (Dec 6: Data Matrix Repair off lost label
+    # 0032 on both seeds and was called a tie). Steady changes decide when the per-seed net is a tie.
+    labels = sorted({k[0] for k in keys})
+    on_all = lambda ks: {p for p in labels if all((p, s) in ks for s in seeds)}
+    steady = len(on_all(set(fixed))) - len(on_all(set(broke)))
+    if abs(per_seed_net) <= noise and steady:
+        per_seed_net = float(steady); noise = 0
     if sure_new:
         v = "CHANGE LOSES (rule 1: new confident-wrong)"
     elif per_seed_net > noise and speed >= -0.20:
         v = "CHANGE WINS (rule 3: clear accuracy gain)"
     elif abs(per_seed_net) <= noise:
-        v = "TIE -> " + ("CHANGE WINS (rule 4: faster)" if speed > 0.02 else "CHANGE LOSES (rule 4: not faster)" if speed < -0.02 else "NO DIFFERENCE (keep current)")
+        v = "TIE -> " + ("CHANGE WINS (rule 4: faster)" if speed > SAME_SPEED else "CHANGE LOSES (rule 4: not faster)" if speed < -SAME_SPEED else "NO DIFFERENCE (keep current)")
     elif per_seed_net < 0 and -per_seed_net <= max(1, 0.02 * n_labels) and speed >= 0.25 and lost_kept_top3:
         v = "CHANGE WINS (rule 5: small loss, >= 25% faster, lost ones in top 3)"
     else:
