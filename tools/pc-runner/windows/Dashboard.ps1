@@ -7,6 +7,11 @@ param([switch]$Check)
 $ErrorActionPreference = "Stop"
 $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+# Hide this script's own console window (the shortcut starts it minimized; this removes it).
+if (-not $Check) {
+    Add-Type -Namespace LR -Name Con -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);'
+    $cw = [LR.Con]::GetConsoleWindow(); if ($cw -ne [IntPtr]::Zero) { [void][LR.Con]::ShowWindow($cw, 0) }
+}
 [Windows.Forms.Application]::EnableVisualStyles()
 
 $State  = "C:\LabelRescueRunner"

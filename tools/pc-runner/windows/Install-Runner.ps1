@@ -270,7 +270,7 @@ foreach ($lnk in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label R
     $sc = $ws.CreateShortcut($lnk)
     $sc.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
     $sc.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$Install\Dashboard.ps1`""
-    $sc.IconLocation = "$env:SystemRoot\System32\imageres.dll,144"; $sc.Description = "Label Rescue Runner (view only)"
+    $sc.IconLocation = "$env:SystemRoot\System32\imageres.dll,144"; $sc.Description = "Label Rescue Runner (view only)"; $sc.WindowStyle = 7   # console starts minimized; the dashboard hides it
     $sc.Save()
 }
 
