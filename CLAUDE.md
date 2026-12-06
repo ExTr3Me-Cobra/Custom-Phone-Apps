@@ -29,7 +29,9 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   100% of the owner's photos. Counts and per-label notes: `training/postage_eye_notes.txt`,
   `core/src/main/kotlin/com/labelrescue/core/usps/PostageCues.kt`.
 - **"Crop" is always spelled out (owner, Dec 6):** never a bare "crop"/"cut-out" in replies, reports, notes or
-  the runner window: say Digit Crop, Data Matrix Crop, Barcode Crop, Damaged Barcode Crop, etc. (code names stay).
+  the runner window: say Digit crop, Data matrix crop, Barcode crop, Damaged barcode crop, etc. (code names stay).
+- **Names are sentence case (owner, Dec 6):** only the first word capitalised (Data matrix repair, Digit crop,
+  Barcode repair model); product names keep their own spelling (ZXing, PaddleOCR).
 - **Tool review format (owner, Dec 6):** a message with only a tool/test name means: its functions (simple
   bullets), mission statement, does it do it well, improvements to push or questions, retire/merge verdict.
   Live old-vs-new name page: https://claude.ai/artifact/HuKszRJxQbh8opZp2Hfrw2 (republish on every name change).
@@ -231,14 +233,14 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (core-test); Quick phone simulation (checking if updates broke anything) (QuickScanTest; replaces the 20-label phone-like smoke test); Report card (checks if tools and models pass the class)
   (bench); Mark where the barcode and number are on your photos (real-regions); Scan your photos: how many
   right, and how long each step takes (StageTimingTest); Burst test (determining how many frames is necessary)
-  (FrameValueTest); Check the Digit Crops (RealCropsTest); Digit reader model training method test
+  (FrameValueTest); Check the digit crops (RealCropsTest); Digit reader model training method test
   (digits-cv; folds = Quiz rounds, epochs = Study passes); Model training (train);
   Teach the app to find the barcode and number (train-regions-real; region finder = Barcode-and-number finder model).
 - **Plain tool names (owner, Dec 6; reports to the owner use these, code keeps its names):** digit
   classifier = Digit reader model; PaddleOCR = PaddleOCR text reader; region detector = Barcode-and-number finder model; restore =
-  Smudge cleaner model; self templates = Same-label digit matcher; crops = Digit Crops (made by the Digit cropper); ZXing =
+  Smudge cleaner model; self templates = Same-label digit matcher; crops = Digit crops (made by the Digit cropper); ZXing =
   ZXing barcode reader; barcode measuring = Bar measurer; Code128Partial = Broken-barcode solver; DataMatrix rescue =
-  Data Matrix repair; learned barcode positions = Barcode spot memory; damaged-barcode reader = Barcode
+  Data matrix repair; learned barcode positions = Barcode spot memory; damaged-barcode reader = Barcode
   repair model; layout families = Label design memory; exact digit slots = Digit-slot map; postage cues = Label sign
   clues; shipper prefixes = Shipper start numbers; fusion = Answer combiner; confidence checker = Sureness
   double-check model; frame stacking = Frame stacker. Rule (owner): anything we train ends in "model"; the answer
@@ -285,7 +287,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **RealCropsTest merged into the report card (owner OK, Dec 6):** it only checks the app's Digit cropper (cuts
   nothing itself), so it becomes the report card's real-photo digit-cutter score. Improvements with it: missing
   digits count as failures; damaged proven labels too (true digit boxes from the layout tool); a sheet of flagged
-  Digit Crops for a quick eye check. Owner's guide: any test that only grades a tool belongs in the report card.
+  Digit crops for a quick eye check. Owner's guide: any test that only grades a tool belongs in the report card.
   Then (owner, Dec 6): once that new data is in (damaged labels + missing digits scored), fix the Digit cropper's
   failures it shows, judged by the same score (and the keep-or-drop rule).
 - **digits-cv improvements (owner OK, Dec 6):** run only for a genuinely new recipe (or a big crop increase), else
