@@ -35,6 +35,9 @@ class SurenessDataTest {
         val page = PhotoKit.page(); val m = Models(digits = PhotoKit.digits())
         val head = "photo,truth,set,seed,how,right,share," + Sureness.NAMES.joinToString(",")
         val rows = ArrayList<String>()
+        // Label Rescue Sherlock's training rows from the same scans (training/fit_fusion.py; owner, Dec 6:
+        // refit after every Model Training): per digit position and source, the probabilities and the truth.
+        val sherlock = ArrayList<String>()
         var done = 0; var right = 0; var kept = 0
         val total = photos.size * seeds.size
         val work = seeds.asSequence().flatMap { sd -> photos.asSequence().map { sd to it } }
@@ -56,6 +59,17 @@ class SurenessDataTest {
                     if (ok) 1 else 0, "%.4f".format(best.confidence)).joinToString(",") + "," +
                     feats.joinToString(",") { "%.4f".format(java.util.Locale.US, it) }
             }
+            val f = out.format
+            if (f != null && out.fullDecode == null && ph.truth.length == f.length) {
+                for (i in ph.truth.indices) for ((src, ds) in out.perSource) {
+                    val sd2 = ds.getOrNull(i) ?: continue
+                    if (sd2.alphabet != com.labelrescue.core.candidates.SlotDist.DIGITS) continue
+                    sherlock += listOf("${ph.name}-s$sd", i.toString(), ph.truth[i].toString(), src.name, if (i in out.deadCrossed) "1" else "0").joinToString(",") +
+                        "," + sd2.probs.joinToString(",") { "%.5f".format(java.util.Locale.US, it) }
+                }
+            }
+            PhotoKit.write("sherlock-data", "Label Rescue Sherlock training rows: ${sherlock.size} (digit position x source) from $done scans\n",
+                "file,pos,truth,source,crossed," + (0..9).joinToString(",") { "p$it" } + "\n" + sherlock.joinToString("\n") + "\n")
             live(done, total, right, emptyList(), first, "Sureness rows: ${ph.name}, seed $sd ($kept rows so far)")
             PhotoKit.write("sureness-data", "Sureness Double-Check Model training rows: $kept rows from $done scans " +
                 "(${photos.size} photos x seeds ${seeds.joinToString()}); scans that decoded in full have no row\n",
