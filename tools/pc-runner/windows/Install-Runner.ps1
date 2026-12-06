@@ -425,9 +425,15 @@ foreach ($k in @(@("token_read", "READ-ONLY key (labelrescue-jobs and labelrescu
     if ($CiTest -and -not (Test-Path "$State\secrets\$($k[0])")) { "github_pat_CITEST_not_a_real_token_0000" | Set-Content "$State\secrets\$($k[0])" -NoNewline -Encoding ASCII }
     if (-not $CiTest -and (Test-Path "$State\secrets\$($k[0])") -and (Get-Content "$State\secrets\$($k[0])" -Raw) -ceq "github_pat_CITEST_not_a_real_token_0000") { Remove-Item "$State\secrets\$($k[0])" -Force }   # a test run's dummy key
     if (-not (Test-Path "$State\secrets\$($k[0])")) {
-        Write-Host "Paste the $($k[1]), then press Enter:"
+        Write-Host "Copy the $($k[1]) (Ctrl+C), then press Enter here. (Or paste it here first, then Enter.)"
         $tok = Read-Host -AsSecureString
-        $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($tok))
+        $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($tok)).Trim()
+        # Pasting into this hidden prompt fails in some consoles (one character arrives): read the clipboard instead.
+        if ($plain -notmatch '^github_pat_[A-Za-z0-9_]{20,}$') {
+            $clip = "$(Get-Clipboard -Raw -ErrorAction SilentlyContinue)".Trim()
+            if ($clip -match '^github_pat_[A-Za-z0-9_]{20,}$') { $plain = $clip; Write-Host "Took the key from the clipboard." }
+        }
+        Set-Clipboard -Value " " -ErrorAction SilentlyContinue   # don't leave the key on the clipboard
         if ($plain -notmatch '^github_pat_[A-Za-z0-9_]{20,}$') { Fail "that doesn't look like a fine-grained token (it starts with github_pat_)." }
         $plain | Set-Content "$State\secrets\$($k[0])" -NoNewline -Encoding ASCII
     }
