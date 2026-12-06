@@ -228,6 +228,11 @@ class FrameValueTest {
             }
             val isHard = res.last().first.fullDecode == null
             if (isHard) hard++
+            // Live view: the photo, and right so far for each burst length.
+            com.labelrescue.mltools.LiveFeed.gray("photo.ppm", frames[0], 420)
+            com.labelrescue.mltools.LiveFeed.update("Burst Test (determining how many frames is necessary)", "Photo ${n + 1} of ${photos.size} (${ph.name})", (n + 1.0) / photos.size,
+                sets.indices.map { i -> Triple("First ${sets[i]} frames right", "${right[i] + if (res[i].second.first == 1) 1 else 0} of ${n + 1}", listOf("#3b82f6", "#22c55e", "#a78bfa", "#f59e0b")[i % 4]) },
+                listOf("photo.ppm" to "now scanning"))
             for ((i, r) in res.withIndex()) {
                 if (r.second.first == 1) { right[i]++; if (isHard) hardRight[i]++ }
                 if (r.first.fullDecode != null) decoded[i]++
@@ -265,6 +270,10 @@ class ReportCardDigitCropperTest {
             val img = PhotoKit.load(ph.file)
             val frames = listOf(img.limited(1440), img)
             val out = RecoveryPipeline(listOf(ZxingDecoder()), page).run(frames, RecoveryPipeline.Options(learnFromIntact = true))
+            com.labelrescue.mltools.LiveFeed.gray("photo.ppm", img, 420)
+            com.labelrescue.mltools.LiveFeed.update("Report Card: Digit Cropper On Your Photos", "Photo ${n + 1} of ${photos.size} (${ph.name})", (n + 1.0) / photos.size,
+                listOf(Triple("Labels with every digit clean", "$clean of $used", "#22c55e"), Triple("Digits failed", "${flagged + missing} of $crops", "#ef4444"),
+                    Triple("Barcode didn't prove the number", "$notDecoded", "#f59e0b")), listOf("photo.ppm" to "now cutting digits"))
             if (out.fullDecode?.tracking != ph.truth) {
                 notDecoded++
                 lines.append("${ph.name} ${ph.truth}: no decode of the true number (${out.fullDecode?.tracking ?: "none"})\n")

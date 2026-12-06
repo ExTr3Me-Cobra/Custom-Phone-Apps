@@ -270,10 +270,25 @@ fun main(args: Array<String>) {
     val which = args.getOrElse(2) { "all" }.split(",").toSet()
     fun want(k: String) = "all" in which || k in which
     println("Fonts: ${LabelFonts.available}")
+    // Live view (PC runner window): examples made of all planned, and the latest made-up digit.
+    val made = java.util.concurrent.atomic.AtomicLong(); val planned = java.util.concurrent.atomic.AtomicLong()
+    val sampleRef = java.util.concurrent.atomic.AtomicReference<ByteArray?>(null)
+    if (LiveFeed.on) Thread {
+        while (true) {
+            runCatching {
+                sampleRef.get()?.let { LiveFeed.gray("sample.ppm", com.labelrescue.core.image.GrayImage(CharCrop.SIZE, CharCrop.SIZE, it.copyOf()), 160) }
+                val p = planned.get().coerceAtLeast(1)
+                LiveFeed.update("Making Practice Data (made-up labels and digits)", "Made ${made.get()} of about $p practice examples", made.get().toDouble() / p,
+                    listOf(Triple("Examples made", "${made.get()}", "#e6edf3"), Triple("Planned", "$p", "#a78bfa")),
+                    if (sampleRef.get() != null) listOf("sample.ppm" to "a made-up digit just drawn") else emptyList())
+            }
+            Thread.sleep(2000)
+        }
+    }.apply { isDaemon = true; start() }
     fun digits(name: String, n: Int, seed: Int) {
-        val rnd = Random(seed)
+        val rnd = Random(seed); planned.addAndGet(n.toLong())
         DatasetWriter(File(out, name), mapOf("kind" to "digits", "h" to CharCrop.SIZE, "w" to CharCrop.SIZE, "c" to 1, "label" to listOf(1))).use { w ->
-            repeat(n) { val (x, y) = Generators.digitSample(rnd); w.add(x, byteArrayOf(y.toByte())) }
+            repeat(n) { val (x, y) = Generators.digitSample(rnd); w.add(x, byteArrayOf(y.toByte())); made.incrementAndGet(); if (it % 500 == 0) sampleRef.set(x) }
             println("$name: ${w.count}")
         }
     }
@@ -297,9 +312,9 @@ fun main(args: Array<String>) {
     }
 
     fun restore(name: String, labels: Int, seed: Int) {
-        val rnd = Random(seed); val size = 64
+        val rnd = Random(seed); val size = 64; planned.addAndGet(labels.toLong())
         DatasetWriter(File(out, name), mapOf("kind" to "restore", "h" to size, "w" to size, "c" to 1, "label" to listOf(size, size, 1))).use { w ->
-            repeat(labels) { for ((a, c) in Generators.restorePatches(rnd, size, 16)) w.add(a, c) }
+            repeat(labels) { for ((a, c) in Generators.restorePatches(rnd, size, 16)) w.add(a, c); made.incrementAndGet() }
             println("$name: ${w.count}")
         }
     }
@@ -309,9 +324,9 @@ fun main(args: Array<String>) {
     }
 
     fun regions(name: String, n: Int, seed: Int) {
-        val rnd = Random(seed); val g = RegionModel.INPUT / RegionModel.STRIDE
+        val rnd = Random(seed); val g = RegionModel.INPUT / RegionModel.STRIDE; planned.addAndGet(n.toLong())
         DatasetWriter(File(out, name), mapOf("kind" to "regions", "h" to RegionModel.INPUT, "w" to RegionModel.INPUT, "c" to 1, "label" to listOf(g, g, RegionModel.KINDS))).use { w ->
-            repeat(n) { val (x, y) = Generators.regionSample(rnd); w.add(x, y) }
+            repeat(n) { val (x, y) = Generators.regionSample(rnd); w.add(x, y); made.incrementAndGet() }
             println("$name: ${w.count}")
         }
     }

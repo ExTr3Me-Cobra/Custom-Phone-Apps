@@ -59,6 +59,7 @@ class RealRegionsTest {
         val kinds = DetectedRegion.Kind.entries
         val names = StringBuilder()
         DatasetWriter(File(out, "regions_real.lrd"), mapOf("kind" to "regions", "h" to RegionModel.INPUT, "w" to RegionModel.INPUT, "c" to 1, "label" to listOf(g, g, RegionModel.KINDS))).use { w ->
+            var liveN = 0
             for (row in list!!.readLines()) {
                 val (rel, truth) = row.split("|").let { it[0] to it.getOrElse(1) { "" } }
                 if (truth.length !in setOf(13, 22, 26)) continue
@@ -67,6 +68,10 @@ class RealRegionsTest {
                 val bi = ImageIO.read(f) ?: continue
                 val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
                 val img = GrayImage.fromArgb(bi.width, bi.height, px).limited(1440)
+                liveN++
+                com.labelrescue.mltools.LiveFeed.gray("photo.ppm", img, 420)
+                com.labelrescue.mltools.LiveFeed.update("Mark Where The Barcode And Number Are On Your Photos", "Photo $liveN ($rel)", null,
+                    listOf(Triple("Photos looked at", "$liveN", "#e6edf3"), Triple("Samples kept", "${w.count}", "#22c55e")), listOf("photo.ppm" to "now marking"))
                 val boxes = HashMap<DetectedRegion.Kind, MutableList<IntRect>>()
                 for (r in zx.decode(img)) if (r.box != null && ImpbParser.extractFromPayload(r.text).any { it.tracking == truth } || (r.box != null && r.text.endsWith(truth)))
                     boxes.getOrPut(DetectedRegion.Kind.BARCODE) { ArrayList() } += barArea(img, r.box!!)

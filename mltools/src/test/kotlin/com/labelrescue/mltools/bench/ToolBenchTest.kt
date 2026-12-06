@@ -63,6 +63,17 @@ import kotlin.random.Random
 class ToolBenchTest {
     private val outDir = File(System.getenv("BENCH_OUT") ?: "build/bench").also { it.mkdirs() }
     private val want = System.getenv("BENCH")?.split(",")?.map { it.trim() }?.toSet()
+    // Live view (PC runner window): which tool is being scored, how far, and the picture for real photos.
+    private val ticks = HashMap<String, Int>()
+    private fun tick(tool: String, what: String, total: Int?, img: GrayImage? = null) {
+        val lf = com.labelrescue.mltools.LiveFeed
+        if (!lf.on) return
+        val n = (ticks[tool + total] ?: 0) + 1; ticks[tool + total] = n
+        if (img != null) lf.gray("photo.ppm", img, 420)
+        lf.update("Report Card: $tool", "$what, case $n${total?.let { " of $it" } ?: ""}", total?.let { minOf(1.0, n.toDouble() / it) },
+            listOf(Triple("Cases scored", "$n", "#e6edf3")), if (img != null) listOf("photo.ppm" to "now scoring") else emptyList())
+    }
+
     private fun on(name: String) = want == null || name in want
     private val nScale = System.getenv("BENCH_N")?.toDouble() ?: 1.0
     private fun n(k: Int) = max(1, (k * nScale).roundToInt())
@@ -231,6 +242,7 @@ class ToolBenchTest {
         val syn = Tally(); val real = Tally()
         val count = n(40)
         for (k in kinds) for (i in 0 until count) {
+            tick("Digit Reader Model", "made-up label ${k.name}", kinds.size * count)
             val s = synthetic(i * 31 + k.ordinal, k)
             val rnd = Random(i)
             for (pos in s.label.tracking.indices.shuffled(rnd).take(6)) {
@@ -258,6 +270,7 @@ class ToolBenchTest {
         val t = Tally(); val read = Tally(); val noFormat = HashMap<String, Int>()
         val count = n(8)
         for (k in kinds) for (i in 0 until count) {
+            tick("Digit Cropper", "made-up label ${k.name}", kinds.size * count)
             val s = synthetic(500 + i * 13 + k.ordinal, k)
             val out = RecoveryPipeline(emptyList(), page, models = Models(digits = digits)).run(listOf(s.image), RecoveryPipeline.Options(earlyStop = false, barcodeFrames = 0))
             val boxes = s.label.digitBoxes
@@ -291,6 +304,7 @@ class ToolBenchTest {
         val exact = Tally(); val sign = Tally()
         val count = n(15)
         for (k in kinds) for (i in 0 until count) {
+            tick("PaddleOCR Text Reader", "made-up label ${k.name}", kinds.size * count)
             val s = synthetic(900 + i * 17 + k.ordinal, k)
             val t0 = System.currentTimeMillis()
             val text = page.recognize(s.image).text
@@ -298,6 +312,7 @@ class ToolBenchTest {
             exact.add("syn " + k.name, right == s.label.tracking.length, right.toDouble() / s.label.tracking.length, System.currentTimeMillis() - t0)
         }
         for ((truth, img, k) in realCases()) {
+            tick("PaddleOCR Text Reader", "your photo ($k)", null, img)
             val t0 = System.currentTimeMillis()
             val text = page.recognize(img.limited(1440)).text
             val right = bestDigits(text, truth)
@@ -318,6 +333,7 @@ class ToolBenchTest {
         val count = n(15)
         fun hit(reads: List<String>, truth: String) = reads.any { r -> ImpbParser.extractFromPayload(r).any { it.tracking == truth } }
         for (k in kinds) for (i in 0 until count) {
+            tick("Data Matrix Repair", "made-up label ${k.name}", kinds.size * count)
             val s = synthetic(1300 + i * 19 + k.ordinal, k)
             val img = burst(s.image, 1, Random(i)).first()
             val t0 = System.currentTimeMillis()
@@ -328,6 +344,7 @@ class ToolBenchTest {
             rescue.add("syn " + k.name, r != null && hit(listOf(r.text), s.label.tracking), millis = System.currentTimeMillis() - t1)
         }
         for ((truth, img, k) in realCases()) {
+            tick("Data Matrix Repair", "your photo ($k)", null, img)
             val t0 = System.currentTimeMillis()
             val reads = zx.decode(img).filter { it.kind == BarcodeKind.DATA_MATRIX }.map { it.text }
             t.add("real " + k.name, hit(reads, truth), millis = System.currentTimeMillis() - t0)
@@ -345,6 +362,7 @@ class ToolBenchTest {
         val zx = ZxingDecoder(listOf(BarcodeFormat.CODE_128)); val t = Tally()
         val count = n(15)
         for (k in kinds) for (i in 0 until count) {
+            tick("ZXing Barcode Reader + Damaged Barcode Solver", "made-up label ${k.name}", kinds.size * count)
             val s = synthetic(1700 + i * 23 + k.ordinal, k)
             val img = burst(s.image, 1, Random(i)).first()
             val t0 = System.currentTimeMillis()
@@ -352,6 +370,7 @@ class ToolBenchTest {
             t.add("syn " + k.name, ok, millis = System.currentTimeMillis() - t0)
         }
         for ((truth, img, k) in realCases()) {
+            tick("ZXing Barcode Reader + Damaged Barcode Solver", "your photo ($k)", null, img)
             val t0 = System.currentTimeMillis()
             val ok = zx.decode(img).any { r -> ImpbParser.extractFromPayload(r.text).any { it.tracking == truth } }
             t.add("real " + k.name, ok, millis = System.currentTimeMillis() - t0)

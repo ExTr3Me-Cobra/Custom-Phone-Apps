@@ -56,6 +56,7 @@ class PhoneLikeTest {
             .map { row -> row.split("|").map { it.trim() } }
             .filter { parts -> !parts[1].startsWith("1Z") && (only == null || only.split(",").any { it in parts[0] }) }
         // Labels side by side (CaseParallel; results in file order, so the report reads the same).
+        var liveDone = 0
         com.labelrescue.mltools.CaseParallel.forEachOrdered(rows.asSequence(), { parts ->
             val file = parts[0]
             val img = load(File(dir, file))
@@ -82,6 +83,12 @@ class PhoneLikeTest {
             val top = ranked?.candidates?.take(2)?.joinToString { "${it.tracking} ${"%.0f".format(it.confidence * 100)}%" }
             report.append("$file: ${if (idx == 0) "RANK 1" else if (idx > 0) "rank ${idx + 1}" else "not listed"}, true number ${"%.0f".format(p * 100)}% ($how, ${ms / 1000.0}s); top: $top${if (hard) " (hard)" else ""}\n")
             File("build/phone${System.getenv("TAG") ?: ""}-$file.log").writeText(log.text())
+            // Live view (PC runner window): labels done, right, wrong quick reads, the score strip.
+            liveDone++
+            com.labelrescue.mltools.LiveFeed.strip("labels.ppm", if (idx >= 0) idx + 1 else 0, rows.size)
+            com.labelrescue.mltools.LiveFeed.update("Label Scans (20-label smoke test)", "Scanned $file", liveDone.toDouble() / rows.size,
+                listOf(Triple("Labels done", "$liveDone of ${rows.size}", "#e6edf3"), Triple("Right (rank 1)", "$solved of $counted", "#22c55e"),
+                    Triple("Wrong quick reads", "$wrongQuick", "#ef4444")), listOf("labels.ppm" to "labels done: green right, orange in the list, red wrong"))
             // Per-position evidence with the truth, for fitting the fusion (training/fit_fusion.py).
             if (f != null && out.fullDecode == null && truth.length == f.length) {
                 for (i in truth.indices) for ((src, ds) in out.perSource) {
