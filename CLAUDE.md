@@ -241,8 +241,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Smudge cleaner model; self templates = Same-label digit matcher; crops = Digit crops (made by the Digit cropper); ZXing =
   ZXing barcode reader; Code128Partial + barcode measuring = Damaged barcode solver (one tool; measuring is its first step); DataMatrix rescue =
   Data matrix repair; learned barcode positions = Learned barcode positions (only where the barcode sits, per design); damaged-barcode reader = Barcode
-  repair model; layout families = Mailer ID label sorting (sorts labels into design groups; remembers nothing itself); exact digit slots = Digit position map; postage cues = Label sign
-  clues; shipper prefixes = Shipper start numbers; fusion = Answer combiner; confidence checker = Sureness
+  repair model; layout families = Mailer ID label sorting (sorts labels into design groups; remembers nothing itself); exact digit slots = Digit position map; postage cues = First 2-digit finder
+  (from context clues); shipper prefixes = Shipper start numbers; fusion = Answer combiner; confidence checker = Sureness
   double-check model; frame stacking = Frame stacker. Rule (owner): anything we train ends in "model"; the answer
   combiner becomes "Answer combiner model" only if its fitted weights (fit_fusion.py) are ever used.
 - **Frame-value test (Dec 6, 39 exam photos):** 2/4/8/14 frames -> 31/31/31/30 right, mean 4.7/4.3/6.6/8.4 s.
