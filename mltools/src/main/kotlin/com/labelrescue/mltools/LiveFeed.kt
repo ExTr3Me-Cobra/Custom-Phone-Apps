@@ -46,8 +46,9 @@ object LiveFeed {
     /** Adds one label's outcome to the strip of coloured squares (green right, orange in the list, red wrong). */
     fun strip(name: String, rank: Int, total: Int) {
         if (!on) return
+        // A tall block (owner, Dec 6: it sits beside the portrait label picture).
         results += if (rank == 1) 1 else if (rank > 1) 2 else 0
-        val cell = 18; val pad = 3; val cols = minOf(20, max(1, total)); val rows = (max(total, results.size) + cols - 1) / cols
+        val cell = 18; val pad = 3; val cols = minOf(20, max(1, kotlin.math.ceil(kotlin.math.sqrt(total * 0.6)).toInt())); val rows = (max(total, results.size) + cols - 1) / cols
         val w = cols * (cell + pad) + pad; val h = rows * (cell + pad) + pad
         val px = ByteArray(w * h * 3)
         fun fill(x0: Int, y0: Int, x1: Int, y1: Int, c: Int) {

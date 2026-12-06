@@ -62,6 +62,8 @@ tasks.test {
     jvmArgs("-Djava.awt.headless=true")
     maxHeapSize = "${testHeapGb}g"
     testLogging { showStandardStreams = true; events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    // The PC box runs gradle -q: keep test output (incl. SLOW CASE watchdog lines) in the job log anyway.
+    testLogging.quiet { events("standard_out", "standard_error", "failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
 /**

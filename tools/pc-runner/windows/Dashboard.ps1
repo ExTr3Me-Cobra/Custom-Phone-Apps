@@ -325,7 +325,19 @@ function Paint-Live($g, $w, $h) {
     }
     # Panels: up to 6, two per row when there are more than two; each picture scaled to fit its card.
     $n = [Math]::Min(6, $panels.Count); if (-not $n) { return }
-    $cols = if ($n -le 2) { 1 } else { 2 }; $rows = [Math]::Ceiling($n / $cols)
+    # Pictures first, then the column count that shows them biggest (owner, Dec 6: portrait labels were
+    # small in full-width cards stacked on top of each other; side by side they get the full height).
+    $imgs = New-Object System.Collections.ArrayList   # a list keeps the empty slots (a $null in @(...) would vanish)
+    for ($i = 0; $i -lt $n; $i++) { $p = $kv[$panels[$i]] -split '\|', 2; [void]$imgs.Add($(if ($p[0] -match '^[a-z0-9_-]{1,40}\.ppm$') { Read-Ppm $p[0] } else { $null })) }
+    $cols = if ($n -le 2) { 1 } else { 2 }; $best = -1.0
+    for ($c = 1; $c -le [Math]::Min($n, 3); $c++) {
+        $r = [Math]::Ceiling($n / $c); $tw = ($w - 12 * ($c - 1)) / $c - 24; $th = ($h - $y - 12 * ($r - 1)) / $r - 40
+        if ($tw -lt 40 -or $th -lt 40) { continue }
+        $area = 0.0
+        foreach ($im in $imgs) { $sc = if ($im) { [Math]::Min($tw / $im.Width, $th / $im.Height) } else { 0 }; if ($im) { $area += $sc * $sc * $im.Width * $im.Height } else { $area += $tw * $th * 0.25 } }
+        if ($area -gt $best * 1.05) { $best = $area; $cols = $c }
+    }
+    $rows = [Math]::Ceiling($n / $cols)
     $cw = [int](($w - 12 * ($cols - 1)) / $cols); $chh = [int](($h - $y - 12 * ($rows - 1)) / $rows)
     for ($i = 0; $i -lt $n; $i++) {
         $p = $kv[$panels[$i]] -split '\|', 2
@@ -333,7 +345,7 @@ function Paint-Live($g, $w, $h) {
         $g.FillRectangle($cb, $x, $yy, $cw - 1, $chh - 1); $g.DrawRectangle($lp, $x, $yy, $cw - 1, $chh - 1)
         $g.DrawString(($(if ($p.Count -ge 2) { $p[1] } else { "" })).ToUpper(), $hf, $hb, ($x + 12), ($yy + 8))
         if ($p[0] -match '^[a-z0-9_-]{1,40}\.ppm$') {
-            $img = if ($p[0] -match '^[a-z0-9_-]{1,40}\.ppm$|^[a-z0-9_-]{1,40}\.pgm$') { Read-Ppm $p[0] } else { $null }
+            $img = $imgs[$i]
             if ($img) {
                 $aw = $cw - 24; $ah = $chh - 40; $sc = [Math]::Min($aw / $img.Width, $ah / $img.Height)
                 $g.InterpolationMode = $(if ($sc -ge 2) { "NearestNeighbor" } else { "HighQualityBicubic" })

@@ -81,7 +81,7 @@ internal object ReportCard {
         com.labelrescue.mltools.CaseParallel.forEachOrdered(train.asSequence(), { f ->
             val frames = PhotoKit.burst(PhotoKit.load(f), Random(f.name.hashCode()))
             RecoveryPipeline(listOf(ZxingDecoder()), page, models = m).run(frames, PhotoKit.userMode().copy(learnFromIntact = true)).layoutSamples to frames[0]
-        }) { f, (s, first) ->
+        }, giveUp = { f -> emptyList<com.labelrescue.core.usps.LayoutSample>() to PhotoKit.load(f) }) { f, (s, first) ->
             samples += s; n++
             // A picture too (owner, Dec 6: this first phase showed only a count, no live preview).
             if (com.labelrescue.mltools.LiveFeed.on) com.labelrescue.mltools.LiveFeed.gray("photo.ppm", first, 420)
