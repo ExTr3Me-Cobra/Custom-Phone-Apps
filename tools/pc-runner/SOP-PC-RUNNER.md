@@ -8,7 +8,7 @@ SOP as written (cloud session and CI).
 
 This draft comes from comparing each step of the CLAUDE.md SOP with what the runner does (DESIGN.md v8).
 Job kinds are `core-test`, `phone-like`, `bench`, `real-regions`, `photo-test`, `digits-cv`, `train`
-and `train-regions-real`. The limit is 6 jobs a day. Each job runs at a commit Claude has read.
+and `train-regions-real`. The limit is 50 jobs a day (a runaway guard). Each job runs at a commit Claude has read.
 Results come back signed to the private labelrescue-results repo.
 
 ## What stays the same
@@ -69,13 +69,13 @@ unchanged: no full photos in the public repo, no loss of accuracy, crops studied
 
 **9. Ship: job budget and waiting.**
 - **Job budget per export:** typically `real-regions` + `phone-like` + `bench` (+ `photo-test` when a
-  scan is slow) = 3-4 of the 6 daily jobs, which leaves room for `digits-cv` + `train`.
+  scan is slow) = 3-4 jobs; the daily limit (50) is only a runaway guard.
 - Several small exports go in one batch of jobs. Urgent bugs go at once.
 - **Waiting:** `pcjob.py wait` for short jobs. For long ones, schedule a check-in instead of polling.
 - The report to the owner names each job, its result, and how long it took on the PC.
 
 **10. Evaluation: add runner numbers.**
-- Add job times, queue waits, jobs that failed or timed out, and whether the 6-a-day limit slowed the
+- Add job times, queue waits, jobs that failed or timed out, and whether the daily limit slowed the
   intake. The fresh-agent review gets these too.
 
 ## Also to update when this goes live

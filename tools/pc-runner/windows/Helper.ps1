@@ -42,7 +42,7 @@ function Status([string]$stage) {
         $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
         $on = (Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled"
         $t = @("STATE $(if ($script:Job) { 'job' } else { 'idle' })", "STAGE $script:Stage",
-               "STAGESTART $($script:StageStart.ToString('o'))", "TODAY $script:Today", "LIMIT 6",
+               "STAGESTART $($script:StageStart.ToString('o'))", "TODAY $script:Today", "LIMIT $DailyLimit",
                "ENABLED $(if ($on) { 'yes' } else { 'no' })", "AUDIT $(if ($a.Count) { $a[0] } else { 'none yet' })",
                "AUDITTIME $(if ($a.Count -ge 3) { $a[2] -replace '^TIME ', '' })", "UPDATED $([DateTime]::Now.ToString('o'))")
         if ($script:Job) { $t += @("JOB $($script:Job.id)", "KIND $($script:Job.kind)", "JOBSTART $($script:JobStart.ToString('o'))") }
@@ -389,7 +389,8 @@ public static class PipePeer {
 }
 "@
 
-# --- Main loop: one job at a time, max 6 a day, each id once ---
+# --- Main loop: one job at a time, max $DailyLimit a day (a runaway guard; owner raised it from 6, Dec 6), each id once ---
+$DailyLimit = 50
 $done = "$State\jobs\done.txt"; if (-not (Test-Path $done)) { New-Item $done | Out-Null }
 Log "helper started"
 while ($true) {
@@ -403,7 +404,7 @@ while ($true) {
             if ($f -cnotmatch '^jobs/[a-z0-9-]{1,40}\.json\z') { continue }
             $id = [IO.Path]::GetFileNameWithoutExtension($f)
             if (@(Get-Content $done | Where-Object { ($_ -split ' ', 2)[1] -ceq $id }).Count) { continue }
-            if ($today -ge 6) { break }
+            if ($today -ge $DailyLimit) { break }
             "$day $id" | Add-Content $done; $today++
             $script:Today = $today; $script:Summary = ""
             try {

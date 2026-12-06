@@ -93,7 +93,7 @@ patching, adds a host LPE driver). Constraints C1-C3 and the v4 clarifications s
   `core-test`, `phone-like`, `bench` (ToolBench on photos), `real-regions` (region samples from
   photos), `photo-test` (StageTimingTest / FrameValueTest / RealCropsTest only), `digits-cv`,
   `train` (digit/region/restore models), `train-regions-real`. Params validated by fixed regexes and
-  ranges; unknown keys refused; each job id runs once; 6 jobs a day.
+  ranges; unknown keys refused; each job id runs once; 50 jobs a day (6 until Dec 6; the owner found 6 too few).
 - Returned files: a flat tar (<= 64 files, 64 MB each, 256 MB total) whose names must match the kind's
   pattern (model files, REPORT.md, decision.json, regions_real.lrd, txt/csv/json); pushed signed to
   results/<id>/ next to results/<id>.txt.
