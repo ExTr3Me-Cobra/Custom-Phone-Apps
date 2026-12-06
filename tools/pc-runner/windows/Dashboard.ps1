@@ -103,9 +103,15 @@ function Span([TimeSpan]$t) {
     elseif ($t.TotalMinutes -ge 1) { "{0}m {1:00}s" -f $t.Minutes, $t.Seconds } else { "{0}s" -f [int]$t.TotalSeconds }
 }
 function KindName($k, $sig = "") {
-    $t = if ($sig) { ($sig -split ';')[1] } else { "" }
+    $t = if ($sig) { "$(($sig -split ';')[1])".Trim() } else { "" }
     if ($k -eq "photo-test" -and $t -and $TestNames.ContainsKey($t)) { return $TestNames[$t] }
-    if ($k -eq "photo-test" -and $t) { return "Scan Your Photos: $t" }
+    if ($k -eq "photo-test" -and $t) {
+        # A test without a name on the list: its class name in words (owner, Dec 6: no run-together names).
+        $words = ($t -replace 'Test$', '' -creplace '(?<=[a-z0-9])(?=[A-Z])', ' ').Trim()
+        if ($words -cmatch '^Report Card (On|Off) (.+)$') { return "Report Card: $($Matches[2]) $($Matches[1])" }
+        if ($words -cmatch '^Report Card (.+)$') { return "Report Card: $($Matches[1])" }
+        return "Scan Your Photos: $words"
+    }
     if ($Names.ContainsKey($k)) { $Names[$k] } else { $k }
 }
 
@@ -128,8 +134,10 @@ $light.Add_Paint({ param($s, $e) $e.Graphics.SmoothingMode = "AntiAlias"; $b = N
 $light.Tag = [Drawing.Color]::Gray
 $light.GetType().GetProperty("DoubleBuffered", [Reflection.BindingFlags]"Instance, NonPublic").SetValue($light, $true, $null)   # no white flash on repaint
 $kindL = New-Object Windows.Forms.Label; $kindL.Location = New-Object Drawing.Point(62, 10); $kindL.AutoSize = $true; $kindL.Font = New-Object Drawing.Font("Segoe UI Semibold", 8.5)
-$title = New-Object Windows.Forms.Label; $title.Location = New-Object Drawing.Point(60, 26); $title.AutoSize = $true; $title.Font = New-Object Drawing.Font("Segoe UI Semibold", 17)
-$stage = New-Object Windows.Forms.Label; $stage.Location = New-Object Drawing.Point(62, 60); $stage.AutoSize = $true; $stage.Font = New-Object Drawing.Font("Segoe UI", 10.5); $stage.ForeColor = $Dim
+$title = New-Object Windows.Forms.Label; $title.Location = New-Object Drawing.Point(60, 26); $title.AutoSize = $false; $title.AutoEllipsis = $true; $title.Font = New-Object Drawing.Font("Segoe UI Semibold", 17)
+# Title and step end before the right-hand column (owner, Dec 6: long names ran under the CPU rings); "..." when too long.
+$title.Size = New-Object Drawing.Size(($f.ClientSize.Width - $RightW - 100), 34); $title.Anchor = "Top, Left, Right"
+$stage = New-Object Windows.Forms.Label; $stage.Location = New-Object Drawing.Point(62, 60); $stage.AutoSize = $false; $stage.AutoEllipsis = $true; $stage.Size = New-Object Drawing.Size(($f.ClientSize.Width - $RightW - 102), 24); $stage.Anchor = "Top, Left, Right"; $stage.Font = New-Object Drawing.Font("Segoe UI", 10.5); $stage.ForeColor = $Dim
 # Progress bar drawn by hand (Windows' own bar can't be coloured): Tag = 0..1, or -1 for "no estimate".
 $bar = New-Object Windows.Forms.Panel; $bar.Location = New-Object Drawing.Point(20, 92); $bar.Height = 10; $bar.Anchor = "Top, Left, Right"
 $bar.GetType().GetProperty("DoubleBuffered", [Reflection.BindingFlags]"Instance, NonPublic").SetValue($bar, $true, $null)
@@ -137,9 +145,9 @@ $bar.Width = $f.ClientSize.Width - $RightW - 60; $bar.Tag = 0.0
 $bar.Add_Paint({ param($s, $e) $g = $e.Graphics; $g.Clear($Track); $v = [double]$s.Tag
     $b = New-Object Drawing.SolidBrush $script:acc
     if ($v -lt 0) { $x = [int](([DateTime]::Now.Millisecond / 1000.0) * $s.Width); $g.FillRectangle($b, $x - 60, 0, 120, $s.Height) }
-    else { $g.FillRectangle($b, 0, 0, [int]($s.Width * [Math]::Min(1, $v)), $s.Height) }
+    else { $g.FillRectangle($b, 0, 0, [int]($s.Width * [Math]::Min(1.0, [double]$v)), $s.Height) }
     $b.Dispose() })
-$time = New-Object Windows.Forms.Label; $time.Location = New-Object Drawing.Point(20, 108); $time.AutoSize = $true; $time.ForeColor = $Dim
+$time = New-Object Windows.Forms.Label; $time.Location = New-Object Drawing.Point(20, 108); $time.AutoSize = $false; $time.AutoEllipsis = $true; $time.Size = New-Object Drawing.Size(($f.ClientSize.Width - $RightW - 60), 20); $time.Anchor = "Top, Left, Right"; $time.ForeColor = $Dim
 
 # Live view: drawn from $Status\live (live.txt key=value lines + .ppm pictures the job made).
 $live = New-Object Windows.Forms.Panel; $live.Location = New-Object Drawing.Point(20, 136); $live.BackColor = $Bg; $live.Anchor = "Top, Bottom, Left, Right"
@@ -389,11 +397,11 @@ function Refresh {
         $lp = 0.0
         if ($script:liveKv["progress"] -and [double]::TryParse($script:liveKv["progress"], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$lp)) {
             # The job's own count (labels, epochs): time left from its pace so far.
-            $bar.Tag = [Math]::Max(0, [Math]::Min(1, $lp)); $time.Text = "Running for $(Span $el)  -  $([int](100 * $bar.Tag))% done (from the job itself)"
+            $bar.Tag = [Math]::Max(0.0, [Math]::Min(1.0, [double]$lp)); $time.Text = "Running for $(Span $el)  -  $([int](100 * $bar.Tag))% done (from the job itself)"
             if ($lp -ge 0.03 -and $lp -lt 1) { $time.Text += ", about $(Span ([TimeSpan]::FromSeconds($el.TotalSeconds * (1 - $lp) / $lp))) left at this pace" }
         } elseif ($typ -gt 0) {
             $bar.Tag = [Math]::Min(0.95, $el.TotalSeconds / $typ)
-            $left = [TimeSpan]::FromSeconds([Math]::Max(0, $typ - $el.TotalSeconds))
+            $left = [TimeSpan]::FromSeconds([Math]::Max(0.0, [double]$typ - $el.TotalSeconds))
             $how = if ($t2[1]) { "jobs like this usually take" } else { "this kind varies a lot; rough guess" }
             $time.Text = "Running for $(Span $el)  -  $how $(Span ([TimeSpan]::FromSeconds($typ)))" + $(if ($left.TotalSeconds -gt 0) { ", about $(Span $left) left" } else { ", taking longer than usual" })
         } else {
@@ -455,7 +463,7 @@ function Make-Chime([double[]]$notes) {
             $t = ($i - $k * $per) / $rate
             if ($t -ge 0) { $v += [Math]::Sin(2 * [Math]::PI * $notes[$k] * $t) * [Math]::Exp(-5 * $t) * 0.22 }
         }
-        $w.Write([int16]([Math]::Max(-1, [Math]::Min(1, $v)) * 32000))
+        $w.Write([int16]([Math]::Max(-1.0, [Math]::Min(1.0, [double]$v)) * 32000))
     }
     $w.Flush(); $ms.Position = 0; New-Object Media.SoundPlayer($ms)
 }
