@@ -66,13 +66,22 @@ helper mirroring GitHub/container results from the repo into its folder is still
 | H. Several training recipes to compare | one recipe | the other recipes, same time | cv_decide on all results |
 | I. PC off or busy for hours | - | public jobs | one short photo job at most (it's 6-8x slower) |
 
-Tie-breakers: PC first for anything with photos; for public jobs PC when idle, GitHub when the PC
+**Big queues (owner, Dec 6): run all three at once.** Each job goes to the place where it would finish
+soonest, counting that place's queue: GitHub runs up to ~20 jobs at the same time (free for a public repo),
+so 5 recipe trials take ~37 min there vs 5 x 16 = 80 min on the PC; the container takes an independent
+photo job when that ends the whole queue sooner (a 12-job Report Card: PC 11 jobs ~72 min while the
+container does 1, instead of 78 min). Linked jobs stay on one machine: an on/off pair is compared with its
+All On baseline, and while right/wrong reproduces across machines (the All On rerun matched exactly),
+seconds don't.
+
+Tie-breakers for small queues: PC first for anything with photos; for public jobs PC when idle, GitHub when the PC
 already has > ~30 min queued; the container never for whole Report Cards (hours) unless the owner asks.
 
 ## To build (in order of payoff)
 - **R1** PC helper mirrors results that ran on GitHub or in the container from the results repo into
   its results folder and window history (parsed as data, same checks as its own).
-- **R2** `pcjob.py submit --where auto|pc|github|container`: auto applies the tie-breakers above;
+- **R2** `pcjob.py submit --where auto|pc|github|container`: auto = soonest finish over the three queues (linked
+  jobs kept together), else the tie-breakers above;
   github dispatches the workflow and a waiter copies its artifact into the results repo; container runs
   the job here in the background and publishes in the same format.
 - **R3** Training method trials split across PC and GitHub (situation H).

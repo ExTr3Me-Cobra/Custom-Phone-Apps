@@ -204,9 +204,13 @@ Nothing the owner sends is only for the question at hand: every file is archived
   the Layout Guess Model on real photos (replaces train-regions-real; PC wiring with the next runner update).
 
 ## Job routing: PC, GitHub or Claude's container (owner, Dec 6; details + times: docs/job-routing.md)
-- Photos (private) -> PC; never GitHub (public). Public jobs (Code Check, training method test, Model Training)
-  -> PC when idle (1.5-2.3x faster), GitHub when the PC already has > ~30 min queued. Container (4 cores, 6-8x
-  slower) -> fits, verdicts, crop sheets, one-photo debug reruns, at most one short photo job when the PC is busy.
+- **Big queues: all three at once (owner, Dec 6).** Each job goes where it would FINISH soonest, counting what is
+  already queued there. Photos never go to GitHub (public). GitHub runs up to ~20 jobs at once (free, public repo):
+  several public jobs (recipe trials, training) finish sooner there than one after another on the PC. Container
+  (4 cores, 6-8x slower) takes independent photo jobs only when that ends the whole queue sooner; plus fits,
+  verdicts, crop sheets, one-photo reruns. Linked jobs stay on one machine (an on/off pair and its All On
+  baseline: right/wrong reproduces across machines, seconds don't).
+- Small queues: PC (1.5-2.3x faster per job) unless it already has > ~30 min queued.
 - By situation: code change = GitHub build/Code Check + PC Quick Phone Simulation; export = PC photo pieces
   (+ Model Training on GitHub only if the PC queue is long) + container crops/fits; retrain night = PC chain;
   one tool = PC All On + that tool (one box); explain a scan = container; several recipes = PC one, GitHub rest.
