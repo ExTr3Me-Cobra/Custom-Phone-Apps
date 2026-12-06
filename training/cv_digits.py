@@ -229,7 +229,7 @@ def main():
         recipe, seed = run.rstrip("0123456789"), int(run[len(run.rstrip("0123456789")):])
         if livefeed.on() and os.environ.get("LR_LIVE_SHOW", "1") == "1":
             pick = np.where(test)[0][:96]   # this fold's held-out real crops: what the run is judged on
-            LIVE["feed"] = livefeed.EpochFeed(f"Training method test: quiz round {a.fold + 1} of {a.folds}, recipe {run}",
+            LIVE["feed"] = livefeed.EpochFeed(f"Training method test: Quiz round {a.fold + 1} of {a.folds}, recipe {run}",
                                               x=xe[pick], y=ye[pick], epochs=a.epochs, step=f"Quiz round {a.fold + 1}, recipe {run}",
                                               extra_panels=lambda _m: fold_grid(a.out, a.folds, runs_all))
         m, best = train(recipe, seed, xs, ys, ws, xr, yr, wrr, real_val, syn_val, a.epochs, lr=tr_labels)
@@ -269,7 +269,7 @@ def fold_grid(out, folds, runs):
             row.append(3 if acc >= 0.995 else 2 if acc >= 0.985 else 1)
         vals.append(row)
     livefeed.image("folds.ppm", livefeed.grid(vals, cols))
-    return [("folds.ppm", "quiz rounds (rows) x recipes " + ", ".join(runs) + ": green >= 99.5% right, orange >= 98.5%, grey = not yet")]
+    return [("folds.ppm", "Quiz rounds (rows) x recipes " + ", ".join(runs) + ": green >= 99.5% right, orange >= 98.5%, grey = not yet")]
 
 
 if __name__ == "__main__":
