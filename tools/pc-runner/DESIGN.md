@@ -273,4 +273,7 @@ did, small jobs first. One reinstall at the end. Parts, each tested by the Windo
    admin-owned, hash in vhdx.sha256); BoxRun checks the hash, copies it and imports in place; falls
    back to unpacking the image. (c) The before-box audit is skipped when the after-box audit passed and
    nothing ran since. Kept: no network, no GPU, sealing, wipe, after-box audit.
-
+9. **Any photo test (Dec 6, Claude's call, owner: "do what you think is best"):** photo-test accepts any
+   test class name (`^[A-Z][A-Za-z0-9]{1,48}Test$`) instead of three named classes. The list never
+   protected anything (a commit can change what an allowed test does); the sealed box does, as on
+   GitHub. New experiments no longer need a runner change, Windows test and reinstall.

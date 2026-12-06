@@ -20,7 +20,7 @@ APP = os.environ.get("LR_APP", "/home/user/Custom-Phone-Apps")
 SIGNERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "allowed_signers")
 KINDS = ["core-test", "phone-like", "bench", "real-regions", "photo-test", "digits-cv", "train", "train-regions-real"]
 TESTS = {"digits", "crops", "words", "datamatrix", "barcode", "modes"}
-PHOTO_TESTS = {"StageTimingTest", "FrameValueTest", "RealCropsTest"}
+PHOTO_TEST = r"[A-Z][A-Za-z0-9]{1,48}Test"   # any test class (runner v10); older runners: StageTimingTest, FrameValueTest, RealCropsTest
 RUN = re.compile(r"(old|new|scan)[1-9]")
 
 
@@ -33,7 +33,7 @@ def submit(a):
     assert set(tests) <= TESTS, tests
     runs = a.runs.split(",")
     assert 1 <= len(runs) <= 6 and all(RUN.fullmatch(r) for r in runs) and a.challenger in runs
-    assert a.kind != "photo-test" or a.test in PHOTO_TESTS, "photo-test needs --test " + "|".join(sorted(PHOTO_TESTS))
+    assert a.kind != "photo-test" or re.fullmatch(PHOTO_TEST, a.test or ""), "photo-test needs --test <SomethingTest>"
     assert 0.05 <= a.n <= 2 and 0.05 <= a.scale <= 2 and 1 <= a.real_every <= 50 and 1 <= a.epochs <= 60
     commit = a.commit or git("rev-parse", "origin/claude/label-rescue-app", cwd=APP)
     assert re.fullmatch(r"[0-9a-f]{40}", commit)

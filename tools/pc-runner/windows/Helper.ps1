@@ -127,7 +127,9 @@ $Kinds = @{
     "train-regions-real" = @{ private = "regions"; files = $ModelFiles;                                       hours = 8 }
 }
 $Tests = @("digits", "crops", "words", "datamatrix", "barcode", "modes")
-$PhotoTests = @("StageTimingTest", "FrameValueTest", "RealCropsTest")   # photo-test: only these classes
+# photo-test: any test class name from the commit (DESIGN.md v10: the sealed box is the protection,
+# as on GitHub, which also runs whatever tests the branch has); plain letters/digits only.
+$PhotoTest = '^[A-Z][A-Za-z0-9]{1,48}Test\z'
 
 function Read-Job($bytes) {
     if ($bytes.Length -gt 4096) { throw "job too big" }
@@ -148,7 +150,7 @@ function Read-Job($bytes) {
     $runs = [string](V "runs" "old1,old2,new1"); if ($runs -cnotmatch '^(old|new|scan)[1-9](,(old|new|scan)[1-9]){0,5}\z') { throw "bad runs" }
     $ch = [string](V "challenger" "new1"); if ($ch -cnotmatch '^(old|new|scan)[1-9]\z' -or ($runs -split ',') -cnotcontains $ch) { throw "bad challenger" }
     $sc = [double](V "scale" 1.0); if ([double]::IsNaN($sc) -or $sc -lt 0.05 -or $sc -gt 2) { throw "bad scale" }
-    $test = [string](V "test" ""); if ($kind -eq "photo-test" -and $test -cnotin $PhotoTests) { throw "bad test" }
+    $test = [string](V "test" ""); if ($kind -eq "photo-test" -and $test -cnotmatch $PhotoTest) { throw "bad test" }
     if ($kind -ne "photo-test") { $test = "" }
     [pscustomobject]@{ id = $id; kind = $kind; commit = $commit; tests = $t; n = $n; re = $re; recipe = $recipe
                        epochs = $ep; runs = $runs; challenger = $ch; scale = $sc; test = $test }
