@@ -247,10 +247,12 @@ function Get-Source([string]$commit) {
 }
 
 # A job's time limit in hours (also its weight when batching, so a batch ends inside BoxRun's limit).
-# Report Card photo tests take about half an hour: 2 h each, so up to six share one box and one
-# build (owner, Dec 6); other photo tests keep the kind's 8 h.
+# Report Card photo tests take 5-15 minutes (Dec 6: all-on 6.5 min): 1 h each (the speed test,
+# one photo at a time, 2 h), so a whole Report Card (11+ jobs) shares one box, one build and one
+# audit (owner, Dec 6); other photo tests keep the kind's 8 h.
 function Job-Hours($job) {
-    if ($job.kind -eq "photo-test" -and [string]$job.test -clike "ReportCard*") { return 2 }
+    if ($job.kind -eq "photo-test" -and [string]$job.test -ceq "ReportCardSpeedTest") { return 2 }
+    if ($job.kind -eq "photo-test" -and [string]$job.test -clike "ReportCard*") { return 1 }
     return $Kinds[$job.kind].hours
 }
 
@@ -518,9 +520,9 @@ while ($true) {
         if ($waiting.Count -and $today -lt $DailyLimit) {
             try { Keep-Awake $true } catch { }
             $waiting = @($waiting | Sort-Object W, Id)
-            # The first waiting job, plus the others of the same commit (up to 6 jobs in one box).
+            # The first waiting job, plus the others of the same commit (up to 12 jobs in one box).
             $c0 = $waiting[0].Job.commit
-            $same = @($waiting | Where-Object { $_.Job.commit -ceq $c0 } | Select-Object -First ([Math]::Min(6, $DailyLimit - $today)) | ForEach-Object { $_.Job })
+            $same = @($waiting | Where-Object { $_.Job.commit -ceq $c0 } | Select-Object -First ([Math]::Min(12, $DailyLimit - $today)) | ForEach-Object { $_.Job })
             # At most 12 job-hours per box, so a batch always ends inside BoxRun's 14-hour task limit
             # (review Dec 6); the first job always goes (no kind has more than 12).
             $batch = @(); $hrs = 0

@@ -266,8 +266,11 @@ did, small jobs first. One reinstall at the end. Parts, each tested by the Windo
 7. New box image ([build rootfs]), Install-Runner pins it, fresh-agent review of the change only,
    Windows test, re-pin, one reinstall line for the owner.
 8. **Owner's speed picks (Dec 6), at GitHub's level of safety:** (a) jobs of the same commit share one
-   box (up to 6; like the steps of one GitHub job): receive.sh wipes the job folder and the in-memory
-   folders before each, the sandbox's processes end with each job; one audit after the box. A job that
+   box (up to 12 and 12 job-hours; Report Card photo tests count 1 h, its speed test 2 h, so a whole
+   Report Card shares one box, build and audit; like the steps of one GitHub job): receive.sh wipes the
+   job folder and the in-memory folders before each, except that a job with byte-identical code keeps
+   Gradle's build folders (classes, kotlin, resources, tmp, libs, generated; never links, test results
+   or reports) and Gradle's caches, so it doesn't rebuild, the sandbox's processes end with each job; one audit after the box. A job that
    fails after reaching the box ends the batch; the rest stay queued for a fresh box. (b) Faster start:
    the installer unpacks the pinned image once into lr-box.vhdx (as administrator, never started,
    admin-owned, hash in vhdx.sha256); BoxRun checks the hash, copies it and imports in place; falls
