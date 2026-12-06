@@ -175,24 +175,37 @@ $f.Controls.AddRange(@($light, $kindL, $title, $stage, $bar, $time, $live, $ring
 # --- PC use by the runner's VM (VmmemWSL): CPU and memory from Windows' counters; GPU is off ---
 $script:cores = [Environment]::ProcessorCount
 $script:ramGb = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).TotalPhysicalMemory / 1GB
-$script:cpuPrev = $null
+$script:cpuPrev = $null; $script:pcs = $null
 # CPU: Windows' raw performance data for the VM process (readable by every user), turned into a
 # percentage from two readings (owner, Dec 6: the ring stayed blank/0%; the formatted data reads 0 on
 # a single query, and Get-Process gives no times for the VM process to the owner's account, silently).
 function Read-Vm {
     $p = @(Get-Process -Name "vmmemWSL", "vmmem" -ErrorAction SilentlyContinue)
-    if (-not $p.Count) { $script:cpuPrev = $null; return @{ Cpu = 0; Mem = 0; MemGb = 0; Up = $false } }
+    if (-not $p.Count) { $script:cpuPrev = $null; $script:pcs = $null; return @{ Cpu = 0; Mem = 0; MemGb = 0; Up = $false } }
     $mem = 0; foreach ($x in $p) { if ($x.WorkingSet64) { $mem += $x.WorkingSet64 } }
-    $cpu = 0; $ticks = $null; $ts = $null
+    $cpu = $null; $ticks = $null; $ts = $null
+    # 1) Windows' performance counters (the source of its own performance tools), one per VM process;
+    # a counter's first reading is 0, the next ones the use since the last (% of one thread).
     try {
+        if (-not $script:pcs -or -not $script:pcs.Count) {
+            $script:pcs = @(([Diagnostics.PerformanceCounterCategory]::new("Process")).GetInstanceNames() | Where-Object { $_ -match '^vmmem' } |
+                ForEach-Object { New-Object Diagnostics.PerformanceCounter("Process", "% Processor Time", $_, $true) })
+            foreach ($c in $script:pcs) { [void]$c.NextValue() }
+        } else {
+            $sum = 0.0; foreach ($c in $script:pcs) { $sum += $c.NextValue() }
+            $cpu = [Math]::Min(100, $sum / $script:cores)
+        }
+    } catch { $script:pcs = $null }
+    # 2) The same data through WMI (raw, two readings), 3) the process's own times.
+    if ($null -eq $cpu) { try {
         $pd = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "Name LIKE 'vmmem%'" -ErrorAction Stop)
         if ($pd.Count) {
             $ticks = [double](($pd | Measure-Object PercentProcessorTime -Sum).Sum)
             $ts = [double]$pd[0].Timestamp_Sys100NS
             if (-not $mem) { $mem = ($pd | Measure-Object WorkingSetPrivate -Sum).Sum }
         }
-    } catch { }
-    if ($null -eq $ticks) {
+    } catch { } }
+    if ($null -eq $cpu -and $null -eq $ticks) {
         # No performance data: the process's own times, when this account may read them.
         $t = 0.0; $ok = $false
         foreach ($x in $p) { try { $v = $x.TotalProcessorTime; if ($null -ne $v) { $t += $v.Ticks; $ok = $true } } catch { } }
@@ -204,7 +217,8 @@ function Read-Vm {
             if ($dt -gt 0) { $cpu = [Math]::Min(100, 100 * ($ticks - $script:cpuPrev[1]) / $dt / $script:cores) }
         }
         $script:cpuPrev = @($ts, $ticks)
-    } else { $script:cpuPrev = $null }
+    } elseif ($null -eq $cpu) { $script:cpuPrev = $null }
+    if ($null -eq $cpu) { $cpu = 0 }
     $gb = $mem / 1GB
     @{ Cpu = [int][Math]::Max(0, $cpu); Mem = [int](100 * $gb / [Math]::Max(1, $script:ramGb)); MemGb = $gb; Up = $true }
 }
