@@ -222,7 +222,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
   History->Add-JobHistory (alias clash). Latest pin: runner files 24e230a (daily limit 50, hidden dashboard console). GPU: off (fresh-agent review Dec 6:
   small gain, NVIDIA RTX 2070 only, big attack surface); B must also set gpuSupport=false + seal-check /dev/dxg.
   B bundle also gets the live preview (owner, Dec 6): a one-way progress feed from the box (text + raw grayscale
-  images decoded by the dashboard itself) showing training curves, crops with guesses, labels ticking off. **Follow-up B (background):**
+  images decoded by the dashboard itself) showing training curves, crops with guesses, labels ticking off, plus three rings (owner, Dec 6): CPU, memory and GPU use of VmmemWSL (perf counters; GPU shows "off"). Mockup approved in chat: dark window, live panels left, rings/checks/history/log right. **Follow-up B (background):**
   close both at the outer layer (seccomp no-vsock for all outer processes, hide /init + /run/WSL, capability
   tests, new box image, fresh-agent review of the change only, Windows test, re-pin), then remove the list.
   Any runner-file change needs the Windows test to pass and a re-pin. Open items: REVIEW-TODO.md. Windows
