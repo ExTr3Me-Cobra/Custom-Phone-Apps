@@ -236,7 +236,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Teach the app to find the barcode and number (train-regions-real; region finder = Barcode-and-number finder model).
 - **Plain tool names (owner, Dec 6; reports to the owner use these, code keeps its names):** digit
   classifier = Digit reader model; PaddleOCR = PaddleOCR text reader; region detector = Barcode-and-number finder model; restore =
-  Smudge cleaner model; self templates = Same-label digit matcher; crops = Digit Crops (made by the digit cutter); ZXing =
+  Smudge cleaner model; self templates = Same-label digit matcher; crops = Digit Crops (made by the Digit cropper); ZXing =
   Barcode reader; barcode measuring = Bar measurer; Code128Partial = Broken-barcode solver; DataMatrix rescue =
   Square-code reader; learned barcode positions = Barcode spot memory; damaged-barcode reader = Barcode
   repair model; layout families = Label design memory; exact digit slots = Digit-slot map; postage cues = Label sign
@@ -282,11 +282,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **StageTimingTest folded into the report card (owner OK, Dec 6):** no separate test. Its accuracy part is already
   the report card's full scans (and the quick phone simulation); its on/off checks move there too; its step timing
   becomes the report card's "speed" section (fixed ~12 photos, one at a time, runnable alone). Retire it after.
-- **RealCropsTest merged into the report card (owner OK, Dec 6):** it only checks the app's digit cutter (cuts
+- **RealCropsTest merged into the report card (owner OK, Dec 6):** it only checks the app's Digit cropper (cuts
   nothing itself), so it becomes the report card's real-photo digit-cutter score. Improvements with it: missing
   digits count as failures; damaged proven labels too (true digit boxes from the layout tool); a sheet of flagged
   Digit Crops for a quick eye check. Owner's guide: any test that only grades a tool belongs in the report card.
-  Then (owner, Dec 6): once that new data is in (damaged labels + missing digits scored), fix the digit cutter's
+  Then (owner, Dec 6): once that new data is in (damaged labels + missing digits scored), fix the Digit cropper's
   failures it shows, judged by the same score (and the keep-or-drop rule).
 - **digits-cv improvements (owner OK, Dec 6):** run only for a genuinely new recipe (or a big crop increase), else
   train straight with the current recipe; count the damaged-digit exam in the decision; stop early once the
