@@ -276,6 +276,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **StageTimingTest folded into the report card (owner OK, Dec 6):** no separate test. Its accuracy part is already
   the report card's full scans (and the quick phone simulation); its on/off checks move there too; its step timing
   becomes the report card's "speed" section (fixed ~12 photos, one at a time, runnable alone). Retire it after.
+- **Real burst collection (owner OK, Dec 6; app update):** Developer Mode switch "Collect burst samples" saves each
+  scan's 14 frames (JPEG q~92-95; 5 scans also lossless to prove compression harmless). Auto-sorts by scan difficulty:
+  30 damaged (barcode failed / number recovered) + 10 perfect (clean early decode); kept only once the number is
+  confirmed; turns itself off for good when full. Exports -> private repo only. Then the burst test (FrameValueTest)
+  reruns on real frames; retire it once the adaptive burst ships (the report card judges that as a tool).
 - **Plan order:** confidence checker; shipper-hints on/off benchmark; damaged-barcode reader (PC job,
   private photos, real damaged = exam); Friday speed + layout work (project-notes: barcode work only over
   missing digits, read while capturing, exact digit slots per design incl. camera skew, reverse lookup,
