@@ -234,13 +234,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Teach the app to find the barcode and number (train-regions-real; region finder = Barcode-and-number finder model).
 - **Plain tool names (owner, Dec 6; reports to the owner use these, code keeps its names):** digit
   classifier = Digit reader model; PaddleOCR = PaddleOCR text reader; region detector = Barcode-and-number finder model; restore =
-  smudge cleaner model; self templates = same-label digit matcher; crops = digit cut-outs (digit cutter); ZXing =
-  barcode reader; barcode measuring = bar measurer; Code128Partial = broken-barcode solver; DataMatrix rescue =
-  square-code reader; learned barcode positions = barcode spot memory; damaged-barcode reader = damaged-bar
-  reader model; layout families = label design memory; exact digit slots = digit-slot map; postage cues = label sign
-  clues; shipper prefixes = shipper start numbers; fusion = answer combiner; confidence checker = sureness
-  checker model; frame stacking = frame stacker. Rule (owner): anything we train ends in "model"; the answer
-  combiner becomes "answer combiner model" only if its fitted weights (fit_fusion.py) are ever used.
+  Smudge cleaner model; self templates = Same-label digit matcher; crops = Digit cut-outs (digit cutter); ZXing =
+  Barcode reader; barcode measuring = Bar measurer; Code128Partial = Broken-barcode solver; DataMatrix rescue =
+  Square-code reader; learned barcode positions = Barcode spot memory; damaged-barcode reader = Damaged-bar
+  reader model; layout families = Label design memory; exact digit slots = Digit-slot map; postage cues = Label sign
+  clues; shipper prefixes = Shipper start numbers; fusion = Answer combiner; confidence checker = Sureness
+  checker model; frame stacking = Frame stacker. Rule (owner): anything we train ends in "model"; the answer
+  combiner becomes "Answer combiner model" only if its fitted weights (fit_fusion.py) are ever used.
 - **Frame-value test (Dec 6, 39 exam photos):** 2/4/8/14 frames -> 31/31/31/30 right, mean 4.7/4.3/6.6/8.4 s.
   Adaptive shorter burst (~4 frames, more only on disagreement) goes into the speed work.
 - **Withdrawn, rerun overnight:** full exam bench (`bench` BENCH=modes, PHOTO_SET=exam, exam model).
