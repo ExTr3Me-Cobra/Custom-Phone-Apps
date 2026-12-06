@@ -179,6 +179,16 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - The damaged exam (training/real_damaged_test, 106 clean digits, 5 labels) is reported, not decisive;
   grow it from exports.
 
+## Keep-or-drop rule for every model/tool (owner, Dec 6)
+Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two runs with different burst seeds:
+1. No new confident-wrong answers (>= 90%) - zero tolerance.
+2. A difference no larger than the seed-to-seed difference is a tie.
+3. A clear accuracy gain wins, even if up to ~20% slower.
+4. Tie -> speed decides (faster goes in; otherwise keep the current one).
+5. Tolerance: may lose at most 1 label net (or 2% on a bigger exam) only if >= 25% faster, and every lost label
+   must keep the true number in its top 3.
+6. Report each decision to the owner: fixed / broke / time change.
+
 ## Training on real data
 - Digit model: real crops + synthetic digits minus near-destroyed ones (train_digits.py). Scan-line
   copies of real crops exist (`scan_lines`, SCAN_COPIES) but are off: two retrains with them read fewer
