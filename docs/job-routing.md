@@ -1,87 +1,91 @@
-# Where each job runs: PC, GitHub or Claude's container (owner's request, Dec 6)
+# Where each job runs: PC, GitHub or Claude's container
 
-Short rules live in CLAUDE.md ("Job routing"). This file has the measurements, every combination
-considered, and why each breakdown was chosen.
+Agreed Dec 6 between Claude and a fresh reviewer agent (owner's request: every scenario, most efficient,
+agreed and confident). Short rules in CLAUDE.md ("Job routing"). Revisit when a measurement in
+"Measure next" moves a break-even.
 
 ## The three places
 
 | | Owner's PC (sealed box) | GitHub Actions | Claude's cloud container |
 |---|---|---|---|
-| CPU | 30 threads, 38 GB box limit | 4 cores, 16 GB | 4 cores, 15 GB |
-| Owner's photos (private) | yes (sent into each box, in memory only) | **never** (public repo) | yes (private photos repo cloned) |
-| Start-up cost per job | box import + seal ~3-5 min (box disk off: slower), first build 5-10 min, then ~1 min with build reuse; audit ~1 min per box | ~2-3 min queue + setup | none (already running) |
-| Runs while... | the owner's PC is on | always | the session is open (the container is reclaimed when idle) |
-| Costs | owner's electricity, PC busy | free (public repo) | Claude's tokens for orchestration only (computing is free; read only summary lines) |
-| Results stored | PC folder + private results repo (signed) | run artifacts -> copied by Claude into the results repo | Claude pushes to the results repo |
+| CPU | 30 threads, 38 GB box limit, one box at a time (every job already uses all threads) | 4 cores / 16 GB per runner, up to ~20 runners at once, free (public repo) | 4 cores, 15 GB, shared with Claude's other work |
+| Owner's photos | yes (in memory only) | **never** (public repo) - includes Model Training with TEACH=regions-real | yes (private repo clone) |
+| Start-up per job | cold box ~12 min (import + seal 3-5, build 5-10, audit 1); warm (a box already running that commit, build reused) ~1 min | ~3 min | 0 |
+| Available | while the PC is on | always | only while the session is open (can be reclaimed) |
+| Seconds usable for keep-or-drop | yes, within one box | n/a | **no** (different machine, noisy) |
 
-Storage rule (owner, Dec 6): every result, wherever it ran, ends up in the private results repo
-(`labelrescue-results`, `results/<id>.txt` + `files/<id>/`, a `RAN ON pc|github|container` line) AND in
-the PC's results folder (`C:\LabelRescueRunner\results\<id>`). Today only PC results do both; the PC
-helper mirroring GitHub/container results from the repo into its folder is still to be built (item R1).
+Every result, wherever it ran, goes to the private results repo AND the PC's results folder with a
+`RAN ON pc|github|container` line (container: push each finished job at once, never one final push).
 
-## Measured times (Dec 6)
+## Working numbers (Dec 6; "est." = not measured yet)
 
 | Job | PC | GitHub | Container |
 |---|---|---|---|
-| Code Check (core-test) | 82 s | inside the 2-min app build | ~3 min (est.) |
-| Quick Phone Simulation (phone-like/QuickScan, photos) | 146 s | not allowed (photos) | ~15 min (est.) |
-| Report Card on/off job (76 scans) | 6.5 min | not allowed | ~45 min (est., 4 cores) |
-| Full Report Card, old `bench` | 17 min | not allowed | ~2 h (est.) |
-| Whole Report Card now (12 jobs, one box) | ~80 min | not allowed | ~8 h (est.) |
-| One-photo rerun with log (ReportCardOnePhoto) | ~3 min + box start | not allowed | ~2.5 min (measured) |
-| Sureness data (all photos x 4 seeds) | ~45 min (est.) | not allowed | ~5 h (est.) |
-| Mark Where The Barcode And Number Are (real-regions) | 94 s | not allowed | ~10 min (est.) |
-| Digit Reader Model Training Method Test (digits-cv) | 16 min | 37 min | ~40 min (est.) |
-| Model Training (train) | 55 min | 85 min (fastest 53) | ~1.5-2 h (est.) |
-| Teach The Layout Guess Model on real photos | 6.5 min | not allowed | ~30 min (est.) |
-| Windows test, box image build | n/a | 10 min / ~15 min | n/a |
-| Small fits (fit_fusion, fit_sureness, report_card.py, cv_decide) | n/a | n/a | seconds |
+| Code Check | 82 s (+12 min cold box) | ~2 min (inside the app build) | ~3 min est. |
+| Quick Phone Simulation (photos) | ~2.5 min (+start-up) | not allowed | ~15 min est. |
+| One Report Card on/off job (76 scans) | 6.5 min (6 runs) | not allowed | ~45 min est. |
+| Whole Report Card: All On + 5 off + 3 on + Digit Cropper (1 job-hour each) + speed (2) = 11 jobs, **exactly 12 job-hours = one box** | ~80 min + start-up | not allowed | never |
+| One-photo rerun with full log | box start-up dominates | not allowed | 2.5 min (measured) |
+| Sureness data (all photos x 4 seeds) | ~45 min est. | not allowed | ~5 h est. (never) |
+| real-regions / Layout Guess Model on real photos | 94 s / 6.5 min | not allowed | ~10 / ~30 min est. |
+| digits-cv (already 5 runners, one per fold) | 16 min | 37 min (2 runs) | no |
+| Model Training (digits) | 55 min (~67 cold) | 85 min median, 53-85 (9 runs): plan 85 | no |
+| Windows test / box image | n/a | 10 / ~15 min (only place) | n/a |
+| Fits, verdicts, crop sheets | n/a | n/a | seconds |
 
-## Every combination considered
+## Rules (agreed)
 
-1. **Everything on the PC.** Fastest per job, but a long photo queue makes training wait behind it.
-2. **Everything public on GitHub, photos on the PC.** GitHub is 1.5-2.3x slower; worth it only when
-   the PC is busy at the same time.
-3. **Photo jobs split between PC and container.** The container is 6-8x slower; it only wins for
-   single scans or one short job when the PC is busy (no box start, no build).
-4. **Several PC boxes at once.** No: every job already uses all 30 threads, all boxes share one WSL
-   machine and memory limit; batching already removed the per-job start-up.
-5. **GPU box.** No for now (small gain on training only, reopens the graphics-driver path; see
-   project-notes).
-6. **Training method trials in parallel** (several recipes): one recipe on the PC, others on GitHub at
-   the same time (public data) -> the slowest finishes in ~37 min instead of 16 min x N. Wins for N >= 2.
-7. **Container as the "analysis desk"**: fits, verdicts, sheets, debug scans: always (seconds, no queue).
+1. **Photos never go to GitHub**, including regions-real training.
+2. **Per job, pick the place with the lowest wait + start-up + run time** (PC 12 min cold / 1 min warm,
+   GitHub 3 min, container 0). Break-evens: Model Training goes to GitHub once the PC has more than
+   ~15-20 min queued ahead of it; digits-cv once the PC has more than ~10 min queued.
+3. **Code Check and app builds: GitHub always** (a cold PC box costs 11-17 min for an 82-s test).
+4. **Keep-or-drop sets** (All On + the tools' on/off + speed) run in **one PC box**, never split, never
+   in the container.
+5. **The container** takes only: explaining single scans; Claude's analysis (fits, verdicts, sheets);
+   and, when the PC is off or busy for hours, short photo jobs that need no speed verdict (under ~30 min
+   est.), marked "provisional, confirm on PC". Never whole Report Cards or Sureness data.
+6. **Independent public jobs fan out on GitHub** (recipe trials, folds, a second training).
+7. **Follow dependencies**: recipe test -> training -> Report Card on the new models -> refits. A job
+   meant for models about to change waits for them. A training on GitHub commits `models/` and triggers
+   a build: PC jobs after it target the new commit (new commit = cold box).
+8. **Job-hours**: the whole Report Card fills one box's 12 job-hours exactly; any extra same-commit job
+   (Quick Phone Simulation, real-regions) would silently start a second box: queue those first or in
+   their own batch on purpose. digits-cv (12) and train (12) always get a box each.
+9. Daily cap: 50 PC jobs.
 
-## Most efficient breakdowns (by situation)
+## Best breakdown per scenario (PC idle, cold box)
 
-| Situation | PC | GitHub | Container |
-|---|---|---|---|
-| A. Code change, no model change | Quick Phone Simulation (+ the Report Card pieces the change touches, same box) | app build + Code Check (already on every push) | verdicts (report_card.py) |
-| B. Export intake | Digit Cropper score, Report Card pieces the new data touches, Sureness data refresh, Teach The Layout Guess Model if region samples changed | Model Training if >= 100-150 new checked crops **and** the PC queue has > ~30 min of photo work; else the PC | crop sheets + eye check, photo archive, fit_fusion / fit_sureness, verdicts |
-| C. Retrain night | Training Method Test -> Model Training -> whole Report Card (one chain, one box per step) | only if the PC is busy with another photo queue | refit Label Rescue Sherlock + Sureness, verdicts |
-| D. One tool changed | All On + that tool's on/off (one box, ~15 min) | - | verdict |
-| E. Explain one wrong scan | - (box start costs more than the scan) | - | ReportCardOnePhotoTest (2.5 min) |
-| F. Monthly full Report Card + switched-off tools | overnight, one box | - | verdicts, report |
-| G. Runner change | - | box image build + Windows test (only place) | pin + install line |
-| H. Several training recipes to compare | one recipe | the other recipes, same time | cv_decide on all results |
-| I. PC off or busy for hours | - | public jobs | one short photo job at most (it's 6-8x slower) |
+| | Scenario | PC | GitHub | Container | Finish |
+|---|---|---|---|---|---|
+| A | Code change only | Quick Phone Simulation | build + Code Check | verdicts | ~15 min |
+| B | Export intake | one box on the intake commit: Digit Cropper score + the Report Card pieces the new data touches + Sureness data (~60-70 min) | after the owner's answers (SOP step 8): Model Training **in parallel** with the PC photo box (85 min vs ~70 wait + 67) | crop sheets, archive, fits | ~1.5 h, then the retrain chain |
+| C | Retrain night (current recipe; digits-cv runs only for a new recipe or a big crop increase, owner's rule) | train (~67) -> new commit -> whole Report Card (~92) | train instead if the PC is busy/off at the start (plan 85) | refit Label Rescue Sherlock + Sureness (seconds) | ~2.7 h |
+| C' | Recipe night | train with the CURRENT recipe and last run's epochs (7), started at once on the same commit and crop set the CV sees | digits-cv; optionally a NEW-recipe train at the same time | cv_decide | keep the PC model if CV keeps OLD **and** inside the CV the fold scores at epochs 6/7/8 are within seed noise; else use the CV's numbers (the GitHub NEW train if NEW won) |
+| D | One tool changed | All On + that tool's on/off, one box | - | verdict | ~25 min |
+| E | Explain one wrong scan | - | - | ReportCardOnePhotoTest | 2.5 min |
+| F | Monthly whole Report Card incl. switched-off tools | overnight; if it exceeds 12 job-hours, split into two boxes on purpose (+~5 min) | - | verdicts | ~1.5-3 h |
+| G | Runner change | owner installs after | box image + Windows test | pin + install line | 10-15 min + install |
+| H | N training recipes | one recipe only if idle and N <= 2 | all recipes at once (5+ runners each) | cv_decide | ~37 min for any N |
+| I | PC off or busy for hours | - (keep-or-drop sets and Sureness data wait for it) | all public jobs | short accuracy-only photo jobs (Digit Cropper, real-regions, Quick Phone Simulation, one-photo reruns), provisional | - |
+| J | Big mixed queue (Report Card + Sureness data + training + 3 recipes) | train if idle (67), then Report Card on the new models (92), then Sureness data on them (~50, own box) | the 3 recipe trials at once (~37), train if the PC is busy | refits | ~4.1 h; if the Report Card is for the CURRENT models: PC Report Card + Sureness (~145) in parallel with GitHub trials -> train (~122): ~2.5 h |
+| K | Layout Guess Model on real photos (TEACH=regions-real) | always (private samples) | never | - | ~7 min + start-up |
+| L | Burst test on real frames | PC (private frames) | never | - | - |
+| M | Urgent small photo job while the PC is busy for hours (boxes can't be interrupted) | - | - | container, provisional | minutes |
 
-**Big queues (owner, Dec 6): run all three at once.** Each job goes to the place where it would finish
-soonest, counting that place's queue: GitHub runs up to ~20 jobs at the same time (free for a public repo),
-so 5 recipe trials take ~37 min there vs 5 x 16 = 80 min on the PC; the container takes an independent
-photo job when that ends the whole queue sooner (a 12-job Report Card: PC 11 jobs ~72 min while the
-container does 1, instead of 78 min). Linked jobs stay on one machine: an on/off pair is compared with its
-All On baseline, and while right/wrong reproduces across machines (the All On rerun matched exactly),
-seconds don't.
+Not worth it (checked): several PC boxes at once (no light jobs; one WSL VM and memory limit), a GPU box
+(small training gain, reopens the graphics-driver path), the container for whole Report Cards (hours;
+no usable seconds). Bigger win than any routing change: cutting the PC's photo hours themselves (second
+seed only when the first is close; reuse the All On baseline for the same commit/models/seed).
 
-Tie-breakers for small queues: PC first for anything with photos; for public jobs PC when idle, GitHub when the PC
-already has > ~30 min queued; the container never for whole Report Cards (hours) unless the owner asks.
+## Measure next (each can move a break-even)
+1. Real cold box start-up on the PC, and whether the build ever carries over between boxes.
+2. Container time for one on/off job and for Quick Phone Simulation (if much better, revisit I).
+3. GitHub digits-cv split per fold x run (15 runners): if near 16 min, digits-cv always goes to GitHub.
+4. GitHub Model Training split per model taught.
 
-## To build (in order of payoff)
-- **R1** PC helper mirrors results that ran on GitHub or in the container from the results repo into
-  its results folder and window history (parsed as data, same checks as its own).
-- **R2** `pcjob.py submit --where auto|pc|github|container`: auto = soonest finish over the three queues (linked
-  jobs kept together), else the tie-breakers above;
-  github dispatches the workflow and a waiter copies its artifact into the results repo; container runs
-  the job here in the background and publishes in the same format.
-- **R3** Training method trials split across PC and GitHub (situation H).
+## To build
+- **R1** PC helper mirrors GitHub/container results from the results repo into its folder and history.
+- **R2** `pcjob.py submit --where auto|pc|github|container`: rule 2's comparison over the three queues,
+  keep-or-drop sets kept together, dependencies respected.
+- **R3** digits-cv per fold x run on GitHub (then measure 3).

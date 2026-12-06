@@ -203,19 +203,18 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - Model Training picks models: TEACH=digits,regions,restore (default digits); TEACH_REGIONS_REAL=<folder> teaches
   the Layout Guess Model on real photos (replaces train-regions-real; PC wiring with the next runner update).
 
-## Job routing: PC, GitHub or Claude's container (owner, Dec 6; details + times: docs/job-routing.md)
-- **Big queues: all three at once (owner, Dec 6).** Each job goes where it would FINISH soonest, counting what is
-  already queued there. Photos never go to GitHub (public). GitHub runs up to ~20 jobs at once (free, public repo):
-  several public jobs (recipe trials, training) finish sooner there than one after another on the PC. Container
-  (4 cores, 6-8x slower) takes independent photo jobs only when that ends the whole queue sooner; plus fits,
-  verdicts, crop sheets, one-photo reruns. Linked jobs stay on one machine (an on/off pair and its All On
-  baseline: right/wrong reproduces across machines, seconds don't).
-- Small queues: PC (1.5-2.3x faster per job) unless it already has > ~30 min queued.
-- By situation: code change = GitHub build/Code Check + PC Quick Phone Simulation; export = PC photo pieces
-  (+ Model Training on GitHub only if the PC queue is long) + container crops/fits; retrain night = PC chain;
-  one tool = PC All On + that tool (one box); explain a scan = container; several recipes = PC one, GitHub rest.
-- No multiple PC boxes, no GPU box (see doc). Every result goes to the results repo AND the PC's results folder
-  (`RAN ON pc|github|container`); to build: R1 PC mirrors GitHub/container results, R2 pcjob --where auto.
+## Job routing: PC, GitHub or Claude's container (agreed with a fresh reviewer, Dec 6; full table: docs/job-routing.md)
+- Photos never on GitHub (incl. TEACH=regions-real). Per job: lowest wait + start-up + run (PC 12 min cold / 1 warm,
+  GitHub 3, container 0); Model Training -> GitHub once the PC has > ~15-20 min queued, digits-cv > ~10 min.
+- Code Check + builds: GitHub always. Keep-or-drop sets (All On + on/offs + speed): one PC box, never split, never
+  the container (its seconds don't count). Whole Report Card = 11 jobs = exactly 12 job-hours: extra same-commit
+  jobs start a second box (queue them first/separately).
+- Container: single-scan explanations, analysis (fits, verdicts, sheets), and only when the PC is off/busy short
+  accuracy-only photo jobs marked provisional; push each result at once. Independent public jobs fan out on GitHub.
+- Follow dependencies (recipe test -> training -> Report Card on new models -> refits); a GitHub training makes a
+  new commit (PC jobs after it = cold box). Retrain night ~2.7 h on the PC; recipe night: PC trains the current
+  recipe at once while GitHub runs digits-cv (keep it only if CV keeps OLD and epochs 6/7/8 tie within noise).
+- To build: R1 PC mirrors GitHub/container results; R2 pcjob --where auto; R3 digits-cv per fold x run.
 
 ## Keep-or-drop rule for every model/tool (owner, Dec 6)
 Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two runs with different burst seeds:
