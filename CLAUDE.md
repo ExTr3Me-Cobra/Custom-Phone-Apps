@@ -231,9 +231,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   right, and how long each step takes (StageTimingTest); Burst test (determining how many frames is necessary)
   (FrameValueTest); Check the digit cut-outs (RealCropsTest); Digit reader model training method test
   (digits-cv; folds = Quiz rounds, epochs = Study passes); Model training (train);
-  Teach the app to find the barcode and number (train-regions-real; region finder = barcode-and-number finder model).
+  Teach the app to find the barcode and number (train-regions-real; region finder = Barcode-and-number finder model).
 - **Plain tool names (owner, Dec 6; reports to the owner use these, code keeps its names):** digit
-  classifier = Digit reader model; PaddleOCR = PaddleOCR text reader; region detector = barcode-and-number finder model; restore =
+  classifier = Digit reader model; PaddleOCR = PaddleOCR text reader; region detector = Barcode-and-number finder model; restore =
   smudge cleaner model; self templates = same-label digit matcher; crops = digit cut-outs (digit cutter); ZXing =
   barcode reader; barcode measuring = bar measurer; Code128Partial = broken-barcode solver; DataMatrix rescue =
   square-code reader; learned barcode positions = barcode spot memory; damaged-barcode reader = damaged-bar
@@ -276,6 +276,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   fix that in RealRegionsTest: build the layout tool first, let it produce the region samples (it knows each design,
   damaged ones too), then the report card decides if the finder model still earns its place (unknown designs, heavy
   damage, skew); if not, retire both the samples and the finder model.
+  Timing (owner, Dec 6): this relevance test runs only once everything else is updated and run.
 - **StageTimingTest folded into the report card (owner OK, Dec 6):** no separate test. Its accuracy part is already
   the report card's full scans (and the quick phone simulation); its on/off checks move there too; its step timing
   becomes the report card's "speed" section (fixed ~12 photos, one at a time, runnable alone). Retire it after.
