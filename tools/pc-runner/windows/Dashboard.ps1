@@ -38,45 +38,195 @@ function Span([TimeSpan]$t) {
 }
 function KindName($k) { if ($Names.ContainsKey($k)) { $Names[$k] } else { $k } }
 
-# --- Window ---
+# --- Window (always dark; the owner's choice, Dec 6) ---
+function C([string]$h) { [Drawing.ColorTranslator]::FromHtml($h) }
+$Bg = C "#151a22"; $Card = C "#1b212a"; $Line = C "#2c3441"; $Fg = C "#e8ecf2"; $Dim = C "#8d99aa"; $Track = C "#2b3240"
+$Accent = @{ "core-test" = "#14b8a6"; "phone-like" = "#3b82f6"; "bench" = "#3b82f6"; "photo-test" = "#3b82f6"; "digits-cv" = "#a78bfa";
+             "train" = "#22c55e"; "real-regions" = "#f59e0b"; "train-regions-real" = "#f59e0b" }
+$KindGroup = @{ "core-test" = "TESTS - APP CORE"; "phone-like" = "PHOTO TEST - LABEL SCANNING"; "bench" = "BENCHMARK - LABEL SCANNING"; "photo-test" = "PHOTO TEST - LABEL SCANNING";
+                "digits-cv" = "TRAINING - RECIPE COMPARISON"; "train" = "TRAINING - DIGIT MODEL"; "real-regions" = "REGION FINDER - SAMPLES"; "train-regions-real" = "TRAINING - REGION FINDER" }
+$script:acc = C "#3b82f6"
 $font = New-Object Drawing.Font("Segoe UI", 10)
 $f = New-Object Windows.Forms.Form
-$f.Text = "Label Rescue Runner"; $f.Size = New-Object Drawing.Size(860, 680); $f.MinimumSize = New-Object Drawing.Size(640, 520)
-$f.StartPosition = "CenterScreen"; $f.Font = $font; $f.BackColor = [Drawing.Color]::White
+$f.Text = "Label Rescue Runner"; $f.Size = New-Object Drawing.Size(1280, 880); $f.MinimumSize = New-Object Drawing.Size(980, 680)
+$f.StartPosition = "CenterScreen"; $f.Font = $font; $f.BackColor = $Bg; $f.ForeColor = $Fg
+$RightW = 360
 
-$light = New-Object Windows.Forms.Panel; $light.Size = New-Object Drawing.Size(44, 44); $light.Location = New-Object Drawing.Point(18, 18)
-$light.Add_Paint({ param($s, $e) $e.Graphics.SmoothingMode = "AntiAlias"; $b = New-Object Drawing.SolidBrush $s.Tag; $e.Graphics.FillEllipse($b, 2, 2, 38, 38); $b.Dispose() })
+$light = New-Object Windows.Forms.Panel; $light.Size = New-Object Drawing.Size(34, 34); $light.Location = New-Object Drawing.Point(18, 24)
+$light.Add_Paint({ param($s, $e) $e.Graphics.SmoothingMode = "AntiAlias"; $b = New-Object Drawing.SolidBrush $s.Tag; $e.Graphics.FillEllipse($b, 3, 3, 28, 28); $b.Dispose() })
 $light.Tag = [Drawing.Color]::Gray
-$title = New-Object Windows.Forms.Label; $title.Location = New-Object Drawing.Point(74, 14); $title.AutoSize = $true
-$title.Font = New-Object Drawing.Font("Segoe UI Semibold", 18)
-$stage = New-Object Windows.Forms.Label; $stage.Location = New-Object Drawing.Point(76, 52); $stage.AutoSize = $true
-$stage.Font = New-Object Drawing.Font("Segoe UI", 11); $stage.ForeColor = [Drawing.Color]::DimGray
-$bar = New-Object Windows.Forms.ProgressBar; $bar.Location = New-Object Drawing.Point(20, 86); $bar.Height = 22; $bar.Anchor = "Top, Left, Right"
-$bar.Width = $f.ClientSize.Width - 40; $bar.Maximum = 1000
-$time = New-Object Windows.Forms.Label; $time.Location = New-Object Drawing.Point(20, 112); $time.AutoSize = $true; $time.ForeColor = [Drawing.Color]::DimGray
+$kindL = New-Object Windows.Forms.Label; $kindL.Location = New-Object Drawing.Point(62, 10); $kindL.AutoSize = $true; $kindL.Font = New-Object Drawing.Font("Segoe UI Semibold", 8.5)
+$title = New-Object Windows.Forms.Label; $title.Location = New-Object Drawing.Point(60, 26); $title.AutoSize = $true; $title.Font = New-Object Drawing.Font("Segoe UI Semibold", 17)
+$stage = New-Object Windows.Forms.Label; $stage.Location = New-Object Drawing.Point(62, 60); $stage.AutoSize = $true; $stage.Font = New-Object Drawing.Font("Segoe UI", 10.5); $stage.ForeColor = $Dim
+# Progress bar drawn by hand (Windows' own bar can't be coloured): Tag = 0..1, or -1 for "no estimate".
+$bar = New-Object Windows.Forms.Panel; $bar.Location = New-Object Drawing.Point(20, 92); $bar.Height = 10; $bar.Anchor = "Top, Left, Right"
+$bar.Width = $f.ClientSize.Width - $RightW - 60; $bar.Tag = 0.0
+$bar.Add_Paint({ param($s, $e) $g = $e.Graphics; $g.Clear($Track); $v = [double]$s.Tag
+    $b = New-Object Drawing.SolidBrush $script:acc
+    if ($v -lt 0) { $x = [int](([DateTime]::Now.Millisecond / 1000.0) * $s.Width); $g.FillRectangle($b, $x - 60, 0, 120, $s.Height) }
+    else { $g.FillRectangle($b, 0, 0, [int]($s.Width * [Math]::Min(1, $v)), $s.Height) }
+    $b.Dispose() })
+$time = New-Object Windows.Forms.Label; $time.Location = New-Object Drawing.Point(20, 108); $time.AutoSize = $true; $time.ForeColor = $Dim
 
-$checks = New-Object Windows.Forms.Label; $checks.Location = New-Object Drawing.Point(20, 140); $checks.AutoSize = $true
-$checks.Font = New-Object Drawing.Font("Segoe UI", 10)
+# Live view: drawn from $Status\live (live.txt key=value lines + .ppm pictures the job made).
+$live = New-Object Windows.Forms.Panel; $live.Location = New-Object Drawing.Point(20, 136); $live.BackColor = $Bg; $live.Anchor = "Top, Bottom, Left, Right"
+$live.Size = New-Object Drawing.Size(($f.ClientSize.Width - $RightW - 60), ($f.ClientSize.Height - 156))
+$live.Add_Paint({ param($s, $e) try { Paint-Live $e.Graphics $s.Width $s.Height } catch { } })
+$live.GetType().GetProperty("DoubleBuffered", [Reflection.BindingFlags]"Instance, NonPublic").SetValue($live, $true, $null)
 
-$hl = New-Object Windows.Forms.Label; $hl.Text = "Jobs"; $hl.Location = New-Object Drawing.Point(20, 176); $hl.AutoSize = $true
-$hl.Font = New-Object Drawing.Font("Segoe UI Semibold", 11)
-$list = New-Object Windows.Forms.ListView; $list.View = "Details"; $list.FullRowSelect = $true; $list.GridLines = $true
-$list.Location = New-Object Drawing.Point(20, 200); $list.Size = New-Object Drawing.Size(($f.ClientSize.Width - 40), 200); $list.Anchor = "Top, Left, Right"
-foreach ($c in @(@("Started", 130), @("Job", 220), @("Took", 80), @("Result", 360))) { [void]$list.Columns.Add($c[0], $c[1]) }
-
-$ll = New-Object Windows.Forms.Label; $ll.Text = "Runner log"; $ll.Location = New-Object Drawing.Point(20, 410); $ll.AutoSize = $true
-$ll.Font = New-Object Drawing.Font("Segoe UI Semibold", 11)
-$log = New-Object Windows.Forms.TextBox; $log.Multiline = $true; $log.ReadOnly = $true; $log.ScrollBars = "Vertical"; $log.WordWrap = $false
-$log.Font = New-Object Drawing.Font("Consolas", 9); $log.BackColor = [Drawing.Color]::FromArgb(248, 248, 248)
-$log.Location = New-Object Drawing.Point(20, 434); $log.Size = New-Object Drawing.Size(($f.ClientSize.Width - 40), ($f.ClientSize.Height - 490)); $log.Anchor = "Top, Bottom, Left, Right"
-
-$open = New-Object Windows.Forms.Button; $open.Text = "Open results folder"; $open.AutoSize = $true; $open.Anchor = "Bottom, Left"
-$open.Location = New-Object Drawing.Point(20, ($f.ClientSize.Height - 44))
+# Right column: rings, checks, history, log.
+$rx = $f.ClientSize.Width - $RightW - 20
+$rings = New-Object Windows.Forms.Panel; $rings.Location = New-Object Drawing.Point($rx, 16); $rings.Size = New-Object Drawing.Size($RightW, 170); $rings.Anchor = "Top, Right"
+$rings.Add_Paint({ param($s, $e) try { Paint-Rings $e.Graphics $s.Width $s.Height } catch { } })
+$rings.GetType().GetProperty("DoubleBuffered", [Reflection.BindingFlags]"Instance, NonPublic").SetValue($rings, $true, $null)
+$checks = New-Object Windows.Forms.Label; $checks.Location = New-Object Drawing.Point($rx, 196); $checks.Size = New-Object Drawing.Size($RightW, 96); $checks.Anchor = "Top, Right"
+$checks.BackColor = $Card; $checks.Padding = New-Object Windows.Forms.Padding(12, 10, 8, 6); $checks.Font = New-Object Drawing.Font("Segoe UI", 10)
+$hl = New-Object Windows.Forms.Label; $hl.Text = "JOB HISTORY"; $hl.Location = New-Object Drawing.Point($rx, 302); $hl.AutoSize = $true; $hl.Anchor = "Top, Right"
+$hl.Font = New-Object Drawing.Font("Segoe UI Semibold", 9); $hl.ForeColor = C "#c5cfdc"
+$list = New-Object Windows.Forms.ListView; $list.View = "Details"; $list.FullRowSelect = $true; $list.HeaderStyle = "None"; $list.BorderStyle = "None"
+$list.BackColor = $Card; $list.ForeColor = $Fg; $list.Location = New-Object Drawing.Point($rx, 324); $list.Size = New-Object Drawing.Size($RightW, 220); $list.Anchor = "Top, Right"
+foreach ($c in @(@("Started", 96), @("Job", 120), @("Took", 54), @("Result", 300))) { [void]$list.Columns.Add($c[0], $c[1]) }
+$ll = New-Object Windows.Forms.Label; $ll.Text = "RUNNER LOG"; $ll.Location = New-Object Drawing.Point($rx, 554); $ll.AutoSize = $true; $ll.Anchor = "Top, Right"
+$ll.Font = New-Object Drawing.Font("Segoe UI Semibold", 9); $ll.ForeColor = C "#c5cfdc"
+$log = New-Object Windows.Forms.TextBox; $log.Multiline = $true; $log.ReadOnly = $true; $log.ScrollBars = "Vertical"; $log.WordWrap = $false; $log.BorderStyle = "None"
+$log.Font = New-Object Drawing.Font("Consolas", 8.5); $log.BackColor = $Card; $log.ForeColor = C "#9aa6b6"
+$log.Location = New-Object Drawing.Point($rx, 576); $log.Size = New-Object Drawing.Size($RightW, ($f.ClientSize.Height - 640)); $log.Anchor = "Top, Bottom, Right"
+$open = New-Object Windows.Forms.Button; $open.Text = "Open results folder"; $open.AutoSize = $true; $open.Anchor = "Bottom, Right"
+$open.FlatStyle = "Flat"; $open.BackColor = $Track; $open.ForeColor = $Fg; $open.FlatAppearance.BorderColor = $Line
+$open.Location = New-Object Drawing.Point($rx, ($f.ClientSize.Height - 50))
 $open.Add_Click({ if (Test-Path "$State\results") { Start-Process explorer.exe "`"$State\results`"" } })
-$note = New-Object Windows.Forms.Label; $note.AutoSize = $true; $note.Anchor = "Bottom, Left"; $note.ForeColor = [Drawing.Color]::Gray
-$note.Location = New-Object Drawing.Point(190, ($f.ClientSize.Height - 38))
-$note.Text = "View only. To stop the runner: Task Scheduler > LabelRescue > disable Helper."
-$f.Controls.AddRange(@($light, $title, $stage, $bar, $time, $checks, $hl, $list, $ll, $log, $open, $note))
+$note = New-Object Windows.Forms.Label; $note.AutoSize = $true; $note.Anchor = "Bottom, Right"; $note.ForeColor = $Dim; $note.Font = New-Object Drawing.Font("Segoe UI", 8)
+$note.Location = New-Object Drawing.Point(($rx + 150), ($f.ClientSize.Height - 44)); $note.Text = "View only."
+$f.Controls.AddRange(@($light, $kindL, $title, $stage, $bar, $time, $live, $rings, $checks, $hl, $list, $ll, $log, $open, $note))
+
+# --- PC use by the runner's VM (VmmemWSL): CPU and memory from Windows' counters; GPU is off ---
+$script:cores = [Environment]::ProcessorCount
+$script:ramGb = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).TotalPhysicalMemory / 1GB
+$script:cpuPrev = $null
+function Read-Vm {
+    $p = @(Get-Process -Name "vmmemWSL", "vmmem" -ErrorAction SilentlyContinue)
+    if (-not $p.Count) { $script:cpuPrev = $null; return @{ Cpu = 0; Mem = 0; MemGb = 0; Up = $false } }
+    $now = [DateTime]::Now; $cpuT = 0.0; $mem = 0
+    foreach ($x in $p) { try { $cpuT += $x.TotalProcessorTime.TotalSeconds } catch { }; $mem += $x.WorkingSet64 }
+    $cpu = 0
+    if ($script:cpuPrev) { $dt = ($now - $script:cpuPrev[0]).TotalSeconds; if ($dt -gt 0) { $cpu = [Math]::Min(100, 100 * ($cpuT - $script:cpuPrev[1]) / $dt / $script:cores) } }
+    $script:cpuPrev = @($now, $cpuT)
+    $gb = $mem / 1GB
+    @{ Cpu = [int][Math]::Max(0, $cpu); Mem = [int](100 * $gb / [Math]::Max(1, $script:ramGb)); MemGb = $gb; Up = $true }
+}
+$script:vm = @{ Cpu = 0; Mem = 0; MemGb = 0; Up = $false }
+function Paint-Rings($g, $w, $h) {
+    $g.SmoothingMode = "AntiAlias"; $g.Clear($Card)
+    $hf = New-Object Drawing.Font("Segoe UI Semibold", 8.5); $hb = New-Object Drawing.SolidBrush (C "#c5cfdc")
+    $g.DrawString("PC USE BY THE RUNNER (VMMEMWSL)", $hf, $hb, 12, 8)
+    $items = @(@("CPU", $script:vm.Cpu, "of $($script:cores) threads", "#60a5fa"),
+               @("Memory", $script:vm.Mem, ("{0:0.0} of {1:0} GB" -f $script:vm.MemGb, $script:ramGb), "#a78bfa"),
+               @("GPU", 0, "off (safety)", "#4b5563"))
+    $vf = New-Object Drawing.Font("Segoe UI Semibold", 13); $lf = New-Object Drawing.Font("Segoe UI Semibold", 9.5); $sf = New-Object Drawing.Font("Segoe UI", 8)
+    $fb = New-Object Drawing.SolidBrush $Fg; $db = New-Object Drawing.SolidBrush $Dim
+    $center = New-Object Drawing.StringFormat; $center.Alignment = "Center"; $center.LineAlignment = "Center"
+    for ($i = 0; $i -lt 3; $i++) {
+        $cx = [int]($w * (2 * $i + 1) / 6); $r = 30; $top = 34
+        $pt = New-Object Drawing.Pen($Track, 9); $g.DrawEllipse($pt, $cx - $r, $top, 2 * $r, 2 * $r)
+        $pv = New-Object Drawing.Pen((C $items[$i][3]), 9); $pv.StartCap = "Round"; $pv.EndCap = "Round"
+        $sweep = 3.6 * [Math]::Max(0, [Math]::Min(100, $items[$i][1])); if ($sweep -gt 0) { $g.DrawArc($pv, $cx - $r, $top, 2 * $r, 2 * $r, -90, $sweep) }
+        $g.DrawString("$($items[$i][1])%", $vf, $fb, (New-Object Drawing.RectangleF(($cx - $r), $top, (2 * $r), (2 * $r))), $center)
+        $g.DrawString($items[$i][0], $lf, $fb, (New-Object Drawing.RectangleF(($cx - 60), ($top + 2 * $r + 8), 120, 18)), $center)
+        $g.DrawString($items[$i][2], $sf, $db, (New-Object Drawing.RectangleF(($cx - 60), ($top + 2 * $r + 26), 120, 16)), $center)
+        $pt.Dispose(); $pv.Dispose()
+    }
+    if (-not $script:vm.Up) { $g.DrawString("box not running", $sf, $db, ($w - 100), 9) }
+}
+
+# --- Live view: live.txt (title=, step=, progress=, stat.N=label|value, panel.N=file.ppm|caption) and
+# the pictures it names. Pictures: binary PPM (P6) or PGM (P5), at most 1024 x 1024, checked here; a
+# bad one is skipped. Nothing else is read (no image libraries, no HTML). ---
+$script:imgCache = @{}
+function Read-Ppm($path) {
+    $fi = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+    if (-not $fi -or $fi.Length -gt 1MB -or ($fi.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $null }
+    $key = "$path|$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)"
+    if ($script:imgCache.ContainsKey($path) -and $script:imgCache[$path][0] -eq $key) { return $script:imgCache[$path][1] }
+    $b = [IO.File]::ReadAllBytes($path)
+    $tok = @(); $pos = 0
+    while ($tok.Count -lt 4 -and $pos -lt [Math]::Min($b.Length, 64)) {
+        while ($pos -lt $b.Length -and ($b[$pos] -eq 32 -or $b[$pos] -eq 10 -or $b[$pos] -eq 13 -or $b[$pos] -eq 9)) { $pos++ }
+        $s0 = $pos; while ($pos -lt $b.Length -and -not ($b[$pos] -eq 32 -or $b[$pos] -eq 10 -or $b[$pos] -eq 13 -or $b[$pos] -eq 9)) { $pos++ }
+        $tok += [Text.Encoding]::ASCII.GetString($b, $s0, $pos - $s0)
+    }
+    $pos++
+    if ($tok.Count -ne 4 -or ($tok[0] -cne "P6" -and $tok[0] -cne "P5") -or $tok[3] -ne "255") { return $null }
+    $wd = 0; $ht = 0
+    if (-not [int]::TryParse($tok[1], [ref]$wd) -or -not [int]::TryParse($tok[2], [ref]$ht) -or $wd -lt 1 -or $ht -lt 1 -or $wd -gt 1024 -or $ht -gt 1024) { return $null }
+    $ch = if ($tok[0] -ceq "P6") { 3 } else { 1 }
+    if ($b.Length - $pos -ne $wd * $ht * $ch) { return $null }
+    $bmp = New-Object Drawing.Bitmap($wd, $ht, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $data = $bmp.LockBits((New-Object Drawing.Rectangle(0, 0, $wd, $ht)), "WriteOnly", [Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $row = New-Object byte[] ($data.Stride)
+    for ($y = 0; $y -lt $ht; $y++) {
+        $o = $pos + $y * $wd * $ch
+        for ($x = 0; $x -lt $wd; $x++) {
+            if ($ch -eq 3) { $row[3 * $x] = $b[$o + 3 * $x + 2]; $row[3 * $x + 1] = $b[$o + 3 * $x + 1]; $row[3 * $x + 2] = $b[$o + 3 * $x] }
+            else { $v = $b[$o + $x]; $row[3 * $x] = $v; $row[3 * $x + 1] = $v; $row[3 * $x + 2] = $v }
+        }
+        [Runtime.InteropServices.Marshal]::Copy($row, 0, [IntPtr]($data.Scan0.ToInt64() + $y * $data.Stride), $data.Stride)
+    }
+    $bmp.UnlockBits($data)
+    if ($script:imgCache.ContainsKey($path)) { $script:imgCache[$path][1].Dispose() }
+    $script:imgCache[$path] = @($key, $bmp); $bmp
+}
+$script:liveKv = @{}
+function Read-Live {
+    $kv = @{}
+    foreach ($l in Lines "$Status\live\live.txt" 65536) { $k, $v = $l -split '=', 2; if ($k -match '^[a-z0-9_.]{1,40}$' -and $null -ne $v) { $kv[$k] = $v.Substring(0, [Math]::Min(200, $v.Length)) } }
+    $kv
+}
+function Paint-Live($g, $w, $h) {
+    $g.Clear($Bg); $g.SmoothingMode = "AntiAlias"; $g.InterpolationMode = "NearestNeighbor"
+    $kv = $script:liveKv
+    $hf = New-Object Drawing.Font("Segoe UI Semibold", 8.5); $hb = New-Object Drawing.SolidBrush (C "#c5cfdc")
+    $tf = New-Object Drawing.Font("Segoe UI", 10); $fb = New-Object Drawing.SolidBrush $Fg; $db = New-Object Drawing.SolidBrush $Dim
+    $cb = New-Object Drawing.SolidBrush $Card; $lp = New-Object Drawing.Pen $Line
+    $panels = @($kv.Keys | Where-Object { $_ -match '^panel\.\d+$' } | Sort-Object { [int]($_ -split '\.')[1] })
+    $stats = @($kv.Keys | Where-Object { $_ -match '^stat\.\d+$' } | Sort-Object { [int]($_ -split '\.')[1] })
+    if (-not $panels.Count -and -not $stats.Count) {
+        $g.FillRectangle($cb, 0, 0, $w - 1, 120); $g.DrawRectangle($lp, 0, 0, $w - 1, 120)
+        $g.DrawString("LIVE VIEW", $hf, $hb, 14, 12)
+        $g.DrawString("Pictures of what the job is doing appear here while it runs (labels being scanned, crops and`nthe model's guesses, training curves). They are shown only on this PC and wiped after each job.", $tf, $db, 14, 40)
+        return
+    }
+    $y = 0
+    if ($stats.Count) {
+        $sh = 26 * [Math]::Ceiling($stats.Count / 2) + 40
+        $g.FillRectangle($cb, 0, 0, $w - 1, $sh); $g.DrawRectangle($lp, 0, 0, $w - 1, $sh)
+        $g.DrawString(($(if ($kv["stats_title"]) { $kv["stats_title"] } else { "LIVE" })).ToUpper(), $hf, $hb, 14, 10)
+        for ($i = 0; $i -lt $stats.Count; $i++) {
+            $p = $kv[$stats[$i]] -split '\|', 3; $col = if ($p.Count -ge 3 -and $p[2] -match '^#[0-9a-fA-F]{6}$') { C $p[2] } else { $Fg }
+            $sb = New-Object Drawing.SolidBrush $col
+            $x = 14 + ($i % 2) * [int](($w - 28) / 2); $yy = 34 + 26 * [Math]::Floor($i / 2)
+            $g.DrawString($p[0], $tf, $db, $x, $yy); $g.DrawString($(if ($p.Count -ge 2) { $p[1] } else { "" }), $tf, $sb, ($x + 190), $yy); $sb.Dispose()
+        }
+        $y = $sh + 12
+    }
+    # Panels: up to 6, two per row when there are more than two; each picture scaled to fit its card.
+    $n = [Math]::Min(6, $panels.Count); if (-not $n) { return }
+    $cols = if ($n -le 2) { 1 } else { 2 }; $rows = [Math]::Ceiling($n / $cols)
+    $cw = [int](($w - 12 * ($cols - 1)) / $cols); $chh = [int](($h - $y - 12 * ($rows - 1)) / $rows)
+    for ($i = 0; $i -lt $n; $i++) {
+        $p = $kv[$panels[$i]] -split '\|', 2
+        $x = ($i % $cols) * ($cw + 12); $yy = $y + [Math]::Floor($i / $cols) * ($chh + 12)
+        $g.FillRectangle($cb, $x, $yy, $cw - 1, $chh - 1); $g.DrawRectangle($lp, $x, $yy, $cw - 1, $chh - 1)
+        $g.DrawString(($(if ($p.Count -ge 2) { $p[1] } else { "" })).ToUpper(), $hf, $hb, ($x + 12), ($yy + 8))
+        if ($p[0] -match '^[a-z0-9_-]{1,40}\.ppm$') {
+            $img = Read-Ppm "$Status\live\$($p[0])"
+            if ($img) {
+                $aw = $cw - 24; $ah = $chh - 40; $sc = [Math]::Min($aw / $img.Width, $ah / $img.Height)
+                $g.InterpolationMode = $(if ($sc -ge 2) { "NearestNeighbor" } else { "HighQualityBicubic" })
+                $g.DrawImage($img, [int]($x + 12 + ($aw - $img.Width * $sc) / 2), [int]($yy + 30 + ($ah - $img.Height * $sc) / 2), [int]($img.Width * $sc), [int]($img.Height * $sc))
+            }
+        }
+    }
+}
 
 # Typical time per job kind (median of finished jobs) for the progress bar.
 function Typical($hist, $kind) {
@@ -87,6 +237,9 @@ function Typical($hist, $kind) {
 $script:logText = $null; $script:histKey = $null
 function Refresh {
     $st = KeyValues "$Status\status.txt"
+    $script:liveKv = if ($st["STATE"] -eq "job") { Read-Live } else { @{} }
+    if ($st["STATE"] -ne "job") { $kindL.Text = ""; $script:acc = C "#3b82f6" }
+    try { $script:vm = Read-Vm } catch { }
     $now = [DateTime]::Now
     $hist = @(Lines "$Status\history.txt" | Where-Object { $_ } | ForEach-Object {
         $p = $_ -split '\|', 5
@@ -103,16 +256,18 @@ function Refresh {
     if (-not $st.Count) {
         $light.Tag = [Drawing.Color]::Gray; $title.Text = "No status yet"
         $stage.Text = "The runner hasn't written its status (it starts with Windows; give it a minute)."
-        $bar.Style = "Continuous"; $bar.Value = 0; $time.Text = ""
+        $bar.Tag = 0.0; $time.Text = ""
     } elseif ($st["ENABLED"] -ne "yes") {
-        $light.Tag = [Drawing.Color]::Firebrick; $title.Text = "Runner is off"; $stage.Text = "Re-run the installer line to turn it back on."
-        $bar.Style = "Continuous"; $bar.Value = 0; $time.Text = ""
+        $light.Tag = (C "#ef4444"); $title.Text = "Runner is off"; $stage.Text = "Re-run the installer line to turn it back on."
+        $bar.Tag = 0.0; $time.Text = ""
     } elseif ($stale) {
-        $light.Tag = [Drawing.Color]::DarkOrange; $title.Text = "Runner not responding"
+        $light.Tag = (C "#f59e0b"); $title.Text = "Runner not responding"
         $stage.Text = "No update for $(Span ($now - $updated)). After a restart it takes a minute; otherwise check Task Scheduler > LabelRescue > Helper."
-        $bar.Style = "Continuous"; $bar.Value = 0; $time.Text = ""
+        $bar.Tag = 0.0; $time.Text = ""
     } elseif ($inJob) {
-        $light.Tag = [Drawing.Color]::DodgerBlue
+        $script:acc = C $(if ($Accent.ContainsKey($st['KIND'])) { $Accent[$st['KIND']] } else { "#3b82f6" })
+        $light.Tag = $script:acc; $kindL.ForeColor = $script:acc
+        $kindL.Text = $(if ($KindGroup.ContainsKey($st['KIND'])) { $KindGroup[$st['KIND']] } else { "JOB" })
         $title.Text = "Running: $(KindName $st['KIND'])"
         $step = $st["STAGE"]
         if ($inBox) {
@@ -121,39 +276,43 @@ function Refresh {
                     elseif (@($box | Where-Object { $_ -like "UNSAFE*" }).Count) { "Box stopped: $(($box | Where-Object { $_ -like 'UNSAFE*' })[0])" }
                     else { "Starting the sealed box (import + seal self-test, a few minutes)" }
         }
+        if ($script:liveKv["step"]) { $step = $script:liveKv["step"] }
         $stage.Text = $step
         $js = ParseTime $st["JOBSTART"]; $el = if ($js) { $now - $js } else { [TimeSpan]::Zero }
         $typ = Typical $hist $st["KIND"]
-        if ($typ -gt 0) {
-            $bar.Style = "Continuous"; $bar.Value = [int][Math]::Min(950, 1000 * $el.TotalSeconds / $typ)
+        $lp = 0.0
+        if ($script:liveKv["progress"] -and [double]::TryParse($script:liveKv["progress"], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$lp)) {
+            $bar.Tag = [Math]::Max(0, [Math]::Min(1, $lp)); $time.Text = "Running for $(Span $el)  -  $([int](100 * $bar.Tag))% done (from the job itself)"
+        } elseif ($typ -gt 0) {
+            $bar.Tag = [Math]::Min(0.95, $el.TotalSeconds / $typ)
             $left = [TimeSpan]::FromSeconds([Math]::Max(0, $typ - $el.TotalSeconds))
             $time.Text = "Running for $(Span $el)  -  usually takes $(Span ([TimeSpan]::FromSeconds($typ)))" + $(if ($left.TotalSeconds -gt 0) { ", about $(Span $left) left" } else { ", taking longer than usual" })
         } else {
-            $bar.Style = "Marquee"; $time.Text = "Running for $(Span $el)  -  first job of this kind: no time estimate yet"
+            $bar.Tag = -1.0; $time.Text = "Running for $(Span $el)  -  first job of this kind: no time estimate yet"
         }
     } elseif ($st["STAGE"] -like "Problem:*") {
-        $light.Tag = [Drawing.Color]::DarkOrange; $title.Text = "Runner has a problem"
+        $light.Tag = (C "#f59e0b"); $title.Text = "Runner has a problem"
         $stage.Text = $st["STAGE"].Substring(9).Trim() + "  (it retries every 30 s)"
-        $bar.Style = "Continuous"; $bar.Value = 0; $time.Text = "Since $(Span ($now - (ParseTime $st['STAGESTART']))) ago"
+        $bar.Tag = 0.0; $time.Text = "Since $(Span ($now - (ParseTime $st['STAGESTART']))) ago"
     } else {
         $last = if ($hist.Count) { $hist[-1] } else { $null }
         if ($last -and -not $last.Ok -and ($now - $last.Start).TotalHours -lt 24) {
-            $light.Tag = [Drawing.Color]::Firebrick; $title.Text = "Idle  -  last job failed"
-        } elseif ($last) { $light.Tag = [Drawing.Color]::SeaGreen; $title.Text = "Idle  -  last job done" }
+            $light.Tag = (C "#ef4444"); $title.Text = "Idle  -  last job failed"
+        } elseif ($last) { $light.Tag = (C "#22c55e"); $title.Text = "Idle  -  last job done" }
         else { $light.Tag = [Drawing.Color]::Gray; $title.Text = "Idle" }
         $stage.Text = "Waiting for jobs (checks every 30 s)"
-        $bar.Style = "Continuous"; $bar.Value = 0
+        $bar.Tag = 0.0
         $time.Text = if ($last) { "Last: $(KindName $last.Kind), finished $(Span ($now - $last.Start - $last.Took)) ago" } else { "" }
     }
-    $light.Invalidate()
+    $light.Invalidate(); $bar.Invalidate(); $live.Invalidate(); $rings.Invalidate()
 
     if ($st.Count) {
         $at = ParseTime $st["AUDITTIME"]
         $aud = if ($st["AUDIT"] -eq "PASS") { "Safety audit: OK" } else { "Safety audit: $($st['AUDIT'])" }
         if ($at) { $aud += " ($(Span ($now - $at)) ago)" }
         $leftToday = [Math]::Max(0, [int]$st["LIMIT"] - [int]$st["TODAY"])
-        $checks.Text = "Runner: $(if ($st['ENABLED'] -eq 'yes') { 'on' } else { 'OFF' })     $aud     Jobs left today: $leftToday of $($st['LIMIT'])"
-        $checks.ForeColor = if ($st["AUDIT"] -eq "PASS" -or $st["AUDIT"] -eq "none yet") { [Drawing.Color]::Black } else { [Drawing.Color]::Firebrick }
+        $checks.Text = "CHECKS`nRunner: $(if ($st['ENABLED'] -eq 'yes') { 'on' } else { 'OFF' })`n$aud`nJobs left today: $leftToday of $($st['LIMIT'])"
+        $checks.ForeColor = if ($st["AUDIT"] -eq "PASS" -or $st["AUDIT"] -eq "none yet") { $Fg } else { C "#f87171" }
     } else { $checks.Text = "" }
 
     $key = "$($hist.Count)"
@@ -162,7 +321,7 @@ function Refresh {
         foreach ($h in ($hist | Select-Object -Last 200 | Sort-Object Start -Descending)) {
             $it = New-Object Windows.Forms.ListViewItem($h.Start.ToString("MMM d  HH:mm"))
             [void]$it.SubItems.Add((KindName $h.Kind)); [void]$it.SubItems.Add((Span $h.Took)); [void]$it.SubItems.Add($h.Result)
-            $it.ForeColor = if ($h.Ok) { [Drawing.Color]::DarkGreen } else { [Drawing.Color]::Firebrick }
+            $it.ForeColor = if ($h.Ok) { C "#4ade80" } else { C "#f87171" }
             [void]$list.Items.Add($it)
         }
         $list.EndUpdate()
@@ -172,8 +331,8 @@ function Refresh {
     if ($lt -ne $script:logText) { $script:logText = $lt; $log.Text = $lt; $log.SelectionStart = $log.Text.Length; $log.ScrollToCaret() }
 }
 
-if ($Check) { Refresh; "TITLE $($title.Text)"; "STAGE $($stage.Text)"; "CHECKS $($checks.Text)"; "JOBS $($list.Items.Count)"; "LOG $($log.Lines.Count)"; return }
-$timer = New-Object Windows.Forms.Timer; $timer.Interval = 2000
+if ($Check) { Refresh; "TITLE $($title.Text)"; "STAGE $($stage.Text)"; "CHECKS $($checks.Text -replace "^CHECKS`n", '' -replace "`n", '     ')"; "RINGS $($script:vm.Cpu) $($script:vm.Mem)"; "LIVE $($script:liveKv.Count)"; "JOBS $($list.Items.Count)"; "LOG $($log.Lines.Count)"; return }
+$timer = New-Object Windows.Forms.Timer; $timer.Interval = 1500
 $timer.Add_Tick({ try { Refresh } catch { $stage.Text = "Couldn't read the status: $($_.Exception.Message)" } })
 $f.Add_Shown({ try { Refresh } catch { }; $timer.Start() })
 [void]$f.ShowDialog()

@@ -196,5 +196,9 @@ if ($ver -ne (Get-Content "$Flags\wsl-version.txt" -ErrorAction SilentlyContinue
 }
 } catch { $fail.Add("audit error: $($_.Exception.Message)") }
 
+# The live-view folder LRBox writes during a job (DESIGN.md v10): plain files only.
+foreach ($f in @(Get-ChildItem "C:\LabelRescueRunner\status\live" -Force -ErrorAction SilentlyContinue)) {
+    if ($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $fail.Add("live folder holds $($f.Name)") }
+}
 $status = if ($fail.Count -eq 0) { "PASS" } else { "FAIL " + (($fail | Select-Object -Unique | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "; ") }
 "$status`nNONCE $nonce`nTIME $([DateTime]::UtcNow.ToString('o'))" | Set-Content "$Flags\audit.txt" -Encoding ASCII

@@ -12,6 +12,7 @@ $Pipe    = "LabelRescueRunnerJob"
 $Box     = "lr-box"
 $Dir     = Join-Path $env:USERPROFILE "AppData\Local\lr-box"   # USERPROFILE comes from HKLM, not LRBox's hive
 $SelfTestOut = "C:\LabelRescueRunner\jobs\selftest.txt"   # LRBox has write on this one file (install)
+$Live = "C:\LabelRescueRunner\status\live"                # LRBox may write here (install); the dashboard reads it
 $env:WSL_UTF8 = "1"
 
 Add-Type @"
@@ -39,7 +40,7 @@ public static class Drain {
 
 # Runs wsl.exe with a clean environment; stdin from a stream (n bytes) or nothing; stdout and stderr
 # both drained (stderr thrown away) so neither can stall it; stdout capped at $maxOut bytes.
-function Run-Wsl([string[]]$argv, [int]$timeoutSec = 300, [int]$maxOut = 204800, [IO.Stream]$inStream = $null, [long]$inLen = 0) {
+function Run-Wsl([string[]]$argv, [int]$timeoutSec = 300, [int]$maxOut = 204800, [IO.Stream]$inStream = $null, [long]$inLen = 0, [scriptblock]$whileRunning = $null) {
     foreach ($a in $argv) { if ($a -notmatch '^[A-Za-z0-9_./=-]+$') { throw "unexpected wsl argument" } }
     $psi = New-Object System.Diagnostics.ProcessStartInfo $Wsl
     $psi.Arguments = $argv -join ' '
@@ -52,10 +53,36 @@ function Run-Wsl([string[]]$argv, [int]$timeoutSec = 300, [int]$maxOut = 204800,
     try {
         if ($inStream) { [Drain]::CopyN($inStream, $p.StandardInput.BaseStream, $inLen) }
     } finally { try { $p.StandardInput.Close() } catch { } }
+    if ($whileRunning) {   # e.g. the live view, every 2 s until the process ends or the time is up
+        $until = [DateTime]::Now.AddSeconds($timeoutSec)
+        while (-not $p.WaitForExit(2000) -and [DateTime]::Now -lt $until) { try { & $whileRunning } catch { } }
+        $timeoutSec = [Math]::Max(1, [int]($until - [DateTime]::Now).TotalSeconds)
+    }
     if (-not $p.WaitForExit($timeoutSec * 1000)) { try { $p.Kill() } catch {}; Wsl-Quiet @("--shutdown") | Out-Null; throw "wsl timed out: $($argv[-1])" }
     [void]$outTask.Wait(10000); [void]$errTask.Wait(10000)
     ,$outMs.ToArray()
 }
+# The live view (DESIGN.md v10): live.sh's framed output, checked frame by frame; anything off drops
+# the whole read. Files go to $Live (LRBox may write there; the owner's dashboard reads it).
+function Write-Live([byte[]]$b) {
+    $pos = 0; $files = @{}
+    while ($true) {
+        $nl = [Array]::IndexOf($b, [byte]10, $pos); if ($nl -lt 0 -or $nl - $pos -gt 80) { return }
+        $h = [Text.Encoding]::ASCII.GetString($b, $pos, $nl - $pos); $pos = $nl + 1
+        if ($h -ceq "END") { break }
+        if ($h -cnotmatch '^FILE ([a-z0-9_-]{1,40}\.(txt|ppm)) ([0-9]{1,7})$' -or $files.Count -ge 40) { return }
+        $name = $Matches[1]; $n = [int]$Matches[3]
+        if ($n -gt 1MB -or $pos + $n -gt $b.Length) { return }
+        $d = New-Object byte[] $n; [Array]::Copy($b, $pos, $d, 0, $n); $pos += $n; $files[$name] = $d
+    }
+    if ((Get-Item $Live -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "live folder is a link" }
+    foreach ($f in @(Get-ChildItem $Live -Force)) {
+        if (($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.PSIsContainer -or -not $files.ContainsKey($f.Name)) { Remove-Item -LiteralPath $f.FullName -Force -Recurse:$false }
+    }
+    foreach ($k in $files.Keys) { [IO.File]::WriteAllBytes((Join-Path $Live $k), $files[$k]) }
+}
+function Clear-Live { if (Test-Path $Live) { Get-ChildItem $Live -Force | Remove-Item -Force -Recurse:$false -ErrorAction SilentlyContinue } }
+
 # wsl.exe for housekeeping: stderr dropped, never an exception (PS 5.1 + "Stop" + 2> would throw).
 function Wsl-Quiet([string[]]$a) {
     $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
@@ -86,6 +113,7 @@ try {
     }
 
     Assert-Sealed
+    Clear-Live
     Wsl-Quiet @("--shutdown") | Out-Null
     # Distro names have no spaces; anything else is wsl.exe's own wording ("There are no ...").
     $running = @(Wsl-Quiet @("--list", "--running", "--quiet") | ForEach-Object { ($_ -replace "`0", "").Trim() } | Where-Object { $_ -match '^[A-Za-z0-9._-]+$' })
@@ -94,28 +122,27 @@ try {
     New-Item -ItemType Directory -Force $Dir | Out-Null
     Wsl-Quiet @("--import", $Box, $Dir, "$Install\lr-rootfs.tar.gz", "--version", "2") | Out-Null
     if ($LASTEXITCODE) { throw "wsl --import failed" }
-    $seal = (Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/seal-test.sh") -timeoutSec 600)).Trim()
-    # Owner-accepted findings (owner's decision, Dec 6 2026; DESIGN.md "Seal findings accepted by the
-    # owner"): WSL lets the outer box layer reach the host over vsock and registers its interop handler,
-    # with no setting to turn either off. Job code runs inside bubblewrap, where both are checked and
-    # stay mandatory ("from sandbox" / "visible in the sandbox"). Only these exact lines are accepted;
-    # any other line, or nothing at all, keeps the runner off. To be closed by the outer-layer fix.
-    $accepted = @("SEAL FAIL vsock to host", "SEAL FAIL binfmt interop")
-    $lines = @($seal -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-    $ok = ($seal -eq "SEAL OK") -or ($lines.Count -gt 0 -and -not @($lines | Where-Object { $accepted -notcontains $_ }).Count)
-    if ($ok -and $seal -ne "SEAL OK") { $seal = (($lines | ForEach-Object { "$_ (accepted by owner)" }) + "SEAL OK") -join "`n" }
+    # Root closes what WSL leaves open to the outer layer (interop handler, /run/WSL) before any
+    # builder process starts (DESIGN.md v10); every builder process then runs under novsock.
+    $h = (Text (Run-Wsl @("-d", $Box, "-u", "root", "--cd", "/", "--exec", "/opt/lr/harden.sh") -timeoutSec 120)).Trim()
+    if ($h -ne "HARDENED") { throw "box hardening failed" }
+    # Full scan (setuid files) without a job (install verification); per job the image hash covers it.
+    $sealArgs = @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/seal-test.sh") + @(if (-not $c) { "full" })
+    $seal = (Text (Run-Wsl $sealArgs -timeoutSec 600)).Trim()
     $seal | Set-Content $SelfTestOut -Encoding ASCII
-    if (-not $ok) { throw "seal self-test failed" }
+    if ($seal -ne "SEAL OK") { throw "seal self-test failed" }
 
     if ($c) {
         if ((Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -ne "enabled") { throw "runner not enabled" }
         $len = $br.ReadInt64()
         if ($len -le 0 -or $len -gt 1500MB) { throw "bad bundle length" }
-        $r = Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/receive.sh") -timeoutSec 1200 -inStream $c -inLen $len)
+        $r = Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/receive.sh") -timeoutSec 1200 -inStream $c -inLen $len)
         if ($r -notmatch "^RECEIVED") { throw "receive failed" }
-        [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/sandbox.sh", "/opt/lr/run-job.sh") -timeoutSec ($hours * 3600))
-        $text = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/result.sh") -timeoutSec 120
-        $files = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/files.sh") -timeoutSec 600 -maxOut 268436480
+        [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/sandbox.sh", "/opt/lr/run-job.sh") -timeoutSec ($hours * 3600 + 600) -whileRunning {
+            Write-Live (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/live.sh") -timeoutSec 30 -maxOut 4300000)
+        })   # run-job.sh stops itself at the limit; this is a backstop
+        $text = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/result.sh") -timeoutSec 120
+        $files = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/files.sh") -timeoutSec 600 -maxOut 268436480
         $bw.Write([int64]$text.Length); $bw.Write($text)
         $bw.Write([int64]$files.Length); $bw.Write($files); $bw.Flush()
     }
@@ -124,6 +151,7 @@ try {
     "UNSAFE $($_.Exception.Message -replace '[^\x20-\x7E]', '?')" | Add-Content $SelfTestOut -Encoding ASCII
 } finally {
     if ($c) { try { $c.Dispose() } catch { } }
+    Clear-Live   # photos shown live never stay on the PC after the job
     Wsl-Quiet @("--unregister", $Box) | Out-Null
     Wsl-Quiet @("--shutdown") | Out-Null
     if (Test-Path $Dir) { Get-ChildItem $Dir -Force | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | Remove-Item -Force -Recurse:$false -ErrorAction SilentlyContinue }

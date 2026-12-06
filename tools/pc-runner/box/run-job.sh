@@ -33,7 +33,17 @@ cd "$J/src"
 G="gradle --offline --no-daemon -q -Dkotlin.compiler.execution.strategy=in-process"
 start=$(date +%s)
 
-run() { "$@" >>"$J/log.txt" 2>&1; }
+# The job's hour limit is kept here, inside the box, so a long job stops cleanly and still reports
+# what it did (tests rewrite their report after each label); BoxRun's own limit is only a backstop.
+deadline=$(( start + ${LR_HOURS:-1} * 3600 - 300 ))
+timedout=0
+run() {
+  [ "$timedout" = 0 ] || return 124
+  left=$(( deadline - $(date +%s) )); [ "$left" -gt 0 ] || { timedout=1; return 124; }
+  timeout --kill-after=30 "$left" "$@" >>"$J/log.txt" 2>&1; rc=$?
+  [ "$rc" = 124 ] || [ "$rc" = 137 ] && [ "$(date +%s)" -ge "$deadline" ] && timedout=1
+  return $rc
+}
 case "$LR_KIND" in
   core-test)
     run $G :core:test --rerun ;;
@@ -70,6 +80,7 @@ code=$?
 {
   echo "KIND $LR_KIND"
   echo "EXIT $code"
+  [ "$timedout" = 0 ] || echo "TIMED OUT after ${LR_HOURS:-1} h: partial results below"
   echo "SECONDS $(( $(date +%s) - start ))"
   for f in "$O"/bench/*.txt "$O"/*.txt; do
     [ -f "$f" ] && [ "$f" != "$O/result.txt" ] || continue

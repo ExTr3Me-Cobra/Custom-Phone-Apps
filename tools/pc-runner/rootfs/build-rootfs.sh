@@ -66,10 +66,11 @@ PPOCR_OUT=$R/opt/lr/ppocr python3 "$REPO/training/fetch_test_models.py"
 
 # Box scripts, filter, probe.
 B=$REPO/tools/pc-runner/box
-install -m 0755 "$B"/{seal-test.sh,receive.sh,run-job.sh,result.sh,files.sh,sandbox.sh} "$R/opt/lr/"
+install -m 0755 "$B"/{seal-test.sh,receive.sh,run-job.sh,result.sh,files.sh,sandbox.sh,harden.sh,live.sh} "$R/opt/lr/"
 install -m 0644 "$B/wsl.conf" "$R/etc/wsl.conf"
 cc -O2 -o "$W/seccomp-gen" "$B/seccomp-gen.c" -lseccomp && "$W/seccomp-gen" "$R/opt/lr/seccomp.bpf"
 cc -O2 -static -o "$R/opt/lr/bin/vsock-probe" "$B/vsock-probe.c"
+cc -O2 -static -o "$R/opt/lr/novsock" "$B/novsock.c" -lseccomp
 
 # No setuid/setcap anywhere; everything under /opt/lr root-owned and read-only.
 find "$R" -xdev -type f -perm /6000 -exec chmod ug-s {} +

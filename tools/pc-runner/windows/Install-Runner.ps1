@@ -260,6 +260,12 @@ icacls $State /grant "*${ownerSid}:(RX)" | Out-Null      # this folder itself on
 # the box's step (selftest.txt) and the results; it can change none of them.
 icacls "$State\status" /grant "*${ownerSid}:(OI)(CI)RX" | Out-Null
 icacls "$Install\Dashboard.ps1" /grant "*${ownerSid}:(RX)" | Out-Null
+# The live view (DESIGN.md v10): BoxRun (LRBox) writes the box's live files here during a job and
+# empties it after; the owner's dashboard only reads it (inherited from status).
+$lv = Get-Item -LiteralPath "$State\status\live" -Force -ErrorAction SilentlyContinue
+if ($lv -and (($lv.Attributes -band [IO.FileAttributes]::ReparsePoint) -or -not $lv.PSIsContainer)) { Remove-Item -LiteralPath $lv.FullName -Force -Recurse:$false }
+New-Item -ItemType Directory -Force "$State\status\live" | Out-Null
+icacls "$State\status\live" /grant "*${boxSid}:(OI)(CI)M" | Out-Null
 # LRBox writes its seal self-test result to this one file and nothing else in LRHelper's state.
 Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
 icacls "$State\jobs\selftest.txt" /grant "*${boxSid}:(M)" | Out-Null
@@ -336,6 +342,7 @@ dnsTunneling=false
 autoProxy=false
 firewall=true
 guiApplications=false
+gpuSupport=false
 nestedVirtualization=false
 swap=0
 memory=$($mem)GB

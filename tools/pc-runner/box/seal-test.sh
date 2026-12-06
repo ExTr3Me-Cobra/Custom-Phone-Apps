@@ -5,6 +5,11 @@
 fail=0
 bad() { echo "SEAL FAIL $1"; fail=1; }
 
+# The outer filter (novsock) and no capabilities, in this process (and so in all it starts).
+grep -q '^Seccomp:[[:space:]]*2' /proc/self/status || bad "outer filter missing"
+grep -q '^CapEff:[[:space:]]*0*$' /proc/self/status || bad "capabilities"
+[ -r /run/WSL ] && [ -x /run/WSL ] && bad "/run/WSL open to builder"
+
 # The sandbox must start at all (else every "can't reach X from the sandbox" check would pass).
 mkdir -p /home/builder/job
 [ "$(/opt/lr/sandbox.sh /bin/echo UP 2>/dev/null)" = UP ] || bad "sandbox doesn't start"
@@ -33,9 +38,17 @@ if timeout 3 getent hosts github.com >/dev/null 2>&1; then bad "dns"; fi
 [ -n "$WSL_INTEROP" ] && bad "WSL_INTEROP set"
 command -v cmd.exe >/dev/null 2>&1 && bad "cmd.exe on PATH"
 [ -e /proc/sys/fs/binfmt_misc/WSLInterop ] && bad "binfmt interop"
+# GPU off (.wslconfig gpuSupport=false): no paravirtual GPU device, no Windows GPU driver libraries.
+[ -e /dev/dxg ] && bad "GPU device /dev/dxg"
+[ -n "$(ls -A /usr/lib/wsl 2>/dev/null)" ] && bad "GPU libraries /usr/lib/wsl"
+/opt/lr/sandbox.sh /bin/sh -c '[ -e /dev/dxg ]' && bad "GPU device in the sandbox"
 # WSL makes /run/WSL in the box itself; the jobs' sandbox must not see it or any interop socket.
 /opt/lr/sandbox.sh /bin/sh -c '[ -e /run/WSL ] || ls /run/*interop* >/dev/null 2>&1 || [ -e /mnt/c ]' && bad "/run/WSL or interop visible in the sandbox"
 # No privilege: not root, no setuid or file-capability binaries anywhere on the root filesystem.
 [ "$(id -u)" != 0 ] || bad "running as root"
-[ -z "$(find / -xdev -perm /6000 -type f 2>/dev/null | head -1)" ] || bad "setuid file"
+# The image is built without setuid/setcap files and its hash is checked before every job; the full
+# scan (slow) runs at install verification and image build ("full").
+if [ "${1:-}" = full ]; then
+  [ -z "$(find / -xdev -perm /6000 -type f 2>/dev/null | head -1)" ] || bad "setuid file"
+fi
 [ "$fail" = 0 ] && echo "SEAL OK"

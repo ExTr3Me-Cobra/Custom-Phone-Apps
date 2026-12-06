@@ -137,7 +137,7 @@ foreach ($round in 1, 2) {
     Write-Host "dashboard: $($dash -join ' | ')"
     Check "dashboard shows the running job" (($dash -contains "TITLE Running: Core tests") -and ($dash -contains "STAGE Running the job in the sealed box") -and ($dash -contains "JOBS 1") -and ($dash -contains "LOG 2"))
     Check "dashboard shows the checks" (@($dash | Where-Object { $_ -like "CHECKS Runner: on*Safety audit: OK*Jobs left today: 4 of 6" }).Count -eq 1)
-    Remove-Item "$State\status\*" -Force
+    Get-ChildItem "$State\status" -File | Remove-Item -Force
     $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $mine = @((Get-Acl "$State\status").GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $me -and $_.AccessControlType -eq "Allow" })
     Check "owner can read the status folder (read only)" ($mine.Count -and -not @($mine | Where-Object { $_.FileSystemRights -band [Security.AccessControl.FileSystemRights]"Write, Delete, ChangePermissions, TakeOwnership" }).Count)
@@ -185,6 +185,8 @@ foreach ($round in 1, 2) {
     Check "box can't change its .wslconfig" ($b -contains "box .wslconfig locked (ok)")
     Check "box can't change its profile root permissions" ($b -contains "box can't change its profile root permissions (ok)")
     Check "box can't read the tokens" ($b -contains "box can't read tokens (ok)")
+    Check "box can write the live folder" ($b -contains "box can write the live folder (ok)")
+    Check "box can't write the helper's status" ($b -contains "box can't write the helper's status (ok)")
     # The attacks it tried: the audit (run now as between jobs) must catch each one that worked.
     Wait-Task "\LabelRescue\" "Audit" 300
     Start-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Audit"; Wait-Task "\LabelRescue\" "Audit" 300
