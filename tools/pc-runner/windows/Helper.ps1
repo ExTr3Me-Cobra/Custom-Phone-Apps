@@ -45,7 +45,7 @@ function Status([string]$stage) {
                "STAGESTART $($script:StageStart.ToString('o'))", "TODAY $script:Today", "LIMIT $DailyLimit",
                "ENABLED $(if ($on) { 'yes' } else { 'no' })", "AUDIT $(if ($a.Count) { $a[0] } else { 'none yet' })",
                "AUDITTIME $(if ($a.Count -ge 3) { $a[2] -replace '^TIME ', '' })", "UPDATED $([DateTime]::Now.ToString('o'))")
-        if ($script:Job) { $t += @("JOB $($script:Job.id)", "KIND $($script:Job.kind)", "JOBSTART $($script:JobStart.ToString('o'))") }
+        if ($script:Job) { $t += @("JOB $($script:Job.id)", "KIND $($script:Job.kind)", "SIG $(Job-Sig $script:Job)", "JOBSTART $($script:JobStart.ToString('o'))") }
         $tmp = "$StatusDir\status.tmp"
         [IO.File]::WriteAllText($tmp, (($t | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "`r`n") + "`r`n", [Text.Encoding]::ASCII)
         Move-Item $tmp "$StatusDir\status.txt" -Force
@@ -54,10 +54,12 @@ function Status([string]$stage) {
         Move-Item "$StatusDir\log.tmp" "$StatusDir\log.txt" -Force
     } catch { }
 }
+# What makes jobs of one kind comparable in time (the dashboard's estimate): its settings.
+function Job-Sig($j) { ("{0};{1};{2};{3};{4};{5}" -f ($j.tests -join ','), $j.test, $j.scale, $j.n, $j.runs, $j.epochs) -replace '[^A-Za-z0-9_.,;-]', '' }
 function Add-JobHistory([string]$outcome) {
     try {
         $end = [DateTime]::Now
-        $line = "$($script:JobStart.ToString('o'))|$($end.ToString('o'))|$($script:Job.id)|$($script:Job.kind)|$($outcome -replace '[^\x20-\x7E]', '?' -replace '\|', '/')"
+        $line = "$($script:JobStart.ToString('o'))|$($end.ToString('o'))|$($script:Job.id)|$($script:Job.kind)|$(Job-Sig $script:Job)|$($outcome -replace '[^\x20-\x7E]', '?' -replace '\|', '/')"
         Add-Content "$StatusDir\history.txt" $line.Substring(0, [Math]::Min(300, $line.Length)) -Encoding ASCII
     } catch { }
 }

@@ -269,9 +269,14 @@ function Paint-Live($g, $w, $h) {
 }
 
 # Typical time per job kind (median of finished jobs) for the progress bar.
-function Typical($hist, $kind) {
-    $d = @($hist | Where-Object { $_.Kind -eq $kind -and $_.Ok } | ForEach-Object { $_.Took.TotalSeconds } | Sort-Object)
-    if ($d.Count) { $d[[int][Math]::Floor($d.Count / 2)] } else { 0 }
+# Jobs with the same settings first (a photo test can take 2 minutes or 4 hours); else the kind's
+# median, marked as rough. Returns @(seconds, sameSettings).
+function Typical($hist, $kind, $sig) {
+    foreach ($same in $true, $false) {
+        $d = @($hist | Where-Object { $_.Kind -eq $kind -and $_.Ok -and (-not $same -or ($sig -and $_.Sig -eq $sig)) } | ForEach-Object { $_.Took.TotalSeconds } | Sort-Object)
+        if ($d.Count) { return @($d[[int][Math]::Floor($d.Count / 2)], $same) }
+    }
+    @(0, $false)
 }
 
 $script:logText = $null; $script:histKey = $null
@@ -282,10 +287,11 @@ function Refresh {
     try { $script:vm = Read-Vm } catch { }
     $now = [DateTime]::Now
     $hist = @(Lines "$Status\history.txt" | Where-Object { $_ } | ForEach-Object {
-        $p = $_ -split '\|', 5
-        if ($p.Count -eq 5) {
+        $p = $_ -split '\|', 6
+        if ($p.Count -eq 5) { $p = @($p[0], $p[1], $p[2], $p[3], "", $p[4]) }   # lines from before v10: no settings
+        if ($p.Count -eq 6) {
             $s = ParseTime $p[0]; $e = ParseTime $p[1]
-            if ($s -and $e) { [pscustomobject]@{ Start = $s; Took = $e - $s; Id = $p[2]; Kind = $p[3]; Result = $p[4]; Ok = $p[4] -like "done*" } }
+            if ($s -and $e) { [pscustomobject]@{ Start = $s; Took = $e - $s; Id = $p[2]; Kind = $p[3]; Sig = $p[4]; Result = $p[5]; Ok = $p[5] -like "done*" } }
         }
     })
     $updated = ParseTime $st["UPDATED"]
@@ -319,14 +325,17 @@ function Refresh {
         if ($script:liveKv["step"]) { $step = $script:liveKv["step"] }
         $stage.Text = $step
         $js = ParseTime $st["JOBSTART"]; $el = if ($js) { $now - $js } else { [TimeSpan]::Zero }
-        $typ = Typical $hist $st["KIND"]
+        $t2 = Typical $hist $st["KIND"] $st["SIG"]; $typ = $t2[0]
         $lp = 0.0
         if ($script:liveKv["progress"] -and [double]::TryParse($script:liveKv["progress"], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$lp)) {
+            # The job's own count (labels, epochs): time left from its pace so far.
             $bar.Tag = [Math]::Max(0, [Math]::Min(1, $lp)); $time.Text = "Running for $(Span $el)  -  $([int](100 * $bar.Tag))% done (from the job itself)"
+            if ($lp -ge 0.03 -and $lp -lt 1) { $time.Text += ", about $(Span ([TimeSpan]::FromSeconds($el.TotalSeconds * (1 - $lp) / $lp))) left at this pace" }
         } elseif ($typ -gt 0) {
             $bar.Tag = [Math]::Min(0.95, $el.TotalSeconds / $typ)
             $left = [TimeSpan]::FromSeconds([Math]::Max(0, $typ - $el.TotalSeconds))
-            $time.Text = "Running for $(Span $el)  -  usually takes $(Span ([TimeSpan]::FromSeconds($typ)))" + $(if ($left.TotalSeconds -gt 0) { ", about $(Span $left) left" } else { ", taking longer than usual" })
+            $how = if ($t2[1]) { "jobs like this usually take" } else { "this kind varies a lot; rough guess" }
+            $time.Text = "Running for $(Span $el)  -  $how $(Span ([TimeSpan]::FromSeconds($typ)))" + $(if ($left.TotalSeconds -gt 0) { ", about $(Span $left) left" } else { ", taking longer than usual" })
         } else {
             $bar.Tag = -1.0; $time.Text = "Running for $(Span $el)  -  first job of this kind: no time estimate yet"
         }
