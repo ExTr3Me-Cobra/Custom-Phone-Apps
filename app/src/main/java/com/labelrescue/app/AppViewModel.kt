@@ -64,6 +64,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val barcodeExamples by lazy { com.labelrescue.app.data.BarcodeExamples(app) }
     private val scanCrops by lazy { com.labelrescue.app.data.ScanCrops(app) }
     private val barcodeLayouts by lazy { com.labelrescue.app.data.BarcodeLayouts(app) }
+    private val bursts by lazy { com.labelrescue.app.data.BurstSamples(app) }
+
+    /** Developer Mode "Collect burst samples": keeps this scan's frames once its number is proven (see BurstSamples). */
+    private suspend fun keepBurst(tracking: String, out: RecoveryOutput?): String? {
+        out ?: return null
+        if (!_devMode.value) return null // user mode keeps nothing
+        val st = settings()
+        if (!st.collectBursts) return null
+        val frames = _frames.value
+        val id = scanId ?: return null
+        return withContext(Dispatchers.IO) {
+            val kind = bursts.kindOf(out, proven = true) ?: return@withContext null
+            val note = runCatching { bursts.save(id, tracking, kind, frames, out.fullDecodeBy ?: "recovered") }.getOrNull()
+            if (bursts.full) { st.collectBursts = false; (note ?: "") + " All burst samples collected; the switch is now off for good." } else note
+        }?.also { _settingsUi.value = settingsUiFrom(st) }
+    }
 
     /** Keep a damaged-barcode example when collecting training data is on (either setting). */
     private fun keepBarcodeExample(tracking: String, out: RecoveryOutput?, truthFrom: String) {
@@ -139,7 +155,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching {
                     com.labelrescue.app.data.TrainingExport.write(
                         getApplication(), report, crops, barcodeExamples, diagnosticLog(redact = false),
-                        db.confirmed().allOnce(), com.labelrescue.app.BuildConfig.VERSION_NAME, layout = barcodeLayouts.file, scanCrops = scanCrops,
+                        db.confirmed().allOnce(), com.labelrescue.app.BuildConfig.VERSION_NAME, layout = barcodeLayouts.file, scanCrops = scanCrops, bursts = bursts,
                     )
                 }
             }
@@ -167,10 +183,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 res = withContext(Dispatchers.IO) { runCatching { crops.save(tracking, out, _frames.value, trusted = false) }.getOrNull() }
             }
             if (source == "photo") { scanConfirmed = tracking; writeReport(); keepBarcodeExample(tracking, out, "confirmed") }
+            val burstNote = if (source == "photo") keepBurst(tracking, out) else null
             _message.value = "Saved $tracking. Its Mailer ID and service code now help rank future labels." + (res?.let { r ->
                 " ${r.saved} digit crops kept for retraining" +
                     (if (r.skipped > 0) ", ${r.skipped} skipped (no reader agreed with the digit)" else "") + "."
-            } ?: "")
+            } ?: "") + (burstNote?.let { " $it" } ?: "")
         }
     }
 
@@ -272,6 +289,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val barcodeCount: Int = 0,
         val reportCount: Int = 0,
         val hasDiagnosticLog: Boolean = false,
+        val collectBursts: Boolean = false,
+        val burstCounts: String = "",
+        val burstsFull: Boolean = false,
     )
     private val _settingsUi = MutableStateFlow(SettingsUi())
     val settingsUi: StateFlow<SettingsUi> = _settingsUi
@@ -286,6 +306,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         SettingsUi(
             true, st.saveTrainingCrops, crops.count(), OnDeviceModels.load(getApplication()).let { OnDeviceModels.status },
             st.quickScan, st.learnFromIntact, barcodeExamples.count(), report.count(), currentLog != null,
+            collectBursts = st.collectBursts, burstCounts = bursts.counts(), burstsFull = bursts.full,
         )
     }
 
@@ -295,6 +316,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setQuickScan(on: Boolean) {
         viewModelScope.launch { val st = settings(); withContext(Dispatchers.IO) { st.quickScan = on }; _settingsUi.value = settingsUiFrom(st) }
+    }
+
+    fun setCollectBursts(on: Boolean) {
+        viewModelScope.launch { val st = settings(); withContext(Dispatchers.IO) { st.collectBursts = on && !bursts.full }; _settingsUi.value = settingsUiFrom(st) }
     }
 
     fun setSaveCrops(on: Boolean) {
@@ -506,6 +531,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // A 2D code (or another barcode) proved the number while the main 1D barcode didn't
             // read: that barcode is a labeled example of real damage.
             if (fd != null && !out.barcodeRead) keepBarcodeExample(fd.tracking, out, "2d-code")
+            // A decode proves the number: perfect (clean early read) or damaged (only a 2D code read) burst samples.
+            if (fd != null) keepBurst(fd.tracking, out)?.let { n -> if (_message.value == null) _message.value = n }
             // Learn mode: where this intact label's barcodes sat, to look there first on damaged ones.
             var layoutNote = ""
             if (fd != null && out.layoutSamples.isNotEmpty() && _devMode.value) {

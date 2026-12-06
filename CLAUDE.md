@@ -313,7 +313,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   solver's own measuring step). Later: test the solver alongside the Barcode Repair Model (how often the solver fails
   where a model could win; on/off in the Report Card) and decide from there: build the model or not, and whether
   the model's reads feed the solver's puzzle step.
-- **Real burst collection (owner OK, Dec 6; app update):** Developer Mode switch "Collect burst samples" saves each
+- **Real burst collection BUILT (Dec 6, data/BurstSamples.kt; switch in Developer Mode settings; JPEG q93, first 5 kept also PNG;
+  exported under burst_samples/<kind>_<scan>/ with meta.txt, then deleted from the phone; counts kept in prefs):** Developer Mode switch "Collect burst samples" saves each
   scan's 14 frames (JPEG q~92-95; 5 scans also lossless to prove compression harmless). Auto-sorts by scan difficulty:
   30 damaged (barcode failed / number recovered) + 10 perfect (clean early decode); kept only once the number is
   confirmed; turns itself off for good when full. Exports -> private repo only. Then the burst test (FrameValueTest)

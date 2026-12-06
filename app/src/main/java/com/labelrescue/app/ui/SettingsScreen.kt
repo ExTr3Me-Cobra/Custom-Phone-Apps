@@ -37,6 +37,7 @@ fun SettingsScreen(
     onClearCrops: () -> Unit = {},
     onQuickScan: (Boolean) -> Unit = {},
     onLearnFromIntact: (Boolean) -> Unit = {},
+    onCollectBursts: (Boolean) -> Unit = {},
     onLeaveDevMode: () -> Unit = {},
     onCopyBugReport: (Boolean) -> Unit = {},
     onClearCrashLogs: () -> Unit = {},
@@ -141,6 +142,17 @@ fun SettingsScreen(
             "When a label's barcode reads cleanly, the app also reads the printed number (a few seconds more) and saves each digit " +
                 "as a trusted training crop, labeled by the barcode. Nothing to type. Scan good labels from many shippers and printers, " +
                 "then export the crops below. Stored only on this phone.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Collect burst samples", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Switch(ui.collectBursts, onCollectBursts, enabled = !ui.burstsFull)
+        }
+        Text(
+            "Keeps every frame of a scan once its number is proven, to test how many frames a scan needs and to build the Burst Merger: " +
+                "30 damaged labels (barcode unreadable, number confirmed) and 10 perfect ones (barcode read at once). " +
+                "Turns itself off for good when both are full. About 20 MB per scan, sent with the next export and then removed from the phone. " +
+                (if (ui.burstsFull) "All collected." else "So far: ${ui.burstCounts}."),
             style = MaterialTheme.typography.bodySmall,
         )
         Text("On-device models", style = MaterialTheme.typography.titleLarge)

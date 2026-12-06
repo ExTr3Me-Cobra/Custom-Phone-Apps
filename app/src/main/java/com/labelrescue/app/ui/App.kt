@@ -203,6 +203,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         vm::exportTrainingData, vm::diagnosticLog, vm::clearTrainingCrops,
                         onQuickScan = vm::setQuickScan,
                         onLearnFromIntact = vm::setLearnFromIntact,
+                        onCollectBursts = vm::setCollectBursts,
                         onLeaveDevMode = { vm.setDevMode(false); screen = Screen.HOME },
                         onCopyBugReport = vm::copyBugReport,
                         onClearCrashLogs = vm::clearCrashLogs,

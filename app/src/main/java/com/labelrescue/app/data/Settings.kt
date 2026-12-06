@@ -51,6 +51,11 @@ class Settings(ctx: Context) {
         get() = prefs.getBoolean("quick_scan", true)
         set(v) = prefs.edit().putBoolean("quick_scan", v).apply()
 
+    /** Collect burst samples (Developer Mode): every frame of proven scans; turns itself off when full. */
+    var collectBursts: Boolean
+        get() = prefs.getBoolean("collect_bursts", false)
+        set(v) = prefs.edit().putBoolean("collect_bursts", v).apply()
+
     /** Developer mode: training, logs, exports and every detail. Off: the simple user mode, which stores nothing. */
     var devMode: Boolean
         get() = prefs.getBoolean("dev_mode", false)

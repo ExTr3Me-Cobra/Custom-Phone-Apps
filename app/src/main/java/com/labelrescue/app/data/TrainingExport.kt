@@ -44,6 +44,8 @@ object TrainingExport {
         /** Learned barcode positions (numbers only). */
         layout: File? = null,
         scanCrops: ScanCrops? = null,
+        /** Real burst samples (Developer Mode switch); removed from the phone once written. */
+        bursts: BurstSamples? = null,
     ): Result {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         // Digit crops and barcode examples are a growing set: only files not exported before go
@@ -78,6 +80,9 @@ object TrainingExport {
         for (f in photos) file("report_photos/${f.name}", f, if (f.length() > 600_000) 2 else 4)
         newBarcodes.forEach { file("barcode_examples/${it.name}", it, 3) }
         newCrops.forEach { file("training_crops/${it.name}", it, 3) }
+        // Burst samples last (big: every frame of a scan): JPEGs first, then the lossless copies.
+        val burstDirs = bursts?.pending().orEmpty()
+        for (d in burstDirs) for (f in d.listFiles().orEmpty().sortedBy { it.name }) file("burst_samples/${d.name}/${f.name}", f, if (f.extension == "png") 6 else 5)
 
         // Into parts under the limit, most valuable first; the small text files go in part 1.
         val ordered = entries.sortedWith(compareBy({ it.priority }, { it.path }))
@@ -105,6 +110,7 @@ object TrainingExport {
         }
         // Remember what went out, so the next export only sends what's new.
         sentList.appendText(ordered.filter { it.priority == 3 }.joinToString("") { it.path + "\n" })
+        burstDirs.forEach { it.deleteRecursively() }   // written to the export: the phone keeps only the counts
         report.clear()
         return Result(names.first(), where, count, parts.size)
     }
