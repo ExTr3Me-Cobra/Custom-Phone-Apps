@@ -292,6 +292,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Model training = the one teaching job (owner OK, Dec 6):** fold train-regions-real into "train" as an option
   (teach the barcode-and-number finder model on real photos); jobs pick which models to teach (only those whose data
   or method changed); its made-up-label check stays a "nothing broke" guard, keep-or-drop goes to the report card.
+- **Same-label digit matcher (self templates) keep-or-retire (owner, Dec 6):** never measured alone; the report card
+  scores it on/off (keep-or-drop rule). Retire it unless it makes a difference worth keeping. If kept, it takes digit
+  positions from the Digit-slot map once that exists, instead of its own spacing guess.
 - **Real burst collection (owner OK, Dec 6; app update):** Developer Mode switch "Collect burst samples" saves each
   scan's 14 frames (JPEG q~92-95; 5 scans also lossless to prove compression harmless). Auto-sorts by scan difficulty:
   30 damaged (barcode failed / number recovered) + 10 perfect (clean early decode); kept only once the number is
