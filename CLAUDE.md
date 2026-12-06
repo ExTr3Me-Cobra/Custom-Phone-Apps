@@ -226,9 +226,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   partial results on timeout, GPU off, outer-layer closure harden.sh/novsock replacing the owner's two
   accepted seal lines, live view, always-dark dashboard with CPU/memory/GPU rings and per-job-kind
   layouts, owner's speed picks: same-commit jobs share a box, small jobs first, one audit, vhdx fast start).
-  Done in commits 7833f62, e17281b, a2a63ab; Windows test failing on the live folder (box write denied:
-  a2a63ab adds per-step diagnostics). Left: fix that, live producers (mltools/python PPM panels), new
-  rootfs, fresh-agent review, Windows test pass, re-pin, owner install line (rollback = 984e670 line).
+  Windows test passed at a2a63ab (live folder fixed). Live producers done (training/livefeed.py,
+  mltools LiveFeed); any photo test class allowed (DESIGN.md v10 item 9). Left: new rootfs, fresh-agent review, Windows test pass, re-pin, owner install line (rollback = 984e670 line).
   Owner's rule: no new install line until the Windows test passes. Open items: REVIEW-TODO.md.
 - **Efficiency checkpoints (owner, Dec 6): a process review after every milestone below**, not only after
   intakes: time per step, tokens (tools/token_audit.py), re-dos, waits on the owner, jobs that could have
