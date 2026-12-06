@@ -60,7 +60,7 @@
           </div>
           <div class="mentionbox hidden" id="mentionBox"></div>
           <div class="attachlist hidden" id="attachList"></div>
-          <div class="composer"><button class="attach chat-only" id="attachBtn" type="button" title="Attach pictures or documents (text, code, CSV, Markdown, Word .docx)">📎</button><input id="attachFile" type="file" multiple class="hidden" accept="image/*,.txt,.md,.csv,.tsv,.json,.xml,.yaml,.yml,.ini,.log,.py,.ps1,.psm1,.bat,.cmd,.sh,.js,.ts,.html,.htm,.css,.java,.c,.cpp,.cs,.go,.rs,.sql,.docx,.toml,.reg,.vbs"><textarea id="question" placeholder="Message your local AI…" rows="1"></textarea><button class="send" id="sendBtn" title="Send">➤</button></div>
+          <div class="composer"><button class="attach chat-only" id="attachBtn" type="button" title="Attach pictures or documents (text, code, CSV, Markdown, Word .docx/.doc)">📎</button><input id="attachFile" type="file" multiple class="hidden" accept="image/*,.txt,.md,.csv,.tsv,.json,.xml,.yaml,.yml,.ini,.log,.py,.ps1,.psm1,.bat,.cmd,.sh,.js,.ts,.html,.htm,.css,.java,.c,.cpp,.cs,.go,.rs,.sql,.docx,.doc,.toml,.reg,.vbs"><textarea id="question" placeholder="Message your local AI…" rows="1"></textarea><button class="send" id="sendBtn" title="Send">➤</button></div>
           <div class="mini" style="margin-top:8px" id="modelLine"></div>
         </div>
       </section>
@@ -117,7 +117,7 @@
   <div class="foot" id="foot">LOCAL AI STUDIO · Runs locally on this computer</div>
 </div>
 <div class="toast hidden" id="toast"></div>
-<div class="artmodal hidden" id="sendModal"><div class="sendbox"><h2>Send to another chat</h2><div class="sub">It appears in that chat as a message from this one, with any attached documents. Code and artifacts keep their Run, Copy and Save buttons.</div><div class="sendlist" id="sendList"></div><div class="sendnew"><input class="search" id="sendNew" placeholder="…or a new chat named"><button class="btn primary" id="sendNewBtn" type="button">Create &amp; send</button></div><button class="btn" id="sendCancel" type="button">Cancel</button></div></div>
+<div class="artmodal hidden" id="sendModal"><div class="sendbox"><h2>Send to another chat</h2><div class="sub">It appears in that chat as a message from this one, with any attached pictures and documents. Code and artifacts keep their Run, Copy and Save buttons.</div><div class="sendlist" id="sendList"></div><div class="sendnew"><input class="search" id="sendNew" placeholder="…or a new chat named"><button class="btn primary" id="sendNewBtn" type="button">Create &amp; send</button></div><button class="btn" id="sendCancel" type="button">Cancel</button></div></div>
 <div class="artmodal hidden" id="artModal"><div class="artmodal-inner"><div class="artbar"><span>Artifact (sandboxed)</span><button type="button" id="artModalClose">Close ✕</button></div><iframe id="artFrame" sandbox="allow-scripts allow-modals allow-forms allow-pointer-lock allow-downloads" referrerpolicy="no-referrer"></iframe></div></div>
 <script src="/static/app.js"></script>
 </body>

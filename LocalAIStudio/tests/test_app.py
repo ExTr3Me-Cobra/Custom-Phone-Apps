@@ -1,4 +1,6 @@
 """Unit tests for Local AI Studio. Run from the LocalAIStudio folder:  python -m unittest discover tests"""
+import base64
+import json
 import sys
 import tempfile
 import unittest
@@ -267,6 +269,41 @@ class Attachments(TempDB):
         aid = app.store_artifact("<p>x</p>")
         self.assertEqual(app._ARTIFACTS[aid], b"<p>x</p>")
 
+
+
+class CrossChatAndWordTests(TempDB):
+    def test_docx_export_round_trip(self):
+        d = app.markdown_to_docx("# Title\n\nSome **bold** & <text>.\n\n- a\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```\ncode\n```", "Doc")
+        text = app.extract_text("x.docx", d)
+        for part in ("Doc", "Title", "bold & <text>.", "A\tB", "1\t2", "code"):
+            self.assertIn(part, text)
+
+    def test_old_word_doc(self):
+        data = (Path(__file__).parent / "sample_old_word.doc").read_bytes()
+        text = app.extract_text("x.doc", data)
+        self.assertTrue(text.startswith("Hello world from an old Word file."))
+        self.assertIn("café", text)
+        self.assertIn("Line 300 of", text)
+        with self.assertRaises(ValueError):
+            app.extract_text("x.doc", b"not a word file at all")
+
+    def test_pictures_saved_and_sent(self):
+        pic = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff" + b"0" * 50).decode()
+        msgs = app.clean_chat_messages([{"role": "user", "content": "hi", "images": [pic, "javascript:x"]}])
+        self.assertEqual(msgs[0]["images"], [pic])
+        cid, title, created = app.deliver_to_chat("chat", None, "Pics", "look", "src", None, [pic.split(",", 1)[1]])
+        self.assertTrue(created)
+        with app.db() as conn:
+            saved = json.loads(conn.execute("SELECT messages FROM chats WHERE id=?", (cid,)).fetchone()["messages"])
+        self.assertEqual(saved[0]["images"], [pic])
+
+    def test_history_pictures_only_with_vision(self):
+        pic = base64.b64encode(b"\xff\xd8\xff" + b"0" * 50).decode()
+        hist = [{"role": "user", "content": "see", "images": [pic]}, {"role": "assistant", "content": "ok"}]
+        msgs, _ = app.build_messages("again", hist, 8192, 1024, vision=True)
+        self.assertEqual(msgs[1]["images"], [pic])
+        msgs, _ = app.build_messages("again", hist, 8192, 1024, vision=False)
+        self.assertNotIn("images", msgs[1])
 
 if __name__ == "__main__":
     unittest.main()

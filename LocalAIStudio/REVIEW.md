@@ -139,6 +139,8 @@ still finds the duplicates.
 
 ## Added after the review
 
+- Pictures are stored with saved chats (data URLs, validated) and travel with Send to chat; the most recent picture in a chat is re-sent to vision models. Word export: answers convert to .docx (stdlib zip/XML, checked in LibreOffice). Word reading: .docx tables keep cells; old .doc read through a small OLE + piece-table parser.
+
 - Cross-chat: named chats (auto title, renamable), @[Title] mentions pull another saved chat in as context, model tools list_chats/read_chat/send_to_chat (send only when the user message asks to send/share/pass), and a Send to chat button. Lookups stay inside the current mode, so Money chats never reach Chat. Documents are stored with chats so they travel; pictures are not stored.
 
 * **Separate Chat and Money modes.** Chat mode is a plain assistant: no banking tools, no bank data in

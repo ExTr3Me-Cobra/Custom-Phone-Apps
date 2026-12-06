@@ -36,9 +36,14 @@ WHAT THE CHAT CAN DO
   "Save .html" to keep it. Artifacts run in a locked box: no internet, and no access to
   your files, bank data or the rest of the app.
 * Attachments (paperclip button, paste, or drag and drop): up to 4 pictures, plus text,
-  code, CSV, Markdown and Word .docx files. PDFs aren't supported yet (copy the text in).
+  code, CSV, Markdown and Word files (.docx, and old .doc on a best-effort basis).
+  PDFs aren't supported yet (copy the text in).
   Pictures work with any model that Ollama says can see images; if one can't, the app
   tells you and keeps your attachments so you can switch models and resend.
+* Export: "Word" under any answer saves it as a .docx (headings, lists, bold, tables
+  and code keep their formatting). Code blocks save as their own file type (.ps1,
+  .py, .html and so on) and artifacts as .html. Ask for a letter, report or resume,
+  then press "Word".
 * Saved chats: every conversation saves automatically on this PC. "History" reopens or
   deletes old chats; "New chat" starts a fresh one.
 * Chats talking to each other. Each chat gets a name from its first message; rename it
@@ -47,9 +52,11 @@ WHAT THE CHAT CAN DO
     ask, e.g. "check my Trip planning chat for the dates" (the AI reads it).
   - Send: press "Send to chat" under any message to copy it (with its documents and
     code/artifacts) into another chat or a new one, or ask the AI, e.g. "send this
-    script to my PowerShell chat". The AI only sends when you ask it to.
+    script to my PowerShell chat". The AI only sends when you ask it to. Pictures,
+    documents, code and artifacts all travel with what you send.
   Chat and Money chats stay separate, so bank conversations never leak into Chat.
-  Pictures are not kept with saved chats, so they can't be passed along; documents are.
+  Pictures and documents are saved with the chat, so they're still there when you
+  reopen it and the AI can look at the latest picture again.
   You can switch models in the middle of a chat: the next reply uses the new model.
 
 THE TWO MODELS (switch at any time: "Model" menu, top right)

@@ -1509,7 +1509,8 @@ def compose_user_content(message: str, documents: list | None) -> str:
 
 
 def build_messages(user_message: str, history: list, num_ctx: int, out_tokens: int, mode: str = "chat",
-                   finance: bool = False, tools_ok: bool = False, images: list | None = None) -> tuple[list, int]:
+                   finance: bool = False, tools_ok: bool = False, images: list | None = None,
+                   vision: bool = True) -> tuple[list, int]:
     today = f"Today's date is {date.today().strftime('%A, %B %d, %Y')}."
     if mode != "money":
         # Chat mode: a plain assistant. It is never given banking data or banking tools.
@@ -1556,10 +1557,17 @@ def build_messages(user_message: str, history: list, num_ctx: int, out_tokens: i
         if role not in ("user", "assistant") or not content:
             continue
         t = _est_tokens(content)
+        pics = []
+        if vision and role == "user" and item.get("images"):
+            try:
+                pics = clean_images(item["images"])
+            except ValueError:
+                pics = []
+            t += 1100 * len(pics)
         if used + t > budget:
             break
         used += t
-        kept.append({"role": role, "content": content})
+        kept.append({"role": role, "content": content, **({"images": pics} if pics else {})})
     kept.reverse()
     if kept and kept[0]["role"] == "assistant":
         kept = kept[1:]
@@ -1596,7 +1604,8 @@ CHAT_TOOLS = [
             "title": {"type": "string", "description": "Title of the chat to send to"},
             "content": {"type": "string", "description": "Exactly what to send, in Markdown"},
             "include_attachments": {"type": "boolean",
-                                    "description": "Also pass the documents attached to the user's current message"}},
+                                    "description": "Also pass the documents and pictures the user attached (the current "
+                                                   "message's, or the most recent pictures in this chat)"}},
             "required": ["title", "content"]}}},
 ]
 _SEND_WORDS = re.compile(r"\b(send|sent|share|pass|forward|copy|post|move|put|give|add|drop|transfer|export)\b", re.I)
@@ -1677,8 +1686,10 @@ def run_chat_tool(name: str, args: dict, ctx: dict, emit) -> str:
         row, cands = find_chat(mode, title, current_id)
         if not row and len(cands) > 1:
             return _not_found(title, cands)
-        docs = ctx["documents"] if _bool_arg(args.get("include_attachments", False)) else []
-        target_id, target_title, created = deliver_to_chat(mode, row, title, text, ctx["source_title"], docs)
+        att = _bool_arg(args.get("include_attachments", False))
+        docs = ctx["documents"] if att else []
+        pics = ctx.get("images", []) if att else []
+        target_id, target_title, created = deliver_to_chat(mode, row, title, text, ctx["source_title"], docs, pics)
         emit({"type": "tool", "text": ("Created chat" if created else "Sent to chat") + f" \"{target_title}\"",
               "sent_to": target_id})
         return f"Done: sent to the chat \"{target_title}\"" + (" (created it)." if created else ".")
@@ -1715,6 +1726,7 @@ def chat_stream(emit, user_message: str, history: list, reasoning_mode: str, mod
         return
     think, tier, label = resolve_reasoning_effort(reasoning_mode, user_message, info["thinking"])
     num_ctx = settings["num_ctx"][mid]
+    vision = info["capabilities"] is None or "vision" in info["capabilities"]
     mode = "money" if mode == "money" else "chat"
     can_tools = info["capabilities"] is None or "tools" in info["capabilities"]
     finance = mode == "money" and has_transactions()
@@ -1737,7 +1749,7 @@ def chat_stream(emit, user_message: str, history: list, reasoning_mode: str, mod
                 emit({"type": "tool", "text": f"No saved chat called \"{title}\" (ignored)"})
 
     messages, prompt_est = build_messages(compose_user_content(user_message, documents), history, num_ctx, out_tokens,
-                                         mode, finance, tools_ok, images)
+                                         mode, finance, tools_ok, images, vision)
     num_predict = max(1024, min(want_out, num_ctx - prompt_est - 64))
     payload = {"model": tag, "messages": messages, "stream": True, "keep_alive": settings["keep_alive"],
                "options": {"num_ctx": num_ctx, "num_predict": num_predict}}
@@ -1760,7 +1772,13 @@ def chat_stream(emit, user_message: str, history: list, reasoning_mode: str, mod
             r = conn.execute("SELECT title FROM chats WHERE id=?", (chat_id,)).fetchone()
         if r:
             source_title = r["title"]
-    ctx = {"mode": mode, "chat_id": chat_id, "user_message": user_message, "documents": documents,
+    recent_pics = images or next((h["images"] for h in reversed(history or []) if isinstance(h, dict)
+                                  and h.get("role") == "user" and isinstance(h.get("images"), list) and h["images"]), [])
+    try:
+        recent_pics = clean_images(recent_pics)
+    except ValueError:
+        recent_pics = []
+    ctx = {"mode": mode, "chat_id": chat_id, "user_message": user_message, "documents": documents, "images": recent_pics,
            "source_title": source_title, "read_chars": max(3000, num_ctx * 3 // 2)}
 
     all_content: list[str] = []
@@ -1859,14 +1877,19 @@ def extract_text(filename: str, data: bytes) -> str:
                 xml = z.read(info).decode("utf-8", "replace")
         except (zipfile.BadZipFile, KeyError):
             raise ValueError("That .docx file could not be read.")
+        xml = re.sub(r"</w:p>\s*</w:tc>", "</w:tc>", xml)
+        xml = re.sub(r"</w:tc>", "\t", xml)
         xml = re.sub(r"</w:p>", "\n", xml)
+        xml = re.sub(r"\t?</w:tr>", "\n", xml)
         xml = re.sub(r"<w:tab\s*/>", "\t", xml)
         xml = re.sub(r"<w:br\s*/>", "\n", xml)
         text = html_lib.unescape(re.sub(r"<[^>]+>", "", xml))
     elif ext == ".pdf":
         raise ValueError("PDF files aren't supported yet. Open the PDF, copy the text, and paste it into the chat "
                          "(or save it as .txt or .docx).")
-    elif ext in (".doc", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".exe", ".dll"):
+    elif ext == ".doc":
+        text = extract_legacy_doc(data)
+    elif ext in (".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".exe", ".dll"):
         raise ValueError(f"{ext} files aren't supported. Attach text, code, CSV, Markdown or .docx files, or pictures.")
     else:
         if ext not in TEXT_EXTENSIONS and b"\x00" in data[:4096] and data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
@@ -1929,9 +1952,15 @@ def clean_chat_messages(raw) -> list[dict]:
             if docs:
                 item["docs"] = docs
                 total += sum(len(d["text"]) for d in docs)
+        if isinstance(m.get("images"), list):
+            pics = [i for i in m["images"][:MAX_IMAGES] if isinstance(i, str)
+                    and re.match(r"data:image/(jpeg|png|gif|webp);base64,[A-Za-z0-9+/=]+$", i) and len(i) <= MAX_IMAGE_B64]
+            if pics:
+                item["images"] = pics
+                total += sum(len(i) for i in pics)
         total += len(item["content"]) + len(item.get("thinking", ""))
         out.append(item)
-    if total > 20_000_000:
+    if total > 80_000_000:
         raise ValueError("This chat is too long to save.")
     return out
 
@@ -1972,6 +2001,8 @@ def chat_transcript(messages: list[dict], limit_chars: int) -> str:
         text = str(m.get("content") or "")
         for d in m.get("docs") or []:
             text += f"\n[Attached document {d.get('name')}]\n{d.get('text', '')}"
+        if m.get("images"):
+            text += f"\n[{len(m['images'])} picture(s) attached]"
         blocks.append(f"{who}: {text}")
     out, used = [], 0
     for b in reversed(blocks):
@@ -1986,13 +2017,16 @@ def chat_transcript(messages: list[dict], limit_chars: int) -> str:
     return (f"[{skipped} earlier messages not shown]\n\n" if skipped > 0 else "") + "\n\n".join(out)
 
 
-def deliver_to_chat(mode: str, row, title: str, text: str, source_title: str, docs: list | None = None):
+def deliver_to_chat(mode: str, row, title: str, text: str, source_title: str, docs: list | None = None,
+                    images: list | None = None):
     """Append a message from another chat. Creates the chat (with that title) if row is None."""
     now = datetime.now().isoformat(timespec="seconds")
     msg = {"role": "user", "content": f"📨 From chat \"{source_title}\":\n\n{text}", "meta": "Sent from another chat"}
     if docs:
         msg["docs"] = [{"name": d["name"], "text": d["text"]} for d in docs][:10]
         msg["attachments"] = ", ".join(d["name"] for d in docs)[:1000]
+    if images:
+        msg["images"] = [i if i.startswith("data:") else "data:image/jpeg;base64," + i for i in images][:MAX_IMAGES]
     with db() as conn:
         if row is None:
             msgs = clean_chat_messages([msg])
@@ -2004,6 +2038,224 @@ def deliver_to_chat(mode: str, row, title: str, text: str, source_title: str, do
         conn.execute("UPDATE chats SET messages=?, updated_at=? WHERE id=?",
                      (json.dumps(msgs, ensure_ascii=False), now, row["id"]))
         return row["id"], row["title"], False
+
+
+def _cfb_streams(data: bytes) -> dict:
+    """Minimal reader for the OLE compound files that old Office documents use. Returns {name: bytes}."""
+    import struct
+    if data[:8] != b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        raise ValueError("not OLE")
+    ssz = 1 << struct.unpack_from("<H", data, 0x1E)[0]
+    mssz = 1 << struct.unpack_from("<H", data, 0x20)[0]
+    dir_start = struct.unpack_from("<I", data, 0x30)[0]
+    cutoff, minifat_start = struct.unpack_from("<II", data, 0x38)
+    difat_start, ndifat = struct.unpack_from("<II", data, 0x44)
+    sect = lambda n: data[512 + n * ssz: 512 + (n + 1) * ssz]
+    fat_ids = [x for x in struct.unpack_from("<109I", data, 0x4C) if x < 0xFFFFFFFA]
+    n = difat_start
+    for _ in range(min(ndifat, 10000)):
+        if n >= 0xFFFFFFFA:
+            break
+        vals = struct.unpack("<%dI" % (ssz // 4), sect(n))
+        fat_ids += [x for x in vals[:-1] if x < 0xFFFFFFFA]
+        n = vals[-1]
+    fat = []
+    for f in fat_ids:
+        fat += struct.unpack("<%dI" % (ssz // 4), sect(f))
+
+    def chain(start, table, limit=1_000_000):
+        out, n = [], start
+        while n < 0xFFFFFFFA and n < len(table) and len(out) < limit:
+            out.append(n)
+            n = table[n]
+        return out
+    directory = b"".join(sect(x) for x in chain(dir_start, fat))
+    entries = []
+    for k in range(0, len(directory) - 127, 128):
+        e = directory[k:k + 128]
+        nl = struct.unpack_from("<H", e, 0x40)[0]
+        entries.append((e[:max(0, nl - 2)].decode("utf-16-le", "replace"), e[0x42],
+                        struct.unpack_from("<I", e, 0x74)[0], struct.unpack_from("<I", e, 0x78)[0]))
+    root = next(e for e in entries if e[1] == 5)
+    ministream = b"".join(sect(x) for x in chain(root[2], fat))
+    minifat_raw = b"".join(sect(x) for x in chain(minifat_start, fat))
+    minifat = list(struct.unpack("<%dI" % (len(minifat_raw) // 4), minifat_raw))
+    out = {}
+    for name, typ, start, size in entries:
+        if typ != 2:
+            continue
+        if size < cutoff:
+            raw = b"".join(ministream[x * mssz:(x + 1) * mssz] for x in chain(start, minifat))
+        else:
+            raw = b"".join(sect(x) for x in chain(start, fat))
+        out[name] = raw[:size]
+    return out
+
+
+def extract_legacy_doc(data: bytes) -> str:
+    """Old Word 97-2003 .doc: read the document text through its piece table."""
+    import struct
+    try:
+        streams = _cfb_streams(data)
+        wd = streams["WordDocument"]
+        if struct.unpack_from("<H", wd, 0)[0] != 0xA5EC:
+            raise ValueError
+        flags = struct.unpack_from("<H", wd, 0x0A)[0]
+        if flags & 0x0100:
+            raise ValueError("That .doc file is password-protected. Open it in Word and save it as .docx.")
+        table = streams["1Table" if flags & 0x0200 else "0Table"]
+        pos = 32
+        csw = struct.unpack_from("<H", wd, pos)[0]; pos += 2 + csw * 2
+        cslw = struct.unpack_from("<H", wd, pos)[0]
+        ccp_text = struct.unpack_from("<I", wd, pos + 2 + 12)[0]
+        pos += 2 + cslw * 4 + 2
+        fc_clx, lcb_clx = struct.unpack_from("<II", wd, pos + 33 * 8)
+        clx = table[fc_clx:fc_clx + lcb_clx]
+        k = 0
+        while k < len(clx) and clx[k] == 1:
+            k += 3 + struct.unpack_from("<h", clx, k + 1)[0]
+        if clx[k] != 2:
+            raise ValueError
+        lcb = struct.unpack_from("<I", clx, k + 1)[0]
+        plc = clx[k + 5:k + 5 + lcb]
+        n = (lcb - 4) // 12
+        cps = struct.unpack_from("<%dI" % (n + 1), plc, 0)
+        parts, got = [], 0
+        for p in range(n):
+            fc = struct.unpack_from("<I", plc, (n + 1) * 4 + p * 8 + 2)[0]
+            count = cps[p + 1] - cps[p]
+            if fc & 0x40000000:
+                off = (fc & 0x3FFFFFFF) // 2
+                parts.append(wd[off:off + count].decode("cp1252", "replace"))
+            else:
+                parts.append(wd[fc:fc + count * 2].decode("utf-16-le", "replace"))
+            got += count
+            if got >= ccp_text:
+                break
+        text = "".join(parts)[:ccp_text]
+    except ValueError as e:
+        if str(e):
+            raise
+        raise ValueError("That .doc file could not be read. Open it in Word and save it as .docx.")
+    except Exception:
+        raise ValueError("That .doc file could not be read. Open it in Word and save it as .docx.")
+    text = re.sub(r"\x13[^\x13\x14\x15]*\x14", "", text)          # field instructions, keep results
+    text = re.sub(r"\x13[^\x13\x14\x15]*\x15", "", text)
+    text = text.replace("\x07\x07", "\n").replace("\x07\r", "\n").replace("\x07", "\t").replace("\r", "\n").replace("\x0b", "\n").replace("\x0c", "\n")
+    text = re.sub(r"[\x00-\x08\x0e-\x1f]", "", text)
+    if not text.strip():
+        raise ValueError("No text found in that .doc file.")
+    return text
+
+
+def _docx_runs(text: str) -> str:
+    out = []
+    for part in re.split(r"(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*)", text):
+        if not part:
+            continue
+        props = ""
+        if part.startswith("**") and part.endswith("**") and len(part) > 4:
+            part, props = part[2:-2], "<w:b/>"
+        elif part.startswith("`") and part.endswith("`") and len(part) > 2:
+            part, props = part[1:-1], '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>'
+        elif part.startswith("*") and part.endswith("*") and len(part) > 2:
+            part, props = part[1:-1], "<w:i/>"
+        part = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1 (\2)", part)
+        out.append(f'<w:r>{"<w:rPr>" + props + "</w:rPr>" if props else ""}<w:t xml:space="preserve">'
+                   f'{html_lib.escape(part, quote=False)}</w:t></w:r>')
+    return "".join(out)
+
+
+def _docx_p(text: str, style: str = "", extra: str = "") -> str:
+    sty = '<w:pStyle w:val="%s"/>' % style if style else ""
+    ppr = "<w:pPr>" + sty + extra + "</w:pPr>" if (style or extra) else ""
+    return f"<w:p>{ppr}{_docx_runs(text)}</w:p>"
+
+
+def markdown_to_docx(md: str, title: str = "") -> bytes:
+    """Turn a Markdown answer into a simple Word document (headings, lists, bold/italic, code, tables)."""
+    body, lines, i = [], md.replace("\r\n", "\n").split("\n"), 0
+    code_props = '<w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/><w:spacing w:after="0"/>'
+    while i < len(lines):
+        line = lines[i]
+        fence = re.match(r"^\s*(```+|~~~+)", line)
+        if fence:
+            i += 1
+            while i < len(lines) and not lines[i].strip().startswith(fence.group(1)):
+                t = html_lib.escape(lines[i], quote=False)
+                body.append(f'<w:p><w:pPr>{code_props}</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Consolas" '
+                            f'w:hAnsi="Consolas"/><w:sz w:val="19"/></w:rPr><w:t xml:space="preserve">{t}</w:t></w:r></w:p>')
+                i += 1
+            i += 1
+            continue
+        if line.strip().startswith("|") and i + 1 < len(lines) and re.match(r"^\s*\|?[\s:|-]+\|?\s*$", lines[i + 1]) \
+                and "-" in lines[i + 1]:
+            rows = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                if not re.match(r"^\s*\|?[\s:|-]+\|?\s*$", lines[i]):
+                    rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
+                i += 1
+            cols = max(len(r) for r in rows)
+            border = "".join(f'<w:{b} w:val="single" w:sz="4" w:color="999999"/>'
+                             for b in ("top", "left", "bottom", "right", "insideH", "insideV"))
+            xml = f'<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>{border}</w:tblBorders></w:tblPr>'
+            for ri, r in enumerate(rows):
+                xml += "<w:tr>" + "".join(
+                    "<w:tc><w:tcPr><w:tcW w:w=\"0\" w:type=\"auto\"/></w:tcPr>"
+                    + _docx_p(("**" + c + "**") if ri == 0 and c else c) + "</w:tc>"
+                    for c in r + [""] * (cols - len(r))) + "</w:tr>"
+            body.append(xml + "</w:tbl>" + "<w:p/>")
+            continue
+        h = re.match(r"^(#{1,6})\s+(.*)$", line)
+        b = re.match(r"^(\s*)[-*+]\s+(.*)$", line)
+        n = re.match(r"^(\s*)(\d+)[.)]\s+(.*)$", line)
+        if h:
+            body.append(_docx_p(h.group(2).strip("# "), f"Heading{min(len(h.group(1)), 3)}"))
+        elif b:
+            body.append(_docx_p("\u2022 " + b.group(2), "", f'<w:ind w:left="{360 + 360 * (len(b.group(1)) // 2)}" w:hanging="240"/>'))
+        elif n:
+            body.append(_docx_p(f"{n.group(2)}. " + n.group(3), "", f'<w:ind w:left="{360 + 360 * (len(n.group(1)) // 2)}" w:hanging="300"/>'))
+        elif re.match(r"^\s*(---+|\*\*\*+)\s*$", line):
+            body.append('<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:color="999999"/></w:pBdr></w:pPr></w:p>')
+        elif line.startswith(">"):
+            body.append(_docx_p(line.lstrip("> "), "", '<w:ind w:left="480"/>'))
+        elif line.strip():
+            body.append(_docx_p(line))
+        i += 1
+    if title.strip():
+        body.insert(0, _docx_p(title.strip(), "Title"))
+    ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    document = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {ns}><w:body>{"".join(body)}'
+                '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" '
+                'w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>')
+    def style(sid, name, size, extra=""):
+        return (f'<w:style w:type="paragraph" w:styleId="{sid}"><w:name w:val="{name}"/><w:basedOn w:val="Normal"/>'
+                f'<w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="80"/></w:pPr>'
+                f'<w:rPr><w:b/>{extra}<w:sz w:val="{size}"/></w:rPr></w:style>')
+    styles = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles {ns}>'
+              '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/>'
+              '<w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" '
+              'w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
+              '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'
+              + style("Title", "Title", 40) + style("Heading1", "heading 1", 32) + style("Heading2", "heading 2", 28)
+              + style("Heading3", "heading 3", 24) + "</w:styles>")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml",
+                   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                   '<Default Extension="xml" ContentType="application/xml"/>'
+                   '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+                   '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>')
+        z.writestr("_rels/.rels",
+                   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        z.writestr("word/_rels/document.xml.rels",
+                   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+        z.writestr("word/document.xml", document)
+        z.writestr("word/styles.xml", styles)
+    return buf.getvalue()
 
 
 def chat_title(messages: list[dict]) -> str:
@@ -2175,6 +2427,14 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/chat":
                 return self._chat()
+            if path == "/api/export/docx":
+                data = self._read_json(4 * 1024 * 1024)
+                body = markdown_to_docx(str(data.get("markdown") or ""), str(data.get("title") or ""))
+                name = re.sub(r"[^A-Za-z0-9 _.-]+", "", str(data.get("title") or "document"))[:60].strip() or "document"
+                self._headers(200, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", len(body),
+                              {**SECURITY_HEADERS, "Content-Disposition": f'attachment; filename="{name}.docx"'})
+                self.wfile.write(body)
+                return
             if path == "/api/artifact":
                 data = self._read_json(MAX_ARTIFACT_BYTES * 2)
                 return self._json(200, {"ok": True, "id": store_artifact(str(data.get("html") or ""))})
@@ -2207,11 +2467,12 @@ class Handler(BaseHTTPRequestHandler):
                     conn.execute("UPDATE chats SET title=?, title_custom=1 WHERE id=?", (title, int(data.get("id"))))
                 return self._json(200, {"ok": True, "title": title})
             if path == "/api/chats/send":
-                data = self._read_json(12 * 1024 * 1024)
+                data = self._read_json(48 * 1024 * 1024)
                 mode = "money" if data.get("mode") == "money" else "chat"
                 text = str(data.get("content") or "").strip()[:200_000]
                 docs = clean_documents(data.get("docs"))
-                if not text and not docs:
+                pics = clean_images(data.get("images"))
+                if not text and not docs and not pics:
                     return self._json(400, {"ok": False, "error": "Nothing to send."})
                 src = "an unsaved chat"
                 row = None
@@ -2226,7 +2487,7 @@ class Handler(BaseHTTPRequestHandler):
                 new_title = re.sub(r"\s+", " ", str(data.get("new_title") or "")).strip()[:120]
                 if row is None and not new_title:
                     return self._json(400, {"ok": False, "error": "Pick a chat or type a new chat name."})
-                cid, title, created = deliver_to_chat(mode, row, new_title, text or "(documents attached)", src, docs)
+                cid, title, created = deliver_to_chat(mode, row, new_title, text or "(attachments)", src, docs, pics)
                 return self._json(200, {"ok": True, "id": cid, "title": title, "created": created})
             if path == "/api/chats/delete":
                 data = self._read_json()
