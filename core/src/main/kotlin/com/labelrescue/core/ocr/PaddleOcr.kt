@@ -112,6 +112,16 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
         val spans = elements.map { e -> (e.box?.left ?: 0) to (e.box?.right ?: 0) }
         // The line's text rows, from all its words (a faded word alone has too little ink).
         val lineRows = textRows(img, max(0, spans.minOf { it.first }), min(w - 1, spans.maxOf { it.second }), thr) ?: return
+        // A tilted or curved number line (a bag label, the camera at an angle) squeezed between the
+        // barcode and a ruled bar: one flat band for the whole line takes in bars and the rule (owner's
+        // photo 20261204-154838: 77 px boxes for 20 px digits, every Digit Crop wrong). Then the band is
+        // found in narrow digit-wide strips and a smooth curve is fitted through them: each digit is cut
+        // at its own height (owner, Dec 6: account for skew).
+        val pitches = elements.mapIndexedNotNull { i, e -> if (e.symbols.isEmpty() || spans[i].second <= spans[i].first) null else (spans[i].second - spans[i].first).toDouble() / e.symbols.size }.sorted()
+        val linePitch = if (pitches.isEmpty()) 0.0 else pitches[pitches.size / 2]
+        val curved = if (CURVED_BAND && linePitch >= 6 && lineRows.second - lineRows.first + 1 > 1.6 * linePitch)
+            curvedBand(img, max(0, spans.minOf { it.first }), min(w - 1, spans.maxOf { it.second }), thr, linePitch) else null
+        fun rowsAt(x: Int): Pair<Int, Int> = curved?.invoke(x) ?: lineRows
         for ((ei, e) in elements.withIndex()) {
             val n = e.symbols.size
             val (l0, r0) = spans[ei]
@@ -119,10 +129,9 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
             val pitch = (r0 - l0).toDouble() / n
             // Text rows: the longest run of rows with some ink but not solid (a ruled bar under or
             // over the number is solid ink across the line).
-            val (top, bottom) = lineRows
-            // Ink columns within those rows only.
-            val minInk = max(1, (bottom - top + 1) / 12)
-            fun inkAt(x: Int): Boolean { var c = 0; for (y in top..bottom) if (img[x, y] < thr) c++; return c >= minInk }
+            // Ink columns within those rows only (the digit's own rows on a curved line).
+            fun inkAt(x: Int): Boolean { val (t, bo) = rowsAt(x); val minInk = max(1, (bo - t + 1) / 12); var c = 0; for (y in t..bo) if (img[x, y] < thr) c++; return c >= minInk }
+            fun boxAt(x0: Int, x1: Int): IntRect { val (t, bo) = rowsAt((x0 + x1) / 2); return IntRect(x0, t, x1, bo + 1) }
             val loLimit = if (ei > 0) (spans[ei - 1].second + l0) / 2 else 0
             val hiLimit = if (ei + 1 < spans.size) (r0 + spans[ei + 1].first) / 2 else w
             val from = max(loLimit, (l0 - pitch / 2).roundToInt()); val to = min(hiLimit, (r0 + pitch / 2).roundToInt())
@@ -141,12 +150,12 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
             if (counts != null) {
                 for ((k, bl) in blocks.withIndex()) {
                     val bw = (bl[1] + 1 - bl[0]).toDouble() / counts[k]
-                    for (i in 0 until counts[k]) boxes += IntRect(left + (bl[0] + i * bw).roundToInt(), top, left + (bl[0] + (i + 1) * bw).roundToInt(), bottom + 1)
+                    for (i in 0 until counts[k]) boxes += boxAt(left + (bl[0] + i * bw).roundToInt(), left + (bl[0] + (i + 1) * bw).roundToInt())
                 }
             } else if (span.toDouble() / n in 0.75 * pitch..1.3 * pitch) {
                 // One clean block about as wide as the characters CTC read in it.
                 val cw = span.toDouble() / n
-                for (i in 0 until n) boxes += IntRect((left + i * cw).roundToInt(), top, (left + (i + 1) * cw).roundToInt(), bottom + 1)
+                for (i in 0 until n) boxes += boxAt((left + i * cw).roundToInt(), (left + (i + 1) * cw).roundToInt())
             } else continue
             // A character takes its ink box only where that agrees with where the recognizer read
             // it (faded or broken print gives misleading ink edges: there the CTC box stays).
@@ -156,6 +165,70 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
             }
             elements[ei] = OcrElement(e.text, e.confidence, e.box, syms)
         }
+    }
+
+    /**
+     * The text band of a tilted or curved line: in strips one character wide (half-overlapping), the
+     * run of rows that holds the characters (not barcode bars: those rows repeat almost exactly a few
+     * rows lower; a ruled bar is solid within a narrow strip), then a robust quadratic through the
+     * strips' tops and bottoms. Null when too few strips agree.
+     */
+    private fun curvedBand(img: GrayImage, l: Int, r: Int, thr: Int, pitch: Double): ((Int) -> Pair<Int, Int>)? {
+        val p = max(4, pitch.roundToInt()); val h = img.height
+        val xs = ArrayList<Double>(); val tops = ArrayList<Double>(); val bots = ArrayList<Double>()
+        var x0 = l
+        while (x0 + p - 1 <= r) {
+            val dark = Array(h) { y -> BooleanArray(p) { i -> img[x0 + i, y] < thr } }
+            val cnt = IntArray(h) { y -> dark[y].count { it } }
+            val on = BooleanArray(h) { cnt[it] >= 1 && cnt[it] <= p * 0.8 }
+            var best: IntArray? = null; var s0 = -1; var gap = 0
+            for (y in 0..h) {
+                if (y < h && on[y]) { if (s0 < 0) s0 = y; gap = 0; continue }
+                if (s0 < 0) continue
+                gap++
+                if (gap > 1 || y == h) {
+                    val t = s0; val b = y - gap; s0 = -1; gap = 0
+                    val len = b - t + 1
+                    if (len < 0.6 * pitch || len > 1.8 * pitch) continue
+                    var pers = 0.0; var k = 0
+                    for (yy in t..b - 3) { var both = 0; for (i in 0 until p) if (dark[yy][i] && dark[yy + 3][i]) both++; pers += both.toDouble() / max(1, cnt[yy]); k++ }
+                    if (k == 0 || pers / k > 0.85) continue
+                    if (best == null || len > best[1] - best[0] + 1) best = intArrayOf(t, b)
+                }
+            }
+            best?.let { xs += x0 + p / 2.0; tops += it[0].toDouble(); bots += it[1].toDouble() }
+            x0 += max(2, p / 2)
+        }
+        if (xs.size < 6) return null
+        val ft = robustQuad(xs, tops) ?: return null; val fb = robustQuad(xs, bots) ?: return null
+        fun at(c: DoubleArray, x: Int) = c[0] + c[1] * x + c[2] * x.toDouble() * x
+        for (x in listOf(l, (l + r) / 2, r)) { val bh = at(fb, x) - at(ft, x) + 1; if (bh < 0.5 * pitch || bh > 2.0 * pitch) return null }
+        return { x -> val t = at(ft, x).roundToInt().coerceIn(0, h - 1); t to at(fb, x).roundToInt().coerceIn(t, h - 1) }
+    }
+
+    /** Least-squares y = c0 + c1 x + c2 x^2, three rounds dropping points far off (3 x median residual). */
+    private fun robustQuad(xs: List<Double>, ys: List<Double>): DoubleArray? {
+        var keep = BooleanArray(xs.size) { true }; var c: DoubleArray? = null
+        repeat(3) {
+            val m = Array(3) { DoubleArray(4) }
+            for (i in xs.indices) if (keep[i]) {
+                val v = doubleArrayOf(1.0, xs[i], xs[i] * xs[i])
+                for (a in 0..2) { for (b in 0..2) m[a][b] += v[a] * v[b]; m[a][3] += v[a] * ys[i] }
+            }
+            // Gaussian elimination with partial pivoting.
+            for (col in 0..2) {
+                val piv = (col..2).maxByOrNull { kotlin.math.abs(m[it][col]) }!!
+                if (kotlin.math.abs(m[piv][col]) < 1e-9) return c
+                val tmp = m[col]; m[col] = m[piv]; m[piv] = tmp
+                for (row in 0..2) if (row != col) { val f = m[row][col] / m[col][col]; for (k in col..3) m[row][k] -= f * m[col][k] }
+            }
+            val cc = DoubleArray(3) { m[it][3] / m[it][it] }; c = cc
+            val res = xs.indices.map { kotlin.math.abs(ys[it] - (cc[0] + cc[1] * xs[it] + cc[2] * xs[it] * xs[it])) }
+            val med = res.filterIndexed { i, _ -> keep[i] }.sorted().let { it[it.size / 2] } + 1.0
+            keep = BooleanArray(xs.size) { res[it] < 3 * med }
+            if (keep.count { it } < 6) return c
+        }
+        return c
     }
 
     private fun textRows(img: GrayImage, l: Int, r: Int, thr: Int): Pair<Int, Int>? {
@@ -201,6 +274,8 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
     companion object {
         /** Character boxes from the ink rather than CTC spans (a switch for comparison runs). */
         @JvmStatic var REFINE_BOXES = System.getenv("LR_CTC_BOXES") == null
+        /** Curved digit bands on tilted lines (Dec 6): off until the Digit Cropper score on all photos shows no loss (LR_CURVED_BAND=1 turns it on). */
+        @JvmStatic var CURVED_BAND = System.getenv("LR_CURVED_BAND") != null
         const val HEIGHT = 48
         const val WIDTH = 640
     }
