@@ -252,7 +252,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Frame-value test (Dec 6, 39 exam photos):** 2/4/8/14 frames -> 31/31/31/30 right, mean 4.7/4.3/6.6/8.4 s.
   Adaptive shorter burst (~4 frames, more only on disagreement) goes into the speed work.
 - **Withdrawn, rerun overnight:** full exam bench (`bench` BENCH=modes, PHOTO_SET=exam, exam model).
-- **PC runner:** installed pin 984e670 (runner files 24e230a), key in cloud/allowed_signers. History,
+- **PC runner:** installed v10 pin 9da50b0 (runner files 4355f0b, rootfs-314; owner waived the Windows test once). Next
+  install line ready: pin e2577e9 (runner files bcff331, rootfs-320, get-installer SHA 487c33dd...; Windows test passed at
+  2166f70): progress bars, box disk retry, pictures returned, teach, early stop. Rollback = the 9da50b0 line. Key in cloud/allowed_signers. History,
   pins and Windows-test findings: project-notes + DESIGN.md. **v10 in progress** (DESIGN.md "v10 plan":
   partial results on timeout, GPU off, outer-layer closure harden.sh/novsock replacing the owner's two
   accepted seal lines, live view, always-dark dashboard with CPU/memory/GPU rings and per-job-kind
