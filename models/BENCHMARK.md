@@ -4,10 +4,10 @@ Synthetic damaged labels (rendered, physically damaged, photographed twice), ZXi
 
 | Configuration | Top-1 | Top-3 | Fixed | Broke | Kept |
 |---|---|---|---|---|---|
-| No models | 70/96 | 76/96 | | | |
-| + digit_classifier | 77/96 | 79/96 | 7 | 0 | yes |
-| + restore | 71/96 | 77/96 | 3 | 2 | no |
-| + region_detector | 73/96 | 74/96 | 4 | 1 | no |
-| Kept models together | 77/96 | 79/96 | | | |
+| No models | 72/96 | 76/96 | | | |
+| + digit_classifier | 77/96 | 78/96 | 5 | 0 | yes |
+| + restore | 74/96 | 76/96 | 2 | 0 | no |
+| + region_detector | 75/96 | 76/96 | 4 | 1 | yes |
+| Kept models together | 78/96 | 78/96 | | | |
 
 Rule: keep if (cases fixed - cases broken) >= 3 (3% of cases, at least 2) and neither top-1 nor top-3 is lower than without it.
