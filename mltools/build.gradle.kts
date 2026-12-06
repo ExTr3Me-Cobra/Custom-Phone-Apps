@@ -1,3 +1,5 @@
+import java.lang.management.ManagementFactory
+
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 // JVM-only tools for the on-device models: synthetic training data (rendered with Java2D, so it
@@ -52,7 +54,7 @@ tasks.register<JavaExec>("benchmark") {
 // about 1 GB per label at once, at most a third of the machine's memory.
 val testHeapGb: Long = run {
     val cases = (Runtime.getRuntime().availableProcessors() / 4).coerceAtLeast(1)
-    val total = (java.lang.management.ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).totalMemorySize
+    val total = (ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).totalMemorySize
     (cases + 1).toLong().coerceAtMost(total / 3 / (1L shl 30)).coerceAtLeast(2L)
 }
 
