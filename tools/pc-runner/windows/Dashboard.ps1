@@ -74,7 +74,18 @@ $Names = @{ "core-test" = "Code Check (for bugs)"; "phone-like" = "Quick Check: 
 # Scan Your Photos: which test (the job's settings say).
 $TestNames = @{ "QuickScanTest" = "Quick Phone Simulation (checking if updates broke anything)"; "StageTimingTest" = "Scan Your Photos: How Many Right, And How Long Each Step Takes";
                 "FrameValueTest" = "Burst Test (determining how many frames is necessary)";
-                "RealCropsTest" = "Check The Digit Crops From Your Photos" }
+                "RealCropsTest" = "Check The Digit Crops From Your Photos";
+                "ReportCardAllOnTest" = "Report Card: Every Tool As Shipped (the baseline)";
+                "ReportCardOffSameLabelDigitMatcherTest" = "Report Card: Same-Label Digit Matcher Off";
+                "ReportCardOffDamagedBarcodeSolverTest" = "Report Card: Damaged Barcode Solver Off";
+                "ReportCardOffDataMatrixRepairTest" = "Report Card: Data Matrix Repair Off";
+                "ReportCardOffFirstTwoDigitFinderTest" = "Report Card: First 2-Digit Finder (from context clues) Off";
+                "ReportCardOffShipperDigitPatternsTest" = "Report Card: Shipper Digit Patterns Off";
+                "ReportCardOnLearnedBarcodePositionsTest" = "Report Card: Learned Barcode Positions On";
+                "ReportCardOnSmudgeCleanerModelTest" = "Report Card: Smudge Cleaner Model On";
+                "ReportCardOnLayoutGuessModelTest" = "Report Card: Layout Guess Model On";
+                "ReportCardSpeedTest" = "Report Card: Speed (how long each step takes)";
+                "ReportCardDigitCropperTest" = "Report Card: Digit Cropper On Your Photos" }
 # Reads a small text file (at most 256 KB) as lines; nothing if missing or busy.
 function Lines($path, [int]$max = 262144) {
     try {

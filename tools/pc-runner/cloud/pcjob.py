@@ -40,6 +40,8 @@ def submit(a):
     jid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
     job = {"id": jid, "kind": a.kind, "commit": commit, "tests": tests, "n": a.n, "real_every": a.real_every,
            "recipe": a.recipe, "epochs": a.epochs, "runs": a.runs, "challenger": a.challenger, "scale": a.scale}
+    if a.kind == "train" and a.teach != "digits":
+        job["teach"] = a.teach   # runner update after v10 (older runners refuse the key)
     if a.kind == "photo-test":
         job["test"] = a.test
     git("pull", "-q", "--ff-only", cwd=JOBS)
@@ -126,6 +128,7 @@ s.add_argument("--real-every", type=int, default=3); s.add_argument("--commit")
 s.add_argument("--recipe", default="none", choices=["none", "old", "new", "scan"])
 s.add_argument("--epochs", type=int, default=12); s.add_argument("--runs", default="old1,old2,new1")
 s.add_argument("--challenger", default="new1"); s.add_argument("--scale", type=float, default=1.0)
+s.add_argument("--teach", default="digits", help="Model Training: models to teach (digits,regions,restore,regions-real)")
 s.add_argument("--test", default="")
 w = sub.add_parser("wait"); w.add_argument("job"); w.add_argument("--timeout", type=int, default=13 * 3600)
 w.add_argument("--out")

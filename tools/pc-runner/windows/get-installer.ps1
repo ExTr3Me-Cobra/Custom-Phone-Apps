@@ -25,7 +25,9 @@ if ($Commit -notmatch '^[0-9a-f]{40}$') { throw "This installer hasn't been revi
 $wc = New-Object Net.WebClient
 $sha = [Security.Cryptography.SHA256]::Create()
 $got = @{}
+$i = 0
 foreach ($name in $Files.Keys) {
+    Write-Progress -Activity "Getting the reviewed runner files" -Status "$name ($($i + 1) of $($Files.Count))" -PercentComplete (100 * $i / $Files.Count); $i++
     $b = $wc.DownloadData("https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/$Commit/tools/pc-runner/windows/$name")
     $h = -join ($sha.ComputeHash($b) | ForEach-Object { $_.ToString("x2") })
     if ($h -ne $Files[$name].ToLower()) { throw "$name doesn't match the reviewed version. Nothing was installed." }
@@ -37,5 +39,6 @@ New-Item -ItemType Directory -Force $Install | Out-Null
 icacls $Install /setowner "*S-1-5-32-544" | Out-Null
 icacls $Install /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null
 foreach ($name in $Files.Keys) { [IO.File]::WriteAllBytes((Join-Path $Install $name), $got[$name]) }
+Write-Progress -Activity "Getting the reviewed runner files" -Completed
 Write-Host "All files match the reviewed version ($Commit)."
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Install "Install-Runner.ps1") -Commit $Commit

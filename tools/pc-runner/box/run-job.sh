@@ -50,10 +50,10 @@ live_step() {
   mkdir -p "$O/live" && printf 'title=%s\nstep=%s\n' "$LIVE_TITLE" "$1" > "$O/live/.live.txt" && mv -f "$O/live/.live.txt" "$O/live/live.txt"
 }
 case "$LR_KIND" in
-  core-test) LIVE_TITLE="Core tests" ;; phone-like) LIVE_TITLE="Label scans (20-label smoke test)" ;;
-  bench) LIVE_TITLE="Tool benchmark" ;; real-regions) LIVE_TITLE="Region samples from real photos" ;;
-  photo-test) LIVE_TITLE="Label scans (photo test)" ;; digits-cv) LIVE_TITLE="Recipe comparison" ;;
-  train) LIVE_TITLE="Model training" ;; train-regions-real) LIVE_TITLE="Region finder training" ;; *) LIVE_TITLE="Job" ;;
+  core-test) LIVE_TITLE="Code Check (for bugs)" ;; phone-like) LIVE_TITLE="Label Scans (20-label smoke test)" ;;
+  bench) LIVE_TITLE="Report Card (checks if tools and models pass the class)" ;; real-regions) LIVE_TITLE="Mark Where The Barcode And Number Are On Your Photos" ;;
+  photo-test) LIVE_TITLE="$LR_TEST" ;; digits-cv) LIVE_TITLE="Digit Reader Model Training Method Test" ;;
+  train) LIVE_TITLE="Model Training" ;; train-regions-real) LIVE_TITLE="Teach The Layout Guess Model" ;; *) LIVE_TITLE="Job" ;;
 esac
 live_step "Building and starting (first steps take a minute)"
 case "$LR_KIND" in
@@ -67,17 +67,25 @@ case "$LR_KIND" in
   real-regions)
     PHOTOS="$J/photos.rel" OUT="$F" run $G :mltools:test --rerun --tests '*RealRegionsTest*' ;;
   photo-test)
-    PHOTOS="$J/photos.rel" run $G :mltools:test --rerun --tests "*${LR_TEST}*" ;;
+    LR_FILES_PNG=1 PHOTOS="$J/photos.rel" run $G :mltools:test --rerun --tests "*${LR_TEST}*" ;;
   digits-cv)
     run $G :mltools:datasets -Pout="$J/datasets" -Pscale=1.0 -Pwhich=digits
     for fold in 0 1 2 3 4; do
       run python training/cv_digits.py --data "$J/datasets" --fold "$fold" --out "$J/cv" --runs "$LR_RUNS"
+      # Early stop (owner, Dec 6): after 3+ Quiz Rounds, end once the rest can't change the winner.
+      if [ "$fold" -ge 2 ] && [ "$fold" -lt 4 ] && grep -q -- "--can-stop" training/cv_decide.py; then
+        python training/cv_decide.py "$J/cv" "$LR_CHALLENGER" --can-stop >>"$J/log.txt" 2>&1
+        if [ $? = 10 ]; then echo "Stopped after Quiz Round $((fold + 1)): the rest can't change the winner" >"$O/early-stop.txt"; break; fi
+      fi
     done
     run python training/cv_decide.py "$J/cv" "$LR_CHALLENGER"; rc=$?
     if [ "$rc" = 0 ] && [ "$timedout" = 0 ]; then cp "$J/cv/REPORT.md" "$J/cv/decision.json" "$F/" 2>/dev/null; fi
     [ "$rc" = 0 ] ;;
   train)
     if [ "$LR_RECIPE" != none ]; then export DIGIT_RECIPE="$LR_RECIPE" DIGIT_EPOCHS="$LR_EPOCHS"; fi
+    # Models to teach (LR_TEACH, default digits); regions-real = the Layout Guess Model on real photos.
+    TEACH=$(printf '%s' "${LR_TEACH:-digits}" | sed 's/regions-real/regions/g'); export TEACH
+    case ",${LR_TEACH:-}," in *,regions-real,*) export TEACH_REGIONS_REAL="$P/regions" ;; esac
     # Model files only from a finished, successful run (review Dec 6: a timed-out or failed run
     # would otherwise return the commit's own models or half-written ones as if new).
     PYTHON=python GRADLE="$G" run training/train_all.sh "$LR_SCALE"; rc=$?

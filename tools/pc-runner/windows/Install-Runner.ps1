@@ -74,7 +74,34 @@ public static class LsaRights {
 }
 "@
 
-function Say($m) { Write-Host "== $m" }
+# Progress bars (owner, Dec 6): one overall bar over the install's steps, plus a bar for long steps.
+$script:StepNo = 0; $script:Steps = 16
+function Say($m) {
+    $script:StepNo++
+    Write-Progress -Id 1 -Activity "Installing the Label Rescue PC runner" -Status "Step $($script:StepNo) of $($script:Steps): $m" -PercentComplete ([Math]::Min(100, 100 * ($script:StepNo - 1) / $script:Steps))
+    Write-Host "== $m"
+}
+function Sub-Progress($what, [int]$pct = -1) {
+    if ($what) { Write-Progress -Id 2 -ParentId 1 -Activity $what -Status $(if ($pct -ge 0) { "$pct%" } else { "working (this can take a few minutes)" }) -PercentComplete $(if ($pct -ge 0) { $pct } else { -1 }) }
+    else { Write-Progress -Id 2 -ParentId 1 -Activity "done" -Completed }
+}
+# Download with a progress bar (Invoke-WebRequest's own bar makes a 1 GB download crawl).
+function Get-WithProgress($url, $out, $what) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $req = [Net.WebRequest]::Create($url); $resp = $req.GetResponse()
+    $total = $resp.ContentLength; $in = $resp.GetResponseStream(); $fs = [IO.File]::Create($out)
+    try {
+        $buf = New-Object byte[] 1048576; $done = 0L; $last = [DateTime]::MinValue
+        while (($k = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+            $fs.Write($buf, 0, $k); $done += $k
+            if (([DateTime]::Now - $last).TotalMilliseconds -gt 300) {
+                $last = [DateTime]::Now
+                $pct = if ($total -gt 0) { [int](100 * $done / $total) } else { -1 }
+                Write-Progress -Id 2 -ParentId 1 -Activity $what -Status ("{0:N0} of {1:N0} MB" -f ($done / 1MB), ($total / 1MB)) -PercentComplete $pct
+            }
+        }
+    } finally { $fs.Close(); $in.Close(); $resp.Close(); Sub-Progress $null }
+}
 # Native commands: stderr dropped, exit code returned (Windows PowerShell 5.1 + "Stop" would throw
 # on any stderr line once it is redirected).
 function Native($exe, [string[]]$a) {
@@ -314,12 +341,20 @@ foreach ($lnk in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label R
 # --- Box image ---
 Say "Box image (about 1 GB)"
 $img = "$Install\lr-rootfs.tar.gz"
-if ($CiTest) { [IO.File]::WriteAllBytes($img, [Text.Encoding]::ASCII.GetBytes("ci test image")); $RootfsSha = (Get-FileHash $img -Algorithm SHA256).Hash }
-if (-not (Test-Path $img) -or (Get-FileHash $img -Algorithm SHA256).Hash -ne $RootfsSha.ToUpper()) {
-    $ProgressPreference = "SilentlyContinue"
-    Invoke-WebRequest -UseBasicParsing $RootfsUrl -OutFile $img
+if ($CiTest) {
+    # The real image is too big for the CI test; the progress download is tried on a small runner file instead.
+    $t = Join-Path $env:TEMP "lr-dl-test.txt"
+    Get-WithProgress "https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/$Commit/tools/pc-runner/windows/askpass.sh" $t "Download test"
+    if ((Get-Item $t).Length -lt 10) { Fail "progress download test got nothing" }
+    Write-Host "CI test: progress download OK ($((Get-Item $t).Length) bytes)"; Remove-Item $t
+    [IO.File]::WriteAllBytes($img, [Text.Encoding]::ASCII.GetBytes("ci test image")); $RootfsSha = (Get-FileHash $img -Algorithm SHA256).Hash
 }
+if (-not (Test-Path $img) -or (Get-FileHash $img -Algorithm SHA256).Hash -ne $RootfsSha.ToUpper()) {
+    Get-WithProgress $RootfsUrl $img "Downloading the box image"
+}
+Sub-Progress "Checking the box image's fingerprint"
 if ((Get-FileHash $img -Algorithm SHA256).Hash -ne $RootfsSha.ToUpper()) { Remove-Item $img; Fail "box image hash mismatch" }
+Sub-Progress $null
 icacls $img /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${boxSid}:R" | Out-Null
 $RootfsSha.ToUpper() | Set-Content "$Flags\rootfs.sha256"
 # Faster box start (DESIGN.md v10): the same image unpacked once into a box disk, here as
@@ -334,11 +369,22 @@ if (-not $CiTest) {
     # The reason is shown if this fails (first install, Dec 6: "Box disk not made" with no reason).
     $why = ""; $okImport = $false; $okExport = $false
     $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    Sub-Progress "Unpacking the box image into a box disk (step 1 of 2)"
     $m = (& $Wsl --import $tn $td $img --version 2 2>&1 | Out-String) -replace "`0", ""; $okImport = ($LASTEXITCODE -eq 0)
     if (-not $okImport) { $why = "import: " + $m.Trim() }
-    else { $m = (& $Wsl --export $tn $vhd --format vhd 2>&1 | Out-String) -replace "`0", ""; $okExport = ($LASTEXITCODE -eq 0)
-           if (-not $okExport) { $m2 = (& $Wsl --export $tn $vhd --vhd 2>&1 | Out-String) -replace "`0", ""; $okExport = ($LASTEXITCODE -eq 0)
-                                 if (-not $okExport) { $why = "export: " + $m.Trim() + " / " + $m2.Trim() } } }
+    else {
+        # The first install (Dec 6) failed here with a sharing violation: WSL still held the new
+        # disk open. Stop that copy first and retry a few times.
+        for ($try = 1; $try -le 4 -and -not $okExport; $try++) {
+            Sub-Progress "Saving the box disk (step 2 of 2, try $try)"
+            [void](Native $Wsl @("--terminate", $tn)); Start-Sleep -Seconds (3 * $try)
+            Remove-Item -LiteralPath $vhd -Force -ErrorAction SilentlyContinue
+            $m = (& $Wsl --export $tn $vhd --format vhd 2>&1 | Out-String) -replace "`0", ""; $okExport = ($LASTEXITCODE -eq 0)
+            if (-not $okExport) { $m2 = (& $Wsl --export $tn $vhd --vhd 2>&1 | Out-String) -replace "`0", ""; $okExport = ($LASTEXITCODE -eq 0)
+                                  if (-not $okExport) { $why = "export: " + $m.Trim() + " / " + $m2.Trim() } }
+        }
+    }
+    Sub-Progress $null
     $ErrorActionPreference = $old
     [void](Native $Wsl @("--unregister", $tn)); Remove-Item -LiteralPath $td -Recurse -Force -ErrorAction SilentlyContinue
     if ($okExport -and (Test-Path $vhd)) {
@@ -580,3 +626,4 @@ Write-Host ""
 Write-Host "Results signing key (send this line to Claude):"
 Write-Host "runner@localhost $((Get-Content "$State\secrets\results_ed25519.pub") -replace ' labelrescue-runner$', '')"
 Say "Done. The runner starts with Windows. To watch it: 'Label Rescue Runner' on the desktop or in the Start menu. To stop it: Task Scheduler > LabelRescue > disable Helper."
+Write-Progress -Id 1 -Activity "Installing the Label Rescue PC runner" -Completed

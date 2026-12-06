@@ -123,7 +123,7 @@ $Kinds = @{
     "phone-like"         = @{ private = "none";    files = '^\z';                                             hours = 3 }
     "bench"              = @{ private = "photos";  files = '^\z';                                             hours = 10 }
     "real-regions"       = @{ private = "photos";  files = '^regions_real\.(lrd|files\.txt)\z';               hours = 3 }
-    "photo-test"         = @{ private = "photos";  files = "^$NoDevice[A-Za-z0-9_-]{1,40}\.(txt|csv|json)\z"; hours = 8 }
+    "photo-test"         = @{ private = "photos";  files = "^$NoDevice[A-Za-z0-9_-]{1,40}\.(txt|csv|json|png)\z"; hours = 8 }
     "digits-cv"          = @{ private = "none";    files = '^(REPORT\.md|decision\.json)\z';                  hours = 12 }
     "train"              = @{ private = "none";    files = $ModelFiles;                                       hours = 12 }
     "train-regions-real" = @{ private = "regions"; files = $ModelFiles;                                       hours = 8 }
@@ -137,7 +137,7 @@ function Read-Job($bytes) {
     if ($bytes.Length -gt 4096) { throw "job too big" }
     $text = [Text.Encoding]::ASCII.GetString($bytes)
     $keys = [regex]::Matches($text, '"([^"]*)"\s*:') | ForEach-Object { $_.Groups[1].Value }
-    $allowed = "id", "kind", "commit", "tests", "n", "real_every", "recipe", "epochs", "runs", "challenger", "scale", "test"
+    $allowed = "id", "kind", "commit", "tests", "n", "real_every", "recipe", "epochs", "runs", "challenger", "scale", "test", "teach"
     if (($keys | Group-Object | Where-Object Count -gt 1) -or ($keys | Where-Object { $_ -cnotin $allowed })) { throw "bad keys" }
     $j = $text | ConvertFrom-Json
     function V($k, $default) { if ($j.PSObject.Properties.Name -contains $k) { $j.$k } else { $default } }
@@ -154,8 +154,10 @@ function Read-Job($bytes) {
     $sc = [double](V "scale" 1.0); if ([double]::IsNaN($sc) -or $sc -lt 0.05 -or $sc -gt 2) { throw "bad scale" }
     $test = [string](V "test" ""); if ($kind -eq "photo-test" -and $test -cnotmatch $PhotoTest) { throw "bad test" }
     if ($kind -ne "photo-test") { $test = "" }
+    # Model Training picks the models to teach (owner, Dec 6); regions-real = the Layout Guess Model on real photos.
+    $teach = [string](V "teach" "digits"); if ($teach -cnotmatch '^(digits|regions|restore|regions-real)(,(digits|regions|restore|regions-real)){0,3}\z') { throw "bad teach" }
     [pscustomobject]@{ id = $id; kind = $kind; commit = $commit; tests = $t; n = $n; re = $re; recipe = $recipe
-                       epochs = $ep; runs = $runs; challenger = $ch; scale = $sc; test = $test }
+                       epochs = $ep; runs = $runs; challenger = $ch; scale = $sc; test = $test; teach = $teach }
 }
 
 # --- Tar writer (ustar; names are ours) and reader (returned files) ---
@@ -247,6 +249,8 @@ function Get-Source([string]$commit) {
 # One job's bundle (tar: src.tar, job.env, private data for its kind) in a MemoryStream.
 function Pack-Job($job, [byte[]]$src) {
     $kind = $Kinds[$job.kind]
+    # Model Training that teaches the Layout Guess Model on real photos gets the real region samples.
+    if ($job.kind -eq "train" -and ($job.teach -split ',') -ccontains "regions-real") { $kind = @{ private = "regions"; files = $kind.files; hours = $kind.hours } }
     # Sized up front (growing a large MemoryStream briefly needs twice its size): the code plus room
     # for the private data (the owner's photos are well under 256 MB in all).
     $ms = New-Object IO.MemoryStream ([int]($src.Length + $(if ($kind.private -eq "none") { 16MB } else { 256MB })))
@@ -276,7 +280,7 @@ function Pack-Job($job, [byte[]]$src) {
     }
     $envText = "LR_KIND=$($job.kind)`nBENCH=$($job.tests -join ',')`nBENCH_N=$($job.n)`nBENCH_REAL_EVERY=$($job.re)`n" +
                "LR_RECIPE=$($job.recipe)`nLR_EPOCHS=$($job.epochs)`nLR_RUNS=$($job.runs)`nLR_CHALLENGER=$($job.challenger)`n" +
-               "LR_SCALE=$($job.scale)`nLR_TEST=$($job.test)`nLR_HOURS=$($kind.hours)`n"
+               "LR_SCALE=$($job.scale)`nLR_TEST=$($job.test)`nLR_HOURS=$($kind.hours)`nLR_TEACH=$($job.teach)`n"
     if ($envText -cnotmatch '^([A-Z_]+=[A-Za-z0-9_.,-]*\n)+\z') { throw "job.env check" }
     Add-TarEntry $ms "job.env" ([Text.Encoding]::ASCII.GetBytes($envText))
     $ms.Write((New-Object byte[] 1024), 0, 1024)
