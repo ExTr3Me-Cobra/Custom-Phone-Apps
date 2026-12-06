@@ -311,7 +311,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
   confirmed numbers: 18 share 15+ leading digits with another number confirmed that day, 8 share 18+; owner
   sees packages arrive randomly -> low priority, maybe a weak hint later; (3) USPS API - NO (owner: its terms
   forbid what the app does); (4) damaged-barcode reader - planned; (5) digits-only number-line reader -
-  planned after read-less; (6) number-line locator = the region detector already planned (no separate model);
+  only if cutting is still the weak point after the layout work (owner agreed Dec 6: exact digit slots first); (6) number-line locator = the region detector already planned (no separate model);
   (7) frame stacking of the number strip - owner: worth experimenting; (8) newer PaddleOCR - cheap try.
   Then a shipper-hints on/off benchmark (do they fix anything?). Full timing over all 139 photos ran 8 h on the
   PC (timed out, no partial result) but finishes in ~45 min here with no hanging photo: cause unknown; rerun
