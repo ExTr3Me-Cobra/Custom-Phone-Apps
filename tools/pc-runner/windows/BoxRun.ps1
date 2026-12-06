@@ -11,6 +11,7 @@ $Wsl     = "C:\Program Files\WSL\wsl.exe"
 $Pipe    = "LabelRescueRunnerJob"
 $Box     = "lr-box"
 $Dir     = Join-Path $env:USERPROFILE "AppData\Local\lr-box"   # USERPROFILE comes from HKLM, not LRBox's hive
+$StopIn = "C:\LabelRescueRunner\jobs\stop.txt"   # "stop" = Claude asked to stop the running job (LRBox may read it)
 $SelfTestOut = "C:\LabelRescueRunner\jobs\selftest.txt"   # LRBox has write on this one file (install)
 $Live = "C:\LabelRescueRunner\status\live"                # LRBox may write here (install); the dashboard reads it
 $env:WSL_UTF8 = "1"
@@ -194,8 +195,17 @@ try {
             $first2 = $false
             $r = Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/receive.sh") -timeoutSec 1200 -inStream $c -inLen $len)
             if ($r -notmatch "^RECEIVED") { throw "receive failed" }
+            $script:stopSent = $false; $script:liveOff = $false
             [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/sandbox.sh", "/opt/lr/run-job.sh") -timeoutSec ($hours * 3600 + 600) -whileRunning {
-                Write-Live (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/live.sh") -timeoutSec 30 -maxOut 4300000 -noShutdown)
+                # Stop asked by Claude (the Helper writes "stop" into this file, install grants LRBox read).
+                if (-not $script:stopSent -and (Get-Content $StopIn -ErrorAction SilentlyContinue | Select-Object -First 1) -eq "stop") {
+                    $script:stopSent = $true
+                    [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/stop.sh") -timeoutSec 30 -noShutdown)
+                }
+                if (-not $script:liveOff) {
+                    try { Write-Live (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/live.sh") -timeoutSec 30 -maxOut 4300000 -noShutdown) }
+                    catch { $script:liveOff = $true }   # a failed or slow live poll stops the live view, nothing else
+                }
             })   # run-job.sh stops itself at the limit; this is a backstop
             $text = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/result.sh") -timeoutSec 120
             $files = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/files.sh") -timeoutSec 600 -maxOut 268436480

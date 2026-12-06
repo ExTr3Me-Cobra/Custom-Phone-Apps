@@ -326,6 +326,9 @@ if (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $a.GetOwner([Sec
 Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
 icacls "$State\jobs\selftest.txt" /grant "*${boxSid}:(M)" | Out-Null
 icacls "$State\jobs\selftest.txt" /grant "*${ownerSid}:(R)" | Out-Null
+# Stop asks (Claude's "pcjob.py stop"): the Helper writes "stop" here, the box task only reads it.
+Set-Content "$State\jobs\stop.txt" "" -Encoding ASCII
+icacls "$State\jobs\stop.txt" /grant "*${boxSid}:(R)" | Out-Null
 # Shortcuts to the dashboard: Start menu and desktop (all users' folders: admin-only, removed on uninstall).
 $ws = New-Object -ComObject WScript.Shell
 foreach ($lnk in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk", "$env:PUBLIC\Desktop\Label Rescue Runner.lnk") {

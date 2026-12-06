@@ -296,6 +296,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
     if ((Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -ne "enabled") { throw "runner not enabled" }
     # This batch's box text only (BoxRun appends to the file; a failure report must not show the last one's).
     Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
+    try { Set-Content "$State\jobs\stop.txt" "" -Encoding ASCII } catch { }   # no stop ask carries over to the next batch
     $script:Job = $jobs[0]; $script:JobStart = [DateTime]::Now
     Status "Getting the code"
     $src = Get-Source $jobs[0].commit
@@ -339,7 +340,25 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                     $bw.Write([int32]$kind.hours)
                     $bw.Write([int64]$pk.Ms.Length); $bw.Write($pk.Ms.GetBuffer(), 0, [int]$pk.Ms.Length); $bw.Flush()
                 } finally { $pk.Ms.Dispose(); [GC]::Collect() }
-                $len = $br.ReadInt64(); if ($len -lt 0 -or $len -gt 204800) { throw "bad result length" }
+                # Wait for the result, checking about once a minute whether Claude asked to stop this job
+                # (cloud/pcjob.py stop <id>: a cancel/<id> file in the jobs repo). The box ends the job and
+                # still returns what it has so far.
+                $lb = New-Object byte[] 8; $rt = $srv.ReadAsync($lb, 0, 8); $next = (Get-Date).AddSeconds(60); $stopped = $false
+                while (-not $rt.Wait(5000)) {
+                    if ($stopped -or (Get-Date) -lt $next) { continue }
+                    $next = (Get-Date).AddSeconds(60)
+                    try {
+                        $jr2 = Sync "jobs" "$Owner/labelrescue-jobs.git"
+                        $asks = @(Git-Run @("-C", $jr2, "ls-tree", "--name-only", "HEAD", "cancel/"))
+                        if ($asks -ccontains "cancel/$($job.id)") {
+                            "stop" | Set-Content "$State\jobs\stop.txt" -Encoding ASCII; $stopped = $true
+                            Log "job $($job.id): stop asked by Claude"; Status "Stopping (asked by Claude)"
+                        }
+                    } catch { }
+                }
+                $got = $rt.Result
+                while ($got -lt 8) { $k = $srv.Read($lb, $got, 8 - $got); if ($k -le 0) { throw "result cut short" }; $got += $k }
+                $len = [BitConverter]::ToInt64($lb, 0); if ($len -lt 0 -or $len -gt 204800) { throw "bad result length" }
                 $tb = $br.ReadBytes([int]$len); if ($tb.Length -ne $len) { throw "result cut short" }
                 $text = [Text.Encoding]::ASCII.GetString($tb)
                 $flen = $br.ReadInt64(); if ($flen -lt 0 -or $flen -gt $MaxFiles + 1MB) { throw "bad files length" }

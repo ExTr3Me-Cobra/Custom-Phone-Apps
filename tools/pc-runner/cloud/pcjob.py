@@ -72,6 +72,28 @@ def signed_commit(path):
     return last
 
 
+def stop(a):
+    """Asks the PC to stop a running job (cancel/<id> in the jobs repo; runner checks about once a
+    minute). The job still reports what it had done, marked STOPPED. A job not started yet is simply
+    removed from the queue."""
+    assert re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}", a.job), "bad job id"
+    git("pull", "-q", "--ff-only", cwd=JOBS)
+    os.makedirs(f"{JOBS}/cancel", exist_ok=True)
+    with open(f"{JOBS}/cancel/{a.job}", "w", encoding="ascii") as f:
+        f.write("stop\n")
+    git("add", f"cancel/{a.job}", cwd=JOBS)
+    if os.path.exists(f"{JOBS}/jobs/{a.job}.json"):
+        git("rm", "-q", f"jobs/{a.job}.json", cwd=JOBS)   # not started yet: never starts
+    git("commit", "-q", "-m", f"stop {a.job}", cwd=JOBS)
+    for i in range(4):
+        if subprocess.run(["git", "push", "-q", "origin", "HEAD"], cwd=JOBS).returncode == 0:
+            break
+        time.sleep(2 ** (i + 1)); git("pull", "-q", "--rebase", cwd=JOBS)
+    else:
+        sys.exit("push failed")
+    print(f"stop asked for {a.job}")
+
+
 def wait(a):
     """Reads results/<id>.txt and its files from the runner's signed commit itself (not the work
     tree): only the files its FILE <name> <sha256> lines list, each a plain file with that hash."""
@@ -130,7 +152,8 @@ s.add_argument("--epochs", type=int, default=12); s.add_argument("--runs", defau
 s.add_argument("--challenger", default="new1"); s.add_argument("--scale", type=float, default=1.0)
 s.add_argument("--teach", default="digits", help="Model Training: models to teach (digits,regions,restore,regions-real)")
 s.add_argument("--test", default="")
+st = sub.add_parser("stop"); st.add_argument("job")
 w = sub.add_parser("wait"); w.add_argument("job"); w.add_argument("--timeout", type=int, default=13 * 3600)
 w.add_argument("--out")
 a = ap.parse_args()
-submit(a) if a.cmd == "submit" else wait(a)
+{"submit": submit, "wait": wait, "stop": stop}[a.cmd](a)

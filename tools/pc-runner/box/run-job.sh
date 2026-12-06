@@ -37,10 +37,23 @@ start=$(date +%s)
 # what it did (tests rewrite their report after each label); BoxRun's own limit is only a backstop.
 deadline=$(( start + ${LR_HOURS:-1} * 3600 - 300 ))
 timedout=0
+# Stop asked by Claude (stop.sh leaves $O/.stop): the running step ends, the rest is skipped and the
+# report says so, with the partial results (same path as the hour limit).
+stopped=0
 run() {
   [ "$timedout" = 0 ] || return 124
   left=$(( deadline - $(date +%s) )); [ "$left" -gt 0 ] || { timedout=1; return 124; }
-  timeout --kill-after=30 "$left" "$@" >>"$J/log.txt" 2>&1; rc=$?
+  timeout --kill-after=30 "$left" "$@" >>"$J/log.txt" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ -e "$O/.stop" ] && [ "$stopped" = 0 ]; then
+      stopped=1; timedout=1; kill -TERM "$pid" 2>/dev/null
+      ( sleep 30; kill -KILL "$pid" 2>/dev/null ) &
+    fi
+    sleep 3
+  done
+  wait "$pid"; rc=$?
+  [ "$stopped" = 1 ] && return 124
   [ "$rc" = 124 ] || [ "$rc" = 137 ] && [ "$(date +%s)" -ge "$deadline" ] && timedout=1
   return $rc
 }
@@ -107,7 +120,8 @@ code=$?
 {
   echo "KIND $LR_KIND"
   echo "EXIT $code"
-  [ "$timedout" = 0 ] || echo "TIMED OUT after ${LR_HOURS:-1} h: partial results below"
+  if [ "$stopped" = 1 ]; then echo "STOPPED (asked by Claude): partial results below"
+  elif [ "$timedout" = 1 ]; then echo "TIMED OUT after ${LR_HOURS:-1} h: partial results below"; fi
   echo "SECONDS $(( $(date +%s) - start ))"
   for f in "$O"/bench/*.txt "$O"/*.txt; do
     [ -f "$f" ] && [ "$f" != "$O/result.txt" ] || continue
