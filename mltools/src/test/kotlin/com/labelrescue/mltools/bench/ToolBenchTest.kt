@@ -376,12 +376,21 @@ class ToolBenchTest {
                 Triple(truth, burst(img.limited(1440), 4, Random(idx)) + img, "real " + k.name)
             }
         val sb = StringBuilder()
+        val total = kinds.size * count + (realPhotos().size + realEvery - 1) / realEvery   // about: some photos give more cases
         for ((mode, opt) in listOf("user" to user, "developer" to dev)) {
-            val rank1 = Tally(); val wrong = Tally(); val crops = Tally(); var upsAnswers = 0
+            val rank1 = Tally(); val wrong = Tally(); val crops = Tally(); var upsAnswers = 0; var done = 0
             com.labelrescue.mltools.CaseParallel.forEachOrdered(cases(), { (_, frames, _) ->
                 val t0 = System.currentTimeMillis()
                 RecoveryPipeline(listOf(ZxingDecoder()), page, models = Models(digits = digits)).run(frames, opt) to System.currentTimeMillis() - t0
             }) { (truth, frames, key), (out, ms) ->
+                // Live view (PC runner window): the label just scanned and how far this mode is.
+                done++
+                val lf = com.labelrescue.mltools.LiveFeed
+                if (lf.on) {
+                    lf.gray("photo.ppm", frames.last(), 420)
+                    lf.update("Report Card: full scans, ${if (mode == "user") "User" else "Developer"} Mode", "Scan $done of about $total ($key)",
+                        minOf(1.0, done.toDouble() / total), listOf(Triple("Scans done", "$done", "#e6edf3")), listOf("photo.ppm" to "just scanned"))
+                }
                 // User Mode ends on a solid UPS number (the label's other number): a right answer for the user.
                 if (out.fullDecode == null && out.format == null && out.ups.isNotEmpty()) { upsAnswers++; rank1.add("$key (UPS number given)", true, 0.0, ms); return@forEachOrdered }
                 // Where the scan placed digits, does the digit model read the true digit there?
