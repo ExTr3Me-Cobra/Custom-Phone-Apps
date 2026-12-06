@@ -214,7 +214,7 @@ def main():
     m.compile(optimizer=keras.optimizers.Adam(2e-3), loss="sparse_categorical_crossentropy", metrics=["accuracy"])
     live = None
     if livefeed.on():   # PC runner dashboard: curves + a wall of real crops with the model's reads
-        live = livefeed.EpochFeed("Digit model training", x=None if xe is None else xe[:96],
+        live = livefeed.EpochFeed("Teaching the digit reader", x=None if xe is None else xe[:96],
                                   y=None if ye is None else ye[:96], epochs=a.epochs, step="Training")
     if a.export_only:
         m = keras.models.load_model(common.keras_path(a.out, "digit_classifier"), compile=False)

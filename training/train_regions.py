@@ -59,7 +59,7 @@ def live_regions(real_val, epochs):
             tiles.append(im)
         livefeed.image("regions.ppm", np.concatenate(tiles, 1))
         return [("regions.ppm", "held-out real photos: red barcode, green number line, blue ZIP, orange banner")]
-    return livefeed.EpochFeed("Region finder training", epochs=epochs, extra_panels=heat).callback()
+    return livefeed.EpochFeed("Teaching the area finder", epochs=epochs, extra_panels=heat).callback()
 
 
 def main():

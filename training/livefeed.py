@@ -142,20 +142,20 @@ class EpochFeed:
                 self.hist[k].append(float(v))
         panels = []
         losses = [(self.hist["loss"], BLUE)] + ([(self.hist["val_loss"], ORANGE)] if self.hist["val_loss"] else [])
-        image("curve_loss.ppm", chart(losses, max_x=self.epochs)); panels.append(("curve_loss.ppm", "loss (blue train, orange check)"))
+        image("curve_loss.ppm", chart(losses, max_x=self.epochs)); panels.append(("curve_loss.ppm", "mistake level (lower is better; blue = practice, orange = quiz)"))
         if self.hist["val_acc"]:
             image("curve_acc.ppm", chart([(self.hist["acc"], BLUE), (self.hist["val_acc"], GREEN)], max_x=self.epochs))
-            panels.append(("curve_acc.ppm", "accuracy (blue train, green check)"))
-        stats = [("Epoch", f"{epoch + 1}" + (f" of {self.epochs}" if self.epochs else ""), "#e6edf3")]
+            panels.append(("curve_acc.ppm", "score (blue = practice, green = quiz)"))
+        stats = [("Lesson", f"{epoch + 1}" + (f" of up to {self.epochs}" if self.epochs else ""), "#e6edf3")]
         if self.hist["val_acc"]:
-            stats.append(("Check accuracy", f"{100 * self.hist['val_acc'][-1]:.2f}%", "#22c55e"))
+            stats.append(("Quiz score", f"{100 * self.hist['val_acc'][-1]:.2f}%", "#22c55e"))
         if self.hist["val_loss"]:
-            stats.append(("Check loss", f"{self.hist['val_loss'][-1]:.4f}", "#f59e0b"))
+            stats.append(("Mistake level", f"{self.hist['val_loss'][-1]:.4f}", "#f59e0b"))
         if self.x is not None and len(self.x):
             p = model.predict(self.x, verbose=0).argmax(-1)
             ok = [bool(a == b) for a, b in zip(p, self.y)]
             image("crops.ppm", wall(self.x[..., 0] if self.x.ndim == 4 else self.x, ok))
             panels.append(("crops.ppm", f"real crops: {sum(ok)}/{len(ok)} read right (red = wrong)"))
-        update(title=self.title, step=f"{self.step}: epoch {epoch + 1}",
+        update(title=self.title, step=f"{self.step}: lesson {epoch + 1}",
                progress=f"{(epoch + 1) / self.epochs:.3f}" if self.epochs else None,
                stats=stats + list(self.extra()), panels=panels + list(self.extra_panels(model)))

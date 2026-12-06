@@ -216,8 +216,15 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Digit model (Dec 6, PC run):** OLD recipe (CV: OLD 99.31%, SCAN 99.51% = within seed noise 99.61%),
   all 2,068 real crops, 7 epochs; val 98.57%, damaged exam 97.17%. Exam photos (exam model): 30/39, no new
   confident-wrong. Rerun the SCAN trial when crops/exam grow (owner believes scan lines help).
-- **Region detector off; restore frozen.** Real region samples rebuilt Dec 6 (44 train photos, private
-  `regions/`); train-regions-real job 20261206-135657-6aa140 on the PC; judge by the keep-or-drop rule.
+- **Region detector off; restore frozen.** Real region samples rebuilt Dec 6 (44 train photos; barcode masks
+  fixed: ZXing's box was a 1 px line). Real-photo-trained candidate (job 39a3c8): held-out IoU much better
+  (barcode .69 vs .47, number line .80 vs .48) but keep-or-drop on 39 exam photos x 2 seeds: fixed 0, broke 0,
+  ~12% slower, and one label already wrong at 89% read wrong at 98% (seed 2) -> rule 1 + tie-on-speed: DROPPED
+  (stays off). It may earn its way back once the layout work uses its areas (it isn't wired to help much yet).
+- **Plain names (owner, Dec 6)** for the owner: Code check (core-test), Quick scan check (phone-like), Tool
+  scoreboard (bench), Marking label areas (real-regions), Scan test on your photos (photo-test), Recipe contest
+  (digits-cv; folds = practice rounds), Teaching the models (train), Teaching the area finder
+  (train-regions-real); region finder = area finder; epochs = lessons. Use these in reports and the window.
 - **Frame-value test (Dec 6, 39 exam photos):** 2/4/8/14 frames -> 31/31/31/30 right, mean 4.7/4.3/6.6/8.4 s.
   Adaptive shorter burst (~4 frames, more only on disagreement) goes into the speed work.
 - **Withdrawn, rerun overnight:** full exam bench (`bench` BENCH=modes, PHOTO_SET=exam, exam model).

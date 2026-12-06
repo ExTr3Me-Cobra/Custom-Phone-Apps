@@ -65,26 +65,11 @@ if (-not $Check) {
 
 $State  = "C:\LabelRescueRunner"
 $Status = "$State\status"
-$Names = @{ "core-test" = "Core tests"; "phone-like" = "Phone-like test (20 labels)"; "bench" = "Tool benchmark";
-            "real-regions" = "Region samples from your photos"; "photo-test" = "Photo test (timing / frames / crops)";
-            "digits-cv" = "Digit model comparison"; "train" = "Digit model training"; "train-regions-real" = "Region model training" }
+# Plain names (owner, Dec 6: easy to understand, simple). The kind ids stay as they are underneath.
+$Names = @{ "core-test" = "Code check"; "phone-like" = "Quick scan check (20 labels)"; "bench" = "Tool scoreboard";
+            "real-regions" = "Marking label areas on your photos"; "photo-test" = "Scan test on your photos";
+            "digits-cv" = "Recipe contest (digit reader)"; "train" = "Teaching the models"; "train-regions-real" = "Teaching the area finder" }
 
-# Reads a small text file (at most 256 KB) as lines; nothing if missing or busy.
-function Lines($path, [int]$max = 262144) {
-    try {
-        $fs = [IO.File]::Open($path, "Open", "Read", "ReadWrite, Delete")
-        try { $n = [int][Math]::Min($fs.Length, $max); $b = New-Object byte[] $n; [void]$fs.Read($b, 0, $n) } finally { $fs.Dispose() }
-        @(([Text.Encoding]::ASCII.GetString($b) -replace '[^\x20-\x7E\n]', '') -split "`n" | ForEach-Object { $_.TrimEnd() })
-    } catch { @() }
-}
-function KeyValues($path) {
-    $h = @{}; foreach ($l in Lines $path) { $k, $v = $l -split ' ', 2; if ($k) { $h[$k] = "$v" } }; $h
-}
-function ParseTime($s) { try { [DateTime]::Parse($s, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime() } catch { $null } }
-function Span([TimeSpan]$t) {
-    if ($t.TotalHours -ge 1) { "{0}h {1:00}m" -f [int][Math]::Floor($t.TotalHours), $t.Minutes }
-    elseif ($t.TotalMinutes -ge 1) { "{0}m {1:00}s" -f $t.Minutes, $t.Seconds } else { "{0}s" -f [int]$t.TotalSeconds }
-}
 function KindName($k) { if ($Names.ContainsKey($k)) { $Names[$k] } else { $k } }
 
 # --- Window (always dark; the owner's choice, Dec 6) ---
@@ -92,8 +77,8 @@ function C([string]$h) { [Drawing.ColorTranslator]::FromHtml($h) }
 $Bg = C "#151a22"; $Card = C "#1b212a"; $Line = C "#2c3441"; $Fg = C "#e8ecf2"; $Dim = C "#8d99aa"; $Track = C "#2b3240"
 $Accent = @{ "core-test" = "#14b8a6"; "phone-like" = "#3b82f6"; "bench" = "#3b82f6"; "photo-test" = "#3b82f6"; "digits-cv" = "#a78bfa";
              "train" = "#22c55e"; "real-regions" = "#f59e0b"; "train-regions-real" = "#f59e0b" }
-$KindGroup = @{ "core-test" = "TESTS - APP CORE"; "phone-like" = "PHOTO TEST - LABEL SCANNING"; "bench" = "BENCHMARK - LABEL SCANNING"; "photo-test" = "PHOTO TEST - LABEL SCANNING";
-                "digits-cv" = "TRAINING - RECIPE COMPARISON"; "train" = "TRAINING - DIGIT MODEL"; "real-regions" = "REGION FINDER - SAMPLES"; "train-regions-real" = "TRAINING - REGION FINDER" }
+$KindGroup = @{ "core-test" = "CHECK - APP CODE"; "phone-like" = "CHECK - QUICK SCAN"; "bench" = "SCOREBOARD - EVERY TOOL"; "photo-test" = "TEST - SCANNING YOUR PHOTOS";
+                "digits-cv" = "CONTEST - DIGIT READER RECIPES"; "train" = "TEACHING - MODELS"; "real-regions" = "PREPARING - LABEL AREAS"; "train-regions-real" = "TEACHING - AREA FINDER" }
 $script:acc = C "#3b82f6"
 $font = New-Object Drawing.Font("Segoe UI", 10)
 $f = New-Object Windows.Forms.Form
