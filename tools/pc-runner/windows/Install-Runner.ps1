@@ -380,7 +380,11 @@ if (-not $CiTest) {
         # disk open. Stop that copy first and retry a few times.
         for ($try = 1; $try -le 4 -and -not $okExport; $try++) {
             Sub-Progress "Saving the box disk (step 2 of 2, try $try)"
-            [void](Native $Wsl @("--terminate", $tn)); Start-Sleep -Seconds (3 * $try)
+            [void](Native $Wsl @("--terminate", $tn))
+            # Second install (Dec 6): still a sharing violation after 4 tries. From try 2 WSL is shut down
+            # for this account (its VM holds the new disk; the box runs under LRBox's own VM, untouched).
+            if ($try -ge 2) { [void](Native $Wsl @("--shutdown")) }
+            Start-Sleep -Seconds (3 * $try)
             Remove-Item -LiteralPath $vhd -Force -ErrorAction SilentlyContinue
             $m = (& $Wsl --export $tn $vhd --format vhd 2>&1 | Out-String) -replace "`0", ""; $okExport = ($LASTEXITCODE -eq 0)
             if (-not $okExport) { $m2 = (& $Wsl --export $tn $vhd --vhd 2>&1 | Out-String) -replace "`0", ""; $okExport = ($LASTEXITCODE -eq 0)

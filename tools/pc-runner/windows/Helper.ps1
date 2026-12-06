@@ -380,6 +380,15 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 $liveNote = @(Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -clike "LIVE *" } | Select-Object -Last 2) -join "`n"
                 if ($liveNote) { $liveNote = ($liveNote -replace '[^\x20-\x7E\n]', '?') + "`n" }
                 if ($stopped) { $liveNote = "STOPPED (asked by Claude)`n" + $liveNote }
+                # This job's own runner log and the box's steps, so Claude can check each job for runner
+                # problems (owner, Dec 6). The runner's own messages only (no photos, no label text).
+                try {
+                    $since = $script:JobStart.ToString('s')
+                    $rl = @(Get-Content $Log -Tail 400 -ErrorAction SilentlyContinue | Where-Object { $_.Length -ge 19 -and $_.Substring(0, 19) -ge $since } | Select-Object -Last 40)
+                    $bl = @(Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -and $_ -cnotlike "LIVE *" } | Select-Object -Last 20)
+                    $diag = (@($rl | ForEach-Object { "RUNNER $_" }) + @($bl | ForEach-Object { "BOX $_" })) -join "`n"
+                    if ($diag) { $liveNote += ($diag -replace '[^\x20-\x7E\n]', '?') + "`n" }
+                } catch { }
                 Publish $job.id "KIND $($job.kind)`nCOMMIT $($job.commit)`n$($pk.Photos)$liveNote" $files $text
                 Log "job $($job.id) done"
                 Add-JobHistory "done: $script:Summary"
