@@ -143,8 +143,9 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - [ ] Token audit (owner, Dec 6): `python3 -I tools/token_audit.py <session transcript .jsonl>` (under
       ~/.claude/projects/); report total, the share that is context re-reads, the biggest tool results,
       and what to change. Also run it at least weekly in long sessions. First audit (Dec 6, 2-day session):
-      ~607M tokens, 98% re-reading a ~300k context on each of ~2,000 steps -> keep sessions short (fresh
-      session per export/task, CLAUDE.md as the hand-over), fewer bigger steps, read only the needed
+      ~607M tokens, 98% re-reading a ~300k context on each of ~2,000 steps -> keep the context short (owner
+      prefers one session: Claude says when to type /compact, e.g. after each intake or finished job; CLAUDE.md
+      kept current so nothing lives only in the conversation; a new session only for unrelated projects), fewer bigger steps, read only the needed
       part of big files (whole-file reads of the runner scripts were the largest results).
 - [ ] Put what is adopted into this SOP, a script, or "Known state / pending", and give the owner
       a short list: what will be faster next time, and anything that needs their OK.
