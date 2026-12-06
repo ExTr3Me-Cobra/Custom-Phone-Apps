@@ -21,8 +21,8 @@ $State   = "C:\LabelRescueRunner"          # LRHelper's working state (mirror, s
 $Flags   = "C:\ProgramData\LabelRescueRunner"  # SYSTEM-owned: audit flag, expected hashes and versions
 $Wsl     = "C:\Program Files\WSL\wsl.exe"
 $Git     = "C:\Program Files\Git\cmd\git.exe"
-$RootfsUrl = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/pc-runner-rootfs-193/lr-rootfs.tar.gz"
-$RootfsSha = "c4c86a8fc0a030a2a6a2c039709bc75ce71f92bf0b77ba4e936888df47d37b02"  # re-pinned at review time
+$RootfsUrl = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/pc-runner-rootfs-292/lr-rootfs.tar.gz"
+$RootfsSha = "76bf625dbc8837895ccec6e6b4a072477e482e5e7f30c43bc695a34cc835dd42"  # re-pinned at review time
 $WslHyperVId = "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}"
 
 # Account rights (log on as a batch job, deny logon) set through Windows' own LSA calls: no policy
@@ -302,8 +302,10 @@ icacls "$State\jobs\selftest.txt" /grant "*${ownerSid}:(R)" | Out-Null
 $ws = New-Object -ComObject WScript.Shell
 foreach ($lnk in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk", "$env:PUBLIC\Desktop\Label Rescue Runner.lnk") {
     $sc = $ws.CreateShortcut($lnk)
-    $sc.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-    $sc.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$Install\Dashboard.ps1`""
+    # Windows 11 opens consoles in Windows Terminal, which the dashboard can't hide (owner saw the
+    # window, Dec 6): conhost --headless starts PowerShell with no console window at all.
+    $sc.TargetPath = "$env:SystemRoot\System32\conhost.exe"
+    $sc.Arguments = "--headless `"$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$Install\Dashboard.ps1`""
     $sc.IconLocation = "$env:SystemRoot\System32\imageres.dll,144"; $sc.Description = "Label Rescue Runner (view only)"; $sc.WindowStyle = 7   # console starts minimized; the dashboard hides it
     $sc.Save()
 }
