@@ -26,6 +26,14 @@ object LiveFeed {
     }
 
     /** A grey picture scaled to fit maxSide (nearest neighbour). */
+    /** A colour picture (0xRRGGBB pixels), for job-specific live views. */
+    fun rgb(name: String, w: Int, h: Int, px: IntArray) {
+        if (!on) return
+        val b = ByteArray(w * h * 3)
+        for (i in px.indices) { b[3 * i] = (px[i] shr 16).toByte(); b[3 * i + 1] = (px[i] shr 8).toByte(); b[3 * i + 2] = px[i].toByte() }
+        write(name, "P6\n$w $h\n255\n".toByteArray() + b)
+    }
+
     fun gray(name: String, img: GrayImage, maxSide: Int = 480) {
         if (!on) return
         val s = minOf(1.0, maxSide.toDouble() / max(img.width, img.height))

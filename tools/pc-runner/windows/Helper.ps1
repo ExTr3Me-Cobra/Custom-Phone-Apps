@@ -366,6 +366,8 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                         }
                     } catch { }
                 }
+                # The stop was for this job only (Dec 6: it stayed set and stopped the next 3 jobs in the box after 6 s).
+                if ($stopped) { try { Set-Content "$State\jobs\stop.txt" "" -Encoding ASCII } catch { } }
                 $got = $rt.Result
                 while ($got -lt 8) { $k = $srv.Read($lb, $got, 8 - $got); if ($k -le 0) { throw "result cut short" }; $got += $k }
                 $len = [BitConverter]::ToInt64($lb, 0); if ($len -lt 0 -or $len -gt 204800) { throw "bad result length" }

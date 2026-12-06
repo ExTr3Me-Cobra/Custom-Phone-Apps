@@ -7,6 +7,14 @@ param([switch]$Check)
 $ErrorActionPreference = "Stop"
 $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+# One window only (owner, Dec 6: an old copy in the tray kept popping up over the new one). A second
+# start finds the first copy's lock and quits; the installer closes old copies before reopening.
+if (-not $Check) {
+    $script:one = New-Object System.Threading.Mutex($false, "Local\LabelRescueRunnerWindow")
+    $mine = $false
+    try { $mine = $script:one.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $mine = $true }
+    if (-not $mine) { exit 0 }
+}
 # Live files are written by the box's account: read them only as plain files that are really inside
 # the live folder (no link at the file, none on the way: the handle's final path must be there), at
 # most max bytes; pictures decoded here with whole-row copies (review Dec 6).

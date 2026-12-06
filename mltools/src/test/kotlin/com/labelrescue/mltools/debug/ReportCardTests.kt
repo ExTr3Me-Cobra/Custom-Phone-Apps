@@ -187,10 +187,11 @@ class ReportCardOnePhotoTest {
     @Test fun one() {
         val path = System.getenv("PHOTO"); assumeTrue(path != null && PhotoKit.modelsPresent())
         val truth = System.getenv("TRUTH") ?: ""; val sd = System.getenv("SEED")?.toIntOrNull() ?: 1
-        val frames = PhotoKit.burst(PhotoKit.load(File(path!!)), Random(truth.hashCode() xor sd))
+        // LEARN=1 copies the learning phase exactly (same frames: seeded by the file name).
+        val frames = PhotoKit.burst(PhotoKit.load(File(path!!)), if (System.getenv("LEARN") != null) Random(File(path).name.hashCode()) else Random(truth.hashCode() xor sd))
         val log = DiagnosticLog()
         val out = RecoveryPipeline(listOf(ZxingDecoder()), PhotoKit.page(), models = Models(digits = PhotoKit.digits()), log = log)
-            .run(frames, PhotoKit.userMode())
+            .run(frames, PhotoKit.userMode().copy(learnFromIntact = System.getenv("LEARN") != null))
         val (rank, top, conf) = PhotoKit.judge(out, truth)
         log.line("REPORT CARD ONE: seed $sd, ${PhotoKit.how(out)}, rank $rank, top $top $conf%")
         File("build/report-card-one.log").writeText(log.text())
