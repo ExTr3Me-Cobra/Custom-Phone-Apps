@@ -31,6 +31,37 @@ $GitSafe = @("-c", "core.hooksPath=NUL", "-c", "core.fsmonitor=false", "-c", "pr
 
 function Log($m) { "$([DateTime]::Now.ToString('s')) $($m -replace '[^\x20-\x7E]', '?')" | Add-Content $Log }
 
+# Status for the owner's dashboard window ($State\status, readable by the owner, written only here).
+# Plain "KEY value" lines; the dashboard only shows them. Never breaks the runner if it fails.
+$StatusDir = "$State\status"
+$script:Job = $null; $script:JobStart = $null; $script:Stage = "Waiting for jobs"; $script:StageStart = [DateTime]::Now; $script:Today = 0; $script:Summary = ""
+function Status([string]$stage) {
+    try {
+        if ($stage -and $stage -ne $script:Stage) { $script:Stage = $stage; $script:StageStart = [DateTime]::Now }
+        [void][IO.Directory]::CreateDirectory($StatusDir)
+        $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
+        $on = (Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled"
+        $t = @("STATE $(if ($script:Job) { 'job' } else { 'idle' })", "STAGE $script:Stage",
+               "STAGESTART $($script:StageStart.ToString('o'))", "TODAY $script:Today", "LIMIT 6",
+               "ENABLED $(if ($on) { 'yes' } else { 'no' })", "AUDIT $(if ($a.Count) { $a[0] } else { 'none yet' })",
+               "AUDITTIME $(if ($a.Count -ge 3) { $a[2] -replace '^TIME ', '' })", "UPDATED $([DateTime]::Now.ToString('o'))")
+        if ($script:Job) { $t += @("JOB $($script:Job.id)", "KIND $($script:Job.kind)", "JOBSTART $($script:JobStart.ToString('o'))") }
+        $tmp = "$StatusDir\status.tmp"
+        [IO.File]::WriteAllText($tmp, (($t | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "`r`n") + "`r`n", [Text.Encoding]::ASCII)
+        Move-Item $tmp "$StatusDir\status.txt" -Force
+        $tail = @(Get-Content $Log -Tail 80 -ErrorAction SilentlyContinue)
+        [IO.File]::WriteAllLines("$StatusDir\log.tmp", [string[]]$tail, [Text.Encoding]::ASCII)
+        Move-Item "$StatusDir\log.tmp" "$StatusDir\log.txt" -Force
+    } catch { }
+}
+function History([string]$outcome) {
+    try {
+        $end = [DateTime]::Now
+        $line = "$($script:JobStart.ToString('o'))|$($end.ToString('o'))|$($script:Job.id)|$($script:Job.kind)|$($outcome -replace '[^\x20-\x7E]', '?' -replace '\|', '/')"
+        Add-Content "$StatusDir\history.txt" $line.Substring(0, [Math]::Min(300, $line.Length)) -Encoding ASCII
+    } catch { }
+}
+
 # Runs git; returns stdout lines; stderr is dropped (Windows PowerShell 5.1 turns redirected native
 # stderr into errors that "Stop" would throw on). $script:GitExit holds the exit code.
 function Git-Run([string[]]$a) {
@@ -182,6 +213,7 @@ function Run-Job($job) {
     # This job's box text only (BoxRun appends to the file; a failure report must not show the last job's).
     Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
     $kind = $Kinds[$job.kind]
+    Status "Getting the code"
     # Code: only the public branch, at or after the reviewed commit (the floor the installer pinned).
     $pub = Sync "mirror" "$Owner/Custom-Phone-Apps.git"
     $floor = (Get-Content "$Flags\floor.txt" -ErrorAction SilentlyContinue | Select-Object -First 1)
@@ -199,6 +231,7 @@ function Run-Job($job) {
         if ($mode -in "120000", "160000") { throw "link or submodule in tree" }
         if ($path -cnotmatch '^[A-Za-z0-9_.@+-]+(/[A-Za-z0-9_.@+-]+)*\z' -or $path.Length -gt 200) { throw "bad path in tree" }
     }
+    Status "Packing the job"
     $srcTar = "$State\jobs\src.tar"
     G @("-C", $pub, "archive", "--format=tar", "-o", $srcTar, $job.commit) | Out-Null
 
@@ -238,6 +271,7 @@ function Run-Job($job) {
     $ms.Write((New-Object byte[] 1024), 0, 1024)
     if ($ms.Length -gt $MaxBundle) { throw "bundle too big" }
 
+    Status "Safety audit before the job"
     Wait-Audit "job"
 
     # Pipe: create first (single instance), then start LRBox's task, check the client is LRBox.
@@ -249,6 +283,7 @@ function Run-Job($job) {
         [System.IO.Pipes.PipeTransmissionMode]::Byte, [System.IO.Pipes.PipeOptions]::Asynchronous, 65536, 65536, $sec)
     try {
         Wait-TaskIdle "BoxRun" 1800
+        Status "In the box"   # the dashboard shows the box's own step (starting / running) from selftest.txt
         Start-RunnerTask "BoxRun"
         $w = $srv.WaitForConnectionAsync(); if (-not $w.Wait(300000)) { throw "box didn't connect" }
         $br = New-Object IO.BinaryReader($srv); $bw = New-Object IO.BinaryWriter($srv)
@@ -265,8 +300,10 @@ function Run-Job($job) {
         $flen = $br.ReadInt64(); if ($flen -lt 0 -or $flen -gt $MaxFiles + 1MB) { throw "bad files length" }
         $fb = $br.ReadBytes([int]$flen); if ($fb.Length -ne $flen) { throw "returned files cut short" }
         $files = Read-ReturnedFiles $fb $kind.files
+        $nz = @($text -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }); $script:Summary = if ($nz.Count) { $nz[-1] } else { "" }
     } finally { $srv.Dispose(); if ($ms) { $ms.Dispose() } }
 
+    Status "Checking and sending the results"
     $photos = if ($kind.private -eq "photos") { "PHOTOS sent $sent, left out $left`n" } else { "" }
     Publish $job.id "KIND $($job.kind)`nCOMMIT $($job.commit)`n$photos" $files $text
 }
@@ -353,6 +390,7 @@ while ($true) {
         $jr = Sync "jobs" "$Owner/labelrescue-jobs.git"
         $day = (Get-Date).ToString('yyyy-MM-dd')
         $today = @(Get-Content $done | Where-Object { $_ -like "$day *" }).Count
+        $script:Today = $today; Status "Waiting for jobs"
         $names = Git-Run @("-C", $jr, "ls-tree", "--name-only", "HEAD", "jobs/")
         foreach ($f in $names) {
             if ($f -cnotmatch '^jobs/[a-z0-9-]{1,40}\.json\z') { continue }
@@ -360,21 +398,28 @@ while ($true) {
             if (@(Get-Content $done | Where-Object { ($_ -split ' ', 2)[1] -ceq $id }).Count) { continue }
             if ($today -ge 6) { break }
             "$day $id" | Add-Content $done; $today++
+            $script:Today = $today; $script:Summary = ""
             try {
                 $job = Read-Job (Read-GitBlob $jr "HEAD:$f" 4096)
                 if ($job.id -cne $id) { throw "id doesn't match file name" }
+                $script:Job = $job; $script:JobStart = [DateTime]::Now
                 Log "job $id ($($job.kind)) start"; Run-Job $job; Log "job $id done"
+                History "done: $script:Summary"
             } catch {
                 $why = $_.Exception.Message -replace '[^\x20-\x7E]', '?'
                 Log "job $id refused or failed: $why"
+                if (-not $script:Job) { $script:Job = @{ id = $id; kind = "?" }; $script:JobStart = [DateTime]::Now }
+                History "FAILED: $why"
                 # The box's own reason (seal test lines), if it got that far.
                 $seal = (Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue) -join "`n"
                 try { Publish $id "FAILED $why" $null "box: $seal" } catch { Log "job ${id}: result not published: $($_.Exception.Message)" }
             }
             finally {
                 # Clean the box with LRBox's own token, then the between-jobs audit (kills leftovers).
+                Status "Cleaning up + safety audit"
                 try { Wait-TaskIdle "BoxRun" 3600; Start-RunnerTask "BoxReset"; Start-Sleep 5; Wait-TaskIdle "BoxReset" 1800; Wait-Audit "between" }
                 catch { Log "after job ${id}: $($_.Exception.Message)" }
+                $script:Job = $null; Status "Waiting for jobs"
             }
         }
     } catch { Log "loop: $($_.Exception.Message)" }

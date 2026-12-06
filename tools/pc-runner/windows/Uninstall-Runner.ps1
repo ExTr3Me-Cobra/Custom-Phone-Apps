@@ -359,6 +359,13 @@ else { $script:problems++; Write-Host "PROBLEM C:\LabelRescueRunner kept: your r
 Step "C:\Program Files\LabelRescueRunner" { Remove-Folder $Install }
 Step "C:\ProgramData\LabelRescueRunner" { Remove-Folder $Flags }
 Step "C:\ProgramData\LRProbe" { Remove-Folder $Probe }
+Step "dashboard shortcuts" {
+    $n = 0
+    foreach ($lnk in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk", "$env:PUBLIC\Desktop\Label Rescue Runner.lnk") {
+        if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force; $n++ }
+    }
+    "$n removed"
+}
 Step "leftover temporary folders" {
     $n = 0
     foreach ($d in @(Get-ChildItem "$env:SystemRoot\Temp" -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^lrp?-[0-9a-f-]{36}$' })) { [void](Remove-Folder $d.FullName); $n++ }

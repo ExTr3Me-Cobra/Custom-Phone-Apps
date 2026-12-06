@@ -18,6 +18,7 @@ $Files = [ordered]@{
     "Audit.ps1"          = "038c1211f3223b054e48372dda07d0701f1b67225b81c53decafbeea426188fb"
     "Update-Wsl.ps1"     = "145e5f288c8edd68c364e6b54be8a39035f66f108c81cefaadeae7c7a6a68154"
     "askpass.sh"         = "f499ab7b949ec416b7fb09a1b4741aaab0160f4366c2d2337292049da8b26073"
+    "Dashboard.ps1"      = ""
 }
 if ($Commit -notmatch '^[0-9a-f]{40}$') { throw "This installer hasn't been reviewed yet (no pinned commit)." }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12

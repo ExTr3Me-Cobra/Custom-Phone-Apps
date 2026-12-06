@@ -8,7 +8,8 @@ $ErrorActionPreference = "Stop"
 $PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }
 $W = (Resolve-Path "$PSScriptRoot\..\windows").Path
 $Install = "C:\Program Files\LabelRescueRunner"; $State = "C:\LabelRescueRunner"; $Flags = "C:\ProgramData\LabelRescueRunner"
-$Files = "Install-Runner.ps1", "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "askpass.sh"
+$Files = "Install-Runner.ps1", "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "askpass.sh", "Dashboard.ps1"
+$DashStart = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk"; $DashDesk = "$env:PUBLIC\Desktop\Label Rescue Runner.lnk"
 $script:failed = @()
 function Check($name, $ok, $detail = "") {
     if ($ok) { Write-Host "PASS  $name" -ForegroundColor Green } else { Write-Host "FAIL  $name $detail" -ForegroundColor Red; $script:failed += $name }
@@ -25,7 +26,7 @@ function Gone {
     foreach ($p in "\LabelRescue\", "\LRProbe\") { if (Get-ScheduledTask -TaskPath $p -ErrorAction SilentlyContinue) { $left += "tasks $p" } }
     if (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\LRBoxPlanted") { $left += "the box's planted task" }
     if (@(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "LabelRescue *" -or $_.DisplayName -like "LRProbe *" }).Count) { $left += "firewall rules" }
-    foreach ($d in $Install, $State, $Flags, "C:\ProgramData\LRProbe") { if (Test-Path $d) { $left += $d } }
+    foreach ($d in $Install, $State, $Flags, "C:\ProgramData\LRProbe", $DashStart, $DashDesk) { if (Test-Path $d) { $left += $d } }
     # A profile Windows keeps loaded goes at the next restart: it must have its one-time cleanup task.
     foreach ($p in @(Get-CimInstance Win32_UserProfile | Where-Object { (Split-Path $_.LocalPath -Leaf) -match '^LR(Box|Helper|Probe)' })) {
         if (-not (Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$($p.SID)" -ErrorAction SilentlyContinue)) { $left += "profile $($p.LocalPath) without restart cleanup" }
@@ -55,6 +56,11 @@ function Who-Holds($user) {
 }
 
 Section "Machine"
+# Every runner script must parse (Helper.ps1 itself is swapped for ci-helper.ps1 below, so this is its check).
+foreach ($f in $Files | Where-Object { $_ -like "*.ps1" }) {
+    $errs = $null; [void][Management.Automation.Language.Parser]::ParseFile("$W\$f", [ref]$null, [ref]$errs)
+    Check "$f parses" (-not $errs.Count) (($errs | ForEach-Object { "line $($_.Extent.StartLineNumber): $($_.Message)" }) -join '; ')
+}
 $os = Get-CimInstance Win32_OperatingSystem
 Write-Host "$($os.Caption) $($os.BuildNumber); PowerShell $($PSVersionTable.PSVersion)"
 Write-Host "ssh-keygen: $(Test-Path C:\Windows\System32\OpenSSH\ssh-keygen.exe); git: $(Test-Path 'C:\Program Files\Git\cmd\git.exe'); WSL: $(Test-Path 'C:\Program Files\WSL\wsl.exe')"
@@ -98,6 +104,22 @@ foreach ($round in 1, 2) {
     $e = Invoke-PS @("-File", "$Install\Install-Runner.ps1", "-Commit", $Sha, "-CiTest")
     Check "install $round finished" ($e -eq 0) "exit $e"
     if ($e) { break }
+    Check "dashboard shortcuts made" ((Test-Path $DashStart) -and (Test-Path $DashDesk))
+    # The window's logic on a made-up running job (the real Helper isn't run in this test).
+    [IO.File]::WriteAllLines("$State\status\status.txt", [string[]]@("STATE job", "STAGE In the box", "STAGESTART $((Get-Date).ToString('o'))",
+        "TODAY 2", "LIMIT 6", "ENABLED yes", "AUDIT PASS", "AUDITTIME $((Get-Date).ToUniversalTime().ToString('o'))", "UPDATED $((Get-Date).ToString('o'))",
+        "JOB ci-1", "KIND core-test", "JOBSTART $((Get-Date).AddMinutes(-3).ToString('o'))"))
+    [IO.File]::WriteAllLines("$State\status\history.txt", [string[]]@("$((Get-Date).AddHours(-2).ToString('o'))|$((Get-Date).AddHours(-2).AddMinutes(6).ToString('o'))|ci-0|core-test|done: BUILD SUCCESSFUL"))
+    [IO.File]::WriteAllLines("$State\status\log.txt", [string[]]@("line 1", "line 2"))
+    Set-Content "$State\jobs\selftest.txt" "SEAL OK" -Encoding ASCII
+    $dash = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "$Install\Dashboard.ps1" -Check 2>&1 | ForEach-Object { "$_" })
+    Write-Host "dashboard: $($dash -join ' | ')"
+    Check "dashboard shows the running job" (($dash -contains "TITLE Running: Core tests") -and ($dash -contains "STAGE Running the job in the sealed box") -and ($dash -contains "JOBS 1") -and ($dash -contains "LOG 2"))
+    Check "dashboard shows the checks" (@($dash | Where-Object { $_ -like "CHECKS Runner: on*Safety audit: OK*Jobs left today: 4 of 6" }).Count -eq 1)
+    Remove-Item "$State\status\*" -Force
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $mine = @((Get-Acl "$State\status").GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $me -and $_.AccessControlType -eq "Allow" })
+    Check "owner can read the status folder (read only)" ($mine.Count -and -not @($mine | Where-Object { $_.FileSystemRights -band [Security.AccessControl.FileSystemRights]"Write, Delete, ChangePermissions, TakeOwnership" }).Count)
     foreach ($t in "Helper", "BoxRun", "BoxReset", "Audit", "WslUpdate") { Check "task $t registered" (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue) }
     $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
     Write-Host "audit: $($a -join ' | ')"

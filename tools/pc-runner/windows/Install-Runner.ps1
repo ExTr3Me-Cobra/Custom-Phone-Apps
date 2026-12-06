@@ -243,11 +243,11 @@ foreach ($s in $helperSid, $boxSid) {
 
 # --- Folders and ACLs ---
 Say "Folders"
-New-Item -ItemType Directory -Force "$State\secrets", "$State\jobs", "$State\results" | Out-Null     # inside the locked folder
+New-Item -ItemType Directory -Force "$State\secrets", "$State\jobs", "$State\results", "$State\status" | Out-Null     # inside the locked folder
 foreach ($d in $Install, $State, $Flags) { icacls $d /setowner "*S-1-5-32-544" | Out-Null }
 icacls $Flags /setowner "*S-1-5-32-544" /T | Out-Null
 icacls "$State\secrets" /setowner "*S-1-5-32-544" /T | Out-Null
-foreach ($f in "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "askpass.sh") { if (-not (Test-Path "$Install\$f")) { Fail "$f missing from $Install" } }
+foreach ($f in "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "askpass.sh", "Dashboard.ps1") { if (-not (Test-Path "$Install\$f")) { Fail "$f missing from $Install" } }
 icacls $Install /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
 icacls $State /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)M" | Out-Null
 icacls $Flags /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
@@ -256,9 +256,23 @@ icacls $Flags /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(
 $ownerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 icacls "$State\results" /grant "*${ownerSid}:(OI)(CI)RX" | Out-Null
 icacls $State /grant "*${ownerSid}:(RX)" | Out-Null      # this folder itself only (to open results)
+# The dashboard window (Dashboard.ps1, run as the owner, view only) reads the helper's status folder,
+# the box's step (selftest.txt) and the results; it can change none of them.
+icacls "$State\status" /grant "*${ownerSid}:(OI)(CI)RX" | Out-Null
+icacls "$Install\Dashboard.ps1" /grant "*${ownerSid}:(RX)" | Out-Null
 # LRBox writes its seal self-test result to this one file and nothing else in LRHelper's state.
 Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
 icacls "$State\jobs\selftest.txt" /grant "*${boxSid}:(M)" | Out-Null
+icacls "$State\jobs\selftest.txt" /grant "*${ownerSid}:(R)" | Out-Null
+# Shortcuts to the dashboard: Start menu and desktop (all users' folders: admin-only, removed on uninstall).
+$ws = New-Object -ComObject WScript.Shell
+foreach ($lnk in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk", "$env:PUBLIC\Desktop\Label Rescue Runner.lnk") {
+    $sc = $ws.CreateShortcut($lnk)
+    $sc.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $sc.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$Install\Dashboard.ps1`""
+    $sc.IconLocation = "$env:SystemRoot\System32\imageres.dll,144"; $sc.Description = "Label Rescue Runner (view only)"
+    $sc.Save()
+}
 
 # --- Box image ---
 Say "Box image (about 1 GB)"
@@ -492,4 +506,4 @@ if (-not $CiTest) {
 Write-Host ""
 Write-Host "Results signing key (send this line to Claude):"
 Write-Host "runner@localhost $((Get-Content "$State\secrets\results_ed25519.pub") -replace ' labelrescue-runner$', '')"
-Say "Done. The runner starts with Windows. To stop it: Task Scheduler > LabelRescue > disable Helper."
+Say "Done. The runner starts with Windows. To watch it: 'Label Rescue Runner' on the desktop or in the Start menu. To stop it: Task Scheduler > LabelRescue > disable Helper."
