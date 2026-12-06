@@ -104,6 +104,19 @@ foreach ($round in 1, 2) {
     $e = Invoke-PS @("-File", "$Install\Install-Runner.ps1", "-Commit", $Sha, "-CiTest")
     Check "install $round finished" ($e -eq 0) "exit $e"
     if ($e) { break }
+    # The real Helper's git sync (the accounts test below swaps Helper.ps1 out): its functions, taken
+    # from the file itself, mirror the public repo into the runner's state folder next to its own
+    # jobs/results folders (Dec 6: a mirror named like those folders could never be made).
+    $ast = [Management.Automation.Language.Parser]::ParseFile("$W\Helper.ps1", [ref]$null, [ref]$null)
+    $defs = ($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in "Log", "Git-Run", "G", "Sync" }, $false) | ForEach-Object { $_.Extent.Text }) -join "`n"
+    $vars = ($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -match '^\$(State|Git|GitSafe|Log) ' -or $_.Extent.Text -match '^\$GitSafe = ' } | ForEach-Object { $_.Extent.Text }) -join "`n"
+    $syncPs = Join-Path $env:RUNNER_TEMP "sync-test.ps1"
+    Set-Content $syncPs ($vars + "`n" + '$script:GitErr = ""' + "`n" + $defs + "`n" + 'try { $d = Sync "mirror" "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps.git"; "SYNC $d"; [void](Sync "mirror" "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps.git"); "SYNC2 ok" } catch { "SYNCFAIL $($_.Exception.Message)" }') -Encoding ASCII
+    $sy = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $syncPs 2>&1 | ForEach-Object { "$_" })
+    Write-Host "helper sync: $($sy -join ' | ')"
+    Check "helper's git sync works (clone, then fetch)" (($sy -contains "SYNC $State\git\mirror") -and ($sy -contains "SYNC2 ok") -and (Test-Path "$State\git\mirror\HEAD")) ($sy -join ' | ')
+    Check "runner's own jobs folder untouched" (Test-Path "$State\jobs\selftest.txt")
+    Remove-Item "$State\git" -Recurse -Force -ErrorAction SilentlyContinue
     Check "dashboard shortcuts made" ((Test-Path $DashStart) -and (Test-Path $DashDesk))
     # The window's logic on a made-up running job (the real Helper isn't run in this test).
     [IO.File]::WriteAllLines("$State\status\status.txt", [string[]]@("STATE job", "STAGE In the box", "STAGESTART $((Get-Date).ToString('o'))",

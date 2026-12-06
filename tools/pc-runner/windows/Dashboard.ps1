@@ -126,6 +126,10 @@ function Refresh {
         } else {
             $bar.Style = "Marquee"; $time.Text = "Running for $(Span $el)  -  first job of this kind: no time estimate yet"
         }
+    } elseif ($st["STAGE"] -like "Problem:*") {
+        $light.Tag = [Drawing.Color]::DarkOrange; $title.Text = "Runner has a problem"
+        $stage.Text = $st["STAGE"].Substring(9).Trim() + "  (it retries every 30 s)"
+        $bar.Style = "Continuous"; $bar.Value = 0; $time.Text = "Since $(Span ($now - (ParseTime $st['STAGESTART']))) ago"
     } else {
         $last = if ($hist.Count) { $hist[-1] } else { $null }
         if ($last -and -not $last.Ok -and ($now - $last.Start).TotalHours -lt 24) {

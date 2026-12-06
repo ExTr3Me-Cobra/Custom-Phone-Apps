@@ -62,16 +62,21 @@ function History([string]$outcome) {
     } catch { }
 }
 
-# Runs git; returns stdout lines; stderr is dropped (Windows PowerShell 5.1 turns redirected native
-# stderr into errors that "Stop" would throw on). $script:GitExit holds the exit code.
+# Runs git; returns stdout lines; stderr is kept apart (Windows PowerShell 5.1 turns redirected native
+# stderr into errors that "Stop" would throw on): its last lines go in $script:GitErr for the log.
+# $script:GitExit holds the exit code.
+$script:GitErr = ""
 function Git-Run([string[]]$a) {
     $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    try { $out = & $Git @GitSafe @a 2>&1 | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } }
+    $errs = New-Object Collections.Generic.List[string]
+    try { $out = & $Git @GitSafe @a 2>&1 | Where-Object { if ($_ -is [Management.Automation.ErrorRecord]) { $errs.Add("$_"); $false } else { $true } } }
     finally { $ErrorActionPreference = $old }
+    $script:GitErr = (@($errs | Where-Object { $_.Trim() } | Select-Object -Last 2) -join ' / ') -replace 'github_pat_\S+', '[key]' -replace '[^\x20-\x7E]', '?'
+    if ($script:GitErr.Length -gt 300) { $script:GitErr = $script:GitErr.Substring(0, 300) }
     $script:GitExit = $LASTEXITCODE
     $out
 }
-function G([string[]]$a) { $o = Git-Run $a; if ($script:GitExit) { throw "git failed: $($a[0..2] -join ' ')" }; $o }
+function G([string[]]$a) { $o = Git-Run $a; if ($script:GitExit) { throw "git failed: $($a[0..2] -join ' '): $script:GitErr" }; $o }
 
 function Read-GitBlob($repo, $spec, [long]$max) {
     $size = [long]((G @("-C", $repo, "cat-file", "-s", $spec)) | Select-Object -First 1)
@@ -88,7 +93,9 @@ function Read-GitBlob($repo, $spec, [long]$max) {
 
 # Bare mirrors under $State (fetched, never checked out).
 function Sync($name, $url) {
-    $d = "$State\$name"
+    # In their own folder: $State\jobs and $State\results are the runner's own working folders.
+    $d = "$State\git\$name"
+    if ((Test-Path $d) -and -not (Test-Path "$d\HEAD")) { Remove-Item -LiteralPath $d -Recurse -Force }   # a clone cut short
     if (-not (Test-Path "$d\HEAD")) { G @("clone", "--bare", $url, $d) | Out-Null }
     G @("-C", $d, "fetch", "--prune", "origin", "+refs/heads/*:refs/heads/*") | Out-Null
     $d
@@ -422,6 +429,6 @@ while ($true) {
                 $script:Job = $null; Status "Waiting for jobs"
             }
         }
-    } catch { Log "loop: $($_.Exception.Message)" }
+    } catch { Log "loop: $($_.Exception.Message)"; $script:Job = $null; Status "Problem: $($_.Exception.Message)" }
     Start-Sleep 30
 }
