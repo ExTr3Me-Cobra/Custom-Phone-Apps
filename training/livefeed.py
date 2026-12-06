@@ -155,7 +155,7 @@ class EpochFeed:
             p = model.predict(self.x, verbose=0).argmax(-1)
             ok = [bool(a == b) for a, b in zip(p, self.y)]
             image("crops.ppm", wall(self.x[..., 0] if self.x.ndim == 4 else self.x, ok))
-            panels.append(("crops.ppm", f"real crops: {sum(ok)}/{len(ok)} read right (red = wrong)"))
+            panels.append(("crops.ppm", f"real Digit Crops: {sum(ok)}/{len(ok)} read right (red = wrong)"))
         update(title=self.title, step=f"{self.step}: lesson {epoch + 1}",
                progress=f"{(epoch + 1) / self.epochs:.3f}" if self.epochs else None,
                stats=stats + list(self.extra()), panels=panels + list(self.extra_panels(model)))

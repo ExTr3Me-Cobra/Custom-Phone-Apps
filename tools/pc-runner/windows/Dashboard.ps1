@@ -74,7 +74,7 @@ $Names = @{ "core-test" = "Code check (for bugs)"; "phone-like" = "Quick check: 
 # Scan your photos: which test (the job's settings say).
 $TestNames = @{ "QuickScanTest" = "Quick phone simulation (checking if updates broke anything)"; "StageTimingTest" = "Scan your photos: how many right, and how long each step takes";
                 "FrameValueTest" = "Burst test (determining how many frames is necessary)";
-                "RealCropsTest" = "Check the digit cut-outs from your photos" }
+                "RealCropsTest" = "Check the Digit Crops from your photos" }
 # Reads a small text file (at most 256 KB) as lines; nothing if missing or busy.
 function Lines($path, [int]$max = 262144) {
     try {
@@ -245,7 +245,7 @@ function Paint-Live($g, $w, $h) {
     if (-not $panels.Count -and -not $stats.Count) {
         $g.FillRectangle($cb, 0, 0, $w - 1, 120); $g.DrawRectangle($lp, 0, 0, $w - 1, 120)
         $g.DrawString("LIVE VIEW", $hf, $hb, 14, 12)
-        $g.DrawString("Pictures of what the job is doing appear here while it runs (labels being scanned, crops and`nthe model's guesses, training curves). They are shown only on this PC and wiped after each job.", $tf, $db, 14, 40)
+        $g.DrawString("Pictures of what the job is doing appear here while it runs (labels being scanned, Digit Crops and`nthe model's guesses, training curves). They are shown only on this PC and wiped after each job.", $tf, $db, 14, 40)
         return
     }
     $y = 0
