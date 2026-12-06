@@ -359,7 +359,7 @@ Register-RunnerTask "Helper"    "LRHelper" "Helper.ps1"     ([TimeSpan]::Zero) -
 # may not honour this policy; the runner also keeps the PC awake while it has jobs.
 $au = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"
 if (-not (Test-Path "$Flags\au-before.txt")) {
-    $old = (Get-ItemProperty -Path $au -Name NoAutoRebootWithLoggedOnUsers -ErrorAction SilentlyContinue).NoAutoRebootWithLoggedOnUsers
+    $old = try { Get-ItemPropertyValue -Path $au -Name NoAutoRebootWithLoggedOnUsers -ErrorAction Stop } catch { $null }   # strict mode: no property access on nothing
     "$(if ($null -eq $old) { 'none' } else { [int]$old })" | Set-Content "$Flags\au-before.txt" -Encoding ASCII
 }
 New-Item -Path $au -Force | Out-Null
