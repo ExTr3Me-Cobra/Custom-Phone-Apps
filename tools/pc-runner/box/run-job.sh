@@ -73,18 +73,25 @@ case "$LR_KIND" in
     for fold in 0 1 2 3 4; do
       run python training/cv_digits.py --data "$J/datasets" --fold "$fold" --out "$J/cv" --runs "$LR_RUNS"
     done
-    run python training/cv_decide.py "$J/cv" "$LR_CHALLENGER"
-    cp "$J/cv/REPORT.md" "$J/cv/decision.json" "$F/" 2>/dev/null ;;
+    run python training/cv_decide.py "$J/cv" "$LR_CHALLENGER"; rc=$?
+    if [ "$rc" = 0 ] && [ "$timedout" = 0 ]; then cp "$J/cv/REPORT.md" "$J/cv/decision.json" "$F/" 2>/dev/null; fi
+    [ "$rc" = 0 ] ;;
   train)
     if [ "$LR_RECIPE" != none ]; then export DIGIT_RECIPE="$LR_RECIPE" DIGIT_EPOCHS="$LR_EPOCHS"; fi
-    PYTHON=python GRADLE="$G" run training/train_all.sh "$LR_SCALE"
-    for f in models/*.tflite models/*.lrw models/*.testvec.json models/manifest.json models/BENCHMARK.md models/TRAINING.json; do
-      [ -f "$f" ] && cp "$f" "$F/"
-    done ;;
+    # Model files only from a finished, successful run (review Dec 6: a timed-out or failed run
+    # would otherwise return the commit's own models or half-written ones as if new).
+    PYTHON=python GRADLE="$G" run training/train_all.sh "$LR_SCALE"; rc=$?
+    if [ "$rc" = 0 ] && [ "$timedout" = 0 ]; then
+      for f in models/*.tflite models/*.lrw models/*.testvec.json models/manifest.json models/BENCHMARK.md models/TRAINING.json; do
+        [ -f "$f" ] && cp "$f" "$F/"
+      done
+    fi
+    [ "$rc" = 0 ] ;;
   train-regions-real)
-    run $G :mltools:datasets -Pout="$J/datasets" -Pscale="$LR_SCALE" -Pwhich=regions
-    run python training/train_regions.py --data "$J/datasets" --out "$J/models-out" --real "$P/regions"
-    for f in "$J"/models-out/*; do [ -f "$f" ] && cp "$f" "$F/"; done ;;
+    run $G :mltools:datasets -Pout="$J/datasets" -Pscale="$LR_SCALE" -Pwhich=regions &&
+      run python training/train_regions.py --data "$J/datasets" --out "$J/models-out" --real "$P/regions"; rc=$?
+    if [ "$rc" = 0 ] && [ "$timedout" = 0 ]; then for f in "$J"/models-out/*; do [ -f "$f" ] && cp "$f" "$F/"; done; fi
+    [ "$rc" = 0 ] ;;
   *)
     echo "unknown kind" >>"$J/log.txt"; false ;;
 esac

@@ -277,3 +277,16 @@ did, small jobs first. One reinstall at the end. Parts, each tested by the Windo
    test class name (`^[A-Z][A-Za-z0-9]{1,48}Test$`) instead of three named classes. The list never
    protected anything (a commit can change what an allowed test does); the sealed box does, as on
    GitHub. New experiments no longer need a runner change, Windows test and reinstall.
+10. **Fresh-agent review (Dec 6) and fixes:** (1) harden + quick seal before every job of a batch (the
+    distro can restart between jobs and WSL re-opens what harden closed); the live poll never shuts the
+    VM down, a failed poll only stops polling; live.sh reads each file with a 5 s limit and a fixed
+    length. (2) The installer stops every runner-account process, removes the live folder whole (links
+    as links) and makes it again with its ACL in one step, checked (no emptying or icacls on a folder
+    LRBox can change). (3) The dashboard reads live files through a no-link handle whose final path
+    must be inside the live folder, capped, and decodes pictures in compiled code. (4) At most 12
+    job-hours per batch (BoxRun's task limit is 14 h). (5) Live files written only when changed, under a
+    dot-name and swapped in whole. (6) A reused audit expires after 10 minutes. (7) Model files only from
+    finished, successful runs; pcjob.py saves no files of a failed or timed-out job. (8) BoxReset also
+    empties the live folder. (10) novsock also blocks io_uring. Not testable in CI (no WSL): the vhdx
+    fast start, harden/novsock in a real box, batching (finding 9): first real run on the owner's PC,
+    with the 984e670 install line as the rollback.

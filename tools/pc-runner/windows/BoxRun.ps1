@@ -40,7 +40,7 @@ public static class Drain {
 
 # Runs wsl.exe with a clean environment; stdin from a stream (n bytes) or nothing; stdout and stderr
 # both drained (stderr thrown away) so neither can stall it; stdout capped at $maxOut bytes.
-function Run-Wsl([string[]]$argv, [int]$timeoutSec = 300, [int]$maxOut = 204800, [IO.Stream]$inStream = $null, [long]$inLen = 0, [scriptblock]$whileRunning = $null) {
+function Run-Wsl([string[]]$argv, [int]$timeoutSec = 300, [int]$maxOut = 204800, [IO.Stream]$inStream = $null, [long]$inLen = 0, [scriptblock]$whileRunning = $null, [switch]$noShutdown) {
     foreach ($a in $argv) { if ($a -notmatch '^[A-Za-z0-9_./=-]+$') { throw "unexpected wsl argument" } }
     $psi = New-Object System.Diagnostics.ProcessStartInfo $Wsl
     $psi.Arguments = $argv -join ' '
@@ -55,10 +55,15 @@ function Run-Wsl([string[]]$argv, [int]$timeoutSec = 300, [int]$maxOut = 204800,
     } finally { try { $p.StandardInput.Close() } catch { } }
     if ($whileRunning) {   # e.g. the live view, every 2 s until the process ends or the time is up
         $until = [DateTime]::Now.AddSeconds($timeoutSec)
-        while (-not $p.WaitForExit(2000) -and [DateTime]::Now -lt $until) { try { & $whileRunning } catch { } }
+        $poll = $true   # a failed or slow poll stops the polling, nothing else
+        while (-not $p.WaitForExit(2000) -and [DateTime]::Now -lt $until) { if ($poll) { try { & $whileRunning } catch { $poll = $false } } }
         $timeoutSec = [Math]::Max(1, [int]($until - [DateTime]::Now).TotalSeconds)
     }
-    if (-not $p.WaitForExit($timeoutSec * 1000)) { try { $p.Kill() } catch {}; Wsl-Quiet @("--shutdown") | Out-Null; throw "wsl timed out: $($argv[-1])" }
+    if (-not $p.WaitForExit($timeoutSec * 1000)) {
+        try { $p.Kill() } catch {}
+        if (-not $noShutdown) { Wsl-Quiet @("--shutdown") | Out-Null }   # the live poll never stops the VM (review Dec 6)
+        throw "wsl timed out: $($argv[-1])"
+    }
     [void]$outTask.Wait(10000); [void]$errTask.Wait(10000)
     ,$outMs.ToArray()
 }
@@ -76,12 +81,34 @@ function Write-Live([byte[]]$b) {
         $d = New-Object byte[] $n; [Array]::Copy($b, $pos, $d, 0, $n); $pos += $n; $files[$name] = $d
     }
     if ((Get-Item $Live -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "live folder is a link" }
-    foreach ($f in @(Get-ChildItem $Live -Force)) {
-        if (($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.PSIsContainer -or -not $files.ContainsKey($f.Name)) { Remove-Item -LiteralPath $f.FullName -Force -Recurse:$false }
+    foreach ($f in @(Get-ChildItem -LiteralPath $Live -Force)) {
+        if (($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.PSIsContainer -or -not $files.ContainsKey($f.Name)) { Remove-LiveEntry $f; $script:liveSeen.Remove($f.Name) }
     }
-    foreach ($k in $files.Keys) { [IO.File]::WriteAllBytes((Join-Path $Live $k), $files[$k]) }
+    # Only files whose bytes changed, each written under a dot-name and swapped in whole (the dashboard
+    # never reads half a picture, and unchanged pictures keep their time so its cache holds).
+    $sha = [Security.Cryptography.SHA256]::Create()
+    foreach ($k in $files.Keys) {
+        $h = [BitConverter]::ToString($sha.ComputeHash($files[$k]))
+        if ($script:liveSeen[$k] -eq $h -and (Test-Path -LiteralPath (Join-Path $Live $k))) { continue }
+        $dst = Join-Path $Live $k; $tmp = Join-Path $Live ".$k"
+        [IO.File]::WriteAllBytes($tmp, $files[$k])
+        if ([IO.File]::Exists($dst)) { [IO.File]::Replace($tmp, $dst, $null) } else { [IO.File]::Move($tmp, $dst) }
+        $script:liveSeen[$k] = $h
+    }
 }
-function Clear-Live { if (Test-Path $Live) { Get-ChildItem $Live -Force | Remove-Item -Force -Recurse:$false -ErrorAction SilentlyContinue } }
+$script:liveSeen = @{}
+# Removes one entry of the live folder without following it (a junction loses only the link).
+function Remove-LiveEntry($f) {
+    try {
+        if ($f.PSIsContainer) { if ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($f.FullName) } else { & cmd.exe /d /c rmdir /s /q "$($f.FullName)" 2>$null | Out-Null } }
+        else { [IO.File]::Delete($f.FullName) }
+    } catch { }
+}
+function Clear-Live {
+    $script:liveSeen = @{}
+    $d = Get-Item -LiteralPath $Live -Force -ErrorAction SilentlyContinue
+    if ($d -and -not ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)) { foreach ($f in @(Get-ChildItem -LiteralPath $Live -Force)) { Remove-LiveEntry $f } }
+}
 
 # wsl.exe for housekeeping: stderr dropped, never an exception (PS 5.1 + "Stop" + 2> would throw).
 function Wsl-Quiet([string[]]$a) {
@@ -150,17 +177,25 @@ try {
         # One or more jobs of the same code version in this box (DESIGN.md v10, owner Dec 6: like the
         # steps of one GitHub job). Each job: hours, bundle, results; hours = 0 ends. receive.sh wipes
         # the job folder and the in-memory folders before each job; the sandbox's processes end with it.
-        $first = $true
+        $first = $true; $first2 = $true
         while ($true) {
             if (-not $first) { $hrs = $br.ReadInt32(); if ($hrs -eq 0) { break }; $hours = [Math]::Max(1, [Math]::Min(12, $hrs)) }
             $first = $false
             $len = $br.ReadInt64()
             if ($len -le 0 -or $len -gt 1500MB) { throw "bad bundle length" }
             Clear-Live
+            # The distro may have restarted since the last check (idle stop between jobs): WSL then
+            # re-opens what harden.sh closed. Harden and seal-check again before every job (review Dec 6).
+            if (-not $first2) {
+                if ((Text (Run-Wsl @("-d", $Box, "-u", "root", "--cd", "/", "--exec", "/opt/lr/harden.sh") -timeoutSec 120)).Trim() -ne "HARDENED") { throw "box hardening failed" }
+                $seal = (Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/seal-test.sh") -timeoutSec 600)).Trim()
+                if ($seal -ne "SEAL OK") { $seal | Set-Content $SelfTestOut -Encoding ASCII; throw "seal self-test failed" }
+            }
+            $first2 = $false
             $r = Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/receive.sh") -timeoutSec 1200 -inStream $c -inLen $len)
             if ($r -notmatch "^RECEIVED") { throw "receive failed" }
             [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/sandbox.sh", "/opt/lr/run-job.sh") -timeoutSec ($hours * 3600 + 600) -whileRunning {
-                Write-Live (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/live.sh") -timeoutSec 30 -maxOut 4300000)
+                Write-Live (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/live.sh") -timeoutSec 30 -maxOut 4300000 -noShutdown)
             })   # run-job.sh stops itself at the limit; this is a backstop
             $text = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/result.sh") -timeoutSec 120
             $files = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/files.sh") -timeoutSec 600 -maxOut 268436480

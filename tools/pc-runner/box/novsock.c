@@ -18,6 +18,10 @@ int main(int argc, char **argv) {
     seccomp_attr_set(c, SCMP_FLTATR_ACT_BADARCH, SCMP_ACT_KILL_PROCESS);
     if (seccomp_rule_add(c, SCMP_ACT_ERRNO(EACCES), SCMP_SYS(socket), 1, SCMP_A0(SCMP_CMP_EQ, AF_VSOCK))) return 3;
     if (seccomp_rule_add(c, SCMP_ACT_ERRNO(EACCES), SCMP_SYS(socketpair), 1, SCMP_A0(SCMP_CMP_EQ, AF_VSOCK))) return 3;
+    /* io_uring can open sockets without socket(2) (IORING_OP_SOCKET): not needed outside the job sandbox. */
+    if (seccomp_rule_add(c, SCMP_ACT_ERRNO(EPERM), SCMP_SYS(io_uring_setup), 0)) return 3;
+    if (seccomp_rule_add(c, SCMP_ACT_ERRNO(EPERM), SCMP_SYS(io_uring_enter), 0)) return 3;
+    if (seccomp_rule_add(c, SCMP_ACT_ERRNO(EPERM), SCMP_SYS(io_uring_register), 0)) return 3;
     if (seccomp_load(c)) return 3;
     seccomp_release(c);
     execv(argv[1], argv + 1);

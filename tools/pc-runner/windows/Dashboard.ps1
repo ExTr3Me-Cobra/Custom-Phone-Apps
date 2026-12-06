@@ -7,6 +7,55 @@ param([switch]$Check)
 $ErrorActionPreference = "Stop"
 $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+# Live files are written by the box's account: read them only as plain files that are really inside
+# the live folder (no link at the file, none on the way: the handle's final path must be there), at
+# most max bytes; pictures decoded here with whole-row copies (review Dec 6).
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
+using System; using System.IO; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
+using System.Drawing; using System.Drawing.Imaging; using System.Text;
+public static class LiveRead {
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern SafeFileHandle CreateFileW(string n, uint a, uint s, IntPtr sa, uint c, uint f, IntPtr t);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern uint GetFinalPathNameByHandleW(SafeFileHandle h, StringBuilder b, uint n, uint f);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool GetFileInformationByHandle(SafeFileHandle h, out BHFI i);
+  [StructLayout(LayoutKind.Sequential)] struct BHFI { public uint Attr; public long C, A, W; public uint Vol, SizeHi, SizeLo, Links, IdxHi, IdxLo; }
+  const uint READ = 0x80000000, SHARE = 7, OPEN = 3, NOLINK = 0x00200000, DIR = 0x02000000;
+  static string Final(SafeFileHandle h) { var b = new StringBuilder(1024); uint n = GetFinalPathNameByHandleW(h, b, 1024, 0); return n == 0 || n >= 1024 ? null : b.ToString(); }
+  public static byte[] Read(string dir, string name, int max) {
+    using (var d = CreateFileW(dir, READ, SHARE, IntPtr.Zero, OPEN, NOLINK | DIR, IntPtr.Zero)) {
+      BHFI di; if (d.IsInvalid || !GetFileInformationByHandle(d, out di) || (di.Attr & 0x400) != 0) return null;
+      string fd = Final(d); if (fd == null) return null;
+      using (var h = CreateFileW(Path.Combine(dir, name), READ, SHARE, IntPtr.Zero, OPEN, NOLINK, IntPtr.Zero)) {
+        BHFI fi; if (h.IsInvalid || !GetFileInformationByHandle(h, out fi) || (fi.Attr & 0x410) != 0) return null;
+        string ff = Final(h); if (ff == null || !string.Equals(ff, fd.TrimEnd('\\') + "\\" + name, StringComparison.OrdinalIgnoreCase)) return null;
+        using (var fs = new FileStream(h, FileAccess.Read)) {
+          var buf = new byte[max + 1]; int got = 0, k;
+          while (got <= max && (k = fs.Read(buf, got, buf.Length - got)) > 0) got += k;
+          if (got > max) return null;
+          var r = new byte[got]; Array.Copy(buf, r, got); return r;
+        }
+      }
+    }
+  }
+  // pixels: binary P6/P5 data at pos, already checked to be exactly w*h*ch bytes.
+  public static Bitmap Decode(byte[] b, int pos, int w, int h, int ch) {
+    var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+    var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+    var row = new byte[data.Stride];
+    for (int y = 0; y < h; y++) {
+      int o = pos + y * w * ch;
+      for (int x = 0; x < w; x++) {
+        if (ch == 3) { row[3 * x] = b[o + 3 * x + 2]; row[3 * x + 1] = b[o + 3 * x + 1]; row[3 * x + 2] = b[o + 3 * x]; }
+        else { byte v = b[o + x]; row[3 * x] = v; row[3 * x + 1] = v; row[3 * x + 2] = v; }
+      }
+      Marshal.Copy(row, 0, new IntPtr(data.Scan0.ToInt64() + (long)y * data.Stride), data.Stride);
+    }
+    bmp.UnlockBits(data); return bmp;
+  }
+}
+"@
 # Hide this script's own console window (the shortcut starts it minimized; this removes it).
 if (-not $Check) {
     Add-Type -Namespace LR -Name Con -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);'
@@ -142,12 +191,12 @@ function Paint-Rings($g, $w, $h) {
 # the pictures it names. Pictures: binary PPM (P6) or PGM (P5), at most 1024 x 1024, checked here; a
 # bad one is skipped. Nothing else is read (no image libraries, no HTML). ---
 $script:imgCache = @{}
-function Read-Ppm($path) {
-    $fi = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
-    if (-not $fi -or $fi.Length -gt 1MB -or ($fi.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $null }
-    $key = "$path|$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)"
-    if ($script:imgCache.ContainsKey($path) -and $script:imgCache[$path][0] -eq $key) { return $script:imgCache[$path][1] }
-    $b = [IO.File]::ReadAllBytes($path)
+function Read-Ppm($name) {
+    $fi = Get-Item -LiteralPath "$Status\live\$name" -Force -ErrorAction SilentlyContinue
+    if (-not $fi) { return $null }
+    $key = "$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)"
+    if ($script:imgCache.ContainsKey($name) -and $script:imgCache[$name][0] -eq $key) { return $script:imgCache[$name][1] }
+    $b = [LiveRead]::Read("$Status\live", $name, 1MB); if ($null -eq $b) { return $null }
     $tok = @(); $pos = 0
     while ($tok.Count -lt 4 -and $pos -lt [Math]::Min($b.Length, 64)) {
         while ($pos -lt $b.Length -and ($b[$pos] -eq 32 -or $b[$pos] -eq 10 -or $b[$pos] -eq 13 -or $b[$pos] -eq 9)) { $pos++ }
@@ -160,25 +209,16 @@ function Read-Ppm($path) {
     if (-not [int]::TryParse($tok[1], [ref]$wd) -or -not [int]::TryParse($tok[2], [ref]$ht) -or $wd -lt 1 -or $ht -lt 1 -or $wd -gt 1024 -or $ht -gt 1024) { return $null }
     $ch = if ($tok[0] -ceq "P6") { 3 } else { 1 }
     if ($b.Length - $pos -ne $wd * $ht * $ch) { return $null }
-    $bmp = New-Object Drawing.Bitmap($wd, $ht, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
-    $data = $bmp.LockBits((New-Object Drawing.Rectangle(0, 0, $wd, $ht)), "WriteOnly", [Drawing.Imaging.PixelFormat]::Format24bppRgb)
-    $row = New-Object byte[] ($data.Stride)
-    for ($y = 0; $y -lt $ht; $y++) {
-        $o = $pos + $y * $wd * $ch
-        for ($x = 0; $x -lt $wd; $x++) {
-            if ($ch -eq 3) { $row[3 * $x] = $b[$o + 3 * $x + 2]; $row[3 * $x + 1] = $b[$o + 3 * $x + 1]; $row[3 * $x + 2] = $b[$o + 3 * $x] }
-            else { $v = $b[$o + $x]; $row[3 * $x] = $v; $row[3 * $x + 1] = $v; $row[3 * $x + 2] = $v }
-        }
-        [Runtime.InteropServices.Marshal]::Copy($row, 0, [IntPtr]($data.Scan0.ToInt64() + $y * $data.Stride), $data.Stride)
-    }
-    $bmp.UnlockBits($data)
-    if ($script:imgCache.ContainsKey($path)) { $script:imgCache[$path][1].Dispose() }
-    $script:imgCache[$path] = @($key, $bmp); $bmp
+    $bmp = [LiveRead]::Decode($b, $pos, $wd, $ht, $ch)
+    if ($script:imgCache.ContainsKey($name)) { $script:imgCache[$name][1].Dispose() }
+    $script:imgCache[$name] = @($key, $bmp); $bmp
 }
 $script:liveKv = @{}
 function Read-Live {
     $kv = @{}
-    foreach ($l in Lines "$Status\live\live.txt" 65536) { $k, $v = $l -split '=', 2; if ($k -match '^[a-z0-9_.]{1,40}$' -and $null -ne $v) { $kv[$k] = $v.Substring(0, [Math]::Min(200, $v.Length)) } }
+    $raw = [LiveRead]::Read("$Status\live", "live.txt", 65536)
+    $txt = if ($raw) { [Text.Encoding]::ASCII.GetString($raw) } else { "" }
+    foreach ($l in ($txt -split "`r?`n" | Where-Object { $_ })) { $k, $v = $l -split '=', 2; if ($k -match '^[a-z0-9_.]{1,40}$' -and $null -ne $v) { $kv[$k] = $v.Substring(0, [Math]::Min(200, $v.Length)) } }
     $kv
 }
 function Paint-Live($g, $w, $h) {
@@ -218,7 +258,7 @@ function Paint-Live($g, $w, $h) {
         $g.FillRectangle($cb, $x, $yy, $cw - 1, $chh - 1); $g.DrawRectangle($lp, $x, $yy, $cw - 1, $chh - 1)
         $g.DrawString(($(if ($p.Count -ge 2) { $p[1] } else { "" })).ToUpper(), $hf, $hb, ($x + 12), ($yy + 8))
         if ($p[0] -match '^[a-z0-9_-]{1,40}\.ppm$') {
-            $img = Read-Ppm "$Status\live\$($p[0])"
+            $img = if ($p[0] -match '^[a-z0-9_-]{1,40}\.ppm$|^[a-z0-9_-]{1,40}\.pgm$') { Read-Ppm $p[0] } else { $null }
             if ($img) {
                 $aw = $cw - 24; $ah = $chh - 40; $sc = [Math]::Min($aw / $img.Width, $ah / $img.Height)
                 $g.InterpolationMode = $(if ($sc -ge 2) { "NearestNeighbor" } else { "HighQualityBicubic" })

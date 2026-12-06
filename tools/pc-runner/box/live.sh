@@ -14,6 +14,8 @@ for f in *; do
   [ "$s" -le 1048576 ] || continue
   total=$((total + s)); [ "$total" -le 4194304 ] || break
   n=$((n + 1)); [ "$n" -le 40 ] || break
-  printf 'FILE %s %s\n' "$f" "$s"; head -c "$s" -- "$f"
+  # A file swapped for a pipe after the test above must not hang the read: a short time limit, and
+  # exactly $s bytes are always sent (padded), so the frame stays whole and the host drops a bad one.
+  printf 'FILE %s %s\n' "$f" "$s"; { timeout 5 head -c "$s" -- "$f"; head -c "$s" /dev/zero; } | head -c "$s"
 done
 echo END

@@ -97,9 +97,16 @@ if ((Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enable
     Remove-Item "$Flags\enabled.txt" -Force
 }
 # Stop anything running from an earlier install (disabling alone doesn't stop a running task).
-foreach ($t in "Helper", "BoxRun", "Audit") {
+foreach ($t in "Helper", "BoxRun", "BoxReset", "Audit") {
     Disable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue | Out-Null
     Stop-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue
+}
+# ...and any process still running as a runner account (review Dec 6: nothing of LRBox may act on
+# its folders while this install, as administrator, works on them).
+foreach ($u in "LRHelper", "LRBox") {
+    $sid = (Get-LocalUser $u -ErrorAction SilentlyContinue).SID.Value
+    if ($sid) { Get-CimInstance Win32_Process | Where-Object { try { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction Stop).Sid -eq $sid } catch { $false } } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }
 }
 # An audit stopped mid-check can leave LRBox's hive mounted (BoxReset would then get a temporary profile).
 foreach ($n in "LRBoxAudit", "LRBoxAuditC") {
@@ -156,15 +163,18 @@ function Check-Tree($p, [string[]]$owners) {
 }
 $oldHelper = (Get-LocalUser LRHelper -ErrorAction SilentlyContinue)
 $okState = @($AdminSid, $SystemSid) + $(if ($oldHelper) { @($oldHelper.SID.Value) } else { @() })
-# The live folder only ever holds the box's passing display files (owned by LRBox): emptied first,
-# links removed without being followed (Directory.Delete on a junction removes only the junction).
-# Only when no folder on the way is a link (else Check-Tree below stops the install as before).
-$way = @($State, "$State\status", "$State\status\live" | ForEach-Object { Get-Item -LiteralPath $_ -Force -ErrorAction SilentlyContinue })
-$plain = $way.Count -eq 3 -and -not ($way | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or -not $_.PSIsContainer })
-if ($plain) { foreach ($i in @(Get-ChildItem -LiteralPath "$State\status\live" -Force)) {
-    if ($i.PSIsContainer) { if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($i.FullName) } else { Fail "$($i.FullName) is a folder. Delete $State (as administrator) and run the install line again." } }
-    else { [IO.File]::Delete($i.FullName) }
-} }
+# The live folder (the box writes the live view there) is removed whole and made again below with
+# its ACL in one step (review Dec 6): never emptied or re-permissioned in place, since LRBox can
+# modify it. A link is removed as a link; rmdir /s does not follow junctions inside. Only when the
+# folders above it are plain (else Check-Tree below stops the install as before).
+$way = @($State, "$State\status" | ForEach-Object { Get-Item -LiteralPath $_ -Force -ErrorAction SilentlyContinue })
+$lv = Get-Item -LiteralPath "$State\status\live" -Force -ErrorAction SilentlyContinue
+if ($lv -and $way.Count -eq 2 -and -not ($way | Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or -not $_.PSIsContainer })) {
+    if ($lv.Attributes -band [IO.FileAttributes]::ReparsePoint) { if ($lv.PSIsContainer) { [IO.Directory]::Delete($lv.FullName) } else { [IO.File]::Delete($lv.FullName) } }
+    elseif ($lv.PSIsContainer) { & cmd.exe /d /c rmdir /s /q "$($lv.FullName)" 2>$null | Out-Null }
+    else { [IO.File]::Delete($lv.FullName) }
+    if (Test-Path -LiteralPath "$State\status\live") { Fail "$State\status\live could not be removed. Restart the PC and run the install line again." }
+}
 if (Test-Path $State) { Say "Checking $State"; Check-Tree $State $okState } else { Locked-Dir $State }
 if (Test-Path $Flags) { Check-Tree $Flags @($AdminSid, $SystemSid) } else { Locked-Dir $Flags }
 
@@ -271,10 +281,18 @@ icacls "$State\status" /grant "*${ownerSid}:(OI)(CI)RX" | Out-Null
 icacls "$Install\Dashboard.ps1" /grant "*${ownerSid}:(RX)" | Out-Null
 # The live view (DESIGN.md v10): BoxRun (LRBox) writes the box's live files here during a job and
 # empties it after; the owner's dashboard only reads it (inherited from status).
-$lv = Get-Item -LiteralPath "$State\status\live" -Force -ErrorAction SilentlyContinue
-if ($lv -and (($lv.Attributes -band [IO.FileAttributes]::ReparsePoint) -or -not $lv.PSIsContainer)) { Remove-Item -LiteralPath $lv.FullName -Force -Recurse:$false }
-New-Item -ItemType Directory -Force "$State\status\live" | Out-Null
-icacls "$State\status\live" /grant "*${boxSid}:(OI)(CI)M" | Out-Null
+# Made with its ACL in one step (LRBox modify, the owner read, admins/SYSTEM full), then checked:
+# it must be new, plain and admin-owned (Locked-Dir's check; nothing can have changed it in between).
+if (Test-Path -LiteralPath "$State\status\live") { Fail "$State\status\live appeared during the install. Run the install line again." }
+$ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetAccessRuleProtection($true, $false)
+foreach ($r in @(@($AdminSid, "FullControl"), @($SystemSid, "FullControl"), @($boxSid, "Modify"), @($ownerSid, "ReadAndExecute"))) {
+    $ds.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $r[0]), $r[1], "ContainerInherit, ObjectInherit", "None", "Allow")))
+}
+$ds.SetOwner((New-Object Security.Principal.SecurityIdentifier $AdminSid))
+[void][IO.Directory]::CreateDirectory("$State\status\live", $ds)
+$i = Get-Item -LiteralPath "$State\status\live" -Force; $a = Get-Acl -LiteralPath "$State\status\live"
+if (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $a.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $AdminSid -or -not $a.AreAccessRulesProtected -or
+    @(Get-ChildItem -LiteralPath "$State\status\live" -Force).Count) { Fail "$State\status\live was tampered with while being created. Run the install line again." }
 # LRBox writes its seal self-test result to this one file and nothing else in LRHelper's state.
 Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
 icacls "$State\jobs\selftest.txt" /grant "*${boxSid}:(M)" | Out-Null

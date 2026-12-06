@@ -294,7 +294,9 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
     Status "Getting the code"
     $src = Get-Source $jobs[0].commit
     # The audit after the last box passed and nothing ran since: no second audit before this one.
-    if (-not $script:AuditOk) { Status "Safety audit before the job"; Wait-Audit "job" }
+    # The audit after the last box is reused only while fresh (review Dec 6: a WSL update or other
+    # change while idle must be seen before the next job).
+    if (-not $script:AuditOk -or ([DateTime]::UtcNow - $script:AuditAt).TotalMinutes -gt 10) { Status "Safety audit before the job"; Wait-Audit "job" }
     $script:AuditOk = $false
     $boxSid = (Get-LocalUser LRBox).SID
     $sec = New-Object System.IO.Pipes.PipeSecurity
@@ -433,6 +435,7 @@ public static class PipePeer {
 # --- Main loop: one job at a time, max $DailyLimit a day (a runaway guard; owner raised it from 6, Dec 6), each id once ---
 $DailyLimit = 50
 $script:AuditOk = $false   # true only right after a passing audit with nothing run since
+$script:AuditAt = [DateTime]::MinValue
 # Order of waiting jobs: small kinds first (photo-test with scale < 1 counts as small).
 $Size = @{ "core-test" = 0; "phone-like" = 1; "real-regions" = 3; "photo-test" = 4; "bench" = 5; "digits-cv" = 6; "train-regions-real" = 6; "train" = 7 }
 $done = "$State\jobs\done.txt"; if (-not (Test-Path $done)) { New-Item $done | Out-Null }
@@ -469,7 +472,11 @@ while ($true) {
             $waiting = @($waiting | Sort-Object W, Id)
             # The first waiting job, plus the others of the same commit (up to 6 jobs in one box).
             $c0 = $waiting[0].Job.commit
-            $batch = @($waiting | Where-Object { $_.Job.commit -ceq $c0 } | Select-Object -First ([Math]::Min(6, $DailyLimit - $today)) | ForEach-Object { $_.Job })
+            $same = @($waiting | Where-Object { $_.Job.commit -ceq $c0 } | Select-Object -First ([Math]::Min(6, $DailyLimit - $today)) | ForEach-Object { $_.Job })
+            # At most 12 job-hours per box, so a batch always ends inside BoxRun's 14-hour task limit
+            # (review Dec 6); the first job always goes (no kind has more than 12).
+            $batch = @(); $hrs = 0
+            foreach ($j in $same) { $h = $Kinds[$j.kind].hours; if ($batch.Count -and $hrs + $h -gt 12) { break }; $batch += $j; $hrs += $h }
             try {
                 Run-Batch $batch {
                     param($j)
@@ -490,7 +497,7 @@ while ($true) {
             finally {
                 # Clean the box with LRBox's own token, then the between-jobs audit (kills leftovers).
                 Status "Cleaning up + safety audit"
-                try { Wait-TaskIdle "BoxRun" 3600; Start-RunnerTask "BoxReset"; Start-Sleep 5; Wait-TaskIdle "BoxReset" 1800; Wait-Audit "between"; $script:AuditOk = $true }
+                try { Wait-TaskIdle "BoxRun" 3600; Start-RunnerTask "BoxReset"; Start-Sleep 5; Wait-TaskIdle "BoxReset" 1800; Wait-Audit "between"; $script:AuditOk = $true; $script:AuditAt = [DateTime]::UtcNow }
                 catch { $script:AuditOk = $false; Log "after the box: $($_.Exception.Message)" }
                 $script:Job = $null; Status "Waiting for jobs"
             }
