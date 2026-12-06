@@ -75,6 +75,22 @@ $Names = @{ "core-test" = "Code check (for bugs)"; "phone-like" = "Quick check: 
 $TestNames = @{ "StageTimingTest" = "Scan your photos: how many right, and how long each step takes";
                 "FrameValueTest" = "Scan your photos: how many camera frames are really needed";
                 "RealCropsTest" = "Check the digit cut-outs from your photos" }
+# Reads a small text file (at most 256 KB) as lines; nothing if missing or busy.
+function Lines($path, [int]$max = 262144) {
+    try {
+        $fs = [IO.File]::Open($path, "Open", "Read", "ReadWrite, Delete")
+        try { $n = [int][Math]::Min($fs.Length, $max); $b = New-Object byte[] $n; [void]$fs.Read($b, 0, $n) } finally { $fs.Dispose() }
+        @(([Text.Encoding]::ASCII.GetString($b) -replace '[^\x20-\x7E\n]', '') -split "`n" | ForEach-Object { $_.TrimEnd() })
+    } catch { @() }
+}
+function KeyValues($path) {
+    $h = @{}; foreach ($l in Lines $path) { $k, $v = $l -split ' ', 2; if ($k) { $h[$k] = "$v" } }; $h
+}
+function ParseTime($s) { try { [DateTime]::Parse($s, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime() } catch { $null } }
+function Span([TimeSpan]$t) {
+    if ($t.TotalHours -ge 1) { "{0}h {1:00}m" -f [int][Math]::Floor($t.TotalHours), $t.Minutes }
+    elseif ($t.TotalMinutes -ge 1) { "{0}m {1:00}s" -f $t.Minutes, $t.Seconds } else { "{0}s" -f [int]$t.TotalSeconds }
+}
 function KindName($k, $sig = "") {
     $t = if ($sig) { ($sig -split ';')[1] } else { "" }
     if ($k -eq "photo-test" -and $t -and $TestNames.ContainsKey($t)) { return $TestNames[$t] }
@@ -99,11 +115,13 @@ $RightW = 360
 $light = New-Object Windows.Forms.Panel; $light.Size = New-Object Drawing.Size(34, 34); $light.Location = New-Object Drawing.Point(18, 24)
 $light.Add_Paint({ param($s, $e) $e.Graphics.SmoothingMode = "AntiAlias"; $b = New-Object Drawing.SolidBrush $s.Tag; $e.Graphics.FillEllipse($b, 3, 3, 28, 28); $b.Dispose() })
 $light.Tag = [Drawing.Color]::Gray
+$light.GetType().GetProperty("DoubleBuffered", [Reflection.BindingFlags]"Instance, NonPublic").SetValue($light, $true, $null)   # no white flash on repaint
 $kindL = New-Object Windows.Forms.Label; $kindL.Location = New-Object Drawing.Point(62, 10); $kindL.AutoSize = $true; $kindL.Font = New-Object Drawing.Font("Segoe UI Semibold", 8.5)
 $title = New-Object Windows.Forms.Label; $title.Location = New-Object Drawing.Point(60, 26); $title.AutoSize = $true; $title.Font = New-Object Drawing.Font("Segoe UI Semibold", 17)
 $stage = New-Object Windows.Forms.Label; $stage.Location = New-Object Drawing.Point(62, 60); $stage.AutoSize = $true; $stage.Font = New-Object Drawing.Font("Segoe UI", 10.5); $stage.ForeColor = $Dim
 # Progress bar drawn by hand (Windows' own bar can't be coloured): Tag = 0..1, or -1 for "no estimate".
 $bar = New-Object Windows.Forms.Panel; $bar.Location = New-Object Drawing.Point(20, 92); $bar.Height = 10; $bar.Anchor = "Top, Left, Right"
+$bar.GetType().GetProperty("DoubleBuffered", [Reflection.BindingFlags]"Instance, NonPublic").SetValue($bar, $true, $null)
 $bar.Width = $f.ClientSize.Width - $RightW - 60; $bar.Tag = 0.0
 $bar.Add_Paint({ param($s, $e) $g = $e.Graphics; $g.Clear($Track); $v = [double]$s.Tag
     $b = New-Object Drawing.SolidBrush $script:acc
@@ -349,7 +367,7 @@ function Refresh {
         $bar.Tag = 0.0
         $time.Text = if ($last) { "Last: $(KindName $last.Kind $last.Sig), finished $(Span ($now - $last.Start - $last.Took)) ago" } else { "" }
     }
-    $light.Invalidate(); $bar.Invalidate(); $live.Invalidate(); $rings.Invalidate()
+    if ($light.Tag -ne $script:lastLight) { $script:lastLight = $light.Tag; $light.Invalidate() }; $bar.Invalidate(); $live.Invalidate(); $rings.Invalidate()
 
     if ($st.Count) {
         $at = ParseTime $st["AUDITTIME"]
