@@ -174,3 +174,23 @@ class ReportCardSpeedTest {
         }
     }
 }
+
+/**
+ * One Report Card scan with its full diagnostic log (to explain a wrong or confident-wrong row):
+ * PHOTO=<file> TRUTH=<number> SEED=<1|2>, same burst, models and User Mode as [ReportCard];
+ * the log goes to build/report-card-one.log (stays local: it can show label text).
+ */
+class ReportCardOnePhotoTest {
+    @Test fun one() {
+        val path = System.getenv("PHOTO"); assumeTrue(path != null && PhotoKit.modelsPresent())
+        val truth = System.getenv("TRUTH") ?: ""; val sd = System.getenv("SEED")?.toIntOrNull() ?: 1
+        val frames = PhotoKit.burst(PhotoKit.load(File(path!!)), Random(truth.hashCode() xor sd))
+        val log = DiagnosticLog()
+        val out = RecoveryPipeline(listOf(ZxingDecoder()), PhotoKit.page(), models = Models(digits = PhotoKit.digits()), log = log)
+            .run(frames, PhotoKit.userMode())
+        val (rank, top, conf) = PhotoKit.judge(out, truth)
+        log.line("REPORT CARD ONE: seed $sd, ${PhotoKit.how(out)}, rank $rank, top $top $conf%")
+        File("build/report-card-one.log").writeText(log.text())
+        println("rank $rank top $top $conf%")
+    }
+}
