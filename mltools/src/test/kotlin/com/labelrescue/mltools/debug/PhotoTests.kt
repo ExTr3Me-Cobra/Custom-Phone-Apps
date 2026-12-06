@@ -43,7 +43,10 @@ internal object PhotoKit {
     fun photos(): List<Photo> {
         val list = System.getenv("PHOTOS")?.let { File(it) }
         assumeTrue("PHOTOS not set", list != null && list.exists())
-        val every = System.getenv("EVERY")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        // The runner's job scale (LR_SCALE, 0.05..2) picks a share of the photos for photo-test jobs:
+        // 0.3 = every 3rd photo (a full-size StageTimingTest over every photo ran past 8 hours).
+        val scale = System.getenv("LR_SCALE")?.toDoubleOrNull()?.takeIf { System.getenv("LR_KIND") == "photo-test" && it < 1.0 }
+        val every = System.getenv("EVERY")?.toIntOrNull()?.coerceAtLeast(1) ?: scale?.let { Math.round(1 / it).toInt().coerceAtLeast(1) } ?: 1
         val limit = System.getenv("LIMIT")?.toIntOrNull() ?: Int.MAX_VALUE
         return list!!.readLines().mapNotNull { row ->
             val p = row.split("|").map { it.trim() }
