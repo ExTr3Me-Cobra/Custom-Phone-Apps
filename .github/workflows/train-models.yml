@@ -20,6 +20,9 @@ on:
       digit_epochs:
         description: "Epochs for the final digit model (from digits-cv)"
         default: "12"
+      teach:
+        description: "Models to teach (digits, regions, restore; comma list): only those whose data or method changed"
+        default: "digits"
   # Pushes run it only with "[train models only]" in the commit message ("[train models]" runs
   # digits-cv.yml first, which then starts this with the chosen digit recipe). (The manual
   # "Run workflow" button appears once this file is on the default branch.)
@@ -79,6 +82,7 @@ jobs:
           KERAS_DIR: ${{ runner.temp }}/keras
           DIGIT_RECIPE: ${{ inputs.digit_recipe }}
           DIGIT_EPOCHS: ${{ inputs.digit_epochs }}
+          TEACH: ${{ inputs.teach || 'digits' }}
         run: training/train_all.sh "${{ inputs.scale || '1.0' }}"
 
       - name: Check the JVM reference matches LiteRT

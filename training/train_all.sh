@@ -3,6 +3,10 @@
 # benchmark), then runs the with/without benchmark, which writes models/manifest.json and keeps
 # only the models that measurably improve recovery.
 #   training/train_all.sh [scale]   (scale 1.0 = full size; 0.1 for a quick smoke run)
+# Model Training is the one teaching job (owner, Dec 6): TEACH picks the models to teach, only those
+# whose data or method changed (comma list of digits, regions, restore; default digits). The others
+# keep their committed files. TEACH_REGIONS_REAL=<folder of real region samples> also teaches the
+# Layout Guess Model on the owner's real photos (was the separate train-regions-real job).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SCALE="${1:-1.0}"
@@ -10,7 +14,10 @@ DATA="${DATA_DIR:-build/datasets}"
 OUT="models"
 PY="${PYTHON:-python3}"
 GRADLE="${GRADLE:-./gradlew --no-daemon}"   # the PC runner passes its offline gradle
-$GRADLE :mltools:datasets -Pout="$PWD/$DATA" -Pscale="$SCALE"
+TEACH=",${TEACH:-digits},"
+teach() { case "$TEACH" in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
+if teach regions || teach restore; then $GRADLE :mltools:datasets -Pout="$PWD/$DATA" -Pscale="$SCALE"
+else $GRADLE :mltools:datasets -Pout="$PWD/$DATA" -Pscale="$SCALE" -Pwhich=digits; fi
 EP_SCALE=$("$PY" -c "print(1 if float('$SCALE') >= 0.5 else 0)")
 EPOCHS_ARGS=()
 if [ "$EP_SCALE" = "0" ]; then EPOCHS_ARGS=(--epochs 3); fi
@@ -19,7 +26,9 @@ EXTRA_ARGS=()
 if [ -f training/real_crops/labels.csv ]; then EXTRA_ARGS=(--extra training/real_crops); fi
 # Real damaged digits (test only): a new digit model must read at least as many as the current one.
 if [ -f training/real_damaged_test/labels.csv ]; then EXTRA_ARGS+=(--damaged-test training/real_damaged_test); fi
-if [ -n "${DIGIT_RECIPE:-}" ]; then
+if ! teach digits; then
+  echo "Digit Reader Model: not taught this time (TEACH=${TEACH//,/ })"
+elif [ -n "${DIGIT_RECIPE:-}" ]; then
   # Decided by cross-validation on the real crops (digits-cv.yml): the winning recipe on ALL real
   # crops; the synthetic benchmark below only guards against breakage for it.
   "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT"
@@ -30,7 +39,9 @@ else
   "$PY" training/train_digits.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}" "${EXTRA_ARGS[@]}"
 fi
 # Restore is frozen (never passed; its training damage isn't what defeats the reader). TRAIN_RESTORE=1 to train it.
-if [ "${TRAIN_RESTORE:-0}" = "1" ]; then "$PY" training/train_restore.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}"; fi
-"$PY" training/train_regions.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}"
+if [ "${TRAIN_RESTORE:-0}" = "1" ] || teach restore; then "$PY" training/train_restore.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}"; fi
+REAL_ARGS=()
+if [ -n "${TEACH_REGIONS_REAL:-}" ]; then REAL_ARGS=(--real "$TEACH_REGIONS_REAL"); fi
+if teach regions; then "$PY" training/train_regions.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}" "${REAL_ARGS[@]}"; fi
 $GRADLE :mltools:benchmark -Pcases="${CASES:-96}"
 cat "$OUT/manifest.json"

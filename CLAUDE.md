@@ -196,8 +196,12 @@ Nothing the owner sends is only for the question at hand: every file is archived
   breaks > 5 cases net). `[train models only]` runs train-models directly (old single-split gate).
 - Restore is frozen (TRAIN_RESTORE=1 to train). Region detector: re-decide on real photos (private).
 - Rejected candidates and every fold model are kept as CI artifacts (build/candidates, digits-cv-fold-*).
-- The damaged exam (training/real_damaged_test, 106 clean digits, 5 labels) is reported, not decisive;
-  grow it from exports.
+- The damaged exam (training/real_damaged_test, 106 clean digits, 5 labels) counts in the recipe decision (Dec 6:
+  NEW may not be worse beyond the exam's seed noise; a real-crop tie goes to NEW only if it reads clearly more of
+  it); grow it from exports. `cv_decide.py --can-stop` (exit 10) ends the PC run early after 3+ Quiz Rounds when
+  NEW can't win (wired into run-job.sh with the next runner update).
+- Model Training picks models: TEACH=digits,regions,restore (default digits); TEACH_REGIONS_REAL=<folder> teaches
+  the Layout Guess Model on real photos (replaces train-regions-real; PC wiring with the next runner update).
 
 ## Keep-or-drop rule for every model/tool (owner, Dec 6)
 Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two runs with different burst seeds:

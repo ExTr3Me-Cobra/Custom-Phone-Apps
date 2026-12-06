@@ -8,8 +8,14 @@ Compares NEW with OLD (seed 1) on every real crop, out of fold:
 - 90% bootstrap range of the accuracy difference, resampling whole labels (paired);
 - the noise floor: OLD seed 1 vs OLD seed 2, same statistics.
 Rule (no hard cut-off): NEW wins if the lower edge of its 90% range is above -0.5 points AND its
-accuracy gain is larger than the seed noise AND its log-loss is not worse beyond its own range;
-a tie keeps OLD. The damaged exam is reported (from the 5 fold models) but doesn't decide.
+accuracy gain is larger than the seed noise AND its log-loss is not worse beyond its own range AND it
+is not worse on the damaged exam beyond the exam's own seed noise; a tie on the real crops goes to NEW
+only if it reads clearly more of the damaged exam (owner, Dec 6: the exam counts in the decision).
+A tie otherwise keeps OLD.
+
+  python training/cv_decide.py build/cv <challenger> --can-stop
+Early stop (owner, Dec 6): after 3+ Quiz Rounds, exit 10 if the rest can't change the winner: even if
+every remaining round gave NEW its best round gain so far, it would not beat the seed noise.
 The shipped model is the winning recipe retrained on all real crops for the median best epoch.
 """
 import csv, glob, json, math, os, sys
@@ -60,13 +66,44 @@ def compare(A, B):
                 only_a=b, only_b=c, n=len(y))
 
 
+def folds_done(d, runs):
+    return sorted(int(os.path.basename(f)[4:].split("_")[0]) for f in glob.glob(os.path.join(d, f"fold*_{runs[0]}.csv"))
+                  if all(os.path.exists(f.replace(f"_{runs[0]}.csv", f"_{r}.csv")) for r in runs))
+
+
+def can_stop(d, chal, folds=5):
+    done = folds_done(d, ["old1", "old2", chal])
+    if len(done) < 3 or len(done) >= folds:
+        return False
+    gains, sizes = [], []
+    for k in done:
+        rows = {r: [x for x in csv.DictReader(open(os.path.join(d, f"fold{k}_{r}.csv"))) if x["set"] == "cv"] for r in ("old1", chal)}
+        ok = {r: np.array([int(np.argmax([float(x[f"p{i}"]) for i in range(10)]) == int(x["digit"])) for x in v]) for r, v in rows.items()}
+        gains.append((ok[chal].mean() - ok["old1"].mean()) * 100); sizes.append(len(ok[chal]))
+    (cvo1, _), (cvo2, _), (cvn, _) = load(d, "old1"), load(d, "old2"), load(d, chal)
+    floor = abs(compare(cvo1, cvo2)["diff"])
+    n_done = sum(sizes); n_left = n_done / len(done) * (folds - len(done))
+    best = (sum(g * n for g, n in zip(gains, sizes)) + max(gains) * n_left) / (n_done + n_left)
+    print(f"after {len(done)} Quiz Rounds: NEW gain so far {sum(g * n for g, n in zip(gains, sizes)) / n_done:+.2f}, "
+          f"best possible at this pace {best:+.2f}, seed noise {floor:.2f}")
+    return best <= floor
+
+
 def main():
     d = sys.argv[1] if len(sys.argv) > 1 else "build/cv"
     chal = sys.argv[2] if len(sys.argv) > 2 else "new1"   # the challenger run (e.g. scan1)
+    if "--can-stop" in sys.argv:
+        sys.exit(10 if can_stop(d, chal) else 0)
     (cvo1, exo1), (cvo2, exo2), (cvn, exn) = load(d, "old1"), load(d, "old2"), load(d, chal)
     new = compare(cvo1, cvn); noise = compare(cvo1, cvo2)
     floor = abs(noise["diff"])
-    wins = new["ci"][0] > -0.5 and new["diff"] > floor and new["ll_ci"][1] <= 0.02
+    # Damaged exam (the 5 fold models' reads of the never-trained exam crops): NEW minus OLD, against
+    # the exam's own seed noise (OLD seed 1 vs 2), at least one crop's worth.
+    exa = lambda E: float((E[0].argmax(1) == E[1]).mean() * 100) if len(E[1]) else 0.0
+    ex_floor = max(abs(exa(exo1) - exa(exo2)), 100.0 / max(1, len(exo1[1])))
+    ex_diff = exa(exn) - exa(exo1)
+    cv_ok = new["ci"][0] > -0.5 and new["ll_ci"][1] <= 0.02
+    wins = cv_ok and ex_diff >= -ex_floor and (new["diff"] > floor or (abs(new["diff"]) <= floor and ex_diff > ex_floor))
     recipe = chal.rstrip("0123456789") if wins else "old"
     run = chal if wins else "old1"
     epochs = int(np.median([json.load(open(f))["best_epoch"] for f in glob.glob(os.path.join(d, f"fold*_{run}.json"))]))
@@ -84,7 +121,8 @@ def main():
            f"NEW - OLD: {new['diff']:+.2f} points, 90% range [{new['ci'][0]:+.2f}, {new['ci'][1]:+.2f}], "
            f"McNemar p={new['mcnemar_p']:.3f} (only OLD right {new['only_a']}, only NEW right {new['only_b']}); "
            f"log-loss change 90% range [{new['ll_ci'][0]:+.4f}, {new['ll_ci'][1]:+.4f}].",
-           f"Seed noise (OLD vs OLD): {noise['diff']:+.2f} points, p={noise['mcnemar_p']:.3f}.", "",
+           f"Seed noise (OLD vs OLD): {noise['diff']:+.2f} points, p={noise['mcnemar_p']:.3f}.",
+           f"Damaged exam: NEW - OLD {ex_diff:+.1f} points (exam seed noise {ex_floor:.1f}); counted in the decision.", "",
            "Per shipper (OLD / NEW / crops): " + "; ".join(f"{k} {v[0]:.1f}/{v[1]:.1f} ({v[2]})" for k, v in per.items()), "",
            f"**Decision: recipe {recipe.upper()}**, final model on all real crops for {epochs} epochs."]
     open(os.path.join(d, "REPORT.md"), "w").write("\n".join(rep) + "\n")
