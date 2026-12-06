@@ -52,18 +52,22 @@ class PhoneLikeTest {
         val report = StringBuilder()
         val fusionRows = ArrayList<String>()
         var solved = 0; var counted = 0; var logP = 0.0; var wrongQuick = 0; var quick = 0
-        for (row in File(dir, "cases.txt").readLines().filter { it.isNotBlank() && !it.startsWith("#") }) {
-            val parts = row.split("|").map { it.trim() }
-            val (file, truth) = parts
-            if (truth.startsWith("1Z") || (only != null && only.split(",").none { it in file })) continue
-            val hard = parts.getOrNull(3) == "hard"
+        val rows = File(dir, "cases.txt").readLines().filter { it.isNotBlank() && !it.startsWith("#") }
+            .map { row -> row.split("|").map { it.trim() } }
+            .filter { parts -> !parts[1].startsWith("1Z") && (only == null || only.split(",").any { it in parts[0] }) }
+        // Labels side by side (CaseParallel; results in file order, so the report reads the same).
+        com.labelrescue.mltools.CaseParallel.forEachOrdered(rows.asSequence(), { parts ->
+            val file = parts[0]
             val img = load(File(dir, file))
             val burst = burst(img, frames, Random(file.hashCode()))
             val log = DiagnosticLog()
             val t = System.currentTimeMillis()
             val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = Models(digits = digits), text2 = if (System.getenv("LR_NO_OCR2") != null) null else line, log = log).run(burst, if (System.getenv("LR_USER_MODE") != null)
                 RecoveryPipeline.Options(stopOnUps = true, timeBudgetMs = 60_000L, rescueBudgetMs = 30_000L, barcodeFrames = 3) else RecoveryPipeline.Options())
-            val ms = System.currentTimeMillis() - t
+            Triple(out, System.currentTimeMillis() - t, log)
+        }) { parts, (out, ms, log) ->
+            val (file, truth) = parts
+            val hard = parts.getOrNull(3) == "hard"
             val f = out.format
             val ranked = if (f != null) CandidateEngine().rank(f, out.slots, out.prior(HistoryStats.EMPTY), out.exactEvidence()) else null
             val idx = ranked?.candidates?.indexOfFirst { it.tracking == truth } ?: -1
@@ -87,6 +91,7 @@ class PhoneLikeTest {
                 }
             }
         }
+        if (com.labelrescue.mltools.CaseParallel.workers > 1) report.append("(labels run ${com.labelrescue.mltools.CaseParallel.workers} at a time; times are per label)\n")
         report.append("\nsolved $solved/$counted; mean log P(true) ${"%.2f".format(logP / counted.coerceAtLeast(1))} (geometric mean ${"%.0f".format(exp(logP / counted.coerceAtLeast(1)) * 100)}%); quick reads $quick, wrong $wrongQuick\n")
         File("build/phone-like${System.getenv("TAG") ?: ""}.txt").writeText(report.toString())
         File("build/fusion${System.getenv("TAG") ?: ""}.csv").writeText("file,pos,truth,source,crossed," + (0..9).joinToString(",") { "p$it" } + "\n" + fusionRows.joinToString("\n") + "\n")

@@ -374,12 +374,12 @@ class ToolBenchTest {
         val sb = StringBuilder()
         for ((mode, opt) in listOf("user" to user, "developer" to dev)) {
             val rank1 = Tally(); val wrong = Tally(); val crops = Tally(); var upsAnswers = 0
-            for ((truth, frames, key) in cases()) {
+            com.labelrescue.mltools.CaseParallel.forEachOrdered(cases(), { (_, frames, _) ->
                 val t0 = System.currentTimeMillis()
-                val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = Models(digits = digits)).run(frames, opt)
-                val ms = System.currentTimeMillis() - t0
+                RecoveryPipeline(listOf(ZxingDecoder()), page, models = Models(digits = digits)).run(frames, opt) to System.currentTimeMillis() - t0
+            }) { (truth, frames, key), (out, ms) ->
                 // User Mode ends on a solid UPS number (the label's other number): a right answer for the user.
-                if (out.fullDecode == null && out.format == null && out.ups.isNotEmpty()) { upsAnswers++; rank1.add("$key (UPS number given)", true, 0.0, ms); continue }
+                if (out.fullDecode == null && out.format == null && out.ups.isNotEmpty()) { upsAnswers++; rank1.add("$key (UPS number given)", true, 0.0, ms); return@forEachOrdered }
                 // Where the scan placed digits, does the digit model read the true digit there?
                 if (out.fullDecode == null && out.format?.length == truth.length) for ((pos, loc) in out.locations) {
                     val fr = frames.getOrNull(loc.frame) ?: continue
@@ -399,6 +399,7 @@ class ToolBenchTest {
                 // Confidently wrong: 90%+ on a number that isn't the label's.
                 wrong.add(key, top != null && top != truth && conf >= 0.9)
             }
+            sb.append("(cases run ${com.labelrescue.mltools.CaseParallel.workers} at a time; times are per case)\n")
             sb.append(rank1.table("$mode mode: right number ranked first (mean log P(true); 0 is certain)", "logP", time = true))
             sb.append(wrong.table("$mode mode: confidently wrong (90%+ on a wrong number)"))
             sb.append(crops.table("$mode mode: placed digit crops the digit model reads as the true digit (scans not solved by a barcode)", "P(true)"))

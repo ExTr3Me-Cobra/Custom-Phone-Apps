@@ -159,8 +159,33 @@ def main():
     ap.add_argument("--epochs", type=int, default=12)
     ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan")
     a = ap.parse_args()
+    threads = int(os.environ.get("LR_TF_THREADS", "0"))
+    if threads > 0:  # set before TensorFlow runs anything
+        tf.config.threading.set_intra_op_parallelism_threads(threads)
+        tf.config.threading.set_inter_op_parallelism_threads(2)
     if a.final:
         return final(a)
+    runs = a.runs.split(",")
+    # Big machine (the owner's PC): each run of this fold in its own process, side by side, with the
+    # cores split between them. Each run keeps its own seed; results are written per run as before.
+    # LR_CV_PARALLEL=0 turns it off; machines under 8 cores run one at a time (unchanged).
+    cores = os.cpu_count() or 1
+    if len(runs) > 1 and cores >= 8 and os.environ.get("LR_CV_PARALLEL", "1") != "0" and a.fold >= 0:
+        import subprocess
+        per = max(1, cores // len(runs))
+        procs = []
+        for run in runs:
+            args = [sys.executable] + [x for x in sys.argv if not x.startswith("--runs=")]
+            if "--runs" in args:
+                args[args.index("--runs") + 1] = run
+            else:
+                args += ["--runs", run]
+            env = dict(os.environ, LR_TF_THREADS=str(per), LR_CV_PARALLEL="0")
+            procs.append((run, subprocess.Popen(args, env=env)))
+        failed = [run for run, p in procs if p.wait() != 0]
+        if failed:
+            sys.exit(f"fold {a.fold}: runs failed: {','.join(failed)}")
+        return
     os.makedirs(a.out, exist_ok=True)
     (xs, ys), (xv, yv), (xe, ye, te, le, files), (xd, yd, ld), dmg = load_inputs(a.data, a.extra, a.damaged)
     fold = assign_folds(le, a.folds)
@@ -179,7 +204,7 @@ def main():
         ws = np.concatenate([ws, np.full(int(okd.sum()), 0.5, np.float32)])
     real_val = (xe[inner], ye[inner]); syn_val = (xv, yv)
     tr_labels = [l for l, k in zip(le, train_r) if k]
-    for run in a.runs.split(","):
+    for run in runs:
         recipe, seed = run.rstrip("0123456789"), int(run[len(run.rstrip("0123456789")):])
         m, best = train(recipe, seed, xs, ys, ws, xr, yr, wrr, real_val, syn_val, a.epochs, lr=tr_labels)
         pt = m.predict(xe[test], verbose=0); pd = m.predict(xd, verbose=0)

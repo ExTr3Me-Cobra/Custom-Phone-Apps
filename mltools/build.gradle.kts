@@ -48,9 +48,17 @@ tasks.register<JavaExec>("benchmark") {
     args(modelsDir.asFile.path, (project.findProperty("cases") as String?) ?: "96")
 }
 
+// Test memory: 2 GB, or more on a big machine where labels run side by side (CaseParallel):
+// about 1 GB per label at once, at most a third of the machine's memory.
+val testHeapGb: Long = run {
+    val cases = (Runtime.getRuntime().availableProcessors() / 4).coerceAtLeast(1)
+    val total = (java.lang.management.ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).totalMemorySize
+    (cases + 1).toLong().coerceAtMost(total / 3 / (1L shl 30)).coerceAtLeast(2L)
+}
+
 tasks.test {
     jvmArgs("-Djava.awt.headless=true")
-    maxHeapSize = "2g"
+    maxHeapSize = "${testHeapGb}g"
     testLogging { showStandardStreams = true; events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
