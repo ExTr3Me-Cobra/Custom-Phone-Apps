@@ -60,9 +60,13 @@ class RealRegionsTest {
         val names = StringBuilder()
         DatasetWriter(File(out, "regions_real.lrd"), mapOf("kind" to "regions", "h" to RegionModel.INPUT, "w" to RegionModel.INPUT, "c" to 1, "label" to listOf(g, g, RegionModel.KINDS))).use { w ->
             var liveN = 0
-            for (row in list!!.readLines()) {
+            // Photos with hand-drawn white blanking boxes teach a layout that real labels don't have (owner Q, Dec 7).
+            val blanked = File(list!!.parentFile, "blanked.list").takeIf { it.exists() }?.readLines()
+                ?.filter { !it.startsWith("#") }?.map { it.substringBefore("|") }?.toSet() ?: emptySet()
+            for (row in list.readLines()) {
                 val (rel, truth) = row.split("|").let { it[0] to it.getOrElse(1) { "" } }
                 if (truth.length !in setOf(13, 22, 26)) continue
+                if (rel in blanked) continue
                 if (com.labelrescue.mltools.ExamSplit.isExam(truth)) continue // exam photos are never trained on
                 val f = File(list.parentFile, rel); if (!f.exists()) continue
                 val bi = ImageIO.read(f) ?: continue
