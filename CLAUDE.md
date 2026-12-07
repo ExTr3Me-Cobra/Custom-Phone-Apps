@@ -317,8 +317,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   digits-cv old1,old2,sliver1 on GitHub (only_if_win). Runner Helper/pcjob accept "sliver" from install 2 (Dec 7).
 - **Edge case: labels over a box corner (owner, Dec 7; taken on purpose):** bend + perspective + hidden part. Reference pair,
   same package/number: 20261204-155039 (exam 0139: 0 Digit Crops; small crowded number line, ~18 px digits, tight between the
-  barcode and the ruled line/REF line) vs 20261204-155058 (0140: all 26 cut with curved bands). Next: run 0139 alone, find
-  whether the Text Reader merges the line or the digits fall under the cutter's minimum size; judge fixes on the pair.
+  barcode and the ruled line/REF line) vs 20261204-155058 (0140: all 26 cut with curved bands). CAUSE (Dec 7, OnePhotoTest): the
+  Text Reader splits the number line into chunks ("2909 8876 7757", "9261 2909 8876 77571610" missing "5328 37", "1 2909 8876 7757");
+  no read has the full IMPB_26 format, and locations only come from reads of the decoded format (RecoveryPipeline ~l.485) -> 0.
+  Fixes: (1) join collinear number-like chunks (same height, aligned, small gap) before interpreting (recognition: keep-or-drop on
+  the PC); (2) when the barcode proved the number, map partial reads into it by matching digit runs, so their Digit Crops count.
 - **White blanking boxes (owner Q, Dec 7):** 52/171 photos, all older hand-sent sets (dmreal, batch1), none in app exports;
   list: labelrescue-photos/blanked.list. No box covers a known tracking number. To wire: skip them for layout/region
   samples, Learned Barcode Positions, First 2-Digit Finder counts, Data Matrix scoring; drop logo/contact sheets from photos.list.
