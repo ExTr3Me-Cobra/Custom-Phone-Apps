@@ -259,8 +259,18 @@ class FrameValueTest {
  * (files/digit-cropper-flagged.png: true digit, position and why under each) for a quick eye check.
  * Later (needs the layout tool): damaged proven labels, scored against true digit boxes.
  */
-class ReportCardDigitCropperTest {
+/** The same score with curved digit bands on (keep-or-drop for that Digit Cropper change, Dec 6). */
+class ReportCardDigitCropperCurvedTest {
     @Test fun digitCropper() {
+        com.labelrescue.core.ocr.PaddleLineRecognizer.CURVED_BAND = true
+        try { ReportCardDigitCropperTest().score("digit-cropper-curved") } finally { com.labelrescue.core.ocr.PaddleLineRecognizer.CURVED_BAND = false }
+    }
+}
+
+class ReportCardDigitCropperTest {
+    @Test fun digitCropper() = score("digit-cropper")
+
+    fun score(name: String) {
         assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
         val photos = PhotoKit.photos()
         val page = PhotoKit.page(); val digits = PhotoKit.digits()
@@ -312,7 +322,7 @@ class ReportCardDigitCropperTest {
             val head = "Report Card, Digit Cropper on real photos, $k of ${photos.size} photos: $used decoded to the true number ($notDecoded not); " +
                 "labels with every digit cut clean $clean/$used; digits failed ${flagged + missing}/$crops (flagged $flagged, missing $missing)\n\n"
             if (sheet.isNotEmpty()) flaggedSheet(sheet)
-            PhotoKit.write("digit-cropper", head + lines, "photo,truth,pos,digit,model_read,p_true,box_w,box_h,frame,flag\n" + rows.joinToString("\n") + "\n")
+            PhotoKit.write(name, head + lines, "photo,truth,pos,digit,model_read,p_true,box_w,box_h,frame,flag\n" + rows.joinToString("\n") + "\n")
         }
     }
 
