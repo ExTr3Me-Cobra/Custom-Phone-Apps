@@ -9,10 +9,10 @@ $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"   
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw "Run PowerShell as administrator."
 }
-$Commit = "18de884022a433bcac9d9c3a1e5ac4e599f0f2eb"
+$Commit = "fbc2f83b9a9d4d7674218e82c2b9e2380d5be999"
 $Files = [ordered]@{
     "Install-Runner.ps1" = "b85af072d34e0a3babf230100ab4a53a24b56a1319ddbde406ded8493c36b1b1"
-    "Helper.ps1"         = "1648cafebfcfbc2a3ad1f17eb9588e06d7f223b0c9425208f6fb257a5b4fc395"
+    "Helper.ps1"         = "aaf0257cd4df9764dec70f19e5a40366b275413dbd56e498be2a81b8942d10ed"
     "BoxRun.ps1"         = "0b67e1608ba9e1a344e90f70937db69ceabbdddd14634b591d9ec5f135059455"
     "BoxReset.ps1"       = "c75227e579d26223eed9cffcf1950eafdeb653be7cec0ea70441ade0a52d9e51"
     "Audit.ps1"          = "90c171c21998108cf4be55a53247c90535742f3024e38f52bc22038c5444ffdf"
