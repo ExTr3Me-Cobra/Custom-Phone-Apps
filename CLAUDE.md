@@ -267,7 +267,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Adaptive shorter burst (~4 frames, more only on disagreement) goes into the speed work.
 - **Withdrawn, rerun overnight:** full exam bench (`bench` BENCH=modes, PHOTO_SET=exam, exam model).
 - **PC runner:** INSTALLED Dec 7: pin commit c44b3a5 (runner files fbc2f83: window layout fixes, "sliver" recipe; installer SHA-256
-  dd940aba...; Windows test passed). Full Report Card queued on it at 206db5b (scratchpad rc-dec7.txt: 12 jobs). Before: pin 2902ec8 (runner files 0832f5e, rootfs-331). Rollback = the 2902ec8 line. Has: one window (mutex + installer closes old copies), a stop applies only to its
+  dd940aba...; Windows test passed). Dec 7 run at 206db5b: only All On (e4ca05), Digit Cropper (4f28cd),
+  Off Same-Label Digit Matcher (eb6261); the other 9 cancelled. **Owner (Dec 7): no routine 12-hour full Report Card (CPU at 100%);
+  run it only when called for (after a retrain or a big recognition change), otherwise only the jobs that answer an open question.
+  Photo jobs can't go to GitHub (private photos).** Before: pin 2902ec8 (runner files 0832f5e, rootfs-331). Rollback = the 2902ec8 line. Has: one window (mutex + installer closes old copies), a stop applies only to its
   job, RUNNER/BOX lines in results, portrait live panels, profile-timing fix (installer waits for LRBox's first run).
   Next runner update: keep Java crash reports (hs_err) in results (box image change). Two JVM crashes so far (Dec 6
   bench c62ab3, Sureness 321e4a: C2 SIGSEGV in OcrInterpreter.dp): Java bug or PC memory; watch for more.
