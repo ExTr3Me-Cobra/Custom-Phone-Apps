@@ -124,6 +124,11 @@ class ReportCardOffDataMatrixRepairTest {
     @Test fun off() = ReportCard.run("data-matrix-repair", "Data Matrix Repair off (ZXing's own square-code reads stay)") { RecoveryPipeline.DATAMATRIX_RESCUE = false }
 }
 
+class ReportCardOnFlattenedNumberLineTest {
+    @Test fun on() = ReportCard.run("flattened-number-line", "Flattened Number Line on (the barcode as a ruler: bent/tilted number lines read as one)") {
+        RecoveryPipeline.FLATTEN = true }
+}
+
 class ReportCardOffCurvedDigitBandsTest {
     @Test fun off() = ReportCard.run("curved-digit-bands", "Curved digit bands off (Digit Cropper follows straight number lines)") {
         com.labelrescue.core.ocr.PaddleLineRecognizer.CURVED_BAND = false }

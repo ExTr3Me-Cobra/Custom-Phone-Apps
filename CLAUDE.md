@@ -322,6 +322,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   no read has the full IMPB_26 format, and locations only come from reads of the decoded format (RecoveryPipeline ~l.485) -> 0.
   Fixes: (1) join collinear number-like chunks (same height, aligned, small gap) before interpreting (recognition: keep-or-drop on
   the PC); (2) when the barcode proved the number, map partial reads into it by matching digit runs, so their Digit Crops count.
+- **Flattened Number Line (Dec 7, owner chose it over joining chunks):** core image/BarcodeFlatten.kt: per column the
+  longest dark run at the best lean (bars lean under perspective) -> bar tops/bottoms -> straight line unless a curve fits
+  clearly better -> strip under the bars (0.32 bar heights), scaled by local bar height, resampled flat; read by both text
+  readers as one line (RecoveryPipeline FLATTEN, off; LR_FLATTEN; reads carry no digit boxes). FlattenTest (FLAT_PHOTOS=...):
+  0139, 0140 and 170327 all read the full right number from the strip (0139 had no full read before). Keep-or-drop: PC pair
+  ReportCardAllOnTest vs ReportCardOnFlattenedNumberLineTest. Next if kept: map strip boxes back exactly (per column) so
+  its reads give Digit Crops; capture hint for labels over an edge.
 - **White blanking boxes (owner Q, Dec 7):** 52/171 photos, all older hand-sent sets (dmreal, batch1), none in app exports;
   list: labelrescue-photos/blanked.list. No box covers a known tracking number. To wire: skip them for layout/region
   samples, Learned Barcode Positions, First 2-Digit Finder counts, Data Matrix scoring; drop logo/contact sheets from photos.list.

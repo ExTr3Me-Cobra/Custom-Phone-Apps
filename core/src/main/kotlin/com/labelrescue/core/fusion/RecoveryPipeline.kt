@@ -121,6 +121,8 @@ class RecoveryPipeline(
         @JvmStatic var NO_FULL_DECODE = System.getenv("LR_NO_FULL") != null
         /** Damaged Barcode Solver: bar measuring + partial Code 128 decode (a switch for Report Card on/off runs). */
         @JvmStatic var BARCODE_SOLVER = System.getenv("LR_NO_SOLVER") == null
+        /** Barcode-as-ruler flattened number line (Dec 7); off until the PC keep-or-drop says otherwise (LR_FLATTEN on). */
+        @JvmStatic var FLATTEN = System.getenv("LR_FLATTEN") != null
         /** Digit boxes from the label's fitted digit grid (a switch for comparison runs). */
         @JvmStatic var DIGIT_GRID = System.getenv("LR_NO_GRID") == null
         /** Clean barcode reads of one UPS number that end a user-mode scan. */
@@ -967,6 +969,22 @@ class RecoveryPipeline(
                         w.pages += PageRec(page, v.toFrame, fi, "paddle-${v.name}", Source.OCR2)
                         log?.ocr(fi, "PaddleOCR line ${v.name}", page, obs)
                     }
+                }
+            }
+            // The barcode as a ruler (Dec 7, owner: labels over a box corner): the strip under each barcode's bars,
+            // flattened, read as one line. Its map back to the frame is only approximate, so its reads carry no
+            // digit boxes (no Digit Crops from it). Off unless FLATTEN (keep-or-drop on the PC first).
+            if (FLATTEN && !ocrOnly) for (reg in com.labelrescue.core.barcode.BarcodeLocator.locate(frame).filter { !it.vertical }.take(2)) {
+                check()
+                val strip = timed("flattened number line") { com.labelrescue.core.image.BarcodeFlatten.numberStrip(frame, reg.rect) } ?: continue
+                val img = if (strip.image.height < 64) strip.image.scaledBy(64.0 / strip.image.height) else strip.image
+                val back = Affine(strip.image.width.toDouble() / img.width, 0.0, 0.0, 0.0, strip.image.height.toDouble() / img.height, 0.0).then(strip.toFrame)
+                for ((engine, src, tag) in listOfNotNull(text?.let { Triple(it, Source.OCR, "flat") }, text2?.let { Triple(it, Source.OCR2, "paddle-flat") })) {
+                    val page = engine.recognize(img)
+                    w.ocrReads++
+                    val obs = OcrInterpreter.interpret(page, back, fi, tag, src).map { o -> Observation(o.source, o.format, o.slots, o.weight, o.frame, o.variant) }
+                    w.observations += obs
+                    log?.ocr(fi, "flattened number line ($tag)", page, obs)
                 }
             }
         }
