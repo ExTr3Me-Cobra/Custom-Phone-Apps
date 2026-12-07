@@ -275,7 +275,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Third JVM crash Dec 7 (Digit Crop job 4f28cd: SIGSEGV jumping to a garbage address, no Java frame). Crash report now also prints
   the stack, register-to-memory mapping, last JIT compiles/deopts, memory/CPU, and the JIT log tail (build/crash/jit.log).
   If it repeats in dp: exclude OcrInterpreter.dp from C2 in the test JVM; if crashes stay random: PC memory test.
-  Next runner update: keep Java crash reports (hs_err) in results (box image change). Two JVM crashes before (Dec 6
+  Next runner update: cancelled/refused jobs shouldn't count toward the daily limit of 50 (Dec 7: 9 cancels used up the day,
+  the runner sat at "Waiting for jobs" until the PC's midnight). Keep Java crash reports (hs_err) in results (box image change). Two JVM crashes before (Dec 6
   bench c62ab3, Sureness 321e4a: C2 SIGSEGV in OcrInterpreter.dp): Java bug or PC memory; watch for more.
   v10 leftovers and history: DESIGN.md, REVIEW-TODO.md, project-notes.
 - **Efficiency checkpoints (owner, Dec 6): a process review after every milestone below**, not only after
