@@ -32,4 +32,14 @@ class LineStopTest {
         val other = good.substring(0, 6) + ((good[6] - '0' + 1) % 10) + good.substring(7)
         assertFalse(RecoveryPipeline.lineSettled(listOf(obs(good, "gray"), obs(good, "paddle-gray"), obs(good, "clahe"), obs(other, "upscale2x", unsureAt = 21))))
     }
+
+    /** Real Text Reader slots top out at 0.95 (DigitConfusion): a confident read must still count (Dec 7 bug). */
+    private fun ocr(num: String, variant: String, conf: Float) = Observation(Source.OCR, TrackingFormat.IMPB_22,
+        num.map { com.labelrescue.core.ocr.DigitConfusion.distribution(it, conf) }, conf.toDouble(), 0, variant)
+
+    @Test fun confidentTextReaderReadsSettle() =
+        assertTrue(RecoveryPipeline.lineSettled(listOf(ocr(good, "gray", 0.98f), ocr(good, "paddle-gray", 0.97f), ocr(good, "clahe", 0.99f))))
+
+    @Test fun middlingTextReaderReadsDoNotSettle() =
+        assertFalse(RecoveryPipeline.lineSettled(listOf(ocr(good, "gray", 0.8f), ocr(good, "paddle-gray", 0.8f), ocr(good, "clahe", 0.8f))))
 }

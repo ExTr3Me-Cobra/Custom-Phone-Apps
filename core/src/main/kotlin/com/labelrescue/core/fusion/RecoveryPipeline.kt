@@ -143,10 +143,13 @@ class RecoveryPipeline(
         @JvmStatic var LINE_STOP = System.getenv("LR_NO_LINE_STOP") == null
         const val LINE_STOP_READS = 3
         private val LINE_FIRST = listOf("gray", "clahe", "upscale2x", "upscale3x")
+        /** "Sure" for a Text Reader digit here: its share tops out at 0.95 (DigitConfusion), so SlotDist.CERTAIN (0.97)
+         *  never held and the stop never fired (PC pair Dec 7: identical times). 0.9 = a read the engine is >= ~92% sure of. */
+        const val LINE_SURE = 0.9
 
         /** The number an observation reads with every position sure and a right check digit, else null. */
         internal fun cleanRead(o: Observation): String? {
-            if (o.slots.any { it == null || !it.isCertain }) return null
+            if (o.slots.any { it == null || it.bestP < LINE_SURE }) return null
             val s = String(CharArray(o.slots.size) { o.slots[it]!!.best })
             val t = s.substring(o.format.routingLength)
             val ok = if (o.format == TrackingFormat.S10) com.labelrescue.core.usps.CheckDigits.isValidS10(t)
@@ -161,7 +164,7 @@ class RecoveryPipeline(
             val (fmt, num) = best.key
             if (best.value.size < LINE_STOP_READS || best.value.map { it.first.variant.removePrefix("paddle-") }.distinct().size < 2) return false
             // Any sure digit elsewhere on this line that says something else keeps every variant.
-            return obs.none { o -> o.format == fmt && o.slots.withIndex().any { (i, d) -> d != null && d.isCertain && d.best != num[i] } } &&
+            return obs.none { o -> o.format == fmt && o.slots.withIndex().any { (i, d) -> d != null && d.bestP >= LINE_SURE && d.best != num[i] } } &&
                 clean.all { it.second == num || it.first.format != fmt }
         }
         /** After the first frames, the ranking's share and the Sureness-checked confidence that let the other frames
