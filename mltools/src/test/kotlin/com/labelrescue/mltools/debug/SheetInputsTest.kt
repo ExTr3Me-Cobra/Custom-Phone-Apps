@@ -45,11 +45,13 @@ class SheetInputsTest {
         for (line in File(dir, "labels.csv").readLines().drop(1)) {
             val c = line.split(","); val f = File(dir, c[0]); if (!f.exists()) continue
             val want = c[1].toInt(); val exam = com.labelrescue.mltools.ExamSplit.isExam(c[4])
+            val only = System.getenv("TRACKING"); if (only != null && c[4] !in only.split(",")) continue
             val im = ImageIO.read(f)
             val inp = FloatArray(CharCrop.SIZE * CharCrop.SIZE) { k -> (255 - (im.getRGB(k % CharCrop.SIZE, k / CharCrop.SIZE) and 0xff)) / 255f }
             for ((name, net) in nets) {
                 val p = net.run(inp, CharCrop.SIZE, CharCrop.SIZE); val b = p.indices.maxBy { p[it] }
                 val key = "$name ${if (exam) "exam" else "train"} digit $want"
+                if (only != null && b != want) println("MISREAD ${f.name}: $name reads $b (${"%.2f".format(p[b])})")
                 tally.getOrPut(key) { IntArray(2) }.let { it[0]++; if (b == want) it[1]++ }
             }
         }

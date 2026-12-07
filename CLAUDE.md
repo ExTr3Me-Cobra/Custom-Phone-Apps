@@ -307,7 +307,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (all right). CORRECTION after looking (Dec 7): the 4 labels (0007=20261121-170327, 0114=dmreal_x_9ce30e48, 0136=20261204-154536,
   0140=20261204-155058) use the ordinary USPS number print, NOT a special bold font. Real phone Digit Crops of exam labels read fine,
   so the likely gap is the test's own frames (PhotoKit.burst on full photos) vs phone frames, or these labels' sharpness/size.
-  Next: compare these labels' phone Digit Crops (if any in real_crops) with the test's model inputs; no training change until known.
+  Side-by-side (Dec 7): it is REAL, not a test quirk: the exam model also reads the Yeti label's own phone Digit Crops
+  (real_crops 92612909887677571510532837_21_3 / _24_3) as 8 at 0.98-1.00. These labels' digits are tightly spaced: their 3s carry a
+  dark sliver of the left neighbour at the crop's left edge (a 3 + left stroke = 8; a 5 + left stroke = 6); the typical real 3 is
+  centred and clean. Fix to try: training augmentation that adds neighbour slivers at the left/right edges (and/or tighter
+  neighbour blanking in CharCrop.extract), blind eye test of ~100 augmented examples, retrain, judge with the exam model on
+  these labels + CV + damaged exam.
 - **Edge case: labels over a box corner (owner, Dec 7; taken on purpose):** bend + perspective + hidden part. Reference pair,
   same package/number: 20261204-155039 (exam 0139: 0 Digit Crops; small crowded number line, ~18 px digits, tight between the
   barcode and the ruled line/REF line) vs 20261204-155058 (0140: all 26 cut with curved bands). Next: run 0139 alone, find
