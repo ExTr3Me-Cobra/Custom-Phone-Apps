@@ -58,4 +58,40 @@ class NeighbourBlankTest {
             println("BLANK t=$t $name: ${items.size} digits, $changed changed; plain $plain right, blanked $bl right; confident-wrong $cwP -> $cwB")
         }
     }
+
+    /** Owner's question (Dec 7): cut a pixel or two closer. [zoom] false: white out [k] columns at each side; true: cut [k] px off every side and scale back. */
+    fun closer(a: FloatArray, k: Int, zoom: Boolean): FloatArray {
+        if (!zoom) return FloatArray(a.size) { i -> if (i % n < k || i % n >= n - k) 0f else a[i] }
+        val m = n - 2 * k; val s = m.toDouble() / n
+        return FloatArray(a.size) { i ->
+            val fx = k + (i % n + 0.5) * s - 0.5; val fy = k + (i / n + 0.5) * s - 0.5
+            val x0 = fx.toInt().coerceIn(0, n - 2); val y0 = fy.toInt().coerceIn(0, n - 2); val dx = (fx - x0).toFloat().coerceIn(0f, 1f); val dy = (fy - y0).toFloat().coerceIn(0f, 1f)
+            fun v(x: Int, y: Int) = a[y * n + x]
+            (v(x0, y0) * (1 - dx) + v(x0 + 1, y0) * dx) * (1 - dy) + (v(x0, y0 + 1) * (1 - dx) + v(x0 + 1, y0 + 1) * dx) * dy
+        }
+    }
+
+    @Test fun closer() {
+        assumeTrue("CLOSER not set", System.getenv("CLOSER") != null)
+        val net = RefNet.load(File("../models/digit_classifier_exam.lrw").readBytes()).runner()
+        fun read(a: FloatArray): Pair<Int, Float> { val p = net.run(a, n, n); val b = p.indices.maxBy { p[it] }; return b to p[b] }
+        val rc = File("../training/real_crops")
+        val all = File(rc, "labels.csv").readLines().drop(1).map { it.split(",") }.map { Triple(File(rc, it[0]), it[1].toInt(), it[4]) }.filter { it.first.exists() }
+        val dt = File("../training/real_damaged_test"); val csv = dt.listFiles { f -> f.name.endsWith(".csv") }!!.first()
+        val sets = listOf(
+            "real exam Digit Crops" to all.filter { com.labelrescue.mltools.ExamSplit.isExam(it.third) }.map { it.first to it.second },
+            "damaged exam" to csv.readLines().drop(1).map { it.split(",") }.map { File(dt, it[0]) to it[1].toInt() }.filter { it.first.exists() },
+        )
+        for (zoom in listOf(false, true)) for (k in 1..2) for ((name, items) in sets) {
+            var plain = 0; var c = 0; var cwP = 0; var cwC = 0; var fixed = 0; var broke = 0
+            for ((f, want) in items) {
+                val a = load(f); val (p, pc) = read(a); val (q, qc) = read(closer(a, k, zoom))
+                if (p == want) plain++; if (q == want) c++
+                if (p != want && q == want) fixed++; if (p == want && q != want) broke++
+                if (p != want && pc >= 0.9f) cwP++; if (q != want && qc >= 0.9f) cwC++
+                if (p != q && name.startsWith("real")) println("FLIP ${if (zoom) "zoom" else "white"} k=$k ${f.name}: true $want, $p (${"%.2f".format(pc)}) -> $q (${"%.2f".format(qc)})")
+            }
+            println("CLOSER ${if (zoom) "zoom" else "white"} k=$k $name: ${items.size}; plain $plain -> $c right (fixed $fixed, broke $broke); confident-wrong $cwP -> $cwC")
+        }
+    }
 }
