@@ -34,8 +34,7 @@ def ups(r):
 
 def classes(rows):
     """Right / in the list (2-3, 4+) / not listed / UPS stop counts, and the rank score (mean of 1/rank over
-    USPS scans; 0 when the true number is not listed). Information only (owner Q, Dec 7): rule 4 still
-    decides ties by speed until the owner agrees to use the rank score as a tie-breaker."""
+    USPS scans; 0 when the true number is not listed). Settles top-answer ties (owner's OK, Dec 7)."""
     c = {"right": 0, "2-3": 0, "4+": 0, "not listed": 0, "UPS stop": 0}
     score = []; 
     for r in rows:
@@ -76,10 +75,18 @@ def verdict(base, new, name):
     steady = len(on_all(set(fixed))) - len(on_all(set(broke)))
     if abs(per_seed_net) <= noise and steady:
         per_seed_net = float(steady); noise = 0
+    rs = lambda run, ks: classes([run[k] for k in ks])[1]
+    rank_gain = rs(new, keys) - rs(base, keys)
+    by_seed = [rs(base, [k for k in keys if k[1] == sd]) for sd in seeds]
+    rank_noise = max(by_seed) - min(by_seed)
     if sure_new:
         v = "CHANGE LOSES (rule 1: new confident-wrong)"
     elif per_seed_net > noise and speed >= -0.20:
         v = "CHANGE WINS (rule 3: clear accuracy gain)"
+    elif abs(per_seed_net) <= noise and abs(rank_gain) > rank_noise and (rank_gain < 0 or speed >= -0.20):
+        # Owner's OK (Dec 7): a top-answer tie is settled by the rank score when its change is larger than
+        # the all-on run's seed-to-seed difference in it (a gain counts only if not > 20% slower).
+        v = f"TIE on top answers -> CHANGE {'WINS' if rank_gain > 0 else 'LOSES'} (rank score {rank_gain:+.3f}, seed noise {rank_noise:.3f})"
     elif abs(per_seed_net) <= noise:
         v = "TIE -> " + ("CHANGE WINS (rule 4: faster)" if speed > SAME_SPEED else "CHANGE LOSES (rule 4: not faster)" if speed < -SAME_SPEED else "NO DIFFERENCE (keep current)")
     elif per_seed_net < 0 and -per_seed_net <= max(1, 0.02 * n_labels) and speed >= 0.25 and lost_kept_top3:

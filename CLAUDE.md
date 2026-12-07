@@ -221,7 +221,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 1. No new confident-wrong answers (>= 90%) - zero tolerance.
 2. A difference no larger than the seed-to-seed difference is a tie.
 3. A clear accuracy gain wins, even if up to ~20% slower.
-4. Tie -> speed decides (faster goes in; otherwise keep the current one).
+4. Tie -> the rank score (mean 1/rank of the true number) decides if its change beats its seed-to-seed difference
+   (owner, Dec 7); otherwise speed decides (faster goes in; otherwise keep the current one).
 5. Tolerance: may lose at most 1 label net (or 2% on a bigger exam) only if >= 25% faster, and every lost label
    must keep the true number in its top 3.
 6. Report each decision to the owner: fixed / broke / time change.
@@ -294,7 +295,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   more right answers shown below 90%). Label Rescue Sherlock refit: tie (digit accuracy 92.7% both, log-loss .44 -> .39,
   seeds of one label not held out together) -> weights unchanged. Curved digit bands SWITCHED ON (PC pair 42e363/1bc869,
   26 exam labels: failed Digit Crops 177 -> 60, clean labels 10 -> 14, 7 better, 0 worse; LR_NO_CURVED_BAND turns it off).
-  Cross-commit All On check (13c803 vs 138543, also has the new Sureness weights): broke 0098/s1 (quick read -> nothing),
+  CONFIRMED Dec 7 (same commit fe1df05, b43a31 vs 067d05): curved off = same answers, no confident-wrong, 7% slower -> stays ON.
+  Earlier cross-commit All On check (13c803 vs 138543, also has the new Sureness weights): broke 0098/s1 (quick read -> nothing),
   0069/s2 wrong 76% -> 96% (0069 was already 100% wrong on s1; its rank improved 16/19 -> 5/15). Not same-batch, so the
   decider is the same-commit pair ReportCardAllOnTest vs ReportCardOffCurvedDigitBandsTest; if curved LOSES there, switch it off.
   Report Card tie-breakers to add (owner Q, Dec 7): rank of the true number (top-3 share, rank score) next to top-1; Digit Cropper
@@ -308,8 +310,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Scoring ideas (owner Qs, Dec 7):** UPS stops count as "UPS stop: correct", unreadable-by-eye labels as "unrecoverable"
   (still checked for confident-wrong); single-tool scores only where the tool had a chance; after each training, Claude
   eye-checks the ~100 hardest made-up examples (highest loss) instead of a random 100. report_card.py now prints where the
-  true number ended up + a rank score (information only; using it as the tie-breaker needs the owner's OK).
-- **Runner window bugs (owner screenshot, Dec 7; fix in the next runner update with hs_err):** panel titles cut off (wrap or
+  true number ended up + a rank score, which settles top-answer ties (owner's OK, Dec 7; rule 4).
+- **Done Dec 7 without a runner update:** Java crash reports (mltools test JVM -XX:ErrorFile=build/crash, finalizer prints
+  "JAVA CRASH REPORT" into the job log); shorter panel titles; Report Card live counts split Right / In the list / UPS stop /
+  Wrong; median time over scans without a clean barcode read (clean reads take ~0.1 s, so the old median was 0.1 s).
+- **Runner window bugs left for the runner update (Dashboard.ps1):** panel titles cut off (wrap or
   shorten); Job History columns clipped + sideways scroll; white scrollbars on the dark window; "Open results folder" button
   cut off and overlapping the Runner Log; Runner Log squeezed to one line; "Median time 0.1 s" wrong (scans take ~15 s);
   digit table sits low with empty space.

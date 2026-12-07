@@ -39,7 +39,7 @@ internal object ReportCard {
         var right = 0; var done = 0; val times = ArrayList<Double>(); val sure = ArrayList<String>()
         val total = photos.size * SEEDS.size
         // This job's own live view (owner, Dec 6): its tool's close-up, the per-tool digit grid, its own count.
-        val view = LiveViews.forTool(tool); var toolHits = 0
+        val view = LiveViews.forTool(tool); var toolHits = 0; var inList = 0; var ups = 0; var wrong = 0
         val work = SEEDS.asSequence().flatMap { sd -> photos.asSequence().map { sd to it } }
         com.labelrescue.mltools.CaseParallel.forEachOrdered(work, { (sd, ph) ->
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
@@ -52,7 +52,9 @@ internal object ReportCard {
             val (first, snap) = pics
             val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
             val how = PhotoKit.how(out)
-            done++; times += s
+            done++
+            if (!how.startsWith("decode") && how != "ups-stop") times += s   // clean barcode reads take ~0.1 s
+            if (how == "ups-stop") ups++ else if (rank > 1) inList++ else if (rank != 1) wrong++
             if (rank == 1) right++
             if (how != "ups-stop" && rank != 1 && conf >= 90) sure += "${ph.name}/seed $sd"
             com.labelrescue.mltools.LiveFeed.strip("labels.ppm", rank, total)
@@ -61,14 +63,15 @@ internal object ReportCard {
                 val extra = try { LiveViews.panels(view, snap, out, ph.truth, top) } catch (e: Exception) { emptyList() }
                 live(done, total, right, times, first, "${ph.name}, seed $sd: ${if (rank == 1) "right" else if (rank > 1) "in the list (rank $rank)" else "wrong / missed"}",
                     title = "Report Card: ${LiveViews.title(tool)} ($change)",
-                    extraStats = view.statLabel?.let { listOf(Triple(it, "$toolHits of $done", "#facc15")) } ?: emptyList(), extraPanels = extra)
+                    extraStats = view.statLabel?.let { listOf(Triple(it, "$toolHits of $done", "#facc15")) } ?: emptyList(), extraPanels = extra,
+                    split = Triple(inList, ups, wrong), timeLabel = "Median time (no clean barcode)")
             }
             rows += listOf(ph.name, ph.truth, sd, how.replace(',', ';'), rank, top, conf, "%.1f".format(s)).joinToString(",")
             lines.append("${ph.name} seed $sd: $how, ${if (rank == 1) "RIGHT" else if (rank > 1) "rank $rank" else "WRONG/none"}, top $conf%, ${"%.1f".format(s)} s\n")
             val head = "Report Card on/off: $tool ($change)\n" +
                 "$done of $total scans (${photos.size} photos x seeds ${SEEDS.joinToString()}); right $right; " +
                 "confident-wrong (>= 90%): ${if (sure.isEmpty()) "none" else sure.joinToString()}\n" +
-                "time: ${"%.0f".format((System.nanoTime() - start) / 1e9)} s in all, per scan median ${"%.1f".format(PhotoKit.median(times))} s, " +
+                "time: ${"%.0f".format((System.nanoTime() - start) / 1e9)} s in all, per scan without a clean barcode read: median ${"%.1f".format(PhotoKit.median(times))} s, " +
                 "mean ${"%.1f".format(times.average())} s (${com.labelrescue.mltools.CaseParallel.workers} at a time)\n\n"
             PhotoKit.write("report-card-$tool", head + lines, "photo,truth,seed,how,rank,top,top_conf,seconds\n" + rows.joinToString("\n") + "\n")
         }

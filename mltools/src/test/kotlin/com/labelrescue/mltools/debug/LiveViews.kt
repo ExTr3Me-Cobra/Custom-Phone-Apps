@@ -30,12 +30,12 @@ internal object LiveViews {
             statLabel = "Solver read digits") { o -> o.partial != null }
         "data-matrix-repair" -> View(Focus.FULL, "label (its square code is what is repaired)", Source.DATAMATRIX,
             statLabel = "Found by the square code") { o -> o.fullDecodeBy?.contains("DataMatrix") == true }
-        "first-2-digit-finder" -> View(Focus.NUMBER, "number line (first 2 digits outlined in the grid)", cols = 0..1)
+        "first-2-digit-finder" -> View(Focus.NUMBER, "number line (first 2 digits outlined)", cols = 0..1)
         "shipper-digit-patterns" -> View(Focus.NUMBER, "number line (shipper's usual start outlined)", cols = 0..9)
-        "learned-barcode-positions" -> View(Focus.BOXES, "where the barcode was looked for and found",
+        "learned-barcode-positions" -> View(Focus.BOXES, "barcode search (blue barcode, green digits)",
             statLabel = "Barcode found") { o -> o.barcodeArea != null }
-        "smudge-cleaner-model" -> View(Focus.DIGITS, "Digit Crops (cleaned before the Digit Reader Model)", Source.DIGIT_MODEL)
-        "layout-guess-model" -> View(Focus.BOXES, "the label with the found barcode and digit boxes")
+        "smudge-cleaner-model" -> View(Focus.DIGITS, "Digit Crops (cleaned before reading)", Source.DIGIT_MODEL)
+        "layout-guess-model" -> View(Focus.BOXES, "barcode and digit boxes found")
         "sureness" -> View(Focus.NUMBER, "number line")
         else -> View(Focus.NUMBER, "number line")
     }
@@ -186,10 +186,10 @@ internal object LiveViews {
             Focus.NUMBER -> snap.number?.let { Canvas(it.width, it.height).apply { gray(it, 0, 0) }.write("focus.ppm"); p += "focus.ppm" to view.caption }
             Focus.DIGITS -> wall(snap, out, truth, top)?.let { it.write("focus.ppm"); p += "focus.ppm" to view.caption }
             Focus.BARCODE -> snap.barcode?.let { Canvas(it.width, it.height).apply { gray(it, 0, 0) }.write("focus.ppm"); p += "focus.ppm" to view.caption }
-            Focus.BOXES -> { boxes(snap).write("focus.ppm"); p += "focus.ppm" to view.caption + " (blue barcode, green digits)" }
+            Focus.BOXES -> { boxes(snap).write("focus.ppm"); p += "focus.ppm" to view.caption }
             Focus.FULL -> { Canvas(snap.label.width, snap.label.height).apply { gray(snap.label, 0, 0) }.write("focus.ppm"); p += "focus.ppm" to view.caption }
         }
-        grid(out, truth, top, view)?.let { it.write("grid.ppm"); p += "grid.ppm" to "each tool's reading of every digit (green true, red wrong; outlined: this job)" }
+        grid(out, truth, top, view)?.let { it.write("grid.ppm"); p += "grid.ppm" to "each tool's digit reads (green right, red wrong)" }
         return p
     }
 

@@ -58,8 +58,22 @@ val testHeapGb: Long = run {
     (cases + 1).toLong().coerceAtMost(total / 3 / (1L shl 30)).coerceAtLeast(2L)
 }
 
+// Java crash reports (Dec 6: two C2 SIGSEGVs left no trace): the test JVM writes them here, and the
+// finalizer prints the key part into the job log (gradle -q shows it), even when the test run failed.
+val crashDir = layout.buildDirectory.dir("crash").get().asFile
+tasks.register("printCrashReports") {
+    doLast {
+        crashDir.listFiles { f -> f.name.startsWith("hs_err") }?.forEach { f ->
+            val lines = f.readLines()
+            val keep = lines.take(40) + lines.dropWhile { !it.startsWith("Java frames") }.take(25)
+            logger.quiet("JAVA CRASH REPORT ${f.name}:\n" + keep.joinToString("\n"))
+        }
+    }
+}
 tasks.test {
-    jvmArgs("-Djava.awt.headless=true")
+    doFirst { crashDir.mkdirs() }
+    jvmArgs("-Djava.awt.headless=true", "-XX:ErrorFile=${crashDir.absolutePath}/hs_err_pid%p.log")
+    finalizedBy("printCrashReports")
     maxHeapSize = "${testHeapGb}g"
     testLogging { showStandardStreams = true; events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     // The PC box runs gradle -q: keep test output (incl. SLOW CASE watchdog lines) in the job log anyway.
