@@ -327,7 +327,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   clearly better -> strip under the bars (0.32 bar heights), scaled by local bar height, resampled flat; read by both text
   readers as one line (RecoveryPipeline FLATTEN, off; LR_FLATTEN; reads carry no digit boxes). FlattenTest (FLAT_PHOTOS=...):
   0139, 0140 and 170327 all read the full right number from the strip (0139 had no full read before). Keep-or-drop: PC pair
-  ReportCardAllOnTest vs ReportCardOnFlattenedNumberLineTest. Next if kept: map strip boxes back exactly (per column) so
+  ReportCardAllOnTest vs ReportCardOnFlattenedNumberLineTest: RESULT Dec 7 (4960d2 vs c1679c, commit b6d1408): TIE, fixed 0, broke 0,
+  rank score .965 both, +2% time -> stays OFF. It never got a chance: 0139 ends as a UPS stop in the Report Card on both seeds.
+  Retest on photos where it matters (no UPS stop, number line not fully read) before judging it again. Next if kept: map strip boxes back exactly (per column) so
   its reads give Digit Crops; capture hint for labels over an edge.
 - **Whole-label perspective correction (owner, Dec 7; in the plan, layout work):** before any cutting or reading, find the
   label's four corners (label outline; fallback: long printed lines + barcode bars give the perspective; else no warp) and
