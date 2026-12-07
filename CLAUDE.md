@@ -294,7 +294,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   more right answers shown below 90%). Label Rescue Sherlock refit: tie (digit accuracy 92.7% both, log-loss .44 -> .39,
   seeds of one label not held out together) -> weights unchanged. Curved digit bands SWITCHED ON (PC pair 42e363/1bc869,
   26 exam labels: failed Digit Crops 177 -> 60, clean labels 10 -> 14, 7 better, 0 worse; LR_NO_CURVED_BAND turns it off).
-  Confirm with the next Report Card All On (no new confident-wrong). Still failing: 3 read as 8 (0114/0136/0140), 0139 0 Digit Crops.
+  Cross-commit All On check (13c803 vs 138543, also has the new Sureness weights): broke 0098/s1 (quick read -> nothing),
+  0069/s2 wrong 76% -> 96% (0069 was already 100% wrong on s1; its rank improved 16/19 -> 5/15). Not same-batch, so the
+  decider is the same-commit pair ReportCardAllOnTest vs ReportCardOffCurvedDigitBandsTest; if curved LOSES there, switch it off.
+  Report Card tie-breakers to add (owner Q, Dec 7): rank of the true number (top-3 share, rank score) next to top-1; Digit Cropper
+  score by the model's sureness of the true digit; runner window to split Right / In The List / UPS stop / Wrong. Still failing: 3 read as 8 (0114/0136/0140), 0139 0 Digit Crops.
 - **Runner window bugs (owner screenshot, Dec 7; fix in the next runner update with hs_err):** panel titles cut off (wrap or
   shorten); Job History columns clipped + sideways scroll; white scrollbars on the dark window; "Open results folder" button
   cut off and overlapping the Runner Log; Runner Log squeezed to one line; "Median time 0.1 s" wrong (scans take ~15 s);

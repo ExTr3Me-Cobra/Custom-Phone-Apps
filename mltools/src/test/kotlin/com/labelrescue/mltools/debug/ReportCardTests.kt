@@ -121,6 +121,11 @@ class ReportCardOffDataMatrixRepairTest {
     @Test fun off() = ReportCard.run("data-matrix-repair", "Data Matrix Repair off (ZXing's own square-code reads stay)") { RecoveryPipeline.DATAMATRIX_RESCUE = false }
 }
 
+class ReportCardOffCurvedDigitBandsTest {
+    @Test fun off() = ReportCard.run("curved-digit-bands", "Curved digit bands off (Digit Cropper follows straight number lines)") {
+        com.labelrescue.core.ocr.PaddleLineRecognizer.CURVED_BAND = false }
+}
+
 class ReportCardOffFirstTwoDigitFinderTest {
     @Test fun off() = ReportCard.run("first-2-digit-finder", "First 2-Digit Finder (from context clues) off") { PostageCues.CUES_ON = false }
 }
