@@ -35,8 +35,10 @@ object Sureness {
         "checksum_filled",  // digits the barcode checksum filled in
     )
 
-    /** Fitted weights (bias first, then one per [NAMES]); empty = not fitted yet. */
-    @JvmField var W: DoubleArray = doubleArrayOf()
+    /** Fitted weights (bias first, then one per [NAMES]); empty = not fitted yet.
+     *  Fitted Dec 7 on PC job 34427c (186 scans, 42 packages, lambda 30): exam photos wrong at >= 90%: 3 -> 0. */
+    @JvmField var W: DoubleArray = doubleArrayOf(-1.15148, 1.53485, 0.08442, 0.31460, 0.56074, -0.00415, -0.00869,
+        -0.12808, -0.02387, -0.23190, 0.92394, 0.00785, -0.01239, -0.00393)
 
     private val TEXT = setOf(Source.OCR, Source.OCR2)
 

@@ -289,6 +289,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (138543, 6a9216), Digit Cropper plain vs curved (42e363, 1bc869). Curved digit bands (PaddleLineRecognizer.CURVED_BAND,
   off): photo 154838 24/26 bad Digit Crops -> 6; switch on only if the PC pair says so. Then: 91 missing digits in the
   Digit Cropper score; slow-label watchdog (CaseParallel, SLOW CASE lines) explains any hang.
+- **Dec 7 results:** Learned Barcode Positions On LOSES (new confident-wrong 0031/s2, -1% time) -> stays off. Sureness
+  Double-Check Model fitted and SHIPPED (job 34427c, 186 scans: exam wrong at >= 90% 3 -> 0, all photos 13 -> 10; cost:
+  more right answers shown below 90%). Sherlock refit and Digit Cropper plain/curved (42e363/1bc869) pending.
 - **Step 10 review of the Dec 4 intake (fresh agent, Dec 6):** intake ~40 min, no owner waits. Adopt: compact BEFORE an
   intake when the context is large; core tests before any long photo test, one commit at the end; widen the intake
   script to Digit Crop sheets/thumbnails/re-cut list (Claude still looks at every Digit Crop); write deep cause hunts
