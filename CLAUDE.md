@@ -291,7 +291,14 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Digit Cropper score; slow-label watchdog (CaseParallel, SLOW CASE lines) explains any hang.
 - **Dec 7 results:** Learned Barcode Positions On LOSES (new confident-wrong 0031/s2, -1% time) -> stays off. Sureness
   Double-Check Model fitted and SHIPPED (job 34427c, 186 scans: exam wrong at >= 90% 3 -> 0, all photos 13 -> 10; cost:
-  more right answers shown below 90%). Sherlock refit and Digit Cropper plain/curved (42e363/1bc869) pending.
+  more right answers shown below 90%). Label Rescue Sherlock refit: tie (digit accuracy 92.7% both, log-loss .44 -> .39,
+  seeds of one label not held out together) -> weights unchanged. Curved digit bands SWITCHED ON (PC pair 42e363/1bc869,
+  26 exam labels: failed Digit Crops 177 -> 60, clean labels 10 -> 14, 7 better, 0 worse; LR_NO_CURVED_BAND turns it off).
+  Confirm with the next Report Card All On (no new confident-wrong). Still failing: 3 read as 8 (0114/0136/0140), 0139 0 Digit Crops.
+- **Runner window bugs (owner screenshot, Dec 7; fix in the next runner update with hs_err):** panel titles cut off (wrap or
+  shorten); Job History columns clipped + sideways scroll; white scrollbars on the dark window; "Open results folder" button
+  cut off and overlapping the Runner Log; Runner Log squeezed to one line; "Median time 0.1 s" wrong (scans take ~15 s);
+  digit table sits low with empty space.
 - **Step 10 review of the Dec 4 intake (fresh agent, Dec 6):** intake ~40 min, no owner waits. Adopt: compact BEFORE an
   intake when the context is large; core tests before any long photo test, one commit at the end; widen the intake
   script to Digit Crop sheets/thumbnails/re-cut list (Claude still looks at every Digit Crop); write deep cause hunts

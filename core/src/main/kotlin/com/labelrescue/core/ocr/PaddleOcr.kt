@@ -275,7 +275,7 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
         /** Character boxes from the ink rather than CTC spans (a switch for comparison runs). */
         @JvmStatic var REFINE_BOXES = System.getenv("LR_CTC_BOXES") == null
         /** Curved digit bands on tilted lines (Dec 6): off until the Digit Cropper score on all photos shows no loss (LR_CURVED_BAND=1 turns it on). */
-        @JvmStatic var CURVED_BAND = System.getenv("LR_CURVED_BAND") != null
+        @JvmStatic var CURVED_BAND = System.getenv("LR_NO_CURVED_BAND") == null  // on since Dec 7 (PC pair: failed Digit Crops 177 -> 60, no label worse)
         const val HEIGHT = 48
         const val WIDTH = 640
     }
