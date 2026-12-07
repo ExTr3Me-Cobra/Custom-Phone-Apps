@@ -258,6 +258,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   0 mismatches, every listed number passes its check digit; 106 don't decode (can't be checked this way). 9 logo/sheet entries
   dropped from photos.list (162 lines).
 - **Token audit (Dec 7):** 941M tokens, 928M cached re-reads, 3,472 steps, ~267k context per step -> compact sooner, fewer steps.
+- **0031 / 0069 (owner, Dec 7):** ambiguous number lines go on tools/unrecoverable.list for digit tools only, never the whole app.
+  0031's barcode looks intact apart from creases, yet neither ZXing nor zxing-cpp decodes it (plain, x2, contrast, median) and the
+  Damaged Barcode Solver missed it: next fix = per-bar voting across many scan rows so crease gaps are outvoted (test on
+  photos/exp10/20261201-151249 + 151916). 0069: when two readings both pass the check digit and a UPS number is readable, go
+  to the UPS stop instead of a confident guess (it gave 96%).
 - **Plan order:** speed work first (adaptive ~4-frame burst; read while capturing; fewer variants; text reading is the slow part,
   scans > 60 s), 0139 partial reads mapped into the proven number, Digit Cropper fixes, whole-label perspective correction + layout
   tool (then region samples), Barcode Repair Model vs Damaged Barcode Solver, line reader only if cutting stays weak, newer PaddleOCR.
