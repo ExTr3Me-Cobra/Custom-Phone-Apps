@@ -304,6 +304,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **3s read as 8, 5s as 6 (Dec 7, curved Digit Cropper run 1bc869):** every other digit 100% right; 3s 16/75 wrong, 5s
   4/40 (both open on the LEFT); the Digit Crops look clean. Suspect the model input (CharCrop.extract: glyph edge/neighbour
   blanking), not the cutting. The flagged sheet now shows each "model input" 32x32 beside the Digit Crop: look at it next.
+- **Edge case: labels over a box corner (owner, Dec 7; taken on purpose):** bend + perspective + hidden part. Reference pair,
+  same package/number: 20261204-155039 (exam 0139: 0 Digit Crops; small crowded number line, ~18 px digits, tight between the
+  barcode and the ruled line/REF line) vs 20261204-155058 (0140: all 26 cut with curved bands). Next: run 0139 alone, find
+  whether the Text Reader merges the line or the digits fall under the cutter's minimum size; judge fixes on the pair.
 - **White blanking boxes (owner Q, Dec 7):** 52/171 photos, all older hand-sent sets (dmreal, batch1), none in app exports;
   list: labelrescue-photos/blanked.list. No box covers a known tracking number. To wire: skip them for layout/region
   samples, Learned Barcode Positions, First 2-Digit Finder counts, Data Matrix scoring; drop logo/contact sheets from photos.list.
