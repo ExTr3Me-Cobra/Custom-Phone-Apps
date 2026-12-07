@@ -2,7 +2,8 @@
 """Report Card on/off verdicts (keep-or-drop rule, CLAUDE.md).
 
 usage: python3 -I tools/report_card.py [--unrecoverable <list>] <all-on csv> <tool csv> [<tool csv> ...]
---unrecoverable: photo ids (one per line, # comments) judged unreadable by eye (tools/unrecoverable.list);
+--unrecoverable: lines "<photo id> [tool ...]" (# comments; tools/unrecoverable.list): unreadable by eye for the
+named tools (matched against the csv name, e.g. Flattened), or for every tool when none is named;
 they count as "unrecoverable", not right/wrong, but are still checked for new confident-wrong answers.
 Each csv is a ReportCard*Test table (photo,truth,seed,how,rank,top,top_conf,seconds) from one job
 batch of the same commit. Prints, per tool: fixed / broke (right <-> not right), new confident-wrong
@@ -12,7 +13,12 @@ the rule's verdict for the change the class made (switching a tool OFF, or a swi
 import csv
 import sys
 
-UNREC = set()
+UNREC = {}  # photo -> set of tool names it is unreadable for (empty = unreadable for every tool)
+UN = set()  # the set in force for the tool being judged
+
+
+def unrec_for(name):
+    return {p for p, t in UNREC.items() if not t or any(x.lower() in name.lower() for x in t)}
 
 
 def load(path):
@@ -44,7 +50,7 @@ def classes(rows):
     for r in rows:
         k = int(r["rank"])
         if ups(r): c["UPS stop"] += 1; continue
-        if r["photo"] in UNREC: c["unrecoverable"] += 1; continue
+        if r["photo"] in UN: c["unrecoverable"] += 1; continue
         c["right" if k == 1 else "2-3" if 2 <= k <= 3 else "4+" if k > 3 else "not listed"] += 1
         score.append(1.0 / k if k >= 1 else 0.0)
     return c, (sum(score) / len(score) if score else 0.0)
@@ -59,7 +65,7 @@ def verdict(base, new, name):
     if not keys:
         return f"{name}: no scans in common with the all-on run"
     seeds = sorted({k[1] for k in keys})
-    acc = [k for k in keys if k[0] not in UNREC]
+    acc = [k for k in keys if k[0] not in UN]
     fixed = [k for k in acc if right(new[k]) and not right(base[k])]
     broke = [k for k in acc if right(base[k]) and not right(new[k])]
     sure_new = [k for k in keys if sure_wrong(new[k]) and not sure_wrong(base[k])]
@@ -113,12 +119,15 @@ def main():
     args = sys.argv[1:]
     if args[:1] == ["--unrecoverable"]:
         with open(args[1], encoding="ascii") as f:
-            UNREC.update(l.split("#")[0].strip() for l in f if l.split("#")[0].strip())
+            for l in f:
+                w = l.split("#")[0].split()
+                if w: UNREC[w[0]] = set(w[1:])
         args = args[2:]
     if len(args) < 2:
         sys.exit(__doc__)
     base = load(args[0])
     for p in args[1:]:
+        UN.clear(); UN.update(unrec_for(p.rsplit("/", 1)[-1]))
         print(verdict(base, load(p), p.rsplit("/", 1)[-1].removesuffix(".csv")))
         print()
 

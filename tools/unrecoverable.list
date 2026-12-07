@@ -1,2 +1,3 @@
 # Photo ids (Report Card csv 'photo' column) judged unreadable by eye: number not recoverable from the photo.
-# Add only after looking (owner's rule). Candidates to look at (Dec 7, exam labels wrong on every run): 0069, 0031.
+# One line per photo: '<id>' = no tool could read it; '<id> Flattened DigitCropper' = only those tools had no chance
+# (owner, Dec 7: unreadable to one tool may be readable to another). Add only after looking (owner's rule). Candidates to look at (Dec 7, exam labels wrong on every run): 0069, 0031.
