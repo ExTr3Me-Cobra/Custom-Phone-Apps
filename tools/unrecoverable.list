@@ -2,5 +2,5 @@
 # One line per photo: '<id>' = no tool could read it; '<id> Flattened DigitCropper' = only those tools had no chance
 # (owner, Dec 7: unreadable to one tool may be readable to another). Add only after looking (owner's rule). Candidates to look at (Dec 7, exam labels wrong on every run): 0069, 0031.
 # Eye check Dec 7:
-0069  # number line: the 6 lost its top (0 or 6), the 5 is faded (5 or 3); ...653140 and ...033140 both pass the check digit; barcode damaged at the right end. Both photos of this package.
+# 0069 REMOVED (owner, Dec 7: the app can still list both valid readings, so not unrecoverable). Was: number line: the 6 lost its top (0 or 6), the 5 is faded (5 or 3); ...653140 and ...033140 both pass the check digit; barcode damaged at the right end. Both photos of this package.
 # 0031 NOT listed: 9400 1362 0[6/8]00 0312 2[1/9]33 31 smudged on the number line (both readings pass the check digit), but the barcode is intact apart from creases, so a barcode tool can still recover it. Unreadable only for number-line-only tools.
