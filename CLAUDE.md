@@ -312,7 +312,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   dark sliver of the left neighbour at the crop's left edge (a 3 + left stroke = 8; a 5 + left stroke = 6); the typical real 3 is
   centred and clean. Fix to try: training augmentation that adds neighbour slivers at the left/right edges (and/or tighter
   neighbour blanking in CharCrop.extract), blind eye test of ~100 augmented examples, retrain, judge with the exam model on
-  these labels + CV + damaged exam.
+  these labels + CV + damaged exam. DONE Dec 7: recipe "sliver" (cv_digits.sliver_copies: one copy of each real crop with a 2-5 px
+  neighbour sliver in the paper margin, half weight); blind eye test 100/100 right (3 marked slightly ambiguous, still right);
+  digits-cv old1,old2,sliver1 on GitHub (only_if_win). Runner Helper/pcjob accept "sliver" from install 2 (Dec 7).
 - **Edge case: labels over a box corner (owner, Dec 7; taken on purpose):** bend + perspective + hidden part. Reference pair,
   same package/number: 20261204-155039 (exam 0139: 0 Digit Crops; small crowded number line, ~18 px digits, tight between the
   barcode and the ruled line/REF line) vs 20261204-155058 (0140: all 26 cut with curved bands). Next: run 0139 alone, find

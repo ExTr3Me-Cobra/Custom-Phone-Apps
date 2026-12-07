@@ -72,10 +72,50 @@ def scan_copies(xr, yr, wr, lr, seed, n=2):
     return out, np.repeat(yr, n), np.repeat(wr, n) * 0.5
 
 
+def sliver_copies(xr, yr, wr, seed, n=1):
+    """Real crops with a sliver of a neighbouring digit at the left and/or right edge (Dec 7: on tightly spaced
+    labels the neighbour's edge stroke stays in the crop and the model read 3 + left stroke as 8, 5 as 6).
+    The sliver is the last (or first) 2-5 inked columns of another random real crop, placed at the edge with
+    0-2 px of paper; n copies each at half weight."""
+    rng = np.random.default_rng(seed)
+    x = xr[..., 0] if xr.ndim == 4 else xr
+    ink = x.max(axis=1) > 0.35                       # (N, 32): inked columns
+    out = []
+    for _ in range(n):
+        o = x.copy()
+        for i in range(len(o)):
+            own = np.flatnonzero(ink[i])
+            if len(own) == 0: continue
+            sides = [s for s in ("L", "R") if rng.random() < 0.6] or [rng.choice(["L", "R"])]
+            for side in sides:
+                # Only into the paper beside the digit (never over it): the margin minus a 1 px gap.
+                room = own[0] - 1 if side == "L" else 31 - own[-1] - 1
+                j = rng.integers(len(x)); cols = np.flatnonzero(ink[j])
+                if room < 2 or len(cols) < 6: continue
+                w = int(min(rng.integers(2, 6), room))
+                src = (x[j][:, cols[-w]:cols[-1] + 1] if side == "L" else x[j][:, cols[0]:cols[0] + w]).copy()
+                src[:2] = 0; src[-2:] = 0                       # no specks from the other crop's top/bottom edge
+                gap = int(rng.integers(0, max(1, room - w + 1)))
+                if side == "L":
+                    a0 = own[0] - 1 - gap - src.shape[1]
+                    if a0 < 0: src = src[:, -a0:]; a0 = 0
+                    if src.shape[1]: o[i][:, a0:a0 + src.shape[1]] = np.maximum(o[i][:, a0:a0 + src.shape[1]], src)
+                else:
+                    a0 = own[-1] + 2 + gap; e = min(32, a0 + src.shape[1])
+                    if e > a0: o[i][:, a0:e] = np.maximum(o[i][:, a0:e], src[:, :e - a0])
+        out.append(o)
+    out = np.concatenate(out).astype(np.float32)
+    if xr.ndim == 4: out = out[..., None]
+    return out, np.tile(yr, n), np.tile(wr, n) * 0.5
+
+
 def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed=False, lr=None):
     tf.keras.utils.set_random_seed(seed)
     if recipe == "scan":
         xa, ya, wa = scan_copies(xr, yr, wr, lr, seed)
+        xr, yr, wr = np.concatenate([xr, xa]), np.concatenate([yr, ya]), np.concatenate([wr, wa])
+    if recipe == "sliver":
+        xa, ya, wa = sliver_copies(xr, yr, wr, seed)
         xr, yr, wr = np.concatenate([xr, xa]), np.concatenate([yr, ya]), np.concatenate([wr, wa])
     if recipe == "new":
         wr = wr * (REAL_SHARE / (1 - REAL_SHARE)) * ws.sum() / max(wr.sum(), 1e-9)
@@ -168,12 +208,12 @@ def final(a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True); ap.add_argument("--fold", type=int, default=-1)
-    ap.add_argument("--final", choices=["old", "new", "scan"], help="train the shipped model with this recipe instead of a fold")
+    ap.add_argument("--final", choices=["old", "new", "scan", "sliver"], help="train the shipped model with this recipe instead of a fold")
     ap.add_argument("--models-out", default="models")
     ap.add_argument("--folds", type=int, default=5); ap.add_argument("--out", default="build/cv")
     ap.add_argument("--extra", default="training/real_crops"); ap.add_argument("--damaged", default="training/real_damaged_test")
     ap.add_argument("--epochs", type=int, default=12)
-    ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan")
+    ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan/sliver")
     ap.add_argument("--exclude-exam", action="store_true", help="with --final: the photo-exam model (digit_classifier_exam.lrw)")
     a = ap.parse_args()
     global EXCLUDE_EXAM

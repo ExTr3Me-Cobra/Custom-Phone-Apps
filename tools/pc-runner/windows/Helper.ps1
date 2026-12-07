@@ -147,10 +147,10 @@ function Read-Job($bytes) {
     $t = @(V "tests" @() | ForEach-Object { [string]$_ }); if ($t | Where-Object { $_ -cnotin $Tests }) { throw "bad tests" }
     $n = [double](V "n" 1.0); if ([double]::IsNaN($n) -or $n -lt 0.05 -or $n -gt 2) { throw "bad n" }
     $re = [int](V "real_every" 3); if ($re -lt 1 -or $re -gt 50) { throw "bad real_every" }
-    $recipe = [string](V "recipe" "none"); if ($recipe -cnotin "none", "old", "new", "scan") { throw "bad recipe" }
+    $recipe = [string](V "recipe" "none"); if ($recipe -cnotin "none", "old", "new", "scan", "sliver") { throw "bad recipe" }
     $ep = [int](V "epochs" 12); if ($ep -lt 1 -or $ep -gt 60) { throw "bad epochs" }
-    $runs = [string](V "runs" "old1,old2,new1"); if ($runs -cnotmatch '^(old|new|scan)[1-9](,(old|new|scan)[1-9]){0,5}\z') { throw "bad runs" }
-    $ch = [string](V "challenger" "new1"); if ($ch -cnotmatch '^(old|new|scan)[1-9]\z' -or ($runs -split ',') -cnotcontains $ch) { throw "bad challenger" }
+    $runs = [string](V "runs" "old1,old2,new1"); if ($runs -cnotmatch '^(old|new|scan|sliver)[1-9](,(old|new|scan|sliver)[1-9]){0,5}\z') { throw "bad runs" }
+    $ch = [string](V "challenger" "new1"); if ($ch -cnotmatch '^(old|new|scan|sliver)[1-9]\z' -or ($runs -split ',') -cnotcontains $ch) { throw "bad challenger" }
     $sc = [double](V "scale" 1.0); if ([double]::IsNaN($sc) -or $sc -lt 0.05 -or $sc -gt 2) { throw "bad scale" }
     $test = [string](V "test" ""); if ($kind -eq "photo-test" -and $test -cnotmatch $PhotoTest) { throw "bad test" }
     if ($kind -ne "photo-test") { $test = "" }
