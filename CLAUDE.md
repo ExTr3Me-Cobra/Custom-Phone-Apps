@@ -329,6 +329,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   0139, 0140 and 170327 all read the full right number from the strip (0139 had no full read before). Keep-or-drop: PC pair
   ReportCardAllOnTest vs ReportCardOnFlattenedNumberLineTest. Next if kept: map strip boxes back exactly (per column) so
   its reads give Digit Crops; capture hint for labels over an edge.
+- **Whole-label perspective correction (owner, Dec 7; in the plan, layout work):** before any cutting or reading, find the
+  label's four corners (label outline; fallback: long printed lines + barcode bars give the perspective; else no warp) and
+  warp the label to a rectangle (homography). Then the Flattened Number Line on top for bends a flat warp can't fix. Gains:
+  upright same-size digits, fixed positions per design (Learned Barcode Positions, Digit Position Map, design groups),
+  straight-line cutting. Corner finder checked by eye on the owner's photos (boxes drawn); each step its own Report Card on/off.
 - **White blanking boxes (owner Q, Dec 7):** 52/171 photos, all older hand-sent sets (dmreal, batch1), none in app exports;
   list: labelrescue-photos/blanked.list. No box covers a known tracking number. To wire: skip them for layout/region
   samples, Learned Barcode Positions, First 2-Digit Finder counts, Data Matrix scoring; drop logo/contact sheets from photos.list.
