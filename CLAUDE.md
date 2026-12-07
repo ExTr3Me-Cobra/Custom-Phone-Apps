@@ -265,18 +265,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Frame-value test (Dec 6, 39 exam photos):** 2/4/8/14 frames -> 31/31/31/30 right, mean 4.7/4.3/6.6/8.4 s.
   Adaptive shorter burst (~4 frames, more only on disagreement) goes into the speed work.
 - **Withdrawn, rerun overnight:** full exam bench (`bench` BENCH=modes, PHOTO_SET=exam, exam model).
-- **PC runner:** installed v10 pin 9da50b0 (runner files 4355f0b, rootfs-314; owner waived the Windows test once). Next
-  install line ready: see the newest "Runner installer line" commit (runner files 15dbd5b, rootfs-331; Windows test passed at
-  15dbd5b): + job runner log in each result (RUNNER/BOX lines), box disk retry with wsl --shutdown, installer restarts the window.
-  Installed now: 933e3bf (owner, Dec 6 evening; box disk failed: sharing violation). Rollback = the 9da50b0 line. Key in cloud/allowed_signers. History,
-  pins and Windows-test findings: project-notes + DESIGN.md. **v10 in progress** (DESIGN.md "v10 plan":
-  partial results on timeout, GPU off, outer-layer closure harden.sh/novsock replacing the owner's two
-  accepted seal lines, live view, always-dark dashboard with CPU/memory/GPU rings and per-job-kind
-  layouts, owner's speed picks: same-commit jobs share a box, small jobs first, one audit, vhdx fast start).
-  Windows test passed at a2a63ab (live folder fixed). Live producers done (training/livefeed.py,
-  mltools LiveFeed); any photo test class allowed (DESIGN.md v10 item 9). Owner's adds (Dec 6): PC kept awake while jobs run/wait (+10 min), Windows Update no auto-restart
-  while signed in (policy, restored on uninstall), shutdown warning + finish chime in the window. Left: new rootfs, fresh-agent review, Windows test pass, re-pin, owner install line (rollback = 984e670 line).
-  Owner's rule: no new install line until the Windows test passes. Open items: REVIEW-TODO.md.
+- **PC runner:** installed Dec 6 night: pin commit 2902ec8 (runner files 0832f5e, rootfs-331; Windows test passed both
+  versions). Rollback = the 933e3bf line. Has: one window (mutex + installer closes old copies), a stop applies only to its
+  job, RUNNER/BOX lines in results, portrait live panels, profile-timing fix (installer waits for LRBox's first run).
+  Next runner update: keep Java crash reports (hs_err) in results (box image change). Two JVM crashes so far (Dec 6
+  bench c62ab3, Sureness 321e4a: C2 SIGSEGV in OcrInterpreter.dp): Java bug or PC memory; watch for more.
+  v10 leftovers and history: DESIGN.md, REVIEW-TODO.md, project-notes.
 - **Efficiency checkpoints (owner, Dec 6): a process review after every milestone below**, not only after
   intakes: time per step, tokens (tools/token_audit.py), re-dos, waits on the owner, jobs that could have
   run on the PC/GitHub in parallel; a fresh agent reviews the notes; adopted changes go into this file.
@@ -289,6 +283,17 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   when the first is close, stop early once the result can't change the decision.
   (E4) after the next export intake (with the intake script); (E5) weekly token audit; (E6) monthly:
   the whole SOP and this file (drop dead steps, merge duplicates, trim).
+- **Dec 6 night state:** on-tests: Smudge Cleaner Model On and Layout Guess Model On both stay off (tie+slower; new
+  confident-wrong 0031/s2). Pending PC: Sureness+Sherlock data (34427c; fit_sureness.py + fit_fusion.py on its
+  sureness-data/sherlock-data csv; Sherlock was NOT refit after the Dec 6 retrain), All On + Learned Barcode Positions On
+  (138543, 6a9216), Digit Cropper plain vs curved (42e363, 1bc869). Curved digit bands (PaddleLineRecognizer.CURVED_BAND,
+  off): photo 154838 24/26 bad Digit Crops -> 6; switch on only if the PC pair says so. Then: 91 missing digits in the
+  Digit Cropper score; slow-label watchdog (CaseParallel, SLOW CASE lines) explains any hang.
+- **Step 10 review of the Dec 4 intake (fresh agent, Dec 6):** intake ~40 min, no owner waits. Adopt: compact BEFORE an
+  intake when the context is large; core tests before any long photo test, one commit at the end; widen the intake
+  script to Digit Crop sheets/thumbnails/re-cut list (Claude still looks at every Digit Crop); write deep cause hunts
+  into this file and ship first; install zxing-cpp in the setup script. Missed: the Dec 5 19:05 bug report was not
+  archived (do it).
 - **Report Card on/off results (Dec 6, commit 742bcab, 38 exam photos x 2 seeds; all-on 61/64 USPS scans right + 12 UPS-stop):**
   off -> Damaged Barcode Solver LOSES (new confident-wrong 0069/s2, broke 0031/s1); Data Matrix Repair LOSES (0032 lost on
   both seeds); Shipper Digit Patterns LOSES (new confident-wrong 0031/s2); Same-Label Digit Matcher and First 2-Digit Finder:
