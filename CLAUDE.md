@@ -304,9 +304,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **3s read as 8, 5s as 6 (Dec 7, solved cause):** the model inputs are clean open 3s/5s (flagged sheet 448752), so not the
   cutting. SheetInputsTest (SHEET=<flagged png>; REALCROPS=1): the SHIPPED model reads them right (19/21), the EXAM model reads
   them all 8/6 at up to 0.99. The exam model is fine on real exam Digit Crops (3s 63/67, 5s 48/51, 8s 44/44) and on train ones
-  (all right), so the failures are a few unseen labels' print (photos 0007, 0114, 0136, 0140: heavy bold digits whose left gap
-  looks closed) = a real generalisation gap the shipped model hides (it trained on those labels). Fix to try: bold/thick-stroke
-  synthetic digits or stroke-thickening augmentation; judge with the exam model on these labels + CV + damaged exam.
+  (all right). CORRECTION after looking (Dec 7): the 4 labels (0007=20261121-170327, 0114=dmreal_x_9ce30e48, 0136=20261204-154536,
+  0140=20261204-155058) use the ordinary USPS number print, NOT a special bold font. Real phone Digit Crops of exam labels read fine,
+  so the likely gap is the test's own frames (PhotoKit.burst on full photos) vs phone frames, or these labels' sharpness/size.
+  Next: compare these labels' phone Digit Crops (if any in real_crops) with the test's model inputs; no training change until known.
 - **Edge case: labels over a box corner (owner, Dec 7; taken on purpose):** bend + perspective + hidden part. Reference pair,
   same package/number: 20261204-155039 (exam 0139: 0 Digit Crops; small crowded number line, ~18 px digits, tight between the
   barcode and the ruled line/REF line) vs 20261204-155058 (0140: all 26 cut with curved bands). Next: run 0139 alone, find
