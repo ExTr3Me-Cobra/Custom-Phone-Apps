@@ -90,4 +90,15 @@ object Sureness {
         var z = W[0]; for (i in f.indices) z += W[i + 1] * f[i]
         return min(best.confidence, 1.0 / (1.0 + exp(-z)))
     }
+
+    /**
+     * [r] with the top answer's percentage replaced by [check] (what the app shows and the Report Card judges).
+     * Only for the app's own ranking: once the user picks or pastes digits the evidence is theirs, so leave it.
+     */
+    fun applyTo(out: RecoveryOutput, r: RankResult): RankResult {
+        val best = r.best ?: return r
+        val c = check(out, r) ?: return r
+        if (c >= best.confidence) return r
+        return r.copy(candidates = listOf(best.copy(confidence = c)) + r.candidates.drop(1))
+    }
 }

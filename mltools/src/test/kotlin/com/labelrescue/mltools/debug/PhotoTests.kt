@@ -109,7 +109,8 @@ internal object PhotoKit {
     fun judge(out: RecoveryOutput, truth: String): Triple<Int, String, Int> {
         out.fullDecode?.let { return Triple(if (it.tracking == truth) 1 else 0, it.tracking, 100) }
         val f = out.format ?: return Triple(0, "-", 0)
-        val r = CandidateEngine().rank(f, out.slots, out.prior(HistoryStats.EMPTY), out.exactEvidence())
+        // As the app shows it: the Sureness Double-Check Model's percentage (wired Dec 7; earlier results are the raw share).
+        val r = com.labelrescue.core.fusion.Sureness.applyTo(out, CandidateEngine().rank(f, out.slots, out.prior(HistoryStats.EMPTY), out.exactEvidence()))
         val i = r.candidates.indexOfFirst { it.tracking == truth }
         val best = r.candidates.firstOrNull()
         return Triple(i + 1, best?.tracking ?: "-", ((best?.confidence ?: 0.0) * 100).roundToInt())

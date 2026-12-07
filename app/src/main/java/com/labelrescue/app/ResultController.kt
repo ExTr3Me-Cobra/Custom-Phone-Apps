@@ -20,6 +20,8 @@ class ResultController(
     private val exactEvidence: () -> ((String) -> Double)? = { null },
     /** Called after each ranking finishes (e.g. to verify new top candidates). */
     private val onRanked: (com.labelrescue.core.candidates.RankResult) -> Unit = {},
+    /** Sureness Double-Check Model on the app's own ranking (not after the user picked digits). */
+    private val check: (com.labelrescue.core.candidates.RankResult) -> com.labelrescue.core.candidates.RankResult = { it },
 ) {
     private val engine = CandidateEngine()
     private val _state = MutableStateFlow<ResultState?>(null)
@@ -66,7 +68,7 @@ class ResultController(
         _state.value = s.copy(ranking = true)
         job = scope.launch {
             val ranked = withContext(Dispatchers.Default) {
-                engine.rank(s.format, s.slots, prior(), exactEvidence())
+                engine.rank(s.format, s.slots, prior(), exactEvidence()).let { if (s.overrides.isEmpty()) check(it) else it }
             }
             val cur = _state.value
             if (cur != null && cur.overrides == s.overrides && cur.baseSlots === s.baseSlots) {

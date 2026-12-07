@@ -402,6 +402,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope,
         prior = { photoOutput?.prior(historyStats.value) ?: prior() },
         exactEvidence = { photoOutput?.exactEvidence() },
+        check = { r -> photoOutput?.let { com.labelrescue.core.fusion.Sureness.applyTo(it, r) } ?: r },
         onRanked = { r ->
             currentLog?.candidates(r)
             // The report keeps the app's own ranking, not one after digits were picked or pasted.

@@ -262,8 +262,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   0031's barcode looks intact apart from creases, yet neither ZXing nor zxing-cpp decodes it (plain, x2, contrast, median) and the
   app still gets it: full scan of 20261201-151249 (ReportCardOnePhotoTest, Dec 7) = rank 1 at 92% (the solver already votes per bar
   over many rows). The Report Card miss was one seed only (s2: ...0600...2133... at 72%, under 90%, so not confident-wrong):
-  a borderline label, no barcode fix needed. Next check if it fails again: the second photo 20261201-151916. 0069: when two readings both pass the check digit and a UPS number is readable, go
-  to the UPS stop instead of a confident guess (it gave 96%).
+  a borderline label, no barcode fix needed. Next check if it fails again: the second photo 20261201-151916. 0069: done Dec 7 by wiring the Sureness Double-Check Model, which had been fitted
+  but never called: 0069 now 56% / 65% (was 93% / 99%), under 76%, so the app offers the UPS number. The app's photo ranking
+  and PhotoKit.judge (Report Card top_conf) use the checked percentage from Dec 7 on; earlier results are the raw share.
 - **Plan order:** speed work first (adaptive ~4-frame burst; read while capturing; fewer variants; text reading is the slow part,
   scans > 60 s), 0139 partial reads mapped into the proven number, Digit Cropper fixes, whole-label perspective correction + layout
   tool (then region samples), Barcode Repair Model vs Damaged Barcode Solver, line reader only if cutting stays weak, newer PaddleOCR.
