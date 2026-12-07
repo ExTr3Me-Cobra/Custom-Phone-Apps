@@ -161,6 +161,21 @@ object CharCrop {
     fun extract(img: GrayImage, box: IntRect): FloatArray = extract(img, box, glyphAt(img, box))
 
     /**
+     * [a] (a [SIZE] x [SIZE] Digit Crop) cut [k] px closer on every side and scaled back (bilinear): the digit fills
+     * a little more of the input. Only for reading; saved training Digit Crops keep the normal cut.
+     */
+    fun closer(a: FloatArray, k: Int = 1): FloatArray {
+        val n = SIZE; val s = (n - 2 * k).toDouble() / n
+        return FloatArray(a.size) { i ->
+            val fx = k + (i % n + 0.5) * s - 0.5; val fy = k + (i / n + 0.5) * s - 0.5
+            val x0 = fx.toInt().coerceIn(0, n - 2); val y0 = fy.toInt().coerceIn(0, n - 2)
+            val dx = (fx - x0).toFloat().coerceIn(0f, 1f); val dy = (fy - y0).toFloat().coerceIn(0f, 1f)
+            fun v(x: Int, y: Int) = a[y * n + x]
+            (v(x0, y0) * (1 - dx) + v(x0 + 1, y0) * dx) * (1 - dy) + (v(x0, y0 + 1) * (1 - dx) + v(x0 + 1, y0 + 1) * dx) * dy
+        }
+    }
+
+    /**
      * [box] trimmed top and bottom to the band of ink the digits form. A text line's box often
      * runs well past the digits (a ruled line under the number, blank margin), so a digit looks
      * too short to count and the crop takes in the line. Null if no clear band is found.
@@ -228,11 +243,17 @@ object CharCrop {
 
 /** Damaged-digit classifier: crop → probabilities for 0..9. */
 class DigitModel(private val net: NetRunner) {
+    companion object {
+        /** Cut 1 px closer on every side before reading (owner, Dec 7; saved Digit Crops: exam 613 -> 619 right, 0 broke). */
+        @JvmStatic var CLOSER = System.getenv("LR_NO_CLOSER") == null
+    }
+
     fun classify(img: GrayImage, box: IntRect): DoubleArray = classify(img, box, CharCrop.glyphAt(img, box))
 
     /** As [classify], with the glyph to read already chosen (null: the box as it is). */
     fun classify(img: GrayImage, box: IntRect, glyph: IntRect?): DoubleArray {
-        val p = net.run(CharCrop.extract(img, box, glyph), CharCrop.SIZE, CharCrop.SIZE)
+        val a = CharCrop.extract(img, box, glyph)
+        val p = net.run(if (CLOSER) CharCrop.closer(a) else a, CharCrop.SIZE, CharCrop.SIZE)
         return DoubleArray(10) { p[it].toDouble() }
     }
 }

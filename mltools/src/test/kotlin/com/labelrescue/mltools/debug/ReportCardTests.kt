@@ -134,6 +134,11 @@ class ReportCardOffCurvedDigitBandsTest {
         com.labelrescue.core.ocr.PaddleLineRecognizer.CURVED_BAND = false }
 }
 
+class ReportCardOffCloserDigitCropTest {
+    @Test fun off() = ReportCard.run("closer-digit-crop", "Closer Digit Crop off (Digit Reader reads the normal cut, not 1 px closer)") {
+        com.labelrescue.core.ml.DigitModel.CLOSER = false }
+}
+
 class ReportCardOffFirstTwoDigitFinderTest {
     @Test fun off() = ReportCard.run("first-2-digit-finder", "First 2-Digit Finder (from context clues) off") { PostageCues.CUES_ON = false }
 }
