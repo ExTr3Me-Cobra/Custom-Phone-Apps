@@ -348,6 +348,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (still checked for confident-wrong); single-tool scores only where the tool had a chance; after each training, Claude
   eye-checks the ~100 hardest made-up examples (highest loss) instead of a random 100. report_card.py now prints where the
   true number ended up + a rank score, which settles top-answer ties (owner's OK, Dec 7; rule 4).
+- **Edited-copy reads for unsure digits (owner Q, Dec 7; DigitTtaTest, TTA=1, exam model):** under 90% sure, average the model over
+  1 px shifts, thinner/thicker strokes and a contrast boost. Real exam Digit Crops 613 -> 615/622 (fixed one 3-read-as-8 and a 5),
+  damaged exam 100 -> 99/106, confident-wrong unchanged (3 / 0). Net +1 of 728 = noise -> not wired. The text readers already
+  read CLAHE/sharpen/threshold/upscaled copies of each frame.
 - **Done Dec 7 without a runner update:** Java crash reports (mltools test JVM -XX:ErrorFile=build/crash, finalizer prints
   "JAVA CRASH REPORT" into the job log); shorter panel titles; Report Card live counts split Right / In the list / UPS stop /
   Wrong; median time over scans without a clean barcode read (clean reads take ~0.1 s, so the old median was 0.1 s).
