@@ -301,9 +301,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   decider is the same-commit pair ReportCardAllOnTest vs ReportCardOffCurvedDigitBandsTest; if curved LOSES there, switch it off.
   Report Card tie-breakers to add (owner Q, Dec 7): rank of the true number (top-3 share, rank score) next to top-1; Digit Cropper
   score by the model's sureness of the true digit; runner window to split Right / In The List / UPS stop / Wrong. Still failing: 3 read as 8 (0114/0136/0140), 0139 0 Digit Crops.
-- **3s read as 8, 5s as 6 (Dec 7, curved Digit Cropper run 1bc869):** every other digit 100% right; 3s 16/75 wrong, 5s
-  4/40 (both open on the LEFT); the Digit Crops look clean. Suspect the model input (CharCrop.extract: glyph edge/neighbour
-  blanking), not the cutting. The flagged sheet now shows each "model input" 32x32 beside the Digit Crop: look at it next.
+- **3s read as 8, 5s as 6 (Dec 7, solved cause):** the model inputs are clean open 3s/5s (flagged sheet 448752), so not the
+  cutting. SheetInputsTest (SHEET=<flagged png>; REALCROPS=1): the SHIPPED model reads them right (19/21), the EXAM model reads
+  them all 8/6 at up to 0.99. The exam model is fine on real exam Digit Crops (3s 63/67, 5s 48/51, 8s 44/44) and on train ones
+  (all right), so the failures are a few unseen labels' print (photos 0007, 0114, 0136, 0140: heavy bold digits whose left gap
+  looks closed) = a real generalisation gap the shipped model hides (it trained on those labels). Fix to try: bold/thick-stroke
+  synthetic digits or stroke-thickening augmentation; judge with the exam model on these labels + CV + damaged exam.
 - **Edge case: labels over a box corner (owner, Dec 7; taken on purpose):** bend + perspective + hidden part. Reference pair,
   same package/number: 20261204-155039 (exam 0139: 0 Digit Crops; small crowded number line, ~18 px digits, tight between the
   barcode and the ruled line/REF line) vs 20261204-155058 (0140: all 26 cut with curved bands). Next: run 0139 alone, find
