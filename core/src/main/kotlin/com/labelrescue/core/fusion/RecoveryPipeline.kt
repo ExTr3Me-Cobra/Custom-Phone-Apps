@@ -111,8 +111,9 @@ class RecoveryPipeline(
         @JvmStatic var MASK_BLUR = System.getenv("LR_MASK_BLUR")?.toDouble() ?: 0.0
         /** Discount printed digits a dead print-head line crosses (a switch for comparison runs). */
         @JvmStatic var DEAD_DIGITS = System.getenv("LR_NO_DEAD_DIGITS") == null
-        /** Score damaged digits against the label's own clear digits (a switch for comparison runs). */
-        @JvmStatic var SELF_TEMPLATES = System.getenv("LR_NO_SELF") == null
+        /** Score damaged digits against the label's own clear digits (Same-Label Digit Matcher). RETIRED Dec 7: no
+         *  difference in two Report Cards (Dec 6, Dec 7); LR_SELF turns it back on for a retest. */
+        @JvmStatic var SELF_TEMPLATES = System.getenv("LR_SELF") != null
         /** Printed 1/7 reads need the digit model's agreement (a switch for comparison runs). */
         @JvmStatic var STROKE_CHECK = System.getenv("LR_NO_STROKE") == null
         /** Re-read DataMatrix codes ZXing couldn't, with damaged codewords as erasures (a switch for comparison runs). */

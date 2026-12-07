@@ -112,8 +112,8 @@ class ReportCardAllOnTest {
     @Test fun allOn() = ReportCard.run("all-on", "every tool as shipped")
 }
 
-class ReportCardOffSameLabelDigitMatcherTest {
-    @Test fun off() = ReportCard.run("same-label-digit-matcher", "Same-Label Digit Matcher off") { RecoveryPipeline.SELF_TEMPLATES = false }
+class ReportCardOnSameLabelDigitMatcherTest {
+    @Test fun on() = ReportCard.run("same-label-digit-matcher", "Same-Label Digit Matcher on") { RecoveryPipeline.SELF_TEMPLATES = true }
 }
 
 class ReportCardOffDamagedBarcodeSolverTest {

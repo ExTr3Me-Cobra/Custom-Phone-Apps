@@ -272,7 +272,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   run it only when called for (after a retrain or a big recognition change), otherwise only the jobs that answer an open question.
   Photo jobs can't go to GitHub (private photos).** Before: pin 2902ec8 (runner files 0832f5e, rootfs-331). Rollback = the 2902ec8 line. Has: one window (mutex + installer closes old copies), a stop applies only to its
   job, RUNNER/BOX lines in results, portrait live panels, profile-timing fix (installer waits for LRBox's first run).
-  Next runner update: keep Java crash reports (hs_err) in results (box image change). Two JVM crashes so far (Dec 6
+  Third JVM crash Dec 7 (Digit Crop job 4f28cd: SIGSEGV jumping to a garbage address, no Java frame). Crash report now also prints
+  the stack, register-to-memory mapping, last JIT compiles/deopts, memory/CPU, and the JIT log tail (build/crash/jit.log).
+  If it repeats in dp: exclude OcrInterpreter.dp from C2 in the test JVM; if crashes stay random: PC memory test.
+  Next runner update: keep Java crash reports (hs_err) in results (box image change). Two JVM crashes before (Dec 6
   bench c62ab3, Sureness 321e4a: C2 SIGSEGV in OcrInterpreter.dp): Java bug or PC memory; watch for more.
   v10 leftovers and history: DESIGN.md, REVIEW-TODO.md, project-notes.
 - **Efficiency checkpoints (owner, Dec 6): a process review after every milestone below**, not only after
@@ -366,7 +369,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Report Card on/off results (Dec 6, commit 742bcab, 38 exam photos x 2 seeds; all-on 61/64 USPS scans right + 12 UPS-stop):**
   off -> Damaged Barcode Solver LOSES (new confident-wrong 0069/s2, broke 0031/s1); Data Matrix Repair LOSES (0032 lost on
   both seeds); Shipper Digit Patterns LOSES (new confident-wrong 0031/s2); Same-Label Digit Matcher and First 2-Digit Finder:
-  no difference (matcher: retire candidate per owner's rule; confirm on more photos). On-tests (Learned Barcode Positions,
+  no difference (matcher: retire candidate per owner's rule; confirm on more photos). Dec 7 (e4ca05 vs eb6261): no difference again
+  -> Same-Label Digit Matcher RETIRED (off by default, LR_SELF turns it on; ReportCardOnSameLabelDigitMatcherTest retests it). On-tests (Learned Barcode Positions,
   Smudge Cleaner Model, Layout Guess Model) + Digit Cropper requeue after the runner install. report_card.py now counts a
   label changed on every seed as real (not noise) and treats < 5% time differences as same speed.
 - **Report Card on/off built (Dec 6):** photo-test classes ReportCardAllOnTest (baseline), ReportCardOff{SameLabelDigitMatcher,

@@ -65,14 +65,25 @@ tasks.register("printCrashReports") {
     doLast {
         crashDir.listFiles { f -> f.name.startsWith("hs_err") }?.forEach { f ->
             val lines = f.readLines()
-            val keep = lines.take(40) + lines.dropWhile { !it.startsWith("Java frames") }.take(25)
+            // Header, the stack, what each register points at (names the compiled method a bad jump came from),
+            // the last methods the JIT compiled or threw away, and the machine (memory, CPU) for a hardware check.
+            fun section(start: String, n: Int) = lines.dropWhile { !it.startsWith(start) }.take(n)
+            val keep = lines.take(40) + section("Stack: [", 40) + section("Java frames", 25) +
+                section("Register to memory mapping", 45) + section("Compilation events", 22) +
+                section("Deoptimization events", 14) + section("Memory:", 3) + section("CPU:", 3)
             logger.quiet("JAVA CRASH REPORT ${f.name}:\n" + keep.joinToString("\n"))
+        }
+        // The JIT log (every compile with its time and thread): the last entries before the crash.
+        crashDir.listFiles { f -> f.name.startsWith("jit") }?.maxByOrNull { it.lastModified() }?.let { f ->
+            if (crashDir.listFiles { g -> g.name.startsWith("hs_err") }?.isNotEmpty() == true)
+                logger.quiet("JIT LOG (last 60 lines, ${f.name}):\n" + f.readLines().takeLast(60).joinToString("\n"))
         }
     }
 }
 tasks.test {
     doFirst { crashDir.mkdirs() }
-    jvmArgs("-Djava.awt.headless=true", "-XX:ErrorFile=${crashDir.absolutePath}/hs_err_pid%p.log")
+    jvmArgs("-Djava.awt.headless=true", "-XX:ErrorFile=${crashDir.absolutePath}/hs_err_pid%p.log",
+        "-Xlog:jit+compilation=debug:file=${crashDir.absolutePath}/jit.log:uptime,tid:filecount=2,filesize=20m")
     finalizedBy("printCrashReports")
     maxHeapSize = "${testHeapGb}g"
     testLogging { showStandardStreams = true; events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
