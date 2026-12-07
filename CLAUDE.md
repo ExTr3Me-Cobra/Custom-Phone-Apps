@@ -314,10 +314,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Done Dec 7 without a runner update:** Java crash reports (mltools test JVM -XX:ErrorFile=build/crash, finalizer prints
   "JAVA CRASH REPORT" into the job log); shorter panel titles; Report Card live counts split Right / In the list / UPS stop /
   Wrong; median time over scans without a clean barcode read (clean reads take ~0.1 s, so the old median was 0.1 s).
-- **Runner window bugs left for the runner update (Dashboard.ps1):** panel titles cut off (wrap or
-  shorten); Job History columns clipped + sideways scroll; white scrollbars on the dark window; "Open results folder" button
-  cut off and overlapping the Runner Log; Runner Log squeezed to one line; "Median time 0.1 s" wrong (scans take ~15 s);
-  digit table sits low with empty space.
+- **Runner window fixes (Dec 7, Dashboard.ps1, needs install):** right column laid out from the real window size (button,
+  log, history no longer cut at high display scaling), history columns fit (no sideways scroll; full row as tooltip), dark
+  scrollbars (SetWindowTheme DarkMode_Explorer).
 - **Step 10 review of the Dec 4 intake (fresh agent, Dec 6):** intake ~40 min, no owner waits. Adopt: compact BEFORE an
   intake when the context is large; core tests before any long photo test, one commit at the end; widen the intake
   script to Digit Crop sheets/thumbnails/re-cut list (Claude still looks at every Digit Crop); write deep cause hunts

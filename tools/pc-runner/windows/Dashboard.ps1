@@ -188,6 +188,32 @@ $note = New-Object Windows.Forms.Label; $note.AutoSize = $true; $note.Anchor = "
 $note.Location = New-Object Drawing.Point(($rx + 150), ($f.ClientSize.Height - 44)); $note.Text = "View only."
 $f.Controls.AddRange(@($light, $kindL, $title, $stage, $bar, $time, $live, $rings, $checks, $hl, $list, $ll, $log, $open, $note))
 
+# Right column laid out from the window's real size and font heights (owner's screenshot, Dec 7: at high display
+# scaling the fixed positions cut off the button, squeezed the log to one line and clipped the history).
+$list.ShowItemToolTips = $true
+foreach ($c in @($rings, $checks, $hl, $list, $ll, $log, $open, $note)) { $c.Anchor = "Top, Left" }
+function Layout-Right {
+    $W = $f.ClientSize.Width; $H = $f.ClientSize.Height; $x = $W - $RightW - 20
+    $rings.SetBounds($x, 16, $RightW, 170); $checks.SetBounds($x, 196, $RightW, 96)
+    $open.Location = New-Object Drawing.Point($x, ($H - $open.Height - 12))
+    $note.Location = New-Object Drawing.Point(($open.Right + 14), ($open.Top + [int](($open.Height - $note.Height) / 2)))
+    $y = 302; $hl.Location = New-Object Drawing.Point($x, $y); $y += $hl.Height + 6
+    $avail = $open.Top - 12 - $y - $ll.Height - 16
+    $histH = [Math]::Max(100, [int]($avail * 0.55))
+    $list.SetBounds($x, $y, $RightW, $histH); $y += $histH + 10
+    $ll.Location = New-Object Drawing.Point($x, $y); $y += $ll.Height + 6
+    $log.SetBounds($x, $y, $RightW, [Math]::Max(60, $open.Top - 12 - $y))
+    # Columns fill the list's width exactly: no sideways scrollbar; the full result shows as a tooltip.
+    $cw = $list.ClientSize.Width - 4; $w0 = [int]($cw * 0.25); $w1 = [int]($cw * 0.40); $w2 = [int]($cw * 0.13)
+    $list.Columns[0].Width = $w0; $list.Columns[1].Width = $w1; $list.Columns[2].Width = $w2; $list.Columns[3].Width = [Math]::Max(40, $cw - $w0 - $w1 - $w2)
+}
+# Dark scrollbars on the history and the log (Windows 10 1809+ / 11; ignored elsewhere).
+try {
+    Add-Type -Namespace LR -Name Theme -MemberDefinition '[DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] public static extern int SetWindowTheme(IntPtr h, string app, string id);'
+    $f.Add_HandleCreated({ foreach ($c in @($list, $log)) { try { [void][LR.Theme]::SetWindowTheme($c.Handle, "DarkMode_Explorer", $null) } catch { } } })
+} catch { }
+$f.Add_Resize({ try { Layout-Right } catch { } })
+
 # --- PC use by the runner's VM (VmmemWSL): CPU and memory from Windows' counters; GPU is off ---
 $script:cores = [Environment]::ProcessorCount
 $script:ramGb = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).TotalPhysicalMemory / 1GB
@@ -457,7 +483,7 @@ function Refresh {
         $script:histKey = $key; $list.BeginUpdate(); $list.Items.Clear()
         foreach ($h in ($hist | Select-Object -Last 200 | Sort-Object Start -Descending)) {
             $it = New-Object Windows.Forms.ListViewItem($h.Start.ToString("MMM d  HH:mm"))
-            [void]$it.SubItems.Add((KindName $h.Kind $h.Sig)); [void]$it.SubItems.Add((Span $h.Took)); [void]$it.SubItems.Add($h.Result)
+            [void]$it.SubItems.Add((KindName $h.Kind $h.Sig)); [void]$it.SubItems.Add((Span $h.Took)); [void]$it.SubItems.Add($h.Result); $it.ToolTipText = "$(KindName $h.Kind $h.Sig)  -  $(Span $h.Took)  -  $($h.Result)"
             $it.ForeColor = if ($h.Ok) { C "#4ade80" } else { C "#f87171" }
             [void]$list.Items.Add($it)
         }
@@ -533,7 +559,7 @@ $f.Add_FormClosing({
 })
 $timer = New-Object Windows.Forms.Timer; $timer.Interval = 1500
 $timer.Add_Tick({ try { Refresh } catch { $stage.Text = "Couldn't read the status: $($_.Exception.Message)" } })
-$f.Add_Shown({ try { Refresh } catch { }; $timer.Start() })
+$f.Add_Shown({ try { Layout-Right } catch { }; foreach ($c in @($list, $log)) { try { [void][LR.Theme]::SetWindowTheme($c.Handle, "DarkMode_Explorer", $null) } catch { } }; try { Refresh } catch { }; $timer.Start() })
 # Application.Run, not ShowDialog: hiding a dialog would end it; this keeps it alive in the tray.
 [Windows.Forms.Application]::Run($f)
 $timer.Dispose(); $tray.Dispose()
