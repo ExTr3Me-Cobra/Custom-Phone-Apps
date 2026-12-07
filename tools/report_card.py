@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Report Card on/off verdicts (keep-or-drop rule, CLAUDE.md).
 
-usage: python3 -I tools/report_card.py <all-on csv> <tool csv> [<tool csv> ...]
+usage: python3 -I tools/report_card.py [--unrecoverable <list>] <all-on csv> <tool csv> [<tool csv> ...]
+--unrecoverable: photo ids (one per line, # comments) judged unreadable by eye (tools/unrecoverable.list);
+they count as "unrecoverable", not right/wrong, but are still checked for new confident-wrong answers.
 Each csv is a ReportCard*Test table (photo,truth,seed,how,rank,top,top_conf,seconds) from one job
 batch of the same commit. Prints, per tool: fixed / broke (right <-> not right), new confident-wrong
 (>= 90%), right counts per seed, the seed-to-seed difference of the all-on run, mean time change and
@@ -9,6 +11,8 @@ the rule's verdict for the change the class made (switching a tool OFF, or a swi
 """
 import csv
 import sys
+
+UNREC = set()
 
 
 def load(path):
@@ -35,11 +39,12 @@ def ups(r):
 def classes(rows):
     """Right / in the list (2-3, 4+) / not listed / UPS stop counts, and the rank score (mean of 1/rank over
     USPS scans; 0 when the true number is not listed). Settles top-answer ties (owner's OK, Dec 7)."""
-    c = {"right": 0, "2-3": 0, "4+": 0, "not listed": 0, "UPS stop": 0}
+    c = {"right": 0, "2-3": 0, "4+": 0, "not listed": 0, "UPS stop": 0, "unrecoverable": 0}
     score = []; 
     for r in rows:
         k = int(r["rank"])
         if ups(r): c["UPS stop"] += 1; continue
+        if r["photo"] in UNREC: c["unrecoverable"] += 1; continue
         c["right" if k == 1 else "2-3" if 2 <= k <= 3 else "4+" if k > 3 else "not listed"] += 1
         score.append(1.0 / k if k >= 1 else 0.0)
     return c, (sum(score) / len(score) if score else 0.0)
@@ -54,10 +59,11 @@ def verdict(base, new, name):
     if not keys:
         return f"{name}: no scans in common with the all-on run"
     seeds = sorted({k[1] for k in keys})
-    fixed = [k for k in keys if right(new[k]) and not right(base[k])]
-    broke = [k for k in keys if right(base[k]) and not right(new[k])]
+    acc = [k for k in keys if k[0] not in UNREC]
+    fixed = [k for k in acc if right(new[k]) and not right(base[k])]
+    broke = [k for k in acc if right(base[k]) and not right(new[k])]
     sure_new = [k for k in keys if sure_wrong(new[k]) and not sure_wrong(base[k])]
-    per_seed = {s: (sum(right(base[k]) for k in keys if k[1] == s), sum(right(new[k]) for k in keys if k[1] == s)) for s in seeds}
+    per_seed = {s: (sum(right(base[k]) for k in acc if k[1] == s), sum(right(new[k]) for k in acc if k[1] == s)) for s in seeds}
     noise = max(per_seed[s][0] for s in seeds) - min(per_seed[s][0] for s in seeds)
     tb = sum(float(base[k]["seconds"]) for k in keys); tn = sum(float(new[k]["seconds"]) for k in keys)
     speed = (tb - tn) / tb if tb else 0.0          # > 0: the changed run is faster
@@ -104,10 +110,15 @@ def verdict(base, new, name):
 
 
 def main():
-    if len(sys.argv) < 3:
+    args = sys.argv[1:]
+    if args[:1] == ["--unrecoverable"]:
+        with open(args[1], encoding="ascii") as f:
+            UNREC.update(l.split("#")[0].strip() for l in f if l.split("#")[0].strip())
+        args = args[2:]
+    if len(args) < 2:
         sys.exit(__doc__)
-    base = load(sys.argv[1])
-    for p in sys.argv[2:]:
+    base = load(args[0])
+    for p in args[1:]:
         print(verdict(base, load(p), p.rsplit("/", 1)[-1].removesuffix(".csv")))
         print()
 
