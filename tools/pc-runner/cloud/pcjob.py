@@ -21,7 +21,7 @@ SIGNERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "allowed_sign
 KINDS = ["core-test", "phone-like", "bench", "real-regions", "photo-test", "digits-cv", "train", "train-regions-real"]
 TESTS = {"digits", "crops", "words", "datamatrix", "barcode", "modes"}
 PHOTO_TEST = r"[A-Z][A-Za-z0-9]{1,48}Test"   # any test class (runner v10); older runners: StageTimingTest, FrameValueTest, RealCropsTest
-RUN = re.compile(r"(old|new|scan)[1-9]")
+RUN = re.compile(r"(old|new|scan|sliver)[1-9]")
 
 
 def git(*a, cwd):
