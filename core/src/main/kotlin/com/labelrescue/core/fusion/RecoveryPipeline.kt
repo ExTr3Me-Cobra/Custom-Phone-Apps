@@ -137,6 +137,33 @@ class RecoveryPipeline(
         /** Adaptive burst (Dec 7): text-read the sharpest [TEXT_FIRST] frames first; the rest only when needed (LR_NO_ADAPTIVE off). */
         @JvmStatic var ADAPTIVE_TEXT = System.getenv("LR_NO_ADAPTIVE") == null
         const val TEXT_FIRST = 4
+        /** Number Line Early Stop (Dec 7, speed): a number line's other variants (sharpen, threshold, restored, deskew,
+         *  rotations) are skipped once [LINE_STOP_READS] clean reads (every digit sure, check digit right) from at least
+         *  two variants agree and no sure digit on that line disagrees (user mode only; LR_NO_LINE_STOP off). */
+        @JvmStatic var LINE_STOP = System.getenv("LR_NO_LINE_STOP") == null
+        const val LINE_STOP_READS = 3
+        private val LINE_FIRST = listOf("gray", "clahe", "upscale2x", "upscale3x")
+
+        /** The number an observation reads with every position sure and a right check digit, else null. */
+        internal fun cleanRead(o: Observation): String? {
+            if (o.slots.any { it == null || !it.isCertain }) return null
+            val s = String(CharArray(o.slots.size) { o.slots[it]!!.best })
+            val t = s.substring(o.format.routingLength)
+            val ok = if (o.format == TrackingFormat.S10) com.labelrescue.core.usps.CheckDigits.isValidS10(t)
+                     else com.labelrescue.core.usps.CheckDigits.isValidMod10(t)
+            return if (ok) s else null
+        }
+
+        /** True when a line's reads so far settle it: see [LINE_STOP]. */
+        internal fun lineSettled(obs: List<Observation>): Boolean {
+            val clean = obs.mapNotNull { o -> cleanRead(o)?.let { o to it } }
+            val best = clean.groupBy { it.first.format to it.second }.maxByOrNull { it.value.size } ?: return false
+            val (fmt, num) = best.key
+            if (best.value.size < LINE_STOP_READS || best.value.map { it.first.variant.removePrefix("paddle-") }.distinct().size < 2) return false
+            // Any sure digit elsewhere on this line that says something else keeps every variant.
+            return obs.none { o -> o.format == fmt && o.slots.withIndex().any { (i, d) -> d != null && d.isCertain && d.best != num[i] } } &&
+                clean.all { it.second == num || it.first.format != fmt }
+        }
         /** After the first frames, the ranking's share and the Sureness-checked confidence that let the other frames
          *  wait (the checked one tops out near 0.92 on real scans, so 0.9 would almost never fire). */
         const val TEXT_FIRST_SHARE = 0.95
@@ -977,8 +1004,15 @@ class RecoveryPipeline(
                 val lineVariants = Variants.make(frame, r, Variants.Options(maxSide = 2400, upscaleBelow = 1600, rotations = if (lite || ocrOnly) emptyList() else listOf(-2.0, 2.0), restore = if (lite || ocrOnly) null else restorer))
                     .filter { !lite || it.name in LITE_VARIANTS }
                     .filter { !ocrOnly || it.name in QUICK_VARIANTS }
+                    .let { vs -> if (LINE_STOP) vs.sortedBy { v -> LINE_FIRST.indexOf(v.name).let { if (it < 0) 99 else it } } else vs }
+                val lineStart = w.observations.size
                 for (v in lineVariants) {
                     check()
+                    if (LINE_STOP && opt.earlyStop && !lite && !ocrOnly && v.name !in LINE_FIRST &&
+                        lineSettled(w.observations.subList(lineStart, w.observations.size))) {
+                        log?.line("f$fi number line settled: other variants skipped")
+                        break
+                    }
                     w.variants++
                     if (text != null) {
                         val page = text.recognize(v.image)

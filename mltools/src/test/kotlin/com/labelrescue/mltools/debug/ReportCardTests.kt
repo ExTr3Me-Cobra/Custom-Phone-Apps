@@ -144,6 +144,11 @@ class ReportCardOffAdaptiveBurstTest {
         RecoveryPipeline.ADAPTIVE_TEXT = false }
 }
 
+class ReportCardOffNumberLineEarlyStopTest {
+    @Test fun off() = ReportCard.run("number-line-early-stop", "Number Line Early Stop off (every Text Reader variant on every number line)") {
+        RecoveryPipeline.LINE_STOP = false }
+}
+
 class ReportCardOffFirstTwoDigitFinderTest {
     @Test fun off() = ReportCard.run("first-2-digit-finder", "First 2-Digit Finder (from context clues) off") { PostageCues.CUES_ON = false }
 }
