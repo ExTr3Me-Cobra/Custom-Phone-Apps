@@ -28,6 +28,24 @@ def top3(r):
     return 1 <= int(r["rank"]) <= 3
 
 
+def ups(r):
+    return r["how"].startswith("ups-stop")
+
+
+def classes(rows):
+    """Right / in the list (2-3, 4+) / not listed / UPS stop counts, and the rank score (mean of 1/rank over
+    USPS scans; 0 when the true number is not listed). Information only (owner Q, Dec 7): rule 4 still
+    decides ties by speed until the owner agrees to use the rank score as a tie-breaker."""
+    c = {"right": 0, "2-3": 0, "4+": 0, "not listed": 0, "UPS stop": 0}
+    score = []; 
+    for r in rows:
+        k = int(r["rank"])
+        if ups(r): c["UPS stop"] += 1; continue
+        c["right" if k == 1 else "2-3" if 2 <= k <= 3 else "4+" if k > 3 else "not listed"] += 1
+        score.append(1.0 / k if k >= 1 else 0.0)
+    return c, (sum(score) / len(score) if score else 0.0)
+
+
 # Time differences this small are timing noise between runs (scans run side by side): same speed.
 SAME_SPEED = 0.05
 
@@ -68,9 +86,13 @@ def verdict(base, new, name):
         v = "CHANGE WINS (rule 5: small loss, >= 25% faster, lost ones in top 3)"
     else:
         v = "CHANGE LOSES (fewer right)" if per_seed_net < 0 else "CHANGE LOSES (gain but > 20% slower)"
+    def cl(run):
+        c, sc = classes([run[k] for k in keys])
+        return ", ".join(f"{n} {v}" for n, v in c.items()) + f", rank score {sc:.3f}"
     f = lambda ks: ", ".join(f"{p}/s{s}" for p, s in ks) or "none"
     return (f"{name}\n  right per seed (all-on -> changed): " + "; ".join(f"seed {s} {a} -> {b}" for s, (a, b) in per_seed.items()) +
             f"\n  seed-to-seed difference (all-on): {noise}\n  fixed {len(fixed)}: {f(fixed)}\n  broke {len(broke)}: {f(broke)}" +
+            f"\n  where the true number ended up (all-on | changed): {cl(base)} | {cl(new)}" +
             f"\n  new confident-wrong: {f(sure_new)}\n  time: {tn / len(keys):.1f} s vs {tb / len(keys):.1f} s per scan ({-speed * 100:+.0f}%)\n  verdict: {v}")
 
 

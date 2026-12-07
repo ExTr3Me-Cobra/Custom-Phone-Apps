@@ -299,6 +299,16 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   decider is the same-commit pair ReportCardAllOnTest vs ReportCardOffCurvedDigitBandsTest; if curved LOSES there, switch it off.
   Report Card tie-breakers to add (owner Q, Dec 7): rank of the true number (top-3 share, rank score) next to top-1; Digit Cropper
   score by the model's sureness of the true digit; runner window to split Right / In The List / UPS stop / Wrong. Still failing: 3 read as 8 (0114/0136/0140), 0139 0 Digit Crops.
+- **3s read as 8, 5s as 6 (Dec 7, curved Digit Cropper run 1bc869):** every other digit 100% right; 3s 16/75 wrong, 5s
+  4/40 (both open on the LEFT); the Digit Crops look clean. Suspect the model input (CharCrop.extract: glyph edge/neighbour
+  blanking), not the cutting. The flagged sheet now shows each "model input" 32x32 beside the Digit Crop: look at it next.
+- **White blanking boxes (owner Q, Dec 7):** 52/171 photos, all older hand-sent sets (dmreal, batch1), none in app exports;
+  list: labelrescue-photos/blanked.list. No box covers a known tracking number. To wire: skip them for layout/region
+  samples, Learned Barcode Positions, First 2-Digit Finder counts, Data Matrix scoring; drop logo/contact sheets from photos.list.
+- **Scoring ideas (owner Qs, Dec 7):** UPS stops count as "UPS stop: correct", unreadable-by-eye labels as "unrecoverable"
+  (still checked for confident-wrong); single-tool scores only where the tool had a chance; after each training, Claude
+  eye-checks the ~100 hardest made-up examples (highest loss) instead of a random 100. report_card.py now prints where the
+  true number ended up + a rank score (information only; using it as the tie-breaker needs the owner's OK).
 - **Runner window bugs (owner screenshot, Dec 7; fix in the next runner update with hs_err):** panel titles cut off (wrap or
   shorten); Job History columns clipped + sideways scroll; white scrollbars on the dark window; "Open results folder" button
   cut off and overlapping the Runner Log; Runner Log squeezed to one line; "Median time 0.1 s" wrong (scans take ~15 s);
@@ -306,8 +316,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Step 10 review of the Dec 4 intake (fresh agent, Dec 6):** intake ~40 min, no owner waits. Adopt: compact BEFORE an
   intake when the context is large; core tests before any long photo test, one commit at the end; widen the intake
   script to Digit Crop sheets/thumbnails/re-cut list (Claude still looks at every Digit Crop); write deep cause hunts
-  into this file and ship first; install zxing-cpp in the setup script. Missed: the Dec 5 19:05 bug report was not
-  archived (do it).
+  into this file and ship first; install zxing-cpp in the setup script. The Dec 5 "19:05" bug report WAS archived
+  (exports/bugreports/20261205-1405.txt; 19:05 was the chat time).
 - **Report Card on/off results (Dec 6, commit 742bcab, 38 exam photos x 2 seeds; all-on 61/64 USPS scans right + 12 UPS-stop):**
   off -> Damaged Barcode Solver LOSES (new confident-wrong 0069/s2, broke 0031/s1); Data Matrix Repair LOSES (0032 lost on
   both seeds); Shipper Digit Patterns LOSES (new confident-wrong 0031/s2); Same-Label Digit Matcher and First 2-Digit Finder:

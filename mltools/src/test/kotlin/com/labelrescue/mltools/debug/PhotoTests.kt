@@ -307,7 +307,14 @@ class ReportCardDigitCropperTest {
                     crops++
                     if (why != null) {
                         flagged++; bad += "$pos:$want $why"
-                        if (sheet.size < 400) runCatching { sheet += f.crop(loc.box) to "$want@$pos ${why.take(9)}" }
+                        if (sheet.size < 600) runCatching {
+                            // The model's own 32x32 input beside the Digit Crop (Dec 7: clean 3s read as 8, 5s as 6).
+                            val inp = com.labelrescue.core.ml.CharCrop.extract(f, loc.box, glyph)
+                            val m = GrayImage(com.labelrescue.core.ml.CharCrop.SIZE, com.labelrescue.core.ml.CharCrop.SIZE)
+                            for (i in inp.indices) m[i % m.width, i / m.width] = 255 - (inp[i] * 255f).toInt().coerceIn(0, 255)  // ink is 1
+                            sheet += f.crop(loc.box) to "$want@$pos ${why.take(9)}"
+                            sheet += m to "model input"
+                        }
                     }
                     rows += listOf(ph.name, ph.truth, pos, want, read, "%.2f".format(p[want]), loc.box.width, loc.box.height, loc.frame, why ?: "").joinToString(",")
                 }
