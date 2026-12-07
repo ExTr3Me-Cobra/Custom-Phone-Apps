@@ -273,7 +273,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   and PhotoKit.judge (Report Card top_conf) use the checked percentage from Dec 7 on; earlier results are the raw share.
 - **Plan order:** speed work first (adaptive ~4-frame burst; read while capturing; fewer variants; text reading is the slow part,
   scans > 60 s), 0139 partial reads mapped into the proven number, Digit Cropper fixes, whole-label perspective correction + layout
-  tool (then region samples), Barcode Repair Model vs Damaged Barcode Solver, line reader only if cutting stays weak, newer PaddleOCR.
+  tool (then region samples), Barcode Repair Model vs Damaged Barcode Solver, newer PaddleOCR. Whole-line digit model: DROPPED (owner, Dec 7).
+  Shelved (owner, Dec 7): a "digit with neighbours" Digit Reader (wider window, reads the middle digit); the owner doubts the gain
+  since USPS numbers print in groups of 4 (last group 2) with big gaps, so neighbours only touch inside a group. Revisit only if
+  neighbour mix-ups (3/8, 5/6) remain a top failure after the Closer Digit Crop decision.
   Process: efficiency checkpoints E1-E6, intake script, Report Card upgrade, burst samples -> Burst Merger. Later: kiosk
   (`docs/kiosk-plan.md`); very last: live scan-progress visuals on the phone.
 
