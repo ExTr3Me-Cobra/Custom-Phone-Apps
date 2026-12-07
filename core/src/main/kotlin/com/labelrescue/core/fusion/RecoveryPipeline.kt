@@ -134,6 +134,13 @@ class RecoveryPipeline(
         @JvmStatic var MAX_WORKERS = 4
         /** Frames processed before the first checkpoint. */
         const val MIN_FRAMES = 4
+        /** Adaptive burst (Dec 7): text-read the sharpest [TEXT_FIRST] frames first; the rest only when needed (LR_NO_ADAPTIVE off). */
+        @JvmStatic var ADAPTIVE_TEXT = System.getenv("LR_NO_ADAPTIVE") == null
+        const val TEXT_FIRST = 4
+        /** After the first frames, the ranking's share and the Sureness-checked confidence that let the other frames
+         *  wait (the checked one tops out near 0.92 on real scans, so 0.9 would almost never fire). */
+        const val TEXT_FIRST_SHARE = 0.95
+        const val TEXT_FIRST_SURE = 0.75
         /** A scan projected to take longer than this (a slow phone) switches to the lighter mode. */
         const val SLOW_BUDGET_MS = 25_000L
         /** 2D-code retries on crops: only the sharpest few frames (a code that won't decode there won't on blurrier ones). */
@@ -307,17 +314,33 @@ class RecoveryPipeline(
             // Stage 1, the printed number: text reading on every frame (no barcode work), in parallel.
             val textDone = AtomicInteger(0)
             progress("Step 1 of 2: reading the printed number", 5)
-            val textFutures = order.mapIndexed { rank, fi ->
-                pool.submit<FrameWork> {
-                    val r = processFrame(fi, work[fi], opt, collectPrivacy = fi == order[0], rank = rank, lite = lite.get(), barcodes = false) { stop.get() || cancelled() }
-                    val n = textDone.incrementAndGet()
-                    progress("Step 1 of 2: reading the printed number ($n of $total photos)", 5 + 35 * n / total)
-                    r
-                }
-            }
             val byFrame = HashMap<Int, FrameWork>()
-            for (fu in textFutures) await(fu)?.let { results += it; byFrame[it.frame] = it }
-            val afterText = checkpoint(results.size, results, work)
+            fun readText(frames: List<Int>) {
+                val fs = frames.map { fi ->
+                    val rank = order.indexOf(fi)
+                    pool.submit<FrameWork> {
+                        val r = processFrame(fi, work[fi], opt, collectPrivacy = fi == order[0], rank = rank, lite = lite.get(), barcodes = false) { stop.get() || cancelled() }
+                        val n = textDone.incrementAndGet()
+                        progress("Step 1 of 2: reading the printed number ($n of $total photos)", 5 + 35 * n / total)
+                        r
+                    }
+                }
+                for (fu in fs) await(fu)?.let { results += it; byFrame[it.frame] = it }
+            }
+            // Adaptive burst (Dec 7, speed): the sharpest few frames first. When their answer is already very sure
+            // after the Sureness Double-Check Model, the rest wait: they are read only if the audit barcode frame
+            // doesn't confirm it (below). Doubtful scans read every frame, as before.
+            var textLater = emptyList<Int>()
+            if (ADAPTIVE_TEXT && opt.earlyStop && order.size > TEXT_FIRST) {
+                readText(order.take(TEXT_FIRST))
+                val first = checkpoint(results.size, results, work)
+                val sure = first.out?.let { o -> if (o.format == null) null else rankQuick(o)?.let { r -> Sureness.check(o, r) } } ?: 0.0
+                if (first.top != null && first.confidence >= TEXT_FIRST_SHARE && sure >= TEXT_FIRST_SURE) {
+                    textLater = order.drop(TEXT_FIRST)
+                    log?.line("adaptive burst: ${first.top} ${(sure * 100).toInt()}% sure after $TEXT_FIRST frames: other ${textLater.size} frames read only if the barcode audit disagrees")
+                } else readText(order.drop(TEXT_FIRST))
+            } else readText(order)
+            var afterText = checkpoint(results.size, results, work)
             checkpoints += afterText
             log?.line("stage 1 (printed number, ${results.size} frames, ${(System.currentTimeMillis() - t0) / 1000} s): ${afterText.top} ${(afterText.confidence * 100).toInt()}%")
 
@@ -363,7 +386,13 @@ class RecoveryPipeline(
                 }
                 // A barcode read once, which the printed number (read before any barcode work) confirms: done.
                 confirmedByText(afterText.out)?.let { throw FoundException(it, "", order[0]) }
-                val cp = checkpoint(results.size, results, work)
+                var cp = checkpoint(results.size, results, work)
+                if (textLater.isNotEmpty() && !(cp.top != null && cp.top == afterText.top && cp.confidence >= STOP_CONFIDENCE)) {
+                    log?.line("adaptive burst: barcode audit gives ${cp.top} ${(cp.confidence * 100).toInt()}%, not settled: reading the other ${textLater.size} frames")
+                    readText(textLater); textLater = emptyList()
+                    afterText = checkpoint(results.size, results, work)
+                    cp = afterText
+                }
                 checkpoints += cp
                 val prev = checkpoints.getOrNull(checkpoints.size - 2)
                 log?.line("stage 2 after $bDone barcode frames: ${cp.top} ${(cp.confidence * 100).toInt()}%")

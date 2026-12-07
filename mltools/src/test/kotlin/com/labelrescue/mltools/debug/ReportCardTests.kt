@@ -139,6 +139,11 @@ class ReportCardOffCloserDigitCropTest {
         com.labelrescue.core.ml.DigitModel.CLOSER = false }
 }
 
+class ReportCardOffAdaptiveBurstTest {
+    @Test fun off() = ReportCard.run("adaptive-burst", "Adaptive Burst off (the Text Reader reads every frame before the barcodes)") {
+        RecoveryPipeline.ADAPTIVE_TEXT = false }
+}
+
 class ReportCardOffFirstTwoDigitFinderTest {
     @Test fun off() = ReportCard.run("first-2-digit-finder", "First 2-Digit Finder (from context clues) off") { PostageCues.CUES_ON = false }
 }
