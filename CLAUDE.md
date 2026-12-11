@@ -242,153 +242,21 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   private photos, so this runs where they are (this session, or the PC runner once it works). Rebuild
   the real samples after each export.
 
-## Known state / pending (short list; the full history and every detail: `docs/project-notes.md`, "Known state archive")
-- **Export 20261211-0834 (app 0.1.380, intake Dec 11):** 44 scans, 38 right top answer. +773 Digit Crops (~2,841 real; retrain
-  warranted, held for owner answers), damaged exam 131 digits / 6 labels, PostageCues 143 packages (Amazon SurePost 92). Hang fixed
-  (7289b95: scan deadline inside barcode batches; Developer Mode Data Matrix repair 45 s/photo). 140958 = UPS Ground Saver + torn USPS:
-  0% guess from the torn barcode, 1Z not read (truncated text line) -> UPS Digit Reader plan. 142048 (116 s): digit 16 doubtful after 4
-  frames, so all 14 read by design, right at 87%. Digit Cropper: L1 (9202090368442377203324) Digit Crops p13-p18 cut one slot right
-  (relabelled; cause -> Digit Cropper fixes). Old stage-timing files list 121100 under a wrong truth (fixed in photos.list 8159a95).
-- **Digit model (Dec 6):** OLD recipe, 2,068 real crops; damaged exam 97.17%; exam photos 30/39. Sliver recipe tried Dec 7: OLD kept.
-  3s read as 8 / 5s as 6: neighbour blanking TESTED Dec 7 (NeighbourBlankTest, BLANK=1 [EDGE=1]) and dropped: blanking
-  separated runs ties on exam Digit Crops (613/622) but hurts the damaged exam (100 -> 99/96, +1 confident-wrong); edge-only thin
-  slivers changes nothing (already blanked). The Yeti 3s' dark edge is joined to the digit; the shipped model reads them right
-  (2/2), the exam model 8 at 0.98+: a print-style gap, fixed by more labels with this bold print (owner photos), not by cutting.
-  Closer Digit Crop (owner, Dec 7): the Digit Reader reads every Digit Crop (straight and straightened curved) cut 1 px closer
-  (DigitModel.CLOSER, LR_NO_CLOSER; saved Digit Crops exam 613 -> 619, 0 broke, damaged exam tie). Judged by the PC pair
-  ReportCardAllOnTest vs ReportCardOffCloserDigitCropTest; saved training Digit Crops keep the normal cut. PC pair (4d3cacd,
-  jobs 1316ce/60eb7f): exam photos TIE (61/76 both, fixed 0, broke 0, rank 0.964 vs 0.965, no confident-wrong, time -1%): kept on
-  (Digit Crop gain stands; the photo answers don't change).
-- **On:** curved digit bands, Sureness Double-Check Model (shipped Dec 7). **Off/retired:** Layout Guess Model, Smudge Cleaner Model,
-  Learned Barcode Positions, Flattened Number Line (tie; retest on photos where the number line isn't fully read, no UPS stop),
-  Same-Label Digit Matcher (retired; LR_SELF). Edited-copy reads for unsure digits (DigitTtaTest): noise, not wired.
-- **Report Card:** `python3 -I tools/report_card.py [--unrecoverable tools/unrecoverable.list] <all-on csv> <tool csvs>`; prints
-  right / in the list / UPS stop / unrecoverable + rank score. Unrecoverable = judged unreadable by eye (look before listing;
-  candidates 0069, 0031), still checked for confident-wrong. No routine 12-hour full Report Card (owner): only after a retrain or
-  big recognition change; otherwise only jobs answering an open question. Photo jobs never on GitHub.
-- **PC runner:** installed pin c44b3a5 (rollback 2902ec8). Daily limit 50 by the PC's date. Next runner update bundle: cancelled/refused
-  jobs not counted; window says "Daily limit reached, resumes at midnight" (Dec 7 it kept the last title + clock and looked hung);
-  dead-box detection (no CPU/output) before the 1 h limit; keep hs_err in results; cv_decide --can-stop; TEACH_REGIONS_REAL;
-  Dashboard name ReportCardOnSameLabelDigitMatcherTest; blanked flag carried to the PC (RealRegionsTest skips blanked.list locally);
-  optional CPU-core limit. Java crashes (3 so far): crash report + JIT log in the job log; if dp again exclude OcrInterpreter.dp from C2,
-  if random run a PC memory test. Digit Crop test rerun Dec 7 (6c95158, job d4402e, no crash/JIT lines): clean labels 14 -> 18 of 26, digits failed
-  60 -> 50 of 575 (flagged 21 -> 11, missing 39 = 0139's 26 + 13); left: 0140's 3s read as 8 (print style), 0139 no Digit Crops.
-- **Photo numbers (Dec 7, PhotoNumberCheckTest, PHOTOS=<labelrescue-photos>):** 64 decodable photos all agree with photos.list,
-  0 mismatches, every listed number passes its check digit; 106 don't decode (can't be checked this way). 9 logo/sheet entries
-  dropped from photos.list (162 lines).
-- **Token audit (Dec 7):** 941M tokens, 928M cached re-reads, 3,472 steps, ~267k context per step -> compact sooner, fewer steps.
-- **0031 / 0069 (owner, Dec 7):** ambiguous number lines go on tools/unrecoverable.list for digit tools only, never the whole app.
-  0031's barcode looks intact apart from creases, yet neither ZXing nor zxing-cpp decodes it (plain, x2, contrast, median) and the
-  app still gets it: full scan of 20261201-151249 (ReportCardOnePhotoTest, Dec 7) = rank 1 at 92% (the solver already votes per bar
-  over many rows). The Report Card miss was one seed only (s2: ...0600...2133... at 72%, under 90%, so not confident-wrong):
-  a borderline label, no barcode fix needed. Next check if it fails again: the second photo 20261201-151916. 0069: done Dec 7 by wiring the Sureness Double-Check Model, which had been fitted
-  but never called: 0069 now 56% / 65% (was 93% / 99%), under 76%, so the app offers the UPS number. The app's photo ranking
-  and PhotoKit.judge (Report Card top_conf) use the checked percentage from Dec 7 on; earlier results are the raw share.
-- **Adaptive Burst (speed, Dec 7):** the Text Reader reads the 4 sharpest frames first; if the ranking is >= 95% and the
-  Sureness-checked confidence >= 75%, the other frames wait and are read only if the barcode audit frame disagrees or is < 80%
-  (RecoveryPipeline.ADAPTIVE_TEXT, LR_NO_ADAPTIVE; ReportCardOffAdaptiveBurstTest). One sure photo (0049 s1) 122 s -> 61 s, same
-  answer; 0069 takes the full path. PC pair (6c95158, jobs f18ec1/f17ce5): exam photos TIE (61/76 both, fixed 0, broke 0,
-  rank 0.964 both, no confident-wrong), 17% faster on the PC (13.8 s vs 16.5 s per scan; 0049 101 vs 146 s): KEPT ON.
-- **Bad Barcode (owner, Dec 11):** the automatic UPS lookup opens the USPS number UPS names on USPS (TrackActivity.onUpsUsps).
-  USPS knows it: returned as before. USPS doesn't (invalid / not in system): returned anyway with RESULT_BAD_BARCODE; the print
-  screen shows red "Bad Barcode" / "Arrive at Unit with blue scanner" (screen only; AutoLookup.badBarcode keyed by number).
-- **Number Line Early Stop (3fe128f):** PC pair TIE with no effect (excluded from the quick read); verdict to the owner pending.
-- **Plan order:** speed work first (adaptive ~4-frame burst; read while capturing; fewer variants; text reading is the slow part,
-  scans > 60 s), 0139 partial reads mapped into the proven number, Digit Cropper fixes, whole-label perspective correction + layout
-  tool (then region samples), Barcode Repair Model vs Damaged Barcode Solver, newer PaddleOCR. Whole-line digit model and "digit with neighbours" model:
-  both DROPPED (owner, Dec 7); don't propose them again.
-  UPS Digit Reader (owner, Dec 11): read UPS numbers (1Z + 16 characters, also letters in the shipper part) by Digit Crops.
-  Lean: teach the current Digit Reader UPS print (same 0-9; letters as extra classes or a small add-on), judged on the
-  damaged exam so USPS reading does not drop; a separate model only if it does. Needs UPS Digit Crops from exports.
-  First check whether the already-archived photos (labelrescue-photos) show UPS numbers we can Digit Crop, read and train on.
-  Process: efficiency checkpoints E1-E6, intake script, Report Card upgrade, burst samples -> Burst Merger. Later: kiosk
-  (`docs/kiosk-plan.md`); very last: live scan-progress visuals on the phone.
-
-## SOP: PC runner (was tools/pc-runner/SOP-PC-RUNNER.md)
-
-**Status:** set aside on Dec 5 at the owner's request. Nothing changes yet. CLAUDE.md's SOP stays in
-force until the runner has been installed, has passed its audit, and has finished its first real
-job with a correctly signed result. After that, apply the changes below to the SOP in CLAUDE.md and
-use the merged version from then on. Until that day, if the runner is offline, use the CLAUDE.md
-SOP as written (cloud session and CI).
-
-This draft comes from comparing each step of the CLAUDE.md SOP with what the runner does (DESIGN.md v8).
-Job kinds are `core-test`, `phone-like`, `bench`, `real-regions`, `photo-test`, `digits-cv`, `train`
-and `train-regions-real`. The limit is 50 jobs a day (a runaway guard). Each job runs at a commit Claude has read.
-Results come back signed to the private labelrescue-results repo.
-
-### What stays the same
-Claude still does these steps itself, at full attention: reading every record (step 3), the review
-of every crop (4), label signs by eye (5), the blind eye tests (6), the fixes (7) and the report
-(9). The runner only moves the slow, heavy work off the cloud and CI. The owner's rules are
-unchanged: no full photos in the public repo, no loss of accuracy, crops studied one by one.
-
-### Changes, step by step
-**0. New: runner check (before step 1).**
-- Is the runner's last result recent, and did its audit report no problems? Count how many jobs
-  today's limit still allows.
-- If it is down, use the cloud/CI SOP and tell the owner. Never wait silently for the runner.
-
-**2. Archive becomes a prerequisite, not just a safety copy.**
-- The runner reads photos only from the private photos repo. So archive the export and push it, and
-  make `photos.list` right (each scan's own REAL NUMBER), before submitting any job.
-- A wrong number in photos.list now quietly mislabels region samples and timing tests. Check the
-  lines added against the report before pushing.
-
-**3. Records: add timing evidence from the PC.**
-- If a scan is flagged slow: once the photo is archived, run a `photo-test` StageTimingTest job.
-- If a damaged scan needs it, run a FrameValueTest job: it replays the scan with fewer frames to
-  compare accuracy against time.
-- This replaces guessing from the phone log alone.
-
-**4. Crops: no change for now.**
-- The runner has no job kind for re-cutting crops from a photo (`CropsFromPhotoTest`), so re-cuts
-  stay in the cloud session, which has the private repo.
-- RealCropsTest (`photo-test`) can check app-made crops in bulk once the layout work lands.
-
-**6. Region samples: they become a runner job.**
-- `RealRegionsTest` runs as a `real-regions` job instead of in the cloud session.
-- `regions_real.lrd` now arrives in labelrescue-results, not in
-  labelrescue-photos/regions/. Update the "Training on real data" paths in CLAUDE.md to match.
-- Blind eye tests of generated data stay in the cloud. They're cheap and they need a fresh agent.
-
-**7. Fixes: a new order, so jobs test the fix.**
-- First fix, then `./gradlew :core:test` in the cloud (fast, still required before every push), then
-  commit and push.
-- Only after that submit `phone-like` and `bench` jobs at that pushed commit. Jobs never run
-  unpushed code.
-- Compare the results with the last ones, from the results repo, not mltools/build.
-- The full `bench modes` (hours long) becomes affordable. Run it once per export instead of the
-  quick 0.3 sample.
-
-**8. Retraining moves from CI to the PC.**
-- The open-questions rule is unchanged: no training until the owner has answered every open question.
-- `digits-cv` replaces the `[train models]` commit. Read REPORT.md and decision.json (the same
-  cv_decide rules). Only if the new recipe wins, run `train` with the median best epoch.
-- `train-regions-real` replaces the region training that could only run in the cloud.
-- Models come back in the private results repo. Claude checks them (signature, the ModelsTest
-  benchmark, the damaged exam) before copying them into the public `models/` and pushing. That push
-  starts the normal CI build.
-- **Owner's decision (Dec 5):** the region model (trained on private photos at 256x256 grayscale,
-  outputs only boxes) may be published in the public `models/`. Publish only the model file, never
-  its training samples, debug images or per-photo outputs.
-
-**9. Ship: job budget and waiting.**
-- **Job budget per export:** typically `real-regions` + `phone-like` + `bench` (+ `photo-test` when a
-  scan is slow) = 3-4 jobs; the daily limit (50) is only a runaway guard.
-- Several small exports go in one batch of jobs. Urgent bugs go at once.
-- **Waiting:** `pcjob.py wait` for short jobs. For long ones, schedule a check-in instead of polling.
-- The report to the owner names each job, its result, and how long it took on the PC.
-
-**10. Evaluation: add runner numbers.**
-- Add job times, queue waits, jobs that failed or timed out, and whether the daily limit slowed the
-  intake. The fresh-agent review gets these too.
-
-### Also to update when this goes live
-- CLAUDE.md "Tests": add each test's job equivalent; desktop runs remain the fallback.
-- Friday to-do (2): "PC runner runs PhoneLikeTest/ToolBench/region rebuild per export" is covered
-  by this SOP. Mark it done.
-- The intake script (Friday to-do (1)) should print the job list it would submit, so step 9's
-  budget is visible right away.
-- Possible new job kind if re-cuts become frequent: `recut` (CropsFromPhotoTest, returns only 32x32
-  digit crops). Any new kind is a runner-file change, so it needs the Windows test and a re-pin.
+## Known state / pending (one page; full detail: `docs/project-notes.md`, "Known state archive")
+- **Last export 20261211-0834 (app 0.1.380):** 44 scans, 38 right. +773 Digit Crops (~2,841 real): retrain warranted, HELD for owner
+  answers. Damaged exam 131 digits / 6 labels. PostageCues 143 packages. Hang fixed (7289b95). Digit Cropper one-slot-off cut on L1.
+- **Digit model:** OLD recipe (Dec 6), damaged exam 97.17%. Closer Digit Crop on. Neighbour blanking dropped.
+- **On:** curved digit bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst (17% faster, tie). **Off/retired:** Layout
+  Guess Model, Smudge Cleaner Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta.
+- **Number Line Early Stop (3fe128f): A/B tally (owner, Dec 11).** Keep running it as an on/off pair in the next 1-2 Report Card /
+  photo tests; add each result to the tally here; decide later. Tally: #1 (PC pair) TIE, no effect.
+- **Report Card:** `python3 -I tools/report_card.py [--unrecoverable tools/unrecoverable.list] <all-on csv> <tool csvs>`; full run only
+  after a retrain or big recognition change. 0031/0069 on unrecoverable.list for digit tools only.
+- **PC runner:** pin c44b3a5 (rollback 2902ec8), limit 50/day. Pending runner-update bundle + Java-crash notes: project-notes archive.
+  The set-aside runner SOP draft: `docs/pc-runner-sop.md` (apply when the runner passes its audit).
+- **Bad Barcode (Dec 11):** UPS-named USPS number unknown to USPS -> returned with RESULT_BAD_BARCODE, red screen note only.
+- **Open owner questions:** answers before the retrain; Bad Barcode field report.
+- **Plan order:** speed work; 0139 partial reads; Digit Cropper fixes; perspective correction + layout tool; Barcode Repair Model vs
+  Damaged Barcode Solver; newer PaddleOCR; UPS Digit Reader (teach current Digit Reader UPS print, judged on damaged exam; first check
+  archived photos for UPS numbers); tools/intake.py + tools/crop_sheets.py. Later: kiosk; last: live scan visuals. DROPPED (don't
+  propose): whole-line digit model, "digit with neighbours" model.
