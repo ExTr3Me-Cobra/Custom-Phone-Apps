@@ -24,6 +24,7 @@ import com.labelrescue.app.pipeline.ZxingCppDecoder
 import com.labelrescue.core.fusion.Progress
 import com.labelrescue.core.fusion.RecoveryOutput
 import com.labelrescue.core.fusion.RecoveryPipeline
+import com.labelrescue.core.fusion.Source
 import com.labelrescue.app.data.ConfirmedNumber
 import com.labelrescue.app.data.HistoryDb
 import com.labelrescue.app.data.HistoryFile
@@ -524,7 +525,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }.toMap()
             }
             photoOutput = out
-            photo.set(format, out.slots) { copy(photo = PhotoEvidence(out, crops)) }
+            val cropNotes = out.locations.mapNotNull { (pos, loc) ->
+                when {
+                    pos !in crops -> null
+                    loc.estimated -> pos to "No reader boxed this digit; position estimated from the digits beside it."
+                    loc.source == Source.BARCODE_PARTIAL -> pos to "No printed digit found here; showing the barcode bars that hold this digit."
+                    else -> null
+                }
+            }.toMap()
+            photo.set(format, out.slots) { copy(photo = PhotoEvidence(out, crops, cropNotes)) }
             onResult()
             // Learn mode: an intact label's barcode proved the number, so its located printed
             // digits are saved right away as trusted training crops (no confirmation needed).

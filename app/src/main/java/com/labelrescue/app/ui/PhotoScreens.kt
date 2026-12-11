@@ -135,7 +135,7 @@ fun PhotoResultsScreen(
             if (stickerBusy) StickerBusyCard()
             UpsNumberCard(listOfNotNull(stickerUps) + out.ups, uspsConf, state, onUseUspsNumber, simple = simple)
         }
-        ResultsPanel(state, actions, crops = state.photo?.crops.orEmpty(), simple = simple)
+        ResultsPanel(state, actions, crops = state.photo?.crops.orEmpty(), cropNotes = state.photo?.cropNotes.orEmpty(), simple = simple)
         if (!simple) TrainingReportCard(reportCount, reportPhotos, reportPhoto, onExportTraining)
     }
 }

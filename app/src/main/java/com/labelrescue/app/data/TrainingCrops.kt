@@ -41,7 +41,7 @@ class TrainingCrops(ctx: Context) {
         migrate()
         var saved = 0; var skipped = 0
         for ((pos, loc) in out.locations) {
-            if (loc.source != Source.OCR || pos >= tracking.length) continue
+            if (loc.source != Source.OCR || loc.estimated || pos >= tracking.length) continue
             val digit = tracking[pos]
             val agree = TrainingCropFilter.agreeing(out.perSource, pos, digit)
             if (agree.isEmpty()) { skipped++; continue }

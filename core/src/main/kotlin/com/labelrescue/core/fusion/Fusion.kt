@@ -18,9 +18,14 @@ import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /** Where a tracking position can be seen: frame index and box in that frame. */
-data class Location(val frame: Int, val box: IntRect, val source: Source)
+data class Location(
+    val frame: Int, val box: IntRect, val source: Source,
+    /** Placed between located neighbours of the same read, not read itself: shown only, never saved for training. */
+    val estimated: Boolean = false,
+)
 
 data class PipelineStats(
     val frames: Int = 0,
@@ -295,11 +300,38 @@ object Fusion {
                 val sc = o.weight * o.boxQuality[i] * max(0.2, o.slots[i]?.bestP ?: 0.3)
                 if (sc > bestScore) { bestScore = sc; best = o }
             }
-            if (best != null) out[i] = Location(best.frame, best.boxes[i]!!, Source.OCR)
-            else if (partial != null && partial.structure.trackingFormat == format) barcodeBox(partial, i)?.let { out[i] = it }
+            val loc = if (best != null) Location(best.frame, best.boxes[i]!!, Source.OCR)
+            else between(format, obs, i)
+                ?: if (partial != null && partial.structure.trackingFormat == format) barcodeBox(partial, i) else null
+            if (loc != null) out[i] = loc
         }
         return out
     }
+
+    /**
+     * A position no read boxed, placed between the nearest boxed digits on both sides of one read
+     * (at most [MAX_SPAN] positions apart, same frame). Without it the picker showed the barcode
+     * symbol holding that digit, a tall strip of bars that looks like nothing.
+     */
+    fun between(format: TrackingFormat, obs: List<Observation>, i: Int): Location? {
+        var best: Location? = null; var bestW = 0.0
+        for (o in obs) {
+            if (o.format != format || o.source != Source.OCR) continue
+            val a = (i - 1 downTo max(0, i - MAX_SPAN + 1)).firstOrNull { o.boxes.getOrNull(it)?.isEmpty == false } ?: continue
+            val b = (i + 1..min(format.length - 1, a + MAX_SPAN)).firstOrNull { o.boxes.getOrNull(it)?.isEmpty == false } ?: continue
+            val ba = o.boxes[a]!!; val bb = o.boxes[b]!!
+            // Both neighbours on one line, about the same size: otherwise the read's boxes aren't a row.
+            if (kotlin.math.abs(ba.centerY - bb.centerY) > 0.5 * ba.height || bb.height > 1.5 * ba.height || ba.height > 1.5 * bb.height) continue
+            if (bb.left <= ba.right) continue
+            val f = (i - a).toDouble() / (b - a)
+            fun lerp(x: Int, y: Int) = (x + (y - x) * f).roundToInt()
+            val box = IntRect(lerp(ba.left, bb.left), lerp(ba.top, bb.top), lerp(ba.right, bb.right), lerp(ba.bottom, bb.bottom))
+            if (o.weight > bestW) { bestW = o.weight; best = Location(o.frame, box, Source.OCR, estimated = true) }
+        }
+        return best
+    }
+
+    private const val MAX_SPAN = 4
 
     /** Data-slot index (0-based among data symbols) holding tracking digit [t]. */
     fun slotForTrackingDigit(st: Gs1Structure, t: Int): Int {

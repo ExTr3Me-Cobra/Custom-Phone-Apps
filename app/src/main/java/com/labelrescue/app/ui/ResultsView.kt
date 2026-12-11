@@ -117,6 +117,7 @@ fun ResultsPanel(
     state: ResultState,
     actions: ResultActions,
     crops: Map<Int, Bitmap> = emptyMap(),
+    cropNotes: Map<Int, String> = emptyMap(),
     /** User mode: the number (digits can still be picked), USPS.com and the candidates. */
     simple: Boolean = false,
 ) {
@@ -241,6 +242,7 @@ fun ResultsPanel(
     picking?.let { pos ->
         DigitPicker(
             state = state, position = pos, crop = crops[pos - state.format.routingLength],
+            cropNote = cropNotes[pos - state.format.routingLength],
             onPick = { c -> actions.onPick(pos, c); picking = null },
             onClear = { actions.onUnpick(pos); picking = null },
             onDismiss = { picking = null },
@@ -375,6 +377,7 @@ private fun DigitPicker(
     state: ResultState,
     position: Int,
     crop: Bitmap?,
+    cropNote: String?,
     onPick: (Char) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
@@ -387,6 +390,8 @@ private fun DigitPicker(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (crop != null) CropImage(crop, Modifier.fillMaxWidth().height(160.dp))
+                if (crop != null && cropNote != null)
+                    Text(cropNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("What does the label show here?", style = MaterialTheme.typography.bodyMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (c in slot.alphabet) {
