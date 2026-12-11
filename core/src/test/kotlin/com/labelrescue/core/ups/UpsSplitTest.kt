@@ -45,4 +45,12 @@ class UpsSplitTest {
             line("1Z201266YW2698", 100, 300, 520, 330), line("1154", 560, 290, 700, 340))) }
         assertEquals("1Z201266YW26981154", UpsSticker.read(rec, com.labelrescue.core.image.GrayImage.filled(800, 600, 200))?.number?.tracking)
     }
+
+    /** The owner's sticker (Dec 11): true number 1ZG1937FYW4100 5465; the camera read the 6 as 0. */
+    @Test fun ownersStickerReadsWhenRightAndInventsNothingWhenMisread() {
+        fun page(tail: String) = OcrPage(listOf(line("1ZG1937FYW4100", 100, 300, 520, 330), line(tail, 560, 290, 700, 340)))
+        assertEquals(listOf("1ZG1937FYW41005465"), UpsNumber.find(page("5465"), "t", allowCorrection = true).map { it.tracking })
+        // 6 -> 0 is no lookalike swap: many single-digit changes pass the check digit, so none is guessed.
+        assertTrue(UpsNumber.find(page("5405"), "t", allowCorrection = true).isEmpty())
+    }
 }
