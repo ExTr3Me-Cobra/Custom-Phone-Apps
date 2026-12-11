@@ -20,6 +20,8 @@ internal static class Screenshots
     public static int Run(string folder)
     {
         Directory.CreateDirectory(folder);
+        // Inside the real app WPF sets this up; here it is needed so background work returns to the UI thread.
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         var settings = new AppSettings { VirtualDeviceId = "virtual" };
         var engine = new MirrorEngine(settings, () => { }); // never started: no audio is touched
         var window = new MainWindow(engine, settings, () => { });

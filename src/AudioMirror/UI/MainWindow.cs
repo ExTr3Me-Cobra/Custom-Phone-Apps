@@ -128,7 +128,7 @@ internal sealed class MainWindow : Window
         if (!needSetup && !_setupForced) _setupCard.Visibility = Visibility.Collapsed;
 
         RebuildTiles(s.Outputs);
-        _resetSync.IsEnabled = s.Outputs.Count >= 2;
+        _resetSync.Visibility = s.Outputs.Count >= 2 ? Visibility.Visible : Visibility.Collapsed;
 
         _footerInfo.Text = s.Outputs.Count >= 2
             ? "To line them up: play something with a clear beat and raise the delay on the output that sounds early " +
