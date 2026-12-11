@@ -21,6 +21,17 @@ class UpsSplitTest {
         assertEquals(listOf("1Z201266YW26981154"), UpsNumber.find(page, "t").map { it.tracking })
     }
 
+    @Test fun ownersPlainSticker() {
+        // Owner's plain sticker photo (Dec 11), boxes as on the photo: "ULD+D001" above, date line below.
+        val page = OcrPage(listOf(
+            line("ULD+D001", 150, 985, 690, 1075),
+            line("1Z3Y654RYW0009", 140, 1090, 500, 1125),
+            line("2601", 565, 1085, 695, 1130),
+            line("7229437", 130, 1135, 245, 1160),
+        ))
+        assertEquals(listOf("1Z3Y654RYW00092601"), UpsNumber.find(page, "t").map { it.tracking })
+    }
+
     @Test fun decoysOnOtherRowsAreNotJoined() {
         val page = OcrPage(listOf(
             line("1Z201266YW2698", 100, 300, 520, 330),
