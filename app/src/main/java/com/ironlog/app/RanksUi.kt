@@ -192,8 +192,26 @@ fun HomeRankCard() {
                         modifier = Modifier.padding(start = 22.dp))
                 }
             }
+            // Groups you left out (every exercise unticked): shown greyed with ✎ so you can pick again.
+            val leftOut = Ranks.leftOut(ranks, profile.picksNow)
+            leftOut.forEach { g ->
+                androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 10.dp), color = Card2)
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(Card2))
+                        HSpacer(8)
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (g == Ranks.GRIP) "Grip" else titleCase(g), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Sub)
+                            Text("  ✎", color = Blue, fontSize = 15.sp, maxLines = 1, softWrap = false, modifier = Modifier.clickable { picking = g }.padding(horizontal = 4.dp))
+                        }
+                        Text("Left out", fontSize = 13.sp, color = Sub)
+                    }
+                    Text("You unticked every exercise, so this muscle doesn't count toward your overall rank. Tap ✎ to pick again.",
+                        color = Sub, fontSize = 11.sp, modifier = Modifier.padding(start = 22.dp))
+                }
+            }
             // Muscle groups with rankable exercises that you don't have a rank for yet (e.g. calves, forearms).
-            val rankedGroups = Ranks.groupRanks(ranks, profile.picksNow).keys
+            val rankedGroups = Ranks.groupRanks(ranks, profile.picksNow).keys + leftOut
             Muscles.groups.keys.filter { g -> g !in rankedGroups && g !in Ranks.NOT_ON_HOME }.forEach { g ->
                 val rankable = StandardsData.all.filter { !it.aiFor(profile.male) || Standards.mode(profile) == Standards.Mode.AI }.mapNotNull { Store.exercise(it.id) }
                     .filter { g in Ranks.groupsOf(it, profile) && !it.hidden }
@@ -555,7 +573,8 @@ private fun GroupPickDialog(group: String, candidates: List<Ranks.Ranked>, profi
                 }
             }
         },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { save(chosen.toList()); onDone() }, enabled = chosen.isNotEmpty()) { Text("Save") } },
+        // Nothing ticked: this muscle is left out of your ranks (and your overall rank) until you pick again.
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { save(chosen.toList().ifEmpty { listOf(Ranks.PICK_NONE) }); onDone() }) { Text("Save") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = { save(emptyList()); onDone() }) { Text("Use my top two") } },
     )
 }

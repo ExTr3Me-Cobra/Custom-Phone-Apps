@@ -428,9 +428,17 @@ object Ranks {
         return out
     }
 
+    /** Saved as a group's picks when you untick every exercise: the group is left out. */
+    const val PICK_NONE = "-"
+
+    /** Groups you've left out (unticked every exercise) that have ranked exercises. */
+    fun leftOut(ranks: Map<String, Ranked>, picks: Map<String, List<String>>): List<String> =
+        groupCandidates(ranks).keys.filter { picks[it] == listOf(PICK_NONE) }
+
     /** Each muscle group -> its rank (average of your top two ranked exercises for it) and those exercises. */
     fun groupRanks(ranks: Map<String, Ranked>, picks: Map<String, List<String>> = emptyMap()): Map<String, Pair<Double, List<Ranked>>> {
-        return groupCandidates(ranks).mapValues { (g, l) ->
+        // A group where you unticked every exercise doesn't count (it shows as left out, with ✎ to change it).
+        return groupCandidates(ranks).filterKeys { picks[it] != listOf(PICK_NONE) }.mapValues { (g, l) ->
             // Your own choice of exercises for this group (if they're still ranked), otherwise your top two.
             val chosen = picks[g].orEmpty().mapNotNull { id -> l.firstOrNull { it.exercise.id == id } }.take(2)
             val top = chosen.ifEmpty { l.sortedByDescending { it.percentile }.take(2) }
