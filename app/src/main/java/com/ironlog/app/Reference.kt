@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -198,30 +201,35 @@ private fun ReferenceEditor(item: Reference.Item, close: () -> Unit) {
         Reference.put(Reference.Item(item.id, name.trim(), weight.toDoubleOrNull()?.let(Units::fromShown)))
         close()
     }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { androidx.compose.material3.Text(if (isNew) "Add to Reference Mode" else "Edit") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.fillMaxWidth().size(180.dp).clip(RoundedCornerShape(10.dp)).background(Card2), contentAlignment = Alignment.Center) {
-                    if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) else DumbbellIcon(48.dp, Sub)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GreyButton("📷 Take photo", Modifier.weight(1f)) { camFile.delete(); camera.launch(camUri) }
-                    GreyButton("🖼 Choose", Modifier.weight(1f)) { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                }
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Name (e.g. Black EZ bar)") }, singleLine = true)
-                OutlinedTextField(weight, { weight = it }, Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Weight (${Units.w})") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                msg?.let { androidx.compose.material3.Text(it, color = Red) }
+    fun cancel() { if (isNew) Reference.picture(context, item.id).delete(); close() }
+    // Full screen, so a tap outside can't close it and lose what you've entered (Back still cancels).
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { cancel() },
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            Modifier.fillMaxSize().background(Bg).systemBarsPadding().imePadding()
+                .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            androidx.compose.material3.Text(if (isNew) "Add to Reference Mode" else "Edit", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Box(Modifier.fillMaxWidth().size(280.dp).clip(RoundedCornerShape(10.dp)).background(Card2), contentAlignment = Alignment.Center) {
+                if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) else DumbbellIcon(48.dp, Sub)
             }
-        },
-        confirmButton = { TextButton(onClick = { save() }) { androidx.compose.material3.Text("Save") } },
-        dismissButton = {
-            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GreyButton("📷 Take photo", Modifier.weight(1f)) { camFile.delete(); camera.launch(camUri) }
+                GreyButton("🖼 Choose", Modifier.weight(1f)) { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            }
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Name (e.g. Black EZ bar)") }, singleLine = true)
+            OutlinedTextField(weight, { weight = it }, Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Weight (${Units.w})") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            msg?.let { androidx.compose.material3.Text(it, color = Red) }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!isNew) TextButton(onClick = { Reference.remove(context, item.id); close() }) { androidx.compose.material3.Text("Delete", color = Red) }
-                TextButton(onClick = { if (isNew) Reference.picture(context, item.id).delete(); close() }) { androidx.compose.material3.Text("Cancel") }
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                TextButton(onClick = { cancel() }) { androidx.compose.material3.Text("Cancel") }
+                TextButton(onClick = { save() }) { androidx.compose.material3.Text("Save", fontWeight = FontWeight.Bold) }
             }
-        },
-    )
+        }
+    }
 }
