@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -282,7 +283,7 @@ private fun PlanRowView(t: ExType, n: Int, s: PlanSet) {
         Modifier.fillMaxWidth().background(if (n % 2 == 1) Card else Bg).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SetLabel(n, s.failure, Modifier.weight(cols[0].second), s.warmup)
+        Box(Modifier.weight(cols[0].second), contentAlignment = Alignment.Center) { SetLabel(n, s.failure, Modifier, s.warmup) }
         val values = when (t) {
             ExType.WEIGHT -> listOf(Units.weight(s.weight).ifEmpty { "-" }, s.reps?.toString() ?: if (s.failure) "max" else "-")
             ExType.BODYWEIGHT -> listOf(s.reps?.toString() ?: if (s.failure) "max" else "-")
@@ -290,7 +291,7 @@ private fun PlanRowView(t: ExType, n: Int, s: PlanSet) {
             ExType.CARDIO -> listOf(Units.distance(s.distance).ifEmpty { "-" }, Units.time(s.seconds).ifEmpty { "-" })
             ExType.WEIGHT_TIME -> listOf(Units.weight(s.weight).ifEmpty { "-" }, Units.time(s.seconds).ifEmpty { "-" })
         }
-        values.forEachIndexed { i, v -> Text(v, fontSize = 17.sp, modifier = Modifier.weight(cols[i + 1].second)) }
+        values.forEachIndexed { i, v -> Text(v, fontSize = 17.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(cols[i + 1].second)) }
     }
 }
 
@@ -402,7 +403,7 @@ fun RoutineEditScreen(id: String?) {
                             Modifier.fillMaxWidth().background(if (n % 2 == 1) Card else Bg).padding(horizontal = 16.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.weight(cols[0].second)) {
+                            Box(Modifier.weight(cols[0].second), contentAlignment = Alignment.Center) {
                                 var menu by remember { mutableStateOf(false) }
                                 SetLabel(setNumber(item.sets.map { it.warmup }, n), s.failure, Modifier.clickable { menu = true }.padding(vertical = 6.dp, horizontal = 4.dp), s.warmup)
                                 SetTypeMenu(menu, { menu = false }, s.warmup, s.failure, !Store.profile.value.dev1rm || n == item.sets.lastIndex,
@@ -414,38 +415,38 @@ fun RoutineEditScreen(id: String?) {
                                 updateItem(i) { it.copy(sets = it.sets.toMutableList().also { l -> l[n] = change(l[n]) }) }
                             val k = "${draft.id}:$i:$n:${item.exerciseId}:${item.sets.size}"
                             when (ex.type) {
-                                ExType.BODYWEIGHT -> NumField(s.reps?.toString() ?: "", if (s.failure) "max" else "-", "$k:r", Modifier.weight(cols[1].second), KeyboardType.Number) { v ->
+                                ExType.BODYWEIGHT -> NumField(s.reps?.toString() ?: "", if (s.failure) "max" else "-", "$k:r", Modifier.weight(cols[1].second), KeyboardType.Number, center = true) { v ->
                                     setAt { it.copy(reps = v.toIntOrNull(), weight = null) }
                                 }
                                 ExType.WEIGHT -> {
-                                    NumField(Units.weight(s.weight), "-", "$k:w", Modifier.weight(cols[1].second)) { v ->
+                                    NumField(Units.weight(s.weight), "-", "$k:w", Modifier.weight(cols[1].second), center = true) { v ->
                                         setAt { it.copy(weight = v.toDoubleOrNull()?.let(Units::fromShown)) }
                                     }
-                                    NumField(s.reps?.toString() ?: "", if (s.failure) "max" else "-", "$k:r", Modifier.weight(cols[2].second), KeyboardType.Number) { v ->
+                                    NumField(s.reps?.toString() ?: "", if (s.failure) "max" else "-", "$k:r", Modifier.weight(cols[2].second), KeyboardType.Number, center = true) { v ->
                                         setAt { it.copy(reps = v.toIntOrNull()) }
                                     }
                                 }
-                                ExType.TIMED -> NumField(Units.time(s.seconds), "0:30", "$k:t", Modifier.weight(cols[1].second), time = true) { v ->
+                                ExType.TIMED -> NumField(Units.time(s.seconds), "0:30", "$k:t", Modifier.weight(cols[1].second), center = true, time = true) { v ->
                                     setAt { it.copy(seconds = Units.parseTime(v)) }
                                 }
                                 ExType.WEIGHT_TIME -> {
-                                    NumField(Units.weight(s.weight), "-", "$k:w", Modifier.weight(cols[1].second)) { v ->
+                                    NumField(Units.weight(s.weight), "-", "$k:w", Modifier.weight(cols[1].second), center = true) { v ->
                                         setAt { it.copy(weight = v.toDoubleOrNull()?.let(Units::fromShown)) }
                                     }
-                                    NumField(Units.time(s.seconds), "0:30", "$k:t", Modifier.weight(cols[2].second), time = true) { v ->
+                                    NumField(Units.time(s.seconds), "0:30", "$k:t", Modifier.weight(cols[2].second), center = true, time = true) { v ->
                                         setAt { it.copy(seconds = Units.parseTime(v)) }
                                     }
                                 }
                                 ExType.CARDIO -> {
-                                    NumField(Units.distance(s.distance), "-", "$k:d", Modifier.weight(cols[1].second)) { v ->
+                                    NumField(Units.distance(s.distance), "-", "$k:d", Modifier.weight(cols[1].second), center = true) { v ->
                                         setAt { it.copy(distance = v.toDoubleOrNull()?.let(Units::distFromShown)) }
                                     }
-                                    NumField(Units.time(s.seconds), "-", "$k:t", Modifier.weight(cols[2].second), time = true) { v ->
+                                    NumField(Units.time(s.seconds), "-", "$k:t", Modifier.weight(cols[2].second), center = true, time = true) { v ->
                                         setAt { it.copy(seconds = Units.parseTime(v)) }
                                     }
                                 }
                             }
-                            Text("✕", color = Sub, modifier = Modifier.weight(0.5f).clickable {
+                            Text("✕", color = Sub, textAlign = TextAlign.Center, modifier = Modifier.weight(0.5f).clickable {
                                 updateItem(i) { it.copy(sets = it.sets.toMutableList().also { l -> l.removeAt(n) }) }
                             }.padding(6.dp))
                         }
