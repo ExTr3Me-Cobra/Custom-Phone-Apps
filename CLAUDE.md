@@ -270,7 +270,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   The set-aside runner SOP draft: `docs/pc-runner-sop.md` (apply when the runner passes its audit).
 - **Bad Barcode (Dec 11):** UPS-named USPS number unknown to USPS -> returned with RESULT_BAD_BARCODE, red screen note only.
 - **Open owner questions:** answers before the retrain; Bad Barcode field report.
-- **Plan order:** speed work; 0139 partial reads; Digit Cropper fixes; perspective correction + layout tool; Barcode Repair Model vs
+- **Plan order:** speed work, Data Matrix Repair first (owner, Dec 11: 37% of phone stage time, median 12 s, worst 301 s; run it only after faster readers fail, stop early once confirmed; it keeps 0032, so speed only, no accuracy loss; recheck on/off in the next Report Card); 0139 partial reads; Digit Cropper fixes; perspective correction + layout tool; Barcode Repair Model vs
   Damaged Barcode Solver; newer PaddleOCR; UPS Digit Reader (teach current Digit Reader UPS print, judged on damaged exam; first check
   archived photos for UPS numbers). Later: kiosk; last: live scan visuals. DROPPED (don't
   propose): whole-line digit model, "digit with neighbours" model.
