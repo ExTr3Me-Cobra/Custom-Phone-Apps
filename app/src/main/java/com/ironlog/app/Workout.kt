@@ -588,7 +588,7 @@ fun ActiveWorkoutScreen() {
     if (confirmEnd) {
         val unfinished = w.items.sumOf { it.sets.count { s -> !s.done } }
         ConfirmText(
-            if (unfinished > 0) "End the workout? $unfinished set${if (unfinished == 1) "" else "s"} not ticked off won't be saved." else "End the workout and save it?",
+            if (unfinished > 0) "Finish the workout? $unfinished set${if (unfinished == 1) "" else "s"} not ticked off won't be saved." else "Finish the workout and save it?",
             {
                 confirmEnd = false
                 val editing = w.editOf != null
@@ -596,7 +596,7 @@ fun ActiveWorkoutScreen() {
                 Nav.home(0)
                 if (id != null) Nav.go(if (editing) Route.WorkoutDetail(id) else Route.Summary(id))
             },
-            { confirmEnd = false }, "End Routine",
+            { confirmEnd = false }, "Finish",
         )
     }
     if (confirmDiscard) ConfirmText(
