@@ -425,6 +425,7 @@ class EditorActivity : ComposeActivity() {
             }
         }.onSuccess {
             Toast.makeText(this@EditorActivity, copyNote, Toast.LENGTH_SHORT).show()
+            withContext(Dispatchers.IO) { EditedCopy.remember(this@EditorActivity, it) }
             setResult(RESULT_OK, Intent().setData(it))
             finish()
         }.onFailure {

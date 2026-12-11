@@ -225,7 +225,10 @@ class VideoEditorActivity : ComponentActivity() {
             state.exportLabel = "Saving video…"
             export(source, output)
             val final = postProcess(source, output)
-            withContext(Dispatchers.IO) { saveVideoCopy(this@VideoEditorActivity, final, source, realPath) }
+            withContext(Dispatchers.IO) {
+                val copy = saveVideoCopy(this@VideoEditorActivity, final, source, realPath)
+                EditedCopy.remember(this@VideoEditorActivity, copy)
+            }
             if (final !== output) final.delete()
         }.onSuccess {
             Toast.makeText(this, "Saved as a new video", Toast.LENGTH_SHORT).show()
@@ -1167,7 +1170,7 @@ private fun formatTime(ms: Long): String {
  * Copies the exported video into the gallery as "<original>_edited.mp4", next to the original
  * when Android allows that folder (DCIM, Movies or Pictures), otherwise in Movies/Viper Vision.
  */
-private fun saveVideoCopy(context: Context, exported: File, source: Uri, realPath: String?) {
+private fun saveVideoCopy(context: Context, exported: File, source: Uri, realPath: String?): Uri {
     val info = sourceInfo(context, source, realPath)
     val baseName = info.displayName.substringBeforeLast('.') + "_edited"
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -1188,6 +1191,7 @@ private fun saveVideoCopy(context: Context, exported: File, source: Uri, realPat
             resolver.delete(uri, null, null)
             throw it
         }
+        return uri
     } else {
         @Suppress("DEPRECATION")
         val folder = info.absoluteFolder
@@ -1198,5 +1202,6 @@ private fun saveVideoCopy(context: Context, exported: File, source: Uri, realPat
         while (file.exists()) file = File(folder, "$baseName (${n++}).mp4")
         exported.copyTo(file)
         MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf("video/mp4"), null)
+        return Uri.fromFile(file)
     }
 }

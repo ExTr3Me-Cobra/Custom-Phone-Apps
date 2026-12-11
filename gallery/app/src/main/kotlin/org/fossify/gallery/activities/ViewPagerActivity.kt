@@ -264,7 +264,8 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         initBottomActions()
         if (reloadAfterEditor) {
             reloadAfterEditor = false
-            reloadEditedPhoto()
+            val copy = takeEditedCopy()
+            if (copy != null) showEditedCopy(copy) else reloadEditedPhoto()
         }
         mOriginalBrightness = window.updateBrightness(config.maxBrightness, mOriginalBrightness)
         setupOrientation()
@@ -285,7 +286,44 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
     private fun openEditorForCurrent() {
         reloadAfterEditor = true
+        takeEditedCopy() // an older one, never shown
         openEditor(getCurrentPath())
+    }
+
+    /** Viper Vision: the new copy the editor just saved (EditedCopy in vipervision/editor), once. */
+    private fun takeEditedCopy(): String? {
+        val prefs = getSharedPreferences("vv_edited_copy", MODE_PRIVATE)
+        val path = prefs.getString("path", null)
+        val at = prefs.getLong("at", 0L)
+        prefs.edit().clear().apply()
+        return path?.takeIf { System.currentTimeMillis() - at < 30 * 60_000L && File(it).exists() }
+    }
+
+    /** Viper Vision: set while waiting for the editor's new copy to show up in this folder's list. */
+    private var pendingCopy: String? = null
+    private var pendingCopyTries = 0
+
+    /**
+     * Viper Vision: after saving a new copy, the viewer shows that copy (like other gallery
+     * apps) rather than the original. In the same folder it's moved to in place; a copy saved
+     * elsewhere (Movies/Viper Vision, say) opens in its own viewer.
+     */
+    private fun showEditedCopy(path: String) {
+        val sameList = mShowAll || mDirectory.equals(path.getParentPath(), true)
+        if (sameList) {
+            // Moved to once it's in the list (see refreshUI); until then the original stays.
+            pendingCopy = path
+            pendingCopyTries = 0
+            mPrevHashcode = 0
+            refreshViewPager()
+        } else {
+            openingOwnScreen = true
+            startActivity(Intent(this, ViewPagerActivity::class.java).apply {
+                putExtra(PATH, path)
+                putExtra(SHOW_ALL, config.showAll)
+            })
+            if (!fromCameraShortcut) finish()
+        }
     }
 
     /** Viper Vision: the editor saves over the original (or reverts it), so show the file anew. */
@@ -1475,6 +1513,20 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     private fun refreshUI(media: ArrayList<Medium>, refetchViewPagerPosition: Boolean) {
         mPrevHashcode = media.hashCode()
         mMediaFiles = media
+
+        // Viper Vision: the editor's new copy, until it's in the list (it can take a moment).
+        pendingCopy?.let { copy ->
+            if (media.any { it.path.equals(copy, true) }) {
+                pendingCopy = null
+                mPath = copy
+                mPos = -1
+            } else if (pendingCopyTries++ < 6) {
+                mPrevHashcode = 0
+                binding.viewPager.postDelayed({ if (!isDestroyed) refreshViewPager() }, 300)
+            } else {
+                pendingCopy = null
+            }
+        }
 
         if (refetchViewPagerPosition || mPos == -1) {
             mPos = getPositionInList(media)
