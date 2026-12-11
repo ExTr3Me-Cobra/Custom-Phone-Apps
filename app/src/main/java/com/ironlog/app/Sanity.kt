@@ -65,15 +65,22 @@ object Sanity {
         val r = s.reps?.takeIf { usesReps && it > 0 }
 
         val prevW = done.mapNotNull { it.weight }.filter { it > 0 }.maxOrNull()
-        val prevR = done.mapNotNull { it.reps }.filter { it > 0 }.maxOrNull()
+        // Reps are judged against your sets at this weight or lighter: lots of reps with a light weight is normal.
+        // Lighter than anything you've logged: nothing to compare with, so only the always-unusual limit applies.
+        val comparable = if (w == null) done else done.filter { (it.weight ?: 0.0) <= w }
+        val prevR = comparable.mapNotNull { it.reps }.filter { it > 0 }.maxOrNull()
+        val lighterThanEver = w != null && done.isNotEmpty() && comparable.none { (it.reps ?: 0) > 0 }
         val p = Store.profile.value
         // With no history, a set in the top half percent of lifters (above Legend) is worth a second look.
         val elite = prevW == null && Standards.covers(ex.id, p) &&
             (Standards.percentile(ex.id, Standards.oneSet(ex.id, s.copy(done = true), false), p) ?: 0.0) >= 99.5
 
         val highW = w != null && (w > MAX_LB || (prevW != null && w > prevW * 1.5 && w - prevW >= JUMP_LB) || (prevW == null && elite))
-        val highR = r != null && (r > MAX_REPS ||
-            (if (prevR != null) r > maxOf(prevR * 2, prevR + 15) else r > (if (ex.type == ExType.BODYWEIGHT) 100 else 50) || elite))
+        val highR = r != null && (r > MAX_REPS || when {
+            prevR != null -> r > maxOf(prevR * 2, prevR + 15)
+            lighterThanEver -> false
+            else -> r > (if (ex.type == ExType.BODYWEIGHT) 100 else 50) || elite
+        })
         return when {
             highW && highR -> "${Units.weightU(w!!)} × $r reps"
             highW -> Units.weightU(w!!)
