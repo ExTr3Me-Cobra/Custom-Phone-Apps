@@ -37,7 +37,7 @@ object Warmup {
     var pending by mutableStateOf<Pending?>(null)
 
     /** At or below this share of your working sets' estimated max, a set looks like a warm-up. */
-    private const val EASY = 0.25
+    private const val EASY = 0.40
 
     private val asked = HashSet<String>()
 
