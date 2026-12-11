@@ -269,6 +269,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **PC runner:** pin c44b3a5 (rollback 2902ec8), limit 50/day. Pending runner-update bundle + Java-crash notes: project-notes archive.
   The set-aside runner SOP draft: `docs/pc-runner-sop.md` (apply when the runner passes its audit).
 - **Bad Barcode (Dec 11):** UPS-named USPS number unknown to USPS -> returned with RESULT_BAD_BARCODE, red screen note only.
+- **Dec 11 bug batch (shipped together):** 26-digit wrap, UPS sticker screen, Digit 10 picker boxes, dead progress screen +
+  Scanning Notification (foreground service, 8fa6f3c). Asked: plain UPS sticker photo; Digit 10 label's export/number.
 - **Open owner questions:** answers before the retrain; Bad Barcode field report.
 - **Plan order:** speed work, Data Matrix Repair first (owner, Dec 11: 37% of phone stage time, median 12 s, worst 301 s; run it only after faster readers fail, stop early once confirmed; it keeps 0032, so speed only, no accuracy loss; recheck on/off in the next Report Card); 0139 partial reads; Digit Cropper fixes; perspective correction + layout tool; Barcode Repair Model vs
   Damaged Barcode Solver; newer PaddleOCR; UPS Digit Reader (teach current Digit Reader UPS print, judged on damaged exam; first check
