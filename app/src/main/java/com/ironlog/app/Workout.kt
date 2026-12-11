@@ -739,7 +739,18 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
                             }
                             // Paused and you finished a set: you forgot to unpause, so it carries on.
                             Workouts.resume(context)
-                            Store.active.value?.let { Ranks.onSetDone(it, ex.id) }
+                            // A weight or rep count far above normal asks first; ranks and badges wait for the answer.
+                            val ticked = Store.active.value?.items?.getOrNull(i)?.sets?.getOrNull(n)
+                            val others = Store.active.value?.items.orEmpty().filter { it.exerciseId == ex.id }
+                                .flatMap { it.sets }.filter { it !== ticked && it.done }
+                            val odd = ticked?.let { Sanity.check(ex, it, others) }
+                            if (odd != null) Sanity.ask(odd,
+                                onYes = { Store.active.value?.let { Ranks.onSetDone(it, ex.id) } },
+                                onNo = {
+                                    if (Store.active.value?.id == wid) Workouts.updateSet(i, n) { it.copy(done = false) }
+                                    Rest.stop(context)
+                                })
+                            else Store.active.value?.let { Ranks.onSetDone(it, ex.id) }
                             // Two quick thuds, like a 1 Rep Max set.
                             ringScope.launch {
                                 setHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)

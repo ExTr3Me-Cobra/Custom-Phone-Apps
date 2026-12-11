@@ -295,6 +295,9 @@ object Badges {
             if (b.family.value(p) >= b.target) {
                 val at = saved.optLong(b.id, 0L).takeIf { it > 0 } ?: System.currentTimeMillis().also { saved.put(b.id, it); changed = true }
                 earned[b.id] = at
+            } else if (saved.has(b.id)) {
+                // Lost again (a set unticked or a routine deleted): forget the date, so earning it later dates it then.
+                saved.remove(b.id); changed = true
             }
         }
         if (changed) Store.writeFile(FILE, saved.toString())

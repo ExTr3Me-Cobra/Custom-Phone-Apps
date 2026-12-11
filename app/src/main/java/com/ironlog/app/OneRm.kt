@@ -510,7 +510,13 @@ fun OneRmTestScreen(id: String) {
                                 .clickable {
                                     OneRm.rows[i] = OneRm.rows[i].copy(done = !s.done)
                                     val live = OneRm.liveWorkout(id)
-                                    if (!s.done) Ranks.onSetDone(live, id) else Ranks.onSetUndone(context, live, id)
+                                    // A weight or rep count far above normal asks first; the rank waits for the answer.
+                                    val odd = if (!s.done) exObj?.let { e -> Sanity.check(e, OneRm.rows[i], OneRm.rows.filterIndexed { j, r -> j != i && r.done }) } else null
+                                    if (odd != null) {
+                                        val row = OneRm.rows[i]
+                                        Sanity.ask(odd, onYes = { Ranks.onSetDone(OneRm.liveWorkout(id), id) },
+                                            onNo = { OneRm.rows.indexOf(row).takeIf { it >= 0 }?.let { j -> OneRm.rows[j] = row.copy(done = false) } })
+                                    } else if (!s.done) Ranks.onSetDone(live, id) else Ranks.onSetUndone(context, live, id)
                                 }.padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center,
                         ) { Text("✓", fontWeight = FontWeight.Bold) }

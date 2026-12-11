@@ -242,6 +242,8 @@ private fun Root() {
     }
     Onboarding()
     RankUpOverlay()
+    // Above every other pop-up: an unusually high set asks before anything else.
+    SanityOverlay()
     AppTextPill()
     WipedScreen()
     AutoSaveProblem()
