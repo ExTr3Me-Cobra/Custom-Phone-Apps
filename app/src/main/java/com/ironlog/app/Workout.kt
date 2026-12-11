@@ -865,7 +865,7 @@ fun SummaryScreen(id: String) {
             FeelPanel(w)
             WorkoutStats(w)
             WorkoutHeatmap(w)
-            MuscleBreakdown(w)
+            GroupBreakdown(w)
             // Compared with last time (best set each time); first-time exercises aren't shown.
             val (up, down, compared) = changes
             if (compared) {
@@ -954,28 +954,6 @@ private fun RankChanges(w: Workout, history: List<Workout>, profile: Profile) {
                 })
             }
         }
-    }
-}
-
-/** Every individual muscle's share of the workout (adds up to 100%), each exercise counting the same. */
-@Composable
-fun MuscleBreakdown(w: Workout) {
-    val shares = remember(w.id, w.items) { Stats.muscleShares(w) }
-    if (shares.isEmpty()) return
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).padding(14.dp)) {
-        Text("Muscle breakdown", fontWeight = FontWeight.Bold)
-        val top = shares.first().second.coerceAtLeast(1)
-        shares.forEach { (m, pct) ->
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(Muscles.label(m), Modifier.weight(1f), fontSize = 14.sp)
-                Box(Modifier.size(width = 70.dp, height = 8.dp).clip(RoundedCornerShape(4.dp)).background(Card2)) {
-                    Box(Modifier.fillMaxWidth(pct.toFloat() / top).fillMaxHeight().background(Color(BodyMap.heat(pct.toFloat() / top))))
-                }
-                Text("$pct%", Modifier.size(width = 48.dp, height = 20.dp), textAlign = TextAlign.End, fontSize = 14.sp)
-            }
-        }
-        Text("Each muscle's share of the whole routine. Every exercise counts the same, however many sets.",
-            color = Sub, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
