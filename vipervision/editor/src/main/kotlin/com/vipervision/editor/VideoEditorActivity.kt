@@ -288,17 +288,12 @@ class VideoEditorActivity : ComponentActivity() {
         val adjustments = state.adjustments
         val video = mutableListOf<androidx.media3.common.Effect>()
         // Crop (on the upright picture, before turning), then rotate, then the dials.
-        state.cropRatio?.let { ratio ->
-            val turned = state.turns % 2 == 1
-            val kept = if (turned) 1f / ratio else ratio
-            val aspect = state.aspect
-            video += if (aspect > kept) {
-                val w = kept / aspect
-                androidx.media3.effect.Crop(-w, w, -1f, 1f)
-            } else {
-                val h = aspect / kept
-                androidx.media3.effect.Crop(-1f, 1f, -h, h)
-            }
+        if (!state.crop.isFull) {
+            // The frame is on the picture as shown; turned back to the upright picture.
+            var c = state.crop
+            repeat((4 - state.turns % 4) % 4) { c = c.rotatedClockwise() }
+            // Media3's crop is in -1..1, with y going up.
+            video += androidx.media3.effect.Crop(2f * c.left - 1f, 2f * c.right - 1f, 1f - 2f * c.bottom, 1f - 2f * c.top)
         }
         if (state.turns % 4 != 0) {
             // Media3 turns anticlockwise.
@@ -435,8 +430,30 @@ class VideoEditState {
     /** Rotate: quarter turns clockwise. */
     var turns by mutableIntStateOf(0)
 
-    /** Crop: the shape kept (width / height as shown), centred; null keeps the whole picture. */
+    /** Crop: the part kept, in fractions of the picture as shown (turned); dragged like a photo's. */
+    var crop by mutableStateOf(CropRect())
+
+    /** Crop: the shape the frame is held to (width / height as shown); null drags freely. */
     var cropRatio by mutableStateOf<Float?>(null)
+
+    /** The crop shape button picked (index into CropRatios). */
+    var cropChoice by mutableIntStateOf(0)
+
+    /** Sets [crop] to the biggest frame of [ratio] (as shown), centred. */
+    fun cropTo(ratio: Float) {
+        val shown = if (turns % 2 == 1) 1f / aspect else aspect
+        val w: Float
+        val h: Float
+        if (shown > ratio) { h = 1f; w = ratio / shown } else { w = 1f; h = shown / ratio }
+        crop = CropRect((1f - w) / 2f, (1f - h) / 2f, (1f + w) / 2f, (1f + h) / 2f)
+    }
+
+    /** Turns the picture [quarter] quarter turns clockwise (1 or 3), with the crop frame. */
+    fun turn(quarter: Int) {
+        turns = (turns + quarter) % 4
+        repeat(quarter) { crop = crop.rotatedClockwise() }
+        cropRatio = cropRatio?.let { 1f / it }
+    }
 
     /** The speed at [ms] of the source video. */
     fun speedAt(ms: Long): Float = when {
@@ -448,7 +465,7 @@ class VideoEditState {
 
     val changed: Boolean
         get() = !adjustments.isIdentity || trimStart > 0 || (durationMs > 0 && trimEnd < durationMs) ||
-            speed != 1f || turns % 4 != 0 || cropRatio != null || stabilize > 0 || muted
+            speed != 1f || turns % 4 != 0 || !crop.isFull || stabilize > 0 || muted
 }
 
 /** The video editor's tools besides the dials. */
@@ -458,8 +475,9 @@ enum class VideoTool(val label: String) { Trim("Trim"), Speed("Speed"), Crop("Cr
 private val Speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f)
 
 /** Crop shapes offered (width / height); null = the whole picture. */
+/** Crop shapes: "Free" drags any shape; "Original" goes back to the whole picture. */
 private val CropRatios: List<Pair<String, Float?>> = listOf(
-    "Original" to null, "1:1" to 1f, "4:5" to 0.8f, "9:16" to 9f / 16f, "16:9" to 16f / 9f, "4:3" to 4f / 3f, "3:4" to 0.75f
+    "Free" to null, "Original" to null, "1:1" to 1f, "4:5" to 0.8f, "9:16" to 9f / 16f, "16:9" to 16f / 9f, "4:3" to 4f / 3f, "3:4" to 0.75f
 )
 
 private const val MIN_TRIM_MS = 500L
@@ -655,13 +673,27 @@ private fun VideoEditorScreen(
                         )
                     }
                 }
-                state.cropRatio?.let { ratio ->
+                // Crop: the frame can be dragged while Crop is open, like a photo's; otherwise
+                // what's cut off is just dimmed.
+                val shownW = 1000
+                val shownH = (1000 / shownAspect).roundToInt().coerceAtLeast(1)
+                if (state.selected == null && state.tool == VideoTool.Crop) {
+                    CropOverlay(
+                        imageWidth = shownW,
+                        imageHeight = shownH,
+                        crop = state.crop,
+                        aspectRatio = state.cropRatio,
+                        onCropChange = { state.crop = it },
+                        onCropChangeFinished = {},
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (!state.crop.isFull) {
+                    val c = state.crop
                     Canvas(Modifier.fillMaxSize()) {
-                        val w: Float
-                        val h: Float
-                        if (size.width / size.height > ratio) { h = size.height; w = h * ratio } else { w = size.width; h = w / ratio }
-                        val left = (size.width - w) / 2f
-                        val top = (size.height - h) / 2f
+                        val left = c.left * size.width
+                        val top = c.top * size.height
+                        val w = c.width * size.width
+                        val h = c.height * size.height
                         val dim = Color.Black.copy(alpha = 0.6f)
                         drawRect(dim, Offset.Zero, Size(size.width, top))
                         drawRect(dim, Offset(0f, top + h), Size(size.width, size.height - top - h))
@@ -753,8 +785,18 @@ private fun VideoEditorScreen(
                 when (state.tool) {
                     VideoTool.Trim -> TrimBar(state, player, scrubber)
                     VideoTool.Speed -> SpeedPanel(state, player, scrubber)
-                    VideoTool.Crop -> ChoiceRow(CropRatios.map { it.first }, CropRatios.indexOfFirst { it.second == state.cropRatio }) {
-                        state.cropRatio = CropRatios[it].second
+                    VideoTool.Crop -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ChoiceRow(CropRatios.map { it.first }, state.cropChoice) {
+                            state.cropChoice = it
+                            val ratio = CropRatios[it].second
+                            when {
+                                it == 1 -> { state.crop = CropRect(); state.cropRatio = null; state.cropChoice = 0 }
+                                ratio == null -> state.cropRatio = null
+                                else -> { state.cropRatio = ratio; state.cropTo(ratio) }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("Drag the corners, the edges or the middle of the frame", color = Color.Gray, fontSize = 12.sp)
                     }
                     VideoTool.Stabilize -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         ChoiceRow(listOf("Off", "Low", "Medium", "High"), state.stabilize) { state.stabilize = it }
@@ -775,9 +817,9 @@ private fun VideoEditorScreen(
                         }
                     }
                     VideoTool.Rotate -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ChoicePill("↺  Left", false) { state.turns = (state.turns + 3) % 4 }
+                        ChoicePill("↺  Left", false) { state.turn(3) }
                         Text("${(state.turns % 4) * 90}°", color = Color.White, fontSize = 15.sp)
-                        ChoicePill("Right  ↻", false) { state.turns = (state.turns + 1) % 4 }
+                        ChoicePill("Right  ↻", false) { state.turn(1) }
                     }
                 }
             } else {
