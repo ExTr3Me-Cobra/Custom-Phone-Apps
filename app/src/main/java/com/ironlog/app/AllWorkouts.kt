@@ -43,7 +43,7 @@ private const val PER_PAGE = 10
 @Composable
 fun AllWorkoutsScreen() {
     val workouts by Store.workouts.collectAsState()
-    WorkoutPages("All Workouts", workouts, { Stats.volume(it) }) { WorkoutCard(it) }
+    WorkoutPages("All Routines", workouts, { Stats.volume(it) }) { WorkoutCard(it) }
 }
 
 /** One exercise's full history, laid out like All Workouts: one card per workout it was in. */
@@ -120,10 +120,10 @@ fun WorkoutPages(title: String, workouts: List<Workout>, volume: (Workout) -> Do
                 }
             }
         }
-        Text("${shown.size} workout${if (shown.size == 1) "" else "s"}", color = Sub, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        Text("${shown.size} routine${if (shown.size == 1) "" else "s"}", color = Sub, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
         LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
             if (shown.isEmpty()) item {
-                Text(if (workouts.isEmpty()) "No workouts yet." else "No workouts match the filter.", color = Sub, modifier = Modifier.padding(16.dp))
+                Text(if (workouts.isEmpty()) "No routines yet." else "No routines match the filter.", color = Sub, modifier = Modifier.padding(16.dp))
             }
             // Keyed by page so turning a page swaps the cards outright; fading would leave the old page's cards drawn over the new ones.
             items(shown.drop(at * PER_PAGE).take(PER_PAGE), key = { "$at:${it.id}" }) { w ->

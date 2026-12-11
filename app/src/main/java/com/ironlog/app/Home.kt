@@ -75,7 +75,7 @@ fun HomeScreen() {
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
                     Row {
-                        StatBox("Workouts", "${shown.size}", Modifier.weight(1f))
+                        StatBox("Routines", "${shown.size}", Modifier.weight(1f))
                         StatBox("Time", Units.duration(shown.sumOf { (it.end ?: it.start) - it.start }), Modifier.weight(1f))
                         StatBox("Volume", "${Units.volume(shown.sumOf { Stats.volume(it) })} ${Units.w}", Modifier.weight(1f))
                     }
@@ -87,21 +87,21 @@ fun HomeScreen() {
                     Column(Modifier.padding(16.dp)) {
                         Text("Welcome to Loadout 💪", fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         Spacer(6)
-                        Text("Build a routine on the Workout tab, start it, and log your sets. Your workouts show up here.", color = Sub)
+                        Text("Build a routine on the Routine tab, start it, and log your sets. Your routines show up here.", color = Sub)
                         Spacer(12)
-                        BigButton("Go to Workout") { Nav.home(1) }
+                        BigButton("Go to Routine") { Nav.home(1) }
                     }
                 } else {
                     // Tap to show your 10 most recent workouts (closed each time the app starts).
                     var open by homeWorkoutsOpen
                     // Styled like the Exercises button, with an arrow showing it opens.
-                    DropDownButton("✅  Completed Workouts (${workouts.size})", open, Modifier.padding(16.dp, 10.dp, 16.dp, 6.dp)) { open = !open }
+                    DropDownButton("✅  Completed Routines (${workouts.size})", open, Modifier.padding(16.dp, 10.dp, 16.dp, 6.dp)) { open = !open }
                 }
             }
             if (homeWorkoutsOpen.value) {
                 items(workouts.sortedByDescending { it.start }.take(10), key = { it.id }) { w -> Box(Modifier.animateItem()) { WorkoutCard(w) } }
                 item(key = "seeAll") {
-                    GreyButton("See All Workouts", Modifier.padding(16.dp, 8.dp).fillMaxWidth()) { Nav.go(Route.AllWorkouts) }
+                    GreyButton("See All Routines", Modifier.padding(16.dp, 8.dp).fillMaxWidth()) { Nav.go(Route.AllWorkouts) }
                 }
             }
         }
@@ -151,7 +151,7 @@ fun WorkoutDetailScreen(id: String) {
     var deleting by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Box {
-            TopBar("Workout", action = "•••", extra = {
+            TopBar("Routine", action = "•••", extra = {
                 Text("Share", color = Blue, fontSize = 17.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.clickable { Nav.go(Route.ShareWorkout(w.id)) }.padding(horizontal = 8.dp, vertical = 6.dp))
             }) { menu = true }
@@ -167,9 +167,9 @@ fun WorkoutDetailScreen(id: String) {
                     })
                     // Only within a day of finishing it.
                     if (w.end != null && System.currentTimeMillis() - w.end < 24 * 3_600_000L)
-                        DropdownMenuItem({ Text("Resume workout") }, { menu = false; Workouts.resume(context, w) })
-                    DropdownMenuItem({ Text("Edit workout") }, { menu = false; Workouts.edit(context, w) })
-                    DropdownMenuItem({ Text("Delete workout", color = Red) }, { menu = false; deleting = true })
+                        DropdownMenuItem({ Text("Resume routine") }, { menu = false; Workouts.resume(context, w) })
+                    DropdownMenuItem({ Text("Edit routine") }, { menu = false; Workouts.edit(context, w) })
+                    DropdownMenuItem({ Text("Delete routine", color = Red) }, { menu = false; deleting = true })
                 }
             }
         }
@@ -206,7 +206,7 @@ fun WorkoutDetailScreen(id: String) {
             Spacer(30)
         }
     }
-    if (deleting) ConfirmText("Delete this workout from your history? It goes to the Recycle Bin (Settings) for 30 days.", {
+    if (deleting) ConfirmText("Delete this routine from your history? It goes to the Recycle Bin (Settings) for 30 days.", {
         deleting = false; Store.deleteWorkout(w.id); Nav.back()
     }, { deleting = false }, "Delete")
 }
@@ -260,7 +260,7 @@ fun WorkoutCalendar(workouts: List<Workout>) {
             }
         }
         val count = days.count { java.time.YearMonth.from(it) == month }
-        Text("$count workout day${if (count == 1) "" else "s"} this month", color = Sub, fontSize = 12.sp,
+        Text("$count routine day${if (count == 1) "" else "s"} this month", color = Sub, fontSize = 12.sp,
             modifier = Modifier.padding(top = 4.dp).align(Alignment.CenterHorizontally))
     }
 }

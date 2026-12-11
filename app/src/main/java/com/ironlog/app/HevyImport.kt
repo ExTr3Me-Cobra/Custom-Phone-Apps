@@ -172,7 +172,7 @@ object HevyImport {
         val cTitle = rows[0].indexOf("title"); val cStart = rows[0].indexOf("start_time")
         val routines = if (cTitle < 0 || cStart < 0) emptyList() else {
             val sessions = rows.drop(1).filter { it.size > maxOf(cTitle, cStart, cEx) && it[cEx].isNotBlank() }
-                .groupBy { it[cTitle].ifBlank { "Workout" } }
+                .groupBy { it[cTitle].ifBlank { "Routine" } }
             sessions.map { (name, rs) ->
                 val byStart = rs.groupBy { localTime(it[cStart]) ?: "" }
                 val last = byStart.keys.max()
@@ -224,7 +224,7 @@ object HevyImport {
             val start = localTime(r[cStart]) ?: continue
             if (choices[r[cEx]] == SKIP) continue // you chose not to import this exercise
             val w = workouts.getOrPut(r[cTitle] + "|" + r[cStart]) {
-                W("hevy_" + start.filter { it.isDigit() }, r[cTitle].ifBlank { "Workout" }, start, localTime(r.getOrNull(cEnd).orEmpty()))
+                W("hevy_" + start.filter { it.isDigit() }, r[cTitle].ifBlank { "Routine" }, start, localTime(r.getOrNull(cEnd).orEmpty()))
             }
             val ex = exerciseFor(r[cEx], r)
             if (w.items.isEmpty() || w.items.last().getString("ex") != ex) {

@@ -346,7 +346,7 @@ private fun ResumeBar(pad: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Workout in progress", fontWeight = FontWeight.Bold)
+            Text("Routine in progress", fontWeight = FontWeight.Bold)
             Text(a.name + if (a.start > 0) " · " + Units.clock(Workouts.activeMs(a, now)) + (if (a.paused > 0) " (paused)" else "") else " · not started", color = Sub, fontSize = 13.sp)
         }
         Text("Resume", color = Blue, fontWeight = FontWeight.Bold)
@@ -358,7 +358,7 @@ private fun BottomBar(tab: Int) {
     HorizontalDivider(color = Card2)
     Row(Modifier.fillMaxWidth().background(Card).navigationBarsPadding().padding(vertical = 6.dp)) {
         TabItem("Home", "🏠", tab == 0) { Nav.home(0) }
-        TabItem("Workout", "🏋", tab == 1) { Nav.home(1) }
+        TabItem("Routine", "🏋", tab == 1) { Nav.home(1) }
         TabItem("Settings", "⚙️", tab == 2) { Nav.home(2) }
     }
 }

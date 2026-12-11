@@ -98,7 +98,7 @@ fun SettingsScreen() {
                             return@runCatching "Backup restored exactly – restarting Loadout…"
                         }
                         Store.lastImported?.let {
-                            "Imported $it workout${if (it == 1) "" else "s"}" + (if (Store.lastHevy) " from Hevy" else "") + " (any already here were skipped)."
+                            "Imported $it routine${if (it == 1) "" else "s"}" + (if (Store.lastHevy) " from Hevy" else "") + " (any already here were skipped)."
                         }
                             ?: ("Backup restored" + if (n > 0) " with $n picture${if (n == 1) "" else "s"}." else ".")
                     }.getOrElse { "That file isn't a Loadout backup." }
@@ -296,7 +296,7 @@ fun SettingsScreen() {
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { export.launch("loadout-backup.zip") }.padding(vertical = 4.dp))
             Spacer(4)
             Text("Recycle Bin", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Text("Deleted routines, workouts, exercises and pictures wait here for 30 days, so you can put them back.", color = Sub, fontSize = 13.sp)
+            Text("Deleted routines (saved and logged), exercises and pictures wait here for 30 days, so you can put them back.", color = Sub, fontSize = 13.sp)
             RecycleBinButton()
             Spacer(4)
             Text("Import from the Hevy app", fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -452,7 +452,7 @@ fun SettingsScreen() {
             GreyButton("✨ Make pictures for every exercise (${shown.size})", textColor = Blue) { allDialog = true }
             if (allDialog) GenDialog("AI pictures: every exercise", shown.sortedBy { it.name }.map { it.id }) { allDialog = false }
             GenPanel()
-            Text("For one routine, use the button on that routine (or its ••• menu on the Workout tab).", color = Sub, fontSize = 13.sp)
+            Text("For one routine, use the button on that routine (or its ••• menu on the Routine tab).", color = Sub, fontSize = 13.sp)
             Text("You can also make or add a picture on any exercise's page.", color = Sub, fontSize = 13.sp)
 
             Spacer(8)
@@ -460,7 +460,7 @@ fun SettingsScreen() {
             Text(
                 "Export saves everything you've changed from the app's defaults – pictures that differ from the built-in ones (exercises and badges), " +
                     "edited and new exercises (names, directions, muscle percentages), app text edits and panel layouts – as zip files under 20 MB in a folder you pick, " +
-                    "to send to Claude so they can become the app's defaults. No workouts or personal data. The files delete themselves from your phone after 10 minutes. " +
+                    "to send to Claude so they can become the app's defaults. No routines or personal data. The files delete themselves from your phone after 10 minutes. " +
                     "Import adds pictures from those zip files (pick all the parts at once).",
                 color = Sub, fontSize = 13.sp,
             )
@@ -485,7 +485,7 @@ fun SettingsScreen() {
                 GreyButton("Refresh log") { logTick++ }
                 Spacer(8)
                 Text("Wipe all Loadout data", fontWeight = FontWeight.Bold)
-                Text("Deletes everything on this phone – workouts, routines, your exercises and pictures, profile, settings and the API key – " +
+                Text("Deletes everything on this phone – saved and logged routines, your exercises and pictures, profile, settings and the API key – " +
                     "and empties the Google backup at its next run. For testing the first-run experience.", color = Sub, fontSize = 13.sp)
                 var confirmWipe by remember { mutableStateOf(false) }
                 BigButton("Wipe all data", color = Red) { confirmWipe = true }

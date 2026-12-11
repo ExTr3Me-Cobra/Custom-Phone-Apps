@@ -277,7 +277,7 @@ private fun StartPage(importing: Boolean?, set: (Boolean) -> Unit) {
 @Composable
 private fun YourDataPage(p: Profile, skip: () -> Unit) {
     Title("Your data")
-    Body("Loadout keeps everything on this phone. To keep a copy safe, set up auto-save: it saves an exact copy of your data to a file on this phone, Google Drive, or both, after every workout.")
+    Body("Loadout keeps everything on this phone. To keep a copy safe, set up auto-save: it saves an exact copy of your data to a file on this phone, Google Drive, or both, after every routine.")
     LaunchedEffect(Unit) { if (Store.profile.value.cloud.isEmpty()) Store.setProfile(Store.profile.value.copy(cloud = "local")) }
     var msg by remember { mutableStateOf<String?>(null) }
     AutoSaveSettings { msg = it }
@@ -330,7 +330,7 @@ private fun ReadyPage() {
     Spacer(30)
     Text("💪", fontSize = 64.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     Text("You're all set", fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-    Text("Start a workout from the Workout tab.", color = Sub, fontSize = 15.sp,
+    Text("Start a routine from the Routine tab.", color = Sub, fontSize = 15.sp,
         lineHeight = 22.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
 }
 

@@ -61,8 +61,8 @@ fun HevyMatchScreen() {
                         // Custom exercises made here but not used in the end (e.g. you picked something else instead).
                         withContext(Dispatchers.Main) { HevyImport.discardCreated(choices.values.toSet()) }
                         val r = Store.lastRoutines
-                        "Imported $n workout${if (n == 1) "" else "s"} from Hevy (any already here were skipped)." +
-                            if (r > 0) " Made $r routine${if (r == 1) "" else "s"} – find them on the Workout tab." else ""
+                        "Imported $n routine${if (n == 1) "" else "s"} from Hevy (any already here were skipped)." +
+                            if (r > 0) " Made $r routine${if (r == 1) "" else "s"} – find them on the Routine tab." else ""
                     }.getOrElse { "Import failed: ${it.message}" }
                 }
                 HevyImport.pending = null
@@ -128,8 +128,8 @@ fun HevyMatchScreen() {
                 item {
                     Text("Create routines (optional)", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "Hevy's export doesn't include routines, so Loadout can rebuild them from your workout names. Each ticked one becomes a " +
-                            "routine with the exercises, sets, reps and weights from the most recent workout with that name. " +
+                        "Hevy's export doesn't include your saved routines, so Loadout can rebuild them from the names of your logged ones. Each ticked one becomes a " +
+                            "saved routine with the exercises, sets, reps and weights from the most recent one you logged with that name. " +
                             "Names you did at least twice are ticked to start with.",
                         color = Sub, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                     )

@@ -284,7 +284,7 @@ fun OneRmListScreen() {
         LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
             if (words.isEmpty()) item {
                 Text("Pick an exercise to test your true one-rep max (or max reps for bodyweight moves). " +
-                    "Your result sets your rank for it – later workouts only change it if they beat it.", color = Sub, fontSize = 14.sp)
+                    "Your result sets your rank for it – later routines only change it if they beat it.", color = Sub, fontSize = 14.sp)
                 if (Standards.mode(p) == Standards.Mode.OFF) Text("Ranks are turned off in Settings, so there's nothing to rank.",
                     color = Red, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
                 Spacer(10)
@@ -332,7 +332,7 @@ fun OneRmListScreen() {
             }
             item {
                 if (list.isNotEmpty() && shown.isEmpty() && words.isEmpty()) Text("No exercises match the filter.", color = Sub, modifier = Modifier.padding(vertical = 8.dp))
-                if (list.isEmpty()) Text("No ranked exercises done yet. Add one below, or log a workout first.", color = Sub,
+                if (list.isEmpty()) Text("No ranked exercises done yet. Add one below, or log a routine first.", color = Sub,
                     modifier = Modifier.padding(vertical = 8.dp))
                 GreyButton("+ Add an exercise", Modifier.fillMaxWidth().padding(top = 8.dp), Blue) {
                     Nav.go(Route.Picker("Add to 1 Rep Max", false, only = { OneRm.canTest(it.id, Store.profile.value) }) { ids ->

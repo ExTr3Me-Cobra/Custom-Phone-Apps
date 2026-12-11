@@ -95,8 +95,8 @@ object RecycleBin {
     }
 
     fun routine(r: Routine) = add("routine", r.name, JSONObject().put("routine", Json.routine(r)))
-    fun workout(w: Workout) = add("workout", w.name.ifBlank { "Workout" }, JSONObject().put("workout", Json.workout(w)))
-    fun discarded(w: Workout) = add("discarded", w.name.ifBlank { "Workout" }, JSONObject().put("workout", Json.workout(w)))
+    fun workout(w: Workout) = add("workout", w.name.ifBlank { "Routine" }, JSONObject().put("workout", Json.workout(w)))
+    fun discarded(w: Workout) = add("discarded", w.name.ifBlank { "Routine" }, JSONObject().put("workout", Json.workout(w)))
     fun exercise(e: Exercise) = add("exercise", e.name, JSONObject().put("exercise", e.toJson()).put("own", Pictures.isOwn(e.id)), e.id)
     fun edits(e: Exercise) = add("edits", e.name, JSONObject().put("exercise", e.toJson()))
     fun picture(e: Exercise) = add("picture", e.name, JSONObject().put("exerciseId", e.id).put("own", Pictures.isOwn(e.id)), e.id)
@@ -104,9 +104,9 @@ object RecycleBin {
 
     /** What kind of thing it was, for the list. */
     fun label(kind: String) = when (kind) {
-        "routine" -> "Routine"
-        "workout" -> "Workout"
-        "discarded" -> "Discarded workout in progress"
+        "routine" -> "Saved routine"
+        "workout" -> "Logged routine"
+        "discarded" -> "Discarded routine in progress"
         "exercise" -> "Your exercise"
         "edits" -> "Your changes to an exercise"
         "picture" -> "Exercise picture"
@@ -136,7 +136,7 @@ object RecycleBin {
                     val w = Json.workout(d.getJSONObject("workout"))
                     val kept = w.copy(end = w.end ?: item.deletedAt,
                         items = w.items.map { it.copy(sets = it.sets.filter { s -> s.done }) }.filter { it.sets.isNotEmpty() })
-                    if (kept.items.isEmpty()) "That workout had no completed sets, so there's nothing to save."
+                    if (kept.items.isEmpty()) "That routine had no completed sets, so there's nothing to save."
                     else { Store.saveWorkout(kept); null }
                 }
                 "exercise" -> {

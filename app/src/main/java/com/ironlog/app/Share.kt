@@ -198,7 +198,7 @@ fun WorkoutShareScreen(id: String) {
     var busy by remember { mutableStateOf(false) }
     val layers = remember { mutableMapOf<Int, androidx.compose.ui.graphics.layer.GraphicsLayer>() }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Share workout")
+        TopBar("Share routine")
         Column(Modifier.fillMaxSize().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val count = listOf(pickSummary, pickMuscles).count { it }
@@ -211,7 +211,7 @@ fun WorkoutShareScreen(id: String) {
             }
             Text("Pictures to make", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text("Each one you tick is its own picture.", color = Sub, fontSize = 13.sp)
-            Pick(pickSummary, "Workout + muscles worked map") { pickSummary = it }
+            Pick(pickSummary, "Routine + muscles worked map") { pickSummary = it }
             Pick(pickMuscles, "Muscle groups worked (%)") { pickMuscles = it }
             val picked = listOfNotNull("summary".takeIf { pickSummary }, "muscles".takeIf { pickMuscles })
             Text(if (picked.size == 1) "Preview" else "Preview (${picked.size} pictures)", fontWeight = FontWeight.Bold, fontSize = 17.sp,
@@ -255,7 +255,7 @@ fun WorkoutShareScreen(id: String) {
                 BigButton("Share", modifier = Modifier.weight(1f)) {
                     make { bmps ->
                         val files = withContext(Dispatchers.IO) { ShareImage.files(context, bmps) }
-                        ShareImage.send(context, files, "Share your workout")
+                        ShareImage.send(context, files, "Share your routine")
                     }
                 }
             }

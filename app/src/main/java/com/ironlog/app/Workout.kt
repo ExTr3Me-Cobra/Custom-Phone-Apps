@@ -72,7 +72,7 @@ object Workouts {
         val w = Workout(
             id = Store.newId(),
             routineId = r?.id,
-            name = r?.name ?: "Workout",
+            name = r?.name ?: "Routine",
             start = System.currentTimeMillis(),
             items = r?.items?.map { i ->
                 // Each set starts with what you did in that set last time (as shown under Previous); the routine's
@@ -272,7 +272,7 @@ object Workouts {
      * Finish saves the changes over the original (same date), Discard leaves the original untouched.
      */
     fun edit(c: Context, done: Workout) {
-        if (Store.active.value != null) { android.widget.Toast.makeText(c, "Finish or discard the workout in progress first.", android.widget.Toast.LENGTH_LONG).show(); return }
+        if (Store.active.value != null) { android.widget.Toast.makeText(c, "Finish or discard the routine in progress first.", android.widget.Toast.LENGTH_LONG).show(); return }
         val now = System.currentTimeMillis()
         val dur = ((done.end ?: done.start) - done.start).coerceAtLeast(0)
         Store.setActive(done.copy(id = Store.newId(), editOf = done.id, start = now - dur, end = null, paused = now, lastTouch = now, idleMs = 0))
@@ -284,7 +284,7 @@ object Workouts {
      * time since it ended isn't counted), and Finish saves over it with the same date. Discard leaves it as it was.
      */
     fun resume(c: Context, done: Workout) {
-        if (Store.active.value != null) { android.widget.Toast.makeText(c, "Finish or discard the workout in progress first.", android.widget.Toast.LENGTH_LONG).show(); return }
+        if (Store.active.value != null) { android.widget.Toast.makeText(c, "Finish or discard the routine in progress first.", android.widget.Toast.LENGTH_LONG).show(); return }
         val now = System.currentTimeMillis()
         val end = done.end ?: return
         Store.setActive(done.copy(id = Store.newId(), editOf = done.id, end = null, paused = 0, lastTouch = now, idleMs = now - end))
@@ -537,8 +537,8 @@ fun ActiveWorkoutScreen() {
                         Workouts.update { ww -> ww.copy(items = ww.items + ids.map { WorkoutItem(it, List(3) { DoneSet() }, rest) }) }
                     })
                 }
-                BigButton("Finish Workout", Green, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { confirmEnd = true }
-                GreyButton("Discard Workout", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), Red) { confirmDiscard = true }
+                BigButton("Finish Routine", Green, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { confirmEnd = true }
+                GreyButton("Discard Routine", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), Red) { confirmDiscard = true }
             }
         }
         // While moving: every exercise as a short row with just its name; the held one follows your finger.
@@ -588,7 +588,7 @@ fun ActiveWorkoutScreen() {
     if (confirmEnd) {
         val unfinished = w.items.sumOf { it.sets.count { s -> !s.done } }
         ConfirmText(
-            if (unfinished > 0) "Finish the workout? $unfinished set${if (unfinished == 1) "" else "s"} not ticked off won't be saved." else "Finish the workout and save it?",
+            if (unfinished > 0) "Finish the routine? $unfinished set${if (unfinished == 1) "" else "s"} not ticked off won't be saved." else "Finish the routine and save it?",
             {
                 confirmEnd = false
                 val editing = w.editOf != null
@@ -600,8 +600,8 @@ fun ActiveWorkoutScreen() {
         )
     }
     if (confirmDiscard) ConfirmText(
-        if (w.editOf != null) "Stop editing? Your changes won't be saved; the workout stays as it was."
-        else "Throw away this workout? It won't be saved, but if you ticked any sets it waits in the Recycle Bin (Settings) for 30 days.",
+        if (w.editOf != null) "Stop editing? Your changes won't be saved; the routine stays as it was."
+        else "Throw away this routine? It won't be saved, but if you ticked any sets it waits in the Recycle Bin (Settings) for 30 days.",
         { confirmDiscard = false; Workouts.discard(context); Nav.home(1) }, { confirmDiscard = false }, "Discard",
     )
 }
@@ -941,7 +941,7 @@ fun MuscleBreakdown(w: Workout) {
                 Text("$pct%", Modifier.size(width = 48.dp, height = 20.dp), textAlign = TextAlign.End, fontSize = 14.sp)
             }
         }
-        Text("Each muscle's share of the whole workout. Every exercise counts the same, however many sets.",
+        Text("Each muscle's share of the whole routine. Every exercise counts the same, however many sets.",
             color = Sub, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
     }
 }
@@ -963,7 +963,7 @@ fun GroupBreakdown(w: Workout) {
                 Text("$pct%", Modifier.size(width = 52.dp, height = 22.dp), textAlign = TextAlign.End, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
         }
-        Text("Each muscle group's share of this workout's sets.", color = Sub, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+        Text("Each muscle group's share of this routine's sets.", color = Sub, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
     }
 }
 

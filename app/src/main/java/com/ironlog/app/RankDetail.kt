@@ -253,7 +253,7 @@ fun rankPanels(id: String, title: Boolean = false, prefix: String = "", wrap: Mo
                         Text(ex?.let { Units.set(it.type, set) } ?: "", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         if (set.failure) Text("  (to failure)", color = Red, fontSize = 13.sp)
                     }
-                    Text((if (w.test) "1 Rep Max test" else w.name.ifBlank { "Workout" }) + " · " +
+                    Text((if (w.test) "1 Rep Max test" else w.name.ifBlank { "Routine" }) + " · " +
                         java.text.SimpleDateFormat("EEE, MMM d, yyyy · h:mm a", java.util.Locale.getDefault()).format(java.util.Date(w.start)),
                         color = Sub, fontSize = 13.sp)
                     val bw = p.bodyweight

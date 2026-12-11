@@ -347,7 +347,7 @@ fun ExerciseDetailScreen(id: String) {
             val target = all[to] ?: run { pendingMove.remove(e.id); return@let }
             val count = workouts.sumOf { w -> w.items.filter { it.exerciseId == e.id }.sumOf { it.sets.count { s -> s.done } } }
             ConfirmText(
-                "Move all ${count} logged set${if (count == 1) "" else "s"} of \"${e.name}\" in your past workouts to \"${target.name}\"? " +
+                "Move all ${count} logged set${if (count == 1) "" else "s"} of \"${e.name}\" in your past routines to \"${target.name}\"? " +
                     "\"${e.name}\" stays (with no history) and routines aren't changed. This can't be undone." +
                     (if (target.type != e.type) "\n\nCareful: \"${target.name}\" is logged differently (${target.type.label}), so some numbers may not carry over." else ""),
                 {
@@ -358,7 +358,7 @@ fun ExerciseDetailScreen(id: String) {
                 { pendingMove.remove(e.id) }, "Move",
             )
         }
-        if (deleting) ConfirmText("Delete \"${e.name}\"? Past workouts keep their numbers. It goes to the Recycle Bin (Settings) for 30 days.", {
+        if (deleting) ConfirmText("Delete \"${e.name}\"? Past routines keep their numbers. It goes to the Recycle Bin (Settings) for 30 days.", {
             deleting = false; Store.deleteCustomExercise(e.id); Nav.back()
         }, { deleting = false }, "Delete")
         // Hold any panel to move it. Ranked exercises share one order, unranked ones another; which one an exercise

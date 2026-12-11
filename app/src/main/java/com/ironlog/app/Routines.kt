@@ -96,7 +96,7 @@ fun WorkoutTab() {
     }
     fun clicksOk() = dragFrom == null && System.currentTimeMillis() - released > 400
     Column(Modifier.fillMaxSize()) {
-        TopBar("Workout", back = false)
+        TopBar("Routine", back = false)
       Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
             item {
@@ -104,10 +104,10 @@ fun WorkoutTab() {
                     OneRmButton(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
                 if (Store.profile.value.devResearch) ResearchButton(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 SectionTitle("Quick Start")
-                GreyButton("+  Start Empty Freestyle Workout", Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                GreyButton("+  Start Empty Freestyle Routine", Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                     // Pick the exercises first; the workout (and its timer) starts when you tap Start.
                     if (Store.active.value != null) Workouts.start(context, null)
-                    else Nav.go(Route.Picker("Choose exercises", true, "Start workout") { ids -> Workouts.start(context, null, ids) })
+                    else Nav.go(Route.Picker("Choose exercises", true, "Start routine") { ids -> Workouts.start(context, null, ids) })
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     SectionTitle("Routines (${routines.size})", Modifier.weight(1f))
@@ -178,7 +178,7 @@ fun WorkoutTab() {
     }
     aiFor?.let { r -> GenDialog("AI pictures: ${r.name}", r.items.map { it.exerciseId }.distinct()) { aiFor = null } }
     deleting?.let { r ->
-        ConfirmText("Delete \"${r.name}\"? Your logged workouts stay. It goes to the Recycle Bin (Settings) for 30 days.", { Store.deleteRoutine(r.id); deleting = null }, { deleting = null }, "Delete")
+        ConfirmText("Delete \"${r.name}\"? Your logged routines stay. It goes to the Recycle Bin (Settings) for 30 days.", { Store.deleteRoutine(r.id); deleting = null }, { deleting = null }, "Delete")
     }
 }
 

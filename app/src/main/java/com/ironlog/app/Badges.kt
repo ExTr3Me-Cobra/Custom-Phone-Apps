@@ -21,7 +21,7 @@ object Badges {
     class Family(
         val id: String, val name: String, val emoji: String, val category: String,
         val targets: List<Double>, val unit: String,
-        /** "Finish {n} workouts": {n} is the tier's target. */
+        /** "Finish {n} routines": {n} is the tier's target. */
         val requirement: String,
         /** What the picture shows (for the AI picture prompt). */
         val art: String,
@@ -50,7 +50,7 @@ object Badges {
     val families: List<Family> = listOf(
         // ---- Showing up ----
         Family("workouts", "Iron Habit", "🏋️", "Showing up", t(50, 100, 150, 200, 250, 300), "workouts",
-            "Finish {n} workouts.", "a sturdy iron dumbbell crossed with a calendar page") { it.workouts.toDouble() },
+            "Finish {n} routines.", "a sturdy iron dumbbell crossed with a calendar page") { it.workouts.toDouble() },
         Family("streak", "Steady Rhythm", "🔥", "Showing up", t(13, 26, 39, 52), "weeks in a row",
             "Train at least once a week for {n} weeks in a row. One missed week is forgiven; a second resets the streak.",
             "a flame shaped like a metronome") { it.bestWeekly.toDouble() },
@@ -82,19 +82,19 @@ object Badges {
             "Do a working set with {n} times your body weight on any exercise.", "a balance scale with a lifter on one side and a weight on the other") { it.bestXbw },
 
         // ---- Muscle focus (the exercise's main muscle group) ----
-        Family("legday", "Never Skip Leg Day", "🦵", "Muscle focus", t(40, 80, 120, 160, 200), "leg workouts",
-            "Train your legs (quads, hamstrings, glutes or calves) in {n} workouts.", "a powerful pair of legs in a deep squat") { it.legDays.toDouble() },
-        Family("core", "Core Strength", "🎽", "Muscle focus", t(40, 80, 120, 160, 200), "core workouts",
-            "Train your abs or obliques in {n} workouts.", "a shield shaped like a six-pack") { it.coreDays.toDouble() },
-        Family("chest", "Chest Day", "🛡️", "Muscle focus", t(40, 80, 120, 160, 200), "chest workouts",
-            "Train your chest in {n} workouts.", "a broad armoured chest plate") { it.chestDays.toDouble() },
-        Family("arms", "Arm Day", "💪", "Muscle focus", t(40, 80, 120, 160, 200), "arm workouts",
-            "Train your arms or shoulders (biceps, triceps, forearms or shoulders) in {n} workouts.", "a flexed arm with a bulging bicep") { it.armDays.toDouble() },
-        Family("back", "Back Day", "🦅", "Muscle focus", t(40, 80, 120, 160, 200), "back workouts",
-            "Train your back (lats, middle or lower back, or traps) in {n} workouts.", "a broad back with wing-like lats spreading out") { it.backDays.toDouble() },
+        Family("legday", "Never Skip Leg Day", "🦵", "Muscle focus", t(40, 80, 120, 160, 200), "leg routines",
+            "Train your legs (quads, hamstrings, glutes or calves) in {n} routines.", "a powerful pair of legs in a deep squat") { it.legDays.toDouble() },
+        Family("core", "Core Strength", "🎽", "Muscle focus", t(40, 80, 120, 160, 200), "core routines",
+            "Train your abs or obliques in {n} routines.", "a shield shaped like a six-pack") { it.coreDays.toDouble() },
+        Family("chest", "Chest Day", "🛡️", "Muscle focus", t(40, 80, 120, 160, 200), "chest routines",
+            "Train your chest in {n} routines.", "a broad armoured chest plate") { it.chestDays.toDouble() },
+        Family("arms", "Arm Day", "💪", "Muscle focus", t(40, 80, 120, 160, 200), "arm routines",
+            "Train your arms or shoulders (biceps, triceps, forearms or shoulders) in {n} routines.", "a flexed arm with a bulging bicep") { it.armDays.toDouble() },
+        Family("back", "Back Day", "🦅", "Muscle focus", t(40, 80, 120, 160, 200), "back routines",
+            "Train your back (lats, middle or lower back, or traps) in {n} routines.", "a broad back with wing-like lats spreading out") { it.backDays.toDouble() },
 
-        Family("cardio", "Cardio Day", "❤️", "Muscle focus", t(40, 80, 120, 160, 200), "cardio workouts",
-            "Do cardio in {n} workouts.", "a glowing heart with a pulse line running through it") { it.cardioDays.toDouble() },
+        Family("cardio", "Cardio Day", "❤️", "Muscle focus", t(40, 80, 120, 160, 200), "cardio routines",
+            "Do cardio in {n} routines.", "a glowing heart with a pulse line running through it") { it.cardioDays.toDouble() },
 
         // ---- Testing ----
         Family("tests", "Tested", "🧪", "Testing", t(10, 20, 30, 40, 50, 60, 70, 80, 90, 100), "1 Rep Max tests",
@@ -305,7 +305,7 @@ object Badges {
     fun report(s: State): String {
         val d = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
         val done = s.progress.workouts
-        val sb = StringBuilder("Loadout badges: ${s.earned.size} of ${all.size} earned · $done workouts logged\n")
+        val sb = StringBuilder("Loadout badges: ${s.earned.size} of ${all.size} earned · $done routines logged\n")
         val days = Store.workouts.value.filter { it.end != null }.minOfOrNull { it.start }
             ?.let { (System.currentTimeMillis() - it) / 86_400_000L }
         days?.let { sb.append("Training for $it days\n") }

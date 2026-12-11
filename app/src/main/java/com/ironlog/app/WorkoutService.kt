@@ -11,7 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 
 /**
- * Keeps a "Workout in Progress" notification with a running session timer until the workout
+ * Keeps a "Routine in Progress" notification with a running session timer until the workout
  * ends. Also keeps the app alive so the rest timer always sounds.
  */
 class WorkoutService : Service() {
@@ -39,7 +39,7 @@ class WorkoutService : Service() {
             return START_NOT_STICKY
         }
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Workout in progress", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(CHANNEL, "Routine in progress", NotificationManager.IMPORTANCE_LOW).apply {
                 setShowBadge(false)
             },
         )
@@ -49,7 +49,7 @@ class WorkoutService : Service() {
         )
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Workout in Progress")
+            .setContentTitle("Routine in Progress")
             .setContentText(if (w.paused > 0) "${w.name} · Paused at ${Units.clock(Workouts.activeMs(w))}" else w.name)
             // Counts the same time as Duration in the app (pauses and long idle stretches left out).
             .setUsesChronometer(w.paused == 0L)
