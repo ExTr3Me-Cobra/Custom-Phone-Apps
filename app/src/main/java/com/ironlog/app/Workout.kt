@@ -620,6 +620,13 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
         Workouts.updateSet(i, n) { it.copy(weight = nw, done = if (undo) false else it.done) }
         if (undo) Store.active.value?.let { Ranks.onSetUndone(context0, it, ex.id) }
     }
+    // Same for reps: a different rep count unticks a ticked set.
+    fun setReps(v: String, bodyweight: Boolean) {
+        val nr = v.toIntOrNull()
+        val undo = s.done && nr != null && nr != s.reps
+        Workouts.updateSet(i, n) { it.copy(reps = nr, weight = if (bodyweight) null else it.weight, done = if (undo) false else it.done) }
+        if (undo) Store.active.value?.let { Ranks.onSetUndone(context0, it, ex.id) }
+    }
     val context = LocalContext.current
     val bg = if (s.done) Green.copy(alpha = 0.15f) else Bg
     val k = "$wid:$i:${ex.id}:$n"
@@ -670,14 +677,14 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
         when (ex.type) {
             ExType.BODYWEIGHT -> NumField(s.reps?.toString() ?: "", prev?.reps?.toString() ?: if (s.failure) "max" else "0", "$vk:r",
                 Modifier.weight(cols[2].second).padding(end = 6.dp), KeyboardType.Number, outlined = true, clearOnFocus = true) { v ->
-                Workouts.updateSet(i, n) { it.copy(reps = v.toIntOrNull(), weight = null) }
+                setReps(v, bodyweight = true)
             }
             ExType.WEIGHT -> {
                 NumField(Units.weight(s.weight).takeIf { s.weight != null } ?: "", prev?.weight?.let { Units.weight(it) } ?: "0", "$vk:w",
                     Modifier.weight(cols[2].second).padding(end = 6.dp), outlined = true, clearOnFocus = true) { v -> setWeight(v) }
                 NumField(s.reps?.toString() ?: "", prev?.reps?.toString() ?: if (s.failure) "max" else "0", "$vk:r",
                     Modifier.weight(cols[3].second).padding(end = 6.dp), KeyboardType.Number, outlined = true, clearOnFocus = true) { v ->
-                    Workouts.updateSet(i, n) { it.copy(reps = v.toIntOrNull()) }
+                    setReps(v, bodyweight = false)
                 }
             }
             ExType.TIMED -> {
