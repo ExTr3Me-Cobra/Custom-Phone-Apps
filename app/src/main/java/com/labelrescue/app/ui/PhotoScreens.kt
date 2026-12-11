@@ -167,8 +167,8 @@ private fun TrainingReportCard(count: Int, photoCount: Int, preview: android.gra
     }
 }
 
-/** Ask for the UPS sticker when both the UPS and the USPS number are below this. */
-private const val STICKER_BELOW = 0.96
+/** Ask for the UPS sticker when both the UPS and the USPS number are below this (owner, Dec 11: lowered from 96%). */
+private const val STICKER_BELOW = 0.90
 
 /** Large popup: "Is there a sticker like this?" with the example sticker. */
 @Composable
