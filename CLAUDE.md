@@ -258,7 +258,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 ## Known state / pending (one page; full detail: `docs/project-notes.md`, "Known state archive")
 - **Last export 20261211-0834 (app 0.1.380):** 44 scans, 38 right. +773 Digit Crops (~2,841 real): retrain started Dec 11 (owner answers in), was HELD for owner
-  answers. Damaged exam 131 digits / 6 labels. PostageCues 143 packages. Hang fixed (7289b95). Digit Cropper one-slot-off cut on L1.
+  answers. Damaged exam 131 digits / 6 labels. PostageCues 143 packages. Hang fixed (7289b95). Digit Cropper one-slot-off cut on L1 fixed
+  (DigitGrid.refineByInk, learn mode only): recut of the 34 burst samples gave 360 Digit Crops, 1 mis-cut sliver rejected; the 359 are in
+  the scratchpad only, not yet in training/real_crops (add after a helper-agent sheet pass at the next intake).
 - **Digit model:** OLD recipe (Dec 6), damaged exam 97.17%. Closer Digit Crop on. Neighbour blanking dropped.
 - **On:** curved digit bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst (17% faster, tie). **Off/retired:** Layout
   Guess Model, Smudge Cleaner Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta.
@@ -269,6 +271,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **PC runner:** pin c44b3a5 (rollback 2902ec8), limit 50/day. TODO (owner, Dec 11): make the runner start by itself at Windows login (it must stay running, minimized is fine; PC must not sleep). Pending runner-update bundle + Java-crash notes: project-notes archive.
   The set-aside runner SOP draft: `docs/pc-runner-sop.md` (apply when the runner passes its audit).
 - **UPS sticker prompt (Dec 11):** shows below 90% USPS sureness (was 96%; owner).
+- **Developer Mode = User Mode flow (Dec 11):** automatic USPS and UPS look-ups, clean reads go straight to the barcode screen
+  (confirmClean records the number once, no double saving), still saves every training record; UPS number edit/save and UPS type-in
+  card (UPS signs but no number). Dev keeps deeper scan budgets than User Mode.
 - **0139 partial reads (Dec 11):** learn step places split number-line chunks (6-digit runs unique in the proven number) so
   chunked labels give Digit Crops; recognition unchanged. Check 0139-like labels yield Digit Crops in the next export.
 - **Bad Barcode (Dec 11):** UPS-named USPS number unknown to USPS -> returned with RESULT_BAD_BARCODE, red screen note only.
