@@ -261,7 +261,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   answers. Damaged exam 131 digits / 6 labels. PostageCues 143 packages. Hang fixed (7289b95). Digit Cropper one-slot-off cut on L1 fixed
   (DigitGrid.refineByInk, learn mode only): recut of the 34 burst samples gave 360 Digit Crops, 1 mis-cut sliver rejected; the 359 are in
   the scratchpad only, not yet in training/real_crops (add after a helper-agent sheet pass at the next intake).
-- **Digit model:** OLD recipe (Dec 6), damaged exam 97.17%. Closer Digit Crop on. Neighbour blanking dropped.
+- **Digit model:** OLD recipe (Dec 6), damaged exam 97.17% on 106 digits; 123/131 (93.9%) on today's exam. Dec 11 retrain (run 381,
+  2,815 crops, 11 epochs) REJECTED: 116/131 (88.5%), broke 8 fixed 1 (7 on label ...99411); CV folds 93.1% avg. Models reverted.
+  Next retrain: look at why more crops/epochs hurt the damaged exam (epochs 7 vs 11, new crops' quality) before trying again. Closer Digit Crop on. Neighbour blanking dropped.
 - **On:** curved digit bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst (17% faster, tie). **Off/retired:** Layout
   Guess Model, Smudge Cleaner Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta.
 - **Number Line Early Stop (3fe128f): A/B tally (owner, Dec 11).** Keep running it as an on/off pair in the next 1-2 Report Card /
