@@ -141,7 +141,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - [ ] For every flagged scan/crash in step 3: find the cause in the logs/code, fix it, add a test
       (a core unit test, and for a damaged label with a known number a barcode+number crop in
       `mltools/src/test/resources/real/cases.txt`). Never fix by weakening a safety check.
-- [ ] `./gradlew :core:test` must pass; run PhoneLikeTest (and a quick ToolBenchTest) when recognition
+- [ ] `./gradlew :core:test` must pass; when app code changed also `./gradlew :app:compileDebugKotlin` before pushing (Dec 11: a CI-only catch cost ~1 h); batch mid-intake bug fixes into one push where possible; run PhoneLikeTest (and a quick ToolBenchTest) when recognition
       changed; compare with the last results.
 
 **8. Retrain when warranted**
@@ -272,6 +272,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Dec 11 bug batch (shipped together):** 26-digit wrap, UPS sticker screen, Digit 10 picker boxes, dead progress screen +
   Scanning Notification (foreground service, 8fa6f3c). Asked: plain UPS sticker photo; Digit 10 label's export/number.
 - **Open owner questions:** answers before the retrain; Bad Barcode field report.
+- **Data Matrix Repair speed (6701803):** runs after all fast readers on tile crops, stops once another frame confirms. Check phone
+  stage times in the next export and on/off in the next Report Card.
 - **Plan order:** speed work, Data Matrix Repair first (owner, Dec 11: 37% of phone stage time, median 12 s, worst 301 s; run it only after faster readers fail, stop early once confirmed; it keeps 0032, so speed only, no accuracy loss; recheck on/off in the next Report Card); 0139 partial reads; Digit Cropper fixes; perspective correction + layout tool; Barcode Repair Model vs
   Damaged Barcode Solver; newer PaddleOCR; UPS Digit Reader (teach current Digit Reader UPS print, judged on damaged exam; first check
   archived photos for UPS numbers). Later: kiosk; last: live scan visuals. DROPPED (don't
