@@ -422,12 +422,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Runs the whole pipeline on all frames: full barcode decodes (ML Kit + ZXing on every
      * variant), the partial Code 128 decoder, DataMatrix retries, OCR, consensus and fusion.
      */
+    /** True while a reading job runs. The progress screen leaves when this is false (Android may
+     *  have closed the app in the background: the screen comes back, the scan doesn't). */
+    private val _running = MutableStateFlow(false)
+    val running: StateFlow<Boolean> = _running
+    private var scanGen = 0
+
     fun startRecovery(onResult: () -> Unit) {
         job?.cancel()
         photo.clear(); _noResult.value = null
         _stickerUps.value = null; _stickerAsked.value = false
         val frames = _frames.value
-        if (frames.isEmpty()) return
+        if (frames.isEmpty()) {
+            // Never a silent stop: the progress screen leaves (running stays false) with this note.
+            com.labelrescue.app.data.CrashLog.note("startRecovery: no frames")
+            showMessage("No pictures were captured. Please scan again.")
+            return
+        }
         val log = DiagnosticLog()
         currentLog = log
         com.labelrescue.app.data.CrashLog.current = log
@@ -459,6 +470,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         scanTime = java.text.DateFormat.getDateTimeInstance().format(now)
         scanConfirmed = null; scanPasted = null
         lastRanked = null
+        _running.value = true
+        val gen = ++scanGen
         job = viewModelScope.launch {
             _progress.value = Progress("Starting", 0, frames.size)
             val out = try {
@@ -512,6 +525,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ticker.cancel()
                 com.labelrescue.app.data.CrashLog.scanEnded()
             }
+            if (gen == scanGen) _running.value = false
             if (out == null) return@launch
             val format = out.format
             if (format == null) {
@@ -564,7 +578,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun cancelRecovery() { job?.cancel(); _progress.value = null; _status.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
+    fun cancelRecovery() { job?.cancel(); _running.value = false; _progress.value = null; _status.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
 
     /** Everything for finding a bug or crash, copied to the clipboard (Developer Mode settings). */
     fun copyBugReport(redact: Boolean) {

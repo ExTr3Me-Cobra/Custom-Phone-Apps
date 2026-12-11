@@ -150,7 +150,9 @@ fun CameraScreen(
     fun finishIfDone() {
         if (framesLeft.get() <= 0 && stillsLeft.get() <= 0 && burstRunning) {
             burstRunning = false
-            onBurstDone()
+            // Nothing captured: give the button back instead of opening an empty scan.
+            if (collected > 0) onBurstDone()
+            else android.widget.Toast.makeText(ctx, "No pictures were captured. Please try again.", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 

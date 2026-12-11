@@ -161,3 +161,4 @@
 070828 | 9261 2904 (22) | DHL eCommerce + USPS Ship (926129 is not UPS-only)
 # S10 international: 090041 and 142029 Royal Mail LT...GB; 065358 PostNL LX...NL (service "none found").
 direct 20261211 corner-bend-rodan-1..5 | 9200 1902 (22) | "USPS TRACKING # USPS Ship"; Ground Advantage; Rodan+Fields, Lockbourne OH (new shipper/start 92001902)
+direct 20261211 target-upsgs-stuck-progress | 9261 2999 (26) | UPS Ground Saver; box "PARCEL SELECT ... UPS eVS"; shipper Target.com; UPS 1Z also printed; vertical print streaks over the last digits (number unproven)

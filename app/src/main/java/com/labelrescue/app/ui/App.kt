@@ -116,6 +116,19 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
         )
     }
     LaunchedEffect(screen) { com.labelrescue.app.data.CrashLog.note("screen ${screen.name}"); if (screen == Screen.SETTINGS) vm.loadSettings() }
+    // The progress screen with no scan running and no error to show: Android closed the app while
+    // it was away (the screen is restored, the pictures and the scan are not), or no pictures came.
+    // Leave it instead of showing "Working…" forever.
+    val running by vm.running.collectAsStateWithLifecycle()
+    LaunchedEffect(screen, running) {
+        if (screen != Screen.PROCESSING || running) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        if (screen == Screen.PROCESSING && !vm.running.value && vm.status.value == null) {
+            com.labelrescue.app.data.CrashLog.note("progress screen without a scan: back to home")
+            if (vm.message.value == null) vm.showMessage("The scan was interrupted (the phone closed the app). Please scan again.")
+            screen = Screen.HOME
+        }
+    }
     val reportCount by vm.reportCount.collectAsStateWithLifecycle()
     val reportPhoto by vm.reportPhoto.collectAsStateWithLifecycle()
     val reportPhotos by vm.reportPhotos.collectAsStateWithLifecycle()
