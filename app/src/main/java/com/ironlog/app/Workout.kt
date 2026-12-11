@@ -620,6 +620,18 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
         Workouts.updateSet(i, n) { it.copy(weight = nw, done = if (undo) false else it.done) }
         if (undo) Store.active.value?.let { Ranks.onSetUndone(context0, it, ex.id) }
     }
+    // Same for time and distance: a different number unticks a ticked set.
+    fun setSeconds(sec: Int?) {
+        val undo = s.done && sec != null && sec != s.seconds
+        Workouts.updateSet(i, n) { it.copy(seconds = sec, done = if (undo) false else it.done) }
+        if (undo) Store.active.value?.let { Ranks.onSetUndone(context0, it, ex.id) }
+    }
+    fun setDistance(v: String) {
+        val nd = v.toDoubleOrNull()?.let(Units::distFromShown)
+        val undo = s.done && nd != null && nd != s.distance
+        Workouts.updateSet(i, n) { it.copy(distance = nd, done = if (undo) false else it.done) }
+        if (undo) Store.active.value?.let { Ranks.onSetUndone(context0, it, ex.id) }
+    }
     // Same for reps: a different rep count unticks a ticked set.
     fun setReps(v: String, bodyweight: Boolean) {
         val nr = v.toIntOrNull()
@@ -691,9 +703,9 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
                 Row(Modifier.weight(cols[2].second), verticalAlignment = Alignment.CenterVertically) {
                     NumField(Units.time(s.seconds), prev?.seconds?.let { Units.time(it) } ?: "0:30", "$vk:t",
                         Modifier.weight(1f).padding(end = 6.dp), outlined = true, time = true, running = running) { v ->
-                        Workouts.updateSet(i, n) { it.copy(seconds = Units.parseTime(v)) }
+                        setSeconds(Units.parseTime(v))
                     }
-                    Stopwatch(tk, prev?.seconds) { sec -> Workouts.updateSet(i, n) { it.copy(seconds = sec) }; Workouts.refresh++ }
+                    Stopwatch(tk, prev?.seconds) { sec -> setSeconds(sec); Workouts.refresh++ }
                 }
             }
             ExType.WEIGHT_TIME -> {
@@ -702,19 +714,19 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
                 Row(Modifier.weight(cols[3].second), verticalAlignment = Alignment.CenterVertically) {
                     NumField(Units.time(s.seconds), prev?.seconds?.let { Units.time(it) } ?: "0:30", "$vk:t",
                         Modifier.weight(1f).padding(end = 6.dp), outlined = true, time = true, running = running) { v ->
-                        Workouts.updateSet(i, n) { it.copy(seconds = Units.parseTime(v)) }
+                        setSeconds(Units.parseTime(v))
                     }
-                    Stopwatch(tk, prev?.seconds) { sec -> Workouts.updateSet(i, n) { it.copy(seconds = sec) }; Workouts.refresh++ }
+                    Stopwatch(tk, prev?.seconds) { sec -> setSeconds(sec); Workouts.refresh++ }
                 }
             }
             ExType.CARDIO -> {
                 NumField(Units.distance(s.distance), prev?.distance?.let { Units.distance(it) } ?: "0", "$vk:d",
                     Modifier.weight(cols[2].second).padding(end = 6.dp), outlined = true) { v ->
-                    Workouts.updateSet(i, n) { it.copy(distance = v.toDoubleOrNull()?.let(Units::distFromShown)) }
+                    setDistance(v)
                 }
                 NumField(Units.time(s.seconds), prev?.seconds?.let { Units.time(it) } ?: "0:00", "$vk:t",
                     Modifier.weight(cols[3].second).padding(end = 6.dp), outlined = true, time = true) { v ->
-                    Workouts.updateSet(i, n) { it.copy(seconds = Units.parseTime(v)) }
+                    setSeconds(Units.parseTime(v))
                 }
             }
         }
