@@ -243,7 +243,18 @@ class VideoEditorActivity : ComponentActivity() {
      * finished file ([exported] itself when neither is needed).
      */
     private suspend fun postProcess(source: Uri, exported: File): File {
-        val slowed = state.speed < 1f
+        val fps = withContext(Dispatchers.IO) {
+            runCatching {
+                val ex = android.media.MediaExtractor().apply { setDataSource(this@VideoEditorActivity, source, null) }
+                val t = (0 until ex.trackCount).first { ex.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)!!.startsWith("video/") }
+                val f = ex.getTrackFormat(t)
+                (if (f.containsKey(android.media.MediaFormat.KEY_FRAME_RATE)) f.getInteger(android.media.MediaFormat.KEY_FRAME_RATE).toFloat() else 30f)
+                    .also { ex.release() }
+            }.getOrDefault(30f).coerceIn(15f, 60f)
+        }
+        // Slowed video only needs made-up frames when it plays at under ~30 frames a second
+        // (a 60 fps video at half speed is already smooth, so nothing more is done).
+        val slowed = state.speed < 1f && fps * state.speed < VideoPost.SMOOTH_FPS * 0.9f
         if (state.stabilize == 0 && !slowed) return exported
         // RIFE makes slow motion's missing frames; fetched the first time it's needed.
         var smooth = slowed
@@ -255,15 +266,6 @@ class VideoEditorActivity : ComponentActivity() {
             smooth = Rife.isDownloaded()
         }
         if (state.stabilize == 0 && !smooth) return exported
-        val fps = withContext(Dispatchers.IO) {
-            runCatching {
-                val ex = android.media.MediaExtractor().apply { setDataSource(this@VideoEditorActivity, source, null) }
-                val t = (0 until ex.trackCount).first { ex.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)!!.startsWith("video/") }
-                val f = ex.getTrackFormat(t)
-                (if (f.containsKey(android.media.MediaFormat.KEY_FRAME_RATE)) f.getInteger(android.media.MediaFormat.KEY_FRAME_RATE).toFloat() else 30f)
-                    .also { ex.release() }
-            }.getOrDefault(30f).coerceIn(15f, 60f)
-        }
         val out = File(exported.parentFile, "post_${System.currentTimeMillis()}.mp4")
         withContext(Dispatchers.Default) {
             VideoPost.process(exported, out, VideoPost.Plan(state.stabilize, smooth, fps)) { label, progress ->
@@ -301,14 +303,23 @@ class VideoEditorActivity : ComponentActivity() {
                 .setRotationDegrees(360f - 90f * (state.turns % 4)).build()
         }
         if (!adjustments.isIdentity) video += VideoAdjustEffect { adjustments }
-        val effects = if (video.isEmpty()) Effects.EMPTY else Effects(emptyList(), video)
-        val builder = EditedMediaItem.Builder(item).setEffects(effects).setRemoveAudio(state.muted)
+        // Times here start at the trimmed start.
+        val speed = state.speed
+        val whole = state.speedWhole
+        val from = ((state.speedStart - state.trimStart).coerceAtLeast(0)) * 1000
+        val to = ((state.speedEnd - state.trimStart).coerceAtLeast(0)) * 1000
+        // The sound of the sped-up or slowed part, as picked when saving. Media3 lets the pitch
+        // drop or rise with the speed; SpeedSound does the rest, on the saved video's times.
+        val soundMode = if (speed != 1f) state.speedSound ?: SpeedSoundMode.ShiftPitch else SpeedSoundMode.ShiftPitch
+        val removeAudio = state.muted || (whole && speed != 1f && soundMode == SpeedSoundMode.Mute)
+        val audio = if (removeAudio || soundMode == SpeedSoundMode.ShiftPitch) emptyList()
+        else listOf<androidx.media3.common.audio.AudioProcessor>(
+            if (whole) SpeedSound(soundMode, speed, 0L, Long.MAX_VALUE)
+            else SpeedSound(soundMode, speed, from, from + ((to - from) / speed).toLong())
+        )
+        val effects = if (video.isEmpty() && audio.isEmpty()) Effects.EMPTY else Effects(audio, video)
+        val builder = EditedMediaItem.Builder(item).setEffects(effects).setRemoveAudio(removeAudio)
         if (state.speed != 1f) {
-            // Times here start at the trimmed start.
-            val speed = state.speed
-            val whole = state.speedWhole
-            val from = ((state.speedStart - state.trimStart).coerceAtLeast(0)) * 1000
-            val to = ((state.speedEnd - state.trimStart).coerceAtLeast(0)) * 1000
             builder.setSpeed(object : androidx.media3.common.audio.SpeedProvider {
                 override fun getSpeed(timeUs: Long): Float = if (whole || timeUs in from until to) speed else 1f
                 override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = when {
@@ -409,6 +420,9 @@ class VideoEditState {
     /** Sound: removed from the saved video. */
     var muted by mutableStateOf(false)
 
+    /** The sound of the sped-up or slowed part, picked when saving (see SpeedSound). */
+    var speedSound by mutableStateOf<SpeedSoundMode?>(null)
+
     /** Stabilize: 0 off, 1–3 low to high (done when saving, see VideoPost). */
     var stabilize by mutableIntStateOf(0)
 
@@ -487,6 +501,9 @@ private fun VideoEditorScreen(
 ) {
     val context = LocalContext.current
     var askDiscard by remember { mutableStateOf(false) }
+    var askSound by remember { mutableStateOf(false) }
+    // A sped-up or slowed video with sound: how it should sound is asked first.
+    val save = { if (state.speed != 1f && !state.muted) askSound = true else onSave() }
     val close = { if (state.changed) askDiscard = true else onClose() }
     BackHandler(onBack = close)
 
@@ -561,7 +578,7 @@ private fun VideoEditorScreen(
         ) {
             IconButton(onClick = close) { Icon(Icons.Rounded.Close, "Close", tint = Color.White) }
             Text("Edit video", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            TextButton(onClick = onSave, enabled = state.changed && state.exportProgress == null) {
+            TextButton(onClick = save, enabled = state.changed && state.exportProgress == null) {
                 Text("Save", color = if (state.changed) Color.White else Color.Gray, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -786,6 +803,51 @@ private fun VideoEditorScreen(
                 Text("${state.exportLabel} ${(progress * 100).roundToInt()}%", color = Color.White)
             }
         }
+    }
+
+    if (askSound) {
+        val slower = state.speed < 1f
+        val options = buildList {
+            add(Triple(SpeedSoundMode.Mute, "Mute sound", if (state.speedWhole) "No sound in the video" else "No sound in that section"))
+            add(Triple(SpeedSoundMode.KeepPitch, "Keep normal pitch", "Voices sound normal, just ${if (slower) "slower" else "faster"}"))
+            add(
+                Triple(
+                    SpeedSoundMode.ShiftPitch,
+                    if (slower) "Let pitch drop" else "Let pitch rise",
+                    if (slower) "Deeper and slower, like a slowed-down record" else "Higher and faster, like a sped-up record"
+                )
+            )
+            if (slower && !state.speedWhole) {
+                add(Triple(SpeedSoundMode.SlowMoEffect, "Slow-motion sound effect", "Replaces that section's sound with a deep slow-mo whoosh and heartbeat"))
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { askSound = false },
+            title = { Text(if (slower) "Sound while slowed down" else "Sound while sped up") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    options.forEach { (mode, label, detail) ->
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(BubbleGrey)
+                                .clickable {
+                                    askSound = false
+                                    state.speedSound = mode
+                                    onSave()
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(detail, color = Color.Gray, fontSize = 13.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { askSound = false }) { Text("Cancel") } }
+        )
     }
 
     if (askDiscard) {

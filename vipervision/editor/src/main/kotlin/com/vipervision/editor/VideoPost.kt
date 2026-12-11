@@ -44,6 +44,12 @@ object VideoPost {
     /** [stabilize]: 0 off, 1–3 low to high. [smooth]: fill slow motion's gaps up to [fps] frames a second. */
     class Plan(val stabilize: Int, val smooth: Boolean, val fps: Float)
 
+    /** Slow motion is filled up to this many frames a second. */
+    const val SMOOTH_FPS = 30f
+
+    /** RIFE works on frames this big (long side); the made-up frames are scaled up after. */
+    private const val RIFE_SIZE = 720
+
     suspend fun process(input: File, output: File, plan: Plan, progress: (String, Float) -> Unit) {
         OpenCVLoader.initLocal()
         val probe = MediaExtractor().apply { setDataSource(input.absolutePath) }
@@ -56,7 +62,9 @@ object VideoPost {
         val corrections = if (plan.stabilize > 0) analyse(input, plan.stabilize, durationUs) { progress("Steadying… (1/2)", it) } else null
         val zoom = when (plan.stabilize) { 1 -> 1.05; 2 -> 1.08; 3 -> 1.12; else -> 1.0 }
         val rife = if (plan.smooth && Rife.isDownloaded()) Rife.open() else null
-        val step = (1_000_000.0 / plan.fps).toLong()
+        // Gaps are filled up to 30 frames a second: smooth on a phone, and half the made-up
+        // frames (and heat) of filling a 60 fps video's gaps to 60.
+        val step = (1_000_000.0 / min(plan.fps, SMOOTH_FPS)).toLong()
         val label = when {
             corrections != null && rife != null -> "Steadying and smoothing slow motion… (2/2)"
             corrections != null -> "Steadying… (2/2)"
@@ -108,11 +116,11 @@ object VideoPost {
         }
     }
 
-    /** A copy for RIFE: at most 960 px on the long side (it's slow on bigger frames). */
+    /** A copy for RIFE: at most [RIFE_SIZE] px on the long side (it's slow and hot on bigger frames). */
     private fun small(b: Bitmap): Bitmap {
         val long = max(b.width, b.height)
-        if (long <= 960) return b
-        val s = 960f / long
+        if (long <= RIFE_SIZE) return b
+        val s = RIFE_SIZE.toFloat() / long
         return Bitmap.createScaledBitmap(b, (b.width * s).roundToInt() / 2 * 2, (b.height * s).roundToInt() / 2 * 2, true)
     }
 
@@ -264,30 +272,63 @@ object VideoPost {
         }
     }
 
-    /** A decoded frame to colour pixels (BT.601). */
+    /**
+     * A decoded frame to colour pixels (BT.601). The planes are copied row by row into one
+     * I420 or NV12/NV21 block and OpenCV converts it natively (much faster, and cooler, than
+     * doing every pixel here).
+     */
     private fun yuvToBitmap(image: android.media.Image): Bitmap {
         val crop = image.cropRect
-        val w = crop.width()
-        val h = crop.height()
+        val w = crop.width() and 1.inv()
+        val h = crop.height() and 1.inv()
         val (yp, up, vp) = image.planes
-        val y = yp.buffer
-        val u = up.buffer
-        val v = vp.buffer
-        val px = IntArray(w * h)
+        val data = ByteArray(w * h * 3 / 2)
+        val y = yp.buffer.duplicate()
         for (row in 0 until h) {
-            val sy = row + crop.top
-            for (col in 0 until w) {
-                val sx = col + crop.left
-                val yy = (y.get(sy * yp.rowStride + sx * yp.pixelStride).toInt() and 255) - 16
-                val ci = (sy / 2) * up.rowStride + (sx / 2) * up.pixelStride
-                val cv = (sy / 2) * vp.rowStride + (sx / 2) * vp.pixelStride
-                val uu = (u.get(ci).toInt() and 255) - 128
-                val vv = (v.get(cv).toInt() and 255) - 128
-                val c = 1.164f * yy
-                px[row * w + col] = rgb(c + 1.596f * vv, c - 0.392f * uu - 0.813f * vv, c + 2.017f * uu)
-            }
+            y.position((row + crop.top) * yp.rowStride + crop.left * yp.pixelStride)
+            if (yp.pixelStride == 1) y.get(data, row * w, w)
+            else for (col in 0 until w) data[row * w + col] = y.get(y.position() + col * yp.pixelStride)
         }
-        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+        val cw = w / 2
+        val ch = h / 2
+        val u = up.buffer.duplicate()
+        val v = vp.buffer.duplicate()
+        val code: Int
+        if (up.pixelStride == 1 && vp.pixelStride == 1) {
+            // Planar: U rows, then V rows.
+            for (row in 0 until ch) {
+                u.position((row + crop.top / 2) * up.rowStride + crop.left / 2)
+                u.get(data, w * h + row * cw, cw)
+                v.position((row + crop.top / 2) * vp.rowStride + crop.left / 2)
+                v.get(data, w * h + cw * ch + row * cw, cw)
+            }
+            code = Imgproc.COLOR_YUV2RGBA_I420
+        } else {
+            // Interleaved: U and V side by side (NV12).
+            val urow = ByteArray(w)
+            val vrow = ByteArray(w)
+            for (row in 0 until ch) {
+                val uAt = (row + crop.top / 2) * up.rowStride + (crop.left / 2) * up.pixelStride
+                val vAt = (row + crop.top / 2) * vp.rowStride + (crop.left / 2) * vp.pixelStride
+                val span = (cw - 1) * up.pixelStride + 1
+                u.position(uAt); u.get(urow, 0, minOf(span, u.remaining()))
+                v.position(vAt); v.get(vrow, 0, minOf((cw - 1) * vp.pixelStride + 1, v.remaining()))
+                val base = w * h + row * w
+                for (c in 0 until cw) {
+                    data[base + 2 * c] = urow[c * up.pixelStride]
+                    data[base + 2 * c + 1] = vrow[c * vp.pixelStride]
+                }
+            }
+            code = Imgproc.COLOR_YUV2RGBA_NV12
+        }
+        val yuv = Mat(h * 3 / 2, w, CvType.CV_8UC1)
+        yuv.put(0, 0, data)
+        val rgba = Mat()
+        Imgproc.cvtColor(yuv, rgba, code)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        Utils.matToBitmap(rgba, out)
+        yuv.release(); rgba.release()
+        return out
     }
 
     /** Just the brightness of a decoded frame, shrunk to about 480 wide (for tracking). */
@@ -316,7 +357,6 @@ object VideoPost {
         private var audioSource = -1
         private var started = false
         private val info = MediaCodec.BufferInfo()
-        private val pixels = IntArray(width * height)
 
         init {
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
@@ -340,10 +380,18 @@ object VideoPost {
             extractor.release()
         }
 
+        private val rgba = Mat()
+        private val yuv = Mat()
+        private val i420 = ByteArray(width * height * 3 / 2)
+        private val chromaRow = ByteArray(width)
+
         fun write(frame: Bitmap, ptsUs: Long) {
-            val w = min(width, frame.width)
-            val h = min(height, frame.height)
-            frame.getPixels(pixels, 0, width, 0, 0, w, h)
+            val fitted = if (frame.width == width && frame.height == height) frame
+            else Bitmap.createScaledBitmap(frame, width, height, true)
+            Utils.bitmapToMat(fitted, rgba)
+            if (fitted !== frame) fitted.recycle()
+            Imgproc.cvtColor(rgba, yuv, Imgproc.COLOR_RGBA2YUV_I420)
+            yuv.get(0, 0, i420)
             while (true) {
                 val i = codec.dequeueInputBuffer(10_000)
                 if (i >= 0) {
@@ -357,26 +405,51 @@ object VideoPost {
             drain(false)
         }
 
-        /** Our pixels into the encoder's YUV planes. */
+        /** The I420 pixels (made natively by OpenCV) into the encoder's planes, a row at a time. */
         private fun fill(image: android.media.Image) {
             val (yp, up, vp) = image.planes
             val y = yp.buffer
+            for (row in 0 until height) {
+                if (yp.pixelStride == 1) {
+                    y.position(row * yp.rowStride)
+                    y.put(i420, row * width, width)
+                } else for (col in 0 until width) y.put(row * yp.rowStride + col * yp.pixelStride, i420[row * width + col])
+            }
+            val cw = width / 2
+            val ch = height / 2
+            val uFrom = width * height
+            val vFrom = uFrom + cw * ch
             val u = up.buffer
             val v = vp.buffer
-            for (row in 0 until height) {
-                for (col in 0 until width) {
-                    val c = pixels[row * width + col]
-                    val r = c.red8
-                    val g = c.green8
-                    val b = c.blue8
-                    y.put(row * yp.rowStride + col * yp.pixelStride, (((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).coerceIn(0, 255).toByte())
-                    if (row % 2 == 0 && col % 2 == 0) {
-                        val uu = (((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128).coerceIn(0, 255).toByte()
-                        val vv = (((112 * r - 94 * g - 18 * b + 128) shr 8) + 128).coerceIn(0, 255).toByte()
-                        u.put((row / 2) * up.rowStride + (col / 2) * up.pixelStride, uu)
-                        v.put((row / 2) * vp.rowStride + (col / 2) * vp.pixelStride, vv)
-                    }
+            if (up.pixelStride == 1 && vp.pixelStride == 1) {
+                for (row in 0 until ch) {
+                    u.position(row * up.rowStride); u.put(i420, uFrom + row * cw, cw)
+                    v.position(row * vp.rowStride); v.put(i420, vFrom + row * cw, cw)
                 }
+                return
+            }
+            // Interleaved. U then V in memory (NV12) when U's second byte is V's first.
+            val nv12 = run {
+                val old = v.get(0)
+                u.put(1, (old + 1).toByte())
+                val shared = v.get(0) != old
+                if (shared) v.put(0, old) else u.put(1, 0)
+                shared
+            }
+            val (first, firstFrom, secondFrom) = if (nv12) Triple(u, uFrom, vFrom) else Triple(v, vFrom, uFrom)
+            val stride = if (nv12) up.rowStride else vp.rowStride
+            val span = 2 * cw - 1
+            for (row in 0 until ch) {
+                for (c in 0 until cw) {
+                    chromaRow[2 * c] = i420[firstFrom + row * cw + c]
+                    if (2 * c + 1 < span) chromaRow[2 * c + 1] = i420[secondFrom + row * cw + c]
+                }
+                first.position(row * stride)
+                first.put(chromaRow, 0, minOf(span, first.remaining()))
+                // The very last chroma byte sits outside the first plane's buffer.
+                val lastSecond = i420[secondFrom + row * cw + cw - 1]
+                if (nv12) v.put(row * vp.rowStride + (cw - 1) * vp.pixelStride, lastSecond)
+                else u.put(row * up.rowStride + (cw - 1) * up.pixelStride, lastSecond)
             }
         }
 
@@ -434,6 +507,7 @@ object VideoPost {
         }
 
         fun release() {
+            rgba.release(); yuv.release()
             runCatching { codec.stop() }
             codec.release()
             runCatching { if (started) muxer.stop() }
