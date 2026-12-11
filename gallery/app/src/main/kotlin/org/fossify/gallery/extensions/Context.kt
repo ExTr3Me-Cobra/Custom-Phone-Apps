@@ -38,6 +38,7 @@ import com.squareup.picasso.Picasso
 import org.fossify.commons.extensions.doesThisOrParentHaveNoMedia
 import org.fossify.commons.extensions.getDocumentFile
 import org.fossify.commons.extensions.getDoesFilePathExist
+import org.fossify.commons.extensions.isMediaFile
 import org.fossify.commons.extensions.getDuration
 import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getLongValue
@@ -1432,3 +1433,27 @@ internal fun cornerRadiusRes(roundCorners: Int) = when (roundCorners) {
     ROUNDED_CORNERS_FOLDER -> R.dimen.vv_folder_corner_radius
     else -> org.fossify.commons.R.dimen.rounded_corner_radius_big
 }
+
+/**
+ * Viper Vision: gives saved folders the same cover the album screen shows — the cover picked for
+ * the album when it still exists, otherwise the saved one, or the folder's newest photo or video
+ * when the saved one is gone. Call it off the main thread.
+ */
+fun Context.applyAlbumScreenCovers(dirs: List<Directory>) {
+    val covers = config.parseAlbumCovers()
+    val otgPath = config.OTGPath
+    dirs.forEach { dir ->
+        val chosen = covers.firstOrNull { it.path == dir.path }?.tmb?.takeIf { getDoesFilePathExist(it, otgPath) }
+        when {
+            chosen != null -> dir.tmb = chosen
+            dir.tmb.isEmpty() || !getDoesFilePathExist(dir.tmb, otgPath) -> newestMediaIn(dir.path)?.let { dir.tmb = it }
+        }
+    }
+}
+
+/** Viper Vision: the newest visible photo or video directly in [folder], leaving out [except]. */
+fun newestMediaIn(folder: String, except: String? = null): String? =
+    File(folder).listFiles()
+        ?.filter { it.isFile && !it.name.startsWith(".") && it.absolutePath != except && it.absolutePath.isMediaFile() }
+        ?.maxByOrNull { it.lastModified() }
+        ?.absolutePath

@@ -75,6 +75,7 @@ import org.fossify.gallery.dialogs.ExcludeFolderDialog
 import org.fossify.gallery.dialogs.PickMediumDialog
 import org.fossify.gallery.extensions.confirmHideTwice
 import org.fossify.gallery.extensions.addNoMedia
+import org.fossify.gallery.extensions.newestMediaIn
 import org.fossify.gallery.extensions.checkAppendingHidden
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.directoryDB
@@ -915,10 +916,9 @@ class DirectoryAdapter(
         if (!replacedThumbnails.add(directory.path)) return
         val failed = directory.tmb
         ensureBackgroundThread {
-            val other = File(directory.path).listFiles()
-                ?.filter { it.isFile && !it.name.startsWith(".") && it.absolutePath != failed && it.absolutePath.isMediaFile() }
-                ?.maxByOrNull { it.lastModified() }
-                ?.absolutePath ?: return@ensureBackgroundThread
+            val chosen = config.parseAlbumCovers().firstOrNull { it.path == directory.path }?.tmb
+                ?.takeIf { it != failed && File(it).exists() }
+            val other = chosen ?: newestMediaIn(directory.path, failed) ?: return@ensureBackgroundThread
             directory.tmb = other
             runCatching { activity.directoryDB.updateDirectoryAfterRename(other, directory.name, directory.path, directory.path) }
             activity.runOnUiThread {

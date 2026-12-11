@@ -30,6 +30,7 @@ import org.fossify.gallery.adapters.DirectoryAdapter
 import org.fossify.gallery.databinding.DialogDirectoryPickerBinding
 import org.fossify.gallery.extensions.addTempFolderIfNeeded
 import org.fossify.gallery.extensions.config
+import org.fossify.gallery.extensions.applyAlbumScreenCovers
 import org.fossify.gallery.extensions.getCachedDirectories
 import org.fossify.gallery.extensions.getDirsToShow
 import org.fossify.gallery.extensions.getDistinctPath
@@ -187,6 +188,8 @@ class PickDirectoryDialog(
                 it.forEach {
                     it.subfoldersMediaCount = it.mediaCnt
                 }
+                // Viper Vision: the same covers as the album screen, not whatever was last saved.
+                activity.applyAlbumScreenCovers(it)
 
                 activity.runOnUiThread {
                     allDirectories.clear()
