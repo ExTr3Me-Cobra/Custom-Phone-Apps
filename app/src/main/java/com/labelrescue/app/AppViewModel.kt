@@ -471,6 +471,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         scanConfirmed = null; scanPasted = null
         lastRanked = null
         _running.value = true
+        ScanService.start(getApplication())
         val gen = ++scanGen
         job = viewModelScope.launch {
             _progress.value = Progress("Starting", 0, frames.size)
@@ -525,7 +526,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ticker.cancel()
                 com.labelrescue.app.data.CrashLog.scanEnded()
             }
-            if (gen == scanGen) _running.value = false
+            if (gen == scanGen) { _running.value = false; ScanService.stop(getApplication()) }
             if (out == null) return@launch
             val format = out.format
             if (format == null) {
@@ -578,7 +579,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun cancelRecovery() { job?.cancel(); _running.value = false; _progress.value = null; _status.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
+    override fun onCleared() { ScanService.stop(getApplication()); super.onCleared() }
+
+    fun cancelRecovery() { job?.cancel(); _running.value = false; ScanService.stop(getApplication()); _progress.value = null; _status.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
 
     /** Everything for finding a bug or crash, copied to the clipboard (Developer Mode settings). */
     fun copyBugReport(redact: Boolean) {

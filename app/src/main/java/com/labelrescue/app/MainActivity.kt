@@ -8,6 +8,10 @@ import com.labelrescue.app.ui.LabelRescueApp
 import com.labelrescue.app.ui.LabelRescueTheme
 
 class MainActivity : ComponentActivity() {
+    // Asked once: lets the "Scanning label…" notification show (Android 13+). The scan keeps
+    // running either way; without it the notification is just hidden.
+    private val askNotes = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -15,6 +19,14 @@ class MainActivity : ComponentActivity() {
         com.labelrescue.app.pipeline.ScanSpeed.init(applicationContext)
         // Exports older than 10 minutes are deleted (in case the scheduled cleanup didn't run).
         Thread { runCatching { com.labelrescue.app.data.ExportCleanup.sweep(applicationContext) } }.start()
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+            if (!prefs.getBoolean("asked_notes", false)) {
+                prefs.edit().putBoolean("asked_notes", true).apply()
+                askNotes.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
         setContent { LabelRescueTheme { LabelRescueApp() } }
     }
 }
