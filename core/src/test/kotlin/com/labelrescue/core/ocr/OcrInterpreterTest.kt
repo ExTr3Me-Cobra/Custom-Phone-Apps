@@ -81,4 +81,32 @@ class OcrInterpreterTest {
         assertEquals(-1, a.assigned[7])
         assertEquals(21, a.matched)
     }
+
+    /** A chunk line: [text] starting at tracking position [start] (20 px pitch, no group gaps). */
+    private fun chunk(text: String, start: Int, y: Int = 100): OcrLine {
+        val syms = text.mapIndexed { k, c -> OcrSymbol(c.toString(), 0.9f, IntRect(200 + (start + k) * 20, y, 216 + (start + k) * 20, y + 30)) }
+        val el = OcrElement(text, 0.9f, IntRect(syms.first().box!!.left, y, syms.last().box!!.right, y + 30), syms)
+        return OcrLine(text, 0.9f, el.box, 0f, listOf(el))
+    }
+
+    @Test fun partialReadsPlaceChunksOfTheNumberLine() {
+        // Label 0139: the number line came back as two chunks, no whole read.
+        val page = OcrPage(listOf(chunk(truth.substring(0, 9), 0), chunk(truth.substring(12), 12)))
+        assertTrue(OcrInterpreter.interpret(page, Affine.IDENTITY, 0, "test").none { it.format == TrackingFormat.IMPB_22 })
+        val obs = OcrInterpreter.partialReads(page, Affine.IDENTITY, 0, "test", TrackingFormat.IMPB_22, truth)
+        assertEquals(2, obs.size)
+        val placed = (0 until 22).filter { i -> obs.any { it.boxes[i] != null } }
+        assertEquals((0 until 9).toList() + (12 until 22).toList(), placed)
+        for (o in obs) for (i in 0 until 22) o.boxes[i]?.let { assertEquals(200 + i * 20, it.left); assertEquals(truth[i], o.slots[i]!!.best) }
+    }
+
+    @Test fun partialReadsSkipMisreadAndUnrelatedNumbers() {
+        // A misread digit in the chunk is not placed; a ZIP line or short run places nothing.
+        val bad = truth.substring(0, 12).toCharArray().also { it[3] = if (it[3] == '7') '1' else '7' }.concatToString()
+        val obs = OcrInterpreter.partialReads(OcrPage(listOf(chunk(bad, 0), chunk("05401", 0, 300), chunk("12345678", 0, 400))),
+            Affine.IDENTITY, 0, "test", TrackingFormat.IMPB_22, truth)
+        val o = obs.single()
+        assertNull(o.boxes[3])
+        assertEquals((4 until 12).toList(), (0 until 22).filter { o.boxes[it] != null })
+    }
 }

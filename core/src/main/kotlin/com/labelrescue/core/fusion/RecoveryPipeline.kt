@@ -527,6 +527,7 @@ class RecoveryPipeline(
         val known = tracking.mapIndexed { i, c -> SlotDist.known(c, if (fmt.isLetterPosition(i)) SlotDist.LETTERS else SlotDist.DIGITS) }
         val ref = OcrInterpreter.Reference(fmt, known)
         val obs = ArrayList<Observation>()
+        val partial = ArrayList<Observation>()
         val privacyLines = ArrayList<Pair<com.labelrescue.core.ocr.OcrLine, IntRect?>>()
         val lineBoxes = ArrayList<IntRect>()
         var labelText = ""
@@ -535,6 +536,7 @@ class RecoveryPipeline(
             labelText = page.text
             for (l in page.lines) privacyLines += l to l.box?.let { v.toFrame.mapRect(it) }
             obs += OcrInterpreter.interpret(page, v.toFrame, fi, v.name, Source.OCR, ref)
+            partial += OcrInterpreter.partialReads(page, v.toFrame, fi, v.name, fmt, tracking)
             for (b in OcrInterpreter.numberLineBoxes(page)) lineBoxes += v.toFrame.mapRect(b)
         }
         for (lb in lineBoxes.take(2)) {
@@ -542,7 +544,9 @@ class RecoveryPipeline(
             if (r.isEmpty) continue
             for (v in Variants.make(frame, r, Variants.Options(maxSide = 2400, upscaleBelow = 1600, rotations = emptyList(), includeThreshold = false))
                 .filter { it.name == "gray" || it.name == "clahe" }) {
-                obs += OcrInterpreter.interpret(tr.recognize(v.image), v.toFrame, fi, v.name, Source.OCR, ref)
+                val pg = tr.recognize(v.image)
+                obs += OcrInterpreter.interpret(pg, v.toFrame, fi, v.name, Source.OCR, ref)
+                partial += OcrInterpreter.partialReads(pg, v.toFrame, fi, v.name, fmt, tracking)
             }
         }
         val same = obs.filter { it.format == fmt }
@@ -557,9 +561,26 @@ class RecoveryPipeline(
             }
             if (best != null) locations[i] = Location(fi, best.boxes[i]!!, Source.OCR)
         }
+        // Number line read only in chunks (label 0139): place the chunks' digits by matching them
+        // into the proven number, for positions no whole-line read located.
+        var partialObs: Observation? = null
+        if (partial.isNotEmpty() && locations.size < tracking.length) {
+            val slots = MutableList<SlotDist?>(fmt.length) { null }
+            val boxes = MutableList<IntRect?>(fmt.length) { null }
+            val quality = MutableList(fmt.length) { 0.0 }
+            for (i in tracking.indices) {
+                val o = partial.filter { it.boxes[i] != null }.maxByOrNull { it.weight } ?: continue
+                slots[i] = o.slots[i]; boxes[i] = o.boxes[i]; quality[i] = o.boxQuality[i]
+            }
+            partialObs = Observation(Source.OCR, fmt, slots, 0.5, fi, "partial", boxes, quality)
+            var added = 0
+            for (i in tracking.indices) if (i !in locations) boxes[i]?.let { locations[i] = Location(fi, it, Source.OCR); added++ }
+            log?.line("learn: partial reads placed $added more digit(s) (${partial.size} chunk(s))")
+        }
         // Training crops from the digit grid (the barcode proved every digit, so every read box of
         // the right digit is an anchor).
-        if (DIGIT_GRID) same.sortedByDescending { o -> o.weight * o.boxes.indices.count { o.boxes[it] != null && o.slots[it]?.best == tracking[it] } }.firstOrNull()?.let { o ->
+        val gridSource = if (same.isEmpty()) listOfNotNull(partialObs) else same
+        if (DIGIT_GRID) gridSource.sortedByDescending { o -> o.weight * o.boxes.indices.count { o.boxes[it] != null && o.slots[it]?.best == tracking[it] } }.firstOrNull()?.let { o ->
             DigitGrid.fit(frame, tracking.length, o.boxes, { log?.line("learn: no digit grid ($it); OCR boxes used") }) { i -> o.slots.getOrNull(i)?.best == tracking[i] }?.let { g ->
                 log?.line("learn: digit grid, pitch %.1f px".format(g[1].centerX - g[0].centerX))
                 // Only digits OCR read as the barcode's digit become examples (a misread one may be

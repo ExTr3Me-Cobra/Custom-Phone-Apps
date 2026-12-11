@@ -304,6 +304,9 @@ state. The full details below were moved here word for word; read the part you n
   0139, 0140 and 170327 all read the full right number from the strip (0139 had no full read before). Keep-or-drop: PC pair
   ReportCardAllOnTest vs ReportCardOnFlattenedNumberLineTest: RESULT Dec 7 (4960d2 vs c1679c, commit b6d1408): TIE, fixed 0, broke 0,
   rank score .965 both, +2% time -> stays OFF. It never got a chance: 0139 ends as a UPS stop in the Report Card on both seeds.
+- Dec 11: 0139 partial reads done: OcrInterpreter.partialReads maps chunked number-line reads into the proven
+  number (6-digit runs occurring once, single agreed offset, only digits that match); learnIntact fills missing
+  Digit Crop positions from them and uses them for the digit grid when no full read exists. Learn mode only.
   Retest on photos where it matters (no UPS stop, number line not fully read) before judging it again.
   Dec 11 corner set (labelrescue-photos photos/direct/20261211, 5 angles, Rodan+Fields 9200190204831037791929): FlattenTest
   finds no strip on 3 of 5 (close-ups: barcode box = whole photo height) and reads nothing on the other 2. User Mode: all 5

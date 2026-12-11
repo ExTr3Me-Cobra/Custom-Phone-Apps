@@ -268,13 +268,16 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   after a retrain or big recognition change. 0031/0069 on unrecoverable.list for digit tools only.
 - **PC runner:** pin c44b3a5 (rollback 2902ec8), limit 50/day. TODO (owner, Dec 11): make the runner start by itself at Windows login (it must stay running, minimized is fine; PC must not sleep). Pending runner-update bundle + Java-crash notes: project-notes archive.
   The set-aside runner SOP draft: `docs/pc-runner-sop.md` (apply when the runner passes its audit).
+- **UPS sticker prompt (Dec 11):** shows below 90% USPS sureness (was 96%; owner).
+- **0139 partial reads (Dec 11):** learn step places split number-line chunks (6-digit runs unique in the proven number) so
+  chunked labels give Digit Crops; recognition unchanged. Check 0139-like labels yield Digit Crops in the next export.
 - **Bad Barcode (Dec 11):** UPS-named USPS number unknown to USPS -> returned with RESULT_BAD_BARCODE, red screen note only.
 - **Dec 11 bug batch (shipped together):** 26-digit wrap, UPS sticker screen, Digit 10 picker boxes, dead progress screen +
   Scanning Notification (foreground service, 8fa6f3c). Plain sticker photo received (private photos/direct/2026-12-11, test ownersPlainSticker); owner dropped the Digit 10 and Bad Barcode follow-ups.
 - **Open owner questions:** only whether to check the Damaged Barcode Solver's wrong archived barcodes (not a retrain blocker).
 - **Data Matrix Repair speed (6701803):** runs after all fast readers on tile crops, stops once another frame confirms. Check phone
   stage times in the next export and on/off in the next Report Card.
-- **Plan order:** speed work, Data Matrix Repair first (owner, Dec 11: 37% of phone stage time, median 12 s, worst 301 s; run it only after faster readers fail, stop early once confirmed; it keeps 0032, so speed only, no accuracy loss; recheck on/off in the next Report Card); 0139 partial reads; Digit Cropper fixes; perspective correction + layout tool; Barcode Repair Model vs
+- **Plan order:** speed work, Data Matrix Repair first (owner, Dec 11: 37% of phone stage time, median 12 s, worst 301 s; run it only after faster readers fail, stop early once confirmed; it keeps 0032, so speed only, no accuracy loss; recheck on/off in the next Report Card); Digit Cropper fixes; perspective correction + layout tool; Barcode Repair Model vs
   Damaged Barcode Solver; newer PaddleOCR; UPS Digit Reader (teach current Digit Reader UPS print, judged on damaged exam; first check
   archived photos for UPS numbers). Later: kiosk; last: live scan visuals. DROPPED (don't
   propose): whole-line digit model, "digit with neighbours" model.

@@ -62,6 +62,52 @@ object OcrInterpreter {
         return out
     }
 
+    /**
+     * Learn mode only (the barcode proved [tracking]): lines too short to be a whole number (the
+     * Text Reader split the number line into chunks, label 0139) are placed by their digit runs.
+     * Every 6-digit window found exactly once in [tracking] votes for an offset; the winning offset
+     * maps the characters inside its windows (and only those that equal the proven digit).
+     * Returns one observation per line, with the proven digit and its character box at each
+     * placed position. Never used for recognition: the digits come from the barcode.
+     */
+    fun partialReads(page: OcrPage, toFrame: Affine, frame: Int, variant: String, format: TrackingFormat, tracking: String): List<Observation> {
+        val out = ArrayList<Observation>()
+        val win = 6
+        for (line in page.lines) {
+            val cs = chars(line).filter { it.c.isDigit() && it.box != null }
+            if (cs.size < win || cs.size >= format.length - 4) continue
+            val s = String(CharArray(cs.size) { cs[it].c })
+            val votes = HashMap<Int, MutableList<Int>>()
+            for (w in 0..s.length - win) {
+                val sub = s.substring(w, w + win)
+                val k = tracking.indexOf(sub)
+                if (k < 0 || tracking.indexOf(sub, k + 1) >= 0) continue
+                votes.getOrPut(k - w) { ArrayList() } += w
+            }
+            if (votes.isEmpty()) continue
+            val top = votes.values.maxOf { it.size }
+            val winners = votes.filterValues { it.size == top }
+            if (winners.size != 1) continue
+            val (d, starts) = winners.entries.single()
+            val inside = starts.flatMap { it until it + win }.toSet()
+            val slots = MutableList<SlotDist?>(format.length) { null }
+            val boxes = MutableList<IntRect?>(format.length) { null }
+            val quality = MutableList(format.length) { 0.0 }
+            var conf = 0.0
+            for (j in inside) {
+                val pos = j + d
+                if (pos !in tracking.indices || tracking[pos] != s[j]) continue
+                slots[pos] = SlotDist.known(s[j], SlotDist.DIGITS)
+                boxes[pos] = toFrame.mapRect(cs[j].box!!)
+                quality[pos] = 0.8
+                conf += if (cs[j].conf.isNaN()) 0.5 else cs[j].conf.toDouble()
+            }
+            val n = slots.count { it != null }
+            if (n >= win) out += Observation(Source.OCR, format, slots, (conf / n).coerceIn(0.05, 1.0), frame, "$variant/partial", boxes, quality)
+        }
+        return out
+    }
+
     /** Boxes (in the recognized image's coordinates) of lines that look like the tracking number. */
     fun numberLineBoxes(page: OcrPage): List<IntRect> =
         page.lines.filter { l -> l.text.count { it.isDigit() } >= 12 }.mapNotNull { it.box }
