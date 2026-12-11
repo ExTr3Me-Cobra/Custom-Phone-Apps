@@ -287,6 +287,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   scans > 60 s), 0139 partial reads mapped into the proven number, Digit Cropper fixes, whole-label perspective correction + layout
   tool (then region samples), Barcode Repair Model vs Damaged Barcode Solver, newer PaddleOCR. Whole-line digit model and "digit with neighbours" model:
   both DROPPED (owner, Dec 7); don't propose them again.
+  UPS Digit Reader (owner, Dec 11): read UPS numbers (1Z + 16 characters, also letters in the shipper part) by Digit Crops.
+  Lean: teach the current Digit Reader UPS print (same 0-9; letters as extra classes or a small add-on), judged on the
+  damaged exam so USPS reading does not drop; a separate model only if it does. Needs UPS Digit Crops from exports.
   Process: efficiency checkpoints E1-E6, intake script, Report Card upgrade, burst samples -> Burst Merger. Later: kiosk
   (`docs/kiosk-plan.md`); very last: live scan-progress visuals on the phone.
 
