@@ -18,35 +18,19 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.math.max
 
 /**
- * The Blemish remover's Smart select (SAM 2.1): tapping picks a whole object, and Auto Borders
- * snaps what was painted to the edges of the object under it. Both make masks the size of the
+ * The Blemish remover's Auto Borders, helped by Smart select (SAM 2.1): snaps what was painted
+ * to the edges of the object under it. It makes masks the size of the
  * photo as shown, which [toSourceMask] turns into a mask on the full-size upright photo.
  */
 object BlemishSelect {
 
-    /** Prepares Smart select on [shown] (a second or two); later taps are quick. */
+    /** Prepares Smart select on [shown] (a second or two). */
     suspend fun prepare(session: PaintSession, shown: Bitmap) = session.samLock.withLock {
         if (session.sam == null || session.selectionsOf !== shown) {
             session.sam?.close()
             session.sam = Sam2.openSession(shown)
             session.selectionsOf = shown
         }
-    }
-
-    /**
-     * A tap at [point] (fractions of the shown photo): unselects the selection there, or picks
-     * the object there.
-     */
-    suspend fun tap(session: PaintSession, shown: Bitmap, point: Offset) {
-        val hit = session.selections.indexOfLast { valueAt(it, point) > 128 }
-        if (hit >= 0) {
-            session.selections.removeAt(hit)
-            session.history.lastIndexOf(true).takeIf { it >= 0 }?.let { session.history.removeAt(it) }
-            return
-        }
-        prepare(session, shown)
-        val mask = segment(session, shown, listOf(MobileSAM.Point(point.x, point.y, positive = true)), null)
-        session.addSelection(mask)
     }
 
     /**

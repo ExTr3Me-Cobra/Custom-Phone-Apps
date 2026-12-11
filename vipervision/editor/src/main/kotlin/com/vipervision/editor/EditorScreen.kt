@@ -346,25 +346,13 @@ internal fun EditorScreen(
                         )
                     }
                 }
-                val samReady = paint.generative && com.t8rin.neural_tools.bgremover.Sam2.isDownloaded()
+                // No tap-to-select here: every touch paints (Smart select only helps Auto Borders).
                 PaintOverlay(
                     imageWidth = shown.width,
                     imageHeight = shown.height,
                     session = paint,
                     zoom = paintZoom,
-                    modifier = imageModifier,
-                    // Tap: Smart select picks the whole object (tap it again to unselect).
-                    onTap = if (samReady) { point ->
-                        if (paint.busyMessage == null) scope.launch {
-                            paint.busyMessage = if (paint.sam == null) "Getting Smart select ready…" else "Selecting…"
-                            runCatching { withContext(Dispatchers.Default) { BlemishSelect.tap(paint, shown, point) } }
-                                .onFailure {
-                                    ViperLog.error("PAINT", "tap select failed", it)
-                                    Toast.makeText(context, "Couldn't select that: ${it.message}", Toast.LENGTH_SHORT).show()
-                                }
-                            paint.busyMessage = null
-                        }
-                    } else null
+                    modifier = imageModifier
                 )
                 paint.busyMessage?.let { message ->
                     Text(
@@ -948,7 +936,7 @@ private fun PaintPanel(session: PaintSession, onCancel: () -> Unit, onApply: () 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Text(
             when (session.purpose) {
-                PaintPurpose.Erase -> "Blemish remover — paint over it, or tap it"
+                PaintPurpose.Erase -> "Blemish remover — paint over it"
                 PaintPurpose.Heal -> "Heal — paint over spots and small marks (bigger things: AI Blemish remover)"
             },
             color = Color.White,
@@ -957,7 +945,7 @@ private fun PaintPanel(session: PaintSession, onCancel: () -> Unit, onApply: () 
         Text(
             when {
                 session.shape == BrushShape.Polygon -> "Tap 3 or more corners · the inside is filled · Finish when done"
-                session.generative -> "Tap selects the whole object · Auto Borders snaps edges"
+                session.generative -> "Auto Borders snaps edges"
                 else -> "Pinch to zoom · brush size on the right"
             },
             color = Color.Gray,
