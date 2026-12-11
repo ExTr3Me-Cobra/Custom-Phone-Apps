@@ -457,10 +457,18 @@ object Ranks {
      * (the dynamometer ranks only Grip; e.g. a towel pull-up ranks Lats and Grip).
      */
     fun groupsOf(e: Exercise, p: Profile = Store.profile.value): List<String> {
-        val main = e.primary.filter { it !in NOT_ON_HOME }
+        // Only the group of the exercise's single top muscle (e.g. rows count for Lats, not Middle Back and Traps too).
+        val main = listOf(mainGroup(e)).filter { it !in NOT_ON_HOME }
         if (!p.gripRank || !isGrip(e)) return main
         if (Standards.isFlat(e.id)) return listOf(GRIP)
         return main.filter { it != "forearms" } + GRIP
+    }
+
+    /** The muscle group of an exercise's top muscle (ties go to the group listed first). */
+    fun mainGroup(e: Exercise): String {
+        val top = e.muscles.maxOfOrNull { it.value } ?: return e.primary.firstOrNull() ?: ""
+        val groups = e.muscles.filter { it.value == top }.keys.map { Muscles.group(it) }.distinct()
+        return e.primary.firstOrNull { it in groups } ?: groups.first()
     }
 
     /** Main muscle groups as shown to you (Grip in place of Forearms for grip exercises when the Grip rank is on). */
