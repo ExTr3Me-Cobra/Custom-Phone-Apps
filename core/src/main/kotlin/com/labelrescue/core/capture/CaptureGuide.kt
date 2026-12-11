@@ -162,11 +162,24 @@ class CaptureGuide(
      * a label (portrait or landscape, mostly filling its box). Null when it can't be told apart: a white or
      * striped background, or paper cut into pieces.
      */
-    private fun paperRect(img: GrayImage): IntRect? {
+    private fun paperRect(img: GrayImage, sticker: Boolean = false): IntRect? {
         val s = img.limited(160)
         val w = s.width; val h = s.height
         val v = IntArray(w * h) { s.data[it].toInt() and 0xFF }
         val t = Filters.otsu(v)
+        if (!sticker) return paperRectAt(img, s, v, t, fillHoles = false)
+        // A UPS sticker's bold black text rows can take Otsu's split (text vs. box + paper, so the
+        // whole frame looks bright), and they cut the paper's bright area apart. Try the split
+        // among the brighter pixels too, and count text enclosed by the paper as paper.
+        paperRectAt(img, s, v, t, fillHoles = true)?.let { return it }
+        val above = v.filter { it > t }.toIntArray()
+        if (above.size < 100) return null
+        val t2 = Filters.otsu(above)
+        return if (t2 > t) paperRectAt(img, s, v, t2, fillHoles = true) else null
+    }
+
+    private fun paperRectAt(img: GrayImage, s: GrayImage, v: IntArray, t: Int, fillHoles: Boolean): IntRect? {
+        val w = s.width; val h = s.height
         // Two clearly different populations: paper and background.
         var lo = 0.0; var nlo = 0; var hi = 0.0; var nhi = 0
         for (x in v) if (x <= t) { lo += x; nlo++ } else { hi += x; nhi++ }
@@ -186,6 +199,23 @@ class CaptureGuide(
             hit
         }
         mask = morph(morph(mask, true, 2), false, 2)
+        if (fillHoles) {
+            // Dark areas not connected to the frame's edge (text on the paper) become paper.
+            val out = BooleanArray(w * h)
+            val st = IntArray(w * h); var n = 0
+            for (p in 0 until w * h) {
+                val x = p % w; val y = p / w
+                if ((x == 0 || y == 0 || x == w - 1 || y == h - 1) && !mask[p]) { out[p] = true; st[n++] = p }
+            }
+            while (n > 0) {
+                val p = st[--n]; val x = p % w; val y = p / w
+                for (q in intArrayOf(if (x > 0) p - 1 else -1, if (x < w - 1) p + 1 else -1, if (y > 0) p - w else -1, if (y < h - 1) p + w else -1)) {
+                    if (q < 0 || out[q] || mask[q]) continue
+                    out[q] = true; st[n++] = q
+                }
+            }
+            mask = BooleanArray(w * h) { !out[it] }
+        }
         val seen = BooleanArray(w * h)
         val stack = IntArray(w * h)
         var best: IntArray? = null; var bestArea = 0
@@ -221,7 +251,7 @@ class CaptureGuide(
     private fun evaluateSticker(small: GrayImage): Status {
         val sx = small.width.toDouble(); val sy = small.height.toDouble()
         fun norm(r: IntRect) = NormRect((r.left / sx).toFloat(), (r.top / sy).toFloat(), (r.right / sx).toFloat(), (r.bottom / sy).toFloat())
-        val paper = paperRect(small)
+        val paper = paperRect(small, sticker = true)
         if (paper != null) {
             val wide = paper.width > paper.height * 1.05
             if (wide != landscape) {

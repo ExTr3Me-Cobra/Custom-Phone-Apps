@@ -1,0 +1,48 @@
+package com.labelrescue.core.ups
+
+import com.labelrescue.core.image.IntRect
+import com.labelrescue.core.ocr.OcrLine
+import com.labelrescue.core.ocr.OcrPage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The UPS sticker's 1Z number comes back from the text reader as two lines: 14 characters + a bold 4. */
+class UpsSplitTest {
+    private fun line(t: String, l: Int, top: Int, r: Int, b: Int) = OcrLine(t, 0.9f, IntRect(l, top, r, b), 0f, emptyList())
+
+    @Test fun joinsTheBoldGroupToTheRight() {
+        val page = OcrPage(listOf(
+            line("D001", 600, 100, 680, 130),            // decoy above
+            line("1Z201266YW2698", 100, 300, 520, 330),
+            line("1154", 560, 290, 700, 340),            // bigger bold group, same row
+            line("2026", 100, 500, 180, 530),            // decoy below
+        ))
+        assertEquals(listOf("1Z201266YW26981154"), UpsNumber.find(page, "t").map { it.tracking })
+    }
+
+    @Test fun decoysOnOtherRowsAreNotJoined() {
+        val page = OcrPage(listOf(
+            line("1Z201266YW2698", 100, 300, 520, 330),
+            line("1154", 600, 100, 680, 130),            // above, not on the row
+            line("1154", 1400, 300, 1480, 330),          // far beyond the gap
+        ))
+        assertTrue(UpsNumber.find(page, "t").isEmpty())
+    }
+
+    @Test fun onlyTheNearestGroupIsTried() {
+        // A nearer wrong group blocks a farther right one: never pick by the check digit alone.
+        val page = OcrPage(listOf(
+            line("1Z201266YW2698", 100, 300, 520, 330),
+            line("1153", 540, 300, 620, 330),
+            line("1154", 640, 300, 720, 330),
+        ))
+        assertTrue(UpsNumber.find(page, "t").isEmpty())
+    }
+
+    @Test fun stickerReadsSplitLines() {
+        val rec = com.labelrescue.core.ocr.TextRecognizer { _ -> OcrPage(listOf(
+            line("1Z201266YW2698", 100, 300, 520, 330), line("1154", 560, 290, 700, 340))) }
+        assertEquals("1Z201266YW26981154", UpsSticker.read(rec, com.labelrescue.core.image.GrayImage.filled(800, 600, 200))?.number?.tracking)
+    }
+}

@@ -20,7 +20,7 @@ object UpsSticker {
         val exact = HashSet<String>()
         var reads = 0
         for (v in variants) {
-            val found = UpsNumber.find(text.recognize(v.image).text, "UPS sticker", allowCorrection = true)
+            val found = UpsNumber.find(text.recognize(v.image), "UPS sticker", allowCorrection = true)
             reads++
             // One vote per variant for each number it read.
             for (u in found.distinctBy { it.tracking }) {

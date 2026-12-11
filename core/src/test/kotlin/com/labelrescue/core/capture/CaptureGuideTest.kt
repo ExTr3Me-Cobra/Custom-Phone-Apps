@@ -142,4 +142,47 @@ class CaptureGuideTest {
         val s = CaptureGuide(sticker = true).evaluate(GrayImage.filled(W, H, 95))
         assertFalse(s.ready)
     }
+
+    /**
+     * The owner's UPS sticker (Dec 11): bold black text rows (P:SMALLS, ULD + D001, the 1Z line) cross
+     * the lower half almost to the sticker's left edge, on a lighter box. Centred in the marks, it was
+     * told "Move the sticker to the middle of the marks".
+     */
+    private fun boldStickerFrame(dx: Int = 0, dy: Int = 0, bg: Int = 150, margin: Double = 0.025): GrayImage {
+        val f = GrayImage.filled(W, H, bg)
+        val g = CaptureGuide.STICKER_GUIDE.toPixels(W, H)
+        val l = g.left + dx; val t = g.top + dy
+        for (y in t until t + g.height) for (x in l until l + g.width) if (x in 0 until W && y in 0 until H) f[x, y] = 230
+        // Small text near the top, then three bold rows: letters 6% wide, 1% gaps, 9-11% tall.
+        val rows = listOf(0.12 to 0.04, 0.20 to 0.04, 0.45 to 0.10, 0.60 to 0.11, 0.76 to 0.11)
+        for ((top, hh) in rows) {
+            val bold = hh > 0.05
+            val lw = if (bold) 0.06 else 0.012; val gap = if (bold) 0.01 else 0.006
+            var x0 = margin
+            while (x0 + lw < 0.93) {
+                for (y in (t + top * g.height).toInt() until (t + (top + hh) * g.height).toInt())
+                    for (x in (l + x0 * g.width).toInt() until (l + (x0 + lw) * g.width).toInt())
+                        if (x in 0 until W && y in 0 until H) f[x, y] = 20
+                x0 += lw + gap
+            }
+        }
+        return f
+    }
+
+    @Test fun boldTextRowsDoNotPushTheStickerOffCentre() {
+        val g = CaptureGuide(sticker = true)
+        var s = g.evaluate(boldStickerFrame())
+        s = g.evaluate(boldStickerFrame())
+        assertTrue(s.message, s.aligned)
+        for (bg in listOf(95, 150, 190)) for (m in listOf(0.0, 0.01, 0.025)) {
+            val gg = CaptureGuide(sticker = true)
+            repeat(2) { s = gg.evaluate(boldStickerFrame(bg = bg, margin = m)) }
+            assertTrue("box $bg, margin $m: ${s.message}", s.aligned)
+        }
+        // Really off-centre still is.
+        val g2 = CaptureGuide(sticker = true)
+        val sh = CaptureGuide.STICKER_GUIDE.toPixels(W, H)
+        repeat(2) { s = g2.evaluate(boldStickerFrame(dy = sh.height * 3 / 10)) }
+        assertFalse(s.message, s.aligned)
+    }
 }

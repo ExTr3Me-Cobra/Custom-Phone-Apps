@@ -227,7 +227,7 @@ fun CameraScreen(
     LaunchedEffect(Unit) { while (true) { nowTick = SystemClock.elapsedRealtime(); delay(250) } }
     val canBurst = ready || status?.aligned == true || (lastReadyAt > 0 && nowTick - lastReadyAt < READY_HOLD_MS)
         // A sticker on a white label doesn't stand out as paper: a readable 1Z line in view will do.
-        || (sticker && textLines.any { com.labelrescue.core.ups.UpsNumber.find(it.text, "live").isNotEmpty() })
+        || (sticker && textLines.any { it.ups })
     LaunchedEffect(ready) { if (!ready) notReadySince = SystemClock.elapsedRealtime() }
     LaunchedEffect(Unit) {
         while (true) {
@@ -305,7 +305,7 @@ fun CameraScreen(
                     Indicator("In focus", s.focused)
                     // Informational only: a damaged number may not be readable yet, and that's
                     // exactly the label this app is for.
-                    if (sticker) Indicator("1Z seen", textLines.any { com.labelrescue.core.ups.UpsNumber.find(it.text, "live").isNotEmpty() })
+                    if (sticker) Indicator("1Z seen", textLines.any { it.ups })
                     else Indicator("Number seen", textLines.any { it.kind == LiveLine.Kind.NUMBER })
                 }
             }
@@ -378,7 +378,7 @@ private fun Indicator(label: String, ok: Boolean) {
 }
 
 /** A text line the live reader found, in fractions of the frame, and what it looks like. */
-data class LiveLine(val box: com.labelrescue.core.fusion.NormRect, val kind: Kind, val text: String) {
+data class LiveLine(val box: com.labelrescue.core.fusion.NormRect, val kind: Kind, val text: String, val ups: Boolean = false) {
     enum class Kind { NUMBER, SERVICE, TEXT }
 
     companion object {
@@ -386,14 +386,26 @@ data class LiveLine(val box: com.labelrescue.core.fusion.NormRect, val kind: Kin
         fun read(ocr: com.labelrescue.core.ocr.TextRecognizer, frame: GrayImage): List<LiveLine> {
             val small = frame.limited(1280)
             val w = small.width.toFloat(); val h = small.height.toFloat()
-            return ocr.recognize(small).lines.mapNotNull { l ->
+            val page = ocr.recognize(small)
+            // The sticker prints the 1Z number as 14 characters plus a separate bold group of 4, which
+            // the reader returns as two lines: join them by position (both lines then count as the number).
+            val split = com.labelrescue.core.ups.UpsNumber.findSplit(
+                page.lines.mapNotNull { l -> l.box?.let { com.labelrescue.core.ups.UpsNumber.Placed(l.text, it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) } },
+                "live",
+            ).map { it.tracking }
+            fun inSplit(t: String): Boolean {
+                val c = t.uppercase().filter { !it.isWhitespace() }
+                return split.any { (c.length == 4 && it.endsWith(c)) || (c.length == 14 && it.startsWith(c)) }
+            }
+            return page.lines.mapNotNull { l ->
                 val b = l.box ?: return@mapNotNull null
+                val ups = com.labelrescue.core.ups.UpsNumber.find(l.text, "live").isNotEmpty() || inSplit(l.text)
                 val kind = when {
-                    l.text.count { it.isDigit() } >= 12 || com.labelrescue.core.ups.UpsNumber.find(l.text, "live").isNotEmpty() -> Kind.NUMBER
+                    l.text.count { it.isDigit() } >= 12 || ups -> Kind.NUMBER
                     com.labelrescue.core.usps.ServiceHints.serviceHints(l.text).isNotEmpty() -> Kind.SERVICE
                     else -> Kind.TEXT
                 }
-                LiveLine(com.labelrescue.core.fusion.NormRect(b.left / w, b.top / h, b.right / w, b.bottom / h), kind, l.text)
+                LiveLine(com.labelrescue.core.fusion.NormRect(b.left / w, b.top / h, b.right / w, b.bottom / h), kind, l.text, ups)
             }
         }
     }
@@ -466,14 +478,15 @@ private fun GuideOverlay(guide: CaptureGuide, status: CaptureGuide.Status?, burs
                 if (l.kind != LiveLine.Kind.TEXT) drawRect(c.copy(alpha = 0.18f), r.topLeft, r.size)
                 drawRoundRect(c, r.topLeft, r.size, CornerRadius(6f, 6f), style = Stroke(w))
                 when (l.kind) {
-                    LiveLine.Kind.NUMBER -> tag("TRACKING #", r.left, r.top - 8f, c)
+                    LiveLine.Kind.NUMBER -> tag(if (guide.sticker) "1Z #" else "TRACKING #", r.left, r.top - 8f, c)
                     LiveLine.Kind.SERVICE -> tag("SERVICE", r.left, r.top - 8f, c)
                     LiveLine.Kind.TEXT -> {}
                 }
             }
             // Everything that looks like a barcode; the one the check uses in solid white.
+            // A UPS sticker has no USPS barcode to find: its bold text rows only drew false "BARCODE?" boxes.
             val main = status?.barcode
-            for (b in status?.regions.orEmpty()) {
+            for (b in if (guide.sticker) emptyList() else status?.regions.orEmpty()) {
                 val r = rectOf(b)
                 val isMain = main != null && abs(b.left - main.left) < 0.02f && abs(b.top - main.top) < 0.02f
                 val c = if (isMain) Color.White else Color(0xFF00E5FF)

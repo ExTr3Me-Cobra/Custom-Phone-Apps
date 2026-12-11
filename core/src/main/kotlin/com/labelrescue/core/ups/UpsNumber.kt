@@ -78,6 +78,49 @@ data class UpsNumber(
             return out.values.toList()
         }
 
+        /** A text line and its box (any units, as long as all lines share them). */
+        data class Placed(val text: String, val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+        private val HEAD = Regex("(?<![A-Z0-9])[1IL]\\s*[Z2](?:\\s*[A-Z0-9]){12}\\s*$")
+        private val TAIL = Regex("^(?:\\s*[A-Z0-9]){4}\\s*$")
+
+        /**
+         * The UPS sticker prints the 1Z number as 14 characters, a wide gap, then the last 4 in larger
+         * bold type, and the text reader returns them as two separate lines. This joins a line ending in
+         * a 14-character "1Z…" with the nearest 4-character line just to its right on the same row, and
+         * runs the join through [find] (so every guard and the check digit still apply). Only the nearest
+         * such line is tried: the sticker has other 4-character groups ("D001", "0560", "2026"), and
+         * trying several would let the check digit pass a wrong one 1 time in 10.
+         */
+        fun findSplit(lines: List<Placed>, source: String, allowCorrection: Boolean = false): List<UpsNumber> {
+            val out = LinkedHashMap<String, UpsNumber>()
+            for (a in lines) {
+                val head = HEAD.find(a.text.uppercase()) ?: continue
+                val ah = a.bottom - a.top
+                if (ah <= 0f) continue
+                val acy = (a.top + a.bottom) / 2
+                val tail = lines.asSequence()
+                    .filter { it !== a && TAIL.matches(it.text.uppercase()) }
+                    .filter { b ->
+                        val bh = b.bottom - b.top
+                        b.left >= a.right - 0.5f * ah && b.left - a.right <= 8f * ah &&
+                            kotlin.math.abs((b.top + b.bottom) / 2 - acy) <= 0.75f * maxOf(ah, bh)
+                    }
+                    .minByOrNull { it.left - a.right } ?: continue
+                for (u in find(head.value.trim() + " " + tail.text.uppercase().trim(), source, allowCorrection)) out.putIfAbsent(u.tracking, u)
+            }
+            return out.values.toList()
+        }
+
+        /** [find] on the page text plus [findSplit] on its line boxes. */
+        fun find(page: com.labelrescue.core.ocr.OcrPage, source: String, allowCorrection: Boolean = false): List<UpsNumber> {
+            val out = LinkedHashMap<String, UpsNumber>()
+            for (u in find(page.text, source, allowCorrection)) out.putIfAbsent(u.tracking, u)
+            val placed = page.lines.mapNotNull { l -> l.box?.let { Placed(l.text, it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) } }
+            for (u in findSplit(placed, source, allowCorrection)) out.putIfAbsent(u.tracking, u)
+            return out.values.toList()
+        }
+
         /**
          * One OCR lookalike swap (O/0, I/1, S/5, B/8, Z/2, G/6) that makes the check digit valid,
          * if exactly one such swap does (two would be a guess).
