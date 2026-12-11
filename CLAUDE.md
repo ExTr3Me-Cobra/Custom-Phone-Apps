@@ -93,7 +93,10 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - [ ] Report photos -> `photos/<export>/` + lines in `photos.list` (`path|true number`). The number
       comes from that scan's own "REAL NUMBER" in training_report.txt (match by scan id = photo name;
       never carry a number across scans; blank if unknown; S10 numbers like LO...GB are valid).
-- [ ] Photos/screenshots sent directly in chat -> `photos/direct/<date>/` (+ number if known).
+- [ ] Chat images (owner, Dec 11: Claude's judgement): real package photos -> `photos/direct/<date>/` (+ photos.list line
+      only with a proven number). App screenshots are not kept: what they show goes into the commit message/notes. Keep one
+      only if it is the sole evidence of a still-open problem, in `screenshots/<date>/`, never in photos.list (tests and
+      training must never see app-drawn images).
 - [ ] DataMatrix crops from `scan_crops/` (kind datamatrix_*) -> `datamatrix/<truth>_<n>.png`.
 - [ ] Never put full photos in the public repo.
 
