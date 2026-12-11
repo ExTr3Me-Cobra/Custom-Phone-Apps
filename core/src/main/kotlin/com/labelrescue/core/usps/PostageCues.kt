@@ -22,7 +22,7 @@ object PostageCues {
     private fun cue(name: String, counts: Map<String, Int>, re: String) =
         Cue(name, counts, Regex(re, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)))
 
-    val BASE = mapOf("92" to 63, "93" to 40, "94" to 34, "95" to 6)
+    val BASE = mapOf("92" to 64, "93" to 40, "94" to 34, "95" to 6)
 
     private const val EVS_RE = "(?<![a-z])e\\s?[-–]?\\s?vs(?![a-z])|tracking\\s*(?:#|number)?\\s*[-–]?\\s*v\\s*s(?![a-z])"
     private const val SHIP_RE = "usps\\s*ship"
@@ -50,7 +50,7 @@ object PostageCues {
         RETAIL,
         cue("ePostage", mapOf("93" to 1, "92" to 1), EP_RE),
         // Banner "USPS TRACKING # USPS Ship" or "USPS Ship" in the postage box: never on a 94 label.
-        cue("USPS Ship", mapOf("92" to 32, "93" to 13), SHIP_RE),
+        cue("USPS Ship", mapOf("92" to 33, "93" to 13), SHIP_RE),
         cue("Shippo", mapOf("93" to 5), "shippo"),
         cue("UPS", mapOf("92" to 37), "gr[o0]und\\s*saver|sure\\s*p[o0]st|mail\\s*innovations|(?<![a-z])ups(?![a-z])"),
         cue("FedEx", mapOf("92" to 2), "fed\\s*ex"),

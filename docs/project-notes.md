@@ -304,7 +304,10 @@ state. The full details below were moved here word for word; read the part you n
   0139, 0140 and 170327 all read the full right number from the strip (0139 had no full read before). Keep-or-drop: PC pair
   ReportCardAllOnTest vs ReportCardOnFlattenedNumberLineTest: RESULT Dec 7 (4960d2 vs c1679c, commit b6d1408): TIE, fixed 0, broke 0,
   rank score .965 both, +2% time -> stays OFF. It never got a chance: 0139 ends as a UPS stop in the Report Card on both seeds.
-  Retest on photos where it matters (no UPS stop, number line not fully read) before judging it again. Next if kept: map strip boxes back exactly (per column) so
+  Retest on photos where it matters (no UPS stop, number line not fully read) before judging it again.
+  Dec 11 corner set (labelrescue-photos photos/direct/20261211, 5 angles, Rodan+Fields 9200190204831037791929): FlattenTest
+  finds no strip on 3 of 5 (close-ups: barcode box = whole photo height) and reads nothing on the other 2. User Mode: all 5
+  right (1-4 by the Data Matrix at 16-24 s; 5 by Code 128 at 33 s, 98% before that), so they don't exercise the number line. Next if kept: map strip boxes back exactly (per column) so
   its reads give Digit Crops; capture hint for labels over an edge.
 - **Whole-label perspective correction (owner, Dec 7; in the plan, layout work):** before any cutting or reading, find the
   label's four corners (label outline; fallback: long printed lines + barcode bars give the perspective; else no warp) and

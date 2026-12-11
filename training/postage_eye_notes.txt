@@ -160,3 +160,4 @@
 065517 | 9405 5519 (22) | Endicia; plain banner
 070828 | 9261 2904 (22) | DHL eCommerce + USPS Ship (926129 is not UPS-only)
 # S10 international: 090041 and 142029 Royal Mail LT...GB; 065358 PostNL LX...NL (service "none found").
+direct 20261211 corner-bend-rodan-1..5 | 9200 1902 (22) | "USPS TRACKING # USPS Ship"; Ground Advantage; Rodan+Fields, Lockbourne OH (new shipper/start 92001902)
