@@ -266,7 +266,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   photo tests; add each result to the tally here; decide later. Tally: #1 (PC pair) TIE, no effect.
 - **Report Card:** `python3 -I tools/report_card.py [--unrecoverable tools/unrecoverable.list] <all-on csv> <tool csvs>`; full run only
   after a retrain or big recognition change. 0031/0069 on unrecoverable.list for digit tools only.
-- **PC runner:** pin c44b3a5 (rollback 2902ec8), limit 50/day. Pending runner-update bundle + Java-crash notes: project-notes archive.
+- **PC runner:** pin c44b3a5 (rollback 2902ec8), limit 50/day. TODO (owner, Dec 11): make the runner start by itself at Windows login (it must stay running, minimized is fine; PC must not sleep). Pending runner-update bundle + Java-crash notes: project-notes archive.
   The set-aside runner SOP draft: `docs/pc-runner-sop.md` (apply when the runner passes its audit).
 - **Bad Barcode (Dec 11):** UPS-named USPS number unknown to USPS -> returned with RESULT_BAD_BARCODE, red screen note only.
 - **Dec 11 bug batch (shipped together):** 26-digit wrap, UPS sticker screen, Digit 10 picker boxes, dead progress screen +
