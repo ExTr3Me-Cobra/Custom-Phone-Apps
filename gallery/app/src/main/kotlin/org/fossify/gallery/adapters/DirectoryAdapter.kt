@@ -903,6 +903,31 @@ class DirectoryAdapter(
         notifyDataSetChanged()
     }
 
+    /** Viper Vision: folders whose cover has already been swapped once (so a broken one isn't retried forever). */
+    private val replacedThumbnails = HashSet<String>()
+
+    /**
+     * Viper Vision: the folder's saved cover is gone or unreadable (moved or deleted since the
+     * folder list was last saved, which the "Select destination" list uses as is): its newest
+     * readable photo or video is used instead, and saved.
+     */
+    private fun replaceBrokenThumbnail(directory: Directory) {
+        if (!replacedThumbnails.add(directory.path)) return
+        val failed = directory.tmb
+        ensureBackgroundThread {
+            val other = File(directory.path).listFiles()
+                ?.filter { it.isFile && !it.name.startsWith(".") && it.absolutePath != failed && it.absolutePath.isMediaFile() }
+                ?.maxByOrNull { it.lastModified() }
+                ?.absolutePath ?: return@ensureBackgroundThread
+            directory.tmb = other
+            runCatching { activity.directoryDB.updateDirectoryAfterRename(other, directory.name, directory.path, directory.path) }
+            activity.runOnUiThread {
+                val position = dirs.indexOf(directory)
+                if (position >= 0) notifyItemChanged(position)
+            }
+        }
+    }
+
     private fun setupView(view: View, directory: Directory, holder: ViewHolder) {
         val isSelected = selectedKeys.contains(directory.path.hashCode())
         bindItem(view).apply {
@@ -1019,6 +1044,7 @@ class DirectoryAdapter(
                     onError = {
                         dirThumbnail.scaleType = ImageView.ScaleType.CENTER
                         dirThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
+                        replaceBrokenThumbnail(directory)
                     }
                 )
             }
