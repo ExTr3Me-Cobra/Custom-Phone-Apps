@@ -322,7 +322,7 @@ fun ExerciseDetailScreen(id: String) {
                         topMenu = false
                         Store.setProfile(Store.profile.value.let { it.copy(layouts = it.layouts - layoutKey) })
                     })
-                    if (e.custom) DropdownMenuItem({ Text("Delete exercise", color = Red) }, { topMenu = false; deleting = true })
+                    if (e.custom && !e.hidden) DropdownMenuItem({ Text("Delete exercise", color = Red) }, { topMenu = false; deleting = true })
                 }
             }
         }
@@ -358,7 +358,7 @@ fun ExerciseDetailScreen(id: String) {
                 { pendingMove.remove(e.id) }, "Move",
             )
         }
-        if (deleting) ConfirmText("Delete \"${e.name}\"? Past routines keep their numbers. It goes to the Recycle Bin (Settings) for 30 days.", {
+        if (deleting) ConfirmText("Delete \"${e.name}\"? It's taken out of your saved routines. Your logged routines keep it, and its sets still count toward badges. It goes to the Recycle Bin (Settings) for 30 days.", {
             deleting = false; Store.deleteCustomExercise(e.id); Nav.back()
         }, { deleting = false }, "Delete")
         // Hold any panel to move it. Ranked exercises share one order, unranked ones another; which one an exercise

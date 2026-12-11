@@ -71,7 +71,7 @@ fun RankHelpScreen() {
             }
 
             HelpCard("5. Which number sets your rank") {
-                Point("From routines", "Your best set in the 24 hours up to the last time you did the exercise. A weaker routine more than 24 hours later lowers it; skipping an exercise never does.")
+                Point("From routines", "Your best set in the 24 hours up to the last time you did the exercise. If your best set in a routine more than 24 hours later is weaker, it lowers it; skipping an exercise never does.")
                 Point("1 Rep Max tests", "Your latest test sets the rank. Routines after it can only raise it. Only a weaker test 24 hours or more after a better one lowers it.")
                 Point("Rank changes", "Show as a pop-up the moment you tick the set that causes them, with a 👑 on the set that set a new best.")
             }

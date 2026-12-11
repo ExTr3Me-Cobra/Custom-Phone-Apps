@@ -166,9 +166,21 @@ object Store {
         write("custom.json", JSONArray(_exercises.value.values.filter { it.custom }.map { it.toJson() }).toString())
     }
 
-    /** Deletes your own exercise; it (and its picture) goes to the Recycle Bin unless [toBin] is false. */
+    /**
+     * Deletes your own exercise; it (and its picture) goes to the Recycle Bin unless [toBin] is false.
+     * It's taken out of your saved routines. If you've logged it, it stays (hidden from the exercise list, never ranked)
+     * so your history keeps its name and picture and its sets still count toward badges.
+     */
     fun deleteCustomExercise(id: String, toBin: Boolean = true) {
-        if (toBin) _exercises.value[id]?.let { RecycleBin.exercise(it) }
+        val e = _exercises.value[id] ?: return
+        if (toBin) RecycleBin.exercise(e)
+        if (_routines.value.any { r -> r.items.any { it.exerciseId == id } })
+            setRoutines(_routines.value.map { r -> r.copy(items = r.items.filter { it.exerciseId != id }) })
+        if (_workouts.value.any { w -> w.items.any { it.exerciseId == id } }) {
+            _exercises.value = _exercises.value + (id to e.copy(hidden = true))
+            write("custom.json", JSONArray(_exercises.value.values.filter { it.custom }.map { it.toJson() }).toString())
+            return
+        }
         _exercises.value = _exercises.value - id
         write("custom.json", JSONArray(_exercises.value.values.filter { it.custom }.map { it.toJson() }).toString())
         imageFile(id).delete()

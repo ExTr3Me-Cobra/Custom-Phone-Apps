@@ -522,7 +522,7 @@ private fun RankDownView(c: Ranks.Celebration) {
             Spacer(6)
             Text(c.title, color = Sub, fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.width(300.dp))
             Spacer(6)
-            Text(c.note ?: "Your best from your latest routine is now lower than your old record.", color = Sub, fontSize = 13.sp,
+            Text(c.note ?: "Your best set from your latest routine is now lower than your old record.", color = Sub, fontSize = 13.sp,
                 textAlign = TextAlign.Center, modifier = Modifier.width(280.dp))
             Spacer(18)
         }
