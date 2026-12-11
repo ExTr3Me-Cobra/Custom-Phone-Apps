@@ -537,6 +537,12 @@ object Ranks {
     private var forWorkout: String? = null
     private val shownTier = HashMap<String, Int>()
     private var shownOverall = -1
+    /** Your ranks before this workout: un-ticking a set never quietly drops a rank below these. */
+    private val startTier = HashMap<String, Int>()
+    private var startOverall = -1
+
+    /** The rank on show for [exerciseId] in workout [wid] (what a rank up pop-up would start from), or null before any set is ticked. */
+    fun shownTierFor(wid: String, exerciseId: String): Int? = if (forWorkout == wid) shownTier[exerciseId] else null
 
     /** Your ranks as if this workout ended now with only its ticked sets. */
     private fun live(w: Workout, p: Profile): Map<String, Ranked> {
@@ -555,6 +561,8 @@ object Ranks {
         shownTier.clear()
         before.forEach { (id, r) -> shownTier[id] = r.tier.ordinal }
         shownOverall = overallOf(before)?.let { Tier.of(it).ordinal } ?: -1
+        startTier.clear(); startTier.putAll(shownTier)
+        startOverall = shownOverall
     }
 
     /** Call after a set is ticked off: a rank going up or down shows straight away. */
@@ -609,13 +617,18 @@ object Ranks {
             return
         }
         val after = live(w, p)
-        val t = after[exerciseId]?.tier?.ordinal ?: -1
+        // Until the exercise's last set is ticked a lower rank isn't shown, so un-ticking a set only takes back a rise:
+        // the rank on show falls back to where it was before this workout, never below (that waits for the last set).
+        val lastSetDone = w.items.lastOrNull { it.exerciseId == exerciseId }?.sets?.lastOrNull()?.done == true
         val was = shownTier[exerciseId] ?: -1
+        val nowT = after[exerciseId]?.tier?.ordinal ?: -1
+        val t = if (nowT < was && !lastSetDone) maxOf(nowT, minOf(was, startTier[exerciseId] ?: -1)) else nowT
         if (t != was) {
             Store.exercise(exerciseId)?.let { ex -> celebrations.removeAll { it.title == ex.name } }
             if (t >= 0) shownTier[exerciseId] = t else shownTier.remove(exerciseId)
         }
-        val ot = overallOf(after)?.let { Tier.of(it).ordinal } ?: -1
+        val liveO = overallOf(after)?.let { Tier.of(it).ordinal } ?: -1
+        val ot = if (liveO < shownOverall && !lastSetDone) maxOf(liveO, minOf(shownOverall, startOverall)) else liveO
         if (ot != shownOverall) {
             celebrations.removeAll { it.title == "Overall rank" }
             shownOverall = ot

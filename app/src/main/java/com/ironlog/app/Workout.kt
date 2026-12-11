@@ -510,10 +510,11 @@ fun ActiveWorkoutScreen() {
                     }
                     // Rank up: what this set needs (reps at the typed weight, or seconds) to reach your next rank on this exercise.
                     val profile = Store.profile.value
-                    val rankTarget = if (Standards.covers(ex.id, profile) && ex.type != ExType.CARDIO) remember(workouts, profile, ex.id) {
-                        val pct = Ranks.all(workouts, profile)[ex.id]?.percentile
-                        val next = if (pct == null) 5.0 else (kotlin.math.floor(pct / 5) + 1) * 5
-                        next.takeIf { it < 100 }
+                    // The next rank above the one on show (what a rank up pop-up starts from), so it's always one rank up.
+                    val shown = Ranks.shownTierFor(w.id, ex.id)
+                    val rankTarget = if (Standards.covers(ex.id, profile) && ex.type != ExType.CARDIO) remember(workouts, profile, ex.id, shown) {
+                        val tier = shown ?: Ranks.all(workouts, profile)[ex.id]?.tier?.ordinal ?: -1
+                        ((tier.coerceAtLeast(0) + 1) * 5.0).takeIf { it < 100 }
                     } else null
                     val rankCol = if (Standards.covers(ex.id, profile) && ex.type != ExType.CARDIO) listOf("RANK UP" to 1.1f) else emptyList()
                     // With the Rank up column, Previous gives up a little room so everything stays on one line.
