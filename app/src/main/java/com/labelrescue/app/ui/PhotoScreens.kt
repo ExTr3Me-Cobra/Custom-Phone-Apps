@@ -88,6 +88,8 @@ fun PhotoResultsScreen(
     onUseUspsNumber: (com.labelrescue.core.usps.ParsedNumber) -> Unit = {},
     /** The 1Z number read from a photo of the UPS sticker, if one was taken. */
     stickerUps: com.labelrescue.core.ups.UpsNumber? = null,
+    /** Developer Mode: save a typed/corrected UPS number (null in User Mode, which stores nothing). */
+    onSaveUps: ((String, String) -> Boolean)? = null,
     /** The sticker question was already answered for this scan. */
     stickerAsked: Boolean = true,
     stickerBusy: Boolean = false,
@@ -118,7 +120,7 @@ fun PhotoResultsScreen(
             Text(if (upsOnly) "UPS number found" else "No tracking number found.", style = MaterialTheme.typography.titleLarge)
             if (!simple) noResult?.notes?.forEach { Text(it) }
             if (stickerBusy) StickerBusyCard()
-            noResult?.let { UpsNumberCard(listOfNotNull(stickerUps) + it.ups, uspsConfidence = 0.0, state = null, onUse = onUseUspsNumber, simple = simple) }
+            noResult?.let { UpsNumberCard(listOfNotNull(stickerUps) + it.ups, uspsConfidence = 0.0, state = null, onUse = onUseUspsNumber, simple = simple, sticker = stickerUps, onSaveUps = onSaveUps) }
             if (simple) {
                 if (!upsOnly) Text("Try again with the label filling the corner marks, in good light.", style = MaterialTheme.typography.bodyLarge)
                 return@Column
@@ -133,7 +135,8 @@ fun PhotoResultsScreen(
             // How sure the USPS number is: a full decode is certain; otherwise the top candidate's share.
             val uspsConf = if (out.fullDecode != null) 1.0 else state.ranked?.best?.confidence
             if (stickerBusy) StickerBusyCard()
-            UpsNumberCard(listOfNotNull(stickerUps) + out.ups, uspsConf, state, onUseUspsNumber, simple = simple)
+            UpsNumberCard(listOfNotNull(stickerUps) + out.ups, uspsConf, state, onUseUspsNumber, simple = simple, sticker = stickerUps, onSaveUps = onSaveUps)
+            if (onSaveUps != null && stickerUps == null && out.ups.isEmpty() && out.labelText?.let(com.labelrescue.core.ups.UpsSigns::present) == true) UpsTypeInCard(onSaveUps)
         }
         ResultsPanel(state, actions, crops = state.photo?.crops.orEmpty(), cropNotes = state.photo?.cropNotes.orEmpty(), simple = simple)
         if (!simple) TrainingReportCard(reportCount, reportPhotos, reportPhoto, onExportTraining)
@@ -235,10 +238,16 @@ private fun UpsNumberCard(
     onUse: (com.labelrescue.core.usps.ParsedNumber) -> Unit,
     /** User mode: only the "Find on UPS.com" button (and pasting what's copied there), when it applies. */
     simple: Boolean = false,
+    /** The UPS sticker read (owner's sticker photo), if any: a saved number is marked as from the sticker. */
+    sticker: com.labelrescue.core.ups.UpsNumber? = null,
+    /** Developer Mode: save a typed or corrected UPS number for teaching UPS digit reading; false = check digit wrong. */
+    onSaveUps: ((tracking: String, from: String) -> Boolean)? = null,
 ) {
     // Only numbers read as-is (barcode, MaxiCode, or printed text passing the check digit): a
-    // number that needed a correction is too likely to be made up to show at all.
-    val u = ups.filter { !it.corrected }.maxByOrNull { it.confidence } ?: return
+    // number that needed a correction is too likely to be made up to show at all. Developer
+    // Mode also shows a corrected read (marked) so it can be typed over and saved.
+    val asRead = ups.filter { !it.corrected }.maxByOrNull { it.confidence }
+    val u = asRead ?: (if (simple) null else ups.maxByOrNull { it.confidence }) ?: return
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var launched by androidx.compose.runtime.saveable.rememberSaveable(u.tracking) { androidx.compose.runtime.mutableStateOf(false) }
     val track = rememberTrackLauncher { n -> launched = false; onUse(n) }
@@ -247,12 +256,16 @@ private fun UpsNumberCard(
     val base = androidx.compose.runtime.remember { AutoLookup.uspsNone }
     var autoUps by androidx.compose.runtime.saveable.rememberSaveable(u.tracking) { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(AutoLookup.uspsNone, state == null) {
-        if (simple && !autoUps && com.labelrescue.app.TrackActivity.autoOn(ctx) && (state == null || AutoLookup.uspsNone > base)) {
+        // Developer Mode runs the same automatic look-up (owner, Dec 11), only for a number read as-is.
+        if (asRead != null && !autoUps && com.labelrescue.app.TrackActivity.autoOn(ctx) && (state == null || AutoLookup.uspsNone > base)) {
             autoUps = true
-            track(com.labelrescue.app.TrackActivity.intent(ctx, "https://www.ups.com/track?loc=en_US&tracknum=" + u.tracking, listOf(u.tracking), dev = false))
+            track(com.labelrescue.app.TrackActivity.intent(ctx, "https://www.ups.com/track?loc=en_US&tracknum=" + u.tracking, listOf(u.tracking), dev = !simple))
         }
     }
-    fun openUps() = track(com.labelrescue.app.TrackActivity.intent(ctx, "https://www.ups.com/track?loc=en_US&tracknum=" + u.tracking, listOf(u.tracking), dev = !simple))
+    // Developer Mode: the number as typed/corrected by the owner (starts as the best read).
+    var typed by androidx.compose.runtime.saveable.rememberSaveable(u.tracking) { androidx.compose.runtime.mutableStateOf(u.tracking) }
+    val num = if (simple) u.tracking else typed
+    fun openUps() = track(com.labelrescue.app.TrackActivity.intent(ctx, "https://www.ups.com/track?loc=en_US&tracknum=" + num, listOf(num), dev = !simple))
     val showButton = u.confidence > UPS_MIN_CONFIDENCE && uspsConfidence != null && uspsConfidence < USPS_MAX_CONFIDENCE
     if (simple) {
         if (!showButton) return
@@ -273,9 +286,11 @@ private fun UpsNumberCard(
             Text(u.grouped, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.titleMedium)
             Text(
                 "Read from the " + u.source + " · ${(u.confidence * 100).toInt()}% sure" +
+                    (if (u.corrected) " · needed a correction: check every digit" else "") +
                     (if (u.isUspsHandoff) ". UPS Ground Saver / SurePost: delivered by USPS." else "."),
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (onSaveUps != null) UpsSaveField(typed, { typed = it }, fromSticker = sticker != null && sticker.tracking == u.tracking, onSaveUps)
             if (showButton) {
                 FindOnUpsButton {
                     launched = true
@@ -287,7 +302,34 @@ private fun UpsNumberCard(
                 )
                 PasteNumberPanel(state, listenAfterReturn = launched, onUse = onUse)
             }
-            OutlinedButton(onClick = { copy(ctx, u.tracking) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Copy UPS number") }
+            OutlinedButton(onClick = { copy(ctx, num) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Copy UPS number") }
+        }
+    }
+}
+
+/** Developer Mode: type in or correct the UPS digits and save them (teaches UPS digit reading). */
+@Composable
+private fun UpsSaveField(typed: String, onTyped: (String) -> Unit, fromSticker: Boolean, onSaveUps: (String, String) -> Boolean) {
+    var note by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    androidx.compose.material3.OutlinedTextField(
+        typed, { onTyped(it.filter { c -> c.isLetterOrDigit() }.uppercase().take(18)); note = null },
+        Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text("Correct UPS number (1Z…)") },
+    )
+    Button(onClick = {
+        note = if (onSaveUps(typed, if (fromSticker) "sticker" else "label")) "Saved." else "That isn't a valid UPS number (check digit). Check each digit."
+    }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Save UPS number") }
+    note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+}
+
+/** Developer Mode, a UPS label with no whole 1Z number read: type it in from the label or sticker. */
+@Composable
+private fun UpsTypeInCard(onSaveUps: (String, String) -> Boolean) {
+    var typed by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("1Z") }
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+        Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("UPS label: no whole UPS number read", style = MaterialTheme.typography.titleMedium)
+            UpsSaveField(typed, { typed = it }, fromSticker = false, onSaveUps)
         }
     }
 }

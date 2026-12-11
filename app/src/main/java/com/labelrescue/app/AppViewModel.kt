@@ -109,6 +109,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var scanTime: String = ""
     @Volatile private var scanConfirmed: String? = null
     @Volatile private var scanPasted: String? = null
+    /** Developer Mode: the UPS number typed or corrected for this scan, and where from ("label" / "sticker"). */
+    @Volatile private var scanUps: String? = null
+    @Volatile private var scanUpsFrom: String? = null
     @Volatile private var lastRanked: com.labelrescue.core.candidates.RankResult? = null
 
     private fun writeReport() {
@@ -116,7 +119,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val id = scanId ?: return
         val out = photoOutput ?: return
         val header = "app ${com.labelrescue.app.BuildConfig.VERSION_NAME} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} · models: ${OnDeviceModels.status}"
-        val entry = com.labelrescue.core.fusion.TrainingReport.entry(id, scanTime, header, out, lastRanked, scanConfirmed, scanPasted)
+        val entry = com.labelrescue.core.fusion.TrainingReport.entry(id, scanTime, header, out, lastRanked, scanConfirmed, scanPasted, scanUps, scanUpsFrom?.let { "corrected in app, from the UPS $it" })
         // The burst's full-resolution photo when there is one: preview-sized frames are too small
         // to show a damaged 2D code's modules, and those are worth learning from.
         val full = _frames.value.maxByOrNull { it.width.toLong() * it.height } ?: _frames.value.getOrNull(out.privacyFrame)
@@ -174,6 +177,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Developer Mode: the user typed or corrected the UPS 1Z number (read from the label or the UPS
+     * sticker). Kept as a confirmed number and in this scan's report ("UPS REAL NUMBER"), so UPS
+     * digit reading can be taught from it. Returns false (nothing kept) when the check digit fails.
+     */
+    fun confirmUps(tracking: String, from: String): Boolean {
+        val t = tracking.filter { it.isLetterOrDigit() }.uppercase()
+        if (!com.labelrescue.core.ups.UpsNumber.isValid(t)) return false
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { db.confirmed().insert(ConfirmedNumber(tracking = t, confirmedAt = System.currentTimeMillis(), source = "ups-$from")) }
+            }
+            currentLog?.line("UPS number confirmed in app ($from): $t")
+            scanUps = t; scanUpsFrom = from; writeReport()
+            _message.value = "Saved UPS number $t for teaching UPS digit reading."
+        }
+        return true
+    }
+
+    /**
+     * Developer mode, a clean barcode read going straight to the barcode screen (runs like user mode, owner Dec 11):
+     * the number is recorded as confirmed; its Digit Crops, burst and layout were already kept by learn mode above,
+     * so nothing is saved twice.
+     */
+    fun confirmClean(tracking: String) {
+        if (!_devMode.value || scanConfirmed == tracking) return
+        viewModelScope.launch {
+            db.confirmed().insert(ConfirmedNumber(tracking = tracking, confirmedAt = System.currentTimeMillis(), source = "photo"))
+            scanConfirmed = tracking; writeReport()
+        }
+    }
+
     fun confirm(tracking: String, source: String) {
         viewModelScope.launch {
             db.confirmed().insert(ConfirmedNumber(tracking = tracking, confirmedAt = System.currentTimeMillis(), source = source))
@@ -223,8 +258,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * UPS numbers itself.
      */
     suspend fun randomConfirmed(ups: Boolean): String? =
-        if (ups) UPS_TEST_NUMBERS.random() else db.confirmed().allOnce().map { it.tracking }.randomOrNull()
-    suspend fun lastConfirmed(): String? = db.confirmed().allOnce().firstOrNull()?.tracking
+        if (ups) UPS_TEST_NUMBERS.random() else db.confirmed().allOnce().filter { !it.source.startsWith("ups") }.map { it.tracking }.randomOrNull()
+    suspend fun lastConfirmed(): String? = db.confirmed().allOnce().firstOrNull { !it.source.startsWith("ups") }?.tracking
     fun clearHistory() { viewModelScope.launch { db.confirmed().clear() } }
 
     fun exportHistory(uri: Uri) {
@@ -468,7 +503,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         scanId = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(now)
         scanStartMs = System.currentTimeMillis(); scanSavedBarcode = null
         scanTime = java.text.DateFormat.getDateTimeInstance().format(now)
-        scanConfirmed = null; scanPasted = null
+        scanConfirmed = null; scanPasted = null; scanUps = null; scanUpsFrom = null
         lastRanked = null
         _running.value = true
         ScanService.start(getApplication())
@@ -615,7 +650,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
-            scanId = null; scanConfirmed = null; scanPasted = null; scanSavedBarcode = null; lastRanked = null
+            scanId = null; scanConfirmed = null; scanPasted = null; scanUps = null; scanUpsFrom = null; scanSavedBarcode = null; lastRanked = null
             clearFrames(); photo.clear(); photoOutput = null; currentLog = null; _noResult.value = null
             _stickerUps.value = null; _stickerAsked.value = false; _liveLog.value = emptyList()
             _reportCount.value = withContext(Dispatchers.IO) { report.count() }; _reportPhotos.value = withContext(Dispatchers.IO) { report.photos().size }; _reportPhoto.value = null
@@ -689,7 +724,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             history.collect { list ->
-                val stats = HistoryStats.from(list.map { it.tracking })
+                val stats = HistoryStats.from(list.filter { !it.source.startsWith("ups") }.map { it.tracking })
                 if (stats != historyStats.value) {
                     historyStats.value = stats
                     // New learned priors: re-rank what's on screen.

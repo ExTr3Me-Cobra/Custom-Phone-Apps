@@ -581,7 +581,10 @@ class RecoveryPipeline(
         // the right digit is an anchor).
         val gridSource = if (same.isEmpty()) listOfNotNull(partialObs) else same
         if (DIGIT_GRID) gridSource.sortedByDescending { o -> o.weight * o.boxes.indices.count { o.boxes[it] != null && o.slots[it]?.best == tracking[it] } }.firstOrNull()?.let { o ->
-            DigitGrid.fit(frame, tracking.length, o.boxes, { log?.line("learn: no digit grid ($it); OCR boxes used") }) { i -> o.slots.getOrNull(i)?.best == tracking[i] }?.let { g ->
+            DigitGrid.fit(frame, tracking.length, o.boxes, { log?.line("learn: no digit grid ($it); OCR boxes used") }) { i -> o.slots.getOrNull(i)?.best == tracking[i] }?.let { g0 ->
+                // Learning only: the printed glyphs, when they split cleanly, beat a straight grid
+                // on an angled or curved label.
+                val g = DigitGrid.refineByInk(frame, g0, why = { log?.line("learn: ink refine skipped: $it") })?.also { log?.line("learn: digit grid moved onto the printed digits") } ?: g0
                 log?.line("learn: digit grid, pitch %.1f px".format(g[1].centerX - g[0].centerX))
                 // Only digits OCR read as the barcode's digit become examples (a misread one may be
                 // damaged print): their boxes move onto the grid.

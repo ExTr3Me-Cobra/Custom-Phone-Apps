@@ -25,4 +25,38 @@ class DigitGridTest {
         assertNotNull(g)
         for (i in 0 until n) assertEquals("position $i", cx(i).toDouble(), g!![i].centerX, 2.0)
     }
+
+    /** Digits printed at a pitch shrinking from 22.5 to 17.5 px (as on 20261207-103733) (an angled label), as dark bars. */
+    private fun angled(n: Int, smudge: Boolean = false): Pair<com.labelrescue.core.image.GrayImage, List<Double>> {
+        val img = com.labelrescue.core.image.GrayImage(700, 200).also { java.util.Arrays.fill(it.data, 230.toByte()) }
+        val centers = ArrayList<Double>(); var x = 40.0
+        for (i in 0 until n) {
+            val p = 22.5 - 5.0 * i / (n - 1)
+            if (i > 0) x += p + (if (i % 4 == 0) 0.5 * p else 0.0)
+            centers += x
+            val w = (0.6 * p).toInt()
+            for (yy in 86..114) for (xx in (x - w / 2).toInt()..(x + w / 2).toInt()) img[xx, yy] = 20
+        }
+        if (smudge) for (yy in 86..114) for (xx in (centers[9] - 4).toInt()..(centers[10] + 4).toInt()) img[xx, yy] = 20
+        return img to centers
+    }
+
+    @Test fun inkMovesAStraightGridOntoAngledPrint() {
+        val n = 22
+        val (img, centers) = angled(n)
+        // The straight grid a fit would give: the mean pitch, off by most of a digit at the ends.
+        val pitch = (centers.last() - centers.first()) / (n - 1 + 0.5 * 5)
+        val grid = (0 until n).map { i -> val c = centers[0] + pitch * (i + 0.5 * (i / 4)); IntRect((c - 9).toInt(), 85, (c + 9).toInt(), 116) }
+        val g = DigitGrid.refineByInk(img, grid)
+        assertNotNull(g)
+        for (i in 0 until n) assertEquals("position $i", centers[i], g!![i].centerX, 1.5)
+    }
+
+    @Test fun inkKeepsTheGridWhenGlyphsDoNotSplitCleanly() {
+        val n = 22
+        val (img, centers) = angled(n, smudge = true)
+        val pitch = (centers.last() - centers.first()) / (n - 1 + 0.5 * 5)
+        val grid = (0 until n).map { i -> val c = centers[0] + pitch * (i + 0.5 * (i / 4)); IntRect((c - 9).toInt(), 85, (c + 9).toInt(), 116) }
+        org.junit.Assert.assertNull(DigitGrid.refineByInk(img, grid))
+    }
 }

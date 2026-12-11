@@ -48,15 +48,15 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var barcodeNumber by rememberSaveable { mutableStateOf<String?>(null) }
     /**
-     * A number copied from USPS.com or ups.com and accepted. Developer mode: it becomes the result
-     * (or opens as a typed number if its length differs). User mode: USPS confirmed it, so it goes
-     * straight to the barcode screen (the results show it too, for Back).
+     * A number copied from USPS.com or ups.com and accepted: USPS confirmed it, so it goes straight to the
+     * barcode screen (the results show it too, for Back). Developer mode keeps it as the scan's result first,
+     * and opens it as a typed number if its length differs.
      */
     fun useCopied(n: com.labelrescue.core.usps.ParsedNumber) {
         val fits = vm.useUspsNumber(n)
         when {
-            !vm.devMode.value -> { barcodeNumber = n.tracking; screen = Screen.BARCODE }
-            !fits -> { vm.onManualText(n.tracking); screen = Screen.MANUAL }
+            !vm.devMode.value || fits -> { barcodeNumber = n.tracking; screen = Screen.BARCODE }
+            else -> { vm.onManualText(n.tracking); screen = Screen.MANUAL }
         }
     }
     val dev by vm.devMode.collectAsStateWithLifecycle()
@@ -241,7 +241,12 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     // User mode: a barcode read cleanly (certain) skips the online check and goes right to print.
                     val clean = st?.photo?.output?.fullDecode?.tracking
                     androidx.compose.runtime.LaunchedEffect(clean, dev) {
-                        if (!dev && clean != null && cleanShown != clean) { cleanShown = clean; barcodeNumber = clean; screen = Screen.BARCODE }
+                        if (clean != null && cleanShown != clean) {
+                            cleanShown = clean
+                            // Developer mode runs like user mode (owner, Dec 11) but still keeps the scan's training data.
+                            vm.confirmClean(clean)
+                            barcodeNumber = clean; screen = Screen.BARCODE
+                        }
                     }
                     val none by vm.noResult.collectAsStateWithLifecycle()
                     val stickerUps by vm.stickerUps.collectAsStateWithLifecycle()
@@ -259,7 +264,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         ResultActions(
                             vm.photo::pick, vm.photo::unpick, vm.photo::select,
                             // User mode: "This is correct" shows the number as barcodes (nothing is saved).
-                            onConfirm = { if (dev) vm.confirm(it, "photo") else { barcodeNumber = it; screen = Screen.BARCODE } },
+                            onConfirm = { if (dev) vm.confirm(it, "photo"); barcodeNumber = it; screen = Screen.BARCODE },
                             onUseNumber = { n -> useCopied(n) },
                         ),
                         onManual = { screen = Screen.MANUAL },
@@ -271,6 +276,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         onUseUspsNumber = { n -> useCopied(n) },
                         simple = !dev,
                         stickerUps = stickerUps,
+                        onSaveUps = if (dev) { t, f -> vm.confirmUps(t, f) } else null,
                         stickerAsked = stickerAsked,
                         stickerBusy = stickerBusy,
                         onStickerNo = vm::stickerAnswered,

@@ -22,6 +22,9 @@ object TrainingReport {
         confirmed: String?,
         /** A number the user found on USPS.com / ups.com and pasted in ("Use this number"). */
         pasted: String? = null,
+        /** Developer Mode: the UPS 1Z number the user typed or corrected (label or UPS sticker), and where from. */
+        upsConfirmed: String? = null,
+        upsFrom: String? = null,
     ): String {
         val sb = StringBuilder()
         sb.append("=== Scan $id · $time\n")
@@ -68,6 +71,8 @@ object TrainingReport {
         }
         sb.append("confirmed in app: ${confirmed?.let { TrackingFormat.grouped(it) } ?: "no"}\n")
         pasted?.let { sb.append("pasted from website: ${TrackingFormat.grouped(it)}\n") }
+        // Kept apart from REAL NUMBER (the USPS number): this one teaches reading UPS digits.
+        upsConfirmed?.let { sb.append("UPS REAL NUMBER: $it (${upsFrom ?: "confirmed in app"})\n") }
         // A number the user confirmed or looked up on the carrier's site is the real one.
         val real = confirmed ?: pasted
         if (real != null) sb.append("REAL NUMBER: ${TrackingFormat.grouped(real)} (${if (confirmed != null) "confirmed in app" else "pasted from website"})\n")

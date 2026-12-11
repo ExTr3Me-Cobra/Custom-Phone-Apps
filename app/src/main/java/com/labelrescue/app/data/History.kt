@@ -23,7 +23,7 @@ data class ConfirmedNumber(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val tracking: String,
     val confirmedAt: Long,
-    /** "photo", "manual" or "import". */
+    /** "photo", "manual", "import", or "ups-label"/"ups-sticker" (Developer Mode UPS 1Z, kept out of USPS stats). */
     val source: String,
 )
 

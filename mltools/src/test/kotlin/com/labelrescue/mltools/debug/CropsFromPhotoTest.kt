@@ -17,7 +17,7 @@ import javax.imageio.ImageIO
 
 /**
  * The app's training crops (learn mode on an intact label), cut on the desktop from full-resolution
- * photos: PHOTOS = "path|truth" lines, OUT = folder for <truth>_<pos>_<digit>.png and the log.
+ * photos: PHOTOS = "path|truth" lines (path = a photo or a burst-sample folder), OUT = folder for <truth>_<pos>_<digit>.png and the log.
  */
 class CropsFromPhotoTest {
     @Test fun crops() {
@@ -29,9 +29,10 @@ class CropsFromPhotoTest {
         val summary = StringBuilder()
         for (row in File(list!!).readLines().filter { "|" in it }) {
             val (path, truth) = row.split("|").map { it.trim() }
-            val bi = ImageIO.read(File(path)); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
-            val img = GrayImage.fromArgb(bi.width, bi.height, px)
-            val frames = listOf(img.limited(1440), img)
+            fun load(f: File): GrayImage { val bi = ImageIO.read(f); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width); return GrayImage.fromArgb(bi.width, bi.height, px) }
+            // A folder = a burst sample (the phone's own frames, f00.jpg ...), used as the scan's frames.
+            val frames = if (File(path).isDirectory) File(path).listFiles()!!.filter { it.name.matches(Regex("f\\d+\\.jpg")) }.sortedBy { it.name }.map(::load)
+                else load(File(path)).let { listOf(it.limited(1440), it) }
             val log = DiagnosticLog()
             val out = RecoveryPipeline(listOf(ZxingDecoder()), page, log = log).run(frames, RecoveryPipeline.Options(learnFromIntact = true))
             val got = out.fullDecode?.tracking
