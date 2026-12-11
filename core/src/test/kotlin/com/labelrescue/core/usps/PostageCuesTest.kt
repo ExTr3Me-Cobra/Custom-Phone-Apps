@@ -28,7 +28,10 @@ class PostageCuesTest {
     @Test fun weightFollowsTheCounts() {
         val evs = PostageCues.found("USPS TRACKING #eVS")
         assertEquals("92", PostageCues.likelyChannel(evs))
-        assertEquals("93", PostageCues.likelyChannel(PostageCues.found("amazon\nUSPS TRACKING #eVS")))
+        // Amazon + eVS: leans 93, but Amazon via UPS SurePost starts 92 (Dec 11 export: 3 of 28), so no longer settled.
+        val amz = PostageCues.found("amazon\nUSPS TRACKING #eVS")
+        assertTrue(PostageCues.logRatio("93", amz) > PostageCues.logRatio("92", amz))
+        assertNull(PostageCues.likelyChannel(amz))
         // USPS Ship: 92 or 93, never 94.
         val ship = PostageCues.found("USPS TRACKING # USPS Ship")
         assertTrue(PostageCues.logRatio("94", ship) < -3)

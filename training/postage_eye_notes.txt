@@ -117,3 +117,46 @@
 155348 | 9261 2909 (26) | Kohl's: UPS Ground Saver; box "UPS eVS"; banner "eVS"
 # The UPS sort barcode under "VT 056 0-01 X/C" is a Code 128 "420 + ZIP" barcode: the app mistook it
 # for a damaged USPS barcode (160533, 084708). The UPS "ULD+D001" sticker sits on many Ground Saver labels.
+# --- Dec 11 export (44 photos, 39 new packages; 151643 = same package as 151116; 3 S10 not counted;
+#     140958 number unknown). Counts added to PostageCues.kt (BASE 143). Details by eye, one line each. ---
+144708 | 9261 2909 (26) | UPS Ground Saver; box "UPS eVS"; banner "eVS"
+152448 | 9341 9896 (22) | Amazon (AFS / BOS5 text); banner "USPS TRACKING #"
+153609 | 9361 2896 (22) | Amazon
+081410 | 9261 2909 (26) | UPS Ground Saver; "UPS eVS"
+081424 | 9361 2896 (22) | Amazon
+081500 | 9339 5896 (22) | Amazon
+081523 | 9361 2896 (22) | Amazon
+081537 | 9361 2896 (22) | Amazon
+092716 | 9200 1904 (22) | USPS Ship
+103640 | 9234 6901 (22) | USPS Ship
+103703 | 9434 6362 (22) | plain banner; IMI/Commercial postage box (Vinted family)
+103733 | 9202 0903 (22) | USPS Ship
+173437 | 9517 9137 (22) | retail counter label
+175403 | 9434 6362 (22) | plain banner (Vinted family)
+175508 | 9338 5110 (22) | USPS Ship (a 93 start on a non-Amazon label)
+175533 | 9261 2903 (26) | UPS + USPS Ship; wavy print, moved to the damaged exam (L8)
+175553 | 9261 2909 (26) | UPS Ground Saver; "UPS eVS"
+175713 | 9505 5153 (22) | retail counter label
+175749 | 9449 0081 (22) | Pitney Bowes; plain banner
+175809 | 9239 5909 (26) | QVC via UPS; "UPS eVS" (new start 923959)
+175835 | 9234 6903 (22) | Belk; ePostage (banner EP) - first 92 ePostage label
+175856 | 9334 6896 (22) | Amazon (new start 933468969600)
+175930 | 9534 6112 (22) | retail counter label
+180007 | 9261 2903 (26) | UPS + USPS Ship
+180030 | 9261 2903 (26) | UPS + USPS Ship
+180308 | 9261 2903 (22) | UPS eVS, 22 digits
+095006 | 9400 1362 (22) | plain banner (Vinted family)
+151116 | 9305 5110 (22) | USPS Ship (93 start; 151643 is the same package)
+174608 | 9517 9137 (22) | retail counter label
+083254 | 9361 2896 (22) | Amazon
+120656 | 9361 2896 (22) | Amazon
+140958 | unknown       | UPS label; 1Z line never read by the app (number not proven)
+142048 | 9261 2909 (26) | Amazon via UPS SurePost (Amazon now also on 92 starts)
+142422 | 9261 2999 (26) | Amazon via UPS SurePost; "HAZMAT eVS" is not Amazon-only
+142507 | 9361 2896 (22) | Amazon
+145247 | 9400 1502 (22) | Endicia; plain banner
+163354 | 9400 1362 (22) | plain banner (Vinted family)
+063953 | 9241 9902 (26) | UPS Mail Innovations; "UPS eVS" (new start 92419902)
+065517 | 9405 5519 (22) | Endicia; plain banner
+070828 | 9261 2904 (22) | DHL eCommerce + USPS Ship (926129 is not UPS-only)
+# S10 international: 090041 and 142029 Royal Mail LT...GB; 065358 PostNL LX...NL (service "none found").
