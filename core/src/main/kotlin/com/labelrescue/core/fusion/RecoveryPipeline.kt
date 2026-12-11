@@ -997,7 +997,7 @@ class RecoveryPipeline(
             w.zones = z
         }
         w.grayLines = grayLines; w.lineBoxes = lineBoxes; w.detected = detected
-        if (!ocrOnly && barcodes && (rank < opt.barcodeFrames || isLargest(frame))) barcodeWork(fi, frame, opt, w, grayLines, lineBoxes, detected, rank, lite, ::check, ::full)
+        if (!ocrOnly && barcodes && (rank < opt.barcodeFrames || isLargest(frame))) barcodeWork(fi, frame, opt, w, grayLines, lineBoxes, detected, rank, lite, ::check, ::full, stopped = stopped)
         else if (!ocrOnly && barcodes) log?.line("f$fi barcode work skipped (not among the ${opt.barcodeFrames} sharpest frames)")
 
         // OCR again, zoomed onto the number line, with every variant (and the second engine).
@@ -1068,7 +1068,7 @@ class RecoveryPipeline(
             w.barcodeDecodes += decoders.size
             fullDecode(img, where)?.let { throw FoundException(it, w.labelText, w.frame) }
         }
-        barcodeWork(w.frame, frame, opt, w, w.grayLines, w.lineBoxes, w.detected, rank, lite, ::check, ::full, deadline)
+        barcodeWork(w.frame, frame, opt, w, w.grayLines, w.lineBoxes, w.detected, rank, lite, ::check, ::full, deadline, stopped)
     }
 
     /** The barcode layers of [processFrame]: located areas, partial measurements, 2D codes. */
@@ -1077,7 +1077,7 @@ class RecoveryPipeline(
         grayLines: List<Pair<com.labelrescue.core.ocr.OcrLine, IntRect?>>, lineBoxes: MutableList<IntRect>,
         detected: List<DetectedRegion>, rank: Int, lite: Boolean,
         check: () -> Unit, full: (GrayImage, String) -> Unit,
-        deadline: Long = Long.MAX_VALUE,
+        deadline: Long = Long.MAX_VALUE, stopped: () -> Boolean = { false },
     ) {
         // The scan's time limit (User Mode): past it, the frame's remaining barcode work is skipped.
         // The loop only checked it between batches, so one batch could run for minutes (Dec 11: 305 s).
@@ -1187,30 +1187,36 @@ class RecoveryPipeline(
         // without a DataMatrix, e.g. with a UPS MaxiCode, kept a full-resolution photo busy for minutes).
         val rescueEnd = minOf(System.currentTimeMillis() + minOf(opt.rescueBudgetMs, Long.MAX_VALUE / 4), deadline)
         var rescueMs = 0L
+        // Fast readers first on every crop: the slow DataMatrix rescue (37% of phone stage time,
+        // Dec 11) only runs once all of them failed on this frame, and stops as soon as another
+        // frame confirms the number.
         for (crop in tileCrops) {
             check()
             if (late()) { log?.line("f$fi 2D codes: scan time limit reached, remaining crops skipped"); break }
             val vs = Variants.make(frame, crop, Variants.Options(maxSide = 1600, rotations = emptyList()))
                 .filter { it.name in setOf("gray", "clahe", "threshold", "upscale2x", "upscale3x") }
             for (v in vs) { w.variants++; full(v.image, "frame ${fi + 1} crop ${v.name}") }
+        }
+        if (DATAMATRIX_RESCUE) for (crop in tileCrops) {
+            check()
+            if (late()) break
             // ZXing found no valid code here: read the DataMatrix again with damaged codewords
             // marked (dead print-head columns, uncertain modules) so Reed-Solomon can fix more.
             val left = rescueEnd - System.currentTimeMillis()
-            if (DATAMATRIX_RESCUE && left > 0) {
-                val t = System.currentTimeMillis()
-                rescueDataMatrix(frame.crop(crop), crop, w, left)?.let { throw FoundException(Found(it, "DataMatrix, damaged codewords corrected (frame ${fi + 1})"), w.labelText, fi) }
-                rescueMs += System.currentTimeMillis() - t
-            }
+            if (left <= 0) break
+            val t = System.currentTimeMillis()
+            rescueDataMatrix(frame.crop(crop), crop, w, left, stopped)?.let { throw FoundException(Found(it, "DataMatrix, damaged codewords corrected (frame ${fi + 1})"), w.labelText, fi) }
+            rescueMs += System.currentTimeMillis() - t
         }
         if (tileCrops.isNotEmpty() && DATAMATRIX_RESCUE) log?.line("f$fi DataMatrix rescue: nothing valid (${rescueMs} ms${if (System.currentTimeMillis() > rescueEnd) ", time limit reached" else ""})")
         if (tileCrops.isNotEmpty()) log?.line("f$fi 2D codes: full decoders found no valid tracking number in ${tileCrops.size} crops")
     }
 
     /** [DataMatrixRescue] on [img] (frame area [at]), with the frame's dead print-head columns as erasures. */
-    private fun rescueDataMatrix(img: GrayImage, at: IntRect, w: FrameWork, budgetMs: Long = RESCUE_BUDGET_MS): ParsedNumber? {
+    private fun rescueDataMatrix(img: GrayImage, at: IntRect, w: FrameWork, budgetMs: Long = RESCUE_BUDGET_MS, stop: () -> Boolean = { false }): ParsedNumber? {
         val dead = w.deadLines
         val mask: ((Int, Int) -> Boolean)? = if (dead.isEmpty()) null else { x, y -> DeadLines.covers(dead, x + at.left, y + at.top) }
-        val r = timed("DataMatrix rescue") { try { DataMatrixRescue.decode(img, mask, budgetMs) } catch (e: Exception) { null } } ?: return null
+        val r = timed("DataMatrix rescue") { try { DataMatrixRescue.decode(img, mask, budgetMs, stop) } catch (e: Exception) { null } } ?: return null
         val p = ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid } ?: return null
         log?.line("DataMatrix rescue: \"${r.text.replace("\u001D", "<GS>")}\" (${r.erasures} codewords erased, ${r.errors} corrected)")
         return p

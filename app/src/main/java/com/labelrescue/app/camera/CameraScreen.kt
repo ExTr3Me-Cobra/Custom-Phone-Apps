@@ -392,7 +392,7 @@ data class LiveLine(val box: com.labelrescue.core.fusion.NormRect, val kind: Kin
             // The sticker prints the 1Z number as 14 characters plus a separate bold group of 4, which
             // the reader returns as two lines: join them by position (both lines then count as the number).
             val split = com.labelrescue.core.ups.UpsNumber.findSplit(
-                page.lines.mapNotNull { l -> l.box?.let { com.labelrescue.core.ups.UpsNumber.Placed(l.text, it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) } },
+                page.lines.mapNotNull { l -> l.box?.let { com.labelrescue.core.ups.UpsNumber.Companion.Placed(l.text, it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) } },
                 "live",
             ).map { it.tracking }
             fun inSplit(t: String): Boolean {
