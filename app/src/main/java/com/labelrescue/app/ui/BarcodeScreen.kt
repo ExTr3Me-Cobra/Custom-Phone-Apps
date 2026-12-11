@@ -9,6 +9,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +41,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.zxing.common.BitMatrix
@@ -108,7 +111,11 @@ fun BarcodeScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("USPS TRACKING #", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Crisp(impb, "USPS barcode for $tracking", maxHeight = 120.dp, stretchHeight = true)
-                Text(TrackingFormat.grouped(tracking), color = Color.Black, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                // One line always: long numbers (e.g. 26-digit) shrink the font instead of wrapping.
+                BasicText(TrackingFormat.grouped(tracking), maxLines = 1, softWrap = false,
+                    style = TextStyle(color = Color.Black, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold),
+                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 18.sp, stepSize = 0.5.sp),
+                    modifier = Modifier.padding(horizontal = 4.dp))
             }
             Matrix(immb)
         }
