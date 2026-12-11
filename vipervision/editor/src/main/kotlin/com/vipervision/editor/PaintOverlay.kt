@@ -84,6 +84,9 @@ class PaintZoom {
  * [PaintZoom.zoomed] from the same [zoom]. Finished strokes are added to [session] with points as
  * fractions of the photo and the radius in unzoomed layout pixels, so zooming in paints finer.
  */
+/** Longer than this (ms) between finger down and up is painting a dot, not a tap. */
+private const val TAP_MS = 250L
+
 @Composable
 internal fun PaintOverlay(
     imageWidth: Int,
@@ -156,10 +159,18 @@ internal fun PaintOverlay(
                     // Brush size in layout pixels, so it looks the same on screen at any zoom.
                     val radius = currentRadius / zoom.scale
                     var pinching = false
+                    // How far the finger got from where it went down (on screen), and when it
+                    // lifted: a tap is quick and stays put; anything else is painting.
+                    var farthest = 0f
+                    var upAt = down.uptimeMillis
                     current = listOf(toPhoto(down.position))
                     while (true) {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.filter { it.pressed }
+                        event.changes.forEach { c ->
+                            farthest = max(farthest, (c.position - down.position).getDistance())
+                            upAt = max(upAt, c.uptimeMillis)
+                        }
                         if (pressed.isEmpty()) break
                         if (pressed.size >= 2) {
                             // A second finger: this gesture is a pinch, drop anything painted.
@@ -183,12 +194,14 @@ internal fun PaintOverlay(
                     }
                     val tapped = tapHandler
                     val points = current.distinct()
-                    val spread = if (points.isEmpty()) 0f else max(points.maxOf { it.x } - points.minOf { it.x }, points.maxOf { it.y } - points.minOf { it.y })
-                    val isTap = points.isNotEmpty() && spread * viewSize.width < viewConfiguration.touchSlop / zoom.scale * 2f
+                    // Measured on screen, so zooming in doesn't turn small brush strokes into taps.
+                    val isTap = points.isNotEmpty() && farthest < viewConfiguration.touchSlop && upAt - down.uptimeMillis < TAP_MS
+                    // Polygon corners can be placed slowly and carefully.
+                    val isCorner = points.isNotEmpty() && farthest < viewConfiguration.touchSlop * 2f
                     when {
                         pinching -> Unit
                         // Polygon: each tap is a corner; tapping the first corner again closes it.
-                        session.shape == BrushShape.Polygon -> if (isTap) {
+                        session.shape == BrushShape.Polygon -> if (isCorner) {
                             val p = points.first()
                             val first = session.polygon.firstOrNull()
                             val image = fittedImageRect(viewSize.width, viewSize.height, imageWidth, imageHeight)
