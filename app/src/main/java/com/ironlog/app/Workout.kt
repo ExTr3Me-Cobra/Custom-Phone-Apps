@@ -887,13 +887,17 @@ private fun RankChanges(w: Workout, history: List<Workout>, profile: Profile) {
         GreyButton("Open Profile") { Nav.home(2) }
         return
     }
+    // Each row: the exercise (null = your overall rank, always listed first), its rank before and after.
     val rows = remember(w.id, history, profile) {
         val before = Ranks.all(history.filter { it.id != w.id && it.start < w.start }, profile)
         val after = Ranks.all(history.filter { it.id == w.id || it.start < w.start }, profile)
-        ranked.mapNotNull { id ->
+        val ob = Ranks.overallOf(before, profile)?.let { Tier.of(it) }
+        val oa = Ranks.overallOf(after, profile)?.let { Tier.of(it) }
+        val overall = if (oa != null && ob != null && oa != ob) listOf(Triple(null as Exercise?, ob, oa)) else emptyList()
+        overall + ranked.mapNotNull { id ->
             val a = after[id] ?: return@mapNotNull null
             val b = before[id]
-            if (b != null && b.tier == a.tier) null else Triple(a.exercise, b?.tier, a.tier)
+            if (b != null && b.tier == a.tier) null else Triple(a.exercise as Exercise?, b?.tier, a.tier)
         }
     }
     if (rows.isEmpty()) return
@@ -903,7 +907,8 @@ private fun RankChanges(w: Workout, history: List<Workout>, profile: Profile) {
             RankBadge(to, 44.dp)
             HSpacer(12)
             Column(Modifier.weight(1f)) {
-                NameText(starredName(e), color = Blue, fontWeight = FontWeight.Medium)
+                if (e == null) Text("Overall rank", color = Color.White, fontWeight = FontWeight.Bold)
+                else NameText(starredName(e), color = Blue, fontWeight = FontWeight.Medium)
                 Text(androidx.compose.ui.text.buildAnnotatedString {
                     if (from == null) {
                         append("New: ")
