@@ -436,7 +436,7 @@ fun ExerciseDetailScreen(id: String) {
             Panel("name", "Name & equipment") {
                 Column(Modifier.fillMaxWidth()) {
                     NameText(starredName(e), fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 8.dp, 16.dp, 4.dp))
-                    Text("Primary: " + Ranks.shownGroups(e).joinToString { titleCase(it) }, modifier = Modifier.padding(horizontal = 16.dp))
+                    Text("Primary: " + Ranks.shownGroups(e).joinToString { if (it == Ranks.GRIP) "Grip" else titleCase(it) }, modifier = Modifier.padding(horizontal = 16.dp))
                     Text("${e.equipment} · ${e.type.label}", color = Sub, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
             },
@@ -607,7 +607,8 @@ fun EditExerciseScreen(id: String?, copyOf: String? = null) {
         mutableStateListOf<MuscleRow>().apply {
             val list = start?.muscles?.entries?.sortedByDescending { it.value }.orEmpty()
             val shares = sharesOf(list.map { it.value })
-            list.forEachIndexed { i, (m, v) -> add(MuscleRow(m, v >= 0.999f && Muscles.group(m) in start!!.primary, shares[i])) }
+            // One Main: the muscle doing the most work.
+            list.forEachIndexed { i, (m, _) -> add(MuscleRow(m, i == 0, shares[i])) }
         }
     }
     var adding by remember { mutableStateOf(false) }
@@ -623,7 +624,9 @@ fun EditExerciseScreen(id: String?, copyOf: String? = null) {
             when {
                 name.isBlank() -> error = "Give it a name."
                 credits > 0 -> error = "You have $credits% credits left – give them to muscles so the total is 100%."
-                rows.none { it.main } -> error = "Mark at least one muscle as Main."
+                rows.count { it.main } != 1 -> error = "Mark one muscle as Main."
+                rows.first { it.main }.let { m -> rows.any { !it.main && Muscles.group(it.muscle) != Muscles.group(m.muscle) && it.share >= m.share } } ->
+                    error = "Your Main muscle needs the highest share – give it more than any muscle in another group."
                 else -> {
                     // Groups (for the list filters and the line under the name) follow from the muscles.
                     val primary = rows.filter { it.main }.map { Muscles.group(it.muscle) }.distinct()
@@ -653,7 +656,7 @@ fun EditExerciseScreen(id: String?, copyOf: String? = null) {
 
             Text("Muscles worked", fontWeight = FontWeight.Bold)
             Text("Share out 100% between the muscles by how much of the work each one does. Lowering a slider gives you credits; " +
-                "raising one spends them. Mark the main muscles – their groups show under the name and in the list filters.",
+                "raising one spends them. Mark the Main muscle (the one doing the most work): its group shows under the name, in the list filters, and is the muscle group it ranks for.",
                 color = Sub, fontSize = 13.sp)
             Text(
                 when {
@@ -666,7 +669,8 @@ fun EditExerciseScreen(id: String?, copyOf: String? = null) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Card).padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(Muscles.label(r.muscle), Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        FilterChip(r.main, { r.main = !r.main }, { Text("Main") })
+                        // Only one Main: choosing one clears the others.
+                        FilterChip(r.main, { if (r.main) r.main = false else { rows.forEach { it.main = false }; r.main = true } }, { Text("Main") })
                         HSpacer(8)
                         Text("${r.share}%", modifier = Modifier.width(44.dp), fontWeight = FontWeight.Medium)
                         Text("✕", color = Sub, modifier = Modifier.clickable { rows.remove(r) }.padding(6.dp))

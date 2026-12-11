@@ -480,8 +480,11 @@ object Ranks {
     }
 
     /** Main muscle groups as shown to you (Grip in place of Forearms for grip exercises when the Grip rank is on). */
-    fun shownGroups(e: Exercise, p: Profile = Store.profile.value): List<String> =
-        if (p.gripRank && isGrip(e)) e.primary.filter { it != "forearms" } + GRIP else e.primary
+    fun shownGroups(e: Exercise, p: Profile = Store.profile.value): List<String> {
+        // Always one: the group of its top muscle (Grip in place of Forearms for grip exercises when the Grip rank is on).
+        val main = mainGroup(e)
+        return listOf(if (p.gripRank && isGrip(e) && main == "forearms") GRIP else main)
+    }
 
     /** Muscle groups left off the Home ranks and body map (their exercises still have their own rank). */
     val NOT_ON_HOME = setOf("abductors", "adductors", "neck", "rotator cuff", "hip flexors", "serratus", "shins")
