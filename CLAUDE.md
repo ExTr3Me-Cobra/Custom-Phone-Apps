@@ -290,6 +290,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   UPS Digit Reader (owner, Dec 11): read UPS numbers (1Z + 16 characters, also letters in the shipper part) by Digit Crops.
   Lean: teach the current Digit Reader UPS print (same 0-9; letters as extra classes or a small add-on), judged on the
   damaged exam so USPS reading does not drop; a separate model only if it does. Needs UPS Digit Crops from exports.
+  First check whether the already-archived photos (labelrescue-photos) show UPS numbers we can Digit Crop, read and train on.
   Process: efficiency checkpoints E1-E6, intake script, Report Card upgrade, burst samples -> Burst Merger. Later: kiosk
   (`docs/kiosk-plan.md`); very last: live scan-progress visuals on the phone.
 
