@@ -29,7 +29,7 @@ internal sealed class MainWindow : Window
     private EngineStatus? _last;
     private bool _setupForced;
     private bool _updatingStartup;
-    private List<string> _order = new();
+    private List<string>? _order; // null until the tiles have been drawn once
 
     public MainWindow(MirrorEngine engine, AppSettings settings, Action quit)
     {
@@ -151,7 +151,7 @@ internal sealed class MainWindow : Window
     private void RebuildTiles(IReadOnlyList<OutputStatus> outputs)
     {
         var ids = outputs.Select(o => o.Id).ToList();
-        bool sameOrder = ids.SequenceEqual(_order, StringComparer.OrdinalIgnoreCase);
+        bool sameOrder = _order is not null && ids.SequenceEqual(_order, StringComparer.OrdinalIgnoreCase);
         if (!sameOrder)
         {
             _tiles.Children.Clear();
