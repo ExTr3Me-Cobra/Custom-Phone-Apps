@@ -62,7 +62,7 @@ fun HevyMatchScreen() {
                         withContext(Dispatchers.Main) { HevyImport.discardCreated(choices.values.toSet()) }
                         val r = Store.lastRoutines
                         "Imported $n routine${if (n == 1) "" else "s"} from Hevy (any already here were skipped)." +
-                            if (r > 0) " Made $r routine${if (r == 1) "" else "s"} – find them on the Routine tab." else ""
+                            if (r > 0) " Made $r routine${if (r == 1) "" else "s"} – find them on the Workout tab." else ""
                     }.getOrElse { "Import failed: ${it.message}" }
                 }
                 HevyImport.pending = null

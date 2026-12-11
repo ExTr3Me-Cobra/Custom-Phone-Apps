@@ -87,9 +87,9 @@ fun HomeScreen() {
                     Column(Modifier.padding(16.dp)) {
                         Text("Welcome to Loadout 💪", fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         Spacer(6)
-                        Text("Build a routine on the Routine tab, start it, and log your sets. Your routines show up here.", color = Sub)
+                        Text("Build a routine on the Workout tab, start it, and log your sets. Your routines show up here.", color = Sub)
                         Spacer(12)
-                        BigButton("Go to Routine") { Nav.home(1) }
+                        BigButton("Go to Workout") { Nav.home(1) }
                     }
                 } else {
                     // Tap to show your 10 most recent workouts (closed each time the app starts).

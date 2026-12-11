@@ -452,7 +452,7 @@ fun SettingsScreen() {
             GreyButton("✨ Make pictures for every exercise (${shown.size})", textColor = Blue) { allDialog = true }
             if (allDialog) GenDialog("AI pictures: every exercise", shown.sortedBy { it.name }.map { it.id }) { allDialog = false }
             GenPanel()
-            Text("For one routine, use the button on that routine (or its ••• menu on the Routine tab).", color = Sub, fontSize = 13.sp)
+            Text("For one routine, use the button on that routine (or its ••• menu on the Workout tab).", color = Sub, fontSize = 13.sp)
             Text("You can also make or add a picture on any exercise's page.", color = Sub, fontSize = 13.sp)
 
             Spacer(8)

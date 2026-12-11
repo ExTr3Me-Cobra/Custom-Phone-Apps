@@ -96,7 +96,7 @@ fun WorkoutTab() {
     }
     fun clicksOk() = dragFrom == null && System.currentTimeMillis() - released > 400
     Column(Modifier.fillMaxSize()) {
-        TopBar("Routine", back = false)
+        TopBar("Workout", back = false)
       Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
             item {

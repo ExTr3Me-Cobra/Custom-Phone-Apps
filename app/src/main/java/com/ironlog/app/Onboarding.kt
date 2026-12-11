@@ -330,7 +330,7 @@ private fun ReadyPage() {
     Spacer(30)
     Text("💪", fontSize = 64.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     Text("You're all set", fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-    Text("Start a routine from the Routine tab.", color = Sub, fontSize = 15.sp,
+    Text("Start a routine from the Workout tab.", color = Sub, fontSize = 15.sp,
         lineHeight = 22.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
 }
 
