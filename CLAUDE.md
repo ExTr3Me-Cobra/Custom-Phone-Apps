@@ -268,6 +268,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   best on damaged exam, ships only if not worse than the current model (candidate kept in build/candidates). Photo pair old vs
   run-381 models: TIE (45/45, 44/45; fixed 0031 s2, broke none; ~5% faster). Owner marking crops on the review page
   (https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh, db 'marks'): drop reds, add greens from the 359 recut crops, then retrain. Closer Digit Crop on. Neighbour blanking dropped.
+- **Recipe test (Dec 11):** next `[train models]` CV compares OLD vs NEW, REAL (real Digit Crops only) and FONTS (Synthetic Digits in
+  label-matched fonts only: SYNTH_FONTS = Liberation Sans, FreeSans, DejaVu Sans; mono/Courier/Carlito/Charter dropped). cv_decide.py takes
+  a challenger list; best winner ships, else OLD. Waits for the owner's marks.
 - **On:** curved digit bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst (17% faster, tie). **Off/retired:** Layout
   Guess Model, Smudge Cleaner Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta.
 - **Number Line Early Stop (3fe128f): A/B tally (owner, Dec 11).** Keep running it as an on/off pair in the next 1-2 Report Card /

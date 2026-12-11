@@ -23,7 +23,9 @@ object LabelFonts {
 
     val available: List<String> by lazy {
         val have = GraphicsEnvironment.getLocalGraphicsEnvironment().availableFontFamilyNames.toSet()
-        WANTED.filter { it in have }.ifEmpty { listOf(Font.SANS_SERIF, Font.MONOSPACED) }
+        // SYNTH_FONTS (comma list) narrows the set, e.g. to the fonts that match real labels.
+        val only = System.getenv("SYNTH_FONTS")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        WANTED.filter { it in have && (only.isEmpty() || it in only) }.ifEmpty { listOf(Font.SANS_SERIF, Font.MONOSPACED) }
     }
 
     fun random(rnd: Random, size: Float, bold: Boolean = rnd.nextInt(3) == 0): Font =

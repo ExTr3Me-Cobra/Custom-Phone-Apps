@@ -29,11 +29,16 @@ if [ -f training/real_damaged_test/labels.csv ]; then EXTRA_ARGS+=(--damaged-tes
 if ! teach digits; then
   echo "Digit Reader Model: not taught this time (TEACH=${TEACH//,/ })"
 elif [ -n "${DIGIT_RECIPE:-}" ]; then
+  FONT_ARGS=()
+  if [ "$DIGIT_RECIPE" = fonts ]; then
+    SYNTH_FONTS="Liberation Sans,FreeSans,DejaVu Sans,Nimbus Sans,Arial,Helvetica" $GRADLE :mltools:datasets -Pout="$PWD/${DATA}_fonts" -Pscale="$SCALE" -Pwhich=digits
+    FONT_ARGS=(--data-fonts "${DATA}_fonts")
+  fi
   # Decided by cross-validation on the real crops (digits-cv.yml): the winning recipe on ALL real
   # crops; the synthetic benchmark below only guards against breakage for it.
-  "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT"
+  "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT" "${FONT_ARGS[@]}"
   # The photo-exam model: same recipe without the held-out packages (scores the photo exam honestly).
-  "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT" --exclude-exam
+  "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT" --exclude-exam "${FONT_ARGS[@]}"
   export REAL_GATED=digit_classifier
 else
   "$PY" training/train_digits.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}" "${EXTRA_ARGS[@]}"

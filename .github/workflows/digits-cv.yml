@@ -10,10 +10,10 @@ on:
     inputs:
       runs:
         description: "Runs per fold (<recipe><seed>: old/new/scan/sliver)"
-        default: "old1,old2,new1"
+        default: "old1,old2,new1,real1,fonts1"
       challenger:
         description: "The run compared with old1"
-        default: "new1"
+        default: "new1,real1,fonts1"
       only_if_win:
         description: "Start the final training only if the challenger wins (a test of one idea)"
         type: boolean
@@ -59,11 +59,14 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "$ANDROID_PLATFORM" "$ANDROID_BUILD_TOOLS" > /dev/null
       - uses: gradle/actions/setup-gradle@v4
       - name: Synthetic digits (same seeds as Train models)
-        run: ./gradlew --no-daemon :mltools:datasets -Pout="$PWD/build/datasets" -Pscale=1.0 -Pwhich=digits
-      - name: Train fold ${{ matrix.fold }} (OLD x2, NEW)
+        run: |
+          ./gradlew --no-daemon :mltools:datasets -Pout="$PWD/build/datasets" -Pscale=1.0 -Pwhich=digits
+          # Synthetic Digits in the label-matched fonts only (recipe "fonts").
+          SYNTH_FONTS="Liberation Sans,FreeSans,DejaVu Sans,Nimbus Sans,Arial,Helvetica" ./gradlew --no-daemon :mltools:datasets -Pout="$PWD/build/datasets_fonts" -Pscale=1.0 -Pwhich=digits
+      - name: Train fold ${{ matrix.fold }} (OLD x2, NEW, REAL, FONTS)
         env:
           KERAS_DIR: ${{ runner.temp }}/keras
-        run: python training/cv_digits.py --data build/datasets --fold ${{ matrix.fold }} --out build/cv --runs "${{ inputs.runs || 'old1,old2,new1' }}"
+        run: python training/cv_digits.py --data build/datasets --fold ${{ matrix.fold }} --data-fonts build/datasets_fonts --out build/cv --runs "${{ inputs.runs || 'old1,old2,new1,real1,fonts1' }}"
       - uses: actions/upload-artifact@v4
         with:
           name: digits-cv-fold-${{ matrix.fold }}
@@ -84,7 +87,7 @@ jobs:
           path: build/cv
           merge-multiple: true
       - name: Compare recipes
-        run: python training/cv_decide.py build/cv "${{ inputs.challenger || 'new1' }}" && cat build/cv/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+        run: python training/cv_decide.py build/cv "${{ inputs.challenger || 'new1,real1,fonts1' }}" && cat build/cv/REPORT.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: digits-cv-decision

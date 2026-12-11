@@ -89,12 +89,9 @@ def can_stop(d, chal, folds=5):
     return best <= floor
 
 
-def main():
-    d = sys.argv[1] if len(sys.argv) > 1 else "build/cv"
-    chal = sys.argv[2] if len(sys.argv) > 2 else "new1"   # the challenger run (e.g. scan1)
-    if "--can-stop" in sys.argv:
-        sys.exit(10 if can_stop(d, chal) else 0)
-    (cvo1, exo1), (cvo2, exo2), (cvn, exn) = load(d, "old1"), load(d, "old2"), load(d, chal)
+def judge(d, chal, base):
+    """One challenger against OLD: (wins, comparison, report lines)."""
+    (cvo1, exo1), (cvo2, exo2), (cvn, exn) = base[0], base[1], load(d, chal)
     new = compare(cvo1, cvn); noise = compare(cvo1, cvo2)
     floor = abs(noise["diff"])
     # Damaged exam (the 5 fold models' reads of the never-trained exam crops): NEW minus OLD, against
@@ -104,31 +101,52 @@ def main():
     ex_diff = exa(exn) - exa(exo1)
     cv_ok = new["ci"][0] > -0.5 and new["ll_ci"][1] <= 0.02
     wins = cv_ok and ex_diff >= -ex_floor and (new["diff"] > floor or (abs(new["diff"]) <= floor and ex_diff > ex_floor))
-    recipe = chal.rstrip("0123456789") if wins else "old"
-    run = chal if wins else "old1"
-    epochs = int(np.median([json.load(open(f))["best_epoch"] for f in glob.glob(os.path.join(d, f"fold*_{run}.json"))]))
-    ex = lambda E: float((E[0].argmax(1) == E[1]).mean() * 100)
     per = {}
     for s in sorted(set(cvo1[3])):
         m = np.array([x == s for x in cvo1[3]])
         if m.sum() >= 20:
             per[s] = (float((cvo1[0][m].argmax(1) == cvo1[1][m]).mean() * 100), float((cvn[0][m].argmax(1) == cvn[1][m]).mean() * 100), int(m.sum()))
-    rep = [f"# Digit model: recipe comparison (5-fold, out of fold, {new['n']} real crops)", "",
-           f"| | OLD | {chal.upper()} | OLD seed 2 (noise) |", "|---|---|---|---|",
+    C = chal.upper()
+    rep = [f"## {C} vs OLD", "",
+           f"| | OLD | {C} | OLD seed 2 (noise) |", "|---|---|---|---|",
            f"| accuracy | {new['acc_a']:.2f}% | {new['acc_b']:.2f}% | {noise['acc_b']:.2f}% |",
            f"| log-loss | {new['ll_a']:.4f} | {new['ll_b']:.4f} | {noise['ll_b']:.4f} |",
-           f"| damaged exam (fold models, avg) | {ex(exo1):.1f}% | {ex(exn):.1f}% | {ex(exo2):.1f}% |", "",
-           f"NEW - OLD: {new['diff']:+.2f} points, 90% range [{new['ci'][0]:+.2f}, {new['ci'][1]:+.2f}], "
-           f"McNemar p={new['mcnemar_p']:.3f} (only OLD right {new['only_a']}, only NEW right {new['only_b']}); "
+           f"| damaged exam (fold models, avg) | {exa(exo1):.1f}% | {exa(exn):.1f}% | {exa(exo2):.1f}% |", "",
+           f"{C} - OLD: {new['diff']:+.2f} points, 90% range [{new['ci'][0]:+.2f}, {new['ci'][1]:+.2f}], "
+           f"McNemar p={new['mcnemar_p']:.3f} (only OLD right {new['only_a']}, only {C} right {new['only_b']}); "
            f"log-loss change 90% range [{new['ll_ci'][0]:+.4f}, {new['ll_ci'][1]:+.4f}].",
            f"Seed noise (OLD vs OLD): {noise['diff']:+.2f} points, p={noise['mcnemar_p']:.3f}.",
-           f"Damaged exam: NEW - OLD {ex_diff:+.1f} points (exam seed noise {ex_floor:.1f}); counted in the decision.", "",
-           "Per shipper (OLD / NEW / crops): " + "; ".join(f"{k} {v[0]:.1f}/{v[1]:.1f} ({v[2]})" for k, v in per.items()), "",
-           f"**Decision: recipe {recipe.upper()}**, final model on all real crops for {epochs} epochs."]
-    open(os.path.join(d, "REPORT.md"), "w").write("\n".join(rep) + "\n")
-    json.dump({"recipe": recipe, "epochs": epochs, "new": new, "noise": noise}, open(os.path.join(d, "decision.json"), "w"), indent=1)
-    print("\n".join(rep))
+           f"Damaged exam: {C} - OLD {ex_diff:+.1f} points (exam seed noise {ex_floor:.1f}); counted in the decision.", "",
+           f"Per shipper (OLD / {C} / crops): " + "; ".join(f"{k} {v[0]:.1f}/{v[1]:.1f} ({v[2]})" for k, v in per.items()), "",
+           f"{C}: {'WINS' if wins else 'does not win'}.", ""]
+    return wins, new, noise, rep
 
+
+def main():
+    d = sys.argv[1] if len(sys.argv) > 1 else "build/cv"
+    # One challenger run or several, comma-separated (e.g. new1,real1,fonts1): each is judged against
+    # OLD by the same rule; among winners the largest out-of-fold gain is chosen.
+    chals = [c for c in (sys.argv[2] if len(sys.argv) > 2 else "new1").split(",") if c]
+    if "--can-stop" in sys.argv:
+        sys.exit(10 if all(can_stop(d, c) for c in chals) else 0)
+    base = (load(d, "old1"), load(d, "old2"))
+    res = {c: judge(d, c, base) for c in chals}
+    winners = [c for c in chals if res[c][0]]
+    best = max(winners, key=lambda c: res[c][1]["diff"]) if winners else None
+    recipe = best.rstrip("0123456789") if best else "old"
+    run = best or "old1"
+    epochs = int(np.median([json.load(open(f))["best_epoch"] for f in glob.glob(os.path.join(d, f"fold*_{run}.json"))]))
+    n = res[chals[0]][1]["n"]
+    rep = [f"# Digit model: recipe comparison (5-fold, out of fold, {n} real crops)", ""]
+    for c in chals:
+        rep += res[c][3]
+    rep.append(f"**Decision: recipe {recipe.upper()}**, final model on all real crops for {epochs} epochs.")
+    open(os.path.join(d, "REPORT.md"), "w").write("\n".join(rep) + "\n")
+    new, noise = (res[best] if best else res[chals[0]])[1:3]
+    json.dump({"recipe": recipe, "epochs": epochs, "new": new, "noise": noise,
+               "challengers": {c: {"wins": bool(res[c][0]), "diff": float(res[c][1]["diff"])} for c in chals}},
+              open(os.path.join(d, "decision.json"), "w"), indent=1)
+    print("\n".join(rep))
 
 if __name__ == "__main__":
     main()

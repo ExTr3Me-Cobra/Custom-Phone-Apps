@@ -111,6 +111,8 @@ def sliver_copies(xr, yr, wr, seed, n=1):
 
 def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed=False, lr=None):
     tf.keras.utils.set_random_seed(seed)
+    if recipe == "real":   # real Digit Crops only: no Synthetic Digits, no Damaged Copies
+        xs, ys, ws = xs[:0], ys[:0], ws[:0]
     if recipe == "scan":
         xa, ya, wa = scan_copies(xr, yr, wr, lr, seed)
         xr, yr, wr = np.concatenate([xr, xa]), np.concatenate([yr, ya]), np.concatenate([wr, wa])
@@ -122,7 +124,7 @@ def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed
     x = np.concatenate([xs, xr]); y = np.concatenate([ys, yr]); w = np.concatenate([ws, wr]).astype(np.float32)
     real = np.concatenate([np.zeros(len(ys), bool), np.ones(len(yr), bool)])
     ds = tf.data.Dataset.from_tensor_slices((x, y, w, real)).shuffle(len(y), seed=seed, reshuffle_each_iteration=True)
-    if recipe == "new":
+    if recipe in ("new", "real"):
         ds = ds.map(lambda a, b, c, r: (tf.cond(r, lambda: augment(a), lambda: a), b, c), num_parallel_calls=tf.data.AUTOTUNE)
     else:
         ds = ds.map(lambda a, b, c, r: (a, b, c))
@@ -132,7 +134,7 @@ def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed
     if fixed:  # the final model: a fixed epoch count from the folds, nothing held out
         m.fit(ds, epochs=epochs, verbose=2, callbacks=[keras.callbacks.ReduceLROnPlateau(monitor="loss", patience=2, factor=0.5)])
         return m, epochs
-    val = real_val if recipe == "new" else syn_val
+    val = real_val if recipe in ("new", "real") else syn_val
     cb = [keras.callbacks.ReduceLROnPlateau(patience=2, factor=0.5),
           keras.callbacks.EarlyStopping(patience=4, restore_best_weights=True)]
     if LIVE.get("feed") is not None:
@@ -145,13 +147,28 @@ def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed
 EXCLUDE_EXAM = False
 
 
-def load_inputs(data, extra, damaged):
+def load_syn(data):
+    """Synthetic Digits (digits_train.lrd) minus near-blank ones."""
     _, xs, ys = common.load_lrd(os.path.join(data, "digits_train.lrd"))
-    _, xv, yv = common.load_lrd(os.path.join(data, "digits_val.lrd"))
-    xs = xs.astype(np.float32) / 255; xv = xv.astype(np.float32) / 255
-    ys = ys[:, 0].astype(np.int32); yv = yv[:, 0].astype(np.int32)
+    xs = xs.astype(np.float32) / 255; ys = ys[:, 0].astype(np.int32)
     ink = xs.reshape(len(xs), -1).sum(1); med = np.array([np.median(ink[ys == d]) for d in range(10)])
-    keep = ink >= 0.15 * med[ys]; xs, ys = xs[keep], ys[keep]
+    keep = ink >= 0.15 * med[ys]
+    return xs[keep], ys[keep]
+
+
+def syn_for(recipe, xs, ys, data_fonts):
+    """Recipe "fonts": the OLD recipe on Synthetic Digits drawn only in fonts that match real labels (SYNTH_FONTS)."""
+    if recipe != "fonts":
+        return xs, ys
+    if not data_fonts or not os.path.exists(os.path.join(data_fonts, "digits_train.lrd")):
+        sys.exit(f"recipe fonts needs --data-fonts with digits_train.lrd (got {data_fonts})")
+    return load_syn(data_fonts)
+
+
+def load_inputs(data, extra, damaged):
+    xs, ys = load_syn(data)
+    _, xv, yv = common.load_lrd(os.path.join(data, "digits_val.lrd"))
+    xv = xv.astype(np.float32) / 255; yv = yv[:, 0].astype(np.int32)
     xd, yd, _, ld = td.load_extra(damaged)
     xe, ye, te, le = td.load_extra(extra)
     ok = np.array([l not in set(ld) for l in le])
@@ -178,6 +195,7 @@ def final(a):
     """The shipped model: the winning recipe on ALL real crops (the exam stays out), fixed epochs."""
     (xs, ys), (xv, yv), (xe, ye, te, le, files), (xd, yd, ld), dmg = load_inputs(a.data, a.extra, a.damaged)
     wr = (td.shipper_weights(le) * np.where(te, 3.0, 1.0)).astype(np.float32)
+    xs, ys = syn_for(a.final, xs, ys, a.data_fonts)
     ws = np.ones(len(ys), np.float32)
     if dmg is not None:
         okd = np.array([t not in set(ld) for t in dmg[2]])
@@ -228,12 +246,13 @@ def final(a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True); ap.add_argument("--fold", type=int, default=-1)
-    ap.add_argument("--final", choices=["old", "new", "scan", "sliver"], help="train the shipped model with this recipe instead of a fold")
+    ap.add_argument("--final", choices=["old", "new", "scan", "sliver", "real", "fonts"], help="train the shipped model with this recipe instead of a fold")
     ap.add_argument("--models-out", default="models")
     ap.add_argument("--folds", type=int, default=5); ap.add_argument("--out", default="build/cv")
     ap.add_argument("--extra", default="training/real_crops"); ap.add_argument("--damaged", default="training/real_damaged_test")
     ap.add_argument("--epochs", type=int, default=12)
-    ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan/sliver")
+    ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan/sliver/real/fonts")
+    ap.add_argument("--data-fonts", default="build/datasets_fonts", help="Synthetic Digits in real-label fonts only (recipe fonts)")
     ap.add_argument("--exclude-exam", action="store_true", help="with --final: the photo-exam model (digit_classifier_exam.lrw)")
     ap.add_argument("--final-seeds", type=int, default=3, help="with --final: seeds to train; the best on the damaged exam is kept")
     ap.add_argument("--force", action="store_true", help="with --final: ship even if worse on the damaged exam than the current model")
@@ -279,12 +298,18 @@ def main():
     sw = td.shipper_weights(le)
     wr = (sw * np.where(te, 3.0, 1.0)).astype(np.float32)
     xr, yr, wrr = xe[train_r], ye[train_r], wr[train_r]
-    ws = np.ones(len(ys), np.float32)
+    okd = None
     if dmg is not None:
         held = {l for l, t in zip(le, test | inner) if t} | set(ld)
         okd = np.array([t not in held for t in dmg[2]])
-        xs = np.concatenate([xs, dmg[0][okd]]); ys = np.concatenate([ys, dmg[1][okd]])
-        ws = np.concatenate([ws, np.full(int(okd.sum()), 0.5, np.float32)])
+
+    def syn_set(recipe):   # per recipe: synthetic set (all fonts or matched fonts) + this fold's damaged copies
+        sx, sy = syn_for(recipe, xs, ys, a.data_fonts)
+        sw = np.ones(len(sy), np.float32)
+        if okd is not None:
+            sx = np.concatenate([sx, dmg[0][okd]]); sy = np.concatenate([sy, dmg[1][okd]])
+            sw = np.concatenate([sw, np.full(int(okd.sum()), 0.5, np.float32)])
+        return sx, sy, sw
     real_val = (xe[inner], ye[inner]); syn_val = (xv, yv)
     tr_labels = [l for l, k in zip(le, train_r) if k]
     for run in runs:
@@ -294,7 +319,8 @@ def main():
             LIVE["feed"] = livefeed.EpochFeed(f"Training Method Test: Quiz Round {a.fold + 1} of {a.folds}, recipe {run}",
                                               x=xe[pick], y=ye[pick], epochs=a.epochs, step=f"Quiz Round {a.fold + 1}, recipe {run}",
                                               extra_panels=lambda _m: fold_grid(a.out, a.folds, runs_all))
-        m, best = train(recipe, seed, xs, ys, ws, xr, yr, wrr, real_val, syn_val, a.epochs, lr=tr_labels)
+        rx, ry, rw = syn_set(recipe)
+        m, best = train(recipe, seed, rx, ry, rw, xr, yr, wrr, real_val, syn_val, a.epochs, lr=tr_labels)
         pt = m.predict(xe[test], verbose=0); pd = m.predict(xd, verbose=0)
         with open(os.path.join(a.out, f"fold{a.fold}_{run}.csv"), "w") as f:
             f.write("set,file,label,shipper,digit," + ",".join(f"p{i}" for i in range(10)) + "\n")
