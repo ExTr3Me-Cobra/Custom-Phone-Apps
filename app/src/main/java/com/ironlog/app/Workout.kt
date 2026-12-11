@@ -745,12 +745,12 @@ private fun ActiveSetRow(ex: Exercise, i: Int, n: Int, s: DoneSet, prev: DoneSet
                                 .flatMap { it.sets }.filter { it !== ticked && it.done }
                             val odd = ticked?.let { Sanity.check(ex, it, others) }
                             if (odd != null) Sanity.ask(odd,
-                                onYes = { Store.active.value?.let { Ranks.onSetDone(it, ex.id) } },
+                                onYes = { Store.active.value?.let { Ranks.onSetDone(it, ex.id); Warmup.check(it, i, n, ex) } },
                                 onNo = {
                                     if (Store.active.value?.id == wid) Workouts.updateSet(i, n) { it.copy(done = false) }
                                     Rest.stop(context)
                                 })
-                            else Store.active.value?.let { Ranks.onSetDone(it, ex.id) }
+                            else Store.active.value?.let { Ranks.onSetDone(it, ex.id); Warmup.check(it, i, n, ex) }
                             // Two quick thuds, like a 1 Rep Max set.
                             ringScope.launch {
                                 setHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
