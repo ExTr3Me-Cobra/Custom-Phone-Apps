@@ -487,12 +487,7 @@ fun OneRmTestScreen(id: String) {
                 }
                 val tickColor by animateColorAsState(if (s.done) Green else Card2, tween(160), label = "tick")
                 Row(Modifier.quakeRattle(rattle, 7 + i).tickRow(tfx), verticalAlignment = Alignment.CenterVertically) {
-                    // W = a warm-up (from the warm-up detector); tap it to make it a normal set again.
-                    if (s.warmup) Text("W", Modifier.weight(0.6f).clickable {
-                        OneRm.rows[i] = OneRm.rows[i].copy(warmup = false)
-                        if (s.done) Ranks.onSetDone(OneRm.liveWorkout(id), id)
-                    }, color = Orange, fontWeight = FontWeight.Bold)
-                    else Text("${i + 1}", Modifier.weight(0.6f), color = Sub)
+                    Text("${i + 1}", Modifier.weight(0.6f), color = Sub)
                     if (!reps) NumField(Units.weight(s.weight), pv?.weight?.let { Units.weight(it) } ?: "0", "$k:w", Modifier.weight(1.4f).padding(end = 6.dp), outlined = true) { v ->
                         OneRm.rows[i] = OneRm.rows[i].copy(weight = v.toDoubleOrNull()?.let(Units::fromShown))
                     }
@@ -519,9 +514,9 @@ fun OneRmTestScreen(id: String) {
                                     val odd = if (!s.done) exObj?.let { e -> Sanity.check(e, OneRm.rows[i], OneRm.rows.filterIndexed { j, r -> j != i && r.done }) } else null
                                     if (odd != null) {
                                         val row = OneRm.rows[i]
-                                        Sanity.ask(odd, onYes = { Ranks.onSetDone(OneRm.liveWorkout(id), id); Warmup.checkTest(context, id) },
+                                        Sanity.ask(odd, onYes = { Ranks.onSetDone(OneRm.liveWorkout(id), id) },
                                             onNo = { OneRm.rows.indexOf(row).takeIf { it >= 0 }?.let { j -> OneRm.rows[j] = row.copy(done = false) } })
-                                    } else if (!s.done) { Ranks.onSetDone(live, id); Warmup.checkTest(context, id) } else Ranks.onSetUndone(context, live, id)
+                                    } else if (!s.done) Ranks.onSetDone(live, id) else Ranks.onSetUndone(context, live, id)
                                 }.padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center,
                         ) { Text("✓", fontWeight = FontWeight.Bold) }

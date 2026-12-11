@@ -28,7 +28,8 @@ import androidx.compose.ui.unit.sp
 /**
  * Warm-up detector: once an exercise's last set is ticked, it looks at the whole exercise. Sets at the start that
  * are very easy next to your working sets (weight and reps together, as an estimated max) and not marked W look
- * like warm-ups, so it asks. Once per exercise per routine (or per 1 Rep Max test).
+ * like warm-ups, so it asks. Once per exercise per routine.
+ * Not in 1 Rep Max tests, and tests never count as your usual working sets.
  */
 object Warmup {
     /** [sets]: (set index, "Set 1:  45 lbs × 10") for each set that looks like a warm-up; [apply] marks the chosen ones W. */
@@ -90,23 +91,6 @@ object Warmup {
         }
     }
 
-    /** A 1 Rep Max test: call after a set is ticked. Checks the test once its last set is ticked (only the test's own sets count). */
-    fun checkTest(c: Context, id: String) {
-        val ex = Store.exercise(id) ?: return
-        if (!weighted(ex)) return
-        val rows = OneRm.rows.toList()
-        if (rows.lastOrNull()?.done != true) return
-        val key = "test:${OneRm.startedAt}:$id"
-        if (key in asked) return
-        val (found, working) = candidates(ex, rows, 0.0)
-        asked += key
-        if (found.isEmpty()) return
-        pending = Pending(found.map { it to "Set ${it + 1}:  ${Units.set(ex.type, rows[it])}" }, label(ex, working)) { chosen ->
-            if (OneRm.exerciseId != id) return@Pending
-            chosen.forEach { n -> if (n in OneRm.rows.indices) OneRm.rows[n] = OneRm.rows[n].copy(warmup = true, failure = false) }
-            Ranks.onSetUndone(c, OneRm.liveWorkout(id), id)
-        }
-    }
 }
 
 @Composable
