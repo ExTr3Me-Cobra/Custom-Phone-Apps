@@ -39,6 +39,11 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
 - Helper agents for reading (owner, Dec 6): Claude may start one on its own for big one-off reading (CI logs,
   exports, long files where one fact is needed) when worth it; read and summarise only, no changes or decisions;
   safety/accuracy-critical findings are checked by Claude directly.
+- **Image first pass by helper agents (owner, Dec 11):** the image-heavy first look in steps 4 and 5 (Digit Crop
+  sheets, new label photos) goes to a helper agent that opens the images and returns a reject list with reasons and
+  label notes. Claude then opens every flagged/rejected item, every tool flag, and a random ~10% of the accepted
+  ones (at least one sheet per 5 labels) and decides; if the sample turns up a miss, Claude reviews all of that
+  export by eye. Images stay out of Claude's context otherwise.
 - **Blind eye test for training data** (owner's rule, revised): a fresh agent (no answers, opens only the
   sheets) reads unlabelled numbered sheets; results are reported to the owner (right / wrong / "?" per kind).
   - Keep it cheap (owner's call): a blind sample of ~100 per kind, only when a generator or filter
@@ -74,6 +79,9 @@ final report to the owner lists the steps and their outcome (done / nothing to d
 Nothing the owner sends is only for the question at hand: every file is archived and mined.
 
 **1. Intake (before anything else)**
+- [ ] Run `python3 -I tools/intake.py <export folder or zip parts>` (unzips safely; README counts, flags table,
+      Digit Crop counts/missing positions, photos.list lines, DataMatrix Crop names, suggested cases.txt lines;
+      also written to <export>/intake.txt). Steps 1-3 start from its output.
 - [ ] List everything received: export zip parts (all parts of one export first: `partNofM`), pasted
       bug-report text, screenshots, photos sent in chat, and the owner's own words (what they saw,
       which label was wrong, what they expected). The owner's observations are evidence: note them.
@@ -100,6 +108,8 @@ Nothing the owner sends is only for the question at hand: every file is archived
       owner's description.
 
 **4. Digit Crops (training_crops/)**
+- [ ] `python3 -I tools/crop_sheets.py <export>/training_crops <scratchpad>/sheets` makes the sheets and flags
+      (OFF-BY-ONE runs, MISMATCH, BLANK, DUP); a helper agent reviews the sheets first (rule above).
 - [ ] One sheet per label (digits in position order, true digit and position under each), sharp
       pixels (nearest-neighbour), and look at every crop. Reject: neighbour digit, two/three digits,
       barcode slices, cut-off/offset, wrong digit, destroyed beyond reading, ruled lines from old app
@@ -160,10 +170,11 @@ Nothing the owner sends is only for the question at hand: every file is archived
       part of big files (whole-file reads of the runner scripts were the largest results).
       Dec 11 review (adopted): Claude says /compact after step 2 and after step 7; runner/large files read by grep -n +
       sed ranges only; Bash output filtered (tail/grep, gradle result line only); tools/intake.py (steps 1-3 in one command,
-      flags table + suggested cases.txt lines) and tools/crop_sheets.py (sheets + off-by-one-slot flag) are next process work;
+      flags table + suggested cases.txt lines) and tools/crop_sheets.py (sheets + off-by-one-slot flag) built Dec 11;
       step 0: runner idle > 24 h -> tell the owner at intake.
-      Habits (adopted Dec 6): batch checks into one command; filter outputs to the lines needed; one
-      background waiter per long job, no polling; short replies. Cached re-reads cost ~1/10 of new input.
+      Habits (adopted Dec 6, reaffirmed Dec 11): batch checks into one command; filter outputs to the lines needed
+      (tail/grep, never whole logs); exactly one background waiter per build/training run, never sleep-polling or
+      repeated status checks; short replies; images only through the helper-agent first pass. Cached re-reads cost ~1/10 of new input.
 - [ ] Put what is adopted into this SOP, a script, or "Known state / pending", and give the owner
       a short list: what will be faster next time, and anything that needs their OK.
 
@@ -258,5 +269,5 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Open owner questions:** answers before the retrain; Bad Barcode field report.
 - **Plan order:** speed work; 0139 partial reads; Digit Cropper fixes; perspective correction + layout tool; Barcode Repair Model vs
   Damaged Barcode Solver; newer PaddleOCR; UPS Digit Reader (teach current Digit Reader UPS print, judged on damaged exam; first check
-  archived photos for UPS numbers); tools/intake.py + tools/crop_sheets.py. Later: kiosk; last: live scan visuals. DROPPED (don't
+  archived photos for UPS numbers). Later: kiosk; last: live scan visuals. DROPPED (don't
   propose): whole-line digit model, "digit with neighbours" model.

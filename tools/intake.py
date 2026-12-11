@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""SOP steps 1-3 in one command: unpack, summarise, flag. Run with python3 -I.
+
+  python3 -I tools/intake.py <export folder | part zips...> [--out <folder>] [--repo <Custom-Phone-Apps>]
+
+Zip parts are unzipped into one new folder (--out, default: next to the first zip). Prints only:
+README counts, a flags table (one line per problem scan), crops already known, photos.list lines,
+DataMatrix Crop names, suggested cases.txt lines. Everything is also written to <export>/intake.txt.
+Untrusted data: this script only reads it; it never executes anything from the export.
+"""
+import os, re, sys, zipfile, csv, argparse
+
+SLOW_ANY = 120.0
+SLOW_USER = 60.0
+SURE = 90
+
+
+def unpack(paths, out):
+    if len(paths) == 1 and os.path.isdir(paths[0]):
+        return paths[0]
+    out = out or os.path.splitext(paths[0])[0].split('.part')[0] + '-x'
+    os.makedirs(out, exist_ok=True)
+    for p in sorted(paths):
+        with zipfile.ZipFile(p) as z:
+            for n in z.namelist():
+                t = os.path.realpath(os.path.join(out, n))
+                if not t.startswith(os.path.realpath(out) + os.sep):
+                    sys.exit('unsafe path in zip: ' + n)
+            z.extractall(out)
+    return out
+
+
+def digits(s):
+    return re.sub(r'[^0-9A-Z]', '', s or '')
+
+
+def parse_report(text):
+    scans = []
+    for block in re.split(r'^=== Scan ', text, flags=re.M)[1:]:
+        lines = block.splitlines()
+        s = {'id': lines[0].split(' ')[0], 'cands': [], 'raw': block}
+        for ln in lines:
+            m = re.match(r'app (\d[\d.]*) ', ln)
+            if m: s['app'] = m.group(1)
+            m = re.search(r'· ([0-9.]+)s$', ln)
+            if m and ln.startswith('frames'): s['time'] = float(m.group(1))
+            m = re.match(r'  \d+\. ([0-9A-Z ]+?)\s+(\d+)%', ln)
+            if m: s['cands'].append((digits(m.group(1)), int(m.group(2))))
+            m = re.match(r'REAL NUMBER: ([0-9A-Z ]+)', ln)
+            if m: s['real'] = digits(m.group(1))
+            if ln.startswith('scan path:'): s['path'] = ln.split(':', 1)[1].strip()
+            if ln.startswith('UPS:'): s['ups'] = True
+            if re.search(r'not possible', ln, re.I): s['notpossible'] = True
+            if 'user mode' in ln.lower(): s['user'] = True
+        scans.append(s)
+    return scans
+
+
+def flags_for(s):
+    f = []
+    real, c = s.get('real'), s['cands']
+    if not real:
+        f.append('no real number')
+    elif not c:
+        f.append('no candidates' + (' (UPS only)' if s.get('ups') else ''))
+    else:
+        top, pct = c[0]
+        if top != real:
+            f.append('WRONG top')
+            if pct >= SURE: f.append('CONFIDENT-WRONG %d%%' % pct)
+            ranks = [i + 1 for i, (n, _) in enumerate(c) if n == real]
+            f.append('true at #%d' % ranks[0] if ranks else 'true NOT ranked')
+        elif pct < SURE:
+            f.append('right but unsure %d%%' % pct)
+    t = s.get('time', 0)
+    if t > SLOW_ANY or (s.get('user') and t > SLOW_USER): f.append('SLOW %.0fs' % t)
+    if s.get('notpossible'): f.append('"not possible"')
+    return f
+
+
+def known_trackings(repo):
+    known = set()
+    for p in ('training/real_crops/labels.csv', 'training/real_damaged_test/labels.csv'):
+        try:
+            with open(os.path.join(repo, p)) as fh:
+                for r in csv.DictReader(fh): known.add(r.get('tracking', ''))
+        except FileNotFoundError:
+            pass
+    return known
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('paths', nargs='+')
+    ap.add_argument('--out')
+    ap.add_argument('--repo', default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    a = ap.parse_args()
+    ex = unpack(a.paths, a.out)
+    out = []
+    p = out.append
+    p('export: ' + ex)
+    try:
+        p(''.join(open(os.path.join(ex, 'README.txt')).readlines()[:3]).strip())
+    except FileNotFoundError:
+        p('README.txt missing')
+    rep = os.path.join(ex, 'training_report.txt')
+    scans = parse_report(open(rep).read()) if os.path.exists(rep) else []
+    right = sum(1 for s in scans if s.get('real') and s['cands'] and s['cands'][0][0] == s['real'])
+    p('scans %d, top answer right %d, with real number %d' % (len(scans), right, sum(1 for s in scans if s.get('real'))))
+    p('\nFLAGS (scan | app | time | path | flags | real | top):')
+    flagged = []
+    for s in scans:
+        f = flags_for(s)
+        if f:
+            flagged.append((s, f))
+            top = '%s %d%%' % s['cands'][0] if s['cands'] else '-'
+            p('  %s | %s | %.1fs | %s | %s | %s | %s' % (s['id'], s.get('app', '?'), s.get('time', 0),
+              s.get('path', '?'), '; '.join(f), s.get('real', '?'), top))
+    if not flagged: p('  none')
+
+    # Digit Crops: per tracking counts, already-known packages, name/number mismatches
+    cdir = os.path.join(ex, 'training_crops')
+    known = known_trackings(a.repo)
+    per = {}
+    bad = []
+    if os.path.isdir(cdir):
+        for n in os.listdir(cdir):
+            m = re.match(r'([0-9A-Z]+)_(\d+)_(\d)\.png$', n)
+            if not m:
+                if n.endswith('.png'): bad.append(n + ' (name)')
+                continue
+            t, pos, d = m.group(1), int(m.group(2)), m.group(3)
+            per.setdefault(t, []).append(pos)
+            if pos >= len(t) or t[pos] != d: bad.append(n + ' (digit != number)')
+    p('\nDIGIT CROPS: %d packages, %d crops; %d packages already in repo' % (
+        len(per), sum(len(v) for v in per.values()), sum(1 for t in per if t in known)))
+    for t, v in sorted(per.items()):
+        miss = sorted(set(range(len(t))) - set(v))
+        dup = len(v) - len(set(v))
+        if dup or (miss and len(miss) < len(t)):
+            p('  %s: %d crops, missing positions %s%s' % (t, len(v), miss[:12], ', %d duplicates' % dup if dup else ''))
+    for b in bad[:20]: p('  bad: ' + b)
+
+    # photos.list lines (number only from that scan's own REAL NUMBER)
+    pdir = os.path.join(ex, 'report_photos')
+    byid = {s['id']: s.get('real', '') for s in scans}
+    stamp = re.sub(r'.*?(\d{8}-\d{4}).*', r'\1', os.path.basename(ex.rstrip('/')))
+    if os.path.isdir(pdir):
+        p('\nPHOTOS.LIST lines (photos/<export>/...):')
+        for n in sorted(os.listdir(pdir)):
+            p('  photos/%s/%s|%s' % (stamp, n, byid.get(os.path.splitext(n)[0], '')))
+
+    sdir = os.path.join(ex, 'scan_crops')
+    if os.path.isdir(sdir):
+        dm = sorted(n for n in os.listdir(sdir) if '_datamatrix' in n)
+        p('\nDATAMATRIX CROPS -> datamatrix/<truth>_<n>.png: %d' % len(dm))
+        for n in dm:
+            sid = n.split('_')[0]
+            p('  %s -> %s' % (n, (byid.get(sid) or '?') + '_' + n.rsplit('_', 1)[-1]))
+
+    p('\nSUGGESTED cases.txt lines (fill in the Barcode Crop file and number-line box):')
+    for s, f in flagged:
+        if s.get('real') and any(x.startswith(('WRONG', 'true', 'CONFIDENT')) for x in f):
+            p('  %s.png | %s | l,t,r,b' % (s['id'], s['real']))
+    text = '\n'.join(out)
+    print(text)
+    with open(os.path.join(ex, 'intake.txt'), 'w') as fh:
+        fh.write(text + '\n')
+
+
+if __name__ == '__main__':
+    main()
