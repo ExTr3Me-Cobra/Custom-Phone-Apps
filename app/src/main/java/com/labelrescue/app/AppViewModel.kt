@@ -489,7 +489,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                     // User mode: done once the UPS number is solid, and an answer within about a minute.
                                     // Developer mode keeps solving (training).
                                     stopOnUps = !_devMode.value, timeBudgetMs = if (_devMode.value) Long.MAX_VALUE else 60_000L, giveUpWhenEmpty = !_devMode.value,
-                                    rescueBudgetMs = if (_devMode.value) Long.MAX_VALUE else 30_000L,
+                                    rescueBudgetMs = if (_devMode.value) 45_000L else 30_000L,
                                     barcodeFrames = if (_devMode.value) Int.MAX_VALUE else 3),
                                 progress = { _progress.value = it },
                                 cancelled = { !isActive },

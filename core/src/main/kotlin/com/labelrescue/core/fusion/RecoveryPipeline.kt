@@ -88,7 +88,7 @@ class RecoveryPipeline(
          * away took about 2 minutes to say "nothing readable" before the UPS sticker question.
          */
         val giveUpWhenEmpty: Boolean = false,
-        /** Time limit for one frame's DataMatrix rescue (none in developer mode: training solves all it can). */
+        /** Time limit for one frame's DataMatrix rescue (45 s in developer mode since Dec 11: 300 s on a UPS label; Report Card repairs all fit in 30 s). */
         val rescueBudgetMs: Long = RESCUE_BUDGET_MS,
         /**
          * Barcode work (measuring, decoders on variants, 2D codes) only on this many of the
@@ -383,6 +383,8 @@ class RecoveryPipeline(
                 .filterIndexed { k, fi -> k < opt.barcodeFrames || fi in largest }
             var bDone = 0
             val bStart = System.currentTimeMillis()
+            // The scan's time limit, also inside each frame's barcode work (the audit frame, batch 1, always runs fully).
+            val deadline = if (opt.timeBudgetMs >= Long.MAX_VALUE / 4) Long.MAX_VALUE else t0 + opt.timeBudgetMs
             var limit = bOrder.size
             var k = 0
             confirmedByText(afterText.out)?.let { throw FoundException(it, "", order[0]) }
@@ -399,7 +401,7 @@ class RecoveryPipeline(
                 val fs = batch.map { fi ->
                     val w = byFrame[fi] ?: FrameWork(fi)
                     val rank = order.indexOf(fi)
-                    pool.submit<Unit> { barcodeStage(w, work[fi], opt, rank, lite.get()) { stop.get() || cancelled() } }
+                    pool.submit<Unit> { barcodeStage(w, work[fi], opt, rank, lite.get(), if (k == 0) Long.MAX_VALUE else deadline) { stop.get() || cancelled() } }
                 }
                 for (fu in fs) await(fu)
                 k += batch.size; bDone += batch.size
@@ -1060,13 +1062,13 @@ class RecoveryPipeline(
     }
 
     /** The barcode stage for a frame the text stage read ([w], filled further). */
-    private fun barcodeStage(w: FrameWork, frame: GrayImage, opt: Options, rank: Int, lite: Boolean, stopped: () -> Boolean) {
+    private fun barcodeStage(w: FrameWork, frame: GrayImage, opt: Options, rank: Int, lite: Boolean, deadline: Long, stopped: () -> Boolean) {
         fun check() { if (stopped()) throw CancelledException() }
         fun full(img: GrayImage, where: String) {
             w.barcodeDecodes += decoders.size
             fullDecode(img, where)?.let { throw FoundException(it, w.labelText, w.frame) }
         }
-        barcodeWork(w.frame, frame, opt, w, w.grayLines, w.lineBoxes, w.detected, rank, lite, ::check, ::full)
+        barcodeWork(w.frame, frame, opt, w, w.grayLines, w.lineBoxes, w.detected, rank, lite, ::check, ::full, deadline)
     }
 
     /** The barcode layers of [processFrame]: located areas, partial measurements, 2D codes. */
@@ -1075,7 +1077,11 @@ class RecoveryPipeline(
         grayLines: List<Pair<com.labelrescue.core.ocr.OcrLine, IntRect?>>, lineBoxes: MutableList<IntRect>,
         detected: List<DetectedRegion>, rank: Int, lite: Boolean,
         check: () -> Unit, full: (GrayImage, String) -> Unit,
+        deadline: Long = Long.MAX_VALUE,
     ) {
+        // The scan's time limit (User Mode): past it, the frame's remaining barcode work is skipped.
+        // The loop only checked it between batches, so one batch could run for minutes (Dec 11: 305 s).
+        fun late() = System.currentTimeMillis() > deadline
         // Where the barcodes are, from the printed text: the USPS barcode between "USPS TRACKING #"
         // and the number, the UPS one under "TRACKING #: 1Z…" (left out: it isn't the USPS number).
         val zones = if (opt.barcodeCrop == null) com.labelrescue.core.usps.LabelZones.find(grayLines, lineBoxes, frame.width, frame.height, opt.layout)
@@ -1112,6 +1118,7 @@ class RecoveryPipeline(
                 .filter { !lite || it.name in LITE_VARIANTS }
             for (v in vs) {
                 check()
+                if (late()) break
                 w.variants++
                 full(v.image, "frame ${fi + 1} $tag${v.name}")
                 val toFrame = v.toFrame.then(outer)
@@ -1148,6 +1155,7 @@ class RecoveryPipeline(
         }
         for (b in bars) {
             check()
+            if (late()) break
             val dead = DeadLines.find(frame, IntRect(b.barsLeft, b.rect.top, b.barsRight, b.rect.bottom))
             log?.line("f$fi barcode bars ${b.barsLeft}..${b.barsRight} in ${b.rect}" + if (dead.lines.isNotEmpty()) "; ${dead.lines.size} dead print-head columns at x " + dead.lines.joinToString { "%.0f(%d px)".format(it.x0, it.width) } else "")
             if (dead.lines.isNotEmpty() && w.deadLines.isEmpty()) { w.deadLines = dead.lines; w.deadBars = b.barsLeft to b.barsRight }
@@ -1156,6 +1164,7 @@ class RecoveryPipeline(
         }
         for ((rect, vertical) in chosenRegions) {
             check()
+            if (late()) break
             val (img, outer) = regionImage(frame, rect, vertical)
             val whole = rect.width == frame.width && rect.height == frame.height
             if (zones.inUps(rect)) {
@@ -1176,10 +1185,11 @@ class RecoveryPipeline(
         val tileCrops = if (rank < (if (lite) 1 else TILE_FRAMES) || isLargest(frame)) tiles(frame) else emptyList()
         // One time limit for the frame's whole DataMatrix rescue, shared by its crops (a label
         // without a DataMatrix, e.g. with a UPS MaxiCode, kept a full-resolution photo busy for minutes).
-        val rescueEnd = System.currentTimeMillis() + minOf(opt.rescueBudgetMs, Long.MAX_VALUE / 4)
+        val rescueEnd = minOf(System.currentTimeMillis() + minOf(opt.rescueBudgetMs, Long.MAX_VALUE / 4), deadline)
         var rescueMs = 0L
         for (crop in tileCrops) {
             check()
+            if (late()) { log?.line("f$fi 2D codes: scan time limit reached, remaining crops skipped"); break }
             val vs = Variants.make(frame, crop, Variants.Options(maxSide = 1600, rotations = emptyList()))
                 .filter { it.name in setOf("gray", "clahe", "threshold", "upscale2x", "upscale3x") }
             for (v in vs) { w.variants++; full(v.image, "frame ${fi + 1} crop ${v.name}") }
