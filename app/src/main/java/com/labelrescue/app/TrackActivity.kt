@@ -43,6 +43,9 @@ class TrackActivity : Activity() {
     private var copyTappedAt = 0L
     private var leaving = false
     private var decided = false
+    /** The USPS number UPS named; it is being checked on USPS (Bad Barcode if USPS doesn't know it). */
+    private var fromUps: String? = null
+    private var deadline = 0L
     private lateinit var cover: LinearLayout
     private lateinit var bar: android.widget.ProgressBar
     private lateinit var step: TextView
@@ -151,7 +154,8 @@ class TrackActivity : Activity() {
                 val guide = runCatching { assets.open("web_guide.js").bufferedReader().readText() }.getOrDefault("")
                 // Step 2 of the UPS guide: the USPS page UPS linked to names its number in origTrackNum.
                 val pageNums = android.net.Uri.parse(u).let { p ->
-                    if (p.host.orEmpty().endsWith("usps.com")) p.getQueryParameter("origTrackNum")?.let { listOf(it) } else null } ?: nums
+                    if (p.host.orEmpty().endsWith("usps.com")) (p.getQueryParameter("origTrackNum")?.filter(Char::isLetterOrDigit)?.takeIf { isUsps(it) }
+                    ?.also { if (fromUps == null && intent.getStringExtra(EXTRA_URL).orEmpty().contains("ups.com")) fromUps = it } ?: fromUps)?.let { listOf(it) } else null } ?: nums
                 val list = pageNums.joinToString(",") { "'" + it.filter(Char::isLetterOrDigit) + "'" }
                 view.evaluateJavascript("window.LR_NUMS=[$list];window.LR_AUTO=$auto;\n$guide", null)
             }
@@ -187,8 +191,7 @@ class TrackActivity : Activity() {
         if (auto && !dev) status.visibility = android.view.View.GONE
         if (auto) {
             progress(10, "Opening ${if (url.contains("ups.com")) "UPS" else "USPS"} tracking…")
-            // Never stuck: if nothing is decided in 45 s, show the page with the guide.
-            web.postDelayed({ if (!decided && !leaving) reveal("This is taking too long. Here's the page: tap what's marked.") }, 45_000)
+            armTimeout()
         }
         val site = if (android.net.Uri.parse(url).host.orEmpty().endsWith("ups.com")) "UPS" else "USPS"
         if (!auto || dev) say(if (dev) "opening ${android.net.Uri.parse(url).host}" else "Opening $site…")
@@ -203,11 +206,36 @@ class TrackActivity : Activity() {
         val status: String get() = text.substringAfter("Informed Delivery", text).trim().replace(Regex("\\s+"), " ").take(110)
     }
 
+    /** Never stuck: if nothing is decided in 45 s (from the last page change), show the page with the guide. */
+    private fun armTimeout() {
+        deadline = System.currentTimeMillis() + 45_000
+        web.postDelayed({ if (!decided && !leaving && System.currentTimeMillis() >= deadline - 50)
+            reveal("This is taking too long. Here's the page: tap what's marked.") }, 45_000)
+    }
+
     private fun onUspsResults(json: String) {
-        if (!auto || decided) return
+        if (decided || leaving) return
         val found = runCatching { JSONArray(json) }.getOrNull()?.let { a ->
             (0 until a.length()).map { a.getJSONObject(it) }.map { Found(it.getString("n"), it.getBoolean("real"), it.getString("txt")) }
         }.orEmpty()
+        // UPS named this USPS number and USPS doesn't know it: keep it anyway, flagged Bad Barcode (owner, Dec 11).
+        fromUps?.let { u ->
+            val mine = found.filter { it.n == u }
+            if (mine.isNotEmpty() && mine.none { it.real }) {
+                decided = true
+                note("UPS's USPS number $u is not valid on USPS: Bad Barcode")
+                if (auto) progress(95, "USPS doesn't know ${com.labelrescue.core.usps.TrackingFormat.grouped(u)}. Bad Barcode.")
+                finishWith(u, "UPS gave this number; USPS doesn't know it. Bad Barcode.", bad = true)
+                return
+            }
+            if (mine.any { it.real } && auto) {
+                decided = true
+                note("auto: USPS confirms UPS's number $u")
+                finishWith(u, "UPS says USPS delivers it under this number; USPS confirms it.")
+                return
+            }
+        }
+        if (!auto) return
         val realOnes = found.filter { it.real }
         val zipMatch = realOnes.filter { f -> zips.isNotEmpty() && f.zips.any { it in zips } }
         decided = true
@@ -254,17 +282,18 @@ class TrackActivity : Activity() {
 
     /** ups.com named the package's USPS number (it was handed to USPS). */
     private fun onUpsUsps(n: String) {
-        if (!auto || decided || !isUsps(n)) return
-        decided = true
-        note("auto: UPS hands this package to USPS as $n")
-        progress(85, "UPS hands it to USPS as ${com.labelrescue.core.usps.TrackingFormat.grouped(n)}.")
-        finishWith(n, "UPS says USPS delivers it under this number.")
+        if (!auto || decided || fromUps != null || !isUsps(n)) return
+        fromUps = n
+        note("auto: UPS hands this package to USPS as $n; checking it on USPS")
+        progress(60, "UPS hands it to USPS as ${com.labelrescue.core.usps.TrackingFormat.grouped(n)}. Checking it on USPS…")
+        armTimeout()
+        web.loadUrl("https://tools.usps.com/go/TrackConfirmAction?tLabels=$n")
     }
 
-    private fun finishWith(n: String, why: String) {
+    private fun finishWith(n: String, why: String, bad: Boolean = false) {
         if (leaving) return
         leaving = true
-        setResult(RESULT_OK, Intent().putExtra(RESULT_NUMBER, n).putExtra(RESULT_WHY, why))
+        setResult(RESULT_OK, Intent().putExtra(RESULT_NUMBER, n).putExtra(RESULT_WHY, why).putExtra(RESULT_BAD_BARCODE, bad))
         if (auto) progress(100, "Found ${com.labelrescue.core.usps.TrackingFormat.grouped(n)}. Back to the label…")
         android.widget.Toast.makeText(this, "Found ${com.labelrescue.core.usps.TrackingFormat.grouped(n)}", android.widget.Toast.LENGTH_SHORT).show()
         web.postDelayed({ finish() }, 600)
@@ -311,6 +340,8 @@ class TrackActivity : Activity() {
         private const val EXTRA_DEV = "dev"
         const val RESULT_NUMBER = "number"
         const val RESULT_WHY = "why"
+        /** True when UPS named this USPS number but USPS doesn't know it: the print screen shows Bad Barcode. */
+        const val RESULT_BAD_BARCODE = "badBarcode"
         /** Auto mode found nothing usable (USPS: no guess is real; UPS: no USPS number). */
         const val RESULT_NONE = RESULT_FIRST_USER
 

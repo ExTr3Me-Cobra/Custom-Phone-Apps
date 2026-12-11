@@ -56,6 +56,8 @@ fun BarcodeScreen(
     tracking: String, zip: String?, onBack: () -> Unit, onDone: () -> Unit,
     /** Carrier: no Print. Clerk: Print is the big animated main action. (Roles are dormant: Clerk.) */
     role: com.labelrescue.app.data.UserRole = com.labelrescue.app.data.UserRole.DEFAULT,
+    /** UPS named this USPS number but USPS doesn't know it: big red warning (screen only; the print is unchanged). */
+    badBarcode: Boolean = false,
 ) {
     val ctx = LocalContext.current
     DisposableEffect(Unit) {
@@ -95,6 +97,12 @@ fun BarcodeScreen(
     val impb = remember(tracking, zip) { bitmap(BarcodeImages.impb(tracking, zip)) }
     val immb = remember(tracking, zip) { bitmap(BarcodeImages.immb(tracking, zip)) }
     Column(Modifier.fillMaxSize().background(Color.White).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        if (badBarcode) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Bad Barcode", color = Color(0xFFD50000), fontWeight = FontWeight.Black, fontSize = 40.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text("Arrive at Unit with blue scanner", color = Color(0xFFD50000), fontWeight = FontWeight.Bold, fontSize = 22.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
         Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
             Matrix(immb)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

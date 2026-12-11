@@ -454,6 +454,7 @@ fun rememberTrackLauncher(onNone: () -> Unit = {}, onNumber: (com.labelrescue.co
         if (res.resultCode == android.app.Activity.RESULT_OK && d != null) {
             val n = d.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_NUMBER)?.let { com.labelrescue.core.usps.LabelFit.findUsps(it) }
             if (n != null) {
+                AutoLookup.badBarcode = if (d.getBooleanExtra(com.labelrescue.app.TrackActivity.RESULT_BAD_BARCODE, false)) n.tracking else null
                 onNumber(n)
                 d.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_WHY)?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show() }
             }
@@ -466,6 +467,8 @@ fun rememberTrackLauncher(onNone: () -> Unit = {}, onNumber: (com.labelrescue.co
 object AutoLookup {
     /** Counts USPS auto lookups that found no real package (watched by the UPS card). */
     var uspsNone by mutableStateOf(0)
+    /** The USPS number UPS gave that USPS doesn't know (print screen shows Bad Barcode), else null. */
+    var badBarcode by mutableStateOf<String?>(null)
 }
 
 /** ZIPs on the label: the barcode's (when it proved one) and every ZIP in the label's text. */

@@ -218,8 +218,9 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     if (t != null) BarcodeScreen(
                         t, full?.zip?.takeIf { full.tracking == t },
                         onBack = { screen = Screen.RESULTS },
-                        onDone = { vm.endScan(); screen = Screen.HOME },
+                        onDone = { AutoLookup.badBarcode = null; vm.endScan(); screen = Screen.HOME },
                         role = com.labelrescue.app.data.UserRole.current(androidx.compose.ui.platform.LocalContext.current),
+                        badBarcode = AutoLookup.badBarcode == t,
                     )
                 }
                 Screen.RESULTS -> {
