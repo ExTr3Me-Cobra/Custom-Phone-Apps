@@ -592,9 +592,12 @@ fun ActiveWorkoutScreen() {
             {
                 confirmEnd = false
                 val editing = w.editOf != null
-                val id = Workouts.finish(context)
-                Nav.home(0)
-                if (id != null) Nav.go(if (editing) Route.WorkoutDetail(id) else Route.Summary(id))
+                // Exercises whose last set wasn't ticked get their warm-up check now, before the routine is saved.
+                Warmup.checkAtFinish(context, w) {
+                    val id = Workouts.finish(context)
+                    Nav.home(0)
+                    if (id != null) Nav.go(if (editing) Route.WorkoutDetail(id) else Route.Summary(id))
+                }
             },
             { confirmEnd = false }, "Finish",
         )

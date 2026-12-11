@@ -28,14 +28,24 @@ import androidx.compose.ui.unit.sp
 /**
  * Warm-up detector: once an exercise's last set is ticked, it looks at the whole exercise. Sets at the start that
  * are very easy next to your working sets (weight and reps together, as an estimated max) and not marked W look
- * like warm-ups, so it asks. Once per exercise per routine.
+ * like warm-ups, so it asks. Once per exercise per routine. Exercises whose last set was never ticked are checked
+ * when you finish the routine, before it's saved.
  * Not in 1 Rep Max tests, and tests never count as your usual working sets.
  */
 object Warmup {
     /** [sets]: (set index, "Set 1:  45 lbs × 10") for each set that looks like a warm-up; [apply] marks the chosen ones W. */
-    class Pending(val sets: List<Pair<Int, String>>, val working: String, val apply: (List<Int>) -> Unit)
+    class Pending(val exercise: String, val sets: List<Pair<Int, String>>, val working: String, val apply: (List<Int>) -> Unit)
 
     var pending by mutableStateOf<Pending?>(null)
+    /** Finishing a routine: the questions still to ask, then [afterAll] (the finish itself). */
+    private val queue = ArrayDeque<Pending>()
+    private var afterAll: (() -> Unit)? = null
+
+    /** The question on show was answered: the next one, or finish once they're all done. */
+    fun answered() {
+        pending = queue.removeFirstOrNull()
+        if (pending == null) afterAll?.let { afterAll = null; it() }
+    }
 
     /** At or below this share of your working sets' estimated max, a set looks like a warm-up. */
     private const val EASY = 0.40
@@ -75,15 +85,31 @@ object Warmup {
 
     /** A routine: call after a set is ticked. Checks item [i] once its last set is ticked. */
     fun checkRoutine(c: Context, w: Workout, i: Int, ex: Exercise) {
-        if (!weighted(ex)) return
-        val item = w.items.getOrNull(i) ?: return
-        if (item.sets.lastOrNull()?.done != true) return
+        if (w.items.getOrNull(i)?.sets?.lastOrNull()?.done != true) return
+        question(c, w, i, ex)?.let { pending = it }
+    }
+
+    /**
+     * Finishing a routine: checks every exercise not checked yet (its last set was never ticked), one question each,
+     * then runs [finish]. With nothing to ask, [finish] runs straight away.
+     */
+    fun checkAtFinish(c: Context, w: Workout, finish: () -> Unit) {
+        queue.clear()
+        w.items.forEachIndexed { i, item -> Store.exercise(item.exerciseId)?.let { ex -> question(c, w, i, ex)?.let { queue += it } } }
+        if (queue.isEmpty()) { finish(); return }
+        afterAll = finish
+        pending = queue.removeFirst()
+    }
+
+    private fun question(c: Context, w: Workout, i: Int, ex: Exercise): Pending? {
+        if (!weighted(ex)) return null
+        val item = w.items.getOrNull(i) ?: return null
         val key = "${w.id}:$i:${ex.id}"
-        if (key in asked) return
+        if (key in asked) return null
         val (found, working) = candidates(ex, item.sets, usual(ex, w.editOf))
         asked += key
-        if (found.isEmpty()) return
-        pending = Pending(found.map { it to "Set ${setNumber(item.sets.map { s -> s.warmup }, it) + 1}:  ${Units.set(ex.type, item.sets[it])}" }, label(ex, working)) { chosen ->
+        if (found.isEmpty()) return null
+        return Pending(ex.name, found.map { it to "Set ${setNumber(item.sets.map { s -> s.warmup }, it) + 1}:  ${Units.set(ex.type, item.sets[it])}" }, label(ex, working)) { chosen ->
             val a = Store.active.value ?: return@Pending
             if (a.id != w.id || a.items.getOrNull(i)?.exerciseId != ex.id) return@Pending
             chosen.forEach { n -> Workouts.updateSet(i, n) { it.copy(warmup = true, failure = false) } }
@@ -110,6 +136,7 @@ fun WarmupOverlay() {
         ) {
             Text("🔥", fontSize = 44.sp)
             Text("Warm-up detected?", color = Orange, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+            Text(q.exercise, color = Blue, fontSize = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
             val one = q.sets.size == 1
             Text(
                 (if (one) "This set is" else "These sets are") + " much easier than your working sets (${q.working}). " +
@@ -131,12 +158,12 @@ fun WarmupOverlay() {
             }
             Box(
                 Modifier.padding(top = 18.dp).fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(if (chosen.isEmpty()) Card2 else Orange)
-                    .clickable(enabled = chosen.isNotEmpty()) { Warmup.pending = null; q.apply(chosen.sorted()) }.padding(vertical = 14.dp),
+                    .clickable(enabled = chosen.isNotEmpty()) { q.apply(chosen.sorted()); Warmup.answered() }.padding(vertical = 14.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(if (one) "Yes, make it a warm-up" else "Yes, make them warm-ups", color = if (chosen.isEmpty()) Sub else Color.Black, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             Box(
                 Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(27.dp)).background(Card2)
-                    .clickable { Warmup.pending = null }.padding(vertical = 14.dp),
+                    .clickable { Warmup.answered() }.padding(vertical = 14.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(if (one) "No, it's a working set" else "No, they're working sets", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium) }
         }
