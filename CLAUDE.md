@@ -21,7 +21,8 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   `2409d4fe89f4c3a97add890d618d40cfc4e5e1cbbd9ad81df7a5351826940f8a`, with
   `/opt/android-sdk/build-tools/36.0.0/apksigner verify --print-certs`), give the **direct** link
   `https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/label-rescue-N/LabelRescue.apk`,
-  and send a push notification.
+  and send a push notification. Give download links as plain text in a code block (copy button), not as a
+  clickable link (owner, Dec 11).
 - Concise answers. Give progress reports on the trained models (what changed, real-label numbers).
 - User Mode stores nothing. Don't decompile ML Kit. The owner declined an OCR-comparison toggle.
 - Rules about label signs (first two digits etc.) are decided by Claude looking at the photos by
