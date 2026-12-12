@@ -6,8 +6,9 @@ import java.security.MessageDigest
 
 /**
  * Which PaddleOCR Text Reader the desktop photo tests use. Default: build/ppocr (PP-OCRv5 mobile, the
- * shipped one). [useV6] downloads PP-OCRv6 small or tiny (Apache-2.0, ONNX) into build/ppocr6-<size>
- * with a checksum check; dictionaries are in models/ppocr6 (from the models' inference.yml).
+ * shipped one). [useV6] uses PP-OCRv6 small or tiny (Apache-2.0, ONNX) from models/ppocr6/<size> (kept in the
+ * repo because the PC box has no internet; not packaged into the APK), else downloads it into build/ppocr6-<size>;
+ * both checked by SHA-256. Dictionaries are in models/ppocr6 (from the models' inference.yml).
  */
 object PpocrModels {
     @JvmStatic var dir = File("../build/ppocr")
@@ -26,7 +27,9 @@ object PpocrModels {
     init { System.getenv("LR_PPOCR6")?.let { useV6(it) } }   // one-photo checks: LR_PPOCR6=small|tiny
 
     fun useV6(size: String) {
-        val d = File("../build/ppocr6-$size").apply { mkdirs() }
+        val inRepo = File("../models/ppocr6/$size")
+        val d = if (V6.getValue(size).all { (p, w) -> File(inRepo, "$p.onnx").let { it.exists() && sha(it) == w } }) inRepo
+            else File("../build/ppocr6-$size").apply { mkdirs() }
         for ((part, want) in V6.getValue(size)) {
             val f = File(d, "$part.onnx")
             if (!f.exists() || sha(f) != want) {
