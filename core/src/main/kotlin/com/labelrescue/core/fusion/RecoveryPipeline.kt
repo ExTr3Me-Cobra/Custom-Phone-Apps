@@ -1388,13 +1388,24 @@ class RecoveryPipeline(
      * least 3 of 4 digits where the text was read), or if there's no printed number to compare.
      */
     private fun unconfirmed(out: RecoveryOutput): Found? {
+        // Only the printed number is compared. The fused slots also hold the Damaged Barcode Solver's
+        // guess at the same barcode: on 10 archived barcode examples ZXing read the true number once
+        // and that guess (wrong length or digits, 10-40% sure) vetoed it, leaving the wrong guess on top.
+        // A solver guess still vetoes when it is itself sure (>= 80%).
+        val printed = out.perSource[Source.OCR]
         for (f in pendingFound.values) {
             val t = f.parsed.tracking
-            if (out.format == null || out.slots.isEmpty()) return f
-            if (out.format != f.parsed.format.trackingFormat || out.slots.size != t.length) continue
-            val read = out.slots.indices.filter { out.slots[it].bestP >= 0.5 }
-            if (read.isEmpty()) return f
-            val agree = read.count { out.slots[it].best == t[it] }
+            val read = printed?.indices?.filter { printed[it]?.let { s -> s.bestP >= 0.5 } == true }.orEmpty()
+            if (read.isEmpty()) {
+                val p = out.partial
+                val solverSure = p != null && p.confidence >= 0.8 &&
+                    (p.structure.trackingFormat != f.parsed.format.trackingFormat || p.bestTracking != t)
+                if (!solverSure) return f
+                log?.line("barcode read $t (once): no printed number, and the barcode solver is sure of another reading")
+                continue
+            }
+            if (out.format != f.parsed.format.trackingFormat || printed!!.size != t.length) continue
+            val agree = read.count { printed[it]!!.best == t[it] }
             log?.line("barcode read $t (once): the printed number agrees at $agree of ${read.size} read digits")
             if (agree >= 0.75 * read.size) return f
         }

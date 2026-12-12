@@ -220,13 +220,25 @@ object Fusion {
         // On UPS Ground Saver labels the USPS number has been 26 digits every time (4 of 4 real
         // labels), while OCR often reads only its end (tape, wear) and lines that up as 22 digits:
         // there, 26 wins. A number pasted from usps.com still overrides it.
-        if (groundSaver) {
+        // Not when the printed number was read whole, clearly and check-digit-valid as 22 digits in two or
+        // more reads: a UPS Mail Innovations label (0164, Dec 12) printed a 22-digit number, read at 99% in
+        // every frame, and the 26-digit boost ranked it nowhere.
+        if (groundSaver && !clearWhole22(obs)) {
             val best = score.filterKeys { it != TrackingFormat.IMPB_26 }.values.maxOrNull() ?: 0.0
             score[TrackingFormat.IMPB_26] = maxOf((score[TrackingFormat.IMPB_26] ?: 0.0) + 12.0, best * 1.1 + 1.0)
         }
         // The legacy 20-digit layout is rare on current labels: a short partial read aligns to it easily.
         score.computeIfPresent(TrackingFormat.IMPB_20) { _, v -> v * 0.5 }
         return score
+    }
+
+    /** Two or more text reads of a whole 22-digit number, every digit >= 90%, check digit valid, all the same. */
+    fun clearWhole22(obs: List<Observation>): Boolean {
+        val reads = obs.filter { o -> o.source != Source.DIGIT_MODEL && o.format == TrackingFormat.IMPB_22 &&
+            o.slots.size == 22 && o.slots.all { it != null && it.bestP >= 0.9 } }
+            .map { o -> o.slots.joinToString("") { it!!.best.toString() } }
+            .filter { it.startsWith("9") && com.labelrescue.core.usps.CheckDigits.isValidMod10(it) }
+        return reads.groupingBy { it }.eachCount().values.any { it >= 2 }
     }
 
     /** The best barcode reading for [format], unless it is far less likely than the best overall. */
