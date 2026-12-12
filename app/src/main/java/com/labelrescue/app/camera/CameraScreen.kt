@@ -105,6 +105,11 @@ fun CameraScreen(
      * turned upright when the sticker was sideways.
      */
     sticker: Boolean = false,
+    /**
+     * User Mode: read the USPS barcode on the live preview; once it's confirmed (see LiveConfirm) the
+     * confirming frames go to the scan at once, with no burst (owner, Dec 12: readable USPS first).
+     */
+    liveFinish: Boolean = false,
 ) {
     val ctx = LocalContext.current
     var granted by remember {
@@ -134,6 +139,14 @@ fun CameraScreen(
     val textExecutor = remember { Executors.newSingleThreadExecutor() }
     val textBusy = remember { AtomicBoolean(false) }
     val liveText = remember { com.labelrescue.app.pipeline.TextReader.single(ctx) }
+    // Live USPS barcode reading (User Mode), on its own thread.
+    val barcodeExecutor = remember { Executors.newSingleThreadExecutor() }
+    val barcodeBusy = remember { AtomicBoolean(false) }
+    val liveDecoder = remember { com.labelrescue.app.pipeline.MlKitBarcode() }
+    val liveConfirm = remember { com.labelrescue.core.usps.LiveConfirm() }
+    /** The latest preview frame that read each USPS number, for the scan to read again. */
+    val liveFrames = remember { java.util.concurrent.ConcurrentHashMap<String, GrayImage>() }
+    val liveDone = remember { AtomicBoolean(false) }
     var textLines by remember { mutableStateOf<List<LiveLine>>(emptyList()) }
     val guide = remember { CaptureGuide(sticker = sticker) }
     var status by remember { mutableStateOf<CaptureGuide.Status?>(null) }
@@ -184,6 +197,26 @@ fun CameraScreen(
                             val g = Images.fromYuv(image)
                             if (framesLeft.getAndDecrement() > 0) { val id = burstId.get(); mainExecutor.execute { if (id == burstId.get() && burstRunning) { onFrame(g); collected++; finishIfDone() } } }
                         }
+                    } else if (liveFinish && !liveDone.get() && tick % 3 == 1 && barcodeBusy.compareAndSet(false, true)) {
+                        // Live USPS barcode: a clean label is answered before any photo is taken.
+                        val g = Images.fromYuv(image)
+                        barcodeExecutor.execute {
+                            try {
+                                val reads = try { liveDecoder.decode(g) } catch (e: Exception) { emptyList() }
+                                for (r in reads) com.labelrescue.core.usps.ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid }?.let { p ->
+                                    liveFrames.put(p.tracking, g)?.let { old -> if (old !== g) liveFrames["${p.tracking}#2"] = old }
+                                }
+                                val t = liveConfirm.feed(reads, tick, SystemClock.elapsedRealtime())
+                                if (t != null) {
+                                    val shots = listOfNotNull(liveFrames[t], liveFrames["$t#2"])
+                                    mainExecutor.execute {
+                                        if (!burstRunning && framesLeft.get() <= 0 && liveDone.compareAndSet(false, true)) {
+                                            shots.forEach(onFrame); collected = shots.size; onBurstDone()
+                                        }
+                                    }
+                                }
+                            } finally { barcodeBusy.set(false) }
+                        }
                     } else if (tick % 3 == 0 && checking.compareAndSet(false, true)) {
                         // Live alignment + focus check on a downscaled frame.
                         val g = Images.fromYuv(image)
@@ -216,6 +249,7 @@ fun CameraScreen(
             // Close the reader on its own thread, after any read in progress, then stop the thread.
             textExecutor.execute { runCatching { (liveText as? AutoCloseable)?.close() } }
             textExecutor.shutdown()
+            barcodeExecutor.shutdown()
         }
     }
 

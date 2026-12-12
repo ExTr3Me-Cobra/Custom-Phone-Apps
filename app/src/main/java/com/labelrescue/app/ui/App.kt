@@ -175,7 +175,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     // Straight to reading (the crop screen is hidden; see SHOW_CROP_SCREEN).
                     if (dev && SHOW_CROP_SCREEN) screen = Screen.CROP
                     else { screen = Screen.PROCESSING; vm.startRecovery { screen = Screen.RESULTS } }
-                })
+                }, liveFinish = !dev)
                 Screen.STICKER -> {
                     var shot by remember { mutableStateOf<com.labelrescue.core.image.GrayImage?>(null) }
                     CameraScreen(onFrame = { shot = it }, onBurstDone = {

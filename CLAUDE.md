@@ -299,6 +299,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   after a retrain or big recognition change. 0031/0069 on unrecoverable.list for digit tools only.
 - **PC runner:** pin c44b3a5 (rollback 2902ec8), limit 50/day. TODO (owner, Dec 11): make the runner start by itself at Windows login (it must stay running, minimized is fine; PC must not sleep). Pending runner-update bundle + Java-crash notes: project-notes archive.
   The set-aside runner SOP draft: `docs/pc-runner-sop.md` (apply when the runner passes its audit).
+- **USPS first (Dec 12, owner):** scan order = live preview USPS barcode (User Mode: LiveConfirm, ML Kit on preview frames;
+  2 frames agree or Data Matrix once -> those frames go to the scan, no burst) -> fast decoders, USPS before UPS -> UPS stop only
+  after 3 frames and only if no USPS barcode was read at all (was: 2 UPS reads, beat readable USPS on 4 of 6 UPS stops) -> printed
+  USPS -> printed UPS -> slow repairs. Judge on the next Report Card (UPS stops should drop to ~2; time per clean label).
 - **UPS sticker prompt (Dec 11):** shows below 90% USPS sureness (was 96%; owner).
 - **Developer Mode = User Mode flow (Dec 11):** automatic USPS and UPS look-ups, clean reads go straight to the barcode screen
   (confirmClean records the number once, no double saving), still saves every training record; UPS number edit/save and UPS type-in

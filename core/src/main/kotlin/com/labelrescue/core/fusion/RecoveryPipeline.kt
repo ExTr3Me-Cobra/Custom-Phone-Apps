@@ -129,6 +129,13 @@ class RecoveryPipeline(
         @JvmStatic var DIGIT_GRID = System.getenv("LR_NO_GRID") == null
         /** Clean barcode reads of one UPS number that end a user-mode scan. */
         const val UPS_STOP_READS = 2
+        /**
+         * USPS first (owner, Dec 12): a UPS stop waits until this many frames had every fast decoder,
+         * and never happens once any USPS barcode was read (a USPS answer goes straight to USPS
+         * tracking; the UPS route costs a ups.com visit and a redirect). 4 of 6 UPS stops in the
+         * Dec 12 Report Card had a readable USPS barcode that UPS beat to the stop.
+         */
+        const val UPS_STOP_MIN_FRAMES = 3
         /** Time limit for one frame's DataMatrix rescue. */
         const val RESCUE_BUDGET_MS = 20_000L
         /** Frames read at once (capped by the cores). The app raises it on phones with many cores. */
@@ -324,6 +331,7 @@ class RecoveryPipeline(
             progress("Looking for a readable barcode", 5 * fi / frames.size.coerceAtLeast(1))
             fullDecode(frame.limited(2400), "frame ${fi + 1}")?.let { return done(it, "", fi) }
             stats = stats.copy(barcodeDecodes = stats.barcodeDecodes + decoders.size)
+            if (fi + 1 >= minOf(UPS_STOP_MIN_FRAMES, frames.size)) upsStopCheck()
         }
 
         // Phase 2: every layer on every frame, sharpest first, in parallel. Checkpoints after every
@@ -1029,6 +1037,7 @@ class RecoveryPipeline(
         fun full(img: GrayImage, where: String) {
             w.barcodeDecodes += decoders.size
             fullDecode(img, where)?.let { throw FoundException(it, w.labelText, fi) }
+            upsStopCheck()
         }
 
         // OCR: whole frame first, to find the number line and the label text.
@@ -1147,6 +1156,7 @@ class RecoveryPipeline(
         fun full(img: GrayImage, where: String) {
             w.barcodeDecodes += decoders.size
             fullDecode(img, where)?.let { throw FoundException(it, w.labelText, w.frame) }
+            upsStopCheck()
         }
         barcodeWork(w.frame, frame, opt, w, w.grayLines, w.lineBoxes, w.detected, rank, lite, ::check, ::full, deadline, stopped)
     }
@@ -1311,12 +1321,8 @@ class RecoveryPipeline(
         for (d in decoders) {
             val reads: List<BarcodeRead> = timed("barcode decoders") { try { d.decode(img) } catch (e: Exception) { emptyList() } }
             log?.let { l -> if (reads.isNotEmpty()) l.line("decode $where: " + reads.joinToString { "${it.decoder}/${it.kind}: \"${it.text.replace("\u001D", "<GS>")}\"" }) }
+            // USPS first: every read's USPS number before any UPS number is counted.
             for (r in reads) {
-                for (u in if (UPS_SYMBOLS_HIDDEN) emptyList() else UpsNumber.find(r.text, "${r.decoder} barcode") + UpsNumber.fromMaxiCode(r.text)) {
-                    upsFound.putIfAbsent(u.tracking, u)
-                    val n = if (u.corrected) 0 else upsReads.getOrPut(u.tracking) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
-                    if (stopOnUps && n >= UPS_STOP_READS) throw UpsStopException(u)
-                }
                 val found = ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid } ?: continue
                 val f = Found(found, "${r.decoder} ${r.kind.name.lowercase().replace('_', ' ')} ($where)")
                 // Confirmed by a second reader or a second frame (one damaged barcode once decoded
@@ -1329,8 +1335,25 @@ class RecoveryPipeline(
                 if (sources.size >= 2) return f
                 if (pendingFound.putIfAbsent(found.tracking, f) == null) log?.line("barcode read ${found.tracking} by ${r.decoder} once so far: waiting for a second read or the printed number to agree")
             }
+            for (r in reads) {
+                for (u in if (UPS_SYMBOLS_HIDDEN) emptyList() else UpsNumber.find(r.text, "${r.decoder} barcode") + UpsNumber.fromMaxiCode(r.text)) {
+                    upsFound.putIfAbsent(u.tracking, u)
+                    if (!u.corrected) upsReads.getOrPut(u.tracking) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+                }
+            }
         }
         return null
+    }
+
+    /**
+     * User mode: end the scan on a UPS number read cleanly [UPS_STOP_READS]+ times, but only while no
+     * USPS barcode has been read at all (USPS first; see [UPS_STOP_MIN_FRAMES]).
+     */
+    private fun upsStopCheck() {
+        if (!stopOnUps || decodeVotes.isNotEmpty()) return
+        val best = upsReads.entries.maxByOrNull { it.value.get() } ?: return
+        if (best.value.get() < UPS_STOP_READS) return
+        throw UpsStopException(upsFound[best.key] ?: return)
     }
 
     /** Full decodes seen, by tracking number: which reader on which frame. */
