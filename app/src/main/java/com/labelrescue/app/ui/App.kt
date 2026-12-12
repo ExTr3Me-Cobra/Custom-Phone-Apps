@@ -60,15 +60,18 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
         }
     }
     val dev by vm.devMode.collectAsStateWithLifecycle()
-    // Early website check (owner, Dec 12): a number the scan is sure of is looked up on USPS.com mid-scan.
-    // USPS knows it -> scan cancelled, number printed; otherwise the scan goes on.
+    // Mid-scan website check (owner, Dec 12): a barcode read once, or the top 3 at 50%+, looked up on USPS.com
+    // while the scan runs. Taken (AutoTake rule, or the person picks) -> scan cancelled, number printed.
     val early by vm.earlyCheck.collectAsStateWithLifecycle()
     val earlyFailed = { vm.earlyCheck.value?.let { vm.earlyCheckFailed(it) }; Unit }
     val earlyTrack = rememberTrackLauncher(onNone = earlyFailed, onNoAnswer = earlyFailed) { n -> vm.cancelRecovery(); useCopied(n) }
     val earlyCtx = androidx.compose.ui.platform.LocalContext.current
+    // A barcode read once that the printed number doesn't back: checked on USPS.com before printing (owner, Dec 12).
+    val onceTrack = rememberTrackLauncher(onNone = { AutoLookup.uspsNone++ }) { n -> useCopied(n) }
     androidx.compose.runtime.LaunchedEffect(early) {
         AutoLookup.earlyBusy = early != null
-        early?.let { n -> earlyTrack(com.labelrescue.app.TrackActivity.intent(earlyCtx, uspsComUrl(listOf(n)), listOf(n), listOf(1.0), dev = dev)) }
+        early?.let { l -> earlyTrack(com.labelrescue.app.TrackActivity.intent(earlyCtx, uspsComUrl(l.numbers), l.numbers, l.confidences,
+            l.zips, dev = dev, midScan = true)) }
     }
     /** User mode: the clean barcode read that already went straight to printing (once per scan). */
     var cleanShown by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -249,7 +252,16 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                 Screen.RESULTS -> {
                     val st by vm.photo.state.collectAsStateWithLifecycle()
                     // User mode: a barcode read cleanly (certain) skips the online check and goes right to print.
-                    val clean = st?.photo?.output?.fullDecode?.tracking
+                    val outNow = st?.photo?.output
+                    val clean = outNow?.fullDecode?.tracking?.takeIf { !outNow.fullDecodeOnce }
+                    val once = outNow?.fullDecode?.tracking?.takeIf { outNow.fullDecodeOnce }
+                    androidx.compose.runtime.LaunchedEffect(once) {
+                        if (once != null && cleanShown != once && com.labelrescue.app.TrackActivity.autoOn(earlyCtx)) {
+                            cleanShown = once
+                            onceTrack(com.labelrescue.app.TrackActivity.intent(earlyCtx, uspsComUrl(listOf(once)), listOf(once), listOf(1.0),
+                                labelZips(st), dev = dev))
+                        }
+                    }
                     androidx.compose.runtime.LaunchedEffect(clean, dev) {
                         if (clean != null && cleanShown != clean) {
                             cleanShown = clean

@@ -77,6 +77,8 @@ class RecoveryOutput(
     var barcodeArea: Location? = null
     /** Whether that 1D barcode itself decoded in full (an intact one teaches little). */
     var barcodeRead: Boolean = false
+    /** The full decode was read only once and the printed number doesn't back it: check it on USPS.com before taking it. */
+    var fullDecodeOnce: Boolean = false
     /** UPS 1Z numbers on the label (barcode, MaxiCode or printed), for a UPS → USPS lookup. */
     var ups: List<com.labelrescue.core.ups.UpsNumber> = emptyList()
     var framesStoppedEarly: Boolean = false

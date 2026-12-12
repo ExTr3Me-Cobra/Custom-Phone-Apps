@@ -380,6 +380,7 @@ private fun EvidenceSummary(out: RecoveryOutput) {
             if (full != null) {
                 Text("Read directly from the ${if (out.fullDecodeBy?.contains("data matrix") == true) "2D code" else "barcode"}", style = MaterialTheme.typography.titleMedium)
                 Text("Check digit valid · ${out.fullDecodeBy}", style = MaterialTheme.typography.bodySmall)
+                if (out.fullDecodeOnce) Text("Read only once and the printed number doesn't back it: check it on USPS before using it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             } else {
                 Text("Recovered from: " + out.perSource.keys.joinToString(" + ") { it.label }, style = MaterialTheme.typography.titleMedium)
                 val rec = out.recovered.filter { it.rawConfidence < 0.9 }

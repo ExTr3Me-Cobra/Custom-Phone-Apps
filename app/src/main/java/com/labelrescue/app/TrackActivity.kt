@@ -68,6 +68,10 @@ class TrackActivity : Activity() {
     private val real by lazy { intent.getStringExtra(EXTRA_REAL).orEmpty() }
     private val auto by lazy { intent.getBooleanExtra(EXTRA_AUTO, false) }
     private val dev by lazy { intent.getBooleanExtra(EXTRA_DEV, true) }
+    /** Numbers the scan is sure of without the website (barcode read twice, Data Matrix, barcode + printed number). */
+    private val sure by lazy { intent.getStringArrayListExtra(EXTRA_SURE).orEmpty().toSet() }
+    /** A check while the scan runs: "none of these" goes back to the scan instead of showing the page. */
+    private val midScan by lazy { intent.getBooleanExtra(EXTRA_MID_SCAN, false) }
     private val isUpsPage get() = web.url.orEmpty().contains("ups.com/")
     private val clipboard by lazy { getSystemService(android.content.ClipboardManager::class.java) }
 
@@ -237,27 +241,34 @@ class TrackActivity : Activity() {
         }
         if (!auto) return
         val realOnes = found.filter { it.real }
-        val zipMatch = realOnes.filter { f -> zips.isNotEmpty() && f.zips.any { it in zips } }
         decided = true
         progress(85, "USPS knows ${realOnes.size} of the ${found.size} number${if (found.size == 1) "" else "s"}.")
-        fun take(f: Found, why: String) {
-            note("auto: took ${f.n} ($why); ZIPs on its result ${f.zips.joinToString().ifEmpty { "none" }}, label ${zips.joinToString().ifEmpty { "none" }}")
-            if (real.isNotEmpty()) note(if (f.n == real) "auto picked the REAL number (correct)" else "auto picked ${f.n}, real is $real (WRONG)")
-            finishWith(f.n, why)
+        fun take(n: String, why: String) {
+            val f = found.first { it.n == n }
+            note("auto: took $n ($why); ZIPs on its result ${f.zips.joinToString().ifEmpty { "none" }}, label ${zips.joinToString().ifEmpty { "none" }}")
+            if (real.isNotEmpty()) note(if (n == real) "auto picked the REAL number (correct)" else "auto picked $n, real is $real (WRONG)")
+            finishWith(n, why)
         }
-        when {
-            realOnes.size == 1 -> take(realOnes[0], "USPS confirmed it: the only real package among the guesses.")
-            zipMatch.size == 1 -> take(zipMatch[0], "USPS confirmed it: the only real package going to the label's ZIP.")
-            realOnes.isEmpty() && found.isEmpty() -> reveal("Couldn't read USPS's results. Here's the page: tap Copy on the right one.")
-            realOnes.isEmpty() -> {
-                note("auto: none of ${found.size} is real")
-                progress(100, "None of the ${found.size} guesses is a real package on USPS.")
-                setResult(RESULT_NONE)
-                web.postDelayed({ finish() }, 3000)
-            }
-            else -> choose(realOnes, if (zips.isEmpty()) "The label's ZIP wasn't readable." else
-                if (zipMatch.isEmpty()) "None goes to a ZIP read on the label." else "More than one goes to the label's ZIP.")
+        // Owner (Dec 12): zero tolerance for a wrong number. Taken alone only if sure without the website,
+        // or the only real one, the top guess and going to the label's ZIP (AutoTake); anything else asks.
+        val d = com.labelrescue.core.usps.AutoTake.decide(nums, probs.toList(), sure, zips,
+            found.map { com.labelrescue.core.usps.AutoTake.Result(it.n, it.real, it.zips) })
+        when (d) {
+            is com.labelrescue.core.usps.AutoTake.Decision.Take -> take(d.n, d.why)
+            is com.labelrescue.core.usps.AutoTake.Decision.Unreadable ->
+                if (midScan) none("auto: couldn't read USPS's results mid-scan; scan continues", "Couldn't read USPS's results. The scan goes on.")
+                else reveal("Couldn't read USPS's results. Here's the page: tap Copy on the right one.")
+            is com.labelrescue.core.usps.AutoTake.Decision.None ->
+                none("auto: none of ${found.size} is real", "None of the ${found.size} guesses is a real package on USPS.")
+            is com.labelrescue.core.usps.AutoTake.Decision.Ask -> choose(found.filter { it.n in d.options }, d.why)
         }
+    }
+
+    private fun none(log: String, shown: String) {
+        note(log)
+        progress(100, shown)
+        setResult(RESULT_NONE)
+        web.postDelayed({ finish() }, if (midScan) 800 else 3000)
     }
 
     /** Several real results (or one that can't be checked): the user checks on a postal computer and picks. */
@@ -270,9 +281,13 @@ class TrackActivity : Activity() {
             "${com.labelrescue.core.usps.TrackingFormat.grouped(f.n)}$p$z\n${f.status}"
         }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("${options.size} real packages: which is this one?")
+            .setTitle(if (options.size == 1) "Is this the package?" else "${options.size} real packages: which is this one?")
             .setItems(items) { _, i -> finishWith(options[i].n, "You picked it from USPS's results.") }
-            .setNegativeButton("None — let me look") { d, _ -> d.dismiss(); reveal("Look at the page; tap Copy on the right one.") }
+            .setNegativeButton(if (midScan) "None — keep scanning" else "None — let me look") { d, _ ->
+                d.dismiss()
+                if (midScan) none("auto: the person said none of ${options.size} is this package; scan continues", "Not this one. The scan goes on.")
+                else reveal("Look at the page; tap Copy on the right one.")
+            }
             .setCancelable(false)
             .show()
         if (why.isNotEmpty()) android.widget.Toast.makeText(this, why + " Check it on a postal computer, then pick.", android.widget.Toast.LENGTH_LONG).show()
@@ -338,6 +353,8 @@ class TrackActivity : Activity() {
         private const val EXTRA_REAL = "real"
         private const val EXTRA_AUTO = "auto"
         private const val EXTRA_DEV = "dev"
+        private const val EXTRA_SURE = "sure"
+        private const val EXTRA_MID_SCAN = "midScan"
         const val RESULT_NUMBER = "number"
         const val RESULT_WHY = "why"
         /** True when UPS named this USPS number but USPS doesn't know it: the print screen shows Bad Barcode. */
@@ -357,7 +374,9 @@ class TrackActivity : Activity() {
         fun intent(
             ctx: Context, url: String, numbers: List<String>, probs: List<Double> = emptyList(), zips: List<String> = emptyList(),
             auto: Boolean = autoOn(ctx), dev: Boolean = true, real: String = "",
+            sure: List<String> = emptyList(), midScan: Boolean = false,
         ): Intent = Intent(ctx, TrackActivity::class.java).putExtra(EXTRA_URL, url)
+            .putStringArrayListExtra(EXTRA_SURE, ArrayList(sure)).putExtra(EXTRA_MID_SCAN, midScan)
             .putStringArrayListExtra(EXTRA_NUMBERS, ArrayList(numbers)).putExtra(EXTRA_PROBS, probs.toDoubleArray())
             .putStringArrayListExtra(EXTRA_ZIPS, ArrayList(zips)).putExtra(EXTRA_AUTO, auto).putExtra(EXTRA_DEV, dev).putExtra(EXTRA_REAL, real)
 

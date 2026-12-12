@@ -100,11 +100,13 @@ class RecoveryPipeline(
         /** Barcode positions learned from intact labels (null: the built-in layout rules only). */
         val layout: com.labelrescue.core.usps.LearnedLayout? = null,
         /**
-         * Early website check (owner, Dec 12): called once per number, from the scan thread, as soon as
-         * a checkpoint ranks it first at [LEADER_CONFIDENCE] or more. The scan keeps going; the app
-         * looks the number up on USPS.com and cancels the scan if USPS knows it.
+         * Mid-scan website check (owner, Dec 12), called from the scan thread: a barcode read once (alone), and
+         * the ranked top 3 once the top is at [MID_CHECK_CONFIDENCE] or more (each set with a number not offered
+         * before). The scan keeps going; the app looks them up on USPS.com and cancels the scan only when one is
+         * taken under the auto-take rule (usps.AutoTake: sure without the website, or the only real one, top
+         * guess and going to the label's ZIP; otherwise the person is asked).
          */
-        val onLeader: ((tracking: String, confidence: Double) -> Unit)? = null,
+        val onLeader: ((Leaders) -> Unit)? = null,
     )
 
     companion object {
@@ -199,8 +201,10 @@ class RecoveryPipeline(
         val LITE_VARIANTS = setOf("gray", "clahe", "threshold", "upscale2x", "upscale3x")
         /** Stop when two checkpoints in a row agree on the top answer and it has at least this confidence. */
         const val STOP_CONFIDENCE = 0.8
-        /** Sure enough to check the number on USPS.com mid-scan ([Options.onLeader]). */
-        const val LEADER_CONFIDENCE = 0.9
+        /** Top guess share at which its top 3 are looked up on USPS.com mid-scan ([Options.onLeader]). */
+        const val MID_CHECK_CONFIDENCE = 0.5
+        /** How many ranked guesses one mid-scan check looks up. */
+        const val MID_CHECK_GUESSES = 3
         /** Image variants of the quick read of the printed number. */
         val QUICK_VARIANTS = setOf("gray", "clahe", "sharpen", "upscale2x", "upscale3x")
         /** The quick read stops the scan when at least this many reads agree exactly. */
@@ -405,13 +409,13 @@ class RecoveryPipeline(
             val offered = HashSet<String>()
             fun offer(cp: Checkpoint) {
                 val hook = opt.onLeader ?: return
-                // A barcode read once (check digit valid, not yet confirmed: the scan would answer it at the end
-                // anyway) or the ranked top at LEADER_CONFIDENCE+.
-                val sure = pendingFound.keys.toList().map { it to 1.0 } +
-                    listOfNotNull(cp.top?.takeIf { cp.confidence >= LEADER_CONFIDENCE }?.let { it to cp.confidence })
-                for ((n, c) in sure) if (offered.add(n)) {
-                    log?.line("early website check: $n ${(c * 100).toInt()}% (scan continues)")
-                    runCatching { hook(n, c) }
+                val zips = cp.out?.let { o -> (listOfNotNull(o.zip) + com.labelrescue.core.usps.ServiceHints.zips(o.labelText)).map { it.take(5) }.distinct() }.orEmpty()
+                val sets = pendingFound.keys.toList().map { listOf(it to 1.0) } +
+                    listOfNotNull(cp.leaders.takeIf { cp.confidence >= MID_CHECK_CONFIDENCE && it.isNotEmpty() })
+                for (set in sets) if (set.any { it.first !in offered }) {
+                    offered += set.map { it.first }
+                    log?.line("mid-scan website check: " + set.joinToString { "${it.first} ${(it.second * 100).toInt()}%" } + " (scan continues)")
+                    runCatching { hook(Leaders(set.map { it.first }, set.map { it.second }, zips)) }
                 }
             }
             var afterText = checkpoint(results.size, results, work)
@@ -527,7 +531,11 @@ class RecoveryPipeline(
             }
         }.filter { it.chars.size >= 18 }.take(8)
         })
-        unconfirmed(out)?.let { return done(it, out.labelText, 0) }
+        unconfirmed(out)?.let { (f, backed) ->
+            // Not backed by the printed number: still the answer, but the app checks it on USPS.com first
+            // (taken only under the auto-take rule, else the person is asked; owner, Dec 12).
+            return done(f, out.labelText, 0).also { it.fullDecodeOnce = !backed }
+        }
         if (!stoppedEarly && out.format != null) {
             val r = rankQuick(out)
             checkpoints += Checkpoint(results.size, r?.best?.tracking, r?.best?.confidence ?: 0.0)
@@ -754,12 +762,17 @@ class RecoveryPipeline(
     }
 
     /** Ranked answer after the first [frames] processed frames (for early stop and the training report). */
-    class Checkpoint(val frames: Int, val top: String?, val confidence: Double, internal val out: RecoveryOutput? = null)
+    class Checkpoint(val frames: Int, val top: String?, val confidence: Double, internal val out: RecoveryOutput? = null,
+                     val leaders: List<Pair<String, Double>> = emptyList())
+
+    /** A mid-scan website check: the guesses (best first), their shares, and the ZIPs read on the label so far. */
+    class Leaders(val numbers: List<String>, val confidences: List<Double>, val zips: List<String>)
 
     private fun checkpoint(n: Int, results: List<FrameWork>, work: List<GrayImage>): Checkpoint {
         val out = combine(results.toList(), work, PipelineStats(), System.currentTimeMillis(), null, ArrayList())
         val r = if (out.format != null) rankQuick(out) else null
-        return Checkpoint(n, r?.best?.tracking, r?.best?.confidence ?: 0.0, out)
+        return Checkpoint(n, r?.best?.tracking, r?.best?.confidence ?: 0.0, out,
+            r?.candidates.orEmpty().take(MID_CHECK_GUESSES).map { it.tracking to it.confidence })
     }
 
     /** The app's ranking without the learned history prior (which the core doesn't have). */
@@ -1387,27 +1400,20 @@ class RecoveryPipeline(
      * A full decode read only once, accepted at the end if the printed number agrees with it (at
      * least 3 of 4 digits where the text was read), or if there's no printed number to compare.
      */
-    private fun unconfirmed(out: RecoveryOutput): Found? {
-        // Only the printed number is compared. The fused slots also hold the Damaged Barcode Solver's
-        // guess at the same barcode: on 10 archived barcode examples ZXing read the true number once
-        // and that guess (wrong length or digits, 10-40% sure) vetoed it, leaving the wrong guess on top.
-        // A solver guess still vetoes when it is itself sure (>= 80%).
-        val printed = out.perSource[Source.OCR]
+    private fun unconfirmed(out: RecoveryOutput): Pair<Found, Boolean>? {
+        // Owner (Dec 12): a wrong number taken is never acceptable. The fused slots (text plus the
+        // barcode solver) must agree; a loosened version (printed text only) was tried and reverted.
+        // Second: whether it is backed (at least half the digits read, 3 of 4 agreeing); else the app
+        // checks it on USPS.com before taking it.
         for (f in pendingFound.values) {
             val t = f.parsed.tracking
-            val read = printed?.indices?.filter { printed[it]?.let { s -> s.bestP >= 0.5 } == true }.orEmpty()
-            if (read.isEmpty()) {
-                val p = out.partial
-                val solverSure = p != null && p.confidence >= 0.8 &&
-                    (p.structure.trackingFormat != f.parsed.format.trackingFormat || p.bestTracking != t)
-                if (!solverSure) return f
-                log?.line("barcode read $t (once): no printed number, and the barcode solver is sure of another reading")
-                continue
-            }
-            if (out.format != f.parsed.format.trackingFormat || printed!!.size != t.length) continue
-            val agree = read.count { printed[it]!!.best == t[it] }
+            if (out.format == null || out.slots.isEmpty()) return f to false
+            if (out.format != f.parsed.format.trackingFormat || out.slots.size != t.length) continue
+            val read = out.slots.indices.filter { out.slots[it].bestP >= 0.5 }
+            if (read.isEmpty()) return f to false
+            val agree = read.count { out.slots[it].best == t[it] }
             log?.line("barcode read $t (once): the printed number agrees at $agree of ${read.size} read digits")
-            if (agree >= 0.75 * read.size) return f
+            if (agree >= 0.75 * read.size) return f to (read.size * 2 >= t.length)
         }
         return null
     }

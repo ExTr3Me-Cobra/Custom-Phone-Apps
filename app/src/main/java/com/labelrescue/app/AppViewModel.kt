@@ -135,7 +135,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val damaged = out.fullDecode == null
         val frame = full
         val photoFrame = if (damaged) full else (_frames.value.getOrNull(out.privacyFrame) ?: full)
-        val truth = scanConfirmed ?: scanPasted ?: out.fullDecode?.tracking
+        val truth = scanConfirmed ?: scanPasted ?: out.fullDecode?.takeIf { !out.fullDecodeOnce }?.tracking
         viewModelScope.launch(Dispatchers.IO) {
             report.put(id, entry)
             // Full-resolution crops of the barcodes, number lines and 2D codes, readable or not.
@@ -463,20 +463,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
 
     /**
-     * Early website check (owner, Dec 12; User Mode with automatic look-ups): a number the scan is already
-     * sure of (90%+) is looked up on USPS.com while the scan keeps going. USPS knows it -> the scan is
-     * cancelled and the number printed; USPS doesn't -> the next sure number, if any, else the scan finishes.
+     * Mid-scan website check (owner, Dec 12; User Mode with automatic look-ups): a barcode read once, or the
+     * top 3 guesses once the top is at 50%+, are looked up on USPS.com while the scan keeps going. One is
+     * taken (usps.AutoTake: only the top guess, the only real one, going to the label's ZIP; else the person
+     * picks) -> the scan is cancelled and the number printed; otherwise the next set, else the scan goes on.
      */
-    private val _earlyCheck = MutableStateFlow<String?>(null)
-    val earlyCheck: StateFlow<String?> = _earlyCheck
-    private val earlyQueue = java.util.ArrayDeque<String>()
-    private fun offerEarly(n: String) = synchronized(earlyQueue) {
-        if (_earlyCheck.value == null) _earlyCheck.value = n else earlyQueue.add(n)
+    private val _earlyCheck = MutableStateFlow<RecoveryPipeline.Leaders?>(null)
+    val earlyCheck: StateFlow<RecoveryPipeline.Leaders?> = _earlyCheck
+    private val earlyQueue = java.util.ArrayDeque<RecoveryPipeline.Leaders>()
+    private fun offerEarly(l: RecoveryPipeline.Leaders) = synchronized(earlyQueue) {
+        if (_earlyCheck.value == null) _earlyCheck.value = l else earlyQueue.add(l)
     }
-    /** The early look-up of [n] found nothing on USPS.com: the scan goes on (and the next sure number is tried). */
-    fun earlyCheckFailed(n: String) = synchronized(earlyQueue) {
-        currentLog?.line("early website check: USPS.com doesn't know $n, scan continues")
-        if (_earlyCheck.value == n) _earlyCheck.value = earlyQueue.pollFirst()
+    /** The look-up of [l] took nothing: the scan goes on (and the next set is tried). */
+    fun earlyCheckFailed(l: RecoveryPipeline.Leaders) = synchronized(earlyQueue) {
+        currentLog?.line("mid-scan website check: nothing taken from ${l.numbers.joinToString()}, scan continues")
+        if (_earlyCheck.value === l) _earlyCheck.value = earlyQueue.pollFirst()
     }
     private fun clearEarly() = synchronized(earlyQueue) { earlyQueue.clear(); _earlyCheck.value = null }
 
@@ -572,7 +573,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                     rescueBudgetMs = if (_devMode.value) 45_000L else 30_000L,
                                     barcodeFrames = if (_devMode.value) Int.MAX_VALUE else 3,
                                     // User Mode: check a sure number on USPS.com at once (Developer Mode keeps solving).
-                                    onLeader = if (!_devMode.value && com.labelrescue.app.TrackActivity.autoOn(app)) { n, _ -> offerEarly(n) } else null),
+                                    onLeader = if (!_devMode.value && com.labelrescue.app.TrackActivity.autoOn(app)) { l -> offerEarly(l) } else null),
                                 progress = { _progress.value = it },
                                 cancelled = { !isActive },
                             )
@@ -620,7 +621,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             onResult()
             // Learn mode: an intact label's barcode proved the number, so its located printed
             // digits are saved right away as trusted training crops (no confirmation needed).
-            val fd = out.fullDecode
+            // A barcode read only once, unbacked, proves nothing yet: no training data from it.
+            val fd = out.fullDecode?.takeIf { !out.fullDecodeOnce }
             // A 2D code (or another barcode) proved the number while the main 1D barcode didn't
             // read: that barcode is a labeled example of real damage.
             if (fd != null && !out.barcodeRead) keepBarcodeExample(fd.tracking, out, "2d-code")
