@@ -100,7 +100,56 @@ class UpsCropsFromPhotoTest {
             }
         }
         fun sh(r: IntRect) = IntRect(r.left - wl, r.top - wt, r.right - wl, r.bottom - wt)
-        return Triple(win, sh(cell), sh(g))
+        val gg = sh(g)
+        val t2 = lastLo + 0.7 * (lastHi - lastLo)
+        val x0 = (gg.left - 1).coerceAtLeast(0); val x1 = (gg.right + 1).coerceAtMost(win.width)
+        val y0 = (gg.top - 1).coerceAtLeast(0); val y1 = (gg.bottom + 1).coerceAtMost(win.height)
+        val w = x1 - x0; val h = y1 - y0
+        if (w < 2 || h < 4) return Triple(win, sh(cell), gg)
+        fun ink(x: Int, y: Int) = win[x0 + x, y0 + y] < t2
+        // (b) rows beyond the core band: ink continues only under/over ink of the row before (bars and specks go).
+        val pad = maxOf(1, Math.round(0.05 * gh).toInt()) + (gg.top - y0)
+        val cTop = pad; val cBot = h - 1 - pad
+        for (y in cBot + 1 until h) for (x in 0 until w) if (ink(x, y)) {
+            val ok = (maxOf(0, x - 1)..minOf(w - 1, x + 1)).any { ink(it, y - 1) }
+            if (!ok) win[x0 + x, y0 + y] = hi
+        }
+        for (y in cTop - 1 downTo 0) for (x in 0 until w) if (ink(x, y)) {
+            val ok = (maxOf(0, x - 1)..minOf(w - 1, x + 1)).any { ink(it, y + 1) }
+            if (!ok) win[x0 + x, y0 + y] = hi
+        }
+        // (a) components: keep the biggest and any reaching the middle 60% of the core band; drop small others.
+        val lab = IntArray(w * h) { -1 }; val areas = ArrayList<Int>(); val hitsMid = ArrayList<Boolean>()
+        val mTop = cTop + 0.2 * (cBot - cTop); val mBot = cBot - 0.2 * (cBot - cTop)
+        val stack = IntArray(w * h)
+        for (sy in 0 until h) for (sx0 in 0 until w) if (ink(sx0, sy) && lab[sy * w + sx0] < 0) {
+            val id = areas.size; var sp = 0; var a = 0; var mid = false
+            stack[sp++] = sy * w + sx0; lab[sy * w + sx0] = id
+            while (sp > 0) {
+                val p = stack[--sp]; val px = p % w; val py = p / w; a++
+                if (py >= mTop && py <= mBot) mid = true
+                for (dy in -1..1) for (dx in -1..1) {
+                    val nx = px + dx; val ny = py + dy
+                    if (nx in 0 until w && ny in 0 until h && lab[ny * w + nx] < 0 && ink(nx, ny)) {
+                        lab[ny * w + nx] = id; stack[sp++] = ny * w + nx
+                    }
+                }
+            }
+            areas += a; hitsMid += mid
+        }
+        if (areas.isEmpty()) return Triple(win, sh(cell), gg)
+        val main = areas.indices.maxBy { areas[it] }
+        val keep = BooleanArray(areas.size) { it == main || hitsMid[it] || areas[it] >= 0.12 * areas[main] }
+        var bl = w; var bt = h; var br = -1; var bb = -1
+        for (y in 0 until h) for (x in 0 until w) {
+            val l = lab[y * w + x]; if (l < 0) continue
+            if (!keep[l]) win[x0 + x, y0 + y] = hi
+            else { bl = minOf(bl, x); br = maxOf(br, x); bt = minOf(bt, y); bb = maxOf(bb, y) }
+        }
+        val ng = if (br >= 0) IntRect(x0 + bl, y0 + bt, x0 + br + 1, y0 + bb + 1) else gg
+        // Rows above/below the cleaned box are outside the character line: blank them (the crop square reaches there).
+        for (y in 0 until win.height) if (y < y0 || y >= y1) for (x in 0 until win.width) win[x, y] = hi
+        return Triple(win, sh(cell), ng)
     }
 
     /** Advance widths (Arial Bold, digit = 1): the width each character takes on the line. */
@@ -269,13 +318,51 @@ class UpsCropsFromPhotoTest {
             if (s.any { it.isNaN() }) return@repeat
             for (j in ok.indices) if (kotlin.math.abs(ys[j] - (s[0] + s[1] * xs[j] + s[2] * xs[j] * xs[j])) > 0.25 * pitch) ext2[ok[j]] = null
         }
+        // Line band: every UPS character has the same cap height, so measure each glyph's own ink top/bottom (walking out
+        // from the centre, stopping at rows that also ink the gaps beside it = underline/overline, or at a blank stretch),
+        // then fit one top and one bottom line across the number (robust: outliers from white print lines or attached junk
+        // are dropped) and cut every glyph to that band. Junk above/below the band stays out whatever its shape.
+        val gapMax = maxOf(2, (0.08 * gh).toInt())
+        val meas = (0 until n).map { i -> val e = ext2[i] ?: return@map null
+            val gaps = ArrayList<IntRange>()
+            val lp = (i - 1 downTo 0).firstOrNull { ext2[it] != null }?.let { ext2[it]!![1] } ?: (e[0] - maxOf(2, (0.3 * (e[1] - e[0])).toInt()))
+            val rp = (i + 1 until n).firstOrNull { ext2[it] != null }?.let { ext2[it]!![0] } ?: (e[1] + maxOf(2, (0.3 * (e[1] - e[0])).toInt()))
+            if (e[0] - lp >= 1) gaps.add(maxOf(0, lp) until e[0]); if (rp - e[1] >= 1) gaps.add(e[1] until minOf(img.width, rp))
+            val lineRow = { y: Int -> rule(y) || (gaps.isNotEmpty() && gaps.all { g -> g.count { ink(it, y) } > 0.5 * (g.last - g.first + 1) }) }
+            val has = { y: Int -> (e[0] until e[1]).any { ink(it, y) } }
+            val lo = (ycs[i] - 0.75 * gh).toInt().coerceAtLeast(0); val hi = (ycs[i] + 0.75 * gh).toInt().coerceAtMost(img.height - 1)
+            val yc = ycs[i].toInt().coerceIn(lo, hi)
+            fun walk(dir: Int, lim: Int): Int { var last = yc; var y = yc; var gap = 0
+                while (y != lim) { y += dir; if (lineRow(y)) break; if (has(y)) { last = y; gap = 0 } else if (++gap > gapMax) break }
+                return last }
+            doubleArrayOf(walk(-1, lo) - ycs[i], walk(1, hi) - ycs[i]) }
+        fun bandFit(k: Int): DoubleArray? {   // value = c0 + c1 * (x - mx); robust: median start, two trimmed least-squares passes
+            var ok = (0 until n).filter { meas[it] != null }
+            if (ok.size < 4) return null
+            val med = ok.map { meas[it]!![k] }.sorted()[ok.size / 2]
+            ok = ok.filter { kotlin.math.abs(meas[it]!![k] - med) <= 0.12 * gh }
+            var c = doubleArrayOf(med, 0.0)
+            repeat(2) {
+                if (ok.size < 3) return@repeat
+                val xs = ok.map { cx[it] - mx }; val ys = ok.map { meas[it]!![k] }
+                val xm = xs.average(); val ym = ys.average(); val sxx = xs.sumOf { (it - xm) * (it - xm) }
+                val c1 = if (sxx > 0) xs.indices.sumOf { (xs[it] - xm) * (ys[it] - ym) } / sxx else 0.0
+                c = doubleArrayOf(ym - c1 * xm, c1)
+                ok = ok.filter { kotlin.math.abs(meas[it]!![k] - (c[0] + c[1] * (cx[it] - mx))) <= 0.08 * gh }
+            }
+            return c }
+        val topFit = bandFit(0); val botFit = bandFit(1)
+        val bandOk = topFit != null && botFit != null && (botFit[0] - topFit[0]) in (0.6 * gh)..(1.3 * gh)
         var inkRuns = 0
         val out = (0 until n).map { i ->
             val gt = gts[i]; val gb = gbs[i]
             val e = ext2[i]
             if (e != null) {
                 inkRuns++
-                val t = (ycs[i] - 0.52 * gh).toInt().coerceAtLeast(0); val bt = (ycs[i] + 0.52 * gh).toInt().coerceAtMost(img.height - 1)
+                var t = (ycs[i] - 0.52 * gh).toInt().coerceAtLeast(0); var bt = (ycs[i] + 0.52 * gh).toInt().coerceAtMost(img.height - 1)
+                if (bandOk) { val pad = 0.05 * gh; val dx = cx[i] - mx
+                    t = (ycs[i] + topFit!![0] + topFit[1] * dx - pad).toInt().coerceAtLeast(0)
+                    bt = kotlin.math.ceil(ycs[i] + botFit!![0] + botFit[1] * dx + pad).toInt().coerceAtMost(img.height - 1) }
                 val a = minOf((cx[i] - pitch * wf[i] / 2).toInt().coerceAtLeast(0), e[0])
                 val b = maxOf((cx[i] + pitch * wf[i] / 2).toInt().coerceAtMost(img.width - 1), e[1])
                 return@map IntRect(a, gt, b, gb + 1) to IntRect(e[0], t, e[1], bt + 1)
