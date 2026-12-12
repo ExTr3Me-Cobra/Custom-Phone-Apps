@@ -35,7 +35,10 @@ class BarcodeExamplesTest {
             val ranked = if (fm != null && o.fullDecode == null) CandidateEngine().rank(fm, o.slots, o.prior(HistoryStats.EMPTY), o.exactEvidence()) else null
             val rank = if (o.fullDecode?.tracking == truth) 1 else ranked?.candidates?.indexOfFirst { it.tracking == truth }?.takeIf { it >= 0 }?.plus(1)
             if (rank == 1) top1++; if (rank != null && rank <= 10) top10++
-            out.append("${p[0]}: ZXing ${if (full) "yes" else "no"}, barcode-only rank ${rank ?: "-"}; best ${ranked?.best?.tracking ?: o.fullDecode?.tracking}\n")
+            val best = o.fullDecode?.tracking ?: ranked?.best?.tracking
+            val conf = if (o.fullDecode != null) 1.0 else ranked?.best?.confidence ?: 0.0
+            val verdict = when { best == null -> "NONE"; best == truth -> "RIGHT"; conf >= 0.9 -> "CONFIDENT-WRONG"; else -> "WRONG" }
+            out.append("${p[0]}: ZXing ${if (full) "yes" else "no"}, barcode-only rank ${rank ?: "-"}; best $best ${"%.2f".format(conf)} by ${o.fullDecodeBy ?: "fusion"} $verdict truth $truth\n")
         }
         out.append("\n$n examples: ZXing reads $zx; barcode-only true number first $top1, top 10 $top10\n")
         File("build/barcode-examples.txt").writeText(out.toString()); println(out)
