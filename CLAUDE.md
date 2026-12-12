@@ -294,7 +294,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Guess Model, Smudge Cleaner Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta.
 - **Number Line Early Stop (3fe128f): A/B tally (owner, Dec 11).** Keep running it as an on/off pair in the next 1-2 Report Card /
   photo tests; add each result to the tally here; decide later. Tally: #1 (PC pair) TIE, no effect; #2 (Report Card Dec 12) TIE, off +3% time. #3 (PC, 1a5f119 after the UPS tools) TIE, off +3% time;
-  all-on unchanged 89/108, rank 0.934, 18.0 s (UPS tools cost USPS nothing). Three ties, off always slower -> keep on (proposed).
+  all-on unchanged 89/108, rank 0.934, 18.0 s (UPS tools cost USPS nothing). Three ties, off always slower -> KEPT ON (owner OK, Dec 12). Tally closed.
 - **Report Card:** `python3 -I tools/report_card.py [--unrecoverable tools/unrecoverable.list] <all-on csv> <tool csvs>`; full run only
   after a retrain or big recognition change. 0031/0069 on unrecoverable.list for digit tools only.
 - **PC runner:** pin c44b3a5 (rollback 2902ec8), limit 50/day. TODO (owner, Dec 11): make the runner start by itself at Windows login (it must stay running, minimized is fine; PC must not sleep). Pending runner-update bundle + Java-crash notes: project-notes archive.
