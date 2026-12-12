@@ -1,20 +1,17 @@
 package com.labelrescue.core.usps
 
 /**
- * When a USPS.com look-up may take a number without asking (owner, Dec 12: a wrong number taken is never
- * acceptable, zero tolerance). Used by every website check: early (mid-scan), the 50% top-3 check and the
- * end-of-scan look-up.
- *
- * Taken without asking only if:
- *  1. the scan was already sure of it without the website ([sure]: a barcode read twice, a Data Matrix read,
- *     a barcode read the printed number agrees with) and USPS knows it; or
- *  2. it is the scan's top guess at [TOP_SHARE]+ (90%+ tops were right on 85 of 85 Report Card scans), the only
- *     real package among the guesses looked up, and USPS shows it going to a ZIP read on the label.
- * "The only real one" (even with the ZIP) is not enough below that: on a route, packages from one shipper to one
- * ZIP often carry numbers a few digits apart, and the true number may be missing from the guesses looked up.
- * Anything else asks the person (even a single real guess).
+ * When a USPS.com look-up takes a number without asking. Used by every website check (early, the 50% top-3
+ * check mid-scan, and the end-of-scan look-up). The picker is a last resort (owner, Dec 12): it shows only when
+ * more than one guess is a real package and nothing breaks the tie. Tie-breakers, in order:
+ *  1. one of them the scan was sure of without the website (barcode read twice, Data Matrix, barcode + printed number);
+ *  2. one of them goes to a ZIP read on the label;
+ *  3. one of them goes to [HOME_ZIP] (every label scanned is for 05641; used only to break ties).
  */
 object AutoTake {
+    /** Every label scanned goes to this ZIP (owner, Dec 12). Only breaks ties between real packages. */
+    const val HOME_ZIP = "05641"
+
     /** One number's USPS.com result: is it a real package, and the 5-digit ZIPs its result shows. */
     class Result(val n: String, val real: Boolean, val zips: Set<String>)
 
@@ -27,27 +24,21 @@ object AutoTake {
         object Unreadable : Decision()
     }
 
-    /** The top guess's share needed for a website-only take. */
-    const val TOP_SHARE = 0.9
-
-    /** [guesses] best first with their [shares] (the scan's confidences). */
-    fun decide(guesses: List<String>, shares: List<Double>, sure: Set<String>, labelZips: Set<String>, found: List<Result>): Decision {
+    fun decide(sure: Set<String>, labelZips: Set<String>, found: List<Result>): Decision {
         if (found.isEmpty()) return Decision.Unreadable
         val real = found.filter { it.real }
         if (real.isEmpty()) return Decision.None
+        if (real.size == 1) return Decision.Take(real[0].n, "USPS confirmed it: the only real package among the guesses.")
+        real.filter { it.n in sure }.singleOrNull()?.let { return Decision.Take(it.n, "Read clearly on the label, and the only such one USPS knows.") }
         val zips = labelZips.map { it.take(5) }.filter { it.length == 5 }.toSet()
-        val sureReal = real.filter { it.n in sure }
-        if (sureReal.size == 1) return Decision.Take(sureReal[0].n, "Read clearly on the label, and USPS knows it.")
         val zipMatch = real.filter { r -> r.zips.any { it in zips } }
-        val topSure = (shares.firstOrNull() ?: 0.0) >= TOP_SHARE
-        if (sureReal.isEmpty() && real.size == 1 && zipMatch.size == 1 && zipMatch[0].n == guesses.firstOrNull() && topSure)
-            return Decision.Take(zipMatch[0].n, "USPS confirmed it: the only real package among the guesses, going to the label's ZIP.")
+        zipMatch.singleOrNull()?.let { return Decision.Take(it.n, "USPS confirmed it: the only real package going to the label's ZIP.") }
+        val home = real.filter { HOME_ZIP in it.zips }
+        home.singleOrNull()?.let { return Decision.Take(it.n, "USPS confirmed it: the only real package going to $HOME_ZIP.") }
         val why = when {
-            real.size > 1 -> if (zipMatch.size == 1) "More than one is real; one goes to the label's ZIP." else "More than one guess is a real package."
-            zips.isEmpty() -> "The label's ZIP wasn't readable."
-            zipMatch.isEmpty() -> "It doesn't go to a ZIP read on the label."
-            zipMatch[0].n != guesses.firstOrNull() -> "It goes to the label's ZIP but wasn't the top guess."
-            else -> "It goes to the label's ZIP, but the scan was under ${(TOP_SHARE * 100).toInt()}% sure."
+            zips.isEmpty() && home.isEmpty() -> "The label's ZIP wasn't readable."
+            zipMatch.isEmpty() && home.isEmpty() -> "None goes to a ZIP read on the label."
+            else -> "More than one goes to the label's ZIP."
         }
         return Decision.Ask(real.map { it.n }, why)
     }

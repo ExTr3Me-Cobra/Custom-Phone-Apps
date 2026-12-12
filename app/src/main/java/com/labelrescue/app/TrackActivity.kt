@@ -249,9 +249,8 @@ class TrackActivity : Activity() {
             if (real.isNotEmpty()) note(if (n == real) "auto picked the REAL number (correct)" else "auto picked $n, real is $real (WRONG)")
             finishWith(n, why)
         }
-        // Owner (Dec 12): zero tolerance for a wrong number. Taken alone only if sure without the website,
-        // or the only real one, the top guess and going to the label's ZIP (AutoTake); anything else asks.
-        val d = com.labelrescue.core.usps.AutoTake.decide(nums, probs.toList(), sure, zips,
+        // The picker is a last resort (owner, Dec 12): only several real packages with no tie-breaker (AutoTake).
+        val d = com.labelrescue.core.usps.AutoTake.decide(sure, zips,
             found.map { com.labelrescue.core.usps.AutoTake.Result(it.n, it.real, it.zips) })
         when (d) {
             is com.labelrescue.core.usps.AutoTake.Decision.Take -> take(d.n, d.why)
@@ -281,7 +280,7 @@ class TrackActivity : Activity() {
             "${com.labelrescue.core.usps.TrackingFormat.grouped(f.n)}$p$z\n${f.status}"
         }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle(if (options.size == 1) "Is this the package?" else "${options.size} real packages: which is this one?")
+            .setTitle("${options.size} real packages: which is this one?")
             .setItems(items) { _, i -> finishWith(options[i].n, "You picked it from USPS's results.") }
             .setNegativeButton(if (midScan) "None — keep scanning" else "None — let me look") { d, _ ->
                 d.dismiss()

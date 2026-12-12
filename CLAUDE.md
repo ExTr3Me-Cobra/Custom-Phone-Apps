@@ -311,11 +311,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   or a barcode read once with a valid check digit; `Options.onLeader`, once per number) it is looked up on USPS.com while the scan runs.
   USPS knows it -> scan cancelled, number printed; not known / no answer -> scan continues (next sure number tried; the end-of-scan
   look-up waits while one is open). Check in the next export: time to answer on clean-ish labels, no wrong takes.
-- **Auto-take rule (Dec 12, owner: a wrong number taken is never acceptable):** `usps/AutoTake.kt`, used by every website
-  check. Taken without asking only if sure without the website (barcode twice, Data Matrix, barcode + printed number) or the 90%+ top
-  guess is the only real package looked up and goes to a label ZIP; else the picker (even for one real guess). Mid-scan check: top 3 at
-  50%+ and every once-read barcode (`Options.onLeader` -> Leaders). unconfirmed() loosening reverted; once-read barcodes flagged
-  (fullDecodeOnce: red note, website check, not training truth). AutoTakeTest: 20,000 simulated cases, 0 wrong takes. 0164 fixed (clearWhole22).
+- **Auto-take rule (Dec 12, owner: picker only as a last resort):** `usps/AutoTake.kt`, every website check. One real package ->
+  taken. Several real -> tie broken by: sure without the website (barcode twice, Data Matrix, barcode + printed number), then the
+  label's ZIP, then 05641 (every label scanned goes there; tie-break only). Picker only if still tied. Mid-scan check: top 3 at 50%+
+  and every once-read barcode (`Options.onLeader` -> Leaders). unconfirmed() loosening reverted; once-read barcodes not backed by
+  the printed number get a website check (fullDecodeOnce, red note, not training truth). 0164 fixed (clearWhole22).
   UPS on/off Report Card: PC skipped all 4 jobs (no ups.list on the PC: runner must send it); container run partial (all-on 26/38, 117.6 s).
 - **UPS sticker prompt (Dec 11):** shows below 90% USPS sureness (was 96%; owner).
 - **Developer Mode = User Mode flow (Dec 11):** automatic USPS and UPS look-ups, clean reads go straight to the barcode screen
