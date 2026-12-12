@@ -23,6 +23,9 @@ object UpsPatterns {
         'D' to '0', '0' to 'D', 'J' to 'Y', 'Y' to 'J')
 
     /** How well [t] (a valid 1Z number) fits the known signs; higher is likelier. */
+    /** UPS Shipper Patterns on/off (Report Card). */
+    @JvmStatic var ON = System.getenv("LR_NO_UPS_PATTERNS") == null
+
     fun score(t: String): Int {
         var s = 0
         if (t.substring(2, 8) in KNOWN_SHIPPERS) s += 4
@@ -38,6 +41,7 @@ object UpsPatterns {
 
     /** [t], or the one twin that fits the signs clearly better (ties keep [t]). */
     fun prefer(t: String): String {
+        if (!ON) return t
         val own = score(t)
         val better = twins(t).map { it to score(it) }.filter { it.second > own }
         val top = better.maxOfOrNull { it.second } ?: return t
@@ -47,6 +51,7 @@ object UpsPatterns {
 
     /** The single best of several valid reads by [score], or null when the top is shared. */
     fun best(reads: Collection<String>): String? {
+        if (!ON) return null
         val scored = reads.map { it to score(it) }
         val top = scored.maxOfOrNull { it.second } ?: return null
         val best = scored.filter { it.second == top }

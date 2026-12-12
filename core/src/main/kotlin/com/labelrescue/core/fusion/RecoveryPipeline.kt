@@ -142,6 +142,12 @@ class RecoveryPipeline(
          *  rotations) are skipped once [LINE_STOP_READS] clean reads (every digit sure, check digit right) from at least
          *  two variants agree and no sure digit on that line disagrees (user mode only; LR_NO_LINE_STOP off). */
         @JvmStatic var LINE_STOP = System.getenv("LR_NO_LINE_STOP") == null
+        /** UPS Report Card only: decoded 1Z barcodes/MaxiCodes are ignored, so the printed-text UPS tools are what's judged. */
+        @JvmStatic var UPS_SYMBOLS_HIDDEN = false
+        /** UPS Burst Fusion (1Z line voted over the burst frames). */
+        @JvmStatic var UPS_FUSION = System.getenv("LR_NO_UPS_FUSION") == null
+        /** UPS Barcode Repair (Code 128 measuring under the 1Z check digit). */
+        @JvmStatic var UPS_REPAIR = System.getenv("LR_NO_UPS_REPAIR") == null
         const val LINE_STOP_READS = 3
         private val LINE_FIRST = listOf("gray", "clahe", "upscale2x", "upscale3x")
         /** "Sure" for a Text Reader digit here: its share tops out at 0.95 (DigitConfusion), so SlotDist.CERTAIN (0.97)
@@ -270,7 +276,7 @@ class RecoveryPipeline(
         fun check() { if (cancelled()) throw CancelledException() }
         upsFound.clear(); upsEvidence.clear()
         fun withUps(o: RecoveryOutput): RecoveryOutput {
-            if (upsEvidence.isNotEmpty() && upsFound.values.none { it.source.contains("barcode", true) || it.source.contains("MaxiCode") }) {
+            if (UPS_REPAIR && upsEvidence.isNotEmpty() && upsFound.values.none { it.source.contains("barcode", true) || it.source.contains("MaxiCode") }) {
                 val r = timed("UPS barcode repair") { com.labelrescue.core.ups.UpsBarcodeRepair.repair(upsEvidence.toList()) }
                 log?.line("UPS Barcode Repair: ${upsEvidence.size} readings -> ${r?.let { "${it.number} ${"%.2f".format(it.confidence)}" } ?: "nothing"}")
                 if (r != null && r.confidence >= UPS_REPAIR_MIN)
@@ -475,7 +481,7 @@ class RecoveryPipeline(
             val lineText = results.flatMap { it.pages }.joinToString("\n") { it.page.text }
             for (u in UpsNumber.find(lineText, "printed text", allowCorrection = true)) upsFound.putIfAbsent(u.tracking, u)
             // UPS Burst Fusion: no proven or clean printed read -> vote the 1Z line over the frames.
-            if (upsFound.values.none { !it.corrected && !it.source.contains("repair", true) }) {
+            if (UPS_FUSION && upsFound.values.none { !it.corrected && !it.source.contains("repair", true) }) {
                 val reads = results.flatMap { it.pages }.groupBy { it.frame }.values
                     .map { ps -> ps.flatMap { UpsBurstFusion.rawReads(it.page.text) }.distinct() }.filter { it.size == 1 }.map { it[0] }
                 UpsBurstFusion.fuse(reads)?.let { f ->
@@ -1306,7 +1312,7 @@ class RecoveryPipeline(
             val reads: List<BarcodeRead> = timed("barcode decoders") { try { d.decode(img) } catch (e: Exception) { emptyList() } }
             log?.let { l -> if (reads.isNotEmpty()) l.line("decode $where: " + reads.joinToString { "${it.decoder}/${it.kind}: \"${it.text.replace("\u001D", "<GS>")}\"" }) }
             for (r in reads) {
-                for (u in UpsNumber.find(r.text, "${r.decoder} barcode") + UpsNumber.fromMaxiCode(r.text)) {
+                for (u in if (UPS_SYMBOLS_HIDDEN) emptyList() else UpsNumber.find(r.text, "${r.decoder} barcode") + UpsNumber.fromMaxiCode(r.text)) {
                     upsFound.putIfAbsent(u.tracking, u)
                     val n = if (u.corrected) 0 else upsReads.getOrPut(u.tracking) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
                     if (stopOnUps && n >= UPS_STOP_READS) throw UpsStopException(u)
