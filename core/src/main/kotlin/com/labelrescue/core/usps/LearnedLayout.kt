@@ -17,17 +17,27 @@ data class LayoutSample(
     /** Mailer ID or layout family (see [LayoutFamily]; "ups" for UPS 1Z barcodes): positions are looked up and weighted per design. */
     val shipper: String,
 ) {
-    enum class Target { USPS, UPS }
-    enum class Anchor { NUMBER, USPS_LINE, UPS_LINE }
+    /** USPS / UPS barcode; MAXI = the UPS MaxiCode square; UPS_TEXT = the 1Z number line itself (found from its barcode). */
+    enum class Target { USPS, UPS, MAXI, UPS_TEXT }
+    enum class Anchor { NUMBER, USPS_LINE, UPS_LINE, UPS_BAR }
 
     /**
      * Where a barcode can be relative to its anchor: the USPS barcode sits above the number line
      * and below "USPS TRACKING #", the UPS one below its 1Z line. Anything else came from a
      * misread anchor (another line taken for it) and is not used.
      */
-    val plausible: Boolean get() = right - left in 0.3..4.0 && bottom - top in 1.0..40.0 && when (anchor) {
-        Anchor.NUMBER -> bottom in -25.0..2.0 && top < 0
-        Anchor.USPS_LINE, Anchor.UPS_LINE -> top in -2.0..6.0 && bottom > 1.0
+    val plausible: Boolean get() = when {
+        // MaxiCode: a square above (and usually left of) the 1Z line.
+        target == Target.MAXI && anchor == Anchor.UPS_LINE ->
+            right - left in 0.1..1.5 && bottom - top in 2.0..40.0 && top in -40.0..0.0 && bottom in -20.0..2.0
+        // The 1Z line: a thin line just above (or just below) its barcode, about as wide.
+        target == Target.UPS_TEXT && anchor == Anchor.UPS_BAR ->
+            right - left in 0.4..1.5 && bottom - top in 0.03..0.6 && bottom in -1.0..0.3 && top > -1.5
+        target == Target.MAXI || target == Target.UPS_TEXT || anchor == Anchor.UPS_BAR -> false
+        else -> right - left in 0.3..4.0 && bottom - top in 1.0..40.0 && when (anchor) {
+            Anchor.NUMBER -> bottom in -25.0..2.0 && top < 0
+            else -> top in -2.0..6.0 && bottom > 1.0
+        }
     }
 
     fun encode(): String = listOf(target, anchor, f(left), f(right), f(top), f(bottom), shipper.filter { it.isLetterOrDigit() }).joinToString("|")
@@ -56,13 +66,17 @@ data class LayoutSample(
         }
 
         /** The samples one intact label teaches: each barcode found, against each anchor found. */
-        fun fromLabel(anchors: LabelZones.Anchors, uspsBar: IntRect?, upsBar: IntRect?, shipper: String): List<LayoutSample> {
+        fun fromLabel(anchors: LabelZones.Anchors, uspsBar: IntRect?, upsBar: IntRect?, shipper: String, maxi: IntRect? = null): List<LayoutSample> {
             val out = ArrayList<LayoutSample>()
             if (uspsBar != null) {
                 anchors.number?.let { of(Target.USPS, Anchor.NUMBER, uspsBar, it, shipper)?.let(out::add) }
                 anchors.uspsLine?.let { of(Target.USPS, Anchor.USPS_LINE, uspsBar, it, shipper)?.let(out::add) }
             }
-            if (upsBar != null) anchors.upsLine?.let { of(Target.UPS, Anchor.UPS_LINE, upsBar, it, "ups")?.let(out::add) }
+            if (upsBar != null) anchors.upsLine?.let {
+                of(Target.UPS, Anchor.UPS_LINE, upsBar, it, "ups")?.let(out::add)
+                of(Target.UPS_TEXT, Anchor.UPS_BAR, it, upsBar, "ups")?.let(out::add)
+            }
+            if (maxi != null) anchors.upsLine?.let { of(Target.MAXI, Anchor.UPS_LINE, maxi, it, "ups")?.let(out::add) }
             return out
         }
     }

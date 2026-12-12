@@ -32,6 +32,20 @@ class TrainingCrops(ctx: Context) {
     /** Every label crops were ever saved from (kept when the crops are cleared after an export). */
     private val history = File(ctx.filesDir, "learned_labels.txt")
     private val labels = File(dir, "labels.csv")
+    /** UPS Character Crops (learn mode, barcode/MaxiCode-proven 1Z numbers only): <1Z>_<pos>_<char>.png. */
+    val upsDir = File(ctx.filesDir, "ups_crops").apply { mkdirs() }
+
+    /** Saves one UPS Character Crop per character of [number] from the text reader's 1Z lines; returns how many. */
+    fun saveUps(number: String, out: RecoveryOutput, frames: List<GrayImage>): Int {
+        val r = com.labelrescue.core.ups.UpsCharacterCropper.fromLines(frames, out.upsLines, number) ?: return 0
+        r.crops.forEachIndexed { pos, crop ->
+            val px = IntArray(crop.size) { i -> val v = 255 - (crop[i] * 255).roundToInt().coerceIn(0, 255); (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
+            val bmp = Bitmap.createBitmap(px, CharCrop.SIZE, CharCrop.SIZE, Bitmap.Config.ARGB_8888)
+            FileOutputStream(File(upsDir, "${number}_${pos}_${number[pos]}.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bmp.recycle()
+        }
+        return r.crops.size
+    }
 
     data class Item(val file: File, val digit: Char, val trusted: Boolean, val agreedBy: String, val tracking: String)
 
@@ -110,6 +124,11 @@ class TrainingCrops(ctx: Context) {
                     f.inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
+                for (f in upsDir.listFiles().orEmpty()) {
+                    zip.putNextEntry(ZipEntry("ups_crops/${f.name}"))
+                    f.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
                 for ((folder, files) in extra) for (f in files) {
                     zip.putNextEntry(ZipEntry("$folder/${f.name}"))
                     f.inputStream().use { it.copyTo(zip) }
@@ -119,7 +138,7 @@ class TrainingCrops(ctx: Context) {
         }
     }
 
-    fun clear() { dir.listFiles()?.forEach { it.delete() } }
+    fun clear() { dir.listFiles()?.forEach { it.delete() }; upsDir.listFiles()?.forEach { it.delete() } }
 
     private val header = "file,digit,trusted,agreed_by,tracking"
 

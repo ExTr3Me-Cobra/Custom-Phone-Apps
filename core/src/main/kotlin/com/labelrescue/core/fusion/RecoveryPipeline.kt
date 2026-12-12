@@ -473,6 +473,13 @@ class RecoveryPipeline(
             // The number-line reads too: a UPS 1Z line is often read there and not in the page text.
             val lineText = results.flatMap { it.pages }.joinToString("\n") { it.page.text }
             for (u in UpsNumber.find(lineText, "printed text", allowCorrection = true)) upsFound.putIfAbsent(u.tracking, u)
+        o.upsLines = results.flatMap { it.pages }.flatMap { pr ->
+            pr.page.lines.filter { it.text.replace(" ", "").contains("1Z", ignoreCase = true) }.map { l ->
+                com.labelrescue.core.ups.UpsLine(pr.frame, l.elements.flatMap { it.symbols }
+                    .filter { it.text.length == 1 && it.text[0].isLetterOrDigit() && it.box != null }
+                    .map { it.text[0].uppercaseChar() to pr.toFrame.mapRect(it.box!!) })
+            }
+        }.filter { it.chars.size >= 18 }.take(8)
         })
         unconfirmed(out)?.let { return done(it, out.labelText, 0) }
         if (!stoppedEarly && out.format != null) {
@@ -506,6 +513,29 @@ class RecoveryPipeline(
      * the UPS 1Z number), by decoding each barcode-shaped area on its own, and measures where they
      * sit relative to the printed text. Those positions guide the search on damaged labels.
      */
+    /**
+     * Learn mode: the UPS MaxiCode (bullseye square) left of and above the 1Z line. Tries square
+     * boxes of a few sizes across that area; the smallest box holding a bullseye wins.
+     */
+    private fun findMaxiCode(frame: GrayImage, upsLine: IntRect, bounds: IntRect): IntRect? {
+        val h = maxOf(12, upsLine.height)
+        for (side in listOf(6 * h, 8 * h, 10 * h, 12 * h)) {
+            val step = maxOf(4, side / 4)
+            var top = upsLine.top - side
+            while (top >= upsLine.top - 14 * h) {
+                var left = upsLine.left - upsLine.width / 4
+                while (left <= upsLine.left + 6 * h) {
+                    val box = IntRect(left, top, left + side, top + side).intersect(bounds)
+                    if (!box.isEmpty && box.width >= side * 3 / 4 && box.height >= side * 3 / 4 &&
+                        com.labelrescue.core.barcode.DataMatrixRescue.hasBullseye(frame, box)) return box
+                    left += step
+                }
+                top -= step
+            }
+        }
+        return null
+    }
+
     private fun learnLayout(frame: GrayImage, p: ParsedNumber, l: Learned): List<com.labelrescue.core.usps.LayoutSample> {
         val anchors = com.labelrescue.core.usps.LabelZones.anchors(l.lines, l.numberLines)
         if (anchors.number == null && anchors.uspsLine == null && anchors.upsLine == null) {
@@ -522,8 +552,9 @@ class RecoveryPipeline(
             if (uspsBar == null && texts.any { t -> ImpbParser.extractFromPayload(t).any { it.tracking == p.tracking } }) uspsBar = r.rect
             else if (upsBar == null && texts.any { t -> UpsNumber.find(t, "").isNotEmpty() }) upsBar = r.rect
         }
-        val samples = com.labelrescue.core.usps.LayoutSample.fromLabel(anchors, uspsBar, upsBar, com.labelrescue.core.usps.LayoutFamily.of(p.tracking) ?: p.mailerId ?: "")
-        log?.line("layout: USPS barcode ${uspsBar ?: "not located"}, UPS barcode ${upsBar ?: "none"}; anchors $anchors; learned ${samples.size} position(s)")
+        val maxi = anchors.upsLine?.let { findMaxiCode(frame, it, bounds) }
+        val samples = com.labelrescue.core.usps.LayoutSample.fromLabel(anchors, uspsBar, upsBar, com.labelrescue.core.usps.LayoutFamily.of(p.tracking) ?: p.mailerId ?: "", maxi)
+        log?.line("layout: USPS barcode ${uspsBar ?: "not located"}, UPS barcode ${upsBar ?: "none"}, MaxiCode ${maxi ?: "none"}; anchors $anchors; learned ${samples.size} position(s)")
         return samples
     }
 

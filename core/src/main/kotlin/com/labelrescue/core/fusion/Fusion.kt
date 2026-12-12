@@ -85,6 +85,8 @@ class RecoveryOutput(
     var stageMs: Map<String, Long> = emptyMap()
     /** Learn mode: where this intact label's barcodes sat relative to its printed text. */
     var layoutSamples: List<com.labelrescue.core.usps.LayoutSample> = emptyList()
+    /** Text-reader lines that look like a printed 1Z line, with per-character boxes in frame coordinates (UPS Character Crops). */
+    var upsLines: List<com.labelrescue.core.ups.UpsLine> = emptyList()
 
     val recovered: List<RecoveredDigit> get() = partial?.recovered.orEmpty()
     val serviceHints: List<ServiceHints.Hint> get() = ServiceHints.serviceHints(labelText)

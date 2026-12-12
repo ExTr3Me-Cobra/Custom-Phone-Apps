@@ -22,6 +22,8 @@ data class LabelZones(
      * damaged-barcode decoder took for a torn USPS barcode (export Dec 4: 160533, 084708).
      */
     val upsSort: IntRect? = null,
+    /** Where the UPS MaxiCode (the round bull's-eye 2D code) should be: left of and above the 1Z line. */
+    val maxi: IntRect? = null,
 ) {
 
     /** Printed text that locates the barcodes. */
@@ -136,7 +138,13 @@ data class LabelZones(
                 val h = max(12, u.height)
                 IntRect(u.left - u.width / 4, u.top - 10 * h, u.right + u.width, u.top)
             }?.intersect(bounds)?.takeIf { !it.isEmpty && (uspsKept == null || it.bottom <= uspsKept.top) }
-            return LabelZones(ups, uspsKept, learned = learnedUps != null || (learnedUsps != null && usps == learnedUsps.intersect(bounds)), fedex = fedex, upsSort = upsSort)
+            val maxi = upsLine?.let { u ->
+                learned?.area(LayoutSample.Target.MAXI, LayoutSample.Anchor.UPS_LINE, u) ?: run {
+                    val h = max(12, u.height)
+                    IntRect(u.left - u.width / 4, u.top - 12 * h, u.left + 12 * h, u.top)
+                }
+            }?.intersect(bounds)?.takeIf { !it.isEmpty }
+            return LabelZones(ups, uspsKept, learned = learnedUps != null || (learnedUsps != null && usps == learnedUsps.intersect(bounds)), fedex = fedex, upsSort = upsSort, maxi = maxi)
         }
     }
 }

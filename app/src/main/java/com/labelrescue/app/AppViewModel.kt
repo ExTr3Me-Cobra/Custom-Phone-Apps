@@ -90,6 +90,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val st = settings()
             if (st.saveTrainingCrops || st.learnFromIntact) runCatching { if (barcodeExamples.save(tracking, out, frames, truthFrom)) scanSavedBarcode = tracking }
+            // UPS Character Crops: every 1Z number proven by a barcode or MaxiCode on this label.
+            if (st.saveTrainingCrops) runCatching {
+                out.ups.filter { it.tracking.startsWith("1Z") && (it.source.contains("barcode", true) || it.source.contains("MaxiCode", true)) }
+                    .distinctBy { it.tracking }.forEach { crops.saveUps(it.tracking, out, frames) }
+            }
         }
     }
 

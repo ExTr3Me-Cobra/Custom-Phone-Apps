@@ -90,4 +90,46 @@ class LearnedLayoutTest {
         assertTrue(!bad.plausible && good.plausible)
         assertEquals(1, LearnedLayout(listOf(bad, good)).size)
     }
+
+    /** A UPS label at another scale: 1Z line, its barcode below, MaxiCode up and to the left. */
+    private fun upsLabel(scale: Double, dx: Int, dy: Int): Triple<IntRect, IntRect, IntRect> {
+        fun s(v: Int) = (v * scale).toInt()
+        val line = IntRect(dx + s(300), dy + s(900), dx + s(900), dy + s(924))
+        val bar = IntRect(dx + s(260), dy + s(940), dx + s(940), dy + s(1100))
+        val maxi = IntRect(dx + s(260), dy + s(560), dx + s(480), dy + s(780))
+        return Triple(line, bar, maxi)
+    }
+
+    @Test
+    fun learnsTheMaxiCodeAndThe1ZLine() {
+        val samples = listOf(upsLabel(1.0, 0, 0), upsLabel(0.8, 50, 90), upsLabel(1.2, -30, -100), upsLabel(0.9, 5, 30)).flatMapIndexed { i, (line, bar, maxi) ->
+            LayoutSample.fromLabel(LabelZones.Anchors(line, null, null), null, bar, "ups$i", maxi)
+        }
+        assertTrue(samples.any { it.target == LayoutSample.Target.MAXI })
+        assertTrue(samples.any { it.target == LayoutSample.Target.UPS_TEXT })
+        assertTrue(samples.all { it.plausible })
+        val learned = LearnedLayout.decode(LearnedLayout(samples).encode())
+        val (line, bar, maxi) = upsLabel(1.1, 20, -50)
+        val m = learned.area(LayoutSample.Target.MAXI, LayoutSample.Anchor.UPS_LINE, line)!!
+        assertTrue("$m should hold $maxi", m.left <= maxi.left && m.right >= maxi.right && m.top <= maxi.top && m.bottom >= maxi.bottom)
+        val t = learned.area(LayoutSample.Target.UPS_TEXT, LayoutSample.Anchor.UPS_BAR, bar)!!
+        assertTrue("$t should hold $line", t.left <= line.left && t.right >= line.right && t.top <= line.top && t.bottom >= line.bottom)
+        val z = LabelZones.find(listOf(OcrLine("TRACKING #: 1Z 999 AA1 01 2345 6784", 0.9f, null, 0f, emptyList()) to line), emptyList(), 1600, 2000, learned)
+        assertEquals(m.intersect(IntRect(0, 0, 1600, 2000)), z.maxi)
+    }
+
+    @Test
+    fun aMaxiCodeBelowThe1ZLineIsNotLearned() {
+        val line = IntRect(300, 900, 900, 924)
+        val s = LayoutSample.of(LayoutSample.Target.MAXI, LayoutSample.Anchor.UPS_LINE, IntRect(300, 1000, 500, 1200), line, "x")
+        assertTrue(s == null || !s.plausible)
+    }
+
+    @Test
+    fun theRuleGuessesAMaxiCodeZoneWithoutLearning() {
+        val line = IntRect(300, 900, 900, 924)
+        val z = LabelZones.find(listOf(OcrLine("TRACKING #: 1Z 999 AA1 01 2345 6784", 0.9f, null, 0f, emptyList()) to line), emptyList(), 1600, 2000, null)
+        assertNotNull(z.maxi)
+        assertTrue(z.maxi!!.bottom <= line.top && z.maxi!!.left < line.left + 50)
+    }
 }
