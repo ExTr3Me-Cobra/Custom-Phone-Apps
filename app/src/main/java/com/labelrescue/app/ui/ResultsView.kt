@@ -221,8 +221,9 @@ fun ResultsPanel(
             }
             // Auto mode (both modes since Dec 11): the lookup starts by itself once the guesses are ranked (owner, Dec 5), once per scan.
             var autoStarted by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-            androidx.compose.runtime.LaunchedEffect(state.ranking) {
-                if (!autoStarted && !state.ranking && state.photo?.output?.fullDecode == null && com.labelrescue.app.TrackActivity.autoOn(ctx)) { autoStarted = true; lookUp() }
+            // Waits while the mid-scan look-up (App's early website check) is still open.
+            androidx.compose.runtime.LaunchedEffect(state.ranking, AutoLookup.earlyBusy) {
+                if (!autoStarted && !AutoLookup.earlyBusy && !state.ranking && state.photo?.output?.fullDecode == null && com.labelrescue.app.TrackActivity.autoOn(ctx)) { autoStarted = true; lookUp() }
             }
             CheckOnUspsButton(r.candidates.size) { lookUp() }
             if (!simple) actions.onUseNumber?.let { use -> PasteNumberPanel(state, listenAfterReturn = launched, onUse = use) }
@@ -451,7 +452,7 @@ fun openWeb(ctx: Context, url: String) {
  * [onNumber] after the same check as a pasted one.
  */
 @Composable
-fun rememberTrackLauncher(onNone: () -> Unit = {}, onNumber: (com.labelrescue.core.usps.ParsedNumber) -> Unit): (Intent) -> Unit {
+fun rememberTrackLauncher(onNone: () -> Unit = {}, onNoAnswer: () -> Unit = {}, onNumber: (com.labelrescue.core.usps.ParsedNumber) -> Unit): (Intent) -> Unit {
     val ctx = LocalContext.current
     val l = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { res ->
         val d = res.data
@@ -462,8 +463,8 @@ fun rememberTrackLauncher(onNone: () -> Unit = {}, onNumber: (com.labelrescue.co
                 AutoLookup.badBarcode = if (d.getBooleanExtra(com.labelrescue.app.TrackActivity.RESULT_BAD_BARCODE, false)) n.tracking else null
                 onNumber(n)
                 d.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_WHY)?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show() }
-            }
-        }
+            } else onNoAnswer()
+        } else if (res.resultCode != com.labelrescue.app.TrackActivity.RESULT_NONE) onNoAnswer()
     }
     return { i -> l.launch(i) }
 }
@@ -474,6 +475,8 @@ object AutoLookup {
     var uspsNone by mutableStateOf(0)
     /** The USPS number UPS gave that USPS doesn't know (print screen shows Bad Barcode), else null. */
     var badBarcode by mutableStateOf<String?>(null)
+    /** The early website check (a sure number looked up mid-scan) is open: the end-of-scan look-up waits. */
+    var earlyBusy by mutableStateOf(false)
 }
 
 /** ZIPs on the label: the barcode's (when it proved one) and every ZIP in the label's text. */

@@ -60,6 +60,16 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
         }
     }
     val dev by vm.devMode.collectAsStateWithLifecycle()
+    // Early website check (owner, Dec 12): a number the scan is sure of is looked up on USPS.com mid-scan.
+    // USPS knows it -> scan cancelled, number printed; otherwise the scan goes on.
+    val early by vm.earlyCheck.collectAsStateWithLifecycle()
+    val earlyFailed = { vm.earlyCheck.value?.let { vm.earlyCheckFailed(it) }; Unit }
+    val earlyTrack = rememberTrackLauncher(onNone = earlyFailed, onNoAnswer = earlyFailed) { n -> vm.cancelRecovery(); useCopied(n) }
+    val earlyCtx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(early) {
+        AutoLookup.earlyBusy = early != null
+        early?.let { n -> earlyTrack(com.labelrescue.app.TrackActivity.intent(earlyCtx, uspsComUrl(listOf(n)), listOf(n), listOf(1.0), dev = dev)) }
+    }
     /** User mode: the clean barcode read that already went straight to printing (once per scan). */
     var cleanShown by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var askDiscard by remember { mutableStateOf(false) }

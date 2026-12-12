@@ -463,6 +463,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
 
     /**
+     * Early website check (owner, Dec 12; User Mode with automatic look-ups): a number the scan is already
+     * sure of (90%+) is looked up on USPS.com while the scan keeps going. USPS knows it -> the scan is
+     * cancelled and the number printed; USPS doesn't -> the next sure number, if any, else the scan finishes.
+     */
+    private val _earlyCheck = MutableStateFlow<String?>(null)
+    val earlyCheck: StateFlow<String?> = _earlyCheck
+    private val earlyQueue = java.util.ArrayDeque<String>()
+    private fun offerEarly(n: String) = synchronized(earlyQueue) {
+        if (_earlyCheck.value == null) _earlyCheck.value = n else earlyQueue.add(n)
+    }
+    /** The early look-up of [n] found nothing on USPS.com: the scan goes on (and the next sure number is tried). */
+    fun earlyCheckFailed(n: String) = synchronized(earlyQueue) {
+        currentLog?.line("early website check: USPS.com doesn't know $n, scan continues")
+        if (_earlyCheck.value == n) _earlyCheck.value = earlyQueue.pollFirst()
+    }
+    private fun clearEarly() = synchronized(earlyQueue) { earlyQueue.clear(); _earlyCheck.value = null }
+
+    /**
      * Runs the whole pipeline on all frames: full barcode decodes (ML Kit + ZXing on every
      * variant), the partial Code 128 decoder, DataMatrix retries, OCR, consensus and fusion.
      */
@@ -512,6 +530,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         scanId = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(now)
         scanStartMs = System.currentTimeMillis(); scanSavedBarcode = null
         scanTime = java.text.DateFormat.getDateTimeInstance().format(now)
+        clearEarly()
         scanDevice = "start: " + com.labelrescue.app.pipeline.DeviceState.snapshot(getApplication())
         scanConfirmed = null; scanPasted = null; scanUps = null; scanUpsFrom = null
         lastRanked = null
@@ -551,7 +570,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                     // Developer mode keeps solving (training).
                                     stopOnUps = !_devMode.value, timeBudgetMs = if (_devMode.value) Long.MAX_VALUE else 60_000L, giveUpWhenEmpty = !_devMode.value,
                                     rescueBudgetMs = if (_devMode.value) 45_000L else 30_000L,
-                                    barcodeFrames = if (_devMode.value) Int.MAX_VALUE else 3),
+                                    barcodeFrames = if (_devMode.value) Int.MAX_VALUE else 3,
+                                    // User Mode: check a sure number on USPS.com at once (Developer Mode keeps solving).
+                                    onLeader = if (!_devMode.value && com.labelrescue.app.TrackActivity.autoOn(app)) { n, _ -> offerEarly(n) } else null),
                                 progress = { _progress.value = it },
                                 cancelled = { !isActive },
                             )
@@ -628,7 +649,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() { ScanService.stop(getApplication()); super.onCleared() }
 
-    fun cancelRecovery() { job?.cancel(); _running.value = false; ScanService.stop(getApplication()); _progress.value = null; _status.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
+    fun cancelRecovery() { clearEarly(); job?.cancel(); _running.value = false; ScanService.stop(getApplication()); _progress.value = null; _status.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
 
     /** Everything for finding a bug or crash, copied to the clipboard (Developer Mode settings). */
     fun copyBugReport(redact: Boolean) {

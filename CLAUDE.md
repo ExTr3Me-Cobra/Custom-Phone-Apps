@@ -307,6 +307,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   status, headroom, free/app memory, speed level; DeviceState.kt). Check after the next export whether late scans in a run slow with heat;
   only then make ScanSpeed react to heat. Digit Crops: on a shipper already in the data, digits every reader read at 99%+ are left out
   (5 and 7 always kept; new shippers keep all). Expect well under half the Digit Crops per export.
+- **Early Website Check (Dec 12, owner):** User Mode with automatic look-ups: as soon as a number is sure mid-scan (ranked top >= 90%
+  or a barcode read once with a valid check digit; `Options.onLeader`, once per number) it is looked up on USPS.com while the scan runs.
+  USPS knows it -> scan cancelled, number printed; not known / no answer -> scan continues (next sure number tried; the end-of-scan
+  look-up waits while one is open). Check in the next export: time to answer on clean-ish labels, no wrong takes.
 - **UPS sticker prompt (Dec 11):** shows below 90% USPS sureness (was 96%; owner).
 - **Developer Mode = User Mode flow (Dec 11):** automatic USPS and UPS look-ups, clean reads go straight to the barcode screen
   (confirmClean records the number once, no double saving), still saves every training record; UPS number edit/save and UPS type-in

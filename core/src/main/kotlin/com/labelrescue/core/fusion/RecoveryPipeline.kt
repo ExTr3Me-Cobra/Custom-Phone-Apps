@@ -99,6 +99,12 @@ class RecoveryPipeline(
         val barcodeFrames: Int = Int.MAX_VALUE,
         /** Barcode positions learned from intact labels (null: the built-in layout rules only). */
         val layout: com.labelrescue.core.usps.LearnedLayout? = null,
+        /**
+         * Early website check (owner, Dec 12): called once per number, from the scan thread, as soon as
+         * a checkpoint ranks it first at [LEADER_CONFIDENCE] or more. The scan keeps going; the app
+         * looks the number up on USPS.com and cancels the scan if USPS knows it.
+         */
+        val onLeader: ((tracking: String, confidence: Double) -> Unit)? = null,
     )
 
     companion object {
@@ -193,6 +199,8 @@ class RecoveryPipeline(
         val LITE_VARIANTS = setOf("gray", "clahe", "threshold", "upscale2x", "upscale3x")
         /** Stop when two checkpoints in a row agree on the top answer and it has at least this confidence. */
         const val STOP_CONFIDENCE = 0.8
+        /** Sure enough to check the number on USPS.com mid-scan ([Options.onLeader]). */
+        const val LEADER_CONFIDENCE = 0.9
         /** Image variants of the quick read of the printed number. */
         val QUICK_VARIANTS = setOf("gray", "clahe", "sharpen", "upscale2x", "upscale3x")
         /** The quick read stops the scan when at least this many reads agree exactly. */
@@ -394,6 +402,18 @@ class RecoveryPipeline(
                     log?.line("adaptive burst: ${first.top} ${(sure * 100).toInt()}% sure after $TEXT_FIRST frames: other ${textLater.size} frames read only if the barcode audit disagrees")
                 } else readText(order.drop(TEXT_FIRST))
             } else readText(order)
+            val offered = HashSet<String>()
+            fun offer(cp: Checkpoint) {
+                val hook = opt.onLeader ?: return
+                // A barcode read once (check digit valid, not yet confirmed: the scan would answer it at the end
+                // anyway) or the ranked top at LEADER_CONFIDENCE+.
+                val sure = pendingFound.keys.toList().map { it to 1.0 } +
+                    listOfNotNull(cp.top?.takeIf { cp.confidence >= LEADER_CONFIDENCE }?.let { it to cp.confidence })
+                for ((n, c) in sure) if (offered.add(n)) {
+                    log?.line("early website check: $n ${(c * 100).toInt()}% (scan continues)")
+                    runCatching { hook(n, c) }
+                }
+            }
             var afterText = checkpoint(results.size, results, work)
             checkpoints += afterText
             log?.line("stage 1 (printed number, ${results.size} frames, ${(System.currentTimeMillis() - t0) / 1000} s): ${afterText.top} ${(afterText.confidence * 100).toInt()}%")
@@ -412,6 +432,7 @@ class RecoveryPipeline(
             var limit = bOrder.size
             var k = 0
             confirmedByText(afterText.out)?.let { throw FoundException(it, "", order[0]) }
+            offer(afterText)
             while (k < minOf(limit, bOrder.size)) {
                 check()
                 val todo = minOf(limit, bOrder.size)
@@ -450,6 +471,7 @@ class RecoveryPipeline(
                     cp = afterText
                 }
                 checkpoints += cp
+                offer(cp)
                 val prev = checkpoints.getOrNull(checkpoints.size - 2)
                 log?.line("stage 2 after $bDone barcode frames: ${cp.top} ${(cp.confidence * 100).toInt()}%")
                 if (opt.giveUpWhenEmpty && cp.top == null && afterText.top == null && k >= minOf(bOrder.size, 1 + threads)) {
