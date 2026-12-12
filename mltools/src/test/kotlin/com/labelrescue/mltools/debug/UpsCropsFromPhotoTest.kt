@@ -1,0 +1,65 @@
+package com.labelrescue.mltools.debug
+
+import com.labelrescue.core.image.GrayImage
+import com.labelrescue.core.ml.CharCrop
+import com.labelrescue.core.ml.DigitModel
+import com.labelrescue.core.ml.RefNet
+import com.labelrescue.core.ocr.OcrSymbol
+import com.labelrescue.core.ocr.PaddleLineRecognizer
+import com.labelrescue.core.ocr.PaddlePage
+import com.labelrescue.mltools.OrtDetNet
+import com.labelrescue.mltools.OrtSequenceNet
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.awt.image.BufferedImage
+import java.io.File
+import javax.imageio.ImageIO
+
+/**
+ * UPS Digit Crops: PHOTOS = "path|1Z number|tag" lines, OUT = folder. Finds the printed 1Z line with the text reader,
+ * cuts each of its 18 characters at the reader's symbol boxes (<1Z>_<pos>_<char>.png) and writes reads.csv
+ * (file,pos,number char,reader char,model digit,model prob,tag) so a person can confirm each character.
+ */
+class UpsCropsFromPhotoTest {
+    @Test fun crops() {
+        val list = System.getenv("PHOTOS"); val outDir = System.getenv("OUT")?.let { File(it) }
+        assumeTrue(list != null && outDir != null)
+        outDir!!.mkdirs()
+        val dict = File("../models/ppocr/dict.txt").readLines()
+        val page = PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
+        val digits = DigitModel(RefNet.load(File("../models/digit_classifier.lrw").readBytes()).runner())
+        val csv = StringBuilder("file,pos,number_char,reader_char,model_digit,model_prob,tag\n")
+        val summary = StringBuilder()
+        for (row in File(list!!).readLines().filter { "|" in it }) {
+            val parts = row.split("|").map { it.trim() }
+            val (path, ups) = parts; val tag = parts.getOrElse(2) { "" }
+            val bi = ImageIO.read(File(path)); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
+            val full = GrayImage.fromArgb(bi.width, bi.height, px)
+            var best: Pair<GrayImage, List<OcrSymbol>>? = null; var bestMiss = 99
+            for (f in listOf(full, full.limited(1440))) {
+                for (line in page.recognize(f).lines) {
+                    val syms = line.elements.flatMap { it.symbols }.filter { it.text.length == 1 && it.text[0].isLetterOrDigit() && it.box != null }
+                    if (syms.size < ups.length) continue
+                    for (s in 0..syms.size - ups.length) {
+                        val miss = ups.indices.count { syms[s + it].text[0].uppercaseChar() != ups[it] }
+                        if (miss < bestMiss) { bestMiss = miss; best = f to syms.subList(s, s + ups.length) }
+                    }
+                }
+                if (bestMiss == 0) break
+            }
+            if (best == null || bestMiss > 4) { summary.append("${File(path).name} $ups: no 1Z line (best miss $bestMiss)\n"); continue }
+            val (f, syms) = best!!
+            for ((pos, s) in syms.withIndex()) {
+                val c = CharCrop.extract(f, s.box!!)
+                val o = BufferedImage(CharCrop.SIZE, CharCrop.SIZE, BufferedImage.TYPE_BYTE_GRAY)
+                for (i in c.indices) { val v = 255 - (c[i] * 255).toInt().coerceIn(0, 255); o.raster.setSample(i % CharCrop.SIZE, i / CharCrop.SIZE, 0, v) }
+                val name = "${ups}_${pos}_${ups[pos]}.png"
+                ImageIO.write(o, "png", File(outDir, name))
+                val p = digits.classify(f, s.box!!); val d = p.indices.maxByOrNull { p[it] }!!
+                csv.append("$name,$pos,${ups[pos]},${s.text.uppercase()},$d,${"%.3f".format(p[d])},$tag\n")
+            }
+            summary.append("${File(path).name} $ups: cut ${syms.size}, reader differs at $bestMiss, frame ${f.width}\n")
+        }
+        File(outDir, "reads.csv").writeText(csv.toString()); File(outDir, "summary.txt").writeText(summary.toString())
+    }
+}
