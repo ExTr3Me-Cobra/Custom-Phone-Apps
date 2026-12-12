@@ -305,6 +305,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Bad Barcode (Dec 11):** UPS-named USPS number unknown to USPS -> returned with RESULT_BAD_BARCODE, red screen note only.
 - **Dec 11 bug batch (shipped together):** 26-digit wrap, UPS sticker screen, Digit 10 picker boxes, dead progress screen +
   Scanning Notification (foreground service, 8fa6f3c). Plain sticker photo received (private photos/direct/2026-12-11, test ownersPlainSticker); owner dropped the Digit 10 and Bad Barcode follow-ups.
+- **UPS tools (Dec 12, 72ccaf7):** UPS Shipper Patterns (`ups/UpsPatterns.kt`: 26 known shipper codes, lookalike letters B/8 S/5 Z/2
+  D/0 J/Y fixed toward known shippers) and UPS Barcode Repair (`ups/UpsBarcodeRepair.kt`: Code 128 measuring in the UPS zone,
+  beam search under 1Z check digit + Code 128 checksum, used only when no reader decodes the 1Z barcode, >= 90%). Next: UPS zones in
+  LearnedLayout, UPS Character Cropper, burst fusion by check digit; judge both on archived UPS photos.
 - **Open owner questions:** only whether to check the Damaged Barcode Solver's wrong archived barcodes (not a retrain blocker).
 - **Data Matrix Repair speed (6701803):** runs after all fast readers on tile crops, stops once another frame confirms. Check phone
   stage times in the next export and on/off in the next Report Card.
