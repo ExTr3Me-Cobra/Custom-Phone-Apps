@@ -110,13 +110,15 @@ class UpsCropsFromPhotoTest {
     }
 
     /**
-     * Whole-line cutting (Dec 12, from the owner's red marks: wide W split, junk above/below, two characters in one cell):
-     * 1. the 1Z line's ink band and column ink profile; the line runs from the ink run under the first symbol to the one
-     *    under the last;
-     * 2. exactly 18 cells by dynamic programming: cuts prefer columns with little ink, each cell's width follows the known
-     *    character's advance width (W ~1.7x a digit, I narrow);
-     * 3. the line's top and bottom are fitted across all 18 characters (tilt allowed), so ink above or below the line
-     *    (other text, barcode bars, smudges) is left out; glyph = ink inside its own cell between those lines.
+     * Grid fit, like the USPS Digit Cropper (DigitGrid; owner, Dec 12: ink gaps and cut costs break on white print
+     * streaks, merged characters and nearby text):
+     * 1. each reader box is snapped to its glyph (CharCrop.glyphAt) inside the line's ink band; these are anchors;
+     * 2. character centres = a + pitch * (advance-width position) [+ gap * group, for the printed 1Z spacing], fitted
+     *    by least squares over the anchors, far-off anchors dropped (up to 3 refits);
+     * 3. the line's centre height is fitted linearly; the cell is 1.08 glyph heights tall, so ink above or below the
+     *    line is left out; cell width = the character's advance width;
+     * 4. glyph = the snapped glyph whose centre is in the cell (the cell widens to hold it, never cuts it), else the
+     *    ink inside the cell (ruled rows skipped, edge slivers of neighbours dropped).
      */
     private fun cells(img: GrayImage, boxes: List<IntRect>, text: String): Pair<List<Pair<IntRect, IntRect?>>, String> {
         val n = boxes.size
@@ -126,7 +128,6 @@ class UpsCropsFromPhotoTest {
         val top0 = boxes.minOf { it.top }; val bot0 = boxes.maxOf { it.bottom }
         val span = IntRect(left, top0.coerceAtLeast(0), right, bot0.coerceAtMost(img.height - 1))
         val band = CharCrop.inkBand(img, span) ?: span
-        val h = band.height.coerceAtLeast(1)
         val vals = ArrayList<Int>()
         for (y in band.top until band.bottom) for (x in left until right) vals.add(img.get(x, y))
         vals.sort()
@@ -134,105 +135,188 @@ class UpsCropsFromPhotoTest {
         val t = lo + 0.45 * (hi - lo)
         lastLo = lo; lastHi = hi; lastCw = cw
         val ink = { x: Int, y: Int -> img.get(x, y) < t }
-        val w = right - left
-        val col = IntArray(w) { i -> (band.top until band.bottom).count { y -> ink(left + i, y) } }
-        val on = BooleanArray(w) { col[it] >= 0.06 * h }
-        // Line ends: the inked stretch (gaps up to 0.25h bridged) around the first and last symbol centres.
-        fun runAround(cx: Int, dir: Int): Int {
-            var x = (cx - left).coerceIn(0, w - 1); var last = x; var gap = 0
-            while (x in 0 until w) { if (on[x]) { last = x; gap = 0 } else if (++gap > 0.25 * h) break; x += dir }
-            return last
-        }
-        // Clamped to the reader's outer boxes (+-0.35 pitch): nearby text or borders must not stretch the line.
-        val pad = 0.35 * cw
-        val lx = maxOf(runAround(boxes.first().centerX.toInt(), -1), (boxes.first().left - pad - left).toInt().coerceAtLeast(0))
-        val rx = minOf(runAround(boxes.last().centerX.toInt(), 1) + 1, (boxes.last().right + pad - left).toInt().coerceAtMost(w))
-        if (rx - lx < n * 0.3 * h) return fallback(img, boxes, band, ink) to "centres (short line)"
-        // 18 cells: cut cost = smoothed column ink, width cost from each character's advance width.
-        val wf = text.map { widthOf(it) }; val unit = (rx - lx) / wf.sum()
-        val sm = DoubleArray(w) { i -> (maxOf(0, i - 1)..minOf(w - 1, i + 1)).sumOf { col[it] }.toDouble() / (3.0 * h) }
-        val bc = boxes.map { it.centerX - left }
-        val inf = Double.MAX_VALUE / 4
-        val cost = Array(n + 1) { DoubleArray(w + 1) { inf } }; val from = Array(n + 1) { IntArray(w + 1) { -1 } }
-        cost[0][lx] = 0.0
-        for (k in 1..n) {
-            val e = unit * wf[k - 1]
-            val lastCut = k == n
-            for (x in (lx + 1)..rx) {
-                if (lastCut && x != rx) continue
-                val cutC = if (lastCut) 0.0 else 4.0 * sm[x.coerceAtMost(w - 1)]
-                val a = (x - 1.9 * e).toInt().coerceAtLeast(lx); val b = (x - 0.45 * e).toInt()
-                var bestC = inf; var bestP = -1
-                for (p in a..b) { val c0 = cost[k - 1][p]; if (c0 >= inf) continue
-                    val d = (x - p - e) / e
-                    // Anchor: a cell whose centre strays more than 0.35 pitch from its reader box shifts the line.
-                    val off = kotlin.math.abs((x + p) / 2.0 - bc[k - 1]) / cw
-                    val a2 = if (off > 0.35) 6.0 * (off - 0.35) * (off - 0.35) else 0.0
-                    val c = c0 + 8.0 * d * d + cutC + a2
-                    if (c < bestC) { bestC = c; bestP = p } }
-                cost[k][x] = bestC; from[k][x] = bestP
+        // Positions along the line in digit widths, and the printed group of each character (1Z 999 AA1 01 2345 6784).
+        val wf = text.map { widthOf(it) }
+        val u = DoubleArray(n); for (i in 1 until n) u[i] = u[i - 1] + (wf[i - 1] + wf[i]) / 2
+        val grp = IntArray(n) { i -> when { i < 2 -> 0; i < 5 -> 1; i < 8 -> 2; i < 10 -> 3; i < 14 -> 4; else -> 5 } }
+        val snaps = boxes.map { b -> CharCrop.glyphAt(img, IntRect(b.left, band.top, b.right, band.bottom)) }
+        var idx = snaps.indices.filter { snaps[it] != null }
+        if (idx.size < 6) return fallback(img, boxes, band, ink) to "centres (few anchors)"
+        val gx = DoubleArray(n) { snaps[it]?.let { g -> (g.left + g.right) / 2.0 } ?: 0.0 }
+        // Least squares: x = a + p*u (+ g*group). Returns (a, p, g, rms).
+        fun solve(ids: List<Int>, withGap: Boolean): DoubleArray? {
+            val k = if (withGap) 3 else 2
+            val m = Array(k) { DoubleArray(k) }; val r = DoubleArray(k)
+            for (i in ids) { val f = doubleArrayOf(1.0, u[i], grp[i].toDouble()).copyOf(k)
+                for (a in 0 until k) { r[a] += f[a] * gx[i]; for (b in 0 until k) m[a][b] += f[a] * f[b] } }
+            // Gauss-Jordan.
+            for (c in 0 until k) {
+                val p = (c until k).maxBy { kotlin.math.abs(m[it][c]) }
+                if (kotlin.math.abs(m[p][c]) < 1e-9) return null
+                val tm = m[c]; m[c] = m[p]; m[p] = tm; val tr = r[c]; r[c] = r[p]; r[p] = tr
+                for (q in 0 until k) if (q != c) { val f = m[q][c] / m[c][c]
+                    for (b in 0 until k) m[q][b] -= f * m[c][b]; r[q] -= f * r[c] }
             }
+            val s = DoubleArray(k) { r[it] / m[it][it] }
+            val g = if (withGap) s[2] else 0.0
+            val rms = kotlin.math.sqrt(ids.sumOf { val d = gx[it] - (s[0] + s[1] * u[it] + g * grp[it]); d * d } / ids.size)
+            return doubleArrayOf(s[0], s[1], g, rms)
         }
-        if (cost[n][rx] >= inf) return fallback(img, boxes, band, ink) to "centres (no fit)"
-        val cuts = IntArray(n + 1); cuts[n] = rx
-        for (k in n downTo 1) cuts[k - 1] = from[k][cuts[k]]
-        val segs = (0 until n).map { (left + cuts[it]) to (left + cuts[it + 1]) }
-        // Each cell's main vertical ink run, then the line's top and bottom fitted across the cells.
-        val y0 = (band.top - 0.3 * h).toInt().coerceAtLeast(0); val y1 = (band.bottom + 0.3 * h).toInt().coerceAtMost(img.height)
-        // Ruled lines and dark bands (underlines the characters sit on): rows inked across most of the line are not
-        // character ink, so a character's main run stops at them.
-        val rule = BooleanArray(y1 - y0) { r -> (left + lx until left + rx).count { ink(it, y0 + r) } > 0.6 * (rx - lx) }
-        val inkC = { x: Int, y: Int -> !rule[y - y0] && ink(x, y) }
-        val mains = segs.map { (a, b) -> mainRun(a, b, y0, y1, h, inkC) }
-        val tops = mains.filterNotNull().map { it.first.toDouble() }; val bots = mains.filterNotNull().map { it.second.toDouble() }
-        if (tops.size < n / 2) return fallback(img, boxes, band, ink) to "centres (no rows)"
-        val tm = tops.sorted()[tops.size / 2]; val bm = bots.sorted()[bots.size / 2]; val lh = bm - tm
-        val cx = segs.map { (a, b) -> (a + b) / 2.0 }
-        fun fit(v: List<Double?>, m: Double): (Double) -> Double {
-            val pts = v.indices.filter { v[it] != null && kotlin.math.abs(v[it]!! - m) < 0.15 * lh }.map { cx[it] to v[it]!! }
-            if (pts.size < 4) return { m }
-            val mx = pts.sumOf { it.first } / pts.size; val my = pts.sumOf { it.second } / pts.size
-            val sxx = pts.sumOf { (it.first - mx) * (it.first - mx) }
-            val s = if (sxx > 0) pts.sumOf { (it.first - mx) * (it.second - my) } / sxx else 0.0
-            return { x -> my + s * (x - mx) }
+        fun best(ids: List<Int>): DoubleArray? {
+            val a = solve(ids, false) ?: return null
+            val b = if (ids.map { grp[it] }.distinct().size >= 3) solve(ids, true) else null
+            // The gap term only when it clearly helps and is a plausible space (0..1.2 digit widths).
+            return if (b != null && b[3] < 0.7 * a[3] && b[2] in 0.0..(1.2 * b[1])) b else a
         }
-        val topAt = fit(mains.map { it?.first?.toDouble() }, tm); val botAt = fit(mains.map { it?.second?.toDouble() }, bm)
-        val out = segs.mapIndexed { i, (a, b) ->
-            val gt = (topAt(cx[i]) - 0.04 * lh).toInt().coerceAtLeast(0); val gb = (botAt(cx[i]) + 0.04 * lh).toInt().coerceAtMost(img.height - 1)
-            // Column runs of ink; slivers of a neighbour (narrow runs touching the cell edge) are dropped.
-            val minC = maxOf(1.0, 0.04 * lh)
-            val colInk = IntArray(b - a) { i -> (gt..gb).count { y -> inkC(a + i, y) } }
-            val runs = ArrayList<IntArray>() // start, end (inclusive), ink
-            var s = -1
-            for (i in 0..colInk.size) {
-                val onC = i < colInk.size && colInk[i] >= minC
-                if (onC && s < 0) s = i
-                if (!onC && s >= 0) { runs.add(intArrayOf(s, i - 1, (s until i).sumOf { colInk[it] })); s = -1 }
+        var fit = best(idx) ?: return fallback(img, boxes, band, ink) to "centres (no fit)"
+        repeat(3) {
+            val keep = idx.filter { kotlin.math.abs(gx[it] - (fit[0] + fit[1] * u[it] + fit[2] * grp[it])) <= 0.3 * fit[1] }
+            if (keep.size == idx.size || keep.size < 6) return@repeat
+            idx = keep; fit = best(idx) ?: return fallback(img, boxes, band, ink) to "centres (no fit)"
+        }
+        val pitch = fit[1]
+        if (pitch < 0.6 * cw / 1.1 || pitch > 1.6 * cw) return fallback(img, boxes, band, ink) to "centres (bad pitch)"
+        lastCw = pitch
+        val cx = DoubleArray(n) { fit[0] + pitch * u[it] + fit[2] * grp[it] }
+        // Line height and centre line from the anchor glyphs.
+        val hs = idx.map { snaps[it]!!.height.toDouble() }.sorted(); val gh = hs[hs.size / 2]
+        val cys = idx.filter { kotlin.math.abs(snaps[it]!!.height - gh) < 0.2 * gh }
+            .map { cx[it] to (snaps[it]!!.top + snaps[it]!!.bottom) / 2.0 }
+        val my = cys.sumOf { it.second } / cys.size; val mx = cys.sumOf { it.first } / cys.size
+        val sxx = cys.sumOf { (it.first - mx) * (it.first - mx) }
+        val slope = if (cys.size >= 4 && sxx > 0) cys.sumOf { (it.first - mx) * (it.second - my) } / sxx else 0.0
+        val half = 0.54 * gh
+        // Ruled rows: inked across most of the line, not character ink.
+        val x0 = cx.first().toInt().coerceAtLeast(0); val x1 = cx.last().toInt().coerceAtMost(img.width - 1)
+        val ruleCache = HashMap<Int, Boolean>()
+        val rule = { y: Int -> ruleCache.getOrPut(y) { (x0 until x1).count { ink(it, y) } > 0.6 * (x1 - x0) } }
+        // Whole-line segmentation: column ink runs (ruled rows skipped), runs holding two cell centres split at the
+        // thinnest column between them, each run given to the nearest cell centre. A glyph is never cut by a cell edge.
+        val gts = IntArray(n); val gbs = IntArray(n)
+        for (i in 0 until n) { val yc = my + slope * (cx[i] - mx)
+            gts[i] = (yc - half).toInt().coerceAtLeast(0); gbs[i] = (yc + half).toInt().coerceAtMost(img.height - 1) }
+        val near = { x: Double -> (0 until n).minBy { kotlin.math.abs(cx[it] - x) } }
+        val lx = (cx.first() - pitch * wf.first()).toInt().coerceAtLeast(0)
+        val rx = (cx.last() + pitch * wf.last()).toInt().coerceAtMost(img.width - 1)
+        val minC = maxOf(1.0, 0.04 * gh)
+        val col = IntArray(rx - lx) { c -> val x = lx + c; val k = near(x.toDouble())
+            (gts[k]..gbs[k]).count { y -> !rule(y) && ink(x, y) } }
+        val runs = ArrayList<IntArray>(); var st = -1
+        for (c in 0..col.size) {
+            val on = c < col.size && col[c] >= minC
+            if (on && st < 0) st = c
+            if (!on && st >= 0) { runs.add(intArrayOf(lx + st, lx + c)); st = -1 }
+        }
+        val pieces = ArrayList<IntArray>()
+        for (r in runs) {
+            val inside = (0 until n).filter { cx[it] >= r[0] && cx[it] < r[1] }
+            var from = r[0]
+            for (j in 0 until inside.size - 1) {
+                val p = inside[j]; val q = inside[j + 1]
+                val lo = (cx[p] + 0.25 * (cx[q] - cx[p])).toInt(); val hi = (cx[q] - 0.25 * (cx[q] - cx[p])).toInt()
+                val cut = (lo..hi).minBy { col[it - lx] }
+                pieces.add(intArrayOf(from, cut)); from = cut
             }
-            val main = runs.maxByOrNull { it[2] }
-            val kept = if (main == null) emptyList() else runs.filter { r ->
-                r === main || !((r[0] <= 1 || r[1] >= b - a - 2) && (r[1] - r[0] + 1) < 0.35 * (main[1] - main[0] + 1))
+            pieces.add(intArrayOf(from, r[1]))
+        }
+        val own = Array(n) { ArrayList<IntArray>() }
+        for (pc in pieces) {
+            val k = near((pc[0] + pc[1]) / 2.0)
+            if (kotlin.math.abs((pc[0] + pc[1]) / 2.0 - cx[k]) <= pitch * wf[k] / 2 + 0.35 * pitch) own[k].add(pc)
+        }
+        // USPS-style ink runs (DigitGrid.refineByInk): a narrow band (+-0.4 line height) around the fitted centre line,
+        // a column is ink when >= 6% of its band rows are inked (horizontal white lines can't break it, rules above/below
+        // fall outside), runs merged per centre (vertical white lines can't split a glyph), offsets must be smooth, and
+        // every box gets the same line height. Characters that fail keep the piece-based box.
+        val ycs = DoubleArray(n) { my + slope * (cx[it] - mx) }
+        val bh = 0.4 * gh
+        val col2 = IntArray(rx - lx) { c -> val x = lx + c; val k = near(x.toDouble())
+            val t0 = (ycs[k] - bh).toInt().coerceAtLeast(0); val t1 = (ycs[k] + bh).toInt().coerceAtMost(img.height - 1)
+            (t0..t1).count { y -> !rule(y) && ink(x, y) } }
+        val need = maxOf(1.0, 0.06 * 2 * bh)
+        val runs2 = ArrayList<IntArray>(); st = -1
+        for (c in 0..col2.size) {
+            val on = c < col2.size && col2[c] >= need
+            if (on && st < 0) st = c
+            if (!on && st >= 0) { if (c - st >= 0.08 * pitch) runs2.add(intArrayOf(lx + st, lx + c)); st = -1 }
+        }
+        val own2 = Array(n) { ArrayList<IntArray>() }
+        for (r in runs2) {
+            val inside = (0 until n).filter { cx[it] >= r[0] && cx[it] < r[1] }
+            var from = r[0]; val parts = ArrayList<IntArray>()
+            for (j in 0 until inside.size - 1) {
+                val p = inside[j]; val q = inside[j + 1]
+                val lo = (cx[p] + 0.25 * (cx[q] - cx[p])).toInt(); val hi = (cx[q] - 0.25 * (cx[q] - cx[p])).toInt()
+                val cut = (lo..hi).minBy { col2[it - lx] }
+                parts.add(intArrayOf(from, cut)); from = cut
             }
-            val l0 = if (kept.isEmpty()) -1 else a + kept.minOf { it[0] }; val r0 = if (kept.isEmpty()) -1 else a + kept.maxOf { it[1] }
-            val g = if (l0 < 0) null else IntRect(l0, gt, r0 + 1, gb + 1)
+            parts.add(intArrayOf(from, r[1]))
+            for (pc in parts) { val k = near((pc[0] + pc[1]) / 2.0)
+                if (kotlin.math.abs((pc[0] + pc[1]) / 2.0 - cx[k]) <= pitch * wf[k] / 2 + 0.35 * pitch) own2[k].add(pc) }
+        }
+        val ext2 = Array(n) { i -> if (own2[i].isEmpty()) null else intArrayOf(own2[i].minOf { it[0] }, own2[i].maxOf { it[1] }) }
+            .mapIndexed { i, e -> if (e != null && e[1] - e[0] <= 1.3 * pitch * wf[i]) e else null }.toMutableList()
+        // Smoothness: offsets of run centres from the grid follow a quadratic in x; outliers drop to the old box.
+        repeat(2) {
+            val ok = (0 until n).filter { ext2[it] != null }
+            if (ok.size < 6) return@repeat
+            val xs = ok.map { (cx[it] - mx) / pitch }; val ys = ok.map { (ext2[it]!![0] + ext2[it]!![1]) / 2.0 - cx[it] }
+            val m = Array(3) { DoubleArray(3) }; val v = DoubleArray(3)
+            for (j in ok.indices) { val f = doubleArrayOf(1.0, xs[j], xs[j] * xs[j])
+                for (a in 0..2) { v[a] += f[a] * ys[j]; for (b in 0..2) m[a][b] += f[a] * f[b] } }
+            for (p in 0..2) { for (q in p + 1..2) { val fq = m[q][p] / m[p][p]; for (c in 0..2) m[q][c] -= fq * m[p][c]; v[q] -= fq * v[p] } }
+            val s = DoubleArray(3); for (p in 2 downTo 0) s[p] = (v[p] - (p + 1..2).sumOf { m[p][it] * s[it] }) / m[p][p]
+            if (s.any { it.isNaN() }) return@repeat
+            for (j in ok.indices) if (kotlin.math.abs(ys[j] - (s[0] + s[1] * xs[j] + s[2] * xs[j] * xs[j])) > 0.25 * pitch) ext2[ok[j]] = null
+        }
+        var inkRuns = 0
+        val out = (0 until n).map { i ->
+            val gt = gts[i]; val gb = gbs[i]
+            val e = ext2[i]
+            if (e != null) {
+                inkRuns++
+                val t = (ycs[i] - 0.52 * gh).toInt().coerceAtLeast(0); val bt = (ycs[i] + 0.52 * gh).toInt().coerceAtMost(img.height - 1)
+                val a = minOf((cx[i] - pitch * wf[i] / 2).toInt().coerceAtLeast(0), e[0])
+                val b = maxOf((cx[i] + pitch * wf[i] / 2).toInt().coerceAtMost(img.width - 1), e[1])
+                return@map IntRect(a, gt, b, gb + 1) to IntRect(e[0], t, e[1], bt + 1)
+            }
+            var a = (cx[i] - pitch * wf[i] / 2).toInt().coerceAtLeast(0)
+            var b = (cx[i] + pitch * wf[i] / 2).toInt().coerceAtMost(img.width - 1)
+            val g: IntRect? = if (own[i].isEmpty()) null else {
+                var l = own[i].minOf { it[0] }; var r = own[i].maxOf { it[1] }
+                a = minOf(a, l); b = maxOf(b, r)
+                // Local rules: rows inked across the glyph AND well past both its sides (lines under/over the number).
+                val ext = maxOf(2, (0.3 * (r - l)).toInt())
+                val lrule = { y: Int -> val ls = maxOf(0, l - ext); val re = minOf(img.width, r + ext)
+                    (ls until l).count { ink(it, y) } > 0.7 * (l - ls) && (r until re).count { ink(it, y) } > 0.7 * (re - r) &&
+                        (l until r).count { ink(it, y) } > 0.6 * (r - l) }
+                // Rows: the biggest block of inked rows (gaps up to ~8% of the line height), so specks above/below go.
+                fun block(lo: Int, hi: Int): IntArray? {
+                    val rows = (gt..gb).filter { y -> !rule(y) && !lrule(y) && (lo until hi).count { ink(it, y) } >= 1 }
+                    if (rows.isEmpty()) return null
+                    val gap = maxOf(2, (0.08 * gh).toInt()); var bs = rows[0]; var be = rows[0]; var cs = rows[0]; var ce = rows[0]
+                    for (y in rows.drop(1)) { if (y - ce <= gap) ce = y else { cs = y; ce = y }
+                        if (ce - cs > be - bs) { bs = cs; be = ce } }
+                    return intArrayOf(bs, be)
+                }
+                var rb = block(l, r)
+                if (rb != null) {
+                    // Columns: drop small separate edge pieces (a neighbour's stroke), keeping the glyph's own ink.
+                    val mass = IntArray(r - l) { c -> (rb!![0]..rb!![1]).count { y -> !lrule(y) && ink(l + c, y) } }
+                    val blocks = ArrayList<IntArray>(); var s0 = -1
+                    for (c in 0..mass.size) { val on = c < mass.size && mass[c] > 0
+                        if (on && s0 < 0) s0 = c; if (!on && s0 >= 0) { blocks.add(intArrayOf(s0, c)); s0 = -1 } }
+                    val bm = blocks.map { bl -> (bl[0] until bl[1]).sumOf { mass[it] } }; val tot = bm.sum()
+                    var lo = 0; var hi = blocks.size - 1
+                    while (hi > lo && bm[lo] < 0.15 * tot && blocks[lo][1] - blocks[lo][0] < 0.35 * (r - l)) lo++
+                    while (hi > lo && bm[hi] < 0.15 * tot && blocks[hi][1] - blocks[hi][0] < 0.35 * (r - l)) hi--
+                    if (blocks.isNotEmpty()) { val nl = l + blocks[lo][0]; val nr = l + blocks[hi][1]; l = nl; r = nr; rb = block(l, r) }
+                }
+                if (rb == null) null else IntRect(l, rb[0], r, rb[1] + 1)
+            }
             IntRect(a, gt, b, gb + 1) to g
         }
-        return out to "fit"
-    }
-
-    /** The cell's main vertical stretch of ink rows (gaps up to 0.06h bridged), the one holding the most ink. */
-    private fun mainRun(a: Int, b: Int, y0: Int, y1: Int, h: Int, ink: (Int, Int) -> Boolean): Pair<Int, Int>? {
-        val row = IntArray(y1 - y0) { r -> (a until b).count { ink(it, y0 + r) } }
-        val minInk = maxOf(1, (b - a) / 20)
-        var best: Pair<Int, Int>? = null; var bestInk = 0; var r = 0
-        while (r < row.size) {
-            if (row[r] < minInk) { r++; continue }
-            var end = r; var k = r; var gap = 0; var sum = 0
-            while (k < row.size) { if (row[k] >= minInk) { end = k; gap = 0; sum += row[k] } else if (++gap > 0.06 * h) break; k++ }
-            if (sum > bestInk) { bestInk = sum; best = (y0 + r) to (y0 + end + 1) }
-            r = end + 1
-        }
-        return best
+        return out to "grid fit (${idx.size} anchors${if (fit[2] != 0.0) ", gaps" else ""}, ink runs $inkRuns/$n)"
     }
 
     /** Cells between the midpoints of the reader's symbol centres (only when the line can't be fitted). */
