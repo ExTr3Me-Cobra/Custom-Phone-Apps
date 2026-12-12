@@ -88,6 +88,7 @@ private const val BURST_STALL_MS = 5000L
 
 /** After this long without a good alignment, offer "Capture anyway" (e.g. barcode torn away). */
 private const val OVERRIDE_AFTER_MS = 8000L
+private const val OVERRIDE_NUMBER_SEEN_MS = 3000L
 /** How long the Burst button stays on after the label was last lined up and sharp. */
 private const val READY_HOLD_MS = 2000L
 
@@ -110,6 +111,11 @@ fun CameraScreen(
      * confirming frames go to the scan at once, with no burst (owner, Dec 12: readable USPS first).
      */
     liveFinish: Boolean = false,
+    /**
+     * Sticker mode: the 1Z number confirmed on the live preview (UpsLiveConfirm: two frames read it
+     * exactly, or 3+ frames fused), so no photo is needed. Null: photo only.
+     */
+    onUpsLive: ((com.labelrescue.core.ups.UpsLiveConfirm.Confirmed) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     var granted by remember {
@@ -156,6 +162,9 @@ fun CameraScreen(
     val liveFrames = remember { java.util.concurrent.ConcurrentHashMap<String, GrayImage>() }
     val liveDone = remember { AtomicBoolean(false) }
     var textLines by remember { mutableStateOf<List<LiveLine>>(emptyList()) }
+    val upsConfirm = remember { com.labelrescue.core.ups.UpsLiveConfirm() }
+    /** The 1Z number the live reader leads with (sticker mode), shown on screen. */
+    var upsLeader by remember { mutableStateOf<String?>(null) }
     val guide = remember { CaptureGuide(sticker = sticker) }
     var status by remember { mutableStateOf<CaptureGuide.Status?>(null) }
     var notReadySince by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -233,8 +242,13 @@ fun CameraScreen(
                         mainExecutor.execute { status = s; checking.set(false) }
                         if (textBusy.compareAndSet(false, true)) {
                             textExecutor.execute {
-                                val lines = try { LiveLine.read(liveText, g) } catch (e: Exception) { emptyList() }
-                                mainExecutor.execute { textLines = lines; textBusy.set(false) }
+                                val read = try { LiveLine.readAll(liveText, g) } catch (e: Exception) { LiveLine.Companion.Read(emptyList(), emptyList(), emptyList()) }
+                                val confirmed = if (sticker && onUpsLive != null) upsConfirm.feed(read.ups, read.upsRaw) else null
+                                val leader = upsConfirm.leader
+                                mainExecutor.execute {
+                                    textLines = read.lines; upsLeader = leader; textBusy.set(false)
+                                    if (confirmed != null && !burstRunning && liveDone.compareAndSet(false, true)) onUpsLive?.invoke(confirmed)
+                                }
                             }
                         }
                     }
@@ -275,13 +289,17 @@ fun CameraScreen(
     LaunchedEffect(ready) { if (ready) lastReadyAt = SystemClock.elapsedRealtime() }
     LaunchedEffect(Unit) { while (true) { nowTick = SystemClock.elapsedRealtime(); delay(250) } }
     val canBurst = ready || status?.aligned == true || (lastReadyAt > 0 && nowTick - lastReadyAt < READY_HOLD_MS)
-        // A sticker on a white label doesn't stand out as paper: a readable 1Z line in view will do.
-        || (sticker && textLines.any { it.ups })
+        // Sticker: always allowed. The reader finds the 1Z anywhere in the photo, at any quarter turn
+        // (26 of 31 archived photos); waiting for the paper check is what made stickers feel refused.
+        || sticker
     LaunchedEffect(ready) { if (!ready) notReadySince = SystemClock.elapsedRealtime() }
     LaunchedEffect(Unit) {
         while (true) {
             delay(500)
-            overrideOk = !ready && SystemClock.elapsedRealtime() - notReadySince > OVERRIDE_AFTER_MS
+            // A number line seen without a findable barcode is the damaged label this app is for:
+            // offer "Capture anyway" sooner.
+            val wait = if (!sticker && textLines.any { it.kind == LiveLine.Kind.NUMBER }) OVERRIDE_NUMBER_SEEN_MS else OVERRIDE_AFTER_MS
+            overrideOk = !ready && SystemClock.elapsedRealtime() - notReadySince > wait
         }
     }
     // Refocus on the guide while it's blurry.
@@ -341,12 +359,17 @@ fun CameraScreen(
                 true
             }
         }
-        GuideOverlay(guide, status, burstRunning, if (burstRunning) emptyList() else textLines)
+        GuideOverlay(guide, status, burstRunning, if (burstRunning) emptyList() else textLines, upsSeen = sticker && textLines.any { it.ups })
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.5f)).padding(12.dp)) {
             val s = status
             if (cameraError) Text("Camera unavailable. Close other camera apps and try again.", color = Color.White, style = MaterialTheme.typography.titleMedium)
             Text(
-                if (burstRunning) "Capturing… hold still" else s?.message ?: if (sticker) "Point at the UPS sticker: line its 4 corners up with the corner marks" else "Point at the label: line its 4 corners up with the corner marks",
+                if (burstRunning) "Capturing… hold still"
+                else if (sticker && upsLeader != null) "Reading ${upsLeader!!.chunked(4).joinToString(" ")}… hold steady"
+                else if (sticker && s?.ready != true && textLines.any { it.ups }) "1Z number seen: hold steady, or tap Take sticker photo"
+                else if (!sticker && s?.issue == CaptureGuide.Issue.NO_BARCODE && textLines.any { it.kind == LiveLine.Kind.NUMBER })
+                    "Number seen, no barcode found: line up the corners, or tap Capture anyway"
+                else s?.message ?: if (sticker) "Point at the UPS sticker: line its 4 corners up with the corner marks" else "Point at the label: line its 4 corners up with the corner marks",
                 color = Color.White, style = MaterialTheme.typography.titleMedium,
             )
             if (!burstRunning && s != null) {
@@ -433,7 +456,12 @@ data class LiveLine(val box: com.labelrescue.core.fusion.NormRect, val kind: Kin
 
     companion object {
         /** Reads text on a downscaled frame (a few times a second) and classifies each line. */
-        fun read(ocr: com.labelrescue.core.ocr.TextRecognizer, frame: GrayImage): List<LiveLine> {
+        fun read(ocr: com.labelrescue.core.ocr.TextRecognizer, frame: GrayImage): List<LiveLine> = readAll(ocr, frame).lines
+
+        /** The frame's lines plus its 1Z reads: exact valid numbers and raw 18-character candidates. */
+        data class Read(val lines: List<LiveLine>, val ups: List<String>, val upsRaw: List<String>)
+
+        fun readAll(ocr: com.labelrescue.core.ocr.TextRecognizer, frame: GrayImage): Read {
             val small = frame.limited(1280)
             val w = small.width.toFloat(); val h = small.height.toFloat()
             val page = ocr.recognize(small)
@@ -447,7 +475,9 @@ data class LiveLine(val box: com.labelrescue.core.fusion.NormRect, val kind: Kin
                 val c = t.uppercase().filter { !it.isWhitespace() }
                 return split.any { (c.length == 4 && it.endsWith(c)) || (c.length == 14 && it.startsWith(c)) }
             }
-            return page.lines.mapNotNull { l ->
+            val valid = com.labelrescue.core.ups.UpsNumber.find(page, "live").filter { !it.corrected }.map { it.tracking }
+            val raw = (com.labelrescue.core.ups.UpsBurstFusion.rawReads(page.text) + split).distinct()
+            return Read(page.lines.mapNotNull { l ->
                 val b = l.box ?: return@mapNotNull null
                 val ups = com.labelrescue.core.ups.UpsNumber.find(l.text, "live").isNotEmpty() || inSplit(l.text)
                 val kind = when {
@@ -456,7 +486,7 @@ data class LiveLine(val box: com.labelrescue.core.fusion.NormRect, val kind: Kin
                     else -> Kind.TEXT
                 }
                 LiveLine(com.labelrescue.core.fusion.NormRect(b.left / w, b.top / h, b.right / w, b.bottom / h), kind, l.text, ups)
-            }
+            }, valid, raw)
         }
     }
 }
@@ -467,7 +497,7 @@ data class LiveLine(val box: com.labelrescue.core.fusion.NormRect, val kind: Kin
  * line the live check sees (the tracking number and the service highlighted).
  */
 @Composable
-private fun GuideOverlay(guide: CaptureGuide, status: CaptureGuide.Status?, burst: Boolean, lines: List<LiveLine>) {
+private fun GuideOverlay(guide: CaptureGuide, status: CaptureGuide.Status?, burst: Boolean, lines: List<LiveLine>, upsSeen: Boolean = false) {
     val sweep = androidx.compose.animation.core.rememberInfiniteTransition(label = "sweep")
     val t by sweep.animateFloat(
         0f, 1f,
@@ -505,7 +535,7 @@ private fun GuideOverlay(guide: CaptureGuide, status: CaptureGuide.Status?, burs
             val gr = ox + gR * fw; val gb = oy + gB * fh
             val color = when {
                 burst || status?.ready == true -> Color(0xFF66BB6A)
-                status?.aligned == true -> Color(0xFFFFC107)
+                status?.aligned == true || upsSeen -> Color(0xFFFFC107)
                 else -> Color(0xFFEF5350)
             }
             // Scan sweep across the label area.
@@ -520,15 +550,17 @@ private fun GuideOverlay(guide: CaptureGuide, status: CaptureGuide.Status?, burs
             // Text lines: faint for ordinary text, highlighted for the tracking number and service.
             for (l in lines) {
                 val r = rectOf(l.box)
-                val (c, w) = when (l.kind) {
-                    LiveLine.Kind.NUMBER -> Color(0xFFFFD54F) to 5f
-                    LiveLine.Kind.SERVICE -> Color(0xFFB388FF) to 4f
-                    LiveLine.Kind.TEXT -> Color.White.copy(alpha = 0.55f) to 2f
+                val (c, w) = when {
+                    // A 1Z read with a valid check digit: green, it can be read from this view.
+                    l.ups -> Color(0xFF66BB6A) to 6f
+                    l.kind == LiveLine.Kind.NUMBER -> Color(0xFFFFD54F) to 5f
+                    l.kind == LiveLine.Kind.SERVICE -> Color(0xFFB388FF) to 4f
+                    else -> Color.White.copy(alpha = 0.55f) to 2f
                 }
                 if (l.kind != LiveLine.Kind.TEXT) drawRect(c.copy(alpha = 0.18f), r.topLeft, r.size)
                 drawRoundRect(c, r.topLeft, r.size, CornerRadius(6f, 6f), style = Stroke(w))
                 when (l.kind) {
-                    LiveLine.Kind.NUMBER -> tag(if (guide.sticker) "1Z #" else "TRACKING #", r.left, r.top - 8f, c)
+                    LiveLine.Kind.NUMBER -> tag(if (l.ups) "1Z OK" else if (guide.sticker) "1Z ?" else "TRACKING #", r.left, r.top - 8f, c)
                     LiveLine.Kind.SERVICE -> tag("SERVICE", r.left, r.top - 8f, c)
                     LiveLine.Kind.TEXT -> {}
                 }

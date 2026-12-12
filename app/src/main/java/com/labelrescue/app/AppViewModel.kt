@@ -741,6 +741,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The sticker photo from the in-app sticker camera (already turned upright, maybe upside down). */
     fun readUpsStickerImage(img: GrayImage) = readSticker { img }
 
+    /** The sticker's 1Z number confirmed on the live preview (no photo was needed). */
+    fun useLiveUpsSticker(c: com.labelrescue.core.ups.UpsLiveConfirm.Confirmed) {
+        val n = com.labelrescue.core.ups.UpsNumber(c.tracking, "UPS sticker (live, ${c.frames} frames${if (c.fused) " fused" else " agree"})", false, c.confidence)
+        _stickerUps.value = n
+        currentLog?.line("UPS sticker live: ${n.tracking}, ${c.frames} frames, fused=${c.fused}")
+        _message.value = "UPS sticker read: ${n.grouped} (${(n.confidence * 100).toInt()}% sure)."
+    }
+
     private fun readSticker(load: () -> GrayImage?) {
         viewModelScope.launch {
             _stickerBusy.value = true
@@ -749,7 +757,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val img = load() ?: return@runCatching null
                     val t = com.labelrescue.app.pipeline.TextReader.single(getApplication())
                     // Held sideways the other way round, it arrives upside down: try that too.
-                    try { com.labelrescue.core.ups.UpsSticker.read(t, img) ?: com.labelrescue.core.ups.UpsSticker.read(t, img.rotated90(2).first) }
+                    // A sideways sticker the camera didn't turn upright: try the quarter turns last.
+                    try { listOf(0, 2, 1, 3).firstNotNullOfOrNull { q -> com.labelrescue.core.ups.UpsSticker.read(t, if (q == 0) img else img.rotated90(q).first) } }
                     finally { (t as? AutoCloseable)?.close() }
                 }.getOrNull()
             }

@@ -318,6 +318,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   barcode read once with a valid check digit; taken only if the only real one and not elsewhere; never the picker mid-scan.
   once-read barcodes not backed by the printed number get a website check (fullDecodeOnce, red note, not training truth). 0164 fixed (clearWhole22).
   UPS on/off Report Card: PC skipped all 4 jobs (no ups.list on the PC: runner must send it); container run partial (all-on 26/38, 117.6 s).
+- **UPS sticker camera (Dec 12):** reader itself is fine on photos (UpsStickerReadTest: 26/31 archived photos with proven 1Z, 1 wrong
+  at 80% (B/8), 4 none); the "refuses" was the camera: Take sticker photo waited for the paper check. Now always enabled; UPS Live
+  Confirm (`ups/UpsLiveConfirm.kt`: same valid 1Z exact on 2 preview frames, or 3+ fused) answers with no photo; still photo tried at
+  all 4 quarter turns; overlay: 1Z line green "1Z OK", "Reading 1Z ..." text. Labels: number seen but no barcode -> Capture anyway
+  after 3 s (was 8). Check in the next export: sticker answers, any wrong live 1Z.
 - **UPS sticker prompt (Dec 11):** shows below 90% USPS sureness (was 96%; owner).
 - **Developer Mode = User Mode flow (Dec 11):** automatic USPS and UPS look-ups, clean reads go straight to the barcode screen
   (confirmClean records the number once, no double saving), still saves every training record; UPS number edit/save and UPS type-in

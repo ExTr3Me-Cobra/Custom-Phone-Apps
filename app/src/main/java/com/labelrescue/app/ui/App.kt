@@ -198,7 +198,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     CameraScreen(onFrame = { shot = it }, onBurstDone = {
                         shot?.let(vm::readUpsStickerImage) ?: vm.showMessage("No sticker photo was taken.")
                         screen = Screen.RESULTS
-                    }, sticker = true)
+                    }, sticker = true, onUpsLive = { vm.useLiveUpsSticker(it); screen = Screen.RESULTS })
                 }
                 Screen.CROP -> {
                     val preview by vm.preview.collectAsStateWithLifecycle()
