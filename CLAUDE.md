@@ -335,6 +335,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Open owner questions:** only whether to check the Damaged Barcode Solver's wrong archived barcodes (not a retrain blocker).
 - **Data Matrix Repair speed (6701803):** runs after all fast readers on tile crops, stops once another frame confirms. Check phone
   stage times in the next export and on/off in the next Report Card.
+- **To do (owner, Dec 12): Edge Case Pass.** Hunt edge cases that could badly stump, break, hang or make the app act weird
+  (code read + red-team agents + odd inputs: blank/huge/rotated photos, no camera/network, process death mid-scan, two labels in
+  one photo, damaged everything, website timeouts, rapid taps). Report to the owner: findings + proposed fixes, bullets, fewest words.
 - **Plan order:** speed work, Data Matrix Repair first (owner, Dec 11: 37% of phone stage time, median 12 s, worst 301 s; run it only after faster readers fail, stop early once confirmed; it keeps 0032, so speed only, no accuracy loss; recheck on/off in the next Report Card); Digit Cropper fixes; perspective correction + layout tool; Barcode Repair Model vs
   Damaged Barcode Solver; newer PaddleOCR; UPS Digit Reader (teach current Digit Reader UPS print, judged on damaged exam; first check
   archived photos for UPS numbers). Later: kiosk; last: live scan visuals. DROPPED (don't
