@@ -17,7 +17,8 @@ import javax.imageio.ImageIO
 
 /**
  * The app's training crops (learn mode on an intact label), cut on the desktop from full-resolution
- * photos: PHOTOS = "path|truth" lines (path = a photo or a burst-sample folder), OUT = folder for <truth>_<pos>_<digit>.png and the log.
+ * photos: PHOTOS = "path|truth" lines (path = a photo or a burst-sample folder), OUT = folder for <truth>_<pos>_<digit>.png, the log and number_lines.txt
+ * (path|truth|digits located|left,top,right,bottom of the number line in full-photo pixels).
  */
 class CropsFromPhotoTest {
     @Test fun crops() {
@@ -27,6 +28,7 @@ class CropsFromPhotoTest {
         val dict = File("../models/ppocr/dict.txt").readLines()
         val page = PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
         val summary = StringBuilder()
+        val lines = StringBuilder()
         for (row in File(list!!).readLines().filter { "|" in it }) {
             val (path, truth) = row.split("|").map { it.trim() }
             fun load(f: File): GrayImage { val bi = ImageIO.read(f); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width); return GrayImage.fromArgb(bi.width, bi.height, px) }
@@ -44,10 +46,19 @@ class CropsFromPhotoTest {
                 for (i in c.indices) { val v = 255 - (c[i] * 255).toInt().coerceIn(0, 255); o.raster.setSample(i % CharCrop.SIZE, i / CharCrop.SIZE, 0, v) }
                 ImageIO.write(o, "png", File(outDir, "${truth}_${pos}_${truth[pos]}.png")); n++
             }
+            // Number-line box (for the review page's Number Scan Crop): union of the located digits, in full-photo pixels.
+            val locs = out.locations.values.filter { !it.estimated }
+            if (locs.isNotEmpty()) {
+                val fr = frames[locs[0].frame]; val full = frames.last()
+                val same = locs.filter { it.frame == locs[0].frame }
+                val k = full.width.toDouble() / fr.width
+                lines.append("$path|$truth|${same.size}|${(same.minOf { it.box.left } * k).toInt()},${(same.minOf { it.box.top } * k).toInt()},${(same.maxOf { it.box.right } * k).toInt()},${(same.maxOf { it.box.bottom } * k).toInt()}\n")
+            }
             val grid = log.text().lines().filter { "learn:" in it }.joinToString(" / ") { it.substringAfter("] ") }
             summary.append("${File(path).name}: decode ${got ?: "-"}${if (got != null && got != truth) " (NOT the truth)" else ""}; $n crops; $grid\n")
             File(outDir, "${File(path).nameWithoutExtension}.log").writeText(log.text())
         }
+        File(outDir, "number_lines.txt").writeText(lines.toString())
         File(outDir, "summary.txt").writeText(summary.toString()); println(summary)
     }
 }
