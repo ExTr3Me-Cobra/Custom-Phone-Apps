@@ -180,6 +180,12 @@ Nothing the owner sends is only for the question at hand: every file is archived
       sed ranges only; Bash output filtered (tail/grep, gradle result line only); tools/intake.py (steps 1-3 in one command,
       flags table + suggested cases.txt lines) and tools/crop_sheets.py (sheets + off-by-one-slot flag) built Dec 11;
       step 0: runner idle > 24 h -> tell the owner at intake.
+      Dec 12 review (adopted): no full photos or Digit Crop sheets in Claude's own context, ever (a burst of 11 photos caused ~20
+      compactions in 30 min); "PC unreachable" only when the results repo shows no runner result for > 24 h (no shared folder != runner off);
+      pcjob cheat sheet: `python3 -I tools/pc-runner/cloud/pcjob.py submit --kind photo-test --test <XTest> [--commit SHA]` (jobs clone
+      /home/user/labelrescue-jobs; queue empty = every jobs/<id>.json has results/<id>.txt in /home/user/labelrescue-results), `wait <id>
+      --timeout S --out DIR`, `stop <id>`; Report Card = AllOn + 8 Off* + Speed tests (11 job-hours), one waiter loop over the ids;
+      review pages: key marks by full file path, test filters on a sample before publishing.
       Habits (adopted Dec 6, reaffirmed Dec 11): batch checks into one command; filter outputs to the lines needed
       (tail/grep, never whole logs); exactly one background waiter per build/training run, never sleep-polling or
       repeated status checks; short replies; images only through the helper-agent first pass. Cached re-reads cost ~1/10 of new input.
