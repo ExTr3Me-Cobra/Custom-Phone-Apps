@@ -59,6 +59,8 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
     destroyed beyond any reading.
   - Other models: region labels/predictions checked by eye on sample photos (boxes drawn, blind to which
     is which); restore outputs checked as clearer, not just different. Final say: real-label accuracy.
+  - Synthetic Digits made to keep (owner, Dec 12): they get their own sections on the Digit Crop review page for the owner to
+    review before training. Review page sort: letters first (UPS, later), then digits 0,1,2... grouped by digit.
   - First result (Dec 2026): scan-line copies 92.5% right, 5.5% wrong, 2% unreadable; real damaged
     digits 88% by eye (the model reads 94.6%). Failures: a band erasing the deciding stroke (9->0, 8->3, 6->5).
 
@@ -266,8 +268,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   2,815 crops, 11 epochs) REJECTED: 116/131 (88.5%), broke 8 fixed 1 (7 on label ...99411); CV folds 93.1% avg. Models reverted.
   Cause found Dec 11: cv_digits.py final() trained one seed, fixed epochs, no gate (new crops had 0 out-of-fold errors). Fixed: 3 seeds,
   best on damaged exam, ships only if not worse than the current model (candidate kept in build/candidates). Photo pair old vs
-  run-381 models: TIE (45/45, 44/45; fixed 0031 s2, broke none; ~5% faster). Owner marking crops on the review page
-  (https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh, db 'marks'): drop reds, add greens from the 359 recut crops, then retrain. Closer Digit Crop on. Neighbour blanking dropped.
+  run-381 models: TIE (45/45, 44/45; fixed 0031 s2, broke none; ~5% faster). Owner review done Dec 12 (https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh): 3 reds (2 removed from real_crops, 1 in exam label); 90 green recut
+  Digit Crops added (75 as *_r.png second cuts, 15 new slots incl. label ...0142; 211 near-identical skipped, exam ...99411 excluded) -> 2,929 real. Retrain started. Closer Digit Crop on. Neighbour blanking dropped.
 - **Recipe test (Dec 11):** next `[train models]` CV compares OLD vs NEW, REAL (real Digit Crops only) and FONTS (Synthetic Digits in
   label-matched fonts only: SYNTH_FONTS = Liberation Sans, FreeSans, DejaVu Sans; mono/Courier/Carlito/Charter dropped). cv_decide.py takes
   a challenger list; best winner ships, else OLD. Waits for the owner's marks.
