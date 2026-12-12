@@ -225,6 +225,8 @@ Nothing the owner sends is only for the question at hand: every file is archived
   the Layout Guess Model on real photos (replaces train-regions-real; PC wiring with the next runner update).
 
 ## Job routing: PC, GitHub or Claude's container (agreed with a fresh reviewer, Dec 6; full table: docs/job-routing.md)
+- Owner (Dec 12): ALWAYS route by this rule; before any push that starts a job (incl. `[train models]`), check the PC queue
+  first and pick the cheapest of container / GitHub / PC. Never default to GitHub by habit.
 - Photos never on GitHub (incl. TEACH=regions-real). Per job: lowest wait + start-up + run (PC 12 min cold / 1 warm,
   GitHub 3, container 0); Model Training -> GitHub once the PC has > ~15-20 min queued, digits-cv > ~10 min.
 - Code Check + builds: GitHub always. Keep-or-drop sets (All On + on/offs + speed): one PC box, never split, never
