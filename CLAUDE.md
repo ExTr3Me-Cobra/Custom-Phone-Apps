@@ -273,7 +273,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 ## Known state / pending (one page; full detail: `docs/project-notes.md`, "Known state archive")
 - **Last export 20261211-0834 (app 0.1.380):** 44 scans, 38 right. +773 Digit Crops (~2,841 real): retrain started Dec 11 (owner answers in), was HELD for owner
-  answers. Damaged exam 131 digits / 6 labels. PostageCues 143 packages. Hang fixed (7289b95). Digit Cropper one-slot-off cut on L1 fixed
+  answers. Damaged exam 114 digits / 6 labels (Dec 12: owner retired 17 repeat-failure Digit Crops, too hard, to training/exam_retired; never trained on; exam_guard.py checks both folders on every build and before training). PostageCues 143 packages. Hang fixed (7289b95). Digit Cropper one-slot-off cut on L1 fixed
   (DigitGrid.refineByInk, learn mode only): recut of the 34 burst samples gave 360 Digit Crops, 1 mis-cut sliver rejected; owner-reviewed Dec 12
   (90 added, see Digit model).
 - **Digit model:** OLD recipe (Dec 6), damaged exam 97.17% on 106 digits; 123/131 (93.9%) on today's exam. Dec 11 retrain (run 381,

@@ -8,6 +8,8 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 EXAM = os.path.join(_HERE, "real_damaged_test")
+# Owner Dec 12: exam Digit Crops too hard for the exam are retired here; still never trained on.
+RETIRED = os.path.join(_HERE, "exam_retired")
 TRAINING = (os.path.join(_HERE, "real_crops"), os.path.join(_HERE, "ups_crops"))
 
 
@@ -43,7 +45,7 @@ def problems(exam=EXAM, training=TRAINING):
 
 
 def check(exam=EXAM, training=TRAINING):
-    bad = problems(exam, training)
+    bad = problems(exam, training) + problems(RETIRED, training)
     if bad:
         sys.exit("EXAM GUARD: exam Digit Crops found in training data (never allowed):\n  " + "\n  ".join(bad[:50]))
 
