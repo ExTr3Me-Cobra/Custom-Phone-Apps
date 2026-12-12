@@ -452,11 +452,12 @@ fun openWeb(ctx: Context, url: String) {
  * [onNumber] after the same check as a pasted one.
  */
 @Composable
-fun rememberTrackLauncher(onNone: () -> Unit = {}, onNoAnswer: () -> Unit = {}, onNumber: (com.labelrescue.core.usps.ParsedNumber) -> Unit): (Intent) -> Unit {
+fun rememberTrackLauncher(onNone: () -> Unit = {}, onNoAnswer: () -> Unit = {}, onStop: (() -> Unit)? = null, onNumber: (com.labelrescue.core.usps.ParsedNumber) -> Unit): (Intent) -> Unit {
     val ctx = LocalContext.current
     val l = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { res ->
         val d = res.data
         if (res.resultCode == com.labelrescue.app.TrackActivity.RESULT_NONE) onNone()
+        if (res.resultCode == com.labelrescue.app.TrackActivity.RESULT_STOP_EARLY) { (onStop ?: onNoAnswer)(); return@rememberLauncherForActivityResult }
         if (res.resultCode == android.app.Activity.RESULT_OK && d != null) {
             val n = d.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_NUMBER)?.let { com.labelrescue.core.usps.LabelFit.findUsps(it) }
             if (n != null) {

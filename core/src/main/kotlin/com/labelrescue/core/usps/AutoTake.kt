@@ -10,7 +10,7 @@ package com.labelrescue.core.usps
  * without the website (the page's ZIPs can be origin or facility ZIPs, so elsewhere is not proof it's wrong). A page
  * with no ZIP changes nothing.
  *
- * Mid-scan ([midScan]): only one way to take: exactly one real package, not elsewhere. Anything else -> the scan
+ * Mid-scan ([midScan]): only one way to take: exactly one real package, going to 05641 (or sure). Anything else -> the scan
  * goes on (never the picker mid-scan).
  *
  * End of scan, among the real packages not elsewhere (all of them when [sure] covers one), tie-breakers in order:
@@ -46,7 +46,10 @@ object AutoTake {
         if (midScan) {
             if (real.size != 1) return Decision.None
             val r = real[0]
-            return if (r in ok) Decision.Take(r.n, "USPS confirmed it mid-scan: a real package going to $HOME_ZIP or showing no ZIP.")
+            // Mid-scan needs a positive sign (Edge Case Pass, Dec 12): sure without the website, or the page shows
+            // 05641. A page with no ZIP waits for the end of the scan (where it can still be taken).
+            return if (r in ok && (r.n in sure || HOME_ZIP in r.zips))
+                Decision.Take(r.n, "USPS confirmed it mid-scan: a real package going to $HOME_ZIP.")
             else Decision.None
         }
         if (real.size == 1 && ok.size == 1) return Decision.Take(ok[0].n, "USPS confirmed it: the only real package among the guesses.")

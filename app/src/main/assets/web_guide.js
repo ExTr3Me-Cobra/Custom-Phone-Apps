@@ -7,16 +7,21 @@
   if (window.__lrGuide) return; window.__lrGuide = 1;
   var nums = (window.LR_NUMS || []).map(norm), t0 = Date.now(), done = false;
   var NOT_REAL = /(not available|could not locate|couldn.?t find|not found|invalid|no record|isn.?t available|unable to|we do not have|label created, not yet in system)/i;
+  // A real package shows a USPS status. No status word (or a "not found" word next to one) = unsure: never taken on its own.
+  var KNOWN = /(delivered|in transit|arrived|departed|accepted|out for delivery|pre-shipment|label created|awaiting item|available for pickup|notice left|delivery attempt|forwarded|return to sender|processed|in possession|arriving|moving through|picked up|held at|origin post|redelivery|customs|dispatched|en route|tendered|insufficient address|no access to delivery|reminder to schedule|delivery exception)/i;
   function norm(x) { return (x || '').replace(/[\s-]/g, '').toUpperCase(); }
   function visible(e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
   function textOf(e) { return (e.tagName == 'INPUT' || e.tagName == 'TEXTAREA') ? e.value : e.innerText; }
   // Smallest visible element whose text holds number n.
+  // A search box holding the number is used only when nothing else on the page shows it.
   function numberEl(n) {
-    var best = null, bl = 1e9;
+    var best = null, bl = 1e9, field = null;
     document.querySelectorAll('body *').forEach(function (e) {
-      var k = norm(textOf(e)); if (k.indexOf(n) >= 0 && k.length < bl && visible(e)) { best = e; bl = k.length; }
+      var k = norm(textOf(e)); if (k.indexOf(n) < 0 || !visible(e)) return;
+      if (e.tagName == 'INPUT' || e.tagName == 'TEXTAREA') { field = field || e; return; }
+      if (k.length < bl) { best = e; bl = k.length; }
     });
-    return best;
+    return best || field;
   }
   // The largest ancestor that holds this number and no other searched number: that number's result.
   function cardOf(el, n) {
@@ -88,7 +93,8 @@
     document.querySelectorAll('a').forEach(function (a) {
       if (!visible(a) || best) return;
       var k = norm(a.innerText);
-      if (/usps\.com/i.test(a.href || '') || /^(9[2-5]\d{18,32})$/.test(k)) best = a;
+      // Only a link that names a USPS number (its text, or origTrackNum in a usps.com link).
+      if (/^(9[2-5]\d{18,32})$/.test(k) || (/usps\.com/i.test(a.href || '') && /origTrackNum=9[2-5][0-9]{18,32}/.test(a.href || ''))) best = a;
     });
     return best;
   }
@@ -105,6 +111,7 @@
       done = true;
       if (!u) { LRTest.report('UPS: no USPS number on this page' + (bad ? ' (UPS says invalid)' : '')); if (LRTest.upsNone) LRTest.upsNone(bad ? 'invalid' : 'none'); return; }
       var un = norm(u.innerText); if (!/^9[2-5]\d{18,32}$/.test(un)) { var m = /origTrackNum=([0-9]+)/.exec(u.href || ''); if (m) un = m[1]; }
+      if (!/^9[2-5]\d{18,32}$/.test(un)) { LRTest.report('UPS: the USPS link names no USPS number'); if (LRTest.upsNone) LRTest.upsNone('none'); return; }
       LRTest.upsUsps(un);
       mark(u, 'Tap the USPS number');
       LRTest.report('UPS step 1: USPS number ' + norm(u.innerText) + ' marked after ' + (w / 1000).toFixed(1) + ' s');
@@ -115,16 +122,17 @@
     nums.forEach(function (n) {
       var el = numberEl(n); if (!el) return;
       var card = cardOf(el, n), txt = (card.innerText || '').replace(/\s+/g, ' ');
-      found.push({ n: n, el: el, card: card, real: !NOT_REAL.test(txt), txt: txt.slice(0, 140) });
+      var not = NOT_REAL.test(txt), known = KNOWN.test(txt);
+      found.push({ n: n, el: el, card: card, real: !not && known, unsure: not == known, txt: txt.slice(0, 140) });
     });
     var waited = Date.now() - t0;
-    // Wait until every searched number has a result (or 25 s), so a slow card isn't missed.
-    if (found.length < nums.length && waited < 25000) { setTimeout(tick, 500); return; }
+    // Wait until every searched number has a result with a clear status (or 25 s), so a slow card isn't missed.
+    if ((found.length < nums.length || found.some(function (f) { return f.unsure; })) && waited < 25000) { setTimeout(tick, 500); return; }
     done = true;
     LRTest.report('results on page: ' + found.length + ' of ' + nums.length + ' after ' + (waited / 1000).toFixed(1) + ' s');
-    found.forEach(function (f) { LRTest.report((f.real ? 'REAL ' : 'not  ') + f.n + ': ' + f.txt); });
-    var real = found.filter(function (f) { return f.real; });
-    LRTest.results(JSON.stringify(found.map(function (f) { return { n: f.n, real: f.real, txt: (f.card.innerText || '').replace(/\s+/g, ' ').slice(0, 600) }; })));
+    found.forEach(function (f) { LRTest.report((f.unsure ? 'UNSURE ' : f.real ? 'REAL ' : 'not  ') + f.n + ': ' + f.txt); });
+    var real = found.filter(function (f) { return f.real && !f.unsure; });
+    LRTest.results(JSON.stringify(found.map(function (f) { return { n: f.n, real: f.real, unsure: f.unsure, txt: (f.card.innerText || '').replace(/\s+/g, ' ').slice(0, 3000) }; })));
     if (!found.length) { LRTest.report('no searched number found on the page'); return; }
     if (real.length != 1) { LRTest.report('real results: ' + real.length + ' (need exactly 1 to guide)'); if (!real.length) return; }
     var r = real[0], c = copyEl(r.card, r.el);

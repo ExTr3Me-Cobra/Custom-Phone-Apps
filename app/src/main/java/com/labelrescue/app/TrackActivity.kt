@@ -154,7 +154,23 @@ class TrackActivity : Activity() {
                         "cookies for $host: ${CookieManager.getInstance().getCookie(u)?.split(';')?.size ?: 0}, failed sub-requests: $subErrors")
                     view.evaluateJavascript(TEXT_JS) { r -> WebTestLog.add(this@TrackActivity, "page text start: " + r.trim('"').take(300)) }
                 }
-                view.evaluateJavascript(CHECK_JS) { r -> val v = r.trim('"'); if (dev) note("page check: $v"); if (!dev && v != "normal") say("The site didn't load normally. Try again in a minute.") }
+                view.evaluateJavascript(CHECK_JS) { r ->
+                    val v = r.trim('"'); if (dev) note("page check: $v")
+                    // A hard block page (captcha, access denied): never read it as results.
+                    if (v.startsWith("HARD BLOCK")) {
+                        if (auto && !decided) {
+                            decided = true
+                            if (midScan) none("auto: block page mid-scan ($v); scan continues", "USPS's site didn't load normally. The scan goes on.")
+                            else reveal("USPS's site didn't load normally. Here's the page; try again in a minute.")
+                        } else say("The site didn't load normally. Try again in a minute.")
+                        return@evaluateJavascript
+                    }
+                    if (!dev && v != "normal") say("The site didn't load normally. Try again in a minute.")
+                    injectGuide(view, u)
+                }
+            }
+
+            private fun injectGuide(view: WebView, u: String) {
                 val guide = runCatching { assets.open("web_guide.js").bufferedReader().readText() }.getOrDefault("")
                 // Step 2 of the UPS guide: the USPS page UPS linked to names its number in origTrackNum.
                 val pageNums = android.net.Uri.parse(u).let { p ->
@@ -170,7 +186,11 @@ class TrackActivity : Activity() {
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) note("error: ${error.description}")
+                if (request.isForMainFrame) { note("error: ${error.description}"); offline() }
+            }
+
+            override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
+                handler.cancel(); note("certificate error: ${error.primaryError}"); offline()
             }
         }
         // Auto mode: the page loads under a black cover with a progress bar and what the app is doing.
@@ -203,8 +223,16 @@ class TrackActivity : Activity() {
         if (!auto) web.postDelayed({ if (!leaving) say("Tap what's marked. Copying the USPS number brings you back.") }, 2500)
     }
 
-    /** A result card from the page: the number, whether USPS shows a real status, and its text. */
-    private class Found(val n: String, val real: Boolean, val text: String) {
+    /** The page couldn't load (no internet, certificate problem): don't wait 45 s on an error page. */
+    private fun offline() {
+        if (!auto || decided || leaving) return
+        decided = true
+        if (midScan) none("auto: page didn't load mid-scan; scan continues", "No internet. The scan goes on.")
+        else none("auto: page didn't load", "Couldn't reach the site. Check the internet and try again.")
+    }
+
+    /** A result card from the page: the number, whether USPS shows a real status, and its text; unsure when the guide couldn't tell. */
+    private class Found(val n: String, val real: Boolean, val text: String, val unsure: Boolean = false) {
         val zips: Set<String> = Regex("(?<![0-9])([0-9]{5})(?:-[0-9]{4})?(?![0-9])").findAll(text).map { it.groupValues[1] }.toSet()
         /** USPS's latest status, without the card's buttons. */
         val status: String get() = text.substringAfter("Informed Delivery", text).trim().replace(Regex("\\s+"), " ").take(110)
@@ -213,14 +241,16 @@ class TrackActivity : Activity() {
     /** Never stuck: if nothing is decided in 45 s (from the last page change), show the page with the guide. */
     private fun armTimeout() {
         deadline = System.currentTimeMillis() + 45_000
-        web.postDelayed({ if (!decided && !leaving && System.currentTimeMillis() >= deadline - 50)
-            reveal("This is taking too long. Here's the page: tap what's marked.") }, 45_000)
+        web.postDelayed({ if (!decided && !leaving && System.currentTimeMillis() >= deadline - 50) {
+            // Mid-scan: never put a page in front of the running scan; it goes on.
+            if (midScan) { decided = true; none("auto: no answer in 45 s mid-scan; scan continues", "USPS is slow. The scan goes on.") }
+            else reveal("This is taking too long. Here's the page: tap what's marked.") } }, 45_000)
     }
 
     private fun onUspsResults(json: String) {
         if (decided || leaving) return
         val found = runCatching { JSONArray(json) }.getOrNull()?.let { a ->
-            (0 until a.length()).map { a.getJSONObject(it) }.map { Found(it.getString("n"), it.getBoolean("real"), it.getString("txt")) }
+            (0 until a.length()).map { a.getJSONObject(it) }.map { Found(it.getString("n"), it.getBoolean("real"), it.getString("txt"), it.optBoolean("unsure")) }
         }.orEmpty()
         // UPS named this USPS number and USPS doesn't know it: keep it anyway, flagged Bad Barcode (owner, Dec 11).
         fromUps?.let { u ->
@@ -232,16 +262,30 @@ class TrackActivity : Activity() {
                 finishWith(u, "UPS gave this number; USPS doesn't know it. Bad Barcode.", bad = true)
                 return
             }
-            if (mine.any { it.real } && auto) {
+            if (mine.any { it.real && !it.unsure } && auto) {
                 decided = true
                 note("auto: USPS confirms UPS's number $u")
-                finishWith(u, "UPS says USPS delivers it under this number; USPS confirms it.")
+                // Same 05641 check as any look-up: a package shown going elsewhere is asked about, not taken.
+                val d = com.labelrescue.core.usps.AutoTake.decide(sure + u, zips,
+                    mine.map { com.labelrescue.core.usps.AutoTake.Result(it.n, it.real, it.zips) }, midScan)
+                when (d) {
+                    is com.labelrescue.core.usps.AutoTake.Decision.Take -> finishWith(u, "UPS says USPS delivers it under this number; USPS confirms it.")
+                    is com.labelrescue.core.usps.AutoTake.Decision.Ask -> choose(mine.take(1), d.why)
+                    else -> if (midScan) none("auto: UPS's USPS number not safe to take mid-scan; scan continues", "Not sure enough yet. The scan goes on.")
+                        else choose(mine.take(1), "")
+                }
                 return
             }
         }
         if (!auto) return
         val realOnes = found.filter { it.real }
         decided = true
+        // The guide couldn't tell for some card (no known status, no "not found"): never guess.
+        if (found.any { it.unsure }) {
+            if (midScan) none("auto: unsure result(s) ${found.filter { it.unsure }.joinToString { it.n }} mid-scan; scan continues", "Couldn't read USPS's answer. The scan goes on.")
+            else reveal("Couldn't read USPS's answer for every number. Here's the page: tap Copy on the right one.")
+            return
+        }
         progress(85, "USPS knows ${realOnes.size} of the ${found.size} number${if (found.size == 1) "" else "s"}.")
         fun take(n: String, why: String) {
             val f = found.first { it.n == n }
@@ -331,12 +375,14 @@ class TrackActivity : Activity() {
 
     @Deprecated("Activity back")
     override fun onBackPressed() {
+        // Back during a mid-scan check: stop checking for this scan (no next check pops up).
+        if (midScan && !leaving) { leaving = true; setResult(RESULT_STOP_EARLY); finish(); return }
         if (web.canGoBack()) web.goBack() else super.onBackPressed()
     }
 
     override fun onDestroy() {
         clipboard.removePrimaryClipChangedListener(clipListener)
-        web.destroy()
+        if (::web.isInitialized) web.destroy()
         if (!dev) {
             // User mode keeps nothing from the visit.
             CookieManager.getInstance().removeAllCookies(null)
@@ -362,6 +408,8 @@ class TrackActivity : Activity() {
         const val RESULT_BAD_BARCODE = "badBarcode"
         /** Auto mode found nothing usable (USPS: no guess is real; UPS: no USPS number). */
         const val RESULT_NONE = RESULT_FIRST_USER
+        /** Back pressed during a mid-scan check: no more mid-scan checks for this scan. */
+        const val RESULT_STOP_EARLY = RESULT_FIRST_USER + 1
 
         fun allowed(host: String): Boolean =
             listOf("usps.com", "ups.com").any { host == it || host.endsWith(".$it") }
@@ -409,7 +457,9 @@ class TrackActivity : Activity() {
 
         /** Reports a block page by its usual wording; "normal" otherwise. */
         private const val CHECK_JS = """(function(){var t=(document.title+' '+(document.body?document.body.innerText:'')).toLowerCase();
-var signs=['access denied','captcha','pardon our interruption','unusual activity','are you a robot','request unsuccessful','not supported','reference #'];
+var hard=['access denied','captcha','pardon our interruption','are you a robot','request unsuccessful',"don't have permission",'403 forbidden'];
+var signs=['unusual activity','not supported','reference #'];
+var h=hard.filter(function(s){return t.indexOf(s)>=0;});if(h.length)return 'HARD BLOCK: '+h.join(', ');
 var hit=signs.filter(function(s){return t.indexOf(s)>=0;});return hit.length?'BLOCK SIGNS: '+hit.join(', '):'normal';})()"""
 
         private const val TEXT_JS = "(document.body?document.body.innerText:'').replace(/\\s+/g,' ').slice(0,300)"

@@ -64,13 +64,17 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     // while the scan runs. Taken (AutoTake rule, or the person picks) -> scan cancelled, number printed.
     val early by vm.earlyCheck.collectAsStateWithLifecycle()
     val earlyFailed = { vm.earlyCheck.value?.let { vm.earlyCheckFailed(it) }; Unit }
-    val earlyTrack = rememberTrackLauncher(onNone = earlyFailed, onNoAnswer = earlyFailed) { n -> vm.cancelRecovery(); useCopied(n) }
+    val earlyTrack = rememberTrackLauncher(onNone = earlyFailed, onNoAnswer = earlyFailed, onStop = { vm.stopEarly() }) { n ->
+        // A clean barcode read already went to printing: it stands (a different website answer is ignored).
+        if (screen == Screen.BARCODE && barcodeNumber != null && barcodeNumber != n.tracking) { earlyFailed(); return@rememberTrackLauncher }
+        vm.cancelRecovery(); useCopied(n)
+    }
     val earlyCtx = androidx.compose.ui.platform.LocalContext.current
     // A barcode read once that the printed number doesn't back: checked on USPS.com before printing (owner, Dec 12).
     val onceTrack = rememberTrackLauncher(onNone = { AutoLookup.uspsNone++ }) { n -> useCopied(n) }
     androidx.compose.runtime.LaunchedEffect(early) {
         AutoLookup.earlyBusy = early != null
-        early?.let { l -> earlyTrack(com.labelrescue.app.TrackActivity.intent(earlyCtx, uspsComUrl(l.numbers), l.numbers, l.confidences,
+        early?.takeIf { vm.markEarlyOpened(it) }?.let { l -> earlyTrack(com.labelrescue.app.TrackActivity.intent(earlyCtx, uspsComUrl(l.numbers), l.numbers, l.confidences,
             l.zips, dev = dev, midScan = true)) }
     }
     /** User mode: the clean barcode read that already went straight to printing (once per scan). */

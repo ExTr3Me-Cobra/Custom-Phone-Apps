@@ -38,6 +38,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".TrackActivity" android:exported="false" android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|smallestScreenSize"
             tools:ignore="LockedOrientationActivity,DiscouragedApi" />
         <!-- ML Kit usage logging: no backend, no upload job, so nothing is sent. -->
         <service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove" />

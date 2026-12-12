@@ -333,7 +333,14 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   LearnedLayout (MaxiCode + 1Z text/barcode), in-app UPS Character Cropper (Developer Mode, proven 1Z only -> ups_crops/ in the export),
   UPS Burst Fusion (`ups/UpsBurstFusion.kt`: per-position vote over 3+ frames, check digit, <= 1 contested swap). Next: a UPS-truth
   photo set (archived photos with proven 1Z numbers) to judge all UPS tools on/off; check ups_crops/ in the next export.
-- **Open owner questions:** only whether to check the Damaged Barcode Solver's wrong archived barcodes (not a retrain blocker).
+- **Open owner questions:** none. Damaged Barcode Solver archive check (Dec 12): 122 unique Barcode Crops, 64 right, 53 wrong (all
+  sureness <= 0.45, never taken), 4 none; 1 confident-wrong is a mislabelled archive example (20261123-1608_00007869300239206384: truth is a
+  20-digit non-USPS barcode; the Data Matrix's 92419902712015573045376156 is likely right).
+- **Edge Case Pass (Dec 12, done):** website (hard-block pages, offline/SSL errors, unsure page reads, timeouts mid-scan -> scan goes on;
+  UPS link must be a USPS number), Back mid-scan = stop the early check, rotation keeps the page, stale early offers dropped (scanGen),
+  out-of-memory message, barcode taken without a USPS look-up only when the printed number agrees (textConfirms) and it isn't a 20-digit
+  non-9 number (looksForeign) or contested, UPS stop counts frames not readers, mid-scan auto-take needs 05641 or sure (no-ZIP pages wait
+  for the end), camera unavailable/denied-for-good handled, UPS repair guarded. Not done (low value): ImpbParser sliding windows, A2 watchdog.
 - **Data Matrix Repair speed (6701803):** runs after all fast readers on tile crops, stops once another frame confirms. Check phone
   stage times in the next export and on/off in the next Report Card.
 - **To do (owner, Dec 12): Edge Case Pass.** Hunt edge cases that could badly stump, break, hang or make the app act weird

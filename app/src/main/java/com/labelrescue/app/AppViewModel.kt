@@ -471,15 +471,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _earlyCheck = MutableStateFlow<RecoveryPipeline.Leaders?>(null)
     val earlyCheck: StateFlow<RecoveryPipeline.Leaders?> = _earlyCheck
     private val earlyQueue = java.util.ArrayDeque<RecoveryPipeline.Leaders>()
-    private fun offerEarly(l: RecoveryPipeline.Leaders) = synchronized(earlyQueue) {
+    /** No more mid-scan checks for this scan (the scan ended, or the person pressed Back on one). */
+    @Volatile private var earlyStopped = false
+    /** The check already opened (a recreated screen doesn't open it twice). */
+    private var earlyOpened: RecoveryPipeline.Leaders? = null
+    private fun offerEarly(gen: Int, l: RecoveryPipeline.Leaders) = synchronized(earlyQueue) {
+        // Only from the scan that is running now (a cancelled scan's thread may still be finishing).
+        if (gen != scanGen || earlyStopped) return@synchronized
         if (_earlyCheck.value == null) _earlyCheck.value = l else earlyQueue.add(l)
+    }
+    /** True once per check: the screen opens the look-up only the first time it sees it. */
+    fun markEarlyOpened(l: RecoveryPipeline.Leaders): Boolean = synchronized(earlyQueue) {
+        if (earlyOpened === l) false else { earlyOpened = l; true }
+    }
+    /** Back pressed on a mid-scan check: no more of them for this scan; the scan goes on. */
+    fun stopEarly() = synchronized(earlyQueue) {
+        currentLog?.line("mid-scan website check: closed by the person; no more mid-scan checks this scan")
+        earlyStopped = true; earlyQueue.clear(); _earlyCheck.value = null
     }
     /** The look-up of [l] took nothing: the scan goes on (and the next set is tried). */
     fun earlyCheckFailed(l: RecoveryPipeline.Leaders) = synchronized(earlyQueue) {
         currentLog?.line("mid-scan website check: nothing taken from ${l.numbers.joinToString()}, scan continues")
         if (_earlyCheck.value === l) _earlyCheck.value = earlyQueue.pollFirst()
     }
-    private fun clearEarly() = synchronized(earlyQueue) { earlyQueue.clear(); _earlyCheck.value = null }
+    private fun clearEarly() = synchronized(earlyQueue) { earlyQueue.clear(); _earlyCheck.value = null; earlyStopped = false }
+    /** The scan ended: queued checks are dropped (the open one, if any, finishes; the end-of-scan look-up waits for it). */
+    private fun endEarly() = synchronized(earlyQueue) { earlyStopped = true; earlyQueue.clear() }
 
     /**
      * Runs the whole pipeline on all frames: full barcode decodes (ML Kit + ZXing on every
@@ -493,7 +510,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startRecovery(onResult: () -> Unit) {
         job?.cancel()
-        photo.clear(); _noResult.value = null
+        photo.clear(); _noResult.value = null; _status.value = null
         _stickerUps.value = null; _stickerAsked.value = false
         val frames = _frames.value
         if (frames.isEmpty()) {
@@ -573,7 +590,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                     rescueBudgetMs = if (_devMode.value) 45_000L else 30_000L,
                                     barcodeFrames = if (_devMode.value) Int.MAX_VALUE else 3,
                                     // User Mode: check a sure number on USPS.com at once (Developer Mode keeps solving).
-                                    onLeader = if (!_devMode.value && com.labelrescue.app.TrackActivity.autoOn(app)) { l -> offerEarly(l) } else null),
+                                    onLeader = if (!_devMode.value && com.labelrescue.app.TrackActivity.autoOn(app)) { l -> offerEarly(gen, l) } else null),
                                 progress = { _progress.value = it },
                                 cancelled = { !isActive },
                             )
@@ -588,13 +605,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _status.value = "Something went wrong: ${e.message}"
                 com.labelrescue.app.data.CrashLog.caught(getApplication(), e)
                 null
+            } catch (e: OutOfMemoryError) {
+                // Huge photos on a small phone: a message instead of a crash.
+                _status.value = "Not enough memory for this scan. Close other apps and try again."
+                com.labelrescue.app.data.CrashLog.caught(getApplication(), e)
+                null
             } finally {
-                _progress.value = null
                 log.onLine = null
                 ticker.cancel()
-                com.labelrescue.app.data.CrashLog.scanEnded()
+                // A newer scan may already be running: leave its progress and state alone.
+                if (gen == scanGen) { _progress.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
             }
-            if (gen == scanGen) { _running.value = false; ScanService.stop(getApplication()) }
+            if (gen == scanGen) { _running.value = false; ScanService.stop(getApplication()); endEarly() }
             if (out == null) return@launch
             val format = out.format
             if (format == null) {

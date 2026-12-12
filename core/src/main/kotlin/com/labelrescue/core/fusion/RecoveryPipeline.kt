@@ -104,12 +104,24 @@ class RecoveryPipeline(
          * time: a barcode read once with a valid check digit, or the ranked top guess once it has led at
          * [MID_CHECK_CONFIDENCE] or more on [MID_CHECK_STEADY] checkpoints in a row (each number offered once). The scan
          * keeps going; the app looks it up on USPS.com and cancels the scan only when usps.AutoTake takes it (mid-scan:
-         * a real package going to 05641 or showing no ZIP; never the picker).
+         * a real package going to 05641, or one the scan was sure of; never the picker).
          */
         val onLeader: ((Leaders) -> Unit)? = null,
     )
 
     companion object {
+        /** A 20-digit number not starting with 9 (USPS IMpb starts 92-95): may be another carrier's barcode. */
+        fun looksForeign(t: String): Boolean = t.length == 20 && t.all { it.isDigit() } && !t.startsWith("9")
+        /** True when the printed-number [slots] back the barcode number [t] (see confirmedByText). */
+        fun textConfirms(t: String, slots: List<SlotDist>): Boolean {
+            if (slots.size != t.length) return false
+            val read = slots.indices.filter { slots[it].bestP >= 0.5 }
+            if (read.size < t.length / 2) return false
+            if (read.count { it >= t.length - 8 } < 6) return false
+            if (read.any { slots[it].bestP >= 0.8 && slots[it].best != t[it] }) return false
+            return read.count { slots[it].best == t[it] } >= 0.9 * read.size
+        }
+
         /**
          * Read dead print-head columns as unknown in the barcode. Off: on the real labels it gained
          * nothing over the gap-closing passes (and a mask wider than the line itself cost the one
@@ -256,7 +268,8 @@ class RecoveryPipeline(
 
     private val UPS_REPAIR_MIN = 0.9
     private class UpsStopException(val ups: UpsNumber) : RuntimeException()
-    private val upsReads = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    /** Clean UPS barcode reads by number: the frames they came from (two readers on one frame count once). */
+    private val upsReads = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
     /** Bar measurements from the UPS barcode area, for UPS Barcode Repair when no reader decodes it. */
     private val upsEvidence = java.util.concurrent.ConcurrentLinkedQueue<com.labelrescue.core.barcode.SymbolEvidence>()
     @Volatile private var stopOnUps = false
@@ -296,7 +309,7 @@ class RecoveryPipeline(
         upsFound.clear(); upsEvidence.clear()
         fun withUps(o: RecoveryOutput): RecoveryOutput {
             if (UPS_REPAIR && upsEvidence.isNotEmpty() && upsFound.values.none { it.source.contains("barcode", true) || it.source.contains("MaxiCode") }) {
-                val r = timed("UPS barcode repair") { com.labelrescue.core.ups.UpsBarcodeRepair.repair(upsEvidence.toList()) }
+                val r = timed("UPS barcode repair") { runCatching { com.labelrescue.core.ups.UpsBarcodeRepair.repair(upsEvidence.toList().takeLast(400)) }.getOrNull() }
                 log?.line("UPS Barcode Repair: ${upsEvidence.size} readings -> ${r?.let { "${it.number} ${"%.2f".format(it.confidence)}" } ?: "nothing"}")
                 if (r != null && r.confidence >= UPS_REPAIR_MIN)
                     upsFound.putIfAbsent(r.number, UpsNumber(r.number, "UPS Barcode Repair", measuredConfidence = minOf(r.confidence, 0.95)))
@@ -341,7 +354,7 @@ class RecoveryPipeline(
         for ((fi, frame) in frames.withIndex()) {
             check()
             progress("Looking for a readable barcode", 5 * fi / frames.size.coerceAtLeast(1))
-            fullDecode(frame.limited(2400), "frame ${fi + 1}")?.let { return done(it, "", fi) }
+            fullDecode(frame.limited(2400), "frame ${fi + 1}")?.let { f -> return done(f, "", fi).also { if (looksForeign(f.parsed.tracking) || decodeVotes.keys.any { it != f.parsed.tracking }) it.fullDecodeOnce = true } }
             stats = stats.copy(barcodeDecodes = stats.barcodeDecodes + decoders.size)
             if (fi + 1 >= minOf(UPS_STOP_MIN_FRAMES, frames.size)) upsStopCheck()
         }
@@ -504,7 +517,13 @@ class RecoveryPipeline(
             }
         } catch (e: FoundException) {
             stop.set(true); pool.shutdownNow()
-            return done(e.found, e.labelText, e.frame)
+            val t = e.found.parsed.tracking
+            // Two different valid numbers decoded on one label, or a bare 20-digit number (other carriers'
+            // barcodes pass the USPS check digit too): still the answer, but checked on USPS.com first.
+            val other = decodeVotes.keys.firstOrNull { it != t }
+            val doubtful = other != null || looksForeign(t)
+            if (doubtful) log?.line("barcode $t: ${if (other != null) "another number ($other) was also decoded" else "20 digits, may be another carrier's"}; checked on USPS.com first")
+            return done(e.found, e.labelText, e.frame).also { if (doubtful) it.fullDecodeOnce = true }
         } finally {
             stop.set(true)
             pool.shutdownNow()
@@ -1379,7 +1398,7 @@ class RecoveryPipeline(
             for (r in reads) {
                 for (u in if (UPS_SYMBOLS_HIDDEN) emptyList() else UpsNumber.find(r.text, "${r.decoder} barcode") + UpsNumber.fromMaxiCode(r.text)) {
                     upsFound.putIfAbsent(u.tracking, u)
-                    if (!u.corrected) upsReads.getOrPut(u.tracking) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+                    if (!u.corrected) upsReads.getOrPut(u.tracking) { java.util.Collections.synchronizedSet(HashSet()) } += (Regex("frame (\\d+)").find(where)?.groupValues?.get(1) ?: where)
                 }
             }
         }
@@ -1392,8 +1411,8 @@ class RecoveryPipeline(
      */
     private fun upsStopCheck() {
         if (!stopOnUps || decodeVotes.isNotEmpty()) return
-        val best = upsReads.entries.maxByOrNull { it.value.get() } ?: return
-        if (best.value.get() < UPS_STOP_READS) return
+        val best = upsReads.entries.maxByOrNull { it.value.size } ?: return
+        if (best.value.size < UPS_STOP_READS) return
         throw UpsStopException(upsFound[best.key] ?: return)
     }
 
@@ -1426,19 +1445,17 @@ class RecoveryPipeline(
 
     /**
      * A barcode read once that the printed number already confirms: the text (read before any
-     * barcode work, so independent of it) covers at least half the digits and agrees at 3 of 4 of
-     * them. Until now such a read waited for the end of the scan, minutes on a hard label.
+     * barcode work, so independent of it) covers at least half the digits and 6 of the last 8,
+     * agrees at 90% of them, and no clearly read digit (80%+) disagrees. Until now such a read
+     * waited for the end of the scan, minutes on a hard label. (Edge Case Pass, Dec 12: was 3 of 4.)
      */
     private fun confirmedByText(text: RecoveryOutput?): Found? {
         if (text?.format == null) return null
         for (f in pendingFound.values) {
             val t = f.parsed.tracking
-            if (text.format != f.parsed.format.trackingFormat || text.slots.size != t.length) continue
-            val read = text.slots.indices.filter { text.slots[it].bestP >= 0.5 }
-            if (read.size < t.length / 2) continue
-            val agree = read.count { text.slots[it].best == t[it] }
-            if (agree >= 0.75 * read.size) {
-                log?.line("barcode read $t (once) confirmed by the printed number: $agree of ${read.size} read digits agree")
+            if (text.format != f.parsed.format.trackingFormat) continue
+            if (textConfirms(t, text.slots)) {
+                log?.line("barcode read $t (once) confirmed by the printed number")
                 return f
             }
         }

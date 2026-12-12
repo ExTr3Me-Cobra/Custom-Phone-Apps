@@ -122,6 +122,14 @@ fun CameraScreen(
             Text("Label Rescue needs the camera to photograph labels. Photos stay on this phone.", style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.size(16.dp))
             Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Allow camera") }
+            Spacer(Modifier.size(8.dp))
+            // A permission denied for good shows no dialog: open the app's settings instead.
+            TextButton(onClick = {
+                runCatching {
+                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.fromParts("package", ctx.packageName, null)))
+                }
+            }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Open settings") }
         }
         return
     }
@@ -155,6 +163,7 @@ fun CameraScreen(
     var burstRunning by remember { mutableStateOf(false) }
     var torch by remember { mutableStateOf(false) }
     var camera by remember { mutableStateOf<Camera?>(null) }
+    var cameraError by remember { mutableStateOf(false) }
     var overrideOk by remember { mutableStateOf(false) }
     val capture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).build() }
     val previewView = remember { PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FIT_CENTER } }
@@ -172,7 +181,7 @@ fun CameraScreen(
     DisposableEffect(lifecycle) {
         val future = ProcessCameraProvider.getInstance(ctx)
         future.addListener({
-            val provider = future.get()
+            val provider = try { future.get() } catch (e: Exception) { cameraError = true; return@addListener }
             val aspect = AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
             val preview = Preview.Builder()
                 .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(aspect).build())
@@ -239,8 +248,12 @@ fun CameraScreen(
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(lifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis, capture)
             } catch (e: Exception) {
-                provider.unbindAll()
-                camera = provider.bindToLifecycle(lifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                try {
+                    provider.unbindAll()
+                    camera = provider.bindToLifecycle(lifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                } catch (e2: Exception) {
+                    cameraError = true  // no back camera, or another app holds it
+                }
             }
         }, mainExecutor)
         onDispose {
@@ -331,6 +344,7 @@ fun CameraScreen(
         GuideOverlay(guide, status, burstRunning, if (burstRunning) emptyList() else textLines)
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.5f)).padding(12.dp)) {
             val s = status
+            if (cameraError) Text("Camera unavailable. Close other camera apps and try again.", color = Color.White, style = MaterialTheme.typography.titleMedium)
             Text(
                 if (burstRunning) "Capturing… hold still" else s?.message ?: if (sticker) "Point at the UPS sticker: line its 4 corners up with the corner marks" else "Point at the label: line its 4 corners up with the corner marks",
                 color = Color.White, style = MaterialTheme.typography.titleMedium,

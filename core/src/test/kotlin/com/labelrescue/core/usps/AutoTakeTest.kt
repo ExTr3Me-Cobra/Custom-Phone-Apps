@@ -32,7 +32,14 @@ class AutoTakeTest {
     }
     @Test fun noZipOnPageDoesntHinder() {
         assertTrue(took(AutoTake.decide(emptySet(), emptySet(), listOf(r(a, true))), a))
-        assertTrue(took(AutoTake.decide(emptySet(), emptySet(), listOf(r(a, true)), midScan = true), a))
+        // Mid-scan needs a positive sign: 05641, a label ZIP, or sure.
+        assertEquals(Decision.None, AutoTake.decide(emptySet(), emptySet(), listOf(r(a, true)), midScan = true))
+        assertTrue(took(AutoTake.decide(setOf(a), emptySet(), listOf(r(a, true)), midScan = true), a))
+    }
+    @Test fun midScanTakesHomeZip() {
+        assertTrue(took(AutoTake.decide(emptySet(), emptySet(), listOf(r(a, true, "05641")), midScan = true), a))
+        // A non-05641 ZIP is "elsewhere" (owner rule): never taken mid-scan without being sure, label ZIP or not.
+        assertEquals(Decision.None, AutoTake.decide(emptySet(), setOf("60601"), listOf(r(a, true, "60601")), midScan = true))
     }
     @Test fun sureOverridesElsewhere() = assertTrue(took(AutoTake.decide(setOf(a), emptySet(), listOf(r(a, true, "60601"))), a))
     @Test fun elsewhereLosesTieToHome() = assertTrue(took(AutoTake.decide(emptySet(), setOf("60601"), listOf(r(a, true, "60601"), r(b, true, "05641"))), b))
