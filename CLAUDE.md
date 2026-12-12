@@ -3,6 +3,8 @@
 Read this first in every session. It is how the owner and Claude have worked so far; keep doing it
 this way unless the owner says otherwise. (Last major update: Dec 2026.)
 
+**Replies (owner, Dec 12): as few words as still clear. No progress reports while working; only the final result.**
+
 ## What this is
 An offline Android app (only the in-app USPS/UPS lookup goes online) that recovers USPS tracking numbers from damaged labels (the owner is a mail
 carrier). Modules: `app` (Android, Compose), `core` (pure Kotlin: OCR fusion, barcode rescue,
