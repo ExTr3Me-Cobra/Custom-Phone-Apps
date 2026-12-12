@@ -1,0 +1,42 @@
+package com.labelrescue.mltools
+
+import java.io.File
+import java.net.URI
+import java.security.MessageDigest
+
+/**
+ * Which PaddleOCR Text Reader the desktop photo tests use. Default: build/ppocr (PP-OCRv5 mobile, the
+ * shipped one). [useV6] downloads PP-OCRv6 small or tiny (Apache-2.0, ONNX) into build/ppocr6-<size>
+ * with a checksum check; dictionaries are in models/ppocr6 (from the models' inference.yml).
+ */
+object PpocrModels {
+    @JvmStatic var dir = File("../build/ppocr")
+    @JvmStatic var dict: File = File("../models/ppocr/dict.txt")
+
+    fun det(): File = File(dir, "det_static.onnx").takeIf { it.exists() } ?: File(dir, "det.onnx")
+    fun rec(): File = File(dir, "rec.onnx")
+
+    private val V6 = mapOf(
+        "small" to mapOf("rec" to "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+            "det" to "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"),
+        "tiny" to mapOf("rec" to "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
+            "det" to "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8"),
+    )
+
+    init { System.getenv("LR_PPOCR6")?.let { useV6(it) } }   // one-photo checks: LR_PPOCR6=small|tiny
+
+    fun useV6(size: String) {
+        val d = File("../build/ppocr6-$size").apply { mkdirs() }
+        for ((part, want) in V6.getValue(size)) {
+            val f = File(d, "$part.onnx")
+            if (!f.exists() || sha(f) != want) {
+                URI("https://huggingface.co/PaddlePaddle/PP-OCRv6_${size}_${part}_onnx/resolve/main/inference.onnx").toURL()
+                    .openStream().use { i -> f.outputStream().use { i.copyTo(it) } }
+                check(sha(f) == want) { "PP-OCRv6 $size $part: downloaded file differs from the tested one" }
+            }
+        }
+        dir = d; dict = File("../models/ppocr6/${size}_dict.txt")
+    }
+
+    private fun sha(f: File) = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+}

@@ -144,6 +144,14 @@ class ReportCardOffAdaptiveBurstTest {
         RecoveryPipeline.ADAPTIVE_TEXT = false }
 }
 
+class ReportCardPpocrV6SmallTest {
+    @Test fun v6() = ReportCard.run("ppocr-v6-small", "Text Reader PP-OCRv6 small instead of PP-OCRv5 mobile") { com.labelrescue.mltools.PpocrModels.useV6("small") }
+}
+
+class ReportCardPpocrV6TinyTest {
+    @Test fun v6() = ReportCard.run("ppocr-v6-tiny", "Text Reader PP-OCRv6 tiny instead of PP-OCRv5 mobile") { com.labelrescue.mltools.PpocrModels.useV6("tiny") }
+}
+
 class ReportCardOffNumberLineEarlyStopTest {
     @Test fun off() = ReportCard.run("number-line-early-stop", "Number Line Early Stop off (every Text Reader variant on every number line)") {
         RecoveryPipeline.LINE_STOP = false }

@@ -62,13 +62,12 @@ internal object PhotoKit {
         return GrayImage.fromArgb(bi.width, bi.height, px)
     }
 
-    private val dict by lazy { File("../models/ppocr/dict.txt").readLines() }
-    fun page() = PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()),
-        PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
+    fun page() = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()),
+        PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), com.labelrescue.mltools.PpocrModels.dict.readLines()))
     // Photo set (PHOTO_SET, default the held-out exam) and its digit model: see ExamSplit.
     fun digits() = DigitModel(RefNet.load(com.labelrescue.mltools.ExamSplit.digitModelFile(File("../models")).readBytes()).runner())
     fun setNote() = "photos: ${com.labelrescue.mltools.ExamSplit.set} set; digit model ${com.labelrescue.mltools.ExamSplit.digitModelFile(File("../models")).name}"
-    fun modelsPresent() = File("../build/ppocr/det_static.onnx").exists() && File("../build/ppocr/rec.onnx").exists()
+    fun modelsPresent() = com.labelrescue.mltools.PpocrModels.det().exists() && com.labelrescue.mltools.PpocrModels.rec().exists()
 
     /** The app's User Mode settings (AppViewModel), optionally without the one-minute answer. */
     fun userMode(timeBudget: Boolean = true) = RecoveryPipeline.Options(
