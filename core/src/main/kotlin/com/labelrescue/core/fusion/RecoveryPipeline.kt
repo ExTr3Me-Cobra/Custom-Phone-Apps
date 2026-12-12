@@ -2,6 +2,7 @@ package com.labelrescue.core.fusion
 
 import com.labelrescue.core.privacy.Redactor
 import com.labelrescue.core.ups.UpsNumber
+import com.labelrescue.core.ups.UpsBurstFusion
 
 import com.labelrescue.core.barcode.BarcodeDecoder
 import com.labelrescue.core.barcode.BarcodeBounds
@@ -473,6 +474,15 @@ class RecoveryPipeline(
             // The number-line reads too: a UPS 1Z line is often read there and not in the page text.
             val lineText = results.flatMap { it.pages }.joinToString("\n") { it.page.text }
             for (u in UpsNumber.find(lineText, "printed text", allowCorrection = true)) upsFound.putIfAbsent(u.tracking, u)
+            // UPS Burst Fusion: no proven or clean printed read -> vote the 1Z line over the frames.
+            if (upsFound.values.none { !it.corrected && !it.source.contains("repair", true) }) {
+                val reads = results.flatMap { it.pages }.groupBy { it.frame }.values
+                    .map { ps -> ps.flatMap { UpsBurstFusion.rawReads(it.page.text) }.distinct() }.filter { it.size == 1 }.map { it[0] }
+                UpsBurstFusion.fuse(reads)?.let { f ->
+                    log?.line("UPS Burst Fusion: ${f.reads} frames -> ${f.number}${if (f.swapped) " (one contested swap)" else ""}")
+                    upsFound.putIfAbsent(f.number, UpsNumber(f.number, "UPS Burst Fusion", corrected = f.swapped, measuredConfidence = f.confidence))
+                }
+            }
         o.upsLines = results.flatMap { it.pages }.flatMap { pr ->
             pr.page.lines.filter { it.text.replace(" ", "").contains("1Z", ignoreCase = true) }.map { l ->
                 com.labelrescue.core.ups.UpsLine(pr.frame, l.elements.flatMap { it.symbols }
