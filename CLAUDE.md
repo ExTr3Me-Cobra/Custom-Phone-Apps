@@ -303,6 +303,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   2 frames agree or Data Matrix once -> those frames go to the scan, no burst) -> fast decoders, USPS before UPS -> UPS stop only
   after 3 frames and only if no USPS barcode was read at all (was: 2 UPS reads, beat readable USPS on 4 of 6 UPS stops) -> printed
   USPS -> printed UPS -> slow repairs. Judge on the next Report Card (UPS stops should drop to ~2; time per clean label).
+- **Phone heat log + Digit Crop trim (Dec 12, owner):** each Developer Mode report entry has a "phone start: ...; end: ..." line (heat
+  status, headroom, free/app memory, speed level; DeviceState.kt). Check after the next export whether late scans in a run slow with heat;
+  only then make ScanSpeed react to heat. Digit Crops: on a shipper already in the data, digits every reader read at 99%+ are left out
+  (5 and 7 always kept; new shippers keep all). Expect well under half the Digit Crops per export.
 - **UPS sticker prompt (Dec 11):** shows below 90% USPS sureness (was 96%; owner).
 - **Developer Mode = User Mode flow (Dec 11):** automatic USPS and UPS look-ups, clean reads go straight to the barcode screen
   (confirmClean records the number once, no double saving), still saves every training record; UPS number edit/save and UPS type-in

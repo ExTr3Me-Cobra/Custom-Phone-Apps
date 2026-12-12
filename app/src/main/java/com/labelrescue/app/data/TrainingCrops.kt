@@ -28,6 +28,7 @@ import kotlin.math.roundToInt
  * - the user can review and delete crops before exporting.
  */
 class TrainingCrops(ctx: Context) {
+    companion object { const val EASY_P = 0.99 }
     val dir = File(ctx.filesDir, "training_crops").apply { mkdirs() }
     /** Every label crops were ever saved from (kept when the crops are cleared after an export). */
     private val history = File(ctx.filesDir, "learned_labels.txt")
@@ -49,16 +50,29 @@ class TrainingCrops(ctx: Context) {
 
     data class Item(val file: File, val digit: Char, val trusted: Boolean, val agreedBy: String, val tracking: String)
 
-    data class SaveResult(val saved: Int, val skipped: Int)
+    /** [easy]: clean digits left out because every reader was already sure of them (see [isEasy]). */
+    data class SaveResult(val saved: Int, val skipped: Int, val easy: Int = 0)
 
-    fun save(tracking: String, out: RecoveryOutput, frames: List<GrayImage>, trusted: Boolean): SaveResult {
+    /**
+     * An easy digit teaches the Digit Reader nothing new (owner, Dec 12: enough clean Digit Crops):
+     * every reader at this position read [digit] at 99%+, and it isn't a 5 or 7 (the scarcest digits).
+     */
+    private fun isEasy(out: RecoveryOutput, pos: Int, digit: Char): Boolean {
+        if (digit == '5' || digit == '7') return false
+        val reads = out.perSource.values.mapNotNull { it.getOrNull(pos) }
+        return reads.isNotEmpty() && reads.all { it.best == digit && it.bestP >= EASY_P }
+    }
+
+    /** Saves the Digit Crops of [tracking]; with [keepEasy] false, easy ones ([isEasy]) are left out. */
+    fun save(tracking: String, out: RecoveryOutput, frames: List<GrayImage>, trusted: Boolean, keepEasy: Boolean = true): SaveResult {
         migrate()
-        var saved = 0; var skipped = 0
+        var saved = 0; var skipped = 0; var easy = 0
         for ((pos, loc) in out.locations) {
             if (loc.source != Source.OCR || loc.estimated || pos >= tracking.length) continue
             val digit = tracking[pos]
             val agree = TrainingCropFilter.agreeing(out.perSource, pos, digit)
             if (agree.isEmpty()) { skipped++; continue }
+            if (!keepEasy && isEasy(out, pos, digit)) { easy++; continue }
             val frame = frames.getOrNull(loc.frame) ?: continue
             val crop = CharCrop.extract(frame, loc.box)
             val px = IntArray(crop.size) { i -> val v = 255 - (crop[i] * 255).roundToInt().coerceIn(0, 255); (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
@@ -72,7 +86,7 @@ class TrainingCrops(ctx: Context) {
             saved++
         }
         if (saved > 0 && history.readLinesOrEmpty().none { it == tracking }) history.appendText(tracking + "\n")
-        return SaveResult(saved, skipped)
+        return SaveResult(saved, skipped, easy)
     }
 
     /** Marks every crop of [tracking] as trusted (e.g. USPS confirmed it after it was saved). */

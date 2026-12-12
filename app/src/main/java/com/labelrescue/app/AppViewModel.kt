@@ -112,6 +112,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The barcode example this scan saved, if any (so a discard can remove it). */
     @Volatile private var scanSavedBarcode: String? = null
     @Volatile private var scanTime: String = ""
+    /** Heat and memory at the scan's start and end (Developer Mode report). */
+    @Volatile private var scanDevice: String = ""
     @Volatile private var scanConfirmed: String? = null
     @Volatile private var scanPasted: String? = null
     /** Developer Mode: the UPS number typed or corrected for this scan, and where from ("label" / "sticker"). */
@@ -123,7 +125,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!_devMode.value) return // user mode keeps nothing
         val id = scanId ?: return
         val out = photoOutput ?: return
-        val header = "app ${com.labelrescue.app.BuildConfig.VERSION_NAME} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} · models: ${OnDeviceModels.status}"
+        val header = "app ${com.labelrescue.app.BuildConfig.VERSION_NAME} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} · models: ${OnDeviceModels.status}" + (if (scanDevice.isNotEmpty()) "\nphone $scanDevice" else "")
         val entry = com.labelrescue.core.fusion.TrainingReport.entry(id, scanTime, header, out, lastRanked, scanConfirmed, scanPasted, scanUps, scanUpsFrom?.let { "corrected in app, from the UPS $it" })
         // The burst's full-resolution photo when there is one: preview-sized frames are too small
         // to show a damaged 2D code's modules, and those are worth learning from.
@@ -221,13 +223,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val out = photoOutput
             if (source == "photo" && out != null && settings().saveTrainingCrops) {
                 // Trusted only when the barcode itself proved the number (learn mode saves those).
-                res = withContext(Dispatchers.IO) { runCatching { crops.save(tracking, out, _frames.value, trusted = false) }.getOrNull() }
+                // A shipper already in the training data: easy clean digits are left out (a new shipper keeps all).
+                res = withContext(Dispatchers.IO) { runCatching { crops.save(tracking, out, _frames.value, trusted = false, keepEasy = crops.labelsFromSameShipper(tracking) == 0) }.getOrNull() }
             }
             if (source == "photo") { scanConfirmed = tracking; writeReport(); keepBarcodeExample(tracking, out, "confirmed") }
             val burstNote = if (source == "photo") keepBurst(tracking, out) else null
             _message.value = "Saved $tracking. Its Mailer ID and service code now help rank future labels." + (res?.let { r ->
                 " ${r.saved} digit crops kept for retraining" +
-                    (if (r.skipped > 0) ", ${r.skipped} skipped (no reader agreed with the digit)" else "") + "."
+                    (if (r.skipped > 0) ", ${r.skipped} skipped (no reader agreed with the digit)" else "") +
+                    (if (r.easy > 0) ", ${r.easy} easy ones left out" else "") + "."
             } ?: "") + (burstNote?.let { " $it" } ?: "")
         }
     }
@@ -508,6 +512,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         scanId = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(now)
         scanStartMs = System.currentTimeMillis(); scanSavedBarcode = null
         scanTime = java.text.DateFormat.getDateTimeInstance().format(now)
+        scanDevice = "start: " + com.labelrescue.app.pipeline.DeviceState.snapshot(getApplication())
         scanConfirmed = null; scanPasted = null; scanUps = null; scanUpsFrom = null
         lastRanked = null
         _running.value = true
@@ -532,6 +537,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             log.line("learned barcode positions: ${layout?.size ?: 0}")
                             log.section("Label Rescue ${com.labelrescue.app.BuildConfig.VERSION_NAME} diagnostic log")
                             log.line("device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), ${Runtime.getRuntime().availableProcessors()} cores, speed level ${com.labelrescue.app.pipeline.ScanSpeed.index + 1} of ${com.labelrescue.app.pipeline.ScanSpeed.LEVELS.size}: ${com.labelrescue.app.pipeline.ScanSpeed.level}")
+                            log.line("phone $scanDevice")
                             log.line("models: ${OnDeviceModels.status}; PaddleOCR runs on ${OnDeviceModels.paddleOn ?: "(not loaded)"}; text reader: $textEngine")
                             RecoveryPipeline(
                                 listOf(mb, ZxingCppDecoder(), ZxingDecoder()), mt,
@@ -580,6 +586,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }.toMap()
             }
             photoOutput = out
+            scanDevice += "; end: " + com.labelrescue.app.pipeline.DeviceState.snapshot(getApplication())
             val cropNotes = out.locations.mapNotNull { (pos, loc) ->
                 when {
                     pos !in crops -> null
@@ -611,9 +618,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // Enough of this shipper's printer and font: more would only crowd out other fonts.
                     _message.value = "Learn mode: already have $same labels from this shipper, so this one isn't saved. Labels from other shippers help more." + layoutNote
                 } else {
-                    val res = withContext(Dispatchers.IO) { runCatching { this@AppViewModel.crops.save(fd.tracking, out, frames, trusted = true) }.getOrNull() }
+                    val res = withContext(Dispatchers.IO) { runCatching { this@AppViewModel.crops.save(fd.tracking, out, frames, trusted = true, keepEasy = same == 0) }.getOrNull() }
                     _message.value = "Learn mode: ${res?.saved ?: 0} digit crops saved from this intact label" +
-                        (res?.skipped?.takeIf { it > 0 }?.let { " ($it skipped)" } ?: "") + " (${same + 1} of $LEARN_LABELS_PER_SHIPPER from this shipper)." + layoutNote
+                        (res?.skipped?.takeIf { it > 0 }?.let { " ($it skipped)" } ?: "") + (res?.easy?.takeIf { it > 0 }?.let { " ($it easy ones left out)" } ?: "") + " (${same + 1} of $LEARN_LABELS_PER_SHIPPER from this shipper)." + layoutNote
                 }
             }
         }
