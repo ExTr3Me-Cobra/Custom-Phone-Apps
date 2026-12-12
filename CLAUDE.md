@@ -282,12 +282,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   best on damaged exam, ships only if not worse than the current model (candidate kept in build/candidates). Photo pair old vs
   run-381 models: TIE (45/45, 44/45; fixed 0031 s2, broke none; ~5% faster). Owner review done Dec 12 (https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh): 3 reds (2 removed from real_crops, 1 in exam label); 90 green recut
   Digit Crops added (75 as *_r.png second cuts, 15 new slots incl. label ...0142; 211 near-identical skipped, exam ...99411 excluded) -> 2,929 real. Dec 12 retrain (CV kept OLD; NEW/REAL/FONTS lost; train-models run 387, 2,883 crops, 10 epochs, 3 seeds): damaged exam 95.4% vs 93.9% -> SHIPPED in label-rescue-394 (46b1947). Report Card on new models (Dec 12, PC): all-on 89/108 right (45/44), rank 0.934, 18.0 s/scan, no confident-wrong; no tool earns a change (Data Matrix Repair off breaks 0032 x2, -5% time; Damaged Barcode Solver and Shipper Digit Patterns off each break 0031/s1; Adaptive Burst off +26% time; rest ties). Closer Digit Crop on. Neighbour blanking dropped.
-- **Digit Cropper Score (Dec 12):** first 97.3% (export 20261211-0834, 22 bad of 817). **UPS Character Crops:** recut from 26 photos
-  (ink runs, UpsCropsFromPhotoTest): 468, 70 rejected, 398 on the review page awaiting the owner; old UPS marks cleared. Next: train with
-  them, judge on the USPS exams (damaged + photo).
+- **Digit Cropper Score (Dec 12):** first 97.3% (export 20261211-0834, 22 bad of 817). **UPS Character Crops:** owner review done Dec 12
+  (436 green, 2 red dropped, 3 relabelled): 441 in `training/ups_crops/` (labels.csv `file,char,digit,...`; 327 digits). Cropper fix 84794a2;
+  review page phone fixes (back closes full screen, tap selects only). Letters wait for the UPS Digit Reader.
 - **Recipe test (Dec 11):** next `[train models]` CV compares OLD vs NEW, REAL (real Digit Crops only) and FONTS (Synthetic Digits in
-  label-matched fonts only: SYNTH_FONTS = Liberation Sans, FreeSans, DejaVu Sans; mono/Courier/Carlito/Charter dropped). cv_decide.py takes
-  a challenger list; best winner ships, else OLD. Waits for the owner's marks.
+  label-matched fonts only: SYNTH_FONTS = Liberation Sans, FreeSans, DejaVu Sans; mono/Courier/Carlito/Charter dropped) and UPS (OLD + the
+  327 UPS digit Character Crops, training only). cv_decide.py takes a challenger list; best winner ships, else OLD. Started Dec 12 (GitHub).
 - **On:** curved digit bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst (17% faster, tie). **Off/retired:** Layout
   Guess Model, Smudge Cleaner Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta.
 - **Number Line Early Stop (3fe128f): A/B tally (owner, Dec 11).** Keep running it as an on/off pair in the next 1-2 Report Card /

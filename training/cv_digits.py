@@ -109,6 +109,17 @@ def sliver_copies(xr, yr, wr, seed, n=1):
     return out, np.tile(yr, n), np.tile(wr, n) * 0.5
 
 
+UPS = {}
+
+
+def load_ups(folder):
+    """UPS Character Crops the owner checked (training/ups_crops); letters are skipped by load_extra."""
+    if folder and os.path.exists(os.path.join(folder, "labels.csv")):
+        x, y, _, _ = td.load_extra(folder)
+        UPS["x"], UPS["y"] = x, y
+        print(f"UPS digit crops: {len(y)}")
+
+
 def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed=False, lr=None):
     tf.keras.utils.set_random_seed(seed)
     if recipe == "real":   # real Digit Crops only: no Synthetic Digits, no Damaged Copies
@@ -119,6 +130,10 @@ def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed
     if recipe == "sliver":
         xa, ya, wa = sliver_copies(xr, yr, wr, seed)
         xr, yr, wr = np.concatenate([xr, xa]), np.concatenate([yr, ya]), np.concatenate([wr, wa])
+    if recipe == "ups" and UPS.get("x") is not None:   # OLD + the owner-checked UPS digit crops (training only, never judged)
+        xu, yu = UPS["x"], UPS["y"]
+        wu = np.full(len(yu), float(wr.mean()) if len(wr) else 1.0, np.float32)
+        xr, yr, wr = np.concatenate([xr, xu]), np.concatenate([yr, yu]), np.concatenate([wr, wu])
     if recipe == "new":
         wr = wr * (REAL_SHARE / (1 - REAL_SHARE)) * ws.sum() / max(wr.sum(), 1e-9)
     x = np.concatenate([xs, xr]); y = np.concatenate([ys, yr]); w = np.concatenate([ws, wr]).astype(np.float32)
@@ -246,17 +261,19 @@ def final(a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True); ap.add_argument("--fold", type=int, default=-1)
-    ap.add_argument("--final", choices=["old", "new", "scan", "sliver", "real", "fonts"], help="train the shipped model with this recipe instead of a fold")
+    ap.add_argument("--final", choices=["old", "new", "scan", "sliver", "real", "fonts", "ups"], help="train the shipped model with this recipe instead of a fold")
     ap.add_argument("--models-out", default="models")
     ap.add_argument("--folds", type=int, default=5); ap.add_argument("--out", default="build/cv")
     ap.add_argument("--extra", default="training/real_crops"); ap.add_argument("--damaged", default="training/real_damaged_test")
     ap.add_argument("--epochs", type=int, default=12)
-    ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan/sliver/real/fonts")
+    ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan/sliver/real/fonts/ups")
+    ap.add_argument("--ups", default="training/ups_crops", help="UPS digit crops added by recipe ups")
     ap.add_argument("--data-fonts", default="build/datasets_fonts", help="Synthetic Digits in real-label fonts only (recipe fonts)")
     ap.add_argument("--exclude-exam", action="store_true", help="with --final: the photo-exam model (digit_classifier_exam.lrw)")
     ap.add_argument("--final-seeds", type=int, default=3, help="with --final: seeds to train; the best on the damaged exam is kept")
     ap.add_argument("--force", action="store_true", help="with --final: ship even if worse on the damaged exam than the current model")
     a = ap.parse_args()
+    load_ups(a.ups)
     global EXCLUDE_EXAM
     EXCLUDE_EXAM = a.exclude_exam
     threads = int(os.environ.get("LR_TF_THREADS", "0"))
