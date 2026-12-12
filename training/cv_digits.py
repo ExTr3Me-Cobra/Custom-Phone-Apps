@@ -25,6 +25,7 @@ from tensorflow import keras
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common  # noqa: E402
 import train_digits as td  # noqa: E402
+import exam_guard  # noqa: E402
 import livefeed  # noqa: E402
 
 REAL_SHARE = 0.30
@@ -259,6 +260,7 @@ def final(a):
 
 
 def main():
+    exam_guard.check()  # owner: exam Digit Crops are never trained on
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True); ap.add_argument("--fold", type=int, default=-1)
     ap.add_argument("--final", choices=["old", "new", "scan", "sliver", "real", "fonts", "ups"], help="train the shipped model with this recipe instead of a fold")

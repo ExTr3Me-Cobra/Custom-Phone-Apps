@@ -35,6 +35,9 @@ jobs:
         with:
           cache-read-only: false
 
+      - name: Exam guard (exam Digit Crops never in training data)
+        run: python3 -I training/exam_guard.py
+
       - name: Unit tests (and compile the instrumented benchmark)
         run: ./gradlew --stacktrace :core:test :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
 

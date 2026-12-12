@@ -7,6 +7,7 @@ import tensorflow as tf
 from tensorflow import keras
 
 import common
+import exam_guard
 import livefeed
 
 
@@ -142,6 +143,7 @@ def tflite_accuracy(path, x, y, w=None):
 
 
 def main():
+    exam_guard.check()  # owner: exam Digit Crops are never trained on
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
     ap.add_argument("--out", required=True)
