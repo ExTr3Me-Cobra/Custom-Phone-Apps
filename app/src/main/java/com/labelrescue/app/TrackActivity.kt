@@ -251,14 +251,16 @@ class TrackActivity : Activity() {
         }
         // The picker is a last resort (owner, Dec 12): only several real packages with no tie-breaker (AutoTake).
         val d = com.labelrescue.core.usps.AutoTake.decide(sure, zips,
-            found.map { com.labelrescue.core.usps.AutoTake.Result(it.n, it.real, it.zips) })
+            found.map { com.labelrescue.core.usps.AutoTake.Result(it.n, it.real, it.zips) }, midScan)
         when (d) {
             is com.labelrescue.core.usps.AutoTake.Decision.Take -> take(d.n, d.why)
             is com.labelrescue.core.usps.AutoTake.Decision.Unreadable ->
                 if (midScan) none("auto: couldn't read USPS's results mid-scan; scan continues", "Couldn't read USPS's results. The scan goes on.")
                 else reveal("Couldn't read USPS's results. Here's the page: tap Copy on the right one.")
             is com.labelrescue.core.usps.AutoTake.Decision.None ->
-                none("auto: none of ${found.size} is real", "None of the ${found.size} guesses is a real package on USPS.")
+                if (realOnes.isEmpty()) none("auto: none of ${found.size} is real", "None of the ${found.size} guesses is a real package on USPS.")
+                else none("auto: mid-scan, not safe to take (${realOnes.size} real; ZIPs ${found.filter { it.real }.joinToString { it.zips.joinToString("/").ifEmpty { "none" } }}); scan continues",
+                    "USPS knows it, but not sure enough yet. The scan goes on.")
             is com.labelrescue.core.usps.AutoTake.Decision.Ask -> choose(found.filter { it.n in d.options }, d.why)
         }
     }
@@ -280,7 +282,7 @@ class TrackActivity : Activity() {
             "${com.labelrescue.core.usps.TrackingFormat.grouped(f.n)}$p$z\n${f.status}"
         }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("${options.size} real packages: which is this one?")
+            .setTitle("${options.size} real package${if (options.size == 1) "" else "s"}: which is this one?")
             .setItems(items) { _, i -> finishWith(options[i].n, "You picked it from USPS's results.") }
             .setNegativeButton(if (midScan) "None — keep scanning" else "None — let me look") { d, _ ->
                 d.dismiss()

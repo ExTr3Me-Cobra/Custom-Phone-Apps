@@ -100,11 +100,11 @@ class RecoveryPipeline(
         /** Barcode positions learned from intact labels (null: the built-in layout rules only). */
         val layout: com.labelrescue.core.usps.LearnedLayout? = null,
         /**
-         * Mid-scan website check (owner, Dec 12), called from the scan thread: a barcode read once (alone), and
-         * the ranked top 3 once the top is at [MID_CHECK_CONFIDENCE] or more (each set with a number not offered
-         * before). The scan keeps going; the app looks them up on USPS.com and cancels the scan only when one is
-         * taken under the auto-take rule (usps.AutoTake: sure without the website, or the only real one, top
-         * guess and going to the label's ZIP; otherwise the person is asked).
+         * Mid-scan website check (owner, Dec 12; tightened the same day), called from the scan thread with one number at a
+         * time: a barcode read once with a valid check digit, or the ranked top guess once it has led at
+         * [MID_CHECK_CONFIDENCE] or more on [MID_CHECK_STEADY] checkpoints in a row (each number offered once). The scan
+         * keeps going; the app looks it up on USPS.com and cancels the scan only when usps.AutoTake takes it (mid-scan:
+         * a real package going to 05641 or showing no ZIP; never the picker).
          */
         val onLeader: ((Leaders) -> Unit)? = null,
     )
@@ -201,10 +201,10 @@ class RecoveryPipeline(
         val LITE_VARIANTS = setOf("gray", "clahe", "threshold", "upscale2x", "upscale3x")
         /** Stop when two checkpoints in a row agree on the top answer and it has at least this confidence. */
         const val STOP_CONFIDENCE = 0.8
-        /** Top guess share at which its top 3 are looked up on USPS.com mid-scan ([Options.onLeader]). */
-        const val MID_CHECK_CONFIDENCE = 0.5
-        /** How many ranked guesses one mid-scan check looks up. */
-        const val MID_CHECK_GUESSES = 3
+        /** Top guess share at which it is looked up on USPS.com mid-scan ([Options.onLeader]; owner, Dec 12: 90%). */
+        const val MID_CHECK_CONFIDENCE = 0.9
+        /** Checkpoints in a row the top guess must lead at [MID_CHECK_CONFIDENCE] before a mid-scan look-up. */
+        const val MID_CHECK_STEADY = 2
         /** Image variants of the quick read of the printed number. */
         val QUICK_VARIANTS = setOf("gray", "clahe", "sharpen", "upscale2x", "upscale3x")
         /** The quick read stops the scan when at least this many reads agree exactly. */
@@ -407,11 +407,17 @@ class RecoveryPipeline(
                 } else readText(order.drop(TEXT_FIRST))
             } else readText(order)
             val offered = HashSet<String>()
+            var steadyTop: String? = null
+            var steady = 0
             fun offer(cp: Checkpoint) {
                 val hook = opt.onLeader ?: return
                 val zips = cp.out?.let { o -> (listOfNotNull(o.zip) + com.labelrescue.core.usps.ServiceHints.zips(o.labelText)).map { it.take(5) }.distinct() }.orEmpty()
-                val sets = pendingFound.keys.toList().map { listOf(it to 1.0) } +
-                    listOfNotNull(cp.leaders.takeIf { cp.confidence >= MID_CHECK_CONFIDENCE && it.isNotEmpty() })
+                if (cp.top != null && cp.confidence >= MID_CHECK_CONFIDENCE) {
+                    steady = if (cp.top == steadyTop) steady + 1 else 1
+                    steadyTop = cp.top
+                } else { steadyTop = null; steady = 0 }
+                val top = cp.leaders.firstOrNull()?.takeIf { steady >= MID_CHECK_STEADY && it.first == cp.top }
+                val sets = pendingFound.keys.toList().map { listOf(it to 1.0) } + listOfNotNull(top?.let { listOf(it) })
                 for (set in sets) if (set.any { it.first !in offered }) {
                     offered += set.map { it.first }
                     log?.line("mid-scan website check: " + set.joinToString { "${it.first} ${(it.second * 100).toInt()}%" } + " (scan continues)")
@@ -772,7 +778,7 @@ class RecoveryPipeline(
         val out = combine(results.toList(), work, PipelineStats(), System.currentTimeMillis(), null, ArrayList())
         val r = if (out.format != null) rankQuick(out) else null
         return Checkpoint(n, r?.best?.tracking, r?.best?.confidence ?: 0.0, out,
-            r?.candidates.orEmpty().take(MID_CHECK_GUESSES).map { it.tracking to it.confidence })
+            r?.candidates.orEmpty().take(1).map { it.tracking to it.confidence })
     }
 
     /** The app's ranking without the learned history prior (which the core doesn't have). */

@@ -1,41 +1,63 @@
 package com.labelrescue.core.usps
 
 /**
- * When a USPS.com look-up takes a number without asking. Used by every website check (early, the 50% top-3
- * check mid-scan, and the end-of-scan look-up). The picker is a last resort (owner, Dec 12): it shows only when
- * more than one guess is a real package and nothing breaks the tie. Tie-breakers, in order:
- *  1. one of them the scan was sure of without the website (barcode read twice, Data Matrix, barcode + printed number);
- *  2. one of them goes to a ZIP read on the label;
- *  3. one of them goes to [HOME_ZIP] (every label scanned is for 05641; used only to break ties).
+ * When a USPS.com look-up takes a number without asking. Used by every website check. The picker is a last resort
+ * (owner, Dec 12): it shows only at the end of a scan, when more than one guess is a real package and nothing breaks
+ * the tie.
+ *
+ * [HOME_ZIP] check on every look-up (owner, Dec 12): every label scanned goes to 05641. A real package whose USPS
+ * page shows ZIPs but not 05641 is "elsewhere" and is never taken without asking unless the scan was sure of it
+ * without the website (the page's ZIPs can be origin or facility ZIPs, so elsewhere is not proof it's wrong). A page
+ * with no ZIP changes nothing.
+ *
+ * Mid-scan ([midScan]): only one way to take: exactly one real package, not elsewhere. Anything else -> the scan
+ * goes on (never the picker mid-scan).
+ *
+ * End of scan, among the real packages not elsewhere (all of them when [sure] covers one), tie-breakers in order:
+ *  1. one the scan was sure of without the website (barcode read twice, Data Matrix, barcode + printed number);
+ *  2. one going to a ZIP read on the label;
+ *  3. one going to [HOME_ZIP].
  */
 object AutoTake {
-    /** Every label scanned goes to this ZIP (owner, Dec 12). Only breaks ties between real packages. */
+    /** Every label scanned goes to this ZIP (owner, Dec 12). */
     const val HOME_ZIP = "05641"
 
     /** One number's USPS.com result: is it a real package, and the 5-digit ZIPs its result shows. */
-    class Result(val n: String, val real: Boolean, val zips: Set<String>)
+    class Result(val n: String, val real: Boolean, val zips: Set<String>) {
+        /** The page shows ZIPs, none of them 05641. */
+        val elsewhere get() = zips.isNotEmpty() && HOME_ZIP !in zips
+    }
 
     sealed class Decision {
         class Take(val n: String, val why: String) : Decision()
         class Ask(val options: List<String>, val why: String) : Decision()
-        /** USPS knows none of the guesses. */
+        /** USPS knows none of the guesses (or, mid-scan, none is safe to take: the scan goes on). */
         object None : Decision()
         /** The results page couldn't be read. */
         object Unreadable : Decision()
     }
 
-    fun decide(sure: Set<String>, labelZips: Set<String>, found: List<Result>): Decision {
+    fun decide(sure: Set<String>, labelZips: Set<String>, found: List<Result>, midScan: Boolean = false): Decision {
         if (found.isEmpty()) return Decision.Unreadable
         val real = found.filter { it.real }
         if (real.isEmpty()) return Decision.None
-        if (real.size == 1) return Decision.Take(real[0].n, "USPS confirmed it: the only real package among the guesses.")
-        real.filter { it.n in sure }.singleOrNull()?.let { return Decision.Take(it.n, "Read clearly on the label, and the only such one USPS knows.") }
+        val surely = real.filter { it.n in sure }
+        val ok = real.filter { !it.elsewhere || it.n in sure }
+        if (midScan) {
+            if (real.size != 1) return Decision.None
+            val r = real[0]
+            return if (r in ok) Decision.Take(r.n, "USPS confirmed it mid-scan: a real package going to $HOME_ZIP or showing no ZIP.")
+            else Decision.None
+        }
+        if (real.size == 1 && ok.size == 1) return Decision.Take(ok[0].n, "USPS confirmed it: the only real package among the guesses.")
+        surely.singleOrNull()?.let { return Decision.Take(it.n, "Read clearly on the label, and the only such one USPS knows.") }
         val zips = labelZips.map { it.take(5) }.filter { it.length == 5 }.toSet()
-        val zipMatch = real.filter { r -> r.zips.any { it in zips } }
+        val zipMatch = ok.filter { r -> r.zips.any { it in zips } }
         zipMatch.singleOrNull()?.let { return Decision.Take(it.n, "USPS confirmed it: the only real package going to the label's ZIP.") }
-        val home = real.filter { HOME_ZIP in it.zips }
+        val home = ok.filter { HOME_ZIP in it.zips }
         home.singleOrNull()?.let { return Decision.Take(it.n, "USPS confirmed it: the only real package going to $HOME_ZIP.") }
         val why = when {
+            ok.isEmpty() -> "USPS knows it, but its page doesn't show $HOME_ZIP."
             zips.isEmpty() && home.isEmpty() -> "The label's ZIP wasn't readable."
             zipMatch.isEmpty() && home.isEmpty() -> "None goes to a ZIP read on the label."
             else -> "More than one goes to the label's ZIP."

@@ -14,7 +14,7 @@ class AutoTakeTest {
 
     @Test fun singleRealTakenNoPopup() = assertTrue(took(AutoTake.decide(emptySet(), emptySet(), listOf(r(a, true), r(b, false))), a))
     @Test fun sureBreaksTie() = assertTrue(took(AutoTake.decide(setOf(b), emptySet(), listOf(r(a, true), r(b, true))), b))
-    @Test fun labelZipBreaksTie() = assertTrue(took(AutoTake.decide(emptySet(), setOf("303012345"), listOf(r(a, true, "30301"), r(b, true, "60601"))), a))
+    @Test fun labelZipBreaksTie() = assertTrue(took(AutoTake.decide(emptySet(), setOf("303012345"), listOf(r(a, true, "30301", "05641"), r(b, true, "60601", "05641"))), a))
     @Test fun homeZipBreaksTie() = assertTrue(took(AutoTake.decide(emptySet(), emptySet(), listOf(r(a, true, "60601"), r(b, true, "05641"))), b))
     @Test fun bothHomeAsks() {
         val d = AutoTake.decide(emptySet(), emptySet(), listOf(r(a, true, "05641"), r(b, true, "05641")))
@@ -24,4 +24,17 @@ class AutoTakeTest {
         assertEquals(Decision.None, AutoTake.decide(emptySet(), emptySet(), listOf(r(a, false))))
         assertEquals(Decision.Unreadable, AutoTake.decide(emptySet(), emptySet(), emptyList()))
     }
+
+    @Test fun elsewhereNeverTakenAlone() {
+        val d = AutoTake.decide(emptySet(), emptySet(), listOf(r(a, true, "60601"), r(b, false)))
+        assertTrue(d is Decision.Ask && d.options == listOf(a))
+        assertEquals(Decision.None, AutoTake.decide(emptySet(), emptySet(), listOf(r(a, true, "60601")), midScan = true))
+    }
+    @Test fun noZipOnPageDoesntHinder() {
+        assertTrue(took(AutoTake.decide(emptySet(), emptySet(), listOf(r(a, true))), a))
+        assertTrue(took(AutoTake.decide(emptySet(), emptySet(), listOf(r(a, true)), midScan = true), a))
+    }
+    @Test fun sureOverridesElsewhere() = assertTrue(took(AutoTake.decide(setOf(a), emptySet(), listOf(r(a, true, "60601"))), a))
+    @Test fun elsewhereLosesTieToHome() = assertTrue(took(AutoTake.decide(emptySet(), setOf("60601"), listOf(r(a, true, "60601"), r(b, true, "05641"))), b))
+    @Test fun midScanNeverAsks() = assertEquals(Decision.None, AutoTake.decide(emptySet(), emptySet(), listOf(r(a, true, "05641"), r(b, true, "05641")), midScan = true))
 }

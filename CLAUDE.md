@@ -307,15 +307,16 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   status, headroom, free/app memory, speed level; DeviceState.kt). Check after the next export whether late scans in a run slow with heat;
   only then make ScanSpeed react to heat. Digit Crops: on a shipper already in the data, digits every reader read at 99%+ are left out
   (5 and 7 always kept; new shippers keep all). Expect well under half the Digit Crops per export.
-- **Early Website Check (Dec 12, owner):** User Mode with automatic look-ups: as soon as a number is sure mid-scan (ranked top >= 90%
+- **Early Website Check (Dec 12, owner):** User Mode with automatic look-ups: as soon as a number is sure mid-scan (ranked top >= 90% on 2 checkpoints in a row
   or a barcode read once with a valid check digit; `Options.onLeader`, once per number) it is looked up on USPS.com while the scan runs.
   USPS knows it -> scan cancelled, number printed; not known / no answer -> scan continues (next sure number tried; the end-of-scan
   look-up waits while one is open). Check in the next export: time to answer on clean-ish labels, no wrong takes.
-- **Auto-take rule (Dec 12, owner: picker only as a last resort):** `usps/AutoTake.kt`, every website check. One real package ->
-  taken. Several real -> tie broken by: sure without the website (barcode twice, Data Matrix, barcode + printed number), then the
-  label's ZIP, then 05641 (every label scanned goes there; tie-break only). Picker only if still tied. Mid-scan check: top 3 at 50%+
-  and every once-read barcode (`Options.onLeader` -> Leaders). unconfirmed() loosening reverted; once-read barcodes not backed by
-  the printed number get a website check (fullDecodeOnce, red note, not training truth). 0164 fixed (clearWhole22).
+- **Auto-take rule (Dec 12, owner: picker only as a last resort, popup unchanged):** `usps/AutoTake.kt`, every website check.
+  05641 check on every look-up: a real package whose page shows ZIPs but not 05641 is never taken without asking (unless sure
+  without the website); a page with no ZIP changes nothing. End of scan: one real (not elsewhere) -> taken; ties: sure, label ZIP,
+  05641; else picker. Mid-scan (tightened Dec 12): only the top guess after leading at 90%+ on 2 checkpoints in a row, or a
+  barcode read once with a valid check digit; taken only if the only real one and not elsewhere; never the picker mid-scan.
+  once-read barcodes not backed by the printed number get a website check (fullDecodeOnce, red note, not training truth). 0164 fixed (clearWhole22).
   UPS on/off Report Card: PC skipped all 4 jobs (no ups.list on the PC: runner must send it); container run partial (all-on 26/38, 117.6 s).
 - **UPS sticker prompt (Dec 11):** shows below 90% USPS sureness (was 96%; owner).
 - **Developer Mode = User Mode flow (Dec 11):** automatic USPS and UPS look-ups, clean reads go straight to the barcode screen
