@@ -228,8 +228,11 @@ class RecoveryPipeline(
 
     private class FoundException(val found: Found, val labelText: String, val frame: Int) : RuntimeException()
 
+    private val UPS_REPAIR_MIN = 0.9
     private class UpsStopException(val ups: UpsNumber) : RuntimeException()
     private val upsReads = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    /** Bar measurements from the UPS barcode area, for UPS Barcode Repair when no reader decodes it. */
+    private val upsEvidence = java.util.concurrent.ConcurrentLinkedQueue<com.labelrescue.core.barcode.SymbolEvidence>()
     @Volatile private var stopOnUps = false
 
     fun run(
@@ -264,8 +267,14 @@ class RecoveryPipeline(
         var stats = PipelineStats(frames = frames.size)
         val notes = ArrayList<String>()
         fun check() { if (cancelled()) throw CancelledException() }
-        upsFound.clear()
+        upsFound.clear(); upsEvidence.clear()
         fun withUps(o: RecoveryOutput): RecoveryOutput {
+            if (upsEvidence.isNotEmpty() && upsFound.values.none { it.source.contains("barcode", true) || it.source.contains("MaxiCode") }) {
+                val r = timed("UPS barcode repair") { com.labelrescue.core.ups.UpsBarcodeRepair.repair(upsEvidence.toList()) }
+                log?.line("UPS Barcode Repair: ${upsEvidence.size} readings -> ${r?.let { "${it.number} ${"%.2f".format(it.confidence)}" } ?: "nothing"}")
+                if (r != null && r.confidence >= UPS_REPAIR_MIN)
+                    upsFound.putIfAbsent(r.number, UpsNumber(r.number, "UPS Barcode Repair", measuredConfidence = minOf(r.confidence, 0.95)))
+            }
             val printed = UpsNumber.find(o.labelText, "printed text", allowCorrection = true)
             for (u in printed) upsFound.putIfAbsent(u.tracking, u)
             o.ups = upsFound.values.sortedBy { it.corrected }
@@ -1152,6 +1161,10 @@ class RecoveryPipeline(
                     else partialDecoder.measure(v.image) { x, y -> DeadLines.covers(dead, toFrame.mapX(x + 0.5, y + 0.5).toInt(), toFrame.mapY(x + 0.5, y + 0.5).toInt(), MASK_BLUR) }
                 }
                 log?.measurements(fi, "$rect $tag${v.name}", ms)
+                if (BARCODE_SOLVER && zones.ups != null) for (ev in timed("UPS barcode measuring") { partialDecoder.measureUps(v.image) }) {
+                    val x0 = ev.slotX.firstOrNull() ?: 0.0; val x1 = ev.slotX.lastOrNull() ?: 0.0
+                    if (zones.centerInUps(toFrame.mapRect(IntRect(x0.toInt(), ev.yTop, x1.toInt() + 1, ev.yBottom + 1)))) upsEvidence += ev
+                }
                 for (ev in ms) {
                     val t = toFrame
                     if (zones.ups != null) {

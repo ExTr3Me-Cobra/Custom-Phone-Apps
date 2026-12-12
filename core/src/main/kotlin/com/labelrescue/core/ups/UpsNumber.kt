@@ -31,8 +31,8 @@ data class UpsNumber(
     val grouped: String get() = with(tracking) { "${substring(0, 2)} ${substring(2, 5)} ${substring(5, 8)} ${substring(8, 10)} ${substring(10, 14)} ${substring(14, 17)} ${substring(17)}" }
 
     companion object {
-        /** YW = UPS Ground Saver / SurePost, delivered by USPS (seen on a real Ground Saver label). Other services still get looked up. */
-        val USPS_HANDOFF_SERVICES = setOf("YW")
+        /** UPS Ground Saver / SurePost, delivered by USPS: YW (26 of the owner's 33 UPS numbers), YN (6), YP (1). Other services still get looked up. */
+        val USPS_HANDOFF_SERVICES = setOf("YW", "YN", "YP")
 
         private val PATTERN = Regex("1\\s*Z(?:\\s*[A-Z0-9]){16}")
 
@@ -68,7 +68,11 @@ data class UpsNumber(
                     // a letter (USPS numbers never do), so digits can't turn into a UPS number.
                     if (raw[1] == '2' && t.substring(2).none { it in 'A'..'Z' }) continue
                     val fixed = raw[0] != '1'
-                    if (isValid(t)) { out.putIfAbsent(t, UpsNumber(t, source, corrected = fixed)); continue }
+                    if (isValid(t)) {
+                        // Printed text only: a blind-spot twin (B/8, S/5, Z/2, D/0, J/Y) that fits the shipper signs better.
+                        val p = if (allowCorrection) UpsPatterns.prefer(t) else t
+                        out.putIfAbsent(p, UpsNumber(p, source, corrected = fixed || p != t)); continue
+                    }
                     if (!allowCorrection) continue
                     // Real 1Z numbers are mostly digits (package number, check digit, service code).
                     if (t.substring(2).count { it in '0'..'9' } < 9) continue
@@ -123,7 +127,7 @@ data class UpsNumber(
 
         /**
          * One OCR lookalike swap (O/0, I/1, S/5, B/8, Z/2, G/6) that makes the check digit valid,
-         * if exactly one such swap does (two would be a guess).
+         * if exactly one such swap does, or one clearly fits [UpsPatterns] best (otherwise it would be a guess).
          */
         private fun corrected(t: String): String? {
             val toDigit = mapOf('O' to '0', 'D' to '0', 'Q' to '0', 'I' to '1', 'L' to '1', 'S' to '5', 'B' to '8', 'Z' to '2', 'G' to '6')
@@ -136,8 +140,9 @@ data class UpsNumber(
             )
             for (swaps in phases) {
                 val hits = swaps.map { (i, c) -> t.substring(0, i) + c + t.substring(i + 1) }.filter { isValid(it) }.toSet()
-                if (hits.size == 1) return hits.first()
-                if (hits.size > 1) return null
+                if (hits.size == 1) return UpsPatterns.prefer(hits.first())
+                // Several swaps pass: only a clear winner on the shipper signs counts.
+                if (hits.size > 1) return UpsPatterns.best(hits)?.let { UpsPatterns.prefer(it) }
             }
             return null
         }

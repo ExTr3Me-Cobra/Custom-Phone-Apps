@@ -208,12 +208,24 @@ class Code128Partial(private val maxLines: Int = 32) {
         return (0..rMax).toList()
     }
 
-    fun measure(img: GrayImage, close: Int, dead: ((Int, Int) -> Boolean)? = null): List<SymbolEvidence> {
+    /**
+     * UPS 1Z barcodes: Code Set B start (the text begins "1Z"), symbol counts 12..20 (B text with
+     * an optional switch to Code Set C for digit runs). For [com.labelrescue.core.ups.UpsBarcodeRepair].
+     */
+    fun measureUps(img: GrayImage): List<SymbolEvidence> =
+        closings(img).flatMap { measure(img, it, null, UPS_COUNTS, Code128.START_B) }
+
+    val UPS_COUNTS: Set<Int> = (12..20).toSortedSet()
+
+    fun measure(
+        img: GrayImage, close: Int, dead: ((Int, Int) -> Boolean)? = null,
+        counts: Set<Int> = Gs1Structure.SYMBOL_COUNTS, start: Int = Code128.START_C,
+    ): List<SymbolEvidence> {
         val o = listOf(false, true).map { rev ->
             // Gap-closing passes also average a taller band, so dotted (faded) bars read as bars.
             val lines = scanlines(img, rev, close, band = if (close > 0) 4 else 1, dead = dead)
             val starts = ArrayList<Anchor>(); val stops = ArrayList<Anchor>() // stop x = right end of the stop pattern
-            for (ln in lines) { findStart(ln)?.let { starts += it }; findStop(ln)?.let { stops += it } }
+            for (ln in lines) { findStart(ln, start)?.let { starts += it }; findStop(ln)?.let { stops += it } }
             Oriented(rev, lines, starts, stops)
         }
         val (a, b) = o
@@ -222,7 +234,7 @@ class Code128Partial(private val maxLines: Int = 32) {
             b.anchors >= 2 * a.anchors + 2 -> listOf(b)
             else -> o
         }
-        val out = use.mapNotNull { measureOriented(it) }.flatten().toMutableList()
+        val out = use.mapNotNull { measureOriented(it, counts) }.flatten().toMutableList()
         // Faded end bars can hide the start/stop patterns. The outermost bars usually survive:
         // anchor the grid on them (the symbol count then sets the module width).
         if (use.sumOf { it.anchors } < a.lines.size) {
@@ -230,7 +242,7 @@ class Code128Partial(private val maxLines: Int = 32) {
                 val lines = if (rev) b.lines else a.lines
                 val st = ArrayList<Anchor>(); val en = ArrayList<Anchor>()
                 for (ln in lines) extent(ln)?.let { (x0, x1) -> st += Anchor(ln.y, x0, Double.NaN); en += Anchor(ln.y, x1, Double.NaN) }
-                if (st.size >= max(2, lines.size / 4)) measureOriented(Oriented(rev, lines, st, en))?.let { out += it }
+                if (st.size >= max(2, lines.size / 4)) measureOriented(Oriented(rev, lines, st, en), counts)?.let { out += it }
             }
         }
         return out
@@ -245,7 +257,7 @@ class Code128Partial(private val maxLines: Int = 32) {
         return ev.probs.mapIndexed { k, p -> val b = p.indices.maxBy { p[it] }; "$b(${"%.2f".format(p[b])},q${"%.2f".format(ev.quality[k])})" }
     }
 
-    private fun measureOriented(o: Oriented): List<SymbolEvidence>? {
+    private fun measureOriented(o: Oriented, known: Set<Int>): List<SymbolEvidence>? {
         val lines = o.lines; val starts = o.starts; val stops = o.stops; val reversed = o.reversed
         if (lines.isEmpty()) return null
         if (starts.isEmpty() && stops.isEmpty()) return null
@@ -260,8 +272,8 @@ class Code128Partial(private val maxLines: Int = 32) {
         if (estimates.isNotEmpty()) {
             val mode = estimates.groupingBy { it }.eachCount().maxBy { it.value }.key
             counts += mode
-            for (c in Gs1Structure.SYMBOL_COUNTS) if (abs(c - mode) <= 1) counts += c
-        } else counts += Gs1Structure.SYMBOL_COUNTS
+            for (c in known) if (abs(c - mode) <= 1) counts += c
+        } else counts += known
 
         val out = ArrayList<SymbolEvidence>()
         for (n in counts) {
@@ -396,9 +408,9 @@ class Code128Partial(private val maxLines: Int = 32) {
         return e
     }
 
-    private fun findStart(ln: Line): Anchor? {
+    private fun findStart(ln: Line, start: Int = Code128.START_C): Anchor? {
         var best: Anchor? = null; var bestErr = 1.6
-        val p = Code128.PATTERNS[Code128.START_C]
+        val p = Code128.PATTERNS[start]
         for (i in ln.edges.indices) {
             if (!ln.edgeDarkAfter[i]) continue
             val w = widths(ln, i, 6) ?: break
