@@ -15,6 +15,18 @@ SLOW_USER = 60.0
 SURE = 90
 
 
+
+def looks_like_screenshot(path):
+    """Phone screens are 19.5:9 or taller (long/short >= 2.0); camera photos are 4:3 or 16:9 (<= 1.78).
+    App screenshots must never reach tests or training (owner, Dec 13)."""
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            w, h = im.size
+        return max(w, h) / max(1, min(w, h)) >= 2.0
+    except Exception:
+        return False
+
 def unpack(paths, out):
     if len(paths) == 1 and os.path.isdir(paths[0]):
         return paths[0]
@@ -148,6 +160,9 @@ def main():
     if os.path.isdir(pdir):
         p('\nPHOTOS.LIST lines (photos/<export>/...):')
         for n in sorted(os.listdir(pdir)):
+            if looks_like_screenshot(os.path.join(pdir, n)):
+                p('  SKIP (screen-shaped, likely an app screenshot; never in photos.list): %s' % n)
+                continue
             p('  photos/%s/%s|%s' % (stamp, n, byid.get(os.path.splitext(n)[0], '')))
 
     sdir = os.path.join(ex, 'scan_crops')
