@@ -295,7 +295,7 @@ function Pack-Job($job, [byte[]]$src) {
             # A photo already sent above keeps its number; the others are added under new numbers.
             if ($job.kind -eq "photo-test" -and [string]$job.test -clike "UpsReportCard*") {
                 $ups = New-Object Text.StringBuilder; $upsN = 0
-                foreach ($l in ((G @("-C", $ph, "show", "HEAD:ups.list")) -split "`n")) {
+                foreach ($l in ((try { G @("-C", $ph, "show", "HEAD:ups.list") } catch { "" }) -split "`n")) {
                     $f = $l.Trim() -split '\|'
                     if ($f.Count -lt 3 -or $f[2] -cne "proven") { continue }
                     $p = $f[0]; $t = $f[1]
@@ -560,13 +560,16 @@ while ($true) {
         }
         # Pings: answered at once with the queue state; "ping <id>" in done.txt (not a day line, so
         # pings never count toward the daily limit).
+        # Only the newest ping is answered (no flood); older ones are just marked taken. A ping whose
+        # answer fails to publish is not retried: the cloud side times out and pings again.
+        foreach ($id in $pings) { "ping $id" | Add-Content $done }
+        $pings = @($pings | Sort-Object | Select-Object -Last 1)
         foreach ($id in $pings) {
-            "ping $id" | Add-Content $done
             $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
             $on = (Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled"
             $head = "PONG $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'))`nWAITING $($waiting.Count)`nTODAY $today of $DailyLimit`n" +
                     "ENABLED $(if ($on) { 'yes' } else { 'no' })`nAUDIT $(if ($a.Count) { $a[0] } else { 'none yet' })`n"
-            try { Publish $id $head $null ""; Log "ping $id answered" } catch { Log "ping $id: $($_.Exception.Message)" }
+            try { Publish $id $head $null ""; Log "ping $id answered" } catch { Log "ping ${id}: $($_.Exception.Message)" }
         }
         if ($waiting.Count -and $today -lt $DailyLimit) {
             try { Keep-Awake $true } catch { }

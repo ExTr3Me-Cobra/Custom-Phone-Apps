@@ -5,7 +5,7 @@
   python3 -I pcjob.py submit --kind train --recipe old --epochs 11
   python3 -I pcjob.py submit --kind photo-test --test StageTimingTest
   python3 -I pcjob.py wait JOB_ID [--out DIR]   # polls the results repo, checks the runner's signature
-  python3 -I pcjob.py ping [--timeout 300]      # is the runner awake? (answered between batches, no box)
+  python3 -I pcjob.py ping [--timeout 300]      # is the runner awake? (answered between batches, no box; runners before this update answer "FAILED bad kind" and count it toward the day limit)
 
 Jobs go to the private labelrescue-jobs repo (clone at /home/user/labelrescue-jobs); results come
 from labelrescue-results (clone at /home/user/labelrescue-results): results/<id>.txt plus, for the
