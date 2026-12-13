@@ -341,7 +341,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   WarpReadTest (37 warped, true number): ZXing 19 -> 20 photos (11 only on the warp), rank 1 35 -> 36 (one 36% -> 97%), none worse.
   TornLabelTest (12 labels x 7 erasures): 74/84 warped; corners/chunks: 57 whole label framed across the gap, 16 small trims (no
   number/barcode lost), 1 bad (chunk_top cut at a rule), crumpled-on-plastic label refused. Missing strip: frames what's left.
-  Next: curved edges (Coons patch), text/barcode-line mesh, box-fold split; wire in as an extra frame (never replacing the photo)
+  Curved Edge Fit (Dec 13, CURVES, OFF): parabola per side + Coons warp; eye check 16/18 same, 1 better, 1 worse, outlines it changes
+  1 good lost / 3 bad added (box folds) -> off; kept for bottles/tubes. Truth audit (TruthAuditTest, 208 truths): 0 bad check digits,
+  1 truncated truth fixed, 0 barcode conflicts; 5 non-photo images removed from photos.list. Honest value: small (rank 1 +1 of 37);
+  worth it only as a gated extra frame on unsure scans, proven by a Report Card on/off.
+  Next: text/barcode-line mesh, box-fold split; wire in as an extra frame (never replacing the photo)
   behind a switch; Report Card on/off.
 - **UPS sticker camera (Dec 12):** reader itself is fine on photos (UpsStickerReadTest: 26/31 archived photos with proven 1Z, 1 wrong
   at 80% (B/8), 4 none); the "refuses" was the camera: Take sticker photo waited for the paper check. Now always enabled; UPS Live

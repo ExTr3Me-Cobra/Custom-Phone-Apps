@@ -20,11 +20,26 @@ object LabelCorners {
     data class Pt(val x: Double, val y: Double)
 
     /** Corners in photo pixels, in order top-left, top-right, bottom-right, bottom-left. */
-    data class Quad(val tl: Pt, val tr: Pt, val br: Pt, val bl: Pt) {
+    data class Quad(val tl: Pt, val tr: Pt, val br: Pt, val bl: Pt, val curves: List<Curve?>? = null) {
         val points get() = listOf(tl, tr, br, bl)
         /** Upright size the label warps to (mean of opposite sides). */
         val outW get() = ((dist(tl, tr) + dist(bl, br)) / 2).roundToInt()
         val outH get() = ((dist(tl, bl) + dist(tr, br)) / 2).roundToInt()
+    }
+
+    /**
+     * A bowed side (label on a rounded package or a soft bag): point = o + s*u + d(s)*n with d(s) = c0 + c1*s + c2*s^2
+     * (u along the side, n across it; photo pixels). Sides are numbered top, right, bottom, left.
+     */
+    data class Curve(val o: Pt, val u: Pt, val n: Pt, val c0: Double, val c1: Double, val c2: Double) {
+        fun at(s: Double) = (c0 + c1 * s + c2 * s * s).let { d -> Pt(o.x + s * u.x + d * n.x, o.y + s * u.y + d * n.y) }
+        /** The curve's offset from point p, measured across the side (curve point minus p). */
+        fun offset(p: Pt): Pt {
+            val s = (p.x - o.x) * u.x + (p.y - o.y) * u.y; val d = (p.x - o.x) * n.x + (p.y - o.y) * n.y
+            val e = c0 + c1 * s + c2 * s * s - d
+            return Pt(e * n.x, e * n.y)
+        }
+        fun scaled(k: Double) = Curve(Pt(o.x * k, o.y * k), u, n, c0 * k, c1, c2 / k)
     }
 
     private fun dist(a: Pt, b: Pt) = hypot(a.x - b.x, a.y - b.y)
@@ -55,6 +70,11 @@ object LabelCorners {
     @JvmStatic var SHAPE_FIT = true
     /** Border Rescue: re-find the borders of an outline the old rules reject (see find). */
     @JvmStatic var RESCUE = true
+    /** Curved Edge Fit: a side whose border points follow a bow clearly better than a line is fitted as a curve.
+     *  Off (Dec 13 eye check, 200 photos): 16 of 18 curved warps looked the same, 1 better, 1 worse, and it changed which
+     *  outlines pass (1 good warp lost, 3 bad added: box folds, a top-third crop). Kept behind this switch for curved items. */
+    @JvmStatic var CURVES = false
+    @JvmStatic var CURVE_GAIN = 0.10
 
     /** Largest angle between opposite sides (degrees) and smallest shorter/longer length ratio of opposite sides. */
     internal fun shape(q: Quad): Pair<Double, Double> {
@@ -151,7 +171,10 @@ object LabelCorners {
             } else {
                 // Refined lines that break the shape rules fall back to the accepted rough outline.
                 if (roughProblem == null && shapeProblem(img, r.quad) != null) note += ", rough outline kept (edges $sup%)"
-                else { q = r.quad; note = "matches ${(fill * 100).roundToInt()}%, edges $sup%" }
+                else {
+                    q = r.quad; note = "matches ${(fill * 100).roundToInt()}%, edges $sup%"
+                    q.curves?.let { c -> note += ", curved side(s) ${c.indices.filter { c[it] != null }.joinToString("+") { (it + 1).toString() }}" }
+                }
             }
         } else if (roughProblem != null) { why?.invoke(roughProblem); return null }
         shapeProblem(img, q)?.let { why?.invoke(it); return null }
@@ -209,6 +232,7 @@ object LabelCorners {
         val band = max(8, (EDGE_BAND * min(rough.outW, rough.outH) * g).roundToInt())
         val lines = arrayOfNulls<Pair<Pt, Pt>>(4)
         val support = DoubleArray(4); val atBorder = BooleanArray(4)
+        val curves = arrayOfNulls<Curve>(4)
         val n = 48
         for (i in 0 until 4) {
             val a = p[i]; val b = p[(i + 1) % 4]
@@ -234,13 +258,25 @@ object LabelCorners {
             val fit = ransacLine(found, 1.5)
             support[i] = fit.second.size.toDouble() / n
             lines[i] = if (fit.first != null && support[i] >= MIN_EDGE_SUPPORT) fit.first else a to b
+            if (CURVES && fit.first != null) {
+                val cf = ransacCurve(found, fit.first!!, Pt(nx, ny), 1.5)
+                if (cf != null && cf.second.toDouble() / n >= max(MIN_EDGE_SUPPORT, support[i] + CURVE_GAIN)) {
+                    // Bowed enough to matter (>= 2 px at 800 px) but not wild (<= 8% of the side).
+                    val cu = cf.first; val l = dist(a, b)
+                    val sa = (a.x - cu.o.x) * cu.u.x + (a.y - cu.o.y) * cu.u.y; val sb = (b.x - cu.o.x) * cu.u.x + (b.y - cu.o.y) * cu.u.y
+                    val sag = abs(cu.c2) * (sb - sa) * (sb - sa) / 4
+                    if (sag >= 2.0 && sag <= 0.08 * l) { curves[i] = cu; support[i] = cf.second.toDouble() / n }
+                }
+            }
         }
         val c = (0 until 4).map { i ->
             val l0 = lines[(i + 3) % 4]!!; val l1 = lines[i]!!
-            lineMeet(l0.first, l0.second, l1.first, l1.second) ?: p[i]
+            val m = lineMeet(l0.first, l0.second, l1.first, l1.second) ?: p[i]
+            curveMeet(curves[(i + 3) % 4], l0, curves[i], l1, m)
         }
         val o = c.map { Pt(it.x / g, it.y / g) }
-        return EdgeFit(Quad(o[0], o[1], o[2], o[3]), support, atBorder)
+        val cv = if (curves.any { it != null }) curves.map { it?.scaled(1 / g) } else null
+        return EdgeFit(Quad(o[0], o[1], o[2], o[3], cv), support, atBorder)
     }
 
     /**
@@ -414,6 +450,63 @@ object LabelCorners {
         return (Pt(mx, my) to Pt(mx + dx * 100, my + dy * 100)) to best
     }
 
+    /**
+     * The parabola (in the line's frame) through the most points within tol px, refitted by least squares on them;
+     * returns it with its inlier count. n = the side's outward normal.
+     */
+    private fun ransacCurve(pts: List<Pt>, line: Pair<Pt, Pt>, n0: Pt, tol: Double): Pair<Curve, Int>? {
+        if (pts.size < 6) return null
+        val o = line.first; val l = max(1e-9, dist(line.first, line.second))
+        val u = Pt((line.second.x - o.x) / l, (line.second.y - o.y) / l)
+        val n = Pt(-u.y, u.x).let { if (it.x * n0.x + it.y * n0.y < 0) Pt(-it.x, -it.y) else it }
+        val sd = pts.map { Pt((it.x - o.x) * u.x + (it.y - o.y) * u.y, (it.x - o.x) * n.x + (it.y - o.y) * n.y) }
+        fun solve(q: List<Pt>): DoubleArray? {
+            // Least squares d = c0 + c1 s + c2 s^2 (s centred for stability).
+            val m = q.sumOf { it.x } / q.size
+            val a = Array(3) { DoubleArray(4) }
+            for (p in q) { val x = p.x - m; val v = doubleArrayOf(1.0, x, x * x); for (r in 0..2) { for (c in 0..2) a[r][c] += v[r] * v[c]; a[r][3] += v[r] * p.y } }
+            for (c in 0..2) {
+                val piv = (c..2).maxByOrNull { abs(a[it][c]) }!!; val t = a[c]; a[c] = a[piv]; a[piv] = t
+                if (abs(a[c][c]) < 1e-9) return null
+                for (r in 0..2) if (r != c) { val k = a[r][c] / a[c][c]; for (j in c..3) a[r][j] -= k * a[c][j] }
+            }
+            val b0 = a[0][3] / a[0][0]; val b1 = a[1][3] / a[1][1]; val b2 = a[2][3] / a[2][2]
+            return doubleArrayOf(b0 - b1 * m + b2 * m * m, b1 - 2 * b2 * m, b2)
+        }
+        fun inl(c: DoubleArray) = sd.filter { abs(c[0] + c[1] * it.x + c[2] * it.x * it.x - it.y) <= tol }
+        val sorted = sd.sortedBy { it.x }
+        var best: List<Pt> = emptyList()
+        // Triples spread along the side (one from each third), every combination: deterministic.
+        val k = sorted.size / 3
+        val span = max(1.0, sorted.last().x - sorted.first().x)
+        for (i in 0 until k) for (j in k until 2 * k) for (h in 2 * k until sorted.size) {
+            val c = solve(listOf(sorted[i], sorted[j], sorted[h])) ?: continue
+            if (abs(c[2]) * span * span / 4 > 0.1 * span) continue
+            val q = inl(c); if (q.size > best.size) best = q
+        }
+        if (best.size < 6) return null
+        var c = solve(best) ?: return null
+        val again = inl(c); if (again.size >= best.size) { c = solve(again) ?: c; best = again }
+        return Curve(o, u, n, c[0], c[1], c[2]) to best.size
+    }
+
+    /** Where two sides meet: for curves, refine the straight lines' meeting point along the curves' tangents. */
+    private fun curveMeet(ca: Curve?, la: Pair<Pt, Pt>, cb: Curve?, lb: Pair<Pt, Pt>, start: Pt): Pt {
+        if (ca == null && cb == null) return start
+        fun tangentAt(c: Curve?, l: Pair<Pt, Pt>, p: Pt): Pair<Pt, Pt> {
+            if (c == null) return l
+            val s = (p.x - c.o.x) * c.u.x + (p.y - c.o.y) * c.u.y
+            val q = c.at(s); val sl = c.c1 + 2 * c.c2 * s
+            return q to Pt(q.x + c.u.x + sl * c.n.x, q.y + c.u.y + sl * c.n.y)
+        }
+        var p = start
+        repeat(8) {
+            val ta = tangentAt(ca, la, p); val tb = tangentAt(cb, lb, p)
+            p = lineMeet(ta.first, ta.second, tb.first, tb.second) ?: return p
+        }
+        return if (dist(p, start) > 40) start else p
+    }
+
     private fun inQuad(q: List<Pt>, x: Double, y: Double): Boolean {
         var pos = false; var neg = false
         for (i in 0 until 4) {
@@ -584,11 +677,26 @@ object LabelCorners {
     /** The label warped to an upright rectangle (bilinear; outside the photo = white). */
     fun warp(img: GrayImage, q: Quad, w: Int = q.outW, h: Int = q.outH): GrayImage {
         val m = homography(q, w, h)
+        fun hp(X: Double, Y: Double): Pt { val d = m[6] * X + m[7] * Y + m[8]; return Pt((m[0] * X + m[1] * Y + m[2]) / d, (m[3] * X + m[4] * Y + m[5]) / d) }
+        // Bowed sides: each side's offset from its straight chord, blended across the label (Coons patch); it is zero
+        // at the corners, so straight sides and the corners keep the plain homography.
+        val cv = q.curves
+        val zero = Pt(0.0, 0.0)
+        fun off(c: Curve?, p: Pt) = c?.offset(p) ?: zero
+        val top = if (cv == null) null else Array(w) { off(cv[0], hp(it + 0.5, 0.0)) }
+        val bot = if (cv == null) null else Array(w) { off(cv[2], hp(it + 0.5, h.toDouble())) }
+        val lef = if (cv == null) null else Array(h) { off(cv[3], hp(0.0, it + 0.5)) }
+        val rig = if (cv == null) null else Array(h) { off(cv[1], hp(w.toDouble(), it + 0.5)) }
         val out = GrayImage(w, h)
         for (y in 0 until h) for (x in 0 until w) {
             val X = x + 0.5; val Y = y + 0.5
-            val d = m[6] * X + m[7] * Y + m[8]
-            val u = (m[0] * X + m[1] * Y + m[2]) / d; val v = (m[3] * X + m[4] * Y + m[5]) / d
+            val b = hp(X, Y)
+            var u = b.x; var v = b.y
+            if (cv != null) {
+                val a = X / w; val c = Y / h
+                u += (1 - c) * top!![x].x + c * bot!![x].x + (1 - a) * lef!![y].x + a * rig!![y].x
+                v += (1 - c) * top[x].y + c * bot[x].y + (1 - a) * lef[y].y + a * rig[y].y
+            }
             out[x, y] = if (u < 0 || v < 0 || u > img.width - 1 || v > img.height - 1) 255 else img.sample(u, v).roundToInt()
         }
         return out

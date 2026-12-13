@@ -1,6 +1,7 @@
 package com.labelrescue.core.image
 
 import com.labelrescue.core.image.LabelCorners.Pt
+import kotlin.math.abs
 import kotlin.math.hypot
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -87,5 +88,53 @@ class LabelCornersTest {
         val (b2, r2) = LabelCorners.shape(snapped)
         assertTrue("good $b1 $r1", b1 <= LabelCorners.MAX_BEND && r1 >= LabelCorners.MIN_SIDE_RATIO)
         assertFalse("snapped $b2 $r2", b2 <= LabelCorners.MAX_BEND && r2 >= LabelCorners.MIN_SIDE_RATIO)
+    }
+
+    /** A label bowed like one on a round tube: top, bottom and every print row sag by up to [bow] px in the middle. */
+    private fun bowed(bow: Double): GrayImage {
+        val img = GrayImage(1400, 1000)
+        for (y in 0 until 1000) for (x in 0 until 1400) {
+            val u = (x + 0.5 - 300) / 800; val v = (y + 0.5 - 200 - bow * 4 * u * (1 - u)) / 550
+            val inside = u in 0.0..1.0 && v in 0.0..1.0
+            val print = inside && u in 0.04..0.96 && v in 0.06..0.94 && ((v * 550).toInt() / 9) % 4 == 0 && ((u * 800).toInt() / 5) % 3 != 0
+            img[x, y] = if (!inside) 120 + ((x * 7 + y * 13) % 11) else if (print) 30 else 235
+        }
+        return img
+    }
+
+    /** Output row (from the top) where the first print row starts in a narrow column band. */
+    private fun firstInkRow(img: GrayImage, x0: Int, x1: Int): Int {
+        for (y in 4 until img.height) { var ink = 0; for (x in x0 until x1) if (img[x, y] < 110) ink++; if (ink > (x1 - x0) / 3) return y }
+        return -1
+    }
+
+    @Test
+    fun aBowedLabelIsFlattened() {
+        val img = bowed(30.0)
+        LabelCorners.CURVES = true
+        try { bowedCheck(img) } finally { LabelCorners.CURVES = false }
+    }
+
+    private fun bowedCheck(img: GrayImage) {
+        var why = ""; val q = LabelCorners.find(img, why = { why = it }); assertNotNull(why, q); q!!
+        assertTrue("curves: $why", q.curves?.get(0) != null && q.curves[2] != null)
+        val out = LabelCorners.warp(img, q)
+        val w = out.width
+        val l = firstInkRow(out, w / 6, w / 6 + 20); val m = firstInkRow(out, w / 2 - 10, w / 2 + 10); val r = firstInkRow(out, w * 5 / 6 - 20, w * 5 / 6)
+        assertTrue("print rows straight after warping: $l $m $r", abs(m - l) <= 4 && abs(m - r) <= 4)
+        // Switched off, the same label keeps its sag (the test measures what it claims to).
+        LabelCorners.CURVES = false
+        try {
+            val q0 = LabelCorners.find(img)
+            if (q0 != null) { val o0 = LabelCorners.warp(img, q0); val w0 = o0.width
+                assertTrue("straight warp still sags", abs(firstInkRow(o0, w0 / 2 - 10, w0 / 2 + 10) - firstInkRow(o0, w0 / 6, w0 / 6 + 20)) > 8) }
+        } finally { LabelCorners.CURVES = true }
+    }
+
+    @Test
+    fun aFlatLabelGetsNoCurves() {
+        val c = listOf(Pt(260.0, 180.0), Pt(1150.0, 240.0), Pt(1080.0, 820.0), Pt(200.0, 700.0))
+        LabelCorners.CURVES = true
+        try { assertNull(LabelCorners.find(photo(1400, 1000, c))!!.curves) } finally { LabelCorners.CURVES = false }
     }
 }
