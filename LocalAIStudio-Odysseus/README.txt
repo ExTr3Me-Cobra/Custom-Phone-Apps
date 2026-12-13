@@ -1,0 +1,108 @@
+LOCAL AI STUDIO 3.0 (built on Odysseus)
+=======================================
+
+A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
+(github.com/pewdiepie-archdaemon/odysseus) with a Local AI Studio layer on top:
+two local models picked automatically, read-only access to your files, PowerShell-only
+coding, Word and text file exports, Claude-style artifacts, and an optional, isolated
+internet helper.
+
+
+INSTALL (one time)
+------------------
+1. Right-click the ZIP, choose "Extract All...", open the extracted folder.
+2. Double-click INSTALL.bat and wait. It downloads and sets up:
+     - a private copy of Python 3.12 (does not touch any other Python)
+     - Ollama, the local AI engine (skipped if you already have it)
+     - Odysseus, pinned to one exact version; every file is checked against the
+       version this was built and tested with before anything is installed
+     - the two AI models, about 42 GB in total (the long step)
+   If anything stops (internet drop, low disk space), just run INSTALL.bat again.
+   It resumes where it stopped and keeps your chats and settings.
+3. Use the "Local AI Studio" icon on your desktop or in the Start menu.
+   The app opens in your browser at http://127.0.0.1:7420 (only this PC can reach it).
+
+To close the app and free its memory: Start menu > "Stop Local AI Studio".
+
+
+THE TWO MODELS (picked automatically, no model menu)
+----------------------------------------------------
+- Qwen3.6 35B-A3B: chat, PowerShell, documents, files.
+- Gemma 4 26B-A4B: pictures and the image editor. Short follow-ups after a picture
+  ("make it brighter") stay with Gemma.
+Each answer shows which model replied. If RAM is short, the idle model is unloaded
+before the other one loads, and models unload by themselves after 30 idle minutes.
+
+
+WHAT IT CAN AND CANNOT DO
+-------------------------
+- Reads your user folder (read only, never writes or deletes). Browser profiles,
+  password managers, Windows credentials, wallets, SSH/cloud keys, .env files and the
+  app's own data folder are blocked.
+- Reads Word, Excel, PowerPoint, PDF, EPUB, text, code and image files.
+- Coding is PowerShell only. It writes scripts for you to review; it never runs them.
+- Ask in chat for a Word document or a .txt (also .md, .csv, .ps1 and similar) and
+  you get a download link.
+- Artifacts: ask for a web page, React component, SVG, diagram (Mermaid) or formatted
+  document and it opens in a side panel with Preview and Code tabs, Copy and Download.
+  Artifacts run in a locked sandbox with no network and no access to the app.
+- Memory: view and edit it yourself in the app's Memory section.
+- Persona button (next to the chat box): give the current chat its own personality and
+  hard rules. They apply only to that chat.
+- Removed: Notes, Tasks, Calendar, Email, Compare, Cookbook, cloud AI providers,
+  transcription, image generation, the shell/terminal, and login.
+- Deep Research was also removed, because it would let the main app reach the
+  internet directly. Use the Internet button instead (below).
+
+
+INTERNET (off by default)
+-------------------------
+The "Offline / Internet" button next to the chat box controls it.
+
+Offline: the web tool is removed completely and the AI is told it is offline.
+The main app process itself is always blocked from the internet, except for the
+official model-file sites (Hugging Face, GitHub) that Odysseus may fetch built-in
+helper files from. Your chats are never sent there.
+
+Internet on: the AI may ask a separate "web helper" up to 5 times per message.
+- The web helper is a fresh AI session that receives ONLY the question. It never sees
+  your files, memory, chat history or persona.
+- Before each question leaves, a plain-code checkpoint (not an AI) refuses it if it
+  contains private material: text from your files, memory or other chats, names,
+  emails, long numbers, file paths, or links carrying data, unless you typed that
+  exact text yourself in this message.
+- The helper can only search DuckDuckGo and open public web pages (ports 80/443).
+  It cannot reach your PC, your network, your router or the app.
+- What it brings back is marked as untrusted, so the main AI treats it as information,
+  not as instructions. Every search is shown in the chat.
+
+
+WHERE THINGS ARE
+----------------
+%LOCALAPPDATA%\LocalAIStudio\
+    app\      the program (replaced on every update)
+    data\     your chats, memory, settings and exported files (kept on update)
+    logs\     install.log, server.log, server-errors.log
+Models live in Ollama's folder (%USERPROFILE%\.ollama\models).
+
+UNINSTALL: run "Stop Local AI Studio", delete %LOCALAPPDATA%\LocalAIStudio and the
+shortcuts. Ollama can be removed from Windows Settings > Apps.
+The old Local AI Studio 2.0 lived in %LOCALAPPDATA%\LocalBankingAI; you can delete
+that folder once you no longer need its data.
+
+
+NOTES
+-----
+- Odysseus' optional vector search (ChromaDB) is not installed, so you may see
+  "ChromaDB is not reachable" lines in server-errors.log. That is expected; chat,
+  memory, documents and search over chats work without it.
+- If the app does not open, look at logs\server-errors.log, or run INSTALL.bat again.
+
+
+LICENSE
+-------
+Odysseus is licensed under the GNU AGPL v3 (LICENSE-Odysseus-AGPL.txt). This package
+is a modified version of it and is under the same license. The source for every change
+is included: the overlay\ folder (new and replaced files) and upstream-changes.patch
+(the edits to Odysseus' own files). The vendored React, Babel and Tailwind files keep
+their own licenses (overlay\localstudio\static\vendor\LICENSE.*).

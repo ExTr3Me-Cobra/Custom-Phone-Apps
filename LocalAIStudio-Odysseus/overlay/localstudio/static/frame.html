@@ -1,0 +1,176 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Artifact</title>
+<!--
+  Local AI Studio artifact viewer. Loaded in a sandboxed iframe (scripts only,
+  no same-origin), so artifact code cannot read the app, your chats or your
+  files. Its own policy forbids every network request: nothing loads from the
+  internet and nothing can be sent anywhere.
+-->
+<style>
+  html, body { margin: 0; padding: 0; background: #fff; color: #111;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #ls-root { min-height: 100vh; }
+  .ls-pad { padding: 16px; }
+  .ls-error { margin: 16px; padding: 12px 14px; border-radius: 8px; background: #fff1f0;
+    border: 1px solid #ffccc7; color: #a8071a; font: 13px/1.5 ui-monospace, Consolas, monospace;
+    white-space: pre-wrap; }
+  .ls-md { max-width: 820px; margin: 0 auto; padding: 24px; line-height: 1.6; }
+  .ls-md pre { background: #f5f5f5; padding: 12px; border-radius: 6px; overflow: auto; }
+  .ls-md code { font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; }
+  .ls-md table { border-collapse: collapse; } .ls-md td, .ls-md th { border: 1px solid #ddd; padding: 6px 10px; }
+  .ls-center { display: flex; justify-content: center; padding: 16px; }
+</style>
+</head>
+<body>
+<div id="ls-root"><div class="ls-pad" style="color:#888">Loading…</div></div>
+<script>
+(function () {
+  "use strict";
+  var root = document.getElementById("ls-root");
+  var loaded = {};
+
+  function showError(msg) {
+    root.innerHTML = "";
+    var d = document.createElement("div");
+    d.className = "ls-error";
+    d.textContent = "This artifact could not be shown:\n\n" + msg;
+    root.appendChild(d);
+  }
+  window.addEventListener("error", function (e) { showError(String(e.message || e.error || e)); });
+
+  function load(src) {
+    if (loaded[src]) return loaded[src];
+    loaded[src] = new Promise(function (ok, bad) {
+      var s = document.createElement("script");
+      s.src = src; s.onload = ok;
+      s.onerror = function () { bad(new Error("Could not load " + src)); };
+      document.head.appendChild(s);
+    });
+    return loaded[src];
+  }
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
+
+  function inline(s) {
+    return esc(s)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_, t, u) {
+        return /^(https?:|#)/.test(u) ? '<a href="' + u + '" target="_blank" rel="noopener">' + t + "</a>" : t;
+      });
+  }
+
+  function markdown(md) {
+    var lines = md.replace(/\r\n/g, "\n").split("\n"), out = [], i = 0, list = null;
+    function closeList() { if (list) { out.push("</" + list + ">"); list = null; } }
+    while (i < lines.length) {
+      var l = lines[i];
+      if (/^\s*```/.test(l)) {
+        closeList(); var code = []; i++;
+        while (i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i++]);
+        out.push("<pre><code>" + esc(code.join("\n")) + "</code></pre>"); i++; continue;
+      }
+      var h = l.match(/^(#{1,6})\s+(.*)$/);
+      if (h) { closeList(); out.push("<h" + h[1].length + ">" + inline(h[2]) + "</h" + h[1].length + ">"); i++; continue; }
+      if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+        closeList();
+        var row = function (r, tag) { return "<tr>" + r.trim().replace(/^\||\|$/g, "").split("|").map(function (c) { return "<" + tag + ">" + inline(c.trim()) + "</" + tag + ">"; }).join("") + "</tr>"; };
+        var t = ["<table>", row(l, "th")]; i += 2;
+        while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) t.push(row(lines[i++], "td"));
+        out.push(t.join("") + "</table>"); continue;
+      }
+      var ul = l.match(/^\s*[-*+]\s+(.*)$/), ol = l.match(/^\s*\d+[.)]\s+(.*)$/);
+      if (ul || ol) {
+        var kind = ul ? "ul" : "ol";
+        if (list !== kind) { closeList(); out.push("<" + kind + ">"); list = kind; }
+        out.push("<li>" + inline((ul || ol)[1]) + "</li>"); i++; continue;
+      }
+      closeList();
+      if (/^\s*(---|\*\*\*)\s*$/.test(l)) out.push("<hr>");
+      else if (/^>\s?/.test(l)) out.push("<blockquote>" + inline(l.replace(/^>\s?/, "")) + "</blockquote>");
+      else if (l.trim()) out.push("<p>" + inline(l) + "</p>");
+      i++;
+    }
+    closeList();
+    return out.join("\n");
+  }
+
+  var MODULES = {};
+  function requireShim(name) {
+    if (name === "react") return window.React;
+    if (name === "react-dom" || name === "react-dom/client") return window.ReactDOM;
+    if (MODULES[name]) return MODULES[name];
+    throw new Error("The library \"" + name + "\" is not available offline. Only React is included.");
+  }
+
+  function renderReact(code) {
+    return Promise.all([
+      load("/lo/static/vendor/react.production.min.js"),
+      load("/lo/static/vendor/babel.min.js"),
+      load("/lo/static/vendor/tailwind.browser.js")
+    ]).then(function () {
+      return load("/lo/static/vendor/react-dom.production.min.js");
+    }).then(function () {
+      var out = window.Babel.transform(code, {
+        presets: [["env", { modules: "commonjs", targets: { chrome: "100" } }], ["react", { runtime: "classic" }]],
+        filename: "artifact.jsx"
+      }).code;
+      var module = { exports: {} };
+      new Function("require", "module", "exports", "React", out)(requireShim, module, module.exports, window.React);
+      var C = module.exports.default || module.exports.App || module.exports;
+      if (typeof C !== "function" && !(C && C.$$typeof)) {
+        // No export: look for a top-level component named App.
+        throw new Error("The React artifact must export a component (export default function App() {...}).");
+      }
+      root.innerHTML = "";
+      window.ReactDOM.createRoot(root).render(window.React.createElement(C));
+    });
+  }
+
+  function renderMermaid(code) {
+    return load("/static/lib/mermaid.min.js").then(function () {
+      window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "default" });
+      return window.mermaid.render("ls-mmd", code);
+    }).then(function (r) {
+      root.innerHTML = '<div class="ls-center">' + r.svg + "</div>";
+    });
+  }
+
+  function render(kind, code) {
+    try {
+      if (kind === "html") {
+        var hasTw = /class(Name)?="[^"]*\b(flex|grid|p-\d|m-\d|text-(xs|sm|lg|xl)|bg-|rounded)/.test(code);
+        if (hasTw && !/tailwind/i.test(code)) {
+          code = code.replace(/<head[^>]*>/i, function (m) { return m + '<script src="/lo/static/vendor/tailwind.browser.js"><\/script>'; });
+          if (!/<head/i.test(code)) code = '<script src="/lo/static/vendor/tailwind.browser.js"><\/script>' + code;
+        }
+        document.open(); document.write(code); document.close();
+        return Promise.resolve();
+      }
+      if (kind === "svg") { root.innerHTML = '<div class="ls-center">' + code + "</div>"; return Promise.resolve(); }
+      if (kind === "markdown" || kind === "md") { root.innerHTML = '<div class="ls-md">' + markdown(code) + "</div>"; return Promise.resolve(); }
+      if (kind === "mermaid") return renderMermaid(code);
+      if (kind === "react" || kind === "jsx") return renderReact(code);
+      root.innerHTML = '<pre class="ls-pad">' + esc(code) + "</pre>";
+      return Promise.resolve();
+    } catch (e) { return Promise.reject(e); }
+  }
+
+  var done = false;
+  window.addEventListener("message", function (ev) {
+    if (done || ev.source !== window.parent) return;
+    var d = ev.data || {};
+    if (d.type !== "ls-artifact" || typeof d.code !== "string") return;
+    done = true;
+    render(String(d.kind || "html"), d.code).catch(function (e) { showError(e && e.message ? e.message : String(e)); });
+  });
+  window.parent.postMessage({ type: "ls-frame-ready" }, "*");
+})();
+</script>
+</body>
+</html>

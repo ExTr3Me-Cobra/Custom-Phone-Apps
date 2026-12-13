@@ -1,0 +1,344 @@
+// Local AI Studio interface layer for Odysseus.
+//  * hides features this build does not use
+//  * Internet switch and per-chat Personality & rules next to the chat box
+//  * shows friendly model names on answers (the model is picked automatically)
+//  * Claude-style artifacts: a card in the chat, a side panel with Preview / Code
+import sessionModule from '/static/js/sessions.js';
+
+const HDR = { 'Content-Type': 'application/json', 'X-LocalStudio': '1' };
+const ICON = {
+  globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+  offline: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M4.9 4.9l14.2 14.2"/></svg>',
+  persona: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg>',
+  box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  reload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
+};
+
+let state = { internet: false, labels: {} };
+
+function toast(msg) {
+  const t = document.createElement('div');
+  t.className = 'ls-toast'; t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+function currentSession() {
+  try { return sessionModule.getCurrentSessionId?.() || ''; } catch (_) { return ''; }
+}
+
+// ------------------------------------------------------------------ hiding
+
+function hideUnused() {
+  document.querySelectorAll('.section-title, .section-header-flex span').forEach((el) => {
+    const t = (el.textContent || '').trim();
+    if (/^(Email|Notes|Tasks|Calendar)$/i.test(t)) el.closest('.section')?.classList.add('ls-hidden-section');
+  });
+  const titleEl = document.querySelector('title');
+  if (titleEl && !/Local AI Studio/.test(titleEl.textContent)) titleEl.textContent = 'Local AI Studio';
+}
+
+// ------------------------------------------------------------------ composer buttons
+
+function renderInternetBtn(btn) {
+  btn.classList.toggle('ls-on', !!state.internet);
+  btn.innerHTML = (state.internet ? ICON.globe : ICON.offline) +
+    `<span>${state.internet ? 'Internet on' : 'Offline'}</span>`;
+  btn.title = state.internet
+    ? 'Internet is ON: the assistant may ask a separate web helper short, general questions. Your files, memory and chats never go to it. Click to go offline.'
+    : 'Offline: the assistant cannot reach the internet at all. Click to allow web lookups.';
+  btn.setAttribute('aria-pressed', state.internet ? 'true' : 'false');
+}
+
+async function setInternet(on, btn) {
+  try {
+    const r = await fetch('/lo/api/internet', { method: 'POST', headers: HDR, body: JSON.stringify({ on }) });
+    if (!r.ok) throw new Error(r.status);
+    state.internet = !!(await r.json()).internet;
+    renderInternetBtn(btn);
+    toast(state.internet ? 'Internet on: web lookups go through the isolated helper' : 'Offline: no internet access');
+  } catch (e) { toast('Could not change the Internet setting'); }
+}
+
+async function openPersona() {
+  const sid = currentSession();
+  if (!sid) { toast('Send a first message to start this chat, then set its personality.'); return; }
+  let cur = { personality: '', rules: '' };
+  try { cur = await (await fetch(`/lo/api/persona/${encodeURIComponent(sid)}`)).json(); } catch (_) {}
+  const back = document.createElement('div');
+  back.className = 'ls-modal-back';
+  back.innerHTML = `<div class="ls-modal" role="dialog" aria-modal="true" aria-label="Personality and rules for this chat">
+    <h3>Personality &amp; rules for this chat</h3>
+    <p class="ls-sub">Only this chat uses these. Leave both empty to go back to the normal assistant.</p>
+    <label for="ls-pers">Personality</label>
+    <textarea id="ls-pers" placeholder="e.g. A patient teacher who explains things simply and uses examples."></textarea>
+    <label for="ls-rules">Hard rules (always followed)</label>
+    <textarea id="ls-rules" placeholder="e.g. Answer in under 100 words. Never use bullet points. Always reply in Spanish."></textarea>
+    <div class="ls-row"><button class="ls-btn" data-x="clear">Clear</button><button class="ls-btn" data-x="cancel">Cancel</button><button class="ls-btn ls-primary" data-x="save">Save</button></div>
+  </div>`;
+  document.body.appendChild(back);
+  const pers = back.querySelector('#ls-pers'), rules = back.querySelector('#ls-rules');
+  pers.value = cur.personality || ''; rules.value = cur.rules || '';
+  pers.focus();
+  const close = () => back.remove();
+  back.addEventListener('click', async (e) => {
+    const x = e.target.closest('[data-x]')?.dataset.x;
+    if (e.target === back || x === 'cancel') return close();
+    if (x === 'clear') { pers.value = ''; rules.value = ''; return; }
+    if (x === 'save') {
+      try {
+        const r = await fetch(`/lo/api/persona/${encodeURIComponent(sid)}`, { method: 'POST', headers: HDR,
+          body: JSON.stringify({ personality: pers.value, rules: rules.value }) });
+        if (!r.ok) throw new Error(r.status);
+        close(); refreshPersonaBtn(true); toast('Saved for this chat');
+      } catch (_) { toast('Could not save'); }
+    }
+  });
+  back.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+}
+
+let personaSid = null;
+async function refreshPersonaBtn(force) {
+  const btn = document.getElementById('ls-persona-btn');
+  const sid = currentSession();
+  if (!btn || (!force && sid === personaSid)) return;
+  personaSid = sid;
+  let set = false;
+  if (sid) {
+    try { const p = await (await fetch(`/lo/api/persona/${encodeURIComponent(sid)}`)).json(); set = !!(p.personality || p.rules); } catch (_) {}
+  }
+  btn.classList.toggle('ls-persona-set', set);
+  btn.querySelector('span').textContent = set ? 'Persona set' : 'Persona';
+}
+
+function addComposerButtons() {
+  if (document.getElementById('ls-internet-btn')) return;
+  const anchor = document.getElementById('web-toggle-btn') || document.getElementById('overflow-plus-btn');
+  if (!anchor) return;
+  const net = document.createElement('button');
+  net.type = 'button'; net.id = 'ls-internet-btn'; net.className = 'ls-btn';
+  net.addEventListener('click', () => setInternet(!state.internet, net));
+  renderInternetBtn(net);
+  const per = document.createElement('button');
+  per.type = 'button'; per.id = 'ls-persona-btn'; per.className = 'ls-btn';
+  per.title = 'Personality and hard rules for this chat';
+  per.innerHTML = ICON.persona + '<span>Persona</span>';
+  per.addEventListener('click', openPersona);
+  anchor.parentNode.insertBefore(net, anchor);
+  anchor.parentNode.insertBefore(per, anchor);
+  refreshPersonaBtn(true);
+}
+
+// ------------------------------------------------------------------ model names
+
+function friendlyModelNames(rootEl) {
+  const labels = state.labels || {};
+  const ids = Object.keys(labels);
+  if (!ids.length) return;
+  const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
+  const hits = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const v = n.nodeValue.trim();
+    if (ids.includes(v)) hits.push(n);
+  }
+  hits.forEach((n) => { n.nodeValue = n.nodeValue.replace(n.nodeValue.trim(), labels[n.nodeValue.trim()]); });
+  // Friendly names for our helper tools in the step list.
+  const TOOL_NAMES = { 'mcp__lsfiles__create_file': 'Created a file', 'mcp__lsweb__ask_web': 'Asked the web helper' };
+  const w2 = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
+  for (let n = w2.nextNode(); n; n = w2.nextNode()) {
+    const v = n.nodeValue.trim().toLowerCase();
+    if (TOOL_NAMES[v]) n.nodeValue = n.nodeValue.replace(n.nodeValue.trim(), TOOL_NAMES[v]);
+  }
+}
+
+// ------------------------------------------------------------------ artifacts
+
+const KINDS = { html: 'Web page', react: 'React app', jsx: 'React app', svg: 'Image (SVG)', mermaid: 'Diagram', markdown: 'Document', md: 'Document' };
+const EXT = { html: 'html', react: 'jsx', jsx: 'jsx', svg: 'svg', mermaid: 'mmd', markdown: 'md', md: 'md' };
+let lastStreamAt = 0;
+const autoOpened = new Set();
+
+const _fetch = window.fetch.bind(window);
+window.fetch = function (input, init) {
+  try { if (String(input && input.url || input).includes('/api/chat_stream')) lastStreamAt = Date.now(); } catch (_) {}
+  return _fetch(input, init);
+};
+
+// True when a chat reply was streamed in this tab in the last 10 minutes, so
+// old artifacts are not popped open just because a saved chat was opened.
+function recentlyStreamed() {
+  return Date.now() - lastStreamAt < 10 * 60 * 1000;
+}
+try {
+  // Sees every chat request, however the app calls fetch (and even when the
+  // browser's own resource list is already full).
+  new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) {
+      if (e.name.includes('/api/chat_stream')) lastStreamAt = Math.max(lastStreamAt, performance.timeOrigin + e.startTime);
+    }
+  }).observe({ type: 'resource', buffered: true });
+} catch (_) {}
+
+function parseArtifact(codeEl) {
+  const lang = (codeEl.getAttribute('data-lang') || codeEl.className.replace(/.*language-/, '')).toLowerCase();
+  const m = lang.match(/^artifact-([a-z]+)/);
+  if (!m) return null;
+  let text = codeEl.textContent || '';
+  let title = 'Untitled';
+  const first = text.match(/^\s*title:\s*(.+)\n?/i);
+  if (first) { title = first[1].trim().slice(0, 120); text = text.slice(first[0].length); }
+  return { kind: m[1], title, code: text };
+}
+
+function downloadText(name, text, mime) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: mime || 'text/plain' }));
+  a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+function fileName(art) {
+  return (art.title.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'artifact') + '.' + (EXT[art.kind] || 'txt');
+}
+
+let panel = null;
+function openPanel(art) {
+  if (!panel) {
+    panel = document.createElement('aside');
+    panel.className = 'ls-panel';
+    panel.innerHTML = `<div class="ls-panel-head">
+        <div class="ls-panel-title"></div>
+        <div class="ls-tabs"><button data-tab="preview" class="ls-active">Preview</button><button data-tab="code">Code</button></div>
+        <button class="ls-icon-btn" data-act="reload" title="Reload">${ICON.reload}</button>
+        <button class="ls-icon-btn" data-act="copy" title="Copy code">${ICON.copy}</button>
+        <button class="ls-icon-btn" data-act="download" title="Download">${ICON.download}</button>
+        <button class="ls-icon-btn" data-act="close" title="Close">${ICON.close}</button>
+      </div><div class="ls-panel-body"></div>`;
+    document.body.appendChild(panel);
+    panel.addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-tab]')?.dataset.tab;
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      const a = panel._art;
+      if (tab) showTab(tab);
+      if (act === 'close') { panel.remove(); panel = null; document.body.classList.remove('ls-panel-open'); }
+      if (act === 'reload') showTab('preview');
+      if (act === 'copy' && a) navigator.clipboard?.writeText(a.code).then(() => toast('Copied'), () => toast('Copy failed'));
+      if (act === 'download' && a) downloadText(fileName(a), a.code, a.kind === 'html' ? 'text/html' : 'text/plain');
+    });
+  }
+  panel._art = art;
+  panel.querySelector('.ls-panel-title').textContent = art.title;
+  document.body.classList.add('ls-panel-open');
+  showTab('preview');
+}
+
+function showTab(tab) {
+  const a = panel._art, body = panel.querySelector('.ls-panel-body');
+  panel.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('ls-active', b.dataset.tab === tab));
+  body.innerHTML = '';
+  if (tab === 'code') {
+    const pre = document.createElement('pre'); pre.textContent = a.code; body.appendChild(pre); return;
+  }
+  const frame = document.createElement('iframe');
+  // Scripts only: no same-origin, so the artifact cannot reach the app or your data.
+  frame.setAttribute('sandbox', 'allow-scripts allow-modals');
+  frame.setAttribute('referrerpolicy', 'no-referrer');
+  frame.title = a.title;
+  const onMsg = (ev) => {
+    if (ev.source !== frame.contentWindow || !ev.data || ev.data.type !== 'ls-frame-ready') return;
+    window.removeEventListener('message', onMsg);
+    frame.contentWindow.postMessage({ type: 'ls-artifact', kind: a.kind, code: a.code }, '*');
+  };
+  window.addEventListener('message', onMsg);
+  frame.src = '/lo/frame';
+  body.appendChild(frame);
+}
+
+function processArtifacts(rootEl) {
+  rootEl.querySelectorAll('pre > code[class*="language-artifact-"], pre > code[data-lang^="artifact-"]').forEach((code) => {
+    const pre = code.parentElement;
+    const art = parseArtifact(code);
+    if (!art) return;
+    let card = pre.previousElementSibling;
+    if (!card || !card.classList.contains('ls-art-card')) {
+      card = document.createElement('div');
+      card.className = 'ls-art-card';
+      card.innerHTML = `<div class="ls-art-icon">${ICON.box}</div><div class="ls-art-meta"><div class="ls-art-title"></div><div class="ls-art-kind"></div></div>
+        <button class="ls-icon-btn" data-act="dl" title="Download">${ICON.download}</button>`;
+      pre.parentNode.insertBefore(card, pre);
+      card.addEventListener('click', (e) => {
+        const a = card._art;
+        if (e.target.closest('[data-act="dl"]')) { e.stopPropagation(); downloadText(fileName(a), a.code); return; }
+        openPanel(a);
+      });
+    }
+    pre.style.display = 'none';
+    card._art = art;
+    card.querySelector('.ls-art-title').textContent = art.title;
+    card.querySelector('.ls-art-kind').textContent = (KINDS[art.kind] || art.kind) + ' · click to open';
+    if (panel && panel._art && panel._art.title === art.title && panel._art.code !== art.code) panel._art = art;
+
+    // Open new artifacts automatically, once their code has stopped changing.
+    const msg = card.closest('.msg-ai');
+    const all = [...document.querySelectorAll('.msg-ai')];
+    const isLast = msg && all[all.length - 1] === msg;
+    const key = art.title + '|' + (all.indexOf(msg));
+    if (isLast && !autoOpened.has(key) && card._sched !== art.code) {
+      clearTimeout(card._t);
+      const snapshot = art.code;
+      card._sched = snapshot;
+      let tries = 0;
+      const check = () => {
+        if (!document.body.contains(card) || autoOpened.has(key) || card._art.code !== snapshot) return;
+        if (recentlyStreamed()) { autoOpened.add(key); openPanel(card._art); return; }
+        if (++tries < 20) card._t = setTimeout(check, 1000);
+      };
+      card._t = setTimeout(check, 1500);
+    }
+  });
+}
+
+// ------------------------------------------------------------------ boot
+
+let pending = false;
+function onMutations() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    hideUnused();
+    addComposerButtons();
+    const hist = document.querySelector('.chat-history') || document.body;
+    processArtifacts(hist);
+    hist.querySelectorAll('a[href*="/lo/exports/"]:not(.ls-file-link)').forEach((a) => {
+      a.classList.add('ls-file-link');
+      a.setAttribute('download', '');
+      a.removeAttribute('target');
+      a.insertAdjacentHTML('afterbegin', ICON.download);
+    });
+    friendlyModelNames(hist);
+    refreshPersonaBtn(false);
+  });
+}
+
+// Sending a message also counts as "a reply is on its way".
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.id === 'message') lastStreamAt = Date.now();
+}, true);
+document.addEventListener('click', (e) => { if (e.target.closest?.('.send-btn')) lastStreamAt = Date.now(); }, true);
+
+async function boot() {
+  try {
+    const s = await (await fetch('/lo/api/state')).json();
+    state = { ...state, ...s };
+  } catch (_) {}
+  new MutationObserver(onMutations).observe(document.body, { childList: true, subtree: true, characterData: true });
+  onMutations();
+  setInterval(() => refreshPersonaBtn(false), 1500);
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+else boot();

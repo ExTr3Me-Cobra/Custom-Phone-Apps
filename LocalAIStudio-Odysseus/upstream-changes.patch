@@ -1,0 +1,81 @@
+diff --git a/app.py b/app.py
+index 90d88b4..0db0074 100644
+--- a/app.py
++++ b/app.py
+@@ -67,6 +67,10 @@ from dotenv import load_dotenv
+ # utf-8-sig reads plain UTF-8 (no BOM) identically, so this is safe everywhere.
+ load_dotenv(encoding="utf-8-sig")
+ 
++# Local AI Studio: lock the network and apply its rules before anything else loads.
++import localstudio
++localstudio.install_early()
++
+ import asyncio
+ import logging
+ import secrets
+@@ -1569,6 +1573,10 @@ async def _shutdown_event():
+     logger.info("Application shutdown complete")
+ 
+ 
++# Local AI Studio routes, headers and startup tasks.
++localstudio.install(app)
++
++
+ if __name__ == "__main__":
+     import uvicorn
+ 
+diff --git a/routes/chat_helpers.py b/routes/chat_helpers.py
+index 70a9f39..955fa17 100644
+--- a/routes/chat_helpers.py
++++ b/routes/chat_helpers.py
+@@ -1194,6 +1194,9 @@ async def build_chat_context(
+         auto_opened_docs=auto_opened_docs,
+         allow_tool_preprocessing=allow_tool_preprocessing,
+     )
++    # Local AI Studio: its instructions plus this chat's personality and rules.
++    import localstudio.policy as _ls_policy
++    preset = _ls_policy.on_context(preset, session_id, message, preprocessed)
+ 
+     # Add user message to history. Nobody/incognito uses a request-local
+     # transcript store instead of session history so stale saved chats cannot
+diff --git a/routes/chat_routes.py b/routes/chat_routes.py
+index a0c5ed3..3bb692e 100644
+--- a/routes/chat_routes.py
++++ b/routes/chat_routes.py
+@@ -2535,6 +2535,9 @@ def setup_chat_routes(
+         _set_user_time_from_request(request)
+ 
+         form_data = await request.form()
++        # Local AI Studio: force safe settings and pick the model for this message.
++        import localstudio.policy as _ls_policy
++        form_data = await _ls_policy.rewrite_chat_form(request, form_data, chat_handler)
+         message = form_data.get("message")
+         session = form_data.get("session")
+         _raw_msg_bound = message if message is not None else (
+diff --git a/static/index.html b/static/index.html
+index d9be926..d0a6b0b 100644
+--- a/static/index.html
++++ b/static/index.html
+@@ -2848,6 +2848,9 @@
+ <script type="module" src="/static/js/censor.js"></script>
+ <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
+ <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
++<!-- Local AI Studio interface layer -->
++<link rel="stylesheet" href="/lo/static/localstudio.css">
++<script type="module" src="/lo/static/localstudio.js"></script>
+ <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
+   <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
+ <script type="module" src="/static/js/a11y.js"></script>
+diff --git a/static/js/markdown.js b/static/js/markdown.js
+index 81f06eb..13ca490 100644
+--- a/static/js/markdown.js
++++ b/static/js/markdown.js
+@@ -1602,7 +1602,7 @@ export function mdToHtml(src, opts) {
+ 
+   s = commonmark
+     ? replaceFencedBlocks(s, renderFence)
+-    : s.replace(/```(\w+)?\n([\s\S]*?)```/g, (match, lang, code) => renderFence(lang, code, null, match));
++    : s.replace(/```([\w+#.-]+)?\n([\s\S]*?)```/g, (match, lang, code) => renderFence(lang, code, null, match));
+ 
+   if (notesDialect) {
+     s = s.replace(NOTE_ESCAPE_RE, (match, code, _run, math, ch) => {

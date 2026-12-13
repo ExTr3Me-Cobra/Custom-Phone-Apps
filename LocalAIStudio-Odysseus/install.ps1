@@ -1,0 +1,347 @@
+# Local AI Studio 3.0 (built on Odysseus) - Windows installer and updater.
+# Safe to run again at any time: it keeps your chats, memory and settings, skips what is
+# already installed and resumes interrupted model downloads.
+# (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'   # makes Invoke-WebRequest much faster on PowerShell 5.1
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+
+$AppName     = 'Local AI Studio'
+$InstallDir  = Join-Path $env:LOCALAPPDATA 'LocalAIStudio'
+$AppDir      = Join-Path $InstallDir 'app'
+$DataDir     = Join-Path $InstallDir 'data'
+$LogDir      = Join-Path $InstallDir 'logs'
+$VenvDir     = Join-Path $InstallDir 'venv'
+$PyDir       = Join-Path $InstallDir 'python'
+$TempDir     = Join-Path $env:TEMP 'LocalAIStudio-Setup'
+$SourceDir   = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Port        = 7420
+$PyVersion   = '3.12.10'
+# Odysseus by pewdiepie-archdaemon (AGPL-3.0), pinned to one exact commit and checked file by file.
+$OdyCommit   = '57c3bcea9fab5a45b3b5a3f6b122cc7fa8471f16'
+$OdyTreeHash = 'ae118f1e659343383a17426d5543229b71d8c201a1e27220bfc6437ab4b14ca5'
+$OdyFiles    = 3689
+$OdyUrl      = "https://codeload.github.com/pewdiepie-archdaemon/odysseus/zip/$OdyCommit"
+$Models = @(
+    @{ Tag = 'qwen3.6:35b-a3b'; Label = 'Qwen3.6 35B-A3B (chat, PowerShell, documents)'; SizeGB = 24 },
+    @{ Tag = 'gemma4:26b-a4b';  Label = 'Gemma 4 26B-A4B (pictures, image editor)';      SizeGB = 18 }
+)
+$Utf8NoBom = New-Object System.Text.UTF8Encoding $false
+
+function Write-Step([string]$m) { Write-Host "`n==> $m" -ForegroundColor Cyan }
+function Fail([string]$m) {
+    Write-Host "`nINSTALLATION STOPPED: $m" -ForegroundColor Red
+    Write-Host 'Fix the problem above, then double-click INSTALL.bat again. Nothing you already have is lost.' -ForegroundColor Yellow
+    Write-Host "Details are saved in $LogDir\install.log"
+    try { Stop-Transcript | Out-Null } catch {}
+    exit 1   # INSTALL.bat pauses so you can read the message
+}
+# Run a native program without PowerShell 5.1 turning its stderr output into a terminating error.
+function Invoke-Native([scriptblock]$Block) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { & $Block } finally { $ErrorActionPreference = $old }
+}
+function Refresh-Path {
+    $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+}
+function Test-Python([string]$Exe) {
+    if (-not $Exe) { return $false }
+    if (-not (Test-Path -LiteralPath $Exe)) { return $false }
+    try {
+        Invoke-Native { & $Exe -c 'import sys, venv, sqlite3; raise SystemExit(0 if sys.version_info >= (3, 11, 5) else 1)' 2>$null | Out-Null }
+        return ($LASTEXITCODE -eq 0)
+    } catch { return $false }
+}
+function Test-OllamaApi {
+    try { Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 3 -UseBasicParsing | Out-Null; return $true } catch { return $false }
+}
+function Find-Ollama {
+    Refresh-Path
+    foreach ($c in @((Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'), (Join-Path $env:ProgramFiles 'Ollama\ollama.exe'))) {
+        if (Test-Path -LiteralPath $c) { return $c }
+    }
+    $cmd = Get-Command ollama.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    return $null
+}
+function Install-Ollama {
+    $setup = Join-Path $TempDir 'OllamaSetup.exe'
+    Write-Host 'Downloading the official Ollama installer from ollama.com...'
+    Invoke-WebRequest -Uri 'https://ollama.com/download/OllamaSetup.exe' -OutFile $setup -UseBasicParsing
+    $sig = Get-AuthenticodeSignature -FilePath $setup
+    if ($sig.Status -ne 'Valid') { Fail 'The downloaded Ollama installer did not pass its digital-signature check.' }
+    Write-Host ("Signed by: " + $sig.SignerCertificate.Subject)
+    Get-Process -Name 'ollama app', 'ollama' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Write-Host 'Installing Ollama (silent)...'
+    Start-Process -FilePath $setup -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+    Start-Sleep -Seconds 3
+}
+function Start-OllamaService([string]$Exe) {
+    if (Test-OllamaApi) { return $true }
+    $tray = Join-Path (Split-Path -Parent $Exe) 'ollama app.exe'
+    if (Test-Path -LiteralPath $tray) { Start-Process -FilePath $tray | Out-Null }
+    else { Start-Process -FilePath $Exe -ArgumentList 'serve' -WindowStyle Hidden | Out-Null }
+    for ($i = 0; $i -lt 45; $i++) { Start-Sleep -Seconds 2; if (Test-OllamaApi) { return $true } }
+    return $false
+}
+function Restart-Ollama([string]$Exe) {
+    Get-Process -Name 'ollama app', 'ollama' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 3
+    return (Start-OllamaService $Exe)
+}
+function Get-InstalledModels {
+    try { return (Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 5 -UseBasicParsing).models | ForEach-Object { $_.name } } catch { return @() }
+}
+function Get-FreeGB([string]$Path) {
+    try { return [math]::Floor((New-Object System.IO.DriveInfo([IO.Path]::GetPathRoot($Path))).AvailableFreeSpace / 1GB) } catch { return 999 }
+}
+
+# ---------------------------------------------------------------------------------------
+New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogDir | Out-Null
+try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
+
+Write-Host '============================================================' -ForegroundColor Green
+Write-Host '        LOCAL AI STUDIO 3.0 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '============================================================' -ForegroundColor Green
+Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
+Write-Host 'Internet is only needed now, to download Python, Ollama, the app and the two AI models.'
+Write-Host 'Your chats, files and memory never leave this PC.'
+if ($env:OS -ne 'Windows_NT') { Fail 'This installer is for Windows 10/11.' }
+
+$required = @('install.ps1', 'verify_tree.py', 'START.ps1', 'STOP.ps1', 'README.txt', 'overlay\app.py', 'overlay\localstudio\__init__.py',
+              'overlay\routes\chat_routes.py', 'overlay\routes\chat_helpers.py', 'overlay\static\index.html', 'overlay\static\js\markdown.js')
+foreach ($f in $required) {
+    if (-not (Test-Path -LiteralPath (Join-Path $SourceDir $f))) { Fail "The package is missing $f. Right-click the ZIP, choose 'Extract All', and run INSTALL.bat from the extracted folder." }
+}
+# Files from a downloaded ZIP carry the 'downloaded from the internet' mark; clear it on our own files.
+Get-ChildItem -LiteralPath $SourceDir -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
+
+Write-Step 'Checking this PC'
+$ramGB = 0
+try { $ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB); Write-Host "System RAM: $ramGB GB" } catch { Write-Host 'Could not read the amount of RAM; continuing.' -ForegroundColor Yellow }
+$smi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
+$gpuInfo = $null
+if ($smi) { $gpuInfo = Invoke-Native { & $smi.Source --query-gpu=name,memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1 } }
+if ($gpuInfo) { Write-Host "NVIDIA GPU: $gpuInfo (MiB of VRAM)" }
+else { Write-Host 'No NVIDIA GPU detected. The models will still run on the CPU, but slowly.' -ForegroundColor Yellow }
+if ($ramGB -gt 0 -and $ramGB -lt 32) { Write-Host 'WARNING: Less than 32 GB RAM. The models may not load; close other apps before chatting.' -ForegroundColor Yellow }
+
+# If the app is running (an update), stop it first so its files can be replaced.
+$stopScript = Join-Path $InstallDir 'STOP.ps1'
+if (Test-Path -LiteralPath $stopScript) { try { & $stopScript -Quiet } catch {} }
+
+# ---------------------------------------------------------------------------------------
+Write-Step 'Setting up a private copy of Python'
+$pyExe = Join-Path $PyDir 'python.exe'
+if (-not (Test-Python $pyExe)) {
+    $setup = Join-Path $TempDir "python-$PyVersion-amd64.exe"
+    try {
+        Write-Host "Downloading Python $PyVersion from python.org (about 27 MB; it does not touch any other Python)..."
+        Invoke-WebRequest -Uri "https://www.python.org/ftp/python/$PyVersion/python-$PyVersion-amd64.exe" -OutFile $setup -UseBasicParsing
+        $sig = Get-AuthenticodeSignature -FilePath $setup
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike '*Python Software Foundation*') { throw 'the Python installer is not signed by the Python Software Foundation' }
+        $pyArgs = "/quiet InstallAllUsers=0 TargetDir=`"$PyDir`" PrependPath=0 Include_launcher=0 InstallLauncherAllUsers=0 Shortcuts=0 AssociateFiles=0 Include_doc=0 Include_test=0 Include_tcltk=0 Include_dev=0"
+        $p = Start-Process -FilePath $setup -ArgumentList $pyArgs -Wait -PassThru
+        if ($p.ExitCode -ne 0) { throw "the Python installer exited with code $($p.ExitCode)" }
+    } catch { Write-Host "Private Python setup did not work ($_). Looking for an installed Python instead." -ForegroundColor Yellow }
+}
+$pythonExe = $null
+if (Test-Python $pyExe) { $pythonExe = $pyExe }
+else {
+    Refresh-Path
+    $cands = @()
+    foreach ($v in '314', '313', '312') {
+        $cands += (Join-Path $env:LOCALAPPDATA "Programs\Python\Python$v\python.exe"), (Join-Path $env:ProgramFiles "Python$v\python.exe")
+    }
+    foreach ($c in $cands) { if (Test-Python $c) { $pythonExe = $c; break } }
+    if (-not $pythonExe) {
+        $cmd = Get-Command python.exe -ErrorAction SilentlyContinue
+        if ($cmd -and $cmd.Source -notlike '*WindowsApps*' -and (Test-Python $cmd.Source)) { $pythonExe = $cmd.Source }
+    }
+}
+if (-not $pythonExe) { Fail 'Python could not be set up. Install Python 3.12 from https://www.python.org/downloads/windows/ and run INSTALL.bat again.' }
+Write-Host "Python: $pythonExe" -ForegroundColor Green
+
+# ---------------------------------------------------------------------------------------
+Write-Step 'Downloading Odysseus (the app this is built on) and checking every file'
+$zip = Join-Path $TempDir "odysseus-$OdyCommit.zip"
+$staging = Join-Path $InstallDir '_staging'
+if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+try { Invoke-WebRequest -Uri $OdyUrl -OutFile $zip -UseBasicParsing }
+catch { Fail "Could not download Odysseus from GitHub ($_). Check your internet connection." }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::ExtractToDirectory($zip, $staging)
+$top = @(Get-ChildItem -LiteralPath $staging -Directory)
+if ($top.Count -ne 1) { Fail 'The Odysseus download did not have the expected layout.' }
+$src = $top[0].FullName
+Invoke-Native { & $pythonExe -I (Join-Path $SourceDir 'verify_tree.py') $src $OdyTreeHash $OdyFiles }
+if ($LASTEXITCODE -ne 0) {
+    Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+    Fail 'The downloaded Odysseus files do not match the version this installer was built and tested with, so nothing was installed.'
+}
+Write-Host 'All files match the pinned, tested version.' -ForegroundColor Green
+if (Test-Path -LiteralPath $AppDir) { Remove-Item -LiteralPath $AppDir -Recurse -Force }
+Move-Item -LiteralPath $src -Destination $AppDir
+Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+Write-Host 'Adding the Local AI Studio changes (two models, safe internet helper, artifacts, read-only files)...'
+Copy-Item -Path (Join-Path $SourceDir 'overlay\*') -Destination $AppDir -Recurse -Force
+
+# Keep the installer, launcher and docs next to the app so START, STOP and repairs work later.
+foreach ($f in @('INSTALL.bat', 'install.ps1', 'verify_tree.py', 'START.bat', 'START.ps1', 'STOP.bat', 'STOP.ps1', 'README.txt', 'LICENSE-Odysseus-AGPL.txt', 'upstream-changes.patch')) {
+    $s = Join-Path $SourceDir $f
+    $d = Join-Path $InstallDir $f
+    if ((Test-Path -LiteralPath $s) -and ((Resolve-Path -LiteralPath $s).Path -ne $d)) { Copy-Item -LiteralPath $s -Destination $d -Force }
+}
+if ($SourceDir.TrimEnd('\') -ne $InstallDir.TrimEnd('\')) {
+    $ov = Join-Path $InstallDir 'overlay'
+    if (Test-Path -LiteralPath $ov) { Remove-Item -LiteralPath $ov -Recurse -Force }
+    Copy-Item -LiteralPath (Join-Path $SourceDir 'overlay') -Destination $ov -Recurse -Force
+}
+
+# ---------------------------------------------------------------------------------------
+Write-Step 'Installing the app''s Python packages (first run takes a few minutes)'
+$venvPy = Join-Path $VenvDir 'Scripts\python.exe'
+if (-not (Test-Python $venvPy)) {
+    if (Test-Path -LiteralPath $VenvDir) { Remove-Item -LiteralPath $VenvDir -Recurse -Force }
+    Invoke-Native { & $pythonExe -m venv $VenvDir }
+    if (-not (Test-Python $venvPy)) { Fail 'Could not create the Python environment for the app.' }
+}
+Push-Location $AppDir
+try {
+    Invoke-Native { & $venvPy -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps -r requirements-bootstrap.txt }
+    if ($LASTEXITCODE -ne 0) { Fail 'Installing the pinned pip/certificate bundle failed. Scroll up for the error.' }
+    Invoke-Native { & $venvPy -m pip install --disable-pip-version-check -r requirements.txt 'markitdown[docx,pptx,xlsx,xls]==0.1.10' }
+    if ($LASTEXITCODE -ne 0) { Fail 'Installing the app''s Python packages failed. Scroll up for the pip error.' }
+} finally { Pop-Location }
+
+Write-Step 'Writing the app settings'
+$envFile = Join-Path $AppDir '.env'
+$example = Join-Path $AppDir '.env.example'
+$lines = @()
+if (Test-Path -LiteralPath $example) { $lines += Get-Content -LiteralPath $example }
+$bytes = New-Object byte[] 24
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$adminPw = ([BitConverter]::ToString($bytes) -replace '-', '').ToLower()
+$lines += ''
+$lines += '# ---- Local AI Studio (written by install.ps1; later lines win) ----'
+$lines += 'AUTH_ENABLED=false'
+$lines += "APP_PORT=$Port"
+$lines += 'ODYSSEUS_DATA_DIR=' + ($DataDir -replace '\\', '/')
+$lines += 'ODYSSEUS_ADMIN_USER=owner'
+$lines += "ODYSSEUS_ADMIN_PASSWORD=$adminPw"
+$lines += 'LS_OLLAMA_URL=http://127.0.0.1:11434'
+$lines += 'LS_MODEL_MAIN=' + $Models[0].Tag
+$lines += 'LS_MODEL_VISION=' + $Models[1].Tag
+$lines += 'LS_KEEP_ALIVE=30m'
+[IO.File]::WriteAllText($envFile, (($lines -join "`r`n") + "`r`n"), $Utf8NoBom)
+
+Write-Step 'Running first-time app setup'
+$env:ODYSSEUS_SKIP_ADMIN_PROMPT = '1'
+$env:ODYSSEUS_DATA_DIR = $DataDir   # setup.py reads this before it loads .env
+Push-Location $AppDir
+try { Invoke-Native { & $venvPy setup.py } } finally { Pop-Location }
+if ($LASTEXITCODE -ne 0) { Fail 'The app''s first-time setup failed. Scroll up for the error.' }
+
+# ---------------------------------------------------------------------------------------
+Write-Step 'Checking Ollama (the local AI engine)'
+$justInstalled = $false
+$ollama = Find-Ollama
+if (-not $ollama) {
+    try { Install-Ollama; $justInstalled = $true } catch { Write-Host "Ollama installation error: $_" -ForegroundColor Red }
+    $ollama = Find-Ollama
+}
+if (-not $ollama) { Fail 'Ollama could not be installed. Install it from https://ollama.com/download/windows and run INSTALL.bat again.' }
+Write-Host "Ollama: $ollama" -ForegroundColor Green
+
+Write-Step 'Tuning Ollama for your GPU + RAM'
+# Ollama puts as many model layers as fit into GPU VRAM and runs the rest from RAM on the CPU.
+# Flash attention + an 8-bit KV cache shrink the memory the conversation needs. The app itself
+# unloads the idle model when RAM runs short, and Ollama unloads a model after 30 idle minutes.
+$desired = [ordered]@{
+    'OLLAMA_NUM_PARALLEL'      = '1'
+    'OLLAMA_MAX_LOADED_MODELS' = '2'
+    'OLLAMA_FLASH_ATTENTION'   = '1'
+    'OLLAMA_KV_CACHE_TYPE'     = 'q8_0'
+    'OLLAMA_KEEP_ALIVE'        = '30m'
+    'OLLAMA_NO_CLOUD'          = '1'
+}
+$changed = $false
+foreach ($k in $desired.Keys) {
+    if ([Environment]::GetEnvironmentVariable($k, 'User') -ne $desired[$k]) {
+        [Environment]::SetEnvironmentVariable($k, $desired[$k], 'User'); $changed = $true
+    }
+    Set-Item -Path ("Env:" + $k) -Value $desired[$k]
+}
+foreach ($scope in 'User', 'Machine') {
+    $h = [Environment]::GetEnvironmentVariable('OLLAMA_HOST', $scope)
+    if ($h -and $h -notmatch '^(https?://)?(127\.0\.0\.1|localhost|\[?::1\]?)(:\d+)?/?$') {
+        Write-Host "WARNING: OLLAMA_HOST ($scope) is '$h', which can expose Ollama to your network." -ForegroundColor Yellow
+        Write-Host '         Remove it in Windows Settings > System > About > Advanced system settings > Environment Variables.' -ForegroundColor Yellow
+    }
+}
+if ($changed -and (Test-OllamaApi)) {
+    Write-Host 'Restarting Ollama once so it picks up these settings (this only closes Ollama)...' -ForegroundColor Yellow
+    if (-not (Restart-Ollama $ollama)) { Fail 'Ollama did not start again. Restart Windows, then run INSTALL.bat again.' }
+}
+if (-not (Start-OllamaService $ollama)) { Fail 'Ollama is installed but did not start. Restart Windows, then run INSTALL.bat again.' }
+Write-Host 'Ollama is running (127.0.0.1 only).' -ForegroundColor Green
+
+Write-Step 'Downloading the two AI models (the long step)'
+$modelsDir = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { Join-Path $env:USERPROFILE '.ollama\models' }
+$installed = @(Get-InstalledModels)
+$missing = @()
+foreach ($m in $Models) {
+    if ($installed -contains $m.Tag) { Write-Host "$($m.Label): already downloaded." -ForegroundColor Green; continue }
+    $freeGB = Get-FreeGB $modelsDir
+    if ($freeGB -lt ($m.SizeGB + 5)) {
+        Write-Host "Skipping $($m.Label): it needs about $($m.SizeGB + 5) GB free, only $freeGB GB left." -ForegroundColor Yellow
+        $missing += $m.Label; continue
+    }
+    Write-Host "Downloading $($m.Label), about $($m.SizeGB) GB. If it stops, run INSTALL.bat again to resume." -ForegroundColor Yellow
+    Invoke-Native { & $ollama pull $m.Tag }
+    if ($LASTEXITCODE -ne 0 -and -not $justInstalled) {
+        # Usually means the installed Ollama is too old for this model: update it once and retry.
+        Write-Host 'The download failed. Updating Ollama to the newest version and trying again...' -ForegroundColor Yellow
+        try { Install-Ollama; $justInstalled = $true; $ollama = Find-Ollama; [void](Start-OllamaService $ollama) } catch { Write-Host "Ollama update failed: $_" -ForegroundColor Red }
+        Invoke-Native { & $ollama pull $m.Tag }
+    }
+    if ($LASTEXITCODE -eq 0) { Write-Host "$($m.Label): done." -ForegroundColor Green }
+    else { Write-Host "Could not download $($m.Label)." -ForegroundColor Yellow; $missing += $m.Label }
+}
+
+# ---------------------------------------------------------------------------------------
+Write-Step 'Creating shortcuts'
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.0'; odysseus = $OdyCommit }
+[IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
+$psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$shell = New-Object -ComObject WScript.Shell
+$programs = [Environment]::GetFolderPath('Programs')
+$links = @(
+    @{ Path = (Join-Path ([Environment]::GetFolderPath('Desktop')) "$AppName.lnk"); Script = 'START.ps1'; Desc = 'Local AI Studio - private local AI chat'; Icon = 76 },
+    @{ Path = (Join-Path $programs "$AppName.lnk");                                    Script = 'START.ps1'; Desc = 'Local AI Studio - private local AI chat'; Icon = 76 },
+    @{ Path = (Join-Path $programs "Stop $AppName.lnk");                               Script = 'STOP.ps1';  Desc = 'Stop Local AI Studio and free its memory'; Icon = 93 }
+)
+foreach ($l in $links) {
+    try {
+        $s = $shell.CreateShortcut($l.Path)
+        $s.TargetPath = $psExe
+        $s.Arguments = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $InstallDir $l.Script) + '"'
+        $s.WorkingDirectory = $InstallDir
+        $s.Description = $l.Desc
+        $s.IconLocation = "$env:SystemRoot\System32\imageres.dll,$($l.Icon)"
+        $s.WindowStyle = 7
+        $s.Save()
+    } catch { Write-Host "Could not create shortcut $($l.Path); START.bat in $InstallDir still works." -ForegroundColor Yellow }
+}
+
+Write-Step 'Done!'
+if ($missing.Count -gt 0) {
+    Write-Host ('These models are not downloaded yet: ' + ($missing -join ', ')) -ForegroundColor Yellow
+    Write-Host 'Free some disk space or check your connection, then run INSTALL.bat again; it resumes where it stopped.' -ForegroundColor Yellow
+}
+Write-Host 'Local AI Studio is starting now. Next time, use the "Local AI Studio" icon on your desktop or in the Start menu.' -ForegroundColor Green
+Write-Host "Your chats, memory and settings are stored in $DataDir"
+Write-Host 'To close the app and free its memory, use "Stop Local AI Studio" in the Start menu.'
+try { Stop-Transcript | Out-Null } catch {}
+Start-Process -FilePath $psExe -ArgumentList ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $InstallDir 'START.ps1') + '"')
+Start-Sleep -Seconds 3

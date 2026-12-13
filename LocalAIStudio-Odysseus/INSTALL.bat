@@ -1,8 +1,8 @@
 @echo off
 cd /d "%~dp0"
-if not exist "%~dp0INSTALL.ps1" goto :notextracted
-if not exist "%~dp0app.py" goto :notextracted
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0INSTALL.ps1"
+if not exist "%~dp0install.ps1" goto :notextracted
+if not exist "%~dp0overlay\app.py" goto :notextracted
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1"
 if errorlevel 1 pause
 exit /b
 

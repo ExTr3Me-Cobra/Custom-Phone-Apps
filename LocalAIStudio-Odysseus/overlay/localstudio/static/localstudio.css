@@ -1,0 +1,87 @@
+/* Local AI Studio: features not used in this build are hidden, not just greyed out. */
+#tool-calendar-btn, #tool-compare-btn, #tool-cookbook-btn, #tool-research-btn,
+#tool-notes-btn, #tool-tasks-btn, #notes-new-note-btn,
+#rail-calendar, #rail-compare, #rail-cookbook, #rail-email, #rail-notes, #rail-tasks, #rail-research,
+#email-compose-btn, #compare-indicator-btn,
+#model-picker-btn, #bash-toggle-btn, #web-toggle-btn, #mode-agent-btn, #mode-chat-btn,
+.settings-nav-item[data-settings-tab="email"], .settings-nav-item[data-settings-tab="integrations"],
+.settings-nav-item[data-settings-tab="search"], .settings-nav-item[data-settings-tab="reminders"],
+.settings-nav-item[data-settings-tab="added-models"],
+[data-settings-section="deep-research"],
+.ls-hidden-section,
+.run-code[data-lang="python"], .run-code[data-lang="py"], .run-code[data-lang="bash"],
+.run-code[data-lang="sh"], .run-code[data-lang="shell"], .run-code[data-lang="zsh"] {
+  display: none !important;
+}
+
+/* Composer buttons */
+.ls-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px;
+  border-radius: 15px; border: 1px solid var(--border, rgba(127,127,127,.35));
+  background: transparent; color: var(--text-secondary, inherit); font: inherit; font-size: 12.5px;
+  cursor: pointer; white-space: nowrap; user-select: none;
+}
+.ls-btn:hover { background: var(--bg-hover, rgba(127,127,127,.12)); }
+.ls-btn svg { width: 15px; height: 15px; flex: none; }
+.ls-btn.ls-on { border-color: #2e9d5b; color: #2e9d5b; background: rgba(46,157,91,.10); }
+.ls-btn.ls-persona-set { border-color: var(--accent, #7c6cf0); color: var(--accent, #7c6cf0); }
+
+/* Dialog */
+.ls-modal-back { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10000;
+  display: flex; align-items: center; justify-content: center; }
+.ls-modal { width: min(620px, 92vw); max-height: 88vh; overflow: auto; border-radius: 12px; padding: 20px 22px;
+  background: var(--bg-secondary, var(--bg, #1e1e1e)); color: var(--text, inherit);
+  border: 1px solid var(--border, rgba(127,127,127,.3)); box-shadow: 0 20px 60px rgba(0,0,0,.4); }
+.ls-modal h3 { margin: 0 0 4px; font-size: 17px; }
+.ls-modal p.ls-sub { margin: 0 0 14px; opacity: .7; font-size: 13px; }
+.ls-modal label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 6px; }
+.ls-modal textarea { width: 100%; box-sizing: border-box; min-height: 96px; resize: vertical; padding: 9px 10px;
+  border-radius: 8px; border: 1px solid var(--border, rgba(127,127,127,.35)); background: var(--bg, transparent);
+  color: inherit; font: inherit; font-size: 13.5px; }
+.ls-modal .ls-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.ls-modal .ls-primary { background: var(--accent, #7c6cf0); color: #fff; border-color: transparent; }
+
+/* Artifact card in the chat */
+.ls-art-card { display: flex; align-items: center; gap: 12px; margin: 10px 0; padding: 11px 14px; max-width: 520px;
+  border-radius: 10px; border: 1px solid var(--border, rgba(127,127,127,.35)); cursor: pointer;
+  background: var(--bg-secondary, rgba(127,127,127,.06)); }
+.ls-art-card:hover { border-color: var(--accent, #7c6cf0); }
+.ls-art-icon { width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  background: rgba(124,108,240,.15); color: var(--accent, #7c6cf0); flex: none; }
+.ls-art-icon svg { width: 20px; height: 20px; }
+.ls-art-meta { flex: 1; min-width: 0; }
+.ls-art-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ls-art-kind { font-size: 12px; opacity: .65; }
+
+/* Artifact side panel */
+body.ls-panel-open .chat-container, body.ls-panel-open main.chat-container { margin-right: min(48vw, 760px); }
+.ls-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(48vw, 760px); z-index: 900;
+  display: flex; flex-direction: column; background: var(--bg-secondary, var(--bg, #1b1b1b));
+  border-left: 1px solid var(--border, rgba(127,127,127,.3)); box-shadow: -8px 0 30px rgba(0,0,0,.18); }
+.ls-panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+  border-bottom: 1px solid var(--border, rgba(127,127,127,.3)); }
+.ls-panel-title { flex: 1; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ls-tabs { display: inline-flex; border: 1px solid var(--border, rgba(127,127,127,.35)); border-radius: 8px; overflow: hidden; }
+.ls-tabs button { border: 0; background: transparent; color: inherit; padding: 5px 12px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.ls-tabs button.ls-active { background: var(--accent, #7c6cf0); color: #fff; }
+.ls-icon-btn { border: 0; background: transparent; color: inherit; width: 30px; height: 30px; border-radius: 6px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; }
+.ls-icon-btn:hover { background: var(--bg-hover, rgba(127,127,127,.15)); }
+.ls-icon-btn svg { width: 16px; height: 16px; }
+.ls-panel-body { flex: 1; min-height: 0; position: relative; }
+.ls-panel-body iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.ls-panel-body pre { margin: 0; height: 100%; overflow: auto; padding: 14px; box-sizing: border-box;
+  font: 12.5px/1.55 ui-monospace, Consolas, monospace; white-space: pre; }
+.ls-toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 10001;
+  background: #222; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; }
+@media (max-width: 820px) {
+  .ls-panel { width: 100vw; }
+  body.ls-panel-open .chat-container { margin-right: 0; }
+}
+
+/* Download links from the file maker */
+a.ls-file-link { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; margin: 4px 0;
+  border-radius: 8px; border: 1px solid var(--border, rgba(127,127,127,.35)); text-decoration: none !important;
+  background: var(--bg-secondary, rgba(127,127,127,.06)); font-weight: 600; }
+a.ls-file-link:hover { border-color: var(--accent, #7c6cf0); }
+a.ls-file-link svg { width: 16px; height: 16px; }

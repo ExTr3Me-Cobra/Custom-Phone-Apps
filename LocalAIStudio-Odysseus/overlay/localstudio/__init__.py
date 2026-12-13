@@ -1,0 +1,279 @@
+"""Local AI Studio: a privacy-first layer on top of Odysseus.
+
+app.py calls ``install_early()`` right after reading .env (before the rest of
+Odysseus is imported) and ``install(app)`` once the FastAPI app exists.
+"""
+
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import re
+import secrets
+import sys
+from pathlib import Path
+
+logger = logging.getLogger("localstudio")
+
+HERE = Path(__file__).resolve().parent
+APP_ROOT = HERE.parent
+
+# ------------------------------------------------------------------ privacy deny list
+# On top of Odysseus's own list (.ssh, .env, keys...): places where browsers,
+# password managers, wallets and Windows keep logins and secrets. The agent
+# cannot read anything under these, even though it can read your user folder.
+_DENY_DIR_PARTS = (
+    "/google/chrome/user data", "/microsoft/edge/user data", "/bravesoftware/",
+    "/mozilla/firefox/profiles", "/opera software/", "/vivaldi/user data", "/chromium/user data",
+    "/thunderbird/profiles",
+    "/microsoft/credentials", "/microsoft/protect", "/microsoft/crypto", "/microsoft/vault",
+    "/microsoft/systemcertificates", "/microsoft/windows/recent",
+    "/bitwarden", "/1password", "/keepass", "/lastpass", "/dashlane", "/nordpass", "/proton pass",
+    "/roboform", "/enpass", "/keeper",
+    "/discord/local storage", "/discord/leveldb", "/telegram desktop/tdata", "/signal/",
+    "/whatsapp", "/steam/config", "/exodus/", "/electrum/", "/ethereum/keystore", "/atomic/",
+    "/metamask", "/ledger live", "/.aws/", "/.azure/", "/.kube/", "/.docker/", "/.config/gh/",
+    "/.gcloud", "/gcloud/", "/expressvpn", "/nordvpn", "/openvpn/config",
+    "/localaistudio/data/", "/localaistudio/app/data/",
+)
+_DENY_FILES = {
+    "login data", "login data for account", "web data", "cookies", "network persistent state",
+    "logins.json", "key3.db", "key4.db", "cookies.sqlite", "formhistory.sqlite", "signons.sqlite",
+    "places.sqlite", "local state", "wallet.dat", ".git-credentials", ".pypirc", ".npmrc",
+    "credentials", "credentials.json", "token.json", "hosts.yml", "ntuser.dat", "sam", "system",
+    "security", ".env", "secrets.json",
+}
+_DENY_EXT = (".kdbx", ".kdb", ".pfx", ".p12", ".pem", ".key", ".ppk", ".ovpn", ".keychain",
+             ".agilekeychain", ".opvault", ".1pif", ".gpg", ".asc", ".jks", ".keystore")
+
+
+def _extra_sensitive(path: str) -> bool:
+    p = "/" + re.sub(r"[\\/]+", "/", str(path or "")).casefold().strip("/") + "/"
+    if any(part in p for part in _DENY_DIR_PARTS):
+        return True
+    name = p.rstrip("/").rsplit("/", 1)[-1].rstrip(". ")
+    return name in _DENY_FILES or name.endswith(_DENY_EXT)
+
+
+def _patch_path_policy() -> None:
+    from src.agent_runtime import path_policy
+    original = path_policy._is_sensitive_path
+    if getattr(original, "_localstudio", False):
+        return
+
+    def is_sensitive(resolved: str) -> bool:
+        return original(resolved) or _extra_sensitive(resolved)
+
+    is_sensitive._localstudio = True
+    for mod in list(sys.modules.values()):
+        if getattr(mod, "_is_sensitive_path", None) is original:
+            mod._is_sensitive_path = is_sensitive
+    path_policy._is_sensitive_path = is_sensitive
+
+
+def _patch_builtin_mcp() -> None:
+    from src import builtin_mcp as b
+    for gone in ("email", "image_gen"):
+        b._BUILTIN_SERVERS.pop(gone, None)
+    b._BUILTIN_NPX_SERVERS.clear()  # no Playwright web browser in the main app
+    b._BUILTIN_SERVERS["lsweb"] = ("localstudio/web_agent_server.py", "Local AI Studio: Web helper")
+    b._BUILTIN_SERVERS["lsfiles"] = ("localstudio/files_server.py", "Local AI Studio: File export")
+    b._BUILTIN_SERVICE_ENV["lsweb"] = ("LS_OLLAMA_URL", "LS_MODEL_MAIN", "LS_MODEL_VISION",
+                                       "LS_KEEP_ALIVE", "LS_WEB_MODEL")
+    b._BUILTIN_SERVICE_ENV["lsfiles"] = ()
+
+
+def install_early() -> None:
+    """Before Odysseus loads: lock the network, extend the deny list, swap helpers."""
+    from localstudio import netguard
+    netguard.install()
+    os.environ["AUTH_ENABLED"] = os.environ.get("AUTH_ENABLED", "false")
+    os.environ.setdefault("ODYSSEUS_BROWSER_MCP_REQUIRE_CACHE", "1")
+    _patch_path_policy()
+    _patch_builtin_mcp()
+    from src import tool_execution
+    from localstudio import policy
+    policy.wrap_tool_executor(tool_execution)
+    policy.patch_authority()
+    policy.patch_mcp_prompt()
+    policy.patch_capabilities()
+    policy.patch_effect_notes()
+    _patch_path_policy()  # again, for modules that imported the old function meanwhile
+
+
+# ------------------------------------------------------------------ app wiring
+
+_CSP_FRAME = ("default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; "
+              "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+              "media-src 'self' data: blob:; connect-src 'none'; form-action 'none'; "
+              "frame-ancestors 'self'")
+
+
+def _tighten_csp(value: str) -> str:
+    value = value.replace(" https://cdn.jsdelivr.net", "")
+    value = re.sub(r"(img-src [^;]*?) https:", r"\1", value)
+    return value
+
+
+def _seed_settings() -> None:
+    from src.settings import load_settings, save_settings
+    from localstudio.policy import BLOCKED_TOOLS
+    s = load_settings()
+    s["disabled_tools"] = sorted(set(s.get("disabled_tools") or []) | set(BLOCKED_TOOLS))
+    home = str(Path.home())
+    roots = [r for r in (s.get("tool_path_extra_roots") or []) if r]
+    if home not in roots:
+        roots.append(home)
+    s["tool_path_extra_roots"] = roots
+    save_settings(s)
+
+
+async def _register_endpoint() -> None:
+    """Tell Odysseus about the local Ollama server (idempotent: it dedupes)."""
+    import httpx
+    from localstudio import state
+    port = os.environ.get("APP_PORT", "7000")
+    base = state.OLLAMA_URL + "/v1"
+    for attempt in range(60):
+        await asyncio.sleep(2 if attempt else 1)
+        try:
+            async with httpx.AsyncClient(timeout=30, trust_env=False) as c:
+                r = await c.post(f"http://127.0.0.1:{port}/api/model-endpoints",
+                                 data={"base_url": base, "name": "Local (Ollama)", "skip_probe": "true",
+                                       "pinned_models": json.dumps([state.MODEL_MAIN, state.MODEL_VISION])})
+            if r.status_code < 300:
+                ep_id = (r.json() or {}).get("id")
+                if ep_id:
+                    state.set_endpoint(ep_id, base)
+                    logger.info("Local AI Studio endpoint ready (%s)", ep_id)
+                    return
+            logger.info("Endpoint registration answered %s", r.status_code)
+        except Exception as e:
+            logger.debug("Endpoint registration waiting: %s", e)
+    logger.warning("Could not register the Ollama endpoint")
+
+
+def install(app) -> None:
+    from fastapi import HTTPException, Request
+    from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+    from localstudio import router as lrouter, state
+
+    try:
+        _seed_settings()
+    except Exception:
+        logger.exception("Could not seed Local AI Studio settings")
+
+    original_lifespan = app.router.lifespan_context
+
+    @contextlib.asynccontextmanager
+    async def lifespan(a):
+        async with original_lifespan(a):
+            task = asyncio.create_task(_register_endpoint())
+            try:
+                yield
+            finally:
+                task.cancel()
+
+    app.router.lifespan_context = lifespan
+
+    # Server-side code execution is switched off entirely: the assistant writes
+    # PowerShell for you to run yourself, and these routes would run commands.
+    _NO_EXEC = ("/api/shell/", "/api/codex", "/api/claude/")
+
+    @app.middleware("http")
+    async def _localstudio_headers(request: Request, call_next):
+        path = request.url.path
+        if path.startswith(_NO_EXEC):
+            return JSONResponse({"detail": "Running commands is disabled in Local AI Studio."}, status_code=403)
+        response = await call_next(request)
+        if path == "/lo/frame":
+            for h in ("X-Frame-Options", "Content-Security-Policy"):
+                if h in response.headers:
+                    del response.headers[h]
+            response.headers["Content-Security-Policy"] = _CSP_FRAME
+        else:
+            csp = response.headers.get("Content-Security-Policy")
+            if csp:
+                response.headers["Content-Security-Policy"] = _tighten_csp(csp)
+        return response
+
+    def _require_app_header(request: Request) -> None:
+        # A custom header cannot be sent cross-site without a CORS preflight,
+        # so other websites cannot flip these switches through your browser.
+        if request.headers.get("x-localstudio") != "1":
+            raise HTTPException(403, "Missing Local AI Studio header")
+
+    @app.get("/lo/api/state")
+    async def lo_state():
+        return {"internet": state.internet_enabled(),
+                "models": {"main": state.MODEL_LABELS[state.MODEL_MAIN],
+                           "vision": state.MODEL_LABELS[state.MODEL_VISION]},
+                "labels": state.MODEL_LABELS,
+                "web_calls_per_message": state.WEB_CALLS_PER_MESSAGE}
+
+    @app.post("/lo/api/internet")
+    async def lo_internet(request: Request):
+        _require_app_header(request)
+        body = await request.json()
+        state.set_internet(bool(body.get("on")))
+        return {"internet": state.internet_enabled()}
+
+    @app.get("/lo/api/persona/{session_id}")
+    async def lo_get_persona(session_id: str):
+        return state.get_persona(session_id)
+
+    @app.post("/lo/api/persona/{session_id}")
+    async def lo_set_persona(session_id: str, request: Request):
+        _require_app_header(request)
+        body = await request.json()
+        try:
+            state.set_persona(session_id, str(body.get("personality") or ""), str(body.get("rules") or ""))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return state.get_persona(session_id)
+
+    @app.get("/lo/api/status")
+    async def lo_status():
+        free = lrouter.free_ram_bytes()
+        try:
+            loaded = [m.get("name") for m in (await asyncio.to_thread(lrouter._ollama, "/api/ps")).get("models", [])]
+            ok = True
+        except Exception:
+            loaded, ok = [], False
+        return {"ollama": ok, "loaded": [state.MODEL_LABELS.get(m, m) for m in loaded],
+                "free_ram_gb": round(free / 1024 ** 3, 1) if free else None}
+
+    _TOKEN = re.compile(r"^[a-f0-9]{32}$")
+
+    @app.get("/lo/exports/{token}/{name}")
+    async def lo_export(token: str, name: str):
+        if not _TOKEN.match(token) or "/" in name or "\\" in name or name.startswith("."):
+            raise HTTPException(404)
+        folder = (state.exports_dir() / token).resolve()
+        target = (folder / name).resolve()
+        if target.parent != folder or not target.is_file():
+            raise HTTPException(404)
+        return FileResponse(target, filename=name, content_disposition_type="attachment",
+                            headers={"X-Content-Type-Options": "nosniff"})
+
+    from routes import chat_routes
+    from localstudio import policy
+    chat_routes.resolve_turn_contract = policy.make_turn_contract_resolver(chat_routes.resolve_turn_contract)
+
+    from fastapi.staticfiles import StaticFiles
+    (HERE / "static").mkdir(exist_ok=True)
+    app.mount("/lo/static", StaticFiles(directory=str(HERE / "static")), name="localstudio-static")
+
+    frame_html = HERE / "static" / "frame.html"
+
+    @app.get("/lo/frame")
+    async def lo_frame():
+        return HTMLResponse(frame_html.read_text(encoding="utf-8"),
+                            headers={"Cache-Control": "no-store"})
+
+    logger.info("Local AI Studio installed (internet %s)", "on" if state.internet_enabled() else "off")
+
+
+def new_export_token() -> str:
+    return secrets.token_hex(16)
