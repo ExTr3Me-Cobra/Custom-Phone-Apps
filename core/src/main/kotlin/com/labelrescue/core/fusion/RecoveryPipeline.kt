@@ -147,6 +147,8 @@ class RecoveryPipeline(
         @JvmStatic var FLATTEN = System.getenv("LR_FLATTEN") != null
         /** Digit boxes from the label's fitted digit grid (a switch for comparison runs). */
         @JvmStatic var DIGIT_GRID = System.getenv("LR_NO_GRID") == null
+        /** Learn step: Digit Crop boxes settled on the printed digits ([DigitGrid.settle]); off = the clean ink split only. */
+        @JvmStatic var SETTLE_GRID = System.getenv("LR_NO_SETTLE") == null
         /** Clean barcode reads of one UPS number that end a user-mode scan. */
         const val UPS_STOP_READS = 2
         /**
@@ -173,8 +175,9 @@ class RecoveryPipeline(
         @JvmStatic var UPS_SYMBOLS_HIDDEN = false
         /** UPS Burst Fusion (1Z line voted over the burst frames). */
         @JvmStatic var UPS_FUSION = System.getenv("LR_NO_UPS_FUSION") == null
-        /** UPS Barcode Repair (Code 128 measuring under the 1Z check digit). */
-        @JvmStatic var UPS_REPAIR = System.getenv("LR_NO_UPS_REPAIR") == null
+        /** UPS Barcode Repair (Code 128 measuring under the 1Z check digit). OFF (Dec 13 UPS Report Card: tie on 38 UPS
+         *  photos, off 25% faster, rule 4); LR_UPS_REPAIR=1 turns it on to re-test it on damaged UPS barcodes. */
+        @JvmStatic var UPS_REPAIR = System.getenv("LR_UPS_REPAIR") != null
         const val LINE_STOP_READS = 3
         private val LINE_FIRST = listOf("gray", "clahe", "upscale2x", "upscale3x")
         /** "Sure" for a Text Reader digit here: its share tops out at 0.95 (DigitConfusion), so SlotDist.CERTAIN (0.97)
@@ -701,9 +704,9 @@ class RecoveryPipeline(
         val gridSource = if (same.isEmpty()) listOfNotNull(partialObs) else same
         if (DIGIT_GRID) gridSource.sortedByDescending { o -> o.weight * o.boxes.indices.count { o.boxes[it] != null && o.slots[it]?.best == tracking[it] } }.firstOrNull()?.let { o ->
             DigitGrid.fit(frame, tracking.length, o.boxes, { log?.line("learn: no digit grid ($it); OCR boxes used") }) { i -> o.slots.getOrNull(i)?.best == tracking[i] }?.let { g0 ->
-                // Learning only: the printed glyphs, when they split cleanly, beat a straight grid
-                // on an angled or curved label.
-                val g = DigitGrid.refineByInk(frame, g0, why = { log?.line("learn: ink refine skipped: $it") })?.also { log?.line("learn: digit grid moved onto the printed digits") } ?: g0
+                // Learning only: the printed glyphs beat a straight grid on an angled or curved label.
+                val g = if (SETTLE_GRID) DigitGrid.settle(frame, g0) { log?.line("learn: $it") }
+                    else DigitGrid.refineByInk(frame, g0, why = { log?.line("learn: ink refine skipped: $it") })?.also { log?.line("learn: digit grid moved onto the printed digits") } ?: g0
                 log?.line("learn: digit grid, pitch %.1f px".format(g[1].centerX - g[0].centerX))
                 // Only digits OCR read as the barcode's digit become examples (a misread one may be
                 // damaged print): their boxes move onto the grid.

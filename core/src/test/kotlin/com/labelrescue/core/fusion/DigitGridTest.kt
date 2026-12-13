@@ -59,4 +59,40 @@ class DigitGridTest {
         val grid = (0 until n).map { i -> val c = centers[0] + pitch * (i + 0.5 * (i / 4)); IntRect((c - 9).toInt(), 85, (c + 9).toInt(), 116) }
         org.junit.Assert.assertNull(DigitGrid.refineByInk(img, grid))
     }
+
+    /** The straight grid a fit to every digit gives (least squares over position and group). */
+    private fun straight(centers: List<Double>, top: Int = 85, bottom: Int = 116): List<IntRect> {
+        val n = centers.size
+        val u = (0 until n).map { it + 0.5 * (it / 4) }
+        val mu = u.average(); val mc = centers.average()
+        val b = u.indices.sumOf { (u[it] - mu) * (centers[it] - mc) } / u.sumOf { (it - mu) * (it - mu) }
+        return (0 until n).map { i -> val c = mc + b * (u[i] - mu); IntRect((c - 9).toInt(), top, (c + 9).toInt(), bottom) }
+    }
+
+    @Test fun clearGlyphsAlignTheGridWhenTheLineDoesNotSplitCleanly() {
+        val n = 22
+        val (img, centers) = angled(n, smudge = true)
+        val grid = straight(centers)
+        assertEquals(null, DigitGrid.refineByInk(img, grid))
+        val g = DigitGrid.alignByInk(img, grid)
+        assertNotNull(g)
+        for (i in 0 until n) assertEquals("position $i", centers[i], g!![i].centerX, if (i == 9 || i == 10) 3.0 else 1.5)
+    }
+
+    @Test fun alignGivesUpOnABlankLine() {
+        val img = com.labelrescue.core.image.GrayImage(700, 200).also { java.util.Arrays.fill(it.data, 230.toByte()) }
+        assertEquals(null, DigitGrid.alignByInk(img, straight((0 until 22).map { 40.0 + 21 * it + 10 * (it / 4) })))
+    }
+
+    @Test fun rowsMoveBoxesOntoTheDigitsTopAndBottom() {
+        val n = 22
+        val (img, centers) = angled(n)
+        // Boxes 9 px too low (OCR boxes sit loose): the digits' tops (row 86) would be cut off.
+        val g = DigitGrid.settle(img, straight(centers, 95, 126))
+        for (i in 0 until n) {
+            assert(g[i].top <= 86 && g[i].bottom >= 115) { "position $i: ${g[i]}" }
+            assert(g[i].height <= 36) { "position $i too tall: ${g[i]}" }
+            assertEquals("position $i", centers[i], g[i].centerX, 1.5)
+        }
+    }
 }

@@ -60,44 +60,8 @@ object DigitGrid {
      * a missing digit) keeps the grid.
      */
     fun refineByInk(frame: GrayImage, grid: List<IntRect>, n: Int = grid.size, why: ((String) -> Unit)? = null): List<IntRect>? {
-        if (grid.size != n || n < 8) return null
-        val pitch = (grid.last().centerX - grid.first().centerX) / (n - 1)
-        if (pitch < 4) return null
-        val h = grid.map { it.height }.sorted()[n / 2] / 1.08
-        // The line's centre: y = c + k * x through the grid boxes.
-        val mx = grid.map { it.centerX }.average(); val my = grid.map { it.centerY }.average()
-        val sxx = grid.sumOf { (it.centerX - mx) * (it.centerX - mx) }
-        val k = if (sxx > 0) grid.sumOf { (it.centerX - mx) * (it.centerY - my) } / sxx else 0.0
-        val half = (0.4 * h).roundToInt().coerceAtLeast(2)
-        val x0 = (grid.first().left - pitch).roundToInt().coerceAtLeast(0)
-        val x1 = (grid.last().right + pitch).roundToInt().coerceAtMost(frame.width - 1)
-        if (x1 - x0 < n * 2) return null
-        fun yAt(x: Int) = (my + k * (x - mx)).roundToInt()
-        val band = ArrayList<Int>()
-        for (x in x0..x1) { val yc = yAt(x); for (y in yc - half..yc + half) if (y in 0 until frame.height) band += frame[x, y] }
-        if (band.isEmpty()) return null
-        val vals = band.toIntArray()
-        if ((vals.maxOrNull() ?: 0) - (vals.minOrNull() ?: 0) < 40) { why?.invoke("low contrast"); return null }
-        val t = com.labelrescue.core.image.Filters.otsu(vals)
-        val need = maxOf(1, (0.06 * (2 * half + 1)).roundToInt())
-        val ink = BooleanArray(x1 - x0 + 1) { j ->
-            val x = x0 + j; val yc = yAt(x)
-            var c = 0
-            for (y in yc - half..yc + half) if (y in 0 until frame.height && frame[x, y] <= t) c++
-            c >= need
-        }
-        // Runs of ink columns = glyphs.
-        val runs = ArrayList<IntArray>()
-        var j = 0
-        while (j < ink.size) {
-            if (!ink[j]) { j++; continue }
-            val s = j
-            while (j < ink.size && ink[j]) j++
-            runs += intArrayOf(x0 + s, x0 + j - 1)
-        }
-        // Specks far narrower than a digit stroke run are not glyphs.
-        runs.removeAll { it[1] - it[0] + 1 < maxOf(1.0, 0.08 * pitch) }
-        if (runs.size != n) { why?.invoke("ink runs ${runs.size} not $n (t=$t)"); return null }
+        val (runs, pitch) = lineRuns(frame, grid, n, why) ?: return null
+        if (runs.size != n) { why?.invoke("ink runs ${runs.size} not $n"); return null }
         val groupEnds = TrackingFormat.groups(n).runningFold(0) { a, b -> a + b }.drop(1).dropLast(1).map { it - 1 }.toSet()
         val gaps = (0 until n - 1).map { runs[it + 1][0] - runs[it][1] }
         val between = gaps.filterIndexed { i, _ -> i in groupEnds }
@@ -118,6 +82,167 @@ object DigitGrid {
             val cw = 0.95 * local.coerceIn(0.6 * pitch, 1.5 * pitch)
             IntRect((centers[i] - cw / 2).roundToInt(), grid[i].top, (centers[i] + cw / 2).roundToInt(), grid[i].bottom)
         }
+    }
+
+    /**
+     * The learn step's Digit Crop boxes: [refineByInk] when the ink splits cleanly, else [alignByInk]
+     * (the digits that do split show how the grid drifts), else [grid]; then [snapRows] puts each part
+     * of the line on the printed digits' own top and bottom.
+     */
+    fun settle(frame: GrayImage, grid: List<IntRect>, why: ((String) -> Unit)? = null): List<IntRect> {
+        val x = refineByInk(frame, grid, why = why)?.also { why?.invoke("digit grid moved onto the printed digits") }
+            ?: alignByInk(frame, grid, why = why)?.also { why?.invoke("digit grid aligned on the clear printed digits") } ?: grid
+        return snapRows(frame, x, why) ?: x
+    }
+
+    /** The ink in a band along the grid's line, split into runs of inked columns (glyphs), and the grid's pitch. */
+    private fun lineRuns(frame: GrayImage, grid: List<IntRect>, n: Int, why: ((String) -> Unit)?): Pair<List<IntArray>, Double>? {
+        if (grid.size != n || n < 8) return null
+        val pitch = (grid.last().centerX - grid.first().centerX) / (n - 1)
+        if (pitch < 4) return null
+        val ln = lineOf(grid)
+        val half = (0.4 * ln.h).roundToInt().coerceAtLeast(2)
+        val x0 = (grid.first().left - pitch).roundToInt().coerceAtLeast(0)
+        val x1 = (grid.last().right + pitch).roundToInt().coerceAtMost(frame.width - 1)
+        if (x1 - x0 < n * 2) return null
+        val band = ArrayList<Int>()
+        for (x in x0..x1) { val yc = ln.yAt(x); for (y in yc - half..yc + half) if (y in 0 until frame.height) band += frame[x, y] }
+        if (band.isEmpty()) return null
+        val vals = band.toIntArray()
+        if ((vals.maxOrNull() ?: 0) - (vals.minOrNull() ?: 0) < 40) { why?.invoke("low contrast"); return null }
+        val t = com.labelrescue.core.image.Filters.otsu(vals)
+        val need = maxOf(1, (0.06 * (2 * half + 1)).roundToInt())
+        val ink = BooleanArray(x1 - x0 + 1) { j ->
+            val x = x0 + j; val yc = ln.yAt(x)
+            var c = 0
+            for (y in yc - half..yc + half) if (y in 0 until frame.height && frame[x, y] <= t) c++
+            c >= need
+        }
+        // Runs of ink columns = glyphs.
+        val runs = ArrayList<IntArray>()
+        var j = 0
+        while (j < ink.size) {
+            if (!ink[j]) { j++; continue }
+            val s = j
+            while (j < ink.size && ink[j]) j++
+            runs += intArrayOf(x0 + s, x0 + j - 1)
+        }
+        // Specks far narrower than a digit stroke run are not glyphs.
+        runs.removeAll { it[1] - it[0] + 1 < maxOf(1.0, 0.08 * pitch) }
+        return runs to pitch
+    }
+
+    /** The grid's line: centre y = my + k * (x - mx), digit height [h]. */
+    private class Line(val mx: Double, val my: Double, val k: Double, val h: Double) {
+        fun yAt(x: Int) = (my + k * (x - mx)).roundToInt()
+    }
+
+    private fun lineOf(grid: List<IntRect>): Line {
+        val mx = grid.map { it.centerX }.average(); val my = grid.map { it.centerY }.average()
+        val sxx = grid.sumOf { (it.centerX - mx) * (it.centerX - mx) }
+        val k = if (sxx > 0) grid.sumOf { (it.centerX - mx) * (it.centerY - my) } / sxx else 0.0
+        return Line(mx, my, k, grid.map { it.height }.sorted()[grid.size / 2] / 1.08)
+    }
+
+    /**
+     * The grid moved onto the digits that print as clean single glyphs, when the line as a whole
+     * doesn't split into exactly [n] (touching or broken print, a smudge, a missing digit): from the
+     * middle of the line outward, each next glyph is looked for one grid step (scaled by the steps
+     * already found, so a line shrinking toward its far end is followed) past the last one. Used only
+     * when the glyphs found cover at least half the line, reach within 3 slots of both ends and sit on
+     * a smooth curve; positions without a glyph take that curve. 20261211-0834: the first and last
+     * digits, and those next to a group gap, were cut half a slot off on labels the clean split refused.
+     */
+    fun alignByInk(frame: GrayImage, grid: List<IntRect>, n: Int = grid.size, why: ((String) -> Unit)? = null): List<IntRect>? {
+        val (runs, pitch) = lineRuns(frame, grid, n, why) ?: return null
+        val single = runs.filter { val w = it[1] - it[0] + 1; w >= 0.15 * pitch && w <= 1.0 * pitch }.map { (it[0] + it[1]) / 2.0 }
+        val need = maxOf(6, n / 2)
+        if (single.size < need) { why?.invoke("align: ${single.size} single glyphs"); return null }
+        val gx = grid.map { it.centerX }
+        fun near(c: Double, tol: Double) = single.minByOrNull { abs(it - c) }?.takeIf { abs(it - c) <= tol }
+        // The middle-most position with a glyph close to its grid box (the fit is best in the middle).
+        val m = (0..3).flatMap { listOf(n / 2 + it, n / 2 - it) }.distinct().firstOrNull { near(gx[it], 0.35 * pitch) != null }
+            ?: run { why?.invoke("align: no glyph near the middle"); return null }
+        val start = near(gx[m], 0.35 * pitch)!!
+        val hit = arrayOfNulls<Double>(n); hit[m] = start
+        for (dir in intArrayOf(1, -1)) {
+            var c = start; var s = 1.0; var lastHit = true; var i = m + dir
+            while (i in 0 until n) {
+                val step = gx[i] - gx[i - dir]
+                val pred = c + s * step
+                val g = near(pred, 0.3 * pitch * s)
+                if (g != null) {
+                    if (lastHit) s = (0.7 * s + 0.3 * ((g - c) / step)).coerceIn(0.75, 1.3)
+                    hit[i] = g; c = g; lastHit = true
+                } else { c = pred; lastHit = false }
+                i += dir
+            }
+        }
+        val idx = (0 until n).filter { hit[it] != null }
+        if (idx.size < need || idx.first() > 3 || idx.last() < n - 4) { why?.invoke("align: glyphs at ${idx.size} positions, ${idx.first()}-${idx.last()}"); return null }
+        val off = idx.map { hit[it]!! - gx[it] }
+        val q = lsq(idx.map { doubleArrayOf(1.0, it.toDouble(), it.toDouble() * it) }, off) ?: return null
+        fun curve(i: Int) = q[0] + q[1] * i + q[2] * i * i
+        val worst = idx.indices.maxOf { abs(off[it] - curve(idx[it])) }
+        if (worst > 0.25 * pitch || (0 until n).any { abs(curve(it)) > 2 * pitch }) { why?.invoke("align: glyphs not a smooth shift (worst %.1f px, pitch %.1f)".format(worst, pitch)); return null }
+        val centers = (0 until n).map { hit[it] ?: (gx[it] + curve(it)) }
+        val groupEnds = TrackingFormat.groups(n).runningFold(0) { a, b -> a + b }.drop(1).dropLast(1).map { it - 1 }.toSet()
+        return (0 until n).map { i ->
+            val local = when (i) { 0 -> centers[1] - centers[0]; n - 1 -> centers[n - 1] - centers[n - 2]
+                else -> if (i - 1 in groupEnds) centers[i + 1] - centers[i] else if (i in groupEnds) centers[i] - centers[i - 1] else (centers[i + 1] - centers[i - 1]) / 2 }
+            val cw = 0.95 * local.coerceIn(0.6 * pitch, 1.5 * pitch)
+            IntRect((centers[i] - cw / 2).roundToInt(), grid[i].top, (centers[i] + cw / 2).roundToInt(), grid[i].bottom)
+        }
+    }
+
+    /**
+     * Each third of the line moved up or down onto the printed digits' own rows: the grid's height and
+     * height come from the OCR boxes, which sit loose (20261211-0834: digit tops cut off on two labels).
+     * In each third, the rows with ink in the digits' columns form one band around the line's centre
+     * (a ruled line, inked across nearly every column, ends it); the boxes are centred on that band and
+     * made tall enough for it. A band much shorter or taller than a digit keeps that third as it was.
+     */
+    fun snapRows(frame: GrayImage, grid: List<IntRect>, why: ((String) -> Unit)? = null): List<IntRect>? {
+        val n = grid.size
+        if (n < 8) return null
+        val ln = lineOf(grid)
+        val h = ln.h
+        if (h < 6) return null
+        val out = grid.toMutableList()
+        var moved = 0
+        for (part in 0 until 3) {
+            val ids = (part * n / 3 until (part + 1) * n / 3)
+            val xa = grid[ids.first].left.coerceAtLeast(0); val xb = grid[ids.last].right.coerceAtMost(frame.width - 1)
+            if (xb - xa < 4) continue
+            val reach = h.roundToInt()
+            val vals = ArrayList<Int>()
+            for (x in xa..xb step 2) for (dy in -reach..reach) { val y = ln.yAt(x) + dy; if (y in 0 until frame.height) vals += frame[x, y] }
+            if (vals.size < 20) continue
+            val arr = vals.toIntArray()
+            if ((arr.maxOrNull() ?: 0) - (arr.minOrNull() ?: 0) < 40) continue
+            val t = com.labelrescue.core.image.Filters.otsu(arr)
+            val cols = (xb - xa) / 2 + 1
+            val frac = DoubleArray(2 * reach + 1) { k ->
+                val dy = k - reach; var c = 0
+                for (x in xa..xb step 2) { val y = ln.yAt(x) + dy; if (y in 0 until frame.height && frame[x, y] <= t) c++ }
+                c.toDouble() / cols
+            }
+            fun inBand(k: Int) = frac[k] >= 0.04 && frac[k] <= 0.85
+            val c0 = (0..(0.3 * h).roundToInt()).flatMap { listOf(reach + it, reach - it) }.firstOrNull { it in frac.indices && inBand(it) } ?: continue
+            var a = c0; while (a - 1 >= 0 && inBand(a - 1)) a--
+            var b = c0; while (b + 1 < frac.size && inBand(b + 1)) b++
+            val bh = b - a + 1
+            if (bh < 0.7 * h || bh > 1.35 * h) { why?.invoke("rows: part $part band $bh px for digits %.0f px".format(h)); continue }
+            val mid = (a + b) / 2.0 - reach
+            val half = maxOf(bh * 1.08, 1.08 * h) / 2
+            for (i in ids) {
+                val cy = ln.yAt(grid[i].centerX.roundToInt()) + mid
+                out[i] = IntRect(grid[i].left, (cy - half).roundToInt(), grid[i].right, (cy + half).roundToInt())
+            }
+            if (abs(mid) >= 0.08 * h) moved++
+        }
+        if (moved > 0) why?.invoke("rows: $moved third(s) moved onto the digits")
+        return out
     }
 
     /** One fit: the label's own pitch and gap ([free]), or the learned shape. */
