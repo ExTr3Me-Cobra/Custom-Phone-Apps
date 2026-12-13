@@ -295,7 +295,7 @@ function Pack-Job($job, [byte[]]$src) {
             # A photo already sent above keeps its number; the others are added under new numbers.
             if ($job.kind -eq "photo-test" -and [string]$job.test -clike "UpsReportCard*") {
                 $ups = New-Object Text.StringBuilder; $upsN = 0
-                foreach ($l in ((try { G @("-C", $ph, "show", "HEAD:ups.list") } catch { "" }) -split "`n")) {
+                foreach ($l in ($(try { G @("-C", $ph, "show", "HEAD:ups.list") } catch { "" }) -split "`n")) {
                     $f = $l.Trim() -split '\|'
                     if ($f.Count -lt 3 -or $f[2] -cne "proven") { continue }
                     $p = $f[0]; $t = $f[1]
