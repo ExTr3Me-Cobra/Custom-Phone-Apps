@@ -330,9 +330,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   then Edge Fit (800 px, 48 normals per side, strongest bright-to-dark step that doesn't turn bright again = paper edge, not a printed rule;
   RANSAC line). Outline the old rules accept: refined by the found lines (faint side keeps its rough line; refined shape broken -> rough kept).
   Outline they reject (runs off photo, 92% match, bent): taken only if all 4 lines are found (>= 55%). Self-check on the warp: print >= 2%,
-  rows within 2.5 deg. Eye check (211 photos): 44 warped, 38 right, 6 wrong (was 39: 34/5): 3 stop at the rule above the Data Matrix strip,
-  1 box face, 2 app screenshots (never app input). ~115 ms/photo. Next: the rule stop, then curved edges (Coons patch) + 4x6 aspect,
-  text/barcode-line mesh, box-fold split; wire in as an extra frame (never replacing the photo) behind a switch; Report Card on/off.
+  rows within 2.5 deg. Label Shape Fit (Dec 13, owner: no hard ratio): an outline whose long/short matches no KNOWN_SHAPES (1.31-2.0,
+  from eye-checked whole-label warps, either way round; add new ones from new whole-label photos) tries each side x each known shape,
+  keeps the fit whose moved side finds the paper edge (>= 55%), else refused. Eye check (200 photos, 11 app screenshots removed from the
+  private repo Dec 13): 39 warped, 39 right, 0 wrong (was 38/6: 3 wrong now refused, 1 rule stop fixed 1.01 -> 1.53). ~120 ms/photo.
+  Next: curved edges (Coons patch), text/barcode-line mesh, box-fold split; wire in as an extra frame (never replacing the photo)
+  behind a switch; Report Card on/off.
 - **UPS sticker camera (Dec 12):** reader itself is fine on photos (UpsStickerReadTest: 26/31 archived photos with proven 1Z, 1 wrong
   at 80% (B/8), 4 none); the "refuses" was the camera: Take sticker photo waited for the paper check. Now always enabled; UPS Live
   Confirm (`ups/UpsLiveConfirm.kt`: same valid 1Z exact on 2 preview frames, or 3+ fused) answers with no photo; still photo tried at

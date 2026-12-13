@@ -45,6 +45,14 @@ object LabelCorners {
     @JvmStatic var MIN_STEP = 18.0
     @JvmStatic var MIN_INK = 0.02
     @JvmStatic var MAX_SKEW = 2.5
+    /**
+     * Known label shapes (long/short side), measured on the eye-checked right warps of the owner's whole-label photos
+     * (Dec 13, 38 labels, upright and sideways alike: 4x6 USPS ~1.5 is most of them). Photos add perspective, so each
+     * counts within SHAPE_TOL. Grow this list from new whole-label photos.
+     */
+    @JvmStatic var KNOWN_SHAPES = doubleArrayOf(1.31, 1.38, 1.44, 1.49, 1.54, 1.58, 1.73, 2.0)
+    @JvmStatic var SHAPE_TOL = 0.04
+    @JvmStatic var SHAPE_FIT = true
 
     /** Largest angle between opposite sides (degrees) and smallest shorter/longer length ratio of opposite sides. */
     internal fun shape(q: Quad): Pair<Double, Double> {
@@ -136,6 +144,17 @@ object LabelCorners {
             else { q = r.quad; note = "matches ${(fill * 100).roundToInt()}%, edges $sup%" }
         } else if (roughProblem != null) { why?.invoke(roughProblem); return null }
         shapeProblem(img, q)?.let { why?.invoke(it); return null }
+        if (EDGES && SHAPE_FIT) {
+            // Label Shape Fit: an outline that matches no known label shape usually stopped at a printed rule or took
+            // in a box face; try each known shape by sliding one side along its neighbours, keep the one whose new
+            // side sits on the clearest paper border.
+            val a = aspect(q)
+            if (!knownShape(a)) {
+                val fit = shapeFit(img, q) ?: run { why?.invoke("matches no known label shape (${"%.2f".format(a)} long/short) and no known shape finds a border"); return null }
+                q = fit.first; note += ", shape ${"%.2f".format(a)} -> ${"%.2f".format(fit.second)} (border ${(fit.third * 100).roundToInt()}%)"
+                shapeProblem(img, q)?.let { why?.invoke("shape fit: $it"); return null }
+            }
+        }
         val (bend, ratio) = shape(q)
         if (EDGES) {
             // Self-check: a real label warped upright has print on it and its text/barcode rows come out square.
@@ -198,24 +217,8 @@ object LabelCorners {
                     val x = bx + d * nx; val y = by + d * ny
                     if (x < 0 || y < 0 || x > s.width - 1 || y > s.height - 1) { prof[j] = Double.NaN } else prof[j] = s.sample(x, y)
                 }
-                var bestD = Int.MIN_VALUE; var bestStep = MIN_STEP
-                for (j in FAR until prof.size - FAR) {
-                    var inn = 0.0; var out = 0.0
-                    for (m in 1..4) { inn += prof[j - m]; out += prof[j + m] }
-                    if (inn.isNaN() || out.isNaN()) continue
-                    inn /= 4; out /= 4
-                    val step = inn - out
-                    if (step < bestStep) continue
-                    // Brightness back up just beyond: a printed rule or a gap, not the paper's end (off the photo counts as dark).
-                    var back = false
-                    for (m in 4..FAR - 2) {
-                        val v = (prof[j + m] + prof[j + m + 1] + prof[j + m + 2]) / 3
-                        if (!v.isNaN() && v > inn - step * 0.4) { back = true; break }
-                    }
-                    if (back) continue
-                    bestStep = step; bestD = j - band - FAR
-                }
-                if (bestD != Int.MIN_VALUE) found += Pt(bx + bestD * nx, by + bestD * ny)
+                val bestD = bestStep(prof, band)
+                if (bestD != null) found += Pt(bx + bestD * nx, by + bestD * ny)
             }
             val fit = ransacLine(found, 1.5)
             support[i] = fit.second.size.toDouble() / n
@@ -227,6 +230,84 @@ object LabelCorners {
         }
         val o = c.map { Pt(it.x / g, it.y / g) }
         return EdgeFit(Quad(o[0], o[1], o[2], o[3]), support, atBorder)
+    }
+
+    /**
+     * In a profile across a border (index j = offset + band + FAR, inside first), the offset of the strongest
+     * bright-inside to darker-outside step within +-limit that does not turn bright again just beyond it.
+     */
+    private fun bestStep(prof: DoubleArray, band: Int, limit: Int = band): Int? {
+        var bestD: Int? = null; var bestStep = MIN_STEP
+        for (j in max(FAR, band + FAR - limit) until min(prof.size - FAR, band + FAR + limit + 1)) {
+            var inn = 0.0; var out = 0.0
+            for (m in 1..4) { inn += prof[j - m]; out += prof[j + m] }
+            if (inn.isNaN() || out.isNaN()) continue
+            inn /= 4; out /= 4
+            val step = inn - out
+            if (step < bestStep) continue
+            // Brightness back up just beyond: a printed rule or a gap, not the paper's end (off the photo counts as dark).
+            var back = false
+            for (m in 4..FAR - 2) {
+                val v = (prof[j + m] + prof[j + m + 1] + prof[j + m + 2]) / 3
+                if (!v.isNaN() && v > inn - step * 0.4) { back = true; break }
+            }
+            if (back) continue
+            bestStep = step; bestD = j - band - FAR
+        }
+        return bestD
+    }
+
+    internal fun aspect(q: Quad): Double = max(q.outW, q.outH).toDouble() / max(1, min(q.outW, q.outH))
+    internal fun knownShape(a: Double) = KNOWN_SHAPES.any { abs(a / it - 1) <= SHAPE_TOL }
+
+    /**
+     * For each side and each known shape (either way round), slide that side along its two neighbours until the
+     * outline has the shape, and measure how much of the moved side lies on a paper border (+-3 px at 800 px).
+     * Returns the outline, its shape and its border share for the best one, if that share is >= MIN_EDGE_SUPPORT.
+     */
+    fun shapeFit(img: GrayImage, q: Quad): Triple<Quad, Double, Double>? {
+        val g = min(1.0, EDGE_WORK.toDouble() / max(img.width, img.height))
+        val s = Filters.gaussianBlur(img.scaled((img.width * g).roundToInt(), (img.height * g).roundToInt()), 1.0)
+        val p = q.points.map { Pt(it.x * g, it.y * g) }
+        val cx = p.sumOf { it.x } / 4; val cy = p.sumOf { it.y } / 4
+        val tol = 3
+        val prof = DoubleArray(2 * tol + 2 * FAR)
+        fun support(a: Pt, b: Pt): Double {
+            val len = max(1e-6, dist(a, b)); val ux = (b.x - a.x) / len; val uy = (b.y - a.y) / len
+            var nx = -uy; var ny = ux
+            if (((a.x + b.x) / 2 - cx) * nx + ((a.y + b.y) / 2 - cy) * ny < 0) { nx = -nx; ny = -ny }
+            val n = 48; var hit = 0
+            for (k in 0 until n) {
+                val t = 0.08 + 0.84 * k / (n - 1)
+                val bx = a.x + t * (b.x - a.x); val by = a.y + t * (b.y - a.y)
+                for (j in prof.indices) {
+                    val d = j - tol - FAR; val x = bx + d * nx; val y = by + d * ny
+                    prof[j] = if (x < 0 || y < 0 || x > s.width - 1 || y > s.height - 1) Double.NaN else s.sample(x, y)
+                }
+                if (bestStep(prof, tol) != null) hit++
+            }
+            return hit.toDouble() / n
+        }
+        var best: Triple<Quad, Double, Double>? = null
+        for (i in 0 until 4) {
+            val a = p[i]; val b = p[(i + 1) % 4]; val c = p[(i + 2) % 4]; val d = p[(i + 3) % 4]
+            val len = (dist(a, d) + dist(b, c)) / 2; val wid = (dist(a, b) + dist(c, d)) / 2
+            if (len < 1 || wid < 1) continue
+            for (r in KNOWN_SHAPES) for (target in doubleArrayOf(r * wid, wid / r)) {
+                val k = target / len
+                if (k < 0.5 || k > 2.5 || abs(k - 1) < 0.03) continue
+                val na = Pt(d.x + (a.x - d.x) * k, d.y + (a.y - d.y) * k); val nb = Pt(c.x + (b.x - c.x) * k, c.y + (b.y - c.y) * k)
+                if (listOf(na, nb).any { it.x < 0 || it.y < 0 || it.x > s.width - 1 || it.y > s.height - 1 }) continue
+                val sup = support(na, nb)
+                if (sup >= MIN_EDGE_SUPPORT && sup > (best?.third ?: 0.0)) {
+                    val np = p.toMutableList(); np[i] = na; np[(i + 1) % 4] = nb
+                    val o = np.map { Pt(it.x / g, it.y / g) }
+                    val nq = Quad(o[0], o[1], o[2], o[3])
+                    best = Triple(nq, aspect(nq), sup)
+                }
+            }
+        }
+        return best
     }
 
     /** The line through the most points (within tol px), refitted by least squares on those points. */
