@@ -116,6 +116,10 @@ fun CameraScreen(
      * exactly, or 3+ frames fused), so no photo is needed. Null: photo only.
      */
     onUpsLive: ((com.labelrescue.core.ups.UpsLiveConfirm.Confirmed) -> Unit)? = null,
+    /** Sticker Collect mode: the still's original JPEG bytes and the camera's rotation, before decoding. */
+    onStillJpeg: ((ByteArray, Int) -> Unit)? = null,
+    /** Sticker Collect mode: each live text read (frame, lines, exact 1Z reads, raw reads, leader, confirmed, guide note). */
+    onLiveRead: ((GrayImage, List<String>, List<String>, List<String>, String?, com.labelrescue.core.ups.UpsLiveConfirm.Confirmed?, String) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     var granted by remember {
@@ -243,11 +247,17 @@ fun CameraScreen(
                         if (textBusy.compareAndSet(false, true)) {
                             textExecutor.execute {
                                 val read = try { LiveLine.readAll(liveText, g) } catch (e: Exception) { LiveLine.Companion.Read(emptyList(), emptyList(), emptyList()) }
-                                val confirmed = if (sticker && onUpsLive != null) upsConfirm.feed(read.ups, read.upsRaw) else null
+                                val confirmed = if (sticker && (onUpsLive != null || onLiveRead != null)) upsConfirm.feed(read.ups, read.upsRaw) else null
                                 val leader = upsConfirm.leader
+                                onLiveRead?.let { cb ->
+                                    runCatching {
+                                        val note = "ready=${s.ready} aligned=${s.aligned} focused=${s.focused} sharp=${"%.1f".format(s.sharpness)} tilt=${"%.1f".format(s.tiltDegrees)} landscape=${guide.landscape} issue=${s.issue ?: "-"}"
+                                        cb(g, read.lines.map { it.text }, read.ups, read.upsRaw, leader, confirmed, note)
+                                    }
+                                }
                                 mainExecutor.execute {
                                     textLines = read.lines; upsLeader = leader; textBusy.set(false)
-                                    if (confirmed != null && !burstRunning && liveDone.compareAndSet(false, true)) onUpsLive?.invoke(confirmed)
+                                    if (confirmed != null && onUpsLive != null && !burstRunning && liveDone.compareAndSet(false, true)) onUpsLive.invoke(confirmed)
                                 }
                             }
                         }
@@ -320,7 +330,15 @@ fun CameraScreen(
         try {
             capture.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
-                    val raw = try { Images.fromJpeg(image) } finally { image.close() }
+                    val raw = try {
+                        onStillJpeg?.let { cb ->
+                            runCatching {
+                                val buf = image.planes[0].buffer.duplicate().apply { rewind() }
+                                cb(ByteArray(buf.remaining()).also { buf.get(it) }, image.imageInfo.rotationDegrees)
+                            }
+                        }
+                        Images.fromJpeg(image)
+                    } finally { image.close() }
                     val g = if (sticker && raw != null && !guide.landscape) raw.rotated90(1).first else raw
                     mainExecutor.execute {
                         if (id != burstId.get() || !burstRunning) return@execute

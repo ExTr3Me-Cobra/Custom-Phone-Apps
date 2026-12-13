@@ -66,6 +66,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val scanCrops by lazy { com.labelrescue.app.data.ScanCrops(app) }
     private val barcodeLayouts by lazy { com.labelrescue.app.data.BarcodeLayouts(app) }
     private val bursts by lazy { com.labelrescue.app.data.BurstSamples(app) }
+    /** Developer Mode "Collect UPS stickers" (owner, Dec 13): photos of UPS stickers with everything the reader saw. */
+    val stickerCollect by lazy { com.labelrescue.app.StickerCollect(app, viewModelScope) }
+    private val stickerSamples by lazy { com.labelrescue.app.data.StickerSamples(app) }
 
     /** Developer Mode "Collect burst samples": keeps this scan's frames once its number is proven (see BurstSamples). */
     private suspend fun keepBurst(tracking: String, out: RecoveryOutput?): String? {
@@ -166,7 +169,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching {
                     com.labelrescue.app.data.TrainingExport.write(
                         getApplication(), report, crops, barcodeExamples, diagnosticLog(redact = false),
-                        db.confirmed().allOnce(), com.labelrescue.app.BuildConfig.VERSION_NAME, layout = barcodeLayouts.file, scanCrops = scanCrops, bursts = bursts,
+                        db.confirmed().allOnce(), com.labelrescue.app.BuildConfig.VERSION_NAME, layout = barcodeLayouts.file, scanCrops = scanCrops, bursts = bursts, stickers = stickerSamples,
                     )
                 }
             }
@@ -337,6 +340,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val collectBursts: Boolean = false,
         val burstCounts: String = "",
         val burstsFull: Boolean = false,
+        val stickersKept: Int = 0,
     )
     private val _settingsUi = MutableStateFlow(SettingsUi())
     val settingsUi: StateFlow<SettingsUi> = _settingsUi
@@ -352,6 +356,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             true, st.saveTrainingCrops, crops.count(), OnDeviceModels.load(getApplication()).let { OnDeviceModels.status },
             st.quickScan, st.learnFromIntact, barcodeExamples.count(), report.count(), currentLog != null,
             collectBursts = st.collectBursts, burstCounts = bursts.counts(), burstsFull = bursts.full,
+            stickersKept = runCatching { stickerSamples.pending().size }.getOrDefault(0),
         )
     }
 

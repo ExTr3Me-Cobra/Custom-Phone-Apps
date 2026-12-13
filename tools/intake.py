@@ -158,6 +158,30 @@ def main():
             sid = n.split('_')[0]
             p('  %s -> %s' % (n, (byid.get(sid) or '?') + '_' + n.rsplit('_', 1)[-1]))
 
+    # UPS sticker samples (Developer Mode "Collect UPS stickers"): archive to the private repo stickers/<export>/
+    kdir = os.path.join(ex, 'sticker_samples')
+    if os.path.isdir(kdir):
+        rows = []
+        for n in sorted(os.listdir(kdir)):
+            meta = {}
+            try:
+                for line in open(os.path.join(kdir, n, 'meta.txt')):
+                    if '=' in line:
+                        k, v = line.rstrip('\n').split('=', 1); meta[k] = v
+            except FileNotFoundError:
+                pass
+            rows.append((n, meta))
+        checked = [m for _, m in rows if m.get('truth')]
+        p('\nUPS STICKER SAMPLES -> stickers/%s/: %d (%d checked 1Z); reader right %d, wrong %d, none %d; live right %d, wrong %d' % (
+            stamp, len(rows), len(checked),
+            sum(1 for m in checked if m.get('reader_right') == 'true'), sum(1 for m in checked if m.get('reader_right') == 'false'),
+            sum(1 for m in checked if m.get('reader_answer') == 'none'),
+            sum(1 for m in checked if m.get('live_right') == 'true'), sum(1 for m in checked if m.get('live_right') == 'false')))
+        for n, m in rows:
+            p('  %s | truth %s | reader %s | live %s | crops %s | tags %s | note %s' % (n, m.get('truth') or '?', m.get('reader_answer', '?'),
+              m.get('live_answer', '?'), m.get('character_crops', '?'), m.get('tags') or '-', m.get('note') or '-'))
+            if m.get('truth'): p('    photos.list: stickers/%s/%s/photo.jpg|%s' % (stamp, n, m['truth']))
+
     p('\nSUGGESTED cases.txt lines (fill in the Barcode Crop file and number-line box):')
     for s, f in flagged:
         if s.get('real') and any(x.startswith(('WRONG', 'true', 'CONFIDENT')) for x in f):

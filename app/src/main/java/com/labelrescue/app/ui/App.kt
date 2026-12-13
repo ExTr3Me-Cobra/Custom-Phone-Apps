@@ -32,7 +32,7 @@ import com.labelrescue.app.camera.CropScreen
 
 enum class Screen(val title: String) {
     HOME("Label Rescue"), MANUAL("Type digits"), CAMERA("Scan label"), CROP("Crop (optional)"), PROCESSING("Recovering"), RESULTS("Results"),
-    HISTORY("Confirmed history"), SETTINGS("Settings"), BARCODE("Barcode"), STICKER("UPS sticker")
+    HISTORY("Confirmed history"), SETTINGS("Settings"), BARCODE("Barcode"), STICKER("UPS sticker"), STICKER_COLLECT("Collect UPS stickers")
 }
 
 /**
@@ -81,6 +81,10 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     var cleanShown by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var askDiscard by remember { mutableStateOf(false) }
     fun back() {
+        if (screen == Screen.STICKER_COLLECT) {
+            if (vm.stickerCollect.review.value != null) vm.stickerCollect.retake() else { screen = Screen.SETTINGS; vm.loadSettings() }
+            return
+        }
         if (screen == Screen.BARCODE || screen == Screen.STICKER) { screen = Screen.RESULTS; return }
         // User mode: scan → reading → result, and back to the start (the scan is forgotten).
         if (!dev) {
@@ -200,6 +204,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         screen = Screen.RESULTS
                     }, sticker = true, onUpsLive = { vm.useLiveUpsSticker(it); screen = Screen.RESULTS })
                 }
+                Screen.STICKER_COLLECT -> StickerCollectScreen(vm.stickerCollect, onDone = { screen = Screen.SETTINGS; vm.loadSettings() })
                 Screen.CROP -> {
                     val preview by vm.preview.collectAsStateWithLifecycle()
                     val frames by vm.frames.collectAsStateWithLifecycle()
@@ -234,6 +239,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         onQuickScan = vm::setQuickScan,
                         onLearnFromIntact = vm::setLearnFromIntact,
                         onCollectBursts = vm::setCollectBursts,
+                        onCollectStickers = { vm.stickerCollect.open(); screen = Screen.STICKER_COLLECT },
                         onLeaveDevMode = { vm.setDevMode(false); screen = Screen.HOME },
                         onCopyBugReport = vm::copyBugReport,
                         onClearCrashLogs = vm::clearCrashLogs,

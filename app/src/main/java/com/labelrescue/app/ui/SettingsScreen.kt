@@ -38,6 +38,7 @@ fun SettingsScreen(
     onQuickScan: (Boolean) -> Unit = {},
     onLearnFromIntact: (Boolean) -> Unit = {},
     onCollectBursts: (Boolean) -> Unit = {},
+    onCollectStickers: () -> Unit = {},
     onLeaveDevMode: () -> Unit = {},
     onCopyBugReport: (Boolean) -> Unit = {},
     onClearCrashLogs: () -> Unit = {},
@@ -153,6 +154,17 @@ fun SettingsScreen(
                 "30 damaged labels (barcode unreadable, number confirmed) and 10 perfect ones (barcode read at once). " +
                 "Turns itself off for good when both are full. About 20 MB per scan, sent with the next export and then removed from the phone. " +
                 (if (ui.burstsFull) "All collected." else "So far: ${ui.burstCounts}."),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Collect UPS stickers", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            androidx.compose.material3.OutlinedButton(onClick = onCollectStickers) { Text("Open") }
+        }
+        Text(
+            "Photograph UPS stickers one after another (any kind: on top of other labels, damaged, new layouts). For each, check or type the 1Z " +
+                "number and tick what's unusual. Keeps the photo, the last live preview frames, every reader pass, and one Character Crop per 1Z " +
+                "character, to train a UPS sticker reader and learn sticker layouts. Sent with the next export, then removed from the phone. " +
+                "Kept so far: ${ui.stickersKept}.",
             style = MaterialTheme.typography.bodySmall,
         )
         Text("On-device models", style = MaterialTheme.typography.titleLarge)

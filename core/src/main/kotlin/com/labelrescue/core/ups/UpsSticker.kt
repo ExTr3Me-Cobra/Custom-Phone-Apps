@@ -2,6 +2,9 @@ package com.labelrescue.core.ups
 
 import com.labelrescue.core.image.GrayImage
 import com.labelrescue.core.image.Variants
+import com.labelrescue.core.image.IntRect
+import com.labelrescue.core.ml.CharCrop
+import com.labelrescue.core.ocr.OcrPage
 import com.labelrescue.core.ocr.TextRecognizer
 
 /**
@@ -13,14 +16,27 @@ import com.labelrescue.core.ocr.TextRecognizer
 object UpsSticker {
     data class Result(val number: UpsNumber, val agreeing: Int, val reads: Int)
 
-    fun read(text: TextRecognizer, photo: GrayImage): Result? {
-        val variants = Variants.make(photo.limited(2400), null, Variants.Options(maxSide = 2400, rotations = listOf(-3.0, 3.0)))
+    /** One image variant's read: its whole page (lines, boxes, per-character confidences) and the 1Z numbers in it. */
+    class VariantRead(val name: String, val image: GrayImage, val toFrame: com.labelrescue.core.image.Affine, val page: OcrPage, val numbers: List<UpsNumber>, val ms: Long)
+
+    /** Everything the reader saw (Sticker Collect mode keeps it): [image] is the photo the variants were made from. */
+    class Detail(val result: Result?, val image: GrayImage, val variants: List<VariantRead>)
+
+    fun read(text: TextRecognizer, photo: GrayImage): Result? = readDetailed(text, photo).result
+
+    fun readDetailed(text: TextRecognizer, photo: GrayImage): Detail {
+        val base = photo.limited(2400)
+        val variants = Variants.make(base, null, Variants.Options(maxSide = 2400, rotations = listOf(-3.0, 3.0)))
             .filter { it.name in setOf("gray", "clahe", "threshold", "sharpen", "rot-3", "rot+3") }
         val votes = LinkedHashMap<String, Int>()
         val exact = HashSet<String>()
+        val seen = ArrayList<VariantRead>()
         var reads = 0
         for (v in variants) {
-            val found = UpsNumber.find(text.recognize(v.image), "UPS sticker", allowCorrection = true)
+            val t0 = System.currentTimeMillis()
+            val page = text.recognize(v.image)
+            val found = UpsNumber.find(page, "UPS sticker", allowCorrection = true)
+            seen += VariantRead(v.name, v.image, v.toFrame, page, found, System.currentTimeMillis() - t0)
             reads++
             // One vote per variant for each number it read.
             for (u in found.distinctBy { it.tracking }) {
@@ -28,7 +44,8 @@ object UpsSticker {
                 if (!u.corrected) exact += u.tracking
             }
         }
-        val (best, n) = votes.entries.maxWithOrNull(compareBy<Map.Entry<String, Int>> { it.value }.thenBy { it.key in exact })?.toPair() ?: return null
+        val (best, n) = votes.entries.maxWithOrNull(compareBy<Map.Entry<String, Int>> { it.value }.thenBy { it.key in exact })?.toPair()
+            ?: return Detail(null, base, seen)
         val corrected = best !in exact
         val confidence = when {
             n >= 3 && !corrected -> 0.99
@@ -37,6 +54,46 @@ object UpsSticker {
             !corrected -> 0.93
             else -> 0.80
         }
-        return Result(UpsNumber(best, "UPS sticker ($n of $reads reads agree)", corrected, confidence), n, reads)
+        return Detail(Result(UpsNumber(best, "UPS sticker ($n of $reads reads agree)", corrected, confidence), n, reads), base, seen)
+    }
+
+    /**
+     * UPS Character Crops of the proven [truth] from what the reader saw: the 18 characters on one line, or the
+     * sticker's split print (14 characters, then the bold group of 4 on its own line). Upright variants first.
+     * Returns (position, crop) pairs in [Detail.image] coordinates, and how they were cut; null when no line matches.
+     */
+    fun characterCrops(d: Detail, truth: String): Pair<List<Pair<Int, FloatArray>>, String>? {
+        if (!UpsNumber.isValid(truth)) return null
+        val order = d.variants.sortedBy { if (it.name.startsWith("rot")) 1 else 0 }
+        fun chars(v: VariantRead, l: com.labelrescue.core.ocr.OcrLine) = l.elements.flatMap { it.symbols }
+            .filter { it.text.length == 1 && it.text[0].isLetterOrDigit() && it.box != null }
+            .map { it.text[0].uppercaseChar() to v.toFrame.mapRect(it.box!!) }
+        /** Best window of [want] in a line's characters: (boxes, misses), at most [maxMiss] read differently. */
+        fun match(cs: List<Pair<Char, IntRect>>, want: String, maxMiss: Int): Pair<List<IntRect>, Int>? {
+            var best: Pair<List<IntRect>, Int>? = null
+            for (s in 0..cs.size - want.length) {
+                val miss = want.indices.count { cs[s + it].first != want[it] }
+                if (miss <= maxMiss && (best == null || miss < best.second)) best = cs.subList(s, s + want.length).map { it.second } to miss
+            }
+            return best
+        }
+        for (v in order) {
+            val lines = v.page.lines.map { chars(v, it) }
+            lines.mapNotNull { match(it, truth, 4) }.minByOrNull { it.second }?.let { (boxes, miss) ->
+                UpsCharacterCropper.cut(d.image, boxes, truth)?.let { r ->
+                    return r.crops.mapIndexed { i, c -> i to c } to "one line, ${v.name}, $miss read differently, ${r.how}"
+                }
+            }
+            val head = lines.mapNotNull { match(it, truth.substring(0, 14), 2) }.minByOrNull { it.second } ?: continue
+            val tail = lines.mapNotNull { match(it, truth.substring(14), 1) }
+                // The bold group sits to the right of the 14, on about the same row.
+                .filter { (b, _) -> b.first().left >= head.first.last().left && kotlin.math.abs(b.first().top - head.first.last().top) <= 2 * head.first.last().height + b.first().height }
+                .minByOrNull { it.second }
+            val r = UpsCharacterCropper.cut(d.image, head.first, truth.substring(0, 14)) ?: continue
+            val out = r.crops.mapIndexed { i, c -> i to c }.toMutableList()
+            tail?.first?.forEachIndexed { i, box -> out += (14 + i) to CharCrop.extract(d.image, box) }
+            return out to "split, ${v.name}, 14 (${head.second} read differently, ${r.how})" + (tail?.let { " + 4 (${it.second} read differently)" } ?: ", bold 4 not found")
+        }
+        return null
     }
 }

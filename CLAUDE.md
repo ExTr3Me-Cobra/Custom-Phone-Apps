@@ -102,6 +102,9 @@ Nothing the owner sends is only for the question at hand: every file is archived
       only with a proven number). App screenshots are not kept: what they show goes into the commit message/notes. Keep one
       only if it is the sole evidence of a still-open problem, in `screenshots/<date>/`, never in photos.list (tests and
       training must never see app-drawn images).
+- [ ] UPS sticker samples (`sticker_samples/`, Collect UPS Stickers) -> private `stickers/<export>/<sample>/` whole (photo, live frames,
+      reads, chars); photos.list line `stickers/<export>/<sample>/photo.jpg|<1Z>` only when meta truth is set (owner-checked).
+      The UPS Character Crops in chars/ also go to `training/ups_crops/` after the eye review (step 4 rules).
 - [ ] DataMatrix crops from `scan_crops/` (kind datamatrix_*) -> `datamatrix/<truth>_<n>.png`.
 - [ ] Never put full photos in the public repo.
 
@@ -323,6 +326,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Confirm (`ups/UpsLiveConfirm.kt`: same valid 1Z exact on 2 preview frames, or 3+ fused) answers with no photo; still photo tried at
   all 4 quarter turns; overlay: 1Z line green "1Z OK", "Reading 1Z ..." text. Labels: number seen but no barcode -> Capture anyway
   after 3 s (was 8). Check in the next export: sticker answers, any wrong live 1Z.
+- **Collect UPS Stickers (Dec 13, owner):** Developer Mode Settings -> Open: sticker camera, then review (reader + live answers, 1Z field
+  with check digit, tags: on top of another label / damaged / wrinkled / different layout / faded / glare / partly covered, note).
+  Keeps per sticker: original JPEG, reader input, every reader pass per quarter turn (all lines, boxes, per-character confidences and
+  alternatives), the last 8 live frames + every live read with guide state, UPS Character Crops (checked 1Z only), meta. Exported then
+  deleted. Owner: 100 stickers before training is too many: judge a UPS sticker reader / layout learning at ~30-50 checked stickers.
 - **UPS sticker prompt (Dec 11):** shows below 90% USPS sureness (was 96%; owner).
 - **Developer Mode = User Mode flow (Dec 11):** automatic USPS and UPS look-ups, clean reads go straight to the barcode screen
   (confirmClean records the number once, no double saving), still saves every training record; UPS number edit/save and UPS type-in

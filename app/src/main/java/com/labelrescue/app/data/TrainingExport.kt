@@ -19,6 +19,7 @@ import java.util.zip.ZipOutputStream
  * - training_crops/ (digit crops + labels.csv) for the digit classifier
  * - barcode_examples/ (damaged barcodes + barcodes.csv with their true numbers)
  * - scan_crops/ (full-resolution barcodes, number lines and 2D codes of every scan, read or not)
+ * - sticker_samples/ (Developer Mode "Collect UPS stickers": one folder per sticker; see StickerSamples)
  * - diagnostic_log.txt (the last scan, names and addresses hidden)
  * - confirmed_numbers.csv (numbers confirmed in the app: true numbers for the report entries)
  * Nothing goes to the gallery or the clipboard. The training report clears afterwards; crops and
@@ -46,6 +47,8 @@ object TrainingExport {
         scanCrops: ScanCrops? = null,
         /** Real burst samples (Developer Mode switch); removed from the phone once written. */
         bursts: BurstSamples? = null,
+        /** UPS sticker samples (Developer Mode); removed from the phone once written. */
+        stickers: StickerSamples? = null,
     ): Result {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         // Digit crops and barcode examples are a growing set: only files not exported before go
@@ -63,6 +66,7 @@ object TrainingExport {
             "README.txt",
             "Label Rescue $appVersion training export, ${Date()}\n" +
                 "training report: ${report.count()} scans, ${photos.size} photos\n" +
+                (stickers?.pending()?.size?.takeIf { it > 0 }?.let { "UPS sticker samples: $it\n" } ?: "") +
                 "digit crops: ${crops.count()} (${newCrops.size} new in this export) · barcode examples: ${barcodes.count()} (${newBarcodes.size} new) · confirmed numbers: ${confirmed.size}\n" +
                 "Only files not exported before are included; label lists are complete.\n",
         )
@@ -80,6 +84,11 @@ object TrainingExport {
         for (f in photos) file("report_photos/${f.name}", f, if (f.length() > 600_000) 2 else 4)
         newBarcodes.forEach { file("barcode_examples/${it.name}", it, 3) }
         newCrops.forEach { file("training_crops/${it.name}", it, 3) }
+        // Sticker samples: their text first (small), then photos and frames with the report photos.
+        val stickerDirs = stickers?.pending().orEmpty()
+        for (d in stickerDirs) d.walkTopDown().filter { it.isFile }.forEach { f ->
+            file("sticker_samples/${d.name}/${f.relativeTo(d).invariantSeparatorsPath}", f, if (f.extension == "txt") 0 else 2)
+        }
         // Burst samples last (big: every frame of a scan): JPEGs first, then the lossless copies.
         val burstDirs = bursts?.pending().orEmpty()
         for (d in burstDirs) for (f in d.listFiles().orEmpty().sortedBy { it.name }) file("burst_samples/${d.name}/${f.name}", f, if (f.extension == "png") 6 else 5)
@@ -110,7 +119,8 @@ object TrainingExport {
         }
         // Remember what went out, so the next export only sends what's new.
         sentList.appendText(ordered.filter { it.priority == 3 }.joinToString("") { it.path + "\n" })
-        burstDirs.forEach { it.deleteRecursively() }   // written to the export: the phone keeps only the counts
+        burstDirs.forEach { it.deleteRecursively() }
+        stickerDirs.forEach { it.deleteRecursively() }   // written to the export: the phone keeps only the counts
         report.clear()
         return Result(names.first(), where, count, parts.size)
     }
