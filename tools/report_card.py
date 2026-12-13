@@ -42,14 +42,21 @@ def ups(r):
     return r["how"].startswith("ups-stop")
 
 
+def usps(r):
+    """UPS Report Card only: the scan ended on a USPS barcode or the proven USPS number (dual-number package),
+    so its 1Z isn't judged."""
+    return r["how"] in ("usps-decode", "usps-answer")
+
+
 def classes(rows):
     """Right / in the list (2-3, 4+) / not listed / UPS stop counts, and the rank score (mean of 1/rank over
     USPS scans; 0 when the true number is not listed). Settles top-answer ties (owner's OK, Dec 7)."""
-    c = {"right": 0, "2-3": 0, "4+": 0, "not listed": 0, "UPS stop": 0, "unrecoverable": 0}
+    c = {"right": 0, "2-3": 0, "4+": 0, "not listed": 0, "UPS stop": 0, "USPS answer": 0, "unrecoverable": 0}
     score = []; 
     for r in rows:
         k = int(r["rank"])
         if ups(r): c["UPS stop"] += 1; continue
+        if usps(r): c["USPS answer"] += 1; continue
         if r["photo"] in UN: c["unrecoverable"] += 1; continue
         c["right" if k == 1 else "2-3" if 2 <= k <= 3 else "4+" if k > 3 else "not listed"] += 1
         score.append(1.0 / k if k >= 1 else 0.0)
@@ -65,7 +72,7 @@ def verdict(base, new, name):
     if not keys:
         return f"{name}: no scans in common with the all-on run"
     seeds = sorted({k[1] for k in keys})
-    acc = [k for k in keys if k[0] not in UN]
+    acc = [k for k in keys if k[0] not in UN and not usps(base[k]) and not usps(new[k])]
     fixed = [k for k in acc if right(new[k]) and not right(base[k])]
     broke = [k for k in acc if right(base[k]) and not right(new[k])]
     sure_new = [k for k in keys if sure_wrong(new[k]) and not sure_wrong(base[k])]
