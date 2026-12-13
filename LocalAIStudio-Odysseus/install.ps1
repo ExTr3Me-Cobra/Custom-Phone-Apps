@@ -1,4 +1,4 @@
-# Local AI Studio 3.0 (built on Odysseus) - Windows installer and updater.
+# Local AI Studio 3.1 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -27,6 +27,11 @@ $Models = @(
     @{ Tag = 'gemma4:26b-a4b';  Label = 'Gemma 4 26B-A4B (pictures, image editor)';      SizeGB = 18 }
 )
 $Utf8NoBom = New-Object System.Text.UTF8Encoding $false
+# Private web search: SearXNG inside its own small, locked-down Linux system (WSL).
+$SearchDistro = 'LocalAIStudio-Search'
+$RootfsUrl    = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz'
+$RootfsSha256 = '8251e27ffff381a4af5f41dcb94d867de3e0d9774a9241908ab34555d99315ea'
+$SearchPort   = 8888
 
 function Write-Step([string]$m) { Write-Host "`n==> $m" -ForegroundColor Cyan }
 function Fail([string]$m) {
@@ -101,14 +106,14 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        LOCAL AI STUDIO 3.0 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        LOCAL AI STUDIO 3.1 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
-Write-Host 'Internet is only needed now, to download Python, Ollama, the app and the two AI models.'
+Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
 Write-Host 'Your chats, files and memory never leave this PC.'
 if ($env:OS -ne 'Windows_NT') { Fail 'This installer is for Windows 10/11.' }
 
-$required = @('install.ps1', 'verify_tree.py', 'START.ps1', 'STOP.ps1', 'README.txt', 'overlay\app.py', 'overlay\localstudio\__init__.py',
+$required = @('install.ps1', 'verify_tree.py', 'START.ps1', 'STOP.ps1', 'README.txt', 'search\setup.sh', 'search\run.sh', 'overlay\app.py', 'overlay\localstudio\__init__.py',
               'overlay\routes\chat_routes.py', 'overlay\routes\chat_helpers.py', 'overlay\static\index.html', 'overlay\static\js\markdown.js')
 foreach ($f in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $SourceDir $f))) { Fail "The package is missing $f. Right-click the ZIP, choose 'Extract All', and run INSTALL.bat from the extracted folder." }
@@ -193,9 +198,11 @@ foreach ($f in @('INSTALL.bat', 'install.ps1', 'verify_tree.py', 'START.bat', 'S
     if ((Test-Path -LiteralPath $s) -and ((Resolve-Path -LiteralPath $s).Path -ne $d)) { Copy-Item -LiteralPath $s -Destination $d -Force }
 }
 if ($SourceDir.TrimEnd('\') -ne $InstallDir.TrimEnd('\')) {
-    $ov = Join-Path $InstallDir 'overlay'
-    if (Test-Path -LiteralPath $ov) { Remove-Item -LiteralPath $ov -Recurse -Force }
-    Copy-Item -LiteralPath (Join-Path $SourceDir 'overlay') -Destination $ov -Recurse -Force
+    foreach ($sub in 'overlay', 'search') {
+        $dst = Join-Path $InstallDir $sub
+        if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Recurse -Force }
+        Copy-Item -LiteralPath (Join-Path $SourceDir $sub) -Destination $dst -Recurse -Force
+    }
 }
 
 # ---------------------------------------------------------------------------------------
@@ -233,6 +240,7 @@ $lines += 'LS_OLLAMA_URL=http://127.0.0.1:11434'
 $lines += 'LS_MODEL_MAIN=' + $Models[0].Tag
 $lines += 'LS_MODEL_VISION=' + $Models[1].Tag
 $lines += 'LS_KEEP_ALIVE=30m'
+$lines += "LS_SEARXNG_URL=http://127.0.0.1:$SearchPort"
 [IO.File]::WriteAllText($envFile, (($lines -join "`r`n") + "`r`n"), $Utf8NoBom)
 
 Write-Step 'Running first-time app setup'
@@ -241,6 +249,60 @@ $env:ODYSSEUS_DATA_DIR = $DataDir   # setup.py reads this before it loads .env
 Push-Location $AppDir
 try { Invoke-Native { & $venvPy setup.py } } finally { Pop-Location }
 if ($LASTEXITCODE -ne 0) { Fail 'The app''s first-time setup failed. Scroll up for the error.' }
+
+# ---------------------------------------------------------------------------------------
+Write-Step 'Setting up private web search (SearXNG in its own small Linux system)'
+# Optional: if any of this fails, the app still works and web searches use DuckDuckGo only.
+$searchOk = $false
+$wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
+$env:WSL_UTF8 = '1'
+function Get-WslDistros {
+    $out = Invoke-Native { & $wsl --list --quiet 2>$null }
+    return @($out | ForEach-Object { ([string]$_) -replace "`0", '' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
+function Test-Search {
+    try { Invoke-WebRequest -Uri "http://127.0.0.1:$SearchPort/healthz" -UseBasicParsing -TimeoutSec 3 | Out-Null; return $true } catch { return $false }
+}
+try {
+    if (-not (Test-Path -LiteralPath $wsl)) { throw 'Windows Subsystem for Linux is not available on this PC' }
+    if ((Get-WslDistros) -notcontains $SearchDistro) {
+        $rootfs = Join-Path $TempDir 'ubuntu-24.04-wsl-rootfs.tar.gz'
+        $have = (Test-Path -LiteralPath $rootfs) -and ((Get-FileHash -LiteralPath $rootfs -Algorithm SHA256).Hash -eq $RootfsSha256.ToUpper())
+        if (-not $have) {
+            Write-Host 'Downloading a minimal Ubuntu 24.04 image from ubuntu.com (about 340 MB)...'
+            Invoke-WebRequest -Uri $RootfsUrl -OutFile $rootfs -UseBasicParsing
+            if ((Get-FileHash -LiteralPath $rootfs -Algorithm SHA256).Hash -ne $RootfsSha256.ToUpper()) {
+                Remove-Item -LiteralPath $rootfs -Force
+                throw 'the Ubuntu image did not match its published checksum'
+            }
+        }
+        $vmDir = Join-Path $InstallDir 'search-vm'
+        if (Test-Path -LiteralPath $vmDir) { Remove-Item -LiteralPath $vmDir -Recurse -Force }   # leftovers of a failed attempt
+        New-Item -ItemType Directory -Force -Path $vmDir | Out-Null
+        Write-Host "Creating the private '$SearchDistro' Linux system..."
+        Invoke-Native { & $wsl --import $SearchDistro $vmDir $rootfs --version 2 }
+        if ((Get-WslDistros) -notcontains $SearchDistro) {
+            Write-Host 'WSL 2 was not available; trying WSL 1 instead...' -ForegroundColor Yellow
+            Invoke-Native { & $wsl --import $SearchDistro $vmDir $rootfs --version 1 }
+        }
+        if ((Get-WslDistros) -notcontains $SearchDistro) { throw 'WSL could not create the Linux system (virtualization may be turned off in the BIOS)' }
+    }
+    foreach ($f in 'setup.sh', 'run.sh') {
+        $txt = [IO.File]::ReadAllText((Join-Path $SourceDir "search\$f"))
+        $txt | & $wsl -d $SearchDistro -u root --exec sh -c "mkdir -p /tmp/ls-search && tr -d '\r' > /tmp/ls-search/$f"
+    }
+    Write-Host 'Installing SearXNG inside it (a few minutes the first time)...'
+    Invoke-Native { & $wsl -d $SearchDistro -u root --exec bash /tmp/ls-search/setup.sh }
+    if ($LASTEXITCODE -ne 0) { throw 'SearXNG setup failed inside the Linux system (if you use a VPN, pause it and run INSTALL.bat again)' }
+    Invoke-Native { & $wsl --terminate $SearchDistro | Out-Null }   # applies the lock-down settings
+    Start-Process -FilePath $wsl -ArgumentList @('-d', $SearchDistro, '-u', 'searxng', '--exec', '/opt/searxng/run.sh') -WindowStyle Hidden | Out-Null
+    for ($i = 0; $i -lt 45 -and -not $searchOk; $i++) { Start-Sleep -Seconds 2; $searchOk = Test-Search }
+    if (-not $searchOk) { throw "SearXNG started but cannot be reached at 127.0.0.1:$SearchPort" }
+    Write-Host 'Private web search is ready (Google, Bing, Brave and DuckDuckGo, no accounts).' -ForegroundColor Green
+} catch {
+    Write-Host "Private web search was not set up: $_" -ForegroundColor Yellow
+    Write-Host 'Everything else works. Web searches will use DuckDuckGo only; run INSTALL.bat again later to retry.' -ForegroundColor Yellow
+}
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Checking Ollama (the local AI engine)'
@@ -311,7 +373,7 @@ foreach ($m in $Models) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.0'; odysseus = $OdyCommit }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.1'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell

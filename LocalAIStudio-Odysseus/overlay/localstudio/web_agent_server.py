@@ -41,6 +41,8 @@ MODEL_MAIN = os.environ.get("LS_MODEL_MAIN", "qwen3.6:35b-a3b")
 MODEL_VISION = os.environ.get("LS_MODEL_VISION", "gemma4:26b-a4b")
 WEB_MODEL = os.environ.get("LS_WEB_MODEL", "")
 KEEP_ALIVE = os.environ.get("LS_KEEP_ALIVE", "30m")
+# Optional private SearXNG (Google, Bing, Brave, DuckDuckGo blended) on this PC. Empty = off.
+SEARXNG_URL = os.environ.get("LS_SEARXNG_URL", "http://127.0.0.1:8888").rstrip("/")
 
 MAX_QUESTION = 400
 MAX_STEPS = 8
@@ -57,6 +59,10 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like 
 _ollama = urllib.parse.urlsplit(OLLAMA_URL)
 _OLLAMA_HOST = (_ollama.hostname or "127.0.0.1").lower()
 _OLLAMA_PORT = _ollama.port or 11434
+_searx = urllib.parse.urlsplit(SEARXNG_URL) if SEARXNG_URL else None
+_SEARX_PORT = (_searx.port or 80) if _searx else None
+if _searx and (_searx.scheme != "http" or (_searx.hostname or "") not in ("127.0.0.1", "localhost")):
+    _searx, _SEARX_PORT, SEARXNG_URL = None, None, ""   # only a SearXNG on this PC is allowed
 _orig_getaddrinfo = socket.getaddrinfo
 _orig_connect = socket.socket.connect
 _orig_connect_ex = socket.socket.connect_ex
@@ -75,7 +81,8 @@ def _public_ip(addr: str) -> bool:
 def _is_ollama(host, port=None) -> bool:
     h = str(host or "").lower().strip("[]")
     loop = h in ("localhost", _OLLAMA_HOST) or h.startswith("127.") or h == "::1"
-    return loop and (port is None or int(port) == _OLLAMA_PORT)
+    # Loopback is allowed only for the two local services: Ollama and the private SearXNG.
+    return loop and (port is None or int(port) == _OLLAMA_PORT or (_SEARX_PORT is not None and int(port) == _SEARX_PORT))
 
 
 def _guarded_getaddrinfo(host, port, *args, **kwargs):
@@ -180,10 +187,17 @@ def _get(url: str, *, method: str = "GET", data: dict | None = None) -> tuple[st
         raise ValueError("too many redirects")
 
 
-def search_web(query: str) -> list[dict]:
-    query = str(query or "").strip()[:300]
-    if not query:
-        return []
+def _norm_url(u: str) -> str:
+    try:
+        p = urllib.parse.urlsplit(u)
+    except ValueError:
+        return u
+    q = "&".join(x for x in p.query.split("&") if x and not x.lower().startswith(("utm_", "fbclid", "gclid")))
+    host = (p.hostname or "").lower().removeprefix("www.")
+    return f"{host}{p.path.rstrip('/')}?{q}"
+
+
+def search_duckduckgo(query: str) -> list[dict]:
     _, _, html = _get("https://html.duckduckgo.com/html/", method="POST", data={"q": query, "kl": "us-en"})
     soup = BeautifulSoup(html, "html.parser")
     results = []
@@ -200,10 +214,61 @@ def search_web(query: str) -> list[dict]:
             continue  # ads
         snip = res.select_one(".result__snippet")
         results.append({"title": a.get_text(" ", strip=True)[:200], "url": href[:500],
-                        "snippet": (snip.get_text(" ", strip=True) if snip else "")[:400]})
+                        "snippet": (snip.get_text(" ", strip=True) if snip else "")[:400], "from": "duckduckgo"})
         if len(results) >= 8:
             break
     return results
+
+
+def search_searxng(query: str) -> list[dict]:
+    """Ask the private SearXNG on this PC. The address is fixed here, never taken from the model."""
+    if not SEARXNG_URL:
+        return []
+    with httpx.Client(timeout=FETCH_TIMEOUT, follow_redirects=False, trust_env=False) as c:
+        r = c.get(SEARXNG_URL + "/search", params={"q": query, "format": "json", "language": "en-US"})
+        r.raise_for_status()
+        data = r.json()
+    results = []
+    for item in data.get("results", [])[:12]:
+        url = str(item.get("url") or "")
+        if not url.startswith(("http://", "https://")):
+            continue
+        results.append({"title": str(item.get("title") or "")[:200], "url": url[:500],
+                        "snippet": str(item.get("content") or "")[:400],
+                        "from": ", ".join(str(e) for e in (item.get("engines") or [])[:4]) or "searxng"})
+    return results
+
+
+def search_web(query: str) -> list[dict]:
+    """Blend: private SearXNG (Google, Bing, Brave, DuckDuckGo) first; DuckDuckGo directly
+    as a fallback when SearXNG is not running or returns too little."""
+    query = str(query or "").strip()[:300]
+    if not query:
+        return []
+    merged, seen, errors = [], set(), []
+    try:
+        first = search_searxng(query)
+    except Exception as e:  # noqa: BLE001
+        logger.info("searxng unavailable: %s", e)
+        errors.append("searxng"); first = []
+    batches = [first]
+    if len(first) < 4:
+        try:
+            batches.append(search_duckduckgo(query))
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"duckduckgo: {e}")
+    for batch in batches:
+        for item in batch:
+            key = _norm_url(item["url"])
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(item)
+            if len(merged) >= 10:
+                return merged
+    if not merged and errors:
+        raise ValueError("search failed (" + "; ".join(errors) + ")")
+    return merged
 
 
 def open_page(url: str) -> dict:
@@ -232,7 +297,7 @@ must not try to find out. Answer the single question below using the web tools.
 
 TOOLS = [
     {"type": "function", "function": {
-        "name": "search_web", "description": "Search the web. Returns titles, URLs and snippets.",
+        "name": "search_web", "description": "Search the web (Google, Bing, Brave and DuckDuckGo results blended). Returns titles, URLs, snippets and which engines found each.",
         "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
     {"type": "function", "function": {
         "name": "open_page", "description": "Read the text of a public web page.",

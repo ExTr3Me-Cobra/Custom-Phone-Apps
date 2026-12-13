@@ -34,6 +34,17 @@ if (-not (Test-OllamaApi)) {
     else { Show-Message 'Ollama is not installed. Run INSTALL.bat again.'; exit 1 }
 }
 
+# 1b. Private web search (SearXNG in its own Linux system). Optional: without it, searches use DuckDuckGo.
+if ($cfg.search -and $cfg.searchDistro) {
+    $sport = if ($cfg.searchPort) { [int]$cfg.searchPort } else { 8888 }
+    $up = $false
+    try { Invoke-WebRequest -Uri "http://127.0.0.1:$sport/healthz" -UseBasicParsing -TimeoutSec 2 | Out-Null; $up = $true } catch {}
+    if (-not $up) {
+        $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
+        try { Start-Process -FilePath $wsl -ArgumentList @('-d', [string]$cfg.searchDistro, '-u', 'searxng', '--exec', '/opt/searxng/run.sh') -WindowStyle Hidden | Out-Null } catch {}
+    }
+}
+
 # 2. Make sure nothing else is using the app's port.
 $busy = $null
 try { $busy = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue } catch {}

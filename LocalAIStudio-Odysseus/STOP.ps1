@@ -16,6 +16,11 @@ Get-CimInstance Win32_Process -Filter "Name = 'python.exe' OR Name = 'pythonw.ex
     $ours = $cmd.Contains($rootLow) -or $exe.StartsWith($rootLow) -or ($cmd -like '*uvicorn*app:app*' -and $cmd -like "*--port $port*")
     if ($ours) { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $stopped++ }
 }
+# Shut down the private web-search Linux system (frees its memory).
+try {
+    $distro = (Get-Content -LiteralPath (Join-Path $Root 'install.json') -Raw | ConvertFrom-Json).searchDistro
+    if ($distro) { & (Join-Path $env:SystemRoot 'System32\wsl.exe') --terminate $distro 2>$null | Out-Null }
+} catch {}
 # Ask Ollama to unload any loaded model right away (Ollama itself keeps running, using almost no memory).
 try {
     $ps = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/ps' -TimeoutSec 3 -UseBasicParsing

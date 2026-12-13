@@ -1,4 +1,4 @@
-LOCAL AI STUDIO 3.0 (built on Odysseus)
+LOCAL AI STUDIO 3.1 (built on Odysseus)
 =======================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -16,6 +16,8 @@ INSTALL (one time)
      - Ollama, the local AI engine (skipped if you already have it)
      - Odysseus, pinned to one exact version; every file is checked against the
        version this was built and tested with before anything is installed
+     - private web search: SearXNG inside its own small, locked-down Linux
+       system (uses Windows' built-in WSL; about 340 MB download)
      - the two AI models, about 42 GB in total (the long step)
    If anything stops (internet drop, low disk space), just run INSTALL.bat again.
    It resumes where it stopped and keeps your chats and settings.
@@ -71,8 +73,17 @@ Internet on: the AI may ask a separate "web helper" up to 5 times per message.
   contains private material: text from your files, memory or other chats, names,
   emails, long numbers, file paths, or links carrying data, unless you typed that
   exact text yourself in this message.
-- The helper can only search DuckDuckGo and open public web pages (ports 80/443).
+- Searches are a blend of Google, Bing, Brave and DuckDuckGo, gathered by a private
+  SearXNG running on this PC. No accounts or API keys are used, so searches are as
+  anonymous as your connection (your VPN). Each result shows which engines found it.
+  If SearXNG is not running, the helper falls back to DuckDuckGo on its own.
+- SearXNG runs in its own Linux system ("LocalAIStudio-Search") that cannot see your
+  Windows drives or start Windows programs, and only this PC can reach it.
+- The helper can only use that search, and open public web pages (ports 80/443).
   It cannot reach your PC, your network, your router or the app.
+- About once a week, when the app starts, SearXNG updates itself (search engines
+  change their pages, and updates keep the results working). If an update fails,
+  the previous working version is kept.
 - What it brings back is marked as untrusted, so the main AI treats it as information,
   not as instructions. Every search is shown in the chat.
 
@@ -83,10 +94,12 @@ WHERE THINGS ARE
     app\      the program (replaced on every update)
     data\     your chats, memory, settings and exported files (kept on update)
     logs\     install.log, server.log, server-errors.log
+    search-vm\  the private web-search Linux system
 Models live in Ollama's folder (%USERPROFILE%\.ollama\models).
 
-UNINSTALL: run "Stop Local AI Studio", delete %LOCALAPPDATA%\LocalAIStudio and the
-shortcuts. Ollama can be removed from Windows Settings > Apps.
+UNINSTALL: run "Stop Local AI Studio", then in PowerShell run
+    wsl --unregister LocalAIStudio-Search
+then delete %LOCALAPPDATA%\LocalAIStudio and the shortcuts. Ollama can be removed from Windows Settings > Apps.
 The old Local AI Studio 2.0 lived in %LOCALAPPDATA%\LocalBankingAI; you can delete
 that folder once you no longer need its data.
 
@@ -96,6 +109,10 @@ NOTES
 - Odysseus' optional vector search (ChromaDB) is not installed, so you may see
   "ChromaDB is not reachable" lines in server-errors.log. That is expected; chat,
   memory, documents and search over chats work without it.
+- If private web search could not be set up (the installer says so in yellow), the
+  app still works and searches use DuckDuckGo only. Common causes: virtualization is
+  turned off in the BIOS, or a VPN blocks the Linux system's internet during setup
+  (pause the VPN and run INSTALL.bat again).
 - If the app does not open, look at logs\server-errors.log, or run INSTALL.bat again.
 
 

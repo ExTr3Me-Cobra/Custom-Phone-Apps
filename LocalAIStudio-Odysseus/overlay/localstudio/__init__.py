@@ -80,7 +80,7 @@ def _patch_builtin_mcp() -> None:
     b._BUILTIN_SERVERS["lsweb"] = ("localstudio/web_agent_server.py", "Local AI Studio: Web helper")
     b._BUILTIN_SERVERS["lsfiles"] = ("localstudio/files_server.py", "Local AI Studio: File export")
     b._BUILTIN_SERVICE_ENV["lsweb"] = ("LS_OLLAMA_URL", "LS_MODEL_MAIN", "LS_MODEL_VISION",
-                                       "LS_KEEP_ALIVE", "LS_WEB_MODEL")
+                                       "LS_KEEP_ALIVE", "LS_WEB_MODEL", "LS_SEARXNG_URL")
     b._BUILTIN_SERVICE_ENV["lsfiles"] = ()
 
 
