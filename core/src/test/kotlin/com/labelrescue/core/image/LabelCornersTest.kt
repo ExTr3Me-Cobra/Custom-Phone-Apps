@@ -14,7 +14,9 @@ class LabelCornersTest {
         val img = GrayImage(w, h)
         for (y in 0 until h) for (x in 0 until w) {
             val inside = inside(corners, x + 0.5, y + 0.5)
-            val print = inside && (y / 9) % 4 == 0 && (x / 5) % 3 != 0
+            // Print keeps a white margin from the paper's edge, as on a real label.
+            val print = inside && (y / 9) % 4 == 0 && (x / 5) % 3 != 0 &&
+                listOf(-15 to 0, 15 to 0, 0 to -15, 0 to 15).all { (dx, dy) -> inside(corners, x + dx + 0.5, y + dy + 0.5) }
             img[x, y] = if (!inside) board + ((x * 7 + y * 13) % 11) else if (print) 30 else paper
         }
         return img

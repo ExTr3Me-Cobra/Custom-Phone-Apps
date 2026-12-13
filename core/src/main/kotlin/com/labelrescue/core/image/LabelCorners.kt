@@ -34,6 +34,17 @@ object LabelCorners {
     /** A flat label photographed by hand: opposite sides nearly parallel and of similar length. */
     @JvmStatic var MAX_BEND = 7.0
     @JvmStatic var MIN_SIDE_RATIO = 0.85
+    /** Edge stage (Dec 13): corners from the paper's border lines, plus a self-check of the warped label. */
+    @JvmStatic var EDGES = true
+    @JvmStatic var MIN_OVERLAP_EDGES = 0.80
+    @JvmStatic var MIN_EDGE_SUPPORT = 0.55
+    const val EDGE_WORK = 800
+    private const val FAR = 18
+    /** Search band either side of the rough side, as a share of the label's shorter side. */
+    @JvmStatic var EDGE_BAND = 0.2
+    @JvmStatic var MIN_STEP = 18.0
+    @JvmStatic var MIN_INK = 0.02
+    @JvmStatic var MAX_SKEW = 2.5
 
     /** Largest angle between opposite sides (degrees) and smallest shorter/longer length ratio of opposite sides. */
     internal fun shape(q: Quad): Pair<Double, Double> {
@@ -88,10 +99,9 @@ object LabelCorners {
             val p = stack[--sp]; val x = p % w; val y = p / w
             if (x > 0) push(p - 1); if (x < w - 1) push(p + 1); if (y > 0) push(p - w); if (y < h - 1) push(p + w)
         }
-        var area = 0
         val rowMin = IntArray(h) { -1 }; val rowMax = IntArray(h) { -1 }
         for (y in 0 until h) for (x in 0 until w) if (!outside[y * w + x]) {
-            area++; if (rowMin[y] < 0) rowMin[y] = x; rowMax[y] = x
+            if (rowMin[y] < 0) rowMin[y] = x; rowMax[y] = x
         }
         val pts = ArrayList<Pt>()
         for (y in 0 until h) if (rowMin[y] >= 0) { pts += Pt(rowMin[y].toDouble(), y.toDouble()); pts += Pt(rowMax[y] + 1.0, y.toDouble()) }
@@ -108,20 +118,135 @@ object LabelCorners {
         candidate?.let { val o = quad.map { Pt(it.x / f, it.y / f) }; it(Quad(o[0], o[1], o[2], o[3])) }
         val (inter, union) = overlap(quad, mask, w, h)
         val fill = inter.toDouble() / union
-        if (fill < MIN_OVERLAP) { why?.invoke("paper matches its four-sided shape only ${(fill * 100).roundToInt()}%"); return null }
-        val edge = 0.02 * max(w, h)
-        fun side(p: Pt) = when { p.y < edge -> 0; p.x > w - edge -> 1; p.y > h - edge -> 2; p.x < edge -> 3; else -> -1 }
-        val sides = quad.map(::side).filter { it >= 0 }
-        // One side of the label at the photo's edge is fine (its corners are still along the right lines); more is a close-up.
-        if (sides.size > 2 || (sides.size == 2 && sides[0] != sides[1])) { why?.invoke("label runs off the photo (${sides.size} corners at the edge)"); return null }
-        val q = Quad(Pt(quad[0].x / f, quad[0].y / f), Pt(quad[1].x / f, quad[1].y / f), Pt(quad[2].x / f, quad[2].y / f), Pt(quad[3].x / f, quad[3].y / f))
-        if (min(q.outW, q.outH) < 0.15 * max(img.width, img.height)) { why?.invoke("label too thin"); return null }
+        if (fill < (if (EDGES) MIN_OVERLAP_EDGES else MIN_OVERLAP)) { why?.invoke("paper matches its four-sided shape only ${(fill * 100).roundToInt()}%"); return null }
+        var q = Quad(Pt(quad[0].x / f, quad[0].y / f), Pt(quad[1].x / f, quad[1].y / f), Pt(quad[2].x / f, quad[2].y / f), Pt(quad[3].x / f, quad[3].y / f))
+        var note = "matches ${(fill * 100).roundToInt()}%"
+        val roughProblem = if (fill < MIN_OVERLAP) "paper matches its four-sided shape only ${(fill * 100).roundToInt()}%" else shapeProblem(img, q)
+        if (EDGES) {
+            // The bright patch only roughly places the label (it leaks onto bags, tape, stickers, stops at printed rules);
+            // the paper's own border lines, found from contrast near each rough side, give the corners.
+            val r = edgeFit(img, q)
+            val sup = r.support.joinToString("/") { (it * 100).roundToInt().toString() }
+            // An outline the old rules accept keeps rough lines where the border is faint; an outline they reject is
+            // taken only when all four border lines are clearly found.
+            val weak = r.support.indices.filter { r.support[it] < MIN_EDGE_SUPPORT && (roughProblem != null || !r.atBorder[it]) }
+            if (roughProblem != null && weak.isNotEmpty()) { why?.invoke("$roughProblem; label border not clear on ${weak.size} side(s) (edge support $sup%)"); return null }
+            // Refined lines that break the shape rules fall back to the accepted rough outline.
+            if (roughProblem == null && shapeProblem(img, r.quad) != null) note += ", rough outline kept (edges $sup%)"
+            else { q = r.quad; note = "matches ${(fill * 100).roundToInt()}%, edges $sup%" }
+        } else if (roughProblem != null) { why?.invoke(roughProblem); return null }
+        shapeProblem(img, q)?.let { why?.invoke(it); return null }
         val (bend, ratio) = shape(q)
-        if (bend > MAX_BEND || ratio < MIN_SIDE_RATIO) {
-            why?.invoke("not a flat label's shape (sides ${bend.roundToInt()} deg apart, ${(ratio * 100).roundToInt()}% length)"); return null
+        if (EDGES) {
+            // Self-check: a real label warped upright has print on it and its text/barcode rows come out square.
+            val small = warp(img, q, max(8, (q.outW * 400.0 / max(q.outW, q.outH)).roundToInt()), max(8, (q.outH * 400.0 / max(q.outW, q.outH)).roundToInt()))
+            val ink = small.data.count { (it.toInt() and 0xFF) < 110 }.toDouble() / small.data.size
+            if (ink < MIN_INK) { why?.invoke("warped label has no print (${(ink * 100).roundToInt()}% ink)"); return null }
+            val skew = Filters.estimateSkew(small)
+            if (abs(skew) > MAX_SKEW) { why?.invoke("print still tilted ${"%.1f".format(skew)} deg after warping"); return null }
+            note += ", print ${"%.1f".format(skew)} deg"
         }
-        why?.invoke("label corners found (matches ${(fill * 100).roundToInt()}%, ${q.outW}x${q.outH}, sides ${bend.roundToInt()} deg, ${(ratio * 100).roundToInt()}%)")
+        why?.invoke("label corners found ($note, ${q.outW}x${q.outH}, sides ${bend.roundToInt()} deg, ${(ratio * 100).roundToInt()}%)")
         return q
+    }
+
+    /** The old outline rules: at most one photo side touched, not too thin, a flat label's shape. */
+    private fun shapeProblem(img: GrayImage, q: Quad): String? {
+        val ew = 0.02 * max(img.width, img.height)
+        fun side(p: Pt) = when { p.y < ew -> 0; p.x > img.width - ew -> 1; p.y > img.height - ew -> 2; p.x < ew -> 3; else -> -1 }
+        val sides = q.points.map(::side).filter { it >= 0 }
+        // One side of the label at the photo's edge is fine (its corners are still along the right lines); more is a close-up.
+        if (sides.size > 2 || (sides.size == 2 && sides[0] != sides[1])) return "label runs off the photo (${sides.size} corners at the edge)"
+        if (min(q.outW, q.outH) < 0.15 * max(img.width, img.height)) return "label too thin"
+        val (bend, ratio) = shape(q)
+        if (bend > MAX_BEND || ratio < MIN_SIDE_RATIO) return "not a flat label's shape (sides ${bend.roundToInt()} deg apart, ${(ratio * 100).roundToInt()}% length)"
+        return null
+    }
+
+    class EdgeFit(val quad: Quad, val support: DoubleArray, val atBorder: BooleanArray)
+
+    /**
+     * Each side's border line from contrast: across the side at ~48 places, the strongest bright-inside to
+     * darker-outside step within a band either side of the rough line that does not turn bright again just beyond it
+     * (printed rules and box print do), then the straight line through the most of those steps (RANSAC). A side
+     * along the photo's edge with no border keeps its rough line. Support = share of places on the line.
+     */
+    fun edgeFit(img: GrayImage, rough: Quad): EdgeFit {
+        val g = min(1.0, EDGE_WORK.toDouble() / max(img.width, img.height))
+        val s = Filters.gaussianBlur(img.scaled((img.width * g).roundToInt(), (img.height * g).roundToInt()), 1.0)
+        val p = rough.points.map { Pt(it.x * g, it.y * g) }
+        val cx = p.sumOf { it.x } / 4; val cy = p.sumOf { it.y } / 4
+        val band = max(8, (EDGE_BAND * min(rough.outW, rough.outH) * g).roundToInt())
+        val lines = arrayOfNulls<Pair<Pt, Pt>>(4)
+        val support = DoubleArray(4); val atBorder = BooleanArray(4)
+        val n = 48
+        for (i in 0 until 4) {
+            val a = p[i]; val b = p[(i + 1) % 4]
+            val len = max(1e-6, dist(a, b)); val ux = (b.x - a.x) / len; val uy = (b.y - a.y) / len
+            var nx = -uy; var ny = ux
+            if (((a.x + b.x) / 2 - cx) * nx + ((a.y + b.y) / 2 - cy) * ny < 0) { nx = -nx; ny = -ny }
+            val bw = 0.02 * max(s.width, s.height)
+            fun nearEdge(q: Pt) = q.x < bw || q.y < bw || q.x > s.width - bw || q.y > s.height - bw
+            atBorder[i] = nearEdge(a) && nearEdge(b)
+            val found = ArrayList<Pt>()
+            val prof = DoubleArray(2 * band + 2 * FAR)
+            for (k in 0 until n) {
+                val t = 0.08 + 0.84 * k / (n - 1)
+                val bx = a.x + t * (b.x - a.x); val by = a.y + t * (b.y - a.y)
+                for (j in prof.indices) {
+                    val d = j - band - FAR
+                    val x = bx + d * nx; val y = by + d * ny
+                    if (x < 0 || y < 0 || x > s.width - 1 || y > s.height - 1) { prof[j] = Double.NaN } else prof[j] = s.sample(x, y)
+                }
+                var bestD = Int.MIN_VALUE; var bestStep = MIN_STEP
+                for (j in FAR until prof.size - FAR) {
+                    var inn = 0.0; var out = 0.0
+                    for (m in 1..4) { inn += prof[j - m]; out += prof[j + m] }
+                    if (inn.isNaN() || out.isNaN()) continue
+                    inn /= 4; out /= 4
+                    val step = inn - out
+                    if (step < bestStep) continue
+                    // Brightness back up just beyond: a printed rule or a gap, not the paper's end (off the photo counts as dark).
+                    var back = false
+                    for (m in 4..FAR - 2) {
+                        val v = (prof[j + m] + prof[j + m + 1] + prof[j + m + 2]) / 3
+                        if (!v.isNaN() && v > inn - step * 0.4) { back = true; break }
+                    }
+                    if (back) continue
+                    bestStep = step; bestD = j - band - FAR
+                }
+                if (bestD != Int.MIN_VALUE) found += Pt(bx + bestD * nx, by + bestD * ny)
+            }
+            val fit = ransacLine(found, 1.5)
+            support[i] = fit.second.size.toDouble() / n
+            lines[i] = if (fit.first != null && support[i] >= MIN_EDGE_SUPPORT) fit.first else a to b
+        }
+        val c = (0 until 4).map { i ->
+            val l0 = lines[(i + 3) % 4]!!; val l1 = lines[i]!!
+            lineMeet(l0.first, l0.second, l1.first, l1.second) ?: p[i]
+        }
+        val o = c.map { Pt(it.x / g, it.y / g) }
+        return EdgeFit(Quad(o[0], o[1], o[2], o[3]), support, atBorder)
+    }
+
+    /** The line through the most points (within tol px), refitted by least squares on those points. */
+    private fun ransacLine(pts: List<Pt>, tol: Double): Pair<Pair<Pt, Pt>?, List<Pt>> {
+        if (pts.size < 2) return null to emptyList()
+        var best: List<Pt> = emptyList()
+        for (i in pts.indices) for (j in i + 1 until pts.size) {
+            val a = pts[i]; val b = pts[j]; val l = dist(a, b); if (l < 4) continue
+            val nx = -(b.y - a.y) / l; val ny = (b.x - a.x) / l
+            val inl = pts.filter { abs((it.x - a.x) * nx + (it.y - a.y) * ny) <= tol }
+            if (inl.size > best.size) best = inl
+        }
+        if (best.size < 2) return null to emptyList()
+        // Total least squares through the inliers.
+        val mx = best.sumOf { it.x } / best.size; val my = best.sumOf { it.y } / best.size
+        var sxx = 0.0; var syy = 0.0; var sxy = 0.0
+        for (q in best) { val dx = q.x - mx; val dy = q.y - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy }
+        val th = 0.5 * kotlin.math.atan2(2 * sxy, sxx - syy)
+        val dx = kotlin.math.cos(th); val dy = kotlin.math.sin(th)
+        return (Pt(mx, my) to Pt(mx + dx * 100, my + dy * 100)) to best
     }
 
     private fun inQuad(q: List<Pt>, x: Double, y: Double): Boolean {
@@ -243,6 +368,15 @@ object LabelCorners {
     }
 
     /** Where line a-b meets line c-d, if it lies beyond b and before c (convex side). */
+    /** Where the infinite lines a-b and c-d cross (null if parallel). */
+    private fun lineMeet(a: Pt, b: Pt, c: Pt, d: Pt): Pt? {
+        val rx = b.x - a.x; val ry = b.y - a.y; val sx = d.x - c.x; val sy = d.y - c.y
+        val den = rx * sy - ry * sx
+        if (abs(den) < 1e-9) return null
+        val t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / den
+        return Pt(a.x + t * rx, a.y + t * ry)
+    }
+
     private fun meet(a: Pt, b: Pt, c: Pt, d: Pt): Pt? {
         val r = Pt(b.x - a.x, b.y - a.y); val s = Pt(d.x - c.x, d.y - c.y)
         val den = r.x * s.y - r.y * s.x
