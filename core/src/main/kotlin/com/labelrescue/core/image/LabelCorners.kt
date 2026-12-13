@@ -55,8 +55,6 @@ object LabelCorners {
     @JvmStatic var SHAPE_FIT = true
     /** Border Rescue: re-find the borders of an outline the old rules reject (see find). */
     @JvmStatic var RESCUE = true
-    private const val PAPER_TOL = 12.0
-    private const val PAPER_SHARE = 0.7
 
     /** Largest angle between opposite sides (degrees) and smallest shorter/longer length ratio of opposite sides. */
     internal fun shape(q: Quad): Pair<Double, Double> {
@@ -290,36 +288,6 @@ object LabelCorners {
     }
 
     /**
-     * True when the band just outside a-b (away from the opposite side o0-o1) is as bright as the paper just inside it
-     * on most of 48 places: the line is a printed rule inside the label, not the paper's edge.
-     */
-    private fun paperBeyond(s: GrayImage, a: Pt, b: Pt, o0: Pt, o1: Pt, ol: Double): Boolean {
-        val len = max(1e-6, dist(a, b)); val ux = (b.x - a.x) / len; val uy = (b.y - a.y) / len
-        var nx = -uy; var ny = ux
-        val mx = (a.x + b.x) / 2; val my = (a.y + b.y) / 2
-        if ((mx - (o0.x + o1.x) / 2) * nx + (my - (o0.y + o1.y) / 2) * ny < 0) { nx = -nx; ny = -ny }
-        val gap = 6; val depth = max(10, (0.05 * ol).roundToInt())
-        val n = 48; var paper = 0; var seen = 0
-        val inV = DoubleArray(depth); val outV = DoubleArray(depth)
-        fun p80(v: DoubleArray, k: Int): Double { val w = v.copyOf(k); w.sort(); return w[(0.8 * (k - 1)).roundToInt()] }
-        for (k in 0 until n) {
-            val t = 0.08 + 0.84 * k / (n - 1)
-            val bx = a.x + t * (b.x - a.x); val by = a.y + t * (b.y - a.y)
-            var ki = 0; var ko = 0
-            for (j in 0 until depth) {
-                val d = (gap + j).toDouble()
-                val ix = bx - d * nx; val iy = by - d * ny; val ox = bx + d * nx; val oy = by + d * ny
-                if (ix >= 0 && iy >= 0 && ix <= s.width - 1 && iy <= s.height - 1) inV[ki++] = s.sample(ix, iy)
-                if (ox >= 0 && oy >= 0 && ox <= s.width - 1 && oy <= s.height - 1) outV[ko++] = s.sample(ox, oy)
-            }
-            if (ki < depth / 2 || ko < depth / 2) continue
-            seen++
-            if (p80(outV, ko) >= p80(inV, ki) - PAPER_TOL) paper++
-        }
-        return seen >= n / 2 && paper >= PAPER_SHARE * seen
-    }
-
-    /**
      * Border Rescue for an outline the old rules reject: a second Edge Fit from the first one's lines; if all four
      * borders are then clear, that outline; if three are, the fourth side is slid parallel to its opposite side
      * (labels are photographed nearly square-on) to the place with the clearest paper border. The result still has
@@ -366,18 +334,11 @@ object LabelCorners {
         // can be as clear, so take the farthest place nearly as clear as the clearest one.
         val top = tried.maxOfOrNull { it.third } ?: return null
         if (top < MIN_EDGE_SUPPORT) return null
-        var bi = tried.indices.filter { tried[it].third >= max(MIN_EDGE_SUPPORT, 0.8 * top) }.maxByOrNull { dist0[it] }!!
-        // A place whose outside is still label paper is a printed rule across the label: move out to the next clear border.
-        var moved = 0
-        while (paperBeyond(s, tried[bi].first, tried[bi].second, o0, o1, ol)) {
-            bi = tried.indices.filter { dist0[it] > dist0[bi] && tried[it].third >= MIN_EDGE_SUPPORT }.minByOrNull { dist0[it] }
-                ?: return null
-            moved++
-        }
+        val bi = tried.indices.filter { tried[it].third >= max(MIN_EDGE_SUPPORT, 0.8 * top) }.maxByOrNull { dist0[it] }!!
         val b = tried[bi]
         val np = c.toMutableList(); np[i] = b.first; np[(i + 1) % 4] = b.second
         val o = np.map { Pt(it.x / g, it.y / g) }
-        return Quad(o[0], o[1], o[2], o[3]) to "side ${i + 1} rebuilt parallel to its opposite${if (moved > 0) " past $moved printed rule(s)" else ""} (border ${(b.third * 100).roundToInt()}%, edges $sup%)"
+        return Quad(o[0], o[1], o[2], o[3]) to "side ${i + 1} rebuilt parallel to its opposite (border ${(b.third * 100).roundToInt()}%, edges $sup%)"
     }
 
     internal fun aspect(q: Quad): Double = max(q.outW, q.outH).toDouble() / max(1, min(q.outW, q.outH))
