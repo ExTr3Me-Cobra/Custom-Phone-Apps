@@ -53,6 +53,10 @@ object LabelCorners {
     @JvmStatic var KNOWN_SHAPES = doubleArrayOf(1.31, 1.38, 1.44, 1.49, 1.54, 1.58, 1.73, 2.0)
     @JvmStatic var SHAPE_TOL = 0.04
     @JvmStatic var SHAPE_FIT = true
+    /** Border Rescue: re-find the borders of an outline the old rules reject (see find). */
+    @JvmStatic var RESCUE = true
+    private const val PAPER_TOL = 12.0
+    private const val PAPER_SHARE = 0.7
 
     /** Largest angle between opposite sides (degrees) and smallest shorter/longer length ratio of opposite sides. */
     internal fun shape(q: Quad): Pair<Double, Double> {
@@ -138,10 +142,19 @@ object LabelCorners {
             // An outline the old rules accept keeps rough lines where the border is faint; an outline they reject is
             // taken only when all four border lines are clearly found.
             val weak = r.support.indices.filter { r.support[it] < MIN_EDGE_SUPPORT && (roughProblem != null || !r.atBorder[it]) }
-            if (roughProblem != null && weak.isNotEmpty()) { why?.invoke("$roughProblem; label border not clear on ${weak.size} side(s) (edge support $sup%)"); return null }
-            // Refined lines that break the shape rules fall back to the accepted rough outline.
-            if (roughProblem == null && shapeProblem(img, r.quad) != null) note += ", rough outline kept (edges $sup%)"
-            else { q = r.quad; note = "matches ${(fill * 100).roundToInt()}%, edges $sup%" }
+            if (roughProblem != null && weak.isNotEmpty()) {
+                // Border Rescue (Dec 13): the rough outline is often wrong on one side only (white mailer, other paper
+                // touching), with a corner snapped to the photo's corner. Re-find the borders from the lines found so
+                // far; with three clear sides, the fourth is the clearest border parallel to its opposite side.
+                val rescued = if (RESCUE) borderRescue(img, r, roughProblem) else null
+                if (rescued == null) { why?.invoke("$roughProblem; label border not clear on ${weak.size} side(s) (edge support $sup%)"); return null }
+                q = rescued.first; note = "matches ${(fill * 100).roundToInt()}%, edges $sup%, ${rescued.second}"
+                shapeProblem(img, q)?.let { why?.invoke("border rescue: $it"); return null }
+            } else {
+                // Refined lines that break the shape rules fall back to the accepted rough outline.
+                if (roughProblem == null && shapeProblem(img, r.quad) != null) note += ", rough outline kept (edges $sup%)"
+                else { q = r.quad; note = "matches ${(fill * 100).roundToInt()}%, edges $sup%" }
+            }
         } else if (roughProblem != null) { why?.invoke(roughProblem); return null }
         shapeProblem(img, q)?.let { why?.invoke(it); return null }
         if (EDGES && SHAPE_FIT) {
@@ -255,6 +268,116 @@ object LabelCorners {
             bestStep = step; bestD = j - band - FAR
         }
         return bestD
+    }
+
+    /** Share of 48 places along a-b (800-px scale, image s) that sit on a paper border within +-tol px. */
+    private fun borderSupport(s: GrayImage, a: Pt, b: Pt, cx: Double, cy: Double, tol: Int = 3): Double {
+        val prof = DoubleArray(2 * tol + 2 * FAR)
+        val len = max(1e-6, dist(a, b)); val ux = (b.x - a.x) / len; val uy = (b.y - a.y) / len
+        var nx = -uy; var ny = ux
+        if (((a.x + b.x) / 2 - cx) * nx + ((a.y + b.y) / 2 - cy) * ny < 0) { nx = -nx; ny = -ny }
+        val n = 48; var hit = 0
+        for (k in 0 until n) {
+            val t = 0.08 + 0.84 * k / (n - 1)
+            val bx = a.x + t * (b.x - a.x); val by = a.y + t * (b.y - a.y)
+            for (j in prof.indices) {
+                val d = j - tol - FAR; val x = bx + d * nx; val y = by + d * ny
+                prof[j] = if (x < 0 || y < 0 || x > s.width - 1 || y > s.height - 1) Double.NaN else s.sample(x, y)
+            }
+            if (bestStep(prof, tol) != null) hit++
+        }
+        return hit.toDouble() / n
+    }
+
+    /**
+     * True when the band just outside a-b (away from the opposite side o0-o1) is as bright as the paper just inside it
+     * on most of 48 places: the line is a printed rule inside the label, not the paper's edge.
+     */
+    private fun paperBeyond(s: GrayImage, a: Pt, b: Pt, o0: Pt, o1: Pt, ol: Double): Boolean {
+        val len = max(1e-6, dist(a, b)); val ux = (b.x - a.x) / len; val uy = (b.y - a.y) / len
+        var nx = -uy; var ny = ux
+        val mx = (a.x + b.x) / 2; val my = (a.y + b.y) / 2
+        if ((mx - (o0.x + o1.x) / 2) * nx + (my - (o0.y + o1.y) / 2) * ny < 0) { nx = -nx; ny = -ny }
+        val gap = 6; val depth = max(10, (0.05 * ol).roundToInt())
+        val n = 48; var paper = 0; var seen = 0
+        val inV = DoubleArray(depth); val outV = DoubleArray(depth)
+        fun p80(v: DoubleArray, k: Int): Double { val w = v.copyOf(k); w.sort(); return w[(0.8 * (k - 1)).roundToInt()] }
+        for (k in 0 until n) {
+            val t = 0.08 + 0.84 * k / (n - 1)
+            val bx = a.x + t * (b.x - a.x); val by = a.y + t * (b.y - a.y)
+            var ki = 0; var ko = 0
+            for (j in 0 until depth) {
+                val d = (gap + j).toDouble()
+                val ix = bx - d * nx; val iy = by - d * ny; val ox = bx + d * nx; val oy = by + d * ny
+                if (ix >= 0 && iy >= 0 && ix <= s.width - 1 && iy <= s.height - 1) inV[ki++] = s.sample(ix, iy)
+                if (ox >= 0 && oy >= 0 && ox <= s.width - 1 && oy <= s.height - 1) outV[ko++] = s.sample(ox, oy)
+            }
+            if (ki < depth / 2 || ko < depth / 2) continue
+            seen++
+            if (p80(outV, ko) >= p80(inV, ki) - PAPER_TOL) paper++
+        }
+        return seen >= n / 2 && paper >= PAPER_SHARE * seen
+    }
+
+    /**
+     * Border Rescue for an outline the old rules reject: a second Edge Fit from the first one's lines; if all four
+     * borders are then clear, that outline; if three are, the fourth side is slid parallel to its opposite side
+     * (labels are photographed nearly square-on) to the place with the clearest paper border. The result still has
+     * to pass the outline rules, the shape fit and the warp self-check.
+     */
+    private fun borderRescue(img: GrayImage, first: EdgeFit, roughProblem: String): Pair<Quad, String>? {
+        fun weakOf(e: EdgeFit) = e.support.indices.filter { e.support[it] < MIN_EDGE_SUPPORT }
+        var e = first
+        if (weakOf(e).size > 1) {
+            val again = edgeFit(img, e.quad)
+            if (weakOf(again).size < weakOf(e).size) e = again
+        }
+        val weak = weakOf(e)
+        val sup = e.support.joinToString("/") { (it * 100).roundToInt().toString() }
+        if (weak.isEmpty()) return e.quad to "rescued by a second edge pass ($sup%)"
+        if (weak.size > 1) return null
+        val i = weak[0]
+        val g = min(1.0, EDGE_WORK.toDouble() / max(img.width, img.height))
+        val s = Filters.gaussianBlur(img.scaled((img.width * g).roundToInt(), (img.height * g).roundToInt()), 1.0)
+        val c = e.quad.points.map { Pt(it.x * g, it.y * g) }
+        // Side i runs c[i] -> c[i+1]; its neighbours are the lines c[i-1]-c[i] and c[i+1]-c[i+2]; opposite c[i+2]-c[i+3].
+        val o0 = c[(i + 3) % 4]; val o1 = c[(i + 2) % 4]
+        val ol = dist(o0, o1); if (ol < 10) return null
+        val ux = (o1.x - o0.x) / ol; val uy = (o1.y - o0.y) / ol
+        var nx = -uy; var ny = ux
+        val mid = Pt((c[i].x + c[(i + 1) % 4].x) / 2, (c[i].y + c[(i + 1) % 4].y) / 2)
+        if ((mid.x - o0.x) * nx + (mid.y - o0.y) * ny < 0) { nx = -nx; ny = -ny }
+        val pa = c[(i + 3) % 4]; val qa = c[i]          // neighbour line through the opposite side's start
+        val pb = c[(i + 2) % 4]; val qb = c[(i + 1) % 4]
+        val tried = ArrayList<Triple<Pt, Pt, Double>>(); val dist0 = ArrayList<Double>()
+        var d = 0.3 * ol
+        while (d <= 3.0 * ol) {
+            val l0 = Pt(o0.x + d * nx, o0.y + d * ny); val l1 = Pt(l0.x + ux, l0.y + uy)
+            val na = lineMeet(pa, qa, l0, l1); val nb = lineMeet(pb, qb, l0, l1)
+            d += 1.0
+            if (na == null || nb == null) continue
+            if (listOf(na, nb).any { it.x < 0 || it.y < 0 || it.x > s.width - 1 || it.y > s.height - 1 }) continue
+            // The side's two ends must stay on the far side of the opposite corners (no crossed outline).
+            if ((na.x - o0.x) * nx + (na.y - o0.y) * ny < 10 || (nb.x - o0.x) * nx + (nb.y - o0.y) * ny < 10) continue
+            val cx = (na.x + nb.x + o0.x + o1.x) / 4; val cy = (na.y + nb.y + o0.y + o1.y) / 4
+            tried += Triple(na, nb, borderSupport(s, na, nb, cx, cy)); dist0 += d
+        }
+        // The paper's edge is the outermost clear border: a printed rule or banner above a barcode inside the label
+        // can be as clear, so take the farthest place nearly as clear as the clearest one.
+        val top = tried.maxOfOrNull { it.third } ?: return null
+        if (top < MIN_EDGE_SUPPORT) return null
+        var bi = tried.indices.filter { tried[it].third >= max(MIN_EDGE_SUPPORT, 0.8 * top) }.maxByOrNull { dist0[it] }!!
+        // A place whose outside is still label paper is a printed rule across the label: move out to the next clear border.
+        var moved = 0
+        while (paperBeyond(s, tried[bi].first, tried[bi].second, o0, o1, ol)) {
+            bi = tried.indices.filter { dist0[it] > dist0[bi] && tried[it].third >= MIN_EDGE_SUPPORT }.minByOrNull { dist0[it] }
+                ?: return null
+            moved++
+        }
+        val b = tried[bi]
+        val np = c.toMutableList(); np[i] = b.first; np[(i + 1) % 4] = b.second
+        val o = np.map { Pt(it.x / g, it.y / g) }
+        return Quad(o[0], o[1], o[2], o[3]) to "side ${i + 1} rebuilt parallel to its opposite${if (moved > 0) " past $moved printed rule(s)" else ""} (border ${(b.third * 100).roundToInt()}%, edges $sup%)"
     }
 
     internal fun aspect(q: Quad): Double = max(q.outW, q.outH).toDouble() / max(1, min(q.outW, q.outH))
