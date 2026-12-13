@@ -325,7 +325,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   UPS on/off Report Card: PC skipped all 4 jobs (no ups.list on the PC: runner must send it); container run partial (all-on 26/38, 117.6 s).
 - **UPS Report Card (Dec 13, PC, 38 UPS photos x 2 seeds):** all-on 27/38 right (11 never listed), 105 s/scan. Every off is a TIE
   (no fixes/breaks); UPS Barcode Repair off -25% time -> OFF (LR_UPS_REPAIR=1 to re-test on damaged UPS barcodes); Burst Fusion,
-  Shipper Patterns stay on. Next UPS work: the 11 not-listed photos.
+  Shipper Patterns stay on. The 11 "not listed" were right USPS answers (Ground Saver / dual-number labels, e.g. 0039); report_card.py now counts them as "USPS answer" (233bfb7).
+- **Label Corner Finder (Dec 13, `image/LabelCorners.kt`, not wired in):** paper mask -> hull -> corner-by-corner area fit, IoU >= 0.92,
+  one photo side only, flat shape (opposite sides <= 7 deg apart, >= 85% length). 39 of 211 photos warped; eye check of those: 34 right,
+  5 wrong (3 stop at the rule above the Data Matrix strip, 1 box+label wrap, 1 app screenshot). Next: lower strip/poly-bag leaks, then
+  wire in as an extra frame (never replacing the photo) behind a switch; Report Card on/off; then the layout tool.
 - **UPS sticker camera (Dec 12):** reader itself is fine on photos (UpsStickerReadTest: 26/31 archived photos with proven 1Z, 1 wrong
   at 80% (B/8), 4 none); the "refuses" was the camera: Take sticker photo waited for the paper check. Now always enabled; UPS Live
   Confirm (`ups/UpsLiveConfirm.kt`: same valid 1Z exact on 2 preview frames, or 3+ fused) answers with no photo; still photo tried at

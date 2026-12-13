@@ -2,6 +2,7 @@ package com.labelrescue.core.image
 
 import com.labelrescue.core.image.LabelCorners.Pt
 import kotlin.math.hypot
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -74,5 +75,15 @@ class LabelCornersTest {
         val m = LabelCorners.homography(q, out.width, out.height)
         fun map(x: Double, y: Double): Pt { val d = m[6] * x + m[7] * y + m[8]; return Pt((m[0] * x + m[1] * y + m[2]) / d, (m[3] * x + m[4] * y + m[5]) / d) }
         assertTrue(near(map(out.width.toDouble(), out.height.toDouble()), q.br, 0.01))
+    }
+
+    @Test fun aCornerSnappedUpTheSideIsNotAFlatLabel() {
+        // Eye check Dec 13: a bottom corner landing half way up a side gave a diagonal bottom edge and a skewed warp.
+        val good = LabelCorners.Quad(LabelCorners.Pt(100.0, 100.0), LabelCorners.Pt(900.0, 120.0), LabelCorners.Pt(890.0, 700.0), LabelCorners.Pt(110.0, 690.0))
+        val snapped = LabelCorners.Quad(LabelCorners.Pt(100.0, 100.0), LabelCorners.Pt(900.0, 120.0), LabelCorners.Pt(890.0, 700.0), LabelCorners.Pt(105.0, 400.0))
+        val (b1, r1) = LabelCorners.shape(good)
+        val (b2, r2) = LabelCorners.shape(snapped)
+        assertTrue("good $b1 $r1", b1 <= LabelCorners.MAX_BEND && r1 >= LabelCorners.MIN_SIDE_RATIO)
+        assertFalse("snapped $b2 $r2", b2 <= LabelCorners.MAX_BEND && r2 >= LabelCorners.MIN_SIDE_RATIO)
     }
 }
