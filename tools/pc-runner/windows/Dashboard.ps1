@@ -3,7 +3,8 @@
 # $State\jobs\selftest.txt (the box's step, written by LRBox) and $State\results\. It starts, stops
 # and changes nothing; everything it shows is treated as plain text.
 # -Check (Windows test): builds the window, reads the status once and prints what it would show.
-param([switch]$Check)
+# -Minimized: starts minimized on the taskbar (the Startup-folder shortcut at Windows sign-in).
+param([switch]$Check, [switch]$Minimized)
 $ErrorActionPreference = "Stop"
 $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -561,5 +562,6 @@ $timer = New-Object Windows.Forms.Timer; $timer.Interval = 1500
 $timer.Add_Tick({ try { Refresh } catch { $stage.Text = "Couldn't read the status: $($_.Exception.Message)" } })
 $f.Add_Shown({ try { Layout-Right } catch { }; foreach ($c in @($list, $log)) { try { [void][LR.Theme]::SetWindowTheme($c.Handle, "DarkMode_Explorer", $null) } catch { } }; try { Refresh } catch { }; $timer.Start() })
 # Application.Run, not ShowDialog: hiding a dialog would end it; this keeps it alive in the tray.
+if ($Minimized) { $f.WindowState = [Windows.Forms.FormWindowState]::Minimized }
 [Windows.Forms.Application]::Run($f)
 $timer.Dispose(); $tray.Dispose()

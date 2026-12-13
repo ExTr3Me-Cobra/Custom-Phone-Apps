@@ -337,14 +337,17 @@ foreach ($pr in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" 
     $script:dashWasOpen = $true
     try { Stop-Process -Id $pr.ProcessId -Force -ErrorAction Stop } catch { }
 }
-# Shortcuts to the dashboard: Start menu and desktop (all users' folders: admin-only, removed on uninstall).
+# Shortcuts to the dashboard: Start menu, desktop, and the Startup folder (owner, Dec 11: the window
+# opens by itself, minimized, at every Windows sign-in; the runner itself starts with Windows, signed
+# in or not). All users' folders: admin-only, rewritten on every install, removed on uninstall.
 $ws = New-Object -ComObject WScript.Shell
-foreach ($lnk in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk", "$env:PUBLIC\Desktop\Label Rescue Runner.lnk") {
+$dashStartup = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp\Label Rescue Runner.lnk"
+foreach ($lnk in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk", "$env:PUBLIC\Desktop\Label Rescue Runner.lnk", $dashStartup) {
     $sc = $ws.CreateShortcut($lnk)
     # Windows 11 opens consoles in Windows Terminal, which the dashboard can't hide (owner saw the
     # window, Dec 6): conhost --headless starts PowerShell with no console window at all.
     $sc.TargetPath = "$env:SystemRoot\System32\conhost.exe"
-    $sc.Arguments = "--headless `"$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$Install\Dashboard.ps1`""
+    $sc.Arguments = "--headless `"$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$Install\Dashboard.ps1`"$(if ($lnk -eq $dashStartup) { ' -Minimized' })"
     $sc.IconLocation = "$env:SystemRoot\System32\imageres.dll,144"; $sc.Description = "Label Rescue Runner (view only)"; $sc.WindowStyle = 7   # console starts minimized; the dashboard hides it
     $sc.Save()
 }
@@ -650,5 +653,5 @@ Write-Host "runner@localhost $((Get-Content "$State\secrets\results_ed25519.pub"
 if ($script:dashWasOpen -and -not $CiTest) {
     try { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk`"" } catch { }
 }
-Say "Done. The runner starts with Windows. To watch it: 'Label Rescue Runner' on the desktop or in the Start menu. To stop it: Task Scheduler > LabelRescue > disable Helper."
+Say "Done. The runner starts with Windows and keeps the PC awake while it runs; its window opens minimized when you sign in. To watch it: 'Label Rescue Runner' on the desktop or in the Start menu. To stop it: Task Scheduler > LabelRescue > disable Helper."
 Write-Progress -Id 1 -Activity "Installing the Label Rescue PC runner" -Completed

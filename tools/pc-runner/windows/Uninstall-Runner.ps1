@@ -369,7 +369,8 @@ Step "C:\ProgramData\LabelRescueRunner" { Remove-Folder $Flags }
 Step "C:\ProgramData\LRProbe" { Remove-Folder $Probe }
 Step "dashboard shortcuts" {
     $n = 0
-    foreach ($lnk in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk", "$env:PUBLIC\Desktop\Label Rescue Runner.lnk") {
+    foreach ($lnk in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk", "$env:PUBLIC\Desktop\Label Rescue Runner.lnk",
+                     "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp\Label Rescue Runner.lnk") {
         if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force; $n++ }
     }
     "$n removed"

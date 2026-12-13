@@ -39,7 +39,9 @@ Paste them only into the installer (step 2); close Notepad without saving afterw
 5. Copy everything it printed (or a screenshot) and send it to Claude.
 
 ## 3. That's it
-- The runner starts with Windows. Leave the PC on; you never need to touch it.
+- The runner starts with Windows (signed in or not) and keeps the PC from sleeping while it runs (the
+  screen may still turn off; closing a laptop lid still sleeps it). Its window opens minimized each time
+  you sign in. Leave the PC on; you never need to touch it.
 - Every job's results (the report and any returned files: models, test results) are kept on the PC in
   `C:\LabelRescueRunner\results\<job>` (your account can open it) and in the private repo
   labelrescue-results. Your photos stay in the private repo labelrescue-photos (the PC's copy is in

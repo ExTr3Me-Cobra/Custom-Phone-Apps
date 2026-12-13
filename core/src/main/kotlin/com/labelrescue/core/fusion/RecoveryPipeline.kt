@@ -178,6 +178,10 @@ class RecoveryPipeline(
         /** UPS Barcode Repair (Code 128 measuring under the 1Z check digit). OFF (Dec 13 UPS Report Card: tie on 38 UPS
          *  photos, off 25% faster, rule 4); LR_UPS_REPAIR=1 turns it on to re-test it on damaged UPS barcodes. */
         @JvmStatic var UPS_REPAIR = System.getenv("LR_UPS_REPAIR") != null
+        /** Label Corner Finder extra frame (Dec 13): an unsure scan (top under 90% at the last checkpoint; 0031 stopped at a wrong 84%) also reads the label straightened
+         *  upright from the full-resolution photo, as one extra frame at the end. Never replaces a photo; never in learn
+         *  mode (no Digit Crops from a resampled image). OFF until the PC keep-or-drop (LR_WARP_FRAME=1 on). */
+        @JvmStatic var WARP_FRAME = System.getenv("LR_WARP_FRAME") != null
         const val LINE_STOP_READS = 3
         private val LINE_FIRST = listOf("gray", "clahe", "upscale2x", "upscale3x")
         /** "Sure" for a Text Reader digit here: its share tops out at 0.95 (DigitConfusion), so SlotDist.CERTAIN (0.97)
@@ -364,7 +368,7 @@ class RecoveryPipeline(
 
         // Phase 2: every layer on every frame, sharpest first, in parallel. Checkpoints after every
         // couple of frames rank the evidence so far; once the answer is settled the rest are skipped.
-        val work = frames.take(opt.maxFrames)
+        var work: List<GrayImage> = frames.take(opt.maxFrames)
         // Only a frame clearly bigger than the rest (the burst's full-resolution photo) counts.
         val sizes = work.map { it.width.toLong() * it.height }.sorted()
         largestPixels = if (sizes.isNotEmpty() && sizes.last() > 1.5 * sizes[sizes.size / 2]) sizes.last() else 0L
@@ -516,6 +520,28 @@ class RecoveryPipeline(
                     log?.line("settled after $bDone barcode frames: ${cp.top} ${(cp.confidence * 100).toInt()}% (same before)")
                     progress("Answer settled: finishing", 96)
                     break
+                }
+            }
+            // Label Corner Finder extra frame (WARP_FRAME): only when the answer isn't settled.
+            val last = checkpoints.lastOrNull()
+            if (WARP_FRAME && !opt.learnFromIntact && work.isNotEmpty() && (last?.top == null || last.confidence < 0.9) &&
+                System.currentTimeMillis() < deadline) {
+                val src = order.firstOrNull { isLargest(work[it]) } ?: order.first()
+                val img = timed("label warp") {
+                    runCatching { com.labelrescue.core.image.LabelCorners.find(work[src])?.let { com.labelrescue.core.image.LabelCorners.warp(work[src], it) } }.getOrNull()
+                }
+                if (img == null) log?.line("label warp: no label outline found on f$src")
+                else {
+                    val fi = work.size
+                    work = work + img
+                    log?.line("label warp: f$src straightened to ${img.width}x${img.height}, read as extra frame f$fi")
+                    progress("Reading the straightened label", 95)
+                    val w = processFrame(fi, img, opt, collectPrivacy = false, rank = 0, lite = lite.get(), barcodes = false) { cancelled() }
+                    results += w
+                    barcodeStage(w, img, opt, 0, lite.get(), deadline) { cancelled() }
+                    val cp = checkpoint(results.size, results, work)
+                    checkpoints += cp
+                    log?.line("after the straightened label: ${cp.top} ${(cp.confidence * 100).toInt()}% (was ${last?.top} ${((last?.confidence ?: 0.0) * 100).toInt()}%)")
                 }
             }
         } catch (e: FoundException) {

@@ -10,6 +10,7 @@ $W = (Resolve-Path "$PSScriptRoot\..\windows").Path
 $Install = "C:\Program Files\LabelRescueRunner"; $State = "C:\LabelRescueRunner"; $Flags = "C:\ProgramData\LabelRescueRunner"
 $Files = "Install-Runner.ps1", "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "askpass.sh", "Dashboard.ps1"
 $DashStart = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk"; $DashDesk = "$env:PUBLIC\Desktop\Label Rescue Runner.lnk"
+$DashBoot = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp\Label Rescue Runner.lnk"
 $script:failed = @()
 function Check($name, $ok, $detail = "") {
     if ($ok) { Write-Host "PASS  $name" -ForegroundColor Green } else { Write-Host "FAIL  $name $detail" -ForegroundColor Red; $script:failed += $name }
@@ -26,7 +27,7 @@ function Gone {
     foreach ($p in "\LabelRescue\", "\LRProbe\") { if (Get-ScheduledTask -TaskPath $p -ErrorAction SilentlyContinue) { $left += "tasks $p" } }
     if (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\LRBoxPlanted") { $left += "the box's planted task" }
     if (@(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "LabelRescue *" -or $_.DisplayName -like "LRProbe *" }).Count) { $left += "firewall rules" }
-    foreach ($d in $Install, $State, $Flags, "C:\ProgramData\LRProbe", $DashStart, $DashDesk) { if (Test-Path $d) { $left += $d } }
+    foreach ($d in $Install, $State, $Flags, "C:\ProgramData\LRProbe", $DashStart, $DashDesk, $DashBoot) { if (Test-Path $d) { $left += $d } }
     # A profile Windows keeps loaded goes at the next restart: it must have its one-time cleanup task.
     foreach ($p in @(Get-CimInstance Win32_UserProfile | Where-Object { (Split-Path $_.LocalPath -Leaf) -match '^LR(Box|Helper|Probe)' })) {
         if (-not (Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$($p.SID)" -ErrorAction SilentlyContinue)) { $left += "profile $($p.LocalPath) without restart cleanup" }
@@ -169,7 +170,8 @@ foreach ($round in 1, 2) {
     Check "helper's git sync works (clone, then fetch)" (($sy -contains "SYNC $State\git\mirror") -and ($sy -contains "SYNC2 ok") -and (Test-Path "$State\git\mirror\HEAD")) ($sy -join ' | ')
     Check "runner's own jobs folder untouched" (Test-Path "$State\jobs\selftest.txt")
     Remove-Item "$State\git" -Recurse -Force -ErrorAction SilentlyContinue
-    Check "dashboard shortcuts made" ((Test-Path $DashStart) -and (Test-Path $DashDesk))
+    Check "dashboard shortcuts made" ((Test-Path $DashStart) -and (Test-Path $DashDesk) -and (Test-Path $DashBoot))
+    Check "sign-in shortcut opens the window minimized" ((New-Object -ComObject WScript.Shell).CreateShortcut($DashBoot).Arguments -like "*Dashboard.ps1`" -Minimized")
     # The window's logic on a made-up running job (the real Helper isn't run in this test).
     [IO.File]::WriteAllLines("$State\status\status.txt", [string[]]@("STATE job", "STAGE In the box", "STAGESTART $((Get-Date).ToString('o'))",
         "TODAY 2", "LIMIT 6", "ENABLED yes", "AUDIT PASS", "AUDITTIME $((Get-Date).ToUniversalTime().ToString('o'))", "UPDATED $((Get-Date).ToString('o'))",

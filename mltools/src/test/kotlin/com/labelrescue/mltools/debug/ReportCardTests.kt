@@ -165,6 +165,11 @@ class ReportCardOffShipperDigitPatternsTest {
     @Test fun off() = ReportCard.run("shipper-digit-patterns", "Shipper Digit Patterns off") { PostageCues.PREFIXES_ON = false }
 }
 
+/** Off in the app; this switches ON the Label Corner Finder extra frame (unsure scans also read the straightened label). */
+class ReportCardOnLabelCornerFrameTest {
+    @Test fun on() = ReportCard.run("label-corner-frame", "Label Corner Finder extra frame on (unsure scans)") { RecoveryPipeline.WARP_FRAME = true }
+}
+
 /** The desktop tests never had learned positions (the phone learns them); this switches them ON. */
 class ReportCardOnLearnedBarcodePositionsTest {
     @Test fun on() = ReportCard.run("learned-barcode-positions", "Learned Barcode Positions on, learned from the train photos", layout = ReportCard.learnFromTrainPhotos())
@@ -237,7 +242,7 @@ class ReportCardOnePhotoTest {
         val frames = PhotoKit.burst(PhotoKit.load(File(path!!)), if (System.getenv("LEARN") != null) Random(File(path).name.hashCode()) else Random(truth.hashCode() xor sd))
         val log = DiagnosticLog()
         val out = RecoveryPipeline(listOf(ZxingDecoder()), PhotoKit.page(), models = Models(digits = PhotoKit.digits()), log = log)
-            .run(frames, PhotoKit.userMode().copy(learnFromIntact = System.getenv("LEARN") != null))
+            .run(frames, PhotoKit.userMode(timeBudget = System.getenv("NO_BUDGET") == null).copy(learnFromIntact = System.getenv("LEARN") != null))  // NO_BUDGET=1: slow machines
         val (rank, top, conf) = PhotoKit.judge(out, truth)
         log.line("REPORT CARD ONE: seed $sd, ${PhotoKit.how(out)}, rank $rank, top $top $conf%")
         File("build/report-card-one.log").writeText(log.text())
