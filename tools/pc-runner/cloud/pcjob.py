@@ -5,6 +5,7 @@
   python3 -I pcjob.py submit --kind train --recipe old --epochs 11
   python3 -I pcjob.py submit --kind photo-test --test StageTimingTest
   python3 -I pcjob.py wait JOB_ID [--out DIR]   # polls the results repo, checks the runner's signature
+  python3 -I pcjob.py ping [--timeout 300]      # is the runner awake? (answered between batches, no box)
 
 Jobs go to the private labelrescue-jobs repo (clone at /home/user/labelrescue-jobs); results come
 from labelrescue-results (clone at /home/user/labelrescue-results): results/<id>.txt plus, for the
@@ -18,7 +19,7 @@ JOBS = os.environ.get("LR_JOBS", "/home/user/labelrescue-jobs")
 RESULTS = os.environ.get("LR_RESULTS", "/home/user/labelrescue-results")
 APP = os.environ.get("LR_APP", "/home/user/Custom-Phone-Apps")
 SIGNERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "allowed_signers")
-KINDS = ["core-test", "phone-like", "bench", "real-regions", "photo-test", "digits-cv", "train", "train-regions-real"]
+KINDS = ["core-test", "phone-like", "bench", "real-regions", "photo-test", "digits-cv", "train", "train-regions-real", "ping"]
 TESTS = {"digits", "crops", "words", "datamatrix", "barcode", "modes"}
 PHOTO_TEST = r"[A-Z][A-Za-z0-9]{1,48}Test"   # any test class (runner v10); older runners: StageTimingTest, FrameValueTest, RealCropsTest
 RUN = re.compile(r"(old|new|scan|sliver)[1-9]")
@@ -57,6 +58,23 @@ def submit(a):
     else:
         sys.exit("push failed")
     print(jid)
+    return jid
+
+
+def ping(a):
+    """Asks the runner "are you awake?". It answers within about a minute when idle (PONG + queue state);
+    while a batch runs it answers when the batch ends, so no answer in time also prints the last result."""
+    sub_a = argparse.Namespace(kind="ping", tests="", n=1.0, real_every=3, commit=None, recipe="none", epochs=12,
+                               runs="old1,old2,new1", challenger="new1", scale=1.0, teach="digits", test="")
+    jid = submit(sub_a)
+    try:
+        wait(argparse.Namespace(job=jid, timeout=a.timeout, out=None))
+    except SystemExit:
+        git("fetch", "-q", "origin", "main", cwd=RESULTS)
+        last = git("log", "-1", "--format=%ci %s", "origin/main", cwd=RESULTS)
+        print(f"NO ANSWER in {a.timeout} s (asleep, off, or busy with a batch). Last result: {last}")
+        print(f"The ping stays queued; it is answered when the runner gets to it (or: pcjob.py stop {jid}).")
+        sys.exit(1)
 
 
 def signed_commit(path):
@@ -155,5 +173,6 @@ s.add_argument("--test", default="")
 st = sub.add_parser("stop"); st.add_argument("job")
 w = sub.add_parser("wait"); w.add_argument("job"); w.add_argument("--timeout", type=int, default=13 * 3600)
 w.add_argument("--out")
+p = sub.add_parser("ping"); p.add_argument("--timeout", type=int, default=300)
 a = ap.parse_args()
-{"submit": submit, "wait": wait, "stop": stop}[a.cmd](a)
+{"submit": submit, "wait": wait, "stop": stop, "ping": ping}[a.cmd](a)

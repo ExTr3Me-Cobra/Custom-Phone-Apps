@@ -127,6 +127,8 @@ $Kinds = @{
     "digits-cv"          = @{ private = "none";    files = '^(REPORT\.md|decision\.json)\z';                  hours = 12 }
     "train"              = @{ private = "none";    files = $ModelFiles;                                       hours = 12 }
     "train-regions-real" = @{ private = "regions"; files = $ModelFiles;                                       hours = 8 }
+    # "Are you awake?": answered by the helper itself between batches, never runs a box (owner, Dec 13).
+    "ping"               = @{ private = "none";    files = '^\z';                                             hours = 0 }
 }
 $Tests = @("digits", "crops", "words", "datamatrix", "barcode", "modes")
 # photo-test: any test class name from the commit (DESIGN.md v10: the sealed box is the protection,
@@ -253,6 +255,7 @@ function Get-Source([string]$commit) {
 function Job-Hours($job) {
     if ($job.kind -eq "photo-test" -and [string]$job.test -ceq "ReportCardSpeedTest") { return 2 }
     if ($job.kind -eq "photo-test" -and [string]$job.test -clike "ReportCard*") { return 1 }
+    if ($job.kind -eq "photo-test" -and [string]$job.test -clike "UpsReportCard*") { return 2 }
     return $Kinds[$job.kind].hours
 }
 
@@ -265,14 +268,14 @@ function Pack-Job($job, [byte[]]$src) {
     # for the private data (the owner's photos are well under 256 MB in all).
     $ms = New-Object IO.MemoryStream ([int]($src.Length + $(if ($kind.private -eq "none") { 16MB } else { 256MB })))
     Add-TarEntry $ms "src.tar" $src
-    $sent = 0; $left = 0
+    $sent = 0; $left = 0; $upsNote = ""
     if ($kind.private -ne "none") {
         # The photos repo is mirrored here as plain git objects (DESIGN v9: accepted, the PC's disk).
         $ph = Sync "photos" "$Owner/labelrescue-photos.git"
         if ($kind.private -eq "regions") {
             Add-TarEntry $ms "private/regions/regions_real.lrd" (Read-GitBlob $ph "HEAD:regions/regions_real.lrd" 1GB)
         } else {
-            $list = New-Object Text.StringBuilder
+            $list = New-Object Text.StringBuilder; $byPath = @{}
             foreach ($l in ((G @("-C", $ph, "show", "HEAD:photos.list")) -split "`n")) {
                 $p, $t = $l.Trim() -split '\|', 2
                 if (-not $t -or $t -cnotmatch '^([0-9]{20,34}|[A-Z]{2}[0-9]{9}[A-Z]{2})\z' -or $p -cnotmatch '^photos/[A-Za-z0-9_./-]+\.(jpg|jpeg|png)\z' -or $p -like "*..*") { continue }
@@ -284,8 +287,34 @@ function Pack-Job($job, [byte[]]$src) {
                 $sent++; $nm = "{0:D4}" -f $sent
                 Add-TarEntry $ms "private/photos/$nm.jpg" $bytes
                 [void]$list.Append("$nm|$t`n")
+                $byPath[$p] = $nm
             }
             Add-TarEntry $ms "private/photos.list" ([Text.Encoding]::ASCII.GetBytes($list.ToString()))
+            # UPS Report Card jobs (UpsReportCard*Test) also get ups.list: photos with an owner-proven 1Z
+            # number, as "photos/NNNN.jpg|1Z...|proven" (the test finds it next to the photos folder).
+            # A photo already sent above keeps its number; the others are added under new numbers.
+            if ($job.kind -eq "photo-test" -and [string]$job.test -clike "UpsReportCard*") {
+                $ups = New-Object Text.StringBuilder; $upsN = 0
+                foreach ($l in ((G @("-C", $ph, "show", "HEAD:ups.list")) -split "`n")) {
+                    $f = $l.Trim() -split '\|'
+                    if ($f.Count -lt 3 -or $f[2] -cne "proven") { continue }
+                    $p = $f[0]; $t = $f[1]
+                    if ($t -cnotmatch '^1Z[0-9A-Z]{16}\z' -or $p -cnotmatch '^photos/[A-Za-z0-9_./-]+\.(jpg|jpeg|png)\z' -or $p -like "*..*") { continue }
+                    if ($byPath.ContainsKey($p)) { $nm = $byPath[$p] } else {
+                        try { $bytes = Read-GitBlob $ph "HEAD:$p" 15MB } catch { $left++; continue }
+                        if ($bytes.Length -lt 4) { $left++; continue }
+                        $isJpg = $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xD8; $isPng = $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50
+                        if (-not ($isJpg -or $isPng)) { $left++; continue }
+                        if ($ms.Length + $bytes.Length -gt $MaxBundle - 1MB) { $left++; continue }
+                        $sent++; $nm = "{0:D4}" -f $sent
+                        Add-TarEntry $ms "private/photos/$nm.jpg" $bytes
+                        $byPath[$p] = $nm
+                    }
+                    $upsN++; [void]$ups.Append("photos/$nm.jpg|$t|proven`n")
+                }
+                Add-TarEntry $ms "private/ups.list" ([Text.Encoding]::ASCII.GetBytes($ups.ToString()))
+                $upsNote = "UPS PHOTOS $upsN`n"
+            }
         }
     }
     $envText = "LR_KIND=$($job.kind)`nBENCH=$($job.tests -join ',')`nBENCH_N=$($job.n)`nBENCH_REAL_EVERY=$($job.re)`n" +
@@ -295,7 +324,7 @@ function Pack-Job($job, [byte[]]$src) {
     Add-TarEntry $ms "job.env" ([Text.Encoding]::ASCII.GetBytes($envText))
     $ms.Write((New-Object byte[] 1024), 0, 1024)
     if ($ms.Length -gt $MaxBundle) { $ms.Dispose(); throw "bundle too big" }
-    @{ Ms = $ms; Photos = $(if ($kind.private -eq "photos") { "PHOTOS sent $sent, left out $left`n" } else { "" }) }
+    @{ Ms = $ms; Photos = $(if ($kind.private -eq "photos") { "PHOTOS sent $sent, left out $left`n$upsNote" } else { "" }) }
 }
 
 # Runs a batch of jobs (same commit, DESIGN.md v10) in one sealed box: each job is recorded,
@@ -509,7 +538,7 @@ while ($true) {
         $names = Git-Run @("-C", $jr, "ls-tree", "--name-only", "HEAD", "jobs/")
         # Waiting jobs, small kinds first (owner, Dec 6), then by id (submit order).
         $taken = @{}; foreach ($l in Get-Content $done) { $taken[($l -split ' ', 2)[1]] = 1 }
-        $waiting = @()
+        $waiting = @(); $pings = @()
         foreach ($f in $names) {
             if ($f -cnotmatch '^jobs/[a-z0-9-]{1,40}\.json\z') { continue }
             $id = [IO.Path]::GetFileNameWithoutExtension($f)
@@ -524,9 +553,20 @@ while ($true) {
                 Add-JobHistory "FAILED: $why"; try { Publish $id "FAILED $why" $null "" } catch { }
                 $script:Job = $null; continue
             }
+            if ($job.kind -eq "ping") { $pings += $id; continue }
             $w = if ($Size.ContainsKey($job.kind)) { $Size[$job.kind] } else { 9 }
             if ($job.kind -eq "photo-test" -and $job.scale -lt 1) { $w = 2 }
             $waiting += [pscustomobject]@{ W = $w; Id = $id; Job = $job }
+        }
+        # Pings: answered at once with the queue state; "ping <id>" in done.txt (not a day line, so
+        # pings never count toward the daily limit).
+        foreach ($id in $pings) {
+            "ping $id" | Add-Content $done
+            $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
+            $on = (Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled"
+            $head = "PONG $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'))`nWAITING $($waiting.Count)`nTODAY $today of $DailyLimit`n" +
+                    "ENABLED $(if ($on) { 'yes' } else { 'no' })`nAUDIT $(if ($a.Count) { $a[0] } else { 'none yet' })`n"
+            try { Publish $id $head $null ""; Log "ping $id answered" } catch { Log "ping $id: $($_.Exception.Message)" }
         }
         if ($waiting.Count -and $today -lt $DailyLimit) {
             try { Keep-Awake $true } catch { }

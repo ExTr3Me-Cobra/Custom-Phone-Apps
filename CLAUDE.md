@@ -189,7 +189,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
       compactions in 30 min); "PC unreachable" only when the results repo shows no runner result for > 24 h (no shared folder != runner off);
       pcjob cheat sheet: `python3 -I tools/pc-runner/cloud/pcjob.py submit --kind photo-test --test <XTest> [--commit SHA]` (jobs clone
       /home/user/labelrescue-jobs; queue empty = every jobs/<id>.json has results/<id>.txt in /home/user/labelrescue-results), `wait <id>
-      --timeout S --out DIR`, `stop <id>`; Report Card = AllOn + 8 Off* + Speed tests (11 job-hours), one waiter loop over the ids;
+      --timeout S --out DIR`, `stop <id>`, `ping` (runner awake? answered within ~1 min when idle, after the batch when busy); Report Card = AllOn + 8 Off* + Speed tests (11 job-hours), one waiter loop over the ids;
       review pages: key marks by full file path, test filters on a sample before publishing.
       Habits (adopted Dec 6, reaffirmed Dec 11): batch checks into one command; filter outputs to the lines needed
       (tail/grep, never whole logs); exactly one background waiter per build/training run, never sleep-polling or
