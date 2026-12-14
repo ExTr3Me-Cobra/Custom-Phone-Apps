@@ -5,6 +5,7 @@ import com.labelrescue.core.ups.UpsNumber
 import com.labelrescue.core.ups.UpsBurstFusion
 
 import com.labelrescue.core.barcode.BarcodeDecoder
+import com.labelrescue.core.barcode.BarStraightener
 import com.labelrescue.core.barcode.BarcodeBounds
 import com.labelrescue.core.barcode.BarcodeLocator
 import com.labelrescue.core.image.DeadLines
@@ -145,6 +146,8 @@ class RecoveryPipeline(
         @JvmStatic var BARCODE_SOLVER = System.getenv("LR_NO_SOLVER") == null
         /** Barcode-as-ruler flattened number line (Dec 7); off until the PC keep-or-drop says otherwise (LR_FLATTEN on). */
         @JvmStatic var FLATTEN = System.getenv("LR_FLATTEN") != null
+        /** Bar Straightener extra pass (Dec 14); off until the PC keep-or-drop says otherwise (LR_BAR_STRAIGHT on). */
+        @JvmStatic var BAR_STRAIGHTENER = System.getenv("LR_BAR_STRAIGHT") != null
         /** Digit boxes from the label's fitted digit grid (a switch for comparison runs). */
         @JvmStatic var DIGIT_GRID = System.getenv("LR_NO_GRID") == null
         /** Learn step: Digit Crop boxes settled on the printed digits ([DigitGrid.settle]); off = the clean ink split only. */
@@ -1357,6 +1360,25 @@ class RecoveryPipeline(
                 continue
             }
             read(img, outer, rect, whole, "")
+        }
+
+        // Bar Straightener (Dec 14, off until a Report Card on/off): each bar read along its own
+        // slant over its whole height (median, so spots and scratches drop out), then one clean
+        // sharpened copy given to the full decoders (checksum + check digit verified). Reads bars
+        // no straight scan line crosses whole (waves, folds, bends).
+        if (BAR_STRAIGHTENER) {
+            val seen = ArrayList<IntRect>()
+            for ((rect, vertical) in chosenRegions) {
+                check()
+                if (late() || seen.size >= 2) break
+                if (vertical || zones.inUps(rect)) continue
+                val b = BarcodeBounds.find(frame, rect) ?: continue
+                if (zones.inUps(b.rect) || seen.any { o -> val i = o.intersect(b.rect); !i.isEmpty && i.width.toLong() * i.height > 0.8 * b.rect.width.toLong() * b.rect.height }) continue
+                seen += b.rect
+                val st = BarStraightener.straighten(BarcodeBounds.cleanCrop(frame, b)) ?: continue
+                log?.line("f$fi bar straightener on ${b.rect}: ${st.slants} slants")
+                full(st.image, "frame ${fi + 1} straightened bars")
+            }
         }
 
         if (droppedUps > 0) log?.line("f$fi left out $droppedUps barcode readings in the UPS barcode area")
