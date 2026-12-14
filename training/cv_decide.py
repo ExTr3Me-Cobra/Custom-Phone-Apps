@@ -35,6 +35,31 @@ def load(d, run):
     return arr(cv), arr(exam)
 
 
+def load_ups(d, run):
+    """UPS digit crops scored out of fold (by sticker), keyed by row id; empty if the run had none."""
+    out = {}
+    for f in sorted(glob.glob(os.path.join(d, f"fold*_{run}.csv"))):
+        for r in csv.DictReader(open(f)):
+            if r["set"] == "ups":
+                out[r["file"]] = (int(np.argmax([float(r[f"p{i}"]) for i in range(10)])) == int(r["digit"]), r["label"])
+    return out
+
+
+def ups_compare(d, chal):
+    """UPS reading: challenger vs OLD and OLD seed noise on the same out-of-fold UPS digit crops."""
+    o1, o2, c = load_ups(d, "old1"), load_ups(d, "old2"), load_ups(d, chal)
+    keys = sorted(set(o1) & set(c))
+    if not keys:
+        return None
+    acc = lambda R: 100.0 * sum(R[k][0] for k in keys) / len(keys)
+    only_o = sum(o1[k][0] and not c[k][0] for k in keys); only_c = sum(c[k][0] and not o1[k][0] for k in keys)
+    noise = abs(acc(o2) - acc(o1)) if set(keys) <= set(o2) else 0.0
+    return {"n": len(keys), "stickers": len({o1[k][1] for k in keys}), "old": acc(o1), "chal": acc(c),
+            "old2": acc(o2) if set(keys) <= set(o2) else None, "only_old": only_o, "only_chal": only_c,
+            "p": mcnemar(np.array([o1[k][0] for k in keys]), np.array([c[k][0] for k in keys]))[0],
+            "noise": noise}
+
+
 def mcnemar(a_ok, b_ok):
     b = int((a_ok & ~b_ok).sum()); c = int((~a_ok & b_ok).sum()); n = b + c
     if n == 0: return 1.0, b, c
@@ -101,6 +126,18 @@ def judge(d, chal, base):
     ex_diff = exa(exn) - exa(exo1)
     cv_ok = new["ci"][0] > -0.5 and new["ll_ci"][1] <= 0.02
     wins = cv_ok and ex_diff >= -ex_floor and (new["diff"] > floor or (abs(new["diff"]) <= floor and ex_diff > ex_floor))
+    # UPS recipe: its job is reading UPS digits. It wins when USPS reading holds (real crops within seed
+    # noise, damaged exam not worse beyond its noise) and it reads clearly more UPS digits out of fold
+    # (at least 3 more fixed than broken and more than OLD's own seed-to-seed change).
+    up = ups_compare(d, chal)
+    ups_line = []
+    if up:
+        ups_line = [f"UPS digits (out of fold by sticker, {up['n']} crops, {up['stickers']} stickers): OLD {up['old']:.1f}%, "
+                    f"{chal.upper()} {up['chal']:.1f}%, OLD seed 2 {up['old2'] if up['old2'] is None else round(up['old2'], 1)}%; "
+                    f"only OLD right {up['only_old']}, only {chal.upper()} right {up['only_chal']}, McNemar p={up['p']:.3f}.", ""]
+    if chal.rstrip("0123456789") == "ups" and up:
+        usps_holds = cv_ok and new["diff"] >= -floor and ex_diff >= -ex_floor
+        wins = usps_holds and up["only_chal"] - up["only_old"] >= 3 and up["chal"] - up["old"] > up["noise"]
     per = {}
     for s in sorted(set(cvo1[3])):
         m = np.array([x == s for x in cvo1[3]])
@@ -117,6 +154,7 @@ def judge(d, chal, base):
            f"log-loss change 90% range [{new['ll_ci'][0]:+.4f}, {new['ll_ci'][1]:+.4f}].",
            f"Seed noise (OLD vs OLD): {noise['diff']:+.2f} points, p={noise['mcnemar_p']:.3f}.",
            f"Damaged exam: {C} - OLD {ex_diff:+.1f} points (exam seed noise {ex_floor:.1f}); counted in the decision.", "",
+           *ups_line,
            f"Per shipper (OLD / {C} / crops): " + "; ".join(f"{k} {v[0]:.1f}/{v[1]:.1f} ({v[2]})" for k, v in per.items()), "",
            f"{C}: {'WINS' if wins else 'does not win'}.", ""]
     return wins, new, noise, rep

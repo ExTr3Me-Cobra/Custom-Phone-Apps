@@ -116,8 +116,8 @@ UPS = {}
 def load_ups(folder):
     """UPS Character Crops the owner checked (training/ups_crops); letters are skipped by load_extra."""
     if folder and os.path.exists(os.path.join(folder, "labels.csv")):
-        x, y, _, _ = td.load_extra(folder)
-        UPS["x"], UPS["y"] = x, y
+        x, y, _, labels = td.load_extra(folder)
+        UPS["x"], UPS["y"], UPS["labels"] = x, y, labels
         print(f"UPS digit crops: {len(y)}")
 
 
@@ -131,8 +131,9 @@ def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed
     if recipe == "sliver":
         xa, ya, wa = sliver_copies(xr, yr, wr, seed)
         xr, yr, wr = np.concatenate([xr, xa]), np.concatenate([yr, ya]), np.concatenate([wr, wa])
-    if recipe == "ups" and UPS.get("x") is not None:   # OLD + the owner-checked UPS digit crops (training only, never judged)
-        xu, yu = UPS["x"], UPS["y"]
+    if recipe == "ups" and UPS.get("x") is not None:   # OLD + the owner-checked UPS digit crops (this fold's stickers held out)
+        keep = UPS.get("train")
+        xu, yu = (UPS["x"], UPS["y"]) if keep is None else (UPS["x"][keep], UPS["y"][keep])
         wu = np.full(len(yu), float(wr.mean()) if len(wr) else 1.0, np.float32)
         xr, yr, wr = np.concatenate([xr, xu]), np.concatenate([yr, yu]), np.concatenate([wr, wu])
     if recipe == "new":
@@ -331,6 +332,12 @@ def main():
         return sx, sy, sw
     real_val = (xe[inner], ye[inner]); syn_val = (xv, yv)
     tr_labels = [l for l, k in zip(le, train_r) if k]
+    # UPS digit crops: folded by sticker (1Z number). Recipe ups trains on the other folds' stickers;
+    # every run is scored on this fold's stickers (set "ups"), so UPS reading is judged out of fold.
+    ups_test = None
+    if UPS.get("x") is not None:
+        ups_test = np.array([zlib.crc32(("ups" + l).encode()) % a.folds == a.fold for l in UPS["labels"]])
+        UPS["train"] = ~ups_test
     for run in runs:
         recipe, seed = run.rstrip("0123456789"), int(run[len(run.rstrip("0123456789")):])
         if livefeed.on() and os.environ.get("LR_LIVE_SHOW", "1") == "1":
@@ -347,6 +354,10 @@ def main():
                 f.write(f"cv,{files[j]},{le[j]},{td.shipper(le[j])},{ye[j]}," + ",".join(f"{v:.5f}" for v in pt[i]) + "\n")
             for i in range(len(yd)):
                 f.write(f"exam,{i},{ld[i]},{td.shipper(ld[i])},{yd[i]}," + ",".join(f"{v:.5f}" for v in pd[i]) + "\n")
+            if ups_test is not None and ups_test.any():
+                pu = m.predict(UPS["x"][ups_test], verbose=0)
+                for i, j in enumerate(np.where(ups_test)[0]):
+                    f.write(f"ups,{j},{UPS['labels'][j]},ups,{UPS['y'][j]}," + ",".join(f"{v:.5f}" for v in pu[i]) + "\n")
         json.dump({"best_epoch": best, "recipe": recipe, "seed": seed, "fold": a.fold,
                    "train_real": int(train_r.sum()), "test_real": int(test.sum())},
                   open(os.path.join(a.out, f"fold{a.fold}_{run}.json"), "w"))
