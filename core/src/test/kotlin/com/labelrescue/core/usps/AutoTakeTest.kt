@@ -44,4 +44,16 @@ class AutoTakeTest {
     @Test fun sureOverridesElsewhere() = assertTrue(took(AutoTake.decide(setOf(a), emptySet(), listOf(r(a, true, "60601"))), a))
     @Test fun elsewhereLosesTieToHome() = assertTrue(took(AutoTake.decide(emptySet(), setOf("60601"), listOf(r(a, true, "60601"), r(b, true, "05641"))), b))
     @Test fun midScanNeverAsks() = assertEquals(Decision.None, AutoTake.decide(emptySet(), emptySet(), listOf(r(a, true, "05641"), r(b, true, "05641")), midScan = true))
+    @Test fun confidentBreaksTie() = assertTrue(took(AutoTake.decide(emptySet(), setOf("32799"),
+        listOf(r(a, true, "32799"), r(b, true, "32799")), conf = mapOf(a to 1.0, b to 0.0)), a))
+    @Test fun confidentNotOverHomeConflict() = assertTrue(took(AutoTake.decide(emptySet(), emptySet(),
+        listOf(r(a, true), r(b, true, "05641")), conf = mapOf(a to 0.95)), b))
+    @Test fun confidentElsewhereNotTaken() = assertTrue(AutoTake.decide(emptySet(), emptySet(),
+        listOf(r(a, true, "60601"), r(b, true)), conf = mapOf(a to 0.99)) is Decision.Ask)
+    @Test fun belowConfAsks() = assertTrue(AutoTake.decide(emptySet(), emptySet(),
+        listOf(r(a, true), r(b, true)), conf = mapOf(a to 0.89)) is Decision.Ask)
+    @Test fun midScanIgnoresConf() = assertEquals(Decision.None, AutoTake.decide(emptySet(), emptySet(),
+        listOf(r(a, true), r(b, true)), midScan = true, conf = mapOf(a to 1.0)))
+    @Test fun confidentOtherZipNotTaken() = assertTrue(AutoTake.decide(emptySet(), setOf("32799"),
+        listOf(r(a, true, "32799", "60601"), r(b, true, "32799")), conf = mapOf(a to 0.99)) is Decision.Ask)
 }

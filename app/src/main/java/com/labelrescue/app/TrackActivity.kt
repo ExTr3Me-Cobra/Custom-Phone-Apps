@@ -304,7 +304,8 @@ class TrackActivity : Activity() {
         }
         // The picker is a last resort (owner, Dec 12): only several real packages with no tie-breaker (AutoTake).
         val d = com.labelrescue.core.usps.AutoTake.decide(sure, zips,
-            found.map { com.labelrescue.core.usps.AutoTake.Result(it.n, it.real, it.zips) }, midScan)
+            found.map { com.labelrescue.core.usps.AutoTake.Result(it.n, it.real, it.zips) }, midScan,
+            found.associate { it.n to probOf(it.n) })
         when (d) {
             is com.labelrescue.core.usps.AutoTake.Decision.Take -> take(d.n, d.why)
             is com.labelrescue.core.usps.AutoTake.Decision.Unreadable ->
@@ -331,7 +332,7 @@ class TrackActivity : Activity() {
         val total = options.sumOf { probOf(it.n) }.takeIf { it > 0 }
         val items = options.map { f ->
             val p = total?.let { " · ${Math.round(probOf(f.n) / it * 100)}%" } ?: ""
-            val z = if (zips.isNotEmpty() && f.zips.any { it in zips }) "  ✓ label ZIP" else ""
+            val z = if (zips.isNotEmpty() && f.zips.any { it in zips }) "  ✓ ZIP on label" else ""
             "${com.labelrescue.core.usps.TrackingFormat.grouped(f.n)}$p$z\n${f.status}"
         }.toTypedArray()
         AlertDialog.Builder(this)

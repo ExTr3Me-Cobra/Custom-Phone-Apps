@@ -53,8 +53,11 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
      */
     var pendingPrint by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingWeb by remember { mutableStateOf<com.labelrescue.core.usps.ParsedNumber?>(null) }
+    /** Developer Mode, a dual label: a USPS number confirmed while UPS was still pending prints once UPS is done. */
+    var afterUps by rememberSaveable { mutableStateOf<String?>(null) }
     fun busy() = vm.running.value || vm.training.value
     fun goPrint(t: String) {
+        afterUps = null
         if (vm.devMode.value && busy()) { pendingPrint = t; screen = Screen.PROCESSING }
         else { barcodeNumber = t; screen = Screen.BARCODE }
     }
@@ -69,7 +72,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
         val fits = vm.useUspsNumber(n)
         when {
             // Developer Mode, a dual label: the UPS number is confirmed or skipped first (owner, Dec 14).
-            fits && upsPendingNow(vm) && screen != Screen.PROCESSING -> screen = Screen.RESULTS
+            fits && upsPendingNow(vm) && screen != Screen.PROCESSING -> { afterUps = n.tracking; screen = Screen.RESULTS }
             !vm.devMode.value || fits -> goPrint(n.tracking)
             else -> { vm.onManualText(n.tracking); screen = Screen.MANUAL }
         }
@@ -156,7 +159,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
             confirmButton = { androidx.compose.material3.Button(onClick = vm::splitExportShown) { Text("OK, I'll send all ${sp.parts}") } },
         )
     }
-    LaunchedEffect(screen) { com.labelrescue.app.data.CrashLog.note("screen ${screen.name}"); if (screen == Screen.SETTINGS) vm.loadSettings() }
+    LaunchedEffect(screen) { if (screen == Screen.HOME) afterUps = null; com.labelrescue.app.data.CrashLog.note("screen ${screen.name}"); if (screen == Screen.SETTINGS) vm.loadSettings() }
     // The progress screen with no scan running and no error to show: Android closed the app while
     // it was away (the screen is restored, the pictures and the scan are not), or no pictures came.
     // Leave it instead of showing "Working…" forever.
@@ -325,6 +328,11 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                             vm.confirmClean(clean)
                             goPrint(clean)
                         }
+                    }
+                    // The website-confirmed USPS number waited for UPS (confirmed or skipped): now it prints.
+                    androidx.compose.runtime.LaunchedEffect(upsPending, afterUps) {
+                        val t = afterUps
+                        if (t != null && !upsPending) { afterUps = null; goPrint(t) }
                     }
                     val none by vm.noResult.collectAsStateWithLifecycle()
                     val stickerUps by vm.stickerUps.collectAsStateWithLifecycle()
