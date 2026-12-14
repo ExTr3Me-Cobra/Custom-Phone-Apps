@@ -25,8 +25,8 @@ class CropsFromPhotoTest {
         val list = System.getenv("PHOTOS"); val outDir = System.getenv("OUT")?.let { File(it) }
         assumeTrue(list != null && outDir != null)
         outDir!!.mkdirs()
-        val dict = File("../models/ppocr/dict.txt").readLines()
-        val page = PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
+        val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
+        val page = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
         val summary = StringBuilder()
         val lines = StringBuilder()
         for (row in File(list!!).readLines().filter { "|" in it }) {

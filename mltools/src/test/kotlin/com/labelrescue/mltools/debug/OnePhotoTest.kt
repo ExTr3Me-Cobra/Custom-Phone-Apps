@@ -21,11 +21,11 @@ import javax.imageio.ImageIO
 class OnePhotoTest {
     @Test fun one() {
         val path = System.getenv("PHOTO"); assumeTrue(path != null)
-        val dict = File("../models/ppocr/dict.txt").readLines()
-        val line = PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict)
-        val pageRec = PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict)
-        val page: com.labelrescue.core.ocr.TextRecognizer = if (System.getenv("LR_OLD_DET") != null) PaddlePageRecognizer(File("../build/ppocr/det.onnx").readBytes(), pageRec)
-            else com.labelrescue.core.ocr.PaddlePage(com.labelrescue.mltools.OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), pageRec)
+        val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
+        val line = PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict)
+        val pageRec = PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict)
+        val page: com.labelrescue.core.ocr.TextRecognizer = if (System.getenv("LR_OLD_DET") != null) PaddlePageRecognizer(com.labelrescue.mltools.PpocrModels.detDynamic().readBytes(), pageRec)
+            else com.labelrescue.core.ocr.PaddlePage(com.labelrescue.mltools.OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), pageRec)
         val digits = DigitModel(RefNet.load(File("../models/digit_classifier.lrw").readBytes()).runner())
         val bi = ImageIO.read(File(path!!)); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
         var img = GrayImage.fromArgb(bi.width, bi.height, px)

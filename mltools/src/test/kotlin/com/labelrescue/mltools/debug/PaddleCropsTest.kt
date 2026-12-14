@@ -14,10 +14,10 @@ import javax.imageio.ImageIO
 class PaddleCropsTest {
     @Test fun crops() {
         val list = System.getenv("CROPS"); assumeTrue(list != null)
-        val dict = File("../models/ppocr/dict.txt").readLines()
-        val rec = File("../build/ppocr/rec.onnx").readBytes()
+        val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
+        val rec = com.labelrescue.mltools.PpocrModels.rec().readBytes()
         val line = PaddleLineRecognizer(OrtSequenceNet(rec), dict)
-        val page = PaddlePageRecognizer(File("../build/ppocr/det.onnx").readBytes(), PaddleLineRecognizer(OrtSequenceNet(rec), dict))
+        val page = PaddlePageRecognizer(com.labelrescue.mltools.PpocrModels.detDynamic().readBytes(), PaddleLineRecognizer(OrtSequenceNet(rec), dict))
         val out = StringBuilder()
         for (row in File(list!!).readLines().filter { "|" in it }) {
             val (path, truth) = row.split("|")

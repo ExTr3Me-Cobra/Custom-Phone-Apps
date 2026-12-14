@@ -145,11 +145,11 @@ class ReportCardOffAdaptiveBurstTest {
 }
 
 class ReportCardPpocrV6SmallTest {
-    @Test fun v6() = ReportCard.run("ppocr-v6-small", "Text Reader PP-OCRv6 small instead of PP-OCRv5 mobile") { com.labelrescue.mltools.PpocrModels.useV6("small") }
+    @Test fun v6() = ReportCard.run("ppocr-v6-small", "Text Reader PP-OCRv6 small instead of PP-OCRv6 tiny") { com.labelrescue.mltools.PpocrModels.useV6("small") }
 }
 
-class ReportCardPpocrV6TinyTest {
-    @Test fun v6() = ReportCard.run("ppocr-v6-tiny", "Text Reader PP-OCRv6 tiny instead of PP-OCRv5 mobile") { com.labelrescue.mltools.PpocrModels.useV6("tiny") }
+class ReportCardPpocrV5Test {
+    @Test fun v5() = ReportCard.run("ppocr-v5", "Text Reader PP-OCRv5 mobile (shipped until Dec 13) instead of PP-OCRv6 tiny") { com.labelrescue.mltools.PpocrModels.useV5() }
 }
 
 class ReportCardOffNumberLineEarlyStopTest {

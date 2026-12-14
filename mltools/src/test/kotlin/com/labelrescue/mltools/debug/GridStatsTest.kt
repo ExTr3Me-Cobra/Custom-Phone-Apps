@@ -19,8 +19,8 @@ import javax.imageio.ImageIO
 class GridStatsTest {
     @Test fun stats() {
         val list = System.getenv("GRID_LIST"); assumeTrue(list != null)
-        val dict = File("../models/ppocr/dict.txt").readLines()
-        val page = PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
+        val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
+        val page = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
         val out = StringBuilder()
         for (row in File(list!!).readLines().filter { it.count { c -> c == '|' } >= 2 }) {
             val (path, truth, box) = row.split("|").map { it.trim() }

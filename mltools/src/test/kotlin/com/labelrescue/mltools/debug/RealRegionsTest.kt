@@ -52,8 +52,8 @@ class RealRegionsTest {
         val list = System.getenv("PHOTOS")?.let { File(it) }; val out = System.getenv("OUT")?.let { File(it) }
         assumeTrue(list != null && out != null)
         out!!.mkdirs()
-        val dict = File("../models/ppocr/dict.txt").readLines()
-        val page = PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
+        val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
+        val page = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
         val zx = ZxingDecoder()
         val g = RegionModel.INPUT / RegionModel.STRIDE
         val kinds = DetectedRegion.Kind.entries

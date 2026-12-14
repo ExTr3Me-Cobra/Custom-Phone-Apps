@@ -28,7 +28,7 @@ class RealLabelTest {
     @Test fun real() {
         val dir = System.getenv("REAL") ?: return assumeTrue(false)
         val full = load("$dir/label.png")
-        val paddle = PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), File("../models/ppocr/dict.txt").readLines())
+        val paddle = PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), com.labelrescue.mltools.PpocrModels.dict.readLines())
         val digits = DigitModel(RefNet.load(File("../models/digit_classifier.lrw").readBytes()).runner())
         val log = DiagnosticLog()
         // The number line (ML Kit would find it on the phone).

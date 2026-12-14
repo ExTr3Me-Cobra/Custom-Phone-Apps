@@ -15,8 +15,8 @@ import javax.imageio.ImageIO
 class PageTextTest {
     @Test fun text() {
         val list = System.getenv("IMGS"); assumeTrue(list != null)
-        val dict = File("../models/ppocr/dict.txt").readLines()
-        val page = PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
+        val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
+        val page = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
         for (path in File(list!!).readLines().filter { it.isNotBlank() }) {
             val bi = ImageIO.read(File(path)); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
             val text = page.recognize(GrayImage.fromArgb(bi.width, bi.height, px).limited(1440)).text

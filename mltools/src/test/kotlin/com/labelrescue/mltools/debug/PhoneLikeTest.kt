@@ -37,14 +37,14 @@ import kotlin.random.Random
  */
 class PhoneLikeTest {
     @Test fun phoneLike() {
-        val rec = File("../build/ppocr/rec.onnx"); val det = File("../build/ppocr/det.onnx")
+        val rec = com.labelrescue.mltools.PpocrModels.rec(); val det = com.labelrescue.mltools.PpocrModels.detDynamic()
         assumeTrue("PaddleOCR ONNX models missing", rec.exists() && det.exists())
-        val dict = File("../models/ppocr/dict.txt").readLines()
+        val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
         val line = PaddleLineRecognizer(OrtSequenceNet(rec.readBytes()), dict)
         // The phone's PaddleOCR page reader (fixed 960 detector, letterboxed); LR_OLD_DET=1 for the old desktop one.
         val pageRec = PaddleLineRecognizer(OrtSequenceNet(rec.readBytes()), dict)
         val page: com.labelrescue.core.ocr.TextRecognizer = if (System.getenv("LR_OLD_DET") != null) PaddlePageRecognizer(det.readBytes(), pageRec)
-            else com.labelrescue.core.ocr.PaddlePage(com.labelrescue.mltools.OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), pageRec)
+            else com.labelrescue.core.ocr.PaddlePage(com.labelrescue.mltools.OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), pageRec)
         val digits = DigitModel(RefNet.load(File("../models/digit_classifier.lrw").readBytes()).runner())
         val dir = File(javaClass.getResource("/real/cases.txt")!!.toURI()).parentFile
         val only = System.getenv("CASE")

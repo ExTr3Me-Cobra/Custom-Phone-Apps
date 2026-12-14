@@ -14,9 +14,9 @@ import javax.imageio.ImageIO
 class FlattenTest {
     @Test fun run() {
         val list = System.getenv("FLAT_PHOTOS"); assumeTrue(list != null && PhotoKit.modelsPresent())
-        val dict = File("../models/ppocr/dict.txt").readLines()
-        val page = com.labelrescue.core.ocr.PaddlePage(com.labelrescue.mltools.OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()),
-            PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
+        val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
+        val page = com.labelrescue.core.ocr.PaddlePage(com.labelrescue.mltools.OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()),
+            PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
         val out = File(System.getenv("LR_OUT") ?: "build/flatten").apply { mkdirs() }
         for (p in list!!.split(",")) {
             val img = PhotoKit.load(File(p))

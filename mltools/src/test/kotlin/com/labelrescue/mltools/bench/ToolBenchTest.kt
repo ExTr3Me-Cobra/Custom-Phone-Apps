@@ -204,13 +204,13 @@ class ToolBenchTest {
 
     // ---------------------------------------------------------------- tools
 
-    private val dict by lazy { File("../models/ppocr/dict.txt").readLines() }
+    private val dict by lazy { com.labelrescue.mltools.PpocrModels.dict.readLines() }
     private val page: TextRecognizer by lazy {
-        PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
+        PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
     }
     private val net by lazy { RefNet.load(com.labelrescue.mltools.ExamSplit.digitModelFile(File("../models")).readBytes()).runner() }
     private val digits by lazy { DigitModel(net) }
-    private fun haveOcr() = File("../build/ppocr/det_static.onnx").exists() && File("../build/ppocr/rec.onnx").exists()
+    private fun haveOcr() = com.labelrescue.mltools.PpocrModels.det().exists() && com.labelrescue.mltools.PpocrModels.rec().exists()
 
     /** Per-damage-type tally: hits of n, and the sum of a score. */
     private class Tally { val n = HashMap<String, Int>(); val hit = HashMap<String, Int>(); val sum = HashMap<String, Double>(); val ms = HashMap<String, Long>()

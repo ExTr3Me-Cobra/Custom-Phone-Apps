@@ -21,8 +21,8 @@ class LabelSurveyTest {
     @Test fun survey() {
         val dir = System.getenv("DIR")?.let { File(it) }; val out = System.getenv("OUT")?.let { File(it) }
         assumeTrue(dir != null && out != null)
-        val dict = File("../models/ppocr/dict.txt").readLines()
-        val page = PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
+        val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
+        val page = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
         val zx = ZxingDecoder()
         val sb = StringBuilder()
         for (f in dir!!.listFiles { x -> x.name.endsWith(".jpg") }!!.sortedBy { it.name }) {

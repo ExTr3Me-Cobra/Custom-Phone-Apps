@@ -5,16 +5,18 @@ import java.net.URI
 import java.security.MessageDigest
 
 /**
- * Which PaddleOCR Text Reader the desktop photo tests use. Default: build/ppocr (PP-OCRv5 mobile, the
- * shipped one). [useV6] uses PP-OCRv6 small or tiny (Apache-2.0, ONNX) from models/ppocr6/<size> (kept in the
+ * Which PaddleOCR Text Reader the desktop photo tests use. Default (Dec 13): PP-OCRv6 tiny, the shipped one
+ * (app: models/ppocr rec/det .tflite converted from models/ppocr6/tiny by training/convert_ppocr.py v6-tiny). LR_PPOCR5=1:
+ * the old PP-OCRv5 mobile from build/ppocr (training/fetch_test_models.py) with models/ppocr5_dict.txt. [useV6] uses PP-OCRv6 small or tiny (Apache-2.0, ONNX) from models/ppocr6/<size> (kept in the
  * repo because the PC box has no internet; not packaged into the APK), else downloads it into build/ppocr6-<size>;
  * both checked by SHA-256. Dictionaries are in models/ppocr6 (from the models' inference.yml).
  */
 object PpocrModels {
     @JvmStatic var dir = File("../build/ppocr")
-    @JvmStatic var dict: File = File("../models/ppocr/dict.txt")
+    @JvmStatic var dict: File = File("../models/ppocr5_dict.txt")
 
     fun det(): File = File(dir, "det_static.onnx").takeIf { it.exists() } ?: File(dir, "det.onnx")
+    fun detDynamic(): File = File(dir, "det.onnx")
     fun rec(): File = File(dir, "rec.onnx")
 
     private val V6 = mapOf(
@@ -24,7 +26,10 @@ object PpocrModels {
             "det" to "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8"),
     )
 
-    init { System.getenv("LR_PPOCR6")?.let { useV6(it) } }   // one-photo checks: LR_PPOCR6=small|tiny
+    /** The old PP-OCRv5 mobile reader (shipped until Dec 13). */
+    fun useV5() { dir = File("../build/ppocr"); dict = File("../models/ppocr5_dict.txt") }
+
+    init { if (System.getenv("LR_PPOCR5") == null) useV6(System.getenv("LR_PPOCR6") ?: "tiny") }   // LR_PPOCR6=small|tiny
 
     fun useV6(size: String) {
         val inRepo = File("../models/ppocr6/$size")

@@ -25,9 +25,9 @@ import javax.imageio.ImageIO
  */
 class RealCasesTest {
     @Test fun realCases() {
-        val onnx = File("../build/ppocr/rec.onnx")
+        val onnx = com.labelrescue.mltools.PpocrModels.rec()
         assumeTrue("PaddleOCR ONNX model not converted", onnx.exists())
-        val paddle = PaddleLineRecognizer(OrtSequenceNet(onnx.readBytes()), File("../models/ppocr/dict.txt").readLines())
+        val paddle = PaddleLineRecognizer(OrtSequenceNet(onnx.readBytes()), com.labelrescue.mltools.PpocrModels.dict.readLines())
         val digits = DigitModel(RefNet.load(File("../models/digit_classifier.lrw").readBytes()).runner())
         val dir = File(javaClass.getResource("/real/cases.txt")!!.toURI()).parentFile
         val report = StringBuilder()

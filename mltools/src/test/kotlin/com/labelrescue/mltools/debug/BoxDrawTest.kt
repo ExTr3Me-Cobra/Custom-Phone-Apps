@@ -16,8 +16,8 @@ import javax.imageio.ImageIO
 class BoxDrawTest {
     @Test fun draw() {
         val path = System.getenv("IMG"); val out = System.getenv("OUT"); assumeTrue(path != null && out != null)
-        val dict = File("../models/ppocr/dict.txt").readLines()
-        val page = PaddlePage(OrtDetNet(File("../build/ppocr/det_static.onnx").readBytes()), PaddleLineRecognizer(OrtSequenceNet(File("../build/ppocr/rec.onnx").readBytes()), dict))
+        val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
+        val page = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
         val bi = ImageIO.read(File(path!!)); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
         val img = GrayImage.fromArgb(bi.width, bi.height, px)
         val canvas = java.awt.image.BufferedImage(bi.width, bi.height * 2, java.awt.image.BufferedImage.TYPE_INT_RGB)
