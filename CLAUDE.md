@@ -294,7 +294,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   review page phone fixes (back closes full screen, tap selects only). Letters wait for the UPS Digit Reader.
 - **UPS digits (Dec 14):** current Digit Reader on UPS print (UpsDigitVoteTest, 30 UPS photos): 955/987 digits vs Text Reader 981; vote with it
   20/30 vs 23/30 -> no gain. digits-cv now scores UPS crops held out by sticker (cv_decide UPS line; ups wins only if USPS holds and UPS
-  gains >= 3 net beyond noise): run 49200905292 (old1,old2,ups1). Separate UPS model only if USPS reading drops (owner).
+  gains >= 3 net beyond noise). Run 49200905292: UPS1 does NOT win (UPS digits by sticker 96.3 -> 96.6%, 5 vs 6 only-right; USPS -0.14,
+  damaged exam +0.5 = noise) -> OLD kept, no training. Text Reader already reads UPS digits 99.4%: retry only with many more stickers.
+  Separate UPS model only if USPS reading drops (owner).
 - **Recipe test (Dec 11):** next `[train models]` CV compares OLD vs NEW, REAL (real Digit Crops only) and FONTS (Synthetic Digits in
   label-matched fonts only: SYNTH_FONTS = Liberation Sans, FreeSans, DejaVu Sans; mono/Courier/Carlito/Charter dropped) and UPS (OLD + the
   327 UPS digit Character Crops, training only). cv_decide.py takes a challenger list; best winner ships, else OLD. Started Dec 12 (GitHub).
