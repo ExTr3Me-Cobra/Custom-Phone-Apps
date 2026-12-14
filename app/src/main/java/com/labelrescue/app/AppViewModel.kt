@@ -646,6 +646,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         currentLog = log
         scanEnding = ""; scanEndMs = 0L; sameLabelAgain = false; com.labelrescue.app.data.ScanHistory.websiteTrouble = null
         com.labelrescue.app.data.ScanHistory.builder = ::scanHistoryText
+        com.labelrescue.app.data.CrashLog.redactProgress = !_devMode.value
         com.labelrescue.app.data.CrashLog.current = log
         com.labelrescue.app.data.NativeWatch.reset()
         com.labelrescue.app.data.CrashLog.note(com.labelrescue.app.data.CrashLog.memory())

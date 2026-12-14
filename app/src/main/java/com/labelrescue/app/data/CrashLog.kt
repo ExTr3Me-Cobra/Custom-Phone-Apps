@@ -26,6 +26,8 @@ object CrashLog {
     @Volatile private var dir: File? = null
     /** The scan running now (null between scans). */
     @Volatile var current: DiagnosticLog? = null
+    /** User Mode: the in-progress copy hides names and addresses, like the problem-scan logs (audit A16). */
+    @Volatile var redactProgress = true
     /** Kept in every mode, User Mode included (owner, Dec 14): crash/hang logs must be exportable. */
     private fun scanText(max: Int) = current?.text()?.takeLast(max).orEmpty()
     private val crumbs = ArrayDeque<String>()
@@ -72,7 +74,7 @@ object CrashLog {
     fun saveProgress() {
         val d = dir ?: return
         val log = current ?: return
-        runCatching { File(d, "scan_in_progress.txt").writeText("SCAN IN PROGRESS, saved $stamp\n${memory()}\n${NativeWatch.snapshot()}\nRecent app events:\n${crumbsText()}\n\n" + log.text().takeLast(200_000)) }
+        runCatching { File(d, "scan_in_progress.txt").writeText("SCAN IN PROGRESS, saved $stamp\n${memory()}\n${NativeWatch.snapshot()}\nRecent app events:\n${crumbsText()}\n\n" + log.text(redactProgress).takeLast(200_000)) }
     }
 
     /**

@@ -86,7 +86,7 @@ val copyModels = tasks.register<Sync>("copyModelAssets") {
     val enabled: List<String> = if (manifest.exists()) {
         @Suppress("UNCHECKED_CAST")
         val m = groovy.json.JsonSlurper().parse(manifest) as Map<String, Any?>
-        ((m["models"] as? Map<String, Any?>) ?: emptyMap()).filter { (it.value as? Map<*, *>)?.get("enabled") == true }.keys.toList()
+        ((m["models"] as? Map<String, Any?>) ?: emptyMap()).filter { (it.value as? Map<*, *>)?.get("enabled") == true }.keys.toList() - "region_detector" // Layout Guess Model: off (Report Card), not packed
     } else emptyList()
     from(modelsDir) { include(enabled.map { "$it.tflite" } + "manifest.json" + "ppocr/rec.tflite" + "ppocr/det.tflite" + "ppocr/dict.txt") }
     into(layout.buildDirectory.dir("generated/modelAssets/models"))

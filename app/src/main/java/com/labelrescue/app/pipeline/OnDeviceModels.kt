@@ -226,10 +226,14 @@ object OnDeviceModels {
     @Volatile var status: String = "not loaded"
         private set
 
+    /** Tools the Report Card switched off although the old benchmark manifest still says "enabled" (Layout Guess Model,
+     *  off since Dec 6: the desktop Report Card runs without it, so the phone must too; audit A17). */
+    private val SWITCHED_OFF = setOf(Models.REGIONS)
+
     private fun enabled(ctx: Context): Set<String> = try {
         val text = ctx.assets.open("models/manifest.json").bufferedReader().use { it.readText() }
         val m = (Json.parse(text) as Map<*, *>)["models"] as? Map<*, *> ?: emptyMap<Any, Any>()
-        m.filter { (_, v) -> (v as? Map<*, *>)?.get("enabled") == true }.keys.map { it.toString() }.toSet()
+        m.filter { (_, v) -> (v as? Map<*, *>)?.get("enabled") == true }.keys.map { it.toString() }.toSet() - SWITCHED_OFF
     } catch (e: Exception) {
         emptySet()
     }

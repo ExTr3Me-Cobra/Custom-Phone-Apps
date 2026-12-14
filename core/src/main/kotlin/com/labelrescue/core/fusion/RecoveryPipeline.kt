@@ -231,6 +231,8 @@ class RecoveryPipeline(
          *  rotations) are skipped once [LINE_STOP_READS] clean reads (every digit sure, check digit right) from at least
          *  two variants agree and no sure digit on that line disagrees (user mode only; LR_NO_LINE_STOP off). */
         @JvmStatic var LINE_STOP = System.getenv("LR_NO_LINE_STOP") == null
+        /** Reuse text reads within a scan (audit A4). */
+        @JvmStatic var READ_CACHE = System.getenv("LR_NO_READ_CACHE") == null
         /** UPS Report Card only: decoded 1Z barcodes/MaxiCodes are ignored, so the printed-text UPS tools are what's judged. */
         @JvmStatic var UPS_SYMBOLS_HIDDEN = false
         /** UPS Burst Fusion (1Z line voted over the burst frames). */
@@ -341,6 +343,24 @@ class RecoveryPipeline(
     private val upsEvidence = java.util.concurrent.ConcurrentLinkedQueue<com.labelrescue.core.barcode.SymbolEvidence>()
     @Volatile private var stopOnUps = false
 
+    /**
+     * Text reads of this scan, so a read done once (the quick read, then Stage 1 on the same frame
+     * and area) is not done again (efficiency audit A4). Same image in, same page out.
+     * LR_NO_READ_CACHE=1 = off.
+     */
+    private class ReadKey(val frame: GrayImage, val tag: String) {
+        override fun equals(other: Any?) = other is ReadKey && other.frame === frame && other.tag == tag
+        override fun hashCode() = System.identityHashCode(frame) * 31 + tag.hashCode()
+    }
+    private val readCache = java.util.concurrent.ConcurrentHashMap<ReadKey, com.labelrescue.core.ocr.OcrPage>()
+    private fun cachedRead(frame: GrayImage, tag: String, w: FrameWork, read: () -> com.labelrescue.core.ocr.OcrPage): com.labelrescue.core.ocr.OcrPage {
+        if (!READ_CACHE) { w.ocrReads++; return read() }
+        val k = ReadKey(frame, tag)
+        readCache[k]?.let { return it }
+        w.ocrReads++
+        return read().also { readCache[k] = it }
+    }
+
     fun run(
         frames: List<GrayImage>,
         opt: Options = Options(),
@@ -348,7 +368,7 @@ class RecoveryPipeline(
         cancelled: () -> Boolean = { false },
     ): RecoveryOutput {
         val t0 = System.currentTimeMillis()
-        upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
+        readCache.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
         return (try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
             log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
             RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
@@ -1225,8 +1245,8 @@ class RecoveryPipeline(
                 .filter { it.name == "gray" || it.name == "clahe" }
             for (v in ocrBase) {
                 check()
-                val page = text.recognize(v.image)
-                w.ocrReads++; w.variants++
+                val page = cachedRead(frame, "full ${v.name} $numberRegion", w) { text.recognize(v.image) }
+                w.variants++
                 if (v.name == "gray") {
                     w.labelText = page.text; log?.line("f$fi label text:\n" + page.text)
                     for (l in page.lines) grayLines += l to l.box?.let { v.toFrame.mapRect(it) }
@@ -1286,8 +1306,7 @@ class RecoveryPipeline(
                     }
                     w.variants++
                     if (text != null) {
-                        val page = text.recognize(v.image)
-                        w.ocrReads++
+                        val page = cachedRead(frame, "line ${v.name} $r", w) { text.recognize(v.image) }
                         val obs = OcrInterpreter.interpret(page, v.toFrame, fi, v.name)
                         w.observations += obs
                         w.pages += PageRec(page, v.toFrame, fi, v.name, Source.OCR)
