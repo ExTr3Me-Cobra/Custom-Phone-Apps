@@ -107,12 +107,12 @@ class DigitMapTest {
         }
 
         fun pc(a: Int, b: Int) = "%.1f%%".format(100.0 * a / maxOf(1, b))
+        fun f2(v: List<Double>) = "%.2f".format(if (v.isEmpty()) 0.0 else med(v))
         val sb = StringBuilder("Digit Position Map measurement: ${labels.size} intact labels (${labels.map { it.truth }.distinct().size} packages, ${labels.map { it.family }.distinct().size} designs) from ${rows.size} listed\n")
         sb.append("skipped: ${skipped.entries.joinToString { "${it.key} ${it.value}" }}\n")
-        for ((mode, s) in byMode) sb.append("$mode: ${s.labels} labels with peers, ${s.slots} slots, hit ${pc(s.hit, s.slots)}, median |dx| %.2f pitch, median |dy| %.2f height; Digit Reader on predicted box ${pc(s.readPred, s.slots)} vs true box ${pc(s.readTrue, s.slots)}\n"
-            .format(if (s.dx.isEmpty()) 0.0 else med(s.dx), if (s.dy.isEmpty()) 0.0 else med(s.dy)))
+        for ((mode, s) in byMode) sb.append("$mode: ${s.labels} labels with peers, ${s.slots} slots, hit ${pc(s.hit, s.slots)}, median |dx| ${f2(s.dx)} pitch, median |dy| ${f2(s.dy)} height; Digit Reader on predicted box ${pc(s.readPred, s.slots)} vs true box ${pc(s.readTrue, s.slots)}\n")
         sb.append("per design (family mode): design slots hit read median|dx|\n")
-        for ((fam, s) in byFamily.entries.sortedByDescending { it.value.slots }) sb.append("  $fam ${s.slots} ${pc(s.hit, s.slots)} ${pc(s.readPred, s.slots)} %.2f\n".format(med(s.dx)))
+        for ((fam, s) in byFamily.entries.sortedByDescending { it.value.slots }) sb.append("  $fam ${s.slots} ${pc(s.hit, s.slots)} ${pc(s.readPred, s.slots)} ${f2(s.dx)}\n")
         File("build").mkdirs(); File("build/digit-map.txt").writeText(sb.toString()); File("build/digit-map-labels.csv").writeText(csv.toString())
         println(sb)
     }
