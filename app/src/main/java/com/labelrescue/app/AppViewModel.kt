@@ -855,7 +855,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Developer Mode solves as fast as User Mode). Not fast = Developer Mode's training pass afterwards: no
      * time limits, every frame, so all the training data is gathered; it never changes the answer shown.
      */
-    private fun readLabel(frames: List<GrayImage>, log: DiagnosticLog, gen: Int, fast: Boolean, cancelled: () -> Boolean): RecoveryOutput =
+    private suspend fun readLabel(frames: List<GrayImage>, log: DiagnosticLog, gen: Int, fast: Boolean, cancelled: () -> Boolean): RecoveryOutput =
         MlKitBarcode().use { mb ->
             // Text reading engine: see TextReader (PaddleOCR now, ML Kit kept).
             com.labelrescue.app.pipeline.TextReader.forScan(getApplication()).let { (mt, textEngine) ->
