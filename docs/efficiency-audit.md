@@ -399,17 +399,20 @@ when a model changes.
   from each scan's own REAL NUMBER. **Effort:** M. **Owner OK:** no.
 
 ### S4. Script the rest of the intake bookkeeping
+- **Status (Dec 14):** partly: `wait_release.sh` already verifies the signature and prints the link; `--accept` waits for the next Digit Crop review.
 - **Proposal:** `crop_sheets.py --accept` appends accepted Digit Crops to `labels.csv` (or the exam folder); a PostageCues
   count helper; `wait_release.sh` already verifies the signature: have it print the copy-ready link block and call it from one waiter.
 - **Effort:** S each. **Owner OK:** no.
 
 ### S5. Low-yield steps
+- **Status (Dec 14):** done: step 6 marked SKIP in docs/intake-sop.md; step 10's fresh agent every third intake or when long.
 - **Evidence:** step 6 is paused and has reported "nothing to do" each time; the only step tables in the transcripts show
   steps 1-3, 5, 6 with nothing to do when no export came. Step 10's fresh-agent review after every intake repeats the same advice.
 - **Proposal:** drop step 6 from the checklist until the layout tool exists; step 10's fresh agent only every third intake or
   when an intake ran long; the token audit stays weekly. No change to the Digit Crop review. **Effort:** S. **Owner OK:** yes.
 
 ### S6. Stale docs
+- **Status (Dec 14):** done: Friday to-dos closed in pc-runner-sop.md; Dec 6 snapshot marked history only.
 - **Evidence:** `docs/pc-runner-sop.md:81-88` still has a "Friday to-do"; `docs/project-notes.md:6-143` is a Dec 6 snapshot
   whose pending items are mostly superseded. **Proposal:** mark the snapshot as history; delete finished to-dos. **Effort:** S.
 

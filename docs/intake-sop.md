@@ -68,7 +68,7 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       decide whether the app needs to handle it.
 
 **6. Other training data**
-- [ ] PAUSED (owner, Dec 6) until the layout tool exists: rebuilding the region samples (`RealRegionsTest`).
+- SKIP this step in the checklist until the layout tool exists (audit S5, owner OK). Paused (owner, Dec 6): rebuilding the region samples (`RealRegionsTest`).
       The Layout Guess Model is off and these samples are intact labels only; the layout tool will produce them.
 - [ ] Generated/augmented data changes: blind eye test of ~100 per changed kind (rule above).
 
@@ -96,7 +96,7 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
 **10. Evaluate the intake (last step, every time; owner's request Dec 5)**
 - [ ] Look back over the whole intake: time per step, repeated manual work, dead ends, re-dos,
       steps that found nothing, anything the owner had to wait for or answer twice.
-- [ ] A fresh agent (no stake in the work) reviews the step checklist and working notes
+- [ ] Every third intake, or when an intake ran long (audit S5, owner OK): a fresh agent (no stake in the work) reviews the step checklist and working notes
       independently and suggests efficiencies. Never trade away accuracy or the crop review
       (owner's rule: no accuracy loss).
 - [ ] Token audit (owner, Dec 6): `python3 -I tools/token_audit.py <session transcript .jsonl>` (under

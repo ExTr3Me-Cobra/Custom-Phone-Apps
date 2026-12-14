@@ -79,10 +79,6 @@ unchanged: no full photos in the public repo, no loss of accuracy, crops studied
   intake. The fresh-agent review gets these too.
 
 ### Also to update when this goes live
-- CLAUDE.md "Tests": add each test's job equivalent; desktop runs remain the fallback.
-- Friday to-do (2): "PC runner runs PhoneLikeTest/ToolBench/region rebuild per export" is covered
-  by this SOP. Mark it done.
-- The intake script (Friday to-do (1)) should print the job list it would submit, so step 9's
-  budget is visible right away.
+- Done (Dec 14, audit S6): tests have job equivalents in docs/training-and-tests.md; the old Friday to-dos are closed.
 - Possible new job kind if re-cuts become frequent: `recut` (CropsFromPhotoTest, returns only 32x32
-  digit crops). Any new kind is a runner-file change, so it needs the Windows test and a re-pin.
+  Digit Crops). Any new kind is a runner-file change, so it needs the Windows test and a re-pin.

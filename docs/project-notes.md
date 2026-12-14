@@ -3,7 +3,7 @@
 CLAUDE.md is read at the start of every session step, so it keeps only rules, the SOP and the current
 state. The full details below were moved here word for word; read the part you need when working on it.
 
-## Known state / pending as of Dec 6 2026 (full text)
+## Known state / pending as of Dec 6 2026 (full text) - HISTORY ONLY (audit S6): pending items here are superseded; current state is CLAUDE.md
 - Digit model (Dec 2 2026, run 145): OLD recipe trained on all 1,861 real crops, 11 epochs; clean damaged
   exam 97.6%. CV: OLD 99.62% vs NEW 99.36% out of fold (NEW lost); SCAN (scan-line copies, soft edges)
   99.62% vs OLD 99.41%, equal to seed noise (+0.21): a tie, kept OLD. The owner believes scan lines help:
