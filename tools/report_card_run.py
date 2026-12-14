@@ -11,6 +11,7 @@ jobs are still due, it prints STALL with the job ids and exits 2 (nothing is sto
 check `pcjob.py ping`, then decide). Exit 0 = all results in and judged.
 """
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -31,6 +32,44 @@ DEFAULT = ["AllOn", "OffDataMatrixRepair", "OffDamagedBarcodeSolver", "OffCurved
 
 def git(*a, cwd):
     return subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+# Audit R4: what an All On result depends on. Same trees at both commits = same scans, so the earlier result is reused.
+SAME_TREE = ["core", "mltools", "models", "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradle"]
+
+
+def reuse_allon(commit, out):
+    """Copies the newest finished All On result (last 3 days) whose commit has the same SAME_TREE paths; None if none."""
+    photos = os.environ.get("LR_PHOTOS", "/home/user/labelrescue-photos")
+    subprocess.run(["git", "pull", "-q", "--ff-only"], cwd=photos, capture_output=True)
+    try:   # the exam photo set changes with the private repo: never reuse across a photo-repo commit
+        photos_t = int(git("log", "-1", "--format=%ct", cwd=photos))
+    except (subprocess.CalledProcessError, ValueError, OSError):
+        return None
+    jobs_dir = os.path.join(JOBS, "jobs")
+    since = time.strftime("%Y%m%d", time.localtime(time.time() - 3 * 86400))
+    for f in sorted(os.listdir(jobs_dir), reverse=True):
+        if not f.endswith(".json") or f[:8] < since:
+            continue
+        try:
+            with open(os.path.join(jobs_dir, f), encoding="ascii") as fh:
+                job = json.load(fh)
+        except (ValueError, OSError):
+            continue
+        if time.mktime(time.strptime(f[:15], "%Y%m%d-%H%M%S")) < photos_t:
+            continue
+        old = job.get("commit", "")
+        if job.get("kind") != "photo-test" or job.get("test") != "ReportCardAllOnTest" or not re.fullmatch(r"[0-9a-f]{40}", old):
+            continue
+        if subprocess.run(["git", "cat-file", "-e", f"{old}^{{commit}}"], cwd=APP, capture_output=True).returncode:
+            continue
+        if subprocess.run(["git", "diff", "--quiet", old, commit, "--", *SAME_TREE], cwd=APP).returncode:
+            continue
+        r = subprocess.run([sys.executable, "-I", PCJOB, "wait", job["id"], "--timeout", "30", "--out", out],
+                           capture_output=True, text=True)
+        if r.returncode == 0 and "NOT FINISHED" not in r.stdout and os.path.exists(os.path.join(out, "report-card-all-on.csv")):
+            return job["id"], old
+    return None
 
 
 def preflight(commit, tests):
@@ -65,6 +104,7 @@ def main():
     ap.add_argument("--stall-min", type=int, default=25)
     ap.add_argument("--out", default=None)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--fresh-allon", action="store_true", help="always run All On (no reuse, audit R4)")
     a = ap.parse_args()
     tests = [t for t in a.tests.split(",") if t]
     assert all(re.fullmatch(r"[A-Za-z0-9]{2,60}", t) for t in tests), tests
@@ -74,6 +114,11 @@ def main():
     if a.dry_run:
         return
     out = a.out or os.path.join(RESULTS, "files", "card-" + time.strftime("%Y%m%d-%H%M%S"))
+    if "AllOn" in tests and not a.fresh_allon:
+        got = reuse_allon(commit, out)
+        if got:
+            tests.remove("AllOn")
+            print(f"AllOn reused from job {got[0]} (commit {got[1][:7]}: core/mltools/models/gradle unchanged)", flush=True)
     ids = {}
     for t in tests:
         r = subprocess.run([sys.executable, "-I", PCJOB, "submit", "--kind", "photo-test", "--test", f"ReportCard{t}Test",

@@ -242,6 +242,7 @@ when a model changes.
 ## 2. PC Runner And CI
 
 ### R1. Report Card in one command (top 10 #8)
+- **Status (Dec 14):** done as `tools/report_card_run.py` (pre-flight, submit, one waiter, verdicts); first real use tonight on the PC.
 - **Evidence:** `pcjob.py:48-59` one commit + push per job; `wait` takes one id and polls every 60 s (`:159`). A card is
   11 submits, per-id waits, CSV collection, `report_card.py`. Session: 136 PC-queue checks, 292 run checks, 115 release checks.
 - **Proposal:** `pcjob report-card [--commit SHA]`: one push with all jobs, one wait on all ids, fetch the CSVs, run
@@ -267,6 +268,8 @@ when a model changes.
 - **Effort:** S. Ships with the next runner update. **Owner OK:** yes (runner update = owner re-installs).
 
 ### R4. Drop closed tools from the standard card; reuse the All On baseline
+- **Status (Dec 14):** done: Number Line Early Stop out of DEFAULT; `report_card_run.py` reuses the newest finished All On
+  (3 days) when core/mltools/models/gradle are identical and the photo repo has no newer commit (`--fresh-allon` = always run).
 - **Evidence:** Number Line Early Stop tally is closed, yet its Off job is in the 11. All On was run on 21 commits (2.4 h);
   a card job with Tiny takes about 270-280 s (was 455-500).
 - **Proposal:** standard card = All On + tools still under judgement + Speed; All On reused for a later pair when
@@ -485,6 +488,8 @@ kinds: one line each in the notes, not on the to-do list).
   during holds, ask the owner whether the check can exempt held work. **Effort:** S. **Owner OK:** only for changing the hook.
 
 ### K4. Token audit that sees the real drivers
+- **Status (Dec 14):** done: `token_audit.py` adds compactions (count, before/after tokens, turns between), hook-forced turns,
+  status-check calls, main-context images. This session: 340 compactions, ~143k -> 21k, 22 turns apart on average.
 - **Evidence:** `tools/token_audit.py` (60 lines) reports totals and big results; it did not show the thrash for three days.
 - **Proposal:** add compaction count, turns between compactions, context after compaction, hook-forced turns, status-check
   calls, images in the main context. **Effort:** S. **Owner OK:** no.
@@ -504,15 +509,15 @@ kinds: one line each in the notes, not on the to-do list).
 ## Quick Wins (< 1 h each)
 
 1. ~~Fix `DigitMapTest.kt:112-115` and re-run (A11).~~ Done Dec 14 (container): not built.
-2. Run ReportCardSpeedTest now for the post-Tiny stage profile (T8).
-3. Benchmark only retrained models (T1).
-4. Keep the Quick Read reads (A4).
-5. Correct the wrong facts in CLAUDE.md: timeouts were stops, PC cold start 2.5-5 min, `--can-stop` wired, Edge Case Pass done (R7, T9).
-6. Drop Number Line Early Stop from the standard Report Card (R4).
-7. One Next Export Checklist block (S2).
-8. Remove `models/ppocr6/small` and off-model test vectors (T7).
-9. Extend `token_audit.py` (K4).
-10. Check `scan_in_progress.txt` against "User Mode stores nothing" (A16).
+2. Run ReportCardSpeedTest now for the post-Tiny stage profile (T8). (PC: tonight's card includes Speed.)
+3. ~~Benchmark only retrained models (T1).~~ Already in place.
+4. ~~Keep the Quick Read reads (A4).~~ Done (Text-Read Cache).
+5. ~~Correct the wrong facts in CLAUDE.md: timeouts were stops, PC cold start 2.5-5 min, `--can-stop` wired, Edge Case Pass done (R7, T9).~~ Done (lean CLAUDE.md).
+6. ~~Drop Number Line Early Stop from the standard Report Card (R4).~~ Done Dec 14 (+ All On reuse).
+7. ~~One Next Export Checklist block (S2).~~ Done.
+8. ~~Remove `models/ppocr6/small` and off-model test vectors (T7).~~ Done Dec 14 (test vectors kept: ModelsTest uses them).
+9. ~~Extend `token_audit.py` (K4).~~ Done Dec 14.
+10. ~~Check `scan_in_progress.txt` against "User Mode stores nothing" (A16).~~ Owner decided Dec 14.
 
 ## Needs The Owner's Decision
 

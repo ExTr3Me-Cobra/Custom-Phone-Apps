@@ -13,7 +13,10 @@ while :; do
   sleep 60
 done
 tag=$(cut -f1 <<<"$rel"); url=$(cut -f2 <<<"$rel")
-gh api -H "Accept: application/octet-stream" "${url#https://api.github.com/}" > "$out/LabelRescue.apk"
+for i in 1 2 3 4; do   # a download can fail once (403 seen Dec 14); retry with backoff
+  gh api -H "Accept: application/octet-stream" "${url#https://api.github.com/}" > "$out/LabelRescue.apk" && break
+  [ $i = 4 ] && { echo "DOWNLOAD FAILED for $tag"; exit 4; }; sleep $((15 * i))
+done
 got=$("$apksigner" verify --print-certs "$out/LabelRescue.apk" | grep -m1 'SHA-256 digest' | awk '{print $NF}')
 [ "$got" = "$want" ] || { echo "SIGNATURE MISMATCH: $got"; exit 3; }
 echo "OK $tag signature verified"
