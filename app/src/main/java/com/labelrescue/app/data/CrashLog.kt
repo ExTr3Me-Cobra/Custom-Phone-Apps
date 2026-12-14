@@ -129,7 +129,7 @@ object CrashLog {
         File(d, "scan_in_progress.txt").takeIf { it.exists() }?.let {
             sb.append("=== A scan that never finished (the app stopped during it) ===\n").append(shortScan(it.readText())).append('\n')
         }
-        sb.append("=== Last ${ScanHistory.KEEP} scans (full logs in the export's crash_logs/scans/) ===\n").append(ScanHistory.summary(ctx)).append("\n\n")
+        sb.append("=== Last ${ScanHistory.KEEP} problem scans (full logs in the export's crash_logs/scans/) ===\n").append(ScanHistory.summary(ctx)).append("\n\n")
         sb.append("=== Recent app events ===\n").append(crumbsText().lines().takeLast(25).joinToString("\n")).append("\n").append(memory()).append("\n\n")
         sb.append("=== Warnings and errors in Android's log since the app started ===\n").append(logcat()).append("\n\n")
         com.labelrescue.app.WebTestLog.text(ctx).takeIf { it.isNotBlank() }?.let {

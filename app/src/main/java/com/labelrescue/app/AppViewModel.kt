@@ -131,7 +131,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var outScanId: String? = null
 
     /** The current scan's history file (every mode; [ScanHistory]): id to text. */
-    private fun scanHistoryText(): Pair<String, String>? {
+    private fun scanHistoryText(): com.labelrescue.app.data.ScanHistory.Entry? {
         val id = scanId ?: return null
         val log = currentLog ?: return null
         val secs = ((if (scanEndMs > 0) scanEndMs else System.currentTimeMillis()) - scanStartMs) / 1000.0
@@ -150,7 +150,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } else sb.append(if (_noResult.value != null) "no number found\n" else "(no result yet)\n")
         sb.append("\n=== Recent app events ===\n").append(com.labelrescue.app.data.CrashLog.events()).append("\n")
         sb.append("\n=== Scan log (names and addresses hidden) ===\n").append(com.labelrescue.app.data.ScanHistory.clip(log.text(redact = true))).append("\n")
-        return id to sb.toString()
+        // Problems worth keeping the log for (owner: keep only the last 10 problem scans).
+        val problems = ArrayList<String>()
+        if (scanEnding.isNotEmpty() && scanEnding != "finished: answer shown") problems += scanEnding
+        if (secs > 60) problems += "slow: %.0f s".format(secs)
+        val norm = { t: String? -> t?.filter { it.isLetterOrDigit() }?.uppercase() }
+        val top = norm(lastRanked?.best?.number ?: out?.fullDecode?.tracking)
+        norm(scanConfirmed)?.takeIf { it.isNotEmpty() && it != top }?.let { problems += "answer corrected: app's top answer was not the confirmed number" }
+        norm(scanPasted)?.takeIf { it.isNotEmpty() && it != top }?.let { problems += "website number differed from the app's top answer" }
+        if (top != null && norm(com.labelrescue.app.ui.AutoLookup.badBarcode) == top) problems += "website flagged a bad barcode"
+        return com.labelrescue.app.data.ScanHistory.Entry(id, sb.toString(), ended = scanEnding.isNotEmpty(), problems = problems)
     }
 
     private fun saveScanHistory() { viewModelScope.launch(Dispatchers.IO) { com.labelrescue.app.data.ScanHistory.save(getApplication()) } }
