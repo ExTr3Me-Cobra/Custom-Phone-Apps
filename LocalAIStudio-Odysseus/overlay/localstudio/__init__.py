@@ -6,6 +6,7 @@ Odysseus is imported) and ``install(app)`` once the FastAPI app exists.
 
 import asyncio
 import contextlib
+import hmac
 import json
 import logging
 import os
@@ -116,10 +117,25 @@ def _tighten_csp(value: str) -> str:
     return value
 
 
+# Keyboard shortcuts that would open features this build removed.
+_REMOVED_KEYBINDS = ("open_calendar", "open_compare", "open_cookbook", "open_research",
+                     "open_skills", "open_notes", "open_tasks")
+# Secret header for this process's own calls to routes that are closed to the browser.
+_INTERNAL = secrets.token_hex(16)
+
+
 def _seed_settings() -> None:
-    from src.settings import load_settings, save_settings
+    from src.settings import load_settings, save_settings, load_features, save_features
     from localstudio.policy import BLOCKED_TOOLS
+    # Odysseus' own web search / fetch / deep research stay off: the only way out is the
+    # isolated web helper, behind the Internet switch.
+    f = dict(load_features())
+    f.update(web_search=False, web_fetch=False, deep_research=False)
+    save_features(f)
     s = load_settings()
+    kb = dict(s.get("keybinds") or {})
+    kb.update({k: "" for k in _REMOVED_KEYBINDS})
+    s["keybinds"] = kb
     s["disabled_tools"] = sorted(set(s.get("disabled_tools") or []) | set(BLOCKED_TOOLS))
     home = str(Path.home())
     roots = [r for r in (s.get("tool_path_extra_roots") or []) if r]
@@ -127,6 +143,36 @@ def _seed_settings() -> None:
         roots.append(home)
     s["tool_path_extra_roots"] = roots
     save_settings(s)
+
+
+def _patch_prefs() -> None:
+    """Skills are not part of this build: Odysseus' bundled skills (terminal recovery,
+    scheduling, web research ...) do not fit these tools, so they are neither listed in
+    the prompt nor created automatically from chats."""
+    import routes.chat_helpers as ch
+    original = ch.load_prefs_for_user
+    if getattr(original, "_localstudio", False):
+        return
+
+    def load_prefs(user, *args, **kwargs):
+        prefs = dict(original(user, *args, **kwargs) or {})
+        prefs["skills_enabled"] = False
+        prefs["auto_skills"] = False
+        return prefs
+
+    load_prefs._localstudio = True
+    ch.load_prefs_for_user = load_prefs
+
+    # The agent loop lists skills on its own path too: nothing to list or match.
+    from services.memory.skills import SkillsManager
+    if not getattr(SkillsManager.index_for, "_localstudio", False):
+        def no_index(self, *a, **k):
+            return []
+        def no_relevant(self, *a, **k):
+            return []
+        no_index._localstudio = True
+        SkillsManager.index_for = no_index
+        SkillsManager.get_relevant_skills = no_relevant
 
 
 async def _register_endpoint() -> None:
@@ -140,6 +186,7 @@ async def _register_endpoint() -> None:
         try:
             async with httpx.AsyncClient(timeout=30, trust_env=False) as c:
                 r = await c.post(f"http://127.0.0.1:{port}/api/model-endpoints",
+                                 headers={"X-LocalStudio-Internal": _INTERNAL},
                                  data={"base_url": base, "name": "Local (Ollama)", "skip_probe": "true",
                                        "pinned_models": json.dumps([state.MODEL_MAIN, state.MODEL_VISION])})
             if r.status_code < 300:
@@ -164,6 +211,11 @@ def install(app) -> None:
     except Exception:
         logger.exception("Could not seed Local AI Studio settings")
 
+    try:
+        _patch_prefs()
+    except Exception:
+        logger.exception("Could not switch off skills")
+
     original_lifespan = app.router.lifespan_context
 
     @contextlib.asynccontextmanager
@@ -180,12 +232,18 @@ def install(app) -> None:
     # Server-side code execution is switched off entirely: the assistant writes
     # PowerShell for you to run yourself, and these routes would run commands.
     _NO_EXEC = ("/api/shell/", "/api/codex", "/api/claude/")
+    # Removed features that change things: email, Cookbook (starts model servers) and
+    # adding model providers (the two local models are fixed; only this process registers them).
+    _NO_WRITE = ("/api/email", "/api/cookbook", "/api/model-endpoints")
 
     @app.middleware("http")
     async def _localstudio_headers(request: Request, call_next):
         path = request.url.path
         if path.startswith(_NO_EXEC):
             return JSONResponse({"detail": "Running commands is disabled in Local AI Studio."}, status_code=403)
+        if (path.startswith(_NO_WRITE) and request.method not in ("GET", "HEAD", "OPTIONS")
+                and not hmac.compare_digest(request.headers.get("X-LocalStudio-Internal", ""), _INTERNAL)):
+            return JSONResponse({"detail": "This feature is not part of Local AI Studio."}, status_code=403)
         response = await call_next(request)
         if path == "/lo/frame":
             for h in ("X-Frame-Options", "Content-Security-Policy"):

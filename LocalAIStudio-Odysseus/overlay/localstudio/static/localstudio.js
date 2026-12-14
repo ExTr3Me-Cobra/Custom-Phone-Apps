@@ -4,6 +4,8 @@
 //  * shows friendly model names on answers (the model is picked automatically)
 //  * Claude-style artifacts: a card in the chat, a side panel with Preview / Code
 import sessionModule from '/static/js/sessions.js';
+// Same URL (query string included) as chat.js uses, so this is the same module instance.
+import { COMMANDS, LEGACY_ALIASES } from '/static/js/slashCommands.js?v=20260921chatgptusage1';
 
 const HDR = { 'Content-Type': 'application/json', 'X-LocalStudio': '1' };
 const ICON = {
@@ -32,11 +34,49 @@ function currentSession() {
 
 // ------------------------------------------------------------------ hiding
 
+// Slash commands for features this build does not have (email, notes, calendar, tasks,
+// Cookbook, Compare, Deep Research, skills, shell, model setup, web search toggles...).
+const REMOVED_COMMANDS = ['workspace', 'skills', 'reload-skills', 'rag', 'todo', 'event', 'setup', 'demo',
+  'prompt', 'open', 'cookbook', 'email', 'notes', 'tasks', 'research', 'compare', 'mcp', 'model', 'models',
+  'search', 'sh', 'note', 'ping', 'probe'];
+const REMOVED_TOGGLES = ['web', 'bash', 'research'];
+function pruneSlashCommands() {
+  try {
+    for (const k of Object.keys(COMMANDS)) {
+      if (REMOVED_COMMANDS.includes(k) || k.startsWith('tour-')) delete COMMANDS[k];
+    }
+    const subs = COMMANDS.toggle?.subs || {};
+    for (const k of REMOVED_TOGGLES) delete subs[k];
+    for (const [k, v] of Object.entries(LEGACY_ALIASES)) {
+      if (!COMMANDS[v.parent] || (v.parent === 'toggle' && REMOVED_TOGGLES.includes(v.sub))) delete LEGACY_ALIASES[k];
+    }
+  } catch (e) { console.warn('Local AI Studio: could not prune slash commands', e); }
+}
+
+// Shortcuts that would open removed features. The server clears them too; this covers
+// anything loaded before that.
+const REMOVED_KEYBINDS = ['open_calendar', 'open_compare', 'open_cookbook', 'open_research',
+  'open_skills', 'open_notes', 'open_tasks'];
+function clearRemovedKeybinds() {
+  const kb = window._odysseusKeybinds;
+  if (kb) REMOVED_KEYBINDS.forEach((k) => { if (kb[k]) kb[k] = ''; });
+  document.querySelectorAll('.shortcut-row').forEach((row) => {
+    if (REMOVED_KEYBINDS.includes(row.dataset.action)) row.classList.add('ls-hidden-row');
+  });
+}
+
 function hideUnused() {
   document.querySelectorAll('.section-title, .section-header-flex span').forEach((el) => {
     const t = (el.textContent || '').trim();
     if (/^(Email|Notes|Tasks|Calendar)$/i.test(t)) el.closest('.section')?.classList.add('ls-hidden-section');
   });
+  clearRemovedKeybinds();
+  document.querySelectorAll('.vis-label').forEach((l) => {
+    const t = l.firstChild;
+    if (t && t.nodeType === 3 && t.textContent.trim() === 'Odysseus') t.textContent = 'Local AI Studio ';
+  });
+  const meta = document.getElementById('current-meta');
+  if (meta && meta.textContent === 'Odysseus Chat') meta.textContent = 'Local AI Studio';
   const titleEl = document.querySelector('title');
   if (titleEl && !/Local AI Studio/.test(titleEl.textContent)) titleEl.textContent = 'Local AI Studio';
 }
@@ -331,6 +371,7 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('click', (e) => { if (e.target.closest?.('.send-btn')) lastStreamAt = Date.now(); }, true);
 
 async function boot() {
+  pruneSlashCommands();
   try {
     const s = await (await fetch('/lo/api/state')).json();
     state = { ...state, ...s };

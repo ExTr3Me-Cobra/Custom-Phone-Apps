@@ -1,4 +1,4 @@
-LOCAL AI STUDIO 3.1 (built on Odysseus)
+LOCAL AI STUDIO 3.2 (built on Odysseus)
 =======================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -56,8 +56,10 @@ WHAT IT CAN AND CANNOT DO
 - Memory: view and edit it yourself in the app's Memory section.
 - Persona button (next to the chat box): give the current chat its own personality and
   hard rules. They apply only to that chat.
-- Removed: Notes, Tasks, Calendar, Email, Compare, Cookbook, cloud AI providers,
-  transcription, image generation, the shell/terminal, and login.
+- Removed: Notes, Tasks, Calendar, Email, Compare, Cookbook, Skills, prompt presets
+  (the Persona button replaces them), cloud AI providers and model settings (the two
+  models are fixed and picked automatically), transcription, image generation, the
+  shell/terminal, login, and the slash commands and shortcuts for all of these.
 - Deep Research was also removed, because it would let the main app reach the
   internet directly. Use the Internet button instead (below).
 

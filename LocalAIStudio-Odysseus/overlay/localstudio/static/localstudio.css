@@ -8,6 +8,24 @@
 .settings-nav-item[data-settings-tab="search"], .settings-nav-item[data-settings-tab="reminders"],
 .settings-nav-item[data-settings-tab="added-models"],
 [data-settings-section="deep-research"],
+/* Settings that do not apply: models are fixed and picked automatically, there is no
+   login, and tools/approvals are set by Local AI Studio itself. */
+.settings-nav-item[data-settings-tab="services"], .settings-nav-item[data-settings-tab="ai"],
+.settings-nav-item[data-settings-tab="account"], .settings-nav-item[data-settings-tab="tools"],
+.settings-nav-item[data-settings-tab="users"], #settings-logout-btn, #user-bar-profile,
+/* Appearance switches and shortcuts for removed features */
+.vis-row:has(input[data-ui-key="email-section"]), .vis-row:has(input[data-ui-key="tool-calendar"]),
+.vis-row:has(input[data-ui-key="tool-compare"]), .vis-row:has(input[data-ui-key="tool-cookbook"]),
+.vis-row:has(input[data-ui-key="tool-research"]), .vis-row:has(input[data-ui-key="tool-notes"]),
+.vis-row:has(input[data-ui-key="tool-tasks"]), .vis-row:has(input[data-ui-key="tool-skills"]),
+.vis-row:has(input[data-ui-key="web-toggle-btn"]), .vis-row:has(input[data-ui-key="bash-toggle-btn"]),
+.vis-row:has(input[data-ui-key="mode-toggle"]), .vis-row:has(input[data-ui-key="research-btn"]),
+.vis-row:has(input[data-ui-key="preset-mini-btn"]),
+#settings-modal h2:has(#set-notes-external-images), .ls-hidden-row,
+/* Skills (not used) and the prompt-preset picker (the Persona button replaces it) */
+#tool-skills-btn, [data-memory-tab="skills"], #overflow-preset-btn, #preset-mini-btn,
+[data-memory-panel="settings"] .admin-card[data-memory-scope="skills"],
+.vis-row:has(input[data-ui-key="user-bar"]),
 .ls-hidden-section,
 .run-code[data-lang="python"], .run-code[data-lang="py"], .run-code[data-lang="bash"],
 .run-code[data-lang="sh"], .run-code[data-lang="shell"], .run-code[data-lang="zsh"] {
