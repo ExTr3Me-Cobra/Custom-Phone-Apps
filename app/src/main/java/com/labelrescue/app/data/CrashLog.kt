@@ -130,7 +130,7 @@ object CrashLog {
         File(d, "scan_in_progress.txt").takeIf { it.exists() }?.let {
             sb.append("=== A scan that never finished (the app stopped during it) ===\n").append(shortScan(it.readText())).append('\n')
         }
-        sb.append("=== Last ${ScanHistory.KEEP} problem scans (full logs in the export's crash_logs/scans/) ===\n").append(ScanHistory.summary(ctx)).append("\n\n")
+        sb.append("=== Last ${ScanHistory.KEEP} problem scans (full logs in the export's crash_logs/scans/, or scan_logs/ in Developer Mode) ===\n").append(ScanHistory.summary(ctx)).append("\n\n")
         sb.append("=== Recent app events ===\n").append(crumbsText().lines().takeLast(25).joinToString("\n")).append("\n").append(memory()).append("\n\n")
         sb.append("=== Warnings and errors in Android's log since the app started ===\n").append(logcat()).append("\n\n")
         com.labelrescue.app.WebTestLog.text(ctx).takeIf { it.isNotBlank() }?.let {
@@ -178,8 +178,12 @@ object CrashLog {
     /** Every crash/hang file for the export: crash-*.txt, an unfinished scan, the last scans. */
     fun files(ctx: Context): List<Pair<String, File>> {
         val d = dir ?: File(ctx.filesDir, "crash_logs")
+        val dev = ScanHistory.devFiles(ctx)
+        val devNames = dev.mapTo(HashSet()) { it.name }
+        // A Developer Mode problem scan is kept in both folders (the problem copy outlives the export's clean-up);
+        // export it once, as the full unredacted scan_logs/ copy (it starts with the same PROBLEMS line).
         return d.listFiles()?.filter { it.isFile }.orEmpty().map { "crash_logs/${it.name}" to it } +
-            ScanHistory.files(ctx).map { "crash_logs/scans/${it.name}" to it } +
-            ScanHistory.devFiles(ctx).map { "scan_logs/${it.name}" to it }
+            ScanHistory.files(ctx).filter { it.name !in devNames }.map { "crash_logs/scans/${it.name}" to it } +
+            dev.map { "scan_logs/${it.name}" to it }
     }
 }
