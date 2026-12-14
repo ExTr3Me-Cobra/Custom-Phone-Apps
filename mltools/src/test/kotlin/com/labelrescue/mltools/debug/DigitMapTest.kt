@@ -7,7 +7,10 @@ import com.labelrescue.core.image.GrayImage
 import com.labelrescue.core.image.IntRect
 import com.labelrescue.core.ml.CharCrop
 import com.labelrescue.core.ml.RefNet
+import com.labelrescue.core.ocr.PaddleLineRecognizer
 import com.labelrescue.core.ocr.PaddlePage
+import com.labelrescue.mltools.OrtDetNet
+import com.labelrescue.mltools.OrtSequenceNet
 import com.labelrescue.core.usps.LayoutFamily
 import org.junit.Assume.assumeTrue
 import org.junit.Test
