@@ -40,12 +40,31 @@ timedout=0
 # Stop asked by Claude (stop.sh leaves $O/.stop): the running step ends, the rest is skipped and the
 # report says so, with the partial results (same path as the hour limit).
 stopped=0
+# Stall watchdog (audit R3, owner OK): photo jobs stop after 5 min (UPS: 10) without anything new in
+# $O (the tests rewrite their report after each label and draw the live view during scans). Armed
+# only after the first change there, so a slow first build never counts. Partial results as for a stop.
+stalled=0
+case "$LR_KIND" in
+  bench|phone-like|real-regions|photo-test)
+    case "${LR_TEST:-}" in *Ups*|*UPS*) stall_max=600 ;; *) stall_max=300 ;; esac ;;
+  *) stall_max=0 ;;
+esac
 run() {
   [ "$timedout" = 0 ] || return 124
   left=$(( deadline - $(date +%s) )); [ "$left" -gt 0 ] || { timedout=1; return 124; }
   timeout --kill-after=30 "$left" "$@" >>"$J/log.txt" 2>&1 &
   pid=$!
+  touch "$J/.progress"; armed=0; seen=$(date +%s); tick=0
   while kill -0 "$pid" 2>/dev/null; do
+    tick=$(( tick + 1 ))
+    if [ "$stall_max" -gt 0 ] && [ "$stopped" = 0 ] && [ $(( tick % 10 )) = 0 ]; then
+      if [ -n "$(find "$O" -newer "$J/.progress" 2>/dev/null | head -n 1)" ]; then
+        touch "$J/.progress"; armed=1; seen=$(date +%s)
+      elif [ "$armed" = 1 ] && [ $(( $(date +%s) - seen )) -ge "$stall_max" ]; then
+        stopped=1; stalled=1; timedout=1; kill -TERM "$pid" 2>/dev/null
+        ( sleep 30; kill -KILL "$pid" 2>/dev/null ) &
+      fi
+    fi
     if [ -e "$O/.stop" ] && [ "$stopped" = 0 ]; then
       stopped=1; timedout=1; kill -TERM "$pid" 2>/dev/null
       ( sleep 30; kill -KILL "$pid" 2>/dev/null ) &
@@ -53,7 +72,8 @@ run() {
     sleep 3
   done
   wait "$pid"; rc=$?
-  [ "$stopped" = 1 ] && return 124
+  [ "$stalled" = 1 ] && return 125           # own exit codes (R3): stall 125, stop 130, hour limit 124
+  [ "$stopped" = 1 ] && return 130
   [ "$rc" = 124 ] || [ "$rc" = 137 ] && [ "$(date +%s)" -ge "$deadline" ] && timedout=1
   return $rc
 }
@@ -120,7 +140,8 @@ code=$?
 {
   echo "KIND $LR_KIND"
   echo "EXIT $code"
-  if [ "$stopped" = 1 ]; then echo "STOPPED (asked by Claude): partial results below"
+  if [ "$stalled" = 1 ]; then echo "STALLED: nothing new for $(( stall_max / 60 )) min, stopped; partial results below"
+  elif [ "$stopped" = 1 ]; then echo "STOPPED (asked by Claude): partial results below"
   elif [ "$timedout" = 1 ]; then echo "TIMED OUT after ${LR_HOURS:-1} h: partial results below"; fi
   echo "SECONDS $(( $(date +%s) - start ))"
   for f in "$O"/bench/*.txt "$O"/*.txt; do

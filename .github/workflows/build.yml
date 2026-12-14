@@ -16,6 +16,7 @@ on:
       - 'training/real_damaged_test/**'
       - 'training/exam_retired/**'
       - 'tools/pc-runner/rootfs/**'
+      - 'tools/pc-runner/box/**'
       - '.github/workflows/build.yml'
   pull_request:
     paths:
@@ -30,6 +31,7 @@ on:
       - 'training/real_damaged_test/**'
       - 'training/exam_retired/**'
       - 'tools/pc-runner/rootfs/**'
+      - 'tools/pc-runner/box/**'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 

@@ -131,7 +131,7 @@ def wait(a):
                 if m:
                     want[m.group(1)] = m.group(2)
             print(text)
-            bad = [l for l in lines if l.startswith("| TIMED OUT") or (l.startswith("| EXIT ") and l != "| EXIT 0")]
+            bad = [l for l in lines if l.startswith(("| TIMED OUT", "| STALLED")) or (l.startswith("| EXIT ") and l != "| EXIT 0")]
             if bad:   # files of a failed or cut-short job are never taken as results (review Dec 6)
                 print("NOT FINISHED (" + "; ".join(x[2:] for x in bad) + "): its files are not saved")
                 return

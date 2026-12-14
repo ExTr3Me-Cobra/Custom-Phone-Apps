@@ -357,7 +357,10 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
     if (-not $script:AuditOk -or ([DateTime]::UtcNow - $script:AuditAt).TotalMinutes -gt 10) {
         Status "Safety audit before the job"
         # A leftover of an earlier box fails this audit: one clean-up, then the same audit again (it must pass).
-        try { Wait-Audit "job" } catch { Log "before the job: $($_.Exception.Message); cleaning up once"; Status "Cleaning up a leftover box"; Clean-Box; Status "Safety audit before the job"; Wait-Audit "job" }
+        # Review Dec 14: a failure here is the PC's, not the job's: "HOLD:" keeps the jobs queued (main loop).
+        try {
+            try { Wait-Audit "job" } catch { Log "before the job: $($_.Exception.Message); cleaning up once"; Status "Cleaning up a leftover box"; Clean-Box; Status "Safety audit before the job"; Wait-Audit "job" }
+        } catch { throw "HOLD: $($_.Exception.Message)" }
     }
     $script:AuditOk = $false
     $boxSid = (Get-LocalUser LRBox).SID
@@ -585,17 +588,19 @@ while ($true) {
             $on = (Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled"
             $head = "PONG $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'))`nWAITING $($waiting.Count)`nTODAY $today of $DailyLimit`n" +
                     "ENABLED $(if ($on) { 'yes' } else { 'no' })`nAUDIT $(if ($a.Count) { $a[0] } else { 'none yet' })`n" +
-                    $(if ($script:CleanFails -ge 2) { "BOX clean-up failed $($script:CleanFails) times: jobs held, restart the PC`n" } else { "" })
+                    $(if ($script:CleanFails -ge 2) { "BOX clean-up or safety audit failed $($script:CleanFails) times: jobs held, restart the PC`n" } else { "" })
             try { Publish $id $head $null ""; Log "ping $id answered" } catch { Log "ping ${id}: $($_.Exception.Message)" }
         }
         # The clean-up failed twice in a row: no job is taken (each would only fail) until a retry, every
         # 15 min, passes; the jobs stay queued and the pings say why (usually WSL needs a PC restart).
         if ($script:CleanFails -ge 2 -and ([DateTime]::UtcNow - $script:CleanTry).TotalMinutes -ge 15) {
-            $script:CleanTry = [DateTime]::UtcNow; Status "Retrying the box clean-up"
-            try { Clean-Box; $script:AuditOk = $true; $script:AuditAt = [DateTime]::UtcNow; $script:CleanFails = 0; Log "box clean-up passed again" }
+            Status "Retrying the box clean-up"
+            # The retry must pass the stricter before-job audit too; the next job still runs its own (review Dec 14).
+            try { Clean-Box; Wait-Audit "job"; $script:CleanFails = 0; Log "box clean-up + audit passed again" }
             catch { $script:CleanFails++; Log "box clean-up: $($_.Exception.Message)" }
+            $script:AuditOk = $false; $script:CleanTry = [DateTime]::UtcNow   # after the try: answers pings between retries
         }
-        if ($script:CleanFails -ge 2) { Status "Problem: the box can't be cleaned up; restart the PC (jobs stay queued)" }
+        if ($script:CleanFails -ge 2) { Status "Problem: the box can't be cleaned up or the safety audit fails; restart the PC (jobs stay queued)" }
         elseif ($waiting.Count -and $today -lt $DailyLimit) {
             try { Keep-Awake $true } catch { }
             $waiting = @($waiting | Sort-Object W, Id)
@@ -606,6 +611,7 @@ while ($true) {
             # (review Dec 6); the first job always goes (no kind has more than 12).
             $batch = @(); $hrs = 0
             foreach ($j in $same) { $h = Job-Hours $j; if ($batch.Count -and $hrs + $h -gt 12) { break }; $batch += $j; $hrs += $h }
+            $hold = $false
             try {
                 Run-Batch $batch {
                     param($j)
@@ -617,7 +623,13 @@ while ($true) {
                 # Jobs of the batch not yet taken stay queued; the first is recorded as failed so a
                 # refused commit can't loop.
                 $j0 = $batch[0]
-                if (-not (@(Get-Content $done | Where-Object { ($_ -split ' ', 2)[1] -ceq $j0.id }).Count)) {
+                if ($why -like "HOLD:*") {
+                    # The PC failed (leftover box, broken WSL, audit): the job stays queued; no new batch until a
+                    # clean-up and audit pass (retried every 15 min; review Dec 14: otherwise one job per loop
+                    # was marked FAILED until the queue was empty).
+                    $hold = $true; $script:CleanFails = [Math]::Max(2, $script:CleanFails + 1)
+                }
+                elseif (-not (@(Get-Content $done | Where-Object { ($_ -split ' ', 2)[1] -ceq $j0.id }).Count)) {
                     "$day $($j0.id)" | Add-Content $done
                     $script:Job = $j0; $script:JobStart = [DateTime]::Now; Add-JobHistory "FAILED: $why"
                     try { Publish $j0.id "FAILED $why" $null "" } catch { }
@@ -626,8 +638,9 @@ while ($true) {
             finally {
                 # Clean the box with LRBox's own token, then the between-jobs audit (kills leftovers).
                 Status "Cleaning up + safety audit"
-                try { Clean-Box; $script:AuditOk = $true; $script:AuditAt = [DateTime]::UtcNow; $script:CleanFails = 0 }
-                catch { $script:AuditOk = $false; $script:CleanFails++; $script:CleanTry = [DateTime]::UtcNow; Log "after the box: $($_.Exception.Message)" }
+                try { Clean-Box; if (-not $hold) { $script:AuditOk = $true; $script:AuditAt = [DateTime]::UtcNow; $script:CleanFails = 0 } }
+                catch { $script:AuditOk = $false; $script:CleanFails++; Log "after the box: $($_.Exception.Message)" }
+                if ($script:CleanFails -ge 2) { $script:CleanTry = [DateTime]::UtcNow }
                 $script:Job = $null; Status "Waiting for jobs"
                 try { Keep-Awake $true } catch { }
             }

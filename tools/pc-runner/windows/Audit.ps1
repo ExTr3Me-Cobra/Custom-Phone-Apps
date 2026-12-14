@@ -188,7 +188,13 @@ if ($HKU.GetSubKeyNames() -contains $boxSid) {
 
 # WSL version: a change is accepted only from a Microsoft-signed wsl.exe (Store/winget updates).
 $wslExe = "C:\Program Files\WSL\wsl.exe"
-$ver = (& $wslExe --version | Select-String "WSL" | Select-Object -First 1) -as [string]
+# Bounded (review Dec 14): a broken WSL must fail the audit, not leave it without an answer.
+$psi = New-Object System.Diagnostics.ProcessStartInfo $wslExe
+$psi.Arguments = "--version"; $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+$psi.StandardOutputEncoding = [Text.Encoding]::UTF8; $psi.EnvironmentVariables["WSL_UTF8"] = "1"
+$wp = [System.Diagnostics.Process]::Start($psi); $wo = $wp.StandardOutput.ReadToEndAsync(); [void]$wp.StandardError.ReadToEndAsync()
+if (-not $wp.WaitForExit(60000)) { try { $wp.Kill() } catch { }; throw "wsl.exe did not answer (restart the PC)" }
+$ver = (($wo.Result -replace "`0", "") -split "`r?`n" | Select-String "WSL" | Select-Object -First 1) -as [string]
 if ($ver -ne (Get-Content "$Flags\wsl-version.txt" -ErrorAction SilentlyContinue)) {
     $sig = Get-AuthenticodeSignature $wslExe
     if ($sig.Status -eq "Valid" -and $sig.SignerCertificate.Subject -match 'O=Microsoft Corporation') { $ver | Set-Content "$Flags\wsl-version.txt" }
@@ -196,9 +202,11 @@ if ($ver -ne (Get-Content "$Flags\wsl-version.txt" -ErrorAction SilentlyContinue
 }
 } catch { $fail.Add("audit error: $($_.Exception.Message)") }
 
-# The live-view folder LRBox writes during a job (DESIGN.md v10): plain files only.
+# The live-view folder LRBox writes during a job (DESIGN.md v10): empty outside a box (review Dec 14: its
+# pictures come from the owner's photos and must never outlive a box). BoxRun and BoxReset empty it.
 foreach ($f in @(Get-ChildItem "C:\LabelRescueRunner\status\live" -Force -ErrorAction SilentlyContinue)) {
     if ($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $fail.Add("live folder holds $($f.Name)") }
+    else { $fail.Add("live folder not emptied") }
 }
 $status = if ($fail.Count -eq 0) { "PASS" } else { "FAIL " + (($fail | Select-Object -Unique | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "; ") }
 "$status`nNONCE $nonce`nTIME $([DateTime]::UtcNow.ToString('o'))" | Set-Content "$Flags\audit.txt" -Encoding ASCII

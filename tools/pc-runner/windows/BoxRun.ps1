@@ -129,9 +129,19 @@ function Clear-Live {
 }
 
 # wsl.exe for housekeeping: stderr dropped, never an exception (PS 5.1 + "Stop" + 2> would throw).
-function Wsl-Quiet([string[]]$a) {
-    $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    try { & $Wsl @a 2>&1 | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } } finally { $ErrorActionPreference = $old }
+# wsl.exe for setup with a time limit (review Dec 14: an unanswering WSL at the box start held this task,
+# and the Helper's pipe write with it, for up to 14 h). Stdout lines out, stderr dropped, $LASTEXITCODE set;
+# throws when the time is up (the finally below then cleans up with Wsl-Bounded).
+function Wsl-Quiet([string[]]$a, [int]$sec = 600) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $Wsl
+    $psi.Arguments = ($a | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+    $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit($sec * 1000)) { try { $p.Kill() } catch { }; $global:LASTEXITCODE = 1; throw "wsl $($a[0]) did not answer in $sec s" }
+    $p.WaitForExit(); $global:LASTEXITCODE = $p.ExitCode
+    @($o.Result -split "`r?`n" | Where-Object { $_ -ne "" })
 }
 # wsl.exe for cleanup with a time limit: a WSL that stopped answering (Dec 14: Windows ran out of socket
 # buffers) must not keep this task, and with it every later job, waiting for hours. Never throws.
@@ -164,7 +174,7 @@ try {
 
     Assert-Sealed
     Clear-Live
-    Wsl-Quiet @("--shutdown") | Out-Null
+    Wsl-Quiet @("--shutdown") 120 | Out-Null
     # Distro names have no spaces; anything else is wsl.exe's own wording ("There are no ...").
     $running = @(Wsl-Quiet @("--list", "--running", "--quiet") | ForEach-Object { ($_ -replace "`0", "").Trim() } | Where-Object { $_ -match '^[A-Za-z0-9._-]+$' })
     if ($running.Count) { throw "a WSL VM is still running" }
@@ -177,12 +187,12 @@ try {
     if ((Test-Path $vhd) -and (Test-Path $vhdSum) -and -not ((Get-Item $vhd -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         if ((Get-FileHash $vhd -Algorithm SHA256).Hash -ne (Get-Content $vhdSum).Trim()) { throw "box disk changed" }
         Copy-Item -LiteralPath $vhd -Destination "$Dir\ext4.vhdx" -Force
-        Wsl-Quiet @("--import-in-place", $Box, "$Dir\ext4.vhdx") | Out-Null
+        Wsl-Quiet @("--import-in-place", $Box, "$Dir\ext4.vhdx") 900 | Out-Null
         $fast = -not $LASTEXITCODE
         if (-not $fast) { Wsl-Quiet @("--unregister", $Box) | Out-Null; Remove-Item -LiteralPath "$Dir\ext4.vhdx" -Force -ErrorAction SilentlyContinue }
     }
     if (-not $fast) {
-        Wsl-Quiet @("--import", $Box, $Dir, "$Install\lr-rootfs.tar.gz", "--version", "2") | Out-Null
+        Wsl-Quiet @("--import", $Box, $Dir, "$Install\lr-rootfs.tar.gz", "--version", "2") 1800 | Out-Null
         if ($LASTEXITCODE) { throw "wsl --import failed" }
     }
     # Root closes what WSL leaves open to the outer layer (interop handler, /run/WSL) before any
@@ -217,7 +227,7 @@ try {
             $first2 = $false
             $r = Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/receive.sh") -timeoutSec 1200 -inStream $c -inLen $len)
             if ($r -notmatch "^RECEIVED") { throw "receive failed" }
-            $script:stopSent = $false; $script:liveOff = $false; $script:livePolls = 0; $script:liveFails = 0; $script:liveOk = 0; $script:liveSkips = 0; $script:liveWhy = ""
+            $script:stopSent = $false; $script:liveOff = $false; $script:livePolls = 0; $script:liveFails = 0; $script:liveOk = 0; $script:liveTotal = 0; $script:liveSkips = 0; $script:liveWhy = ""
             $script:liveNext = [DateTime]::Now; $script:liveStart = [DateTime]::Now
             [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/sandbox.sh", "/opt/lr/run-job.sh") -timeoutSec ($hours * 3600 + 600) -whileRunning {
                 # Stop asked by Claude (the Helper writes "stop" into this file, install grants LRBox read).
@@ -225,15 +235,17 @@ try {
                     $script:stopSent = $true
                     [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/stop.sh") -timeoutSec 30 -noShutdown)
                 }
-                # Each live poll starts a new wsl.exe: every 10 s (30 s after the first half hour, 60 s after a failed
-                # poll), at most 400 per job. Dec 14: polling every 2 s for an hour (1,596 wsl.exe starts) ran
+                # Each live poll starts a new wsl.exe: every 10 s (30 s after the first half hour, 60 s after 2 h or a
+                # failed poll), at most 1,000 per job (about 12 h). Dec 14: polling every 2 s for an hour (1,596 wsl.exe starts) ran
                 # Windows out of socket buffers (WSAENOBUFS) and broke WSL until a restart.
-                if (-not $script:liveOff -and $script:livePolls + $script:liveFails -ge 400) {
+                if (-not $script:liveOff -and $script:liveTotal -ge 1000) {
                     $script:liveOff = $true
                     "LIVE OFF after $($script:livePolls) polls: poll limit" | Add-Content $SelfTestOut -Encoding ASCII
                 }
                 if (-not $script:liveOff -and [DateTime]::Now -ge $script:liveNext) {
-                    $script:liveNext = [DateTime]::Now.AddSeconds($(if (([DateTime]::Now - $script:liveStart).TotalMinutes -lt 30) { 10 } else { 30 }))
+                    $age = ([DateTime]::Now - $script:liveStart).TotalMinutes
+                    $script:liveNext = [DateTime]::Now.AddSeconds($(if ($age -lt 30) { 10 } elseif ($age -lt 120) { 30 } else { 60 }))
+                    $script:liveTotal++
                     try {
                         $lb = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/live.sh") -timeoutSec 30 -maxOut 4300000 -noShutdown
                         $why = Write-Live $lb
