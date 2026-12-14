@@ -297,6 +297,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   screen. Each step its own scene (held >= 1 s, crossfade); Digit popup only 1.6 s per new Digit Crop in the number step; website check = big USPS-blue banner; TrackActivity cover = site-coloured rings (UPS brown/gold). No Copy/Share on the confirm screen; big confirm buttons. Dev UPS panel = USPS panel on brown
   (tap-to-edit, candidates, Mark as confirmed); dev auto-checks UPS first then USPS; ups.com tries the top 3 1Z guesses one by one
   (page detection untested: check the web test log). Dev dual label: USPS confirm locked until UPS confirmed or skipped (upsPending, App.kt).
+- **Dec 14 late:** Digit Cropper slip fix (DigitGrid.shiftByGaps: each third of the Number Line slides onto the gaps between digits,
+  dead print-head columns ignored; SHIFT_GRID on, LR_NO_SHIFT=1 = off; no Report Card yet, owner testing; no-op on the Target 0658 label
+  in the container). Step 2 live view shows the real cleaned-up barcode area: "Barcode area X of Y · Cleanup N of M: name" (RecoveryPipeline.step2).
+  OneScanTest CROPS_OUT=<png> saves the scan's Digit Crops as a strip.
 - **PC runner:** installed Dec 14 (pin 1bc4bf0). Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55;
   whole Report Card ~1.5 h. Pending runner-update bundle: project-notes archive. Runner SOP draft: docs/pc-runner-sop.md.
 - **Label Corner Finder** (`image/LabelCorners.kt`, not wired in): next = wire as a gated extra frame behind a switch + Report Card.

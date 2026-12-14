@@ -21,3 +21,21 @@ class LiveDigits(
     /** Up to 3 leading numbers with their shares (empty on quick snapshots). */
     val leaders: List<Pair<String, Double>>,
 )
+
+/**
+ * Step 2 for the live view (owner, Dec 14): which barcode area and which image cleanup the barcode readers are
+ * on, with that cleaned-up copy (small, for showing). [area] counts the frame's barcode areas, [cleanup] the
+ * cleanups tried on it (both from 1).
+ */
+class Step2View(
+    val frame: Int,
+    val area: Int,
+    val areas: Int,
+    val cleanup: Int,
+    val cleanups: Int,
+    /** Plain words: "contrast boost", "black and white", "turned 3°", ... */
+    val name: String,
+    val image: com.labelrescue.core.image.GrayImage,
+    /** True for a Data Matrix tile (2D codes), false for a barcode area. */
+    val twoD: Boolean = false,
+)

@@ -418,7 +418,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_devMode.value) return
         clearFrames(); photo.clear(); photoOutput = null; currentLog = null; _noResult.value = null
         _stickerUps.value = null; _stickerAsked.value = false; _liveLog.value = emptyList()
-        _liveDigits.value = null; _liveCrops.value = LiveCrops(); _upsDone.value = false
+        _liveDigits.value = null; _liveCrops.value = LiveCrops(); _upsDone.value = false; _step2.value = null
         runCatching { java.io.File(getApplication<Application>().cacheDir, "sticker").deleteRecursively() }
     }
 
@@ -639,7 +639,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // only, refreshed a few times a second (lines arrive from several threads).
         val live = ArrayDeque<String>()
         val liveDirty = java.util.concurrent.atomic.AtomicBoolean(false)
-        _liveLog.value = emptyList(); _liveDigits.value = null; _liveCrops.value = LiveCrops(); _upsDone.value = false
+        _liveLog.value = emptyList(); _liveDigits.value = null; _liveCrops.value = LiveCrops(); _upsDone.value = false; _step2.value = null
         // Digit Crops for the live view, cut as the digits are found (newest numbers only, off the UI thread).
         val cropJob = viewModelScope.launch(Dispatchers.Default) {
             val cache = HashMap<Int, Pair<com.labelrescue.core.fusion.Location, Bitmap>>()
@@ -711,7 +711,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 // PaddleOCR as the main reader already reads every line: a second PaddleOCR pass
                                 // changed nothing on the 20 damaged test labels and doubled the line reading.
                                 models = models, text2 = if (textEngine == "PaddleOCR") null else paddle, log = log,
-                            ).also { p -> p.live = { if (gen == scanGen) _liveDigits.value = it } }.run(
+                            ).also { p ->
+                                p.live = { if (gen == scanGen) _liveDigits.value = it }
+                                p.step2 = { v -> if (gen == scanGen) _step2.value = LiveStep2(v, com.labelrescue.app.pipeline.Images.toBitmap(v.image)) }
+                            }.run(
                                 frames,
                                 RecoveryPipeline.Options(barcodeCrop = _barcodeCrop.value, numberCrop = _numberCrop.value, earlyStop = quick, learnFromIntact = learn, layout = layout,
                                     // User mode: done once the UPS number is solid, and an answer within about a minute.
@@ -926,6 +929,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val liveDigits: StateFlow<com.labelrescue.core.fusion.LiveDigits?> = _liveDigits
     private val _liveCrops = MutableStateFlow(LiveCrops())
     val liveCrops: StateFlow<LiveCrops> = _liveCrops
+    private val _step2 = MutableStateFlow<LiveStep2?>(null)
+    /** Step 2's current barcode area and cleanup, with its cleaned-up image (live view). */
+    val step2: StateFlow<LiveStep2?> = _step2
     /** When the current scan started (the live view's clock). */
     val scanStartedAt: Long get() = scanStartMs
     /** Developer Mode, a UPS label: the UPS number was confirmed or skipped (the USPS number may be confirmed after it). */
@@ -989,3 +995,5 @@ private val UPS_TEST_NUMBERS = listOf(
 
 /** Digit Crops cut during a scan (key = printed position) and where each sat in its photo (0..1). */
 class LiveCrops(val crops: Map<Int, Bitmap> = emptyMap(), val boxes: Map<Int, android.graphics.RectF> = emptyMap())
+/** Step 2 in the live view: what the barcode readers are on, with that cleaned-up copy. */
+class LiveStep2(val view: com.labelrescue.core.fusion.Step2View, val image: Bitmap)

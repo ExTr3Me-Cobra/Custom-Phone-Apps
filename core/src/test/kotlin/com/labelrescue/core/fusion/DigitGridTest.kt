@@ -95,4 +95,32 @@ class DigitGridTest {
             assertEquals("position $i", centers[i], g[i].centerX, 1.5)
         }
     }
+
+    /** 22 digits as two-stroke glyphs (pitch 24, group gap 12), optional dead print-head columns cutting through digits. */
+    private fun strokes(dead: List<Int>): Pair<com.labelrescue.core.image.GrayImage, List<Double>> {
+        val img = com.labelrescue.core.image.GrayImage(800, 200).also { java.util.Arrays.fill(it.data, 230.toByte()) }
+        val centers = (0 until 22).map { i -> 40.0 + 24 * i + 12 * (i / 4) }
+        for (c in centers) for (yy in 86..114) {
+            for (xx in (c - 7).toInt()..(c - 4).toInt()) img[xx, yy] = 20
+            for (xx in (c + 4).toInt()..(c + 7).toInt()) img[xx, yy] = 20
+            if (yy < 89 || yy > 111) for (xx in (c - 7).toInt()..(c + 7).toInt()) img[xx, yy] = 20
+        }
+        for (x in dead) for (yy in 0 until 200) img[x, yy] = 230
+        return img to centers
+    }
+
+    @Test fun slidesASlippedHalfOntoTheGapsDespiteDeadLines() {
+        val (img, centers) = strokes(dead = listOf(44, 300, 401, 560, 611))
+        // Second half fitted half a digit off (as on the owner's Dec 14 screen recording).
+        val grid = centers.mapIndexed { i, c -> val d = if (i >= 8) 11.0 else 0.0; IntRect((c + d - 11).toInt(), 85, (c + d + 11).toInt(), 116) }
+        val g = DigitGrid.shiftByGaps(img, grid)
+        assertNotNull(g)
+        for (i in centers.indices) assertEquals("position $i", centers[i], g!![i].centerX, 3.0)
+    }
+
+    @Test fun leavesAWellPlacedGridAlone() {
+        val (img, centers) = strokes(dead = listOf(300, 401))
+        val grid = centers.map { c -> IntRect((c - 11).toInt(), 85, (c + 11).toInt(), 116) }
+        org.junit.Assert.assertNull(DigitGrid.shiftByGaps(img, grid))
+    }
 }

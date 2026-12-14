@@ -122,6 +122,7 @@ fun LiveScanView(
     web: Boolean,
     onCancel: () -> Unit,
     gauges: Boolean,
+    step2: com.labelrescue.app.LiveStep2? = null,
 ) {
     // The scene holds at least a second (parallel parts reporting in turn can't make it flicker); the
     // website check is a corner badge over whatever is running, never a scene of its own.
@@ -140,6 +141,7 @@ fun LiveScanView(
     var elapsed by remember { mutableStateOf(0.0) }
     LaunchedEffect(startedAt) { while (true) { elapsed = (System.currentTimeMillis() - startedAt) / 1000.0; kotlinx.coroutines.delay(100) } }
     val image = remember(photo) { photo?.asImageBitmap() }
+    val step2Image = remember(step2) { step2?.image?.asImageBitmap() }
     val cropImages = remember(crops) { crops.crops.mapValues { it.value.asImageBitmap() } }
     // The newest Digit Crop, for the focus card: shown ~1.6 s after each new one, only while reading the
     // Number Line, so it never covers a later step (owner, Dec 14).
@@ -159,7 +161,15 @@ fun LiveScanView(
         status?.let { Text(it, color = Night.bad, fontSize = 14.sp) }
         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Night.bg2)) {
             androidx.compose.animation.Crossfade(step, animationSpec = androidx.compose.animation.core.tween(450), label = "scene") { s ->
-                Stage(s, image, digits, crops, progress, clock)
+                Stage(s, image, digits, crops, progress, clock, step2Image, step2?.view?.twoD == true)
+            }
+            // Step 2: which barcode area and which image cleanup the readers are on (owner, Dec 14).
+            val v = step2?.view
+            if (step == LiveStep.STEP2 && v != null) Column(Modifier.align(Alignment.TopCenter).padding(top = 14.dp, start = 12.dp, end = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("${if (v.twoD) "Data Matrix area" else "Barcode area"} ${v.area} of ${v.areas} · photo ${v.frame + 1}",
+                    color = Night.ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("Cleanup ${v.cleanup} of ${v.cleanups}: ${v.name}", color = Night.acc, fontSize = 14.sp, maxLines = 1)
             }
             val showFocus = step == LiveStep.NUMBER && newest != null && clock.longValue - newestAt < 1600
             androidx.compose.animation.AnimatedVisibility(showFocus, Modifier.align(Alignment.TopCenter).padding(10.dp),
@@ -212,7 +222,8 @@ private fun Caption(step: LiveStep, phase: String?, elapsed: Double, pct: Float?
 
 /** The photo with the step drawn over it. */
 @Composable
-private fun Stage(step: LiveStep, image: ImageBitmap?, d: LiveDigits?, crops: LiveCrops, progress: Progress?, clock: androidx.compose.runtime.MutableLongState) {
+private fun Stage(step: LiveStep, image: ImageBitmap?, d: LiveDigits?, crops: LiveCrops, progress: Progress?, clock: androidx.compose.runtime.MutableLongState,
+                  step2: ImageBitmap? = null, twoD: Boolean = false) {
     Canvas(Modifier.fillMaxSize()) {
         val t = clock.longValue
         // Photo fitted, breathing slowly (alive even when nothing new arrives).
@@ -234,7 +245,7 @@ private fun Stage(step: LiveStep, image: ImageBitmap?, d: LiveDigits?, crops: Li
                 if (boxes.isEmpty()) lineHunt(photoRect, t)
                 else numberLine(boxes, crops, d, t, ::map)
             }
-            LiveStep.STEP2 -> barcodes(photoRect, d, progress, t)
+            LiveStep.STEP2 -> if (step2 != null) cleanedArea(step2, twoD, t) else barcodes(photoRect, d, progress, t)
             LiveStep.STRAIGHTEN -> straighten(photoRect, t)
             LiveStep.SETTLED -> settled(t)
             LiveStep.FINISH -> leaders(d, t)
@@ -309,6 +320,28 @@ private fun DrawScope.barcodes(r: Rect, d: LiveDigits?, progress: Progress?, t: 
         if (on) drawRect(Night.acc.copy(alpha = 0.75f), Offset(gx + xx * cell, gy + yy * cell), Size(cell * 0.86f, cell * 0.86f))
     }
     drawRect(Night.acc, Offset(gx - 4f, gy - 4f), Size(cell * 12 + 8f, cell * 12 + 8f), style = Stroke(1.5.dp.toPx()))
+}
+
+/** Step 2 with the real picture: the cleaned-up copy the readers are on, a beam crossing it as they read. */
+private fun DrawScope.cleanedArea(img: ImageBitmap, twoD: Boolean, t: Long) {
+    val top = 64.dp.toPx(); val bottom = size.height * 0.80f
+    val s = min(size.width * 0.92f / img.width, (bottom - top) / img.height)
+    val w = img.width * s; val h = img.height * s
+    val x0 = (size.width - w) / 2; val y0 = top + ((bottom - top) - h) / 2
+    drawImage(img, IntOffset.Zero, IntSize(img.width, img.height), IntOffset(x0.roundToInt(), y0.roundToInt()), IntSize(w.roundToInt(), h.roundToInt()))
+    drawRect(Night.acc, Offset(x0 - 3f, y0 - 3f), Size(w + 6f, h + 6f), style = Stroke(2.dp.toPx()))
+    val q = (t % 1600) / 1600f
+    val tri = if (q < 0.5f) q * 2 else 2 - q * 2
+    if (twoD) {
+        // 2D codes are read whole: a frame closing in.
+        val k = 1f - 0.08f * tri
+        drawRect(Night.warn, Offset(x0 + w * (1 - k) / 2, y0 + h * (1 - k) / 2), Size(w * k, h * k), style = Stroke(2.5.dp.toPx()))
+    } else {
+        // Barcode readers cross the bars: a beam moving left to right and back.
+        val bx = x0 + w * tri
+        drawLine(Night.warn, Offset(bx, y0 - 8f), Offset(bx, y0 + h + 8f), 3.dp.toPx())
+        drawLine(Night.warn.copy(alpha = 0.3f), Offset(bx, y0 - 8f), Offset(bx, y0 + h + 8f), 12.dp.toPx())
+    }
 }
 
 /** Looking for the Number Line: text-line brackets hopping from row to row, each row lighting left to right. */

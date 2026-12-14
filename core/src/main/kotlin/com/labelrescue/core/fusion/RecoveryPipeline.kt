@@ -68,6 +68,18 @@ class RecoveryPipeline(
      * printed number is read. Called on the scan's thread; must return quickly. Null: no snapshots are made.
      */
     @Volatile var live: ((LiveDigits) -> Unit)? = null
+    /** Live view of Step 2 (barcode area x cleanup being read), at most every ~0.5 s. Null: none made. */
+    @Volatile var step2: ((Step2View) -> Unit)? = null
+    private val step2At = java.util.concurrent.atomic.AtomicLong(0)
+    private fun emitStep2(fi: Int, area: Int, areas: Int, k: Int, n: Int, name: String, img: GrayImage, twoD: Boolean = false) {
+        val l = step2 ?: return
+        val now = System.currentTimeMillis(); val last = step2At.get()
+        if (now - last < 500 || !step2At.compareAndSet(last, now)) return
+        runCatching {
+            val f = 360.0 / maxOf(img.width, img.height)
+            l(Step2View(fi, area, areas, k, n, cleanupWords(name), if (f < 1) img.scaledBy(f) else img, twoD))
+        }
+    }
     private var liveAt = 0L
     private fun emitLive(out: RecoveryOutput, frames: Int, top: String?, confidence: Double, leaders: List<Pair<String, Double>>) {
         val l = live ?: return
@@ -174,6 +186,8 @@ class RecoveryPipeline(
         @JvmStatic var DIGIT_GRID = System.getenv("LR_NO_GRID") == null
         /** Learn step: Digit Crop boxes settled on the printed digits ([DigitGrid.settle]); off = the clean ink split only. */
         @JvmStatic var SETTLE_GRID = System.getenv("LR_NO_SETTLE") == null
+        /** Digit grid slid part by part onto the gaps between digits (DigitGrid.shiftByGaps), for the digit model and the Digit Crops shown; off = the fitted grid as is. */
+        @JvmStatic var SHIFT_GRID = System.getenv("LR_NO_SHIFT") == null
         /** Clean barcode reads of one UPS number that end a user-mode scan. */
         const val UPS_STOP_READS = 2
         /**
@@ -934,7 +948,8 @@ class RecoveryPipeline(
                 val o = os.maxBy { o -> o.weight * o.boxes.count { it != null } }
                 val m = 2
                 // Every digit's box from the label's digit grid (fitted to the clear digits), where it fits.
-                val grid = if (DIGIT_GRID) DigitGrid.fit(frame, format.length, o.boxes, { log?.line("digit model f$fi: no digit grid ($it)") }) { i -> (ocr.getOrNull(i)?.bestP ?: 0.0) >= 0.8 } else null
+                val grid = (if (DIGIT_GRID) DigitGrid.fit(frame, format.length, o.boxes, { log?.line("digit model f$fi: no digit grid ($it)") }) { i -> (ocr.getOrNull(i)?.bestP ?: 0.0) >= 0.8 } else null)
+                    ?.let { g -> if (!SHIFT_GRID) g else DigitGrid.shiftByGaps(frame, g, results.firstOrNull { it.frame == fi }?.deadLines.orEmpty()) { log?.line("digit model f$fi: $it") } ?: g }
                 if (grid != null) log?.line("digit grid f$fi: pitch %.1f px".format(grid[1].centerX - grid[0].centerX))
                 val boxes = (grid ?: o.boxes).map { b -> b?.takeIf { !it.isEmpty && it.left >= m && it.top >= m && it.right <= frame.width - m && it.bottom <= frame.height - m } }
                 val found = boxes.map { b -> b?.let { com.labelrescue.core.ml.CharCrop.glyphAt(frame, it) } }
@@ -1003,7 +1018,7 @@ class RecoveryPipeline(
         }
         val locs0 = Fusion.locations(format, ocrObs + observations.filter { it.source == Source.OCR }, partial) { p, t -> barcodeLocation(p, t, evidence) }
         // The digit crops shown and saved: all from one frame's digit grid, when it fits.
-        val locs = gridLocations(format, ocrObs.filter { it.format == format }, work, { i -> (ocr.getOrNull(i)?.bestP ?: 0.0) >= 0.8 }) ?: locs0
+        val locs = gridLocations(format, ocrObs.filter { it.format == format }, work, results, { i -> (ocr.getOrNull(i)?.bestP ?: 0.0) >= 0.8 }) ?: locs0
         val zip = partial?.zipDigits?.takeIf { z -> z.isNotEmpty() && z.all { it.bestP >= 0.5 } }?.joinToString("") { it.best.toString() }
         notes += "${ocrObs.count { it.format == format }} printed-number reads, ${evidence.size} barcode measurements" +
             (if (models.names.isNotEmpty()) "; models: ${models.names.joinToString()}" else "") + "."
@@ -1317,14 +1332,16 @@ class RecoveryPipeline(
         log?.line("f$fi barcode regions: " + chosenRegions.joinToString { "${it.first}${if (it.second) " vertical" else ""}" } +
             (if (detected.isNotEmpty()) "; detector: " + detected.joinToString { "${it.kind}@${it.box}" } else ""))
         var droppedUps = 0
+        var area = 0; var areas = 0
         fun read(img: GrayImage, outer: Affine, rect: IntRect, whole: Boolean, tag: String, dead: List<DeadLines.Line> = emptyList()) {
             val vs = Variants.make(img, null, Variants.Options(maxSide = 2400, upscaleBelow = 900, rotations = if (lite) emptyList() else listOf(-3.0, 3.0), restore = if (whole || lite) null else restorer))
                 .filter { !whole || it.name == "gray" || it.name == "clahe" }
                 .filter { !lite || it.name in LITE_VARIANTS }
-            for (v in vs) {
+            for ((k, v) in vs.withIndex()) {
                 check()
                 if (late()) break
                 w.variants++
+                emitStep2(fi, area, areas, k + 1, vs.size, v.name, v.image)
                 full(v.image, "frame ${fi + 1} $tag${v.name}")
                 val toFrame = v.toFrame.then(outer)
                 // Dead print-head columns, if found, are read as unknown rather than white.
@@ -1362,9 +1379,11 @@ class RecoveryPipeline(
             bars += b
             if (bars.size >= 2) break
         }
+        areas = bars.size + chosenRegions.size
         for (b in bars) {
             check()
             if (late()) break
+            area++
             val dead = DeadLines.find(frame, IntRect(b.barsLeft, b.rect.top, b.barsRight, b.rect.bottom))
             log?.line("f$fi barcode bars ${b.barsLeft}..${b.barsRight} in ${b.rect}" + if (dead.lines.isNotEmpty()) "; ${dead.lines.size} dead print-head columns at x " + dead.lines.joinToString { "%.0f(%d px)".format(it.x0, it.width) } else "")
             if (dead.lines.isNotEmpty() && w.deadLines.isEmpty()) { w.deadLines = dead.lines; w.deadBars = b.barsLeft to b.barsRight }
@@ -1374,6 +1393,7 @@ class RecoveryPipeline(
         for ((rect, vertical) in chosenRegions) {
             check()
             if (late()) break
+            area++
             val (img, outer) = regionImage(frame, rect, vertical)
             val whole = rect.width == frame.width && rect.height == frame.height
             if (zones.inUps(rect)) {
@@ -1418,12 +1438,12 @@ class RecoveryPipeline(
         // Fast readers first on every crop: the slow DataMatrix rescue (37% of phone stage time,
         // Dec 11) only runs once all of them failed on this frame, and stops as soon as another
         // frame confirms the number.
-        for (crop in tileCrops) {
+        for ((ci, crop) in tileCrops.withIndex()) {
             check()
             if (late()) { log?.line("f$fi 2D codes: scan time limit reached, remaining crops skipped"); break }
             val vs = Variants.make(frame, crop, Variants.Options(maxSide = 1600, rotations = emptyList()))
                 .filter { it.name in setOf("gray", "clahe", "threshold", "upscale2x", "upscale3x") }
-            for (v in vs) { w.variants++; full(v.image, "frame ${fi + 1} crop ${v.name}") }
+            for ((k, v) in vs.withIndex()) { w.variants++; emitStep2(fi, ci + 1, tileCrops.size, k + 1, vs.size, v.name, v.image, twoD = true); full(v.image, "frame ${fi + 1} crop ${v.name}") }
         }
         if (DATAMATRIX_RESCUE) for (crop in tileCrops) {
             check()
@@ -1573,11 +1593,12 @@ class RecoveryPipeline(
     }
 
     /** Every position's location from the digit grid of the frame with the most located digits. */
-    private fun gridLocations(format: TrackingFormat, obs: List<Observation>, work: List<GrayImage>, anchor: (Int) -> Boolean): Map<Int, Location>? {
+    private fun gridLocations(format: TrackingFormat, obs: List<Observation>, work: List<GrayImage>, results: List<FrameWork>, anchor: (Int) -> Boolean): Map<Int, Location>? {
         if (!DIGIT_GRID || format == TrackingFormat.S10) return null
         for (o in obs.sortedByDescending { o -> o.weight * o.boxes.count { it != null } }.take(4)) {
             val frame = work.getOrNull(o.frame) ?: continue
-            val g = DigitGrid.fit(frame, format.length, o.boxes, { log?.line("digit crops f${o.frame}: no digit grid ($it)") }, anchor) ?: continue
+            val g0 = DigitGrid.fit(frame, format.length, o.boxes, { log?.line("digit crops f${o.frame}: no digit grid ($it)") }, anchor) ?: continue
+            val g = if (!SHIFT_GRID) g0 else DigitGrid.shiftByGaps(frame, g0, results.firstOrNull { it.frame == o.frame }?.deadLines.orEmpty()) { log?.line("digit crops f${o.frame}: $it") } ?: g0
             val inside = IntRect(0, 0, frame.width, frame.height)
             return g.withIndex().filter { (_, b) -> !b.intersect(inside).isEmpty }.associate { (i, b) -> i to Location(o.frame, b.intersect(inside), Source.OCR) }
         }
@@ -1592,5 +1613,20 @@ class RecoveryPipeline(
         val x = ev.slotX.getOrNull(slot + 1) ?: return null
         val r = IntRect((x - ev.moduleWidth).toInt(), ev.yTop - 4, (x + 12 * ev.moduleWidth).toInt(), ev.yBottom + 4)
         return Location(le.frame, le.toFrame.mapRect(r), Source.BARCODE_PARTIAL)
+    }
+}
+
+/** A cleanup's plain name for the live view ("clahe" -> "contrast boost", "rot-3" -> "turned -3°"). */
+internal fun cleanupWords(name: String): String = name.split(' ', '_').filter { it.isNotBlank() }.joinToString(", ") { w ->
+    when {
+        w == "gray" -> "as photographed"
+        w == "clahe" -> "contrast boost"
+        w == "threshold" -> "black and white"
+        w == "sharpen" -> "sharpened"
+        w == "restored" -> "smudges cleaned"
+        w == "deskew" -> "straightened"
+        w.startsWith("upscale") -> "enlarged ${w.removePrefix("upscale")}"
+        w.startsWith("rot") -> "turned ${w.removePrefix("rot")}°"
+        else -> w
     }
 }

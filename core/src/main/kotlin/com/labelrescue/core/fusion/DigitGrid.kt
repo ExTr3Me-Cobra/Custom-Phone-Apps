@@ -95,6 +95,85 @@ object DigitGrid {
         return snapRows(frame, x, why) ?: x
     }
 
+    /**
+     * The grid slid sideways, part by part, so its cuts land in the blank gaps between digits (owner, Dec 14:
+     * a label with dead print-head lines came out with the second half of the line cut half a digit off).
+     * The line is split into three parts (groups 1-2, 3-4, 5-6); each part tries shifts up to 0.6 of a
+     * pitch and keeps the one whose box edges cross the least ink while its box centres keep the most.
+     * Dead print-head columns ([dead], frame coordinates) and any blank column run narrower than a tenth of a
+     * pitch with ink on both sides count as ink: they are cuts through a digit, not gaps between digits.
+     * A part moves only on a clear gain; parts may differ by at most half a pitch, and positions take a
+     * their part's shift. Null when nothing moved.
+     */
+    fun shiftByGaps(frame: GrayImage, grid: List<IntRect>, dead: List<com.labelrescue.core.image.DeadLines.Line> = emptyList(), why: ((String) -> Unit)? = null): List<IntRect>? {
+        val n = grid.size
+        if (n < 8) return null
+        val pitch = (grid.last().centerX - grid.first().centerX) / (n - 1)
+        if (pitch < 6) return null
+        val ln = lineOf(grid)
+        val half = (0.4 * ln.h).roundToInt().coerceAtLeast(2)
+        val x0 = (grid.first().left - pitch).roundToInt().coerceAtLeast(0)
+        val x1 = (grid.last().right + pitch).roundToInt().coerceAtMost(frame.width - 1)
+        if (x1 - x0 < n * 4) return null
+        val band = ArrayList<Int>()
+        for (x in x0..x1) { val yc = ln.yAt(x); for (y in yc - half..yc + half) if (y in 0 until frame.height) band += frame[x, y] }
+        val vals = band.toIntArray()
+        if (vals.isEmpty() || (vals.max() - vals.min()) < 40) { why?.invoke("shift: low contrast"); return null }
+        val t = com.labelrescue.core.image.Filters.otsu(vals)
+        val prof = DoubleArray(x1 - x0 + 1) { j ->
+            val x = x0 + j; val yc = ln.yAt(x)
+            var c = 0; var a = 0
+            for (y in yc - half..yc + half) if (y in 0 until frame.height) { a++; if (frame[x, y] <= t) c++ }
+            if (a == 0) 0.0 else c.toDouble() / a
+        }
+        // Cuts through a digit: dead columns, and thin blank runs between inked columns, take their neighbours' ink.
+        val fill = BooleanArray(prof.size) { j -> dead.isNotEmpty() && com.labelrescue.core.image.DeadLines.covers(dead, x0 + j, ln.yAt(x0 + j), 1.5) }
+        val thin = maxOf(1, (0.1 * pitch).roundToInt())
+        var j = 0
+        while (j < prof.size) {
+            if (prof[j] >= 0.05) { j++; continue }
+            val s = j
+            while (j < prof.size && prof[j] < 0.05) j++
+            if (j - s <= thin && s > 0 && j < prof.size && prof[s - 1] >= 0.3 && prof[j] >= 0.3) for (k in s until j) fill[k] = true
+        }
+        val ink = prof.copyOf()
+        for (k in ink.indices) if (fill[k]) {
+            var l = k - 1; while (l >= 0 && fill[l]) l--
+            var r = k + 1; while (r < ink.size && fill[r]) r++
+            ink[k] = maxOf(if (l >= 0) prof[l] else 0.0, if (r < ink.size) prof[r] else 0.0)
+        }
+        fun mean(c: Double, w: Double): Double {
+            val a = (c - w - x0).roundToInt().coerceIn(0, ink.size - 1); val b = (c + w - x0).roundToInt().coerceIn(0, ink.size - 1)
+            var s = 0.0; for (k in a..b) s += ink[k]; return s / (b - a + 1)
+        }
+        val groupEnds = TrackingFormat.groups(n).runningFold(0) { a, b -> a + b }
+        val cuts = listOf(0, groupEnds.getOrElse(2) { n / 3 }, groupEnds.getOrElse(4) { 2 * n / 3 }, n).map { it.coerceIn(0, n) }.distinct()
+        val parts = cuts.zipWithNext().filter { it.second - it.first >= 2 }
+        val ew = maxOf(1.0, 0.06 * pitch); val cw = maxOf(1.0, 0.15 * pitch)
+        fun score(a: Int, b: Int, d: Double): Pair<Double, Double> {
+            var e = 0.0; var c = 0.0
+            for (i in a until b) { val g = grid[i]; e += mean(g.left + d, ew) + mean(g.right + d, ew); c += mean(g.centerX + d, cw) }
+            return (e / (2 * (b - a))) to (c / (b - a))
+        }
+        val shifts = parts.map { (a, b) ->
+            val (e0, c0) = score(a, b, 0.0)
+            var best = 0.0; var bestS = c0 - 2 * e0; var bestE = e0
+            var d = -0.6 * pitch
+            while (d <= 0.6 * pitch) {
+                val (e, c) = score(a, b, d); val sc = c - 2 * e
+                if (sc > bestS) { bestS = sc; best = d; bestE = e }
+                d += 0.5
+            }
+            if (bestS - (c0 - 2 * e0) > 0.08 && bestE < 0.7 * e0 && abs(best) >= 0.1 * pitch) best else 0.0
+        }
+        if (shifts.all { it == 0.0 }) return null
+        if (shifts.zipWithNext().any { (p, q) -> abs(p - q) > 0.5 * pitch }) { why?.invoke("shift: parts disagree " + shifts.map { "%.0f".format(it) }); return null }
+        // Parts end at group gaps, so each part moves as a block (a slip happens at a gap the fit misjudged).
+        fun at(i: Int): Double = parts.indexOfFirst { (a, b) -> i in a until b }.let { k -> if (k < 0) 0.0 else shifts[k] }
+        why?.invoke("digit grid slid onto the gaps between digits: " + shifts.joinToString(", ") { "%.0f px".format(it) })
+        return grid.mapIndexed { i, g -> val d = at(i).roundToInt(); IntRect(g.left + d, g.top, g.right + d, g.bottom) }
+    }
+
     /** The ink in a band along the grid's line, split into runs of inked columns (glyphs), and the grid's pitch. */
     private fun lineRuns(frame: GrayImage, grid: List<IntRect>, n: Int, why: ((String) -> Unit)?): Pair<List<IntArray>, Double>? {
         if (grid.size != n || n < 8) return null
