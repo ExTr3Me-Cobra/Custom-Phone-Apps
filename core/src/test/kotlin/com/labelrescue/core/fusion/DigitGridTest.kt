@@ -123,4 +123,18 @@ class DigitGridTest {
         val grid = centers.map { c -> IntRect((c - 11).toInt(), 85, (c + 11).toInt(), 116) }
         org.junit.Assert.assertNull(DigitGrid.shiftByGaps(img, grid))
     }
+
+    @Test fun erasedDigitIsBlankButAFaintOneIsNot() {
+        val img = com.labelrescue.core.image.GrayImage(300, 60).also { java.util.Arrays.fill(it.data, 220.toByte()) }
+        val cells = (0 until 10).map { IntRect(20 + 25 * it, 10, 40 + 25 * it, 50) }
+        // Strokes: black in most cells, faint grey (worn) in cell 3, nothing (white band) in cell 7; light paper noise everywhere.
+        val rnd = java.util.Random(1)
+        for (y in 0 until 60) for (x in 0 until 300) img.data[y * 300 + x] = (215 + rnd.nextInt(10)).toByte()
+        for ((i, c) in cells.withIndex()) {
+            val ink = when (i) { 3 -> 175; 7 -> -1; else -> 30 }
+            if (ink < 0) continue
+            for (y in c.top + 4 until c.bottom - 4) for (x in c.left + 7 until c.left + 13) img.data[y * 300 + x] = ink.toByte()
+        }
+        assertEquals(setOf(7), DigitGrid.blankCells(img, cells))
+    }
 }

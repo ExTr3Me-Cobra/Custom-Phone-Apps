@@ -25,6 +25,8 @@ data class Location(
     val frame: Int, val box: IntRect, val source: Source,
     /** Placed between located neighbours of the same read, not read itself: shown only, never saved for training. */
     val estimated: Boolean = false,
+    /** No digit left in this grid cell (white band, worn print): shown crossed out, never saved for training. */
+    val blank: Boolean = false,
 )
 
 data class PipelineStats(

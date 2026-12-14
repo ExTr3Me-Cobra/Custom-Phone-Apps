@@ -299,7 +299,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (page detection untested: check the web test log). Dev dual label: USPS confirm locked until UPS confirmed or skipped (upsPending, App.kt).
 - **Dec 14 late:** Digit Cropper slip fix (DigitGrid.shiftByGaps: each third of the Number Line slides onto the gaps between digits,
   dead print-head columns ignored; SHIFT_GRID on, LR_NO_SHIFT=1 = off; no Report Card yet, owner testing; no-op on the Target 0658 label
-  in the container). Step 2 live view shows the real cleaned-up barcode area: "Barcode area X of Y · Cleanup N of M: name" (RecoveryPipeline.step2).
+  in the container; parts may now differ by 0.65 pitch, was 0.5: the 0651 label's first part needed -11 px). Blank cells (DigitGrid.blankCells:
+  ink contrast < 25% of the line's median and < 30 grey levels; LR_NO_BLANK=1 = off): crossed out with a red X, no digit-model vote,
+  never saved for training (Location.blank). 0651 label: last digit blank, answer now right; Target 0658 unchanged. Step 2 live view shows the real cleaned-up barcode area: "Barcode area X of Y · Cleanup N of M: name" (RecoveryPipeline.step2).
   OneScanTest CROPS_OUT=<png> saves the scan's Digit Crops as a strip.
   Digit Crops fly label -> tile in a ~50 ms wave (LiveScanView flights); UPS Digit Gathering card (RecoveryPipeline.upsLive:
   raw 1Z reads + per-position vote, gold wave per new read; green when a barcode proves it). Printed label: each Data Matrix

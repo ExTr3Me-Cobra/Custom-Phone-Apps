@@ -650,7 +650,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 for ((k, loc) in d.locations) {
                     if (cache[k]?.first == loc) continue
                     val f = frames.getOrNull(loc.frame) ?: continue
-                    val b = runCatching { Images.zoomCrop(f, loc.box, 96) }.getOrNull() ?: continue
+                    val b = runCatching { Images.zoomCrop(f, loc.box, 96)?.let { if (loc.blank) Images.crossOut(it) else it } }.getOrNull() ?: continue
                     cache[k] = loc to b
                     boxes[k] = android.graphics.RectF(loc.box.left / f.width.toFloat(), loc.box.top / f.height.toFloat(), loc.box.right / f.width.toFloat(), loc.box.bottom / f.height.toFloat())
                     changed = true
@@ -774,7 +774,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             val crops = withContext(Dispatchers.Default) {
                 out.locations.mapNotNull { (pos, loc) ->
-                    frames.getOrNull(loc.frame)?.let { f -> Images.zoomCrop(f, loc.box)?.let { pos to it } }
+                    frames.getOrNull(loc.frame)?.let { f -> Images.zoomCrop(f, loc.box)?.let { pos to (if (loc.blank) Images.crossOut(it) else it) } }
                 }.toMap()
             }
             photoOutput = out; outScanId = scanId
@@ -794,6 +794,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val cropNotes = out.locations.mapNotNull { (pos, loc) ->
                 when {
                     pos !in crops -> null
+                    loc.blank -> pos to "No digit left here (white band or worn print): the digit grid shows where it was. Not saved for training."
                     loc.estimated -> pos to "No reader boxed this digit; position estimated from the digits beside it."
                     loc.source == Source.BARCODE_PARTIAL -> pos to "No printed digit found here; showing the barcode bars that hold this digit."
                     else -> null

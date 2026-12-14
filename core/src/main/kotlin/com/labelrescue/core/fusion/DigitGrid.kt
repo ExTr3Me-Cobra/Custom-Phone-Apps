@@ -167,7 +167,7 @@ object DigitGrid {
             if (bestS - (c0 - 2 * e0) > 0.08 && bestE < 0.7 * e0 && abs(best) >= 0.1 * pitch) best else 0.0
         }
         if (shifts.all { it == 0.0 }) return null
-        if (shifts.zipWithNext().any { (p, q) -> abs(p - q) > 0.5 * pitch }) { why?.invoke("shift: parts disagree " + shifts.map { "%.0f".format(it) }); return null }
+        if (shifts.zipWithNext().any { (p, q) -> abs(p - q) > 0.65 * pitch }) { why?.invoke("shift: parts disagree " + shifts.map { "%.0f".format(it) }); return null }
         // Parts end at group gaps, so each part moves as a block (a slip happens at a gap the fit misjudged).
         fun at(i: Int): Double = parts.indexOfFirst { (a, b) -> i in a until b }.let { k -> if (k < 0) 0.0 else shifts[k] }
         why?.invoke("digit grid slid onto the gaps between digits: " + shifts.joinToString(", ") { "%.0f px".format(it) })
@@ -377,4 +377,29 @@ object DigitGrid {
         }
         return DoubleArray(k) { m[it][k] / m[it][it] }
     }
+
+    /** A cell's ink contrast: grey levels between its paper (95th percentile) and its darkest ink (5th), middle 80% of its width. */
+    fun inkContrast(img: GrayImage, b: IntRect): Int {
+        val x0 = maxOf(0, b.left + b.width / 10); val x1 = minOf(img.width, b.right - b.width / 10)
+        val y0 = maxOf(0, b.top); val y1 = minOf(img.height, b.bottom)
+        if (x1 - x0 < 2 || y1 - y0 < 4) return 0
+        val v = IntArray((x1 - x0) * (y1 - y0)) { img[x0 + it % (x1 - x0), y0 + it / (x1 - x0)] }
+        v.sort()
+        return v[(v.size * 0.95).toInt()] - v[(v.size * 0.05).toInt()]
+    }
+
+    /**
+     * Grid cells with no digit left in them (owner, Dec 14: a white band or worn print erased the digit; the grid still
+     * knows where it was). A cell is blank when its ink contrast is under [BLANK_SHARE] of the line's median cell and
+     * under [BLANK_MAX] grey levels. Blank cells are shown crossed out, never read by the digit model, never saved.
+     */
+    fun blankCells(img: GrayImage, cells: List<IntRect?>): Set<Int> {
+        val c = cells.map { b -> b?.let { inkContrast(img, it) } }
+        val med = c.filterNotNull().sorted().let { if (it.isEmpty()) return emptySet() else it[it.size / 2] }
+        return c.indices.filter { i -> c[i]?.let { it < BLANK_SHARE * med && it < BLANK_MAX } == true }.toSet()
+    }
+    const val BLANK_SHARE = 0.25
+    const val BLANK_MAX = 30
+    /** Blank cells crossed out and given no digit-model vote (LR_NO_BLANK=1 = off). */
+    @JvmStatic var BLANK_CELLS = System.getenv("LR_NO_BLANK") == null
 }

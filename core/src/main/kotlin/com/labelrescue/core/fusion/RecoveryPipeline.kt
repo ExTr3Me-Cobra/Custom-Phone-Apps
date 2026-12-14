@@ -975,7 +975,9 @@ class RecoveryPipeline(
                 val found = boxes.map { b -> b?.let { com.labelrescue.core.ml.CharCrop.glyphAt(frame, it) } }
                 val glyphs = distinctGlyphs(boxes, found)
                 // A position whose glyph went to its neighbour has no glyph of its own to read: no vote.
-                val ds = boxes.mapIndexed { i, b -> b?.takeIf { found[i] == null || glyphs[i] != null || System.getenv("LR_DEDUPE_RAW") != null }?.let { SlotDist(SlotDist.DIGITS, timed("digit model") { digits.classify(frame, it, glyphs[i]) }) } }
+                // A cell with no digit left (white band, worn print) gives no vote: the model would read noise.
+                val blank = if (DigitGrid.BLANK_CELLS && grid != null) DigitGrid.blankCells(frame, boxes) else emptySet()
+                val ds = boxes.mapIndexed { i, b -> b?.takeIf { i !in blank }?.takeIf { found[i] == null || glyphs[i] != null || System.getenv("LR_DEDUPE_RAW") != null }?.let { SlotDist(SlotDist.DIGITS, timed("digit model") { digits.classify(frame, it, glyphs[i]) }) } }
                 // A frame whose reads mostly contradict clearly printed digits is reading noise
                 // (a very faded photo comes out as runs of 4s and 9s): left out.
                 val clear = ds.indices.filter { i -> ocr.getOrNull(i)?.let { it.bestP >= 0.9 } == true && ds[i] != null }
@@ -1624,7 +1626,10 @@ class RecoveryPipeline(
             val g0 = DigitGrid.fit(frame, format.length, o.boxes, { log?.line("digit crops f${o.frame}: no digit grid ($it)") }, anchor) ?: continue
             val g = if (!SHIFT_GRID) g0 else DigitGrid.shiftByGaps(frame, g0, results.firstOrNull { it.frame == o.frame }?.deadLines.orEmpty()) { log?.line("digit crops f${o.frame}: $it") } ?: g0
             val inside = IntRect(0, 0, frame.width, frame.height)
-            return g.withIndex().filter { (_, b) -> !b.intersect(inside).isEmpty }.associate { (i, b) -> i to Location(o.frame, b.intersect(inside), Source.OCR) }
+            log?.line("digit crops f${o.frame}: ink contrast per cell " + g.joinToString(" ") { DigitGrid.inkContrast(frame, it.intersect(inside)).toString() })
+            val blank = if (DigitGrid.BLANK_CELLS) DigitGrid.blankCells(frame, g.map { it.intersect(inside) }) else emptySet()
+            if (blank.isNotEmpty()) log?.line("digit crops f${o.frame}: no digit left at positions ${blank.sorted().joinToString { "${it + 1}" }} (blank)")
+            return g.withIndex().filter { (_, b) -> !b.intersect(inside).isEmpty }.associate { (i, b) -> i to Location(o.frame, b.intersect(inside), Source.OCR, blank = i in blank) }
         }
         return null
     }

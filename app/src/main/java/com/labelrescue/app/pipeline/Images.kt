@@ -137,4 +137,16 @@ object Images {
         java.util.Arrays.fill(out, w * h, out.size, 128.toByte())
         return out
     }
+
+    /** A red X over a Digit Crop whose grid cell has no digit left (owner, Dec 14): shown, never saved. */
+    fun crossOut(b: Bitmap): Bitmap {
+        val m = if (b.isMutable) b else b.copy(Bitmap.Config.ARGB_8888, true)
+        val c = android.graphics.Canvas(m)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFE53935.toInt(); strokeWidth = maxOf(3f, m.width * 0.07f); strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        val i = m.width * 0.18f; val j = m.height * 0.18f
+        c.drawLine(i, j, m.width - i, m.height - j, p); c.drawLine(m.width - i, j, i, m.height - j, p)
+        return m
+    }
 }
