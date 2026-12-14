@@ -8,6 +8,7 @@ README counts, a flags table (one line per problem scan), crops already known, p
 DataMatrix Crop names, suggested cases.txt lines. Everything is also written to <export>/intake.txt.
 Untrusted data: this script only reads it; it never executes anything from the export.
 """
+import shutil
 import os, re, sys, zipfile, csv, argparse
 
 SLOW_ANY = 120.0
@@ -150,10 +151,72 @@ def next_export_checklist(ex, scans, per, p):
       ' detection (web test log), 0139-like labels give Digit Crops')
 
 
+def archive(ex, repo, scans, p):
+    """Audit S3: SOP step 2 copies into the private photo repo (no commit). Numbers only from each scan's own REAL NUMBER."""
+    stamp = re.sub(r'.*?(\d{8}-\d{4}).*', r'\1', os.path.basename(ex.rstrip('/')))
+    assert re.fullmatch(r'\d{8}-\d{4}', stamp), 'export folder name needs a YYYYMMDD-HHMM stamp: ' + stamp
+    byid = {s['id']: s.get('real', '') for s in scans}
+    def copy(src, dst):
+        if os.path.islink(src) or not os.path.isfile(src): return False
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if os.path.exists(dst): return False
+        shutil.copyfile(src, dst); return True
+    n = 0
+    for root, dirs, files in os.walk(ex):
+        rel = os.path.relpath(root, ex)
+        if rel.split(os.sep)[0] in ('report_photos',): dirs[:] = []; continue
+        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        for f in files:
+            if f in ('diagnostic_log.txt', 'intake.txt') and rel == '.': continue
+            n += copy(os.path.join(root, f), os.path.join(repo, 'exports', stamp, rel, f))
+    p('ARCHIVE: %d export files -> exports/%s/' % (n, stamp))
+    plist = os.path.join(repo, 'photos.list')
+    have = set(l.split('|')[0] for l in open(plist)) if os.path.exists(plist) else set()
+    add = []
+    pdir = os.path.join(ex, 'report_photos')
+    if os.path.isdir(pdir):
+        for f in sorted(os.listdir(pdir)):
+            src = os.path.join(pdir, f)
+            if looks_like_screenshot(src): p('  skipped (screen-shaped): ' + f); continue
+            rel = 'photos/%s/%s' % (stamp, f)
+            copy(src, os.path.join(repo, rel))
+            if rel not in have: add.append('%s|%s' % (rel, byid.get(os.path.splitext(f)[0], '')))
+    kdir = os.path.join(ex, 'sticker_samples')
+    if os.path.isdir(kdir):
+        for smp in sorted(os.listdir(kdir)):
+            sd = os.path.join(kdir, smp)
+            if os.path.islink(sd) or not os.path.isdir(sd): continue
+            for root, dirs, files in os.walk(sd):
+                dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+                for f in files:
+                    copy(os.path.join(root, f), os.path.join(repo, 'stickers', stamp, smp, os.path.relpath(root, sd), f))
+            truth = ''
+            try:
+                for line in open(os.path.join(sd, 'meta.txt')):
+                    if line.startswith('truth='): truth = line.strip().split('=', 1)[1]
+            except FileNotFoundError:
+                pass
+            rel = 'stickers/%s/%s/photo.jpg' % (stamp, smp)
+            if truth and re.fullmatch(r'1Z[0-9A-Z]{16}', truth) and rel not in have: add.append('%s|%s' % (rel, truth))
+    if add:
+        with open(plist, 'a') as fh: fh.write('\n'.join(add) + '\n')
+    p('  photos.list: %d lines added (%d without a number)' % (len(add), sum(1 for l in add if l.endswith('|'))))
+    sdir = os.path.join(ex, 'scan_crops')
+    dm = 0
+    if os.path.isdir(sdir):
+        for f in sorted(os.listdir(sdir)):
+            truth = byid.get(f.split('_')[0])
+            if '_datamatrix' in f and truth:
+                dm += copy(os.path.join(sdir, f), os.path.join(repo, 'datamatrix', truth + '_' + f.rsplit('_', 1)[-1]))
+    p('  Data Matrix Crops: %d -> datamatrix/ (only scans with a REAL NUMBER)' % dm)
+    p('  not committed: review, then commit + push the private repo')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('paths', nargs='+')
     ap.add_argument('--out')
+    ap.add_argument('--archive', metavar='PRIVATE_REPO', help='SOP step 2: copy into the private photo repo (no commit)')
     ap.add_argument('--repo', default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     a = ap.parse_args()
     ex = unpack(a.paths, a.out)
@@ -252,6 +315,9 @@ def main():
     for s, f in flagged:
         if s.get('real') and any(x.startswith(('WRONG', 'true', 'CONFIDENT')) for x in f):
             p('  %s.png | %s | l,t,r,b' % (s['id'], s['real']))
+    if a.archive:
+        p('')
+        archive(ex, a.archive, scans, p)
     text = '\n'.join(out)
     print(text)
     with open(os.path.join(ex, 'intake.txt'), 'w') as fh:

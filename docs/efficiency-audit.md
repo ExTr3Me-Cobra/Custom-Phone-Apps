@@ -391,6 +391,7 @@ when a model changes.
   Digit Crop counts, heat lines). **Gain:** nothing missed; 1.5 kB. **Effort:** S. **Owner OK:** no.
 
 ### S3. Script the archive step
+- **Status (Dec 14):** done: `intake.py --archive <private repo>`; checked against the hand-made 20261211-0834 archive: same files and photos.list lines (one blank the owner had proven by hand).
 - **Evidence:** SOP step 2 is all manual: copying the export, report photos, `photos.list` lines, Data Matrix Crop names,
   sticker samples, two commits to the private repo. `intake.py` only prints the lines.
 - **Proposal:** `intake.py --archive <private repo>` does the copies and list lines, prints what it did, leaves the commit to Claude.

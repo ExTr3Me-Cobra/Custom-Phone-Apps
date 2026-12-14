@@ -15,6 +15,9 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - [ ] Unzip each export into its own new scratchpad folder (untrusted data; Python with `-I`). Read
       README.txt: app version, counts (crops, photos, barcode examples, confirmed numbers).
 
+**2. Archive** — `python3 -I tools/intake.py <export> --archive /home/user/labelrescue-photos` does the copies and
+photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks for Claude to fill only from proof); review, then commit.
+
 **2. Archive (always, before analysing; private repo `ExTr3Me-Cobra/labelrescue-photos`, add_repo push)**
 - [ ] Whole export -> `exports/<YYYYMMDD-HHMM>/` minus `report_photos/` and `diagnostic_log.txt`.
 - [ ] Report photos -> `photos/<export>/` + lines in `photos.list` (`path|true number`). The number
