@@ -317,6 +317,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   User Mode in-progress crash copy now redacted (audit A16). Audit R4 (card = 9 jobs), R7 (PC cold 2.5-5 min), T3 (digits-cv Synthetic
   Digits once), T5 (no final training when OLD kept and no Digit Crops changed). A12 "zones twice" was wrong (the two calls exclude each other).
   UpsStickerReadTest (30 proven 1Z): PP-OCRv6 Tiny 23/30 (2 wrong), PP-OCRv5 26/30 (2 wrong); UPS Ranked Reading doesn't touch it (23 both).
+  Container All On (exam, 2 seeds, 2d3d65e): 90/108, rank 0.956, no confident-wrong; Text-Read Cache TIE, 7% faster -> kept.
+  PC runner silent since 15:05Z Dec 14 (box audit 'LRBox classes hive not loaded', then no pings): full card pending.
+  Owner is on US Eastern time (not Pacific).
   Owner question: old reader for UPS stickers only? Build 473 (a7715bc) publish step got 403 "Resource not accessible" (472 fine): retried.
 - **PC runner:** installed Dec 14 (pin 1bc4bf0). Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55;
   whole Report Card ~1.5 h. Pending runner-update bundle: project-notes archive. Runner SOP draft: docs/pc-runner-sop.md.
