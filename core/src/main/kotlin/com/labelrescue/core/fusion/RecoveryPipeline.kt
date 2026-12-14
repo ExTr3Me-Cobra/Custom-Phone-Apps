@@ -1117,6 +1117,7 @@ class RecoveryPipeline(
             partial?.zipDigits.orEmpty().joinToString(" ") { "${it.best}:${(it.bestP * 100).toInt()}" } + ")")
         log?.positions(format, perSource, slots)
         log?.line("label service: ${com.labelrescue.core.usps.ServiceHints.explain(labelText)}; stats: $stats")
+        com.labelrescue.core.ups.UpsSigns.which(labelText)?.let { log?.line("UPS sign in the label text: \"$it\"") }
         val pf = results.firstOrNull()?.frame ?: 0
         val privacy = results.firstOrNull()?.let { Redactor.blankBoxes(it.privacyLines, work[pf].width, work[pf].height) }
         log?.line("privacy: " + (privacy?.let { "${it.size} text areas whited out on frame ${pf + 1}" } ?: "no safe photo (no OCR line positions)"))

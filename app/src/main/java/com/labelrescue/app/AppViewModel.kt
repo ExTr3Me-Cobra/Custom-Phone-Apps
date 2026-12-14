@@ -191,7 +191,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         val quickStop = secs < 10 && (scanEnding == "cancelled" || scanEnding.startsWith("stopped"))
         if (scanEnding.isNotEmpty() && !scanEnding.startsWith("finished") && !quickStop) problems += scanEnding
-        if (scanEnding == "finished: no number found") problems += "no number found"
+        // A dual label that stopped on a clean UPS read has no USPS answer by design; the website gives the USPS number.
+        val upsStop = out?.ups?.isNotEmpty() == true && lastRanked?.best == null && out.fullDecode == null
+        if (scanEnding == "finished: no number found" && !upsStop) problems += "no number found"
         val slow = com.labelrescue.app.data.ScanHistory.slowLimit(app)
         if (secs > slow) problems += "slow: %.0f s (this phone's limit %.0f s)".format(secs, slow)
         val norm = { t: String? -> t?.filter { it.isLetterOrDigit() }?.uppercase()?.takeIf { it.isNotEmpty() } }
@@ -201,7 +203,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val same = { a: String -> top != null && (a.endsWith(top) || top.endsWith(a)) }
         val conf = norm(scanConfirmed)
         conf?.takeIf { !same(it) }?.let { problems += if (lastRanked?.candidates.orEmpty().any { c -> norm(c.tracking) == it }) "answer corrected: the true number was ranked lower" else "answer corrected: the true number was not in the list" }
-        norm(scanPasted)?.takeIf { !same(it) && it != conf }?.let { problems += "website number differed from the app's top answer" }
+        norm(scanPasted)?.takeIf { top != null && !same(it) && it != conf }?.let { problems += "website number differed from the app's top answer" }
         if (top != null && norm(com.labelrescue.app.ui.AutoLookup.badBarcode)?.let { same(it) } == true) problems += "website flagged a bad barcode"
         com.labelrescue.app.data.ScanHistory.websiteTrouble?.let { problems += it }
         // Unsure answers count only when nobody confirmed the top answer.

@@ -101,9 +101,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 ## Known state / pending (short; older detail: `docs/project-notes.md`, Known state snapshots)
 - **Owner:** US Eastern time. **Open owner questions:** old reader for UPS stickers only? (reader choice; doesn't change training data)
-- **Last export 20261211-0834 (app 0.1.380):** 44 scans, 38 right; ~2,929 real Digit Crops; damaged exam 114 digits / 6 labels
-  (17 retired to training/exam_retired; exam_guard.py checks both; saturated: no-worse guard only until back to 300+ digits).
-  PostageCues 143 packages.
+- **Last export 20261214-1633 (app 0.1.480 + older):** 21 scans, 16 right (all 3 wrong = one Target Ground Saver package with
+  print streaks, 92612999944006581344818619, now in the damaged exam); +246 real Digit Crops (6 rejected); damaged exam 138
+  digits / 8 labels (17 retired to training/exam_retired; exam_guard.py checks both). PostageCues 156 packages. Fixed: false UPS
+  sign from "UPS GROUND ADVANTAGE" misread (UpsSigns), UPS-stop dual labels no longer logged as problem scans.
+  Phone Speed Check (SM-S948U): det GPU 11.8 ms / CPU 62 ms, rec CPU 2.9 ms, digits 0.2 ms -> A5/A9/A10 gain little; text-read
+  stage time is outside model inference (profile pre/post-processing instead). Owner decides A5/A9/A10.
 - **Digit model:** Dec 12 retrain shipped (label-rescue-394; damaged exam 95.4%). Dec 14 UPS recipe (UPS1) lost -> OLD kept.
 - **Reader:** PP-OCRv6 Tiny shipped Dec 14 (TIE, -60% time; LR_PPOCR5=1 = old). UpsStickerReadTest (30 proven 1Z):
   Tiny 23/30, PP-OCRv5 26/30 (2 wrong each).
@@ -124,8 +127,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   answers + ups.com page detection (web test log), 0139-like labels give Digit Crops, ups_crops/, speed_check.txt (owner runs Settings > Phone Speed Check first; decides A5/A9/A10).
 - **PC runner:** down since Dec 14 15:05Z (live view's 2 s wsl.exe polling broke WSL; BoxRun hung in cleanup; later jobs
   failed the audit). Fix + review fixes + stall watchdog (R3) in 34fa0b4, rootfs 477, install line pinned at 0451ca3; owner
-  restarts the PC and installs after ~7 pm ET Dec 14, then the full Report Card re-runs on the PC (incl. Digit Cropper slip
-  fix; `report_card_run.py` now reuses a same-tree All On result unless --fresh-allon). Burst build 8x faster since 6c110b8
+  restarts the PC and installs after ~7 pm ET Dec 14. Queue (Dec 14 pm): Dec 14 retrain on GitHub first; then on the PC a
+  core-test smoke job, ONE full Report Card on the new-model head with --fresh-allon (Digit Reader keep-or-drop + slip fix), then the UPS card (`report_card_run.py` now reuses a same-tree All On result unless --fresh-allon). Burst build 8x faster since 6c110b8
   (identical frames; scan clock unchanged), so PC job times drop.
   Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55; whole card ~1.5 h.
 - **Pushing:** no push while a build runs (publish 403 = tag on a commit no longer the head; fix: re-dispatch build.yml).

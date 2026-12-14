@@ -162,3 +162,18 @@
 # S10 international: 090041 and 142029 Royal Mail LT...GB; 065358 PostNL LX...NL (service "none found").
 direct 20261211 corner-bend-rodan-1..5 | 9200 1902 (22) | "USPS TRACKING # USPS Ship"; Ground Advantage; Rodan+Fields, Lockbourne OH (new shipper/start 92001902)
 direct 20261211 target-upsgs-stuck-progress | 9261 2999 (26) | UPS Ground Saver; box "PARCEL SELECT ... UPS eVS"; shipper Target.com; UPS 1Z also printed; vertical print streaks over the last digits; owner gave the number 92612999944006581344818619 (check digit OK)
+# --- Dec 14 export (20261214-1633; 13 new packages; 081141 seen before; 160852 torn, no number) ---
+154508 | 9261 2903 (26) | USPS Ship; Parcel Select under UPS Ground Saver; box "UPS eVS"; Casil USA; 1Z printed
+154534 | 9261 2903 (26) | eVS; Parcel Select under UPS Ground Saver; Gap Inc Returns; 1Z printed; crease warps the last digits
+154545 | 9261 2999 (26) | eVS; Parcel Select under UPS SurePost; Amazon Fulfillment Services layout (4 Data Matrix); 1Z printed
+154559 | 9261 2999 (26) | eVS; Parcel Select under UPS SurePost; Amazon; 1Z printed
+154743 | 9261 2902 (26) | USPS Ship; Parcel Select under UPS Ground Saver; box "UPS eVS"; Custom Print Center; scratch across the barcode
+154924 | 9239 5999 (26) | new banner "USPS TRACKING # HAZMAT eVS" (new start 92395999); Ulta Beauty; two UPS Ground Saver labels stuck over the USPS label
+154947 | 9261 2909 (26) | eVS; Parcel Select under UPS SurePost; Amazon.com Services; 1Z printed; one smeared digit
+155544 | 9261 2909 (26) | eVS; Parcel Select under UPS SurePost; Cabeau; Amazon-style layout without the word Amazon
+160715 | 9261 2999 (26) | eVS; Parcel Select under UPS SurePost; Amazon.com.DEDC LLC; faded postage box
+165406 | 9200 1901 (22) | eVS; Ground Advantage; postage box "GALLS eVS"; US Patriot
+085310 | 9361 5896 (22) | new banner "USPS SIGNATURE TRACKING # eVS"; Parcel Select; box "PARCEL SELECT / U.S. POSTAGE PAID / AFS / eVS"; Amazon
+153925 | 9200 1903 (22) | USPS Ship; "USPS APIs" header; Ground Advantage; Legendary Holdings; very faded; read text had "UPS GROUND ADVANTAGE" (false UPS sign, fixed in UpsSigns)
+162706 | 9434 6362 (22) | plain banner; EasyPost IMI; Vinted; new label stuck over an old one
+# Pattern held: every 9261 29xx 26-digit UPS eVS Parcel Select label had a Ground Saver or SurePost header and a 1Z. No "Retail".
