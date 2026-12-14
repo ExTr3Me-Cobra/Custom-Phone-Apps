@@ -194,7 +194,10 @@ def main():
         # Off (0 copies): both tries read fewer real damaged digits (92.4%, 87.0% vs 94.6%). Clean bands
         # don't look like camera-blurred dead lines. Raise SCAN_COPIES only with a more realistic version.
         SCAN_COPIES = 0
-        xs = scan_lines(xe[tr], tr_labels, SCAN_COPIES, rng)
+        if SCAN_COPIES:
+            xs = scan_lines(xe[tr], tr_labels, SCAN_COPIES, rng)
+        else:   # off: no scan-line work, empty arrays keep the shapes below
+            xs = np.zeros((0,) + xe.shape[1:], xe.dtype)
         ys = np.repeat(ye[tr], SCAN_COPIES)
         print(f"scan-line copies of real crops: {len(ys)}")
         xt = np.concatenate([xt, xe[tr], xs]); yt = np.concatenate([yt, ye[tr], ys])

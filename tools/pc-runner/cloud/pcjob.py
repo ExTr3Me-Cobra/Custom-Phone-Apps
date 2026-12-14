@@ -38,6 +38,8 @@ def submit(a):
     assert 0.05 <= a.n <= 2 and 0.05 <= a.scale <= 2 and 1 <= a.real_every <= 50 and 1 <= a.epochs <= 60
     commit = a.commit or git("rev-parse", "origin/claude/label-rescue-app", cwd=APP)
     assert re.fullmatch(r"[0-9a-f]{40}", commit)
+    if not getattr(a, "no_preflight", False):
+        preflight(a, commit)
     jid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
     job = {"id": jid, "kind": a.kind, "commit": commit, "tests": tests, "n": a.n, "real_every": a.real_every,
            "recipe": a.recipe, "epochs": a.epochs, "runs": a.runs, "challenger": a.challenger, "scale": a.scale}
@@ -59,6 +61,38 @@ def submit(a):
         sys.exit("push failed")
     print(jid)
     return jid
+
+
+PHOTOS = os.environ.get("LR_PHOTOS", "/home/user/labelrescue-photos")
+
+
+def preflight(a, commit):
+    """Catch jobs that would fail or skip on the PC (audit R2): unknown commit, missing test class,
+    a reader the box would have to download, missing photo lists."""
+    subprocess.run(["git", "fetch", "-q", "origin", "claude/label-rescue-app"], cwd=APP)
+    if subprocess.run(["git", "cat-file", "-e", commit + "^{commit}"], cwd=APP, capture_output=True).returncode:
+        sys.exit(f"preflight: commit {commit[:9]} not on origin (push it first)")
+    if a.kind == "ping":
+        return
+    if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/claude/label-rescue-app"], cwd=APP).returncode:
+        print(f"preflight warning: {commit[:9]} is not on claude/label-rescue-app", file=sys.stderr)
+    if a.kind == "photo-test":
+        hits = subprocess.run(["git", "grep", "-l", "-E", rf"class {a.test}\b", commit, "--", "mltools/src/test"],
+                              cwd=APP, capture_output=True, text=True).stdout.split()
+        if not hits:
+            sys.exit(f"preflight: no class {a.test} in mltools/src/test at {commit[:9]}")
+        path = hits[0].split(":", 1)[1]
+        src = git("show", f"{commit}:{path}", cwd=APP)
+        cls = re.search(rf"class {a.test}\b.*?(?=\nclass |\Z)", src, re.S).group(0)
+        for size in set(re.findall(r'useV6\("(\w+)"\)', cls)):
+            have = subprocess.run(["git", "cat-file", "-e", f"{commit}:models/ppocr6/{size}/rec.onnx"], cwd=APP,
+                                  capture_output=True).returncode == 0
+            if not have:
+                sys.exit(f"preflight: {a.test} needs PP-OCRv6 {size}, not in models/ at {commit[:9]} (the box is offline)")
+        if a.test.startswith("Ups") and not os.path.exists(os.path.join(PHOTOS, "ups.list")):
+            sys.exit("preflight: UPS job but no ups.list in the private photo repo")
+    if a.kind in ("bench", "photo-test", "phone-like", "real-regions") and not os.path.exists(os.path.join(PHOTOS, "photos.list")):
+        sys.exit("preflight: no photos.list in the private photo repo (attach it first)")
 
 
 def ping(a):
@@ -170,6 +204,7 @@ s.add_argument("--epochs", type=int, default=12); s.add_argument("--runs", defau
 s.add_argument("--challenger", default="new1"); s.add_argument("--scale", type=float, default=1.0)
 s.add_argument("--teach", default="digits", help="Model Training: models to teach (digits,regions,restore,regions-real)")
 s.add_argument("--test", default="")
+s.add_argument("--no-preflight", action="store_true", help="skip the pre-submit checks (audit R2)")
 st = sub.add_parser("stop"); st.add_argument("job")
 w = sub.add_parser("wait"); w.add_argument("job"); w.add_argument("--timeout", type=int, default=13 * 3600)
 w.add_argument("--out")

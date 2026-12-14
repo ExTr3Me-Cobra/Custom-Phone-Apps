@@ -249,6 +249,8 @@ when a model changes.
 - **Gain:** about 30-40 assistant turns per card; fewer mistakes. **Risk:** none. **Effort:** S-M. **Verify:** same verdicts as a hand-run card. **Owner OK:** no.
 
 ### R2. Pre-flight check at submit (top 10 #8)
+- **Status (Dec 14):** done: `pcjob submit` checks the commit is on origin, the photo-test class exists there, any PP-OCRv6
+  size it uses is in models/, ups.list/photos.list exist (`--no-preflight` skips). Runner-pin check not added (no version in pings).
 - **Evidence:** three avoidable rounds: UPS Report Card x4 skipped (no `ups.list` on the PC), then failed (Helper
   script error), Tiny/Small failed in 6 s (offline model fetch). About 12 failed or skipped jobs.
 - **Proposal:** `pcjob submit` checks: test class exists at the commit, model files the test needs are in the repo or box,
@@ -364,6 +366,8 @@ when a model changes.
   of anything the owner still wants re-tested).
 
 ### T7. Dead training code and repo weight
+- **Status (Dec 14):** done: `models/ppocr6/small` removed (ReportCardPpocrV6SmallTest still works, it downloads the hash-checked
+  files into build/); scan-line call fenced. Off-model test vectors kept: ModelsTest checks them (0.9 MB).
 - **Evidence:** scan-line code still called with `SCAN_COPIES = 0` (`train_digits.py:196-197`); `models/ppocr6/small` 30 MB
   (lost to Tiny) and `models/ppocr6/tiny` ONNX 6 MB in every clone; testvec files for off models (0.9 MB).
 - **Proposal:** remove the Small files and off-model test vectors; fence the scan-line call. **Gain:** faster clones on CI and
@@ -375,6 +379,7 @@ when a model changes.
   judged by until a new export arrives. **Effort:** S. **Owner OK:** no.
 
 ### T9. Notes that are wrong about the tooling
+- **Status (Dec 14):** done with the lean CLAUDE.md (S1): no `--can-stop` claim left; the intake SOP no longer asks for the 20-label test.
 - **Evidence:** `--can-stop` is already wired on the PC (`run-job.sh:89-90`); CLAUDE.md says it waits for the next runner
   update. The 20-label test is "obsolete" but SOP step 7 still asks for it. **Proposal:** correct in the lean CLAUDE.md (S1).
 
