@@ -373,6 +373,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   LearnedLayout (MaxiCode + 1Z text/barcode), in-app UPS Character Cropper (Developer Mode, proven 1Z only -> ups_crops/ in the export),
   UPS Burst Fusion (`ups/UpsBurstFusion.kt`: per-position vote over 3+ frames, check digit, <= 1 contested swap). Next: a UPS-truth
   photo set (archived photos with proven 1Z numbers) to judge all UPS tools on/off; check ups_crops/ in the next export.
+- **Bar Straightener (Dec 14, owner's idea, `barcode/BarStraightener.kt`, OFF, LR_BAR_STRAIGHT=1):** reads each bar along its own slant
+  (median over the bar band, 61 slants, per-part pick), redraws an upright barcode for the full decoders. 122 archived Damaged Barcode Crops:
+  ZXing 47 vs 41 on the bars crop (6 new), 0 wrong reads; 2-frame scan off/on identical (75/122, every crop same), +7% time -> stays off.
+  Re-test only on new barcode damage kinds (bent/curled labels) or a Report Card if barcode reading changes.
 - **Open owner questions:** none. Damaged Barcode Solver archive check (Dec 12): 122 unique Barcode Crops, 64 right, 53 wrong (all
   sureness <= 0.45, never taken), 4 none; 1 confident-wrong is a mislabelled archive example (20261123-1608_00007869300239206384: truth is a
   20-digit non-USPS barcode; the Data Matrix's 92419902712015573045376156 is likely right).
