@@ -104,6 +104,8 @@ when a model changes.
 - **Gain:** about half the detector passes; fewer line reads on clean labels.
 - **Risk:** a line only CLAHE detects. Guard above (second pass when no number line).
 - **Effort:** M. **Verify:** Report Card pair + PhoneLikeTest; count lines found per photo before/after. **Owner OK:** no.
+- **Status (Dec 14):** built behind a switch, off: `RecoveryPipeline.SHARED_BOXES` (LR_SHARED_BOXES=1 on); CLAHE reads the gray
+  page's boxes only when gray found a number line, else its own full pass. Judged by `ReportCardOnSharedTextBoxesTest` on the PC card.
 
 ### A4. Keep the Quick Read reads (top 10 #5)
 - **Status (Dec 14):** done (Text-Read Cache, LR_NO_READ_CACHE=1 off); Report Card pair Dec 13-14.
@@ -195,6 +197,8 @@ when a model changes.
 - **Proposal:** build variants on first use, cache by (frame, region), compute zones once.
 - **Gain:** CPU and memory in the slow scans (size needs a counter). **Risk:** none (same images). **Effort:** M.
   **Verify:** Report Card pair identical in answers, faster. **Owner OK:** no.
+- **Status (Dec 14):** done: only the asked-for variants are built (LR_NO_LAZY_VARIANTS=1 = old full build); unit test
+  `lazyVariantsMatchFullBuild` proves the same pixels; zones were not computed twice (the two calls are on separate paths).
 
 ### A13. Lighter checkpoints and a deadline for the audit frame
 - **Evidence:** a full `combine()` + rank after every batch (`RecoveryPipeline.kt:828`); the first batch (audit frame)
@@ -217,6 +221,8 @@ when a model changes.
   (`PaddleOcr.kt:279-280`); every log line redacted for the live view and an 80 ms ticker (`AppViewModel.kt:538-551`).
 - **Proposal:** reuse pools and buffers; build the live log view only while the progress screen shows it.
 - **Gain:** tens of ms per clean scan, less garbage collection in long scans. **Risk:** none. **Effort:** S. **Verify:** Speed test. **Owner OK:** no.
+- **Status (Dec 14):** looked at, not built: pool reuse changes the scan's stop-and-cancel behaviour (shutdownNow) for a few ms;
+  the float buffer is ~0.4 MB per line read, small next to the model run.
 
 ### A16. Rule check: scan log written to disk in User Mode
 - **Status (Dec 14):** decided by the owner Dec 14: crash/hang logs (incl. the in-progress scan log) kept in every mode, wiped by a successful export.

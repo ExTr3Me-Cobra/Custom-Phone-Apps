@@ -53,4 +53,34 @@ class ImageTest {
         val up = vs.first { it.name.startsWith("upscale") }
         assertEquals(300.0, up.toFrame.mapX(up.image.width.toDouble(), 0.0), 1.0)
     }
+
+    /** Audit A12: building only some variants gives exactly the images a full build gives for those names. */
+    @Test fun lazyVariantsMatchFullBuild() {
+        val rnd = java.util.Random(11)
+        fun noisy(w: Int, h: Int) = GrayImage(w, h).also { im ->
+            for (y in 0 until h) for (x in 0 until w) im[x, y] = ((x * 7 + y * 3) % 200 + rnd.nextInt(40) + if ((x + 2 * y) % 37 < 3) -60 else 0).coerceIn(0, 255)
+        }
+        val restore = { g: GrayImage -> Filters.boxBlur(g, 1) }
+        val names = listOf("gray", "clahe", "sharpen", "threshold", "restored", "upscale2x", "upscale3x", "deskew", "rot-3", "rot+3", "rot-2", "rot+2")
+        val sets = listOf(setOf("gray"), setOf("gray", "clahe"), setOf("threshold"), setOf("deskew", "rot+3"),
+            setOf("gray", "clahe", "threshold", "upscale2x", "upscale3x"), names.toSet(), setOf("restored", "sharpen"))
+        for ((img, region) in listOf(noisy(400, 300) to IntRect(100, 50, 300, 150), noisy(900, 700) to null, noisy(1500, 300) to null,
+                noisy(600, 400).rotated(4.0).first to null)) {
+            for (opt in listOf(Variants.Options(), Variants.Options(maxSide = 2400, upscaleBelow = 1600, rotations = listOf(-2.0, 2.0), restore = restore),
+                    Variants.Options(maxSide = 500, includeThreshold = false), Variants.Options(maxSide = 1600, rotations = emptyList()))) {
+                val full = Variants.make(img, region, opt)
+                for (s in sets) {
+                    val want = full.filter { it.name in s }
+                    val got = Variants.make(img, region, opt, s)
+                    assertEquals(want.map { it.name }, got.map { it.name })
+                    for ((a, b) in want.zip(got)) {
+                        assertEquals(a.toFrame, b.toFrame)
+                        assertEquals(a.image.width, b.image.width); assertEquals(a.image.height, b.image.height)
+                        assertTrue("${a.name} pixels differ", a.image.data.contentEquals(b.image.data))
+                    }
+                }
+            }
+        }
+        assertTrue(Variants.make(noisy(600, 400).rotated(4.0).first, null, Variants.Options()).any { it.name == "deskew" })
+    }
 }

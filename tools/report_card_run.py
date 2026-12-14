@@ -27,7 +27,8 @@ TESTFILE = "mltools/src/test/kotlin/com/labelrescue/mltools/debug/ReportCardTest
 # The standing card (CLAUDE.md): All On + 7 switched-on tools off + Speed.
 # Audit R4: Number Line Early Stop dropped (tally closed); add it back with --tests when it changes.
 DEFAULT = ["AllOn", "OffDataMatrixRepair", "OffDamagedBarcodeSolver", "OffCurvedDigitBands", "OffCloserDigitCrop",
-           "OffAdaptiveBurst", "OffFirstTwoDigitFinder", "OffShipperDigitPatterns", "Speed"]
+           "OffAdaptiveBurst", "OffFirstTwoDigitFinder", "OffShipperDigitPatterns", "OffDigitCropperSlipFix",
+           "OffBlankCells", "OnSharedTextBoxes", "Speed"]
 
 
 def git(*a, cwd):

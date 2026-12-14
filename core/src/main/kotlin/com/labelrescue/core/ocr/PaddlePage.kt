@@ -17,9 +17,17 @@ import kotlin.math.roundToInt
  */
 class PaddlePage(private val detector: NetRunner, private val rec: TextRecognizer) : TextRecognizer {
 
-    override fun recognize(img: GrayImage): OcrPage {
+    override fun recognize(img: GrayImage): OcrPage = readBoxes(img, detect(img))
+
+    /**
+     * Reads the lines in [boxes] (from [detect] on an image of the same size and place) without a
+     * detector pass. Audit A3: the CLAHE page reuses the gray page's boxes.
+     */
+    fun readBoxes(img: GrayImage, boxes: List<IntRect>): OcrPage {
         val lines = ArrayList<OcrLine>()
-        for (b in detect(img)) {
+        for (b0 in boxes) {
+            val b = b0.intersect(IntRect(0, 0, img.width, img.height))
+            if (b.isEmpty) continue
             val page = rec.recognize(img.crop(b))
             for (l in page.lines) {
                 fun sh(r: IntRect?) = r?.let { IntRect(it.left + b.left, it.top + b.top, it.right + b.left, it.bottom + b.top) }

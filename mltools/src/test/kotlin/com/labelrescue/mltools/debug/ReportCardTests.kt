@@ -165,6 +165,22 @@ class ReportCardOffShipperDigitPatternsTest {
     @Test fun off() = ReportCard.run("shipper-digit-patterns", "Shipper Digit Patterns off") { PostageCues.PREFIXES_ON = false }
 }
 
+class ReportCardOffDigitCropperSlipFixTest {
+    @Test fun off() = ReportCard.run("digit-cropper-slip-fix", "Digit Cropper slip fix off (slipped Number Line parts not slid onto the digit gaps)") {
+        RecoveryPipeline.SHIFT_GRID = false }
+}
+
+class ReportCardOffBlankCellsTest {
+    @Test fun off() = ReportCard.run("blank-cells", "Blank cells red X off (cells with no digit left still get a Digit Reader vote)") {
+        com.labelrescue.core.fusion.DigitGrid.BLANK_CELLS = false }
+}
+
+/** Off in the app; this switches ON the shared text boxes (audit A3: one text-finder pass per frame). */
+class ReportCardOnSharedTextBoxesTest {
+    @Test fun on() = ReportCard.run("shared-text-boxes", "Shared text boxes on (the CLAHE page read reuses the gray page's line boxes)") {
+        RecoveryPipeline.SHARED_BOXES = true }
+}
+
 /** Off in the app; this switches ON the Label Corner Finder extra frame (unsure scans also read the straightened label). */
 class ReportCardOnLabelCornerFrameTest {
     @Test fun on() = ReportCard.run("label-corner-frame", "Label Corner Finder extra frame on (unsure scans)") { RecoveryPipeline.WARP_FRAME = true }

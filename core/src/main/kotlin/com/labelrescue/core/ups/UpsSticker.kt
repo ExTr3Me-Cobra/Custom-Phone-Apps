@@ -26,8 +26,8 @@ object UpsSticker {
 
     fun readDetailed(text: TextRecognizer, photo: GrayImage): Detail {
         val base = photo.limited(2400)
-        val variants = Variants.make(base, null, Variants.Options(maxSide = 2400, rotations = listOf(-3.0, 3.0)))
-            .filter { it.name in setOf("gray", "clahe", "threshold", "sharpen", "rot-3", "rot+3") }
+        val variants = Variants.make(base, null, Variants.Options(maxSide = 2400, rotations = listOf(-3.0, 3.0)),
+            setOf("gray", "clahe", "threshold", "sharpen", "rot-3", "rot+3"))
         val votes = LinkedHashMap<String, Int>()
         val exact = HashSet<String>()
         val seen = ArrayList<VariantRead>()

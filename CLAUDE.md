@@ -131,7 +131,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Pushing:** no push while a build runs (publish 403 = tag on a commit no longer the head; fix: re-dispatch build.yml).
 - **Label Corner Finder** (`image/LabelCorners.kt`, not wired in): next = gated extra frame behind a switch + Report Card.
 - **Audit done Dec 14:** T7, T9, R1, R2 (pcjob preflight), R3, R4, K4, A8 (Phone Speed Check, APK 479+), R8 burst part;
-  A11 measured, not built. Open A-items all need the owner's OK + a Report Card.
+  A11 measured, not built. Open A-items need no owner OK (the audit's "Owner OK: no"); ones that could change answers go in behind a switch and the
+  Report Card decides. Dec 14 evening: A12 lazy variants on (LR_NO_LAZY_VARIANTS=1 off), A3 shared text boxes built, off
+  (LR_SHARED_BOXES=1 on), A15 not worth it. New card tests: OffDigitCropperSlipFix, OffBlankCells, OnSharedTextBoxes.
 - **Plan order:** speed work (after a fresh export; audit A-items); perspective correction + layout tool; Barcode Repair Model
   vs Damaged Barcode Solver (not built); UPS Digit Reader only with many more stickers. Later: kiosk. DROPPED (don't propose):
   whole-line digit model, "digit with neighbours" model.

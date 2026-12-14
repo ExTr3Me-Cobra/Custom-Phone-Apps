@@ -63,6 +63,8 @@ class RecoveryPipeline(
         try { return f() } finally { stageMs.getOrPut(stage) { java.util.concurrent.atomic.AtomicLong() }.addAndGet((System.nanoTime() - t) / 1_000_000) }
     }
     private val text: TextRecognizer? = text?.let { t -> TextRecognizer { img -> timed("text reading") { t.recognize(img) } } }
+    /** The raw PaddleOCR page reader, for the shared-boxes read (audit A3, [SHARED_BOXES]). */
+    private val paddlePage: com.labelrescue.core.ocr.PaddlePage? = text as? com.labelrescue.core.ocr.PaddlePage
     private val text2: TextRecognizer? = text2?.let { t -> TextRecognizer { img -> timed("text reading (2nd)") { t.recognize(img) } } }
     /**
      * Live scan view (owner, Dec 14): the digits read so far, at every checkpoint and every ~0.8 s while the
@@ -209,6 +211,12 @@ class RecoveryPipeline(
         @JvmStatic var SETTLE_GRID = System.getenv("LR_NO_SETTLE") == null
         /** Digit grid slid part by part onto the gaps between digits (DigitGrid.shiftByGaps), for the digit model and the Digit Crops shown; off = the fitted grid as is. */
         @JvmStatic var SHIFT_GRID = System.getenv("LR_NO_SHIFT") == null
+        /**
+         * Audit A3 (off until a Report Card pair): the whole-frame CLAHE read reuses the gray read's
+         * line boxes (one text-finder pass per frame instead of two), but only when the gray read
+         * found a number line; otherwise CLAHE gets its own full pass. LR_SHARED_BOXES=1 = on.
+         */
+        @JvmStatic var SHARED_BOXES = System.getenv("LR_SHARED_BOXES") == "1"
         /** Clean barcode reads of one UPS number that end a user-mode scan. */
         const val UPS_STOP_READS = 2
         /**
@@ -288,6 +296,22 @@ class RecoveryPipeline(
         const val MID_CHECK_STEADY = 2
         /** Image variants of the quick read of the printed number. */
         val QUICK_VARIANTS = setOf("gray", "clahe", "sharpen", "upscale2x", "upscale3x")
+        // Audit A12: the names each call keeps, passed to Variants.make so the rest are never built.
+        private val GRAY = setOf("gray")
+        private val GRAY_CLAHE = setOf("gray", "clahe")
+        private val TWO_D_VARIANTS = setOf("gray", "clahe", "threshold", "upscale2x", "upscale3x")
+        private fun lineOnly(lite: Boolean, ocrOnly: Boolean): Set<String>? = when {
+            lite && ocrOnly -> LITE_VARIANTS intersect QUICK_VARIANTS
+            lite -> LITE_VARIANTS
+            ocrOnly -> QUICK_VARIANTS
+            else -> null
+        }
+        private fun barcodeOnly(whole: Boolean, lite: Boolean): Set<String>? = when {
+            whole && lite -> GRAY_CLAHE intersect LITE_VARIANTS
+            whole -> GRAY_CLAHE
+            lite -> LITE_VARIANTS
+            else -> null
+        }
         /** The quick read stops the scan when at least this many reads agree exactly. */
         const val QUICK_READS = 5
         /** Each digit's probability after a clear quick read. */
@@ -784,7 +808,7 @@ class RecoveryPipeline(
         val privacyLines = ArrayList<Pair<com.labelrescue.core.ocr.OcrLine, IntRect?>>()
         val lineBoxes = ArrayList<IntRect>()
         var labelText = ""
-        for (v in Variants.make(frame, null, Variants.Options(maxSide = 2000, rotations = emptyList(), includeThreshold = false)).filter { it.name == "gray" }) {
+        for (v in Variants.make(frame, null, Variants.Options(maxSide = 2000, rotations = emptyList(), includeThreshold = false), GRAY)) {
             val page = tr.recognize(v.image)
             labelText = page.text
             for (l in page.lines) privacyLines += l to l.box?.let { v.toFrame.mapRect(it) }
@@ -795,8 +819,7 @@ class RecoveryPipeline(
         for (lb in lineBoxes.take(2)) {
             val r = lb.inflate(lb.width / 12 + 6, lb.height + 4).intersect(IntRect(0, 0, frame.width, frame.height))
             if (r.isEmpty) continue
-            for (v in Variants.make(frame, r, Variants.Options(maxSide = 2400, upscaleBelow = 1600, rotations = emptyList(), includeThreshold = false))
-                .filter { it.name == "gray" || it.name == "clahe" }) {
+            for (v in Variants.make(frame, r, Variants.Options(maxSide = 2400, upscaleBelow = 1600, rotations = emptyList(), includeThreshold = false), GRAY_CLAHE)) {
                 val pg = tr.recognize(v.image)
                 obs += OcrInterpreter.interpret(pg, v.toFrame, fi, v.name, Source.OCR, ref)
                 partial += OcrInterpreter.partialReads(pg, v.toFrame, fi, v.name, fmt, tracking)
@@ -1243,11 +1266,24 @@ class RecoveryPipeline(
         val lineBoxes = ArrayList<IntRect>()
         val grayLines = ArrayList<Pair<com.labelrescue.core.ocr.OcrLine, IntRect?>>()
         if (text != null) {
-            val ocrBase = Variants.make(frame, numberRegion, Variants.Options(maxSide = 2000, rotations = emptyList(), includeThreshold = false))
-                .filter { it.name == "gray" || it.name == "clahe" }
+            val ocrBase = Variants.make(frame, numberRegion, Variants.Options(maxSide = 2000, rotations = emptyList(), includeThreshold = false), GRAY_CLAHE)
+            var grayBoxes: List<IntRect>? = null
+            var grayHasLine = false
             for (v in ocrBase) {
                 check()
-                val page = cachedRead(frame, "full ${v.name} $numberRegion", w) { text.recognize(v.image) }
+                val tag = "full ${v.name} $numberRegion"
+                val pp = paddlePage
+                val shared = SHARED_BOXES && pp != null && !(READ_CACHE && readCache.containsKey(ReadKey(frame, tag)))
+                val gb = grayBoxes
+                val page = when {
+                    shared && v.name == "gray" -> cachedRead(frame, tag, w) {
+                        timed("text reading") { pp!!.detect(v.image).also { grayBoxes = it }.let { pp.readBoxes(v.image, it) } } }
+                    shared && v.name == "clahe" && gb != null && grayHasLine -> cachedRead(frame, "$tag gray boxes", w) {
+                        log?.line("f$fi CLAHE page read on the gray page's ${gb.size} line boxes (shared boxes)")
+                        timed("text reading") { pp!!.readBoxes(v.image, gb) } }
+                    else -> cachedRead(frame, tag, w) { text.recognize(v.image) }
+                }
+                if (v.name == "gray") grayHasLine = OcrInterpreter.numberLineBoxes(page).isNotEmpty()
                 w.variants++
                 if (v.name == "gray") {
                     w.labelText = page.text; log?.line("f$fi label text:\n" + page.text)
@@ -1294,7 +1330,7 @@ class RecoveryPipeline(
             for (lr in lines) {
                 val r = lr.intersect(IntRect(0, 0, frame.width, frame.height))
                 if (r.isEmpty) continue
-                val lineVariants = Variants.make(frame, r, Variants.Options(maxSide = 2400, upscaleBelow = 1600, rotations = if (lite || ocrOnly) emptyList() else listOf(-2.0, 2.0), restore = if (lite || ocrOnly) null else restorer))
+                val lineVariants = Variants.make(frame, r, Variants.Options(maxSide = 2400, upscaleBelow = 1600, rotations = if (lite || ocrOnly) emptyList() else listOf(-2.0, 2.0), restore = if (lite || ocrOnly) null else restorer, only = lineOnly(lite, ocrOnly)))
                     .filter { !lite || it.name in LITE_VARIANTS }
                     .filter { !ocrOnly || it.name in QUICK_VARIANTS }
                     .let { vs -> if (LINE_STOP) vs.sortedBy { v -> LINE_FIRST.indexOf(v.name).let { if (it < 0) 99 else it } } else vs }
@@ -1404,7 +1440,7 @@ class RecoveryPipeline(
         var droppedUps = 0
         var area = 0; var areas = 0
         fun read(img: GrayImage, outer: Affine, rect: IntRect, whole: Boolean, tag: String, dead: List<DeadLines.Line> = emptyList()) {
-            val vs = Variants.make(img, null, Variants.Options(maxSide = 2400, upscaleBelow = 900, rotations = if (lite) emptyList() else listOf(-3.0, 3.0), restore = if (whole || lite) null else restorer))
+            val vs = Variants.make(img, null, Variants.Options(maxSide = 2400, upscaleBelow = 900, rotations = if (lite) emptyList() else listOf(-3.0, 3.0), restore = if (whole || lite) null else restorer, only = barcodeOnly(whole, lite)))
                 .filter { !whole || it.name == "gray" || it.name == "clahe" }
                 .filter { !lite || it.name in LITE_VARIANTS }
             for ((k, v) in vs.withIndex()) {
@@ -1511,8 +1547,7 @@ class RecoveryPipeline(
         for ((ci, crop) in tileCrops.withIndex()) {
             check()
             if (late()) { log?.line("f$fi 2D codes: scan time limit reached, remaining crops skipped"); break }
-            val vs = Variants.make(frame, crop, Variants.Options(maxSide = 1600, rotations = emptyList()))
-                .filter { it.name in setOf("gray", "clahe", "threshold", "upscale2x", "upscale3x") }
+            val vs = Variants.make(frame, crop, Variants.Options(maxSide = 1600, rotations = emptyList()), TWO_D_VARIANTS)
             for ((k, v) in vs.withIndex()) { w.variants++; emitStep2(fi, ci + 1, tileCrops.size, k + 1, vs.size, v.name, v.image, twoD = true); full(v.image, "frame ${fi + 1} crop ${v.name}") }
         }
         if (DATAMATRIX_RESCUE) for (crop in tileCrops) {
