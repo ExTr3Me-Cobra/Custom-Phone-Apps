@@ -134,6 +134,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   A11 measured, not built. Open A-items need no owner OK (the audit's "Owner OK: no"); ones that could change answers go in behind a switch and the
   Report Card decides. Dec 14 evening: A12 lazy variants on (LR_NO_LAZY_VARIANTS=1 off), A3 shared text boxes built, off
   (LR_SHARED_BOXES=1 on), A15 not worth it. New card tests: OffDigitCropperSlipFix, OffBlankCells, OnSharedTextBoxes.
-- **Plan order:** speed work (after a fresh export; audit A-items); perspective correction + layout tool; Barcode Repair Model
+- **Plan order:** speed work (after a fresh export; audit A-items); perspective correction + layout tool; Combined Evidence Search (Dec 14: score every candidate number on all evidence at once -
+  partial bars, single digits, Data Matrix pieces, check digit, postage signs - instead of per-reader votes; behind a switch,
+  Report Card decides); Burst Merger (frame stacking) once real phone bursts are collected; Barcode Repair Model
   vs Damaged Barcode Solver (not built); UPS Digit Reader only with many more stickers. Later: kiosk. DROPPED (don't propose):
   whole-line digit model, "digit with neighbours" model, better-capture prompts (second angle, slanted flash, move closer; owner takes the best possible pictures, Dec 14).
