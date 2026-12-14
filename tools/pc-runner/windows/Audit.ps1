@@ -189,6 +189,7 @@ if ($HKU.GetSubKeyNames() -contains $boxSid) {
 # WSL version: a change is accepted only from a Microsoft-signed wsl.exe (Store/winget updates).
 $wslExe = "C:\Program Files\WSL\wsl.exe"
 # Bounded (review Dec 14): a broken WSL must fail the audit, not leave it without an answer.
+if (-not (Test-Path -LiteralPath $wslExe)) { throw "wsl.exe not found at $wslExe" }
 $psi = New-Object System.Diagnostics.ProcessStartInfo $wslExe
 $psi.Arguments = "--version"; $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
 $psi.StandardOutputEncoding = [Text.Encoding]::UTF8; $psi.EnvironmentVariables["WSL_UTF8"] = "1"
