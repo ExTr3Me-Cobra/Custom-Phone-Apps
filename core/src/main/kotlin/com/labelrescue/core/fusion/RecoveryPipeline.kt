@@ -63,6 +63,28 @@ class RecoveryPipeline(
     }
     private val text: TextRecognizer? = text?.let { t -> TextRecognizer { img -> timed("text reading") { t.recognize(img) } } }
     private val text2: TextRecognizer? = text2?.let { t -> TextRecognizer { img -> timed("text reading (2nd)") { t.recognize(img) } } }
+    /**
+     * Live scan view (owner, Dec 14): the digits read so far, at every checkpoint and every ~0.8 s while the
+     * printed number is read. Called on the scan's thread; must return quickly. Null: no snapshots are made.
+     */
+    @Volatile var live: ((LiveDigits) -> Unit)? = null
+    private var liveAt = 0L
+    private fun emitLive(out: RecoveryOutput, frames: Int, top: String?, confidence: Double, leaders: List<Pair<String, Double>>) {
+        val l = live ?: return
+        val f = out.format ?: return
+        liveAt = System.currentTimeMillis()
+        runCatching {
+            l(LiveDigits(frames, f.routingLength, out.slots.joinToString("") { it.best.toString() },
+                out.slots.map { it.bestP }.toDoubleArray(), out.locations, top, confidence, leaders))
+        }
+    }
+    /** A quick snapshot (no ranking) while frames are read, at most every 0.8 s. */
+    private fun liveSnapshot(results: List<FrameWork>, work: List<GrayImage>) {
+        if (live == null || System.currentTimeMillis() - liveAt < 600) return
+        runCatching { combine(results.toList(), work, PipelineStats(), System.currentTimeMillis(), null, ArrayList()) }
+            .getOrNull()?.let { emitLive(it, results.size, null, 0.0, emptyList()) }
+    }
+
     /** "text reading 61.2 s, barcode decoders 40.1 s, ..." (summed over threads), longest first. */
     fun stageTimes(): String = stageMs.entries.sortedByDescending { it.value.get() }.joinToString { "${it.key} ${"%.1f".format(it.value.get() / 1000.0)} s" }
 
@@ -414,7 +436,7 @@ class RecoveryPipeline(
                         r
                     }
                 }
-                for (fu in fs) await(fu)?.let { results += it; byFrame[it.frame] = it }
+                for (fu in fs) await(fu)?.let { results += it; byFrame[it.frame] = it; liveSnapshot(results, work) }
             }
             // Adaptive burst (Dec 7, speed): the sharpest few frames first. When their answer is already very sure
             // after the Sureness Double-Check Model, the rest wait: they are read only if the audit barcode frame
@@ -828,6 +850,7 @@ class RecoveryPipeline(
     private fun checkpoint(n: Int, results: List<FrameWork>, work: List<GrayImage>): Checkpoint {
         val out = combine(results.toList(), work, PipelineStats(), System.currentTimeMillis(), null, ArrayList())
         val r = if (out.format != null) rankQuick(out) else null
+        emitLive(out, n, r?.best?.tracking, r?.best?.confidence ?: 0.0, r?.candidates.orEmpty().take(3).map { it.tracking to it.confidence })
         return Checkpoint(n, r?.best?.tracking, r?.best?.confidence ?: 0.0, out,
             r?.candidates.orEmpty().take(1).map { it.tracking to it.confidence })
     }

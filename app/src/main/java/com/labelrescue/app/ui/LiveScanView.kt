@@ -1,0 +1,433 @@
+package com.labelrescue.app.ui
+
+import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.labelrescue.app.LiveCrops
+import com.labelrescue.core.fusion.LiveDigits
+import com.labelrescue.core.fusion.Progress
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/** Night palette of the live scan view (owner picked the dark default, Dec 14). */
+internal object Night {
+    val bg = Color(0xFF070B12)
+    val bg2 = Color(0xFF101A28)
+    val ink = Color(0xFFEAF3FF)
+    val dim = Color(0xFF7F8DA3)
+    val acc = Color(0xFF38C8FF)
+    val good = Color(0xFF3EE08F)
+    val warn = Color(0xFFFFC247)
+    val bad = Color(0xFFFF5A6A)
+    fun sure(p: Double) = if (p >= 0.9) good else if (p >= 0.6) warn else bad
+}
+
+/** What the scan is doing, from its progress text (any order: steps can repeat, be skipped or end early). */
+internal enum class LiveStep(val title: String, val seg: Int) {
+    BARCODE("Looking for a readable barcode", 0),
+    NUMBER("Reading the printed number", 1),
+    STEP2("Checking the barcodes", 2),
+    WEBSITE("Asking USPS.com", 3),
+    FINISH("Finishing", 3),
+    WORKING("Working", -1);
+
+    companion object {
+        fun of(phase: String?, web: Boolean): LiveStep = when {
+            web -> WEBSITE
+            phase == null -> WORKING
+            "Step 2" in phase -> STEP2
+            "Step 1" in phase -> NUMBER
+            "barcode" in phase -> BARCODE
+            "Answer settled" in phase || "Finishing" in phase || "straightened" in phase -> FINISH
+            else -> WORKING
+        }
+        val SEGMENTS = listOf("Barcode", "Printed number", "Barcodes", "Answer")
+    }
+}
+
+/**
+ * The live scan view (owner, Dec 14): the real photo, the Number Line and each Digit Crop as the scan finds
+ * them, the Digit Reader's sureness, the barcode step, the website check and the leading numbers, driven
+ * only by what the scan reports, so it follows any order. Every scene keeps moving while its step takes
+ * long (sweeping lines, marching outline, shimmer, rings), so it never looks frozen.
+ */
+@Composable
+fun LiveScanView(
+    progress: Progress?,
+    status: String?,
+    log: List<String>,
+    digits: LiveDigits?,
+    crops: LiveCrops,
+    photo: Bitmap?,
+    startedAt: Long,
+    web: Boolean,
+    onCancel: () -> Unit,
+    gauges: Boolean,
+) {
+    val step = LiveStep.of(progress?.phase, web)
+    // One clock for every idle animation; read only while drawing, so it redraws without recomposing.
+    val clock = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) { while (true) withFrameMillis { clock.longValue = it } }
+    var elapsed by remember { mutableStateOf(0.0) }
+    LaunchedEffect(startedAt) { while (true) { elapsed = (System.currentTimeMillis() - startedAt) / 1000.0; kotlinx.coroutines.delay(100) } }
+    val image = remember(photo) { photo?.asImageBitmap() }
+    val cropImages = remember(crops) { crops.crops.mapValues { it.value.asImageBitmap() } }
+    // The newest Digit Crop, for the focus card (it stays until the next one comes).
+    var newest by remember { mutableStateOf<Int?>(null) }
+    var seen by remember { mutableStateOf(emptySet<Int>()) }
+    LaunchedEffect(crops) {
+        val fresh = crops.crops.keys - seen
+        if (fresh.isNotEmpty()) newest = fresh.max()
+        seen = crops.crops.keys
+    }
+    val pct = progress?.takeIf { it.total > 0 }?.let { it.done.toFloat() / it.total }?.coerceIn(0f, 1f)
+
+    Column(Modifier.fillMaxSize().background(Night.bg).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (gauges) DeviceGauges()
+        Caption(step, progress?.phase, elapsed, pct, clock)
+        status?.let { Text(it, color = Night.bad, fontSize = 14.sp) }
+        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Night.bg2)) {
+            Stage(step, image, digits, crops, progress, clock)
+            if (step == LiveStep.NUMBER || step == LiveStep.STEP2) newest?.let { k ->
+                cropImages[k]?.let { FocusCard(k, it, digits, Modifier.align(Alignment.TopCenter).padding(10.dp)) }
+            }
+            Ticker(log, Modifier.align(Alignment.BottomStart))
+        }
+        DigitPanel(digits, cropImages, step, clock)
+        OutlinedButton(
+            onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Night.ink),
+        ) { Text("Cancel") }
+    }
+}
+
+@Composable
+private fun Caption(step: LiveStep, phase: String?, elapsed: Double, pct: Float?, clock: androidx.compose.runtime.MutableLongState) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(phase ?: step.title, color = Night.ink, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, modifier = Modifier.weight(1f))
+            Text("%.1f s".format(elapsed), color = Night.dim, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+        }
+        // One segment per kind of step; the current one fills with the scan's percent and shimmers while it works.
+        Canvas(Modifier.fillMaxWidth().height(5.dp)) {
+            val n = LiveStep.SEGMENTS.size
+            val gap = 4.dp.toPx(); val w = (size.width - gap * (n - 1)) / n
+            val t = clock.longValue
+            val fill = pct ?: 0f
+            for (j in 0 until n) {
+                val x = j * (w + gap)
+                drawRoundRect(Night.dim.copy(alpha = 0.27f), Offset(x, 0f), Size(w, size.height), CornerRadius(3f))
+                // Rough share of the overall percent per segment: barcode 0-5 %, number 5-40, barcodes 40-95, answer 95-100.
+                val (a, b) = when (j) { 0 -> 0f to 0.05f; 1 -> 0.05f to 0.4f; 2 -> 0.4f to 0.95f; else -> 0.95f to 1f }
+                val f = if (j < step.seg) 1f else if (j == step.seg) ((fill - a) / (b - a)).coerceIn(0.08f, 1f) else 0f
+                if (f > 0f) drawRoundRect(Night.acc, Offset(x, 0f), Size(w * f, size.height), CornerRadius(3f))
+                if (j == step.seg) {
+                    val s = ((t % 1400) / 1400f) * (w + 60f) - 30f
+                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.55f), Color.Transparent), x + s - 30f, x + s + 30f),
+                        Offset(x + max(0f, s - 30f), 0f), Size(min(60f, w - max(0f, s - 30f)).coerceAtLeast(0f), size.height))
+                }
+            }
+        }
+    }
+}
+
+/** The photo with the step drawn over it. */
+@Composable
+private fun Stage(step: LiveStep, image: ImageBitmap?, d: LiveDigits?, crops: LiveCrops, progress: Progress?, clock: androidx.compose.runtime.MutableLongState) {
+    Canvas(Modifier.fillMaxSize()) {
+        val t = clock.longValue
+        // Photo fitted, breathing slowly (alive even when nothing new arrives).
+        val photoRect = image?.let { img ->
+            val s = min(size.width / img.width, size.height / img.height) * (1f + 0.025f * sin(t / 2600f).toFloat())
+            val w = img.width * s; val h = img.height * s
+            val r = Rect(Offset((size.width - w) / 2, (size.height - h) / 2), Size(w, h))
+            drawImage(img, IntOffset.Zero, IntSize(img.width, img.height), IntOffset(r.left.roundToInt(), r.top.roundToInt()), IntSize(w.roundToInt(), h.roundToInt()),
+                alpha = when (step) { LiveStep.BARCODE, LiveStep.NUMBER -> 0.92f; LiveStep.STEP2 -> 0.45f; else -> 0.28f })
+            r
+        } ?: Rect(Offset(size.width * 0.1f, size.height * 0.1f), Size(size.width * 0.8f, size.height * 0.8f))
+        fun map(r: android.graphics.RectF) = Rect(photoRect.left + r.left * photoRect.width, photoRect.top + r.top * photoRect.height,
+            photoRect.left + r.right * photoRect.width, photoRect.top + r.bottom * photoRect.height)
+        corners(photoRect, t)
+        when (step) {
+            LiveStep.BARCODE -> sweep(photoRect, t, Night.acc)
+            LiveStep.NUMBER -> {
+                val boxes = crops.boxes.values.map(::map)
+                if (boxes.isEmpty()) sweep(photoRect, t, Night.acc)
+                else numberLine(boxes, crops, d, t, ::map)
+            }
+            LiveStep.STEP2 -> barcodes(photoRect, d, progress, t)
+            LiveStep.WEBSITE -> rings(t)
+            LiveStep.FINISH -> leaders(d, t)
+            LiveStep.WORKING -> orbit(t)
+        }
+    }
+}
+
+private fun DrawScope.corners(r: Rect, t: Long) {
+    val a = 0.55f + 0.35f * sin(t / 500f).toFloat()
+    val l = min(r.width, r.height) * 0.08f
+    val c = Night.acc.copy(alpha = a); val w = 3.dp.toPx()
+    for ((x, y, dx, dy) in listOf(listOf(r.left, r.top, 1f, 1f), listOf(r.right, r.top, -1f, 1f), listOf(r.right, r.bottom, -1f, -1f), listOf(r.left, r.bottom, 1f, -1f))) {
+        drawLine(c, Offset(x, y), Offset(x + l * dx, y), w); drawLine(c, Offset(x, y), Offset(x, y + l * dy), w)
+    }
+}
+
+/** A glowing line sweeping up and down the label: the barcode readers looking. */
+private fun DrawScope.sweep(r: Rect, t: Long, c: Color) {
+    val q = (t % 2400) / 2400f
+    val tri = if (q < 0.5f) q * 2 else 2 - q * 2
+    val y = r.top + r.height * (0.04f + 0.92f * tri)
+    val trail = if (q < 0.5f) -40.dp.toPx() else 40.dp.toPx()
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, c.copy(alpha = 0.35f)), y + trail, y), Offset(r.left, min(y, y + trail)), Size(r.width, abs(trail)))
+    drawLine(c, Offset(r.left, y), Offset(r.right, y), 3.dp.toPx())
+    drawLine(c.copy(alpha = 0.3f), Offset(r.left, y), Offset(r.right, y), 10.dp.toPx())
+}
+
+/** The Number Line: a marching outline round the digits found so far, a box per digit, a reading light moving along. */
+private fun DrawScope.numberLine(boxes: List<Rect>, crops: LiveCrops, d: LiveDigits?, t: Long, map: (android.graphics.RectF) -> Rect) {
+    val u = boxes.reduce { a, b -> Rect(min(a.left, b.left), min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom)) }.inflate(6.dp.toPx())
+    drawRect(Night.acc.copy(alpha = 0.10f), u.topLeft, u.size)
+    drawRect(Night.acc, u.topLeft, u.size, style = Stroke(2.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 10f), -(t % 1000) / 1000f * 28f)))
+    val keys = crops.boxes.keys.sorted()
+    val lit = if (keys.isEmpty()) -1 else keys[((t / 160) % keys.size).toInt()]
+    for (k in keys) {
+        val b = map(crops.boxes.getValue(k))
+        val p = d?.let { it.sure.getOrNull(k + it.routing) } ?: 0.0
+        drawRect(Night.sure(p).copy(alpha = if (k == lit) 1f else 0.7f), b.topLeft, b.size, style = Stroke((if (k == lit) 2.5f else 1.2f).dp.toPx()))
+        if (k == lit) drawRect(Night.warn.copy(alpha = 0.25f), b.topLeft, b.size)
+    }
+}
+
+/** Step 2: the barcode's parts lighting up as the photos are checked, a beam crossing it, Data Matrix cells blinking. */
+private fun DrawScope.barcodes(r: Rect, d: LiveDigits?, progress: Progress?, t: Long) {
+    val k = progress?.phase?.let { Regex("\\((\\d+) of (\\d+) photos\\)").find(it) }?.destructured?.let { (a, b) -> a.toFloat() / max(1f, b.toFloat()) } ?: 0f
+    val w = size.width * 0.86f; val h = size.height * 0.22f
+    val x0 = (size.width - w) / 2; val y0 = size.height * 0.30f
+    // Bars from a fixed pattern (the scan's own number when known), parts coloured by the digits' sureness.
+    val seed = d?.digits ?: "9400111202555842332211"
+    var x = x0; var i = 0
+    while (x < x0 + w) {
+        val c = seed[i % seed.length].digitToIntOrNull() ?: 3
+        val bw = (1 + c % 4) * 1.6f.dp.toPx()
+        if (i % 2 == 0) {
+            val part = ((x - x0) / w * 6).toInt()
+            val sure = d?.sure?.let { s -> s.getOrNull(((x - x0) / w * s.size).toInt().coerceIn(0, s.size - 1)) } ?: 0.5
+            val done = part < (k * 6).toInt() + 1
+            drawRect((if (!done) Night.ink.copy(alpha = 0.5f) else Night.sure(sure)), Offset(x, y0), Size(bw, h))
+        }
+        x += bw + 1.2f.dp.toPx(); i++
+    }
+    val q = (t % 1800) / 1800f
+    val bx = x0 + w * (if (q < 0.5f) q * 2 else 2 - q * 2)
+    drawLine(Night.acc, Offset(bx, y0 - 8f), Offset(bx, y0 + h + 8f), 3.dp.toPx())
+    drawLine(Night.acc.copy(alpha = 0.3f), Offset(bx, y0 - 8f), Offset(bx, y0 + h + 8f), 12.dp.toPx())
+    // Data Matrix: a 12x12 grid of cells blinking on (the repair trying cells).
+    val cell = min(size.width, size.height) * 0.022f
+    val gx = size.width / 2 - cell * 6; val gy = y0 + h + 24.dp.toPx()
+    for (yy in 0 until 12) for (xx in 0 until 12) {
+        val on = ((xx * 7 + yy * 13 + (t / 220).toInt() * (if ((xx + yy) % 3 == 0) 1 else 0)) % 5) < 2 || xx == 0 || yy == 11
+        if (on) drawRect(Night.acc.copy(alpha = 0.75f), Offset(gx + xx * cell, gy + yy * cell), Size(cell * 0.86f, cell * 0.86f))
+    }
+    drawRect(Night.acc, Offset(gx - 4f, gy - 4f), Size(cell * 12 + 8f, cell * 12 + 8f), style = Stroke(1.5.dp.toPx()))
+}
+
+/** The website check: rings going out, steadily, until the answer comes. */
+private fun DrawScope.rings(t: Long) {
+    val c = Offset(size.width / 2, size.height * 0.42f)
+    val rMax = min(size.width, size.height) * 0.38f
+    for (i in 0 until 3) {
+        val q = ((t / 1500f) + i / 3f) % 1f
+        drawCircle(Night.acc.copy(alpha = (1 - q) * 0.8f), 10f + q * rMax, c, style = Stroke(2.dp.toPx()))
+    }
+    drawCircle(Night.acc, 9.dp.toPx() * (1f + 0.15f * sin(t / 200f).toFloat()), c)
+}
+
+/** Ranking: the leading numbers as bars, a ring turning while it settles. */
+private fun DrawScope.leaders(d: LiveDigits?, t: Long) {
+    val c = Offset(size.width / 2, size.height * 0.28f)
+    val r = min(size.width, size.height) * 0.12f
+    drawCircle(Night.dim.copy(alpha = 0.3f), r, c, style = Stroke(4.dp.toPx()))
+    drawArc(Night.good, (t % 1200) / 1200f * 360f, 90f, false, Offset(c.x - r, c.y - r), Size(r * 2, r * 2), style = Stroke(4.dp.toPx()))
+}
+
+/** Anything else: three dots circling (never a still screen). */
+private fun DrawScope.orbit(t: Long) {
+    val c = Offset(size.width / 2, size.height * 0.42f)
+    val r = min(size.width, size.height) * 0.12f
+    for (i in 0 until 3) {
+        val a = (t / 700.0 + i * 2 * PI / 3)
+        drawCircle(Night.acc.copy(alpha = 0.9f - i * 0.2f), 6.dp.toPx(), Offset(c.x + (r * kotlin.math.cos(a)).toFloat(), c.y + (r * sin(a)).toFloat()))
+    }
+}
+
+/** The newest Digit Crop large, with what the Digit Reader read and how sure. */
+@Composable
+private fun FocusCard(k: Int, img: ImageBitmap, d: LiveDigits?, modifier: Modifier) {
+    val pop = remember(k) { Animatable(0.6f) }
+    LaunchedEffect(k) { pop.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
+    val p = d?.sure?.getOrNull(k + d.routing) ?: 0.0
+    val c = d?.digits?.getOrNull(k + d.routing)
+    Row(
+        modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value; alpha = pop.value }
+            .background(Night.bg.copy(alpha = 0.92f), RoundedCornerShape(12.dp)).border(1.dp, Night.acc.copy(alpha = 0.4f), RoundedCornerShape(12.dp)).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Canvas(Modifier.size(56.dp, 74.dp)) { drawImage(img, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.None) }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Digit ${k + 1}", color = Night.dim, fontSize = 12.sp)
+            Text(c?.toString() ?: "?", color = Night.ink, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Box(Modifier.width(110.dp).height(5.dp).background(Night.dim.copy(alpha = 0.25f))) {
+                Box(Modifier.fillMaxWidth(p.toFloat().coerceIn(0.02f, 1f)).height(5.dp).background(Night.sure(p)))
+            }
+            Text("${(p * 100).roundToInt()}% sure", color = Night.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** The last lines of the scan's log, newest in colour. */
+@Composable
+private fun Ticker(log: List<String>, modifier: Modifier) {
+    Column(modifier.fillMaxWidth().background(Night.bg.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 6.dp)) {
+        val last = log.takeLast(3)
+        last.forEachIndexed { i, l ->
+            val newest = i == last.lastIndex
+            Text((if (newest) "› " else "  ") + l, color = if (newest) Night.acc else Night.dim.copy(alpha = 0.6f + 0.2f * i),
+                fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
+        }
+    }
+}
+
+/** The Digit Crops as tiles (two rows), each with its digit and a sureness bar; tiles not found yet shimmer. */
+@Composable
+private fun DigitPanel(d: LiveDigits?, crops: Map<Int, ImageBitmap>, step: LiveStep, clock: androidx.compose.runtime.MutableLongState) {
+    val n = d?.let { it.digits.length - it.routing }?.takeIf { it > 0 } ?: 22
+    BoxWithConstraints(Modifier.fillMaxWidth().background(Night.bg2, RoundedCornerShape(14.dp)).padding(10.dp)) {
+        val cols = (n + 1) / 2
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (row in 0 until 2) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (col in 0 until cols) {
+                    val k = row * cols + col
+                    if (k < n) Tile(k, crops[k], d, clock, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+                }
+            }
+            val lead = d?.leaders?.firstOrNull()
+            val found = crops.size
+            Text(
+                when {
+                    lead != null -> "Leading: ${groupNumber(lead.first)}  ${(lead.second * 100).roundToInt()}%"
+                    d != null -> "Digit Reader: $found of $n Digit Crops, ${d.sure.drop(d.routing).count { it >= 0.9 }} sure"
+                    step == LiveStep.BARCODE -> "Barcode first: if it reads, no digits are needed"
+                    else -> "Waiting for the first Digit Crops"
+                },
+                color = if (lead != null) Night.good else Night.dim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Tile(k: Int, img: ImageBitmap?, d: LiveDigits?, clock: androidx.compose.runtime.MutableLongState, modifier: Modifier) {
+    val pop = remember(k, img != null) { Animatable(if (img != null) 0.3f else 1f) }
+    LaunchedEffect(k, img != null) { if (img != null) pop.animateTo(1f, tween(320, easing = FastOutSlowInEasing)) }
+    val p = d?.sure?.getOrNull(k + d.routing) ?: 0.0
+    val c = d?.digits?.getOrNull(k + d.routing)
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(30.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+            drawRoundRect(Night.bg, cornerRadius = CornerRadius(4f))
+            if (img != null) drawImage(img, dstOffset = IntOffset(1, 1), dstSize = IntSize((size.width - 2).roundToInt(), (size.height - 2).roundToInt()), filterQuality = FilterQuality.None)
+            else {
+                // Not found yet: a soft shimmer passing over the empty tile.
+                val q = ((clock.longValue + k * 90) % 1600) / 1600f
+                drawRect(Brush.verticalGradient(listOf(Color.Transparent, Night.acc.copy(alpha = 0.22f), Color.Transparent), size.height * (q * 2 - 0.5f), size.height * (q * 2)))
+            }
+            drawRoundRect(Night.dim.copy(alpha = 0.35f), cornerRadius = CornerRadius(4f), style = Stroke(1f))
+        }
+        Text(if (img != null || p > 0) (c?.toString() ?: "·") else "·", color = if (p >= 0.6) Night.ink else Night.bad, fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+        Box(Modifier.fillMaxWidth().height(3.dp).background(Night.dim.copy(alpha = 0.2f))) {
+            if (p > 0) Box(Modifier.fillMaxWidth(p.toFloat().coerceIn(0.02f, 1f)).height(3.dp).background(Night.sure(p)))
+        }
+    }
+}
+
+internal fun groupNumber(n: String) = n.chunked(4).joinToString(" ")
+
+/**
+ * The closing animation (owner, Dec 14): the answer card pops up over the night background, then zooms
+ * toward the viewer and fades while the next screen (printing in User Mode, confirming in Developer Mode)
+ * shows through it.
+ */
+@Composable
+fun ScanOutro(number: String, onEnd: () -> Unit) {
+    val q = remember(number) { Animatable(0f) }
+    LaunchedEffect(number) { q.animateTo(1f, tween(1050, easing = androidx.compose.animation.core.LinearEasing)); onEnd() }
+    val v = q.value
+    val pop = (v / 0.28f).coerceIn(0f, 1f).let { 1f - (1f - it) * (1f - it) * (1f - it) }
+    val zoom = ((v - 0.45f) / 0.55f).coerceIn(0f, 1f).let { it * it }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - zoom }.background(Night.bg), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.padding(24.dp).graphicsLayer { val s = (0.85f + 0.15f * pop) * (1f + 1.6f * zoom); scaleX = s; scaleY = s; alpha = pop }
+                .background(Night.bg2, RoundedCornerShape(18.dp)).border(2.dp, Night.good, RoundedCornerShape(18.dp)).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Tracking number", color = Night.dim, fontSize = 13.sp)
+            Text(groupNumber(number), color = Night.ink, fontSize = 22.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+            Text("✓ Found", color = Night.good, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}

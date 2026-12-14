@@ -120,6 +120,8 @@ fun ResultsPanel(
     cropNotes: Map<Int, String> = emptyMap(),
     /** User mode: the number (digits can still be picked), USPS.com and the candidates. */
     simple: Boolean = false,
+    /** Why confirming is not allowed yet (Developer Mode dual label: UPS first), or null. */
+    confirmBlocked: String? = null,
 ) {
     val ctx = LocalContext.current
     val cand = state.current
@@ -190,11 +192,12 @@ fun ResultsPanel(
                 Icon(AppIcons.Share, null); Spacer(Modifier.width(6.dp)); Text("Share")
             }
             actions.onConfirm?.let { confirm ->
-                Button(onClick = { confirm(cand.tracking) }, modifier = Modifier.heightIn(min = 52.dp)) {
+                Button(onClick = { confirm(cand.tracking) }, enabled = confirmBlocked == null, modifier = Modifier.heightIn(min = 52.dp)) {
                     Icon(AppIcons.Check, null); Spacer(Modifier.width(6.dp)); Text("Mark as confirmed")
                 }
             }
         }
+        if (!simple) confirmBlocked?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
 
         // Uncertain digits with zoomed crops.
         val uncertain = cand.guessed.filter { it >= format.routingLength }.sorted()

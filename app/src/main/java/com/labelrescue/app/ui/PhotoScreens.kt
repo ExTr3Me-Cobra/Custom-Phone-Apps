@@ -98,6 +98,10 @@ fun PhotoResultsScreen(
     onStickerPhoto: () -> Unit = {},
     /** User mode: the number, USPS.com, the candidates, UPS when needed, and digit picking. Nothing else. */
     simple: Boolean = false,
+    /** Developer Mode, a dual label: UPS not confirmed or skipped yet, so the USPS number can't be confirmed. */
+    upsPending: Boolean = false,
+    upsDone: Boolean = false,
+    onSkipUps: (() -> Unit)? = null,
 ) {
     // Both numbers unsure: ask for the UPS sticker, which has the 1Z number printed large.
     val out = state?.photo?.output ?: noResult
@@ -138,8 +142,10 @@ fun PhotoResultsScreen(
             if (stickerBusy) StickerBusyCard()
             UpsNumberCard(listOfNotNull(stickerUps) + out.ups, uspsConf, state, onUseUspsNumber, simple = simple, sticker = stickerUps, onSaveUps = onSaveUps)
             if (onSaveUps != null && stickerUps == null && out.ups.isEmpty() && out.labelText?.let(com.labelrescue.core.ups.UpsSigns::present) == true) UpsTypeInCard(onSaveUps)
+            if (onSkipUps != null) UpsGate(upsPending, upsDone, onSkipUps)
         }
-        ResultsPanel(state, actions, crops = state.photo?.crops.orEmpty(), cropNotes = state.photo?.cropNotes.orEmpty(), simple = simple)
+        ResultsPanel(state, actions, crops = state.photo?.crops.orEmpty(), cropNotes = state.photo?.cropNotes.orEmpty(), simple = simple,
+            confirmBlocked = if (upsPending) "Confirm or skip the UPS number first." else null)
         if (!simple) TrainingReportCard(reportCount, reportPhotos, reportPhoto, exportLines, onExportTraining)
     }
 }
@@ -322,6 +328,13 @@ private fun UpsSaveField(typed: String, onTyped: (String) -> Unit, fromSticker: 
         note = if (onSaveUps(typed, if (fromSticker) "sticker" else "label")) "Saved." else "That isn't a valid UPS number (check digit). Check each digit."
     }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Save UPS number") }
     note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+}
+
+/** Developer Mode, a dual label: skip UPS (can't confirm, no sticker), or its done state. */
+@Composable
+private fun UpsGate(pending: Boolean, done: Boolean, onSkip: () -> Unit) {
+    if (pending) OutlinedButton(onClick = onSkip, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Skip UPS (can't confirm / no sticker)") }
+    else if (done) Text("UPS done: the USPS number can be confirmed now.", style = MaterialTheme.typography.bodySmall)
 }
 
 /** Developer Mode, a UPS label with no whole 1Z number read: type it in from the label or sticker. */

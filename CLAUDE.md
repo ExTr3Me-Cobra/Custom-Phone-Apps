@@ -292,10 +292,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Dec 14 tooling:** builds run only on APK-relevant paths (build.yml `paths:`); train_all.sh benchmarks only retrained models
   (BENCH_ONLY; others keep their manifest row); crash/hang logs kept in User Mode too (owner); last 10 problem scans' full logs (redacted; ended badly, slow for this phone, corrected, website disagreed/no answer, unsure top < 50% unconfirmed, same label rescanned < 10 min, app died mid-scan + Android's reason; quick stops and replaced scans not flagged; crashes outlast mild problems; clean scans deleted) kept in every mode; Developer Mode also keeps EVERY scan's full unredacted log (12M chars) in crash_logs/scans/dev until a successful export (400 MB cap), exported once as scan_logs/ (a problem scan's second copy in crash_logs/scans is skipped in that export; ScanHistory.kt, CrashLog.files); a successful export wipes ALL logs from the phone (crash, problem, dev, web test; owner Dec 14), the ZIP itself self-deletes after 10 min; all in the ZIP (crash_logs/, bug_report.txt) and summarised in the bug report; **Report Card: `python3 -I tools/report_card_run.py [--dry-run]`** (pre-flight,
   submit, one waiter, stall watchdog, then report_card.py); DigitMapTest format bug fixed. Efficiency audit: docs/efficiency-audit.md.
+- **Live scan view (Dec 14):** ui/LiveScanView.kt (night palette; photo, Number Line, Digit Crops + sureness from
+  RecoveryPipeline.live ~600 ms, Step 2 barcodes, website rings, idle motion in every step) + ScanOutro zoom into the next
+  screen. Dev dual label: USPS confirm locked until UPS confirmed or skipped (upsPending, App.kt).
 - **PC runner:** installed Dec 14 (pin 1bc4bf0). Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55;
   whole Report Card ~1.5 h. Pending runner-update bundle: project-notes archive. Runner SOP draft: docs/pc-runner-sop.md.
 - **Label Corner Finder** (`image/LabelCorners.kt`, not wired in): next = wire as a gated extra frame behind a switch + Report Card.
 - **Open owner questions:** none.
 - **Plan order:** speed work (after a fresh export); perspective correction + layout tool; Barcode Repair Model vs Damaged Barcode
   Solver (not built: misses lack the truth in top 10); UPS Digit Reader only with many more stickers or if USPS reading drops. Later:
-  kiosk; last: live scan visuals. DROPPED (don't propose): whole-line digit model, "digit with neighbours" model.
+  kiosk. DROPPED (don't propose): whole-line digit model, "digit with neighbours" model.

@@ -55,6 +55,8 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     fun useCopied(n: com.labelrescue.core.usps.ParsedNumber) {
         val fits = vm.useUspsNumber(n)
         when {
+            // Developer Mode, a dual label: the UPS number is confirmed or skipped first (owner, Dec 14).
+            fits && upsPendingNow(vm) && screen != Screen.PROCESSING -> screen = Screen.RESULTS
             !vm.devMode.value || fits -> { barcodeNumber = n.tracking; screen = Screen.BARCODE }
             else -> { vm.onManualText(n.tracking); screen = Screen.MANUAL }
         }
@@ -156,9 +158,18 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     val exportLines by vm.exportLines.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refreshReportCount() }
 
+    // Closing animation (owner, Dec 14): leaving the live scan view for the answer, the number zooms into the next screen.
+    var outro by remember { mutableStateOf<String?>(null) }
+    val lastScreen = remember { arrayOf(screen) }
+    if (lastScreen[0] != screen) {
+        if (lastScreen[0] == Screen.PROCESSING && (screen == Screen.RESULTS || screen == Screen.BARCODE))
+            outro = if (screen == Screen.BARCODE) barcodeNumber else vm.answerNumber()
+        lastScreen[0] = screen
+    }
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
-            if (screen != Screen.HOME && screen != Screen.CAMERA && screen != Screen.BARCODE) TopAppBar(
+            if (screen != Screen.HOME && screen != Screen.CAMERA && screen != Screen.BARCODE && screen != Screen.PROCESSING) TopAppBar(
                 title = { Text(screen.title) },
                 navigationIcon = { IconButton(onClick = { back() }) { Icon(AppIcons.ArrowBack, "Back") } },
                 // Forget this scan entirely (photos, digits, picks, anything saved from it).
@@ -221,7 +232,10 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     val status by vm.status.collectAsStateWithLifecycle()
                     val progress by vm.progress.collectAsStateWithLifecycle()
                     val live by vm.liveLog.collectAsStateWithLifecycle()
-                    ProcessingScreen(progress, status, onCancel = { back() }, live = live, gauges = dev)
+                    val digits by vm.liveDigits.collectAsStateWithLifecycle()
+                    val crops by vm.liveCrops.collectAsStateWithLifecycle()
+                    val photo by vm.preview.collectAsStateWithLifecycle()
+                    LiveScanView(progress, status, live, digits, crops, photo, vm.scanStartedAt, web = early != null, onCancel = { back() }, gauges = dev)
                 }
                 Screen.HISTORY -> {
                     val items by vm.history.collectAsStateWithLifecycle()
@@ -272,8 +286,11 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                                 labelZips(st), dev = dev))
                         }
                     }
-                    androidx.compose.runtime.LaunchedEffect(clean, dev) {
-                        if (clean != null && cleanShown != clean) {
+                    val upsDone by vm.upsDone.collectAsStateWithLifecycle()
+                    val stickerUpsNow by vm.stickerUps.collectAsStateWithLifecycle()
+                    val upsPending = upsPending(dev, outNow, stickerUpsNow, upsDone)
+                    androidx.compose.runtime.LaunchedEffect(clean, dev, upsPending) {
+                        if (clean != null && cleanShown != clean && !upsPending) {
                             cleanShown = clean
                             // Developer mode runs like user mode (owner, Dec 11) but still keeps the scan's training data.
                             vm.confirmClean(clean)
@@ -310,6 +327,9 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         simple = !dev,
                         stickerUps = stickerUps,
                         onSaveUps = if (dev) { t, f -> vm.confirmUps(t, f) } else null,
+                        upsPending = upsPending,
+                        upsDone = dev && upsDone,
+                        onSkipUps = if (dev) vm::skipUps else null,
                         stickerAsked = stickerAsked,
                         stickerBusy = stickerBusy,
                         onStickerNo = vm::stickerAnswered,
@@ -322,4 +342,14 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
             }
         }
     }
+    outro?.let { n -> ScanOutro(n) { outro = null } }
+    }
 }
+
+/** Developer Mode, a dual label (owner, Dec 14): the USPS number can't be confirmed until UPS is confirmed or skipped. */
+internal fun upsPending(dev: Boolean, out: com.labelrescue.core.fusion.RecoveryOutput?, sticker: com.labelrescue.core.ups.UpsNumber?, done: Boolean): Boolean =
+    dev && !done && out != null &&
+        (sticker != null || out.ups.isNotEmpty() || out.labelText?.let(com.labelrescue.core.ups.UpsSigns::present) == true)
+
+private fun upsPendingNow(vm: AppViewModel) =
+    upsPending(vm.devMode.value, vm.photo.state.value?.photo?.output, vm.stickerUps.value, vm.upsDone.value)

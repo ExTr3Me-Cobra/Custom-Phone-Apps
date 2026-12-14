@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -295,7 +296,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { db.confirmed().insert(ConfirmedNumber(tracking = t, confirmedAt = System.currentTimeMillis(), source = "ups-$from")) }
             }
             currentLog?.line("UPS number confirmed in app ($from): $t")
-            scanUps = t; scanUpsFrom = from; writeReport()
+            scanUps = t; scanUpsFrom = from; writeReport(); _upsDone.value = true
             _message.value = "Saved UPS number $t for teaching UPS digit reading."
         }
         return true
@@ -417,6 +418,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_devMode.value) return
         clearFrames(); photo.clear(); photoOutput = null; currentLog = null; _noResult.value = null
         _stickerUps.value = null; _stickerAsked.value = false; _liveLog.value = emptyList()
+        _liveDigits.value = null; _liveCrops.value = LiveCrops(); _upsDone.value = false
         runCatching { java.io.File(getApplication<Application>().cacheDir, "sticker").deleteRecursively() }
     }
 
@@ -637,7 +639,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // only, refreshed a few times a second (lines arrive from several threads).
         val live = ArrayDeque<String>()
         val liveDirty = java.util.concurrent.atomic.AtomicBoolean(false)
-        _liveLog.value = emptyList()
+        _liveLog.value = emptyList(); _liveDigits.value = null; _liveCrops.value = LiveCrops(); _upsDone.value = false
+        // Digit Crops for the live view, cut as the digits are found (newest numbers only, off the UI thread).
+        val cropJob = viewModelScope.launch(Dispatchers.Default) {
+            val cache = HashMap<Int, Pair<com.labelrescue.core.fusion.Location, Bitmap>>()
+            val boxes = HashMap<Int, android.graphics.RectF>()
+            _liveDigits.collectLatest { d ->
+                if (d == null) return@collectLatest
+                var changed = false
+                for ((k, loc) in d.locations) {
+                    if (cache[k]?.first == loc) continue
+                    val f = frames.getOrNull(loc.frame) ?: continue
+                    val b = runCatching { Images.zoomCrop(f, loc.box, 96) }.getOrNull() ?: continue
+                    cache[k] = loc to b
+                    boxes[k] = android.graphics.RectF(loc.box.left / f.width.toFloat(), loc.box.top / f.height.toFloat(), loc.box.right / f.width.toFloat(), loc.box.bottom / f.height.toFloat())
+                    changed = true
+                }
+                if (changed) _liveCrops.value = LiveCrops(cache.mapValues { it.value.second }, HashMap(boxes))
+            }
+        }
         log.onLine = { l ->
             val shown = DiagnosticLog.redactLine(l).let { if (it.length > 140) it.take(139) + "…" else it }
             synchronized(live) { live.addLast(shown); while (live.size > LIVE_LINES) live.removeFirst() }
@@ -691,7 +711,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 // PaddleOCR as the main reader already reads every line: a second PaddleOCR pass
                                 // changed nothing on the 20 damaged test labels and doubled the line reading.
                                 models = models, text2 = if (textEngine == "PaddleOCR") null else paddle, log = log,
-                            ).run(
+                            ).also { p -> p.live = { if (gen == scanGen) _liveDigits.value = it } }.run(
                                 frames,
                                 RecoveryPipeline.Options(barcodeCrop = _barcodeCrop.value, numberCrop = _numberCrop.value, earlyStop = quick, learnFromIntact = learn, layout = layout,
                                     // User mode: done once the UPS number is solid, and an answer within about a minute.
@@ -725,7 +745,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 null
             } finally {
                 log.onLine = null
-                ticker.cancel()
+                ticker.cancel(); cropJob.cancel()
                 if (gen == scanGen) {
                     scanEndMs = System.currentTimeMillis()
                     if (scanEnding.isEmpty()) scanEnding = "stopped before finishing (Back, cancel or a new scan)"
@@ -901,6 +921,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val _liveLog = MutableStateFlow<List<String>>(emptyList())
+    /** Live scan view (owner, Dec 14): what the scan has read so far, and its Digit Crops as they appear. */
+    private val _liveDigits = MutableStateFlow<com.labelrescue.core.fusion.LiveDigits?>(null)
+    val liveDigits: StateFlow<com.labelrescue.core.fusion.LiveDigits?> = _liveDigits
+    private val _liveCrops = MutableStateFlow(LiveCrops())
+    val liveCrops: StateFlow<LiveCrops> = _liveCrops
+    /** When the current scan started (the live view's clock). */
+    val scanStartedAt: Long get() = scanStartMs
+    /** Developer Mode, a UPS label: the UPS number was confirmed or skipped (the USPS number may be confirmed after it). */
+    private val _upsDone = MutableStateFlow(false)
+    val upsDone: StateFlow<Boolean> = _upsDone
+    fun skipUps() { currentLog?.line("UPS number skipped (can't confirm / no sticker)"); _upsDone.value = true }
+    /** The number the scan ended on, for the closing animation. */
+    fun answerNumber(): String? = photo.state.value?.ranked?.best?.tracking ?: photoOutput?.fullDecode?.tracking ?: _liveDigits.value?.top
     /** The latest diagnostic lines while a scan is processed (redacted). */
     val liveLog: StateFlow<List<String>> = _liveLog
 
@@ -953,3 +986,6 @@ private val UPS_TEST_NUMBERS = listOf(
         "1ZY8F962YW00368659",
         "1ZY8R144YW00767774"
 )
+
+/** Digit Crops cut during a scan (key = printed position) and where each sat in its photo (0..1). */
+class LiveCrops(val crops: Map<Int, Bitmap> = emptyMap(), val boxes: Map<Int, android.graphics.RectF> = emptyMap())
