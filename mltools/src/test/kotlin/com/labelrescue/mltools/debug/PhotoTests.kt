@@ -87,7 +87,13 @@ internal object PhotoKit {
     }
 
     private fun vary(img: GrayImage, rnd: Random, sharp: Boolean): GrayImage {
-        val paper = img.data.map { it.toInt() and 0xFF }.let { v -> v.sorted()[(v.size * 0.95).toInt()] }
+        // 95th-percentile grey (paper) from a histogram: the same value as sorting every pixel, ~100x faster (audit R8).
+        val paper = run {
+            val hist = IntArray(256); for (b in img.data) hist[b.toInt() and 0xFF]++
+            val k = (img.data.size * 0.95).toInt(); var seen = 0; var v = 0
+            while (seen + hist[v] <= k) { seen += hist[v]; v++ }
+            v
+        }
         val a = Math.toRadians(rnd.nextDouble(-1.0, 1.0)); val s = rnd.nextDouble(0.97, 1.03)
         val dx = rnd.nextDouble(-0.015, 0.015) * img.width; val dy = rnd.nextDouble(-0.015, 0.015) * img.height
         val cx = img.width / 2.0; val cy = img.height / 2.0

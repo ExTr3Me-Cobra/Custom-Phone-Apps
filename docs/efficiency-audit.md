@@ -152,9 +152,9 @@ when a model changes.
   export. Offline, stores only numbers.
 - **Gain:** turns A5, A9 and A10 from guesses into decisions; likely the largest single lever for text reading.
 - **Risk:** none (measurement). **Effort:** M. **Verify:** numbers in the next export. **Owner OK:** yes (new Developer Mode button; one export wanted soon).
-- **Status (Dec 14):** built: Settings > Phone Speed Check (`pipeline/PhoneSpeedCheck.kt`), GPU / CPU 1-2-4 threads /
-  1-3 copies for det, rec and Digit Reader; `speed_check.txt` in the export. NNAPI left out (native-crash risk on
-  a deprecated path; add only if GPU and CPU both disappoint); int8 rows once an int8 file exists (A9).
+- **Status (Dec 14):** built: Settings > Phone Speed Check (`pipeline/PhoneSpeedCheck.kt`), GPU / NNAPI / CPU 1-2-4 threads /
+  1-3 copies for det, rec and Digit Reader; `speed_check.txt` in the export. NNAPI is timed only (a start that closed
+  the app is not retried); int8 rows once an int8 file exists (A9).
 
 ### A9. int8 text-reader and Digit Reader models
 - **Evidence:** models are float (`OnDeviceModels.kt:110-116`); text reading is the top everyday stage.
@@ -309,6 +309,10 @@ when a model changes.
   share of a job spent building bursts (not known).
 - **Gain:** 13-19 s per job from packing; burst share unknown. **Risk:** none (identical frames; verify by hash). **Effort:** M.
   **Owner OK:** yes (runner update).
+- **Status (Dec 14):** measured in the container: building one 14-frame burst took 4.5 s (1.5 MP photo) to 11.7 s
+  (9 MP), half of it a boxed sort for the paper grey. Now a histogram: identical frames (SHA-256 of all 14 frames
+  matched on 4 photos), 1.7-4.6 s. Per-scan times are unchanged (the clock starts after the burst). Packing once per batch
+  waits for a runner update that can be tested on the PC.
 
 ### R9. Cancel queued jobs without starting them
 - **Status (Dec 14):** already in place: `pcjob stop` on a queued job deletes jobs/<id>.json, so it never starts.
@@ -318,6 +322,7 @@ when a model changes.
 ### R10. Workflows that skip on every push
 - **Evidence:** digits-cv and train-models start on every push and skip by commit message: 240 skipped runs in the sample.
 - **Proposal:** leave as is (no cost) or switch to `workflow_dispatch` started by the routing script. Low value. **Effort:** S.
+- **Status (Dec 14):** left as is (skipped runs cost nothing; dispatch would add a failure point).
 
 ---
 
@@ -483,12 +488,14 @@ kinds: one line each in the notes, not on the to-do list).
 - **Evidence:** 694 of 5,191 shell calls (13%) were status checks: run lists 292, PC queue 136, releases 115, waits 78, git 73.
 - **Proposal:** one background waiter per build/job (`wait_release.sh`, `pcjob wait`, R1); nothing else until it reports.
 - **Gain:** about 500 turns, 75-100M token-reads at current context sizes. **Effort:** S (habit + R1). **Owner OK:** no.
+- **Status (Dec 14):** in use: `wait_release.sh` (now with download retries) and `pcjob wait`, one background waiter each.
 
 ### K3. Stop-hook turns
 - **Evidence:** 212 turns were forced by the "uncommitted or untracked files" stop check (122 on Dec 6); it also pulls against
   "on hold, don't push".
 - **Proposal:** keep work files in the scratchpad until they are ready; commit finished work before replying. If it still bites
   during holds, ask the owner whether the check can exempt held work. **Effort:** S. **Owner OK:** only for changing the hook.
+- **Status (Dec 14):** habit in use (work files in the scratchpad; commit before replying); hook unchanged.
 
 ### K4. Token audit that sees the real drivers
 - **Status (Dec 14):** done: `token_audit.py` adds compactions (count, before/after tokens, turns between), hook-forced turns,
@@ -506,6 +513,7 @@ kinds: one line each in the notes, not on the to-do list).
 - **Evidence:** the largest results are whole-file reads (runner installer 29k characters, a 25k `sed` dump, CLAUDE.md 20k).
 - **Proposal:** `grep -n` then a range under 150 lines; never re-read CLAUDE.md (it is already in context); long code reviews go
   to a helper that returns line numbers. **Effort:** S.
+- **Status (Dec 14):** habit in use (CLAUDE.md "Context habits").
 
 ---
 

@@ -174,7 +174,7 @@ fun SettingsScreen(
         Text("Bundled, offline. Only models that improved the accuracy benchmark are used. In use: ${ui.models}", style = MaterialTheme.typography.bodyMedium)
         androidx.compose.material3.OutlinedButton(onClick = onSpeedCheck, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Phone Speed Check") }
         Text(
-            "Times each model on this phone (GPU, CPU with 1/2/4 threads, several copies at once) on a fixed test input, about a minute. " +
+            "Times each model on this phone (GPU, NNAPI, CPU with 1/2/4 threads, several copies at once) on a fixed test input, about a minute. " +
                 "Numbers only; sent with the next export." + (speedCheck?.let { "\n\n$it" } ?: ""),
             style = MaterialTheme.typography.bodySmall,
         )
