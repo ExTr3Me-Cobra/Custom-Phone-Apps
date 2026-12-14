@@ -136,4 +136,4 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (LR_SHARED_BOXES=1 on), A15 not worth it. New card tests: OffDigitCropperSlipFix, OffBlankCells, OnSharedTextBoxes.
 - **Plan order:** speed work (after a fresh export; audit A-items); perspective correction + layout tool; Barcode Repair Model
   vs Damaged Barcode Solver (not built); UPS Digit Reader only with many more stickers. Later: kiosk. DROPPED (don't propose):
-  whole-line digit model, "digit with neighbours" model.
+  whole-line digit model, "digit with neighbours" model, better-capture prompts (second angle, slanted flash, move closer; owner takes the best possible pictures, Dec 14).
