@@ -106,6 +106,7 @@ when a model changes.
 - **Effort:** M. **Verify:** Report Card pair + PhoneLikeTest; count lines found per photo before/after. **Owner OK:** no.
 
 ### A4. Keep the Quick Read reads (top 10 #5)
+- **Status (Dec 14):** done (Text-Read Cache, LR_NO_READ_CACHE=1 off); Report Card pair Dec 13-14.
 - **Evidence:** `RecoveryPipeline.kt:382-389`: Quick Read reads the 2 sharpest frames with its own pool; when it does
   not settle, its reads are thrown away and Stage 1 reads the same frames again (`:403-428`).
 - **Proposal:** hand the Quick Read line reads to Stage 1 as that frame's first variant.
@@ -122,6 +123,7 @@ when a model changes.
   **Verify:** Phone Speed Check + next export stage times. **Owner OK:** no.
 
 ### A6. Developer Mode: answer first, learn after (top 10 #6)
+- **Status (Dec 14):** done Dec 14 (Developer Mode answer pass, then Training Pass); check clean median + Digit Crop counts in the next export.
 - **Evidence:** text reading ran in 30 of 33 full-decode scans (median 1.0 worker-s) only for the learn step
   (`RecoveryPipeline.kt:352-364`), which User Mode skips. The owner scans in Developer Mode daily.
 - **Proposal:** return the decoded number at once (result screen, look-up), run the learn step (Digit Crops,
@@ -209,6 +211,7 @@ when a model changes.
 - **Gain:** tens of ms per clean scan, less garbage collection in long scans. **Risk:** none. **Effort:** S. **Verify:** Speed test. **Owner OK:** no.
 
 ### A16. Rule check: scan log written to disk in User Mode
+- **Status (Dec 14):** decided by the owner Dec 14: crash/hang logs (incl. the in-progress scan log) kept in every mode, wiped by a successful export.
 - **Evidence:** `AppViewModel.kt:548` calls `CrashLog.saveProgress()` about every 2 s in every mode; it writes
   `scan_in_progress.txt` with up to 200,000 characters of the scan log (`CrashLog.kt:67-71`).
 - **Proposal:** not a speed item first: confirm it fits "User Mode stores nothing" (is the file deleted at scan end? does it
@@ -217,6 +220,7 @@ when a model changes.
   **Owner OK:** yes (it is the owner's rule; crash diagnosis in User Mode gets thinner).
 
 ### A17. Layout Guess Model still shipped
+- **Status (Dec 14):** done: not packed in the APK.
 - **Evidence:** `models/manifest.json` has `region_detector` "enabled": true, so `app/build.gradle.kts:80-92` packs the
   377 kB model although the tool is off.
 - **Proposal:** check whether the app loads it; if the tool is off, leave it out of the APK and out of model loading.
@@ -271,6 +275,7 @@ when a model changes.
   give the same verdicts before the filter is trusted; time comparisons on the same subset. **Effort:** M. **Owner OK:** no.
 
 ### R6. Build only when it can change the APK (top 10 #9)
+- **Status (Dec 14):** already in place: build.yml has the path filter (APK, core, models, gradle, exam guard, rootfs/box files).
 - **Evidence:** `build.yml:3-6` runs on every push with no path filter; 77 of 121 push builds (64%) touched no app/core/
   models/gradle file (28 docs-only, 15 tools-only, 15 mltools-only, 19 mixed), each publishing a `label-rescue-N` release.
 - **Proposal:** path filter on the APK + release jobs (app/, core/, models/, gradle files, the workflow itself); unit tests still
@@ -279,6 +284,7 @@ when a model changes.
 - **Risk:** none. **Effort:** S. **Owner OK:** yes ("every push builds" is the current expectation).
 
 ### R7. Fix the routing numbers
+- **Status (Dec 14):** already in place: job-routing.md says 2.5-5 min cold / ~25 s warm.
 - **Evidence:** measured PC start: about 2.5-5 min submit-to-test for the first job of a commit, about 25 s for later ones;
   `docs/job-routing.md:13` and CLAUDE.md say 12 min cold. CLAUDE.md says "13 timeouts = PC asleep" (12 were stops).
 - **Proposal:** correct both; routing thresholds then favour the PC more often. **Effort:** S. **Owner OK:** no.
@@ -305,6 +311,7 @@ when a model changes.
 ## 3. Training And Testing
 
 ### T1. Benchmark only what was retrained (top 10 #3)
+- **Status (Dec 14):** already in place: train_all.sh passes BENCH_ONLY with the taught models.
 - **Evidence:** train-models #401, 116 min: synthetic benchmark 77.4 min (68%): baseline 13.8, Digit Reader 12.2, Smudge
   Cleaner Model 22.4, Layout Guess Model 15.0, kept-together 13.6 (`train_all.sh:50`, `Benchmark.kt:172-173, 190`). Neither
   of the last two models is retrained by default, and both tools are off.
@@ -313,10 +320,12 @@ when a model changes.
 - **Effort:** S. **Verify:** one run both ways, same manifest numbers. **Owner OK:** no.
 
 ### T2. Run benchmark cases in parallel
+- **Status (Dec 14):** not done: each scan already uses RecoveryPipeline.MAX_WORKERS threads, so CaseParallel gives 1 case at a time on a 4-core GitHub runner (no gain); revisit only if the benchmark moves to the PC.
 - **Evidence:** 96 cases in a serial loop (`Benchmark.kt:128-133`); `CaseParallel` already exists.
 - **Gain:** the remaining 26 min -> about 8 on 4 cores. **Risk:** none (independent cases). **Effort:** S. **Owner OK:** no.
 
 ### T3. Synthetic digits once per run
+- **Status (Dec 14):** already in place in digits-cv.yml (synth job + artifact).
 - **Evidence:** each of the 5 fold jobs regenerates the Synthetic Digits twice (`digits-cv.yml:57-65`), 4.0-5.3 min each
   (about 23 runner-min); fixed seeds (`Datasets.kt:288-311`); also regenerated in train-models and each PC job.
 - **Proposal:** one generation job + artifact (or cache keyed on generator source + real Digit Crop hash); the fonts set
@@ -324,6 +333,7 @@ when a model changes.
   **Effort:** S. **Owner OK:** no.
 
 ### T4. Cross-validation: only the challenger under test, fold x run matrix
+- **Status (Dec 14):** open: default runs still old1,old2,new1,real1,fonts1,ups1 (inputs.runs narrows it per run); fold matrix in place.
 - **Evidence:** default 6 runs x 5 folds = 30 trainings; runs inside a fold are serial on GitHub; fold wall times
   11-36 min (3.6x spread), one run waited 1 h for a runner. NEW, REAL, FONTS and UPS have all lost on today's data.
 - **Proposal:** default runs = OLD twice + the one challenger being asked about; matrix by fold x run so wall time is one
@@ -332,6 +342,7 @@ when a model changes.
 - **Effort:** S-M. **Owner OK:** no.
 
 ### T5. No training when the recipe decision is "keep OLD" and no Digit Crops changed
+- **Status (Dec 14):** already in place in digits-cv.yml decide step.
 - **Evidence:** digits-cv starts train-models at the end (`digits-cv.yml:104-105`); the 3 exam-model seeds run after the 3
   shipped seeds (15.8 min serial).
 - **Proposal:** skip training when nothing changed; exam-model seeds as a parallel job. **Gain:** up to a whole 116 min run;
