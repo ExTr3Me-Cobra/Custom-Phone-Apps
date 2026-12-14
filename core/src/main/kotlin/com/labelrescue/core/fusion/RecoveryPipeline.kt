@@ -80,6 +80,26 @@ class RecoveryPipeline(
             l(Step2View(fi, area, areas, k, n, cleanupWords(name), if (f < 1) img.scaledBy(f) else img, twoD))
         }
     }
+    /** Live view of UPS digit gathering, at most every ~0.3 s while 1Z reads arrive. Null: none made. */
+    @Volatile var upsLive: ((UpsLive) -> Unit)? = null
+    private val upsRaw = java.util.Collections.synchronizedList(ArrayList<String>())
+    @Volatile private var upsBarcode: String? = null
+    private val upsLiveAt = java.util.concurrent.atomic.AtomicLong(0)
+    private fun noteUps(text: String?, barcode: String? = null) {
+        val l = upsLive ?: return
+        val raw = if (text == null) emptyList() else runCatching { UpsBurstFusion.rawReads(text) }.getOrDefault(emptyList())
+        if (raw.isEmpty() && barcode == null) return
+        upsRaw += raw; if (barcode != null && upsBarcode == null) upsBarcode = barcode
+        val now = System.currentTimeMillis(); val last = upsLiveAt.get()
+        if (barcode == null && (now - last < 300 || !upsLiveAt.compareAndSet(last, now))) return
+        upsLiveAt.set(now)
+        runCatching {
+            val rs = synchronized(upsRaw) { upsRaw.filter { it.length == 18 } }
+            val vote = CharArray(18) { '·' }; val agree = DoubleArray(18)
+            for (i in 0 until 18) rs.groupingBy { it[i] }.eachCount().maxByOrNull { it.value }?.let { vote[i] = it.key; agree[i] = it.value.toDouble() / rs.size }
+            l(UpsLive(rs.takeLast(12), String(vote), agree, upsBarcode))
+        }
+    }
     private var liveAt = 0L
     private fun emitLive(out: RecoveryOutput, frames: Int, top: String?, confidence: Double, leaders: List<Pair<String, Double>>) {
         val l = live ?: return
@@ -327,7 +347,7 @@ class RecoveryPipeline(
         cancelled: () -> Boolean = { false },
     ): RecoveryOutput {
         val t0 = System.currentTimeMillis()
-        upsReads.clear(); stopOnUps = opt.stopOnUps; decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
+        upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
         return (try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
             log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
             RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
@@ -1189,6 +1209,7 @@ class RecoveryPipeline(
                 val obs = OcrInterpreter.interpret(page, v.toFrame, fi, v.name)
                 w.observations += obs
                 w.pages += PageRec(page, v.toFrame, fi, v.name, Source.OCR)
+                noteUps(page.text)
                 log?.ocr(fi, "ML Kit full ${v.name}", page, obs)
                 for (b in OcrInterpreter.numberLineBoxes(page)) lineBoxes += v.toFrame.mapRect(b)
             }
@@ -1244,6 +1265,7 @@ class RecoveryPipeline(
                         val obs = OcrInterpreter.interpret(page, v.toFrame, fi, v.name)
                         w.observations += obs
                         w.pages += PageRec(page, v.toFrame, fi, v.name, Source.OCR)
+                        noteUps(page.text)
                         log?.ocr(fi, "ML Kit line ${v.name}", page, obs)
                     }
                     // The second OCR (the slower one): every variant normally (on a close call each
@@ -1255,6 +1277,7 @@ class RecoveryPipeline(
                         val obs = OcrInterpreter.interpret(page, v.toFrame, fi, "paddle-${v.name}", Source.OCR2)
                         w.observations += obs
                         w.pages += PageRec(page, v.toFrame, fi, "paddle-${v.name}", Source.OCR2)
+                        noteUps(page.text)
                         log?.ocr(fi, "PaddleOCR line ${v.name}", page, obs)
                     }
                 }
@@ -1492,6 +1515,7 @@ class RecoveryPipeline(
             for (r in reads) {
                 for (u in if (UPS_SYMBOLS_HIDDEN) emptyList() else UpsNumber.find(r.text, "${r.decoder} barcode") + UpsNumber.fromMaxiCode(r.text)) {
                     upsFound.putIfAbsent(u.tracking, u)
+                    if (!u.corrected) noteUps(null, u.tracking)
                     if (!u.corrected) upsReads.getOrPut(u.tracking) { java.util.Collections.synchronizedSet(HashSet()) } += (Regex("frame (\\d+)").find(where)?.groupValues?.get(1) ?: where)
                 }
             }

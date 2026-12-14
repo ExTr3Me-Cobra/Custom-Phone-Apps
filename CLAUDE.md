@@ -301,6 +301,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   dead print-head columns ignored; SHIFT_GRID on, LR_NO_SHIFT=1 = off; no Report Card yet, owner testing; no-op on the Target 0658 label
   in the container). Step 2 live view shows the real cleaned-up barcode area: "Barcode area X of Y · Cleanup N of M: name" (RecoveryPipeline.step2).
   OneScanTest CROPS_OUT=<png> saves the scan's Digit Crops as a strip.
+  Digit Crops fly label -> tile in a ~50 ms wave (LiveScanView flights); UPS Digit Gathering card (RecoveryPipeline.upsLive:
+  raw 1Z reads + per-position vote, gold wave per new read; green when a barcode proves it). Printed label: each Data Matrix
+  copy rotated 90 degrees from the last (LabelPrinting.kt).
 - **PC runner:** installed Dec 14 (pin 1bc4bf0). Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55;
   whole Report Card ~1.5 h. Pending runner-update bundle: project-notes archive. Runner SOP draft: docs/pc-runner-sop.md.
 - **Label Corner Finder** (`image/LabelCorners.kt`, not wired in): next = wire as a gated extra frame behind a switch + Report Card.

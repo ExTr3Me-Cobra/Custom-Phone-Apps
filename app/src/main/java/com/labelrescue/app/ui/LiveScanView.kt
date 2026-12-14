@@ -1,6 +1,13 @@
 package com.labelrescue.app.ui
 
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -123,6 +130,7 @@ fun LiveScanView(
     onCancel: () -> Unit,
     gauges: Boolean,
     step2: com.labelrescue.app.LiveStep2? = null,
+    ups: com.labelrescue.core.fusion.UpsLive? = null,
 ) {
     // The scene holds at least a second (parallel parts reporting in turn can't make it flicker); the
     // website check is a corner badge over whatever is running, never a scene of its own.
@@ -148,18 +156,35 @@ fun LiveScanView(
     var newest by remember { mutableStateOf<Int?>(null) }
     var newestAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     var seen by remember { mutableStateOf(emptySet<Int>()) }
+    // Each new Digit Crop flies from its place on the label to its tile, one after another in position order
+    // (a fast wave, ~50 ms apart), and the tile shows it only once it has landed (owner, Dec 14).
+    val flights = remember { mutableStateMapOf<Int, Long>() }
+    var landed by remember { mutableStateOf(emptySet<Int>()) }
+    var lastLaunch by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(crops) {
-        val fresh = crops.crops.keys - seen
-        if (fresh.isNotEmpty()) { newest = fresh.max(); newestAt = System.currentTimeMillis() }
+        if (crops.crops.isEmpty()) { flights.clear(); landed = emptySet(); seen = emptySet(); newest = null; return@LaunchedEffect }
+        val fresh = (crops.crops.keys - seen).sorted()
+        val now = clock.longValue
+        if (fresh.isNotEmpty()) { newest = fresh.max(); newestAt = now }
+        for (k in fresh) {
+            if (image == null || now == 0L) { landed = landed + k; continue }
+            val at = max(now, lastLaunch + FLY_GAP); lastLaunch = at; flights[k] = at
+            scope.launch { kotlinx.coroutines.delay(at - now + FLY_MS); landed = landed + k; flights.remove(k) }
+        }
         seen = crops.crops.keys
     }
+    var rootPos by remember { mutableStateOf(Offset.Zero) }
+    var stageBounds by remember { mutableStateOf(Rect.Zero) }
+    val slots = remember { mutableStateMapOf<Int, Rect>() }
     val pct = progress?.takeIf { it.total > 0 }?.let { it.done.toFloat() / it.total }?.coerceIn(0f, 1f)
 
-    Column(Modifier.fillMaxSize().background(Night.bg).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Box(Modifier.fillMaxSize().background(Night.bg).onGloballyPositioned { rootPos = it.positionInRoot() }) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (gauges) DeviceGauges()
         Caption(step, progress?.phase, elapsed, pct, clock)
         status?.let { Text(it, color = Night.bad, fontSize = 14.sp) }
-        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Night.bg2)) {
+        Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { stageBounds = it.boundsInRoot() }.clip(RoundedCornerShape(14.dp)).background(Night.bg2)) {
             androidx.compose.animation.Crossfade(step, animationSpec = androidx.compose.animation.core.tween(450), label = "scene") { s ->
                 Stage(s, image, digits, crops, progress, clock, step2Image, step2?.view?.twoD == true)
             }
@@ -178,15 +203,87 @@ fun LiveScanView(
                 newest?.let { k -> cropImages[k]?.let { FocusCard(k, it, digits, Modifier) } }
             }
             Ticker(log, Modifier.align(Alignment.BottomStart))
+            // UPS digit gathering: whenever 1Z lines are being read, in any step (there is no UPS step of its own).
+            if (ups != null && (ups.reads.isNotEmpty() || ups.barcode != null))
+                UpsGather(ups, clock, Modifier.align(Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, bottom = 46.dp))
             androidx.compose.animation.AnimatedVisibility(web, Modifier.align(Alignment.TopCenter).padding(8.dp),
                 enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(500)),
                 exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(500))) { WebBadge(clock) }
         }
-        DigitPanel(digits, cropImages, step, clock)
+        DigitPanel(digits, cropImages.filterKeys { it in landed }, step, clock, slots)
         OutlinedButton(
             onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = Night.ink),
         ) { Text("Cancel") }
+    }
+    // The flying Digit Crops, over everything.
+    Canvas(Modifier.fillMaxSize()) {
+        val t = clock.longValue
+        val img = image ?: return@Canvas
+        if (flights.isEmpty() || stageBounds.width <= 0f) return@Canvas
+        val sc = min(stageBounds.width / img.width, stageBounds.height / img.height)
+        val pw = img.width * sc; val ph = img.height * sc
+        val px = stageBounds.left + (stageBounds.width - pw) / 2 - rootPos.x; val py = stageBounds.top + (stageBounds.height - ph) / 2 - rootPos.y
+        for ((k, at) in flights.toList().sortedBy { it.second }) {
+            if (t < at) continue
+            val bm = cropImages[k] ?: continue; val b = crops.boxes[k] ?: continue; val dst0 = slots[k] ?: continue
+            val src = Rect(px + b.left * pw, py + b.top * ph, px + b.right * pw, py + b.bottom * ph)
+            val dst = dst0.translate(-rootPos.x, -rootPos.y)
+            val q = ((t - at).toFloat() / FLY_MS).coerceIn(0f, 1f)
+            val e = 1f - (1f - q) * (1f - q) * (1f - q)
+            fun lerp(a: Float, c: Float) = a + (c - a) * e
+            val lift = sin(PI * q).toFloat() * 26.dp.toPx()
+            val r = Rect(lerp(src.left, dst.left), lerp(src.top, dst.top) - lift, lerp(src.right, dst.right), lerp(src.bottom, dst.bottom) - lift)
+            val grow = 1f + 0.35f * sin(PI * q).toFloat()
+            val rr = Rect(r.center.x - r.width * grow / 2, r.center.y - r.height * grow / 2, r.center.x + r.width * grow / 2, r.center.y + r.height * grow / 2)
+            drawRoundRect(Night.acc.copy(alpha = 0.35f * (1f - q)), rr.topLeft - Offset(4f, 4f), Size(rr.width + 8f, rr.height + 8f), CornerRadius(6f))
+            drawImage(bm, dstOffset = IntOffset(rr.left.roundToInt(), rr.top.roundToInt()),
+                dstSize = IntSize(rr.width.roundToInt().coerceAtLeast(1), rr.height.roundToInt().coerceAtLeast(1)), filterQuality = FilterQuality.None)
+            drawRect(Night.acc, rr.topLeft, rr.size, style = Stroke(1.5.dp.toPx()))
+        }
+    }
+    }
+}
+
+private const val FLY_MS = 380L
+private const val FLY_GAP = 55L
+
+/** UPS digit gathering: the 18 places of the 1Z number filling from every 1Z line read, coloured by how well the reads agree. */
+@Composable
+private fun UpsGather(u: com.labelrescue.core.fusion.UpsLive, clock: androidx.compose.runtime.MutableLongState, modifier: Modifier) {
+    val brown = Color(0xFF351C15); val gold = Color(0xFFFFB500)
+    var waveAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    LaunchedEffect(u.reads.size, u.barcode) { waveAt = clock.longValue }
+    val proven = u.barcode
+    val shown = proven ?: u.vote
+    Column(modifier.fillMaxWidth().background(brown.copy(alpha = 0.95f), RoundedCornerShape(12.dp)).border(1.5.dp, gold, RoundedCornerShape(12.dp))
+        .padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(if (proven != null) "UPS barcode read" else "UPS number: gathering ${u.reads.size} 1Z read${if (u.reads.size == 1) "" else "s"}",
+            color = gold, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+        u.reads.lastOrNull()?.takeIf { proven == null }?.let { last ->
+            Text(last, color = Night.dim, fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 1)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            for (i in 0 until 18) {
+                val a = if (proven != null) 1.0 else u.agree.getOrElse(i) { 0.0 }
+                val c = shown.getOrNull(i) ?: '·'
+                val col = if (proven != null || a >= 0.75) Night.good else if (a >= 0.5) Night.warn else Night.bad
+                Box(Modifier.weight(1f).height(26.dp)
+                    .graphicsLayer {
+                        val q = (clock.longValue - waveAt - i * 35L) / 260f
+                        val s = if (q in 0f..1f) 1f + 0.45f * sin(PI * q).toFloat() else 1f
+                        scaleX = s; scaleY = s; translationY = if (q in 0f..1f) -sin(PI * q).toFloat() * 6.dp.toPx() else 0f
+                    }
+                    .drawBehind {
+                        val q = (clock.longValue - waveAt - i * 35L) / 260f
+                        drawRoundRect(Night.bg.copy(alpha = 0.6f), cornerRadius = CornerRadius(4f))
+                        if (q in 0f..1f) drawRoundRect(gold.copy(alpha = 0.55f * (1f - q)), cornerRadius = CornerRadius(4f))
+                        drawRect(col, Offset(0f, size.height - 2.dp.toPx()), Size(size.width * a.toFloat().coerceIn(0.1f, 1f), 2.dp.toPx()))
+                    }, contentAlignment = Alignment.Center) {
+                    Text(c.toString(), color = if (i < 2) gold else Night.ink, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+            }
+        }
     }
 }
 
@@ -478,7 +575,8 @@ private fun Ticker(log: List<String>, modifier: Modifier) {
 
 /** The Digit Crops as tiles (two rows), each with its digit and a sureness bar; tiles not found yet shimmer. */
 @Composable
-private fun DigitPanel(d: LiveDigits?, crops: Map<Int, ImageBitmap>, step: LiveStep, clock: androidx.compose.runtime.MutableLongState) {
+private fun DigitPanel(d: LiveDigits?, crops: Map<Int, ImageBitmap>, step: LiveStep, clock: androidx.compose.runtime.MutableLongState,
+                       slots: MutableMap<Int, Rect>) {
     val n = d?.let { it.digits.length - it.routing }?.takeIf { it > 0 } ?: 22
     BoxWithConstraints(Modifier.fillMaxWidth().background(Night.bg2, RoundedCornerShape(14.dp)).padding(10.dp)) {
         val cols = (n + 1) / 2
@@ -486,7 +584,7 @@ private fun DigitPanel(d: LiveDigits?, crops: Map<Int, ImageBitmap>, step: LiveS
             for (row in 0 until 2) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 for (col in 0 until cols) {
                     val k = row * cols + col
-                    if (k < n) Tile(k, crops[k], d, clock, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+                    if (k < n) Tile(k, crops[k], d, clock, Modifier.weight(1f), slots) else Spacer(Modifier.weight(1f))
                 }
             }
             val lead = d?.leaders?.firstOrNull()
@@ -505,13 +603,13 @@ private fun DigitPanel(d: LiveDigits?, crops: Map<Int, ImageBitmap>, step: LiveS
 }
 
 @Composable
-private fun Tile(k: Int, img: ImageBitmap?, d: LiveDigits?, clock: androidx.compose.runtime.MutableLongState, modifier: Modifier) {
-    val pop = remember(k, img != null) { Animatable(if (img != null) 0.3f else 1f) }
+private fun Tile(k: Int, img: ImageBitmap?, d: LiveDigits?, clock: androidx.compose.runtime.MutableLongState, modifier: Modifier, slots: MutableMap<Int, Rect>) {
+    val pop = remember(k, img != null) { Animatable(if (img != null) 0.82f else 1f) }
     LaunchedEffect(k, img != null) { if (img != null) pop.animateTo(1f, tween(320, easing = FastOutSlowInEasing)) }
     val p = d?.sure?.getOrNull(k + d.routing) ?: 0.0
     val c = d?.digits?.getOrNull(k + d.routing)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(30.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+        Canvas(Modifier.fillMaxWidth().height(30.dp).onGloballyPositioned { slots[k] = it.boundsInRoot() }.graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
             drawRoundRect(Night.bg, cornerRadius = CornerRadius(4f))
             if (img != null) drawImage(img, dstOffset = IntOffset(1, 1), dstSize = IntSize((size.width - 2).roundToInt(), (size.height - 2).roundToInt()), filterQuality = FilterQuality.None)
             else {

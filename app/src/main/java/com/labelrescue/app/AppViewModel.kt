@@ -418,7 +418,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_devMode.value) return
         clearFrames(); photo.clear(); photoOutput = null; currentLog = null; _noResult.value = null
         _stickerUps.value = null; _stickerAsked.value = false; _liveLog.value = emptyList()
-        _liveDigits.value = null; _liveCrops.value = LiveCrops(); _upsDone.value = false; _step2.value = null
+        _liveDigits.value = null; _liveCrops.value = LiveCrops(); _upsDone.value = false; _step2.value = null; _upsLive.value = null
         runCatching { java.io.File(getApplication<Application>().cacheDir, "sticker").deleteRecursively() }
     }
 
@@ -639,7 +639,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // only, refreshed a few times a second (lines arrive from several threads).
         val live = ArrayDeque<String>()
         val liveDirty = java.util.concurrent.atomic.AtomicBoolean(false)
-        _liveLog.value = emptyList(); _liveDigits.value = null; _liveCrops.value = LiveCrops(); _upsDone.value = false; _step2.value = null
+        _liveLog.value = emptyList(); _liveDigits.value = null; _liveCrops.value = LiveCrops(); _upsDone.value = false; _step2.value = null; _upsLive.value = null
         // Digit Crops for the live view, cut as the digits are found (newest numbers only, off the UI thread).
         val cropJob = viewModelScope.launch(Dispatchers.Default) {
             val cache = HashMap<Int, Pair<com.labelrescue.core.fusion.Location, Bitmap>>()
@@ -714,6 +714,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             ).also { p ->
                                 p.live = { if (gen == scanGen) _liveDigits.value = it }
                                 p.step2 = { v -> if (gen == scanGen) _step2.value = LiveStep2(v, com.labelrescue.app.pipeline.Images.toBitmap(v.image)) }
+                                p.upsLive = { v -> if (gen == scanGen) _upsLive.value = v }
                             }.run(
                                 frames,
                                 RecoveryPipeline.Options(barcodeCrop = _barcodeCrop.value, numberCrop = _numberCrop.value, earlyStop = quick, learnFromIntact = learn, layout = layout,
@@ -930,6 +931,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _liveCrops = MutableStateFlow(LiveCrops())
     val liveCrops: StateFlow<LiveCrops> = _liveCrops
     private val _step2 = MutableStateFlow<LiveStep2?>(null)
+    private val _upsLive = MutableStateFlow<com.labelrescue.core.fusion.UpsLive?>(null)
+    val upsLive: StateFlow<com.labelrescue.core.fusion.UpsLive?> = _upsLive
     /** Step 2's current barcode area and cleanup, with its cleaned-up image (live view). */
     val step2: StateFlow<LiveStep2?> = _step2
     /** When the current scan started (the live view's clock). */

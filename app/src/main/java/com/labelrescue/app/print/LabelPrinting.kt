@@ -44,8 +44,12 @@ object LabelRenderer {
         val c = Canvas(bmp)
         c.drawColor(Color.WHITE)
         val fill = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL; isAntiAlias = false }
+        // Each copy turned 90° from the last (owner, Dec 14: the USPS/Amazon redundancy habit): a scratch or dead
+        // print-head line then crosses different modules in each copy. Square codes only.
         if (dm != null) for (k in 0 until plan.dmCount) for (y in 0 until dm.height) for (x in 0 until dm.width) if (dm.get(x, y)) {
-            val l = plan.dmX(k) + x * plan.module; val t = plan.barY + y * plan.module
+            val n = dm.width - 1
+            val (px, py) = if (dm.width != dm.height) x to y else when (k % 4) { 1 -> (n - y) to x; 2 -> (n - x) to (n - y); 3 -> y to (n - x); else -> x to y }
+            val l = plan.dmX(k) + px * plan.module; val t = plan.barY + py * plan.module
             c.drawRect(l.toFloat(), t.toFloat(), (l + plan.module).toFloat(), (t + plan.module).toFloat(), fill)
         }
         // Bars: one rectangle per run of black modules.

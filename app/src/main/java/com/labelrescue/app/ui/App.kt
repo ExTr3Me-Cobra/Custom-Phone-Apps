@@ -236,7 +236,8 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     val crops by vm.liveCrops.collectAsStateWithLifecycle()
                     val photo by vm.preview.collectAsStateWithLifecycle()
                     val step2 by vm.step2.collectAsStateWithLifecycle()
-                    LiveScanView(progress, status, live, digits, crops, photo, vm.scanStartedAt, web = early != null, onCancel = { back() }, gauges = dev, step2 = step2)
+                    val ups by vm.upsLive.collectAsStateWithLifecycle()
+                    LiveScanView(progress, status, live, digits, crops, photo, vm.scanStartedAt, web = early != null, onCancel = { back() }, gauges = dev, step2 = step2, ups = ups)
                 }
                 Screen.HISTORY -> {
                     val items by vm.history.collectAsStateWithLifecycle()

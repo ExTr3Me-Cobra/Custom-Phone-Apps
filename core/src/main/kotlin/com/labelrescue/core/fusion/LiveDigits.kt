@@ -39,3 +39,9 @@ class Step2View(
     /** True for a Data Matrix tile (2D codes), false for a barcode area. */
     val twoD: Boolean = false,
 )
+
+/**
+ * Live view of UPS digit gathering (owner, Dec 14): every 1Z line read so far (as read, check digit not yet
+ * tested), the per-position vote across them, and a 1Z number already proven by a barcode, if any.
+ */
+class UpsLive(val reads: List<String>, val vote: String, val agree: DoubleArray, val barcode: String?)
