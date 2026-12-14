@@ -311,6 +311,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Developer Mode two passes (owner): answer pass = User Mode limits + Early Website Check; then a Training Pass (no limits, every
   frame) keeps the training data (learn-mode saves, confirm's Digit Crops wait for it; the answer never changes). Printing waits:
   a website answer or a print goes back to the processing screen until the pass ends (App.kt pendingPrint/pendingWeb).
+- **Dec 14 autopilot:** UPS Ranked Reading container UPS card: tie on the 22 scans both runs finished (15/15, no flips) -> kept.
+  Text-read cache per scan (audit A4; RecoveryPipeline.READ_CACHE, LR_NO_READ_CACHE=1 = off): the quick read's page/line reads reused
+  in Stage 1. Layout Guess Model was still running on the phone (manifest enabled) -> OnDeviceModels.SWITCHED_OFF + not packed in the APK.
+  User Mode in-progress crash copy now redacted (audit A16). Audit R4 (card = 9 jobs), R7 (PC cold 2.5-5 min), T3 (digits-cv Synthetic
+  Digits once), T5 (no final training when OLD kept and no Digit Crops changed). A12 "zones twice" was wrong (the two calls exclude each other).
 - **PC runner:** installed Dec 14 (pin 1bc4bf0). Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55;
   whole Report Card ~1.5 h. Pending runner-update bundle: project-notes archive. Runner SOP draft: docs/pc-runner-sop.md.
 - **Label Corner Finder** (`image/LabelCorners.kt`, not wired in): next = wire as a gated extra frame behind a switch + Report Card.
