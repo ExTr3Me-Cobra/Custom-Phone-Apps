@@ -1,8 +1,36 @@
 name: Build
 
+# Builds only when something that goes into the APK or its tests changed (docs/notes/scripts-only
+# commits made ~64% of builds for nothing). Run it by hand (workflow_dispatch) when needed.
 on:
   push:
+    paths:
+      - 'app/**'
+      - 'core/**'
+      - 'models/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'training/exam_guard.py'
+      - 'training/real_damaged_test/**'
+      - 'training/exam_retired/**'
+      - 'tools/pc-runner/rootfs/**'
+      - '.github/workflows/build.yml'
   pull_request:
+    paths:
+      - 'app/**'
+      - 'core/**'
+      - 'models/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'training/exam_guard.py'
+      - 'training/real_damaged_test/**'
+      - 'training/exam_retired/**'
+      - 'tools/pc-runner/rootfs/**'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 
 permissions:

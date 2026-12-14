@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Whole Report Card in one command: pre-flight, submit, one waiter with a stall watchdog, verdicts.
+usage: python3 -I tools/report_card_run.py [--commit SHA] [--tests AllOn,OffX,...] [--stall-min 25] [--out DIR]
+  --dry-run: pre-flight only.
+Pre-flight (stops before submitting anything if one fails):
+  - the commit is on origin/claude/label-rescue-app and has every ReportCard<Name>Test class asked for;
+  - the PC answered something in the last 24 h (else: say so to the owner, don't queue a card);
+  - the queue: jobs waiting ahead (each ~8 min) are printed, so the finish time is known up front.
+Watchdog: a job takes ~8 min (Speed ~8.5). If no result at all arrives for --stall-min minutes while
+jobs are still due, it prints STALL with the job ids and exits 2 (nothing is stopped automatically:
+check `pcjob.py ping`, then decide). Exit 0 = all results in and judged.
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+APP = os.path.dirname(HERE)
+JOBS = "/home/user/labelrescue-jobs"
+RESULTS = "/home/user/labelrescue-results"
+PCJOB = os.path.join(HERE, "pc-runner", "cloud", "pcjob.py")
+TESTFILE = "mltools/src/test/kotlin/com/labelrescue/mltools/debug/ReportCardTests.kt"
+# The standing card (CLAUDE.md): All On + the 8 switched-on tools off + Speed.
+DEFAULT = ["AllOn", "OffDataMatrixRepair", "OffDamagedBarcodeSolver", "OffCurvedDigitBands", "OffCloserDigitCrop",
+           "OffAdaptiveBurst", "OffNumberLineEarlyStop", "OffFirstTwoDigitFinder", "OffShipperDigitPatterns", "Speed"]
+
+
+def git(*a, cwd):
+    return subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def preflight(commit, tests):
+    git("fetch", "-q", "origin", "claude/label-rescue-app", cwd=APP)
+    if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/claude/label-rescue-app"], cwd=APP).returncode:
+        sys.exit(f"PRE-FLIGHT: {commit[:7]} is not pushed to claude/label-rescue-app")
+    src = git("show", f"{commit}:{TESTFILE}", cwd=APP)
+    missing = [t for t in tests if not re.search(rf"\bclass ReportCard{t}Test\b", src)]
+    if missing:
+        sys.exit(f"PRE-FLIGHT: no test class at {commit[:7]} for: {', '.join(missing)}")
+    git("pull", "-q", "--ff-only", cwd=JOBS)
+    git("fetch", "-q", "origin", "main", cwd=RESULTS)
+    age_h = (time.time() - int(git("log", "-1", "--format=%ct", "origin/main", cwd=RESULTS))) / 3600
+    if age_h > 24:
+        sys.exit(f"PRE-FLIGHT: no runner result for {age_h:.0f} h (PC off?): tell the owner before queueing")
+    done = set(git("ls-tree", "--name-only", "origin/main", "results/", cwd=RESULTS).split("\n"))
+    jobs_dir = os.path.join(JOBS, "jobs")
+    cdir = os.path.join(JOBS, "cancel")
+    cancelled = set(os.listdir(cdir)) if os.path.isdir(cdir) else set()
+    waiting = [f[:-5] for f in sorted(os.listdir(jobs_dir)) if f.endswith(".json")
+               and f"results/{f[:-5]}.txt" not in done and f[:-5] not in cancelled
+               and f[:8] >= time.strftime("%Y%m%d", time.localtime(time.time() - 2 * 86400))]   # older = never answered, not queued if os.path.isdir(jobs_dir) else []
+    print(f"pre-flight OK: commit {commit[:7]}, {len(tests)} jobs, last runner result {age_h:.1f} h ago, "
+          f"{len(waiting)} job(s) ahead in the queue (~{8 * (len(waiting) + len(tests))} min to the last result)")
+    return waiting
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--commit")
+    ap.add_argument("--tests", default=",".join(DEFAULT))
+    ap.add_argument("--stall-min", type=int, default=25)
+    ap.add_argument("--out", default=None)
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+    tests = [t for t in a.tests.split(",") if t]
+    assert all(re.fullmatch(r"[A-Za-z0-9]{2,60}", t) for t in tests), tests
+    commit = a.commit or git("rev-parse", "origin/claude/label-rescue-app", cwd=APP)
+    assert re.fullmatch(r"[0-9a-f]{40}", commit), "give the full 40-hex commit"
+    preflight(commit, tests)
+    if a.dry_run:
+        return
+    out = a.out or os.path.join(RESULTS, "files", "card-" + time.strftime("%Y%m%d-%H%M%S"))
+    ids = {}
+    for t in tests:
+        r = subprocess.run([sys.executable, "-I", PCJOB, "submit", "--kind", "photo-test", "--test", f"ReportCard{t}Test",
+                            "--commit", commit], check=True, capture_output=True, text=True)
+        ids[r.stdout.strip().split("\n")[-1]] = t
+        time.sleep(2)
+    print("submitted:", " ".join(f"{t}={j}" for j, t in ids.items()), flush=True)
+    pending, last_new = dict(ids), time.time()
+    while pending:
+        git("fetch", "-q", "origin", "main", cwd=RESULTS)
+        for j in list(pending):
+            if subprocess.run(["git", "cat-file", "-e", f"origin/main:results/{j}.txt"], cwd=RESULTS, capture_output=True).returncode == 0:
+                r = subprocess.run([sys.executable, "-I", PCJOB, "wait", j, "--timeout", "120", "--out", out],
+                                   capture_output=True, text=True)
+                bad = "NOT FINISHED" in r.stdout or r.returncode
+                print(f"{pending[j]} ({j}): {'FAILED - see results/' + j + '.txt' if bad else 'done'}", flush=True)
+                del pending[j]
+                last_new = time.time()
+        if pending and time.time() - last_new > a.stall_min * 60:
+            print(f"STALL: no result for {a.stall_min} min; still due: " + ", ".join(f"{t}={j}" for j, t in pending.items()))
+            sys.exit(2)
+        if pending:
+            time.sleep(60)
+    csvs = sorted(os.path.join(out, f) for f in os.listdir(out) if f.startswith("report-card-") and f.endswith(".csv"))
+    allon = [c for c in csvs if c.endswith("report-card-all-on.csv")]
+    if not allon:
+        sys.exit(f"no all-on table in {out}: verdicts not run")
+    rest = [c for c in csvs if c not in allon]
+    subprocess.run([sys.executable, "-I", os.path.join(HERE, "report_card.py"), "--unrecoverable",
+                    os.path.join(HERE, "unrecoverable.list"), allon[0], *rest], check=False)
+    print("files:", out)
+
+
+if __name__ == "__main__":
+    main()

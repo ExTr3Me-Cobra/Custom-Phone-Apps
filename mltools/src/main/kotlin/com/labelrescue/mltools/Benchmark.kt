@@ -169,7 +169,19 @@ fun main(args: Array<String>) {
     val rows = ArrayList<Map<String, Any?>>()
     val kept = LinkedHashMap<String, Boolean>()
     val minGain = max(2, kotlin.math.ceil(n * 0.03).toInt())
+    // BENCH_ONLY=<model names>: benchmark only the models just retrained; the others keep their
+    // row (and keep/drop) from the existing manifest.json (their files didn't change).
+    val only = System.getenv("BENCH_ONLY")?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
+    val oldRows = runCatching { (Json.parse(File(dir, "manifest.json").readText()) as Map<*, *>)["models"] as Map<*, *> }.getOrNull()
     for ((name, m) in available) {
+        val old = oldRows?.get(name) as? Map<*, *>
+        if (only != null && name !in only && old != null) {
+            val keep = old["enabled"] == true
+            kept[name] = keep
+            println("$name: not retrained, previous result kept -> ${if (keep) "KEEP" else "drop"}")
+            rows += mapOf("model" to name) + old.entries.associate { it.key as String to it.value }
+            continue
+        }
         val r = Bench.run(cases, m)
         val gains = (0 until n).count { !base.top1[it] && r.top1[it] }
         val losses = (0 until n).count { base.top1[it] && !r.top1[it] }

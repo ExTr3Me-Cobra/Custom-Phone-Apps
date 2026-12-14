@@ -48,5 +48,7 @@ if [ "${TRAIN_RESTORE:-0}" = "1" ] || teach restore; then "$PY" training/train_r
 REAL_ARGS=()
 if [ -n "${TEACH_REGIONS_REAL:-}" ]; then REAL_ARGS=(--real "$TEACH_REGIONS_REAL"); fi
 if teach regions; then "$PY" training/train_regions.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}" "${REAL_ARGS[@]}"; fi
-$GRADLE :mltools:benchmark -Pcases="${CASES:-96}"
+# Benchmark only the models taught this time; the others keep their committed result (~40 min saved).
+ONLY=""; teach digits && ONLY="$ONLY,digit_classifier"; { teach restore || [ "${TRAIN_RESTORE:-0}" = "1" ]; } && ONLY="$ONLY,restore"; teach regions && ONLY="$ONLY,region_detector"
+BENCH_ONLY="${ONLY#,}" $GRADLE :mltools:benchmark -Pcases="${CASES:-96}"
 cat "$OUT/manifest.json"

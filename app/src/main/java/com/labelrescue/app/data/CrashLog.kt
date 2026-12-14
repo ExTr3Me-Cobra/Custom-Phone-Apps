@@ -26,6 +26,10 @@ object CrashLog {
     @Volatile private var dir: File? = null
     /** The scan running now (null between scans). */
     @Volatile var current: DiagnosticLog? = null
+    /** False in User Mode: no scan text (label reads) ever goes to disk, only the crash marker,
+     *  memory and app events ("User Mode stores nothing"). Set at each scan start. */
+    @Volatile var keepScanText = true
+    private fun scanText(max: Int) = if (keepScanText) current?.text()?.takeLast(max).orEmpty() else "(User Mode: scan log not kept)"
     private val crumbs = ArrayDeque<String>()
     private val stamp get() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
 
@@ -36,7 +40,7 @@ object CrashLog {
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching {
                 val sw = StringWriter(); e.printStackTrace(PrintWriter(sw))
-                val scan = current?.text()?.takeLast(120_000).orEmpty()
+                val scan = scanText(120_000)
                 File(d, "crash-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt").writeText(
                     "CRASH $stamp on thread ${t.name}\n${header(ctx)}\n\n$sw\nRecent app events:\n${crumbsText()}\n\nScan log at the crash (end):\n$scan\n",
                 )
@@ -53,7 +57,7 @@ object CrashLog {
         runCatching {
             val sw = StringWriter(); e.printStackTrace(PrintWriter(sw))
             File(d, "crash-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + "-caught.txt").writeText(
-                "ERROR (caught, the scan failed) $stamp\n${header(ctx)}\n\n$sw\nRecent app events:\n${crumbsText()}\n\nScan log (end):\n${current?.text()?.takeLast(120_000).orEmpty()}\n",
+                "ERROR (caught, the scan failed) $stamp\n${header(ctx)}\n\n$sw\nRecent app events:\n${crumbsText()}\n\nScan log (end):\n${scanText(120_000)}\n",
             )
         }
     }
@@ -67,7 +71,7 @@ object CrashLog {
     fun saveProgress() {
         val d = dir ?: return
         val log = current ?: return
-        runCatching { File(d, "scan_in_progress.txt").writeText("SCAN IN PROGRESS, saved $stamp\n${memory()}\n${NativeWatch.snapshot()}\nRecent app events:\n${crumbsText()}\n\n" + log.text().takeLast(200_000)) }
+        runCatching { File(d, "scan_in_progress.txt").writeText("SCAN IN PROGRESS, saved $stamp\n${memory()}\n${NativeWatch.snapshot()}\nRecent app events:\n${crumbsText()}\n\n" + (if (keepScanText) log.text().takeLast(200_000) else "(User Mode: scan log not kept)")) }
     }
 
     /**
