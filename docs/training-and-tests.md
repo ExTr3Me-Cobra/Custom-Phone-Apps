@@ -1,0 +1,54 @@
+# Tests, training and model methodology (moved from CLAUDE.md, Dec 14; read before training or a Report Card)
+
+## Tests
+- `./gradlew :core:test` (fast, must pass before pushing core changes).
+- **Owner's decision (Dec 2, recorded Dec 6): the 20-label test is obsolete now that the PC runner works.**
+  Main accuracy check = full User Mode scans of ALL the owner's real full photos (private repo, proven
+  numbers; runner `bench`/photo jobs, ~7 at a time). Every export: full training + tests of everything,
+  including the switched-off models/tools (region finder, restore), so they can earn their way back.
+  Held-out photo exam (Dec 6): packages with crc32("exam:"+tracking)%100 < 28 (training/exam_split.py,
+  mltools ExamSplit; ~30% of packages). Photo tests score only exam photos (PHOTO_SET=exam|train|all) with
+  `digit_classifier_exam.lrw` (trained without exam packages by train_all.sh; never shipped); the shipped
+  model still trains on every crop; region samples use train photos only.
+  The 20-label test stays only as a quick smoke test. Timing: a fixed ~12-photo set chosen by scan path
+  (median of 3, old vs new commit in the same job; phone stage times from exports are the real measure).
+- 20-label phone-like test (smoke test only): `./gradlew :mltools:test --rerun --tests '*PhoneLikeTest*'`, result last line of
+  `mltools/build/phone-like.txt` (Dec 5: 19/20, geometric mean 78%; 2 more hard cases). Real damaged crops in
+  `mltools/src/test/resources/real/cases.txt`. Doesn't cover postage signs or full-res timing.
+- Tool suite `ToolBenchTest` (per tool; env BENCH=digits|crops|words|datamatrix|barcode|modes,
+  BENCH_PHOTOS=list of "path|truth" full photos kept in the scratchpad, BENCH_N scale,
+  BENCH_REAL_EVERY). Run tools one at a time (separate gradle invocations, never two gradle runs at
+  once). `modes` takes hours at full size; use BENCH_N=0.3 BENCH_REAL_EVERY=6 for a quick check.
+- Text-reader model files for desktop tests: `python3 training/fetch_test_models.py` (build/ppocr).
+
+## How models are trained and judged (Dec 2026 methodology review with a fresh agent)
+- `[train models]` in a commit runs `digits-cv.yml`: 5-fold cross-validation of digit-training recipes on
+  all real crops (whole labels, shippers spread over folds), OLD twice (seed noise) + NEW (real crops at
+  30% of the training weight, light augmentation, early stopping on real crops). `cv_decide.py` compares
+  out-of-fold: McNemar + label-grouped bootstrap 90% range + log-loss. NEW wins only if the range's lower
+  edge is above -0.5 points, the gain beats seed noise, and log-loss isn't worse; a tie keeps OLD. No
+  hard cut-offs. It then starts `train-models.yml` with the recipe: the shipped digit model is that
+  recipe trained on ALL real crops (no permanent hold-out) for the median best epoch.
+- The synthetic benchmark only guards against breakage for the digit model (REAL_GATED: on unless it
+  breaks > 5 cases net). `[train models only]` runs train-models directly (old single-split gate).
+- Restore is frozen (TRAIN_RESTORE=1 to train). Region detector: re-decide on real photos (private).
+- Rejected candidates and every fold model are kept as CI artifacts (build/candidates, digits-cv-fold-*).
+- The damaged exam (training/real_damaged_test) counts in the recipe decision (Dec 6: NEW may not be worse beyond the
+  exam's seed noise; a real-crop tie goes to NEW only if it reads clearly more of it). Dec 12 (owner agreed): after the
+  17 retirements it is saturated (all 8 past models 112-114/114), so until it is back to 300+ digits it is a
+  no-worse guard only; decisions rest on the photo exam and CV. Grow it from exports: genuinely damaged, well-cut
+  labels go to the exam instead of training (owner: new damaged digits/labels go to the test). `cv_decide.py --can-stop` (exit 10) ends the PC run early after 3+ Quiz Rounds when
+  NEW can't win (wired into run-job.sh).
+- Model Training picks models: TEACH=digits,regions,restore (default digits); TEACH_REGIONS_REAL=<folder> teaches
+  the Layout Guess Model on real photos (replaces train-regions-real; PC wiring with the next runner update).
+
+## Training on real data
+- Digit model: real crops + synthetic digits minus near-destroyed ones (train_digits.py). Scan-line
+  copies of real crops exist (`scan_lines`, SCAN_COPIES) but are off: two retrains with them read fewer
+  real damaged digits (92.4% thick, 87.0% tuned, vs 94.6%). Retry only with camera-like blurred lines.
+- Digit-area finder: `RealRegionsTest` auto-labels the private photos (barcode where ZXing decoded the
+  true number, number line by the true digits, service banner, ZIP lines) into
+  `labelrescue-photos/regions/regions_real.lrd`; `train_regions.py --real <that folder>` trains on it
+  and keeps the new model only if it isn't worse on held-out real photos. The public CI can't see the
+  private photos, so this runs where they are (this session, or the PC runner once it works). Rebuild
+  the real samples after each export.

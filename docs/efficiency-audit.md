@@ -131,6 +131,7 @@ when a model changes.
 - **Effort:** S-M. **Verify:** next export: clean median, Digit Crop counts. **Owner OK:** no.
 
 ### A7. Clean path: stop Phase 1 at the first read
+- **Status (Dec 14):** (a) done: the scan log has "phase 1 reader times" per reader; (b)-(d) wait for an export with it.
 - **Evidence:** clean median drifted 0.9 -> 2.3 s. `RecoveryPipeline.kt:366-373, 1430-1457`: sequential loop,
   every frame at 2400 px through ML Kit, zxing-cpp, ZXing in turn. By reader: ML Kit Data Matrix 1.9 s median,
   zxing-cpp Data Matrix 3.6 s. Labels with a UPS line: 6.7-8.0 s on 3 of 4.
@@ -246,6 +247,7 @@ when a model changes.
 - **Gain:** one failed round saved is 15-90 min of waiting. **Risk:** none. **Effort:** S. **Owner OK:** no.
 
 ### R3. Stall watchdog (top 10 #8)
+- **Status (Dec 14):** done (box/run-job.sh: no new output for 5 min, 10 for UPS, stops the job, marked STALLED; runner update 34fa0b4).
 - **Evidence:** exit 124 happened 13-14 times but **12 were stops Claude asked for**; one real stall
   (job 20261214-024839: stuck at 60 of 108 scans, held the box 55 min). `run-job.sh:38-59` has a deadline, no progress check.
 - **Proposal:** stop a photo job after 5 min without a new scan line; report partial results as now. Give stops their own
@@ -290,6 +292,7 @@ when a model changes.
   **Owner OK:** yes (runner update).
 
 ### R9. Cancel queued jobs without starting them
+- **Status (Dec 14):** already in place: `pcjob stop` on a queued job deletes jobs/<id>.json, so it never starts.
 - **Evidence:** 12 stops each cost 66-69 s of box time plus a result commit. **Proposal:** `pcjob stop` on a not-yet-started
   job removes it from the queue. **Effort:** S (runner update). **Owner OK:** bundled with R3.
 
@@ -335,6 +338,7 @@ when a model changes.
   16 min otherwise. **Risk:** none. **Effort:** S. **Owner OK:** no.
 
 ### T6. Retire closed one-off tests
+- **Status (Dec 14):** DigitTtaTest, FlattenTest, NeighbourBlankTest, UpsDigitVoteTest deleted; On-classes kept (retired tools may earn their way back).
 - **Evidence:** DigitTtaTest, FlattenTest, NeighbourBlankTest (tools retired); UpsDigitVoteTest (decided Dec 14); three
   single-photo scan tests (OneScanTest, OnePhotoTest, ReportCardOnePhotoTest); Report Card On-classes for five retired tools
   and PP-OCRv5; about a dozen sheet/survey tests.
@@ -363,6 +367,7 @@ when a model changes.
 ## 4. SOP And CLAUDE.md
 
 ### S1. Lean CLAUDE.md (top 10 #2)
+- **Status (Dec 14):** done: CLAUDE.md 32.5 -> 12 kB; SOP -> docs/intake-sop.md, tests/training -> docs/training-and-tests.md, routing -> docs/job-routing.md, old Known state -> docs/project-notes.md. A fresh agent's 25-question check found 6 rules only in docs; all put back as one-liners.
 - **Evidence:** 43,566 bytes, about 10.9k tokens, loaded on every turn: about 74M token-reads over the last 6,766 turns.
   "Known state / pending" is 18.9 kB (43%), mostly dated result logs. Contradictions: Edge Case Pass both "to do" and "done";
   PC runner both "INSTALLED" and "owner installs it after"; recipe test "next CV" vs shipped; damaged exam 106 vs 114 digits;
@@ -378,6 +383,7 @@ when a model changes.
   **Owner OK:** yes (it is the owner's rulebook; show the diff of what moved).
 
 ### S2. One Next Export Checklist
+- **Status (Dec 14):** done: one block in CLAUDE.md Known state; tools/intake.py prints NEXT EXPORT CHECKLIST (stage shares, phase 1 reader times, scan time median, Digit Crop count, heat lines, ups_crops/).
 - **Evidence:** nine "check in the next export" notes are scattered through Known state: Digit Cropper Score; phone stage
   times with Tiny; heat vs late scans; Digit Crop count under half; Early Website Check time and wrong takes; sticker answers
   and wrong live 1Z; 0139-like labels; `ups_crops/` present; Data Matrix Repair stage times.

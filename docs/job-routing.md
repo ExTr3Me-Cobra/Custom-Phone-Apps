@@ -89,3 +89,21 @@ seed only when the first is close; reuse the All On baseline for the same commit
 - **R2** `pcjob.py submit --where auto|pc|github|container`: rule 2's comparison over the three queues,
   keep-or-drop sets kept together, dependencies respected.
 - **R3** digits-cv per fold x run on GitHub (then measure 3).
+
+## Summary formerly in CLAUDE.md (moved Dec 14)
+
+## Job routing: PC, GitHub or Claude's container (agreed with a fresh reviewer, Dec 6; full table: docs/job-routing.md)
+- Owner (Dec 12): ALWAYS route by this rule; before any push that starts a job (incl. `[train models]`), check the PC queue
+  first and pick the cheapest of container / GitHub / PC. Never default to GitHub by habit.
+- Photos never on GitHub (incl. TEACH=regions-real). Per job: lowest wait + start-up + run (PC 2.5-5 min cold / ~25 s warm,
+  GitHub 3, container 0); Model Training -> GitHub once the PC has > ~15-20 min queued, digits-cv > ~10 min.
+- Code Check + builds: GitHub always. Keep-or-drop sets (All On + on/offs + speed): one PC box, never split, never
+  the container (its seconds don't count). Whole Report Card = 9 jobs (~1.2 h real): extra same-commit
+  jobs start a second box (queue them first/separately).
+- Container: single-scan explanations, analysis (fits, verdicts, sheets), and only when the PC is off/busy short
+  accuracy-only photo jobs marked provisional; push each result at once. Independent public jobs fan out on GitHub.
+- Follow dependencies (recipe test -> training -> Report Card on new models -> refits); a GitHub training makes a
+  new commit (PC jobs after it = cold box). Retrain night ~2.7 h on the PC; recipe night: PC trains the current
+  recipe at once while GitHub runs digits-cv (keep it only if CV keeps OLD and epochs 6/7/8 tie within noise).
+- To build: R1 PC mirrors GitHub/container results; R2 pcjob --where auto; R3 digits-cv per fold x run.
+

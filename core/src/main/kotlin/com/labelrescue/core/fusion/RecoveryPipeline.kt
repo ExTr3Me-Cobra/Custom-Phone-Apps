@@ -441,10 +441,12 @@ class RecoveryPipeline(
         for ((fi, frame) in frames.withIndex()) {
             check()
             progress("Looking for a readable barcode", 5 * fi / frames.size.coerceAtLeast(1))
-            fullDecode(frame.limited(2400), "frame ${fi + 1}")?.let { f -> return done(f, "", fi).also { if (looksForeign(f.parsed.tracking) || decodeVotes.keys.any { it != f.parsed.tracking }) it.fullDecodeOnce = true } }
+            fullDecode(frame.limited(2400), "frame ${fi + 1}")?.let { f -> log?.line("phase 1 reader times (frames 1-${fi + 1}): ${phase1Times()}"); return done(f, "", fi).also { if (looksForeign(f.parsed.tracking) || decodeVotes.keys.any { it != f.parsed.tracking }) it.fullDecodeOnce = true } }
             stats = stats.copy(barcodeDecodes = stats.barcodeDecodes + decoders.size)
             if (fi + 1 >= minOf(UPS_STOP_MIN_FRAMES, frames.size)) upsStopCheck()
         }
+
+        log?.line("phase 1 reader times (${frames.size} frames, no read): ${phase1Times()}")
 
         // Phase 2: every layer on every frame, sharpest first, in parallel. Checkpoints after every
         // couple of frames rank the evidence so far; once the answer is settled the rest are skipped.
@@ -1540,8 +1542,11 @@ class RecoveryPipeline(
 
     private fun fullDecode(img: GrayImage, where: String): Found? {
         if (NO_FULL_DECODE) return null
-        for (d in decoders) {
+        for ((di, d) in decoders.withIndex()) {
+            val td = System.nanoTime()
             val reads: List<BarcodeRead> = timed("barcode decoders") { try { d.decode(img) } catch (e: Exception) { emptyList() } }
+            // Audit A7(a): Phase 1 time per reader (where the clean path's seconds go).
+            if (where.startsWith("frame")) phase1Ms.getOrPut("${di + 1}:${d.javaClass.simpleName.ifEmpty { "decoder" }}") { java.util.concurrent.atomic.AtomicLong() }.addAndGet((System.nanoTime() - td) / 1_000_000)
             log?.let { l -> if (reads.isNotEmpty()) l.line("decode $where: " + reads.joinToString { "${it.decoder}/${it.kind}: \"${it.text.replace("\u001D", "<GS>")}\"" }) }
             // USPS first: every read's USPS number before any UPS number is counted.
             for (r in reads) {
@@ -1578,6 +1583,10 @@ class RecoveryPipeline(
         if (best.value.size < UPS_STOP_READS) return
         throw UpsStopException(upsFound[best.key] ?: return)
     }
+
+    /** Phase 1 milliseconds per barcode reader (audit A7: logged once Phase 1 ends). */
+    private val phase1Ms = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
+    private fun phase1Times(): String = phase1Ms.entries.sortedBy { it.key }.joinToString { "${it.key} ${it.value.get()} ms" }
 
     /** Full decodes seen, by tracking number: which reader on which frame. */
     private val decodeVotes = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()

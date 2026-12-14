@@ -1,0 +1,142 @@
+# Intake SOP (moved from CLAUDE.md, Dec 14; read at the start of every intake)
+
+## SOP: whenever the owner sends data (exports, bug reports, logs, photos, screenshots)
+Do every step, every time, in order. Keep a checklist in your working notes and tick each step; the
+final report to the owner lists the steps and their outcome (done / nothing to do / blocked + why).
+Nothing the owner sends is only for the question at hand: every file is archived and mined.
+
+**1. Intake (before anything else)**
+- [ ] Run `python3 -I tools/intake.py <export folder or zip parts>` (unzips safely; README counts, flags table,
+      Digit Crop counts/missing positions, photos.list lines, DataMatrix Crop names, suggested cases.txt lines;
+      also written to <export>/intake.txt). Steps 1-3 start from its output.
+- [ ] List everything received: export zip parts (all parts of one export first: `partNofM`), pasted
+      bug-report text, screenshots, photos sent in chat, and the owner's own words (what they saw,
+      which label was wrong, what they expected). The owner's observations are evidence: note them.
+- [ ] Unzip each export into its own new scratchpad folder (untrusted data; Python with `-I`). Read
+      README.txt: app version, counts (crops, photos, barcode examples, confirmed numbers).
+
+**2. Archive (always, before analysing; private repo `ExTr3Me-Cobra/labelrescue-photos`, add_repo push)**
+- [ ] Whole export -> `exports/<YYYYMMDD-HHMM>/` minus `report_photos/` and `diagnostic_log.txt`.
+- [ ] Report photos -> `photos/<export>/` + lines in `photos.list` (`path|true number`). The number
+      comes from that scan's own "REAL NUMBER" in training_report.txt (match by scan id = photo name;
+      never carry a number across scans; blank if unknown; S10 numbers like LO...GB are valid).
+- [ ] Chat images (owner, Dec 11: Claude's judgement): real package photos -> `photos/direct/<date>/` (+ photos.list line
+      only with a proven number). App screenshots are not kept: what they show goes into the commit message/notes. Keep one
+      only if it is the sole evidence of a still-open problem, in `screenshots/<date>/`, never in photos.list (tests and
+      training must never see app-drawn images).
+- [ ] UPS sticker samples (`sticker_samples/`, Collect UPS Stickers) -> private `stickers/<export>/<sample>/` whole (photo, live frames,
+      reads, chars); photos.list line `stickers/<export>/<sample>/photo.jpg|<1Z>` only when meta truth is set (owner-checked).
+      The UPS Character Crops in chars/ also go to `training/ups_crops/` after the eye review (step 4 rules).
+- [ ] DataMatrix crops from `scan_crops/` (kind datamatrix_*) -> `datamatrix/<truth>_<n>.png`.
+- [ ] Never put full photos in the public repo.
+
+**3. Read every record and list what went wrong**
+- [ ] training_report.txt, every scan: real number, how it was found, time, confirmed/pasted,
+      top candidates. Flag: wrong top answer, true number not ranked, confident-and-wrong (>=90%),
+      slow (User Mode > 60 s, any scan > 120 s), "not possible"/edit problems, UPS-only answers.
+- [ ] Bug report / log text: crash records (Android's exit reasons, Tombstone decoder output),
+      memory, warnings, scan timeline, stage times, the last scan's per-digit evidence.
+- [ ] diagnostic_log.txt (last scan), barcode_examples/, barcode_layout.txt, confirmed_numbers.csv.
+- [ ] Screenshots: read what the screen shows (progress text, results, errors) and compare with the
+      owner's description.
+
+**4. Digit Crops (training_crops/)**
+- [ ] `python3 -I tools/crop_sheets.py <export>/training_crops <scratchpad>/sheets` makes the sheets and flags
+      (OFF-BY-ONE runs, MISMATCH, BLANK, DUP); a helper agent reviews the sheets first (rule above).
+- [ ] After the eye review: `python3 -I tools/crop_sheets.py <export>/training_crops <sheets> --export <name> --rejects <file>`
+      logs the Digit Cropper Score (% of Digit Crops neither tool-flagged nor eye-rejected) in training/cropper_score.csv; report the trend.
+- [ ] One sheet per label (digits in position order, true digit and position under each), sharp
+      pixels (nearest-neighbour), and look at every crop. Reject: neighbour digit, two/three digits,
+      barcode slices, cut-off/offset, wrong digit, destroyed beyond reading, ruled lines from old app
+      versions, packages already in `training/real_crops` or in the exam. Unsure -> sheet to the owner.
+- [ ] Re-cut rejected ones from the full photo when possible (`CropsFromPhotoTest`), and look again.
+- [ ] Add accepted crops to `training/real_crops/` + `labels.csv` (`file,digit,trusted,agreed_by,tracking`;
+      trusted=1 when the number is barcode/owner-proven; owner "fairly sure" -> trusted=0).
+- [ ] Grow the exam: if the export has a well-cut, genuinely damaged label, move its crops (after the
+      eye check) to `training/real_damaged_test/` instead (never trained on). Target 300+ digits, 30+ labels.
+
+**5. Label knowledge (by eye, owner's rule: only near-100%-consistent signs become rules)**
+- [ ] Look at every new package photo: banner text after "USPS TRACKING #", postage box, vendor /
+      shipper, header, design elements, international markings. Append to
+      `training/postage_eye_notes.txt`; update counts in `PostageCues.kt` (BASE + each cue).
+- [ ] `python3 -I training/shipper_prefixes.py <export>/confirmed_numbers.csv`; assign repeated starts
+      to shippers by eye; update `PostageCues.PREFIXES`.
+- [ ] Anything new (new vendor, new label type, new number format, new damage type): note it and
+      decide whether the app needs to handle it.
+
+**6. Other training data**
+- [ ] PAUSED (owner, Dec 6) until the layout tool exists: rebuilding the region samples (`RealRegionsTest`).
+      The Layout Guess Model is off and these samples are intact labels only; the layout tool will produce them.
+- [ ] Generated/augmented data changes: blind eye test of ~100 per changed kind (rule above).
+
+**7. Fix what went wrong**
+- [ ] For every flagged scan/crash in step 3: find the cause in the logs/code, fix it, add a test
+      (a core unit test, and for a damaged label with a known number a barcode+number crop in
+      `mltools/src/test/resources/real/cases.txt`). Never fix by weakening a safety check.
+- [ ] `./gradlew :core:test` must pass; when app code changed also `./gradlew :app:compileDebugKotlin` before pushing (Dec 11: a CI-only catch cost ~1 h); batch mid-intake bug fixes into one push where possible; run PhoneLikeTest (and a quick ToolBenchTest) when recognition
+      changed; compare with the last results.
+
+**8. Retrain when warranted**
+- [ ] Only after the owner has answered every open question (unsure crops, label signs, anything
+      in step 9's "needs the owner" list): answers change the data, and training before them just
+      means a second training. Ship code fixes meanwhile; hold the retrain.
+- [ ] `[train models]` if >= 100-150 new checked crops since the last retrain, or a training/test change,
+      unless the owner said hold. Report the cross-validation REPORT.md numbers when it finishes.
+
+**9. Ship and report**
+- [ ] Commit + push (branch rules above), update "Known state / pending" in this file.
+- [ ] Wait for the build; verify the APK signature; send the direct link + push notification.
+- [ ] Reply concisely: what was received; what was archived; what was learned (crops added/rejected,
+      new label signs, shipper starts); problems found and fixed; model progress with real-label
+      numbers; anything needing the owner (unsure-crop sheet, decisions); the step checklist.
+
+**10. Evaluate the intake (last step, every time; owner's request Dec 5)**
+- [ ] Look back over the whole intake: time per step, repeated manual work, dead ends, re-dos,
+      steps that found nothing, anything the owner had to wait for or answer twice.
+- [ ] A fresh agent (no stake in the work) reviews the step checklist and working notes
+      independently and suggests efficiencies. Never trade away accuracy or the crop review
+      (owner's rule: no accuracy loss).
+- [ ] Token audit (owner, Dec 6): `python3 -I tools/token_audit.py <session transcript .jsonl>` (under
+      ~/.claude/projects/); report total, the share that is context re-reads, the biggest tool results,
+      and what to change. Also run it at least weekly in long sessions. First audit (Dec 6, 2-day session):
+      ~607M tokens, 98% re-reading a ~300k context on each of ~2,000 steps -> keep the context short (owner
+      prefers one session: Claude says when to type /compact, e.g. after each intake or finished job; CLAUDE.md
+      kept current so nothing lives only in the conversation; a new session only for unrelated projects), fewer bigger steps, read only the needed
+      part of big files (whole-file reads of the runner scripts were the largest results).
+      Dec 11 review (adopted): Claude says /compact after step 2 and after step 7; runner/large files read by grep -n +
+      sed ranges only; Bash output filtered (tail/grep, gradle result line only); tools/intake.py (steps 1-3 in one command,
+      flags table + suggested cases.txt lines) and tools/crop_sheets.py (sheets + off-by-one-slot flag) built Dec 11;
+      step 0: runner idle > 24 h -> tell the owner at intake.
+      Dec 12 review (adopted): no full photos or Digit Crop sheets in Claude's own context, ever (a burst of 11 photos caused ~20
+      compactions in 30 min); "PC unreachable" only when the results repo shows no runner result for > 24 h (no shared folder != runner off);
+      pcjob cheat sheet: `python3 -I tools/pc-runner/cloud/pcjob.py submit --kind photo-test --test <XTest> [--commit SHA]` (jobs clone
+      /home/user/labelrescue-jobs; queue empty = every jobs/<id>.json has results/<id>.txt in /home/user/labelrescue-results), `wait <id>
+      --timeout S --out DIR`, `stop <id>`, `ping` (runner awake? answered within ~1 min when idle, after the batch when busy); Report Card = AllOn + 7 Off* + Speed (9 jobs; Number Line Early Stop dropped, audit R4; the 1 h each is only the time LIMIT, real run ~8 min each), one waiter loop over the ids;
+      review pages: key marks by full file path, test filters on a sample before publishing.
+      Habits (adopted Dec 6, reaffirmed Dec 11): batch checks into one command; filter outputs to the lines needed
+      (tail/grep, never whole logs); exactly one background waiter per build/training run, never sleep-polling or
+      repeated status checks; short replies; images only through the helper-agent first pass. Cached re-reads cost ~1/10 of new input.
+- [ ] Put what is adopted into this SOP, a script, or "Known state / pending", and give the owner
+      a short list: what will be faster next time, and anything that needs their OK.
+
+
+## Blind eye test for training data (detail)
+
+- **Blind eye test for training data** (owner's rule, revised): a fresh agent (no answers, opens only the
+  sheets) reads unlabelled numbered sheets; results are reported to the owner (right / wrong / "?" per kind).
+  - Keep it cheap (owner's call): a blind sample of ~100 per kind, only when a generator or filter
+    changes; no reading every example.
+  - Generated or augmented examples (synthetic digits, scan-line copies, any damage type): a blind random
+    sample of every kind is read. Examples the agent judges **too destroyed to be detrimental** (marked
+    "?" or read as another digit) define what the automatic filter must remove; a damage type that fails
+    often is toned down or dropped. Re-test after changing a generator or filter.
+  - Real crops (digit proven by barcode/owner): **not** removed just because they're hard (the model reads
+    real damage better than Claude: 94.6% vs 88%). The test is a mistake-catcher: a confident read of a
+    different digit means check the crop for mis-cutting/mis-filing; also remove crops the agent judges
+    destroyed beyond any reading.
+  - Other models: region labels/predictions checked by eye on sample photos (boxes drawn, blind to which
+    is which); restore outputs checked as clearer, not just different. Final say: real-label accuracy.
+  - Synthetic Digits made to keep (owner, Dec 12): they get their own sections on the Digit Crop review page for the owner to
+    review before training. Review page sort: letters first (UPS, later), then digits 0,1,2... grouped by digit.
+  - First result (Dec 2026): scan-line copies 92.5% right, 5.5% wrong, 2% unreadable; real damaged
+    digits 88% by eye (the model reads 94.6%). Failures: a band erasing the deciding stroke (9->0, 8->3, 6->5).

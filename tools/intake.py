@@ -101,6 +101,55 @@ def known_trackings(repo):
     return known
 
 
+def log_lines(ex):
+    """Every line of the export's text logs (not the Digit Crops), for the checklist below."""
+    for root, _, files in os.walk(ex):
+        if 'training_crops' in root: continue
+        for n in files:
+            if n.endswith('.txt') and n != 'intake.txt':
+                try:
+                    with open(os.path.join(root, n), encoding='utf-8', errors='replace') as fh:
+                        yield from fh
+                except OSError:
+                    pass
+
+
+def next_export_checklist(ex, scans, per, p):
+    """Audit S2: the "check in the next export" items in one block, with the numbers a script can find."""
+    stages, phase1, heat = {}, {}, []
+    for line in log_lines(ex):
+        if 'stage times (summed over workers): ' in line or 'time by stage (summed over' in line:
+            body = line.split(': ', 1)[-1]
+            for m in re.finditer(r'([A-Za-z][^,]*?) (\d+(?:\.\d+)?) s\b', body):
+                stages[m.group(1).strip()] = stages.get(m.group(1).strip(), 0) + float(m.group(2))
+        elif 'phase 1 reader times' in line:
+            for m in re.finditer(r'(\d+:\w+) (\d+) ms', line):
+                phase1.setdefault(m.group(1), []).append(int(m.group(2)))
+        elif re.search(r'\b(heat|thermal)\b', line, re.I) and len(heat) < 3:
+            heat.append(line.strip()[:160])
+    p('\nNEXT EXPORT CHECKLIST (CLAUDE.md "Check in the next export"; numbers where a script can find them):')
+    tot = sum(stages.values())
+    if tot:
+        top = sorted(stages.items(), key=lambda kv: -kv[1])[:8]
+        p('  stage shares (summed over logged scans): ' + ', '.join('%s %.0f%%' % (k, 100 * v / tot) for k, v in top))
+    else:
+        p('  stage shares: no stage-time lines found')
+    if phase1:
+        p('  phase 1 reader times, median ms (audit A7): ' + ', '.join(
+            '%s %d (n=%d)' % (k, sorted(v)[len(v) // 2], len(v)) for k, v in sorted(phase1.items())))
+    else:
+        p('  phase 1 reader times: none logged (app older than the A7 log line?)')
+    times = sorted(s.get('time', 0) for s in scans if s.get('time'))
+    if times:
+        p('  scan time median %.1f s, slowest %.1f s (%d scans)' % (times[len(times) // 2], times[-1], len(times)))
+    n = sum(len(v) for v in per.values())
+    p('  Digit Crops: %d from %d packages (trim: fewer than half of last export\'s count is a warning)' % (n, len(per)))
+    p('  heat lines: ' + (' | '.join(heat) if heat else 'none found'))
+    p('  ups_crops/ present: %s' % ('yes' if any('ups_crops' in r for r, _, _ in os.walk(ex)) else 'no'))
+    p('  by eye: Digit Cropper Score trend, Early Website Check time + no wrong takes, UPS sticker answers + ups.com page'
+      ' detection (web test log), 0139-like labels give Digit Crops')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('paths', nargs='+')
@@ -196,6 +245,8 @@ def main():
             p('  %s | truth %s | reader %s | live %s | crops %s | tags %s | note %s' % (n, m.get('truth') or '?', m.get('reader_answer', '?'),
               m.get('live_answer', '?'), m.get('character_crops', '?'), m.get('tags') or '-', m.get('note') or '-'))
             if m.get('truth'): p('    photos.list: stickers/%s/%s/photo.jpg|%s' % (stamp, n, m['truth']))
+
+    next_export_checklist(ex, scans, per, p)
 
     p('\nSUGGESTED cases.txt lines (fill in the Barcode Crop file and number-line box):')
     for s, f in flagged:

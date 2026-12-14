@@ -543,3 +543,60 @@ state. The full details below were moved here word for word; read the part you n
   when it's a good point for the kiosk work (`docs/kiosk-plan.md`).
 - **Very last (owner):** phone scan-progress screen gets live visuals like the dashboard mockups (image
   snippets, crops with guesses, frames ticking off) in developer and User Mode; display only.
+
+## Known state snapshot (CLAUDE.md, Dec 14 13:30 ET, before the lean rewrite)
+
+## Known state / pending (short; full history: `docs/project-notes.md`, "Known state archive", Dec 14 snapshot)
+- **Last export 20261211-0834 (app 0.1.380):** 44 scans, 38 right; ~2,929 real Digit Crops; damaged exam 114 digits / 6 labels
+  (17 retired to training/exam_retired; exam_guard.py checks both). PostageCues 143 packages. Grow the exam back to 300+ digits.
+- **Digit model:** Dec 12 retrain shipped (label-rescue-394; damaged exam 95.4%). Dec 14 UPS recipe (UPS1) did not win -> OLD kept.
+- **Reader:** PP-OCRv6 Tiny shipped Dec 14 (TIE, -60% time; LR_PPOCR5=1 = old). Check phone stage times in the next export.
+- **Last Report Card (Dec 13, PC):** all-on 90/108, rank 0.951, 15.4 s/scan, no confident-wrong; every on tool stays.
+  UPS Report Card: 27/38; UPS Barcode Repair OFF.
+- **On:** Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop (tally closed),
+  Data Matrix Repair (runs after fast readers), UPS Shipper Patterns, UPS Burst Fusion, USPS-first scan order, Early Website Check,
+  Auto-take rule (usps/AutoTake.kt). **Off/retired:** Layout Guess Model, Smudge Cleaner Model, Learned Barcode Positions, Flattened
+  Number Line, Same-Label Digit Matcher, DigitTta, UPS Barcode Repair, Bar Straightener, Curved Edge Fit, Label Corner Finder extra frame.
+- **Check in the next export:** Digit Cropper Score (fix Dec 13), phone heat lines vs late-scan slowdown, Digit Crop trim (< half per
+  export), Early Website Check time/no wrong takes, UPS sticker answers, 0139-like labels give Digit Crops, ups_crops/, stage times.
+- **Dec 14 tooling:** builds run only on APK-relevant paths (build.yml `paths:`); train_all.sh benchmarks only retrained models
+  (BENCH_ONLY; others keep their manifest row); crash/hang logs kept in User Mode too (owner); last 10 problem scans' full logs (redacted; ended badly, slow for this phone, corrected, website disagreed/no answer, unsure top < 50% unconfirmed, same label rescanned < 10 min, app died mid-scan + Android's reason; quick stops and replaced scans not flagged; crashes outlast mild problems; clean scans deleted) kept in every mode; Developer Mode also keeps EVERY scan's full unredacted log (12M chars) in crash_logs/scans/dev until a successful export (400 MB cap), exported once as scan_logs/ (a problem scan's second copy in crash_logs/scans is skipped in that export; ScanHistory.kt, CrashLog.files); a successful export wipes ALL logs from the phone (crash, problem, dev, web test; owner Dec 14), the ZIP itself self-deletes after 10 min; all in the ZIP (crash_logs/, bug_report.txt) and summarised in the bug report; **Report Card: `python3 -I tools/report_card_run.py [--dry-run]`** (pre-flight,
+  submit, one waiter, stall watchdog, then report_card.py); DigitMapTest format bug fixed. Efficiency audit: docs/efficiency-audit.md.
+- **Live scan view (Dec 14):** ui/LiveScanView.kt (night palette; photo, Number Line, Digit Crops + sureness from
+  RecoveryPipeline.live ~600 ms, Step 2 barcodes, website rings, idle motion in every step) + ScanOutro zoom into the next
+  screen. Each step its own scene (held >= 1 s, crossfade); Digit popup only 1.6 s per new Digit Crop in the number step; website check = big USPS-blue banner; TrackActivity cover = site-coloured rings (UPS brown/gold). No Copy/Share on the confirm screen; big confirm buttons. Dev UPS panel = USPS panel on brown
+  (tap-to-edit, candidates, Mark as confirmed); dev auto-checks UPS first then USPS; ups.com tries the top 3 1Z guesses one by one
+  (page detection untested: check the web test log). Dev dual label: USPS confirm locked until UPS confirmed or skipped (upsPending, App.kt).
+- **Dec 14 late:** Digit Cropper slip fix (DigitGrid.shiftByGaps: each third of the Number Line slides onto the gaps between digits,
+  dead print-head columns ignored; SHIFT_GRID on, LR_NO_SHIFT=1 = off; no Report Card yet, owner testing; no-op on the Target 0658 label
+  in the container; parts may now differ by 0.65 pitch, was 0.5: the 0651 label's first part needed -11 px). Blank cells (DigitGrid.blankCells:
+  ink contrast < 25% of the line's median and < 30 grey levels; LR_NO_BLANK=1 = off): crossed out with a red X, no digit-model vote,
+  never saved for training (Location.blank). 0651 label: last digit blank, answer now right; Target 0658 unchanged. Step 2 live view shows the real cleaned-up barcode area: "Barcode area X of Y · Cleanup N of M: name" (RecoveryPipeline.step2).
+  OneScanTest CROPS_OUT=<png> saves the scan's Digit Crops as a strip.
+  Digit Crops fly label -> tile in a ~50 ms wave (LiveScanView flights); UPS Digit Gathering card (RecoveryPipeline.upsLive:
+  raw 1Z reads + per-position vote, gold wave per new read; green when a barcode proves it). Printed label: each Data Matrix
+  copy rotated 90 degrees from the last (LabelPrinting.kt).
+- **Dec 14 night:** UPS Ranked Reading (core/ups/UpsRanker.kt; LR_NO_UPS_RANK=1 = off): every raw 1Z read + digit-model votes at
+  positions 10-17 -> beam search, check digit computed, top 3 as corrected candidates (< 0.9 sure); also the sticker fallback.
+  Developer Mode two passes (owner): answer pass = User Mode limits + Early Website Check; then a Training Pass (no limits, every
+  frame) keeps the training data (learn-mode saves, confirm's Digit Crops wait for it; the answer never changes). Printing waits:
+  a website answer or a print goes back to the processing screen until the pass ends (App.kt pendingPrint/pendingWeb).
+- **Dec 14 autopilot:** UPS Ranked Reading container UPS card: tie on the 22 scans both runs finished (15/15, no flips) -> kept.
+  Text-read cache per scan (audit A4; RecoveryPipeline.READ_CACHE, LR_NO_READ_CACHE=1 = off): the quick read's page/line reads reused
+  in Stage 1. Layout Guess Model was still running on the phone (manifest enabled) -> OnDeviceModels.SWITCHED_OFF + not packed in the APK.
+  User Mode in-progress crash copy now redacted (audit A16). Audit R4 (card = 9 jobs), R7 (PC cold 2.5-5 min), T3 (digits-cv Synthetic
+  Digits once), T5 (no final training when OLD kept and no Digit Crops changed). A12 "zones twice" was wrong (the two calls exclude each other).
+  UpsStickerReadTest (30 proven 1Z): PP-OCRv6 Tiny 23/30 (2 wrong), PP-OCRv5 26/30 (2 wrong); UPS Ranked Reading doesn't touch it (23 both).
+  Container All On (exam, 2 seeds, 2d3d65e): 90/108, rank 0.956, no confident-wrong; Text-Read Cache TIE, 7% faster -> kept.
+  PC runner silent since 15:05Z Dec 14 (box audit 'LRBox classes hive not loaded', then no pings): full card pending.
+  Owner is on US Eastern time (not Pacific).
+  Owner question: old reader for UPS stickers only? Build 473 publish 403 = tagging a commit no longer the branch head (4 commits pushed during its build); fresh dispatch -> 474 fine.
+  Rule: no pushes while a build runs (or re-dispatch build.yml on the head).
+  PC runner Dec 14: alive but jobs fail its audit (leftover LRBox WSL distro/processes/disk): owner reboot needed.
+- **PC runner:** installed Dec 14 (pin 1bc4bf0). Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55;
+  whole Report Card ~1.5 h. Pending runner-update bundle: project-notes archive. Runner SOP draft: docs/pc-runner-sop.md.
+- **Label Corner Finder** (`image/LabelCorners.kt`, not wired in): next = wire as a gated extra frame behind a switch + Report Card.
+- **Open owner questions:** none.
+- **Plan order:** speed work (after a fresh export); perspective correction + layout tool; Barcode Repair Model vs Damaged Barcode
+  Solver (not built: misses lack the truth in top 10); UPS Digit Reader only with many more stickers or if USPS reading drops. Later:
+  kiosk. DROPPED (don't propose): whole-line digit model, "digit with neighbours" model.
