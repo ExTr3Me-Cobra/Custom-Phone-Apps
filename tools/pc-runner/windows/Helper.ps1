@@ -223,6 +223,18 @@ function Wait-Audit($mode) {
     throw "audit: no answer"
 }
 
+# Cleans the box away with LRBox's own token, then the between-jobs audit (kills leftovers). A BoxRun
+# that hangs (Dec 14: WSL stopped answering; every later job then waited an hour and failed its audit)
+# is ended by that audit, which stops LRBox's processes, before the clean-up. Throws if the audit fails.
+function Clean-Box {
+    try { Wait-TaskIdle "BoxRun" 900 } catch {
+        Log "BoxRun still running after 15 min: the audit ends LRBox's processes"
+        try { Wait-Audit "between" } catch { }
+        Wait-TaskIdle "BoxRun" 120
+    }
+    Start-RunnerTask "BoxReset"; Start-Sleep 5; Wait-TaskIdle "BoxReset" 1800; Wait-Audit "between"
+}
+
 # Checks the commit (public branch, at or after the reviewed floor, plain files only) and returns
 # its source tar bytes. Shared by every job of a batch (same commit).
 function Get-Source([string]$commit) {
@@ -342,7 +354,11 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
     # The audit after the last box passed and nothing ran since: no second audit before this one.
     # The audit after the last box is reused only while fresh (review Dec 6: a WSL update or other
     # change while idle must be seen before the next job).
-    if (-not $script:AuditOk -or ([DateTime]::UtcNow - $script:AuditAt).TotalMinutes -gt 10) { Status "Safety audit before the job"; Wait-Audit "job" }
+    if (-not $script:AuditOk -or ([DateTime]::UtcNow - $script:AuditAt).TotalMinutes -gt 10) {
+        Status "Safety audit before the job"
+        # A leftover of an earlier box fails this audit: one clean-up, then the same audit again (it must pass).
+        try { Wait-Audit "job" } catch { Log "before the job: $($_.Exception.Message); cleaning up once"; Status "Cleaning up a leftover box"; Clean-Box; Status "Safety audit before the job"; Wait-Audit "job" }
+    }
     $script:AuditOk = $false
     $boxSid = (Get-LocalUser LRBox).SID
     $sec = New-Object System.IO.Pipes.PipeSecurity
@@ -515,6 +531,7 @@ public static class PipePeer {
 $DailyLimit = 50
 $script:AuditOk = $false   # true only right after a passing audit with nothing run since
 $script:AuditAt = [DateTime]::MinValue
+$script:CleanFails = 0; $script:CleanTry = [DateTime]::MinValue   # failed box clean-ups in a row, last try
 # Order of waiting jobs: small kinds first (photo-test with scale < 1 counts as small).
 $Size = @{ "core-test" = 0; "phone-like" = 1; "real-regions" = 3; "photo-test" = 4; "bench" = 5; "digits-cv" = 6; "train-regions-real" = 6; "train" = 7 }
 $done = "$State\jobs\done.txt"; if (-not (Test-Path $done)) { New-Item $done | Out-Null }
@@ -567,10 +584,19 @@ while ($true) {
             $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
             $on = (Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled"
             $head = "PONG $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'))`nWAITING $($waiting.Count)`nTODAY $today of $DailyLimit`n" +
-                    "ENABLED $(if ($on) { 'yes' } else { 'no' })`nAUDIT $(if ($a.Count) { $a[0] } else { 'none yet' })`n"
+                    "ENABLED $(if ($on) { 'yes' } else { 'no' })`nAUDIT $(if ($a.Count) { $a[0] } else { 'none yet' })`n" +
+                    $(if ($script:CleanFails -ge 2) { "BOX clean-up failed $($script:CleanFails) times: jobs held, restart the PC`n" } else { "" })
             try { Publish $id $head $null ""; Log "ping $id answered" } catch { Log "ping ${id}: $($_.Exception.Message)" }
         }
-        if ($waiting.Count -and $today -lt $DailyLimit) {
+        # The clean-up failed twice in a row: no job is taken (each would only fail) until a retry, every
+        # 15 min, passes; the jobs stay queued and the pings say why (usually WSL needs a PC restart).
+        if ($script:CleanFails -ge 2 -and ([DateTime]::UtcNow - $script:CleanTry).TotalMinutes -ge 15) {
+            $script:CleanTry = [DateTime]::UtcNow; Status "Retrying the box clean-up"
+            try { Clean-Box; $script:AuditOk = $true; $script:AuditAt = [DateTime]::UtcNow; $script:CleanFails = 0; Log "box clean-up passed again" }
+            catch { $script:CleanFails++; Log "box clean-up: $($_.Exception.Message)" }
+        }
+        if ($script:CleanFails -ge 2) { Status "Problem: the box can't be cleaned up; restart the PC (jobs stay queued)" }
+        elseif ($waiting.Count -and $today -lt $DailyLimit) {
             try { Keep-Awake $true } catch { }
             $waiting = @($waiting | Sort-Object W, Id)
             # The first waiting job, plus the others of the same commit (up to 12 jobs in one box).
@@ -600,8 +626,8 @@ while ($true) {
             finally {
                 # Clean the box with LRBox's own token, then the between-jobs audit (kills leftovers).
                 Status "Cleaning up + safety audit"
-                try { Wait-TaskIdle "BoxRun" 3600; Start-RunnerTask "BoxReset"; Start-Sleep 5; Wait-TaskIdle "BoxReset" 1800; Wait-Audit "between"; $script:AuditOk = $true; $script:AuditAt = [DateTime]::UtcNow }
-                catch { $script:AuditOk = $false; Log "after the box: $($_.Exception.Message)" }
+                try { Clean-Box; $script:AuditOk = $true; $script:AuditAt = [DateTime]::UtcNow; $script:CleanFails = 0 }
+                catch { $script:AuditOk = $false; $script:CleanFails++; $script:CleanTry = [DateTime]::UtcNow; Log "after the box: $($_.Exception.Message)" }
                 $script:Job = $null; Status "Waiting for jobs"
                 try { Keep-Awake $true } catch { }
             }

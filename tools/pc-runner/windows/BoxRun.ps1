@@ -71,7 +71,7 @@ function Run-Wsl([string[]]$argv, [int]$timeoutSec = 300, [int]$maxOut = 204800,
     }
     if (-not $p.WaitForExit($timeoutSec * 1000)) {
         try { $p.Kill() } catch {}
-        if (-not $noShutdown) { Wsl-Quiet @("--shutdown") | Out-Null }   # the live poll never stops the VM (review Dec 6)
+        if (-not $noShutdown) { Wsl-Bounded @("--shutdown") 120 }   # the live poll never stops the VM (review Dec 6)
         throw "wsl timed out: $($argv[-1])"
     }
     [void]$outTask.Wait(10000); [void]$errTask.Wait(10000)
@@ -132,6 +132,11 @@ function Clear-Live {
 function Wsl-Quiet([string[]]$a) {
     $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     try { & $Wsl @a 2>&1 | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } } finally { $ErrorActionPreference = $old }
+}
+# wsl.exe for cleanup with a time limit: a WSL that stopped answering (Dec 14: Windows ran out of socket
+# buffers) must not keep this task, and with it every later job, waiting for hours. Never throws.
+function Wsl-Bounded([string[]]$a, [int]$sec) {
+    try { $p = Start-Process -FilePath $Wsl -ArgumentList $a -NoNewWindow -PassThru; if (-not $p.WaitForExit($sec * 1000)) { try { $p.Kill() } catch { } } } catch { }
 }
 function Text([byte[]]$b) { [Text.Encoding]::ASCII.GetString($b) }
 
@@ -213,13 +218,22 @@ try {
             $r = Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/receive.sh") -timeoutSec 1200 -inStream $c -inLen $len)
             if ($r -notmatch "^RECEIVED") { throw "receive failed" }
             $script:stopSent = $false; $script:liveOff = $false; $script:livePolls = 0; $script:liveFails = 0; $script:liveOk = 0; $script:liveSkips = 0; $script:liveWhy = ""
+            $script:liveNext = [DateTime]::Now; $script:liveStart = [DateTime]::Now
             [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/sandbox.sh", "/opt/lr/run-job.sh") -timeoutSec ($hours * 3600 + 600) -whileRunning {
                 # Stop asked by Claude (the Helper writes "stop" into this file, install grants LRBox read).
                 if (-not $script:stopSent -and (Get-Content $StopIn -ErrorAction SilentlyContinue | Select-Object -First 1) -eq "stop") {
                     $script:stopSent = $true
                     [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/stop.sh") -timeoutSec 30 -noShutdown)
                 }
-                if (-not $script:liveOff) {
+                # Each live poll starts a new wsl.exe: every 10 s (30 s after the first half hour, 60 s after a failed
+                # poll), at most 400 per job. Dec 14: polling every 2 s for an hour (1,596 wsl.exe starts) ran
+                # Windows out of socket buffers (WSAENOBUFS) and broke WSL until a restart.
+                if (-not $script:liveOff -and $script:livePolls + $script:liveFails -ge 400) {
+                    $script:liveOff = $true
+                    "LIVE OFF after $($script:livePolls) polls: poll limit" | Add-Content $SelfTestOut -Encoding ASCII
+                }
+                if (-not $script:liveOff -and [DateTime]::Now -ge $script:liveNext) {
+                    $script:liveNext = [DateTime]::Now.AddSeconds($(if (([DateTime]::Now - $script:liveStart).TotalMinutes -lt 30) { 10 } else { 30 }))
                     try {
                         $lb = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/live.sh") -timeoutSec 30 -maxOut 4300000 -noShutdown
                         $why = Write-Live $lb
@@ -231,6 +245,7 @@ try {
                         # Failed or slow live polls (10 in a row) stop the live view, nothing else; the reason goes
                         # into the job's result (owner, Dec 6: the live view showed nothing and nothing said why).
                         $script:liveFails++
+                        $script:liveNext = [DateTime]::Now.AddSeconds(60)
                         if ($script:liveFails -lt 10) { return }
                         $script:liveOff = $true
                         "LIVE OFF after $($script:livePolls) polls: $($_.Exception.Message -replace '[^\x20-\x7E]', '?')" | Add-Content $SelfTestOut -Encoding ASCII
@@ -250,7 +265,7 @@ try {
 } finally {
     if ($c) { try { $c.Dispose() } catch { } }
     Clear-Live   # photos shown live never stay on the PC after the job
-    Wsl-Quiet @("--unregister", $Box) | Out-Null
-    Wsl-Quiet @("--shutdown") | Out-Null
+    Wsl-Bounded @("--unregister", $Box) 300
+    Wsl-Bounded @("--shutdown") 120
     if (Test-Path $Dir) { Get-ChildItem $Dir -Force | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | Remove-Item -Force -Recurse:$false -ErrorAction SilentlyContinue }
 }
