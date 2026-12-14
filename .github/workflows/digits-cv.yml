@@ -33,26 +33,17 @@ env:
   ANDROID_BUILD_TOOLS: "build-tools;37.0.0"
 
 jobs:
-  fold:
+  # Audit T3: the Synthetic Digits are made once here (fixed seeds, byte-identical) instead of in each of the 5 folds.
+  synth:
     if: ${{ github.event_name == 'workflow_dispatch' || (contains(github.event.head_commit.message, '[train models]') && !contains(github.event.head_commit.message, '[train models only]')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 200
-    strategy:
-      fail-fast: false
-      matrix:
-        fold: [0, 1, 2, 3, 4]
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: training/requirements.txt
-      - run: pip install -r training/requirements.txt
       - name: Label fonts for the synthetic data
         run: sudo apt-get update -q && sudo apt-get install -y -q fonts-dejavu-core fonts-liberation fonts-freefont-ttf fonts-noto-mono fonts-jetbrains-mono fonts-crosextra-carlito
       - name: Android SDK packages (Gradle configures the app project too)
@@ -63,6 +54,35 @@ jobs:
           ./gradlew --no-daemon :mltools:datasets -Pout="$PWD/build/datasets" -Pscale=1.0 -Pwhich=digits
           # Synthetic Digits in the label-matched fonts only (recipe "fonts").
           SYNTH_FONTS="Liberation Sans,FreeSans,DejaVu Sans,Nimbus Sans,Arial,Helvetica" ./gradlew --no-daemon :mltools:datasets -Pout="$PWD/build/datasets_fonts" -Pscale=1.0 -Pwhich=digits
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digits-cv-synth
+          path: |
+            build/datasets/
+            build/datasets_fonts/
+          retention-days: 1
+
+  fold:
+    needs: synth
+    if: ${{ github.event_name == 'workflow_dispatch' || (contains(github.event.head_commit.message, '[train models]') && !contains(github.event.head_commit.message, '[train models only]')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        fold: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: training/requirements.txt
+      - run: pip install -r training/requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: digits-cv-synth
+          path: build/
       - name: Train fold ${{ matrix.fold }} (OLD x2, NEW, REAL, FONTS, UPS)
         env:
           KERAS_DIR: ${{ runner.temp }}/keras
