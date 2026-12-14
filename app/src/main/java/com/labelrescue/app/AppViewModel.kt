@@ -110,6 +110,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val reportPhoto: StateFlow<android.graphics.Bitmap?> = _reportPhoto
     private val _reportPhotos = MutableStateFlow(0)
     val reportPhotos: StateFlow<Int> = _reportPhotos
+
+    /** What the next export holds, one line per kind with its count (only kinds it has). */
+    private val _exportLines = MutableStateFlow<List<String>>(emptyList())
+    val exportLines: StateFlow<List<String>> = _exportLines
+    fun refreshExportLines() { viewModelScope.launch(Dispatchers.IO) { _exportLines.value = runCatching { exportContents() }.getOrDefault(emptyList()) } }
+
+    private suspend fun exportContents(): List<String> {
+        val ctx = getApplication<Application>()
+        fun n(c: Int, one: String, many: String = one + "s") = "$c ${if (c == 1) one else many}"
+        val out = mutableListOf<String>()
+        val scans = report.count(); val photos = report.photos().size
+        if (scans > 0) out += "Training report: ${n(scans, "scan")}, ${n(photos, "label photo")}"
+        crops.count().takeIf { it > 0 }?.let { out += n(it, "Digit Crop") }
+        barcodeExamples.count().takeIf { it > 0 }?.let { out += n(it, "damaged barcode example") }
+        scanCrops.count().takeIf { it > 0 }?.let { out += n(it, "Barcode / Number Line / Data Matrix Crop") }
+        runCatching { bursts.pending().size }.getOrDefault(0).takeIf { it > 0 }?.let { out += n(it, "burst sample") }
+        runCatching { stickerSamples.pending().size }.getOrDefault(0).takeIf { it > 0 }?.let { out += n(it, "UPS sticker sample") }
+        val problems = com.labelrescue.app.data.ScanHistory.files(ctx).map { it.name }.toSet()
+        val dev = com.labelrescue.app.data.ScanHistory.devFiles(ctx)
+        if (problems.isNotEmpty()) out += n(problems.size, "problem scan log") + " (wrong, slow, corrected, unsure or ended badly)"
+        val clean = dev.count { it.name !in problems }
+        if (clean > 0) out += n(clean, "other Developer Mode scan log") + " (%.1f MB in all)".format(dev.sumOf { it.length() } / 1e6)
+        val crashDir = java.io.File(ctx.filesDir, "crash_logs")
+        val crashes = crashDir.listFiles { f -> f.name.startsWith("crash-") }?.size ?: 0
+        if (crashes > 0) out += n(crashes, "app crash record")
+        if (java.io.File(crashDir, "scan_in_progress.txt").exists()) out += "1 scan that never finished (the app stopped during it)"
+        java.io.File(ctx.filesDir, "web_test_log.txt").takeIf { it.exists() && it.length() > 0 }?.let { out += "In-app browser test log (${n(it.readLines().size, "line")})" }
+        if (currentLog != null) out += "Last scan's full diagnostic log"
+        runCatching { db.confirmed().allOnce().size }.getOrDefault(0).takeIf { it > 0 }?.let { out += n(it, "confirmed number") + " (the full list)" }
+        return out
+    }
     @Volatile private var scanId: String? = null
     @Volatile private var scanStartMs = 0L
     /** The barcode example this scan saved, if any (so a discard can remove it). */
@@ -211,10 +242,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             _reportCount.value = report.count(); _reportPhotos.value = report.photos().size
+            refreshExportLines()
         }
     }
 
-    fun refreshReportCount() { viewModelScope.launch(Dispatchers.IO) { _reportCount.value = report.count(); _reportPhotos.value = report.photos().size } }
+    fun refreshReportCount() { viewModelScope.launch(Dispatchers.IO) { _reportCount.value = report.count(); _reportPhotos.value = report.photos().size }; refreshExportLines() }
 
     /**
      * Everything for training in one ZIP in Downloads (report + photos, digit crops, barcode
@@ -242,6 +274,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     runCatching { com.labelrescue.app.WebTestLog.clear(getApplication()) }
                 }
                 _reportCount.value = 0; _reportPhotos.value = 0; _reportPhoto.value = null
+                refreshExportLines()
                 if (r.parts > 1) _splitExport.value = SplitExport(r.parts, r.name, r.where)
                 else _message.value = (if (r.parts > 1) "Saved ${r.parts} files (${r.name} and the next parts) to ${r.where}, each under 30 MB. Send them all" else "Saved ${r.name} to ${r.where} (${r.entries} files). Send that one file") + ": exports delete themselves in 10 minutes."
             }.onFailure { _message.value = "Couldn't save the export: ${it.message}" }
@@ -411,6 +444,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _settingsUi.value = settingsUiFrom(settings())
         }
+        refreshExportLines()
     }
 
     private suspend fun settingsUiFrom(st: Settings) = withContext(Dispatchers.IO) {
@@ -777,17 +811,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelRecovery() { if (_running.value && scanEnding.isEmpty()) scanEnding = "stopped by the person (Back or cancel)"; clearEarly(); job?.cancel(); _running.value = false; ScanService.stop(getApplication()); _progress.value = null; _status.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
 
-    /** Everything for finding a bug or crash, copied to the clipboard (Developer Mode settings). */
-    fun copyBugReport(redact: Boolean) {
-        viewModelScope.launch {
-            val text = withContext(Dispatchers.IO) { com.labelrescue.app.data.CrashLog.report(getApplication(), diagnosticLog(redact)) }
-            val cm = getApplication<Application>().getSystemService(android.content.ClipboardManager::class.java)
-            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Label Rescue bug report", text))
-            _message.value = "Bug report copied (${text.length / 1000}k characters). Paste it to Claude."
-        }
-    }
-
-    fun clearCrashLogs() { com.labelrescue.app.data.CrashLog.clear(getApplication()); _message.value = "Crash logs cleared." }
 
     /**
      * Forgets the current scan entirely: stops it if it's still reading, and removes everything it

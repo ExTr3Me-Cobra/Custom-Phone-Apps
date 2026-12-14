@@ -40,8 +40,8 @@ fun SettingsScreen(
     onCollectBursts: (Boolean) -> Unit = {},
     onCollectStickers: () -> Unit = {},
     onLeaveDevMode: () -> Unit = {},
-    onCopyBugReport: (Boolean) -> Unit = {},
-    onClearCrashLogs: () -> Unit = {},
+    /** What the next export holds, one line per kind with its count. */
+    exportLines: List<String> = emptyList(),
     lastConfirmed: suspend () -> String? = { null },
     randomConfirmed: suspend (Boolean) -> String? = { null },
 ) {
@@ -181,14 +181,9 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall,
         )
         Text("Training data", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "${ui.reportCount} report entr${if (ui.reportCount == 1) "y" else "ies"} · ${ui.cropCount} digit crops · ${ui.barcodeCount} barcode examples. " +
-                "Export saves all of it, with the photos and the last scan's diagnostic log, as a ZIP in Downloads (split into parts if over 30 MB): the file to send. " +
-                "Everything exported is then wiped from the phone, and the export deletes itself after 10 minutes.",
-            style = MaterialTheme.typography.bodySmall,
-        )
+        ExportContents(exportLines)
         Button(
-            onClick = onExportTraining, enabled = ui.reportCount > 0 || ui.cropCount > 0 || ui.barcodeCount > 0 || ui.hasDiagnosticLog,
+            onClick = onExportTraining, enabled = exportLines.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         ) { Text("Export training data") }
         androidx.compose.material3.OutlinedButton(onClick = onClearCrops, enabled = ui.cropCount > 0 || ui.barcodeCount > 0, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
@@ -210,14 +205,21 @@ fun SettingsScreen(
             onClick = { diagnosticLog(redact)?.let { share(ctx, it.take(400_000)) } }, enabled = ui.hasDiagnosticLog,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) { Text(if (ui.hasDiagnosticLog) "Share last scan's log" else "No scan yet") }
-        Text("Bug report", style = MaterialTheme.typography.titleLarge)
+        Text("Theme follows the system dark mode setting.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** The export's contents with counts, and what happens after (shared by Settings and the training report card). */
+@Composable
+fun ExportContents(lines: List<String>) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(if (lines.isEmpty()) "Nothing to export yet." else "The export will hold:", style = MaterialTheme.typography.bodyMedium)
+        for (l in lines) Text("•  $l", style = MaterialTheme.typography.bodySmall)
+        if (lines.isNotEmpty()) Text("•  Bug report: why the app last stopped (Android's record), recent warnings and a summary of the problem scans", style = MaterialTheme.typography.bodySmall)
         Text(
-            "For crashes and bugs, separate from the training export: why the app last stopped (Android's record, native crashes included), " +
-                "any crash it logged, a scan that never finished, and the last scan's log. Copies it to the clipboard: paste it to Claude.",
+            "Saved as a ZIP in Downloads (split into parts if over 30 MB): the file to send. After a successful export the phone keeps none of it " +
+                "(logs included), and the ZIP deletes itself after 10 minutes.",
             style = MaterialTheme.typography.bodySmall,
         )
-        androidx.compose.material3.Button(onClick = { onCopyBugReport(redact) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Copy bug report") }
-        androidx.compose.material3.OutlinedButton(onClick = onClearCrashLogs, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Clear crash logs") }
-        Text("Theme follows the system dark mode setting.", style = MaterialTheme.typography.bodySmall)
     }
 }

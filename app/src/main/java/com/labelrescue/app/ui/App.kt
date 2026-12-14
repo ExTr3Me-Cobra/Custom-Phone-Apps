@@ -153,6 +153,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     val reportCount by vm.reportCount.collectAsStateWithLifecycle()
     val reportPhoto by vm.reportPhoto.collectAsStateWithLifecycle()
     val reportPhotos by vm.reportPhotos.collectAsStateWithLifecycle()
+    val exportLines by vm.exportLines.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refreshReportCount() }
 
     Scaffold(
@@ -241,8 +242,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         onCollectBursts = vm::setCollectBursts,
                         onCollectStickers = { vm.stickerCollect.open(); screen = Screen.STICKER_COLLECT },
                         onLeaveDevMode = { vm.setDevMode(false); screen = Screen.HOME },
-                        onCopyBugReport = vm::copyBugReport,
-                        onClearCrashLogs = vm::clearCrashLogs,
+                        exportLines = exportLines,
                         lastConfirmed = vm::lastConfirmed,
                         randomConfirmed = vm::randomConfirmed,
                     )
@@ -304,6 +304,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         reportCount = reportCount,
                         onExportTraining = vm::exportTrainingData,
                         reportPhotos = reportPhotos,
+                        exportLines = exportLines,
                         reportPhoto = reportPhoto,
                         onUseUspsNumber = { n -> useCopied(n) },
                         simple = !dev,

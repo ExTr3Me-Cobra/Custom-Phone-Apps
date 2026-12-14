@@ -84,6 +84,7 @@ fun PhotoResultsScreen(
     onExportTraining: () -> Unit = {},
     reportPhotos: Int = 0,
     reportPhoto: android.graphics.Bitmap? = null,
+    exportLines: List<String> = emptyList(),
     /** A USPS number copied from ups.com, accepted by the user. */
     onUseUspsNumber: (com.labelrescue.core.usps.ParsedNumber) -> Unit = {},
     /** The 1Z number read from a photo of the UPS sticker, if one was taken. */
@@ -127,7 +128,7 @@ fun PhotoResultsScreen(
             }
             onRetry?.let { Button(onClick = it, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Crop and try again") } }
             OutlinedButton(onClick = onManual, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Type the digits I can read") }
-            TrainingReportCard(reportCount, reportPhotos, reportPhoto, onExportTraining)
+            TrainingReportCard(reportCount, reportPhotos, reportPhoto, exportLines, onExportTraining)
             return@Column
         }
         // (How it was read, frame counts and timing are in the diagnostic log, not on screen.)
@@ -139,7 +140,7 @@ fun PhotoResultsScreen(
             if (onSaveUps != null && stickerUps == null && out.ups.isEmpty() && out.labelText?.let(com.labelrescue.core.ups.UpsSigns::present) == true) UpsTypeInCard(onSaveUps)
         }
         ResultsPanel(state, actions, crops = state.photo?.crops.orEmpty(), cropNotes = state.photo?.cropNotes.orEmpty(), simple = simple)
-        if (!simple) TrainingReportCard(reportCount, reportPhotos, reportPhoto, onExportTraining)
+        if (!simple) TrainingReportCard(reportCount, reportPhotos, reportPhoto, exportLines, onExportTraining)
     }
 }
 
@@ -149,15 +150,16 @@ fun PhotoResultsScreen(
  * everything for training to Downloads (see Settings for the rest).
  */
 @Composable
-private fun TrainingReportCard(count: Int, photoCount: Int, preview: android.graphics.Bitmap?, onExport: () -> Unit) {
+private fun TrainingReportCard(count: Int, photoCount: Int, preview: android.graphics.Bitmap?, exportLines: List<String>, onExport: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
         Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Training report · $count scan${if (count == 1) "" else "s"} · $photoCount photo${if (photoCount == 1) "" else "s"}", style = MaterialTheme.typography.titleMedium)
             Text(
                 "One short entry per scan, and its photo as taken (not redacted: it shows names and addresses). " +
-                    "Check the photo below. Export saves everything for training as one ZIP in Downloads; the report then clears.",
+                    "Check the photo below.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            ExportContents(exportLines)
             if (preview != null) {
                 androidx.compose.foundation.Image(
                     preview.asImageBitmap(), "Latest report photo",
