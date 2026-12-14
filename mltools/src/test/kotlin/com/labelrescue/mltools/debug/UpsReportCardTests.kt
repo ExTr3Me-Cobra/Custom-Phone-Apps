@@ -82,3 +82,4 @@ class UpsReportCardAllOnTest { @Test fun allOn() = UpsReportCard.run("all-on", "
 class UpsReportCardOffBurstFusionTest { @Test fun off() = UpsReportCard.run("ups-burst-fusion", "UPS Burst Fusion off") { RecoveryPipeline.UPS_FUSION = false } }
 class UpsReportCardOffBarcodeRepairTest { @Test fun off() = UpsReportCard.run("ups-barcode-repair", "UPS Barcode Repair off") { RecoveryPipeline.UPS_REPAIR = false } }
 class UpsReportCardOffShipperPatternsTest { @Test fun off() = UpsReportCard.run("ups-shipper-patterns", "UPS Shipper Patterns off") { UpsPatterns.ON = false } }
+class UpsReportCardOffRankedReadingTest { @Test fun off() = UpsReportCard.run("ups-ranked-reading", "UPS Ranked Reading off") { com.labelrescue.core.ups.UpsRanker.ON = false } }

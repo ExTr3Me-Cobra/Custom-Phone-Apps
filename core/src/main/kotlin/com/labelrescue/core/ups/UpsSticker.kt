@@ -45,7 +45,7 @@ object UpsSticker {
             }
         }
         val (best, n) = votes.entries.maxWithOrNull(compareBy<Map.Entry<String, Int>> { it.value }.thenBy { it.key in exact })?.toPair()
-            ?: return Detail(null, base, seen)
+            ?: return Detail(rankedFallback(seen, reads), base, seen)
         val corrected = best !in exact
         val confidence = when {
             n >= 3 && !corrected -> 0.99
@@ -55,6 +55,14 @@ object UpsSticker {
             else -> 0.80
         }
         return Detail(Result(UpsNumber(best, "UPS sticker ($n of $reads reads agree)", corrected, confidence), n, reads), base, seen)
+    }
+
+    /** No variant read a valid number: UPS Ranked Reading over every variant's raw 1Z reads (never sure). */
+    private fun rankedFallback(seen: List<VariantRead>, reads: Int): Result? {
+        if (!UpsRanker.ON) return null
+        val raw = seen.flatMap { UpsBurstFusion.rawReads(it.page.text) }
+        val r = UpsRanker.rank(raw).firstOrNull() ?: return null
+        return Result(UpsNumber(r.number, "UPS Ranked Reading (${raw.size} raw reads)", true, r.confidence), 0, reads)
     }
 
     /**

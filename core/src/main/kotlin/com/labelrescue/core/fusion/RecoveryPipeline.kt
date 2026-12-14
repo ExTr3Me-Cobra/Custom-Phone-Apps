@@ -3,6 +3,7 @@ package com.labelrescue.core.fusion
 import com.labelrescue.core.privacy.Redactor
 import com.labelrescue.core.ups.UpsNumber
 import com.labelrescue.core.ups.UpsBurstFusion
+import com.labelrescue.core.ups.UpsRanker
 
 import com.labelrescue.core.barcode.BarcodeDecoder
 import com.labelrescue.core.barcode.BarStraightener
@@ -352,7 +353,7 @@ class RecoveryPipeline(
             log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
             RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
                 PipelineStats(frames = frames.size, millis = System.currentTimeMillis() - t0), listOf("UPS number read by barcode."), log,
-            ).also { o -> o.ups = upsFound.values.sortedBy { it.corrected } }
+            ).also { o -> o.ups = upsFound.values.sortedWith(compareBy<UpsNumber> { it.corrected }.thenByDescending { it.confidence }) }
         }).also { o -> o.stageMs = stageMs.mapValues { it.value.get() } }
     }
 
@@ -382,7 +383,7 @@ class RecoveryPipeline(
             }
             val printed = UpsNumber.find(o.labelText, "printed text", allowCorrection = true)
             for (u in printed) upsFound.putIfAbsent(u.tracking, u)
-            o.ups = upsFound.values.sortedBy { it.corrected }
+            o.ups = upsFound.values.sortedWith(compareBy<UpsNumber> { it.corrected }.thenByDescending { it.confidence })
             if (o.ups.isNotEmpty()) log?.line("UPS numbers: " + o.ups.joinToString { "${it.tracking} (${it.source}${if (it.corrected) ", corrected" else ""}${if (it.isUspsHandoff) ", Ground Saver/SurePost → USPS" else ""})" })
             return o
         }
@@ -634,6 +635,29 @@ class RecoveryPipeline(
                 UpsBurstFusion.fuse(reads)?.let { f ->
                     log?.line("UPS Burst Fusion: ${f.reads} frames -> ${f.number}${if (f.swapped) " (one contested swap)" else ""}")
                     upsFound.putIfAbsent(f.number, UpsNumber(f.number, "UPS Burst Fusion", corrected = f.swapped, measuredConfidence = f.confidence))
+                }
+            }
+            // UPS Ranked Reading: nothing sure yet -> every raw 1Z read and the digit model's reads of the
+            // package digits vote per position; the best numbers passing the check digit go to UPS.com.
+            if (UpsRanker.ON && upsFound.values.none { it.confidence >= 0.9 }) {
+                val pages = results.flatMap { it.pages }
+                val reads = pages.flatMap { UpsBurstFusion.rawReads(it.page.text) }
+                val digits = models.digits
+                val votes = if (digits == null) emptyList() else pages.flatMap { pr ->
+                    val frame = work.getOrNull(pr.frame) ?: return@flatMap emptyList()
+                    pr.page.lines.mapNotNull { l ->
+                        val cs = l.elements.flatMap { it.symbols }.filter { it.text.length == 1 && it.text[0].isLetterOrDigit() && it.box != null }
+                        val s = UpsRanker.window(cs.map { it.text[0].uppercaseChar() }) ?: return@mapNotNull null
+                        val m = 2
+                        val boxes = (10 until 18).map { i -> pr.toFrame.mapRect(cs[s + i].box!!).takeIf { b -> !b.isEmpty && b.left >= m && b.top >= m && b.right <= frame.width - m && b.bottom <= frame.height - m } }
+                        val blank = if (DigitGrid.BLANK_CELLS) DigitGrid.blankCells(frame, boxes) else emptySet()
+                        boxes.mapIndexedNotNull { k, b -> b?.takeIf { k !in blank }?.let { (10 + k) to digits.classify(frame, it) } }.toMap().takeIf { it.isNotEmpty() }
+                    }
+                }.take(24)
+                if (reads.isNotEmpty() || votes.isNotEmpty()) {
+                    val ranked = timed("UPS ranked reading") { UpsRanker.rank(reads, votes) }
+                    log?.line("UPS Ranked Reading: ${reads.size} raw reads, ${votes.size} digit-model lines -> " + ranked.joinToString { "${it.number} ${"%.0f".format(100 * it.share)}%" })
+                    for (r in ranked.take(3)) upsFound.putIfAbsent(r.number, UpsNumber(r.number, "UPS Ranked Reading", corrected = true, measuredConfidence = r.confidence))
                 }
             }
         o.upsLines = results.flatMap { it.pages }.flatMap { pr ->
