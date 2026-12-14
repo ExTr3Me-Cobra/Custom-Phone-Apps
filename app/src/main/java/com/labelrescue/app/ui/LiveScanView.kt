@@ -1,5 +1,6 @@
 package com.labelrescue.app.ui
 
+import androidx.compose.ui.draw.drawWithContent
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -140,12 +141,14 @@ fun LiveScanView(
     LaunchedEffect(startedAt) { while (true) { elapsed = (System.currentTimeMillis() - startedAt) / 1000.0; kotlinx.coroutines.delay(100) } }
     val image = remember(photo) { photo?.asImageBitmap() }
     val cropImages = remember(crops) { crops.crops.mapValues { it.value.asImageBitmap() } }
-    // The newest Digit Crop, for the focus card (it stays until the next one comes).
+    // The newest Digit Crop, for the focus card: shown ~1.6 s after each new one, only while reading the
+    // Number Line, so it never covers a later step (owner, Dec 14).
     var newest by remember { mutableStateOf<Int?>(null) }
+    var newestAt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     var seen by remember { mutableStateOf(emptySet<Int>()) }
     LaunchedEffect(crops) {
         val fresh = crops.crops.keys - seen
-        if (fresh.isNotEmpty()) newest = fresh.max()
+        if (fresh.isNotEmpty()) { newest = fresh.max(); newestAt = System.currentTimeMillis() }
         seen = crops.crops.keys
     }
     val pct = progress?.takeIf { it.total > 0 }?.let { it.done.toFloat() / it.total }?.coerceIn(0f, 1f)
@@ -158,11 +161,14 @@ fun LiveScanView(
             androidx.compose.animation.Crossfade(step, animationSpec = androidx.compose.animation.core.tween(450), label = "scene") { s ->
                 Stage(s, image, digits, crops, progress, clock)
             }
-            if (step == LiveStep.NUMBER || step == LiveStep.STEP2) newest?.let { k ->
-                cropImages[k]?.let { FocusCard(k, it, digits, Modifier.align(Alignment.TopCenter).padding(10.dp)) }
+            val showFocus = step == LiveStep.NUMBER && newest != null && clock.longValue - newestAt < 1600
+            androidx.compose.animation.AnimatedVisibility(showFocus, Modifier.align(Alignment.TopCenter).padding(10.dp),
+                enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)),
+                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(400))) {
+                newest?.let { k -> cropImages[k]?.let { FocusCard(k, it, digits, Modifier) } }
             }
             Ticker(log, Modifier.align(Alignment.BottomStart))
-            androidx.compose.animation.AnimatedVisibility(web, Modifier.align(Alignment.TopEnd).padding(8.dp),
+            androidx.compose.animation.AnimatedVisibility(web, Modifier.align(Alignment.TopCenter).padding(8.dp),
                 enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(500)),
                 exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(500))) { WebBadge(clock) }
         }
@@ -351,20 +357,34 @@ private fun DrawScope.settled(t: Long) {
     else { drawLine(Night.good, a, b, w); drawLine(Night.good, b, b + (e - b) * ((q - 0.4f) / 0.6f), w) }
 }
 
-/** The website check: a small corner badge with rings going out, over whatever step is running. */
+/** The website check: a large USPS-blue banner with rings going out and a shine, over whatever step is running. */
 @Composable
 private fun WebBadge(clock: androidx.compose.runtime.MutableLongState) {
-    Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Night.bg.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(22.dp)) {
-            val t = clock.longValue; val c = center; val rMax = size.minDimension / 2
-            for (i in 0 until 2) {
-                val q = ((t / 1400f) + i / 2f) % 1f
-                drawCircle(Night.acc.copy(alpha = (1 - q) * 0.9f), 2f + q * rMax, c, style = Stroke(1.5.dp.toPx()))
+    val blue = Color(0xFF2A5BD7)
+    val t = clock.longValue
+    val glow = 0.55f + 0.45f * kotlin.math.abs(sin(t / 500.0)).toFloat()
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF0E2257))
+            .border(2.dp, blue.copy(alpha = glow), RoundedCornerShape(16.dp))
+            .drawWithContent {
+                drawContent()
+                val x = size.width * (((t % 2200) / 2200f) * 1.6f - 0.3f)
+                drawRect(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent),
+                    Offset(x - 80f, 0f), Offset(x + 80f, size.height)))
             }
-            drawCircle(Night.acc, 3.dp.toPx(), c)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(44.dp)) {
+            val c = center; val rMax = size.minDimension / 2
+            for (i in 0 until 3) {
+                val q = ((t / 1300f) + i / 3f) % 1f
+                drawCircle(Night.acc.copy(alpha = (1 - q) * 0.95f), 4f + q * rMax, c, style = Stroke(2.dp.toPx()))
+            }
+            drawCircle(Color.White, 5.dp.toPx(), c)
         }
-        Text("  Checking USPS.com", color = Night.ink, fontSize = 13.sp)
+        Column(Modifier.padding(start = 12.dp)) {
+            Text("Checking USPS.com", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("Asking USPS which guess is a real package" + ".".repeat(((t / 400) % 4).toInt()), color = Color(0xFFB8C8F0), fontSize = 13.sp)
+        }
     }
 }
 

@@ -195,10 +195,20 @@ class TrackActivity : Activity() {
         // Auto mode: the page loads under a black cover with a progress bar and what the app is doing.
         bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = 5 }
         step = TextView(this).apply { setTextColor(Color.WHITE); textSize = 20f; gravity = Gravity.CENTER; setPadding(0, 32, 0, 0) }
+        // Big site-coloured animation (owner, Dec 14): USPS blue, UPS brown and gold.
+        val ups = url.contains("ups.com")
         cover = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setBackgroundColor(Color.BLACK); setPadding(64, 0, 64, 0)
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setBackgroundColor(if (ups) Color.parseColor("#2A160F") else Color.parseColor("#0B1A45")); setPadding(64, 0, 64, 0)
             isClickable = true
-            addView(TextView(this@TrackActivity).apply { text = "Label Rescue"; setTextColor(Color.parseColor("#9E9E9E")); textSize = 16f; gravity = Gravity.CENTER; setPadding(0, 0, 0, 32) })
+            addView(TextView(this@TrackActivity).apply { text = "Label Rescue"; setTextColor(Color.parseColor("#9E9E9E")); textSize = 16f; gravity = Gravity.CENTER; setPadding(0, 0, 0, 24) })
+            addView(TextView(this@TrackActivity).apply {
+                text = if (ups) "Checking UPS.com" else "Checking USPS.com"; textSize = 30f; gravity = Gravity.CENTER
+                setTextColor(if (ups) Color.parseColor("#FFB71B") else Color.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            val d = resources.displayMetrics.density
+            addView(SiteRings(this@TrackActivity, if (ups) Color.parseColor("#FFB71B") else Color.parseColor("#38C8FF")),
+                LinearLayout.LayoutParams((220 * d).toInt(), (220 * d).toInt()))
             addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(step)
             visibility = if (auto) android.view.View.VISIBLE else android.view.View.GONE
@@ -514,4 +524,26 @@ object WebTestLog {
 
     fun text(ctx: Context): String = runCatching { file(ctx).readText() }.getOrDefault("")
     fun clear(ctx: Context) { file(ctx).delete() }
+}
+
+/** The website check's waiting animation: rings going out from a pulsing dot, with a turning arc. */
+private class SiteRings(ctx: Context, private val col: Int) : android.view.View(ctx) {
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE }
+    private val t0 = System.currentTimeMillis()
+    override fun onDraw(c: android.graphics.Canvas) {
+        val t = System.currentTimeMillis() - t0
+        val cx = width / 2f; val cy = height / 2f; val r = minOf(width, height) / 2f * 0.95f
+        val d = resources.displayMetrics.density
+        p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = 3 * d; p.color = col
+        for (i in 0 until 3) {
+            val q = ((t / 1600f) + i / 3f) % 1f
+            p.alpha = ((1 - q) * 230).toInt(); c.drawCircle(cx, cy, 10 * d + q * (r - 10 * d), p)
+        }
+        p.alpha = 255; p.strokeWidth = 5 * d
+        val a = r * 0.55f
+        c.drawArc(cx - a, cy - a, cx + a, cy + a, (t % 1200) / 1200f * 360f, 80f, false, p)
+        p.style = android.graphics.Paint.Style.FILL
+        c.drawCircle(cx, cy, (8 + 3 * kotlin.math.sin(t / 250.0).toFloat()) * d, p)
+        postInvalidateOnAnimation()
+    }
 }

@@ -368,19 +368,12 @@ private fun UpsNumberCard(
                 Text("Tap a character to check it or pick a different one.", style = MaterialTheme.typography.bodySmall)
             }
         }
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.material3.FilledTonalButton(onClick = { copy(ctx, num) }, modifier = Modifier.heightIn(min = 52.dp)) {
-                androidx.compose.material3.Icon(AppIcons.ContentCopy, null); androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp)); Text("Copy")
-            }
-            androidx.compose.material3.FilledTonalButton(onClick = { share(ctx, num) }, modifier = Modifier.heightIn(min = 52.dp)) {
-                androidx.compose.material3.Icon(AppIcons.Share, null); androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp)); Text("Share")
-            }
-            if (onSaveUps != null) Button(onClick = {
-                val from = if (sticker != null && sticker.tracking == num) "sticker" else "label"
-                note = if (onSaveUps(num, from)) "UPS number confirmed." else "That isn't a valid UPS number (check digit). Check each character."
-            }, modifier = Modifier.heightIn(min = 52.dp)) {
-                androidx.compose.material3.Icon(AppIcons.Check, null); androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp)); Text("Mark as confirmed")
-            }
+        if (onSaveUps != null) Button(onClick = {
+            val from = if (sticker != null && sticker.tracking == num) "sticker" else "label"
+            note = if (onSaveUps(num, from)) "UPS number confirmed." else "That isn't a valid UPS number (check digit). Check each character."
+        }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
+            androidx.compose.material3.Icon(AppIcons.Check, null); androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+            Text("Mark UPS as confirmed", style = MaterialTheme.typography.titleMedium)
         }
         note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (it.startsWith("That")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
         FindOnUpsButton(if (all.size > 1) "Check top ${minOf(3, all.size)} on UPS.com" else "Check on UPS.com") { openUps(num.takeIf { com.labelrescue.core.ups.UpsNumber.isValid(it) }) }
