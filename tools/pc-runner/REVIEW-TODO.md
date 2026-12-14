@@ -32,3 +32,11 @@ Open:
   per-account firewall block; git's exact prompt running askpass.sh; syntax of every script.
 - cloud/allowed_signers: add the installer's last line after install.
 - Tray / Stop button not written (the owner can disable the Helper task).
+
+## Dec 14 update (WSL hang fix)
+Two fresh-agent reviews of `git diff 1bc4bf0 0451ca3 -- tools/pc-runner`: no high findings; medium ones fixed
+(a WSL hang or a box that never connects holds the queue instead of failing every job; bounded output reads;
+Report Card stall limit 15 min). Pins: rootfs pc-runner-rootfs-477 (sha 28e4b6b4…a59d, download-verified),
+get-installer.ps1 pins c43d6ae; install line uses get-installer at 0451ca3
+(SHA-256 ef8c957f0a907a10a17aabbfd91bcac9f00eb1a15753a687cf6af914aba5c7ed). Left (low): the job that hit the
+hang is lost (resubmit); the output-wait timeout does not kill a child holding stdout.
