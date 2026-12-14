@@ -311,7 +311,8 @@ when a model changes.
   **Owner OK:** yes (runner update).
 - **Status (Dec 14):** measured in the container: building one 14-frame burst took 4.5 s (1.5 MP photo) to 11.7 s
   (9 MP), half of it a boxed sort for the paper grey. Now a histogram: identical frames (SHA-256 of all 14 frames
-  matched on 4 photos), 1.7-4.6 s. Per-scan times are unchanged (the clock starts after the burst). Packing once per batch
+  matched on 4 photos), 1.7-4.6 s; then the 13 frames built on all cores (random draws taken first, in the old
+  order): 0.5-1.4 s, still identical (8x in all). Per-scan times are unchanged (the clock starts after the burst). Packing once per batch
   waits for a runner update that can be tested on the PC.
 
 ### R9. Cancel queued jobs without starting them

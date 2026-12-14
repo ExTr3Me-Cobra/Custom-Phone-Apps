@@ -77,16 +77,27 @@ internal object PhotoKit {
     /** The app's burst order: still, 6 stream frames, mid-burst still, 6 stream frames (14 in all). */
     fun burst(photo: GrayImage, rnd: Random, n: Int = 14): List<GrayImage> {
         val stream = photo.limited(2560)
-        return (0 until n).map { k ->
+        // Every frame's random draws are taken first, in the old order, so the frames are identical to the one-by-one
+        // build; the pixel work then runs on all cores (audit R8; the scan clock starts after the burst).
+        val draws = (0 until n).map { k -> if (k == 0) null else Draws(rnd, sharp = k == 7) }
+        return (0 until n).toList().parallelStream().map { k ->
             when (k) {
                 0 -> photo
-                7 -> vary(photo, rnd, sharp = true)
-                else -> vary(stream, rnd, sharp = false)
+                7 -> vary(photo, draws[k]!!)
+                else -> vary(stream, draws[k]!!)
             }
-        }
+        }.collect(java.util.stream.Collectors.toList())
     }
 
-    private fun vary(img: GrayImage, rnd: Random, sharp: Boolean): GrayImage {
+    /** One frame's random draws, in the order the old build took them. */
+    private class Draws(rnd: Random, sharp: Boolean) {
+        val a = Math.toRadians(rnd.nextDouble(-1.0, 1.0)); val s = rnd.nextDouble(0.97, 1.03)
+        val dxf = rnd.nextDouble(-0.015, 0.015); val dyf = rnd.nextDouble(-0.015, 0.015)
+        val sigma = if (sharp) rnd.nextDouble(0.0, 0.5) else rnd.nextDouble(0.3, 1.2)
+        val seed = rnd.nextLong(); val sd = rnd.nextDouble(2.0, 5.0)
+    }
+
+    private fun vary(img: GrayImage, d: Draws): GrayImage {
         // 95th-percentile grey (paper) from a histogram: the same value as sorting every pixel, ~100x faster (audit R8).
         val paper = run {
             val hist = IntArray(256); for (b in img.data) hist[b.toInt() and 0xFF]++
@@ -94,8 +105,8 @@ internal object PhotoKit {
             while (seen + hist[v] <= k) { seen += hist[v]; v++ }
             v
         }
-        val a = Math.toRadians(rnd.nextDouble(-1.0, 1.0)); val s = rnd.nextDouble(0.97, 1.03)
-        val dx = rnd.nextDouble(-0.015, 0.015) * img.width; val dy = rnd.nextDouble(-0.015, 0.015) * img.height
+        val a = d.a; val s = d.s
+        val dx = d.dxf * img.width; val dy = d.dyf * img.height
         val cx = img.width / 2.0; val cy = img.height / 2.0
         val ca = cos(a) / s; val sa = sin(a) / s
         var o = GrayImage.filled(img.width, img.height, paper)
@@ -103,9 +114,9 @@ internal object PhotoKit {
             val u = x - cx - dx; val v = y - cy - dy
             o[x, y] = img.sample(ca * u + sa * v + cx, -sa * u + ca * v + cy, paper).roundToInt().coerceIn(0, 255)
         }
-        val sigma = if (sharp) rnd.nextDouble(0.0, 0.5) else rnd.nextDouble(0.3, 1.2)
+        val sigma = d.sigma
         if (sigma > 0.2) o = Filters.gaussianBlur(o, sigma)
-        val jr = java.util.Random(rnd.nextLong()); val sd = rnd.nextDouble(2.0, 5.0)
+        val jr = java.util.Random(d.seed); val sd = d.sd
         for (i in o.data.indices) o.data[i] = ((o.data[i].toInt() and 0xFF) + jr.nextGaussian() * sd).roundToInt().coerceIn(0, 255).toByte()
         return o
     }
