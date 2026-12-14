@@ -179,6 +179,11 @@ when a model changes.
 - **Gain:** removes the detector + line reads on labels of known designs (most of the owner's mail).
 - **Risk:** wrong boxes on unknown designs; gate on known family + Digit Reader sureness. **Effort:** S to measure, L to build.
   **Verify:** DigitMapTest numbers, then Report Card pair. **Owner OK:** no for the measurement.
+- **Status (Dec 14, measured in the container, 97 intact labels / 40 designs):** family prediction hits the true digit
+  box on 38.9% of 1364 slots (median offset 0.64 digit pitch); the Digit Reader reads 47.2% right on the predicted box vs
+  97.1% on the true box (pooled: 22.7% hit, 33.3% read). Best designs: 896840 64% hit / 66% read, EasyPost 51% / 59%; worst
+  0-5%. **Decision: not built** - far below what skipping detection needs; detection stays. A barcode-relative search
+  window (prior only) is the most it could give; not planned.
 
 ### A12. Variants: lazy and cached per frame/region
 - **Evidence:** `Variants.kt:26-66` builds up to 8-9 full-size images per call (deskew with 3 skew estimates and 2 trial
@@ -435,11 +440,11 @@ when a model changes.
 |---|---|---|
 | 1 | Speed work: A1-A7 (rescue tail, text reading, answer-first) | measured 93% of phone stage time sits in three stages |
 | 2 | Phone Speed Check + a fresh export (A8) | no phone number exists for anything shipped since Dec 11 |
-| 3 | Digit Position Map measurement (A11) | half a day; decides the biggest structural idea |
+| 3 | Digit Position Map measurement (A11) | DONE Dec 14: not good enough (47% vs 97%); skip-detection not built |
 | 4 | Grow the damaged exam to 300+ digits | it is saturated (112-114 of 114): model decisions lack a hard test |
 | 5 | int8 / detector resolution (A9, A10) | after A8 |
 | 6 | Collect 30-50 UPS stickers, then judge | waits on the owner's collecting |
-| 7 | Layout tool / region samples | only if A11 says yes |
+| 7 | Layout tool / region samples | A11 said no (Dec 14); only for perspective work |
 | 8 | Kiosk; live scan visuals | later (unchanged) |
 
 Drop or close: "To do: Edge Case Pass" (done); recipe test note (decided); "Next: UPS-truth photo set" (done); plan-order
@@ -493,7 +498,7 @@ kinds: one line each in the notes, not on the to-do list).
 
 ## Quick Wins (< 1 h each)
 
-1. Fix `DigitMapTest.kt:112-115` and re-run on the PC (A11).
+1. ~~Fix `DigitMapTest.kt:112-115` and re-run (A11).~~ Done Dec 14 (container): not built.
 2. Run ReportCardSpeedTest now for the post-Tiny stage profile (T8).
 3. Benchmark only retrained models (T1).
 4. Keep the Quick Read reads (A4).
