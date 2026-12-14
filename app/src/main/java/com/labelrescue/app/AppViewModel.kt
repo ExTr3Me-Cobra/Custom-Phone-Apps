@@ -235,7 +235,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Everything exported is now with the developer: the phone keeps none of it.
                 withContext(Dispatchers.IO) {
                     runCatching { scanCrops.clear(); crops.clear(); barcodeExamples.clear(); com.labelrescue.app.data.TrainingExport.forgetSent(getApplication()) }
+                    // Logs too (owner, Dec 14): crash/hang logs, problem scans, every Developer Mode scan log and the
+                    // in-app browser test log are all in this ZIP, so the phone keeps none of them.
                     runCatching { com.labelrescue.app.data.ScanHistory.clearDev(getApplication()) }
+                    runCatching { com.labelrescue.app.data.CrashLog.clear(getApplication()) }
+                    runCatching { com.labelrescue.app.WebTestLog.clear(getApplication()) }
                 }
                 _reportCount.value = 0; _reportPhotos.value = 0; _reportPhoto.value = null
                 if (r.parts > 1) _splitExport.value = SplitExport(r.parts, r.name, r.where)

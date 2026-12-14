@@ -77,6 +77,7 @@ object TrainingExport {
         // Crash/hang logs and the last scans' logs (every mode; CrashLog, ScanHistory), plus the bug report.
         runCatching { CrashLog.files(ctx).forEach { (path, f) -> file(path, f, 0) } }
         runCatching { text("bug_report.txt", CrashLog.report(ctx, diagnosticLog)) }
+        java.io.File(ctx.filesDir, "web_test_log.txt").takeIf { it.exists() && it.length() > 0 }?.let { file("web_test_log.txt", it, 0) }
         if (confirmed.isNotEmpty()) text("confirmed_numbers.csv", "tracking,confirmed_at,source\n" + confirmed.joinToString("") { "${it.tracking},${it.confirmedAt},${it.source}\n" })
         layout?.takeIf { it.exists() && it.length() > 0 }?.let { file("barcode_layout.txt", it, 0) }
         crops.dir.listFiles().orEmpty().filter { it.extension == "csv" }.forEach { file("training_crops/${it.name}", it, 0) }

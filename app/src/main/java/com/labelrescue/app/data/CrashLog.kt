@@ -180,8 +180,8 @@ object CrashLog {
         val d = dir ?: File(ctx.filesDir, "crash_logs")
         val dev = ScanHistory.devFiles(ctx)
         val devNames = dev.mapTo(HashSet()) { it.name }
-        // A Developer Mode problem scan is kept in both folders (the problem copy outlives the export's clean-up);
-        // export it once, as the full unredacted scan_logs/ copy (it starts with the same PROBLEMS line).
+        // A Developer Mode problem scan is kept in both folders; export it once, as the full unredacted
+        // scan_logs/ copy (it starts with the same PROBLEMS line). A successful export then wipes both.
         return d.listFiles()?.filter { it.isFile }.orEmpty().map { "crash_logs/${it.name}" to it } +
             ScanHistory.files(ctx).filter { it.name !in devNames }.map { "crash_logs/scans/${it.name}" to it } +
             dev.map { "scan_logs/${it.name}" to it }
