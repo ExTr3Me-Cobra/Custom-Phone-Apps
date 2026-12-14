@@ -369,7 +369,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
     $sec.AddAccessRule((New-Object System.IO.Pipes.PipeAccessRule($boxSid, "ReadWrite", "Allow")))
     $srv = New-Object System.IO.Pipes.NamedPipeServerStream($Pipe, [System.IO.Pipes.PipeDirection]::InOut, 1,
         [System.IO.Pipes.PipeTransmissionMode]::Byte, [System.IO.Pipes.PipeOptions]::Asynchronous, 65536, 65536, $sec)
-    $br = $null; $bw = $null; $boxOk = $true; $wslHung = $false
+    $br = $null; $bw = $null; $boxOk = $true; $wslHung = $false; $started = $false
     try {
         foreach ($job in $jobs) {
             if (-not $boxOk) { break }
@@ -385,7 +385,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                         # Pipe: created first (single instance), then LRBox's task; the client must be LRBox.
                         Wait-TaskIdle "BoxRun" 1800
                         Status "In the box"   # the dashboard shows the box's own step (starting / running) from selftest.txt
-                        Start-RunnerTask "BoxRun"
+                        Start-RunnerTask "BoxRun"; $started = $true
                         $w = $srv.WaitForConnectionAsync(); if (-not $w.Wait(300000)) { throw "box didn't connect" }
                         $br = New-Object IO.BinaryReader($srv); $bw = New-Object IO.BinaryWriter($srv)
                         # The client must send its hello before it can be identified (ImpersonateNamedPipeClient).
@@ -445,15 +445,15 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 Add-JobHistory "done: $script:Summary"
             } catch {
                 # Once anything went to the box, its state is unknown: stop the batch here. Also when the box
-                # started but never said hello (review Dec 14: the next jobs wrote to the dead pipe and all FAILED).
-                if ($inBox -or $br) { $boxOk = $false }
+                # started but never connected or said hello (review Dec 14: the next jobs all FAILED on the same pipe).
+                if ($inBox -or $started) { $boxOk = $false }
                 $why = $_.Exception.Message -replace '[^\x20-\x7E]', '?'
                 Log "job $($job.id) refused or failed: $why"
                 Add-JobHistory "FAILED: $why"
-                $seal = (Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue) -join "`n"
+                $seal = (Get-Content "$State\jobs\selftest.txt" -Tail 200 -ErrorAction SilentlyContinue) -join "`n"
                 try { Publish $job.id "FAILED $why" $null "box: $seal" } catch { Log "job $($job.id): result not published: $($_.Exception.Message)" }
                 # WSL stopped answering inside the box start (BoxRun's Wsl-Quiet): the PC's fault, not the job's.
-                if ($seal -match 'UNSAFE wsl \S+ did not answer') { $wslHung = $true; $script:WslHangs++ }
+                if ($seal -match 'UNSAFE wsl \S+ (output )?did not (answer|end)') { $wslHung = $true; $script:WslHangs++ }
             }
         }
         if ($bw -and $boxOk) { try { $bw.Write([int32]0); $bw.Flush() } catch { } }   # no more jobs: the box ends
