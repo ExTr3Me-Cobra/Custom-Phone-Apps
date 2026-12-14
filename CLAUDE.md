@@ -189,7 +189,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
       compactions in 30 min); "PC unreachable" only when the results repo shows no runner result for > 24 h (no shared folder != runner off);
       pcjob cheat sheet: `python3 -I tools/pc-runner/cloud/pcjob.py submit --kind photo-test --test <XTest> [--commit SHA]` (jobs clone
       /home/user/labelrescue-jobs; queue empty = every jobs/<id>.json has results/<id>.txt in /home/user/labelrescue-results), `wait <id>
-      --timeout S --out DIR`, `stop <id>`, `ping` (runner awake? answered within ~1 min when idle, after the batch when busy); Report Card = AllOn + 8 Off* + Speed tests (11 jobs; the 1 h each is only the time LIMIT, real run ~8 min each), one waiter loop over the ids;
+      --timeout S --out DIR`, `stop <id>`, `ping` (runner awake? answered within ~1 min when idle, after the batch when busy); Report Card = AllOn + 7 Off* + Speed (9 jobs; Number Line Early Stop dropped, audit R4; the 1 h each is only the time LIMIT, real run ~8 min each), one waiter loop over the ids;
       review pages: key marks by full file path, test filters on a sample before publishing.
       Habits (adopted Dec 6, reaffirmed Dec 11): batch checks into one command; filter outputs to the lines needed
       (tail/grep, never whole logs); exactly one background waiter per build/training run, never sleep-polling or
@@ -235,17 +235,17 @@ Nothing the owner sends is only for the question at hand: every file is archived
   17 retirements it is saturated (all 8 past models 112-114/114), so until it is back to 300+ digits it is a
   no-worse guard only; decisions rest on the photo exam and CV. Grow it from exports: genuinely damaged, well-cut
   labels go to the exam instead of training (owner: new damaged digits/labels go to the test). `cv_decide.py --can-stop` (exit 10) ends the PC run early after 3+ Quiz Rounds when
-  NEW can't win (wired into run-job.sh with the next runner update).
+  NEW can't win (wired into run-job.sh).
 - Model Training picks models: TEACH=digits,regions,restore (default digits); TEACH_REGIONS_REAL=<folder> teaches
   the Layout Guess Model on real photos (replaces train-regions-real; PC wiring with the next runner update).
 
 ## Job routing: PC, GitHub or Claude's container (agreed with a fresh reviewer, Dec 6; full table: docs/job-routing.md)
 - Owner (Dec 12): ALWAYS route by this rule; before any push that starts a job (incl. `[train models]`), check the PC queue
   first and pick the cheapest of container / GitHub / PC. Never default to GitHub by habit.
-- Photos never on GitHub (incl. TEACH=regions-real). Per job: lowest wait + start-up + run (PC 12 min cold / 1 warm,
+- Photos never on GitHub (incl. TEACH=regions-real). Per job: lowest wait + start-up + run (PC 2.5-5 min cold / ~25 s warm,
   GitHub 3, container 0); Model Training -> GitHub once the PC has > ~15-20 min queued, digits-cv > ~10 min.
 - Code Check + builds: GitHub always. Keep-or-drop sets (All On + on/offs + speed): one PC box, never split, never
-  the container (its seconds don't count). Whole Report Card = 11 jobs (12 job-hours of time LIMIT, ~1.5 h real): extra same-commit
+  the container (its seconds don't count). Whole Report Card = 9 jobs (~1.2 h real): extra same-commit
   jobs start a second box (queue them first/separately).
 - Container: single-scan explanations, analysis (fits, verdicts, sheets), and only when the PC is off/busy short
   accuracy-only photo jobs marked provisional; push each result at once. Independent public jobs fan out on GitHub.

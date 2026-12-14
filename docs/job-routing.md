@@ -10,7 +10,7 @@ agreed and confident). Short rules in CLAUDE.md ("Job routing"). Revisit when a 
 |---|---|---|---|
 | CPU | 30 threads, 38 GB box limit, one box at a time (every job already uses all threads) | 4 cores / 16 GB per runner, up to ~20 runners at once, free (public repo) | 4 cores, 15 GB, shared with Claude's other work |
 | Owner's photos | yes (in memory only) | **never** (public repo) - includes Model Training with TEACH=regions-real | yes (private repo clone) |
-| Start-up per job | cold box ~12 min (import + seal 3-5, build 5-10, audit 1); warm (a box already running that commit, build reused) ~1 min | ~3 min | 0 |
+| Start-up per job | cold box ~2.5-5 min submit-to-test (measured Dec 14); warm (a box already running that commit, build reused) ~25 s | ~3 min | 0 |
 | Available | while the PC is on | always | only while the session is open (can be reclaimed) |
 | Seconds usable for keep-or-drop | yes, within one box | n/a | **no** (different machine, noisy) |
 
@@ -21,7 +21,7 @@ Every result, wherever it ran, goes to the private results repo AND the PC's res
 
 | Job | PC | GitHub | Container |
 |---|---|---|---|
-| Code Check | 82 s (+12 min cold box) | ~2 min (inside the app build) | ~3 min est. |
+| Code Check | 82 s (+2.5-5 min cold box) | ~2 min (inside the app build) | ~3 min est. |
 | Quick Phone Simulation (photos) | ~2.5 min (+start-up) | not allowed | ~15 min est. |
 | One Report Card on/off job (76 scans) | 6.5 min (6 runs) | not allowed | ~45 min est. |
 | Whole Report Card: All On + 5 off + 3 on + Digit Cropper (1 job-hour each) + speed (2) = 11 jobs, **exactly 12 job-hours = one box** | ~80 min + start-up | not allowed | never |
@@ -36,10 +36,10 @@ Every result, wherever it ran, goes to the private results repo AND the PC's res
 ## Rules (agreed)
 
 1. **Photos never go to GitHub**, including regions-real training.
-2. **Per job, pick the place with the lowest wait + start-up + run time** (PC 12 min cold / 1 min warm,
+2. **Per job, pick the place with the lowest wait + start-up + run time** (PC 2.5-5 min cold / ~25 s warm,
    GitHub 3 min, container 0). Break-evens: Model Training goes to GitHub once the PC has more than
    ~15-20 min queued ahead of it; digits-cv once the PC has more than ~10 min queued.
-3. **Code Check and app builds: GitHub always** (a cold PC box costs 11-17 min for an 82-s test).
+3. **Code Check and app builds: GitHub always** (a cold PC box costs ~4-6 min for an 82-s test; the GitHub build runs it anyway).
 4. **Keep-or-drop sets** (All On + the tools' on/off + speed) run in **one PC box**, never split, never
    in the container.
 5. **The container** takes only: explaining single scans; Claude's analysis (fits, verdicts, sheets);

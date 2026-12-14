@@ -23,9 +23,10 @@ JOBS = "/home/user/labelrescue-jobs"
 RESULTS = "/home/user/labelrescue-results"
 PCJOB = os.path.join(HERE, "pc-runner", "cloud", "pcjob.py")
 TESTFILE = "mltools/src/test/kotlin/com/labelrescue/mltools/debug/ReportCardTests.kt"
-# The standing card (CLAUDE.md): All On + the 8 switched-on tools off + Speed.
+# The standing card (CLAUDE.md): All On + 7 switched-on tools off + Speed.
+# Audit R4: Number Line Early Stop dropped (tally closed); add it back with --tests when it changes.
 DEFAULT = ["AllOn", "OffDataMatrixRepair", "OffDamagedBarcodeSolver", "OffCurvedDigitBands", "OffCloserDigitCrop",
-           "OffAdaptiveBurst", "OffNumberLineEarlyStop", "OffFirstTwoDigitFinder", "OffShipperDigitPatterns", "Speed"]
+           "OffAdaptiveBurst", "OffFirstTwoDigitFinder", "OffShipperDigitPatterns", "Speed"]
 
 
 def git(*a, cwd):

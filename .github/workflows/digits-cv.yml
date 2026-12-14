@@ -77,6 +77,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -102,4 +104,8 @@ jobs:
           recipe=$(python -c "import json;print(json.load(open('build/cv/decision.json'))['recipe'])")
           epochs=$(python -c "import json;print(json.load(open('build/cv/decision.json'))['epochs'])")
           if [ "$recipe" = "old" ] && [ "${{ inputs.only_if_win }}" = "true" ]; then echo "Challenger didn't win: no new training."; exit 0; fi
+          # Audit T5: OLD kept and no Digit Crops changed since the shipped digit model -> retraining would only reshuffle seeds.
+          last=$(git log -1 --format=%H -- models/digit_classifier.lrw)
+          if [ "$recipe" = "old" ] && [ -n "$last" ] && git diff --quiet "$last" HEAD -- training/real_crops training/train_digits.py; then
+            echo "OLD kept and no Digit Crops changed since ${last:0:7}: no new training."; exit 0; fi
           gh workflow run train-models.yml --ref "${GITHUB_REF_NAME}" -f digit_recipe="$recipe" -f digit_epochs="$epochs" -f commit=true
