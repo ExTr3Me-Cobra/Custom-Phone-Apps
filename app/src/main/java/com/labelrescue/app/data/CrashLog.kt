@@ -179,6 +179,7 @@ object CrashLog {
     fun files(ctx: Context): List<Pair<String, File>> {
         val d = dir ?: File(ctx.filesDir, "crash_logs")
         return d.listFiles()?.filter { it.isFile }.orEmpty().map { "crash_logs/${it.name}" to it } +
-            ScanHistory.files(ctx).map { "crash_logs/scans/${it.name}" to it }
+            ScanHistory.files(ctx).map { "crash_logs/scans/${it.name}" to it } +
+            ScanHistory.devFiles(ctx).map { "scan_logs/${it.name}" to it }
     }
 }

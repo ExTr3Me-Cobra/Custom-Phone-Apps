@@ -16,12 +16,22 @@ object ScanHistory {
     const val KEEP = 10
     /** Biggest scan log kept per scan (start + end kept when longer). */
     private const val MAX_CHARS = 1_500_000
+    /** Developer Mode keeps far more of a long log. */
+    const val DEV_MAX_CHARS = 12_000_000
 
     /** Builds the current scan's file text; set by the scan, null between scans with nothing to add. */
     @Volatile var builder: (() -> Entry?)? = null
 
     /** [ended] false while the scan runs (kept: a crash or hang leaves it); [problems] empty = clean. */
-    class Entry(val id: String, val text: String, val ended: Boolean, val problems: List<String>)
+    class Entry(val id: String, val text: String, val ended: Boolean, val problems: List<String>, val dev: Boolean = false)
+
+    /** Developer Mode (owner, Dec 14): every scan's full log (names kept), held until the export. */
+    fun devDir(ctx: Context): File = File(dir(ctx), "dev").apply { mkdirs() }
+    fun devFiles(ctx: Context): List<File> = devDir(ctx).listFiles { f -> f.name.startsWith("scan-") }?.sortedByDescending { it.name }.orEmpty()
+    /** After a successful export: the phone keeps none of it. */
+    fun clearDev(ctx: Context) { devFiles(ctx).forEach { it.delete() } }
+    /** Safety cap on the phone's storage: past this the oldest Developer Mode logs go. */
+    private const val DEV_MAX_BYTES = 400L * 1024 * 1024
     @Volatile private var dir: File? = null
     /** Set by a website check that gave no answer; cleared at each scan start. */
     @Volatile var websiteTrouble: String? = null
@@ -37,6 +47,15 @@ object ScanHistory {
     fun save(ctx: Context) {
         runCatching {
             val e = builder?.invoke() ?: return
+            if (e.dev) {
+                val head = if (!e.ended) "PROBLEMS: still running when saved (a crash or hang if it stays like this)"
+                    else "PROBLEMS: " + e.problems.ifEmpty { listOf("none") }.joinToString(" | ")
+                File(devDir(ctx), "scan-${e.id}.txt").writeText(head + "\n" + e.text)
+                var total = devFiles(ctx).sumOf { it.length() }
+                for (old in devFiles(ctx).drop(1).reversed()) { if (total <= DEV_MAX_BYTES) break; total -= old.length(); old.delete() }
+                // A problem scan is also kept with the User Mode problem logs (survives an export).
+                if (!e.ended || e.problems.isEmpty()) return
+            }
             val f = File(dir(ctx), "scan-${e.id}.txt")
             if (e.ended && e.problems.isEmpty()) { f.delete(); return }
             val head = if (e.ended) "PROBLEMS: " + e.problems.joinToString(" | ") else "PROBLEMS: still running when saved (a crash or hang if it stays like this)"
@@ -100,9 +119,9 @@ object ScanHistory {
     }
 
     /** The log, cut to [MAX_CHARS] keeping its start and end. */
-    fun clip(log: String): String =
-        if (log.length <= MAX_CHARS) log
-        else log.take(MAX_CHARS / 4) + "\n[... ${log.length - MAX_CHARS} characters cut ...]\n" + log.takeLast(MAX_CHARS * 3 / 4)
+    fun clip(log: String, max: Int = MAX_CHARS): String =
+        if (log.length <= max) log
+        else log.take(max / 4) + "\n[... ${log.length - max} characters cut ...]\n" + log.takeLast(max * 3 / 4)
 
     /** One line per kept scan, newest first (for the bug report). */
     fun summary(ctx: Context): String = files(ctx).joinToString("\n") { f ->

@@ -151,7 +151,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             sb.append(entry.lines().joinToString("\n") { DiagnosticLog.redactLine(it) }).append("\n")
         } else sb.append(if (_noResult.value != null) "no number found\n" else "(no result yet)\n")
         sb.append("\n=== Recent app events ===\n").append(com.labelrescue.app.data.CrashLog.events()).append("\n")
-        sb.append("\n=== Scan log (names and addresses hidden) ===\n").append(com.labelrescue.app.data.ScanHistory.clip(log.text(redact = true))).append("\n")
+        val dev = _devMode.value
+        if (dev) sb.append("\n=== Scan log (Developer Mode: full, names kept) ===\n").append(com.labelrescue.app.data.ScanHistory.clip(log.text(redact = false), com.labelrescue.app.data.ScanHistory.DEV_MAX_CHARS)).append("\n")
+        else sb.append("\n=== Scan log (names and addresses hidden) ===\n").append(com.labelrescue.app.data.ScanHistory.clip(log.text(redact = true))).append("\n")
         // Problems worth keeping the log for (owner: keep only the last 10 problem scans).
         val problems = ArrayList<String>()
         val app = getApplication<Application>()
@@ -173,7 +175,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Unsure answers count only when nobody confirmed the top answer.
         if (out != null && best != null && best.confidence < 0.5 && conf?.let { same(it) } != true) problems += "unsure answer (top %.0f%%)".format(best.confidence * 100)
         if (sameLabelAgain) problems += "same label scanned again within 10 min"
-        return com.labelrescue.app.data.ScanHistory.Entry(id, sb.toString(), ended = scanEnding.isNotEmpty(), problems = problems)
+        return com.labelrescue.app.data.ScanHistory.Entry(id, sb.toString(), ended = scanEnding.isNotEmpty(), problems = problems, dev = dev)
     }
 
     private fun saveScanHistory() { viewModelScope.launch(Dispatchers.IO) { com.labelrescue.app.data.ScanHistory.save(getApplication()) } }
@@ -233,6 +235,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Everything exported is now with the developer: the phone keeps none of it.
                 withContext(Dispatchers.IO) {
                     runCatching { scanCrops.clear(); crops.clear(); barcodeExamples.clear(); com.labelrescue.app.data.TrainingExport.forgetSent(getApplication()) }
+                    runCatching { com.labelrescue.app.data.ScanHistory.clearDev(getApplication()) }
                 }
                 _reportCount.value = 0; _reportPhotos.value = 0; _reportPhoto.value = null
                 if (r.parts > 1) _splitExport.value = SplitExport(r.parts, r.name, r.where)
