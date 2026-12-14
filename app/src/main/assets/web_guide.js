@@ -109,7 +109,9 @@
       // Results without a USPS link: wait a little longer only while the page may still be filling in.
       if (!u && !bad && w < (delivered ? 8000 : 25000)) { setTimeout(tick, 500); return; }
       done = true;
-      if (!u) { LRTest.report('UPS: no USPS number on this page' + (bad ? ' (UPS says invalid)' : '')); if (LRTest.upsNone) LRTest.upsNone(bad ? 'invalid' : 'none'); return; }
+      // No USPS link: "real" when UPS shows the package's status (the 1Z number is real), "invalid" when UPS says so.
+      if (!u) { LRTest.report('UPS: no USPS number on this page' + (bad ? ' (UPS says invalid)' : delivered ? ' (UPS shows the package)' : ''));
+        if (LRTest.upsNone) LRTest.upsNone(bad ? 'invalid' : delivered ? 'real' : 'none'); return; }
       var un = norm(u.innerText); if (!/^9[2-5]\d{18,32}$/.test(un)) { var m = /origTrackNum=([0-9]+)/.exec(u.href || ''); if (m) un = m[1]; }
       if (!/^9[2-5]\d{18,32}$/.test(un)) { LRTest.report('UPS: the USPS link names no USPS number'); if (LRTest.upsNone) LRTest.upsNone('none'); return; }
       LRTest.upsUsps(un);

@@ -294,7 +294,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   submit, one waiter, stall watchdog, then report_card.py); DigitMapTest format bug fixed. Efficiency audit: docs/efficiency-audit.md.
 - **Live scan view (Dec 14):** ui/LiveScanView.kt (night palette; photo, Number Line, Digit Crops + sureness from
   RecoveryPipeline.live ~600 ms, Step 2 barcodes, website rings, idle motion in every step) + ScanOutro zoom into the next
-  screen. Dev dual label: USPS confirm locked until UPS confirmed or skipped (upsPending, App.kt).
+  screen. Each step its own scene (held >= 1 s, crossfade); website check = corner badge. Dev UPS panel = USPS panel on brown
+  (tap-to-edit, candidates, Mark as confirmed); dev auto-checks UPS first then USPS; ups.com tries the top 3 1Z guesses one by one
+  (page detection untested: check the web test log). Dev dual label: USPS confirm locked until UPS confirmed or skipped (upsPending, App.kt).
 - **PC runner:** installed Dec 14 (pin 1bc4bf0). Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55;
   whole Report Card ~1.5 h. Pending runner-update bundle: project-notes archive. Runner SOP draft: docs/pc-runner-sop.md.
 - **Label Corner Finder** (`image/LabelCorners.kt`, not wired in): next = wire as a gated extra frame behind a switch + Report Card.

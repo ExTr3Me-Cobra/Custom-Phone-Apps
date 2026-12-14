@@ -45,6 +45,10 @@ class TrackActivity : Activity() {
     private var decided = false
     /** The USPS number UPS named; it is being checked on USPS (Bad Barcode if USPS doesn't know it). */
     private var fromUps: String? = null
+    /** ups.com: which of the UPS guesses is open now (they are tried one by one, most likely first). */
+    private var upsIdx = 0
+    /** The UPS guess ups.com knows (a real package), once found. */
+    private var upsReal: String? = null
     private var deadline = 0L
     private lateinit var cover: LinearLayout
     private lateinit var bar: android.widget.ProgressBar
@@ -118,12 +122,7 @@ class TrackActivity : Activity() {
                 progress(55, if (isUpsPage) "Reading UPS's page for the USPS number…" else "Reading USPS's results for ${nums.size} number${if (nums.size == 1) "" else "s"}…") } }
             @android.webkit.JavascriptInterface fun results(json: String) { runOnUiThread { onUspsResults(json) } }
             @android.webkit.JavascriptInterface fun upsUsps(n: String) { runOnUiThread { onUpsUsps(n) } }
-            @android.webkit.JavascriptInterface fun upsNone(why: String) { runOnUiThread {
-                if (!auto || decided) return@runOnUiThread
-                decided = true; note("auto: UPS gave no USPS number ($why)")
-                progress(100, if (why == "invalid") "UPS doesn't know this number." else "UPS shows no USPS number for this package.")
-                setResult(RESULT_NONE); web.postDelayed({ finish() }, 3000)
-            } }
+            @android.webkit.JavascriptInterface fun upsNone(why: String) { runOnUiThread { onUpsNone(why) } }
         }, "LRTest")
         clipboard.addPrimaryClipChangedListener(clipListener)
         if (dev) {
@@ -312,7 +311,7 @@ class TrackActivity : Activity() {
     private fun none(log: String, shown: String) {
         note(log)
         progress(100, shown)
-        setResult(RESULT_NONE)
+        setResult(RESULT_NONE, Intent().apply { upsReal?.let { putExtra(RESULT_UPS, it) } })
         web.postDelayed({ finish() }, if (midScan) 800 else 3000)
     }
 
@@ -340,10 +339,38 @@ class TrackActivity : Activity() {
 
     private fun probOf(n: String): Double = nums.indexOf(n).takeIf { it >= 0 }?.let { probs.getOrNull(it) } ?: 0.0
 
+    /**
+     * ups.com shows no USPS number for the open guess: "real" (UPS shows the package), "invalid" (UPS doesn't
+     * know it) or "none" (nothing clear). An unknown guess moves on to the next UPS guess, like USPS's list.
+     */
+    private fun onUpsNone(why: String) {
+        if (!auto || decided || fromUps != null) return
+        val cur = nums.getOrNull(upsIdx).orEmpty()
+        if (why == "real") upsReal = cur
+        if (why != "real" && upsIdx + 1 < nums.size) {
+            upsIdx++
+            note("auto: UPS guess $cur: $why; trying ${nums[upsIdx]} (${upsIdx + 1} of ${nums.size})")
+            progress(40, "UPS doesn't know guess ${upsIdx}. Trying guess ${upsIdx + 1} of ${nums.size}…")
+            armTimeout()
+            web.loadUrl(upsUrl(nums[upsIdx]))
+            return
+        }
+        decided = true; note("auto: UPS gave no USPS number for $cur ($why)")
+        progress(100, when (why) {
+            "real" -> "UPS knows ${groupedUps(cur)}. It names no USPS number."
+            "invalid" -> if (nums.size > 1) "UPS doesn't know any of the ${nums.size} guesses." else "UPS doesn't know this number."
+            else -> "UPS shows no USPS number for this package."
+        })
+        setResult(RESULT_NONE, Intent().apply { upsReal?.let { putExtra(RESULT_UPS, it) } }); web.postDelayed({ finish() }, 3000)
+    }
+
+    private fun groupedUps(n: String) = if (n.length == 18) com.labelrescue.core.ups.UpsNumber(n, "").grouped else n
+
     /** ups.com named the package's USPS number (it was handed to USPS). */
     private fun onUpsUsps(n: String) {
         if (!auto || decided || fromUps != null || !isUsps(n)) return
         fromUps = n
+        upsReal = nums.getOrNull(upsIdx)
         note("auto: UPS hands this package to USPS as $n; checking it on USPS")
         progress(60, "UPS hands it to USPS as ${com.labelrescue.core.usps.TrackingFormat.grouped(n)}. Checking it on USPS…")
         armTimeout()
@@ -353,7 +380,8 @@ class TrackActivity : Activity() {
     private fun finishWith(n: String, why: String, bad: Boolean = false) {
         if (leaving) return
         leaving = true
-        setResult(RESULT_OK, Intent().putExtra(RESULT_NUMBER, n).putExtra(RESULT_WHY, why).putExtra(RESULT_BAD_BARCODE, bad))
+        setResult(RESULT_OK, Intent().putExtra(RESULT_NUMBER, n).putExtra(RESULT_WHY, why).putExtra(RESULT_BAD_BARCODE, bad)
+            .apply { upsReal?.let { putExtra(RESULT_UPS, it) } })
         if (auto) progress(100, "Found ${com.labelrescue.core.usps.TrackingFormat.grouped(n)}. Back to the label…")
         android.widget.Toast.makeText(this, "Found ${com.labelrescue.core.usps.TrackingFormat.grouped(n)}", android.widget.Toast.LENGTH_SHORT).show()
         web.postDelayed({ finish() }, 600)
@@ -404,6 +432,10 @@ class TrackActivity : Activity() {
         private const val EXTRA_MID_SCAN = "midScan"
         const val RESULT_NUMBER = "number"
         const val RESULT_WHY = "why"
+        /** The UPS 1Z guess ups.com knows (shows the package), when a UPS check found one. */
+        const val RESULT_UPS = "ups"
+        /** ups.com's tracking page for one 1Z number. */
+        fun upsUrl(n: String) = "https://www.ups.com/track?loc=en_US&tracknum=$n"
         /** True when UPS named this USPS number but USPS doesn't know it: the print screen shows Bad Barcode. */
         const val RESULT_BAD_BARCODE = "badBarcode"
         /** Auto mode found nothing usable (USPS: no guess is real; UPS: no USPS number). */

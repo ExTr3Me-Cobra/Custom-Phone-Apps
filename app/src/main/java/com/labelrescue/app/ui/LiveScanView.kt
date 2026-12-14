@@ -83,18 +83,20 @@ internal enum class LiveStep(val title: String, val seg: Int) {
     BARCODE("Looking for a readable barcode", 0),
     NUMBER("Reading the printed number", 1),
     STEP2("Checking the barcodes", 2),
-    WEBSITE("Asking USPS.com", 3),
+    STRAIGHTEN("Reading the straightened label", 1),
+    SETTLED("Answer settled", 3),
     FINISH("Finishing", 3),
     WORKING("Working", -1);
 
     companion object {
-        fun of(phase: String?, web: Boolean): LiveStep = when {
-            web -> WEBSITE
+        fun of(phase: String?): LiveStep = when {
             phase == null -> WORKING
             "Step 2" in phase -> STEP2
             "Step 1" in phase -> NUMBER
             "barcode" in phase -> BARCODE
-            "Answer settled" in phase || "Finishing" in phase || "straightened" in phase -> FINISH
+            "straightened" in phase -> STRAIGHTEN
+            "Answer settled" in phase -> SETTLED
+            "Finishing" in phase -> FINISH
             else -> WORKING
         }
         val SEGMENTS = listOf("Barcode", "Printed number", "Barcodes", "Answer")
@@ -120,7 +122,17 @@ fun LiveScanView(
     onCancel: () -> Unit,
     gauges: Boolean,
 ) {
-    val step = LiveStep.of(progress?.phase, web)
+    // The scene holds at least a second (parallel parts reporting in turn can't make it flicker); the
+    // website check is a corner badge over whatever is running, never a scene of its own.
+    val raw = LiveStep.of(progress?.phase)
+    var step by remember { mutableStateOf(raw) }
+    var stepAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(raw) {
+        if (raw == step) return@LaunchedEffect
+        val wait = 1000 - (System.currentTimeMillis() - stepAt)
+        if (wait > 0) kotlinx.coroutines.delay(wait)
+        step = raw; stepAt = System.currentTimeMillis()
+    }
     // One clock for every idle animation; read only while drawing, so it redraws without recomposing.
     val clock = remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { while (true) withFrameMillis { clock.longValue = it } }
@@ -143,11 +155,16 @@ fun LiveScanView(
         Caption(step, progress?.phase, elapsed, pct, clock)
         status?.let { Text(it, color = Night.bad, fontSize = 14.sp) }
         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Night.bg2)) {
-            Stage(step, image, digits, crops, progress, clock)
+            androidx.compose.animation.Crossfade(step, animationSpec = androidx.compose.animation.core.tween(450), label = "scene") { s ->
+                Stage(s, image, digits, crops, progress, clock)
+            }
             if (step == LiveStep.NUMBER || step == LiveStep.STEP2) newest?.let { k ->
                 cropImages[k]?.let { FocusCard(k, it, digits, Modifier.align(Alignment.TopCenter).padding(10.dp)) }
             }
             Ticker(log, Modifier.align(Alignment.BottomStart))
+            androidx.compose.animation.AnimatedVisibility(web, Modifier.align(Alignment.TopEnd).padding(8.dp),
+                enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(500)),
+                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(500))) { WebBadge(clock) }
         }
         DigitPanel(digits, cropImages, step, clock)
         OutlinedButton(
@@ -208,11 +225,12 @@ private fun Stage(step: LiveStep, image: ImageBitmap?, d: LiveDigits?, crops: Li
             LiveStep.BARCODE -> sweep(photoRect, t, Night.acc)
             LiveStep.NUMBER -> {
                 val boxes = crops.boxes.values.map(::map)
-                if (boxes.isEmpty()) sweep(photoRect, t, Night.acc)
+                if (boxes.isEmpty()) lineHunt(photoRect, t)
                 else numberLine(boxes, crops, d, t, ::map)
             }
             LiveStep.STEP2 -> barcodes(photoRect, d, progress, t)
-            LiveStep.WEBSITE -> rings(t)
+            LiveStep.STRAIGHTEN -> straighten(photoRect, t)
+            LiveStep.SETTLED -> settled(t)
             LiveStep.FINISH -> leaders(d, t)
             LiveStep.WORKING -> orbit(t)
         }
@@ -287,15 +305,67 @@ private fun DrawScope.barcodes(r: Rect, d: LiveDigits?, progress: Progress?, t: 
     drawRect(Night.acc, Offset(gx - 4f, gy - 4f), Size(cell * 12 + 8f, cell * 12 + 8f), style = Stroke(1.5.dp.toPx()))
 }
 
-/** The website check: rings going out, steadily, until the answer comes. */
-private fun DrawScope.rings(t: Long) {
-    val c = Offset(size.width / 2, size.height * 0.42f)
-    val rMax = min(size.width, size.height) * 0.38f
-    for (i in 0 until 3) {
-        val q = ((t / 1500f) + i / 3f) % 1f
-        drawCircle(Night.acc.copy(alpha = (1 - q) * 0.8f), 10f + q * rMax, c, style = Stroke(2.dp.toPx()))
+/** Looking for the Number Line: text-line brackets hopping from row to row, each row lighting left to right. */
+private fun DrawScope.lineHunt(r: Rect, t: Long) {
+    val rows = 7
+    val row = ((t / 700) % rows).toInt()
+    val q = (t % 700) / 700f
+    for (i in 0 until rows) {
+        val y = r.top + r.height * (0.12f + 0.76f * i / (rows - 1))
+        val on = i == row
+        drawLine(Night.ink.copy(alpha = if (on) 0.25f else 0.10f), Offset(r.left + r.width * 0.08f, y), Offset(r.right - r.width * 0.08f, y), 6.dp.toPx())
+        if (on) {
+            val x0 = r.left + r.width * 0.08f; val x1 = x0 + (r.width * 0.84f) * q
+            drawLine(Night.warn, Offset(x0, y), Offset(x1, y), 6.dp.toPx())
+            val h = 14.dp.toPx(); val w = 2.5.dp.toPx()
+            drawLine(Night.acc, Offset(x0 - 8f, y - h), Offset(x0 - 8f, y + h), w)
+            drawLine(Night.acc, Offset(r.right - r.width * 0.08f + 8f, y - h), Offset(r.right - r.width * 0.08f + 8f, y + h), w)
+        }
     }
-    drawCircle(Night.acc, 9.dp.toPx() * (1f + 0.15f * sin(t / 200f).toFloat()), c)
+}
+
+/** The straightened label: a skewed grid easing flat, again and again. */
+private fun DrawScope.straighten(r: Rect, t: Long) {
+    val q = (t % 2200) / 2200f
+    val k = (1 - kotlin.math.min(1f, q * 1.6f)).let { it * it }  // skew fades to 0, then holds flat
+    val n = 6
+    fun pt(u: Float, v: Float) = Offset(r.left + r.width * (u + k * 0.12f * (v - 0.5f) + k * 0.05f * sin((v * 6.0).toFloat())),
+        r.top + r.height * (v + k * 0.10f * (u - 0.5f)))
+    val c = (if (k < 0.02f) Night.good else Night.acc).copy(alpha = 0.8f)
+    for (i in 0..n) {
+        val a = i / n.toFloat()
+        drawLine(c, pt(a, 0f), pt(a, 1f), 1.5.dp.toPx()); drawLine(c, pt(0f, a), pt(1f, a), 1.5.dp.toPx())
+    }
+}
+
+/** The answer settled: a tick drawing itself inside a pulsing ring. */
+private fun DrawScope.settled(t: Long) {
+    val c = Offset(size.width / 2, size.height * 0.36f)
+    val r = min(size.width, size.height) * 0.13f
+    drawCircle(Night.good.copy(alpha = 0.25f), r * (1.15f + 0.12f * sin(t / 300f).toFloat()), c)
+    drawCircle(Night.good, r, c, style = Stroke(4.dp.toPx()))
+    val q = ((t % 1600) / 900f).coerceAtMost(1f)
+    val a = Offset(c.x - r * 0.45f, c.y); val b = Offset(c.x - r * 0.1f, c.y + r * 0.35f); val e = Offset(c.x + r * 0.5f, c.y - r * 0.35f)
+    val w = 5.dp.toPx()
+    if (q < 0.4f) drawLine(Night.good, a, a + (b - a) * (q / 0.4f), w)
+    else { drawLine(Night.good, a, b, w); drawLine(Night.good, b, b + (e - b) * ((q - 0.4f) / 0.6f), w) }
+}
+
+/** The website check: a small corner badge with rings going out, over whatever step is running. */
+@Composable
+private fun WebBadge(clock: androidx.compose.runtime.MutableLongState) {
+    Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Night.bg.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(22.dp)) {
+            val t = clock.longValue; val c = center; val rMax = size.minDimension / 2
+            for (i in 0 until 2) {
+                val q = ((t / 1400f) + i / 2f) % 1f
+                drawCircle(Night.acc.copy(alpha = (1 - q) * 0.9f), 2f + q * rMax, c, style = Stroke(1.5.dp.toPx()))
+            }
+            drawCircle(Night.acc, 3.dp.toPx(), c)
+        }
+        Text("  Checking USPS.com", color = Night.ink, fontSize = 13.sp)
+    }
 }
 
 /** Ranking: the leading numbers as bars, a ring turning while it settles. */

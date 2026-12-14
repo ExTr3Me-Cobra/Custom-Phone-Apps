@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -238,6 +240,7 @@ private val UpsGold = androidx.compose.ui.graphics.Color(0xFFFFB71B)
  * for it inside the app (TrackActivity): auto mode reads the USPS number UPS names; guided mode
  * marks it, then USPS's Copy, and the copied number is offered from the clipboard as before.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun UpsNumberCard(
     ups: List<com.labelrescue.core.ups.UpsNumber>,
@@ -251,67 +254,170 @@ private fun UpsNumberCard(
     /** Developer Mode: save a typed or corrected UPS number for teaching UPS digit reading; false = check digit wrong. */
     onSaveUps: ((tracking: String, from: String) -> Boolean)? = null,
 ) {
-    // Only numbers read as-is (barcode, MaxiCode, or printed text passing the check digit): a
-    // number that needed a correction is too likely to be made up to show at all. Developer
-    // Mode also shows a corrected read (marked) so it can be typed over and saved.
-    val asRead = ups.filter { !it.corrected }.maxByOrNull { it.confidence }
-    val u = asRead ?: (if (simple) null else ups.maxByOrNull { it.confidence }) ?: return
+    // User mode shows only numbers read as-is (a corrected read is too likely made up). Developer
+    // Mode also lists corrected reads (marked) so they can be fixed and confirmed.
+    val asRead = ups.filter { !it.corrected }.groupBy { it.tracking }.map { (_, v) -> v.maxBy { it.confidence } }.sortedByDescending { it.confidence }
+    val all = (if (simple) asRead else ups.groupBy { it.tracking }.map { (_, v) -> v.maxBy { it.confidence } }.sortedByDescending { it.confidence })
+    val u0 = all.firstOrNull() ?: return
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    var launched by androidx.compose.runtime.saveable.rememberSaveable(u.tracking) { androidx.compose.runtime.mutableStateOf(false) }
-    val track = rememberTrackLauncher { n -> launched = false; onUse(n) }
-    // User mode + auto: when the USPS number can't be found (none read, or USPS knew none of the
-    // guesses), look up the most likely UPS number and use the USPS number UPS names (owner, Dec 5).
+    val key = u0.tracking
+    var launched by androidx.compose.runtime.saveable.rememberSaveable(key) { androidx.compose.runtime.mutableStateOf(false) }
+    /** The 1Z number ups.com knew (Developer Mode marks it). */
+    var verified by androidx.compose.runtime.saveable.rememberSaveable(key) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var selected by androidx.compose.runtime.saveable.rememberSaveable(key) { androidx.compose.runtime.mutableStateOf(0) }
+    // Developer Mode: the selected number as edited by the owner (tap a character to change it).
+    var typed by androidx.compose.runtime.saveable.rememberSaveable(key, selected) { androidx.compose.runtime.mutableStateOf(all.getOrElse(selected) { u0 }.tracking) }
+    val track = rememberTrackLauncher(
+        onNone = { AutoLookup.upsBusy = false },
+        onNoAnswer = { AutoLookup.upsBusy = false },
+        onStop = { AutoLookup.upsBusy = false },
+        onUps = { n ->
+            AutoLookup.upsBusy = false
+            if (n != null) {
+                verified = n
+                all.indexOfFirst { it.tracking == n }.takeIf { it >= 0 }?.let { selected = it }
+                typed = n
+            }
+        },
+    ) { n -> launched = false; AutoLookup.upsBusy = false; onUse(n) }
+    /** Up to 3 guesses, most likely first: ups.com is asked one at a time until it knows one. */
+    fun openUps(first: String? = null) {
+        val guesses = (listOfNotNull(first) + (if (simple) asRead else all).map { it.tracking }).distinct().take(3)
+        if (guesses.isEmpty()) return
+        launched = true
+        AutoLookup.upsBusy = true
+        track(com.labelrescue.app.TrackActivity.intent(ctx, com.labelrescue.app.TrackActivity.upsUrl(guesses[0]), guesses, dev = !simple))
+    }
+    // Auto look-up, once per scan. User mode: only when the USPS number can't be found (owner, Dec 5).
+    // Developer Mode: always, first (the USPS look-up waits for it), so both numbers get verified.
     val base = androidx.compose.runtime.remember { AutoLookup.uspsNone }
-    var autoUps by androidx.compose.runtime.saveable.rememberSaveable(u.tracking) { androidx.compose.runtime.mutableStateOf(false) }
+    var autoUps by androidx.compose.runtime.saveable.rememberSaveable(key) { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(AutoLookup.uspsNone, state == null) {
-        // Developer Mode runs the same automatic look-up (owner, Dec 11), only for a number read as-is.
-        if (asRead != null && !autoUps && com.labelrescue.app.TrackActivity.autoOn(ctx) && (state == null || AutoLookup.uspsNone > base)) {
+        if (asRead.isNotEmpty() && !autoUps && com.labelrescue.app.TrackActivity.autoOn(ctx) && (!simple || state == null || AutoLookup.uspsNone > base)) {
             autoUps = true
-            track(com.labelrescue.app.TrackActivity.intent(ctx, "https://www.ups.com/track?loc=en_US&tracknum=" + u.tracking, listOf(u.tracking), dev = !simple))
+            openUps()
         }
     }
-    // Developer Mode: the number as typed/corrected by the owner (starts as the best read).
-    var typed by androidx.compose.runtime.saveable.rememberSaveable(u.tracking) { androidx.compose.runtime.mutableStateOf(u.tracking) }
-    val num = if (simple) u.tracking else typed
-    fun openUps() = track(com.labelrescue.app.TrackActivity.intent(ctx, "https://www.ups.com/track?loc=en_US&tracknum=" + num, listOf(num), dev = !simple))
-    val showButton = u.confidence > UPS_MIN_CONFIDENCE && uspsConfidence != null && uspsConfidence < USPS_MAX_CONFIDENCE
+    androidx.compose.runtime.DisposableEffect(key) { onDispose { AutoLookup.upsBusy = false } }
     if (simple) {
+        val showButton = u0.confidence > UPS_MIN_CONFIDENCE && uspsConfidence != null && uspsConfidence < USPS_MAX_CONFIDENCE
         if (!showButton) return
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FindOnUpsButton {
-                launched = true
-                openUps()
-            }
+            FindOnUpsButton { openUps() }
             Text("Opens UPS inside the app and finds the USPS number for you.", style = MaterialTheme.typography.bodySmall)
             ClipboardPopup(state, listenAfterReturn = launched, onUse = onUse)
         }
         return
     }
 
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-        Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("UPS number on the label", style = MaterialTheme.typography.titleMedium)
-            Text(u.grouped, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Read from the " + u.source + " · ${(u.confidence * 100).toInt()}% sure" +
-                    (if (u.corrected) " · needed a correction: check every digit" else "") +
-                    (if (u.isUspsHandoff) ". UPS Ground Saver / SurePost: delivered by USPS." else "."),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (onSaveUps != null) UpsSaveField(typed, { typed = it }, fromSticker = sticker != null && sticker.tracking == u.tracking, onSaveUps)
-            if (showButton) {
-                FindOnUpsButton {
-                    launched = true
-                    openUps()
+    // Developer Mode: the same panel as the USPS one, on UPS brown.
+    val u = all.getOrElse(selected) { u0 }
+    val num = typed
+    val valid = com.labelrescue.core.ups.UpsNumber.isValid(num)
+    var picking by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Int?>(null) }
+    var note by androidx.compose.runtime.saveable.rememberSaveable(key) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val light = androidx.compose.ui.graphics.Color(0xFFF5EDE6)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = UpsBrown, contentColor = light)) {
+            Column(Modifier.padding(16.dp).fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                Text("UPS · " + (if (selected == 0) "Best guess" else "Candidate ${selected + 1}"), style = MaterialTheme.typography.labelLarge, color = UpsGold)
+                androidx.compose.foundation.layout.Spacer(Modifier.heightIn(min = 4.dp))
+                // Big number; tap a character after "1Z" to change it.
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, androidx.compose.ui.Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    var i = 0
+                    for (g in listOf(2, 6, 2, 4, 4)) {
+                        androidx.compose.foundation.layout.Row {
+                            for (k in 0 until g) {
+                                val pos = i + k
+                                val c = num.getOrNull(pos) ?: '·'
+                                val changed = pos < num.length && num[pos] != u.tracking.getOrNull(pos)
+                                androidx.compose.foundation.layout.Box(
+                                    Modifier.widthIn(min = 26.dp).heightIn(min = 52.dp)
+                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                                        .then(if (changed) Modifier.background(UpsGold.copy(alpha = 0.18f)) else Modifier)
+                                        .then(if (pos >= 2) Modifier.clickable { picking = pos } else Modifier),
+                                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                                ) {
+                                    Text(
+                                        c.toString(), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 32.sp,
+                                        fontWeight = if (changed) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                                        color = if (changed) UpsGold else light,
+                                    )
+                                }
+                            }
+                        }
+                        i += g
+                    }
                 }
+                androidx.compose.foundation.layout.Spacer(Modifier.heightIn(min = 8.dp))
                 Text(
-                    "Opens UPS inside the app. Auto mode reads the USPS number itself; otherwise follow the arrows and tap Copy.",
-                    style = MaterialTheme.typography.bodySmall,
+                    "${(u.confidence * 100).toInt()}% sure  ·  " + (if (valid) "check digit valid" else "check digit WRONG"),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    color = if (valid) light else MaterialTheme.colorScheme.error,
                 )
-                PasteNumberPanel(state, listenAfterReturn = launched, onUse = onUse)
+                Text(
+                    "Read from the " + u.source +
+                        (if (u.corrected) " · needed a correction: check every character" else "") +
+                        (if (u.isUspsHandoff) " · Ground Saver / SurePost: delivered by USPS" else "") +
+                        (if (verified == num) " · ✓ UPS.com knows this number" else ""),
+                    style = MaterialTheme.typography.bodySmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Text("Tap a character to check it or pick a different one.", style = MaterialTheme.typography.bodySmall)
             }
-            OutlinedButton(onClick = { copy(ctx, num) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Copy UPS number") }
         }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.FilledTonalButton(onClick = { copy(ctx, num) }, modifier = Modifier.heightIn(min = 52.dp)) {
+                androidx.compose.material3.Icon(AppIcons.ContentCopy, null); androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp)); Text("Copy")
+            }
+            androidx.compose.material3.FilledTonalButton(onClick = { share(ctx, num) }, modifier = Modifier.heightIn(min = 52.dp)) {
+                androidx.compose.material3.Icon(AppIcons.Share, null); androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp)); Text("Share")
+            }
+            if (onSaveUps != null) Button(onClick = {
+                val from = if (sticker != null && sticker.tracking == num) "sticker" else "label"
+                note = if (onSaveUps(num, from)) "UPS number confirmed." else "That isn't a valid UPS number (check digit). Check each character."
+            }, modifier = Modifier.heightIn(min = 52.dp)) {
+                androidx.compose.material3.Icon(AppIcons.Check, null); androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp)); Text("Mark as confirmed")
+            }
+        }
+        note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (it.startsWith("That")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+        FindOnUpsButton(if (all.size > 1) "Check top ${minOf(3, all.size)} on UPS.com" else "Check on UPS.com") { openUps(num.takeIf { com.labelrescue.core.ups.UpsNumber.isValid(it) }) }
+        PasteNumberPanel(state, listenAfterReturn = launched, onUse = onUse)
+        if (all.size > 1) {
+            Text("Top UPS candidates (${all.size})", style = MaterialTheme.typography.titleMedium)
+            for ((i, c) in all.take(20).withIndex()) {
+                androidx.compose.foundation.layout.Row(
+                    Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        .background(if (i == selected) UpsBrown.copy(alpha = 0.6f) else androidx.compose.ui.graphics.Color.Transparent)
+                        .clickable { selected = i; typed = c.tracking; note = null }
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                ) {
+                    Text(c.grouped, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, modifier = Modifier.weight(1f))
+                    Text((if (verified == c.tracking) "✓ UPS.com  " else "") + (if (c.corrected) "corrected  " else "") + "${(c.confidence * 100).toInt()}%")
+                }
+            }
+        }
+    }
+    picking?.let { pos ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { picking = null },
+            title = { Text("Character ${pos + 1}") },
+            text = {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (ch in "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+                        OutlinedButton(onClick = {
+                            typed = num.padEnd(18, '0').substring(0, pos) + ch + num.padEnd(18, '0').substring(pos + 1)
+                            note = null; picking = null
+                        }, modifier = Modifier.heightIn(min = 44.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) {
+                            Text(ch.toString(), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                        }
+                    }
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { picking = null }) { Text("Close") } },
+        )
     }
 }
 
@@ -351,7 +457,7 @@ private fun UpsTypeInCard(onSaveUps: (String, String) -> Boolean) {
 
 /** "Find USPS tracking on UPS.com": brown with gold lettering, gently pulsing, with a sweeping shine. */
 @Composable
-private fun FindOnUpsButton(onClick: () -> Unit) {
+private fun FindOnUpsButton(label: String = "Find USPS tracking on UPS.com", onClick: () -> Unit) {
     val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "ups")
     val pulse by t.animateFloat(
         1f, 1.035f,
@@ -383,7 +489,7 @@ private fun FindOnUpsButton(onClick: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 14.dp),
         contentAlignment = androidx.compose.ui.Alignment.Center,
     ) {
-        Text("Find USPS tracking on UPS.com", color = UpsGold, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(label, color = UpsGold, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
     }
 }
 
