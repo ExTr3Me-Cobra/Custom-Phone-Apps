@@ -320,7 +320,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Container All On (exam, 2 seeds, 2d3d65e): 90/108, rank 0.956, no confident-wrong; Text-Read Cache TIE, 7% faster -> kept.
   PC runner silent since 15:05Z Dec 14 (box audit 'LRBox classes hive not loaded', then no pings): full card pending.
   Owner is on US Eastern time (not Pacific).
-  Owner question: old reader for UPS stickers only? Build 473 (a7715bc) publish step got 403 "Resource not accessible" (472 fine): retried.
+  Owner question: old reader for UPS stickers only? Build 473 publish 403 = tagging a commit no longer the branch head (4 commits pushed during its build); fresh dispatch -> 474 fine.
+  Rule: no pushes while a build runs (or re-dispatch build.yml on the head).
+  PC runner Dec 14: alive but jobs fail its audit (leftover LRBox WSL distro/processes/disk): owner reboot needed.
 - **PC runner:** installed Dec 14 (pin 1bc4bf0). Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55;
   whole Report Card ~1.5 h. Pending runner-update bundle: project-notes archive. Runner SOP draft: docs/pc-runner-sop.md.
 - **Label Corner Finder** (`image/LabelCorners.kt`, not wired in): next = wire as a gated extra frame behind a switch + Report Card.
