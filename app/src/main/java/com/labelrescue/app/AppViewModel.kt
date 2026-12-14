@@ -319,7 +319,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             db.confirmed().insert(ConfirmedNumber(tracking = tracking, confirmedAt = System.currentTimeMillis(), source = source))
             var res: TrainingCrops.SaveResult? = null
-            val out = photoOutput
+            if (source == "photo") afterTraining()
+            val out = dataOut()
             if (source == "photo" && out != null && settings().saveTrainingCrops) {
                 // Trusted only when the barcode itself proved the number (learn mode saves those).
                 // A shipper already in the training data: easy clean digits are left out (a new shipper keeps all).
@@ -345,7 +346,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         currentLog?.line("USPS number pasted from the website: ${n.tracking}")
         scanPasted = n.tracking
         writeReport()
-        keepBarcodeExample(n.tracking, photoOutput, "pasted")
+        viewModelScope.launch { afterTraining(); keepBarcodeExample(n.tracking, dataOut(), "pasted") }
         val st = photo.state.value ?: return false
         if (st.format.trackingFormat != n.format.trackingFormat) return false
         val off = st.format.routingLength
@@ -416,7 +417,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** User mode: forget the scan (photos, reading, log) once its result is left. */
     fun endScan() {
         if (_devMode.value) return
-        clearFrames(); photo.clear(); photoOutput = null; currentLog = null; _noResult.value = null
+        clearFrames(); photo.clear(); photoOutput = null; trainOutput = null; currentLog = null; _noResult.value = null
         _stickerUps.value = null; _stickerAsked.value = false; _liveLog.value = emptyList()
         _liveDigits.value = null; _liveCrops.value = LiveCrops(); _upsDone.value = false; _step2.value = null; _upsLive.value = null
         runCatching { java.io.File(getApplication<Application>().cacheDir, "sticker").deleteRecursively() }
@@ -588,6 +589,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (earlyOpened === l) false else { earlyOpened = l; true }
     }
     /** Back pressed on a mid-scan check: no more of them for this scan; the scan goes on. */
+    /** Developer Mode: a mid-scan website answer was taken; the scan goes on for its training data, no more checks. */
+    fun earlyTaken() = synchronized(earlyQueue) {
+        currentLog?.line("mid-scan website answer taken; the scan goes on for training data (printing waits for it)")
+        earlyStopped = true; earlyQueue.clear(); _earlyCheck.value = null
+    }
     fun stopEarly() = synchronized(earlyQueue) {
         currentLog?.line("mid-scan website check: closed by the person; no more mid-scan checks this scan")
         earlyStopped = true; earlyQueue.clear(); _earlyCheck.value = null
@@ -608,6 +614,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** True while a reading job runs. The progress screen leaves when this is false (Android may
      *  have closed the app in the background: the screen comes back, the scan doesn't). */
     private val _running = MutableStateFlow(false)
+    /** Developer Mode: the training pass after the answer is running (printing waits for it). */
+    private val _training = MutableStateFlow(false)
+    val training: StateFlow<Boolean> = _training
+    /** The training pass's output for the current scan (more Digit Crops and examples than the answer's). */
+    @Volatile private var trainOutput: RecoveryOutput? = null
+    /** What training data is saved from: the training pass's output once it finished, else the answer's. */
+    private fun dataOut(): RecoveryOutput? = trainOutput ?: photoOutput
+    /** Waits for the training pass, if one runs (Developer Mode saves come after it). */
+    private suspend fun afterTraining() { if (_training.value) job?.join() }
     val running: StateFlow<Boolean> = _running
     private var scanGen = 0
 
@@ -617,7 +632,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val old = scanId
             if (old != null && System.currentTimeMillis() - scanStartMs < 60_000) viewModelScope.launch(Dispatchers.IO) { com.labelrescue.app.data.ScanHistory.drop(getApplication(), old) }
         }
-        job?.cancel()
+        job?.cancel(); _training.value = false; trainOutput = null
         photo.clear(); _noResult.value = null; _status.value = null
         _stickerUps.value = null; _stickerAsked.value = false
         val frames = _frames.value
@@ -687,49 +702,75 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val gen = ++scanGen
         job = viewModelScope.launch {
             _progress.value = Progress("Starting", 0, frames.size)
+            /** Learn mode saves (Developer Mode only): from the training pass's output when it finished. */
+            suspend fun saveLearned(out: RecoveryOutput) {
+                // Learn mode: an intact label's barcode proved the number, so its located printed
+                // digits are saved right away as trusted training crops (no confirmation needed).
+                // A barcode read only once, unbacked, proves nothing yet: no training data from it.
+                val fd = out.fullDecode?.takeIf { !out.fullDecodeOnce }
+                // A 2D code (or another barcode) proved the number while the main 1D barcode didn't
+                // read: that barcode is a labeled example of real damage.
+                if (fd != null && !out.barcodeRead) keepBarcodeExample(fd.tracking, out, "2d-code")
+                // A decode proves the number: perfect (clean early read) or damaged (only a 2D code read) burst samples.
+                if (fd != null) keepBurst(fd.tracking, out)?.let { n -> if (_message.value == null) _message.value = n }
+                // Learn mode: where this intact label's barcodes sat, to look there first on damaged ones.
+                var layoutNote = ""
+                if (fd != null && out.layoutSamples.isNotEmpty() && _devMode.value) {
+                    val n = withContext(Dispatchers.IO) { runCatching { barcodeLayouts.add(out.layoutSamples) }.getOrNull() }
+                    if (n != null) layoutNote = " Barcode position learned ($n known)."
+                }
+                if (fd != null && out.locations.isEmpty() && layoutNote.isNotEmpty()) _message.value = "Learn mode:$layoutNote"
+                if (fd != null && out.locations.isNotEmpty() && _devMode.value && settings().learnFromIntact) {
+                    val same = withContext(Dispatchers.IO) { this@AppViewModel.crops.labelsFromSameShipper(fd.tracking) }
+                    if (same >= LEARN_LABELS_PER_SHIPPER) {
+                        // Enough of this shipper's printer and font: more would only crowd out other fonts.
+                        _message.value = "Learn mode: already have $same labels from this shipper, so this one isn't saved. Labels from other shippers help more." + layoutNote
+                    } else {
+                        val res = withContext(Dispatchers.IO) { runCatching { this@AppViewModel.crops.save(fd.tracking, out, frames, trusted = true, keepEasy = same == 0) }.getOrNull() }
+                        _message.value = "Learn mode: ${res?.saved ?: 0} digit crops saved from this intact label" +
+                            (res?.skipped?.takeIf { it > 0 }?.let { " ($it skipped)" } ?: "") + (res?.easy?.takeIf { it > 0 }?.let { " ($it easy ones left out)" } ?: "") + " (${same + 1} of $LEARN_LABELS_PER_SHIPPER from this shipper)." + layoutNote
+                    }
+                }
+            }
+            /**
+             * Developer Mode (owner, Dec 14): the answer came from the fast pass; now every frame is read again with
+             * no time limits so every bit of training data is kept. The answer shown never changes. Printing waits
+             * for this (App: back to the processing screen).
+             */
+            suspend fun trainingPass(first: RecoveryOutput) {
+                _training.value = true
+                ScanService.start(getApplication())
+                val t0 = System.currentTimeMillis()
+                val full = try {
+                    log.section("Training pass (Developer Mode): every frame, no time limits; the answer shown stays")
+                    withContext(Dispatchers.Default) { readLabel(frames, log, gen, fast = false, cancelled = { !isActive }) }
+                } catch (e: CancelledException) {
+                    null
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    log.line("training pass failed: ${e.javaClass.simpleName}: ${e.message}")
+                    com.labelrescue.app.data.CrashLog.caught(getApplication(), e)
+                    null
+                } catch (e: OutOfMemoryError) {
+                    log.line("training pass: out of memory")
+                    com.labelrescue.app.data.CrashLog.caught(getApplication(), e)
+                    null
+                } finally {
+                    log.onLine = null; ticker.cancel(); cropJob.cancel()
+                    if (gen == scanGen) { _progress.value = null; _training.value = false; ScanService.stop(getApplication()) }
+                }
+                if (gen != scanGen) return
+                log.line("Training pass ${if (full != null) "done" else "stopped"} after %.1f s".format((System.currentTimeMillis() - t0) / 1000.0) +
+                    (full?.let { f -> "; its barcode read: ${f.fullDecode?.tracking ?: "-"}; Digit Crops ${f.locations.size} (answer pass ${first.locations.size})" } ?: ""))
+                if (full != null) trainOutput = full
+                saveLearned(full ?: first)
+                saveScanHistory()
+            }
+            // Developer Mode: after the answer, a training pass on the same frames (set in finally).
+            var train = false
             val out = try {
                 withContext(Dispatchers.Default) {
-                    MlKitBarcode().use { mb ->
-                        // Text reading engine: see TextReader (PaddleOCR now, ML Kit kept).
-                        com.labelrescue.app.pipeline.TextReader.forScan(getApplication()).let { (mt, textEngine) ->
-                            val app = getApplication<Application>()
-                            val models = OnDeviceModels.load(app)
-                            // As many frames at once as the cores allow (PaddleOCR keeps several copies busy).
-                            RecoveryPipeline.MAX_WORKERS = com.labelrescue.app.pipeline.ScanSpeed.level.frames
-                            val paddle = OnDeviceModels.paddle(app)
-                            val quick = settings().quickScan
-                            // User mode learns nothing from a scan.
-                            val learn = _devMode.value && settings().learnFromIntact
-                            val layout = runCatching { barcodeLayouts.load() }.getOrNull()?.takeIf { it.size > 0 }
-                            log.line("learned barcode positions: ${layout?.size ?: 0}")
-                            log.section("Label Rescue ${com.labelrescue.app.BuildConfig.VERSION_NAME} diagnostic log")
-                            log.line("device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), ${Runtime.getRuntime().availableProcessors()} cores, speed level ${com.labelrescue.app.pipeline.ScanSpeed.index + 1} of ${com.labelrescue.app.pipeline.ScanSpeed.LEVELS.size}: ${com.labelrescue.app.pipeline.ScanSpeed.level}")
-                            log.line("phone $scanDevice")
-                            log.line("models: ${OnDeviceModels.status}; PaddleOCR runs on ${OnDeviceModels.paddleOn ?: "(not loaded)"}; text reader: $textEngine")
-                            RecoveryPipeline(
-                                listOf(mb, ZxingCppDecoder(), ZxingDecoder()), mt,
-                                // PaddleOCR as the main reader already reads every line: a second PaddleOCR pass
-                                // changed nothing on the 20 damaged test labels and doubled the line reading.
-                                models = models, text2 = if (textEngine == "PaddleOCR") null else paddle, log = log,
-                            ).also { p ->
-                                p.live = { if (gen == scanGen) _liveDigits.value = it }
-                                p.step2 = { v -> if (gen == scanGen) _step2.value = LiveStep2(v, com.labelrescue.app.pipeline.Images.toBitmap(v.image)) }
-                                p.upsLive = { v -> if (gen == scanGen) _upsLive.value = v }
-                            }.run(
-                                frames,
-                                RecoveryPipeline.Options(barcodeCrop = _barcodeCrop.value, numberCrop = _numberCrop.value, earlyStop = quick, learnFromIntact = learn, layout = layout,
-                                    // User mode: done once the UPS number is solid, and an answer within about a minute.
-                                    // Developer mode keeps solving (training).
-                                    stopOnUps = !_devMode.value, timeBudgetMs = if (_devMode.value) Long.MAX_VALUE else 60_000L, giveUpWhenEmpty = !_devMode.value,
-                                    rescueBudgetMs = if (_devMode.value) 45_000L else 30_000L,
-                                    barcodeFrames = if (_devMode.value) Int.MAX_VALUE else 3,
-                                    // User Mode: check a sure number on USPS.com at once (Developer Mode keeps solving).
-                                    onLeader = if (!_devMode.value && com.labelrescue.app.TrackActivity.autoOn(app)) { l -> offerEarly(gen, l) } else null),
-                                progress = { _progress.value = it },
-                                cancelled = { !isActive },
-                            )
-                        }
-                    }
+                    readLabel(frames, log, gen, fast = true, cancelled = { !isActive })
                 }.also { if (gen == scanGen && scanEnding.isEmpty()) scanEnding = "finished" }
             } catch (e: CancelledException) {
                 if (gen == scanGen) scanEnding = "cancelled"
@@ -748,8 +789,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 com.labelrescue.app.data.CrashLog.caught(getApplication(), e)
                 null
             } finally {
-                log.onLine = null
-                ticker.cancel(); cropJob.cancel()
+                // Developer Mode keeps the live view going for the training pass (it stops it itself).
+                train = _devMode.value && gen == scanGen && scanEnding == "finished"
+                if (!train) { log.onLine = null; ticker.cancel(); cropJob.cancel() }
                 if (gen == scanGen) {
                     scanEndMs = System.currentTimeMillis()
                     if (scanEnding.isEmpty()) scanEnding = "stopped before finishing (Back, cancel or a new scan)"
@@ -770,6 +812,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _noResult.value = out
                 saveScanHistory()
                 onResult()
+                if (train) trainingPass(out)
                 return@launch
             }
             val crops = withContext(Dispatchers.Default) {
@@ -802,39 +845,61 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }.toMap()
             photo.set(format, out.slots) { copy(photo = PhotoEvidence(out, crops, cropNotes)) }
             onResult()
-            // Learn mode: an intact label's barcode proved the number, so its located printed
-            // digits are saved right away as trusted training crops (no confirmation needed).
-            // A barcode read only once, unbacked, proves nothing yet: no training data from it.
-            val fd = out.fullDecode?.takeIf { !out.fullDecodeOnce }
-            // A 2D code (or another barcode) proved the number while the main 1D barcode didn't
-            // read: that barcode is a labeled example of real damage.
-            if (fd != null && !out.barcodeRead) keepBarcodeExample(fd.tracking, out, "2d-code")
-            // A decode proves the number: perfect (clean early read) or damaged (only a 2D code read) burst samples.
-            if (fd != null) keepBurst(fd.tracking, out)?.let { n -> if (_message.value == null) _message.value = n }
-            // Learn mode: where this intact label's barcodes sat, to look there first on damaged ones.
-            var layoutNote = ""
-            if (fd != null && out.layoutSamples.isNotEmpty() && _devMode.value) {
-                val n = withContext(Dispatchers.IO) { runCatching { barcodeLayouts.add(out.layoutSamples) }.getOrNull() }
-                if (n != null) layoutNote = " Barcode position learned ($n known)."
-            }
-            if (fd != null && out.locations.isEmpty() && layoutNote.isNotEmpty()) _message.value = "Learn mode:$layoutNote"
-            if (fd != null && out.locations.isNotEmpty() && _devMode.value && settings().learnFromIntact) {
-                val same = withContext(Dispatchers.IO) { this@AppViewModel.crops.labelsFromSameShipper(fd.tracking) }
-                if (same >= LEARN_LABELS_PER_SHIPPER) {
-                    // Enough of this shipper's printer and font: more would only crowd out other fonts.
-                    _message.value = "Learn mode: already have $same labels from this shipper, so this one isn't saved. Labels from other shippers help more." + layoutNote
-                } else {
-                    val res = withContext(Dispatchers.IO) { runCatching { this@AppViewModel.crops.save(fd.tracking, out, frames, trusted = true, keepEasy = same == 0) }.getOrNull() }
-                    _message.value = "Learn mode: ${res?.saved ?: 0} digit crops saved from this intact label" +
-                        (res?.skipped?.takeIf { it > 0 }?.let { " ($it skipped)" } ?: "") + (res?.easy?.takeIf { it > 0 }?.let { " ($it easy ones left out)" } ?: "") + " (${same + 1} of $LEARN_LABELS_PER_SHIPPER from this shipper)." + layoutNote
-                }
+            if (train) trainingPass(out) else saveLearned(out)
+}
+    }
+
+    /**
+     * One reading of the burst. [fast] = the answer pass: User Mode's limits in every mode (owner, Dec 14:
+     * Developer Mode solves as fast as User Mode). Not fast = Developer Mode's training pass afterwards: no
+     * time limits, every frame, so all the training data is gathered; it never changes the answer shown.
+     */
+    private fun readLabel(frames: List<GrayImage>, log: DiagnosticLog, gen: Int, fast: Boolean, cancelled: () -> Boolean): RecoveryOutput =
+        MlKitBarcode().use { mb ->
+            // Text reading engine: see TextReader (PaddleOCR now, ML Kit kept).
+            com.labelrescue.app.pipeline.TextReader.forScan(getApplication()).let { (mt, textEngine) ->
+                val app = getApplication<Application>()
+                val models = OnDeviceModels.load(app)
+                // As many frames at once as the cores allow (PaddleOCR keeps several copies busy).
+                RecoveryPipeline.MAX_WORKERS = com.labelrescue.app.pipeline.ScanSpeed.level.frames
+                val paddle = OnDeviceModels.paddle(app)
+                val quick = settings().quickScan
+                // User mode learns nothing from a scan.
+                val learn = _devMode.value && settings().learnFromIntact
+                val layout = runCatching { barcodeLayouts.load() }.getOrNull()?.takeIf { it.size > 0 }
+                if (fast) log.line("learned barcode positions: ${layout?.size ?: 0}")
+                if (fast) log.section("Label Rescue ${com.labelrescue.app.BuildConfig.VERSION_NAME} diagnostic log")
+                if (fast) log.line("device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), ${Runtime.getRuntime().availableProcessors()} cores, speed level ${com.labelrescue.app.pipeline.ScanSpeed.index + 1} of ${com.labelrescue.app.pipeline.ScanSpeed.LEVELS.size}: ${com.labelrescue.app.pipeline.ScanSpeed.level}")
+                if (fast) log.line("phone $scanDevice")
+                if (fast) log.line("models: ${OnDeviceModels.status}; PaddleOCR runs on ${OnDeviceModels.paddleOn ?: "(not loaded)"}; text reader: $textEngine")
+                RecoveryPipeline(
+                    listOf(mb, ZxingCppDecoder(), ZxingDecoder()), mt,
+                    // PaddleOCR as the main reader already reads every line: a second PaddleOCR pass
+                    // changed nothing on the 20 damaged test labels and doubled the line reading.
+                    models = models, text2 = if (textEngine == "PaddleOCR") null else paddle, log = log,
+                ).also { p ->
+                    p.live = { if (gen == scanGen) _liveDigits.value = it }
+                    p.step2 = { v -> if (gen == scanGen) _step2.value = LiveStep2(v, com.labelrescue.app.pipeline.Images.toBitmap(v.image)) }
+                    p.upsLive = { v -> if (gen == scanGen) _upsLive.value = v }
+                }.run(
+                    frames,
+                    RecoveryPipeline.Options(barcodeCrop = _barcodeCrop.value, numberCrop = _numberCrop.value, earlyStop = quick, learnFromIntact = learn, layout = layout,
+                        // User mode: done once the UPS number is solid, and an answer within about a minute.
+                        // Developer mode keeps solving (training).
+                        stopOnUps = fast, timeBudgetMs = if (fast) 60_000L else Long.MAX_VALUE, giveUpWhenEmpty = fast,
+                        rescueBudgetMs = if (fast) 30_000L else 45_000L,
+                        barcodeFrames = if (fast) 3 else Int.MAX_VALUE,
+                        // The answer pass checks a sure number on USPS.com at once (automatic look-ups on).
+                        onLeader = if (fast && com.labelrescue.app.TrackActivity.autoOn(app)) { l -> offerEarly(gen, l) } else null),
+                    progress = { pr -> if (gen == scanGen) _progress.value = if (fast) pr else pr.copy(phase = "Training data: " + pr.phase) },
+                    cancelled = cancelled,
+                )
             }
         }
-    }
 
     override fun onCleared() { ScanService.stop(getApplication()); super.onCleared() }
 
-    fun cancelRecovery() { if (_running.value && scanEnding.isEmpty()) scanEnding = "stopped by the person (Back or cancel)"; clearEarly(); job?.cancel(); _running.value = false; ScanService.stop(getApplication()); _progress.value = null; _status.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
+    fun cancelRecovery() { if (_running.value && scanEnding.isEmpty()) scanEnding = "stopped by the person (Back or cancel)"; clearEarly(); job?.cancel(); _running.value = false; _training.value = false; ScanService.stop(getApplication()); _progress.value = null; _status.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
 
 
     /**
@@ -858,7 +923,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             scanId = null; scanConfirmed = null; scanPasted = null; scanUps = null; scanUpsFrom = null; scanSavedBarcode = null; lastRanked = null
-            clearFrames(); photo.clear(); photoOutput = null; currentLog = null; _noResult.value = null
+            clearFrames(); photo.clear(); photoOutput = null; trainOutput = null; currentLog = null; _noResult.value = null
             _stickerUps.value = null; _stickerAsked.value = false; _liveLog.value = emptyList()
             _reportCount.value = withContext(Dispatchers.IO) { report.count() }; _reportPhotos.value = withContext(Dispatchers.IO) { report.photos().size }; _reportPhoto.value = null
             _message.value = "Scan discarded: nothing from it is kept."

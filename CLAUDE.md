@@ -306,6 +306,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Digit Crops fly label -> tile in a ~50 ms wave (LiveScanView flights); UPS Digit Gathering card (RecoveryPipeline.upsLive:
   raw 1Z reads + per-position vote, gold wave per new read; green when a barcode proves it). Printed label: each Data Matrix
   copy rotated 90 degrees from the last (LabelPrinting.kt).
+- **Dec 14 night:** UPS Ranked Reading (core/ups/UpsRanker.kt; LR_NO_UPS_RANK=1 = off): every raw 1Z read + digit-model votes at
+  positions 10-17 -> beam search, check digit computed, top 3 as corrected candidates (< 0.9 sure); also the sticker fallback.
+  Developer Mode two passes (owner): answer pass = User Mode limits + Early Website Check; then a Training Pass (no limits, every
+  frame) keeps the training data (learn-mode saves, confirm's Digit Crops wait for it; the answer never changes). Printing waits:
+  a website answer or a print goes back to the processing screen until the pass ends (App.kt pendingPrint/pendingWeb).
 - **PC runner:** installed Dec 14 (pin 1bc4bf0). Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55;
   whole Report Card ~1.5 h. Pending runner-update bundle: project-notes archive. Runner SOP draft: docs/pc-runner-sop.md.
 - **Label Corner Finder** (`image/LabelCorners.kt`, not wired in): next = wire as a gated extra frame behind a switch + Report Card.
