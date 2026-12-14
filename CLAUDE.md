@@ -26,7 +26,7 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   and send a push notification. Give download links as plain text in a code block (copy button), not as a
   clickable link (owner, Dec 11).
 - Concise answers. Give progress reports on the trained models (what changed, real-label numbers).
-- User Mode stores nothing. Don't decompile ML Kit. The owner declined an OCR-comparison toggle.
+- User Mode stores nothing, except crash/hang logs (owner, Dec 14: kept in every mode, exportable with the bug-report button). Don't decompile ML Kit. The owner declined an OCR-comparison toggle.
 - Rules about label signs (first two digits etc.) are decided by Claude looking at the photos by
   eye, never by trusting the text reader; a sign is treated as fact only if it held on very close to
   100% of the owner's photos. Counts and per-label notes: `training/postage_eye_notes.txt`,
@@ -290,9 +290,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Check in the next export:** Digit Cropper Score (fix Dec 13), phone heat lines vs late-scan slowdown, Digit Crop trim (< half per
   export), Early Website Check time/no wrong takes, UPS sticker answers, 0139-like labels give Digit Crops, ups_crops/, stage times.
 - **Dec 14 tooling:** builds run only on APK-relevant paths (build.yml `paths:`); train_all.sh benchmarks only retrained models
-  (BENCH_ONLY; others keep their manifest row); **Report Card: `python3 -I tools/report_card_run.py [--dry-run]`** (pre-flight,
-  submit, one waiter, stall watchdog, then report_card.py); User Mode CrashLog keeps no scan text on disk (marker kept for crash
-  detection); DigitMapTest format bug fixed. Efficiency audit: docs/efficiency-audit.md.
+  (BENCH_ONLY; others keep their manifest row); crash/hang logs kept in User Mode too (owner); **Report Card: `python3 -I tools/report_card_run.py [--dry-run]`** (pre-flight,
+  submit, one waiter, stall watchdog, then report_card.py); DigitMapTest format bug fixed. Efficiency audit: docs/efficiency-audit.md.
 - **PC runner:** installed Dec 14 (pin 1bc4bf0). Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55;
   whole Report Card ~1.5 h. Pending runner-update bundle: project-notes archive. Runner SOP draft: docs/pc-runner-sop.md.
 - **Label Corner Finder** (`image/LabelCorners.kt`, not wired in): next = wire as a gated extra frame behind a switch + Report Card.

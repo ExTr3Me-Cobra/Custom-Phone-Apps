@@ -526,7 +526,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val log = DiagnosticLog()
         currentLog = log
-        com.labelrescue.app.data.CrashLog.keepScanText = _devMode.value
         com.labelrescue.app.data.CrashLog.current = log
         com.labelrescue.app.data.NativeWatch.reset()
         com.labelrescue.app.data.CrashLog.note(com.labelrescue.app.data.CrashLog.memory())

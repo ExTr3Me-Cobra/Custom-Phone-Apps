@@ -28,8 +28,8 @@ object CrashLog {
     @Volatile var current: DiagnosticLog? = null
     /** False in User Mode: no scan text (label reads) ever goes to disk, only the crash marker,
      *  memory and app events ("User Mode stores nothing"). Set at each scan start. */
-    @Volatile var keepScanText = true
-    private fun scanText(max: Int) = if (keepScanText) current?.text()?.takeLast(max).orEmpty() else "(User Mode: scan log not kept)"
+    /** Kept in every mode, User Mode included (owner, Dec 14): crash/hang logs must be exportable. */
+    private fun scanText(max: Int) = current?.text()?.takeLast(max).orEmpty()
     private val crumbs = ArrayDeque<String>()
     private val stamp get() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
 
@@ -71,7 +71,7 @@ object CrashLog {
     fun saveProgress() {
         val d = dir ?: return
         val log = current ?: return
-        runCatching { File(d, "scan_in_progress.txt").writeText("SCAN IN PROGRESS, saved $stamp\n${memory()}\n${NativeWatch.snapshot()}\nRecent app events:\n${crumbsText()}\n\n" + (if (keepScanText) log.text().takeLast(200_000) else "(User Mode: scan log not kept)")) }
+        runCatching { File(d, "scan_in_progress.txt").writeText("SCAN IN PROGRESS, saved $stamp\n${memory()}\n${NativeWatch.snapshot()}\nRecent app events:\n${crumbsText()}\n\n" + log.text().takeLast(200_000)) }
     }
 
     /**
