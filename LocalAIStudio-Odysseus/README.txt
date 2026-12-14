@@ -22,9 +22,14 @@ INSTALL (one time)
    If anything stops (internet drop, low disk space), just run INSTALL.bat again.
    It resumes where it stopped and keeps your chats and settings.
 3. Use the "Local AI Studio" icon on your desktop or in the Start menu.
-   The app opens in your browser at http://127.0.0.1:7420 (only this PC can reach it).
+   The app opens in its own window. Under the hood it is a local page served at
+   http://127.0.0.1:7420 (only this PC can reach it), shown with Microsoft Edge's
+   "app window" mode: no tabs or address bar, a private profile separate from your
+   normal browser (no extensions, sync or history), and that window has no internet
+   access at all. Only the app on this PC can be loaded in it.
 
-To close the app and free its memory: Start menu > "Stop Local AI Studio".
+Closing the window closes the app and unloads the AI models from memory.
+"Stop Local AI Studio" in the Start menu does the same if anything is left running.
 
 
 THE TWO MODELS (picked automatically, no model menu)

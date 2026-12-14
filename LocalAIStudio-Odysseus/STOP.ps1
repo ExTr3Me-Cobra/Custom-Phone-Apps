@@ -16,6 +16,11 @@ Get-CimInstance Win32_Process -Filter "Name = 'python.exe' OR Name = 'pythonw.ex
     $ours = $cmd.Contains($rootLow) -or $exe.StartsWith($rootLow) -or ($cmd -like '*uvicorn*app:app*' -and $cmd -like "*--port $port*")
     if ($ours) { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $stopped++ }
 }
+# Close the app window (Edge running with the app's own private profile only).
+$windowProfile = (Join-Path $Root 'data\app-window').ToLower()
+Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { ([string]$_.CommandLine).ToLower().Contains($windowProfile) } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 # Shut down the private web-search Linux system (frees its memory).
 try {
     $distro = (Get-Content -LiteralPath (Join-Path $Root 'install.json') -Raw | ConvertFrom-Json).searchDistro

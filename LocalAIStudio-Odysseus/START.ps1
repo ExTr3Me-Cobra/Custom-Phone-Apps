@@ -1,4 +1,4 @@
-# Local AI Studio - start the app in the background and open it in your browser.
+# Local AI Studio - start the app in the background and open it in its own window.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -22,7 +22,42 @@ function Test-OllamaApi {
     try { Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 3 -UseBasicParsing | Out-Null; return $true } catch { return $false }
 }
 
-if (Test-App) { Start-Process $url; exit 0 }
+# The app opens in its own window (Edge "app" mode): no tabs or address bar, a private
+# profile kept apart from your normal browser (no extensions, no sync, no history), and
+# no internet at all: every connection except to this PC goes to a dead-end proxy.
+$profileDir = Join-Path $Root 'data\app-window'
+function Find-Edge {
+    foreach ($b in @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LOCALAPPDATA)) {
+        if (-not $b) { continue }
+        $e = Join-Path $b 'Microsoft\Edge\Application\msedge.exe'
+        if (Test-Path -LiteralPath $e) { return $e }
+    }
+    return $null
+}
+function Open-AppWindow {
+    $edge = Find-Edge
+    if (-not $edge) { Start-Process $url; return $false }   # no Edge: fall back to the default browser
+    $edgeArgs = @("--app=$url", "--user-data-dir=`"$profileDir`"", '--window-size=1400,950',
+                  '--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=127.0.0.1;localhost',
+                  '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-extensions',
+                  '--disable-background-networking', '--disable-component-update', '--disable-background-mode')
+    Start-Process -FilePath $edge -ArgumentList $edgeArgs | Out-Null
+    return $true
+}
+function Get-WindowProcs {
+    $needle = $profileDir.ToLower()
+    return @(Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe'" -ErrorAction SilentlyContinue |
+             Where-Object { ([string]$_.CommandLine).ToLower().Contains($needle) })
+}
+# Closing the app window stops the app and unloads the AI models (frees RAM and VRAM).
+function Wait-WindowThenStop {
+    for ($i = 0; $i -lt 15 -and (Get-WindowProcs).Count -eq 0; $i++) { Start-Sleep -Seconds 1 }
+    if ((Get-WindowProcs).Count -eq 0) { return }   # could not see the window: leave the app running
+    while ((Get-WindowProcs).Count -gt 0) { Start-Sleep -Seconds 3 }
+    & (Join-Path $Root 'STOP.ps1') -Quiet
+}
+
+if (Test-App) { [void](Open-AppWindow); exit 0 }
 
 # 1. Ollama (the AI engine)
 if (-not (Test-OllamaApi)) {
@@ -50,7 +85,7 @@ $busy = $null
 try { $busy = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue } catch {}
 if ($busy) {
     Start-Sleep -Seconds 3
-    if (Test-App) { Start-Process $url; exit 0 }
+    if (Test-App) { [void](Open-AppWindow); exit 0 }
     Show-Message "Another program is already using port $port, so Local AI Studio cannot start. Close that program or restart Windows, then try again."
     exit 1
 }
@@ -63,9 +98,12 @@ Start-Process -FilePath $py -ArgumentList @('-m', 'uvicorn', 'app:app', '--host'
     -WorkingDirectory $appDir -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $logDir 'server.log') -RedirectStandardError (Join-Path $logDir 'server-errors.log') | Out-Null
 
-Show-Message 'Local AI Studio is starting. Your browser will open in a moment.' 64 3
+Show-Message 'Local AI Studio is starting. Its window will open in a moment.' 64 3
 for ($i = 0; $i -lt 90; $i++) {
-    if (Test-App) { Start-Process $url; exit 0 }
+    if (Test-App) {
+        if (Open-AppWindow) { Wait-WindowThenStop }
+        exit 0
+    }
     Start-Sleep -Seconds 2
 }
 Show-Message "Local AI Studio did not start within 3 minutes. Details are in $logDir\server-errors.log"
