@@ -104,6 +104,8 @@ fun PhotoResultsScreen(
     upsPending: Boolean = false,
     upsDone: Boolean = false,
     onSkipUps: (() -> Unit)? = null,
+    /** Developer Mode home's UPS Sticker button: no label scan, only the sticker. */
+    stickerOnly: Boolean = false,
 ) {
     // Both numbers unsure: ask for the UPS sticker, which has the 1Z number printed large.
     val out = state?.photo?.output ?: noResult
@@ -122,6 +124,14 @@ fun PhotoResultsScreen(
         UpsStickerDialog(onNo = onStickerNo, onYes = onStickerPhoto)
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (state == null && stickerOnly) {
+            Text(if (stickerUps != null) "UPS number found" else "UPS Sticker", style = MaterialTheme.typography.titleLarge)
+            if (stickerBusy) StickerBusyCard()
+            if (stickerUps != null) UpsNumberCard(listOf(stickerUps), uspsConfidence = 0.0, state = null, onUse = onUseUspsNumber, simple = simple, sticker = stickerUps, onSaveUps = onSaveUps)
+            else if (!stickerBusy) Text("No UPS number read yet.", style = MaterialTheme.typography.bodyLarge)
+            OutlinedButton(onClick = onStickerPhoto, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Take the sticker photo again") }
+            return@Column
+        }
         if (state == null) {
             val upsOnly = noResult?.ups?.any { !it.corrected } == true
             Text(if (upsOnly) "UPS number found" else "No tracking number found.", style = MaterialTheme.typography.titleLarge)

@@ -245,6 +245,14 @@ class TrackActivity : Activity() {
         val zips: Set<String> = Regex("(?<![0-9])([0-9]{5})(?:-[0-9]{4})?(?![0-9])").findAll(text).map { it.groupValues[1] }.toSet()
         /** USPS's latest status, without the card's buttons. */
         val status: String get() = text.substringAfter("Informed Delivery", text).trim().replace(Regex("\\s+"), " ").take(110)
+        /** A few words: USPS's status headline and the place, e.g. "Delivered · CRANDALL, GA 30711". */
+        val shortStatus: String get() {
+            val t = status
+            val head = STATUS_WORDS.mapNotNull { w -> t.indexOf(w, ignoreCase = true).takeIf { it >= 0 }?.let { it to w } }.minByOrNull { it.first }?.second
+            val place = Regex("([A-Z][A-Z .'-]{1,28}), ([A-Z]{2})(?: ([0-9]{5}))?").find(t)?.let { m ->
+                listOf(m.groupValues[1].trim(), m.groupValues[2]).joinToString(", ") + m.groupValues[3].let { if (it.isEmpty()) "" else " $it" } }
+            return listOfNotNull(head, place).joinToString(" · ").ifEmpty { t.take(60) + if (t.length > 60) "…" else "" }
+        }
     }
 
     /** Never stuck: if nothing is decided in 45 s (from the last page change), show the page with the guide. */
@@ -327,25 +335,59 @@ class TrackActivity : Activity() {
     }
 
     /** Several real results (or one that can't be checked): the user checks on a postal computer and picks. */
-    private fun choose(options: List<Found>, why: String) {
-        note("auto: ${options.size} real result(s); asking. $why")
+    private fun choose(found: List<Found>, why: String) {
+        note("auto: ${found.size} real result(s); asking. $why")
+        // Easy to scan (owner, Dec 14): most likely first; the digits that tell them apart in bold colour;
+        // the chance and the ZIP mark on line 2; USPS's status cut to a few words on line 3.
+        val options = found.sortedByDescending { probOf(it.n) }
         val total = options.sumOf { probOf(it.n) }.takeIf { it > 0 }
+        val len = options.minOf { it.n.length }
+        val differs = (0 until len).filter { k -> options.map { it.n[k] }.distinct().size > 1 }.toSet()
+        val accent = android.graphics.Color.rgb(0x1E, 0x6F, 0xD9)
         val items = options.map { f ->
-            val p = total?.let { " · ${Math.round(probOf(f.n) / it * 100)}%" } ?: ""
-            val z = if (zips.isNotEmpty() && f.zips.any { it in zips }) "  ✓ ZIP on label" else ""
-            "${com.labelrescue.core.usps.TrackingFormat.grouped(f.n)}$p$z\n${f.status}"
-        }.toTypedArray()
+            val sb = android.text.SpannableStringBuilder()
+            var d = 0
+            for (ch in com.labelrescue.core.usps.TrackingFormat.grouped(f.n)) {
+                val start = sb.length
+                sb.append(ch)
+                if (ch.isDigit()) {
+                    if (d in differs) {
+                        sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, sb.length, 0)
+                        sb.setSpan(android.text.style.ForegroundColorSpan(accent), start, sb.length, 0)
+                        sb.setSpan(android.text.style.RelativeSizeSpan(1.25f), start, sb.length, 0)
+                    }
+                    d++
+                }
+            }
+            sb.setSpan(android.text.style.TypefaceSpan("monospace"), 0, sb.length, 0)
+            val marks = listOfNotNull(
+                total?.let { "${Math.round(probOf(f.n) / it * 100)}% likely" },
+                when {
+                    HOME_ZIP_MARK in f.zips -> "✓ goes to $HOME_ZIP_MARK"
+                    zips.isNotEmpty() && f.zips.any { it in zips } -> "✓ ZIP on label"
+                    else -> null
+                },
+            )
+            if (marks.isNotEmpty()) {
+                val start = sb.length + 1
+                sb.append("\n").append(marks.joinToString("   "))
+                sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, sb.length, 0)
+            }
+            sb.append("\n").append(f.shortStatus)
+            sb.append("\n")
+            sb
+        }.toTypedArray<CharSequence>()
         AlertDialog.Builder(this)
-            .setTitle("${options.size} real package${if (options.size == 1) "" else "s"}: which is this one?")
+            .setTitle("Which package is this?")
             .setItems(items) { _, i -> finishWith(options[i].n, "You picked it from USPS's results.") }
-            .setNegativeButton(if (midScan) "None — keep scanning" else "None — let me look") { d, _ ->
+            .setNegativeButton(if (midScan) "None of these: keep scanning" else "None of these: show the page") { d, _ ->
                 d.dismiss()
                 if (midScan) none("auto: the person said none of ${options.size} is this package; scan continues", "Not this one. The scan goes on.")
                 else reveal("Look at the page; tap Copy on the right one.")
             }
             .setCancelable(false)
             .show()
-        if (why.isNotEmpty()) android.widget.Toast.makeText(this, why + " Check it on a postal computer, then pick.", android.widget.Toast.LENGTH_LONG).show()
+        if (why.isNotEmpty()) android.widget.Toast.makeText(this, why + " Not sure? Check it on a postal computer.", android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun probOf(n: String): Double = nums.indexOf(n).takeIf { it >= 0 }?.let { probs.getOrNull(it) } ?: 0.0
@@ -548,3 +590,9 @@ private class SiteRings(ctx: Context, private val col: Int) : android.view.View(
         postInvalidateOnAnimation()
     }
 }
+
+/** The picker's home-ZIP mark: every label goes to this ZIP. */
+private const val HOME_ZIP_MARK = com.labelrescue.core.usps.AutoTake.HOME_ZIP
+/** USPS status headlines, shortest useful wording (the earliest one in the card's text wins). */
+private val STATUS_WORDS = listOf("Delivered", "Out for Delivery", "Available for Pickup", "Arrived at Post Office", "Arrived at", "Departed",
+    "In Transit", "Moving Through Network", "Accepted", "USPS in possession", "Label Created", "Pre-Shipment", "Alert", "Delivery Attempt")

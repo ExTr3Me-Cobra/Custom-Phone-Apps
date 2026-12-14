@@ -127,6 +127,34 @@ fun ResultsPanel(
     val cand = state.current
     var picking by remember { mutableStateOf<Int?>(null) }
 
+    // The USPS.com check lives up here, outside every branch: re-ranking after a pasted number briefly
+    // empties the list, which used to drop the launcher (the answer got lost: no print screen) and reset
+    // the once-per-scan flag (the check ran twice).
+    var launched by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val track = rememberTrackLauncher(onNone = { AutoLookup.uspsNone++ }) { n -> launched = false; actions.onUseNumber?.invoke(n) }
+    fun lookUp() {
+        val r = state.ranked?.takeIf { it.candidates.isNotEmpty() } ?: return
+        launched = true
+        val shown = r.candidates.take(USPS_COM_MAX)
+        track(com.labelrescue.app.TrackActivity.intent(
+            ctx, uspsComUrl(shown.map { it.tracking }), shown.map { it.tracking }, shown.map { it.confidence },
+            labelZips(state), dev = !simple,
+        ))
+    }
+    // Auto mode (both modes since Dec 11): the lookup starts by itself once the guesses are ranked (owner, Dec 5),
+    // once per scan: a photo scan is remembered by its result object (survives leaving the screen), typed digits here.
+    val scanKey: Any? = state.photo?.output
+    var autoStartedHere by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val hasRanked = state.ranked?.candidates?.isNotEmpty() == true
+    // Waits while the mid-scan look-up (App's early website check) or the UPS check is still open.
+    androidx.compose.runtime.LaunchedEffect(state.ranking, hasRanked, AutoLookup.earlyBusy, AutoLookup.upsBusy) {
+        val done = if (scanKey != null) AutoLookup.autoFor === scanKey else autoStartedHere
+        if (!done && hasRanked && !AutoLookup.earlyBusy && !AutoLookup.upsBusy && !state.ranking && state.photo?.output?.fullDecode == null && com.labelrescue.app.TrackActivity.autoOn(ctx)) {
+            if (scanKey != null) AutoLookup.autoFor = scanKey else autoStartedHere = true
+            lookUp()
+        }
+    }
+
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (state.ranking) LinearProgressIndicator(Modifier.fillMaxWidth())
         val ranked = state.ranked
@@ -204,22 +232,6 @@ fun ResultsPanel(
 
         // Also for a single, certain number: a look at USPS.com confirms it's the right package.
         ranked?.takeIf { it.candidates.isNotEmpty() }?.let { r ->
-            var launched by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-            val track = rememberTrackLauncher(onNone = { AutoLookup.uspsNone++ }) { n -> launched = false; actions.onUseNumber?.invoke(n) }
-            fun lookUp() {
-                launched = true
-                val shown = r.candidates.take(USPS_COM_MAX)
-                track(com.labelrescue.app.TrackActivity.intent(
-                    ctx, uspsComUrl(shown.map { it.tracking }), shown.map { it.tracking }, shown.map { it.confidence },
-                    labelZips(state), dev = !simple,
-                ))
-            }
-            // Auto mode (both modes since Dec 11): the lookup starts by itself once the guesses are ranked (owner, Dec 5), once per scan.
-            var autoStarted by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-            // Waits while the mid-scan look-up (App's early website check) is still open.
-            androidx.compose.runtime.LaunchedEffect(state.ranking, AutoLookup.earlyBusy, AutoLookup.upsBusy) {
-                if (!autoStarted && !AutoLookup.earlyBusy && !AutoLookup.upsBusy && !state.ranking && state.photo?.output?.fullDecode == null && com.labelrescue.app.TrackActivity.autoOn(ctx)) { autoStarted = true; lookUp() }
-            }
             CheckOnUspsButton(r.candidates.size) { lookUp() }
             if (!simple) actions.onUseNumber?.let { use -> PasteNumberPanel(state, listenAfterReturn = launched, onUse = use) }
             else actions.onUseNumber?.let { use -> ClipboardPopup(state, listenAfterReturn = launched, onUse = use) }
@@ -489,6 +501,8 @@ object AutoLookup {
     var earlyBusy by mutableStateOf(false)
     /** Developer Mode: the UPS check is open (the USPS check waits for it: UPS first, then USPS). */
     var upsBusy by mutableStateOf(false)
+    /** The scan (its result object) whose end-of-scan USPS.com check already started: once per scan. */
+    var autoFor: Any? = null
 }
 
 /** ZIPs on the label: the barcode's (when it proved one) and every ZIP in the label's text. */

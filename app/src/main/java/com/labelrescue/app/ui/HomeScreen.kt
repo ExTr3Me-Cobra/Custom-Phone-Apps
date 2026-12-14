@@ -38,6 +38,8 @@ fun HomeScreen(
     onScan: (() -> Unit)?,
     onImport: (() -> Unit)?,
     onManual: () -> Unit,
+    /** Developer Mode: read a UPS Sticker on its own (owner, Dec 14). */
+    onUpsSticker: (() -> Unit)? = null,
     onHistory: (() -> Unit)?,
     onSettings: (() -> Unit)?,
 ) {
@@ -52,6 +54,7 @@ fun HomeScreen(
         )
         Spacer(Modifier.size(4.dp))
         onScan?.let { BigButton("Scan label (burst)", AppIcons.CameraAlt, primary = true, onClick = it) }
+        onUpsSticker?.let { BigButton("UPS Sticker", AppIcons.CameraAlt, onClick = it) }
         onImport?.let { BigButton("Import photos", AppIcons.PhotoLibrary, onClick = it) }
         BigButton("Type digits", AppIcons.Keyboard, onClick = onManual)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -650,7 +650,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         job?.cancel(); _training.value = false; trainOutput = null
         photo.clear(); _noResult.value = null; _status.value = null
-        _stickerUps.value = null; _stickerAsked.value = false
+        _stickerUps.value = null; _stickerAsked.value = false; _stickerOnly.value = false
         val frames = _frames.value
         if (frames.isEmpty()) {
             // Never a silent stop: the progress screen leaves (running stays false) with this note.
@@ -959,6 +959,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val stickerBusy: StateFlow<Boolean> = _stickerBusy
 
     fun stickerAnswered() { _stickerAsked.value = true }
+
+    private val _stickerOnly = MutableStateFlow(false)
+    /** Developer Mode home's UPS Sticker button: a sticker read on its own, with no label scan. */
+    val stickerOnly: StateFlow<Boolean> = _stickerOnly
+
+    /** Starts a sticker-only read (Developer Mode home, owner Dec 14): the last scan's result is left behind. False while a scan runs. */
+    fun startStickerOnly(): Boolean {
+        if (_running.value || _training.value) { showMessage("A scan is still running. Wait for it to finish first."); return false }
+        scanId = null; scanConfirmed = null; scanPasted = null; scanUps = null; scanUpsFrom = null; scanSavedBarcode = null; lastRanked = null
+        photo.clear(); photoOutput = null; trainOutput = null; currentLog = null; _noResult.value = null
+        _stickerUps.value = null; _stickerAsked.value = true; _upsDone.value = false; _stickerOnly.value = true
+        return true
+    }
 
     /** Where the camera app saves the sticker photo (a content URI to the app's cache). */
     fun stickerPhotoUri(): Uri {

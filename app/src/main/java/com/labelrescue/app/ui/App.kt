@@ -73,7 +73,8 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
         when {
             // Developer Mode, a dual label: the UPS number is confirmed or skipped first (owner, Dec 14).
             fits && upsPendingNow(vm) && screen != Screen.PROCESSING -> { afterUps = n.tracking; screen = Screen.RESULTS }
-            !vm.devMode.value || fits -> goPrint(n.tracking)
+            // A UPS Sticker read on its own (Developer Mode home): USPS confirmed the number, so it prints.
+            !vm.devMode.value || fits || (vm.stickerOnly.value && vm.photo.state.value == null) -> goPrint(n.tracking)
             else -> { vm.onManualText(n.tracking); screen = Screen.MANUAL }
         }
     }
@@ -105,6 +106,8 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
             if (vm.stickerCollect.review.value != null) vm.stickerCollect.retake() else { screen = Screen.SETTINGS; vm.loadSettings() }
             return
         }
+        // A sticker-only read with nothing read yet: Back from the sticker camera goes home.
+        if (screen == Screen.STICKER && vm.stickerOnly.value && vm.stickerUps.value == null && !vm.stickerBusy.value && vm.photo.state.value == null) { screen = Screen.HOME; return }
         if (screen == Screen.BARCODE || screen == Screen.STICKER) { screen = Screen.RESULTS; return }
         // User mode: scan → reading → result, and back to the start (the scan is forgotten).
         if (!dev) {
@@ -217,6 +220,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     onScan = { vm.clearFrames(); screen = Screen.CAMERA },
                     onImport = { vm.clearFrames(); pickPhotos() },
                     onManual = { screen = Screen.MANUAL },
+                    onUpsSticker = { if (vm.startStickerOnly()) screen = Screen.STICKER },
                     onHistory = { screen = Screen.HISTORY }, onSettings = { screen = Screen.SETTINGS },
                 )
                 Screen.MANUAL -> {
@@ -338,6 +342,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     val stickerUps by vm.stickerUps.collectAsStateWithLifecycle()
                     val stickerAsked by vm.stickerAsked.collectAsStateWithLifecycle()
                     val stickerBusy by vm.stickerBusy.collectAsStateWithLifecycle()
+                    val stickerOnly by vm.stickerOnly.collectAsStateWithLifecycle()
                     var stickerUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
                     val takeSticker = androidx.activity.compose.rememberLauncherForActivityResult(
                         androidx.activity.result.contract.ActivityResultContracts.TakePicture(),
@@ -369,6 +374,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         onSkipUps = if (dev) vm::skipUps else null,
                         stickerAsked = stickerAsked,
                         stickerBusy = stickerBusy,
+                        stickerOnly = stickerOnly && st == null,
                         onStickerNo = vm::stickerAnswered,
                         onStickerPhoto = {
                             vm.stickerAnswered()
