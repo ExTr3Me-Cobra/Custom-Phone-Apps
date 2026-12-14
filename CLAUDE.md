@@ -189,7 +189,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
       compactions in 30 min); "PC unreachable" only when the results repo shows no runner result for > 24 h (no shared folder != runner off);
       pcjob cheat sheet: `python3 -I tools/pc-runner/cloud/pcjob.py submit --kind photo-test --test <XTest> [--commit SHA]` (jobs clone
       /home/user/labelrescue-jobs; queue empty = every jobs/<id>.json has results/<id>.txt in /home/user/labelrescue-results), `wait <id>
-      --timeout S --out DIR`, `stop <id>`, `ping` (runner awake? answered within ~1 min when idle, after the batch when busy); Report Card = AllOn + 8 Off* + Speed tests (11 job-hours), one waiter loop over the ids;
+      --timeout S --out DIR`, `stop <id>`, `ping` (runner awake? answered within ~1 min when idle, after the batch when busy); Report Card = AllOn + 8 Off* + Speed tests (11 jobs; the 1 h each is only the time LIMIT, real run ~8 min each), one waiter loop over the ids;
       review pages: key marks by full file path, test filters on a sample before publishing.
       Habits (adopted Dec 6, reaffirmed Dec 11): batch checks into one command; filter outputs to the lines needed
       (tail/grep, never whole logs); exactly one background waiter per build/training run, never sleep-polling or
@@ -245,7 +245,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - Photos never on GitHub (incl. TEACH=regions-real). Per job: lowest wait + start-up + run (PC 12 min cold / 1 warm,
   GitHub 3, container 0); Model Training -> GitHub once the PC has > ~15-20 min queued, digits-cv > ~10 min.
 - Code Check + builds: GitHub always. Keep-or-drop sets (All On + on/offs + speed): one PC box, never split, never
-  the container (its seconds don't count). Whole Report Card = 11 jobs = exactly 12 job-hours: extra same-commit
+  the container (its seconds don't count). Whole Report Card = 11 jobs (12 job-hours of time LIMIT, ~1.5 h real): extra same-commit
   jobs start a second box (queue them first/separately).
 - Container: single-scan explanations, analysis (fits, verdicts, sheets), and only when the PC is off/busy short
   accuracy-only photo jobs marked provisional; push each result at once. Independent public jobs fan out on GitHub.
@@ -307,6 +307,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   all-on unchanged 89/108, rank 0.934, 18.0 s (UPS tools cost USPS nothing). Three ties, off always slower -> KEPT ON (owner OK, Dec 12). Tally closed.
 - **Report Card:** `python3 -I tools/report_card.py [--unrecoverable tools/unrecoverable.list] <all-on csv> <tool csvs>`; full run only
   after a retrain or big recognition change. 0031/0069 on unrecoverable.list for digit tools only.
+- **PC runner job times (measured from results/, Dec 14; quote these, never "an hour per job": 1 h is only the timeout):** Report Card
+  photo job (54 exam photos x 2 seeds) median 8 min (range 7-10; PP-OCRv6 Tiny ~4.5-5 min), Speed 8.5 min, UPS Report Card job 14 min,
+  Digit Cropper job 6.5 min, core-test 1.5 min, phone-like 2.5 min, PC digits-cv 16 min, PC train 55 min. Whole Report Card (11 jobs,
+  one box, 7 scans at a time) ~1.5 h. Timeouts (exit 124, 13 so far) = PC asleep/stalled, not slow jobs. Container all-on, 1 at a time: 24 min.
 - **PC runner:** INSTALLED Dec 14 (SEAL OK, audit PASS): pin 1bc4bf0 (installer 8cc3348; rollback e8fb8ab / c82378c; Dec 13: keep-awake always on while enabled, Startup shortcut opens the dashboard minimized; lid/power button still sleep; Modern Standby: check powercfg /a) + ping, UPS photos (rollback c44b3a5), limit 50/day. Owner installs it after the Dec 13 queue. Pending runner-update bundle + Java-crash notes: project-notes archive.
   The set-aside runner SOP draft: `docs/pc-runner-sop.md` (apply when the runner passes its audit).
 - **Report Card Dec 13 (PC, fa9fd08, USPS first + Data Matrix Repair speed):** all-on 90/108 (45/45; was 89), rank 0.951 (was 0.934), 15.4 s/scan (was 18.0), no confident-wrong. Every tool stays: Data Matrix Repair off breaks 0032 x2 (-8% time); Damaged Barcode Solver, Closer Digit Crop off lower rank only; Adaptive Burst off +28% time; Curved Digit Bands, Number Line Early Stop, First Two Digit Finder, Shipper Digit Patterns ties. UPS stops still 12 (6 labels x 2: no USPS barcode read in 3 frames; by design). Barcode Repair Model: not built (122 archived Damaged Barcode Crops: right 64 = ZXing 44 + solver 20; on all 57 misses the truth is not in the top 10 and wrong reads miss most digits). Follow-ups (74fcf98): Label Corner Finder extra frame On = TIE (no fixes/breaks, -1% time) -> stays OFF (re-test Dec 14 with Tiny: TIE again, 90/108 both, +4% time); PP-OCRv6 Small = TIE, rank 0.954, -16% time; PP-OCRv6 Tiny = TIE, rank 0.956, -60% time (6.2 s/scan), no confident-wrong -> wins by rule 4. SHIPPED Dec 14 (owner OK): `training/convert_ppocr.py v6-tiny` -> models/ppocr/{rec,det}.tflite + dict.txt (rec max diff 4e-5, det 5e-3 vs ONNX); desktop tests default to Tiny (LR_PPOCR5=1 or PpocrModels.useV5() = old reader, ReportCardPpocrV5Test); smoke test 17/20 both (geo mean 40% vs 46%). Check phone stage times in the next export.
