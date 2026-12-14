@@ -143,6 +143,134 @@ state. The full details below were moved here word for word; read the part you n
 
 ## Known state archive (moved from CLAUDE.md, Dec 7)
 
+### Snapshot moved from CLAUDE.md, Dec 14 (full detail)
+- **Last export 20261211-0834 (app 0.1.380):** 44 scans, 38 right. +773 Digit Crops (~2,841 real): retrain started Dec 11 (owner answers in), was HELD for owner
+  answers. Damaged exam 114 digits / 6 labels (Dec 12: owner retired 17 repeat-failure Digit Crops, too hard, to training/exam_retired; never trained on; exam_guard.py checks both folders on every build and before training). PostageCues 143 packages. Hang fixed (7289b95). Digit Cropper one-slot-off cut on L1 fixed
+  (DigitGrid.refineByInk, learn mode only): recut of the 34 burst samples gave 360 Digit Crops, 1 mis-cut sliver rejected; owner-reviewed Dec 12
+  (90 added, see Digit model).
+- **Digit model:** OLD recipe (Dec 6), damaged exam 97.17% on 106 digits; 123/131 (93.9%) on today's exam. Dec 11 retrain (run 381,
+  2,815 crops, 11 epochs) REJECTED: 116/131 (88.5%), broke 8 fixed 1 (7 on label ...99411); CV folds 93.1% avg. Models reverted.
+  Cause found Dec 11: cv_digits.py final() trained one seed, fixed epochs, no gate (new crops had 0 out-of-fold errors). Fixed: 3 seeds,
+  best on damaged exam, ships only if not worse than the current model (candidate kept in build/candidates). Photo pair old vs
+  run-381 models: TIE (45/45, 44/45; fixed 0031 s2, broke none; ~5% faster). Owner review done Dec 12 (https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh): 3 reds (2 removed from real_crops, 1 in exam label); 90 green recut
+  Digit Crops added (75 as *_r.png second cuts, 15 new slots incl. label ...0142; 211 near-identical skipped, exam ...99411 excluded) -> 2,929 real. Dec 12 retrain (CV kept OLD; NEW/REAL/FONTS lost; train-models run 387, 2,883 crops, 10 epochs, 3 seeds): damaged exam 95.4% vs 93.9% -> SHIPPED in label-rescue-394 (46b1947). Report Card on new models (Dec 12, PC): all-on 89/108 right (45/44), rank 0.934, 18.0 s/scan, no confident-wrong; no tool earns a change (Data Matrix Repair off breaks 0032 x2, -5% time; Damaged Barcode Solver and Shipper Digit Patterns off each break 0031/s1; Adaptive Burst off +26% time; rest ties). Closer Digit Crop on. Neighbour blanking dropped.
+- **Digit Cropper Score (Dec 12):** first 97.3% (export 20261211-0834, 22 bad of 817). Dec 13 fix (learn step, DigitGrid.settle: ink refine, else align on
+  the clear glyphs (alignByInk), then fit box tops/bottoms to the ink rows (snapRows); LR_NO_SETTLE=old): CropScoreTest on 41 labels
+  (31 burst samples + 10 photos) 379 -> 387 of 391 read right (96.9% -> 99.0%). Check the score on the next export. **UPS Character Crops:** owner review done Dec 12
+  (436 green, 2 red dropped, 3 relabelled): 441 in `training/ups_crops/` (labels.csv `file,char,digit,...`; 327 digits). Cropper fix 84794a2;
+  review page phone fixes (back closes full screen, tap selects only). Letters wait for the UPS Digit Reader.
+- **UPS digits (Dec 14):** current Digit Reader on UPS print (UpsDigitVoteTest, 30 UPS photos): 955/987 digits vs Text Reader 981; vote with it
+  20/30 vs 23/30 -> no gain. digits-cv now scores UPS crops held out by sticker (cv_decide UPS line; ups wins only if USPS holds and UPS
+  gains >= 3 net beyond noise). Run 49200905292: UPS1 does NOT win (UPS digits by sticker 96.3 -> 96.6%, 5 vs 6 only-right; USPS -0.14,
+  damaged exam +0.5 = noise) -> OLD kept, no training. Text Reader already reads UPS digits 99.4%: retry only with many more stickers.
+  Separate UPS model only if USPS reading drops (owner).
+- **Recipe test (Dec 11):** next `[train models]` CV compares OLD vs NEW, REAL (real Digit Crops only) and FONTS (Synthetic Digits in
+  label-matched fonts only: SYNTH_FONTS = Liberation Sans, FreeSans, DejaVu Sans; mono/Courier/Carlito/Charter dropped) and UPS (OLD + the
+  327 UPS digit Character Crops, training only). cv_decide.py takes a challenger list; best winner ships, else OLD. Started Dec 12 (GitHub).
+- **On:** curved digit bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst (17% faster, tie). **Off/retired:** Layout
+  Guess Model, Smudge Cleaner Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta.
+- **Number Line Early Stop (3fe128f): A/B tally (owner, Dec 11).** Keep running it as an on/off pair in the next 1-2 Report Card /
+  photo tests; add each result to the tally here; decide later. Tally: #1 (PC pair) TIE, no effect; #2 (Report Card Dec 12) TIE, off +3% time. #3 (PC, 1a5f119 after the UPS tools) TIE, off +3% time;
+  all-on unchanged 89/108, rank 0.934, 18.0 s (UPS tools cost USPS nothing). Three ties, off always slower -> KEPT ON (owner OK, Dec 12). Tally closed.
+- **Report Card:** `python3 -I tools/report_card.py [--unrecoverable tools/unrecoverable.list] <all-on csv> <tool csvs>`; full run only
+  after a retrain or big recognition change. 0031/0069 on unrecoverable.list for digit tools only.
+- **PC runner job times (measured from results/, Dec 14; quote these, never "an hour per job": 1 h is only the timeout):** Report Card
+  photo job (54 exam photos x 2 seeds) median 8 min (range 7-10; PP-OCRv6 Tiny ~4.5-5 min), Speed 8.5 min, UPS Report Card job 14 min,
+  Digit Cropper job 6.5 min, core-test 1.5 min, phone-like 2.5 min, PC digits-cv 16 min, PC train 55 min. Whole Report Card (11 jobs,
+  one box, 7 scans at a time) ~1.5 h. Timeouts (exit 124, 13 so far) = PC asleep/stalled, not slow jobs. Container all-on, 1 at a time: 24 min.
+- **PC runner:** INSTALLED Dec 14 (SEAL OK, audit PASS): pin 1bc4bf0 (installer 8cc3348; rollback e8fb8ab / c82378c; Dec 13: keep-awake always on while enabled, Startup shortcut opens the dashboard minimized; lid/power button still sleep; Modern Standby: check powercfg /a) + ping, UPS photos (rollback c44b3a5), limit 50/day. Owner installs it after the Dec 13 queue. Pending runner-update bundle + Java-crash notes: project-notes archive.
+  The set-aside runner SOP draft: `docs/pc-runner-sop.md` (apply when the runner passes its audit).
+- **Report Card Dec 13 (PC, fa9fd08, USPS first + Data Matrix Repair speed):** all-on 90/108 (45/45; was 89), rank 0.951 (was 0.934), 15.4 s/scan (was 18.0), no confident-wrong. Every tool stays: Data Matrix Repair off breaks 0032 x2 (-8% time); Damaged Barcode Solver, Closer Digit Crop off lower rank only; Adaptive Burst off +28% time; Curved Digit Bands, Number Line Early Stop, First Two Digit Finder, Shipper Digit Patterns ties. UPS stops still 12 (6 labels x 2: no USPS barcode read in 3 frames; by design). Barcode Repair Model: not built (122 archived Damaged Barcode Crops: right 64 = ZXing 44 + solver 20; on all 57 misses the truth is not in the top 10 and wrong reads miss most digits). Follow-ups (74fcf98): Label Corner Finder extra frame On = TIE (no fixes/breaks, -1% time) -> stays OFF (re-test Dec 14 with Tiny: TIE again, 90/108 both, +4% time); PP-OCRv6 Small = TIE, rank 0.954, -16% time; PP-OCRv6 Tiny = TIE, rank 0.956, -60% time (6.2 s/scan), no confident-wrong -> wins by rule 4. SHIPPED Dec 14 (owner OK): `training/convert_ppocr.py v6-tiny` -> models/ppocr/{rec,det}.tflite + dict.txt (rec max diff 4e-5, det 5e-3 vs ONNX); desktop tests default to Tiny (LR_PPOCR5=1 or PpocrModels.useV5() = old reader, ReportCardPpocrV5Test); smoke test 17/20 both (geo mean 40% vs 46%). Check phone stage times in the next export.
+- **USPS first (Dec 12, owner):** scan order = live preview USPS barcode (User Mode: LiveConfirm, ML Kit on preview frames;
+  2 frames agree or Data Matrix once -> those frames go to the scan, no burst) -> fast decoders, USPS before UPS -> UPS stop only
+  after 3 frames and only if no USPS barcode was read at all (was: 2 UPS reads, beat readable USPS on 4 of 6 UPS stops) -> printed
+  USPS -> printed UPS -> slow repairs. Judge on the next Report Card (UPS stops should drop to ~2; time per clean label).
+- **Phone heat log + Digit Crop trim (Dec 12, owner):** each Developer Mode report entry has a "phone start: ...; end: ..." line (heat
+  status, headroom, free/app memory, speed level; DeviceState.kt). Check after the next export whether late scans in a run slow with heat;
+  only then make ScanSpeed react to heat. Digit Crops: on a shipper already in the data, digits every reader read at 99%+ are left out
+  (5 and 7 always kept; new shippers keep all). Expect well under half the Digit Crops per export.
+- **Early Website Check (Dec 12, owner):** User Mode with automatic look-ups: as soon as a number is sure mid-scan (ranked top >= 90% on 2 checkpoints in a row
+  or a barcode read once with a valid check digit; `Options.onLeader`, once per number) it is looked up on USPS.com while the scan runs.
+  USPS knows it -> scan cancelled, number printed; not known / no answer -> scan continues (next sure number tried; the end-of-scan
+  look-up waits while one is open). Check in the next export: time to answer on clean-ish labels, no wrong takes.
+- **Auto-take rule (Dec 12, owner: picker only as a last resort, popup unchanged):** `usps/AutoTake.kt`, every website check.
+  05641 check on every look-up: a real package whose page shows ZIPs but not 05641 is never taken without asking (unless sure
+  without the website); a page with no ZIP changes nothing. End of scan: one real (not elsewhere) -> taken; ties: sure, label ZIP,
+  05641; else picker. Mid-scan (tightened Dec 12): only the top guess after leading at 90%+ on 2 checkpoints in a row, or a
+  barcode read once with a valid check digit; taken only if the only real one and not elsewhere; never the picker mid-scan.
+  once-read barcodes not backed by the printed number get a website check (fullDecodeOnce, red note, not training truth). 0164 fixed (clearWhole22).
+  UPS on/off Report Card: PC skipped all 4 jobs (no ups.list on the PC: runner must send it); container run partial (all-on 26/38, 117.6 s).
+- **UPS Report Card (Dec 13, PC, 38 UPS photos x 2 seeds):** all-on 27/38 right (11 never listed), 105 s/scan. Every off is a TIE
+  (no fixes/breaks); UPS Barcode Repair off -25% time -> OFF (LR_UPS_REPAIR=1 to re-test on damaged UPS barcodes); Burst Fusion,
+  Shipper Patterns stay on. The 11 "not listed" were right USPS answers (Ground Saver / dual-number labels, e.g. 0039); report_card.py now counts them as "USPS answer" (233bfb7).
+- **Label Corner Finder (Dec 13, `image/LabelCorners.kt`, not wired in):** paper mask -> hull -> corner-by-corner area fit (rough outline),
+  then Edge Fit (800 px, 48 normals per side, strongest bright-to-dark step that doesn't turn bright again = paper edge, not a printed rule;
+  RANSAC line). Outline the old rules accept: refined by the found lines (faint side keeps its rough line; refined shape broken -> rough kept).
+  Outline they reject (runs off photo, 92% match, bent): taken only if all 4 lines are found (>= 55%). Self-check on the warp: print >= 2%,
+  rows within 2.5 deg. Label Shape Fit (Dec 13, owner: no hard ratio): an outline whose long/short matches no KNOWN_SHAPES (1.31-2.0,
+  from eye-checked whole-label warps, either way round; add new ones from new whole-label photos) tries each side x each known shape,
+  keeps the fit whose moved side finds the paper edge (>= 55%), else refused. Eye check (200 photos, 11 app screenshots removed from the
+  private repo Dec 13): 39 warped, 39 right, 0 wrong (was 38/6: 3 wrong now refused, 1 rule stop fixed 1.01 -> 1.53). ~120 ms/photo.
+  Border Rescue (Dec 13, RESCUE): rejected outline with 1 weak side -> that side slid parallel to its opposite, farthest place with
+  border >= max(55%, 0.8 x best) (nearest-best stopped at printed rules); 0 weak after a 2nd Edge Fit -> taken. 200 photos: 39 -> 68
+  warps (whole level 29 -> 52, whole tilted 3 -> 5 of 19; rest low-contrast/curved/other paper touching); of the 29 new: 23 good,
+  4 minor, 2 stop at a printed rule (exp9 083732, batch1_l05; brightness beyond the side can't tell them from white mailers, tried).
+  WarpReadTest (37 warped, true number): ZXing 19 -> 20 photos (11 only on the warp), rank 1 35 -> 36 (one 36% -> 97%), none worse.
+  TornLabelTest (12 labels x 7 erasures): 74/84 warped; corners/chunks: 57 whole label framed across the gap, 16 small trims (no
+  number/barcode lost), 1 bad (chunk_top cut at a rule), crumpled-on-plastic label refused. Missing strip: frames what's left.
+  Curved Edge Fit (Dec 13, CURVES, OFF): parabola per side + Coons warp; eye check 16/18 same, 1 better, 1 worse, outlines it changes
+  1 good lost / 3 bad added (box folds) -> off; kept for bottles/tubes. Truth audit (TruthAuditTest, 208 truths): 0 bad check digits,
+  1 truncated truth fixed, 0 barcode conflicts; 5 non-photo images removed from photos.list. Honest value: small (rank 1 +1 of 37);
+  worth it only as a gated extra frame on unsure scans, proven by a Report Card on/off.
+  Next: text/barcode-line mesh, box-fold split; wire in as an extra frame (never replacing the photo)
+  behind a switch; Report Card on/off.
+- **UPS sticker camera (Dec 12):** reader itself is fine on photos (UpsStickerReadTest: 26/31 archived photos with proven 1Z, 1 wrong
+  at 80% (B/8), 4 none); the "refuses" was the camera: Take sticker photo waited for the paper check. Now always enabled; UPS Live
+  Confirm (`ups/UpsLiveConfirm.kt`: same valid 1Z exact on 2 preview frames, or 3+ fused) answers with no photo; still photo tried at
+  all 4 quarter turns; overlay: 1Z line green "1Z OK", "Reading 1Z ..." text. Labels: number seen but no barcode -> Capture anyway
+  after 3 s (was 8). Check in the next export: sticker answers, any wrong live 1Z.
+- **Collect UPS Stickers (Dec 13, owner):** Developer Mode Settings -> Open: sticker camera, then review (reader + live answers, 1Z field
+  with check digit, tags: on top of another label / damaged / wrinkled / different layout / faded / glare / partly covered, note).
+  Keeps per sticker: original JPEG, reader input, every reader pass per quarter turn (all lines, boxes, per-character confidences and
+  alternatives), the last 8 live frames + every live read with guide state, UPS Character Crops (checked 1Z only), meta. Exported then
+  deleted. Owner: 100 stickers before training is too many: judge a UPS sticker reader / layout learning at ~30-50 checked stickers.
+- **UPS sticker prompt (Dec 11):** shows below 90% USPS sureness (was 96%; owner).
+- **Developer Mode = User Mode flow (Dec 11):** automatic USPS and UPS look-ups, clean reads go straight to the barcode screen
+  (confirmClean records the number once, no double saving), still saves every training record; UPS number edit/save and UPS type-in
+  card (UPS signs but no number). Dev keeps deeper scan budgets than User Mode.
+- **0139 partial reads (Dec 11):** learn step places split number-line chunks (6-digit runs unique in the proven number) so
+  chunked labels give Digit Crops; recognition unchanged. Check 0139-like labels yield Digit Crops in the next export.
+- **Bad Barcode (Dec 11):** UPS-named USPS number unknown to USPS -> returned with RESULT_BAD_BARCODE, red screen note only.
+- **Dec 11 bug batch (shipped together):** 26-digit wrap, UPS sticker screen, Digit 10 picker boxes, dead progress screen +
+  Scanning Notification (foreground service, 8fa6f3c). Plain sticker photo received (private photos/direct/2026-12-11, test ownersPlainSticker); owner dropped the Digit 10 and Bad Barcode follow-ups.
+- **UPS tools (Dec 12, 72ccaf7):** UPS Shipper Patterns (`ups/UpsPatterns.kt`: 26 known shipper codes, lookalike letters B/8 S/5 Z/2
+  D/0 J/Y fixed toward known shippers) and UPS Barcode Repair (`ups/UpsBarcodeRepair.kt`: Code 128 measuring in the UPS zone,
+  beam search under 1Z check digit + Code 128 checksum, used only when no reader decodes the 1Z barcode, >= 90%). Dec 12 (1a5f119, e9e0f45): UPS zones in
+  LearnedLayout (MaxiCode + 1Z text/barcode), in-app UPS Character Cropper (Developer Mode, proven 1Z only -> ups_crops/ in the export),
+  UPS Burst Fusion (`ups/UpsBurstFusion.kt`: per-position vote over 3+ frames, check digit, <= 1 contested swap). Next: a UPS-truth
+  photo set (archived photos with proven 1Z numbers) to judge all UPS tools on/off; check ups_crops/ in the next export.
+- **Bar Straightener (Dec 14, owner's idea, `barcode/BarStraightener.kt`, OFF, LR_BAR_STRAIGHT=1):** reads each bar along its own slant
+  (median over the bar band, 61 slants, per-part pick), redraws an upright barcode for the full decoders. 122 archived Damaged Barcode Crops:
+  ZXing 47 vs 41 on the bars crop (6 new), 0 wrong reads; 2-frame scan off/on identical (75/122, every crop same), +7% time -> stays off.
+  Re-test only on new barcode damage kinds (bent/curled labels) or a Report Card if barcode reading changes.
+- **Open owner questions:** none. Damaged Barcode Solver archive check (Dec 12): 122 unique Barcode Crops, 64 right, 53 wrong (all
+  sureness <= 0.45, never taken), 4 none; 1 confident-wrong is a mislabelled archive example (20261123-1608_00007869300239206384: truth is a
+  20-digit non-USPS barcode; the Data Matrix's 92419902712015573045376156 is likely right).
+- **Edge Case Pass (Dec 12, done):** website (hard-block pages, offline/SSL errors, unsure page reads, timeouts mid-scan -> scan goes on;
+  UPS link must be a USPS number), Back mid-scan = stop the early check, rotation keeps the page, stale early offers dropped (scanGen),
+  out-of-memory message, barcode taken without a USPS look-up only when the printed number agrees (textConfirms) and it isn't a 20-digit
+  non-9 number (looksForeign) or contested, UPS stop counts frames not readers, mid-scan auto-take needs 05641 or sure (no-ZIP pages wait
+  for the end), camera unavailable/denied-for-good handled, UPS repair guarded. Not done (low value): ImpbParser sliding windows, A2 watchdog.
+- **Data Matrix Repair speed (6701803):** runs after all fast readers on tile crops, stops once another frame confirms. Check phone
+  stage times in the next export and on/off in the next Report Card.
+- **To do (owner, Dec 12): Edge Case Pass.** Hunt edge cases that could badly stump, break, hang or make the app act weird
+  (code read + red-team agents + odd inputs: blank/huge/rotated photos, no camera/network, process death mid-scan, two labels in
+  one photo, damaged everything, website timeouts, rapid taps). Report to the owner: findings + proposed fixes, bullets, fewest words.
+- **Plan order:** speed work, Data Matrix Repair first (owner, Dec 11: 37% of phone stage time, median 12 s, worst 301 s; run it only after faster readers fail, stop early once confirmed; it keeps 0032, so speed only, no accuracy loss; recheck on/off in the next Report Card); Digit Cropper fixes; perspective correction + layout tool; Barcode Repair Model vs
+  Damaged Barcode Solver; newer PaddleOCR; UPS Digit Reader (teach current Digit Reader UPS print, judged on damaged exam; first check
+  archived photos for UPS numbers). Later: kiosk; last: live scan visuals. DROPPED (don't
+  propose): whole-line digit model, "digit with neighbours" model.
+
 ### Snapshot moved from CLAUDE.md, Dec 11 (full detail)
 - **Export 20261211-0834 (app 0.1.380, intake Dec 11):** 44 scans, 38 right top answer. +773 Digit Crops (~2,841 real; retrain
   warranted, held for owner answers), damaged exam 131 digits / 6 labels, PostageCues 143 packages (Amazon SurePost 92). Hang fixed
