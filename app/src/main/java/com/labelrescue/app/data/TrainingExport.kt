@@ -21,6 +21,7 @@ import java.util.zip.ZipOutputStream
  * - scan_crops/ (full-resolution barcodes, number lines and 2D codes of every scan, read or not)
  * - sticker_samples/ (Developer Mode "Collect UPS stickers": one folder per sticker; see StickerSamples)
  * - diagnostic_log.txt (the last scan, names and addresses hidden)
+ * - crash_logs/ (crash and hang records, scans/ = the last 10 scans' full logs, every mode) and bug_report.txt
  * - confirmed_numbers.csv (numbers confirmed in the app: true numbers for the report entries)
  * Nothing goes to the gallery or the clipboard. The training report clears afterwards; crops and
  * barcode examples stay (they're the growing data set; re-exporting just includes them again).
@@ -73,6 +74,9 @@ object TrainingExport {
         if (reportText.isNotBlank()) text("training_report.txt", reportText)
         com.labelrescue.core.fusion.SpeedSummary.summarize(reportText)?.let { text("speed_summary.txt", it) }
         diagnosticLog?.takeIf { it.isNotBlank() }?.let { text("diagnostic_log.txt", it) }
+        // Crash/hang logs and the last scans' logs (every mode; CrashLog, ScanHistory), plus the bug report.
+        runCatching { CrashLog.files(ctx).forEach { (path, f) -> file(path, f, 0) } }
+        runCatching { text("bug_report.txt", CrashLog.report(ctx, diagnosticLog)) }
         if (confirmed.isNotEmpty()) text("confirmed_numbers.csv", "tracking,confirmed_at,source\n" + confirmed.joinToString("") { "${it.tracking},${it.confirmedAt},${it.source}\n" })
         layout?.takeIf { it.exists() && it.length() > 0 }?.let { file("barcode_layout.txt", it, 0) }
         crops.dir.listFiles().orEmpty().filter { it.extension == "csv" }.forEach { file("training_crops/${it.name}", it, 0) }

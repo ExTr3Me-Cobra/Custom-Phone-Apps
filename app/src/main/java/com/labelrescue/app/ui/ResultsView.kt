@@ -456,6 +456,11 @@ fun rememberTrackLauncher(onNone: () -> Unit = {}, onNoAnswer: () -> Unit = {}, 
     val ctx = LocalContext.current
     val l = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { res ->
         val d = res.data
+        com.labelrescue.app.data.CrashLog.note("website check result: code ${res.resultCode}" +
+            (d?.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_NUMBER)?.let { " · number $it" } ?: "") +
+            (if (d?.getBooleanExtra(com.labelrescue.app.TrackActivity.RESULT_BAD_BARCODE, false) == true) " · bad barcode" else "") +
+            (d?.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_WHY)?.let { " · $it" } ?: ""))
+        com.labelrescue.app.data.ScanHistory.save(ctx)
         if (res.resultCode == com.labelrescue.app.TrackActivity.RESULT_NONE) onNone()
         if (res.resultCode == com.labelrescue.app.TrackActivity.RESULT_STOP_EARLY) { (onStop ?: onNoAnswer)(); return@rememberLauncherForActivityResult }
         if (res.resultCode == android.app.Activity.RESULT_OK && d != null) {

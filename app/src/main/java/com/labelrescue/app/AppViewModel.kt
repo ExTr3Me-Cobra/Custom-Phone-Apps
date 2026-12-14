@@ -124,8 +124,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var scanUpsFrom: String? = null
     @Volatile private var lastRanked: com.labelrescue.core.candidates.RankResult? = null
 
+    /** How the current scan ended (scan history file); empty while it runs. */
+    @Volatile private var scanEnding: String = ""
+    @Volatile private var scanEndMs = 0L
+    /** The scan [photoOutput] belongs to (it outlives its scan). */
+    @Volatile private var outScanId: String? = null
+
+    /** The current scan's history file (every mode; [ScanHistory]): id to text. */
+    private fun scanHistoryText(): Pair<String, String>? {
+        val id = scanId ?: return null
+        val log = currentLog ?: return null
+        val secs = ((if (scanEndMs > 0) scanEndMs else System.currentTimeMillis()) - scanStartMs) / 1000.0
+        val out = photoOutput?.takeIf { outScanId == id }
+        val sb = StringBuilder()
+        sb.append("Label Rescue scan log · scan $id · $scanTime\n")
+        sb.append("ENDED: ").append(scanEnding.ifEmpty { "still running when saved" }).append(" after %.1f s\n".format(secs))
+        sb.append("app ${com.labelrescue.app.BuildConfig.VERSION_NAME} · ${if (_devMode.value) "Developer Mode" else "User Mode"} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · models: ${OnDeviceModels.status}\n")
+        if (scanDevice.isNotEmpty()) sb.append("phone $scanDevice\n")
+        sb.append(com.labelrescue.app.data.CrashLog.memory()).append("\n")
+        sb.append("confirmed: ${scanConfirmed ?: "-"} · pasted from website: ${scanPasted ?: "-"} · UPS: ${scanUps ?: "-"}\n\n")
+        sb.append("=== Result ===\n")
+        if (out != null) {
+            val entry = com.labelrescue.core.fusion.TrainingReport.entry(id, scanTime, "", out, lastRanked, scanConfirmed, scanPasted, scanUps, scanUpsFrom)
+            sb.append(entry.lines().joinToString("\n") { DiagnosticLog.redactLine(it) }).append("\n")
+        } else sb.append(if (_noResult.value != null) "no number found\n" else "(no result yet)\n")
+        sb.append("\n=== Recent app events ===\n").append(com.labelrescue.app.data.CrashLog.events()).append("\n")
+        sb.append("\n=== Scan log (names and addresses hidden) ===\n").append(com.labelrescue.app.data.ScanHistory.clip(log.text(redact = true))).append("\n")
+        return id to sb.toString()
+    }
+
+    private fun saveScanHistory() { viewModelScope.launch(Dispatchers.IO) { com.labelrescue.app.data.ScanHistory.save(getApplication()) } }
+
     private fun writeReport() {
-        if (!_devMode.value) return // user mode keeps nothing
+        saveScanHistory()
+        if (!_devMode.value) return // user mode keeps no training data (scan history above is the crash/hang log)
         val id = scanId ?: return
         val out = photoOutput ?: return
         val header = "app ${com.labelrescue.app.BuildConfig.VERSION_NAME} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} · models: ${OnDeviceModels.status}" + (if (scanDevice.isNotEmpty()) "\nphone $scanDevice" else "")
@@ -526,6 +558,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val log = DiagnosticLog()
         currentLog = log
+        scanEnding = ""; scanEndMs = 0L
+        com.labelrescue.app.data.ScanHistory.builder = ::scanHistoryText
         com.labelrescue.app.data.CrashLog.current = log
         com.labelrescue.app.data.NativeWatch.reset()
         com.labelrescue.app.data.CrashLog.note(com.labelrescue.app.data.CrashLog.memory())
@@ -546,6 +580,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (liveDirty.getAndSet(false)) { _liveLog.value = synchronized(live) { live.toList() } }
                 // The scan's log on disk every ~2 s: if the app dies (even in native code), it's there.
                 if (++n % 25 == 0) withContext(Dispatchers.IO) { com.labelrescue.app.data.CrashLog.saveProgress() }
+                // The scan history file every ~10 s too: a hang shows where it stopped.
+                if (n % 125 == 0) withContext(Dispatchers.IO) { com.labelrescue.app.data.ScanHistory.save(getApplication()) }
                 kotlinx.coroutines.delay(80)
             }
         }
@@ -603,21 +639,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (e: CancelledException) {
+                scanEnding = "cancelled"
                 null
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                scanEnding = "ERROR: ${e.javaClass.simpleName}: ${e.message}"
                 _status.value = "Something went wrong: ${e.message}"
                 com.labelrescue.app.data.CrashLog.caught(getApplication(), e)
                 null
             } catch (e: OutOfMemoryError) {
                 // Huge photos on a small phone: a message instead of a crash.
+                scanEnding = "OUT OF MEMORY"
                 _status.value = "Not enough memory for this scan. Close other apps and try again."
                 com.labelrescue.app.data.CrashLog.caught(getApplication(), e)
                 null
             } finally {
                 log.onLine = null
                 ticker.cancel()
+                if (gen == scanGen) {
+                    scanEndMs = System.currentTimeMillis()
+                    if (scanEnding.isEmpty()) scanEnding = "stopped before finishing (Back, cancel or a new scan)"
+                    saveScanHistory()
+                }
                 // A newer scan may already be running: leave its progress and state alone.
                 if (gen == scanGen) { _progress.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
             }
@@ -625,7 +669,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (out == null) return@launch
             val format = out.format
             if (format == null) {
+                scanEnding = "finished: no number found"
                 _noResult.value = out
+                saveScanHistory()
                 onResult()
                 return@launch
             }
@@ -634,7 +680,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     frames.getOrNull(loc.frame)?.let { f -> Images.zoomCrop(f, loc.box)?.let { pos to it } }
                 }.toMap()
             }
-            photoOutput = out
+            photoOutput = out; outScanId = scanId
+            scanEnding = "finished: answer shown"
             scanDevice += "; end: " + com.labelrescue.app.pipeline.DeviceState.snapshot(getApplication())
             val cropNotes = out.locations.mapNotNull { (pos, loc) ->
                 when {
@@ -678,7 +725,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() { ScanService.stop(getApplication()); super.onCleared() }
 
-    fun cancelRecovery() { clearEarly(); job?.cancel(); _running.value = false; ScanService.stop(getApplication()); _progress.value = null; _status.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
+    fun cancelRecovery() { if (_running.value && scanEnding.isEmpty()) scanEnding = "stopped by the person (Back or cancel)"; clearEarly(); job?.cancel(); _running.value = false; ScanService.stop(getApplication()); _progress.value = null; _status.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
 
     /** Everything for finding a bug or crash, copied to the clipboard (Developer Mode settings). */
     fun copyBugReport(redact: Boolean) {

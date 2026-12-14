@@ -26,8 +26,6 @@ object CrashLog {
     @Volatile private var dir: File? = null
     /** The scan running now (null between scans). */
     @Volatile var current: DiagnosticLog? = null
-    /** False in User Mode: no scan text (label reads) ever goes to disk, only the crash marker,
-     *  memory and app events ("User Mode stores nothing"). Set at each scan start. */
     /** Kept in every mode, User Mode included (owner, Dec 14): crash/hang logs must be exportable. */
     private fun scanText(max: Int) = current?.text()?.takeLast(max).orEmpty()
     private val crumbs = ArrayDeque<String>()
@@ -66,6 +64,8 @@ object CrashLog {
     fun note(s: String) { synchronized(crumbs) { crumbs.addLast("$stamp $s"); while (crumbs.size > 60) crumbs.removeFirst() } }
 
     private fun crumbsText() = synchronized(crumbs) { crumbs.joinToString("\n") }
+    /** The recent app events (last 60), for the scan history. */
+    fun events() = crumbsText()
 
     /** Saves the running scan's log (called every couple of seconds during a scan). */
     fun saveProgress() {
@@ -129,6 +129,7 @@ object CrashLog {
         File(d, "scan_in_progress.txt").takeIf { it.exists() }?.let {
             sb.append("=== A scan that never finished (the app stopped during it) ===\n").append(shortScan(it.readText())).append('\n')
         }
+        sb.append("=== Last ${ScanHistory.KEEP} scans (full logs in the export's crash_logs/scans/) ===\n").append(ScanHistory.summary(ctx)).append("\n\n")
         sb.append("=== Recent app events ===\n").append(crumbsText().lines().takeLast(25).joinToString("\n")).append("\n").append(memory()).append("\n\n")
         sb.append("=== Warnings and errors in Android's log since the app started ===\n").append(logcat()).append("\n\n")
         com.labelrescue.app.WebTestLog.text(ctx).takeIf { it.isNotBlank() }?.let {
@@ -171,5 +172,12 @@ object CrashLog {
         } + "\n"
     }
 
-    fun clear(ctx: Context) { File(ctx.filesDir, "crash_logs").listFiles()?.forEach { it.delete() } }
+    fun clear(ctx: Context) { ScanHistory.clear(ctx); File(ctx.filesDir, "crash_logs").listFiles()?.forEach { if (it.isFile) it.delete() } }
+
+    /** Every crash/hang file for the export: crash-*.txt, an unfinished scan, the last scans. */
+    fun files(ctx: Context): List<Pair<String, File>> {
+        val d = dir ?: File(ctx.filesDir, "crash_logs")
+        return d.listFiles()?.filter { it.isFile }.orEmpty().map { "crash_logs/${it.name}" to it } +
+            ScanHistory.files(ctx).map { "crash_logs/scans/${it.name}" to it }
+    }
 }
