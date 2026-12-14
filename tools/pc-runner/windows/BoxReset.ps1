@@ -14,6 +14,7 @@ function Wsl-Lines([string[]]$a, [int]$sec) {
         $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
         $p = [System.Diagnostics.Process]::Start($psi); $o = $p.StandardOutput.ReadToEndAsync(); [void]$p.StandardError.ReadToEndAsync()
         if (-not $p.WaitForExit($sec * 1000)) { try { $p.Kill() } catch { }; return @() }
+        if (-not $o.Wait(10000)) { return @() }   # review Dec 14: a child holding stdout must not block
         @($o.Result -split "`r?`n")
     } catch { @() }
 }

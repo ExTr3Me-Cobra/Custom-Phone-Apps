@@ -141,6 +141,7 @@ function Wsl-Quiet([string[]]$a, [int]$sec = 600) {
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit($sec * 1000)) { try { $p.Kill() } catch { }; $global:LASTEXITCODE = 1; throw "wsl $($a[0]) did not answer in $sec s" }
     $p.WaitForExit(); $global:LASTEXITCODE = $p.ExitCode
+    if (-not $o.Wait(10000)) { throw "wsl $($a[0]) output did not end" }   # review Dec 14: a child holding stdout
     @($o.Result -split "`r?`n" | Where-Object { $_ -ne "" })
 }
 # wsl.exe for cleanup with a time limit: a WSL that stopped answering (Dec 14: Windows ran out of socket

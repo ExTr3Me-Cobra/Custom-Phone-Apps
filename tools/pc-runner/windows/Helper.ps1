@@ -369,7 +369,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
     $sec.AddAccessRule((New-Object System.IO.Pipes.PipeAccessRule($boxSid, "ReadWrite", "Allow")))
     $srv = New-Object System.IO.Pipes.NamedPipeServerStream($Pipe, [System.IO.Pipes.PipeDirection]::InOut, 1,
         [System.IO.Pipes.PipeTransmissionMode]::Byte, [System.IO.Pipes.PipeOptions]::Asynchronous, 65536, 65536, $sec)
-    $br = $null; $bw = $null; $boxOk = $true
+    $br = $null; $bw = $null; $boxOk = $true; $wslHung = $false
     try {
         foreach ($job in $jobs) {
             if (-not $boxOk) { break }
@@ -441,19 +441,26 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 } catch { }
                 Publish $job.id "KIND $($job.kind)`nCOMMIT $($job.commit)`n$($pk.Photos)$liveNote" $files $text
                 Log "job $($job.id) done"
+                $script:WslHangs = 0
                 Add-JobHistory "done: $script:Summary"
             } catch {
-                # Once anything went to the box, its state is unknown: stop the batch here.
-                if ($inBox) { $boxOk = $false }
+                # Once anything went to the box, its state is unknown: stop the batch here. Also when the box
+                # started but never said hello (review Dec 14: the next jobs wrote to the dead pipe and all FAILED).
+                if ($inBox -or $br) { $boxOk = $false }
                 $why = $_.Exception.Message -replace '[^\x20-\x7E]', '?'
                 Log "job $($job.id) refused or failed: $why"
                 Add-JobHistory "FAILED: $why"
                 $seal = (Get-Content "$State\jobs\selftest.txt" -ErrorAction SilentlyContinue) -join "`n"
                 try { Publish $job.id "FAILED $why" $null "box: $seal" } catch { Log "job $($job.id): result not published: $($_.Exception.Message)" }
+                # WSL stopped answering inside the box start (BoxRun's Wsl-Quiet): the PC's fault, not the job's.
+                if ($seal -match 'UNSAFE wsl \S+ did not answer') { $wslHung = $true; $script:WslHangs++ }
             }
         }
         if ($bw -and $boxOk) { try { $bw.Write([int32]0); $bw.Flush() } catch { } }   # no more jobs: the box ends
     } finally { $srv.Dispose() }
+    # Review Dec 14: an unanswering WSL passes the audit (wsl --version still answers), so without this
+    # each later batch failed the same way. HOLD keeps the rest queued; twice in a row needs a PC restart.
+    if ($wslHung) { throw "HOLD: WSL did not answer at the box start" }
 }
 
 # Adds results/<id>.txt (+ results/<id>/<files>) to the results repo as one signed commit, built
@@ -534,6 +541,7 @@ public static class PipePeer {
 $DailyLimit = 50
 $script:AuditOk = $false   # true only right after a passing audit with nothing run since
 $script:AuditAt = [DateTime]::MinValue
+$script:WslHangs = 0   # box starts in a row where WSL stopped answering (2: no jobs until the PC restarts)
 $script:CleanFails = 0; $script:CleanTry = [DateTime]::MinValue   # failed box clean-ups in a row, last try
 # Order of waiting jobs: small kinds first (photo-test with scale < 1 counts as small).
 $Size = @{ "core-test" = 0; "phone-like" = 1; "real-regions" = 3; "photo-test" = 4; "bench" = 5; "digits-cv" = 6; "train-regions-real" = 6; "train" = 7 }
@@ -588,6 +596,7 @@ while ($true) {
             $on = (Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled"
             $head = "PONG $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'))`nWAITING $($waiting.Count)`nTODAY $today of $DailyLimit`n" +
                     "ENABLED $(if ($on) { 'yes' } else { 'no' })`nAUDIT $(if ($a.Count) { $a[0] } else { 'none yet' })`n" +
+                    $(if ($script:WslHangs -ge 2) { "BOX WSL stopped answering $($script:WslHangs) times: jobs held, restart the PC`n" }) +
                     $(if ($script:CleanFails -ge 2) { "BOX clean-up or safety audit failed $($script:CleanFails) times: jobs held, restart the PC`n" } else { "" })
             try { Publish $id $head $null ""; Log "ping $id answered" } catch { Log "ping ${id}: $($_.Exception.Message)" }
         }
@@ -600,7 +609,8 @@ while ($true) {
             catch { $script:CleanFails++; Log "box clean-up: $($_.Exception.Message)" }
             $script:AuditOk = $false; $script:CleanTry = [DateTime]::UtcNow   # after the try: answers pings between retries
         }
-        if ($script:CleanFails -ge 2) { Status "Problem: the box can't be cleaned up or the safety audit fails; restart the PC (jobs stay queued)" }
+        if ($script:WslHangs -ge 2) { Status "Problem: WSL stopped answering twice; restart the PC (jobs stay queued)" }
+        elseif ($script:CleanFails -ge 2) { Status "Problem: the box can't be cleaned up or the safety audit fails; restart the PC (jobs stay queued)" }
         elseif ($waiting.Count -and $today -lt $DailyLimit) {
             try { Keep-Awake $true } catch { }
             $waiting = @($waiting | Sort-Object W, Id)

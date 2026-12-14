@@ -40,13 +40,15 @@ timedout=0
 # Stop asked by Claude (stop.sh leaves $O/.stop): the running step ends, the rest is skipped and the
 # report says so, with the partial results (same path as the hour limit).
 stopped=0
-# Stall watchdog (audit R3, owner OK): photo jobs stop after 5 min (UPS: 10) without anything new in
+# Stall watchdog (audit R3, owner OK): photo jobs stop after 5 min (UPS: 10, Report Card: 15) without anything new in
 # $O (the tests rewrite their report after each label and draw the live view during scans). Armed
 # only after the first change there, so a slow first build never counts. Partial results as for a stop.
 stalled=0
 case "$LR_KIND" in
   bench|phone-like|real-regions|photo-test)
-    case "${LR_TEST:-}" in *Ups*|*UPS*) stall_max=600 ;; *) stall_max=300 ;; esac ;;
+    case "${LR_TEST:-}" in *Ups*|*UPS*) stall_max=600 ;; *) stall_max=300 ;; esac
+    # Report Card (bench): several test methods build synthetic sets or load models between writes (review Dec 14).
+    if [ "$LR_KIND" = bench ]; then stall_max=900; fi ;;
   *) stall_max=0 ;;
 esac
 run() {
