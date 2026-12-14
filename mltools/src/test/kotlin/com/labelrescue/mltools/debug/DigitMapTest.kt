@@ -114,6 +114,8 @@ class DigitMapTest {
         sb.append("per design (family mode): design slots hit read median|dx|\n")
         for ((fam, s) in byFamily.entries.sortedByDescending { it.value.slots }) sb.append("  $fam ${s.slots} ${pc(s.hit, s.slots)} ${pc(s.readPred, s.slots)} ${f2(s.dx)}\n")
         File("build").mkdirs(); File("build/digit-map.txt").writeText(sb.toString()); File("build/digit-map-labels.csv").writeText(csv.toString())
+        // On the PC runner, reports go to LR_OUT (collected into the result).
+        System.getenv("LR_OUT")?.let { o -> File(o).mkdirs(); File(o, "digit-map.txt").writeText(sb.toString()) }
         println(sb)
     }
 }
