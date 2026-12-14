@@ -129,6 +129,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var scanEndMs = 0L
     /** The scan [photoOutput] belongs to (it outlives its scan). */
     @Volatile private var outScanId: String? = null
+    @Volatile private var sameLabelAgain = false
+    private val recentTops = ArrayList<Pair<String, Long>>()
 
     /** The current scan's history file (every mode; [ScanHistory]): id to text. */
     private fun scanHistoryText(): com.labelrescue.app.data.ScanHistory.Entry? {
@@ -152,13 +154,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         sb.append("\n=== Scan log (names and addresses hidden) ===\n").append(com.labelrescue.app.data.ScanHistory.clip(log.text(redact = true))).append("\n")
         // Problems worth keeping the log for (owner: keep only the last 10 problem scans).
         val problems = ArrayList<String>()
-        if (scanEnding.isNotEmpty() && scanEnding != "finished: answer shown") problems += scanEnding
-        if (secs > 60) problems += "slow: %.0f s".format(secs)
-        val norm = { t: String? -> t?.filter { it.isLetterOrDigit() }?.uppercase() }
-        val top = norm(lastRanked?.best?.number ?: out?.fullDecode?.tracking)
-        norm(scanConfirmed)?.takeIf { it.isNotEmpty() && it != top }?.let { problems += "answer corrected: app's top answer was not the confirmed number" }
-        norm(scanPasted)?.takeIf { it.isNotEmpty() && it != top }?.let { problems += "website number differed from the app's top answer" }
-        if (top != null && norm(com.labelrescue.app.ui.AutoLookup.badBarcode) == top) problems += "website flagged a bad barcode"
+        val app = getApplication<Application>()
+        val quickStop = secs < 10 && (scanEnding == "cancelled" || scanEnding.startsWith("stopped"))
+        if (scanEnding.isNotEmpty() && !scanEnding.startsWith("finished") && !quickStop) problems += scanEnding
+        if (scanEnding == "finished: no number found") problems += "no number found"
+        val slow = com.labelrescue.app.data.ScanHistory.slowLimit(app)
+        if (secs > slow) problems += "slow: %.0f s (this phone's limit %.0f s)".format(secs, slow)
+        val norm = { t: String? -> t?.filter { it.isLetterOrDigit() }?.uppercase()?.takeIf { it.isNotEmpty() } }
+        val best = lastRanked?.best
+        val top = norm(best?.tracking ?: out?.fullDecode?.tracking)
+        // Compare tracking parts (a 420+ZIP prefix or spacing is not a difference).
+        val same = { a: String -> top != null && (a.endsWith(top) || top.endsWith(a)) }
+        val conf = norm(scanConfirmed)
+        conf?.takeIf { !same(it) }?.let { problems += if (lastRanked?.candidates.orEmpty().any { c -> norm(c.tracking) == it }) "answer corrected: the true number was ranked lower" else "answer corrected: the true number was not in the list" }
+        norm(scanPasted)?.takeIf { !same(it) && it != conf }?.let { problems += "website number differed from the app's top answer" }
+        if (top != null && norm(com.labelrescue.app.ui.AutoLookup.badBarcode)?.let { same(it) } == true) problems += "website flagged a bad barcode"
+        com.labelrescue.app.data.ScanHistory.websiteTrouble?.let { problems += it }
+        // Unsure answers count only when nobody confirmed the top answer.
+        if (out != null && best != null && best.confidence < 0.5 && conf?.let { same(it) } != true) problems += "unsure answer (top %.0f%%)".format(best.confidence * 100)
+        if (sameLabelAgain) problems += "same label scanned again within 10 min"
         return com.labelrescue.app.data.ScanHistory.Entry(id, sb.toString(), ended = scanEnding.isNotEmpty(), problems = problems)
     }
 
@@ -555,6 +569,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var scanGen = 0
 
     fun startRecovery(onResult: () -> Unit) {
+        // A scan replaced by a new one before a minute isn't a problem: drop its unfinished log.
+        if (_running.value && scanEnding.isEmpty()) {
+            val old = scanId
+            if (old != null && System.currentTimeMillis() - scanStartMs < 60_000) viewModelScope.launch(Dispatchers.IO) { com.labelrescue.app.data.ScanHistory.drop(getApplication(), old) }
+        }
         job?.cancel()
         photo.clear(); _noResult.value = null; _status.value = null
         _stickerUps.value = null; _stickerAsked.value = false
@@ -567,7 +586,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val log = DiagnosticLog()
         currentLog = log
-        scanEnding = ""; scanEndMs = 0L
+        scanEnding = ""; scanEndMs = 0L; sameLabelAgain = false; com.labelrescue.app.data.ScanHistory.websiteTrouble = null
         com.labelrescue.app.data.ScanHistory.builder = ::scanHistoryText
         com.labelrescue.app.data.CrashLog.current = log
         com.labelrescue.app.data.NativeWatch.reset()
@@ -646,20 +665,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             )
                         }
                     }
-                }
+                }.also { if (gen == scanGen && scanEnding.isEmpty()) scanEnding = "finished" }
             } catch (e: CancelledException) {
-                scanEnding = "cancelled"
+                if (gen == scanGen) scanEnding = "cancelled"
                 null
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                scanEnding = "ERROR: ${e.javaClass.simpleName}: ${e.message}"
+                if (gen == scanGen) scanEnding = "ERROR: ${e.javaClass.simpleName}: ${e.message}"
                 _status.value = "Something went wrong: ${e.message}"
                 com.labelrescue.app.data.CrashLog.caught(getApplication(), e)
                 null
             } catch (e: OutOfMemoryError) {
                 // Huge photos on a small phone: a message instead of a crash.
-                scanEnding = "OUT OF MEMORY"
+                if (gen == scanGen) scanEnding = "OUT OF MEMORY"
                 _status.value = "Not enough memory for this scan. Close other apps and try again."
                 com.labelrescue.app.data.CrashLog.caught(getApplication(), e)
                 null
@@ -669,13 +688,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (gen == scanGen) {
                     scanEndMs = System.currentTimeMillis()
                     if (scanEnding.isEmpty()) scanEnding = "stopped before finishing (Back, cancel or a new scan)"
-                    saveScanHistory()
+                    // "finished" is settled below (answer shown / no number); save the others now.
+                    if (scanEnding != "finished") saveScanHistory()
                 }
                 // A newer scan may already be running: leave its progress and state alone.
                 if (gen == scanGen) { _progress.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
             }
             if (gen == scanGen) { _running.value = false; ScanService.stop(getApplication()); endEarly() }
-            if (out == null) return@launch
+            if (out == null) {
+                if (gen == scanGen && scanEnding == "finished") { scanEnding = "ended with no result"; saveScanHistory() }
+                return@launch
+            }
             val format = out.format
             if (format == null) {
                 scanEnding = "finished: no number found"
@@ -691,6 +714,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             photoOutput = out; outScanId = scanId
             scanEnding = "finished: answer shown"
+            // Same label scanned again soon after = the person didn't trust the first answer.
+            (lastRanked?.best?.tracking ?: out.fullDecode?.tracking)?.let { t ->
+                val now = System.currentTimeMillis()
+                synchronized(recentTops) {
+                    recentTops.removeAll { now - it.second > 10 * 60_000 }
+                    sameLabelAgain = recentTops.any { it.first == t }
+                    recentTops += t to now
+                }
+            }
+            com.labelrescue.app.data.ScanHistory.recordTime(getApplication(), (System.currentTimeMillis() - scanStartMs) / 1000.0)
+            saveScanHistory()
             scanDevice += "; end: " + com.labelrescue.app.pipeline.DeviceState.snapshot(getApplication())
             val cropNotes = out.locations.mapNotNull { (pos, loc) ->
                 when {

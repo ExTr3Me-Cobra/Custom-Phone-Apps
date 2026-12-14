@@ -34,6 +34,7 @@ object CrashLog {
     fun install(ctx: Context) {
         val d = File(ctx.filesDir, "crash_logs").apply { mkdirs() }
         dir = d
+        ScanHistory.markLeftovers(ctx)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching {

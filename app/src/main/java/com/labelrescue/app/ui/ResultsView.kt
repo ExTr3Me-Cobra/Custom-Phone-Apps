@@ -460,6 +460,9 @@ fun rememberTrackLauncher(onNone: () -> Unit = {}, onNoAnswer: () -> Unit = {}, 
             (d?.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_NUMBER)?.let { " · number $it" } ?: "") +
             (if (d?.getBooleanExtra(com.labelrescue.app.TrackActivity.RESULT_BAD_BARCODE, false) == true) " · bad barcode" else "") +
             (d?.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_WHY)?.let { " · $it" } ?: ""))
+        val ok = res.resultCode == android.app.Activity.RESULT_OK && d?.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_NUMBER) != null
+        if (!ok && res.resultCode != com.labelrescue.app.TrackActivity.RESULT_NONE && res.resultCode != com.labelrescue.app.TrackActivity.RESULT_STOP_EARLY)
+            com.labelrescue.app.data.ScanHistory.websiteTrouble = "website check gave no answer (code ${res.resultCode})"
         com.labelrescue.app.data.ScanHistory.save(ctx)
         if (res.resultCode == com.labelrescue.app.TrackActivity.RESULT_NONE) onNone()
         if (res.resultCode == com.labelrescue.app.TrackActivity.RESULT_STOP_EARLY) { (onStop ?: onNoAnswer)(); return@rememberLauncherForActivityResult }
