@@ -286,6 +286,8 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         exportLines = exportLines,
                         lastConfirmed = vm::lastConfirmed,
                         randomConfirmed = vm::randomConfirmed,
+                        speedCheck = vm.speedCheck.collectAsStateWithLifecycle().value,
+                        onSpeedCheck = vm::runSpeedCheck,
                     )
                 }
                 Screen.BARCODE -> {

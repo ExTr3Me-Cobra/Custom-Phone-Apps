@@ -44,6 +44,9 @@ fun SettingsScreen(
     exportLines: List<String> = emptyList(),
     lastConfirmed: suspend () -> String? = { null },
     randomConfirmed: suspend (Boolean) -> String? = { null },
+    /** Phone Speed Check: progress line or its numbers (null before the first run). */
+    speedCheck: String? = null,
+    onSpeedCheck: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Developer mode", style = MaterialTheme.typography.titleLarge)
@@ -169,6 +172,12 @@ fun SettingsScreen(
         )
         Text("On-device models", style = MaterialTheme.typography.titleLarge)
         Text("Bundled, offline. Only models that improved the accuracy benchmark are used. In use: ${ui.models}", style = MaterialTheme.typography.bodyMedium)
+        androidx.compose.material3.OutlinedButton(onClick = onSpeedCheck, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Phone Speed Check") }
+        Text(
+            "Times each model on this phone (GPU, CPU with 1/2/4 threads, several copies at once) on a fixed test input, about a minute. " +
+                "Numbers only; sent with the next export." + (speedCheck?.let { "\n\n$it" } ?: ""),
+            style = MaterialTheme.typography.bodySmall,
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Keep digit crops of confirmed labels for retraining", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Switch(ui.saveCrops, onSaveCrops)

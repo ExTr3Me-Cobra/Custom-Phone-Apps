@@ -152,6 +152,9 @@ when a model changes.
   export. Offline, stores only numbers.
 - **Gain:** turns A5, A9 and A10 from guesses into decisions; likely the largest single lever for text reading.
 - **Risk:** none (measurement). **Effort:** M. **Verify:** numbers in the next export. **Owner OK:** yes (new Developer Mode button; one export wanted soon).
+- **Status (Dec 14):** built: Settings > Phone Speed Check (`pipeline/PhoneSpeedCheck.kt`), GPU / CPU 1-2-4 threads /
+  1-3 copies for det, rec and Digit Reader; `speed_check.txt` in the export. NNAPI left out (native-crash risk on
+  a deprecated path; add only if GPU and CPU both disappoint); int8 rows once an int8 file exists (A9).
 
 ### A9. int8 text-reader and Digit Reader models
 - **Evidence:** models are float (`OnDeviceModels.kt:110-116`); text reading is the top everyday stage.

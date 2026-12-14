@@ -273,6 +273,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     runCatching { com.labelrescue.app.data.ScanHistory.clearDev(getApplication()) }
                     runCatching { com.labelrescue.app.data.CrashLog.clear(getApplication()) }
                     runCatching { com.labelrescue.app.WebTestLog.clear(getApplication()) }
+                    runCatching { com.labelrescue.app.pipeline.PhoneSpeedCheck.file(getApplication()).delete() }
                 }
                 _reportCount.value = 0; _reportPhotos.value = 0; _reportPhoto.value = null
                 refreshExportLines()
@@ -624,6 +625,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Waits for the training pass, if one runs (Developer Mode saves come after it). */
     private suspend fun afterTraining() { if (_training.value) job?.join() }
     val running: StateFlow<Boolean> = _running
+
+    private val _speedCheck = MutableStateFlow<String?>(null)
+    /** Phone Speed Check (audit A8): its progress line, then its numbers. */
+    val speedCheck: StateFlow<String?> = _speedCheck
+    private var speedJob: Job? = null
+    fun runSpeedCheck() {
+        if (speedJob?.isActive == true) return
+        if (_running.value || _training.value) { _speedCheck.value = "Not now: a scan is running."; return }
+        speedJob = viewModelScope.launch(Dispatchers.Default) {
+            _speedCheck.value = "Starting (about a minute)..."
+            val r = runCatching { com.labelrescue.app.pipeline.PhoneSpeedCheck.run(getApplication()) { _speedCheck.value = "Timing $it..." } }
+            _speedCheck.value = r.getOrElse { "Speed check failed: ${it.javaClass.simpleName}: ${it.message}" }
+            refreshExportLines()
+        }
+    }
     private var scanGen = 0
 
     fun startRecovery(onResult: () -> Unit) {
