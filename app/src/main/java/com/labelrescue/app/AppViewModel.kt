@@ -891,6 +891,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (fast) log.line("device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), ${Runtime.getRuntime().availableProcessors()} cores, speed level ${com.labelrescue.app.pipeline.ScanSpeed.index + 1} of ${com.labelrescue.app.pipeline.ScanSpeed.LEVELS.size}: ${com.labelrescue.app.pipeline.ScanSpeed.level}")
                 if (fast) log.line("phone $scanDevice")
                 if (fast) log.line("models: ${OnDeviceModels.status}; PaddleOCR runs on ${OnDeviceModels.paddleOn ?: "(not loaded)"}; text reader: $textEngine")
+                val modelsBefore = OnDeviceModels.textModelCounters()
                 RecoveryPipeline(
                     listOf(mb, ZxingCppDecoder(), ZxingDecoder()), mt,
                     // PaddleOCR as the main reader already reads every line: a second PaddleOCR pass
@@ -912,7 +913,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         onLeader = if (fast && com.labelrescue.app.TrackActivity.autoOn(app)) { l -> offerEarly(gen, l) } else null),
                     progress = { pr -> if (gen == scanGen) _progress.value = if (fast) pr else pr.copy(phase = "Training data: " + pr.phase) },
                     cancelled = cancelled,
-                )
+                ).also { log.line("text model times (wait for a free copy vs run): ${OnDeviceModels.textModelTimes(modelsBefore)}") }
             }
         }
 

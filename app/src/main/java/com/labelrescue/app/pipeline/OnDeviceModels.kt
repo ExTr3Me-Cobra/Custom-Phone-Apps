@@ -146,10 +146,22 @@ class RunnerPool(ctx: Context, asset: String, cpuCopies: Int, cpuThreads: Int) :
     val usesGpu get() = copies.any { it.usesGpu }
     val description get() = (if (usesGpu) "GPU + " else "") + "${copies.count { !it.usesGpu }} CPU" + (copies.first().gpuProblem?.let { " ($it)" } ?: "")
 
+    private val calls = java.util.concurrent.atomic.AtomicLong()
+    private val waitNs = java.util.concurrent.atomic.AtomicLong()
+    private val runNs = java.util.concurrent.atomic.AtomicLong()
+
     override fun run(input: FloatArray, h: Int, w: Int): FloatArray {
+        val t0 = System.nanoTime()
         val r = idle.take()
-        try { return r.run(input, h, w) } finally { idle.put(r) }
+        val t1 = System.nanoTime()
+        try { return r.run(input, h, w) } finally {
+            waitNs.addAndGet(t1 - t0); runNs.addAndGet(System.nanoTime() - t1); calls.incrementAndGet()
+            idle.put(r)
+        }
     }
+
+    /** Calls so far, nanoseconds waiting for a free copy, nanoseconds running (for the scan log). */
+    fun counters() = longArrayOf(calls.get(), waitNs.get(), runNs.get())
 
     override fun close() { copies.forEach { runCatching { it.close() } } }
 
@@ -174,11 +186,31 @@ object OnDeviceModels {
      * PaddleOCR PP-OCRv5 mobile recognizer (converted to LiteRT) as the second OCR engine, or null if
      * it isn't bundled or can't load.
      */
+    @Volatile private var recPool: RunnerPool? = null
+    @Volatile private var detPool: RunnerPool? = null
+
+    /** Text model counters now, to pass to [textModelTimes] after a scan. */
+    fun textModelCounters(): List<LongArray?> = listOf(recPool?.counters(), detPool?.counters())
+
+    /**
+     * "line reader 812 calls: waited 3.1 s, ran 4.2 s (5.2 ms/call); detector ..." since [before]: how much of
+     * text reading is queueing for a model copy vs the model itself (the rest of the stage is Kotlin).
+     */
+    fun textModelTimes(before: List<LongArray?>): String =
+        listOf("line reader" to recPool, "detector" to detPool).mapIndexedNotNull { i, (name, pool) ->
+            val now = pool?.counters() ?: return@mapIndexedNotNull null
+            val b = before.getOrNull(i) ?: LongArray(3)
+            val n = now[0] - b[0]; val wait = (now[1] - b[1]) / 1e9; val run = (now[2] - b[2]) / 1e9
+            "$name $n calls: waited ${"%.1f".format(wait)} s, ran ${"%.1f".format(run)} s" +
+                (if (n > 0) " (${"%.1f".format(run * 1000 / n)} ms/call)" else "")
+        }.joinToString("; ").ifEmpty { "(not loaded)" }
+
     fun paddle(ctx: Context): PaddleLineRecognizer? = synchronized(this) {
         if (!paddleTried) {
             paddleTried = true
             paddle = try {
                 val runner = RunnerPool(ctx, "models/ppocr/rec.tflite", ScanSpeed.level.cpuCopies, RunnerPool.CPU_THREADS)
+                recPool = runner
                 paddleOn = runner.description
                 val dict = ctx.assets.open("models/ppocr/dict.txt").bufferedReader().use { r -> r.readLines() }
                 val classes = dict.size + 2 // CTC blank + characters + space
@@ -209,7 +241,7 @@ object OnDeviceModels {
             pageTried = true
             page = try {
                 val rec = paddle(ctx) ?: throw IllegalStateException("recognizer not loaded")
-                com.labelrescue.core.ocr.PaddlePage(RunnerPool(ctx, "models/ppocr/det.tflite", 0, RunnerPool.CPU_THREADS), rec)
+                com.labelrescue.core.ocr.PaddlePage(RunnerPool(ctx, "models/ppocr/det.tflite", 0, RunnerPool.CPU_THREADS).also { detPool = it }, rec)
             } catch (e: Throwable) {
                 Log.w("LabelRescueModels", "PaddleOCR detector unavailable: ${e.message}")
                 null
