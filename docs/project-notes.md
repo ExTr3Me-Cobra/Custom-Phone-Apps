@@ -600,3 +600,8 @@ state. The full details below were moved here word for word; read the part you n
 - **Plan order:** speed work (after a fresh export); perspective correction + layout tool; Barcode Repair Model vs Damaged Barcode
   Solver (not built: misses lack the truth in top 10); UPS Digit Reader only with many more stickers or if USPS reading drops. Later:
   kiosk. DROPPED (don't propose): whole-line digit model, "digit with neighbours" model.
+- **Dec 15 autopilot:** speed work, same output (TextReadProfileTest.digest a78b8110fec92f97, 623 lines): contrast boost 3x,
+  downscale 1.6x, line pre/post 26-33 -> 19 ms/page, flat line-reader output; scan log "text model times" (APK 486). PC Report
+  Card (3c113a1, --fresh-allon): all-on 102/128, rank 0.956, 7.7 s/scan; all switches kept (verdicts in CLAUDE.md). Digit Reader
+  Dec 14 vs Dec 12 (exam models, container rerun of old): tie on right; only change 653140 rank (4,2) -> (5,12); damaged exam 138/138
+  both shipped models. Timing drift: late card jobs ~5% faster regardless of switch, so <= 6% speed verdicts are not trusted.

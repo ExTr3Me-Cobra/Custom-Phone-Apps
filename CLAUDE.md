@@ -100,7 +100,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 
 ## Known state / pending (short; older detail: `docs/project-notes.md`, Known state snapshots)
-- **Owner:** US Eastern time. **Open owner questions:** old reader for UPS stickers only? (reader choice; doesn't change training data)
+- **Owner:** US Eastern time. **Open owner questions:** old reader for UPS stickers only? (reader choice; doesn't change training data; Dec 14 Digit Reader vs Dec 12 (rank rule says old by one label; see Digit model line).
 - **Last export 20261214-1633 (app 0.1.480 + older):** 21 scans, 16 right (all 3 wrong = one Target Ground Saver package with
   print streaks, 92612999944006581344818619, now in the damaged exam); +246 real Digit Crops (6 rejected); damaged exam 138
   digits / 8 labels (17 retired to training/exam_retired; exam_guard.py checks both). PostageCues 156 packages. Fixed: false UPS
@@ -108,15 +108,19 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Phone Speed Check (SM-S948U): det GPU 11.8 ms / CPU 62 ms, rec CPU 2.9 ms, digits 0.2 ms -> A5/A9/A10 gain little; text-read
   stage time is outside model inference (profile pre/post-processing instead). Owner decides A5/A9/A10.
 - **Digit model:** Dec 14 retrain shipped (label-rescue-485, models-494; damaged exam 135/138 = 97.8% on the new 138-digit exam;
-  Dec 12 was 95.4% on the old 114-digit exam). Keep-or-drop pending: Report Card --fresh-allon on the PC. Dec 14 UPS recipe (UPS1) lost.
+  Dec 12 was 95.4% on the old 114-digit exam). Keep-or-drop (Dec 15, PC card + container old-model rerun): TIE on right (102/128
+  both, 10 new labels identical; shipped models both 138/138 damaged); rank -0.004 all from one already-wrong label (653140 seed 2
+  rank 2 -> 12). Strict rule 4 favours OLD; kept NEW pending owner. Dec 14 UPS recipe (UPS1) lost.
 - **Reader:** PP-OCRv6 Tiny shipped Dec 14 (TIE, -60% time; LR_PPOCR5=1 = old). UpsStickerReadTest (30 proven 1Z):
   Tiny 23/30, PP-OCRv5 26/30 (2 wrong each).
-- **Last Report Cards:** PC Dec 13 all-on 90/108, rank 0.951, 15.4 s/scan, no confident-wrong. Container Dec 14 (2d3d65e,
-  provisional): 90/108, rank 0.956. Every on tool stayed (Dec 13 verdict). UPS card 27/38.
+- **Last Report Cards:** PC Dec 15 (3c113a1, 64 exam scans/seed): all-on 102/128 right (+20 UPS stops), rank 0.956, 7.7 s/scan,
+  no confident-wrong; every switch kept as is (Data Matrix Repair off breaks 0032; Damaged Barcode Solver off rank -0.008; Adaptive
+  Burst off +25% time; others TIE). Slip fix off / Shared Text Boxes on: TIE, 5-6% faster, but jobs run late in the card were
+  ~5% faster across the board (Blank Cells off -4% too) -> within timing drift, kept current. UPS card 27/38 (Dec 13).
 - **On:** Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
-  Check, Auto-take rule, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; no
-  Report Card yet), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
+  Check, Auto-take rule, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
+  card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
   Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta, UPS Barcode Repair, Bar
   Straightener, Curved Edge Fit, Label Corner Finder extra frame.
 - **App (Dec 14):** live scan view (ui/LiveScanView.kt) + ScanOutro; Developer Mode two passes (answer pass, then Training
@@ -126,8 +130,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Check in the next export:** Digit Cropper Score, phone stage times with Tiny + Text-Read Cache, "phase 1 reader times"
   (audit A7), heat lines vs late-scan slowdown, Digit Crop trim (< half), Early Website Check time/no wrong takes, UPS sticker
   answers + ups.com page detection (web test log), 0139-like labels give Digit Crops, ups_crops/, speed_check.txt (owner runs Settings > Phone Speed Check first; decides A5/A9/A10), "text model times" line (wait vs run per scan; decides A5).
-- **PC runner:** back up Dec 15 00:2xZ (install 0451ca3, smoke core-test EXIT 0, audit PASS). Queue: ONE full Report Card on
-  the new-model head 3c113a1 with --fresh-allon (Digit Reader keep-or-drop + slip fix; started 00:27Z), then the UPS card (`report_card_run.py` now reuses a same-tree All On result unless --fresh-allon). Burst build 8x faster since 6c110b8
+- **PC runner:** back up Dec 15 00:2xZ (install 0451ca3, smoke core-test EXIT 0, audit PASS). Dec 15 Report Card done
+  01:33Z. Queue: UPS card on 7c427c2 (4 jobs submitted 01:34Z: AllOn, Off Burst Fusion/Shipper Patterns/Ranked Reading;
+  pcjob submit --kind photo-test --test UpsReportCard<X>Test). `report_card_run.py` reuses a same-tree All On unless --fresh-allon. Burst build 8x faster since 6c110b8
   (identical frames; scan clock unchanged), so PC job times drop.
   Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55; whole card ~1.5 h.
 - **Pushing:** no push while a build runs (publish 403 = tag on a commit no longer the head; fix: re-dispatch build.yml).
