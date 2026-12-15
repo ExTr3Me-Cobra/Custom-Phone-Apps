@@ -148,6 +148,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Dec 15 (A8 follow-up, all bit-identical, 7c427c2): phone models ~85 ms/page vs ~480 ms text-read stage, so the gap is Kotlin
   + waiting; contrast boost 3x, downscale 1.6x, line pre/post 26-33 -> 19 ms/page, flat line-reader output (no ~55 MB
   garbage/page). Same-output check: `TextReadProfileTest.digest` (IMGS = file of photo paths).
+- **To do (owner, Dec 15): Developer Mode Background Training Pass.** Now (checked): a dev-mode print/website answer waits on the
+  processing screen until the Training Pass ends (App.kt goPrint/pendingPrint). Wanted: print at once like User Mode; Done on the
+  print screen goes home; the pass + its saves finish in the background. Needs a per-scan snapshot (frames, outputs, scanId/log/
+  report): today confirm() waits on the pass, then reads the *current* scan's frames/output, so Back from the wait -> home -> new
+  scan (startRecovery cancels the pass) can cut Digit Crops from the new scan's frames with the old number (fix with this item).
+  Open owner question: a new scan while the old pass still runs (wait / run both / stop old / pause old until the new answer).
 - **Plan order:** speed work (after a fresh export; audit A-items); perspective correction + layout tool; Combined Evidence Search (Dec 14: score every candidate number on all evidence at once -
   partial bars, single digits, Data Matrix pieces, check digit, postage signs - instead of per-reader votes; behind a switch,
   Report Card decides); Burst Merger (frame stacking) once real phone bursts are collected; Barcode Repair Model
