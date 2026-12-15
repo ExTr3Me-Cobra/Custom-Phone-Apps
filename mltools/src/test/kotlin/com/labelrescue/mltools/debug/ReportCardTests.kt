@@ -282,3 +282,8 @@ class ReportCardOnePhotoTest {
         println("rank $rank top $top $conf%")
     }
 }
+
+class ReportCardOffFocusedReReadTest {
+    @Test fun off() = ReportCard.run("focused-re-read", "Data Matrix Repair Focused Re-Read off (old wide re-read, overlapping tiles' patches tried again)") {
+        com.labelrescue.core.barcode.DataMatrixRescue.FOCUSED_RECROP = false }
+}
