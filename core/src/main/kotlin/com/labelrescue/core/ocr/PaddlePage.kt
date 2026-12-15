@@ -44,10 +44,18 @@ class PaddlePage(private val detector: NetRunner, private val rec: TextRecognize
         val w = max(1, (img.width * s).roundToInt()).coerceAtMost(SIZE); val h = max(1, (img.height * s).roundToInt()).coerceAtMost(SIZE)
         val small = img.scaled(w, h)
         val input = FloatArray(SIZE * SIZE * 3)
-        for (y in 0 until SIZE) for (x in 0 until SIZE) {
-            val v = if (x < w && y < h) small[x, y] / 255f else 1f
-            val o = (y * SIZE + x) * 3
-            for (c in 0 until 3) input[o + c] = (v - MEAN[c]) / STD[c]
+        // Same float math as (v / 255f - MEAN[c]) / STD[c] per pixel, looked up per gray level.
+        val pad = FloatArray(3) { c -> (1f - MEAN[c]) / STD[c] }
+        val sd = small.data
+        for (y in 0 until SIZE) {
+            var o = y * SIZE * 3
+            for (x in 0 until SIZE) {
+                if (x < w && y < h) {
+                    val g = (sd[y * w + x].toInt() and 0xFF) * 3
+                    input[o] = LUT[g]; input[o + 1] = LUT[g + 1]; input[o + 2] = LUT[g + 2]
+                } else { input[o] = pad[0]; input[o + 1] = pad[1]; input[o + 2] = pad[2] }
+                o += 3
+            }
         }
         val prob = detector.run(input, SIZE, SIZE)
         val on = BooleanArray(w * h) { prob[(it / w) * SIZE + it % w] > 0.3f }
@@ -61,10 +69,10 @@ class PaddlePage(private val detector: NetRunner, private val rec: TextRecognize
             while (sp > 0) {
                 val p = stack[--sp]; val x = p % w; val y = p / w
                 l = min(l, x); r = max(r, x); t = min(t, y); b = max(b, y); n++; score += prob[y * SIZE + x]
-                if (x > 0) push(on, seen, stack, p - 1)?.let { stack[sp++] = it }
-                if (x < w - 1) push(on, seen, stack, p + 1)?.let { stack[sp++] = it }
-                if (y > 0) push(on, seen, stack, p - w)?.let { stack[sp++] = it }
-                if (y < h - 1) push(on, seen, stack, p + w)?.let { stack[sp++] = it }
+                if (x > 0) { val q = p - 1; if (on[q] && !seen[q]) { seen[q] = true; stack[sp++] = q } }
+                if (x < w - 1) { val q = p + 1; if (on[q] && !seen[q]) { seen[q] = true; stack[sp++] = q } }
+                if (y > 0) { val q = p - w; if (on[q] && !seen[q]) { seen[q] = true; stack[sp++] = q } }
+                if (y < h - 1) { val q = p + w; if (on[q] && !seen[q]) { seen[q] = true; stack[sp++] = q } }
             }
             if (n < 12 || score / n < 0.6 || b - t < 3) continue
             val bw = r - l + 1; val bh = b - t + 1
@@ -76,12 +84,11 @@ class PaddlePage(private val detector: NetRunner, private val rec: TextRecognize
         return out
     }
 
-    private fun push(on: BooleanArray, seen: BooleanArray, @Suppress("UNUSED_PARAMETER") stack: IntArray, q: Int): Int? =
-        if (on[q] && !seen[q]) { seen[q] = true; q } else null
-
     companion object {
         const val SIZE = 960
         private val MEAN = floatArrayOf(0.485f, 0.456f, 0.406f)
         private val STD = floatArrayOf(0.229f, 0.224f, 0.225f)
+        /** Detector input value for each gray level and channel: (g / 255f - MEAN[c]) / STD[c]. */
+        internal val LUT = FloatArray(256 * 3) { i -> (i / 3 / 255f - MEAN[i % 3]) / STD[i % 3] }
     }
 }

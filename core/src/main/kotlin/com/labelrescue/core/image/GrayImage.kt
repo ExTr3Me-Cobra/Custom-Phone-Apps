@@ -51,13 +51,33 @@ class GrayImage(val width: Int, val height: Int, val data: ByteArray = ByteArray
         val sx = width.toDouble() / out.width
         val sy = height.toDouble() / out.height
         if (sx >= 2 || sy >= 2) {
-            // Downscale by area averaging to avoid aliasing thin bars.
-            for (y in 0 until out.height) for (x in 0 until out.width) {
-                val x0 = (x * sx).toInt(); val x1 = max(x0 + 1, ((x + 1) * sx).toInt())
-                val y0 = (y * sy).toInt(); val y1 = max(y0 + 1, ((y + 1) * sy).toInt())
-                var s = 0; var n = 0
-                for (yy in y0 until min(y1, height)) for (xx in x0 until min(x1, width)) { s += get(xx, yy); n++ }
-                out[x, y] = if (n > 0) s / n else 255
+            // Downscale by area averaging to avoid aliasing thin bars. Same box bounds and integer
+            // mean as the plain per-pixel loop (GrayImageScaledTest checks bit-identical output),
+            // computed with per-row column sums so each source pixel is read once per output row.
+            val ow = out.width; val oh = out.height
+            val xa = IntArray(ow); val xb = IntArray(ow)
+            for (x in 0 until ow) {
+                val x0 = (x * sx).toInt()
+                xa[x] = x0; xb[x] = min(max(x0 + 1, ((x + 1) * sx).toInt()), width)
+            }
+            val col = IntArray(width)
+            val od = out.data
+            for (y in 0 until oh) {
+                val y0 = (y * sy).toInt(); val y1 = min(max(y0 + 1, ((y + 1) * sy).toInt()), height)
+                col.fill(0)
+                for (yy in y0 until y1) {
+                    val off = yy * width
+                    for (xx in 0 until width) col[xx] += data[off + xx].toInt() and 0xFF
+                }
+                val rows = y1 - y0
+                val o = y * ow
+                for (x in 0 until ow) {
+                    val a = xa[x]; val b = xb[x]
+                    var s = 0
+                    for (xx in a until b) s += col[xx]
+                    val n = if (rows > 0 && b > a) rows * (b - a) else 0
+                    od[o + x] = (if (n > 0) s / n else 255).toByte()
+                }
             }
             return out
         }
