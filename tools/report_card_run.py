@@ -101,14 +101,17 @@ def preflight(commit, tests):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--commit")
-    ap.add_argument("--tests", default=",".join(DEFAULT))
+    ap.add_argument("--tests", default=None, help="only the switches whose code changed since the last card, plus AllOn")
+    ap.add_argument("--full", action="store_true", help="every DEFAULT test (only after a broad change)")
     ap.add_argument("--stall-min", type=int, default=25)
     ap.add_argument("--out", default=None)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--fresh-allon", action="store_true", help="always run All On (no reuse, audit R4)")
     ap.add_argument("--resume", metavar="LOG", help="wait again for the jobs on a log's 'submitted:' line (no new jobs)")
     a = ap.parse_args()
-    tests = [t for t in a.tests.split(",") if t]
+    if not a.resume and not a.tests and not a.full:
+        sys.exit("give --tests AllOn,<switches whose code changed since the last card> (or --full after a broad scan change)")
+    tests = DEFAULT if a.full else [t for t in (a.tests or "").split(",") if t]
     assert all(re.fullmatch(r"[A-Za-z0-9]{2,60}", t) for t in tests), tests
     commit = a.commit or git("rev-parse", "origin/claude/label-rescue-app", cwd=APP)
     assert re.fullmatch(r"[0-9a-f]{40}", commit), "give the full 40-hex commit"

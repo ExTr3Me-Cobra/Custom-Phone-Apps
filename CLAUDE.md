@@ -80,7 +80,7 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   photos never on GitHub; Code Check + builds on GitHub; keep-or-drop sets on one PC box; container only for analysis,
   single scans and (PC off/busy) provisional accuracy-only photo jobs.
 - **PC runner:** `docs/pc-runner-sop.md`; pcjob: `python3 -I tools/pc-runner/cloud/pcjob.py submit|wait|stop|ping|status` (status = live signed
-  text status, runner v11); Report Card: `python3 -I tools/report_card_run.py [--dry-run]`. Report Card scans have a
+  text status, runner v11); Report Card: `python3 -I tools/report_card_run.py --tests AllOn,<changed switches> [--dry-run]` (owner, Dec 15: run only what's needed: AllOn + switches whose code path changed since the last card + new switches; `--full` only after a broad scan change). Report Card scans have a
   cut-off (180 s; UPS card 300 s; `LR_SCAN_LIMIT_S`): a cut scan counts as a failure ("hung", files/hung-<scan>.txt).
 - **History and old results:** `docs/project-notes.md`. Efficiency audit: `docs/efficiency-audit.md`.
 
