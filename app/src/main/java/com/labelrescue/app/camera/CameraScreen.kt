@@ -91,6 +91,10 @@ private const val OVERRIDE_AFTER_MS = 8000L
 private const val OVERRIDE_NUMBER_SEEN_MS = 3000L
 /** How long the Burst button stays on after the label was last lined up and sharp. */
 private const val READY_HOLD_MS = 2000L
+/** How long Take photo waits for a new frame to read the live-found number again before bursting instead. */
+private const val SAME_LABEL_CHECK_MS = 1500L
+/** A live-found number not read again for this long is cleared (the label left the view). */
+private const val LIVE_FOUND_KEEP_MS = 4000L
 
 /**
  * Live camera with four corner marks for the label's corners. A burst is allowed once the label
@@ -108,7 +112,10 @@ fun CameraScreen(
     sticker: Boolean = false,
     /**
      * User Mode: read the USPS barcode on the live preview; once it's confirmed (see LiveConfirm) the
-     * confirming frames go to the scan at once, with no burst (owner, Dec 12: readable USPS first).
+     * screen shows it was found and waits for Take photo (owner, Dec 15). The press starts a quick
+     * same-label check: a preview frame taken after the press must read the same number (valid check
+     * digit); then those frames go to the scan, with no burst. A different number, or none within
+     * [SAME_LABEL_CHECK_MS], drops the live read and runs the normal burst.
      */
     liveFinish: Boolean = false,
     /**
@@ -165,6 +172,15 @@ fun CameraScreen(
     /** The latest preview frame that read each USPS number, for the scan to read again. */
     val liveFrames = remember { java.util.concurrent.ConcurrentHashMap<String, GrayImage>() }
     val liveDone = remember { AtomicBoolean(false) }
+    /** The number confirmed on the live preview, waiting for Take photo (User Mode). */
+    var liveFound by remember { mutableStateOf<String?>(null) }
+    var liveSeenAt by remember { mutableLongStateOf(0L) }
+    /** Take photo pressed with a live-found number: the number to read again, and the last frame before the press. */
+    val checkTarget = remember { java.util.concurrent.atomic.AtomicReference<String?>(null) }
+    val checkAfterTick = remember { AtomicInteger(0) }
+    var checkingSame by remember { mutableStateOf(false) }
+    /** The same-label check's result: the frame that read the number again, or null (no match: burst). */
+    var checkOutcome by remember { mutableStateOf<Pair<String, GrayImage?>?>(null) }
     var textLines by remember { mutableStateOf<List<LiveLine>>(emptyList()) }
     val upsConfirm = remember { com.labelrescue.core.ups.UpsLiveConfirm() }
     /** The 1Z number the live reader leads with (sticker mode), shown on screen. */
@@ -219,22 +235,27 @@ fun CameraScreen(
                             val g = Images.fromYuv(image)
                             if (framesLeft.getAndDecrement() > 0) { val id = burstId.get(); mainExecutor.execute { if (id == burstId.get() && burstRunning) { onFrame(g); collected++; finishIfDone() } } }
                         }
-                    } else if (liveFinish && !liveDone.get() && tick % 3 == 1 && barcodeBusy.compareAndSet(false, true)) {
-                        // Live USPS barcode: a clean label is answered before any photo is taken.
+                    } else if (liveFinish && !liveDone.get() && (tick % 3 == 1 || checkTarget.get() != null) && barcodeBusy.compareAndSet(false, true)) {
+                        // Live USPS barcode: a clean label is found before any photo is taken; Take photo
+                        // then checks a new frame reads the same number.
                         val g = Images.fromYuv(image)
                         barcodeExecutor.execute {
                             try {
                                 val reads = try { liveDecoder.decode(g) } catch (e: Exception) { emptyList() }
-                                for (r in reads) com.labelrescue.core.usps.ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid }?.let { p ->
-                                    liveFrames.put(p.tracking, g)?.let { old -> if (old !== g) liveFrames["${p.tracking}#2"] = old }
-                                }
-                                val t = liveConfirm.feed(reads, tick, SystemClock.elapsedRealtime())
-                                if (t != null) {
-                                    val shots = listOfNotNull(liveFrames[t], liveFrames["$t#2"])
-                                    mainExecutor.execute {
-                                        if (!burstRunning && framesLeft.get() <= 0 && liveDone.compareAndSet(false, true)) {
-                                            shots.forEach(onFrame); collected = shots.size; onBurstDone()
-                                        }
+                                val nums = reads.flatMap { r -> com.labelrescue.core.usps.ImpbParser.extractFromPayload(r.text).filter { it.checkValid }.map { it.tracking } }.distinct()
+                                val target = checkTarget.get()
+                                if (target != null && tick > checkAfterTick.get() + 1) {
+                                    // Same-label check: only frames taken after the press count.
+                                    if (target in nums) mainExecutor.execute { if (checkTarget.compareAndSet(target, null)) checkOutcome = target to g }
+                                    else if (nums.isNotEmpty()) mainExecutor.execute { if (checkTarget.compareAndSet(target, null)) checkOutcome = target to null }
+                                } else if (target == null) {
+                                    for (n in nums) liveFrames.put(n, g)?.let { old -> if (old !== g) liveFrames["$n#2"] = old }
+                                    val t = liveConfirm.feed(reads, tick, SystemClock.elapsedRealtime())
+                                    val now = SystemClock.elapsedRealtime()
+                                    if (t != null || nums.isNotEmpty()) mainExecutor.execute {
+                                        if (checkTarget.get() != null || burstRunning || liveDone.get()) return@execute
+                                        if (t != null && t != liveFound) liveFound = t
+                                        if (liveFound != null && (liveFound in nums || t == liveFound)) liveSeenAt = now
                                     }
                                 }
                             } finally { barcodeBusy.set(false) }
@@ -366,6 +387,39 @@ fun CameraScreen(
         takeStill()
     }
 
+    /** Forget the live-found number and its frames (a burst decides instead). */
+    fun dropLiveRead() {
+        liveFound = null; liveFrames.clear()
+        runCatching { barcodeExecutor.execute { liveConfirm.reset() } }
+    }
+
+    /** Take photo: with a live-found number, check a new frame reads the same number; otherwise burst. */
+    fun takePhoto() {
+        val t = liveFound
+        if (liveFinish && t != null && !burstRunning && !checkingSame) {
+            checkAfterTick.set(frameTick.get()); checkingSame = true; checkTarget.set(t)
+        } else startBurst()
+    }
+    LaunchedEffect(checkingSame) {
+        if (!checkingSame) return@LaunchedEffect
+        delay(SAME_LABEL_CHECK_MS)
+        val t = checkTarget.get() ?: return@LaunchedEffect
+        if (checkTarget.compareAndSet(t, null)) checkOutcome = t to null
+    }
+    LaunchedEffect(checkOutcome) {
+        val (t, g) = checkOutcome ?: return@LaunchedEffect
+        checkOutcome = null; checkingSame = false
+        if (g != null && liveDone.compareAndSet(false, true)) {
+            // Same label: the live frames plus the frame taken after the press.
+            val shots = (listOfNotNull(liveFrames[t], liveFrames["$t#2"]) + g).distinctBy { System.identityHashCode(it) }
+            shots.forEach(onFrame); collected = shots.size; onBurstDone()
+        } else { dropLiveRead(); startBurst() }
+    }
+    // A found number the preview stopped reading (the label left the view) is cleared.
+    LaunchedEffect(nowTick) {
+        if (liveFound != null && !checkingSame && nowTick - liveSeenAt > LIVE_FOUND_KEEP_MS) dropLiveRead()
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView({ previewView }, Modifier.fillMaxSize()) { pv ->
             pv.setOnTouchListener { v, ev ->
@@ -377,12 +431,15 @@ fun CameraScreen(
                 true
             }
         }
-        GuideOverlay(guide, status, burstRunning, if (burstRunning) emptyList() else textLines, upsSeen = sticker && textLines.any { it.ups })
+        GuideOverlay(guide, status, burstRunning, if (burstRunning) emptyList() else textLines, upsSeen = sticker && textLines.any { it.ups },
+            found = liveFound != null, checkingSame = checkingSame)
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.5f)).padding(12.dp)) {
             val s = status
             if (cameraError) Text("Camera unavailable. Close other camera apps and try again.", color = Color.White, style = MaterialTheme.typography.titleMedium)
             Text(
                 if (burstRunning) "Capturing… hold still"
+                else if (checkingSame) "Checking it's the same label… hold still"
+                else if (liveFound != null) "Tracking number found: tap Take photo"
                 else if (sticker && upsLeader != null) "Reading ${upsLeader!!.chunked(4).joinToString(" ")}… hold steady"
                 else if (sticker && s?.ready != true && textLines.any { it.ups }) "1Z number seen: hold steady, or tap Take sticker photo"
                 else if (!sticker && s?.issue == CaptureGuide.Issue.NO_BARCODE && textLines.any { it.kind == LiveLine.Kind.NUMBER })
@@ -390,6 +447,10 @@ fun CameraScreen(
                 else s?.message ?: if (sticker) "Point at the UPS sticker: line its 4 corners up with the corner marks" else "Point at the label: line its 4 corners up with the corner marks",
                 color = Color.White, style = MaterialTheme.typography.titleMedium,
             )
+            liveFound?.let { n ->
+                Text(n.chunked(4).joinToString(" "), color = Color(0xFF66BB6A), style = MaterialTheme.typography.titleLarge,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            }
             if (!burstRunning && s != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Indicator("Lined up", s.aligned)
@@ -398,12 +459,16 @@ fun CameraScreen(
                     // exactly the label this app is for.
                     if (sticker) Indicator("1Z seen", textLines.any { it.ups })
                     else Indicator("Number seen", textLines.any { it.kind == LiveLine.Kind.NUMBER })
+                    if (liveFinish) Indicator("Barcode read", liveFound != null)
                 }
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(16.dp)) {
             if (burstRunning) {
                 LinearProgressIndicator({ collected / (if (sticker) 1f else (BURST_FRAMES + STILLS).toFloat()) }, Modifier.fillMaxWidth())
+                Spacer(Modifier.size(12.dp))
+            } else if (checkingSame) {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF66BB6A))
                 Spacer(Modifier.size(12.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -413,14 +478,18 @@ fun CameraScreen(
                 ) { Icon(if (torch) AppIcons.FlashOn else AppIcons.FlashOff, "Torch") }
                 Spacer(Modifier.width(12.dp))
                 Button(
-                    onClick = { startBurst() },
-                    enabled = !burstRunning && canBurst,
+                    onClick = { takePhoto() },
+                    enabled = !burstRunning && !checkingSame && (canBurst || liveFound != null),
                     modifier = Modifier.weight(1f).heightIn(min = 64.dp),
+                    colors = if (liveFound != null) androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32), contentColor = Color.White)
+                        else androidx.compose.material3.ButtonDefaults.buttonColors(),
                 ) {
                     Icon(AppIcons.CameraAlt, null); Spacer(Modifier.width(8.dp))
                     Text(
                         when {
                             burstRunning -> "Capturing $collected…"
+                            checkingSame -> "Checking…"
+                            liveFound != null -> "Take photo"
                             sticker && canBurst -> "Take sticker photo"
                             sticker -> "Line up the sticker"
                             canBurst -> "Burst capture"
@@ -430,7 +499,7 @@ fun CameraScreen(
                     )
                 }
             }
-            if (!burstRunning && !canBurst && overrideOk) {
+            if (!burstRunning && !checkingSame && liveFound == null && !canBurst && overrideOk) {
                 TextButton(onClick = { startBurst() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text(if (sticker) "Take the photo anyway" else "Capture anyway (barcode missing or badly damaged)", color = Color.White)
                 }
@@ -515,7 +584,9 @@ data class LiveLine(val box: com.labelrescue.core.fusion.NormRect, val kind: Kin
  * line the live check sees (the tracking number and the service highlighted).
  */
 @Composable
-private fun GuideOverlay(guide: CaptureGuide, status: CaptureGuide.Status?, burst: Boolean, lines: List<LiveLine>, upsSeen: Boolean = false) {
+private fun GuideOverlay(guide: CaptureGuide, status: CaptureGuide.Status?, burst: Boolean, lines: List<LiveLine>, upsSeen: Boolean = false,
+    /** User Mode: the number was read on the live preview (green marks), and Take photo's same-label check runs (pulsing marks). */
+    found: Boolean = false, checkingSame: Boolean = false) {
     val sweep = androidx.compose.animation.core.rememberInfiniteTransition(label = "sweep")
     val t by sweep.animateFloat(
         0f, 1f,
@@ -552,12 +623,12 @@ private fun GuideOverlay(guide: CaptureGuide, status: CaptureGuide.Status?, burs
             val gl = ox + gL * fw; val gt = oy + gT * fh
             val gr = ox + gR * fw; val gb = oy + gB * fh
             val color = when {
-                burst || status?.ready == true -> Color(0xFF66BB6A)
+                burst || found || status?.ready == true -> Color(0xFF66BB6A)
                 status?.aligned == true || upsSeen -> Color(0xFFFFC107)
                 else -> Color(0xFFEF5350)
             }
             // Scan sweep across the label area.
-            if (!burst) {
+            if (!burst && !checkingSame) {
                 val y = gt + (gb - gt) * t
                 drawRect(
                     androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0x5500E5FF)), startY = y - 90f, endY = y),
@@ -604,8 +675,10 @@ private fun GuideOverlay(guide: CaptureGuide, status: CaptureGuide.Status?, burs
                 drawRect(Color.White.copy(alpha = 0.35f), r.topLeft, r.size, style = Stroke(2f))
             }
             // L-shaped corner marks, 14% of the label's width long.
-            val len = (gr - gl) * 0.14f
-            val sw = 10f
+            // Same-label check: the marks pulse while a new frame is read.
+            val pulse = if (checkingSame) 0.5f + 0.5f * kotlin.math.sin(t * 8f * Math.PI.toFloat()) else 0f
+            val len = (gr - gl) * (0.14f + 0.04f * pulse)
+            val sw = 10f + 6f * pulse
             val shadow = Color.Black.copy(alpha = 0.5f)
             for ((c, w) in listOf(shadow to sw + 6f, color to sw)) {
                 fun corner(x: Float, y: Float, sx: Float, sy: Float) {

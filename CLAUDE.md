@@ -135,7 +135,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Check in the next export:** background Training Pass log lines (waited / paused N x / done after s; Digit Crops vs answer pass), Digit Cropper Score, phone stage times with Tiny + Text-Read Cache, "phase 1 reader times"
   (audit A7), heat lines vs late-scan slowdown, Digit Crop trim (< half), Early Website Check time/no wrong takes, UPS sticker
   answers + ups.com page detection (web test log), 0139-like labels give Digit Crops, ups_crops/, speed_check.txt (owner runs Settings > Phone Speed Check first; decides A5/A9/A10), "text model times" line (wait vs run per scan; decides A5).
-- **PC runner fails every job** (Dec 15): first $state shadowed $State (fixed 5885ef1, installed 8850c54); then on the PC only (not CI/pwsh) Publish-Status's catch read an unset $script:StatusFailJob (smoke job 20261215-182459-1cdebd). a7210ce: strict mode off in that catch, guarded reads, every call site wrapped, FAILED lines now name the Helper.ps1 line. Windows CI passed after a test-count fix. Owner must reinstall (new pin); then smoke core-test, then resubmit the full Report Card + UPS card.
+- **PC runner fails every job** (Dec 15): first $state shadowed $State (fixed 5885ef1, installed 8850c54); then on the PC only (not CI/pwsh) Publish-Status's catch read an unset $script:StatusFailJob (smoke job 20261215-182459-1cdebd). a7210ce: strict mode off in that catch, guarded reads, every call site wrapped, FAILED lines now name the Helper.ps1 line. Windows CI passed after a test-count fix. Pinned ea7c06e; owner must reinstall; then smoke core-test, then resubmit the full Report Card (includes the never-run Data Matrix Repair Focused Re-Read test, b7fe23c = part of A1/A2) + UPS card.
 - **PC runner:** back up Dec 15 00:2xZ (install 0451ca3, smoke core-test EXIT 0, audit PASS). Dec 15 Report Card + UPS card
   done (UPS card: pcjob submit --kind photo-test --test UpsReportCard<X>Test). Queue empty. `report_card_run.py` reuses a same-tree All On unless --fresh-allon. Burst build 8x faster since 6c110b8
   (identical frames; scan clock unchanged), so PC job times drop.
@@ -157,7 +157,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   limit (RecoveryPipeline.pausedMs; answer pass unchanged). Discard stops its pass. Home shows an animated "Collecting
   training data from N labels" card. Saves after a confirm wait for that scan's pass. Review fixes (Dec 15): wake lock renewed
   per scan, paused time also kept out of Adaptive Burst's slow-phone check, export refused while passes/saves are pending,
-  history keeps each scan's own mode and website troubles. App-wide queue (Dec 15): passes survive the screen closing (hubScope); each queued scan is also kept in private
+  history keeps each scan's own mode and website troubles. User Mode live preview (Dec 15): a barcode confirmed on the preview no longer jumps to the print screen; it shows
+  the number and waits for Take photo, which needs a frame after the press to read the same number (1.5 s), else drops the live read and bursts. App-wide queue (Dec 15): passes survive the screen closing (hubScope); each queued scan is also kept in private
   filesDir/train_queue/<id>/ (frames + meta, deleted when its pass ends, on discard and on export) and resumes at the next
   start (max 2 tries; Developer Mode off = dropped); resumed/lost lines go to crash_logs/training_passes.txt (exported).
 - **Plan order:** speed work (after a fresh export; audit A-items); perspective correction + layout tool; Combined Evidence Search (Dec 14: score every candidate number on all evidence at once -
