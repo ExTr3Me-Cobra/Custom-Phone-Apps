@@ -100,7 +100,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 
 ## Known state / pending (short; older detail: `docs/project-notes.md`, Known state snapshots)
-- **Owner:** US Eastern time. **Open owner questions:** old reader for UPS stickers only? (reader choice; doesn't change training data; Dec 14 Digit Reader vs Dec 12 (rank rule says old by one label; see Digit model line).
+- **Owner:** US Eastern time. **Open owner questions:** old reader for UPS stickers only? (reader choice; doesn't change training data)
 - **Last export 20261214-1633 (app 0.1.480 + older):** 21 scans, 16 right (all 3 wrong = one Target Ground Saver package with
   print streaks, 92612999944006581344818619, now in the damaged exam); +246 real Digit Crops (6 rejected); damaged exam 138
   digits / 8 labels (17 retired to training/exam_retired; exam_guard.py checks both). PostageCues 156 packages. Fixed: false UPS
@@ -110,7 +110,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Digit model:** Dec 14 retrain shipped (label-rescue-485, models-494; damaged exam 135/138 = 97.8% on the new 138-digit exam;
   Dec 12 was 95.4% on the old 114-digit exam). Keep-or-drop (Dec 15, PC card + container old-model rerun): TIE on right (102/128
   both, 10 new labels identical; shipped models both 138/138 damaged); rank -0.004 all from one already-wrong label (653140 seed 2
-  rank 2 -> 12). Strict rule 4 favours OLD; kept NEW pending owner. Dec 14 UPS recipe (UPS1) lost.
+  rank 2 -> 12). Strict rule 4 favoured OLD by that one label; owner chose NEW (Dec 15). Dec 14 UPS recipe (UPS1) lost.
 - **Reader:** PP-OCRv6 Tiny shipped Dec 14 (TIE, -60% time; LR_PPOCR5=1 = old). UpsStickerReadTest (30 proven 1Z):
   Tiny 23/30, PP-OCRv5 26/30 (2 wrong each).
 - **Last Report Cards:** PC Dec 15 (3c113a1, 64 exam scans/seed): all-on 102/128 right (+20 UPS stops), rank 0.956, 7.7 s/scan,
