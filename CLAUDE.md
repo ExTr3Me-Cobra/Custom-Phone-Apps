@@ -107,7 +107,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   sign from "UPS GROUND ADVANTAGE" misread (UpsSigns), UPS-stop dual labels no longer logged as problem scans.
   Phone Speed Check (SM-S948U): det GPU 11.8 ms / CPU 62 ms, rec CPU 2.9 ms, digits 0.2 ms -> A5/A9/A10 gain little; text-read
   stage time is outside model inference (profile pre/post-processing instead). Owner decides A5/A9/A10.
-- **Digit model:** Dec 12 retrain shipped (label-rescue-394; damaged exam 95.4%). Dec 14 UPS recipe (UPS1) lost -> OLD kept.
+- **Digit model:** Dec 14 retrain shipped (label-rescue-485, models-494; damaged exam 135/138 = 97.8% on the new 138-digit exam;
+  Dec 12 was 95.4% on the old 114-digit exam). Keep-or-drop pending: Report Card --fresh-allon on the PC. Dec 14 UPS recipe (UPS1) lost.
 - **Reader:** PP-OCRv6 Tiny shipped Dec 14 (TIE, -60% time; LR_PPOCR5=1 = old). UpsStickerReadTest (30 proven 1Z):
   Tiny 23/30, PP-OCRv5 26/30 (2 wrong each).
 - **Last Report Cards:** PC Dec 13 all-on 90/108, rank 0.951, 15.4 s/scan, no confident-wrong. Container Dec 14 (2d3d65e,
