@@ -64,10 +64,11 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
         }
         var t = 0
         val top = (img.height * 0.12).roundToInt(); val bottom = (img.height * 0.88).roundToInt()
+        val best = IntArray(T) { argmax(probs[it]) }  // once per timestep (was twice)
         while (t < T) {
-            val k = argmax(probs[t])
+            val k = best[t]
             var end = t
-            while (end + 1 < T && argmax(probs[end + 1]) == k) end++
+            while (end + 1 < T && best[end + 1] == k) end++
             if (k != 0) {
                 val c = chars[k]
                 if (c == " " || c == "　") flush()
