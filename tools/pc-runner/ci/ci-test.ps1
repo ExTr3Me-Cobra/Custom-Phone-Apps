@@ -236,7 +236,8 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
     Check "helper signs a result commit" ($h -contains "sign ok")
     $st = @($h | Where-Object { $_ -like "status: *" } | ForEach-Object { $_.Substring(8) })
     Check "status publish never throws" ($st -contains "STATUS NO THROW") ($st -join ' | ')
-    Check "status publish gets to the push (fails only there, logged once)" (@($st | Where-Object { $_ -like "LOG *status not published*" }).Count -eq 1 -and @($st | Where-Object { $_ -like "LOG *status not published (push)*" }).Count -eq 1) ($st -join ' | ')
+    # Logged once for the job's three calls, then once more after the test removed its variables (the PC's Dec 15 case).
+    Check "status publish gets to the push (fails only there, logged once per job)" (@($st | Where-Object { $_ -like "LOG *status not published*" }).Count -eq 2 -and @($st | Where-Object { $_ -like "LOG *status not published (push)*" }).Count -eq 2) ($st -join ' | ')
     Remove-Item "$State\git", "$State\jobs\status-test.ps1", "$State\jobs\status-test.log" -Recurse -Force -ErrorAction SilentlyContinue
     Check "helper starts BoxRun" ($h -contains "start BoxRun ok")
     Check "pipe identifies LRBox" ($h -contains "pipe identified LRBox")

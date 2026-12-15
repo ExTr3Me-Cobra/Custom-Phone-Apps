@@ -79,6 +79,12 @@ object ScanHistory {
 
     fun drop(ctx: Context, id: String) { File(dir(ctx), "scan-$id.txt").delete() }
 
+    /** A Training Pass resumed after the app was closed: its log goes under the scan's earlier Developer Mode log. */
+    @Synchronized
+    fun appendDev(ctx: Context, id: String, text: String) {
+        runCatching { File(devDir(ctx), "scan-$id.txt").appendText("\n$text\n") }
+    }
+
     /** This phone's scan times (last 20 answered scans), for a slow limit that fits the phone. */
     @Synchronized
     fun recordTime(ctx: Context, secs: Double) {

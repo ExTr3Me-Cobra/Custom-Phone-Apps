@@ -31,7 +31,10 @@ import com.labelrescue.app.data.HistoryFile
 import com.labelrescue.app.data.Settings
 import com.labelrescue.app.data.TrainingCrops
 import com.labelrescue.app.data.TrainingReportStore
+import com.labelrescue.app.data.TrainQueueDisk
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
@@ -91,7 +94,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         out ?: return
         if (!_devMode.value || s.discarded) return // user mode keeps nothing
         val frames = s.frames
-        viewModelScope.launch(Dispatchers.IO) {
+        hubScope.launch(Dispatchers.IO) {
             val st = settings()
             if (st.saveTrainingCrops || st.learnFromIntact) runCatching { if (barcodeExamples.save(tracking, out, frames, truthFrom)) s.savedBarcode = tracking }
             // UPS Character Crops: every 1Z number proven by a barcode or MaxiCode on this label.
@@ -183,6 +186,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         @Volatile var dev = false
         @Volatile var websiteTrouble: String? = null
         @Volatile var badBarcode: String? = null
+        /** Developer Mode: rebuilt from private storage at app start (its Training Pass was lost when the app closed). */
+        @Volatile var resumed = false
+        /** A photo confirm / website number whose saves wait for the Training Pass (kept on disk for a resumed pass). */
+        @Volatile var confirmSave = false
+        @Volatile var pasteSave = false
     }
     /** Copies this scan's website troubles (kept in globals that the next scan resets) into its state. */
     private fun noteWebsite(s: ScanState) {
@@ -258,7 +266,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun saveScanHistory(s: ScanState = cur) {
-        viewModelScope.launch(Dispatchers.IO) { scanHistoryText(s)?.let { com.labelrescue.app.data.ScanHistory.saveEntry(getApplication(), it) } }
+        val app = getApplication<Application>()
+        hubScope.launch(Dispatchers.IO) {
+            // A resumed Training Pass: its log goes under the scan's earlier log (the answer pass's result isn't in memory).
+            if (s.resumed) {
+                val id = s.id ?: return@launch
+                val text = s.log?.text(redact = false) ?: return@launch
+                com.labelrescue.app.data.ScanHistory.appendDev(app, id, "=== Training Pass resumed after the app was closed ===\n" +
+                    com.labelrescue.app.data.ScanHistory.clip(text, com.labelrescue.app.data.ScanHistory.DEV_MAX_CHARS))
+                return@launch
+            }
+            scanHistoryText(s)?.let { com.labelrescue.app.data.ScanHistory.saveEntry(app, it) }
+        }
     }
 
     private fun writeReport(s: ScanState = cur) {
@@ -280,7 +299,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val frame = full
         val photoFrame = if (damaged) full else (frames.getOrNull(out.privacyFrame) ?: full)
         val truth = scanConfirmed ?: scanPasted ?: out.fullDecode?.takeIf { !out.fullDecodeOnce }?.tracking
-        viewModelScope.launch(Dispatchers.IO) {
+        hubScope.launch(Dispatchers.IO) {
             report.put(id, entry)
             // Full-resolution crops of the barcodes, number lines and 2D codes, readable or not.
             if (frame != null) runCatching { if (!scanCrops.has(id)) scanCrops.save(id, frame, truth) else if (truth != null) scanCrops.setTruth(id, truth) }
@@ -305,12 +324,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Everything for training in one ZIP in Downloads (report + photos, digit crops, barcode
      * examples, the last diagnostic log, confirmed numbers). The training report clears after.
      */
-    /** Saves waiting for a background Training Pass (confirm, website number): an export now would miss or delete them. */
-    private val savesPending = java.util.concurrent.atomic.AtomicInteger()
-
     fun exportTrainingData() {
         // An export deletes what it sent: one taken while a background Training Pass still saves would lose that scan's data.
-        if (_trainCount.value > 0 || savesPending.get() > 0) {
+        if (hubCount.value > 0 || savesPending.get() > 0) {
             _message.value = "Not yet: the background Training Pass is still collecting data (see Home). Export once it's done."
             return
         }
@@ -334,6 +350,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     runCatching { com.labelrescue.app.data.CrashLog.clear(getApplication()) }
                     runCatching { com.labelrescue.app.WebTestLog.clear(getApplication()) }
                     runCatching { com.labelrescue.app.pipeline.PhoneSpeedCheck.file(getApplication()).delete() }
+                    // No Training Pass is queued (checked above): any scan folder left in private storage goes too.
+                    TrainQueueDisk.clear(getApplication())
                 }
                 _reportCount.value = 0; _reportPhotos.value = 0; _reportPhoto.value = null
                 refreshExportLines()
@@ -358,7 +376,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { db.confirmed().insert(ConfirmedNumber(tracking = t, confirmedAt = System.currentTimeMillis(), source = "ups-$from")) }
             }
             s.log?.line("UPS number confirmed in app ($from): $t")
-            s.ups = t; s.upsFrom = from; writeReport(s); _upsDone.value = true
+            s.ups = t; s.upsFrom = from; writeReport(s); persistMeta(s); _upsDone.value = true
             _message.value = "Saved UPS number $t for teaching UPS digit reading."
         }
         return true
@@ -382,12 +400,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // This scan's state: the person may be on a newer scan by the time its background Training Pass ends.
         val s = cur
         savesPending.incrementAndGet()
-        viewModelScope.launch {
+        // Not viewModelScope: the saves wait for the Training Pass, which outlives this screen (closing the app).
+        hubScope.launch {
           try {
             db.confirmed().insert(ConfirmedNumber(tracking = tracking, confirmedAt = System.currentTimeMillis(), source = source))
             var res: TrainingCrops.SaveResult? = null
             if (source == "photo") { s.confirmed = tracking; writeReport(s) }
-            if (source == "photo") pendingPass(s)?.let { _message.value = "Saved $tracking. Its training data is kept once this scan's background Training Pass ends."; it.await() }
+            if (source == "photo") pendingPass(s)?.let {
+                // On disk too: if Android closes the app first, the resumed pass makes these saves.
+                s.confirmSave = true; persistMeta(s)
+                _message.value = "Saved $tracking. Its training data is kept once this scan's background Training Pass ends."; it.await()
+            }
             if (s.discarded) return@launch
             val out = s.trainOutput ?: s.out
             if (source == "photo" && out != null && settings().saveTrainingCrops) {
@@ -418,7 +441,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         s.pasted = n.tracking
         writeReport(s)
         savesPending.incrementAndGet()
-        viewModelScope.launch { try { pendingPass(s)?.await(); keepBarcodeExample(n.tracking, s.trainOutput ?: s.out, "pasted", s) } finally { savesPending.decrementAndGet() } }
+        pendingPass(s)?.let { s.pasteSave = true }
+        persistMeta(s)
+        hubScope.launch { try { pendingPass(s)?.await(); keepBarcodeExample(n.tracking, s.trainOutput ?: s.out, "pasted", s) } finally { savesPending.decrementAndGet() } }
         val st = photo.state.value ?: return false
         if (st.format.trackingFormat != n.format.trackingFormat) return false
         val off = st.format.routingLength
@@ -476,7 +501,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * the default, shows only the scan and its result, and nothing of a scan is kept or learned.
      */
     val devMode: StateFlow<Boolean> = _devMode
-    init { viewModelScope.launch { _devMode.value = settings().devMode } }
+    init { viewModelScope.launch { _devMode.value = settings().devMode; resumeLostPasses() } }
 
     fun setDevMode(on: Boolean) {
         viewModelScope.launch {
@@ -675,7 +700,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // The item exists at once, so the website number's save (useUspsNumber, right after) waits for this pass.
         val item = if (_devMode.value && !s.discarded && s.item == null) TrainItem(s, null).also { s.item = it } else null
         cancelRecovery()
-        if (item != null) viewModelScope.launch { j?.join(); queueTraining(s, null, item) }
+        if (item != null) hubScope.launch { j?.join(); queueTraining(s, null, item) }
     }
     fun stopEarly() = synchronized(earlyQueue) {
         currentLog?.line("mid-scan website check: closed by the person; no more mid-scan checks this scan")
@@ -697,12 +722,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** True while a reading job runs. The progress screen leaves when this is false (Android may
      *  have closed the app in the background: the screen comes back, the scan doesn't). */
     private val _running = MutableStateFlow(false)
-    /** Developer Mode: a background Training Pass is queued or running. */
-    private val _training = MutableStateFlow(false)
-    val training: StateFlow<Boolean> = _training
-    /** How many scans' Training Passes are queued or running (Developer Mode home shows it). */
-    private val _trainCount = MutableStateFlow(0)
-    val trainCount: StateFlow<Int> = _trainCount
+    // Every live screen's answer pass pauses the background Training Passes (the queue is app-wide, see Hub).
+    init { liveVms.add(this) }
+    /** Developer Mode: a background Training Pass is queued or running (app-wide). */
+    val training: StateFlow<Boolean> = hubTraining
+    /** How many scans' Training Passes are queued or running (Developer Mode home shows it; app-wide). */
+    val trainCount: StateFlow<Int> = hubCount
     /** The current scan's Training Pass output. */
     private var trainOutput: RecoveryOutput? get() = cur.trainOutput; set(v) { cur.trainOutput = v }
     /** [s]'s background Training Pass while it is still queued or running (its saves wait for it), else null. */
@@ -716,18 +741,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * pass runs, and the paused time doesn't count against its time limits. The answer shown never changes.
      */
     private inner class TrainItem(val s: ScanState, val first: RecoveryOutput?) {
+        /** The screen that queued it (its pass runs there even after the screen closes). */
+        val vm: AppViewModel get() = this@AppViewModel
         val done = kotlinx.coroutines.CompletableDeferred<Unit>()
         val queuedMs = System.currentTimeMillis()
+        /** Times its pass started (kept on disk: a pass that already died once while resumed isn't tried again). */
+        @Volatile var attempts = 0
+        /** Its pass ended: a disk save still in flight writes nothing. */
+        @Volatile var finished = false
         private var pausedTotal = 0L
         private var pausedSince = 0L
         @Volatile var pauses = 0
         @Synchronized fun pausedMs(): Long = pausedTotal + if (pausedSince > 0) System.currentTimeMillis() - pausedSince else 0L
         /** Blocks the pass's thread while a newer scan's answer pass runs. */
         fun waitForAnswerPass(active: () -> Boolean) {
-            if (!_running.value) return
+            if (!anyAnswering()) return
             synchronized(this) { if (pausedSince == 0L) { pausedSince = System.currentTimeMillis(); pauses++ } }
             try {
-                while (_running.value && !s.discarded && active()) Thread.sleep(50)
+                while (anyAnswering() && !s.discarded && active()) Thread.sleep(50)
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
             } finally {
@@ -735,49 +766,137 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
-    private val trainQueue = ArrayDeque<TrainItem>()
-    private var trainRunner: Job? = null
 
-    /** The scan service (wake lock) stays on while an answer pass or a Training Pass runs. */
-    private fun stopServiceIfIdle() { if (!_running.value && _trainCount.value == 0) ScanService.stop(getApplication()) }
+    /** The scan service (wake lock) stays on while any screen's answer pass or a Training Pass runs. */
+    private fun stopServiceIfIdle() { if (!anyAnswering() && hubCount.value == 0) ScanService.stop(getApplication()) }
+
+    /** [s]'s fields for its folder in private storage (null: discarded or its pass already ended, nothing is kept). */
+    private fun metaOf(s: ScanState, item: TrainItem): Map<String, String>? {
+        if (s.discarded || item.finished) return null
+        val m = linkedMapOf(
+            "id" to (s.id ?: return null), "startMs" to "${s.startMs}", "time" to s.time, "device" to s.device,
+            "ending" to s.ending, "endMs" to "${s.endMs}", "earlyTake" to "${s.earlyTake}", "queuedMs" to "${item.queuedMs}",
+            "attempts" to "${item.attempts}", "confirmSave" to "${s.confirmSave}", "pasteSave" to "${s.pasteSave}",
+        )
+        fun put(k: String, v: String?) { if (v != null) m[k] = v }
+        fun rect(r: NormRect?) = r?.let { "${it.left},${it.top},${it.right},${it.bottom}" }
+        put("confirmed", s.confirmed); put("pasted", s.pasted); put("ups", s.ups); put("upsFrom", s.upsFrom)
+        put("websiteTrouble", s.websiteTrouble); put("badBarcode", s.badBarcode); put("savedBarcode", s.savedBarcode)
+        put("barcodeCrop", rect(s.barcodeCrop)); put("numberCrop", rect(s.numberCrop))
+        return m
+    }
+
+    /** Rewrites [s]'s saved fields (a confirm or website number while its pass waits); not saved: nothing. */
+    private fun persistMeta(s: ScanState) {
+        val item = s.item ?: return
+        val id = s.id ?: return
+        val app = getApplication<Application>()
+        hubScope.launch(Dispatchers.IO) { TrainQueueDisk.update(app, id) { metaOf(s, item) } }
+    }
+
+    /** A scan rebuilt from its folder (its photos load when its pass starts). */
+    private fun scanFrom(m: Map<String, String>): ScanState = ScanState().apply {
+        fun rect(k: String) = m[k]?.split(',')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 4 }?.let { NormRect(it[0], it[1], it[2], it[3]) }
+        id = m["id"]; startMs = m["startMs"]?.toLongOrNull() ?: 0L; time = m["time"].orEmpty(); device = m["device"].orEmpty()
+        ending = m["ending"].orEmpty(); endMs = m["endMs"]?.toLongOrNull() ?: 0L; earlyTake = m["earlyTake"] == "true"
+        confirmed = m["confirmed"]; pasted = m["pasted"]; ups = m["ups"]; upsFrom = m["upsFrom"]
+        websiteTrouble = m["websiteTrouble"]; badBarcode = m["badBarcode"]; savedBarcode = m["savedBarcode"]
+        barcodeCrop = rect("barcodeCrop"); numberCrop = rect("numberCrop")
+        confirmSave = m["confirmSave"] == "true"; pasteSave = m["pasteSave"] == "true"
+        dev = true; resumed = true; log = DiagnosticLog()
+    }
+
+    /**
+     * Once per app start (owner, Dec 15): Training Passes lost when Android closed the app run again from private
+     * storage; ones that can't are deleted. Both are noted in crash_logs/training_passes.txt (exported).
+     */
+    private suspend fun resumeLostPasses() {
+        if (startupChecked) return
+        startupChecked = true
+        val app = getApplication<Application>()
+        // Only folders from before this start (a scan queued meanwhile is this run's own).
+        val left = withContext(Dispatchers.IO) { TrainQueueDisk.leftovers(app).filter { it.dir.lastModified() < PROCESS_START_MS } }
+        if (left.isEmpty()) return
+        val resumed = ArrayList<String>(); val lost = ArrayList<String>()
+        for (l in left) {
+            val m = l.meta
+            val attempts = m?.get("attempts")?.toIntOrNull() ?: 0
+            val why = when {
+                m == null || m["id"] != l.id -> "its photos weren't fully saved"
+                !_devMode.value -> "Developer Mode is off"
+                attempts >= 2 -> "the app stopped again during its resumed pass"
+                else -> null
+            }
+            if (why != null) { lost += "${l.id} ($why)"; withContext(Dispatchers.IO) { TrainQueueDisk.delete(app, l.id) }; continue }
+            val s = scanFrom(m!!)
+            s.log?.line("Training pass resumed at app start (the app was closed before it finished; ${if (attempts == 0) "it hadn't started" else "it had started"})")
+            val item = TrainItem(s, null).also { it.attempts = attempts }
+            s.item = item
+            enqueue(item)
+            resumed += l.id
+        }
+        val line = "app start: ${resumed.size} Training Pass(es) resumed" + (if (resumed.isNotEmpty()) " (${resumed.joinToString()})" else "") +
+            "; ${lost.size} lost" + (if (lost.isNotEmpty()) ": ${lost.joinToString()}" else "")
+        com.labelrescue.app.data.CrashLog.note(line)
+        withContext(Dispatchers.IO) { TrainQueueDisk.note(app, line) }
+        if (resumed.isNotEmpty()) _message.value = "Resumed ${resumed.size} background Training Pass${if (resumed.size == 1) "" else "es"} stopped when the app was closed."
+    }
+
+    /** Adds [item] to the app-wide queue and starts the runner (main thread). */
+    private fun enqueue(item: TrainItem) {
+        hubQueue.addLast(item)
+        hubCount.value = hubQueue.size; hubTraining.value = true
+        ScanService.start(getApplication())
+        if (hubRunner?.isActive != true) hubRunner = hubScope.launch { runTrainQueue() }
+    }
 
     /** Queues [s]'s Training Pass (main thread). [first] = the answer pass's output (null: a website answer cut it short). */
     private fun queueTraining(s: ScanState, first: RecoveryOutput?, pre: TrainItem? = null) {
         if (s.discarded || (s.item != null && s.item !== pre)) { pre?.done?.complete(Unit); stopServiceIfIdle(); return }
         // Waiting = not yet started (the first item is running while the runner is active).
-        val waiting = trainQueue.size - if (trainRunner?.isActive == true && trainQueue.isNotEmpty()) 1 else 0
+        val waiting = hubQueue.size - if (hubRunner?.isActive == true && hubQueue.isNotEmpty()) 1 else 0
         if (waiting >= TRAIN_QUEUE_MAX) {
             pre?.done?.complete(Unit)
             stopServiceIfIdle()
             // Each waiting scan holds its photos in memory: past this, the answer pass's training data is kept instead.
             s.log?.line("Training pass skipped: $TRAIN_QUEUE_MAX scans already waiting; training data kept from the answer pass")
             _message.value = "$TRAIN_QUEUE_MAX Training Passes are already waiting, so this scan keeps the answer pass's training data only."
-            if (first != null) viewModelScope.launch { saveLearned(s, first) }
+            if (first != null) hubScope.launch { saveLearned(s, first) }
             return
         }
         val item = pre ?: TrainItem(s, first)
         s.item = item
-        trainQueue.addLast(item)
-        _trainCount.value = trainQueue.size; _training.value = true
-        ScanService.start(getApplication())
-        if (trainRunner?.isActive != true) trainRunner = viewModelScope.launch { runTrainQueue() }
+        enqueue(item)
+        // Kept in private storage too, so a pass lost when Android closes the app runs at the next start.
+        val id = s.id
+        if (id != null) {
+            val app = getApplication<Application>(); val frames = s.frames
+            hubScope.launch(Dispatchers.IO) {
+                if (!TrainQueueDisk.save(app, id, frames) { metaOf(s, item) } && !item.finished && !s.discarded)
+                    s.log?.line("Training pass: couldn't keep this scan in private storage (its pass runs only while the app stays open)")
+            }
+        }
     }
 
-    /** One pass at a time, oldest first (main thread; the passes themselves run on IO threads). */
+    /** One pass at a time, oldest first, app-wide (main thread; the passes themselves run on IO threads). */
     private suspend fun runTrainQueue() {
         while (true) {
-            val item = trainQueue.firstOrNull() ?: break
-            try { trainingPass(item) } catch (e: Exception) {
+            val item = hubQueue.firstOrNull() ?: break
+            // Each item runs on the screen that queued it (a closed screen's scans still finish).
+            try { item.vm.trainingPass(item) } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 item.s.log?.line("training pass: saving failed: ${e.javaClass.simpleName}: ${e.message}")
                 com.labelrescue.app.data.CrashLog.caught(getApplication(), e)
             } finally {
-                trainQueue.remove(item)
-                _trainCount.value = trainQueue.size
+                hubQueue.remove(item)
+                hubCount.value = hubQueue.size
+                // Its pass ended (or was discarded): its folder in private storage goes.
+                item.finished = true
+                item.s.id?.let { id -> val app = getApplication<Application>(); hubScope.launch(Dispatchers.IO) { TrainQueueDisk.delete(app, id) } }
                 item.done.complete(Unit)
             }
         }
-        _training.value = false
+        hubTraining.value = false
         stopServiceIfIdle()
     }
 
@@ -786,11 +905,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val log = s.log ?: return
         if (s.discarded) { log.line("Training pass: not run (scan discarded)"); return }
         val app = getApplication<Application>()
+        val id = s.id
+        // Counted on disk before it runs: a resumed pass that dies again isn't tried a third time.
+        item.attempts++
+        if (id != null) withContext(Dispatchers.IO) { TrainQueueDisk.update(app, id) { metaOf(s, item) } }
+        if (s.resumed && s.frames.isEmpty()) {
+            val frames = id?.let { withContext(Dispatchers.IO) { TrainQueueDisk.frames(app, it) } }
+            if (frames == null) {
+                val line = "Training pass $id lost: its saved photos couldn't be read"
+                com.labelrescue.app.data.CrashLog.note(line)
+                withContext(Dispatchers.IO) { TrainQueueDisk.note(app, line) }
+                return
+            }
+            s.frames = frames
+        }
         val t0 = System.currentTimeMillis()
         val runner = kotlin.coroutines.coroutineContext[Job]
         val active = { runner?.isActive != false }
-        // The scan's log file every ~10 s while the pass runs: a hang shows where it stopped.
-        val ticker = viewModelScope.launch(Dispatchers.IO) {
+        // The scan's log file every ~10 s while the pass runs: a hang shows where it stopped (a resumed pass appends once, at its end).
+        val ticker = if (s.resumed) null else hubScope.launch(Dispatchers.IO) {
             while (true) { kotlinx.coroutines.delay(10_000); scanHistoryText(s)?.let { com.labelrescue.app.data.ScanHistory.saveEntry(app, it) } }
         }
         val full = try {
@@ -811,7 +944,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             com.labelrescue.app.data.CrashLog.caught(app, e)
             null
         } finally {
-            ticker.cancel()
+            ticker?.cancel()
         }
         val first = item.first
         log.line("Training pass ${if (full != null) "done" else "stopped"} after %.1f s".format((System.currentTimeMillis() - t0) / 1000.0) +
@@ -823,7 +956,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val noAnswer = s.earlyTake && s.out == null
         if (noAnswer && full?.format != null) s.out = full
         (full ?: first)?.let { saveLearned(s, it) }
+        if (s.resumed) resumedSaves(s)
         if (noAnswer && s.out != null) writeReport(s) else saveScanHistory(s)
+    }
+
+    /** A resumed pass makes the saves that a confirm or website number was waiting for when the app closed. */
+    private suspend fun resumedSaves(s: ScanState) {
+        val out = s.trainOutput ?: return
+        if (s.discarded) return
+        if (s.confirmSave) s.confirmed?.let { t ->
+            if (settings().saveTrainingCrops) withContext(Dispatchers.IO) { runCatching { crops.save(t, out, s.frames, trusted = false, keepEasy = crops.labelsFromSameShipper(t) == 0) } }
+            keepBarcodeExample(t, out, "confirmed", s)
+            keepBurst(t, out, s)
+            s.log?.line("training data for confirmed number $t kept (confirmed before the app closed)")
+        }
+        if (s.pasteSave) s.pasted?.let { keepBarcodeExample(it, out, "pasted", s); s.log?.line("damaged barcode example for website number $it kept") }
     }
 
     /** Learn mode saves (Developer Mode only): from the Training Pass's output when it finished. */
@@ -865,7 +1012,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var speedJob: Job? = null
     fun runSpeedCheck() {
         if (speedJob?.isActive == true) return
-        if (_running.value || _training.value) { _speedCheck.value = "Not now: a scan or a background Training Pass is running."; return }
+        if (_running.value || hubTraining.value) { _speedCheck.value = "Not now: a scan or a background Training Pass is running."; return }
         speedJob = viewModelScope.launch(Dispatchers.Default) {
             _speedCheck.value = "Starting (about a minute)..."
             val r = runCatching { com.labelrescue.app.pipeline.PhoneSpeedCheck.run(getApplication()) { _speedCheck.value = "Timing $it..." } }
@@ -1092,7 +1239,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
-    override fun onCleared() { ScanService.stop(getApplication()); super.onCleared() }
+    // Background Training Passes keep running app-wide; the service stops once nothing runs.
+    override fun onCleared() { liveVms.remove(this); stopServiceIfIdle(); super.onCleared() }
 
     fun cancelRecovery() { if (_running.value && scanEnding.isEmpty()) scanEnding = "stopped by the person (Back or cancel)"; clearEarly(); job?.cancel(); _running.value = false; stopServiceIfIdle(); _progress.value = null; _status.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
 
@@ -1112,7 +1260,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    id?.let { report.remove(it); scanCrops.remove(it) }
+                    id?.let { report.remove(it); scanCrops.remove(it); TrainQueueDisk.delete(getApplication(), it) }
                     bc?.let { barcodeExamples.remove(it) }
                     conf?.let { t ->
                         crops.removeTracking(t)
@@ -1231,6 +1379,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         const val LEARN_LABELS_PER_SHIPPER = 5
         /** Developer Mode: at most this many scans wait for (or run) a background Training Pass; each holds its photos. */
         const val TRAIN_QUEUE_MAX = 3
+
+        // ---- Hub: Developer Mode's Training Pass queue, app-wide (owner, Dec 15) ----
+        // Not in viewModelScope: closing the screen (swiping the app away) keeps queued passes running while the
+        // scan service keeps the app alive; a pass lost anyway (Android killed the app) resumes from TrainQueueDisk.
+        val hubScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val hubQueue = ArrayDeque<TrainItem>()
+        var hubRunner: Job? = null
+        val hubCount = MutableStateFlow(0)
+        val hubTraining = MutableStateFlow(false)
+        /** Saves waiting for a background Training Pass (confirm, website number): an export now would miss or delete them. */
+        val savesPending = java.util.concurrent.atomic.AtomicInteger()
+        /** Live screens: any one's answer pass pauses the Training Passes. */
+        val liveVms: MutableSet<AppViewModel> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        fun anyAnswering() = liveVms.any { it._running.value }
+        @Volatile var startupChecked = false
+        val PROCESS_START_MS = System.currentTimeMillis()
     }
 
     // Declared last: uses the result controllers above.
