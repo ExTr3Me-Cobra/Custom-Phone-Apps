@@ -51,6 +51,51 @@ case "$LR_KIND" in
     if [ "$LR_KIND" = bench ]; then stall_max=900; fi ;;
   *) stall_max=0 ;;
 esac
+# Memory watch (Dec 15, owner: "make runner so good that we never have to restart it"). The WSL VM has no
+# swap (part of the seal: photos never touch the disk), so a job that outgrows memory does not fail
+# cleanly: Linux first starves everything of page cache, the whole VM freezes and WSL stops answering
+# (WSAETIMEDOUT), which then needed a WSL or PC restart. From outside the job's JVM, every 3 s: memory
+# left and memory/CPU/IO pressure. Every 15 s one line goes to live/sys.txt (status for Claude); the
+# lowest/highest values go to memory.txt (in the result). Below the floor (or thrashing) twice in a row,
+# the biggest process (the test JVM) is killed at once and the job ends as OUT OF MEMORY, before the VM
+# freezes. Nothing here touches the sandbox or the seal.
+oom=0; mem_low=0; mem_min_kb=0; psi_max=0; sys_tick=0
+sys_check() {
+  set -- $(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{print t+0, a+0}' /proc/meminfo 2>/dev/null)
+  mem_total_kb=${1:-0}; mem_avail_kb=${2:-0}
+  psi_full=$(awk '/^full/{for(i=2;i<=NF;i++) if($i ~ /^avg10=/){sub("avg10=","",$i); print int($i)}}' /proc/pressure/memory 2>/dev/null)
+  psi_full=${psi_full:-0}
+  [ "$mem_total_kb" -gt 0 ] || return 0
+  if [ "$mem_min_kb" = 0 ] || [ "$mem_avail_kb" -lt "$mem_min_kb" ]; then mem_min_kb=$mem_avail_kb; fi
+  [ "$psi_full" -gt "$psi_max" ] && psi_max=$psi_full
+  floor=$(( mem_total_kb / 25 )); [ "$floor" -ge 524288 ] || floor=524288     # 4% of the VM, at least 512 MB
+  if [ "$mem_avail_kb" -lt "$floor" ] || [ "$psi_full" -ge 40 ]; then mem_low=$(( mem_low + 1 )); else mem_low=0; fi
+  sys_tick=$(( sys_tick + 1 ))
+  if [ $(( sys_tick % 5 )) = 1 ] || [ "$mem_low" -gt 0 ]; then
+    top=$(for s in /proc/[0-9]*/status; do awk '/^Name:/{n=$2} /^VmRSS:/{r=$2} END{if(r>0) print r, n}' "$s" 2>/dev/null; done |
+      sort -rn | head -n 3 | awk '{printf "%s%s %.1fG", (NR>1?", ":""), $2, $1/1048576}')
+    shm=$(df -k /home/builder/out 2>/dev/null | awk 'NR==2{printf "%.1fG", $3/1048576}')
+    cpu=$(awk '/^some/{for(i=2;i<=NF;i++) if($i ~ /^avg10=/){sub("avg10=","",$i); print int($i)}}' /proc/pressure/cpu 2>/dev/null)
+    io=$(awk '/^some/{for(i=2;i<=NF;i++) if($i ~ /^avg10=/){sub("avg10=","",$i); print int($i)}}' /proc/pressure/io 2>/dev/null)
+    mkdir -p "$O/live" && printf 'memory=%s of %s GB free (lowest %s), stalled on memory %s%%, cpu %s%%, io %s%%; out %s; top %s\n' \
+      "$(awk "BEGIN{printf \"%.1f\", $mem_avail_kb/1048576}")" "$(awk "BEGIN{printf \"%.1f\", $mem_total_kb/1048576}")" \
+      "$(awk "BEGIN{printf \"%.1f\", $mem_min_kb/1048576}")" "$psi_full" "${cpu:-?}" "${io:-?}" "${shm:-?}" "${top:-?}" \
+      > "$O/live/.sys.txt" && mv -f "$O/live/.sys.txt" "$O/live/sys.txt"
+  fi
+  return 0
+}
+oom_kill() {
+  # The biggest process by memory (the test JVM, or the build's own JVM): SIGKILL frees it at once.
+  big=$(for s in /proc/[0-9]*/status; do awk -v p="${s#/proc/}" '/^VmRSS:/{r=$2} END{if(r>0){sub("/status","",p); print r, p}}' "$s" 2>/dev/null; done |
+    sort -rn | head -n 1 | awk '{print $2}')
+  [ -n "$big" ] && [ "$big" != "$$" ] && kill -KILL "$big" 2>/dev/null
+}
+mem_report() {
+  [ "${mem_total_kb:-0}" -gt 0 ] || return 0
+  awk "BEGIN{printf \"VM memory %.1f GB, lowest free %.1f GB, most time stalled on memory %d%%\n\", $mem_total_kb/1048576, $mem_min_kb/1048576, $psi_max}" > "$O/memory.txt"
+  [ "$oom" = 1 ] && echo "OUT OF MEMORY: the biggest process was killed before the VM could freeze" >> "$O/memory.txt"
+  return 0
+}
 run() {
   [ "$timedout" = 0 ] || return 124
   left=$(( deadline - $(date +%s) )); [ "$left" -gt 0 ] || { timedout=1; return 124; }
@@ -68,6 +113,13 @@ run() {
         ( sleep 30; kill -KILL "$pid" 2>/dev/null ) &
       fi
     fi
+    sys_check
+    if [ "$mem_low" -ge 2 ] && [ "$oom" = 0 ]; then
+      oom=1; stopped=1; timedout=1; oom_kill; kill -TERM "$pid" 2>/dev/null
+      ( sleep 30; kill -KILL "$pid" 2>/dev/null ) &
+    elif [ "$oom" = 1 ] && [ "$mem_low" -ge 2 ]; then
+      oom_kill                                 # still short (the next biggest, e.g. the build JVM)
+    fi
     if [ -e "$O/.stop" ] && [ "$stopped" = 0 ]; then
       stopped=1; timedout=1; kill -TERM "$pid" 2>/dev/null
       ( sleep 30; kill -KILL "$pid" 2>/dev/null ) &
@@ -75,6 +127,8 @@ run() {
     sleep 3
   done
   wait "$pid"; rc=$?
+  mem_report
+  [ "$oom" = 1 ] && return 137
   [ "$stalled" = 1 ] && return 125           # own exit codes (R3): stall 125, stop 130, hour limit 124
   [ "$stopped" = 1 ] && return 130
   [ "$rc" = 124 ] || [ "$rc" = 137 ] && [ "$(date +%s)" -ge "$deadline" ] && timedout=1
@@ -143,7 +197,8 @@ code=$?
 {
   echo "KIND $LR_KIND"
   echo "EXIT $code"
-  if [ "$stalled" = 1 ]; then echo "STALLED: nothing new for $(( stall_max / 60 )) min, stopped; partial results below"
+  if [ "$oom" = 1 ]; then echo "OUT OF MEMORY: the job was stopped before the VM ran out (see === memory); partial results below"
+  elif [ "$stalled" = 1 ]; then echo "STALLED: nothing new for $(( stall_max / 60 )) min, stopped; partial results below"
   elif [ "$stopped" = 1 ]; then echo "STOPPED (asked by Claude): partial results below"
   elif [ "$timedout" = 1 ]; then echo "TIMED OUT after ${LR_HOURS:-1} h: partial results below"; fi
   echo "SECONDS $(( $(date +%s) - start ))"

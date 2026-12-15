@@ -236,8 +236,9 @@ function Clean-Box {
     Start-RunnerTask "BoxReset"; Start-Sleep 5; Wait-TaskIdle "BoxReset" 1800; Wait-Audit "between"
 }
 
-# Asks the SYSTEM Recover task (DESIGN.md v12) for "wsl" (restart the WSL service) or "reboot" (PC restart
-# in 5 min, within its own limits) and returns its answer line ("OK ..." / "FAIL ..."). Never throws.
+# Asks the SYSTEM Recover task (DESIGN.md v12) for "wsl" (restart the WSL service) or "deep" (end every WSL
+# process and its VM, then start WSL again; never the PC, owner Dec 15) and returns its answer line
+# ("OK ..." / "FAIL ..."). Never throws.
 function Invoke-Recover([string]$mode) {
     try {
         Wait-TaskIdle "Recover" 600
@@ -256,12 +257,14 @@ function Invoke-Recover([string]$mode) {
 }
 
 # The held runner repairs itself (owner, Dec 15: "restart it yourself"): WSL service restart, then the
-# usual clean-up and the stricter before-job audit, which must both pass as always. Two failed repairs in
-# a row ask the Recover task for a PC restart (its own limits decide). Returns true when the box is fine.
-function Repair-Box([string]$why) {
-    Status "Repairing WSL by itself ($why)"
-    Log "repair: $why"
-    $r = Invoke-Recover "wsl"
+# usual clean-up and the stricter before-job audit, which must both pass as always. After a failed repair
+# the next ones use the deep WSL reset. The PC is never restarted (owner, Dec 15): if deep resets keep
+# failing, the pings and the status say the owner must restart it. Returns true when the box is fine.
+function Repair-Box([string]$why, [string]$mode = "") {
+    if (-not $mode) { $mode = if ($script:RepairFails -ge 1) { "deep" } else { "wsl" } }
+    Status "Repairing WSL by itself ($mode reset: $why)"
+    Log "repair ($mode): $why"
+    $r = Invoke-Recover $mode
     try {
         Clean-Box; Wait-Audit "job"
         $script:CleanFails = 0; $script:WslHangs = 0; $script:RepairFails = 0
@@ -269,7 +272,6 @@ function Repair-Box([string]$why) {
     } catch {
         $script:RepairFails++
         Log "repair failed ($r): $($_.Exception.Message)"
-        if ($script:RepairFails -ge 2) { $rb = Invoke-Recover "reboot"; if ($rb -like "OK*") { Status "Restarting the PC by itself in 5 minutes (WSL stuck)" } }
         return $false
     }
 }
@@ -520,7 +522,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
         if ($bw -and $boxOk) { try { $bw.Write([int32]0); $bw.Flush() } catch { } }   # no more jobs: the box ends
     } finally { $srv.Dispose() }
     # Review Dec 14: an unanswering WSL passes the audit (wsl --version still answers), so without this
-    # each later batch failed the same way. HOLD keeps the rest queued; twice in a row needs a PC restart.
+    # each later batch failed the same way. HOLD keeps the rest queued and the runner repairs WSL by itself.
     if ($wslHung) { throw "HOLD: WSL did not answer at the box start" }
 }
 
@@ -649,7 +651,7 @@ public static class PipePeer {
 $DailyLimit = 50
 $script:AuditOk = $false   # true only right after a passing audit with nothing run since
 $script:AuditAt = [DateTime]::MinValue
-$script:WslHangs = 0   # box starts in a row where WSL stopped answering (2: no jobs until the PC restarts)
+$script:WslHangs = 0   # box starts in a row where WSL stopped answering (1: held until a repair passes)
 $script:CleanFails = 0; $script:CleanTry = [DateTime]::MinValue   # failed box clean-ups in a row, last try
 $script:RepairFails = 0; $script:BoxBroke = $false; $script:LastRecover = ""   # self-repair (DESIGN.md v12)
 # Order of waiting jobs: small kinds first (photo-test with scale < 1 counts as small).
@@ -705,12 +707,13 @@ while ($true) {
             $on = (Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled"
             $head = "PONG $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'))`nWAITING $($waiting.Count)`nTODAY $today of $DailyLimit`n" +
                     "ENABLED $(if ($on) { 'yes' } else { 'no' })`nAUDIT $(if ($a.Count) { $a[0] } else { 'none yet' })`n" +
-                    $(if ($script:WslHangs -ge 2) { "BOX WSL stopped answering $($script:WslHangs) times: jobs held, repairing by itself`n" }) +
+                    $(if ($script:RepairFails -ge 3) { "BOX deep WSL resets failed $($script:RepairFails) times: the owner must restart the PC`n" }) +
+                    $(if ($script:WslHangs -ge 1) { "BOX WSL stopped answering $($script:WslHangs) times: jobs held, repairing by itself`n" }) +
                     $(if ($script:CleanFails -ge 2) { "BOX clean-up or safety audit failed $($script:CleanFails) times: jobs held, repairing by itself (failed repairs $($script:RepairFails))`n" } else { "" }) +
                     $(if ($script:LastRecover) { "RECOVER $($script:LastRecover)`n" } else { "" })
             try { Publish $id $head $null ""; Log "ping $id answered" } catch { Log "ping ${id}: $($_.Exception.Message)" }
         }
-        # Claude's restart asks (cloud/pcjob.py restart: restart/<id> in the jobs repo, "wsl" or "reboot"; same
+        # Claude's restart asks (cloud/pcjob.py restart: restart/<id> in the jobs repo, "wsl" or "deep"; same
         # trust as a job). Only the newest one under 2 h old runs; the others are just marked taken.
         $asks = @()
         foreach ($f in @(Git-Run @("-C", $jr, "ls-tree", "--name-only", "HEAD", "restart/"))) {
@@ -727,8 +730,7 @@ while ($true) {
             $rid = $f.Substring(8)
             $want = ""; try { $want = [Text.Encoding]::ASCII.GetString((Read-GitBlob $jr "HEAD:$f" 64)).Trim() } catch { }
             $script:Job = @{ id = $rid; kind = "restart" }; $script:JobStart = [DateTime]::Now
-            if ($want -ceq "reboot") { $ans = Invoke-Recover "reboot" }
-            elseif ($want -ceq "wsl") { $ans = if (Repair-Box "asked by Claude") { "OK repaired, clean-up and audit passed" } else { "FAIL repair: $($script:LastRecover)" } }
+            if ($want -ceq "wsl" -or $want -ceq "deep") { $ans = if (Repair-Box "asked by Claude" $want) { "OK repaired, clean-up and audit passed" } else { "FAIL repair: $($script:LastRecover)" } }
             else { $ans = "FAIL unknown restart kind" }
             $script:AuditOk = $false; $script:CleanTry = [DateTime]::UtcNow
             try { Publish $rid "RESTART $($want -replace '[^a-z]', '?')`n$ans`n" $null "" } catch { Log "restart ${rid}: $($_.Exception.Message)" }
@@ -736,13 +738,14 @@ while ($true) {
         }
         # No job is taken while held (each would only fail); the jobs stay queued and the pings say why.
         # Held (the clean-up or audit failed twice, or WSL stopped answering twice): the runner repairs itself
-        # (WSL service restart, then clean-up + before-job audit, which must pass); retried every 15 min, and
-        # after two failed repairs the PC restarts itself (Recover's limits). Jobs stay queued meanwhile.
-        if (($script:CleanFails -ge 2 -or $script:WslHangs -ge 2) -and ([DateTime]::UtcNow - $script:CleanTry).TotalMinutes -ge 15) {
+        # (WSL service restart, then clean-up + before-job audit, which must pass); retried every 15 min, the
+        # later tries with the deep WSL reset. Never a PC restart. Jobs stay queued meanwhile.
+        if (($script:CleanFails -ge 2 -or $script:WslHangs -ge 1) -and ([DateTime]::UtcNow - $script:CleanTry).TotalMinutes -ge 15) {
             [void](Repair-Box "clean-up or audit failed $($script:CleanFails) x, WSL hung $($script:WslHangs) x")
             $script:AuditOk = $false; $script:CleanTry = [DateTime]::UtcNow   # after the try: answers pings between retries
         }
-        if ($script:WslHangs -ge 2) { Status "Problem: WSL stopped answering twice; repairing by itself (jobs stay queued)" }
+        if ($script:RepairFails -ge 3) { Status "Problem: WSL can't be repaired by itself; please restart the PC (jobs stay queued)" }
+        elseif ($script:WslHangs -ge 1) { Status "Problem: WSL stopped answering; repairing by itself (jobs stay queued)" }
         elseif ($script:CleanFails -ge 2) { Status "Problem: the box can't be cleaned up or the safety audit fails; repairing by itself (jobs stay queued)" }
         elseif ($waiting.Count -and $today -lt $DailyLimit) {
             try { Keep-Awake $true } catch { }

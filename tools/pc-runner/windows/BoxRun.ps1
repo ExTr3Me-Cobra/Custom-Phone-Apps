@@ -95,6 +95,7 @@ function Write-Live([byte[]]$b) {
     # own status.txt (ScanWatch), sent to the Helper over the pipe by the job loop below. Text only, no pictures.
     $st = @()
     if ($files.ContainsKey("live.txt")) { $st += @(([Text.Encoding]::ASCII.GetString($files["live.txt"]) -split "`n") | Where-Object { $_ -cmatch '^(title|step|progress)=' } | Select-Object -First 3) }
+    if ($files.ContainsKey("sys.txt")) { $st += @(([Text.Encoding]::ASCII.GetString($files["sys.txt"]) -split "`n") | Where-Object { $_ -cmatch '^memory=' } | Select-Object -First 1) }
     if ($files.ContainsKey("status.txt")) { $st += @([Text.Encoding]::ASCII.GetString($files["status.txt"]) -split "`n" | Select-Object -First 30) }
     $script:liveStatus = (($st | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "`n").Trim()
     if ((Get-Item $Live -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "live folder is a link" }

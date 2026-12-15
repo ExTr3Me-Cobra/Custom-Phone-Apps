@@ -327,17 +327,28 @@ runner held all jobs until the owner restarted the PC.
    nonce, answer in the SYSTEM-owned flags folder (`recover.txt`, log `recover-log.txt`); LRHelper may only
    start it (GRGX, like Audit). "wsl": end every LRBox process, stop the WSL service (its process is killed if
    it doesn't stop in 60 s), start it, check `wsl --version` answers. This also stops any other WSL distro on
-   the PC (none is used besides the box). "reboot": PC restart with a 5-minute on-screen warning
-   (`shutdown /a` cancels), only when none ran in 6 h, at most 3 in 7 days (`reboots.txt`), and the owner's
-   off switch `C:\ProgramData\LabelRescueRunner\no-auto-reboot.txt` is absent. The Helper task starts at boot,
-   so the queue goes on without a sign-in. "check": answers OK (install/CI plumbing test).
+   the PC (none is used besides the box). "deep": all of "wsl", plus every WSL process on the PC (wsl,
+   wslhost, wslrelay, wslservice, wslg) is ended, WSL's compute systems are killed (`hcsdiag kill`), and only
+   if a WSL VM is still left and every compute system on the PC is WSL's, the vmcompute service is restarted
+   (never when another VM, e.g. Hyper-V or Sandbox, runs). "check": answers OK (install/CI plumbing test).
+   **The runner can never restart or shut down the PC** (owner, Dec 15: "I don't want it to be able to
+   restart the PC"); the Windows CI test checks Recover.ps1 and Helper.ps1 contain no such call. If deep
+   resets keep failing (3 in a row), the pings say `the owner must restart the PC` and jobs stay queued.
 2. **Nothing safety-related is skipped.** A repair counts only when the box clean-up AND the stricter
    before-job audit pass afterwards; every job still gets harden, the seal test and both audits as before.
 3. **Prevention.** A stopped job ends its batch (the rest stay queued for a fresh box); a stopped job that
    doesn't end within 10 min is treated as a stuck box. After any failed or stopped box the Helper restarts WSL
-   before the clean-up. Held (clean-up/audit failed twice or WSL hung twice): repair at once, then every 15 min;
-   two failed repairs in a row ask for a PC restart (within the limits above).
-4. **Claude's restart command.** `pcjob.py restart [--reboot]` writes `restart/<id>` ("wsl"/"reboot") to the
+   before the clean-up. Held (clean-up/audit failed twice, or WSL hung once): repair at once, then every
+   15 min; after a failed repair the next ones use "deep".
+   **Memory watch (run-job.sh, Dec 15; owner: "make runner so good that we never have to restart it").**
+   The WSL VM has no swap (the seal), so a job that outgrows memory freezes the whole VM rather than failing
+   (the likely cause of the Dec 15 WSAETIMEDOUT hangs: the test JVM's status clock stopped, nothing timed out).
+   From outside the JVM, every 3 s: MemAvailable and memory/CPU/IO pressure (/proc/pressure). Every 15 s a
+   `memory=` line (free, lowest, pressure, out-folder size, top 3 processes) goes to live/sys.txt and into the
+   text status; the job's lowest/highest go to the result (`=== memory`). Free memory under 4% of the VM
+   (at least 512 MB) or memory pressure "full" >= 40% twice in a row: the biggest process is killed at once
+   (SIGKILL) and the job ends `OUT OF MEMORY` with partial results, before the VM freezes.
+4. **Claude's restart command.** `pcjob.py restart [--deep]` writes `restart/<id>` ("wsl"/"deep") to the
    jobs repo (same trust as a job); the Helper reads it between batches, runs only the newest ask under 2 h
    old, each once, and publishes the answer as a signed result (`pcjob.py wait <id>`). Pings show
    `RECOVER <time> <mode> <answer>`.

@@ -6,7 +6,7 @@
   python3 -I pcjob.py submit --kind photo-test --test StageTimingTest
   python3 -I pcjob.py wait JOB_ID [--out DIR]   # polls the results repo, checks the runner's signature
   python3 -I pcjob.py status [--watch SEC]      # what the PC is doing now (signed status branch, about once a minute while a job runs)
-  python3 -I pcjob.py restart [--reboot]       # runner v12: restart WSL + clean-up + audit (or the PC, within its limits); then wait ID
+  python3 -I pcjob.py restart [--deep]         # runner v12: restart WSL (--deep: end every WSL process + VM) + clean-up + audit; then wait ID
   python3 -I pcjob.py ping [--timeout 300]      # is the runner awake? (answered between batches, no box; runners before this update answer "FAILED bad kind" and count it toward the day limit)
 
 Jobs go to the private labelrescue-jobs repo (clone at /home/user/labelrescue-jobs); results come
@@ -184,14 +184,14 @@ def stop(a):
 
 def restart(a):
     """Runner v12 (DESIGN.md): asks the PC to repair itself. "wsl" = SYSTEM restarts the WSL service, then
-    the box clean-up and the before-job audit must pass; "reboot" = PC restart in 5 min, only within
-    Recover's limits (none in 6 h, 3 in 7 days, owner's no-auto-reboot.txt). Read between batches
+    the box clean-up and the before-job audit must pass; "deep" = also ends every WSL process and the WSL
+    VM first. The runner never restarts the PC (owner, Dec 15). Read between batches
     (not while a job runs: stop it first if needed); only asks under 2 h old count. Answer: wait ID."""
     jid = time.strftime("%Y%m%d-%H%M%S-", time.gmtime()) + secrets.token_hex(3)
     git("pull", "-q", "--ff-only", cwd=JOBS)
     os.makedirs(f"{JOBS}/restart", exist_ok=True)
     with open(f"{JOBS}/restart/{jid}", "w", encoding="ascii") as f:
-        f.write("reboot\n" if a.reboot else "wsl\n")
+        f.write("deep\n" if a.deep else "wsl\n")
     git("add", f"restart/{jid}", cwd=JOBS)
     git("commit", "-q", "-m", f"restart {jid}", cwd=JOBS)
     for i in range(4):
@@ -263,7 +263,7 @@ s.add_argument("--teach", default="digits", help="Model Training: models to teac
 s.add_argument("--test", default="")
 s.add_argument("--no-preflight", action="store_true", help="skip the pre-submit checks (audit R2)")
 st = sub.add_parser("stop"); st.add_argument("job")
-rs = sub.add_parser("restart"); rs.add_argument("--reboot", action="store_true")
+rs = sub.add_parser("restart"); rs.add_argument("--deep", action="store_true")
 w = sub.add_parser("wait"); w.add_argument("job"); w.add_argument("--timeout", type=int, default=13 * 3600)
 w.add_argument("--out")
 p = sub.add_parser("ping"); p.add_argument("--timeout", type=int, default=300)

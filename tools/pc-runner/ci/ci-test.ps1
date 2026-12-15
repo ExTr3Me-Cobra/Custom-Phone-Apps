@@ -243,6 +243,9 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
     Check "pipe identifies LRBox" ($h -contains "pipe identified LRBox")
     Check "helper starts Audit" ($h -contains "start Audit ok")
     Check "helper starts Recover, which answers as SYSTEM" ($h -contains "recover check OK ready") ($h -join ' | ')
+    # Owner, Dec 15: the runner must never be able to restart or shut down the PC.
+    $noPc = Get-Content "$W\Recover.ps1", "$W\Helper.ps1" -Raw | Select-String -Pattern 'shutdown(\.exe)?\s+/[rsp]|Restart-Computer|Stop-Computer|InitiateSystemShutdown|ExitWindows' -AllMatches
+    Check "nothing can restart or shut down the PC" (-not $noPc) ($noPc.Matches.Value -join ', ')
     Check "helper can't change other tasks" ($h -contains "change WslUpdate refused (ok)")
     Check "box ran as LRBox with its own profile" ($b -match '^box user=LRBox profile=C:\\Users\\LRBox')
     Check "box sees its locked .wslconfig" ($b -contains "box wslconfig ok")
