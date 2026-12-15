@@ -18,7 +18,10 @@ import java.util.concurrent.atomic.AtomicLong
  */
 object CaseParallel {
     val workers: Int = System.getenv("LR_CASE_THREADS")?.toIntOrNull()?.coerceIn(1, 64)
-        ?: (Runtime.getRuntime().availableProcessors() / RecoveryPipeline.MAX_WORKERS).coerceAtLeast(1)
+        ?: minOf(Runtime.getRuntime().availableProcessors() / RecoveryPipeline.MAX_WORKERS,
+            // Memory too (Dec 15): about 1 GB of heap per case plus 1 GB spare (mltools/build.gradle.kts). Cases by
+            // cores alone could outgrow a heap that the machine's memory had capped: GC thrash, frozen jobs.
+            ((Runtime.getRuntime().maxMemory() + (1L shl 29)) / (1L shl 30)).toInt() - 1).coerceAtLeast(1)
 
     /** Minutes one case may take before the watchdog writes which case and what its threads are doing. */
     val slowMinutes: Long = System.getenv("LR_SLOW_CASE_MIN")?.toLongOrNull()?.coerceAtLeast(1) ?: 10
