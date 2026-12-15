@@ -106,11 +106,18 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--fresh-allon", action="store_true", help="always run All On (no reuse, audit R4)")
+    ap.add_argument("--resume", metavar="LOG", help="wait again for the jobs on a log's 'submitted:' line (no new jobs)")
     a = ap.parse_args()
     tests = [t for t in a.tests.split(",") if t]
     assert all(re.fullmatch(r"[A-Za-z0-9]{2,60}", t) for t in tests), tests
     commit = a.commit or git("rev-parse", "origin/claude/label-rescue-app", cwd=APP)
     assert re.fullmatch(r"[0-9a-f]{40}", commit), "give the full 40-hex commit"
+    if a.resume:
+        line = [l for l in open(a.resume) if l.startswith("submitted:")][-1]
+        ids = {j: t for t, j in (x.split("=", 1) for x in line.split()[1:])}
+        assert all(re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}", j) for j in ids), ids
+        out = a.out or os.path.join(RESULTS, "files", "card-" + time.strftime("%Y%m%d-%H%M%S"))
+        return wait_and_judge(ids, out, a)
     preflight(commit, tests)
     if a.dry_run:
         return
@@ -127,6 +134,10 @@ def main():
         ids[r.stdout.strip().split("\n")[-1]] = t
         time.sleep(2)
     print("submitted:", " ".join(f"{t}={j}" for j, t in ids.items()), flush=True)
+    wait_and_judge(ids, out, a)
+
+
+def wait_and_judge(ids, out, a):
     pending, last_new = dict(ids), time.time()
     while pending:
         git("fetch", "-q", "origin", "main", cwd=RESULTS)
