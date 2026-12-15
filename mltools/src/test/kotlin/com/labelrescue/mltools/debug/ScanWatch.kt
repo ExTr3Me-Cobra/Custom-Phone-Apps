@@ -51,9 +51,49 @@ internal object ScanWatch {
         this.title = title; this.total = total; done = 0; ended.set(0)
         if (!keepHung) hung.clear()
         if (out == null || ticker != null) return
+        startFreezeRecorder(out)
         ticker = Thread {
             try { while (true) { writeStatus("running"); Thread.sleep(15_000) } } catch (_: InterruptedException) { }
         }.apply { isDaemon = true; name = "scan-watch"; start() }
+    }
+
+    /**
+     * Freeze recorder (Dec 15: two Report Card jobs, 20261215-111250 and -203756, stopped all at once ~6 min into the
+     * scans: even this object's 15 s status timer stopped, so the whole JVM froze and ScanWatch's cut-off could never
+     * fire). An outside shell process watches live/status.txt; once it is 75 s stale it writes files/freeze-1.txt
+     * (freeze-2.txt at 150 s): memory, which threads burn CPU (GC? JIT? one case thread?), thread states, jcmd heap info and
+     * thread stacks, the JIT log's end. Stacks and counters only, no label text. It ends with the JVM.
+     */
+    private fun startFreezeRecorder(o: File) {
+        if (!File("/proc/self").exists()) return
+        runCatching {
+            val jcmd = File(System.getProperty("java.home"), "bin/jcmd").path
+            val crash = File("build/crash").absolutePath
+            val script = """
+                P=${'$'}1; O=${'$'}2; J=${'$'}3; C=${'$'}4; n=0
+                cpu() { for t in /proc/${'$'}P/task/*; do printf '%s|%s|%s\n' "${'$'}{t##*/}" "${'$'}(cat ${'$'}t/comm 2>/dev/null)" "${'$'}(sed 's/.*) //' ${'$'}t/stat 2>/dev/null | awk '{print ${'$'}1, ${'$'}12+${'$'}13}')"; done; }
+                while kill -0 "${'$'}P" 2>/dev/null; do
+                  sleep 15
+                  S="${'$'}O/live/status.txt"; [ -f "${'$'}S" ] || continue
+                  age=${'$'}(( ${'$'}(date +%s) - ${'$'}(stat -c %Y "${'$'}S") ))
+                  [ "${'$'}n" -lt 2 ] && [ "${'$'}age" -ge ${'$'}(( 75 + 75 * n )) ] || continue
+                  n=${'$'}((n+1)); f="${'$'}O/files/freeze-${'$'}n.txt"; mkdir -p "${'$'}O/files"
+                  {
+                    echo "live/status.txt not rewritten for ${'$'}age s (the JVM's own 15 s timer): the whole JVM is stuck"; date -u
+                    echo "=== memory"; grep -E 'VmRSS|VmSwap|VmHWM|Threads' /proc/${'$'}P/status; free -m
+                    echo "=== CPU ticks per thread in 5 s (ticks, name, state; busy threads first)"
+                    cpu > /tmp/lr-freeze-a; sleep 5; cpu > /tmp/lr-freeze-b
+                    awk -F'|' 'NR==FNR {split(${'$'}3,a," "); t[${'$'}1]=a[2]; next} {split(${'$'}3,b," "); print b[2]-(${'$'}1 in t ? t[${'$'}1] : b[2]), ${'$'}2, b[1]}' /tmp/lr-freeze-a /tmp/lr-freeze-b | sort -rn | head -40
+                    echo "=== thread states (name state count)"; awk -F'|' '{split(${'$'}3,a," "); print ${'$'}2, a[1]}' /tmp/lr-freeze-b | sed 's/[0-9]*${'$'}//' | sort | uniq -c | sort -rn | head -30
+                    echo "=== jcmd GC.heap_info"; timeout 20 "${'$'}J" "${'$'}P" GC.heap_info 2>&1 | head -40
+                    echo "=== jcmd Thread.print"; timeout 40 "${'$'}J" "${'$'}P" Thread.print 2>&1 | head -c 300000
+                    echo "=== JIT log"; ls -l "${'$'}C" 2>&1; tail -n 15 "${'$'}C"/jit.log 2>&1 | cut -c1-200
+                  } > "${'$'}f.tmp" 2>&1; mv "${'$'}f.tmp" "${'$'}f"
+                done
+            """.trimIndent()
+            ProcessBuilder("bash", "-c", script, "freeze-recorder", ProcessHandle.current().pid().toString(), o.absolutePath, jcmd, crash)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        }
     }
 
     @Synchronized fun end() {

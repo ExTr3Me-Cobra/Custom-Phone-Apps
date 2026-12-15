@@ -70,6 +70,8 @@ class RecoveryPipeline(
      */
     private val measureStats = java.util.concurrent.ConcurrentHashMap<String, LongArray>()
     private val measureDups = java.util.concurrent.atomic.AtomicInteger()
+    /** Data Matrix Repair time spent so far in this scan, all frames together ([DM_ONE_BUDGET]). */
+    private val rescueSpent = java.util.concurrent.atomic.AtomicLong()
     private val measureSeen = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<Int, Long>>()
     /** The raw PaddleOCR page reader, for the shared-boxes read (audit A3, [SHARED_BOXES]). */
     private val paddlePage: com.labelrescue.core.ocr.PaddlePage? = text as? com.labelrescue.core.ocr.PaddlePage
@@ -239,6 +241,13 @@ class RecoveryPipeline(
         @JvmStatic var AUDIT_DEADLINE = System.getenv("LR_AUDIT_DEADLINE") == "1"
         /** Audit A2 counter: also count pixel-identical measured images (costs a hash per variant; log only). */
         @JvmStatic var MEASURE_DUP = System.getenv("LR_MEASURE_DUP") == "1"
+        /**
+         * Audit A1: Data Matrix Repair gets one time limit for the whole scan (all frames together, the same
+         * rescueBudgetMs a frame had alone), and the frame's tiles holding an ink square found on the whole frame
+         * go first (every tile is still tried while time is left). Off = each frame its own limit, fixed tile order.
+         * LR_DM_ONE_BUDGET=1 = on.
+         */
+        @JvmStatic var DM_ONE_BUDGET = System.getenv("LR_DM_ONE_BUDGET") == "1"
         private fun pixelHash(g: GrayImage, salt: Int): Long {
             var h = 1469598103934665603L xor (g.width.toLong() shl 32 or g.height.toLong()) xor salt.toLong()
             for (y in 0 until g.height) for (x in 0 until g.width) h = (h xor g[x, y].toLong()) * 1099511628211L
@@ -419,7 +428,7 @@ class RecoveryPipeline(
         cancelled: () -> Boolean = { false },
     ): RecoveryOutput {
         val t0 = System.currentTimeMillis()
-        readCache.clear(); measureStats.clear(); measureDups.set(0); measureSeen.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
+        readCache.clear(); measureStats.clear(); measureDups.set(0); rescueSpent.set(0); measureSeen.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
         return (try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
             log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
             RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
@@ -1593,16 +1602,26 @@ class RecoveryPipeline(
             for ((k, v) in vs.withIndex()) { w.variants++; emitStep2(fi, ci + 1, tileCrops.size, k + 1, vs.size, v.name, v.image, twoD = true); full(v.image, "frame ${fi + 1} crop ${v.name}") }
         }
         val tried = DataMatrixRescue.Tried()
-        if (DATAMATRIX_RESCUE) for (crop in tileCrops) {
+        // A1 (DM_ONE_BUDGET): tiles that hold an ink square seen on the whole frame first.
+        val rescueTiles = if (!DM_ONE_BUDGET || !DATAMATRIX_RESCUE || tileCrops.size < 2) tileCrops else {
+            val sq = try { DataMatrixRescue.inkSquares(frame).filterNot { DataMatrixRescue.hasBullseye(frame, it) } } catch (e: Exception) { emptyList() }
+            fun holds(t: IntRect) = sq.count { b -> b.left >= t.left && b.top >= t.top && b.right <= t.right && b.bottom <= t.bottom }
+            tileCrops.withIndex().sortedWith(compareByDescending<IndexedValue<IntRect>> { holds(it.value) }.thenBy { it.index }).map { it.value }
+                .also { o -> if (o != tileCrops) log?.line("f$fi DataMatrix rescue: ${sq.size} ink squares on the whole frame, tile order ${o.joinToString { "${tileCrops.indexOf(it) + 1}" }}") }
+        }
+        if (DATAMATRIX_RESCUE) for (crop in rescueTiles) {
             check()
             if (late()) break
             // ZXing found no valid code here: read the DataMatrix again with damaged codewords
             // marked (dead print-head columns, uncertain modules) so Reed-Solomon can fix more.
-            val left = rescueEnd - budgetNow()
-            if (left <= 0) break
-            val t = System.currentTimeMillis()
+            val scanLeft = if (DM_ONE_BUDGET) minOf(opt.rescueBudgetMs, Long.MAX_VALUE / 4) - rescueSpent.get() else Long.MAX_VALUE
+            val left = minOf(rescueEnd - budgetNow(), scanLeft)
+            if (left <= 0) { if (DM_ONE_BUDGET && scanLeft <= 0) log?.line("f$fi DataMatrix rescue: the scan's repair time is used up"); break }
+            val t = System.currentTimeMillis(); val tb = budgetNow()
             tried.x = crop.left; tried.y = crop.top
-            rescueDataMatrix(frame.crop(crop), crop, w, left, stopped, tried)?.let { throw FoundException(Found(it, "DataMatrix, damaged codewords corrected (frame ${fi + 1})"), w.labelText, fi) }
+            try {
+                rescueDataMatrix(frame.crop(crop), crop, w, left, stopped, tried)?.let { throw FoundException(Found(it, "DataMatrix, damaged codewords corrected (frame ${fi + 1})"), w.labelText, fi) }
+            } finally { rescueSpent.addAndGet(budgetNow() - tb) }
             rescueMs += System.currentTimeMillis() - t
         }
         if (tileCrops.isNotEmpty() && DATAMATRIX_RESCUE) log?.line("f$fi DataMatrix rescue: nothing valid (${rescueMs} ms${if (budgetNow() > rescueEnd) ", time limit reached" else ""})")

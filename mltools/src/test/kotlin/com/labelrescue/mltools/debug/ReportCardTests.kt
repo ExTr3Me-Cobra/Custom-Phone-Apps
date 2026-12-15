@@ -232,6 +232,12 @@ class ReportCardOnAuditDeadlineTest {
         RecoveryPipeline.AUDIT_DEADLINE = true }
 }
 
+/** Off in the app; this switches ON one Data Matrix Repair time limit per scan, tiles holding an ink square first (audit A1). */
+class ReportCardOnDataMatrixOneBudgetTest {
+    @Test fun on() = ReportCard.run("datamatrix-one-budget", "Data Matrix Repair one time limit per scan, tiles with an ink square first") {
+        RecoveryPipeline.DM_ONE_BUDGET = true }
+}
+
 /** Off in the app; this switches ON the Label Corner Finder extra frame (unsure scans also read the straightened label). */
 class ReportCardOnLabelCornerFrameTest {
     @Test fun on() = ReportCard.run("label-corner-frame", "Label Corner Finder extra frame on (unsure scans)") { RecoveryPipeline.WARP_FRAME = true }
