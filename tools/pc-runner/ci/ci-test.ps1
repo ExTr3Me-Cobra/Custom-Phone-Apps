@@ -170,21 +170,18 @@ foreach ($round in 1, 2) {
     Check "helper's git sync works (clone, then fetch)" (($sy -contains "SYNC $State\git\mirror") -and ($sy -contains "SYNC2 ok") -and (Test-Path "$State\git\mirror\HEAD")) ($sy -join ' | ')
     Check "runner's own jobs folder untouched" (Test-Path "$State\jobs\selftest.txt")
     # The live status publish (Dec 15: it threw under strict mode and failed every job): up to the push it must
-    # work here (signed with the installed key); the push itself fails (public repo, no key) and is only logged.
+    # work (signed with the installed key); the push itself fails (public repo, no key) and is only logged.
+    # Written here, run by ci-helper.ps1 as LRHelper (only that account may sign with the key), checked below.
     $defs2 = ($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in "Log", "Git-Run", "G", "Sync", "Publish-Status" }, $false) | ForEach-Object { $_.Extent.Text }) -join "`n"
     $vars2 = ($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -match '^\$(State|Git|GitSafe|Log|Owner) ' -or $_.Extent.Text -match '^\$GitSafe = ' -or $_.Extent.Text -match '^\$script:(GitErr|StatusFailJob) = ' } | ForEach-Object { $_.Extent.Text }) -join "`n"
-    $stPs = Join-Path $env:RUNNER_TEMP "status-test.ps1"
-    Set-Content $stPs ('$ErrorActionPreference = "Stop"; Set-StrictMode -Version 3; $env:GIT_TERMINAL_PROMPT = "0"' + "`n" + $vars2 + "`n" + '$Log = "' + $env:RUNNER_TEMP + '\status-test.log"' + "`n" + $defs2 + "`n" + @'
+    $stPs = "$State\jobs\status-test.ps1"
+    Set-Content $stPs ('$ErrorActionPreference = "Stop"; Set-StrictMode -Version 3; $env:GIT_TERMINAL_PROMPT = "0"' + "`n" + $vars2 + "`n" + '$Log = "' + $State + '\jobs\status-test.log"' + "`n" + $defs2 + "`n" + @'
 [void](Sync "results" "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps.git")
 $script:Job = [pscustomobject]@{ id = "ci-1"; kind = "photo-test"; test = "ReportCardAllOnTest" }; $script:JobStart = [DateTime]::Now
 $script:BoxStatus = ""; $script:BoxStatusAt = $null
 try { Publish-Status "running"; $script:BoxStatus = "line 1`nline 2"; $script:BoxStatusAt = [DateTime]::UtcNow; Publish-Status "running"; Publish-Status "done" $true; "STATUS NO THROW" } catch { "STATUS THREW $($_.Exception.Message)" }
 Get-Content $Log | ForEach-Object { "LOG $_" }
 '@) -Encoding ASCII
-    $st = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $stPs 2>&1 | ForEach-Object { "$_" })
-    Write-Host "status publish: $($st -join ' | ')"
-    Check "status publish never throws" ($st -contains "STATUS NO THROW") ($st -join ' | ')
-    Check "status publish gets to the push (fails only there, logged once)" (@($st | Where-Object { $_ -like "LOG *status not published*" }).Count -eq 1 -and @($st | Where-Object { $_ -like "LOG *status not published (push)*" }).Count -eq 1) ($st -join ' | ')
     Remove-Item "$State\git" -Recurse -Force -ErrorAction SilentlyContinue
     Check "dashboard shortcuts made" ((Test-Path $DashStart) -and (Test-Path $DashDesk) -and (Test-Path $DashBoot))
     Check "sign-in shortcut opens the window minimized" ((New-Object -ComObject WScript.Shell).CreateShortcut($DashBoot).Arguments -like "*Dashboard.ps1`" -Minimized")
@@ -237,6 +234,10 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
     Check "helper ran as LRHelper with its own profile" ($h -match '^user=LRHelper profile=C:\\Users\\LRHelper')
     Check "helper reads both tokens" ($h -contains "token_read=True token_results=True")
     Check "helper signs a result commit" ($h -contains "sign ok")
+    $st = @($h | Where-Object { $_ -like "status: *" } | ForEach-Object { $_.Substring(8) })
+    Check "status publish never throws" ($st -contains "STATUS NO THROW") ($st -join ' | ')
+    Check "status publish gets to the push (fails only there, logged once)" (@($st | Where-Object { $_ -like "LOG *status not published*" }).Count -eq 1 -and @($st | Where-Object { $_ -like "LOG *status not published (push)*" }).Count -eq 1) ($st -join ' | ')
+    Remove-Item "$State\git", "$State\jobs\status-test.ps1", "$State\jobs\status-test.log" -Recurse -Force -ErrorAction SilentlyContinue
     Check "helper starts BoxRun" ($h -contains "start BoxRun ok")
     Check "pipe identifies LRBox" ($h -contains "pipe identified LRBox")
     Check "helper starts Audit" ($h -contains "start Audit ok")

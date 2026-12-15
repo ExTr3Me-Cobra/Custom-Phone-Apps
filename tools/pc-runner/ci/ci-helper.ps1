@@ -63,5 +63,9 @@ try {
     try { Start-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Audit" -ErrorAction Stop; W "start Audit ok" } catch { W "start Audit FAILED $($_.Exception.Message)" }
     # Not allowed: Helper (its own task) must not be changeable by LRHelper.
     try { Disable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "WslUpdate" -ErrorAction Stop | Out-Null; W "change WslUpdate ALLOWED (bad)" } catch { W "change WslUpdate refused (ok)" }
+    # The live status publish, as this account (written by ci-test.ps1 from Helper.ps1's own functions).
+    if (Test-Path "$State\jobs\status-test.ps1") {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$State\jobs\status-test.ps1" 2>&1 | Lines | ForEach-Object { W "status: $_" }
+    } else { W "status: no test script" }
 } catch { W "helper error: $($_.Exception.Message)" }
 W "done"
