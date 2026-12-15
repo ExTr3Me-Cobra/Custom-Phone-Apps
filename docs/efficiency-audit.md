@@ -94,6 +94,10 @@ when a model changes.
   archive so no archived right answer is lost.
 - **Effort:** M. **Verify:** the 122 archived Damaged Barcode Crops (64 right must stay 64, 0 new wrong takes), then a
   Report Card pair (0031/s1 is the label this tool holds). **Owner OK:** no.
+- **Counter (Dec 15, log line "barcode measuring by pass/variant", LR_MEASURE_DUP=1 adds pixel-identical repeats):** container
+  scan of the Target streak label (seed 1): 0 pixel-identical repeats (dedupe gains nothing); measuring 8.8 s of 128 s summed stage
+  time (text reading 95.6 s); rot-3/rot+3 regions 2.6 s, gray+CLAHE 3.5 s. Next: read the line in the next export's phone logs
+  before building variant ordering.
 
 ### A3. Text reading: one detector pass per frame (top 10 #5)
 - **Evidence:** text reading 34.6% on the phone (107.7 s worst, 224 reads), 78% in the PC Speed test before Tiny.

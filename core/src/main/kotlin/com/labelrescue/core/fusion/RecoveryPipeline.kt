@@ -63,6 +63,14 @@ class RecoveryPipeline(
         try { return f() } finally { stageMs.getOrPut(stage) { java.util.concurrent.atomic.AtomicLong() }.addAndGet((System.nanoTime() - t) / 1_000_000) }
     }
     private val text: TextRecognizer? = text?.let { t -> TextRecognizer { img -> timed("text reading") { t.recognize(img) } } }
+    /**
+     * Audit A2 counter (log only, answers unchanged): Damaged Barcode Solver measuring per pass and variant
+     * ("bars/gray" = calls, ms, readings kept), and with LR_MEASURE_DUP=1 how many measured images were
+     * pixel-identical to one already measured in the same frame (the duplicate work A2 would remove).
+     */
+    private val measureStats = java.util.concurrent.ConcurrentHashMap<String, LongArray>()
+    private val measureDups = java.util.concurrent.atomic.AtomicInteger()
+    private val measureSeen = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<Int, Long>>()
     /** The raw PaddleOCR page reader, for the shared-boxes read (audit A3, [SHARED_BOXES]). */
     private val paddlePage: com.labelrescue.core.ocr.PaddlePage? = text as? com.labelrescue.core.ocr.PaddlePage
     private val text2: TextRecognizer? = text2?.let { t -> TextRecognizer { img -> timed("text reading (2nd)") { t.recognize(img) } } }
@@ -229,6 +237,13 @@ class RecoveryPipeline(
          * the other frames already do). Off = it always runs fully. LR_AUDIT_DEADLINE=1 = on.
          */
         @JvmStatic var AUDIT_DEADLINE = System.getenv("LR_AUDIT_DEADLINE") == "1"
+        /** Audit A2 counter: also count pixel-identical measured images (costs a hash per variant; log only). */
+        @JvmStatic var MEASURE_DUP = System.getenv("LR_MEASURE_DUP") == "1"
+        private fun pixelHash(g: GrayImage, salt: Int): Long {
+            var h = 1469598103934665603L xor (g.width.toLong() shl 32 or g.height.toLong()) xor salt.toLong()
+            for (y in 0 until g.height) for (x in 0 until g.width) h = (h xor g[x, y].toLong()) * 1099511628211L
+            return h
+        }
         /** Clean barcode reads of one UPS number that end a user-mode scan. */
         const val UPS_STOP_READS = 2
         /**
@@ -404,7 +419,7 @@ class RecoveryPipeline(
         cancelled: () -> Boolean = { false },
     ): RecoveryOutput {
         val t0 = System.currentTimeMillis()
-        readCache.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
+        readCache.clear(); measureStats.clear(); measureDups.set(0); measureSeen.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
         return (try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
             log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
             RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
@@ -746,6 +761,9 @@ class RecoveryPipeline(
         out.framesStoppedEarly = stoppedEarly
         out.checkpoints = checkpoints
         log?.line("time by stage (summed over up to $MAX_WORKERS workers): ${stageTimes()}")
+        if (measureStats.isNotEmpty()) log?.line("barcode measuring by pass/variant (calls, ms, readings): " +
+            measureStats.entries.sortedByDescending { it.value[1] }.joinToString { "${it.key} ${it.value[0]}/${it.value[1]}/${it.value[2]}" } +
+            if (MEASURE_DUP) "; pixel-identical repeats ${measureDups.get()}" else "")
         log?.line("checkpoints: " + checkpoints.joinToString { "${it.frames}f=${it.top} ${(it.confidence * 100).toInt()}%" })
         return out
     }
@@ -1468,9 +1486,15 @@ class RecoveryPipeline(
                 full(v.image, "frame ${fi + 1} $tag${v.name}")
                 val toFrame = v.toFrame.then(outer)
                 // Dead print-head columns, if found, are read as unknown rather than white.
+                val tm = System.nanoTime()
                 val ms = if (!BARCODE_SOLVER) emptyList() else timed("barcode measuring") {
                     if (dead.isEmpty()) partialDecoder.measure(v.image)
                     else partialDecoder.measure(v.image) { x, y -> DeadLines.covers(dead, toFrame.mapX(x + 0.5, y + 0.5).toInt(), toFrame.mapY(x + 0.5, y + 0.5).toInt(), MASK_BLUR) }
+                }
+                if (BARCODE_SOLVER) {
+                    val st = measureStats.getOrPut("${tag.trim().ifEmpty { "region" }}/${v.name}") { LongArray(3) }
+                    synchronized(st) { st[0]++; st[1] += (System.nanoTime() - tm) / 1_000_000; st[2] += ms.size }
+                    if (MEASURE_DUP && !measureSeen.add(fi to pixelHash(v.image, dead.size))) measureDups.incrementAndGet()
                 }
                 log?.measurements(fi, "$rect $tag${v.name}", ms)
                 if (BARCODE_SOLVER && zones.ups != null && nearUps) for (ev in timed("UPS barcode measuring") { partialDecoder.measureUps(v.image) }) {
