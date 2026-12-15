@@ -125,11 +125,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   export wipes them all. Printed label: Data Matrix copies rotated 90 degrees each.
 - **Check in the next export:** Digit Cropper Score, phone stage times with Tiny + Text-Read Cache, "phase 1 reader times"
   (audit A7), heat lines vs late-scan slowdown, Digit Crop trim (< half), Early Website Check time/no wrong takes, UPS sticker
-  answers + ups.com page detection (web test log), 0139-like labels give Digit Crops, ups_crops/, speed_check.txt (owner runs Settings > Phone Speed Check first; decides A5/A9/A10).
-- **PC runner:** down since Dec 14 15:05Z (live view's 2 s wsl.exe polling broke WSL; BoxRun hung in cleanup; later jobs
-  failed the audit). Fix + review fixes + stall watchdog (R3) in 34fa0b4, rootfs 477, install line pinned at 0451ca3; owner
-  restarts the PC and installs after ~7 pm ET Dec 14. Queue (Dec 14 pm): Dec 14 retrain on GitHub first; then on the PC a
-  core-test smoke job, ONE full Report Card on the new-model head with --fresh-allon (Digit Reader keep-or-drop + slip fix), then the UPS card (`report_card_run.py` now reuses a same-tree All On result unless --fresh-allon). Burst build 8x faster since 6c110b8
+  answers + ups.com page detection (web test log), 0139-like labels give Digit Crops, ups_crops/, speed_check.txt (owner runs Settings > Phone Speed Check first; decides A5/A9/A10), "text model times" line (wait vs run per scan; decides A5).
+- **PC runner:** back up Dec 15 00:2xZ (install 0451ca3, smoke core-test EXIT 0, audit PASS). Queue: ONE full Report Card on
+  the new-model head 3c113a1 with --fresh-allon (Digit Reader keep-or-drop + slip fix; started 00:27Z), then the UPS card (`report_card_run.py` now reuses a same-tree All On result unless --fresh-allon). Burst build 8x faster since 6c110b8
   (identical frames; scan clock unchanged), so PC job times drop.
   Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55; whole card ~1.5 h.
 - **Pushing:** no push while a build runs (publish 403 = tag on a commit no longer the head; fix: re-dispatch build.yml).
@@ -138,6 +136,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   A11 measured, not built. Open A-items need no owner OK (the audit's "Owner OK: no"); ones that could change answers go in behind a switch and the
   Report Card decides. Dec 14 evening: A12 lazy variants on (LR_NO_LAZY_VARIANTS=1 off), A3 shared text boxes built, off
   (LR_SHARED_BOXES=1 on), A15 not worth it. New card tests: OffDigitCropperSlipFix, OffBlankCells, OnSharedTextBoxes.
+  Dec 15 (A8 follow-up, all bit-identical, 7c427c2): phone models ~85 ms/page vs ~480 ms text-read stage, so the gap is Kotlin
+  + waiting; contrast boost 3x, downscale 1.6x, line pre/post 26-33 -> 19 ms/page, flat line-reader output (no ~55 MB
+  garbage/page). Same-output check: `TextReadProfileTest.digest` (IMGS = file of photo paths).
 - **Plan order:** speed work (after a fresh export; audit A-items); perspective correction + layout tool; Combined Evidence Search (Dec 14: score every candidate number on all evidence at once -
   partial bars, single digits, Data Matrix pieces, check digit, postage signs - instead of per-reader votes; behind a switch,
   Report Card decides); Burst Merger (frame stacking) once real phone bursts are collected; Barcode Repair Model
