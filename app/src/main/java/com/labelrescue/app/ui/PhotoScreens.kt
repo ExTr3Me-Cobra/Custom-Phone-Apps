@@ -104,6 +104,8 @@ fun PhotoResultsScreen(
     upsPending: Boolean = false,
     upsDone: Boolean = false,
     onSkipUps: (() -> Unit)? = null,
+    /** The website found this USPS number; it prints once UPS is confirmed or skipped. */
+    websiteWaiting: String? = null,
     /** Developer Mode home's UPS Sticker button: no label scan, only the sticker. */
     stickerOnly: Boolean = false,
 ) {
@@ -154,7 +156,7 @@ fun PhotoResultsScreen(
             if (stickerBusy) StickerBusyCard()
             UpsNumberCard(listOfNotNull(stickerUps) + out.ups, uspsConf, state, onUseUspsNumber, simple = simple, sticker = stickerUps, onSaveUps = onSaveUps)
             if (onSaveUps != null && stickerUps == null && out.ups.isEmpty() && out.labelText?.let(com.labelrescue.core.ups.UpsSigns::present) == true) UpsTypeInCard(onSaveUps)
-            if (onSkipUps != null) UpsGate(upsPending, upsDone, onSkipUps)
+            if (onSkipUps != null) UpsGate(upsPending, upsDone, onSkipUps, websiteWaiting)
         }
         ResultsPanel(state, actions, crops = state.photo?.crops.orEmpty(), cropNotes = state.photo?.cropNotes.orEmpty(), simple = simple,
             confirmBlocked = if (upsPending) "Confirm or skip the UPS number first." else null)
@@ -289,7 +291,13 @@ private fun UpsNumberCard(
                 typed = n
             }
         },
-    ) { n -> launched = false; AutoLookup.upsBusy = false; onUse(n) }
+    ) { n ->
+        launched = false; AutoLookup.upsBusy = false
+        // ups.com knew the 1Z and named the USPS number USPS.com then found: the UPS number is proven, so it counts as
+        // confirmed (Developer Mode's dual-label lock opens and the USPS number prints).
+        verified?.let { onSaveUps?.invoke(it, "website") }
+        onUse(n)
+    }
     /** Up to 3 guesses, most likely first: ups.com is asked one at a time until it knows one. */
     fun openUps(first: String? = null) {
         val guesses = (listOfNotNull(first) + (if (simple) asRead else all).map { it.tracking }).distinct().take(3)
@@ -441,7 +449,9 @@ private fun UpsSaveField(typed: String, onTyped: (String) -> Unit, fromSticker: 
 
 /** Developer Mode, a dual label: skip UPS (can't confirm, no sticker), or its done state. */
 @Composable
-private fun UpsGate(pending: Boolean, done: Boolean, onSkip: () -> Unit) {
+private fun UpsGate(pending: Boolean, done: Boolean, onSkip: () -> Unit, websiteWaiting: String? = null) {
+    if (pending && websiteWaiting != null) Text("The website found ${com.labelrescue.core.usps.TrackingFormat.grouped(websiteWaiting)}. " +
+        "Confirm the UPS number (or skip it) and it prints.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
     if (pending) OutlinedButton(onClick = onSkip, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Skip UPS (can't confirm / no sticker)") }
     else if (done) Text("UPS done: the USPS number can be confirmed now.", style = MaterialTheme.typography.bodySmall)
 }

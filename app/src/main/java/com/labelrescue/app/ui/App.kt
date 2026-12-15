@@ -359,6 +359,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         upsPending = upsPending,
                         upsDone = dev && upsDone,
                         onSkipUps = if (dev) vm::skipUps else null,
+                        websiteWaiting = afterUps,
                         stickerAsked = stickerAsked,
                         stickerBusy = stickerBusy,
                         stickerOnly = stickerOnly && st == null,

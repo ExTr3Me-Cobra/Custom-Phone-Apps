@@ -371,12 +371,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val t = tracking.filter { it.isLetterOrDigit() }.uppercase()
         if (!com.labelrescue.core.ups.UpsNumber.isValid(t)) return false
         val s = cur
+        // At once: a website answer handled right after this must already see UPS as done.
+        _upsDone.value = true
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 runCatching { db.confirmed().insert(ConfirmedNumber(tracking = t, confirmedAt = System.currentTimeMillis(), source = "ups-$from")) }
             }
             s.log?.line("UPS number confirmed in app ($from): $t")
-            s.ups = t; s.upsFrom = from; writeReport(s); persistMeta(s); _upsDone.value = true
+            s.ups = t; s.upsFrom = from; writeReport(s); persistMeta(s)
             _message.value = "Saved UPS number $t for teaching UPS digit reading."
         }
         return true
