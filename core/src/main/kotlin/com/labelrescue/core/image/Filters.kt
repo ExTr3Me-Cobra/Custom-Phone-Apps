@@ -33,18 +33,28 @@ object Filters {
             for (v in 0..255) { cum += hist[v]; maps[j][i][v] = (cum * 255L / n).toInt() }
         }
         val out = GrayImage(img.width, img.height)
+        // Column tile indices and weights depend only on x: worked out once (same values and
+        // arithmetic as per pixel; ClaheTest checks bit-identical output).
+        val w = img.width
+        val ci0 = IntArray(w); val ci1 = IntArray(w); val cwx = DoubleArray(w)
+        for (x in 0 until w) {
+            val gx = (x - tw / 2.0) / tw
+            val i0 = gx.toInt().coerceIn(0, tx - 1)
+            ci0[x] = i0; ci1[x] = min(i0 + 1, tx - 1); cwx[x] = (gx - i0).coerceIn(0.0, 1.0)
+        }
+        val src = img.data; val dst = out.data
         for (y in 0 until img.height) {
             val gy = (y - th / 2.0) / th
             val j0 = gy.toInt().coerceIn(0, ty - 1); val j1 = min(j0 + 1, ty - 1)
             val wy = (gy - j0).coerceIn(0.0, 1.0)
-            for (x in 0 until img.width) {
-                val gx = (x - tw / 2.0) / tw
-                val i0 = gx.toInt().coerceIn(0, tx - 1); val i1 = min(i0 + 1, tx - 1)
-                val wx = (gx - i0).coerceIn(0.0, 1.0)
-                val v = img[x, y]
-                val top = maps[j0][i0][v] * (1 - wx) + maps[j0][i1][v] * wx
-                val bot = maps[j1][i0][v] * (1 - wx) + maps[j1][i1][v] * wx
-                out[x, y] = (top * (1 - wy) + bot * wy).roundToInt()
+            val row0 = maps[j0]; val row1 = maps[j1]
+            val off = y * w
+            for (x in 0 until w) {
+                val i0 = ci0[x]; val i1 = ci1[x]; val wx = cwx[x]
+                val v = src[off + x].toInt() and 0xFF
+                val top = row0[i0][v] * (1 - wx) + row0[i1][v] * wx
+                val bot = row1[i0][v] * (1 - wx) + row1[i1][v] * wx
+                dst[off + x] = (top * (1 - wy) + bot * wy).roundToInt().coerceIn(0, 255).toByte()
             }
         }
         return out
