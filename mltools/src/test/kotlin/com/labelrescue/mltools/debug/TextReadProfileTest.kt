@@ -31,7 +31,10 @@ class TextReadProfileTest {
         val det = OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes())
         val seq = OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes())
         val timedDet = NetRunner { i, h, w -> val t = System.nanoTime(); det.run(i, h, w).also { detNs += System.nanoTime() - t } }
-        val timedSeq = SequenceNet { i -> val t = System.nanoTime(); seq.run(i).also { recNs += System.nanoTime() - t; recCalls++ } }
+        val timedSeq = object : SequenceNet {
+            override fun run(nhwc: FloatArray) = seq.run(nhwc)
+            override fun runFlat(nhwc: FloatArray) = System.nanoTime().let { t -> seq.runFlat(nhwc).also { recNs += System.nanoTime() - t; recCalls++ } }
+        }
         val line = PaddleLineRecognizer(timedSeq, dict)
         val timedLine = TextRecognizer { img -> val t = System.nanoTime(); line.recognize(img).also { recTotalNs += System.nanoTime() - t } }
         val page = PaddlePage(timedDet, timedLine)
@@ -57,4 +60,23 @@ class TextReadProfileTest {
         println("TEXTREAD per page ms: lines total ${ms(recTotalNs)} = model ${ms(recNs)} + pre/post ${ms(recTotalNs - recNs)}")
         println("TEXTREAD per photo ms: contrast boost ${"%.1f".format(claheNs / 1e6 / maxOf(1, pages / 2))}")
     }
+    /** Same-output check for speed changes: one digest of every page read (text, confidences, boxes, alternatives). */
+    @Test fun digest() {
+        val list = System.getenv("IMGS"); assumeTrue(list != null)
+        val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
+        val page = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()),
+            PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
+        val md = java.security.MessageDigest.getInstance("SHA-256"); var lines = 0
+        for (path in File(list!!).readLines().filter { it.isNotBlank() }) {
+            val bi = ImageIO.read(File(path)) ?: continue
+            val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
+            val gray = GrayImage.fromArgb(bi.width, bi.height, px).limited(2400)
+            for (img in listOf(gray, Filters.clahe(gray))) {
+                val p = page.readBoxes(img, page.detect(img)); lines += p.lines.size
+                md.update(p.toString().toByteArray())
+            }
+        }
+        println("TEXTREAD digest lines=$lines " + md.digest().joinToString("") { "%02x".format(it) }.take(16))
+    }
+
 }

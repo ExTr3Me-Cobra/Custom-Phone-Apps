@@ -13,6 +13,23 @@ import kotlin.math.roundToInt
  */
 fun interface SequenceNet {
     fun run(nhwc: FloatArray): Array<FloatArray>
+
+    /**
+     * The same probabilities as one row-major [T*C] array, with C. The phone's LiteRT path overrides this so the
+     * ~2 MB output is not copied into one array per timestep for every line read.
+     */
+    fun runFlat(nhwc: FloatArray): FlatProbs {
+        val a = run(nhwc)
+        val c = a.firstOrNull()?.size ?: 0
+        val f = FloatArray(a.size * c)
+        for (t in a.indices) System.arraycopy(a[t], 0, f, t * c, c)
+        return FlatProbs(f, c)
+    }
+}
+
+/** Per-timestep class probabilities, row-major: timestep t, class k at [data][t * classes + k]. */
+class FlatProbs(val data: FloatArray, val classes: Int) {
+    val steps: Int get() = if (classes == 0) 0 else data.size / classes
 }
 
 /**
@@ -45,13 +62,13 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
             val o = (y * WIDTH + x) * 3
             nhwc[o] = v; nhwc[o + 1] = v; nhwc[o + 2] = v
         }
-        val all = try { net.run(nhwc) } catch (e: Exception) { return OcrPage(emptyList()) }
+        val out = try { net.runFlat(nhwc) } catch (e: Exception) { return OcrPage(emptyList()) }
+        val probs = out.data; val C = out.classes; val allT = out.steps
         // Only the timesteps over the real image (the rest is padding).
-        val probs = all.copyOf(minOf(all.size, kotlin.math.ceil(all.size * w.toDouble() / WIDTH).toInt() + 1)).filterNotNull().toTypedArray()
-        val T = probs.size
-        if (T == 0) return OcrPage(emptyList())
+        val T = minOf(allT, kotlin.math.ceil(allT * w.toDouble() / WIDTH).toInt() + 1)
+        if (T <= 0) return OcrPage(emptyList())
         // Timestep → x in the original image.
-        val step = img.width.toDouble() / (all.size * w.toDouble() / WIDTH)
+        val step = img.width.toDouble() / (allT * w.toDouble() / WIDTH)
 
         // Greedy CTC with timestep spans.
         val elements = ArrayList<OcrElement>()
@@ -64,7 +81,7 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
         }
         var t = 0
         val top = (img.height * 0.12).roundToInt(); val bottom = (img.height * 0.88).roundToInt()
-        val best = IntArray(T) { argmax(probs[it]) }  // once per timestep (was twice)
+        val best = IntArray(T) { argmax(probs, it * C, C) }  // once per timestep (was twice)
         while (t < T) {
             val k = best[t]
             var end = t
@@ -75,15 +92,15 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
                 else if (c.isNotEmpty()) {
                     // The timestep where this character is most certain carries its alternatives.
                     var peak = t
-                    for (u in t..end) if (probs[u][k] > probs[peak][k]) peak = u
+                    for (u in t..end) if (probs[u * C + k] > probs[peak * C + k]) peak = u
                     val alts = HashMap<Char, Float>()
                     var sum = 0f
-                    for ((ci, ch) in altClasses) { val p = probs[peak][ci]; if (p > 0.002f) { alts[ch] = (alts[ch] ?: 0f) + p; sum += p } }
+                    for ((ci, ch) in altClasses) { val p = probs[peak * C + ci]; if (p > 0.002f) { alts[ch] = (alts[ch] ?: 0f) + p; sum += p } }
                     val x0 = (t * step).roundToInt(); val x1 = max(x0 + 1, ((end + 1) * step).roundToInt())
                     val cx = (x0 + x1) / 2
                     val half = max((x1 - x0) / 2, (img.height * 0.22).roundToInt())
                     val box = IntRect(max(0, cx - half), top, min(img.width, cx + half), bottom)
-                    syms += OcrSymbol(c, probs[peak][k], box, alts.takeIf { sum > 0.05f }?.mapValues { it.value / sum })
+                    syms += OcrSymbol(c, probs[peak * C + k], box, alts.takeIf { sum > 0.05f }?.mapValues { it.value / sum })
                 }
             }
             t = end + 1
@@ -266,9 +283,9 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
         return if (blocks.indices.all { widths[it] / counts[it] in 0.6 * unit..1.5 * unit }) counts else null
     }
 
-    private fun argmax(a: FloatArray): Int {
+    private fun argmax(a: FloatArray, from: Int, n: Int): Int {
         var b = 0
-        for (i in 1 until a.size) if (a[i] > a[b]) b = i
+        for (i in 1 until n) if (a[from + i] > a[from + b]) b = i
         return b
     }
 

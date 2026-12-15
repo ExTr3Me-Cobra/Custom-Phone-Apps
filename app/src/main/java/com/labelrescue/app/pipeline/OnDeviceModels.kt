@@ -215,9 +215,13 @@ object OnDeviceModels {
                 val dict = ctx.assets.open("models/ppocr/dict.txt").bufferedReader().use { r -> r.readLines() }
                 val classes = dict.size + 2 // CTC blank + characters + space
                 PaddleLineRecognizer(
-                    { input ->
-                        val flat = runner.run(input, PaddleLineRecognizer.HEIGHT, PaddleLineRecognizer.WIDTH)
-                        Array(flat.size / classes) { t -> flat.copyOfRange(t * classes, (t + 1) * classes) }
+                    object : com.labelrescue.core.ocr.SequenceNet {
+                        override fun runFlat(nhwc: FloatArray) = com.labelrescue.core.ocr.FlatProbs(
+                            runner.run(nhwc, PaddleLineRecognizer.HEIGHT, PaddleLineRecognizer.WIDTH), classes)
+                        override fun run(nhwc: FloatArray): Array<FloatArray> {
+                            val flat = runFlat(nhwc).data
+                            return Array(flat.size / classes) { t -> flat.copyOfRange(t * classes, (t + 1) * classes) }
+                        }
                     },
                     dict,
                 )

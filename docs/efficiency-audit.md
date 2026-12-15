@@ -157,6 +157,15 @@ when a model changes.
 - **Status (Dec 14):** built: Settings > Phone Speed Check (`pipeline/PhoneSpeedCheck.kt`), GPU / NNAPI / CPU 1-2-4 threads /
   1-3 copies for det, rec and Digit Reader; `speed_check.txt` in the export. NNAPI is timed only (a start that closed
   the app is not retried); int8 rows once an int8 file exists (A9).
+- **Result (Dec 15):** phone (SM-S948U) det GPU 11.8 ms / CPU 62 ms, rec CPU 2.9 ms, Digit Reader 0.2 ms: models are about
+  85 ms per page, the phone's text-read stage about 480 ms per read. The gap is Kotlin pre/post work and waiting, not
+  inference. Done (bit-identical, unit tests): area-average downscale 1.6x faster, detector input via lookup table,
+  flood fill without boxing, argmax once per timestep, contrast boost 3x (47.7 -> 15.3 ms per photo on desktop).
+  New scan-log line "text model times" (wait for a free copy vs run, per scan) shows whether waiting matters.
+  A5 (extra CPU detector copies) is unlikely to help: CPU copy is 5x slower than the GPU one; decide from "text
+  model times". Line reader output now read as one flat array (no per-timestep copy, ~55 MB less garbage per page
+  on the phone); line pre/post on desktop 26-33 -> 19 ms per page. Same-output check: TextReadProfileTest.digest
+  (623 lines, digest unchanged).
 
 ### A9. int8 text-reader and Digit Reader models
 - **Evidence:** models are float (`OnDeviceModels.kt:110-116`); text reading is the top everyday stage.
