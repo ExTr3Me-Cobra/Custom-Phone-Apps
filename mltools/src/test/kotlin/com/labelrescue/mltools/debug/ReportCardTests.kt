@@ -226,6 +226,12 @@ class ReportCardOnSharedTextBoxesTest {
         RecoveryPipeline.SHARED_BOXES = true }
 }
 
+/** Off in the app; this switches ON the audit-frame time limit (audit A13: batch 1 also stops at the scan's time limit). */
+class ReportCardOnAuditDeadlineTest {
+    @Test fun on() = ReportCard.run("audit-deadline", "Audit frame time limit on (the first barcode frame also stops at the scan's time limit)") {
+        RecoveryPipeline.AUDIT_DEADLINE = true }
+}
+
 /** Off in the app; this switches ON the Label Corner Finder extra frame (unsure scans also read the straightened label). */
 class ReportCardOnLabelCornerFrameTest {
     @Test fun on() = ReportCard.run("label-corner-frame", "Label Corner Finder extra frame on (unsure scans)") { RecoveryPipeline.WARP_FRAME = true }

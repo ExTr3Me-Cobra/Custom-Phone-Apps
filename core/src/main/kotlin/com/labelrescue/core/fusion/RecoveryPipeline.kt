@@ -224,6 +224,11 @@ class RecoveryPipeline(
          * found a number line; otherwise CLAHE gets its own full pass. LR_SHARED_BOXES=1 = on.
          */
         @JvmStatic var SHARED_BOXES = System.getenv("LR_SHARED_BOXES") == "1"
+        /**
+         * Audit A13: the audit frame (barcode batch 1) also stops at the scan's time limit (the full limit, not less;
+         * the other frames already do). Off = it always runs fully. LR_AUDIT_DEADLINE=1 = on.
+         */
+        @JvmStatic var AUDIT_DEADLINE = System.getenv("LR_AUDIT_DEADLINE") == "1"
         /** Clean barcode reads of one UPS number that end a user-mode scan. */
         const val UPS_STOP_READS = 2
         /**
@@ -570,7 +575,7 @@ class RecoveryPipeline(
                 .filterIndexed { k, fi -> k < opt.barcodeFrames || fi in largest }
             var bDone = 0
             val bStart = budgetNow() // paused time (background Training Pass) doesn't make the phone look slow
-            // The scan's time limit, also inside each frame's barcode work (the audit frame, batch 1, always runs fully).
+            // The scan's time limit, also inside each frame's barcode work (the audit frame, batch 1, runs fully unless AUDIT_DEADLINE).
             val deadline = if (opt.timeBudgetMs >= Long.MAX_VALUE / 4) Long.MAX_VALUE else t0 + opt.timeBudgetMs
             var limit = bOrder.size
             var k = 0
@@ -589,7 +594,7 @@ class RecoveryPipeline(
                 val fs = batch.map { fi ->
                     val w = byFrame[fi] ?: FrameWork(fi)
                     val rank = order.indexOf(fi)
-                    pool.submit<Unit> { barcodeStage(w, work[fi], opt, rank, lite.get(), if (k == 0) Long.MAX_VALUE else deadline) { stop.get() || cancelled() } }
+                    pool.submit<Unit> { barcodeStage(w, work[fi], opt, rank, lite.get(), if (k == 0 && !AUDIT_DEADLINE) Long.MAX_VALUE else deadline) { stop.get() || cancelled() } }
                 }
                 for (fu in fs) await(fu)
                 k += batch.size; bDone += batch.size
