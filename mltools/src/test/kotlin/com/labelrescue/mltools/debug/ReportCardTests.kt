@@ -40,6 +40,7 @@ internal object ReportCard {
         val total = photos.size * SEEDS.size
         // This job's own live view (owner, Dec 6): its tool's close-up, the per-tool digit grid, its own count.
         val view = LiveViews.forTool(tool); var toolHits = 0; var inList = 0; var ups = 0; var wrong = 0
+        var behindDone = 0; var behindRight = 0
         val work = SEEDS.asSequence().flatMap { sd -> photos.asSequence().map { sd to it } }
         com.labelrescue.mltools.CaseParallel.forEachOrdered(work, { (sd, ph) ->
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
@@ -47,8 +48,16 @@ internal object ReportCard {
             val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = DiagnosticLog())
                 .run(frames, PhotoKit.userMode().copy(layout = layout))
             val secs = (System.nanoTime() - t) / 1e9
-            Triple(out, secs, frames[0] to LiveViews.Snap.of(out, frames, view.focus))
-        }) { (sd, ph), (out, s, pics) ->
+            // Owner, Dec 15: a dual label that stops on its UPS number never has its USPS number judged. The same frames
+            // again with the UPS stop off (test only; the app keeps the stop) judge the USPS number behind it.
+            val behind = if (PhotoKit.how(out) != "ups-stop") null else {
+                val tb = System.nanoTime()
+                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = DiagnosticLog())
+                    .run(frames, PhotoKit.userMode().copy(layout = layout, stopOnUps = false)) to (System.nanoTime() - tb) / 1e9
+            }
+            Triple(out, secs to behind, frames[0] to LiveViews.Snap.of(out, frames, view.focus))
+        }) { (sd, ph), (out, sb, pics) ->
+            val (s, behind) = sb
             val (first, snap) = pics
             val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
             val how = PhotoKit.how(out)
@@ -57,6 +66,11 @@ internal object ReportCard {
             if (how == "ups-stop") ups++ else if (rank > 1) inList++ else if (rank != 1) wrong++
             if (rank == 1) right++
             if (how != "ups-stop" && rank != 1 && conf >= 90) sure += "${ph.name}/seed $sd"
+            val bj = behind?.let { (bo, bs) -> Triple(PhotoKit.judge(bo, ph.truth), PhotoKit.how(bo), bs) }
+            if (bj != null) {
+                behindDone++; if (bj.first.first == 1) behindRight++
+                if (bj.first.first != 1 && bj.first.third >= 90) sure += "${ph.name}/seed $sd (behind UPS stop)"
+            }
             com.labelrescue.mltools.LiveFeed.strip("labels.ppm", rank, total)
             if (view.stat?.invoke(out) == true) toolHits++
             if (com.labelrescue.mltools.LiveFeed.on) {
@@ -66,14 +80,17 @@ internal object ReportCard {
                     extraStats = view.statLabel?.let { listOf(Triple(it, "$toolHits of $done", "#facc15")) } ?: emptyList(), extraPanels = extra,
                     split = Triple(inList, ups, wrong), timeLabel = "Median time (no clean barcode)")
             }
-            rows += listOf(ph.name, ph.truth, sd, how.replace(',', ';'), rank, top, conf, "%.1f".format(s)).joinToString(",")
-            lines.append("${ph.name} seed $sd: $how, ${if (rank == 1) "RIGHT" else if (rank > 1) "rank $rank" else "WRONG/none"}, top $conf%, ${"%.1f".format(s)} s\n")
+            rows += (listOf(ph.name, ph.truth, sd, how.replace(',', ';'), rank, top, conf, "%.1f".format(s)) +
+                (bj?.let { (j, h, bs) -> listOf(h.replace(',', ';'), j.first, j.second, j.third, "%.1f".format(bs)) } ?: listOf("", "", "", "", ""))).joinToString(",")
+            lines.append("${ph.name} seed $sd: $how, ${if (rank == 1) "RIGHT" else if (rank > 1) "rank $rank" else "WRONG/none"}, top $conf%, ${"%.1f".format(s)} s" +
+                (bj?.let { (j, h, bs) -> "; USPS number behind the UPS stop: $h, ${if (j.first == 1) "RIGHT" else if (j.first > 1) "rank ${j.first}" else "WRONG/none"}, top ${j.third}%, ${"%.1f".format(bs)} s" } ?: "") + "\n")
             val head = "Report Card on/off: $tool ($change)\n" +
                 "$done of $total scans (${photos.size} photos x seeds ${SEEDS.joinToString()}); right $right; " +
                 "confident-wrong (>= 90%): ${if (sure.isEmpty()) "none" else sure.joinToString()}\n" +
+                "USPS number behind a UPS stop (same frames, UPS stop off): right $behindRight of $behindDone\n" +
                 "time: ${"%.0f".format((System.nanoTime() - start) / 1e9)} s in all, per scan without a clean barcode read: median ${"%.1f".format(PhotoKit.median(times))} s, " +
                 "mean ${"%.1f".format(times.average())} s (${com.labelrescue.mltools.CaseParallel.workers} at a time)\n\n"
-            PhotoKit.write("report-card-$tool", head + lines, "photo,truth,seed,how,rank,top,top_conf,seconds\n" + rows.joinToString("\n") + "\n")
+            PhotoKit.write("report-card-$tool", head + lines, "photo,truth,seed,how,rank,top,top_conf,seconds,behind_how,behind_rank,behind_top,behind_conf,behind_seconds\n" + rows.joinToString("\n") + "\n")
         }
     }
 

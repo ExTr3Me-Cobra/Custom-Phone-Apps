@@ -22,8 +22,14 @@ def unrec_for(name):
 
 
 def load(path):
+    """A UPS-stop row that carries the USPS number judged behind it (Dec 15: same frames, UPS stop off) is judged
+    as that USPS scan (how "behind-ups:<how>"); the time stays the app scan's."""
     with open(path, newline="", encoding="ascii") as f:
-        return {(r["photo"], r["seed"]): r for r in csv.DictReader(f)}
+        rows = {(r["photo"], r["seed"]): r for r in csv.DictReader(f)}
+    for r in rows.values():
+        if r["how"].startswith("ups-stop") and r.get("behind_rank"):
+            r.update(how="behind-ups:" + r["behind_how"], rank=r["behind_rank"], top=r["behind_top"], top_conf=r["behind_conf"])
+    return rows
 
 
 def right(r):
@@ -44,20 +50,21 @@ def ups(r):
 
 def usps(r):
     """UPS Report Card only: the scan ended on a USPS barcode or the proven USPS number (dual-number package),
-    so its 1Z isn't judged."""
+    so its 1Z isn't judged (csvs before Dec 15; since then those scans finish their UPS reading: how "ups-full")."""
     return r["how"] in ("usps-decode", "usps-answer")
 
 
 def classes(rows):
     """Right / in the list (2-3, 4+) / not listed / UPS stop counts, and the rank score (mean of 1/rank over
     USPS scans; 0 when the true number is not listed). Settles top-answer ties (owner's OK, Dec 7)."""
-    c = {"right": 0, "2-3": 0, "4+": 0, "not listed": 0, "UPS stop": 0, "USPS answer": 0, "unrecoverable": 0}
+    c = {"right": 0, "2-3": 0, "4+": 0, "not listed": 0, "UPS stop": 0, "USPS behind UPS stop": 0, "USPS answer": 0, "unrecoverable": 0}
     score = []; 
     for r in rows:
         k = int(r["rank"])
         if ups(r): c["UPS stop"] += 1; continue
         if usps(r): c["USPS answer"] += 1; continue
         if r["photo"] in UN: c["unrecoverable"] += 1; continue
+        if r["how"].startswith("behind-ups"): c["USPS behind UPS stop"] += 1
         c["right" if k == 1 else "2-3" if 2 <= k <= 3 else "4+" if k > 3 else "not listed"] += 1
         score.append(1.0 / k if k >= 1 else 0.0)
     return c, (sum(score) / len(score) if score else 0.0)
