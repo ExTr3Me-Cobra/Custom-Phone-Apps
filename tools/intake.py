@@ -118,7 +118,16 @@ def log_lines(ex):
 def next_export_checklist(ex, scans, per, p):
     """Audit S2: the "check in the next export" items in one block, with the numbers a script can find."""
     stages, phase1, heat = {}, {}, []
+    tm_wait, tm_run, tp_done, tp_wait, tp_fail = [], [], [], [], []
     for line in log_lines(ex):
+        if 'text model times (wait for a free copy vs run): ' in line:
+            for m in re.finditer(r'waited (\d+(?:\.\d+)?) s, ran (\d+(?:\.\d+)?) s', line):
+                tm_wait.append(float(m.group(1))); tm_run.append(float(m.group(2)))
+        m = re.search(r'Training pass (?:done|stopped) after (\d+(?:\.\d+)?) s', line)
+        if m: tp_done.append(float(m.group(1)))
+        m = re.search(r"waited (\d+(?:\.\d+)?) s for older scans' Training Passes", line)
+        if m: tp_wait.append(float(m.group(1)))
+        if 'training pass failed' in line or 'training pass: out of memory' in line: tp_fail.append(line.strip()[:160])
         if 'stage times (summed over workers): ' in line or 'time by stage (summed over' in line:
             body = line.split(': ', 1)[-1]
             for m in re.finditer(r'([A-Za-z][^,]*?) (\d+(?:\.\d+)?) s\b', body):
@@ -146,6 +155,17 @@ def next_export_checklist(ex, scans, per, p):
     n = sum(len(v) for v in per.values())
     p('  Digit Crops: %d from %d packages (trim: fewer than half of last export\'s count is a warning)' % (n, len(per)))
     p('  heat lines: ' + (' | '.join(heat) if heat else 'none found'))
+    if tm_run:
+        p('  text model times (audit A5): waited %.1f s vs ran %.1f s in total (%d lines)' % (sum(tm_wait), sum(tm_run), len(tm_run)))
+    else:
+        p('  text model times: none logged')
+    med = lambda v: sorted(v)[len(v) // 2]
+    p('  background Training Pass: %d ended (median %.1f s), %d waited for older passes (median %.1f s), %d failed%s' % (
+        len(tp_done), med(tp_done) if tp_done else 0, len(tp_wait), med(tp_wait) if tp_wait else 0, len(tp_fail),
+        (': ' + ' | '.join(tp_fail[:2])) if tp_fail else ''))
+    for name in ('speed_check.txt', 'training_passes.txt'):
+        hits = [os.path.join(r, name) for r, _, fs in os.walk(ex) if name in fs]
+        p('  %s: %s' % (name, hits[0][len(ex):].lstrip('/') if hits else 'not in export'))
     p('  ups_crops/ present: %s' % ('yes' if any('ups_crops' in r for r, _, _ in os.walk(ex)) else 'no'))
     p('  by eye: Digit Cropper Score trend, Early Website Check time + no wrong takes, UPS sticker answers + ups.com page'
       ' detection (web test log), 0139-like labels give Digit Crops')
