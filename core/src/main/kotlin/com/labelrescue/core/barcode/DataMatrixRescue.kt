@@ -31,6 +31,9 @@ object DataMatrixRescue {
     /** More when erasures were guessed (GMD) rather than known. */
     private const val SPARE_GUESSED = 3
 
+    /** Data Matrix Repair Focused Re-Read (Dec 15; LR_DM_WIDE_RECROP=1: the old wide re-read). */
+    @JvmStatic var FOCUSED_RECROP = System.getenv("LR_DM_WIDE_RECROP") == null
+
     /** Square ECC 200 sizes (modules per side), up to what a tracking number needs. */
     private val SIZES = intArrayOf(10, 12, 14, 16, 18, 20, 22, 24, 26, 32)
 
@@ -38,10 +41,24 @@ object DataMatrixRescue {
      * [budgetMs]: stop trying (null) after this long. A label with no DataMatrix (a UPS MaxiCode,
      * logos, text) can otherwise keep a full-resolution photo busy for minutes.
      */
-    fun decode(img: GrayImage, dead: ((Int, Int) -> Boolean)? = null, budgetMs: Long = Long.MAX_VALUE / 4, stop: () -> Boolean = { false }): Result? {
+    fun decode(img: GrayImage, dead: ((Int, Int) -> Boolean)? = null, budgetMs: Long = Long.MAX_VALUE / 4, stop: () -> Boolean = { false }, tried: Tried? = null): Result? {
         val prev = deadline.get(); val prevStop = stopFn.get()
         deadline.set(System.currentTimeMillis() + budgetMs); stopFn.set(stop)
-        try { return decodeWithin(img, dead) } finally { deadline.set(prev); stopFn.set(prevStop) }
+        try { return decodeWithin(img, dead, tried) } finally { deadline.set(prev); stopFn.set(prevStop) }
+    }
+
+    /**
+     * Patches already looked at closely in an earlier crop of the same frame ([decode] of
+     * overlapping crops: the frame's tiles), in frame coordinates. [x]/[y]: where the next crop
+     * starts in the frame. A patch is only counted as tried when its whole surroundings were
+     * inside that crop, so a later crop would read the very same pixels.
+     */
+    class Tried { val boxes = ArrayList<com.labelrescue.core.image.IntRect>(); var x = 0; var y = 0 }
+
+    private fun sameBox(a: com.labelrescue.core.image.IntRect, b: com.labelrescue.core.image.IntRect): Boolean {
+        val i = a.intersect(b); if (i.isEmpty) return false
+        val inter = i.width.toLong() * i.height
+        return inter >= 0.9 * a.width.toLong() * a.height && inter >= 0.9 * b.width.toLong() * b.height
     }
 
     private val deadline = ThreadLocal.withInitial { Long.MAX_VALUE }
@@ -49,20 +66,34 @@ object DataMatrixRescue {
     private val stopFn = ThreadLocal.withInitial<() -> Boolean> { { false } }
     private fun late() = System.currentTimeMillis() > deadline.get() || stopFn.get()()
 
-    private fun decodeWithin(img: GrayImage, dead: ((Int, Int) -> Boolean)?): Result? {
+    private fun decodeWithin(img: GrayImage, dead: ((Int, Int) -> Boolean)?, tried: Tried?): Result? {
         // A UPS MaxiCode (bullseye in the middle) looks like a square of ink modules too, but
         // isn't a DataMatrix and holds no USPS number.
         val squares = inkSquares(img).filterNot { hasBullseye(img, it) }
-        decodeLocal(img, dead, squares)?.let { return it }
+        // Patches an earlier, overlapping crop of the same frame already looked at closely (same
+        // pixels) are not looked at one by one again (Dec 15: the 5 tiles overlap, ~1-2 s each).
+        fun inFrame(b: com.labelrescue.core.image.IntRect) = com.labelrescue.core.image.IntRect(b.left + (tried?.x ?: 0), b.top + (tried?.y ?: 0), b.right + (tried?.x ?: 0), b.bottom + (tried?.y ?: 0))
+        val fresh = if (tried == null || !FOCUSED_RECROP) squares else squares.filter { b -> tried.boxes.none { sameBox(it, inFrame(b)) } }
+        if (tried != null && FOCUSED_RECROP) for (b in fresh) {
+            val m = max(8, b.width / 2) + 2
+            if (b.left - m >= 0 && b.top - m >= 0 && b.right + m <= img.width && b.bottom + m <= img.height) tried.boxes += inFrame(b)
+        }
+        decodeLocal(img, dead, fresh)?.let { return it }
         // On a big image the patches are found on a shrunken copy, a few pixels off: read each
         // one again as its own image, with a generous margin (ZXing's detector needs the quiet
         // zone, and finds the code far more reliably without the rest of the label around it).
-        if (max(img.width, img.height) > 900) for (box in squares) for (frac in doubleArrayOf(0.3, 0.5)) {
+        if (max(img.width, img.height) > 900) for (box in fresh) for (frac in doubleArrayOf(0.3, 0.5)) {
             val m = max(8, (box.width * frac).toInt())
             val area = com.labelrescue.core.image.IntRect(box.left - m, box.top - m, box.right + m, box.bottom + m).intersect(com.labelrescue.core.image.IntRect(0, 0, img.width, img.height))
             val crop = img.crop(area)
+            // Focused re-read: a re-read still bigger than the shrunken copy finds nothing new
+            // (its patches are found on a shrunken copy again), and in the re-read only the patch
+            // itself (about the same size) is looked at again, not every ink blob around it. On
+            // photos with no USPS DataMatrix the wide re-read cost 10-25 s per frame (Dec 15).
+            if (FOCUSED_RECROP && max(crop.width, crop.height) > 900) continue
+            val sq = inkSquares(crop).let { all -> if (FOCUSED_RECROP) all.filter { it.width >= 0.6 * box.width && it.width <= 1.6 * box.width } else all }
             val d = dead?.let { f -> { x: Int, y: Int -> f(x + area.left, y + area.top) } }
-            decodeLocal(crop, d, inkSquares(crop))?.let { return it }
+            decodeLocal(crop, d, sq)?.let { return it }
         }
         return null
     }

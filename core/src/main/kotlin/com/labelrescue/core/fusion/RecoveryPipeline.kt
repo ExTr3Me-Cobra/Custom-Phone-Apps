@@ -1441,6 +1441,10 @@ class RecoveryPipeline(
         var droppedUps = 0
         var area = 0; var areas = 0
         fun read(img: GrayImage, outer: Affine, rect: IntRect, whole: Boolean, tag: String, dead: List<DeadLines.Line> = emptyList()) {
+            // Only an area reaching the UPS block can give a UPS reading (each one is kept only if
+            // its middle is inside the block): elsewhere measuring the UPS barcode is wasted time
+            // (9.5 s on a dual label, Dec 15). A margin covers the +-3 degree turns.
+            val nearUps = zones.ups != null && rect.inflate(rect.width / 10 + 8, rect.height / 10 + 8).let { r -> listOfNotNull(zones.ups, zones.fedex, zones.upsSort).any { u -> !u.intersect(r).isEmpty } }
             val vs = Variants.make(img, null, Variants.Options(maxSide = 2400, upscaleBelow = 900, rotations = if (lite) emptyList() else listOf(-3.0, 3.0), restore = if (whole || lite) null else restorer, only = barcodeOnly(whole, lite)))
                 .filter { !whole || it.name == "gray" || it.name == "clahe" }
                 .filter { !lite || it.name in LITE_VARIANTS }
@@ -1457,7 +1461,7 @@ class RecoveryPipeline(
                     else partialDecoder.measure(v.image) { x, y -> DeadLines.covers(dead, toFrame.mapX(x + 0.5, y + 0.5).toInt(), toFrame.mapY(x + 0.5, y + 0.5).toInt(), MASK_BLUR) }
                 }
                 log?.measurements(fi, "$rect $tag${v.name}", ms)
-                if (BARCODE_SOLVER && zones.ups != null) for (ev in timed("UPS barcode measuring") { partialDecoder.measureUps(v.image) }) {
+                if (BARCODE_SOLVER && zones.ups != null && nearUps) for (ev in timed("UPS barcode measuring") { partialDecoder.measureUps(v.image) }) {
                     val x0 = ev.slotX.firstOrNull() ?: 0.0; val x1 = ev.slotX.lastOrNull() ?: 0.0
                     if (zones.centerInUps(toFrame.mapRect(IntRect(x0.toInt(), ev.yTop, x1.toInt() + 1, ev.yBottom + 1)))) upsEvidence += ev
                 }
@@ -1551,6 +1555,7 @@ class RecoveryPipeline(
             val vs = Variants.make(frame, crop, Variants.Options(maxSide = 1600, rotations = emptyList()), TWO_D_VARIANTS)
             for ((k, v) in vs.withIndex()) { w.variants++; emitStep2(fi, ci + 1, tileCrops.size, k + 1, vs.size, v.name, v.image, twoD = true); full(v.image, "frame ${fi + 1} crop ${v.name}") }
         }
+        val tried = DataMatrixRescue.Tried()
         if (DATAMATRIX_RESCUE) for (crop in tileCrops) {
             check()
             if (late()) break
@@ -1559,7 +1564,8 @@ class RecoveryPipeline(
             val left = rescueEnd - System.currentTimeMillis()
             if (left <= 0) break
             val t = System.currentTimeMillis()
-            rescueDataMatrix(frame.crop(crop), crop, w, left, stopped)?.let { throw FoundException(Found(it, "DataMatrix, damaged codewords corrected (frame ${fi + 1})"), w.labelText, fi) }
+            tried.x = crop.left; tried.y = crop.top
+            rescueDataMatrix(frame.crop(crop), crop, w, left, stopped, tried)?.let { throw FoundException(Found(it, "DataMatrix, damaged codewords corrected (frame ${fi + 1})"), w.labelText, fi) }
             rescueMs += System.currentTimeMillis() - t
         }
         if (tileCrops.isNotEmpty() && DATAMATRIX_RESCUE) log?.line("f$fi DataMatrix rescue: nothing valid (${rescueMs} ms${if (System.currentTimeMillis() > rescueEnd) ", time limit reached" else ""})")
@@ -1567,10 +1573,10 @@ class RecoveryPipeline(
     }
 
     /** [DataMatrixRescue] on [img] (frame area [at]), with the frame's dead print-head columns as erasures. */
-    private fun rescueDataMatrix(img: GrayImage, at: IntRect, w: FrameWork, budgetMs: Long = RESCUE_BUDGET_MS, stop: () -> Boolean = { false }): ParsedNumber? {
+    private fun rescueDataMatrix(img: GrayImage, at: IntRect, w: FrameWork, budgetMs: Long = RESCUE_BUDGET_MS, stop: () -> Boolean = { false }, tried: DataMatrixRescue.Tried? = null): ParsedNumber? {
         val dead = w.deadLines
         val mask: ((Int, Int) -> Boolean)? = if (dead.isEmpty()) null else { x, y -> DeadLines.covers(dead, x + at.left, y + at.top) }
-        val r = timed("DataMatrix rescue") { try { DataMatrixRescue.decode(img, mask, budgetMs, stop) } catch (e: Exception) { null } } ?: return null
+        val r = timed("DataMatrix rescue") { try { DataMatrixRescue.decode(img, mask, budgetMs, stop, tried) } catch (e: Exception) { null } } ?: return null
         val p = ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid } ?: return null
         log?.line("DataMatrix rescue: \"${r.text.replace("\u001D", "<GS>")}\" (${r.erasures} codewords erased, ${r.errors} corrected)")
         return p
