@@ -66,7 +66,7 @@ function Run-Wsl([string[]]$argv, [int]$timeoutSec = 300, [int]$maxOut = 204800,
     if ($whileRunning) {   # e.g. the live view, every 2 s until the process ends or the time is up
         $until = [DateTime]::Now.AddSeconds($timeoutSec)
         $poll = $true   # a failed or slow poll stops the polling, nothing else
-        while (-not $p.WaitForExit(2000) -and [DateTime]::Now -lt $until) { if ($poll) { try { & $whileRunning } catch { $poll = $false } } }
+        while (-not $p.WaitForExit(2000) -and [DateTime]::Now -lt $until) { if ($poll) { try { & $whileRunning } catch { $poll = $false; "POLL OFF: $($_.Exception.Message -replace '[^\x20-\x7E]', '?')" | Add-Content $SelfTestOut -Encoding ASCII } } }
         $timeoutSec = [Math]::Max(1, [int]($until - [DateTime]::Now).TotalSeconds)
     }
     if (-not $p.WaitForExit($timeoutSec * 1000)) {
@@ -234,14 +234,19 @@ try {
             $first2 = $false
             $r = Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/receive.sh") -timeoutSec 1200 -inStream $c -inLen $len)
             if ($r -notmatch "^RECEIVED") { throw "receive failed" }
-            $script:stopSent = $false; $script:liveOff = $false; $script:livePolls = 0; $script:liveFails = 0; $script:liveOk = 0; $script:liveTotal = 0; $script:liveSkips = 0; $script:liveWhy = ""
+            $script:stopSent = $false; $script:stopTries = 0; $script:liveOff = $false; $script:livePolls = 0; $script:liveFails = 0; $script:liveOk = 0; $script:liveTotal = 0; $script:liveSkips = 0; $script:liveWhy = ""
             $script:liveNext = [DateTime]::Now; $script:liveStart = [DateTime]::Now
             $script:liveStatus = ""; $script:statusSent = ""; $script:statusNext = [DateTime]::Now; $script:statusOff = $false
             [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/sandbox.sh", "/opt/lr/run-job.sh") -timeoutSec ($hours * 3600 + 600) -whileRunning {
                 # Stop asked by Claude (the Helper writes "stop" into this file, install grants LRBox read).
-                if (-not $script:stopSent -and (Get-Content $StopIn -ErrorAction SilentlyContinue | Select-Object -First 1) -eq "stop") {
-                    $script:stopSent = $true
-                    [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/stop.sh") -timeoutSec 30 -noShutdown)
+                # Its own try (Dec 15): a slow or failed stop.sh (busy box) used to end all polling, the stop with it.
+                # Retried on the next polls, at most 10 tries.
+                if (-not $script:stopSent -and $script:stopTries -lt 10 -and (Get-Content $StopIn -ErrorAction SilentlyContinue | Select-Object -First 1) -eq "stop") {
+                    $script:stopTries++
+                    try {
+                        $sr = Text (Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/stop.sh") -timeoutSec 60 -noShutdown)
+                        if ($sr -match "STOPPING|NO JOB") { $script:stopSent = $true }
+                    } catch { "STOP TRY $($script:stopTries) FAILED: $($_.Exception.Message -replace '[^\x20-\x7E]', '?')" | Add-Content $SelfTestOut -Encoding ASCII }
                 }
                 # Each live poll starts a new wsl.exe: every 10 s (30 s after the first half hour, 60 s after 2 h or a
                 # failed poll), at most 1,000 per job (about 12 h). Dec 14: polling every 2 s for an hour (1,596 wsl.exe starts) ran

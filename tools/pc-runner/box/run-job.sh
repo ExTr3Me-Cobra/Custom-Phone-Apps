@@ -147,6 +147,10 @@ code=$?
   elif [ "$stopped" = 1 ]; then echo "STOPPED (asked by Claude): partial results below"
   elif [ "$timedout" = 1 ]; then echo "TIMED OUT after ${LR_HOURS:-1} h: partial results below"; fi
   echo "SECONDS $(( $(date +%s) - start ))"
+  # Stalled, stopped or timed out: the last live status (what was running, for how long), printable ASCII only.
+  if [ "$timedout" = 1 ] && [ -f "$O/live/status.txt" ] && [ ! -L "$O/live/status.txt" ]; then
+    echo "=== last live status"; head -c 4000 "$O/live/status.txt" | tr -cd '\n\040-\176'; echo
+  fi
   for f in "$O"/bench/*.txt "$O"/*.txt; do
     [ -f "$f" ] && [ "$f" != "$O/result.txt" ] || continue
     echo "=== $(basename "$f" .txt)"; head -c 60000 "$f"
