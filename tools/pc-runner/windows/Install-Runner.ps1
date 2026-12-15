@@ -124,7 +124,7 @@ if ((Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enable
     Remove-Item "$Flags\enabled.txt" -Force
 }
 # Stop anything running from an earlier install (disabling alone doesn't stop a running task).
-foreach ($t in "Helper", "BoxRun", "Audit") {
+foreach ($t in "Helper", "BoxRun", "Audit", "Recover") {
     Disable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue | Out-Null
     Stop-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue
 }
@@ -148,7 +148,7 @@ if (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "BoxReset" -ErrorActio
     Task-Start "BoxReset"; Start-Sleep 5
     [void](Wait-Until { (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "BoxReset").State -ne "Running" } 600)
 }
-foreach ($t in "BoxRun", "Audit") { Enable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue | Out-Null }
+foreach ($t in "BoxRun", "Audit", "Recover") { Enable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue | Out-Null }
 
 # --- Locked folders, made before anything is written in them ---
 # Any user can create folders in C:\ and ProgramData, and an object's owner can always change its
@@ -295,7 +295,7 @@ New-Item -ItemType Directory -Force "$State\secrets", "$State\jobs", "$State\res
 foreach ($d in $Install, $State, $Flags) { icacls $d /setowner "*S-1-5-32-544" | Out-Null }
 icacls $Flags /setowner "*S-1-5-32-544" /T | Out-Null
 icacls "$State\secrets" /setowner "*S-1-5-32-544" /T | Out-Null
-foreach ($f in "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "askpass.sh", "Dashboard.ps1") { if (-not (Test-Path "$Install\$f")) { Fail "$f missing from $Install" } }
+foreach ($f in "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Recover.ps1", "Update-Wsl.ps1", "askpass.sh", "Dashboard.ps1") { if (-not (Test-Path "$Install\$f")) { Fail "$f missing from $Install" } }
 icacls $Install /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
 icacls $State /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)M" | Out-Null
 icacls $Flags /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
@@ -439,11 +439,12 @@ Set-ItemProperty -Path $au -Name NoAutoRebootWithLoggedOnUsers -Value 1 -Type DW
 Register-RunnerTask "BoxRun"    "LRBox"    "BoxRun.ps1"     (New-TimeSpan -Hours 14)
 Register-RunnerTask "BoxReset"  "LRBox"    "BoxReset.ps1"   (New-TimeSpan -Minutes 30)
 Register-RunnerTask "Audit"     $null      "Audit.ps1"      (New-TimeSpan -Minutes 10) -System
+Register-RunnerTask "Recover"   $null      "Recover.ps1"    (New-TimeSpan -Minutes 15) -System
 Register-RunnerTask "WslUpdate" $null      "Update-Wsl.ps1" (New-TimeSpan -Hours 1) -System -trigger (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 3am)
 Disable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Helper" | Out-Null      # enabled at the end, only if everything passes
-# LRHelper may only start BoxRun, BoxReset and Audit (read + execute on those tasks); LRBox has no rights on any.
+# LRHelper may only start BoxRun, BoxReset, Audit and Recover (read + execute on those tasks); LRBox has no rights on any.
 $svc = New-Object -ComObject Schedule.Service; $svc.Connect()
-foreach ($t in "BoxRun", "BoxReset", "Audit") {
+foreach ($t in "BoxRun", "BoxReset", "Audit", "Recover") {
     $svc.GetFolder("\LabelRescue").GetTask($t).SetSecurityDescriptor("D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;$helperSid)", 0)
 }
 

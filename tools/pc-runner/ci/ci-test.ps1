@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 $PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }
 $W = (Resolve-Path "$PSScriptRoot\..\windows").Path
 $Install = "C:\Program Files\LabelRescueRunner"; $State = "C:\LabelRescueRunner"; $Flags = "C:\ProgramData\LabelRescueRunner"
-$Files = "Install-Runner.ps1", "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Update-Wsl.ps1", "askpass.sh", "Dashboard.ps1"
+$Files = "Install-Runner.ps1", "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Recover.ps1", "Update-Wsl.ps1", "askpass.sh", "Dashboard.ps1"
 $DashStart = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk"; $DashDesk = "$env:PUBLIC\Desktop\Label Rescue Runner.lnk"
 $DashBoot = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp\Label Rescue Runner.lnk"
 $script:failed = @()
@@ -200,7 +200,7 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
     $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $mine = @((Get-Acl "$State\status").GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $me -and $_.AccessControlType -eq "Allow" })
     Check "owner can read the status folder (read only)" ($mine.Count -and -not @($mine | Where-Object { $_.FileSystemRights -band [Security.AccessControl.FileSystemRights]"Write, Delete, ChangePermissions, TakeOwnership" }).Count)
-    foreach ($t in "Helper", "BoxRun", "BoxReset", "Audit", "WslUpdate") { Check "task $t registered" (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue) }
+    foreach ($t in "Helper", "BoxRun", "BoxReset", "Audit", "Recover", "WslUpdate") { Check "task $t registered" (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction SilentlyContinue) }
     $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
     Write-Host "audit: $($a -join ' | ')"
     # In CI only the WSL-related checks may fail (no WSL, no Hyper-V firewall for WSL).
@@ -242,6 +242,7 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
     Check "helper starts BoxRun" ($h -contains "start BoxRun ok")
     Check "pipe identifies LRBox" ($h -contains "pipe identified LRBox")
     Check "helper starts Audit" ($h -contains "start Audit ok")
+    Check "helper starts Recover, which answers as SYSTEM" ($h -contains "recover check OK ready") ($h -join ' | ')
     Check "helper can't change other tasks" ($h -contains "change WslUpdate refused (ok)")
     Check "box ran as LRBox with its own profile" ($b -match '^box user=LRBox profile=C:\\Users\\LRBox')
     Check "box sees its locked .wslconfig" ($b -contains "box wslconfig ok")

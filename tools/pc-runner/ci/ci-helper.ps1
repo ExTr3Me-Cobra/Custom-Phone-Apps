@@ -61,6 +61,14 @@ try {
         } else { W "pipe: BoxRun never connected" }
     } finally { $srv.Dispose() }
     try { Start-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Audit" -ErrorAction Stop; W "start Audit ok" } catch { W "start Audit FAILED $($_.Exception.Message)" }
+    # Recover (SYSTEM, DESIGN.md v12) in its harmless "check" mode: LRHelper may start it and read its answer.
+    try {
+        $rn = -join ((1..16) | ForEach-Object { "{0:x2}" -f (Get-Random -Maximum 256) })
+        "check" | Set-Content "$State\jobs\recover_mode.txt"; $rn | Set-Content "$State\jobs\recover_nonce.txt"
+        Start-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "Recover" -ErrorAction Stop
+        $ra = @(); for ($k = 0; $k -lt 60; $k++) { Start-Sleep 2; $ra = @(Get-Content "C:\ProgramData\LabelRescueRunner\recover.txt" -ErrorAction SilentlyContinue); if ($ra -contains "NONCE $rn") { break } }
+        W "recover check $(if ($ra -contains "NONCE $rn") { $ra[0] } else { 'no answer' })"
+    } catch { W "recover check FAILED $($_.Exception.Message)" }
     # Not allowed: Helper (its own task) must not be changeable by LRHelper.
     try { Disable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "WslUpdate" -ErrorAction Stop | Out-Null; W "change WslUpdate ALLOWED (bad)" } catch { W "change WslUpdate refused (ok)" }
     # The live status publish, as this account (written by ci-test.ps1 from Helper.ps1's own functions).

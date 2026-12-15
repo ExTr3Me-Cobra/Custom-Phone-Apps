@@ -6,6 +6,7 @@
   python3 -I pcjob.py submit --kind photo-test --test StageTimingTest
   python3 -I pcjob.py wait JOB_ID [--out DIR]   # polls the results repo, checks the runner's signature
   python3 -I pcjob.py status [--watch SEC]      # what the PC is doing now (signed status branch, about once a minute while a job runs)
+  python3 -I pcjob.py restart [--reboot]       # runner v12: restart WSL + clean-up + audit (or the PC, within its limits); then wait ID
   python3 -I pcjob.py ping [--timeout 300]      # is the runner awake? (answered between batches, no box; runners before this update answer "FAILED bad kind" and count it toward the day limit)
 
 Jobs go to the private labelrescue-jobs repo (clone at /home/user/labelrescue-jobs); results come
@@ -181,6 +182,27 @@ def stop(a):
     print(f"stop asked for {a.job}")
 
 
+def restart(a):
+    """Runner v12 (DESIGN.md): asks the PC to repair itself. "wsl" = SYSTEM restarts the WSL service, then
+    the box clean-up and the before-job audit must pass; "reboot" = PC restart in 5 min, only within
+    Recover's limits (none in 6 h, 3 in 7 days, owner's no-auto-reboot.txt). Read between batches
+    (not while a job runs: stop it first if needed); only asks under 2 h old count. Answer: wait ID."""
+    jid = time.strftime("%Y%m%d-%H%M%S-", time.gmtime()) + secrets.token_hex(3)
+    git("pull", "-q", "--ff-only", cwd=JOBS)
+    os.makedirs(f"{JOBS}/restart", exist_ok=True)
+    with open(f"{JOBS}/restart/{jid}", "w", encoding="ascii") as f:
+        f.write("reboot\n" if a.reboot else "wsl\n")
+    git("add", f"restart/{jid}", cwd=JOBS)
+    git("commit", "-q", "-m", f"restart {jid}", cwd=JOBS)
+    for i in range(4):
+        if subprocess.run(["git", "push", "-q", "origin", "HEAD"], cwd=JOBS).returncode == 0:
+            break
+        time.sleep(2 ** (i + 1)); git("pull", "-q", "--rebase", cwd=JOBS)
+    else:
+        sys.exit("push failed")
+    print(jid)
+
+
 def wait(a):
     """Reads results/<id>.txt and its files from the runner's signed commit itself (not the work
     tree): only the files its FILE <name> <sha256> lines list, each a plain file with that hash."""
@@ -241,9 +263,10 @@ s.add_argument("--teach", default="digits", help="Model Training: models to teac
 s.add_argument("--test", default="")
 s.add_argument("--no-preflight", action="store_true", help="skip the pre-submit checks (audit R2)")
 st = sub.add_parser("stop"); st.add_argument("job")
+rs = sub.add_parser("restart"); rs.add_argument("--reboot", action="store_true")
 w = sub.add_parser("wait"); w.add_argument("job"); w.add_argument("--timeout", type=int, default=13 * 3600)
 w.add_argument("--out")
 p = sub.add_parser("ping"); p.add_argument("--timeout", type=int, default=300)
 ss = sub.add_parser("status"); ss.add_argument("--watch", type=int, default=0, help="seconds between checks (min 30); 0 = once")
 a = ap.parse_args()
-{"submit": submit, "wait": wait, "stop": stop, "ping": ping, "status": status}[a.cmd](a)
+{"submit": submit, "wait": wait, "stop": stop, "ping": ping, "status": status, "restart": restart}[a.cmd](a)

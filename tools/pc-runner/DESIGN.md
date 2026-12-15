@@ -317,3 +317,29 @@ compromising safety too much".
    holds the thread stacks and the last log lines (text-reader lines left out: they can hold names and
    addresses). A scan that ignores the cancel is abandoned after limit x 2 + 60 s. The job goes on, so one
    hang no longer stalls a whole card. run-job.sh's stall watch ignores status.txt (it changes on a timer).
+
+## v12 (Dec 15): the runner repairs itself
+Owner (Dec 15): "Update runner so that you have full control of it and are able to restart it yourself and
+monitor and prevent it from ever having problems again." Seen twice: a job stopped mid-batch, the next job's
+re-harden met a WSL that no longer answered (Wsl/Service/WSAETIMEDOUT), every clean-up then failed and the
+runner held all jobs until the owner restarted the PC.
+1. **Recover task (SYSTEM, `Recover.ps1`).** Fixed actions, no input but one word (`recover_mode.txt`) and a
+   nonce, answer in the SYSTEM-owned flags folder (`recover.txt`, log `recover-log.txt`); LRHelper may only
+   start it (GRGX, like Audit). "wsl": end every LRBox process, stop the WSL service (its process is killed if
+   it doesn't stop in 60 s), start it, check `wsl --version` answers. This also stops any other WSL distro on
+   the PC (none is used besides the box). "reboot": PC restart with a 5-minute on-screen warning
+   (`shutdown /a` cancels), only when none ran in 6 h, at most 3 in 7 days (`reboots.txt`), and the owner's
+   off switch `C:\ProgramData\LabelRescueRunner\no-auto-reboot.txt` is absent. The Helper task starts at boot,
+   so the queue goes on without a sign-in. "check": answers OK (install/CI plumbing test).
+2. **Nothing safety-related is skipped.** A repair counts only when the box clean-up AND the stricter
+   before-job audit pass afterwards; every job still gets harden, the seal test and both audits as before.
+3. **Prevention.** A stopped job ends its batch (the rest stay queued for a fresh box); a stopped job that
+   doesn't end within 10 min is treated as a stuck box. After any failed or stopped box the Helper restarts WSL
+   before the clean-up. Held (clean-up/audit failed twice or WSL hung twice): repair at once, then every 15 min;
+   two failed repairs in a row ask for a PC restart (within the limits above).
+4. **Claude's restart command.** `pcjob.py restart [--reboot]` writes `restart/<id>` ("wsl"/"reboot") to the
+   jobs repo (same trust as a job); the Helper reads it between batches, runs only the newest ask under 2 h
+   old, each once, and publishes the answer as a signed result (`pcjob.py wait <id>`). Pings show
+   `RECOVER <time> <mode> <answer>`.
+5. **Not added, on purpose:** a self-update of the privileged scripts (it would let a pushed commit change
+   what SYSTEM runs; installs stay owner-typed with pinned hashes).

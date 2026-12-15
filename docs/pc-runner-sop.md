@@ -72,6 +72,10 @@ unchanged: no full photos in the public repo, no loss of accuracy, crops studied
   scan is slow) = 3-4 jobs; the daily limit (50) is only a runaway guard.
 - Several small exports go in one batch of jobs. Urgent bugs go at once.
 - **Waiting:** `pcjob.py wait` for short jobs. For long ones, schedule a check-in instead of polling.
+- **Self-repair (runner v12):** a held runner (WSL hung, clean-up/audit failing) restarts WSL by itself, then needs
+  the clean-up + before-job audit to pass; two failed repairs restart the PC (max 1 per 6 h, 3 per 7 days; owner off
+  switch `C:\ProgramData\LabelRescueRunner\no-auto-reboot.txt`). Claude can ask: `pcjob.py restart` (WSL) or
+  `restart --reboot`, then `pcjob.py wait <id>`. Read between batches only; ping shows `RECOVER ...`.
 - **Live status (runner v11):** `pcjob.py status` prints what the PC is doing now (job, scans done, scans running
   and for how long, scans cut off), published about once a minute while a job runs; `--watch 120` under Monitor
   for changes. Use it before stopping a job: a scan stuck far past the per-scan limit (180 s card, 300 s UPS) or
