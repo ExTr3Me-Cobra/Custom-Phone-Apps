@@ -136,10 +136,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (audit A7), heat lines vs late-scan slowdown, Digit Crop trim (< half), Early Website Check time/no wrong takes, UPS sticker
   answers + ups.com page detection (web test log), 0139-like labels give Digit Crops, ups_crops/, speed_check.txt (owner runs Settings > Phone Speed Check first; decides A5/A9/A10), "text model times" line (wait vs run per scan; decides A5).
 - **PC runner fixed** (Dec 15 eve): owner reinstalled ea7c06e; smoke core-test OK (20261215-203334-d3a5b5, 236 tests). Two jobs froze the whole test JVM mid-card (a67e99 OffAdaptiveBurst, 07e7ca AllOn: status clock stopped, 7 scans "running", none at the 180 s cut-off -> watchdog EXIT 125). 8436697: ScanWatch freeze recorder writes files/freeze-N.txt (memory, CPU per thread, thread states, GC.heap_info, Thread.print, JIT log tail) when live status is 75/150 s stale; read it after the next stall. Full card on 8436697 submitted 20:59Z (15 jobs, ids in scratch log card-1215c). New switches (off unless set): LR_AUDIT_DEADLINE=1 (A13), LR_DM_ONE_BUDGET=1 (A1: one Data Matrix rescue budget per scan + ink-square tiles first), LR_MEASURE_DUP=1 (A2 counters only; 0 pixel-identical repeats -> dedupe pointless).
-- **PC runner:** back up Dec 15 00:2xZ (install 0451ca3, smoke core-test EXIT 0, audit PASS). Dec 15 Report Card + UPS card
-  done (UPS card: pcjob submit --kind photo-test --test UpsReportCard<X>Test). Queue empty. `report_card_run.py` reuses a same-tree All On unless --fresh-allon. Burst build 8x faster since 6c110b8
-  (identical frames; scan clock unchanged), so PC job times drop.
-  Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55; whole card ~1.5 h.
+- **PC runner tools:** UPS card: pcjob submit --kind photo-test --test UpsReportCard<X>Test. `report_card_run.py` reuses a
+  same-tree All On unless --fresh-allon; --resume LOG re-waits on a log's jobs. `pcjob stop` on a queued job deletes it (never
+  starts); a running one ends in 1-2 min. Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55.
 - **Pushing:** no push while a build runs (publish 403 = tag on a commit no longer the head; fix: re-dispatch build.yml).
 - **Label Corner Finder** (`image/LabelCorners.kt`): extra frame wired in behind LR_WARP_FRAME=1, Report Card TIE twice (Dec 13/14) ->
   off; next only with a text/barcode-line mesh or box-fold split.
