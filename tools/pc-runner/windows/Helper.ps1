@@ -483,11 +483,11 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
 # The Helper's own lines first; the box's text (from the pipe, never from an LRBox file) is printable
 # ASCII only, at most 40 lines of 200 characters, each prefixed "| ". Results are read only from main,
 # so a status commit can't pass as a result. Never throws: a failed push is logged once per job.
-function Publish-Status([string]$state, [bool]$final = $false) {
+function Publish-Status([string]$stateText, [bool]$final = $false) {
     $step = "text"
     try {
         $j = $script:Job; $now = [DateTime]::UtcNow
-        $t = @("STATUS", "STATE $state", "UPDATED $($now.ToString('yyyy-MM-ddTHH:mm:ssZ'))")
+        $t = @("STATUS", "STATE $stateText", "UPDATED $($now.ToString('yyyy-MM-ddTHH:mm:ssZ'))")
         if ($j) {
             $t += @("JOB $($j.id)", "KIND $($j.kind) $($j.test)", "STARTED $($script:JobStart.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) ($([int]($now - $script:JobStart.ToUniversalTime()).TotalMinutes) min ago)")
         }
