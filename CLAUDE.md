@@ -116,7 +116,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Last Report Cards:** PC Dec 15 (3c113a1, 64 exam scans/seed): all-on 102/128 right (+20 UPS stops), rank 0.956, 7.7 s/scan,
   no confident-wrong; every switch kept as is (Data Matrix Repair off breaks 0032; Damaged Barcode Solver off rank -0.008; Adaptive
   Burst off +25% time; others TIE). Slip fix off / Shared Text Boxes on: TIE, 5-6% faster, but jobs run late in the card were
-  ~5% faster across the board (Blank Cells off -4% too) -> within timing drift, kept current. UPS card 27/38 (Dec 13).
+  ~5% faster across the board (Blank Cells off -4% too) -> within timing drift, kept current. UPS card Dec 15 (7c427c2, 24 proven
+  photos x 2): 12 UPS right + 36 right USPS answers, rank 1.000, 35.6 s/scan (Dec 13: 105); Burst Fusion/Shipper Patterns/Ranked
+  Reading off = TIE, kept on.
 - **On:** Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
@@ -130,9 +132,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Check in the next export:** Digit Cropper Score, phone stage times with Tiny + Text-Read Cache, "phase 1 reader times"
   (audit A7), heat lines vs late-scan slowdown, Digit Crop trim (< half), Early Website Check time/no wrong takes, UPS sticker
   answers + ups.com page detection (web test log), 0139-like labels give Digit Crops, ups_crops/, speed_check.txt (owner runs Settings > Phone Speed Check first; decides A5/A9/A10), "text model times" line (wait vs run per scan; decides A5).
-- **PC runner:** back up Dec 15 00:2xZ (install 0451ca3, smoke core-test EXIT 0, audit PASS). Dec 15 Report Card done
-  01:33Z. Queue: UPS card on 7c427c2 (4 jobs submitted 01:34Z: AllOn, Off Burst Fusion/Shipper Patterns/Ranked Reading;
-  pcjob submit --kind photo-test --test UpsReportCard<X>Test). `report_card_run.py` reuses a same-tree All On unless --fresh-allon. Burst build 8x faster since 6c110b8
+- **PC runner:** back up Dec 15 00:2xZ (install 0451ca3, smoke core-test EXIT 0, audit PASS). Dec 15 Report Card + UPS card
+  done (UPS card: pcjob submit --kind photo-test --test UpsReportCard<X>Test). Queue empty. `report_card_run.py` reuses a same-tree All On unless --fresh-allon. Burst build 8x faster since 6c110b8
   (identical frames; scan clock unchanged), so PC job times drop.
   Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55; whole card ~1.5 h.
 - **Pushing:** no push while a build runs (publish 403 = tag on a commit no longer the head; fix: re-dispatch build.yml).
