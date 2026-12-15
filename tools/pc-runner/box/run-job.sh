@@ -129,7 +129,7 @@ run() {
   wait "$pid"; rc=$?
   mem_report
   [ "$oom" = 1 ] && return 137
-  [ "$stalled" = 1 ] && return 125           # own exit codes (R3): stall 125, stop 130, hour limit 124
+  [ "$stalled" = 1 ] && return 125           # own exit codes (R3): stall 125, stop 130, hour limit 124, out of memory 137
   [ "$stopped" = 1 ] && return 130
   [ "$rc" = 124 ] || [ "$rc" = 137 ] && [ "$(date +%s)" -ge "$deadline" ] && timedout=1
   return $rc
