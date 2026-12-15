@@ -118,7 +118,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** What the next export holds, one line per kind with its count (only kinds it has). */
     private val _exportLines = MutableStateFlow<List<String>>(emptyList())
     val exportLines: StateFlow<List<String>> = _exportLines
-    fun refreshExportLines() { viewModelScope.launch(Dispatchers.IO) { _exportLines.value = runCatching { exportContents() }.getOrDefault(emptyList()) } }
+    fun refreshExportLines() { viewModelScope.launch(Dispatchers.IO) { _exportLines.value = runCatching { exportContents() }.getOrDefault(emptyList()); refreshLastScanInfo() } }
 
     private suspend fun exportContents(): List<String> {
         val ctx = getApplication<Application>()
@@ -191,6 +191,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         /** A photo confirm / website number whose saves wait for the Training Pass (kept on disk for a resumed pass). */
         @Volatile var confirmSave = false
         @Volatile var pasteSave = false
+        /** Sent alone with Export Last Label: nothing more of it is written (its files left the phone). */
+        @Volatile var exported = false
     }
     /** Copies this scan's website troubles (kept in globals that the next scan resets) into its state. */
     private fun noteWebsite(s: ScanState) {
@@ -215,6 +217,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The current scan's history file (every mode; [ScanHistory]): id to text. */
     private fun scanHistoryText(s: ScanState = cur): com.labelrescue.app.data.ScanHistory.Entry? {
+        if (s.exported) return null
         val id = s.id ?: return null
         val log = s.log ?: return null
         if (s === cur) noteWebsite(s)
@@ -359,6 +362,119 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 else _message.value = (if (r.parts > 1) "Saved ${r.parts} files (${r.name} and the next parts) to ${r.where}, each under 30 MB. Send them all" else "Saved ${r.name} to ${r.where} (${r.entries} files). Send that one file") + ": exports delete themselves in 10 minutes."
             }.onFailure { _message.value = "Couldn't save the export: ${it.message}" }
             loadSettings()
+        }
+    }
+
+    /** The newest scan started in this app run (Export Last Label); null after a discard or before the first scan. */
+    @Volatile private var lastScan: ScanState? = null
+
+    private val _lastScanInfo = MutableStateFlow<String?>(null)
+    /** What Export Last Label would send (null: nothing). */
+    val lastScanInfo: StateFlow<String?> = _lastScanInfo
+
+    /** The last scan's id and its number (confirmed, else pasted): from memory, else (app restarted) from its newest Developer Mode log. */
+    private fun lastScanTarget(): Triple<String, String?, ScanState?>? {
+        val ctx = getApplication<Application>()
+        lastScan?.takeIf { !it.exported }?.let { s -> s.id?.let { return Triple(it, s.confirmed ?: s.pasted, s) } }
+        if (lastScan != null) return null   // the last scan was already sent: older ones stay with the main export
+        val f = com.labelrescue.app.data.ScanHistory.devFiles(ctx).firstOrNull() ?: return null
+        val id = f.name.removePrefix("scan-").removeSuffix(".txt")
+        val line = runCatching { f.useLines { l -> l.take(12).firstOrNull { it.startsWith("confirmed: ") } } }.getOrNull()
+        val num = line?.split(" · ")?.mapNotNull { p -> p.substringAfter(": ", "").trim().takeIf { it.length >= 18 && it.all(Char::isLetterOrDigit) } }?.firstOrNull()
+        return Triple(id, num, null)
+    }
+
+    private fun refreshLastScanInfo() {
+        _lastScanInfo.value = runCatching {
+            lastScanTarget()?.let { (id, num, s) ->
+                "Scan $id" + (s?.time?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "") + (num?.let { " · $it" } ?: "") +
+                    (if (s == null) " (from its log: the app restarted since)" else "")
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Developer Mode "Export Last Label" (owner, Dec 15): everything of the last scan (its frames, full log, report
+     * entry and photo, Barcode / Number Line / Data Matrix Crops, Digit Crops, barcode example, burst sample) in its own
+     * ZIP in Downloads, deleted after 10 minutes like every export. Its files then leave the phone, so the main export
+     * no longer holds them.
+     */
+    fun exportLastScan() {
+        val app = getApplication<Application>()
+        val target = lastScanTarget()
+        if (target == null) { _message.value = "No scan to export (the last one was already sent or discarded)."; return }
+        val s = target.third
+        if (s != null && ((cur === s && _running.value) || pendingPass(s) != null || savesPending.get() > 0)) {
+            _message.value = "Not yet: this scan is still running or its background Training Pass is still collecting data. Try again once it's done."
+            return
+        }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val (id, num, _) = target
+                    val texts = ArrayList<Pair<String, ByteArray>>()
+                    val files = ArrayList<Triple<String, java.io.File, Int>>()
+                    val notes = StringBuilder()
+                    notes.append("Label Rescue ${com.labelrescue.app.BuildConfig.VERSION_NAME} · Export Last Label · scan $id · ${java.util.Date()}\n")
+                    notes.append("number: ${num ?: "-"}" + (s?.let { " · confirmed ${it.confirmed ?: "-"} · pasted ${it.pasted ?: "-"} · UPS ${it.ups ?: "-"} · ended: ${it.ending.ifEmpty { "-" }}" } ?: "") + "\n")
+                    // The full log of this scan (not redacted), and its saved log files.
+                    s?.log?.let { texts += "scan_log.txt" to it.text(redact = false).toByteArray() }
+                    val hist = com.labelrescue.app.data.ScanHistory
+                    val devLog = java.io.File(hist.devDir(app), "scan-$id.txt"); val probLog = java.io.File(hist.dir(app), "scan-$id.txt")
+                    files += Triple("logs/developer_scan-$id.txt", devLog, 0); files += Triple("logs/problem_scan-$id.txt", probLog, 0)
+                    // Every frame: from memory, else from the queued Training Pass's folder.
+                    val frames = s?.frames?.takeIf { it.isNotEmpty() } ?: TrainQueueDisk.frames(app, id).orEmpty()
+                    frames.forEachIndexed { i, f ->
+                        val bmp = Images.toBitmap(f)
+                        val bo = java.io.ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.JPEG, 92, bo); bmp.recycle()
+                        texts += "frames/f%02d.jpg".format(i) to bo.toByteArray()
+                    }
+                    notes.append("frames: ${frames.size}" + (if (frames.isEmpty()) " (not in memory any more)" else "") + "\n")
+                    // Training report entry and photo.
+                    val rep = java.io.File(app.filesDir, "training_report")
+                    files += Triple("report/$id.txt", java.io.File(rep, "$id.txt"), 0); files += Triple("report/$id.jpg", java.io.File(rep, "$id.jpg"), 1)
+                    // Barcode / Number Line / Data Matrix Crops (+ their csv rows).
+                    scanCrops.dir.listFiles { f -> f.name.startsWith("${id}_") }.orEmpty().forEach { files += Triple("scan_crops/${it.name}", it, 1) }
+                    java.io.File(scanCrops.dir, "scan_crops.csv").takeIf { it.exists() }?.let { c ->
+                        val l = c.readLines(); texts += "scan_crops/scan_crops.csv" to (l.take(1) + l.drop(1).filter { it.split(',').getOrNull(1) == id }).joinToString("\n", postfix = "\n").toByteArray()
+                    }
+                    // Digit Crops, the damaged barcode example and UPS Character Crops of its number(s).
+                    val digit = num?.let { t -> crops.items().filter { it.tracking == t } }.orEmpty()
+                    digit.forEach { files += Triple("training_crops/${it.file.name}", it.file, 3) }
+                    if (digit.isNotEmpty()) texts += "training_crops/labels.csv" to digit.joinToString("") { "${it.file.name},${it.digit},${if (it.trusted) 1 else 0},${it.agreedBy},${it.tracking}\n" }.toByteArray()
+                    val bc = s?.savedBarcode ?: num
+                    val bcFiles = bc?.let { b -> barcodeExamples.dir.listFiles { f -> f.name.startsWith(b + "_") }.orEmpty().toList() }.orEmpty()
+                    bcFiles.forEach { files += Triple("barcode_examples/${it.name}", it, 3) }
+                    val ups = s?.ups
+                    val upsFiles = ups?.let { u -> crops.upsDir.listFiles { f -> f.name.startsWith(u + "_") }.orEmpty().toList() }.orEmpty()
+                    upsFiles.forEach { files += Triple("ups_crops/${it.name}", it, 3) }
+                    // Burst sample (Developer Mode switch).
+                    val burstDirs = bursts.dir.listFiles { f -> f.isDirectory && f.name.endsWith("_$id") }.orEmpty().toList()
+                    for (d in burstDirs) d.listFiles().orEmpty().forEach { files += Triple("burst_samples/${d.name}/${it.name}", it, if (it.extension == "png") 6 else 5) }
+                    notes.append("Digit Crops ${digit.size} · barcode examples ${bcFiles.size} · UPS Character Crops ${upsFiles.size} · burst samples ${burstDirs.size}\n")
+                    notes.append("Explain this label to Claude in chat; this ZIP deletes itself from Downloads in 10 minutes.\n")
+                    texts.add(0, "README.txt" to notes.toString().toByteArray())
+                    val r = com.labelrescue.app.data.TrainingExport.writeLast(app, id, texts, files)
+                    // Sent: this scan's files leave the phone (the main export no longer holds them); nothing more of it is written.
+                    s?.exported = true; s?.discarded = true
+                    devLog.delete(); probLog.delete()
+                    report.remove(id); scanCrops.remove(id); TrainQueueDisk.delete(app, id)
+                    digit.forEach { crops.delete(it) }
+                    bc?.let { b -> if (bcFiles.isNotEmpty()) barcodeExamples.remove(b) }
+                    upsFiles.forEach { it.delete() }
+                    burstDirs.forEach { it.deleteRecursively() }
+                    // Found from its log (app restarted): remembered as sent, so the next press doesn't send an older scan.
+                    if (s == null) lastScan = ScanState().also { it.id = id; it.exported = true }
+                    r
+                }
+            }
+            res.onSuccess { r ->
+                com.labelrescue.app.data.ExportCleanup.schedule(app)
+                _message.value = (if (r.parts > 1) "Saved ${r.parts} files (${r.name} and the next parts) to ${r.where}, each under 30 MB. Send them all"
+                    else "Saved ${r.name} to ${r.where} (${r.entries} files). Send that one file") + ": it deletes itself in 10 minutes. This scan is no longer in the main export."
+            }.onFailure { _message.value = "Couldn't export the last scan: ${it.message}" }
+            withContext(Dispatchers.IO) { _reportCount.value = report.count(); _reportPhotos.value = report.photos().size }
+            refreshExportLines()
         }
     }
 
@@ -1045,6 +1161,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         noteWebsite(cur)
         val s = ScanState().also { it.log = log; it.frames = frames; it.barcodeCrop = _barcodeCrop.value; it.numberCrop = _numberCrop.value; it.dev = _devMode.value }
         cur = s
+        lastScan = s
         currentLog = log
         com.labelrescue.app.data.ScanHistory.websiteTrouble = null
         com.labelrescue.app.ui.AutoLookup.badBarcode = null
@@ -1272,6 +1389,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             // A fresh state (a newer scan, if one started meanwhile, keeps its own).
             if (cur === s) { cur = ScanState(); clearFrames(); photo.clear(); currentLog = null; _noResult.value = null }
+            if (lastScan === s) lastScan = null
             _stickerUps.value = null; _stickerAsked.value = false; _liveLog.value = emptyList()
             _reportCount.value = withContext(Dispatchers.IO) { report.count() }; _reportPhotos.value = withContext(Dispatchers.IO) { report.photos().size }; _reportPhoto.value = null
             _message.value = "Scan discarded: nothing from it is kept."

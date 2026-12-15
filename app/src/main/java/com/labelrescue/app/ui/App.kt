@@ -269,6 +269,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                 }
                 Screen.SETTINGS -> {
                     val ui by vm.settingsUi.collectAsStateWithLifecycle()
+                    LaunchedEffect(Unit) { vm.refreshExportLines() }
                     SettingsScreen(
                         ui, vm::setSaveCrops,
                         vm::exportTrainingData, vm::diagnosticLog, vm::clearTrainingCrops,
@@ -282,6 +283,8 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         randomConfirmed = vm::randomConfirmed,
                         speedCheck = vm.speedCheck.collectAsStateWithLifecycle().value,
                         onSpeedCheck = vm::runSpeedCheck,
+                        lastScanInfo = vm.lastScanInfo.collectAsStateWithLifecycle().value,
+                        onExportLast = vm::exportLastScan,
                     )
                 }
                 Screen.BARCODE -> {

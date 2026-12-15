@@ -100,8 +100,33 @@ object TrainingExport {
         val burstDirs = bursts?.pending().orEmpty()
         for (d in burstDirs) for (f in d.listFiles().orEmpty().sortedBy { it.name }) file("burst_samples/${d.name}/${f.name}", f, if (f.extension == "png") 6 else 5)
 
-        // Into parts under the limit, most valuable first; the small text files go in part 1.
         val ordered = entries.sortedWith(compareBy({ it.priority }, { it.path }))
+        val (names, where, count) = writeZips(ctx, "LabelRescue-training-$stamp", ordered)
+        // Remember what went out, so the next export only sends what's new.
+        sentList.appendText(ordered.filter { it.priority == 3 }.joinToString("") { it.path + "\n" })
+        burstDirs.forEach { it.deleteRecursively() }
+        stickerDirs.forEach { it.deleteRecursively() }   // written to the export: the phone keeps only the counts
+        report.clear()
+        return Result(names.first(), where, count, names.size)
+    }
+
+    /**
+     * Developer Mode "Export Last Label" (owner, Dec 15): one scan's data in its own ZIP in Downloads. [texts] and
+     * [files] are (path in the ZIP, content); lower [priority] goes first when it has to be split. Same name prefix as
+     * the main export, so [ExportCleanup] deletes it 10 minutes after it's saved.
+     */
+    fun writeLast(ctx: Context, id: String, texts: List<Pair<String, ByteArray>>, files: List<Triple<String, File, Int>>): Result {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val entries = ArrayList<Entry>()
+        for ((p, b) in texts) entries += Entry(p, if (p.endsWith(".jpg")) 2 else 0, b.size.toLong(), bytes = b)
+        for ((p, f, pr) in files) if (f.exists()) entries += Entry(p, pr, f.length(), file = f)
+        val ordered = entries.sortedWith(compareBy({ it.priority }, { it.path }))
+        val (names, where, count) = writeZips(ctx, "LabelRescue-training-last-${id.filter { it.isLetterOrDigit() || it == '-' }}-$stamp", ordered)
+        return Result(names.first(), where, count, names.size)
+    }
+
+    /** Into parts under [PART_LIMIT] (in [ordered]'s order; the small text files go in part 1); names, where, file count. */
+    private fun writeZips(ctx: Context, base: String, ordered: List<Entry>): Triple<List<String>, String, Int> {
         val parts = ArrayList<MutableList<Entry>>()
         var cur = ArrayList<Entry>(); var size = 0L
         for (e in ordered) {
@@ -112,7 +137,7 @@ object TrainingExport {
         var where = ""; var count = 0
         val names = ArrayList<String>()
         for ((i, part) in parts.withIndex()) {
-            val name = "LabelRescue-training-$stamp" + (if (parts.size > 1) "-part${i + 1}of${parts.size}" else "") + ".zip"
+            val name = base + (if (parts.size > 1) "-part${i + 1}of${parts.size}" else "") + ".zip"
             where = save(ctx, name) { os ->
                 ZipOutputStream(os).use { zip ->
                     for (e in part) {
@@ -124,12 +149,7 @@ object TrainingExport {
             }
             names += name
         }
-        // Remember what went out, so the next export only sends what's new.
-        sentList.appendText(ordered.filter { it.priority == 3 }.joinToString("") { it.path + "\n" })
-        burstDirs.forEach { it.deleteRecursively() }
-        stickerDirs.forEach { it.deleteRecursively() }   // written to the export: the phone keeps only the counts
-        report.clear()
-        return Result(names.first(), where, count, parts.size)
+        return Triple(names, where, count)
     }
 
     /** Forgets what was exported (after the crops are deleted, so new ones aren't skipped). */

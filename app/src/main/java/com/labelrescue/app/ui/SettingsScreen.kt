@@ -47,6 +47,9 @@ fun SettingsScreen(
     /** Phone Speed Check: progress line or its numbers (null before the first run). */
     speedCheck: String? = null,
     onSpeedCheck: () -> Unit = {},
+    /** Export Last Label: what it would send (null: nothing), and the button. */
+    lastScanInfo: String? = null,
+    onExportLast: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Developer mode", style = MaterialTheme.typography.titleLarge)
@@ -195,6 +198,15 @@ fun SettingsScreen(
             onClick = onExportTraining, enabled = exportLines.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         ) { Text("Export training data") }
+        androidx.compose.material3.OutlinedButton(onClick = onExportLast, enabled = lastScanInfo != null, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            Text("Export Last Label")
+        }
+        Text(
+            "Only the last scanned label, to send with an explanation of what went wrong: every frame, its full log, report entry and photo, " +
+                "Barcode / Number Line / Data Matrix Crops, Digit Crops, barcode example and burst sample, as one ZIP in Downloads that deletes itself " +
+                "in 10 minutes. Its data then leaves the phone, so the main export no longer holds it.\n" + (lastScanInfo ?: "No scan to export."),
+            style = MaterialTheme.typography.bodySmall,
+        )
         androidx.compose.material3.OutlinedButton(onClick = onClearCrops, enabled = ui.cropCount > 0 || ui.barcodeCount > 0, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text("Delete crops and barcode examples")
         }
