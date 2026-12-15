@@ -305,6 +305,11 @@ when a model changes.
 - **Gain:** most Off jobs shrink to a fraction (a rescue tool fires on a handful of the 108 scans).
 - **Risk:** to the judging, not the app: a tool that changes a scan without "firing". **Verify:** one full card both ways must
   give the same verdicts before the filter is trusted; time comparisons on the same subset. **Effort:** M. **Owner OK:** no.
+- **Status (Dec 15, measured on the Dec 15 card, 65a054):** not built. Clean ZXing Code 128 reads are 59 of 128 scans but only
+  77 s of 1615 s (5%); UPS stops + their behind scans 678 s, Data Matrix decodes 305 s, recovered 436 s, quick 120 s - all
+  scans a switch can change (Data Matrix Repair off changed 14 Data Matrix decodes). Across 6 Off jobs, 0 clean ZXing rows
+  differed from All On, so a safe filter exists but saves ~5%; the owner's "run only what's needed" is done per tool instead
+  (`report_card_run.py --tests` required).
 
 ### R6. Build only when it can change the APK (top 10 #9)
 - **Status (Dec 14):** already in place: build.yml has the path filter (APK, core, models, gradle, exam guard, rootfs/box files).
@@ -408,6 +413,7 @@ when a model changes.
 - **Evidence:** no stage-level Speed test exists after Tiny; the last one says text reading is 78%, which is now wrong.
 - **Proposal:** run ReportCardSpeedTest now (8.5 min PC job) and after each A-item; it is the stage profile the A-items are
   judged by until a new export arrives. **Effort:** S. **Owner OK:** no.
+- **Status (Dec 15):** done: a Speed job runs with every card that changes a reader or a speed switch (card 1215: 8399ee).
 
 ### T9. Notes that are wrong about the tooling
 - **Status (Dec 14):** done with the lean CLAUDE.md (S1): no `--can-stop` claim left; the intake SOP no longer asks for the 20-label test.
