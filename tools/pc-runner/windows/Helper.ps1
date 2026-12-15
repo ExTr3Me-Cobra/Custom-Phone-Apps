@@ -409,7 +409,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 while ($true) {
                     $rt = $srv.ReadAsync($lb, 0, 8)
                     while (-not $rt.Wait(5000)) {
-                        if ((Get-Date) -ge $pubNext) { $pubNext = (Get-Date).AddSeconds(60); Publish-Status $(if ($stopped) { "stopping (asked by Claude)" } else { "running" }) }
+                        if ((Get-Date) -ge $pubNext) { $pubNext = (Get-Date).AddSeconds(60); try { Publish-Status $(if ($stopped) { "stopping (asked by Claude)" } else { "running" }) } catch { } }
                         if ($stopped -or (Get-Date) -lt $next) { continue }
                         $next = (Get-Date).AddSeconds(60)
                         try {
@@ -454,7 +454,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 } catch { }
                 Publish $job.id "KIND $($job.kind)`nCOMMIT $($job.commit)`n$($pk.Photos)$liveNote" $files $text
                 Log "job $($job.id) done"
-                Publish-Status "done, result published" $true
+                try { Publish-Status "done, result published" $true } catch { }   # the live status never fails a job
                 $script:WslHangs = 0
                 Add-JobHistory "done: $script:Summary"
             } catch {
@@ -462,11 +462,13 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 # started but never connected or said hello (review Dec 14: the next jobs all FAILED on the same pipe).
                 if ($inBox -or $started) { $boxOk = $false }
                 $why = $_.Exception.Message -replace '[^\x20-\x7E]', '?'
+                # Where it failed (Dec 15: a FAILED line without it couldn't be traced): Helper.ps1 line numbers only.
+                try { $at = @($_.ScriptStackTrace -split "`n" | ForEach-Object { if ($_ -match 'Helper\.ps1: line (\d+)') { $Matches[1] } }) -join ','; if ($at) { $why += " (Helper.ps1 line $at)" } } catch { }
                 Log "job $($job.id) refused or failed: $why"
                 Add-JobHistory "FAILED: $why"
                 $seal = (Get-Content "$State\jobs\selftest.txt" -Tail 200 -ErrorAction SilentlyContinue) -join "`n"
                 try { Publish $job.id "FAILED $why" $null "box: $seal" } catch { Log "job $($job.id): result not published: $($_.Exception.Message)" }
-                Publish-Status "FAILED, result published" $true
+                try { Publish-Status "FAILED, result published" $true } catch { }
                 # WSL stopped answering inside the box start (BoxRun's Wsl-Quiet): the PC's fault, not the job's.
                 if ($seal -match 'UNSAFE wsl \S+ (output )?did not (answer|end)') { $wslHung = $true; $script:WslHangs++ }
             }
@@ -514,10 +516,14 @@ function Publish-Status([string]$stateText, [bool]$final = $false) {
         # A stalled push gives up after ~20 s (this runs inside the wait for the box).
         G @("-C", $r, "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20", "push", "-q", "-f", "origin", "${commit}:refs/heads/status") | Out-Null
     } catch {
-        # Must never throw (Dec 15: an unset variable here, under strict mode, failed every job).
+        # Must never throw. Dec 15: under strict mode an unset variable read here failed every job, twice (the
+        # second time on the PC only, not in CI), so strict mode is off from here on and every read is guarded.
+        Set-StrictMode -Off
         $e = $_
-        try { $jid = if ($script:Job) { "$($script:Job.id)" } else { "" }
-              if ($script:StatusFailJob -ne $jid) { $script:StatusFailJob = $jid; Log "status not published ($step): $($e.Exception.Message) / $script:GitErr" } } catch { }
+        try { $jid = ""; $j = Get-Variable -Scope Script -Name Job -ValueOnly -ErrorAction SilentlyContinue; if ($j) { $jid = "$($j.id)" }
+              $last = Get-Variable -Scope Script -Name StatusFailJob -ValueOnly -ErrorAction SilentlyContinue
+              if ($last -ne $jid) { Set-Variable -Scope Script -Name StatusFailJob -Value $jid -ErrorAction SilentlyContinue
+                                    Log "status not published ($step): $($e.Exception.Message) / $(Get-Variable -Scope Script -Name GitErr -ValueOnly -ErrorAction SilentlyContinue)" } } catch { }
     }
 }
 

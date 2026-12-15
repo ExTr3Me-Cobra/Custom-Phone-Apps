@@ -179,7 +179,7 @@ foreach ($round in 1, 2) {
 [void](Sync "results" "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps.git")
 $script:Job = [pscustomobject]@{ id = "ci-1"; kind = "photo-test"; test = "ReportCardAllOnTest" }; $script:JobStart = [DateTime]::Now
 $script:BoxStatus = ""; $script:BoxStatusAt = $null
-try { Publish-Status "running"; $script:BoxStatus = "line 1`nline 2"; $script:BoxStatusAt = [DateTime]::UtcNow; Publish-Status "running"; Publish-Status "done" $true; "STATUS NO THROW" } catch { "STATUS THREW $($_.Exception.Message)" }
+try { Publish-Status "running"; $script:BoxStatus = "line 1`nline 2"; $script:BoxStatusAt = [DateTime]::UtcNow; Publish-Status "running"; Publish-Status "done" $true; Remove-Variable -Scope Script StatusFailJob, GitErr; Publish-Status "running"; "STATUS NO THROW" } catch { "STATUS THREW $($_.Exception.Message)" }
 Get-Content $Log | ForEach-Object { "LOG $_" }
 '@) -Encoding ASCII
     Remove-Item "$State\git" -Recurse -Force -ErrorAction SilentlyContinue
