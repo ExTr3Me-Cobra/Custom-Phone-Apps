@@ -569,7 +569,7 @@ class RecoveryPipeline(
             val bOrder = (order.take(1) + largest + order.drop(1)).distinct()
                 .filterIndexed { k, fi -> k < opt.barcodeFrames || fi in largest }
             var bDone = 0
-            val bStart = System.currentTimeMillis()
+            val bStart = budgetNow() // paused time (background Training Pass) doesn't make the phone look slow
             // The scan's time limit, also inside each frame's barcode work (the audit frame, batch 1, always runs fully).
             val deadline = if (opt.timeBudgetMs >= Long.MAX_VALUE / 4) Long.MAX_VALUE else t0 + opt.timeBudgetMs
             var limit = bOrder.size
@@ -596,7 +596,7 @@ class RecoveryPipeline(
                 progress("Step 2 of 2: checking barcodes ($bDone of ${minOf(limit, bOrder.size)} photos)", 40 + 55 * bDone / minOf(limit, bOrder.size))
                 if (k == 1 && bOrder.size > 1) {
                     // Adaptive, from the audit frame's time: a slow phone gets the lighter mode and fewer frames.
-                    val first = System.currentTimeMillis() - bStart
+                    val first = budgetNow() - bStart
                     val projected = first * ((bOrder.size - 1 + threads - 1) / threads)
                     if (projected > SLOW_BUDGET_MS) {
                         lite.set(true)

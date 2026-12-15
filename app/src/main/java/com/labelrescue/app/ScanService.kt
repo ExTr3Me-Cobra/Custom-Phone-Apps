@@ -32,10 +32,14 @@ class ScanService : Service() {
             .onFailure { com.labelrescue.app.data.CrashLog.note("scan notification failed: ${it.javaClass.simpleName}") }
             .isSuccess
         if (!ok) { stopSelf(); return START_NOT_STICKY }
-        if (wake == null) runCatching {
-            wake = getSystemService(PowerManager::class.java)
+        // Renewed on every start: with background Training Passes queued the service can stay up across
+        // many scans, and the 10-minute lock from the first start would run out.
+        runCatching {
+            val w = wake ?: getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LabelRescue:scan")
-                .apply { setReferenceCounted(false); acquire(10 * 60 * 1000L) }
+                .apply { setReferenceCounted(false) }
+            wake = w
+            w.acquire(10 * 60 * 1000L)
         }
         return START_NOT_STICKY // a scan can't resume after the process dies, so don't restart
     }

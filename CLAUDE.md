@@ -155,7 +155,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (frames, outputs, log, report), FIFO queue (max 3 waiting; past that the answer pass's data is kept), and pauses while any
   newer answer pass runs (owner: pause old, queue, new scan first); paused time doesn't count against its DataMatrix time
   limit (RecoveryPipeline.pausedMs; answer pass unchanged). Discard stops its pass. Home shows an animated "Collecting
-  training data from N labels" card. Saves after a confirm wait for that scan's pass.
+  training data from N labels" card. Saves after a confirm wait for that scan's pass. Review fixes (Dec 15): wake lock renewed
+  per scan, paused time also kept out of Adaptive Burst's slow-phone check, export refused while passes/saves are pending,
+  history keeps each scan's own mode and website troubles. Known gap: closing the app (or process death) loses queued passes.
 - **Plan order:** speed work (after a fresh export; audit A-items); perspective correction + layout tool; Combined Evidence Search (Dec 14: score every candidate number on all evidence at once -
   partial bars, single digits, Data Matrix pieces, check digit, postage signs - instead of per-reader votes; behind a switch,
   Report Card decides); Burst Merger (frame stacking) once real phone bursts are collected; Barcode Repair Model

@@ -177,6 +177,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         @Volatile var item: TrainItem? = null
         /** Discarded by the person: its pass stops and nothing more of it is saved. */
         @Volatile var discarded = false
+        /** Developer Mode: a website answer taken mid-scan cut its answer pass short (its report comes from the Training Pass). */
+        @Volatile var earlyTake = false
+        /** Mode at the scan's start, and the website troubles seen for it: its history file is rewritten after newer scans start. */
+        @Volatile var dev = false
+        @Volatile var websiteTrouble: String? = null
+        @Volatile var badBarcode: String? = null
+    }
+    /** Copies this scan's website troubles (kept in globals that the next scan resets) into its state. */
+    private fun noteWebsite(s: ScanState) {
+        com.labelrescue.app.data.ScanHistory.websiteTrouble?.let { s.websiteTrouble = it }
+        com.labelrescue.app.ui.AutoLookup.badBarcode?.let { s.badBarcode = it }
     }
     @Volatile private var cur = ScanState()
     private var scanId: String? get() = cur.id; set(v) { cur.id = v }
@@ -198,6 +209,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun scanHistoryText(s: ScanState = cur): com.labelrescue.app.data.ScanHistory.Entry? {
         val id = s.id ?: return null
         val log = s.log ?: return null
+        if (s === cur) noteWebsite(s)
         val scanStartMs = s.startMs; val scanEndMs = s.endMs; val scanTime = s.time; val scanDevice = s.device
         val scanConfirmed = s.confirmed; val scanPasted = s.pasted; val scanUps = s.ups; val scanUpsFrom = s.upsFrom
         val lastRanked = s.lastRanked; val scanEnding = s.ending; val sameLabelAgain = s.sameLabelAgain
@@ -206,7 +218,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val sb = StringBuilder()
         sb.append("Label Rescue scan log · scan $id · $scanTime\n")
         sb.append("ENDED: ").append(scanEnding.ifEmpty { "still running when saved" }).append(" after %.1f s\n".format(secs))
-        sb.append("app ${com.labelrescue.app.BuildConfig.VERSION_NAME} · ${if (_devMode.value) "Developer Mode" else "User Mode"} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · models: ${OnDeviceModels.status}\n")
+        sb.append("app ${com.labelrescue.app.BuildConfig.VERSION_NAME} · ${if (s.dev) "Developer Mode" else "User Mode"} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · models: ${OnDeviceModels.status}\n")
         if (scanDevice.isNotEmpty()) sb.append("phone $scanDevice\n")
         sb.append(com.labelrescue.app.data.CrashLog.memory()).append("\n")
         sb.append("confirmed: ${scanConfirmed ?: "-"} · pasted from website: ${scanPasted ?: "-"} · UPS: ${scanUps ?: "-"}\n\n")
@@ -216,7 +228,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             sb.append(entry.lines().joinToString("\n") { DiagnosticLog.redactLine(it) }).append("\n")
         } else sb.append(if (s.noResult) "no number found\n" else "(no result yet)\n")
         sb.append("\n=== Recent app events ===\n").append(com.labelrescue.app.data.CrashLog.events()).append("\n")
-        val dev = _devMode.value
+        val dev = s.dev
         if (dev) sb.append("\n=== Scan log (Developer Mode: full, names kept) ===\n").append(com.labelrescue.app.data.ScanHistory.clip(log.text(redact = false), com.labelrescue.app.data.ScanHistory.DEV_MAX_CHARS)).append("\n")
         else sb.append("\n=== Scan log (names and addresses hidden) ===\n").append(com.labelrescue.app.data.ScanHistory.clip(log.text(redact = true))).append("\n")
         // Problems worth keeping the log for (owner: keep only the last 10 problem scans).
@@ -237,8 +249,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val conf = norm(scanConfirmed)
         conf?.takeIf { !same(it) }?.let { problems += if (lastRanked?.candidates.orEmpty().any { c -> norm(c.tracking) == it }) "answer corrected: the true number was ranked lower" else "answer corrected: the true number was not in the list" }
         norm(scanPasted)?.takeIf { top != null && !same(it) && it != conf }?.let { problems += "website number differed from the app's top answer" }
-        if (top != null && norm(com.labelrescue.app.ui.AutoLookup.badBarcode)?.let { same(it) } == true) problems += "website flagged a bad barcode"
-        com.labelrescue.app.data.ScanHistory.websiteTrouble?.let { problems += it }
+        if (top != null && norm(s.badBarcode)?.let { same(it) } == true) problems += "website flagged a bad barcode"
+        s.websiteTrouble?.let { problems += it }
         // Unsure answers count only when nobody confirmed the top answer.
         if (out != null && best != null && best.confidence < 0.5 && conf?.let { same(it) } != true) problems += "unsure answer (top %.0f%%)".format(best.confidence * 100)
         if (sameLabelAgain) problems += "same label scanned again within 10 min"
@@ -293,7 +305,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Everything for training in one ZIP in Downloads (report + photos, digit crops, barcode
      * examples, the last diagnostic log, confirmed numbers). The training report clears after.
      */
+    /** Saves waiting for a background Training Pass (confirm, website number): an export now would miss or delete them. */
+    private val savesPending = java.util.concurrent.atomic.AtomicInteger()
+
     fun exportTrainingData() {
+        // An export deletes what it sent: one taken while a background Training Pass still saves would lose that scan's data.
+        if (_trainCount.value > 0 || savesPending.get() > 0) {
+            _message.value = "Not yet: the background Training Pass is still collecting data (see Home). Export once it's done."
+            return
+        }
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) {
                 runCatching {
@@ -332,12 +352,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun confirmUps(tracking: String, from: String): Boolean {
         val t = tracking.filter { it.isLetterOrDigit() }.uppercase()
         if (!com.labelrescue.core.ups.UpsNumber.isValid(t)) return false
+        val s = cur
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 runCatching { db.confirmed().insert(ConfirmedNumber(tracking = t, confirmedAt = System.currentTimeMillis(), source = "ups-$from")) }
             }
-            currentLog?.line("UPS number confirmed in app ($from): $t")
-            scanUps = t; scanUpsFrom = from; writeReport(); _upsDone.value = true
+            s.log?.line("UPS number confirmed in app ($from): $t")
+            s.ups = t; s.upsFrom = from; writeReport(s); _upsDone.value = true
             _message.value = "Saved UPS number $t for teaching UPS digit reading."
         }
         return true
@@ -350,16 +371,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun confirmClean(tracking: String) {
         if (!_devMode.value || scanConfirmed == tracking) return
+        val s = cur
         viewModelScope.launch {
             db.confirmed().insert(ConfirmedNumber(tracking = tracking, confirmedAt = System.currentTimeMillis(), source = "photo"))
-            scanConfirmed = tracking; writeReport()
+            s.confirmed = tracking; writeReport(s)
         }
     }
 
     fun confirm(tracking: String, source: String) {
         // This scan's state: the person may be on a newer scan by the time its background Training Pass ends.
         val s = cur
+        savesPending.incrementAndGet()
         viewModelScope.launch {
+          try {
             db.confirmed().insert(ConfirmedNumber(tracking = tracking, confirmedAt = System.currentTimeMillis(), source = source))
             var res: TrainingCrops.SaveResult? = null
             if (source == "photo") { s.confirmed = tracking; writeReport(s) }
@@ -378,6 +402,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     (if (r.skipped > 0) ", ${r.skipped} skipped (no reader agreed with the digit)" else "") +
                     (if (r.easy > 0) ", ${r.easy} easy ones left out" else "") + "."
             } ?: "") + (burstNote?.let { " $it" } ?: "")
+          } finally { savesPending.decrementAndGet() }
         }
     }
 
@@ -392,7 +417,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         s.log?.line("USPS number pasted from the website: ${n.tracking}")
         s.pasted = n.tracking
         writeReport(s)
-        viewModelScope.launch { pendingPass(s)?.await(); keepBarcodeExample(n.tracking, s.trainOutput ?: s.out, "pasted", s) }
+        savesPending.incrementAndGet()
+        viewModelScope.launch { try { pendingPass(s)?.await(); keepBarcodeExample(n.tracking, s.trainOutput ?: s.out, "pasted", s) } finally { savesPending.decrementAndGet() } }
         val st = photo.state.value ?: return false
         if (st.format.trackingFormat != n.format.trackingFormat) return false
         val off = st.format.routingLength
@@ -462,6 +488,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** User mode: forget the scan (photos, reading, log) once its result is left. */
     fun endScan() {
+        noteWebsite(cur)
         if (_devMode.value) return
         clearFrames(); photo.clear(); photoOutput = null; trainOutput = null; currentLog = null; _noResult.value = null; cur.frames = emptyList()
         _stickerUps.value = null; _stickerAsked.value = false; _liveLog.value = emptyList()
@@ -643,9 +670,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = cur
         s.log?.line("mid-scan website answer taken; the scan stops here and its Training Pass runs in the background")
         if (s.ending.isEmpty()) s.ending = "finished: website answer taken mid-scan"
+        s.earlyTake = true
         val j = job
+        // The item exists at once, so the website number's save (useUspsNumber, right after) waits for this pass.
+        val item = if (_devMode.value && !s.discarded && s.item == null) TrainItem(s, null).also { s.item = it } else null
         cancelRecovery()
-        viewModelScope.launch { j?.join(); if (_devMode.value) queueTraining(s, null) }
+        if (item != null) viewModelScope.launch { j?.join(); queueTraining(s, null, item) }
     }
     fun stopEarly() = synchronized(earlyQueue) {
         currentLog?.line("mid-scan website check: closed by the person; no more mid-scan checks this scan")
@@ -712,16 +742,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun stopServiceIfIdle() { if (!_running.value && _trainCount.value == 0) ScanService.stop(getApplication()) }
 
     /** Queues [s]'s Training Pass (main thread). [first] = the answer pass's output (null: a website answer cut it short). */
-    private fun queueTraining(s: ScanState, first: RecoveryOutput?) {
-        if (s.discarded || s.item != null) return
-        if (trainQueue.size >= TRAIN_QUEUE_MAX) {
+    private fun queueTraining(s: ScanState, first: RecoveryOutput?, pre: TrainItem? = null) {
+        if (s.discarded || (s.item != null && s.item !== pre)) { pre?.done?.complete(Unit); stopServiceIfIdle(); return }
+        // Waiting = not yet started (the first item is running while the runner is active).
+        val waiting = trainQueue.size - if (trainRunner?.isActive == true && trainQueue.isNotEmpty()) 1 else 0
+        if (waiting >= TRAIN_QUEUE_MAX) {
+            pre?.done?.complete(Unit)
+            stopServiceIfIdle()
             // Each waiting scan holds its photos in memory: past this, the answer pass's training data is kept instead.
             s.log?.line("Training pass skipped: $TRAIN_QUEUE_MAX scans already waiting; training data kept from the answer pass")
             _message.value = "$TRAIN_QUEUE_MAX Training Passes are already waiting, so this scan keeps the answer pass's training data only."
             if (first != null) viewModelScope.launch { saveLearned(s, first) }
             return
         }
-        val item = TrainItem(s, first)
+        val item = pre ?: TrainItem(s, first)
         s.item = item
         trainQueue.addLast(item)
         _trainCount.value = trainQueue.size; _training.value = true
@@ -733,7 +767,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun runTrainQueue() {
         while (true) {
             val item = trainQueue.firstOrNull() ?: break
-            try { trainingPass(item) } finally {
+            try { trainingPass(item) } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                item.s.log?.line("training pass: saving failed: ${e.javaClass.simpleName}: ${e.message}")
+                com.labelrescue.app.data.CrashLog.caught(getApplication(), e)
+            } finally {
                 trainQueue.remove(item)
                 _trainCount.value = trainQueue.size
                 item.done.complete(Unit)
@@ -782,7 +820,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s.discarded) { saveScanHistory(s); return }
         if (full != null) s.trainOutput = full
         // A website answer taken mid-scan cut the answer pass short: the report is made from this pass instead.
-        val noAnswer = s.out == null
+        val noAnswer = s.earlyTake && s.out == null
         if (noAnswer && full?.format != null) s.out = full
         (full ?: first)?.let { saveLearned(s, it) }
         if (noAnswer && s.out != null) writeReport(s) else saveScanHistory(s)
@@ -855,10 +893,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val log = DiagnosticLog()
-        val s = ScanState().also { it.log = log; it.frames = frames; it.barcodeCrop = _barcodeCrop.value; it.numberCrop = _numberCrop.value }
+        noteWebsite(cur)
+        val s = ScanState().also { it.log = log; it.frames = frames; it.barcodeCrop = _barcodeCrop.value; it.numberCrop = _numberCrop.value; it.dev = _devMode.value }
         cur = s
         currentLog = log
         com.labelrescue.app.data.ScanHistory.websiteTrouble = null
+        com.labelrescue.app.ui.AutoLookup.badBarcode = null
         com.labelrescue.app.data.ScanHistory.builder = { scanHistoryText() }
         com.labelrescue.app.data.CrashLog.redactProgress = !_devMode.value
         com.labelrescue.app.data.CrashLog.current = log
@@ -949,10 +989,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 // A newer scan may already be running: leave its progress and state alone.
                 if (gen == scanGen) { _progress.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
+                // In finally: a job cancelled by a new scan that then had no frames must not leave running on
+                // (every background Training Pass would wait for it). The service stops after the pass is queued.
+                if (gen == scanGen) { _running.value = false; endEarly(); if (!train) stopServiceIfIdle() }
             }
-            if (gen == scanGen) { _running.value = false; stopServiceIfIdle(); endEarly() }
             if (out == null) {
                 if (gen == scanGen && s.ending == "finished") { s.ending = "ended with no result"; saveScanHistory(s) }
+                stopServiceIfIdle()
                 return@launch
             }
             val format = out.format
@@ -961,7 +1004,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _noResult.value = out; s.noResult = true
                 saveScanHistory(s)
                 onResult()
-                if (train) queueTraining(s, out)
+                if (train) queueTraining(s, out) else stopServiceIfIdle()
                 return@launch
             }
             val crops = withContext(Dispatchers.Default) {
@@ -994,7 +1037,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }.toMap()
             photo.set(format, out.slots) { copy(photo = PhotoEvidence(out, crops, cropNotes)) }
             onResult()
-            if (train) queueTraining(s, out) else saveLearned(s, out)
+            if (train) queueTraining(s, out) else { stopServiceIfIdle(); saveLearned(s, out) }
         }
     }
 
