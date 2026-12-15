@@ -595,7 +595,7 @@ state. The full details below were moved here word for word; read the part you n
   PC runner Dec 14: alive but jobs fail its audit (leftover LRBox WSL distro/processes/disk): owner reboot needed.
 - **PC runner:** installed Dec 14 (pin 1bc4bf0). Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55;
   whole Report Card ~1.5 h. Pending runner-update bundle: project-notes archive. Runner SOP draft: docs/pc-runner-sop.md.
-- **Label Corner Finder** (`image/LabelCorners.kt`, not wired in): next = wire as a gated extra frame behind a switch + Report Card.
+- **Label Corner Finder** (`image/LabelCorners.kt`): extra frame behind LR_WARP_FRAME=1, Report Card TIE Dec 13 and Dec 14 -> off.
 - **Open owner questions:** none.
 - **Plan order:** speed work (after a fresh export); perspective correction + layout tool; Barcode Repair Model vs Damaged Barcode
   Solver (not built: misses lack the truth in top 10); UPS Digit Reader only with many more stickers or if USPS reading drops. Later:

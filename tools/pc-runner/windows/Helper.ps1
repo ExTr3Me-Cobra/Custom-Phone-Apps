@@ -68,6 +68,7 @@ function Add-JobHistory([string]$outcome) {
 # stderr into errors that "Stop" would throw on): its last lines go in $script:GitErr for the log.
 # $script:GitExit holds the exit code.
 $script:GitErr = ""
+$script:StatusFailJob = $null   # the job whose status push failure was logged (once per job)
 function Git-Run([string[]]$a) {
     $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     $errs = New-Object Collections.Generic.List[string]
@@ -483,6 +484,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
 # ASCII only, at most 40 lines of 200 characters, each prefixed "| ". Results are read only from main,
 # so a status commit can't pass as a result. Never throws: a failed push is logged once per job.
 function Publish-Status([string]$state, [bool]$final = $false) {
+    $step = "text"
     try {
         $j = $script:Job; $now = [DateTime]::UtcNow
         $t = @("STATUS", "STATE $state", "UPDATED $($now.ToString('yyyy-MM-ddTHH:mm:ssZ'))")
@@ -496,9 +498,9 @@ function Publish-Status([string]$state, [bool]$final = $false) {
         $body = (($t | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "`n") + "`n"
         $sign = @("-c", "gpg.format=ssh", "-c", "gpg.ssh.program=C:/Windows/System32/OpenSSH/ssh-keygen.exe",
                   "-c", "user.signingkey=$State\secrets\results_ed25519", "-c", "user.name=LabelRescue runner", "-c", "user.email=runner@localhost")
-        $r = "$State\git\results"
+        $step = "mirror"; $r = "$State\git\results"
         if (-not (Test-Path "$r\HEAD")) { $r = Sync "results" "$Owner/labelrescue-results.git" }
-        $tmp = "$State\jobs\status.tmp"; $idx = "$State\jobs\status.index"
+        $step = "tree"; $tmp = "$State\jobs\status.tmp"; $idx = "$State\jobs\status.index"
         $env:GIT_INDEX_FILE = $idx
         try {
             if (Test-Path $idx) { Remove-Item $idx -Force }
@@ -507,11 +509,15 @@ function Publish-Status([string]$state, [bool]$final = $false) {
             G @("-C", $r, "update-index", "--add", "--cacheinfo", "100644,$h,status.txt") | Out-Null
             $tree = (G @("-C", $r, "write-tree")) | Select-Object -First 1
         } finally { Remove-Item Env:\GIT_INDEX_FILE; Remove-Item $tmp, $idx -Force -ErrorAction SilentlyContinue }
-        $commit = (G (@("-C", $r) + $sign + @("commit-tree", "-S", $tree, "-m", "status"))) | Select-Object -First 1
+        $step = "sign"; $commit = (G (@("-C", $r) + $sign + @("commit-tree", "-S", $tree, "-m", "status"))) | Select-Object -First 1
+        $step = "push"
         # A stalled push gives up after ~20 s (this runs inside the wait for the box).
         G @("-C", $r, "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20", "push", "-q", "-f", "origin", "${commit}:refs/heads/status") | Out-Null
     } catch {
-        if ($script:StatusFailJob -ne "$($script:Job.id)") { $script:StatusFailJob = "$($script:Job.id)"; Log "status not published: $($_.Exception.Message)" }
+        # Must never throw (Dec 15: an unset variable here, under strict mode, failed every job).
+        $e = $_
+        try { $jid = if ($script:Job) { "$($script:Job.id)" } else { "" }
+              if ($script:StatusFailJob -ne $jid) { $script:StatusFailJob = $jid; Log "status not published ($step): $($e.Exception.Message) / $script:GitErr" } } catch { }
     }
 }
 
