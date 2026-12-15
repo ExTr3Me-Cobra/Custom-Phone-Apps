@@ -60,7 +60,8 @@ run() {
   while kill -0 "$pid" 2>/dev/null; do
     tick=$(( tick + 1 ))
     if [ "$stall_max" -gt 0 ] && [ "$stopped" = 0 ] && [ $(( tick % 10 )) = 0 ]; then
-      if [ -n "$(find "$O" -newer "$J/.progress" 2>/dev/null | head -n 1)" ]; then
+      # live/status.txt is rewritten every 15 s by a timer (ScanWatch), so it never counts as progress.
+      if [ -n "$(find "$O" -newer "$J/.progress" ! -name status.txt ! -name .status.txt 2>/dev/null | head -n 1)" ]; then
         touch "$J/.progress"; armed=1; seen=$(date +%s)
       elif [ "$armed" = 1 ] && [ $(( $(date +%s) - seen )) -ge "$stall_max" ]; then
         stopped=1; stalled=1; timedout=1; kill -TERM "$pid" 2>/dev/null

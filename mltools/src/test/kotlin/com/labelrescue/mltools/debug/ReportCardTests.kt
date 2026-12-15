@@ -42,40 +42,68 @@ internal object ReportCard {
         val view = LiveViews.forTool(tool); var toolHits = 0; var inList = 0; var ups = 0; var wrong = 0
         var behindDone = 0; var behindRight = 0
         val work = SEEDS.asSequence().flatMap { sd -> photos.asSequence().map { sd to it } }
+        // Owner, Dec 15: a scan past its limit is cut off and counts as HUNG (a failure, rank 0), so one hung scan can't
+        // stall the whole job; a scan that ignores the cut is abandoned after both limits + 60 s (CaseParallel giveUp).
+        val limit = ScanWatch.limit(180)
+        ScanWatch.begin("Report Card $tool", total)
+        var hungN = 0
+        fun card() {
+            val h = synchronized(ScanWatch.hung) { ScanWatch.hung.toList() }
+            val head = "Report Card on/off: $tool ($change)\n" +
+                "$done of $total scans (${photos.size} photos x seeds ${SEEDS.joinToString()}); right $right; " +
+                "confident-wrong (>= 90%): ${if (sure.isEmpty()) "none" else sure.joinToString()}\n" +
+                "USPS number behind a UPS stop (same frames, UPS stop off): right $behindRight of $behindDone\n" +
+                "hung (cut off after $limit s, counted as failures): ${if (hungN == 0) "none" else "$hungN (${h.joinToString()})"}\n" +
+                "time: ${"%.0f".format((System.nanoTime() - start) / 1e9)} s in all, per scan without a clean barcode read: median ${"%.1f".format(PhotoKit.median(times))} s, " +
+                "mean ${"%.1f".format(times.average())} s (${com.labelrescue.mltools.CaseParallel.workers} at a time)\n\n"
+            PhotoKit.write("report-card-$tool", head + lines, "photo,truth,seed,how,rank,top,top_conf,seconds,behind_how,behind_rank,behind_top,behind_conf,behind_seconds\n" + rows.joinToString("\n") + "\n")
+        }
         com.labelrescue.mltools.CaseParallel.forEachOrdered(work, { (sd, ph) ->
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
             val t = System.nanoTime()
-            val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = DiagnosticLog())
-                .run(frames, PhotoKit.userMode().copy(layout = layout))
+            val log = DiagnosticLog()
+            val out = ScanWatch.scan("${ph.name}-s$sd", log, limit) { stop ->
+                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).run(frames, PhotoKit.userMode().copy(layout = layout), cancelled = stop)
+            }
             val secs = (System.nanoTime() - t) / 1e9
             // Owner, Dec 15: a dual label that stops on its UPS number never has its USPS number judged. The same frames
             // again with the UPS stop off (test only; the app keeps the stop) judge the USPS number behind it.
-            val behind = if (PhotoKit.how(out) != "ups-stop") null else {
+            val behind = if (out == null || PhotoKit.how(out) != "ups-stop") null else {
                 val tb = System.nanoTime()
-                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = DiagnosticLog())
-                    .run(frames, PhotoKit.userMode().copy(layout = layout, stopOnUps = false)) to (System.nanoTime() - tb) / 1e9
+                val lb = DiagnosticLog()
+                ScanWatch.scan("${ph.name}-s$sd-b", lb, limit) { stop ->
+                    RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = lb)
+                        .run(frames, PhotoKit.userMode().copy(layout = layout, stopOnUps = false), cancelled = stop)
+                } to (System.nanoTime() - tb) / 1e9
             }
-            Triple(out, secs to behind, frames[0] to LiveViews.Snap.of(out, frames, view.focus))
-        }) { (sd, ph), (out, sb, pics) ->
-            val (s, behind) = sb
-            val (first, snap) = pics
+            CardCase(out, secs, behind, frames[0], out?.let { LiveViews.Snap.of(it, frames, view.focus) })
+        }, giveUp = { CardCase(null, limit * 2.0 + 60, null, null, null) }, giveUpSec = limit * 2 + 60) { (sd, ph), c ->
+            val out = c.out; val s = c.secs; val behind = c.behind
+            done++; ScanWatch.done = done
+            if (out == null) {
+                hungN++; wrong++
+                rows += (listOf(ph.name, ph.truth, sd, "hung", 0, "-", 0, "%.1f".format(s)) + listOf("", "", "", "", "")).joinToString(",")
+                lines.append("${ph.name} seed $sd: HUNG (cut off after $limit s; files/hung-${ph.name}-s$sd.txt), ${"%.1f".format(s)} s\n")
+                com.labelrescue.mltools.LiveFeed.strip("labels.ppm", 0, total)
+                card(); return@forEachOrdered
+            }
             val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
             val how = PhotoKit.how(out)
-            done++
             if (!how.startsWith("decode") && how != "ups-stop") times += s   // clean barcode reads take ~0.1 s
             if (how == "ups-stop") ups++ else if (rank > 1) inList++ else if (rank != 1) wrong++
             if (rank == 1) right++
             if (how != "ups-stop" && rank != 1 && conf >= 90) sure += "${ph.name}/seed $sd"
-            val bj = behind?.let { (bo, bs) -> Triple(PhotoKit.judge(bo, ph.truth), PhotoKit.how(bo), bs) }
+            val bj = behind?.let { (bo, bs) -> if (bo == null) Triple(Triple(0, "-", 0), "hung", bs) else Triple(PhotoKit.judge(bo, ph.truth), PhotoKit.how(bo), bs) }
             if (bj != null) {
                 behindDone++; if (bj.first.first == 1) behindRight++
+                if (bj.second == "hung") hungN++
                 if (bj.first.first != 1 && bj.first.third >= 90) sure += "${ph.name}/seed $sd (behind UPS stop)"
             }
             com.labelrescue.mltools.LiveFeed.strip("labels.ppm", rank, total)
             if (view.stat?.invoke(out) == true) toolHits++
-            if (com.labelrescue.mltools.LiveFeed.on) {
-                val extra = try { LiveViews.panels(view, snap, out, ph.truth, top) } catch (e: Exception) { emptyList() }
-                live(done, total, right, times, first, "${ph.name}, seed $sd: ${if (rank == 1) "right" else if (rank > 1) "in the list (rank $rank)" else "wrong / missed"}",
+            if (com.labelrescue.mltools.LiveFeed.on && c.first != null && c.snap != null) {
+                val extra = try { LiveViews.panels(view, c.snap, out, ph.truth, top) } catch (e: Exception) { emptyList() }
+                live(done, total, right, times, c.first, "${ph.name}, seed $sd: ${if (rank == 1) "right" else if (rank > 1) "in the list (rank $rank)" else "wrong / missed"}",
                     title = "Report Card: ${LiveViews.title(tool)} ($change)",
                     extraStats = view.statLabel?.let { listOf(Triple(it, "$toolHits of $done", "#facc15")) } ?: emptyList(), extraPanels = extra,
                     split = Triple(inList, ups, wrong), timeLabel = "Median time (no clean barcode)")
@@ -83,16 +111,16 @@ internal object ReportCard {
             rows += (listOf(ph.name, ph.truth, sd, how.replace(',', ';'), rank, top, conf, "%.1f".format(s)) +
                 (bj?.let { (j, h, bs) -> listOf(h.replace(',', ';'), j.first, j.second, j.third, "%.1f".format(bs)) } ?: listOf("", "", "", "", ""))).joinToString(",")
             lines.append("${ph.name} seed $sd: $how, ${if (rank == 1) "RIGHT" else if (rank > 1) "rank $rank" else "WRONG/none"}, top $conf%, ${"%.1f".format(s)} s" +
-                (bj?.let { (j, h, bs) -> "; USPS number behind the UPS stop: $h, ${if (j.first == 1) "RIGHT" else if (j.first > 1) "rank ${j.first}" else "WRONG/none"}, top ${j.third}%, ${"%.1f".format(bs)} s" } ?: "") + "\n")
-            val head = "Report Card on/off: $tool ($change)\n" +
-                "$done of $total scans (${photos.size} photos x seeds ${SEEDS.joinToString()}); right $right; " +
-                "confident-wrong (>= 90%): ${if (sure.isEmpty()) "none" else sure.joinToString()}\n" +
-                "USPS number behind a UPS stop (same frames, UPS stop off): right $behindRight of $behindDone\n" +
-                "time: ${"%.0f".format((System.nanoTime() - start) / 1e9)} s in all, per scan without a clean barcode read: median ${"%.1f".format(PhotoKit.median(times))} s, " +
-                "mean ${"%.1f".format(times.average())} s (${com.labelrescue.mltools.CaseParallel.workers} at a time)\n\n"
-            PhotoKit.write("report-card-$tool", head + lines, "photo,truth,seed,how,rank,top,top_conf,seconds,behind_how,behind_rank,behind_top,behind_conf,behind_seconds\n" + rows.joinToString("\n") + "\n")
+                (bj?.let { (j, h, bs) -> "; USPS number behind the UPS stop: $h, ${if (h == "hung") "HUNG (cut off)" else if (j.first == 1) "RIGHT" else if (j.first > 1) "rank ${j.first}" else "WRONG/none"}, top ${j.third}%, ${"%.1f".format(bs)} s" } ?: "") + "\n")
+            card()
         }
+        ScanWatch.end()
     }
+
+    /** One Report Card case: out null = HUNG (cut off); behind = the USPS scan behind a UPS stop (its out null = HUNG). */
+    class CardCase(val out: com.labelrescue.core.fusion.RecoveryOutput?, val secs: Double,
+                   val behind: Pair<com.labelrescue.core.fusion.RecoveryOutput?, Double>?,
+                   val first: com.labelrescue.core.image.GrayImage?, val snap: LiveViews.Snap?)
 
     /**
      * Learned Barcode Positions as the phone would have them: scan the TRAIN photos once in

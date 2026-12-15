@@ -7,6 +7,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Runs independent test cases (whole label scans) side by side and hands the results back in the
@@ -27,25 +28,39 @@ object CaseParallel {
      * (only for optional work like the learning phase; scored scans never pass it, so scores can't change).
      * Dec 6: the Learned Barcode Positions learning phase sat for 20 min at one thread; nothing said which photo.
      */
-    fun <T, R> forEachOrdered(items: Sequence<T>, work: (T) -> R, giveUp: ((T) -> R)? = null, consume: (T, R) -> Unit) {
-        if (workers == 1) { for (t in items) consume(t, work(t)); return }
+    /**
+     * [giveUpSec] (with [giveUp]): a case still running that many seconds after it STARTED is abandoned with
+     * [giveUp]'s result instead of 3 x [slowMinutes] (Report Cards: a scan that ignored its own cut-off, ScanWatch).
+     */
+    fun <T, R> forEachOrdered(items: Sequence<T>, work: (T) -> R, giveUp: ((T) -> R)? = null, giveUpSec: Long? = null, consume: (T, R) -> Unit) {
+        if (workers == 1 && giveUpSec == null) { for (t in items) consume(t, work(t)); return }
         var made = 0
         val pool = Executors.newFixedThreadPool(workers) { r -> Thread(r, "case-${++made}").apply { isDaemon = true } }
-        val inFlight = ArrayDeque<Pair<T, Future<R>>>()
+        val inFlight = ArrayDeque<Triple<T, Future<R>, AtomicLong>>()
         fun drainOne() {
-            val (t, f) = inFlight.removeFirst()
+            val (t, f, started) = inFlight.removeFirst()
             var waited = 0L
             val r: R = run {
                 while (true) {
-                    try { return@run f.get(slowMinutes, TimeUnit.MINUTES) }
+                    val slowMs = slowMinutes * 60_000
+                    var waitMs = slowMs
+                    if (giveUp != null && giveUpSec != null) {
+                        val s0 = started.get()
+                        val left = if (s0 == 0L) giveUpSec * 1000 else giveUpSec * 1000 - (System.nanoTime() - s0) / 1_000_000
+                        if (left <= 0) {
+                            println("SLOW CASE: $t abandoned after $giveUpSec s; case threads:\n" + threads()); System.out.flush()
+                            f.cancel(true); return@run giveUp(t)
+                        }
+                        waitMs = minOf(slowMs, left)
+                    }
+                    try { return@run f.get(waitMs, TimeUnit.MILLISECONDS) }
                     catch (e: ExecutionException) { throw (e.cause ?: e) }
                     catch (e: TimeoutException) {
+                        if (waitMs < slowMs) continue
                         waited += slowMinutes
-                        println("SLOW CASE: $t still running after $waited min; case threads:")
-                        for ((th, st) in Thread.getAllStackTraces()) if (th.name.startsWith("case-") || th.name.startsWith("ForkJoin") || th.name.startsWith("lr-"))
-                            println("  ${th.name} ${th.state}: " + st.take(12).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
+                        println("SLOW CASE: $t still running after $waited min; case threads:\n" + threads())
                         System.out.flush()
-                        if (giveUp != null && waited >= 3 * slowMinutes) { f.cancel(true); println("SLOW CASE: $t skipped"); return@run giveUp(t) }
+                        if (giveUp != null && giveUpSec == null && waited >= 3 * slowMinutes) { f.cancel(true); println("SLOW CASE: $t skipped"); return@run giveUp(t) }
                     }
                 }
                 @Suppress("UNREACHABLE_CODE") error("unreachable")
@@ -54,10 +69,16 @@ object CaseParallel {
         }
         try {
             for (t in items) {
-                inFlight.addLast(t to pool.submit<R> { work(t) })
+                val st = AtomicLong(0)
+                inFlight.addLast(Triple(t, pool.submit<R> { st.set(System.nanoTime()); work(t) }, st))
                 if (inFlight.size >= workers * 2) drainOne()
             }
             while (inFlight.isNotEmpty()) drainOne()
         } finally { pool.shutdownNow() }
     }
+
+    /** Stacks of the scan threads (case-, lr-, ForkJoin), one line each. */
+    fun threads(): String = Thread.getAllStackTraces().entries
+        .filter { (th, _) -> th.name.startsWith("case-") || th.name.startsWith("ForkJoin") || th.name.startsWith("lr-") }
+        .joinToString("\n") { (th, st) -> "  ${th.name} ${th.state}: " + st.take(12).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" } }
 }

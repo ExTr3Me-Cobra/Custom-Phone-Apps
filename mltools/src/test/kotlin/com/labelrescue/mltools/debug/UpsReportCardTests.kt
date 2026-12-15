@@ -49,12 +49,18 @@ internal object UpsReportCard {
         setup()
         val page = PhotoKit.page(); val m = Models(digits = PhotoKit.digits())
         // Pass 1, the app's User Mode: how the scan ends (a USPS barcode or the proven USPS number ends it first).
-        val first = java.util.concurrent.ConcurrentHashMap<Pair<Int, String>, Pair<RecoveryOutput, Double>>()
+        val first = java.util.concurrent.ConcurrentHashMap<Pair<Int, String>, Pair<RecoveryOutput?, Double>>()
         val work = ReportCard.SEEDS.asSequence().flatMap { sd -> photos.asSequence().map { sd to it } }
-        fun scan(ph: PhotoKit.Photo, sd: Int, opt: RecoveryPipeline.Options): Pair<RecoveryOutput, Double> {
+        // Owner, Dec 15: a scan past its limit is cut off and counts as HUNG (missed), so one hung scan can't stall the job.
+        val limit = ScanWatch.limit(300)
+        val giveUpSec = limit * 2 + 60
+        fun scan(ph: PhotoKit.Photo, sd: Int, opt: RecoveryPipeline.Options, tag: String): Pair<RecoveryOutput?, Double> {
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
             val t = System.nanoTime()
-            val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = DiagnosticLog()).run(frames, opt)
+            val log = DiagnosticLog()
+            val out = ScanWatch.scan("${ph.name}-s$sd$tag", log, limit) { stop ->
+                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).run(frames, opt, cancelled = stop)
+            }
             return out to (System.nanoTime() - t) / 1e9
         }
         fun appHow(ph: PhotoKit.Photo, out: RecoveryOutput): String {
@@ -62,33 +68,42 @@ internal object UpsReportCard {
             return if (out.fullDecode != null) "usps-decode"
                 else if (ut.isNotEmpty() && PhotoKit.judge(out, ut).first == 1) "usps-answer" else PhotoKit.how(out)
         }
-        com.labelrescue.mltools.CaseParallel.forEachOrdered(work, { (sd, ph) -> scan(ph, sd, PhotoKit.userMode()) }) { (sd, ph), r -> first[sd to ph.name] = r }
+        val total = photos.size * ReportCard.SEEDS.size
+        ScanWatch.begin("UPS Report Card $tool, pass 1 (app scans)", total)
+        var n1 = 0
+        com.labelrescue.mltools.CaseParallel.forEachOrdered(work, { (sd, ph) -> scan(ph, sd, PhotoKit.userMode(), "") },
+            giveUp = { null to giveUpSec.toDouble() }, giveUpSec = giveUpSec) { (sd, ph), r -> first[sd to ph.name] = r; ScanWatch.done = ++n1 }
         // Pass 2 (owner, Dec 15): a scan that ended on the USPS answer never finished its UPS reading, so the 1Z wasn't
         // judged. Those scans again with USPS answers off (no USPS barcode decode or Data Matrix rescue, no early stop,
         // no time limit; test only, the app is unchanged): the UPS tools read every frame and the 1Z is judged on all scans.
-        val again = work.filter { (sd, ph) -> appHow(ph, first.getValue(sd to ph.name).first).startsWith("usps-") }.toList()
-        val second = java.util.concurrent.ConcurrentHashMap<Pair<Int, String>, Pair<RecoveryOutput, Double>>()
+        val again = work.filter { (sd, ph) -> first.getValue(sd to ph.name).first?.let { appHow(ph, it).startsWith("usps-") } == true }.toList()
+        val second = java.util.concurrent.ConcurrentHashMap<Pair<Int, String>, Pair<RecoveryOutput?, Double>>()
         val fd = RecoveryPipeline.NO_FULL_DECODE; val dm = RecoveryPipeline.DATAMATRIX_RESCUE
         RecoveryPipeline.NO_FULL_DECODE = true; RecoveryPipeline.DATAMATRIX_RESCUE = false
+        ScanWatch.begin("UPS Report Card $tool, pass 2 (UPS reading finished)", again.size, keepHung = true)
+        var n2 = 0
         try {
             com.labelrescue.mltools.CaseParallel.forEachOrdered(again.asSequence(), { (sd, ph) ->
-                scan(ph, sd, PhotoKit.userMode(timeBudget = false).copy(earlyStop = false, giveUpWhenEmpty = false))
-            }) { (sd, ph), r -> second[sd to ph.name] = r }
-        } finally { RecoveryPipeline.NO_FULL_DECODE = fd; RecoveryPipeline.DATAMATRIX_RESCUE = dm }
+                scan(ph, sd, PhotoKit.userMode(timeBudget = false).copy(earlyStop = false, giveUpWhenEmpty = false), "-full")
+            }, giveUp = { null to giveUpSec.toDouble() }, giveUpSec = giveUpSec) { (sd, ph), r -> second[sd to ph.name] = r; ScanWatch.done = ++n2 }
+        } finally { RecoveryPipeline.NO_FULL_DECODE = fd; RecoveryPipeline.DATAMATRIX_RESCUE = dm; ScanWatch.end() }
         val rows = ArrayList<String>(); val lines = StringBuilder()
         var right = 0; var inList = 0; var usps = 0; var done = 0; val sure = ArrayList<String>(); val times = ArrayList<Double>()
-        val total = photos.size * ReportCard.SEEDS.size
+        val hung = ArrayList<String>()
         for ((sd, ph) in work) {
             val (appOut, s) = first.getValue(sd to ph.name)
-            val app = appHow(ph, appOut)
+            val app = if (appOut == null) "hung" else appHow(ph, appOut)
             val full = second[sd to ph.name]
-            val out = full?.first ?: appOut
-            done++; times += s
-            val ups = out.ups.sortedByDescending { it.confidence }
+            if (appOut == null) hung += "${ph.name}/seed $sd"
+            if (full != null && full.first == null) hung += "${ph.name}/seed $sd (UPS reading finished)"
+            // A hung scan counts as missed (rank 0): its UPS list is empty.
+            val outUps = (if (full != null) full.first?.ups else appOut?.ups).orEmpty()
+            done++; if (appOut != null) times += s
+            val ups = outUps.sortedByDescending { it.confidence }
             val rank = ups.indexOfFirst { it.tracking == ph.truth } + 1
-            val appRank = appOut.ups.sortedByDescending { it.confidence }.indexOfFirst { it.tracking == ph.truth } + 1
+            val appRank = appOut?.ups.orEmpty().sortedByDescending { it.confidence }.indexOfFirst { it.tracking == ph.truth } + 1
             val top = ups.firstOrNull()
-            val how = if (full != null) "ups-full" else app
+            val how = if (appOut == null || (full != null && full.first == null)) "hung" else if (full != null) "ups-full" else app
             if (rank == 1) right++ else if (rank > 1) inList++
             if (app.startsWith("usps-")) usps++
             if (top != null && top.tracking != ph.truth && top.confidence >= 0.90) sure += "${ph.name}/seed $sd"
@@ -101,6 +116,7 @@ internal object UpsReportCard {
             "$done of $total scans; right $right; in the list $inList; ended on a USPS barcode or the proven USPS number in the app scan $usps " +
             "(${second.size} finished their UPS reading with USPS answers off); " +
             "confident-wrong (>= 90%): ${if (sure.isEmpty()) "none" else sure.joinToString()}\n" +
+            "hung (cut off after $limit s, counted as missed): ${if (hung.isEmpty()) "none" else "${hung.size} (${hung.joinToString()})"}\n" +
             "time per app scan: median ${"%.1f".format(PhotoKit.median(times))} s\n\n"
         PhotoKit.write("ups-report-card-$tool", head + lines,
             "photo,truth,seed,how,rank,top,top_source,top_conf,seconds,app_how,app_rank,full_seconds\n" + rows.joinToString("\n") + "\n")

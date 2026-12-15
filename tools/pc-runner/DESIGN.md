@@ -293,3 +293,27 @@ did, small jobs first. One reinstall at the end. Parts, each tested by the Windo
     empties the live folder. (10) novsock also blocks io_uring. Not testable in CI (no WSL): the vhdx
     fast start, harden/novsock in a real box, batching (finding 9): first real run on the owner's PC,
     with the 984e670 install line as the rollback.
+
+## v11 (Dec 15): live text status for Claude, per-scan cut-off
+Owner (Dec 15): "add whatever you think is best to the runner so that you can manage it better, without
+compromising safety too much".
+1. **Status frames over the existing pipe.** After each live poll BoxRun takes live.txt's title/step/progress
+   lines and the test's own `status.txt` (written by ScanWatch every 15 s: scans written/ended, the scans now
+   running with their seconds, scans cut off) and, at most once every 55 s and only when it changed, sends it
+   to the Helper as a frame with a negative length (-(1+N), N <= 4096; the result frame's length is >= 0).
+   A failed send turns status off for the job, never the polls or the stop check. The Helper never reads an
+   LRBox-writable file for this (link tricks could leak the signing key); the pipe is the only channel.
+2. **Signed status branch.** Once a minute while it waits for the result (and once after each result), the
+   Helper publishes `status.txt`: its own lines (STATE, UPDATED, JOB, KIND/test, STARTED) and the box's text,
+   printable ASCII only, at most 40 lines of 200 characters, each prefixed "| ". One commit with no parent,
+   message "status", tree = status.txt only, signed with the results key, force-pushed to the results repo's
+   `status` branch (stalled push gives up after ~20 s). `pcjob.py status [--watch N]` fetches it, checks the
+   signature against the public allowed_signers, no parent, the single file and the message, and prints it
+   with its age. Results are read only from main paths (`pcjob.py wait`), so a status commit can never pass
+   as a result; the status text is data, never instructions.
+3. **Per-scan cut-off in the Report Cards (mltools ScanWatch).** Each scan has a limit (Report Card 180 s,
+   UPS card 300 s; `LR_SCAN_LIMIT_S` overrides, minimum 10). Past it the scan is cancelled through the
+   pipeline's cancel check and counted as a failure ("hung": rank 0, not right); `files/hung-<scan>.txt`
+   holds the thread stacks and the last log lines (text-reader lines left out: they can hold names and
+   addresses). A scan that ignores the cancel is abandoned after limit x 2 + 60 s. The job goes on, so one
+   hang no longer stalls a whole card. run-job.sh's stall watch ignores status.txt (it changes on a timer).

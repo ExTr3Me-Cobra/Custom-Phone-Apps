@@ -57,10 +57,12 @@ def usps(r):
 def classes(rows):
     """Right / in the list (2-3, 4+) / not listed / UPS stop counts, and the rank score (mean of 1/rank over
     USPS scans; 0 when the true number is not listed). Settles top-answer ties (owner's OK, Dec 7)."""
-    c = {"right": 0, "2-3": 0, "4+": 0, "not listed": 0, "UPS stop": 0, "USPS behind UPS stop": 0, "USPS answer": 0, "unrecoverable": 0}
+    c = {"right": 0, "2-3": 0, "4+": 0, "not listed": 0, "UPS stop": 0, "USPS behind UPS stop": 0, "USPS answer": 0, "unrecoverable": 0, "hung (cut off)": 0}
     score = []; 
     for r in rows:
         k = int(r["rank"])
+        # A scan cut off at the per-scan limit (Dec 15): rank 0, so it counts as not listed (a failure); counted here too.
+        if r["how"] == "hung": c["hung (cut off)"] += 1
         if ups(r): c["UPS stop"] += 1; continue
         if usps(r): c["USPS answer"] += 1; continue
         if r["photo"] in UN: c["unrecoverable"] += 1; continue

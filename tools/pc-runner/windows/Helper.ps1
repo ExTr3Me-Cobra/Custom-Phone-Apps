@@ -373,7 +373,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
     try {
         foreach ($job in $jobs) {
             if (-not $boxOk) { break }
-            $kind = $Kinds[$job.kind]; $script:Job = $job; $script:JobStart = [DateTime]::Now; $script:Summary = ""
+            $kind = $Kinds[$job.kind]; $script:Job = $job; $script:JobStart = [DateTime]::Now; $script:Summary = ""; $script:BoxStatus = ""; $script:BoxStatusAt = $null
             & $onStart $job
             Log "job $($job.id) ($($job.kind)) start"
             $inBox = $false
@@ -401,24 +401,36 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 # Wait for the result, checking about once a minute whether Claude asked to stop this job
                 # (cloud/pcjob.py stop <id>: a cancel/<id> file in the jobs repo). The box ends the job and
                 # still returns what it has so far.
-                $lb = New-Object byte[] 8; $rt = $srv.ReadAsync($lb, 0, 8); $next = (Get-Date).AddSeconds(60); $stopped = $false
-                while (-not $rt.Wait(5000)) {
-                    if ($stopped -or (Get-Date) -lt $next) { continue }
-                    $next = (Get-Date).AddSeconds(60)
-                    try {
-                        $jr2 = Sync "jobs" "$Owner/labelrescue-jobs.git"
-                        $asks = @(Git-Run @("-C", $jr2, "ls-tree", "--name-only", "HEAD", "cancel/"))
-                        if ($asks -ccontains "cancel/$($job.id)") {
-                            "stop" | Set-Content "$State\jobs\stop.txt" -Encoding ASCII; $stopped = $true
-                            Log "job $($job.id): stop asked by Claude"; Status "Stopping (asked by Claude)"
-                        }
-                    } catch { }
+                # The box also sends short status frames (negative length, DESIGN.md v11) while the job runs; each
+                # is kept as text and published, at most once a minute, to the results repo's signed status branch.
+                $lb = New-Object byte[] 8; $next = (Get-Date).AddSeconds(60); $stopped = $false
+                $script:BoxStatus = ""; $script:BoxStatusAt = $null; $pubNext = Get-Date
+                while ($true) {
+                    $rt = $srv.ReadAsync($lb, 0, 8)
+                    while (-not $rt.Wait(5000)) {
+                        if ((Get-Date) -ge $pubNext) { $pubNext = (Get-Date).AddSeconds(60); Publish-Status $(if ($stopped) { "stopping (asked by Claude)" } else { "running" }) }
+                        if ($stopped -or (Get-Date) -lt $next) { continue }
+                        $next = (Get-Date).AddSeconds(60)
+                        try {
+                            $jr2 = Sync "jobs" "$Owner/labelrescue-jobs.git"
+                            $asks = @(Git-Run @("-C", $jr2, "ls-tree", "--name-only", "HEAD", "cancel/"))
+                            if ($asks -ccontains "cancel/$($job.id)") {
+                                "stop" | Set-Content "$State\jobs\stop.txt" -Encoding ASCII; $stopped = $true
+                                Log "job $($job.id): stop asked by Claude"; Status "Stopping (asked by Claude)"
+                            }
+                        } catch { }
+                    }
+                    $got = $rt.Result
+                    while ($got -lt 8) { $k = $srv.Read($lb, $got, 8 - $got); if ($k -le 0) { throw "result cut short" }; $got += $k }
+                    $len = [BitConverter]::ToInt64($lb, 0)
+                    if ($len -ge 0) { break }
+                    $n = -($len + 1); if ($n -gt 4096) { throw "bad status length" }
+                    $sb = $br.ReadBytes([int]$n); if ($sb.Length -ne $n) { throw "status cut short" }
+                    $script:BoxStatus = [Text.Encoding]::ASCII.GetString($sb); $script:BoxStatusAt = [DateTime]::UtcNow
                 }
                 # The stop was for this job only (Dec 6: it stayed set and stopped the next 3 jobs in the box after 6 s).
                 if ($stopped) { try { Set-Content "$State\jobs\stop.txt" "" -Encoding ASCII } catch { } }
-                $got = $rt.Result
-                while ($got -lt 8) { $k = $srv.Read($lb, $got, 8 - $got); if ($k -le 0) { throw "result cut short" }; $got += $k }
-                $len = [BitConverter]::ToInt64($lb, 0); if ($len -lt 0 -or $len -gt 204800) { throw "bad result length" }
+                if ($len -gt 204800) { throw "bad result length" }
                 $tb = $br.ReadBytes([int]$len); if ($tb.Length -ne $len) { throw "result cut short" }
                 $text = [Text.Encoding]::ASCII.GetString($tb)
                 $flen = $br.ReadInt64(); if ($flen -lt 0 -or $flen -gt $MaxFiles + 1MB) { throw "bad files length" }
@@ -441,6 +453,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 } catch { }
                 Publish $job.id "KIND $($job.kind)`nCOMMIT $($job.commit)`n$($pk.Photos)$liveNote" $files $text
                 Log "job $($job.id) done"
+                Publish-Status "done, result published" $true
                 $script:WslHangs = 0
                 Add-JobHistory "done: $script:Summary"
             } catch {
@@ -452,6 +465,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 Add-JobHistory "FAILED: $why"
                 $seal = (Get-Content "$State\jobs\selftest.txt" -Tail 200 -ErrorAction SilentlyContinue) -join "`n"
                 try { Publish $job.id "FAILED $why" $null "box: $seal" } catch { Log "job $($job.id): result not published: $($_.Exception.Message)" }
+                Publish-Status "FAILED, result published" $true
                 # WSL stopped answering inside the box start (BoxRun's Wsl-Quiet): the PC's fault, not the job's.
                 if ($seal -match 'UNSAFE wsl \S+ (output )?did not (answer|end)') { $wslHung = $true; $script:WslHangs++ }
             }
@@ -461,6 +475,44 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
     # Review Dec 14: an unanswering WSL passes the audit (wsl --version still answers), so without this
     # each later batch failed the same way. HOLD keeps the rest queued; twice in a row needs a PC restart.
     if ($wslHung) { throw "HOLD: WSL did not answer at the box start" }
+}
+
+# The live text status for Claude (DESIGN.md v11): one signed commit with no parent, holding only
+# status.txt, force-pushed to the results repo's "status" branch (pcjob.py status checks the signature).
+# The Helper's own lines first; the box's text (from the pipe, never from an LRBox file) is printable
+# ASCII only, at most 40 lines of 200 characters, each prefixed "| ". Results are read only from main,
+# so a status commit can't pass as a result. Never throws: a failed push is logged once per job.
+function Publish-Status([string]$state, [bool]$final = $false) {
+    try {
+        $j = $script:Job; $now = [DateTime]::UtcNow
+        $t = @("STATUS", "STATE $state", "UPDATED $($now.ToString('yyyy-MM-ddTHH:mm:ssZ'))")
+        if ($j) {
+            $t += @("JOB $($j.id)", "KIND $($j.kind) $($j.test)", "STARTED $($script:JobStart.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) ($([int]($now - $script:JobStart.ToUniversalTime()).TotalMinutes) min ago)")
+        }
+        if ($script:BoxStatusAt) {
+            $t += "BOX (sent $([int]($now - $script:BoxStatusAt).TotalSeconds) s ago):"
+            $t += @($script:BoxStatus -split "`n" | Select-Object -First 40 | ForEach-Object { $c = $_ -replace '[^\x20-\x7E]', ''; "| " + $c.Substring(0, [Math]::Min(200, $c.Length)) })
+        } elseif (-not $final) { $t += "BOX: nothing sent yet" }
+        $body = (($t | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "`n") + "`n"
+        $sign = @("-c", "gpg.format=ssh", "-c", "gpg.ssh.program=C:/Windows/System32/OpenSSH/ssh-keygen.exe",
+                  "-c", "user.signingkey=$State\secrets\results_ed25519", "-c", "user.name=LabelRescue runner", "-c", "user.email=runner@localhost")
+        $r = "$State\git\results"
+        if (-not (Test-Path "$r\HEAD")) { $r = Sync "results" "$Owner/labelrescue-results.git" }
+        $tmp = "$State\jobs\status.tmp"; $idx = "$State\jobs\status.index"
+        $env:GIT_INDEX_FILE = $idx
+        try {
+            if (Test-Path $idx) { Remove-Item $idx -Force }
+            [IO.File]::WriteAllBytes($tmp, [Text.Encoding]::ASCII.GetBytes($body))
+            $h = (G @("-C", $r, "hash-object", "-w", "--no-filters", $tmp)) | Select-Object -First 1
+            G @("-C", $r, "update-index", "--add", "--cacheinfo", "100644,$h,status.txt") | Out-Null
+            $tree = (G @("-C", $r, "write-tree")) | Select-Object -First 1
+        } finally { Remove-Item Env:\GIT_INDEX_FILE; Remove-Item $tmp, $idx -Force -ErrorAction SilentlyContinue }
+        $commit = (G (@("-C", $r) + $sign + @("commit-tree", "-S", $tree, "-m", "status"))) | Select-Object -First 1
+        # A stalled push gives up after ~20 s (this runs inside the wait for the box).
+        G @("-C", $r, "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20", "push", "-q", "-f", "origin", "${commit}:refs/heads/status") | Out-Null
+    } catch {
+        if ($script:StatusFailJob -ne "$($script:Job.id)") { $script:StatusFailJob = "$($script:Job.id)"; Log "status not published: $($_.Exception.Message)" }
+    }
 }
 
 # Adds results/<id>.txt (+ results/<id>/<files>) to the results repo as one signed commit, built

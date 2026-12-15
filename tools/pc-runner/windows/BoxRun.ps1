@@ -91,6 +91,12 @@ function Write-Live([byte[]]$b) {
         if ($n -gt 1MB -or $pos + $n -gt $b.Length) { return "file $name cut short ($n bytes, $($b.Length - $pos) left)" }
         $d = New-Object byte[] $n; [Array]::Copy($b, $pos, $d, 0, $n); $pos += $n; $files[$name] = $d
     }
+    # The short text status for Claude (DESIGN.md v11): live.txt's title/step/progress lines plus the test's
+    # own status.txt (ScanWatch), sent to the Helper over the pipe by the job loop below. Text only, no pictures.
+    $st = @()
+    if ($files.ContainsKey("live.txt")) { $st += @(([Text.Encoding]::ASCII.GetString($files["live.txt"]) -split "`n") | Where-Object { $_ -cmatch '^(title|step|progress)=' } | Select-Object -First 3) }
+    if ($files.ContainsKey("status.txt")) { $st += @([Text.Encoding]::ASCII.GetString($files["status.txt"]) -split "`n" | Select-Object -First 30) }
+    $script:liveStatus = (($st | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "`n").Trim()
     if ((Get-Item $Live -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "live folder is a link" }
     foreach ($f in @(Get-ChildItem -LiteralPath $Live -Force)) {
         if (($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.PSIsContainer -or -not $files.ContainsKey($f.Name)) { Remove-LiveEntry $f; $script:liveSeen.Remove($f.Name) }
@@ -230,6 +236,7 @@ try {
             if ($r -notmatch "^RECEIVED") { throw "receive failed" }
             $script:stopSent = $false; $script:liveOff = $false; $script:livePolls = 0; $script:liveFails = 0; $script:liveOk = 0; $script:liveTotal = 0; $script:liveSkips = 0; $script:liveWhy = ""
             $script:liveNext = [DateTime]::Now; $script:liveStart = [DateTime]::Now
+            $script:liveStatus = ""; $script:statusSent = ""; $script:statusNext = [DateTime]::Now; $script:statusOff = $false
             [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/sandbox.sh", "/opt/lr/run-job.sh") -timeoutSec ($hours * 3600 + 600) -whileRunning {
                 # Stop asked by Claude (the Helper writes "stop" into this file, install grants LRBox read).
                 if (-not $script:stopSent -and (Get-Content $StopIn -ErrorAction SilentlyContinue | Select-Object -First 1) -eq "stop") {
@@ -254,6 +261,16 @@ try {
                         $script:liveFails = 0
                         if ($why) { $script:liveSkips++; $script:liveWhy = $why }
                         else { $script:liveOk++ }
+                        # Status frame to the Helper (negative length = status, not the result): at most one a minute,
+                        # only when it changed. Its own try: a failure here must not stop the polls (and the stop check).
+                        if (-not $script:statusOff -and $script:liveStatus -and $script:liveStatus -cne $script:statusSent -and [DateTime]::Now -ge $script:statusNext) {
+                            try {
+                                $t = $script:liveStatus; if ($t.Length -gt 4096) { $t = $t.Substring(0, 4096) }
+                                $sb = [Text.Encoding]::ASCII.GetBytes($t)
+                                $bw.Write([int64](-(1 + $sb.Length))); $bw.Write($sb); $bw.Flush()
+                                $script:statusSent = $script:liveStatus; $script:statusNext = [DateTime]::Now.AddSeconds(55)
+                            } catch { $script:statusOff = $true; "STATUS OFF: $($_.Exception.Message -replace '[^\x20-\x7E]', '?')" | Add-Content $SelfTestOut -Encoding ASCII }
+                        }
                     } catch {
                         # Failed or slow live polls (10 in a row) stop the live view, nothing else; the reason goes
                         # into the job's result (owner, Dec 6: the live view showed nothing and nothing said why).

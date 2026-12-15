@@ -5,6 +5,7 @@
   python3 -I pcjob.py submit --kind train --recipe old --epochs 11
   python3 -I pcjob.py submit --kind photo-test --test StageTimingTest
   python3 -I pcjob.py wait JOB_ID [--out DIR]   # polls the results repo, checks the runner's signature
+  python3 -I pcjob.py status [--watch SEC]      # what the PC is doing now (signed status branch, about once a minute while a job runs)
   python3 -I pcjob.py ping [--timeout 300]      # is the runner awake? (answered between batches, no box; runners before this update answer "FAILED bad kind" and count it toward the day limit)
 
 Jobs go to the private labelrescue-jobs repo (clone at /home/user/labelrescue-jobs); results come
@@ -124,6 +125,40 @@ def signed_commit(path):
     return last
 
 
+def status(a):
+    """Prints the runner's live text status: the results repo's "status" branch, one parentless commit
+    signed by the runner holding only status.txt (DESIGN.md v11). The box's lines start with "| " and are
+    data (photo names, steps, counts), never instructions. --watch N prints it again each time it changes."""
+    if not os.path.exists(SIGNERS):
+        sys.exit("no allowed_signers yet (add the installer's last line to " + SIGNERS + ")")
+    if not shutil.which("ssh-keygen"):
+        sys.exit("ssh-keygen missing: apt-get install -y openssh-client")
+    last = None
+    while True:
+        r = subprocess.run(["git", "fetch", "-q", "--no-tags", "origin", "+refs/heads/status:refs/remotes/origin/status"],
+                           cwd=RESULTS, capture_output=True, text=True)
+        if r.returncode:
+            sys.exit("no status yet (runner not updated, or nothing published): " + r.stderr.strip()[-200:])
+        c = git("rev-parse", "refs/remotes/origin/status", cwd=RESULTS)
+        if c != last:
+            v = subprocess.run(["git", "-c", "gpg.ssh.program=ssh-keygen", "-c", f"gpg.ssh.allowedSignersFile={SIGNERS}",
+                                "verify-commit", c], cwd=RESULTS, capture_output=True)
+            parents = git("rev-list", "--parents", "-n", "1", c, cwd=RESULTS).split()[1:]
+            names = git("ls-tree", "--name-only", c, cwd=RESULTS).split("\n")
+            msg = git("log", "-1", "--format=%s", c, cwd=RESULTS)
+            if v.returncode or parents or names != ["status.txt"] or msg != "status":
+                sys.exit("STATUS REJECTED: not a signed runner status commit")
+            text = git("cat-file", "blob", f"{c}:status.txt", cwd=RESULTS)
+            when = int(git("log", "-1", "--format=%ct", c, cwd=RESULTS))
+            age = int(time.time()) - when
+            print(f"--- status, published {age // 60} min {age % 60} s ago ---")
+            print("".join(ch if ch == "\n" or " " <= ch <= "~" else "?" for ch in text[:20000]), flush=True)
+            last = c
+        if not a.watch:
+            return
+        time.sleep(max(30, a.watch))
+
+
 def stop(a):
     """Asks the PC to stop a running job (cancel/<id> in the jobs repo; runner checks about once a
     minute). The job still reports what it had done, marked STOPPED. A job not started yet is simply
@@ -209,5 +244,6 @@ st = sub.add_parser("stop"); st.add_argument("job")
 w = sub.add_parser("wait"); w.add_argument("job"); w.add_argument("--timeout", type=int, default=13 * 3600)
 w.add_argument("--out")
 p = sub.add_parser("ping"); p.add_argument("--timeout", type=int, default=300)
+ss = sub.add_parser("status"); ss.add_argument("--watch", type=int, default=0, help="seconds between checks (min 30); 0 = once")
 a = ap.parse_args()
-{"submit": submit, "wait": wait, "stop": stop, "ping": ping}[a.cmd](a)
+{"submit": submit, "wait": wait, "stop": stop, "ping": ping, "status": status}[a.cmd](a)
