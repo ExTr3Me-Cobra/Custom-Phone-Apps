@@ -70,6 +70,13 @@ class RecoveryPipeline(
      * Live scan view (owner, Dec 14): the digits read so far, at every checkpoint and every ~0.8 s while the
      * printed number is read. Called on the scan's thread; must return quickly. Null: no snapshots are made.
      */
+    /**
+     * Milliseconds this run has sat paused so far (the app's background Training Pass waits inside [run]'s
+     * cancelled() while a new scan's answer pass runs). The DataMatrix rescue's time budget doesn't count it,
+     * so a pause never cuts the training data short. 0 (the answer pass): plain wall time.
+     */
+    @Volatile var pausedMs: () -> Long = { 0L }
+    private fun budgetNow() = System.currentTimeMillis() - pausedMs()
     @Volatile var live: ((LiveDigits) -> Unit)? = null
     /** Live view of Step 2 (barcode area x cleanup being read), at most every ~0.5 s. Null: none made. */
     @Volatile var step2: ((Step2View) -> Unit)? = null
@@ -1544,7 +1551,8 @@ class RecoveryPipeline(
         val tileCrops = if (rank < (if (lite) 1 else TILE_FRAMES) || isLargest(frame)) tiles(frame) else emptyList()
         // One time limit for the frame's whole DataMatrix rescue, shared by its crops (a label
         // without a DataMatrix, e.g. with a UPS MaxiCode, kept a full-resolution photo busy for minutes).
-        val rescueEnd = minOf(System.currentTimeMillis() + minOf(opt.rescueBudgetMs, Long.MAX_VALUE / 4), deadline)
+        // Budget clock: wall time less any time this pass sat paused (a background Training Pass, see [pausedMs]).
+        val rescueEnd = minOf(budgetNow() + minOf(opt.rescueBudgetMs, Long.MAX_VALUE / 4), deadline)
         var rescueMs = 0L
         // Fast readers first on every crop: the slow DataMatrix rescue (37% of phone stage time,
         // Dec 11) only runs once all of them failed on this frame, and stops as soon as another
@@ -1561,14 +1569,14 @@ class RecoveryPipeline(
             if (late()) break
             // ZXing found no valid code here: read the DataMatrix again with damaged codewords
             // marked (dead print-head columns, uncertain modules) so Reed-Solomon can fix more.
-            val left = rescueEnd - System.currentTimeMillis()
+            val left = rescueEnd - budgetNow()
             if (left <= 0) break
             val t = System.currentTimeMillis()
             tried.x = crop.left; tried.y = crop.top
             rescueDataMatrix(frame.crop(crop), crop, w, left, stopped, tried)?.let { throw FoundException(Found(it, "DataMatrix, damaged codewords corrected (frame ${fi + 1})"), w.labelText, fi) }
             rescueMs += System.currentTimeMillis() - t
         }
-        if (tileCrops.isNotEmpty() && DATAMATRIX_RESCUE) log?.line("f$fi DataMatrix rescue: nothing valid (${rescueMs} ms${if (System.currentTimeMillis() > rescueEnd) ", time limit reached" else ""})")
+        if (tileCrops.isNotEmpty() && DATAMATRIX_RESCUE) log?.line("f$fi DataMatrix rescue: nothing valid (${rescueMs} ms${if (budgetNow() > rescueEnd) ", time limit reached" else ""})")
         if (tileCrops.isNotEmpty()) log?.line("f$fi 2D codes: full decoders found no valid tracking number in ${tileCrops.size} crops")
     }
 
@@ -1576,7 +1584,7 @@ class RecoveryPipeline(
     private fun rescueDataMatrix(img: GrayImage, at: IntRect, w: FrameWork, budgetMs: Long = RESCUE_BUDGET_MS, stop: () -> Boolean = { false }, tried: DataMatrixRescue.Tried? = null): ParsedNumber? {
         val dead = w.deadLines
         val mask: ((Int, Int) -> Boolean)? = if (dead.isEmpty()) null else { x, y -> DeadLines.covers(dead, x + at.left, y + at.top) }
-        val r = timed("DataMatrix rescue") { try { DataMatrixRescue.decode(img, mask, budgetMs, stop, tried) } catch (e: Exception) { null } } ?: return null
+        val r = timed("DataMatrix rescue") { try { DataMatrixRescue.decode(img, mask, budgetMs, stop, tried, clock = { budgetNow() }) } catch (e: Exception) { null } } ?: return null
         val p = ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid } ?: return null
         log?.line("DataMatrix rescue: \"${r.text.replace("\u001D", "<GS>")}\" (${r.erasures} codewords erased, ${r.errors} corrected)")
         return p

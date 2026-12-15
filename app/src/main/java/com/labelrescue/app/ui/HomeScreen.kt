@@ -42,6 +42,8 @@ fun HomeScreen(
     onUpsSticker: (() -> Unit)? = null,
     onHistory: (() -> Unit)?,
     onSettings: (() -> Unit)?,
+    /** Developer Mode: scans whose Training Pass is queued or running in the background. */
+    trainingScans: Int = 0,
 ) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -53,6 +55,7 @@ fun HomeScreen(
             style = MaterialTheme.typography.bodyLarge,
         )
         Spacer(Modifier.size(4.dp))
+        TrainingIndicator(trainingScans)
         onScan?.let { BigButton("Scan label (burst)", AppIcons.CameraAlt, primary = true, onClick = it) }
         onUpsSticker?.let { BigButton("UPS Sticker", AppIcons.CameraAlt, onClick = it) }
         onImport?.let { BigButton("Import photos", AppIcons.PhotoLibrary, onClick = it) }
@@ -60,6 +63,37 @@ fun HomeScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             onHistory?.let { BigButton("History", AppIcons.History, Modifier.weight(1f), onClick = it) }
             onSettings?.let { BigButton("Settings", AppIcons.Settings, Modifier.weight(1f), onClick = it) }
+        }
+    }
+}
+
+/**
+ * Developer Mode Background Training Pass (owner, Dec 15): shown while older scans' training data is still being
+ * collected. A moving bar while it works; it fades out when the queue is empty. A new scan pauses it.
+ */
+@Composable
+private fun TrainingIndicator(count: Int) {
+    var last by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(count) }
+    if (count > 0) last = count
+    androidx.compose.animation.AnimatedVisibility(
+        visible = count > 0,
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
+    ) {
+        androidx.compose.material3.Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (last == 1) "Collecting training data from the last label in the background"
+                    else "Collecting training data from $last labels in the background (oldest first)",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("You can scan the next label: it goes first, this waits.", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }

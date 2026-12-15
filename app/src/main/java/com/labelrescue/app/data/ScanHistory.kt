@@ -44,9 +44,12 @@ object ScanHistory {
 
     /** Writes (or rewrites) the current scan's file; safe from any thread, never throws. */
     @Synchronized
-    fun save(ctx: Context) {
+    fun save(ctx: Context) { runCatching { builder?.invoke() }.getOrNull()?.let { saveEntry(ctx, it) } }
+
+    /** Writes [e] (the current scan's, or an older scan's once its background Training Pass ends); never throws. */
+    @Synchronized
+    fun saveEntry(ctx: Context, e: Entry) {
         runCatching {
-            val e = builder?.invoke() ?: return
             if (e.dev) {
                 val head = if (!e.ended) "PROBLEMS: still running when saved (a crash or hang if it stays like this)"
                     else "PROBLEMS: " + e.problems.ifEmpty { listOf("none") }.joinToString(" | ")

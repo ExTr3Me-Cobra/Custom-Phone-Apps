@@ -41,10 +41,11 @@ object DataMatrixRescue {
      * [budgetMs]: stop trying (null) after this long. A label with no DataMatrix (a UPS MaxiCode,
      * logos, text) can otherwise keep a full-resolution photo busy for minutes.
      */
-    fun decode(img: GrayImage, dead: ((Int, Int) -> Boolean)? = null, budgetMs: Long = Long.MAX_VALUE / 4, stop: () -> Boolean = { false }, tried: Tried? = null): Result? {
-        val prev = deadline.get(); val prevStop = stopFn.get()
-        deadline.set(System.currentTimeMillis() + budgetMs); stopFn.set(stop)
-        try { return decodeWithin(img, dead, tried) } finally { deadline.set(prev); stopFn.set(prevStop) }
+    fun decode(img: GrayImage, dead: ((Int, Int) -> Boolean)? = null, budgetMs: Long = Long.MAX_VALUE / 4, stop: () -> Boolean = { false }, tried: Tried? = null,
+               clock: () -> Long = SYSTEM_CLOCK): Result? {
+        val prev = deadline.get(); val prevStop = stopFn.get(); val prevClock = clockFn.get()
+        deadline.set(clock() + minOf(budgetMs, Long.MAX_VALUE / 4)); stopFn.set(stop); clockFn.set(clock)
+        try { return decodeWithin(img, dead, tried) } finally { deadline.set(prev); stopFn.set(prevStop); clockFn.set(prevClock) }
     }
 
     /**
@@ -64,7 +65,10 @@ object DataMatrixRescue {
     private val deadline = ThreadLocal.withInitial { Long.MAX_VALUE }
     /** [stop]: another frame already found the number (or the scan was cancelled): give up at once. */
     private val stopFn = ThreadLocal.withInitial<() -> Boolean> { { false } }
-    private fun late() = System.currentTimeMillis() > deadline.get() || stopFn.get()()
+    /** [decode]'s clock: wall time, or (a paused background Training Pass) wall time less the paused time. */
+    private val SYSTEM_CLOCK: () -> Long = { System.currentTimeMillis() }
+    private val clockFn = ThreadLocal.withInitial { SYSTEM_CLOCK }
+    private fun late() = clockFn.get()() > deadline.get() || stopFn.get()()
 
     private fun decodeWithin(img: GrayImage, dead: ((Int, Int) -> Boolean)?, tried: Tried?): Result? {
         // A UPS MaxiCode (bullseye in the middle) looks like a square of ink modules too, but

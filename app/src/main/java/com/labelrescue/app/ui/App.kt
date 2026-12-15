@@ -47,22 +47,17 @@ private const val SHOW_CROP_SCREEN = false
 fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var barcodeNumber by rememberSaveable { mutableStateOf<String?>(null) }
-    /**
-     * Developer Mode (owner, Dec 14): the label isn't done until the training pass has kept its data. A number
-     * to print (or a website answer) waits here, on the processing screen, and goes on once the pass ends.
-     */
-    var pendingPrint by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingWeb by remember { mutableStateOf<com.labelrescue.core.usps.ParsedNumber?>(null) }
     /** Developer Mode, a dual label: a USPS number confirmed while UPS was still pending prints once UPS is done. */
     var afterUps by rememberSaveable { mutableStateOf<String?>(null) }
-    fun busy() = vm.running.value || vm.training.value
+    /**
+     * Prints at once in every mode (owner, Dec 15): Developer Mode's Training Pass runs in the background
+     * (AppViewModel.queueTraining) and keeps the scan's training data on its own.
+     */
     fun goPrint(t: String) {
         afterUps = null
-        if (vm.devMode.value && busy()) { pendingPrint = t; screen = Screen.PROCESSING }
-        else { barcodeNumber = t; screen = Screen.BARCODE }
+        barcodeNumber = t; screen = Screen.BARCODE
     }
-    /** The scan's answer is ready: results, unless a Developer Mode number already waits to print. */
-    val onScanResult = { if (pendingPrint == null && pendingWeb == null) screen = Screen.RESULTS }
+    val onScanResult = { screen = Screen.RESULTS }
     /**
      * A number copied from USPS.com or ups.com and accepted: USPS confirmed it, so it goes straight to the
      * barcode screen (the results show it too, for Back). Developer mode keeps it as the scan's result first,
@@ -86,8 +81,8 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     val earlyTrack = rememberTrackLauncher(onNone = earlyFailed, onNoAnswer = earlyFailed, onStop = { vm.stopEarly() }) { n ->
         // A clean barcode read already went to printing: it stands (a different website answer is ignored).
         if (screen == Screen.BARCODE && barcodeNumber != null && barcodeNumber != n.tracking) { earlyFailed(); return@rememberTrackLauncher }
-        // Developer Mode: the scan goes on (its training data); the answer waits on the processing screen.
-        if (vm.devMode.value && busy()) { pendingWeb = n; vm.earlyTaken(); screen = Screen.PROCESSING; return@rememberTrackLauncher }
+        // Developer Mode: prints like User Mode; the scan's Training Pass runs in the background.
+        if (vm.devMode.value && vm.running.value) { vm.earlyTaken(); vm.useUspsNumber(n); goPrint(n.tracking); return@rememberTrackLauncher }
         vm.cancelRecovery(); useCopied(n)
     }
     val earlyCtx = androidx.compose.ui.platform.LocalContext.current
@@ -116,9 +111,6 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
             screen = Screen.HOME
             return
         }
-        // Developer Mode, waiting for the training pass: Back drops the wait (the pass goes on), back to the results.
-        if (screen == Screen.PROCESSING && vm.training.value) { pendingPrint = null; pendingWeb = null; screen = Screen.RESULTS; return }
-        if (screen == Screen.PROCESSING) { pendingPrint = null; pendingWeb = null }
         screen = when (screen) {
             Screen.CROP -> Screen.HOME
             Screen.PROCESSING -> { vm.cancelRecovery(); if (SHOW_CROP_SCREEN) Screen.CROP else Screen.HOME }
@@ -167,17 +159,11 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     // it was away (the screen is restored, the pictures and the scan are not), or no pictures came.
     // Leave it instead of showing "Working…" forever.
     val running by vm.running.collectAsStateWithLifecycle()
-    val training by vm.training.collectAsStateWithLifecycle()
-    // Developer Mode: the training pass ended; a number waiting to print (or a website answer) goes on.
-    LaunchedEffect(running, training) {
-        if (running || training) return@LaunchedEffect
-        pendingWeb?.let { n -> pendingWeb = null; pendingPrint = null; useCopied(n); return@LaunchedEffect }
-        pendingPrint?.let { t -> pendingPrint = null; barcodeNumber = t; screen = Screen.BARCODE }
-    }
-    LaunchedEffect(screen, running, training) {
-        if (screen != Screen.PROCESSING || running || training || pendingPrint != null || pendingWeb != null) return@LaunchedEffect
+    val trainCount by vm.trainCount.collectAsStateWithLifecycle()
+    LaunchedEffect(screen, running) {
+        if (screen != Screen.PROCESSING || running) return@LaunchedEffect
         kotlinx.coroutines.delay(500)
-        if (screen == Screen.PROCESSING && !vm.running.value && !vm.training.value && vm.status.value == null) {
+        if (screen == Screen.PROCESSING && !vm.running.value && vm.status.value == null) {
             com.labelrescue.app.data.CrashLog.note("progress screen without a scan: back to home")
             if (vm.message.value == null) vm.showMessage("The scan was interrupted (the phone closed the app). Please scan again.")
             screen = Screen.HOME
@@ -222,6 +208,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     onManual = { screen = Screen.MANUAL },
                     onUpsSticker = { if (vm.startStickerOnly()) screen = Screen.STICKER },
                     onHistory = { screen = Screen.HISTORY }, onSettings = { screen = Screen.SETTINGS },
+                    trainingScans = trainCount,
                 )
                 Screen.MANUAL -> {
                     val text by vm.manualText.collectAsStateWithLifecycle()

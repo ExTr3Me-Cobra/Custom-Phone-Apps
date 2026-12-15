@@ -38,6 +38,8 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
 - **Tool review format (owner, Dec 6):** a message with only a tool/test name means: its functions (simple
   bullets), mission statement, does it do it well, improvements to push or questions, retire/merge verdict.
   Live old-vs-new name page: https://claude.ai/artifact/HuKszRJxQbh8opZp2Hfrw2 (republish on every name change).
+- **Animations follow scanning (owner, Dec 15):** every change to how scanning works brings the animations along: build
+  new ones for new steps, remove ones for steps that are gone, so what the screen shows always matches what the scan does.
 - When asked for agent opinions or red-team reviews, actually spawn fresh agents.
 - Helper agents for reading (owner, Dec 6): Claude may start one on its own for big one-off reading (CI logs,
   exports, long files where one fact is needed) when worth it; read and summarise only, no changes or decisions;
@@ -127,10 +129,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta, UPS Barcode Repair, Bar
   Straightener, Curved Edge Fit, Label Corner Finder extra frame.
 - **App (Dec 14):** live scan view (ui/LiveScanView.kt) + ScanOutro; Developer Mode two passes (answer pass, then Training
-  Pass that keeps training data; printing/website wait for it); dev dual label (USPS confirm locked until UPS confirmed or
+  Pass that keeps training data, in the background since Dec 15); dev dual label (USPS confirm locked until UPS confirmed or
   skipped); logs: crash/hang + last 10 problem scans in every mode, every scan's full log in Developer Mode; a successful
   export wipes them all. Printed label: Data Matrix copies rotated 90 degrees each.
-- **Check in the next export:** Digit Cropper Score, phone stage times with Tiny + Text-Read Cache, "phase 1 reader times"
+- **Check in the next export:** background Training Pass log lines (waited / paused N x / done after s; Digit Crops vs answer pass), Digit Cropper Score, phone stage times with Tiny + Text-Read Cache, "phase 1 reader times"
   (audit A7), heat lines vs late-scan slowdown, Digit Crop trim (< half), Early Website Check time/no wrong takes, UPS sticker
   answers + ups.com page detection (web test log), 0139-like labels give Digit Crops, ups_crops/, speed_check.txt (owner runs Settings > Phone Speed Check first; decides A5/A9/A10), "text model times" line (wait vs run per scan; decides A5).
 - **PC runner v11 (installed f8047c7) fails every job** (Dec 15 13Z): Publish-Status's $state parameter shadowed $State (case-insensitive), so its mirror, key and temp paths pointed at "running\..."; its catch then read an unset variable under strict mode. Fixed (Publish-Status never throws, logs the failing step once per job; CI check) - owner must reinstall (get-installer pinned at 8850c54, pin commit bf29ba9, get-installer SHA-256 a7dd1e2f...); then resubmit the full Report Card + UPS card (Dec 15 card jobs were withdrawn). Container check: 0126 seed 2 Adaptive Burst off = 11 s, right (old card stall not reproducible).
@@ -148,12 +150,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Dec 15 (A8 follow-up, all bit-identical, 7c427c2): phone models ~85 ms/page vs ~480 ms text-read stage, so the gap is Kotlin
   + waiting; contrast boost 3x, downscale 1.6x, line pre/post 26-33 -> 19 ms/page, flat line-reader output (no ~55 MB
   garbage/page). Same-output check: `TextReadProfileTest.digest` (IMGS = file of photo paths).
-- **To do (owner, Dec 15): Developer Mode Background Training Pass.** Now (checked): a dev-mode print/website answer waits on the
-  processing screen until the Training Pass ends (App.kt goPrint/pendingPrint). Wanted: print at once like User Mode; Done on the
-  print screen goes home; the pass + its saves finish in the background. Needs a per-scan snapshot (frames, outputs, scanId/log/
-  report): today confirm() waits on the pass, then reads the *current* scan's frames/output, so Back from the wait -> home -> new
-  scan (startRecovery cancels the pass) can cut Digit Crops from the new scan's frames with the old number (fix with this item).
-  Open owner question: a new scan while the old pass still runs (wait / run both / stop old / pause old until the new answer).
+- **Developer Mode Background Training Pass (owner, Dec 15, built):** dev prints at once like User Mode (also a mid-scan
+  website take); Done on the print screen goes home; the Training Pass runs in the background from a per-scan ScanState
+  (frames, outputs, log, report), FIFO queue (max 3 waiting; past that the answer pass's data is kept), and pauses while any
+  newer answer pass runs (owner: pause old, queue, new scan first); paused time doesn't count against its DataMatrix time
+  limit (RecoveryPipeline.pausedMs; answer pass unchanged). Discard stops its pass. Home shows an animated "Collecting
+  training data from N labels" card. Saves after a confirm wait for that scan's pass.
 - **Plan order:** speed work (after a fresh export; audit A-items); perspective correction + layout tool; Combined Evidence Search (Dec 14: score every candidate number on all evidence at once -
   partial bars, single digits, Data Matrix pieces, check digit, postage signs - instead of per-reader votes; behind a switch,
   Report Card decides); Burst Merger (frame stacking) once real phone bursts are collected; Barcode Repair Model
