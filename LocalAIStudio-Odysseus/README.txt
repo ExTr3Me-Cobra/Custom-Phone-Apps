@@ -20,6 +20,14 @@ closes. Your installed app, chats and memory are not touched.
 
 INSTALL (one time)
 ------------------
+EASIEST: open PowerShell (Start menu, type PowerShell), paste this line and press Enter:
+
+  [Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/ccr-824a8abd-sztynb/downloads/get.ps1 | iex
+
+It downloads the newest version, checks it is intact, and runs the installer. No ZIP to
+extract and no "blocked file" step. Use the same line again later to update.
+
+Or by hand:
 1. Right-click the ZIP, choose "Extract All...", open the extracted folder.
 2. Double-click INSTALL.bat and wait. It downloads and sets up:
      - a private copy of Python 3.12 (does not touch any other Python)

@@ -24,7 +24,7 @@
         if ($got -ne $want) { throw 'The download did not match its published checksum (it may have just been updated). Wait a few minutes and run the command again.' }
         $dest = Join-Path $work ($name -replace '\.zip$', '')
         Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
-        Get-ChildItem -LiteralPath $dest -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
+        try { Get-ChildItem -LiteralPath $dest -Recurse -File | Unblock-File -ErrorAction SilentlyContinue } catch {}
         $bat = Join-Path $dest 'MedusaAIStudio\INSTALL.bat'
         if (-not (Test-Path -LiteralPath $bat)) { throw 'The download did not have the expected layout.' }
         Write-Host 'Download verified. Starting the installer...' -ForegroundColor Green
