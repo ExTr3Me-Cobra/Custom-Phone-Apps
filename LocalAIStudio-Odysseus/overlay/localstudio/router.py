@@ -4,7 +4,8 @@ Rules, in order:
   1. A picture in this message, or the image editor in use -> vision model.
   2. A short follow-up right after a picture turn ("now make it brighter")
      that is not about code -> stay on the vision model.
-  3. Everything else -> the main model (chat, PowerShell, documents).
+  3. Everything else -> the main model (chat, PowerShell, documents), or its
+     abliterated "Unfiltered" build when that switch is on and it is installed.
 
 Before a switch, free RAM is checked. If both models do not fit comfortably,
 the idle one is unloaded first, so Windows never has to page to disk.
@@ -45,6 +46,12 @@ def choose(session_id: str, message: str, has_image: bool, editor: bool) -> tupl
             pick, why = state.MODEL_VISION, "follow-up about a picture"
         else:
             pick, why = state.MODEL_MAIN, "text"
+    if pick == state.MODEL_MAIN and state.unfiltered_enabled():
+        alt = state.unfiltered_model()
+        if alt:
+            pick, why = alt, why + ", unfiltered"
+        else:
+            why += " (unfiltered model not installed)"
     _last[sid] = (pick, time.time())
     return pick, why
 

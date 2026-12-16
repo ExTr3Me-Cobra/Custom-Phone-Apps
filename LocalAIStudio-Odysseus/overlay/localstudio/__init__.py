@@ -182,13 +182,17 @@ async def _register_endpoint() -> None:
     port = os.environ.get("APP_PORT", "7000")
     base = state.OLLAMA_URL + "/v1"
     for attempt in range(60):
+        pinned = [state.MODEL_MAIN, state.MODEL_VISION]
+        alt = await asyncio.to_thread(state.unfiltered_model, True)
+        if alt:
+            pinned.append(alt)
         await asyncio.sleep(2 if attempt else 1)
         try:
             async with httpx.AsyncClient(timeout=30, trust_env=False) as c:
                 r = await c.post(f"http://127.0.0.1:{port}/api/model-endpoints",
                                  headers={"X-LocalStudio-Internal": _INTERNAL},
                                  data={"base_url": base, "name": "Local (Ollama)", "skip_probe": "true",
-                                       "pinned_models": json.dumps([state.MODEL_MAIN, state.MODEL_VISION])})
+                                       "pinned_models": json.dumps(pinned)})
             if r.status_code < 300:
                 ep_id = (r.json() or {}).get("id")
                 if ep_id:
@@ -264,7 +268,10 @@ def install(app) -> None:
 
     @app.get("/lo/api/state")
     async def lo_state():
+        alt = await asyncio.to_thread(state.unfiltered_model)
         return {"internet": state.internet_enabled(),
+                "unfiltered": state.unfiltered_enabled(),
+                "unfiltered_installed": bool(alt),
                 "models": {"main": state.MODEL_LABELS[state.MODEL_MAIN],
                            "vision": state.MODEL_LABELS[state.MODEL_VISION]},
                 "labels": state.MODEL_LABELS,
@@ -276,6 +283,17 @@ def install(app) -> None:
         body = await request.json()
         state.set_internet(bool(body.get("on")))
         return {"internet": state.internet_enabled()}
+
+    @app.post("/lo/api/unfiltered")
+    async def lo_unfiltered(request: Request):
+        _require_app_header(request)
+        body = await request.json()
+        on = bool(body.get("on"))
+        alt = await asyncio.to_thread(state.unfiltered_model, True)
+        if on and not alt:
+            raise HTTPException(409, "The unfiltered model is not installed. Run INSTALL.bat again to add it.")
+        state.set_unfiltered(on)
+        return {"unfiltered": state.unfiltered_enabled(), "unfiltered_installed": bool(alt)}
 
     @app.get("/lo/api/persona/{session_id}")
     async def lo_get_persona(session_id: str):

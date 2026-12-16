@@ -9,6 +9,11 @@ from pathlib import Path
 OLLAMA_URL = os.environ.get("LS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 MODEL_MAIN = os.environ.get("LS_MODEL_MAIN", "qwen3.6:35b-a3b")      # chat, PowerShell, documents
 MODEL_VISION = os.environ.get("LS_MODEL_VISION", "gemma4:26b-a4b")   # pictures, image editor
+# Optional "Unfiltered" chat model: an abliterated build of the main model.
+# The installer may pull it under one of several tag names; we find it at runtime.
+MODEL_UNFILTERED_ENV = os.environ.get("LS_MODEL_UNFILTERED", "").strip()
+UNFILTERED_MATCH = "qwen3.6-abliterated"
+UNFILTERED_LABEL = "Qwen3.6 35B-A3B Unfiltered"
 MODEL_LABELS = {MODEL_MAIN: "Qwen3.6 35B-A3B", MODEL_VISION: "Gemma 4 26B-A4B"}
 IDLE_UNLOAD = os.environ.get("LS_KEEP_ALIVE", "30m")
 WEB_CALLS_PER_MESSAGE = int(os.environ.get("LS_WEB_CALLS_PER_MESSAGE", "5"))
@@ -42,6 +47,7 @@ def _load() -> dict:
         except (OSError, ValueError):
             _cache = {}
         _cache.setdefault("internet", False)
+        _cache.setdefault("unfiltered", False)
         _cache.setdefault("personas", {})
     return _cache
 
@@ -63,6 +69,45 @@ def set_internet(on: bool) -> None:
     with _lock:
         _load()["internet"] = bool(on)
         _save()
+
+
+def unfiltered_enabled() -> bool:
+    with _lock:
+        return bool(_load().get("unfiltered"))
+
+
+def set_unfiltered(on: bool) -> None:
+    with _lock:
+        _load()["unfiltered"] = bool(on)
+        _save()
+
+
+_unfiltered_found: tuple[str | None, float] = (None, 0.0)
+
+
+def unfiltered_model(refresh: bool = False) -> str | None:
+    """The installed tag of the unfiltered model, or None if it is not installed."""
+    global _unfiltered_found
+    import time
+    import urllib.request
+    found, when = _unfiltered_found
+    if not refresh and when and (found or time.time() - when < 60):
+        return found
+    name = None
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(OLLAMA_URL + "/api/tags", timeout=5) as r:
+            models = [m.get("name") or m.get("model") or "" for m in json.loads(r.read() or b"{}").get("models", [])]
+        if MODEL_UNFILTERED_ENV and MODEL_UNFILTERED_ENV in models:
+            name = MODEL_UNFILTERED_ENV
+        else:
+            name = next((m for m in models if UNFILTERED_MATCH in m.lower()), None)
+    except Exception:
+        return found
+    _unfiltered_found = (name, time.time())
+    if name:
+        MODEL_LABELS[name] = UNFILTERED_LABEL
+    return name
 
 
 def get_persona(session_id: str) -> dict:

@@ -43,6 +43,8 @@
 .ls-btn svg { width: 15px; height: 15px; flex: none; }
 .ls-btn.ls-on { border-color: #2e9d5b; color: #2e9d5b; background: rgba(46,157,91,.10); }
 .ls-btn.ls-persona-set { border-color: var(--accent, #7c6cf0); color: var(--accent, #7c6cf0); }
+.ls-btn.ls-unf-on { border-color: #d9822b; color: #d9822b; background: rgba(217,130,43,.10); }
+.ls-btn.ls-unf-missing { opacity: .55; }
 
 /* Dialog */
 .ls-modal-back { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10000;

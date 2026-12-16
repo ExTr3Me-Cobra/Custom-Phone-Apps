@@ -1,6 +1,6 @@
 // Medusa AI Studio interface layer for Odysseus.
 //  * hides features this build does not use
-//  * Internet switch and per-chat Personality & rules next to the chat box
+//  * Internet and Unfiltered switches and per-chat Personality & rules next to the chat box
 //  * shows friendly model names on answers (the model is picked automatically)
 //  * Claude-style artifacts: a card in the chat, a side panel with Preview / Code
 import sessionModule from '/static/js/sessions.js';
@@ -16,10 +16,12 @@ const ICON = {
   copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
   download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  unlock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
   reload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
 };
 
-let state = { internet: false, labels: {} };
+let state = { internet: false, unfiltered: false, unfiltered_installed: false, labels: {} };
 
 function toast(msg) {
   const t = document.createElement('div');
@@ -149,6 +151,36 @@ async function setInternet(on, btn) {
   } catch (e) { toast('Could not change the Internet setting'); }
 }
 
+function renderUnfilteredBtn(btn) {
+  const on = !!state.unfiltered;
+  btn.classList.toggle('ls-unf-on', on);
+  btn.classList.toggle('ls-unf-missing', !state.unfiltered_installed);
+  btn.innerHTML = (on ? ICON.unlock : ICON.lock) + `<span>${on ? 'Unfiltered' : 'Filtered'}</span>`;
+  btn.title = !state.unfiltered_installed
+    ? 'Unfiltered model not installed. Run INSTALL.bat again and say Yes to the optional Unfiltered model (about 22 GB).'
+    : on
+      ? 'Unfiltered is ON: text chats use the uncensored build of the chat model. Pictures still use Gemma, and the web helper always uses the normal model. Click to go back to the normal model.'
+      : 'Filtered: text chats use the normal chat model. Click to switch text chats to the uncensored build.';
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
+async function setUnfiltered(on, btn) {
+  try {
+    const r = await fetch('/lo/api/unfiltered', { method: 'POST', headers: HDR, body: JSON.stringify({ on }) });
+    if (r.status === 409) {
+      state.unfiltered_installed = false; renderUnfilteredBtn(btn);
+      toast('The Unfiltered model is not installed. Run INSTALL.bat again to add it.');
+      return;
+    }
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    state.unfiltered = !!j.unfiltered; state.unfiltered_installed = !!j.unfiltered_installed;
+    try { Object.assign(state.labels, (await (await fetch('/lo/api/state')).json()).labels || {}); } catch (_) {}
+    renderUnfilteredBtn(btn);
+    toast(state.unfiltered ? 'Unfiltered on: text chats use the uncensored model' : 'Filtered: back to the normal chat model');
+  } catch (e) { toast('Could not change the Unfiltered setting'); }
+}
+
 async function openPersona() {
   const sid = currentSession();
   if (!sid) { toast('Send a first message to start this chat, then set its personality.'); return; }
@@ -208,12 +240,17 @@ function addComposerButtons() {
   net.type = 'button'; net.id = 'ls-internet-btn'; net.className = 'ls-btn';
   net.addEventListener('click', () => setInternet(!state.internet, net));
   renderInternetBtn(net);
+  const unf = document.createElement('button');
+  unf.type = 'button'; unf.id = 'ls-unfiltered-btn'; unf.className = 'ls-btn';
+  unf.addEventListener('click', () => setUnfiltered(!state.unfiltered, unf));
+  renderUnfilteredBtn(unf);
   const per = document.createElement('button');
   per.type = 'button'; per.id = 'ls-persona-btn'; per.className = 'ls-btn';
   per.title = 'Personality and hard rules for this chat';
   per.innerHTML = ICON.persona + '<span>Persona</span>';
   per.addEventListener('click', openPersona);
   anchor.parentNode.insertBefore(net, anchor);
+  anchor.parentNode.insertBefore(unf, anchor);
   anchor.parentNode.insertBefore(per, anchor);
   refreshPersonaBtn(true);
 }

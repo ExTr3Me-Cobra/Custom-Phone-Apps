@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.3 (built on Odysseus)
+MEDUSA AI STUDIO 3.4 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -7,7 +7,7 @@ two local models picked automatically, read-only access to your files, PowerShel
 coding, Word and text file exports, Claude-style artifacts, and an optional, isolated
 internet helper. The assistant is called Demi.
 
-Updating from Local AI Studio 3.2: run the new INSTALL.bat. It updates in place,
+Updating from Medusa AI Studio 3.3 or Local AI Studio 3.2: run the new INSTALL.bat. It updates in place,
 keeps your chats, memory and settings, and swaps the old "Local AI Studio"
 shortcuts for "Medusa AI Studio" ones with the new icon. The install folder keeps
 its old name (LocalAIStudio) so nothing has to move.
@@ -24,6 +24,7 @@ INSTALL (one time)
      - private web search: SearXNG inside its own small, locked-down Linux
        system (uses Windows' built-in WSL; about 340 MB download)
      - the two AI models, about 42 GB in total (the long step)
+     - optional: the Unfiltered chat model, about 22 GB more (it asks first)
    If anything stops (internet drop, low disk space), just run INSTALL.bat again.
    It resumes where it stopped and keeps your chats and settings.
 3. Use the "Medusa AI Studio" icon on your desktop or in the Start menu.
@@ -44,6 +45,20 @@ THE TWO MODELS (picked automatically, no model menu)
   ("make it brighter") stay with Gemma.
 Each answer shows which model replied. If RAM is short, the idle model is unloaded
 before the other one loads, and models unload by themselves after 30 idle minutes.
+
+
+UNFILTERED (off by default, optional download)
+----------------------------------------------
+The "Filtered / Unfiltered" button next to the chat box swaps text chats to an
+uncensored ("abliterated") community build of Qwen3.6 35B-A3B by huihui-ai. Answers
+then show "Qwen3.6 35B-A3B Unfiltered". Same speed, slightly less accurate.
+- INSTALL.bat asks whether to download it (about 22 GB). Say No and the button stays
+  greyed out; run INSTALL.bat again any time to add it.
+- Pictures and the image editor still use Gemma 4.
+- The web helper always uses the normal model, never the unfiltered one.
+- File access, PowerShell-only coding and the internet checkpoint are enforced by the
+  app's code, not by the model, so they stay exactly the same. An uncensored model is
+  easier to talk into things, so be careful with text you paste from strangers.
 
 
 WHAT IT CAN AND CANNOT DO

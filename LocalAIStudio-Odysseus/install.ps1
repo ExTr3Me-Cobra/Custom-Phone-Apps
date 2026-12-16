@@ -1,4 +1,4 @@
-# Medusa AI Studio 3.3 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.4 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -26,6 +26,10 @@ $Models = @(
     @{ Tag = 'qwen3.6:35b-a3b'; Label = 'Qwen3.6 35B-A3B (chat, PowerShell, documents)'; SizeGB = 24 },
     @{ Tag = 'gemma4:26b-a4b';  Label = 'Gemma 4 26B-A4B (pictures, image editor)';      SizeGB = 18 }
 )
+# Optional "Unfiltered" chat model: an uncensored (abliterated) community build of the chat model by huihui-ai.
+# Tried in order; the app finds whichever one is installed.
+$UnfilteredTags   = @('huihui_ai/qwen3.6-abliterated:35b-a3b-q4_K', 'huihui_ai/qwen3.6-abliterated:35b-a3b', 'huihui_ai/qwen3.6-abliterated:35b')
+$UnfilteredSizeGB = 22
 $Utf8NoBom = New-Object System.Text.UTF8Encoding $false
 # Private web search: SearXNG inside its own small, locked-down Linux system (WSL).
 $SearchDistro = 'LocalAIStudio-Search'
@@ -106,7 +110,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        MEDUSA AI STUDIO 3.3 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.4 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -371,9 +375,37 @@ foreach ($m in $Models) {
     else { Write-Host "Could not download $($m.Label)." -ForegroundColor Yellow; $missing += $m.Label }
 }
 
+Write-Step 'Optional: the Unfiltered chat model'
+$haveUnf = @(Get-InstalledModels) | Where-Object { $_ -like '*qwen3.6-abliterated*' } | Select-Object -First 1
+if ($haveUnf) {
+    Write-Host "Unfiltered model: already downloaded ($haveUnf)." -ForegroundColor Green
+} else {
+    Write-Host 'The app has an "Unfiltered" switch next to the chat box. It swaps text chats to an uncensored'
+    Write-Host "community build of the chat model (about $UnfilteredSizeGB GB more disk). It is unofficial, a little less"
+    Write-Host 'accurate, and easier to talk into things, so leave it off unless you want it. You can add it later'
+    Write-Host 'by running INSTALL.bat again.'
+    $ans = Read-Host 'Download the Unfiltered model now? (y/N)'
+    if ($ans -match '^(y|yes)$') {
+        $freeGB = Get-FreeGB $modelsDir
+        if ($freeGB -lt ($UnfilteredSizeGB + 5)) {
+            Write-Host "Skipped: it needs about $($UnfilteredSizeGB + 5) GB free, only $freeGB GB left." -ForegroundColor Yellow
+        } else {
+            $gotUnf = $false
+            foreach ($t in $UnfilteredTags) {
+                Write-Host "Trying $t ..." -ForegroundColor Yellow
+                Invoke-Native { & $ollama pull $t }
+                if ($LASTEXITCODE -eq 0) { $gotUnf = $true; Write-Host 'Unfiltered model: done.' -ForegroundColor Green; break }
+            }
+            if (-not $gotUnf) { Write-Host 'Could not download the Unfiltered model. Everything else works; the switch stays greyed out.' -ForegroundColor Yellow }
+        }
+    } else {
+        Write-Host 'Skipped. The Unfiltered switch stays greyed out until you add it.'
+    }
+}
+
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.3'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.4'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell
