@@ -1,4 +1,4 @@
-# Medusa AI Studio 3.5 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.6 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -110,7 +110,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        MEDUSA AI STUDIO 3.5 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.6 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -405,7 +405,7 @@ if ($haveUnf) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.5'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.6'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell
@@ -436,6 +436,55 @@ foreach ($l in $links) {
     } catch { Write-Host "Could not create shortcut $($l.Path); START.bat in $InstallDir still works." -ForegroundColor Yellow }
 }
 
+# Tidy up old downloads: delete earlier Medusa AI Studio / Local AI Studio ZIPs and their extracted
+# folders, plus this version's ZIP. This version's extracted folder is in use while the installer runs,
+# so it is deleted a few seconds after the installer closes. The installed app is never touched.
+Write-Step 'Removing old installer downloads...'
+$zipPatterns = @('Medusa_AI_Studio_v*_Windows*.zip', 'LocalAIStudio_v*_Windows*.zip')
+$dirPatterns = @('Medusa_AI_Studio_v*_Windows*', 'LocalAIStudio_v*', 'MedusaAIStudio', 'LocalAIStudio')
+function Test-NameLike([string]$name, [string[]]$patterns) { foreach ($pt in $patterns) { if ($name -like $pt) { return $true } }; return $false }
+function Test-PackageFolder([string]$dir) {
+    $cands = @($dir) + @(Get-ChildItem -LiteralPath $dir -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    foreach ($d in $cands) {
+        if ((Test-Path -LiteralPath (Join-Path $d 'INSTALL.bat')) -and (Test-Path -LiteralPath (Join-Path $d 'install.ps1'))) { return $true }
+    }
+    return $false
+}
+function Test-Protected([string]$path) {
+    $full = [IO.Path]::GetFullPath($path).TrimEnd('\') + '\'
+    $inst = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\') + '\'
+    return ($full.StartsWith($inst, [StringComparison]::OrdinalIgnoreCase) -or $inst.StartsWith($full, [StringComparison]::OrdinalIgnoreCase))
+}
+$srcFull = [IO.Path]::GetFullPath($SourceDir).TrimEnd('\')
+$curTop = $null
+if (-not (Test-Protected $srcFull)) {
+    $parent = Split-Path -Parent $srcFull
+    if ($parent -and (Test-NameLike (Split-Path -Leaf $parent) $dirPatterns) -and -not (Test-Protected $parent)) { $curTop = $parent } else { $curTop = $srcFull }
+}
+$downloads = $null
+try { $downloads = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path } catch {}
+if (-not $downloads) { $downloads = Join-Path $env:USERPROFILE 'Downloads' }
+$roots = @($downloads, [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('MyDocuments'))
+if ($curTop) { $roots += (Split-Path -Parent $curTop) }
+$roots = @($roots | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') } | Select-Object -Unique)
+$removed = 0
+foreach ($root in $roots) {
+    foreach ($item in @(Get-ChildItem -LiteralPath $root -Force -ErrorAction SilentlyContinue)) {
+        $full = $item.FullName.TrimEnd('\')
+        if (Test-Protected $full) { continue }
+        if ($curTop -and $full -eq $curTop) { continue }
+        if ($curTop -and ($curTop + '\').StartsWith($full + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $ok = $false
+        if (-not $item.PSIsContainer) { $ok = Test-NameLike $item.Name $zipPatterns }
+        elseif (Test-NameLike $item.Name $dirPatterns) { $ok = Test-PackageFolder $full }
+        if (-not $ok) { continue }
+        try { Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction Stop; Write-Host "  removed $full"; $removed++ }
+        catch { Write-Host "  could not remove $full (it may be open somewhere); you can delete it yourself." -ForegroundColor Yellow }
+    }
+}
+if ($removed -eq 0) { Write-Host '  nothing old to remove.' }
+if ($curTop -and (Test-PackageFolder $curTop)) { Write-Host "  this installer's folder ($curTop) will be removed after the installer closes." }
+
 Write-Step 'Done!'
 if ($missing.Count -gt 0) {
     Write-Host ('These models are not downloaded yet: ' + ($missing -join ', ')) -ForegroundColor Yellow
@@ -447,3 +496,10 @@ Write-Host 'To close the app and free its memory, use "Stop Medusa AI Studio" in
 try { Stop-Transcript | Out-Null } catch {}
 Start-Process -FilePath $psExe -ArgumentList ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $InstallDir 'START.ps1') + '"')
 Start-Sleep -Seconds 3
+# Delete this installer's own extracted folder once INSTALL.bat has closed (it is in use until then).
+if ($curTop -and (Test-Path -LiteralPath $curTop) -and (Test-PackageFolder $curTop)) {
+    $esc = $curTop.Replace("'", "''")
+    $cmd = "for (`$i = 0; `$i -lt 90; `$i++) { Start-Sleep -Seconds 2; try { Remove-Item -LiteralPath '$esc' -Recurse -Force -ErrorAction Stop } catch {}; if (-not (Test-Path -LiteralPath '$esc')) { break } }"
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+    Start-Process -FilePath $psExe -WorkingDirectory $env:TEMP -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + $enc)
+}

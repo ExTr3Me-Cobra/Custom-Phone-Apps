@@ -504,7 +504,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..25ac3c9 100644
+index d9be926..59374e4 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,10 @@
@@ -564,7 +564,14 @@ index d9be926..25ac3c9 100644
        };
        if (titles[path]) document.title = titles[path];
        // Per-route Android home-screen icon. We swap the <link rel="manifest">
-@@ -279,6 +280,7 @@
+@@ -273,12 +274,13 @@
+   <link rel="stylesheet" href="/static/css/email-calendar-notes-tasks.css?v=20261117settingssearch1">
+   <link rel="stylesheet" href="/static/css/cookbook-research-memory-settings.css?v=20261117settingssearch1">
+   <link rel="modulepreload" href="/static/app.js?v=20261117settingssearch1">
+-<link rel="modulepreload" href="/static/js/chat.js?v=20260917toolttft1">
++<link rel="modulepreload" href="/static/js/chat.js?v=medusa35">
+   <link rel="modulepreload" href="/static/js/ui.js?v=20260916largetoolscroll1">
+   <link rel="modulepreload" href="/static/js/sessions.js">
    <link rel="modulepreload" href="/static/js/markdown.js">
  </head>
  <body>
@@ -608,6 +615,15 @@ index d9be926..25ac3c9 100644
          <div id="plan-mode-status" class="plan-mode-status" hidden>
            <span class="plan-mode-status-label">Plan mode</span>
            <button type="button" id="plan-mode-status-toggle" class="plan-mode-status-toggle" aria-label="Turn off plan mode" aria-pressed="true">
+@@ -2840,7 +2842,7 @@
+ <script type="module" src="/static/js/chatRenderer.js?v=20260914metricssummary1"></script>
+ <script type="module" src="/static/js/codeRunner.js?v=20260831richtexttools91"></script>
+ <script type="module" src="/static/js/chatStream.js?v=20261026devsync1"></script>
+-<script type="module" src="/static/js/chat.js?v=20260917toolttft1"></script>
++<script type="module" src="/static/js/chat.js?v=medusa35"></script>
+ <script type="module" src="/static/js/cookbook.js"></script>
+ <script type="module" src="/static/js/cookbookSchedule.js"></script>
+ <script type="module" src="/static/js/search-chat.js"></script>
 @@ -2848,6 +2850,9 @@
  <script type="module" src="/static/js/censor.js"></script>
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
@@ -618,6 +634,31 @@ index d9be926..25ac3c9 100644
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>
+diff --git a/static/js/chat.js b/static/js/chat.js
+index 54f938f..a2ffc1e 100644
+--- a/static/js/chat.js
++++ b/static/js/chat.js
+@@ -4554,7 +4554,7 @@ import { invalidateSettings } from './appConfig.js';
+                   _thinkingRecheckAt = _falseCloseDeadline || 0;
+                   if (spinner && spinner.element) spinner.destroy();
+ 
+-                  // Create a live thinking box — starts expanded so content streams visibly
++                  // Create a live thinking box — starts collapsed (Medusa: click to watch it stream)
+                   var thinkBody = roundHolder.querySelector('.body');
+                   var thinkContent = _ensureStreamLayout(thinkBody);
+                   thinkContent.style.minHeight = '';
+@@ -4565,9 +4565,9 @@ import { invalidateSettings } from './appConfig.js';
+                         <div class="thinking-header-left"><span class="live-think-header-text">Thinking\u2026</span></div>
+                         <span class="live-think-spinner-slot" style="flex-shrink:0;margin-left:auto;"></span>
+                         <span class="live-think-timer" style="font-size:11px;opacity:0.4;font-variant-numeric:tabular-nums;margin-left:6px;margin-right:5px;"></span>
+-                        <span class="thinking-toggle live-think-toggle expanded" id="${_liveThinkDomId}-toggle"></span>
++                        <span class="thinking-toggle live-think-toggle" id="${_liveThinkDomId}-toggle"></span>
+                       </div>
+-                      <div class="thinking-content expanded" id="${_liveThinkDomId}">
++                      <div class="thinking-content" id="${_liveThinkDomId}">
+                         <div class="thinking-content-inner live-think-inner"></div>
+                       </div>
+                     </div>`;
 diff --git a/static/js/markdown.js b/static/js/markdown.js
 index 81f06eb..13ca490 100644
 --- a/static/js/markdown.js
