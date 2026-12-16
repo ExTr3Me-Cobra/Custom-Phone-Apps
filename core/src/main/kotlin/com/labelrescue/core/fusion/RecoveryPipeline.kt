@@ -1455,7 +1455,9 @@ class RecoveryPipeline(
             // The barcode as a ruler (Dec 7, owner: labels over a box corner): the strip under each barcode's bars,
             // flattened, read as one line. Its map back to the frame is only approximate, so its reads carry no
             // digit boxes (no Digit Crops from it). Off unless FLATTEN (keep-or-drop on the PC first).
-            if (FLATTEN && !ocrOnly) for (reg in com.labelrescue.core.barcode.BarcodeLocator.locate(frame).filter { !it.vertical }.take(2)) {
+            // A fallback (owner, Dec 16): only on a frame whose number line wasn't read whole by the normal reads.
+            val lineWhole = w.observations.any { o -> (o.source == Source.OCR || o.source == Source.OCR2) && o.slots.all { it != null } }
+            if (FLATTEN && !ocrOnly && !lineWhole) for (reg in com.labelrescue.core.barcode.BarcodeLocator.locate(frame).filter { !it.vertical }.take(2)) {
                 check()
                 val strip = timed("flattened number line") { com.labelrescue.core.image.BarcodeFlatten.numberStrip(frame, reg.rect) } ?: continue
                 val img = if (strip.image.height < 64) strip.image.scaledBy(64.0 / strip.image.height) else strip.image
@@ -1612,7 +1614,8 @@ class RecoveryPipeline(
         // slant over its whole height (median, so spots and scratches drop out), then one clean
         // sharpened copy given to the full decoders (checksum + check digit verified). Reads bars
         // no straight scan line crosses whole (waves, folds, bends).
-        if (BAR_STRAIGHTENER) {
+        // A fallback (owner, Dec 16): only while no reader has read a USPS barcode in this scan.
+        if (BAR_STRAIGHTENER && decodeVotes.isEmpty()) {
             val seen = ArrayList<IntRect>()
             for ((rect, vertical) in chosenRegions) {
                 check()

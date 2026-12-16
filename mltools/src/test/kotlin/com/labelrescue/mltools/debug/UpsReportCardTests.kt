@@ -42,7 +42,11 @@ internal object UpsReportCard {
     /** Proven USPS number of each UPS photo (by photo name), when the package has one. */
     private val uspsTruth = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /** What UPS Barcode Repair alone said in each scan ("number sureness" or "nothing"), from the scan log. */
+    private val repairLines = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     fun run(tool: String, change: String, setup: () -> Unit = {}) {
+        repairLines.clear()
         assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
         val photos = photos(); assumeTrue("no UPS photos", photos.isNotEmpty())
         RecoveryPipeline.UPS_SYMBOLS_HIDDEN = true
@@ -61,6 +65,7 @@ internal object UpsReportCard {
             val out = ScanWatch.scan("${ph.name}-s$sd$tag", log, limit, frames) { stop ->
                 RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).also(stop::attach).run(frames, opt, progress = stop.progress, cancelled = stop)
             }
+            log.text().lineSequence().lastOrNull { it.contains("UPS Barcode Repair:") }?.let { repairLines["${ph.name}-s$sd$tag"] = it.substringAfter("-> ").trim() }
             return out to (System.nanoTime() - t) / 1e9
         }
         fun appHow(ph: PhotoKit.Photo, out: RecoveryOutput): String {
@@ -90,6 +95,7 @@ internal object UpsReportCard {
         val rows = ArrayList<String>(); val lines = StringBuilder()
         var right = 0; var inList = 0; var usps = 0; var done = 0; val sure = ArrayList<String>(); val times = ArrayList<Double>()
         val hung = ArrayList<String>()
+        var repRight = 0; var repWrong = 0; var repSureWrong = 0; var repNone = 0; var repRan = 0
         for ((sd, ph) in work) {
             val (appOut, s) = first.getValue(sd to ph.name)
             val app = if (appOut == null) "hung" else appHow(ph, appOut)
@@ -109,6 +115,14 @@ internal object UpsReportCard {
             if (top != null && top.tracking != ph.truth && top.confidence >= 0.90) sure += "${ph.name}/seed $sd"
             rows += listOf(ph.name, ph.truth, sd, how.replace(',', ';'), rank, top?.tracking ?: "-", top?.source?.replace(',', ';') ?: "-",
                 ((top?.confidence ?: 0.0) * 100).toInt(), "%.1f".format(s), app.replace(',', ';'), appRank, full?.second?.let { "%.1f".format(it) } ?: "").joinToString(",")
+            // UPS Barcode Repair's own job: the 1Z it read from the damaged bars alone (the last scan of this photo that ran it).
+            val rep = repairLines["${ph.name}-s$sd-full"] ?: repairLines["${ph.name}-s$sd"]
+            if (rep != null) {
+                repRan++
+                val num = rep.substringBefore(' '); val cf = rep.substringAfter(' ', "").toDoubleOrNull() ?: 0.0
+                if (rep == "nothing") repNone++ else if (num == ph.truth) repRight++ else { repWrong++; if (cf >= 0.9) repSureWrong++ }
+                lines.append("${ph.name} seed $sd: UPS Barcode Repair alone: $rep ${if (rep == "nothing") "" else if (num == ph.truth) "RIGHT" else if (cf >= 0.9) "CONFIDENT-WRONG" else "wrong (below 90%, not used)"}\n")
+            }
             lines.append("${ph.name} seed $sd: $app${if (full != null) " -> UPS reading finished" else ""}, ${if (rank == 1) "RIGHT" else if (rank > 1) "rank $rank" else "missed"}" +
                 "${if (full != null) " (app scan: ${if (appRank == 1) "right" else if (appRank > 1) "rank $appRank" else "missed"})" else ""}, top ${top?.tracking ?: "-"} (${top?.source ?: "-"}), ${"%.1f".format(s)} s\n")
         }
@@ -117,7 +131,8 @@ internal object UpsReportCard {
             "(${second.size} finished their UPS reading with USPS answers off); " +
             "confident-wrong (>= 90%): ${if (sure.isEmpty()) "none" else sure.joinToString()}\n" +
             "hung (cut off after $limit s, counted as missed): ${if (hung.isEmpty()) "none" else "${hung.size} (${hung.joinToString()})"}\n" +
-            "time per app scan: median ${"%.1f".format(PhotoKit.median(times))} s\n\n"
+            "time per app scan: median ${"%.1f".format(PhotoKit.median(times))} s\n" +
+            (if (repRan > 0) "UPS Barcode Repair alone (bars only, $repRan scans it ran in): right $repRight, wrong below 90% $repWrong, confident-wrong $repSureWrong, nothing $repNone\n" else "") + "\n"
         PhotoKit.write("ups-report-card-$tool", head + lines,
             "photo,truth,seed,how,rank,top,top_source,top_conf,seconds,app_how,app_rank,full_seconds\n" + rows.joinToString("\n") + "\n")
     }
@@ -126,5 +141,7 @@ internal object UpsReportCard {
 class UpsReportCardAllOnTest { @Test fun allOn() = UpsReportCard.run("all-on", "every UPS tool as shipped") }
 class UpsReportCardOffBurstFusionTest { @Test fun off() = UpsReportCard.run("ups-burst-fusion", "UPS Burst Fusion off") { RecoveryPipeline.UPS_FUSION = false } }
 class UpsReportCardOffBarcodeRepairTest { @Test fun off() = UpsReportCard.run("ups-barcode-repair", "UPS Barcode Repair off") { RecoveryPipeline.UPS_REPAIR = false } }
+/** Off in the app; this switches it ON and also reports what the repair alone read from the bars (its own job). */
+class UpsReportCardOnBarcodeRepairTest { @Test fun on() = UpsReportCard.run("ups-barcode-repair-on", "UPS Barcode Repair on") { RecoveryPipeline.UPS_REPAIR = true } }
 class UpsReportCardOffShipperPatternsTest { @Test fun off() = UpsReportCard.run("ups-shipper-patterns", "UPS Shipper Patterns off") { UpsPatterns.ON = false } }
 class UpsReportCardOffRankedReadingTest { @Test fun off() = UpsReportCard.run("ups-ranked-reading", "UPS Ranked Reading off") { com.labelrescue.core.ups.UpsRanker.ON = false } }
