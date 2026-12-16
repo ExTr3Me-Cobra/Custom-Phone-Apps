@@ -58,8 +58,8 @@ internal object UpsReportCard {
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
             val t = System.nanoTime()
             val log = DiagnosticLog()
-            val out = ScanWatch.scan("${ph.name}-s$sd$tag", log, limit) { stop ->
-                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).run(frames, opt, progress = stop.progress, cancelled = stop)
+            val out = ScanWatch.scan("${ph.name}-s$sd$tag", log, limit, frames) { stop ->
+                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).also(stop::attach).run(frames, opt, progress = stop.progress, cancelled = stop)
             }
             return out to (System.nanoTime() - t) / 1e9
         }

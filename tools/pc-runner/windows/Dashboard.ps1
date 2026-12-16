@@ -420,6 +420,7 @@ function Reset-Anim {
     $script:tw = @{}; $script:seenAt = @{}; $script:tickSeen = -1; $script:lastFrame = $null
     $script:tickQ = New-Object System.Collections.ArrayList; $script:tickList = New-Object System.Collections.ArrayList
     $script:tickNext = [DateTime]::MinValue; $script:twJob = $null
+    if ($script:thShow) { Drop-Show $script:thShow }; $script:thShow = $null; $script:thIn = $null
 }
 Reset-Anim
 function NowT { if ($null -ne $script:fakeNow) { $script:fakeNow } else { [DateTime]::Now } }
@@ -728,6 +729,256 @@ function Anim-Ticks($g, [double]$x, [double]$y, [double]$aw, [double]$th, $now, 
     }
     if (-not $script:tickList.Count) { Txt $g "Tests appear here as they finish" (AF 14) (SB $Dim) ($x + 20) $ly ($aw - 40) 22 }
 }
+# --- Label Theatre (owner, Dec 16): the label a scan is reading, with what the scan is doing drawn over it
+# (a barcode sweep, the cleaned barcode area being tried, a band reading the printed number). When the scan
+# ends, its Digit Crops light up on the label in a wave, lift off and fly into the number strip, coloured by
+# how sure the reader was, then the verdict lands. Files (written by mltools Theatre.kt, display only):
+# theatre.txt (text), theatre.ppm (the label photo, small, grey), step2.ppm (the barcode area being tried).
+$script:thIn = $null; $script:thShow = $null
+$script:sfW = New-Object Drawing.StringFormat; $script:sfW.Trimming = "EllipsisWord"
+function Read-Theatre {
+    $ls = @(Read-LiveText "theatre.txt" 16384)
+    $kv = @{}
+    foreach ($l in $ls) {
+        $i = $l.IndexOf('=')
+        if ($i -gt 0 -and $i -le 12) { $k = $l.Substring(0, $i); if ($k -cmatch '^[a-z0-9.]+$') { $kv[$k] = $l.Substring($i + 1, [Math]::Min(200, $l.Length - $i - 1)) } }
+    }
+    if (-not $kv["id"]) { $script:thIn = $null; return }
+    $script:thIn = @{ Kv = $kv; Img = (Read-Ppm "theatre.ppm"); S2 = $(if ($kv["step2"]) { Read-Ppm "step2.ppm" } else { $null }) }
+}
+function Drop-Show($sh) { foreach ($k in "Img", "S2") { if ($sh[$k]) { $sh[$k].Dispose(); $sh[$k] = $null } } }
+# Which label is on stage: a new one comes on at once unless the last one's Digit Crop wave is still playing.
+function Theatre-Step($now) {
+    $in = $script:thIn; $sh = $script:thShow
+    if (-not $in) { return }
+    if ($sh -and $sh.Id -eq $in.Kv["id"]) { $sh.Kv = $in.Kv }
+    elseif (-not $sh -or -not $sh.EndAt -or ($now - $sh.EndAt).TotalSeconds -gt 5.5) {
+        if ($sh) { Drop-Show $sh }
+        $sh = @{ Id = $in.Kv["id"]; Kv = $in.Kv; Born = $now; EndAt = $null; Img = $null; ImgSrc = $null; S2 = $null; S2Src = $null; S2At = $now }
+        $script:thShow = $sh
+    } else { return }
+    if ($in.Img -and -not [object]::ReferenceEquals($in.Img, $sh.ImgSrc)) { if ($sh.Img) { $sh.Img.Dispose() }; $sh.Img = $in.Img.Clone(); $sh.ImgSrc = $in.Img }
+    if ($in.S2 -and -not [object]::ReferenceEquals($in.S2, $sh.S2Src)) { if ($sh.S2) { $sh.S2.Dispose() }; $sh.S2 = $in.S2.Clone(); $sh.S2Src = $in.S2; $sh.S2At = $now }
+    if (-not $sh.EndAt -and $sh.Kv["end"] -eq "1") { $sh.EndAt = $now }
+}
+function Clamp01([double]$v) { [Math]::Max(0.0, [Math]::Min(1.0, $v)) }
+function Ease([double]$u) { $u = Clamp01 $u; $u * $u * (3 - 2 * $u) }
+function SureCol([int]$s) { if ($s -ge 90) { C "#22c55e" } elseif ($s -ge 60) { C "#f59e0b" } else { C "#ef4444" } }
+function Anim-Theatre($g, [double]$x, [double]$y, [double]$w, [double]$h, $now, [double]$t) {
+    $sh = $script:thShow; $kv = $sh.Kv; $ac = $script:acc
+    Card $g $x $y $w $h
+    $te = if ($sh.EndAt) { ($now - $sh.EndAt).TotalSeconds } else { -1.0 }
+    $age = ($now - $sh.Born).TotalSeconds
+    $phase = "$($kv['phase'])"; $pct = 0; [void][int]::TryParse("$($kv['pct'])", [ref]$pct); $seg = SegOf $phase $pct
+    $res = "$($kv['result'])"; $num = "$($kv['num'])"
+    $sure = @("$($kv['sure'])" -split ',' | ForEach-Object { $v = 0; [void][int]::TryParse($_, [ref]$v); $v })
+    Txt $g "LABEL BEING SCANNED" (AF 13 "Segoe UI Semibold") (SB (C "#c5cfdc")) ($x + 20) ($y + 16) ($w * 0.6) 20
+    # Layout: label on the left, words on the right, the number strip along the bottom.
+    $stripH = 84; $ix = $x + 20; $iy = $y + 46; $ihMax = $h - 46 - $stripH - 14
+    $img = $sh.Img
+    $asp = if ($img) { $img.Width / [double]$img.Height } else { 0.75 }
+    $iw = [Math]::Min($ihMax * $asp, $w * 0.52); $ih = $iw / $asp
+    $slide = 1 - (Ease ($age / 0.6)); $dx = $ix + 70 * $slide; $dy = $iy + ($ihMax - $ih) / 2; $fa = 1 - $slide
+    # Digit Crop boxes (printed position -> normalised l,t,r,b on the shown photo).
+    $boxes = New-Object System.Collections.ArrayList
+    for ($k = 0; $k -lt 40; $k++) {
+        $b = $kv["box.$k"]; if (-not $b) { continue }
+        $p = $b -split '\|'; $c = @($p[0] -split ',' | ForEach-Object { $v = 0; [void][int]::TryParse($_, [ref]$v); $v / 10000.0 })
+        if ($c.Count -ne 4 -or $c[2] -le $c[0] -or $c[3] -le $c[1]) { continue }
+        [void]$boxes.Add(@{ K = $k; L = $c[0]; T = $c[1]; R = $c[2]; B = $c[3]; Blank = ($p.Count -ge 2 -and $p[1] -eq "1") })
+    }
+    # The camera: after the scan, it moves in on the number line.
+    $vx = 0.0; $vy = 0.0; $vs = 1.0
+    if ($te -ge 0 -and $boxes.Count) {
+        $ul = ($boxes | ForEach-Object { $_.L } | Measure-Object -Minimum).Minimum; $ur = ($boxes | ForEach-Object { $_.R } | Measure-Object -Maximum).Maximum
+        $ut = ($boxes | ForEach-Object { $_.T } | Measure-Object -Minimum).Minimum; $ub = ($boxes | ForEach-Object { $_.B } | Measure-Object -Maximum).Maximum
+        $s = [Math]::Min(1.0, [Math]::Max(0.4, 1.2 * [Math]::Max(($ur - $ul) * $asp, ($ub - $ut)) / [Math]::Max($asp, 1.0)))
+        $sx = [Math]::Max(0.0, [Math]::Min(1 - $s, ($ul + $ur) / 2 - $s / 2)); $sy = [Math]::Max(0.0, [Math]::Min(1 - $s, ($ut + $ub) / 2 - $s / 2))
+        $z = Ease ($te / 0.8); $vx = $sx * $z; $vy = $sy * $z; $vs = 1 + ($s - 1) * $z
+    }
+    $state = $g.Save()
+    $clip = RoundPath $dx $dy $iw $ih 10; $g.SetClip($clip)
+    if ($img) {
+        $g.InterpolationMode = "HighQualityBilinear"
+        $src = New-Object Drawing.RectangleF([single]($vx * $img.Width), [single]($vy * $img.Height), [single]($vs * $img.Width), [single]($vs * $img.Height))
+        $g.DrawImage($img, (New-Object Drawing.RectangleF([single]$dx, [single]$dy, [single]$iw, [single]$ih)), $src, [Drawing.GraphicsUnit]::Pixel)
+        $g.FillRectangle((SB (Fade $Bg (1 - 0.82 * $fa + $(if ($te -lt 0) { 0.10 } else { 0.0 })))), [single]$dx, [single]$dy, [single]$iw, [single]$ih)
+    } else { $g.FillRectangle((SB $Track), [single]$dx, [single]$dy, [single]$iw, [single]$ih); Txt $g "photo on its way" (AF 14) (SB $Dim) $dx ($dy + $ih / 2 - 10) $iw 20 $script:sfC }
+    $mapX = { param($n) $dx + ($n - $vx) / $vs * $iw }; $mapY = { param($n) $dy + ($n - $vy) / $vs * $ih }
+    if ($te -lt 0) {
+        if ($seg -eq 0 -or $seg -eq 2) {
+            # Barcode search: a red laser line sweeps up and down the label.
+            $ly = $dy + $ih * (0.5 + 0.46 * [Math]::Sin($t * 1.9)); $red = C "#ef4444"
+            $lg = New-Object Drawing.Drawing2D.LinearGradientBrush((New-Object Drawing.RectangleF([single]$dx, [single]($ly - 14), [single]$iw, 28)), [Drawing.Color]::Transparent, [Drawing.Color]::Transparent, [single]90)
+            $cb = New-Object Drawing.Drawing2D.ColorBlend(3); $cb.Colors = [Drawing.Color[]]@((Fade $red 0), (Fade $red 0.45), (Fade $red 0)); $cb.Positions = [single[]]@(0, 0.5, 1); $lg.InterpolationColors = $cb
+            $g.FillRectangle($lg, [single]$dx, [single]($ly - 14), [single]$iw, 28); $lg.Dispose()
+            $pen = New-Object Drawing.Pen((Fade (C "#fca5a5") 0.95), 2); $g.DrawLine($pen, [single]$dx, [single]$ly, [single]($dx + $iw), [single]$ly); $pen.Dispose()
+        } elseif ($seg -eq 1) {
+            # Reading the printed number: a band sweeps across, little boxes flicker where it looks for digits.
+            $bxp = $dx - 60 + ($iw + 120) * (($t % 2.6) / 2.6)
+            $lg = New-Object Drawing.Drawing2D.LinearGradientBrush((New-Object Drawing.RectangleF([single]($bxp - 60), [single]$dy, 120, [single]$ih)), [Drawing.Color]::Transparent, [Drawing.Color]::Transparent, [single]0)
+            $cb = New-Object Drawing.Drawing2D.ColorBlend(3); $cb.Colors = [Drawing.Color[]]@((Fade $ac 0), (Fade $ac 0.35), (Fade $ac 0)); $cb.Positions = [single[]]@(0, 0.5, 1); $lg.InterpolationColors = $cb
+            $g.FillRectangle($lg, [single]($bxp - 60), [single]$dy, 120, [single]$ih); $lg.Dispose()
+            $tick = [Math]::Floor($t * 3)
+            for ($i = 0; $i -lt 9; $i++) {
+                $hsh = [Math]::Abs((($tick * 7919 + $i * 104729) * 2654435761) % 1000003) / 1000003.0
+                $hsh2 = [Math]::Abs((($tick * 15485863 + $i * 32452843) * 40503) % 999983) / 999983.0
+                $fx = $dx + $iw * (0.1 + 0.8 * $hsh); $fy = $dy + $ih * (0.15 + 0.7 * $hsh2); $al = 1 - (($t * 3) % 1)
+                $pen = New-Object Drawing.Pen((Fade $ac (0.9 * $al)), 2); $g.DrawRectangle($pen, [single]$fx, [single]$fy, [single]($iw * 0.035), [single]($ih * 0.03)); $pen.Dispose()
+            }
+        } else {
+            $pen = New-Object Drawing.Pen((Fade $ac (0.35 + 0.35 * [Math]::Sin($t * 6))), 6); $g.DrawRectangle($pen, [single]$dx, [single]$dy, [single]$iw, [single]$ih); $pen.Dispose()
+        }
+    } elseif ($res -eq "hung" -or $res -eq "error") {
+        $g.FillRectangle((SB (Fade (C "#ef4444") (0.22 * (Ease ($te / 0.5))))), [single]$dx, [single]$dy, [single]$iw, [single]$ih)
+    }
+    # Barcode area the answer came from: a blue glow.
+    $bar = "$($kv['bar'])"
+    $barC = $null
+    if ($te -ge 0 -and $bar -match '^(\d+),(\d+),(\d+),(\d+)') {
+        $l = & $mapX ([int]$Matches[1] / 10000.0); $tp = & $mapY ([int]$Matches[2] / 10000.0); $r = & $mapX ([int]$Matches[3] / 10000.0); $bt = & $mapY ([int]$Matches[4] / 10000.0)
+        $blue = C "#38bdf8"; $al = (Ease ($te / 0.4)) * (0.55 + 0.25 * [Math]::Sin($t * 5))
+        $g.FillRectangle((SB (Fade $blue (0.18 * $al))), [single]$l, [single]$tp, [single]($r - $l), [single]($bt - $tp))
+        $pen = New-Object Drawing.Pen((Fade $blue $al), 3); $g.DrawRectangle($pen, [single]$l, [single]$tp, [single]($r - $l), [single]($bt - $tp)); $pen.Dispose()
+        $barC = @((($l + $r) / 2), (($tp + $bt) / 2))
+    }
+    $g.Restore($state); $clip.Dispose()
+    # The number strip: one slot per printed digit, gaps every four like the label.
+    $n = if ($num) { $num.Length } else { 0 }
+    $ups = "$($kv['ups'])"; $upsV = ""; $upsA = @()
+    if ($ups) { $pp = $ups -split '\|'; $upsV = $pp[0]; if ($pp.Count -ge 2) { $upsA = @($pp[1] -split ',' | ForEach-Object { $v = 0; [void][int]::TryParse($_, [ref]$v); $v }) } }
+    $showUps = $upsV -and ($te -lt 0 -or $res -eq "ups" -or -not $n)
+    $sn = if ($te -ge 0 -and $n -and -not ($res -eq "ups")) { $n } elseif ($showUps) { $upsV.Length } else { 22 }
+    $sx0 = $x + 20; $sw = $w - 40; $sy = $y + $h - $stripH; $groups = [Math]::Ceiling($sn / 4) - 1
+    $slw = [Math]::Min(36.0, ($sw - 10 * $groups) / [Math]::Max(1, $sn)); $slh = [Math]::Min(48.0, $slw * 1.45)
+    $totW = $slw * $sn + 10 * $groups; $sx0 += ($sw - $totW) / 2
+    $cap = if ($te -ge 0 -and $res -eq "ups") { "UPS STICKER NUMBER" } elseif ($te -ge 0) { "DIGITS GATHERED" } elseif ($showUps) { "UPS STICKER: WHAT THE READS AGREE ON" } else { "DIGITS: WAITING FOR THE SCAN TO FINISH" }
+    Txt $g $cap (AF 11.5 "Segoe UI Semibold") (SB $Dim) $sx0 ($sy - 20) $totW 16
+    $slots = @(); $cf = AF ([Math]::Max(10.0, $slh * 0.62)) "Consolas"
+    for ($k = 0; $k -lt $sn; $k++) {
+        $qx = $sx0 + $k * $slw + 10 * [Math]::Floor($k / 4)
+        $slots += , @($qx, $sy)
+        FillRound $g (SB $Track) ($qx + 1) $sy ($slw - 2) $slh 6
+    }
+    if ($te -lt 0 -and -not $showUps) { Shimmer $g $sx0 $sy $totW $slh 6 1.8 $t 0.18 }
+    if ($showUps) {
+        for ($k = 0; $k -lt $sn; $k++) {
+            $ch = $upsV[$k]; $col = if ($ch -eq '.') { $Dim } elseif ($k -lt $upsA.Count) { SureCol $upsA[$k] } else { $Fg }
+            Txt $g "$(if ($ch -eq '.') { '?' } else { $ch })" $cf (SB $col) $slots[$k][0] ($sy + $slh * 0.12) $slw $slh $script:sfC
+        }
+    }
+    $waveEnd = 0.0
+    if ($te -ge 0 -and $n -and $res -ne "ups") {
+        $byK = @{}; foreach ($bx in $boxes) { $byK[$bx.K] = $bx }
+        $from0 = if ($barC) { $barC } else { @(($dx + $iw / 2), ($dy + $ih / 2)) }
+        for ($k = 0; $k -lt $n; $k++) {
+            $s = if ($k -lt $sure.Count) { $sure[$k] } else { 100 }; $col = SureCol $s
+            $bx = $byK[$k]; $blank = $bx -and $bx.Blank
+            $pk = 0.55 + 0.05 * $k; $fk = 1.05 + 0.06 * $k; $u = ($te - $fk) / 0.75; $waveEnd = $fk + 0.75
+            $tx = $slots[$k][0]; $ty = $slots[$k][1]
+            if ($bx) {
+                $l = & $mapX $bx.L; $tp = & $mapY $bx.T; $r = & $mapX $bx.R; $bt = & $mapY $bx.B
+                if ($te -ge $pk -and $u -lt 1) {
+                    # The Digit Crop lights up on the label (a pop), then its place goes dark once it has flown.
+                    $pop = [Math]::Exp(-($te - $pk) * 7); $gw = 3 * $pop
+                    $state = $g.Save(); $g.SetClip((New-Object Drawing.RectangleF([single]$dx, [single]$dy, [single]$iw, [single]$ih)))
+                    if ($u -gt 0) { $g.FillRectangle((SB (Fade $Bg 0.6)), [single]$l, [single]$tp, [single]($r - $l), [single]($bt - $tp)) }
+                    $pen = New-Object Drawing.Pen((Fade $col (0.6 + 0.4 * $pop)), [single](2 + $gw)); $g.DrawRectangle($pen, [single]($l - $gw), [single]($tp - $gw), [single]($r - $l + 2 * $gw), [single]($bt - $tp + 2 * $gw)); $pen.Dispose()
+                    $g.Restore($state)
+                }
+                if ($u -gt 0 -and $u -lt 1) {
+                    $e = Ease $u; $arc = 70 * [Math]::Sin([Math]::PI * $u)
+                    $fw = ($r - $l) + ($slw - 4 - ($r - $l)) * $e; $fh = ($bt - $tp) + ($slh - ($bt - $tp)) * $e
+                    $fx = $l + ($tx + 2 - $l) * $e; $fy = $tp + ($ty - $tp) * $e - $arc
+                    FillRound $g (SB (Fade $col 0.35)) ($fx - 4) ($fy - 4) ($fw + 8) ($fh + 8) 6
+                    if ($img) {
+                        $g.InterpolationMode = "HighQualityBilinear"
+                        $src = New-Object Drawing.RectangleF([single]($bx.L * $img.Width), [single]($bx.T * $img.Height), [single](($bx.R - $bx.L) * $img.Width), [single](($bx.B - $bx.T) * $img.Height))
+                        $g.DrawImage($img, (New-Object Drawing.RectangleF([single]$fx, [single]$fy, [single]$fw, [single]$fh)), $src, [Drawing.GraphicsUnit]::Pixel)
+                    }
+                    if ($u -gt 0.6) { Txt $g "$($num[$k])" $cf (SB (Fade $col (($u - 0.6) / 0.4))) $fx ($fy + $fh * 0.12) $fw $fh $script:sfC }
+                }
+            } elseif ($u -gt 0 -and $u -lt 1) {
+                # No Digit Crop for this digit (read from a barcode): it flies out of the barcode area.
+                $e = Ease $u; $arc = 50 * [Math]::Sin([Math]::PI * $u)
+                Txt $g "$($num[$k])" $cf (SB (Fade $col (0.4 + 0.6 * $u))) ($from0[0] + ($tx - $from0[0]) * $e) ($from0[1] + ($ty - $from0[1]) * $e - $arc + $slh * 0.12) $slw $slh $script:sfC
+            }
+            if ($u -ge 1) {
+                $land = [Math]::Exp(-($u - 1) * 6)
+                FillRound $g (SB (Fade $col (0.16 + 0.3 * $land))) ($tx + 1) $ty ($slw - 2) $slh 6
+                if ($blank) {
+                    $pen = New-Object Drawing.Pen((C "#ef4444"), 3); $m = $slw * 0.25
+                    $g.DrawLine($pen, [single]($tx + $m), [single]($ty + $m), [single]($tx + $slw - $m), [single]($ty + $slh - $m)); $g.DrawLine($pen, [single]($tx + $slw - $m), [single]($ty + $m), [single]($tx + $m), [single]($ty + $slh - $m)); $pen.Dispose()
+                } else { Txt $g "$($num[$k])" $cf (SB $col) $tx ($ty + $slh * 0.12) $slw $slh $script:sfC }
+            }
+        }
+    }
+    # Words on the right: which scan, what it does now, the cleaned barcode area being tried, then the verdict.
+    $cx = $dx + $iw + 24; $cw = $x + $w - 20 - $cx; $cy = $iy
+    if ($cw -lt 60) { return }
+    Txt $g (Words "$($kv['name'])") (AF 22 "Segoe UI Semibold") (SB (Fade $Fg $fa)) $cx $cy $cw 30
+    $fr = "$($kv['frames'])"; $sc = "$($kv['secs'])"
+    Txt $g ("$(if ($fr) { "$fr photos" })$(if ($fr -and $sc) { '  -  ' })$(if ($sc) { "$sc s" })") (AF 13) (SB $Dim) $cx ($cy + 32) $cw 18
+    $cy += 58
+    if ($te -lt 0) {
+        $g.DrawString($phase, (AF 15), (SB $Fg), (New-Object Drawing.RectangleF([single]$cx, [single]$cy, [single]$cw, 42)), $script:sfW); $cy += 48
+        $gap = 5; $segW = ($cw - 3 * $gap) / 4; $pv = Glide "th|$($sh.Id)" $pct 2.0
+        for ($k = 0; $k -lt 4; $k++) {
+            $qx = $cx + $k * ($segW + $gap)
+            FillRound $g (SB $Track) $qx $cy $segW 10 5
+            if ($k -lt $seg) { FillRound $g (SB $ac) $qx $cy $segW 10 5 }
+            elseif ($k -eq $seg) { $f2 = [Math]::Max(0.08, (Clamp01 (($pv - $SegEdge[$k]) / ($SegEdge[$k + 1] - $SegEdge[$k])))); FillRound $g (SB $ac) $qx $cy ($segW * $f2) 10 5; Shimmer $g $qx $cy ($segW * $f2) 10 5 1.4 $t 0.45 }
+            Txt $g $SegNames[$k] (AF 11) (SB $(if ($k -eq $seg) { $Fg } else { $Dim })) $qx ($cy + 13) $segW 16 $script:sfC
+        }
+        $cy += 40
+        $s2 = "$($kv['step2'])" -split '\|'
+        if ($sh.S2 -and $s2.Count -ge 7 -and $seg -ge 2) {
+            $flash = [Math]::Exp(-($now - $sh.S2At).TotalSeconds * 4)
+            $cap2 = "Photo $($s2[0]): barcode area $($s2[1]) of $($s2[2]), cleanup $($s2[3]) of $($s2[4]) ($($s2[5]))$(if ($s2[6] -eq '1') { ', Data Matrix' })"
+            $g.DrawString($cap2, (AF 13), (SB $Dim), (New-Object Drawing.RectangleF([single]$cx, [single]$cy, [single]$cw, 36)), $script:sfW); $cy += 40
+            $avail = $y + $h - $stripH - 30 - $cy
+            if ($avail -gt 40) {
+                $s2i = $sh.S2; $k2 = [Math]::Min($cw / $s2i.Width, $avail / $s2i.Height)
+                $w2 = $s2i.Width * $k2; $h2 = $s2i.Height * $k2
+                $g.InterpolationMode = $(if ($k2 -ge 2) { "NearestNeighbor" } else { "HighQualityBilinear" })
+                $g.DrawImage($s2i, [single]$cx, [single]$cy, [single]$w2, [single]$h2)
+                $pen = New-Object Drawing.Pen((Fade (C "#ef4444") (0.35 + 0.65 * $flash)), [single](2 + 3 * $flash)); $g.DrawRectangle($pen, [single]$cx, [single]$cy, [single]$w2, [single]$h2); $pen.Dispose()
+                $ly = $cy + $h2 * (0.5 + 0.48 * [Math]::Sin($t * 3.1))
+                $pen = New-Object Drawing.Pen((Fade (C "#fca5a5") 0.8), 2); $g.DrawLine($pen, [single]$cx, [single]$ly, [single]($cx + $w2), [single]$ly); $pen.Dispose()
+            }
+        } elseif ($upsV) {
+            $rd = ($ups -split '\|'); Txt $g "UPS sticker found: $(if ($rd.Count -ge 3) { $rd[2] } else { '?' }) reads so far" (AF 14) (SB (C "#f59e0b")) $cx $cy $cw 20
+        }
+        return
+    }
+    # The verdict, once the digits have landed.
+    $vt = $te - $(if ($res -eq "hung" -or $res -eq "error") { 0.3 } else { [Math]::Max(1.0, $waveEnd - 0.2) })
+    if ($vt -lt 0) { Txt $g "Gathering the digits" (AF 15) (SB $Dim) $cx $cy $cw 22; return }
+    $rk = "$($kv['rank'])"
+    $vb = switch ($res) {
+        "right" { @("RIGHT", "#22c55e") } "inlist" { @("IN THE LIST$(if ($rk) { " (#$rk)" })", "#f59e0b") } "wrong" { @("WRONG", "#ef4444") }
+        "ups" { @("UPS STICKER", "#a16207") } "hung" { @("CUT OFF (TOO SLOW)", "#ef4444") } "error" { @("STOPPED BY AN ERROR", "#ef4444") } default { @("DONE", "#3b82f6") }
+    }
+    $pop = 1 + 0.35 * [Math]::Exp(-$vt * 7) * [Math]::Cos($vt * 18); $vc = C $vb[1]
+    $bw2 = [Math]::Min($cw, 260.0) * $pop; $bh2 = 50 * $pop
+    FillRound $g (SB (Fade $vc (Ease ($vt / 0.25)))) $cx ($cy + 25 - $bh2 / 2) $bw2 $bh2 12
+    Txt $g $vb[0] (AF (22 * $pop) "Segoe UI Semibold") (SB ([Drawing.Color]::White)) $cx ($cy + 25 - 15 * $pop) $bw2 (34 * $pop) $script:sfC
+    if ($res -eq "right") {
+        for ($i = 0; $i -lt 14; $i++) {
+            $an = $i * 0.4488 + 0.3; $d = 30 + 140 * (Ease ($vt / 0.9)); $al = 1 - (Clamp01 ($vt / 1.1))
+            $g.FillEllipse((SB (Fade $(if ($i % 2) { $vc } else { C "#fde047" }) $al)), [single]($cx + $bw2 / 2 + $d * [Math]::Cos($an) - 4), [single]($cy + 25 + $d * 0.6 * [Math]::Sin($an) - 4), 8, 8)
+        }
+    }
+    $cy += 66
+    $top2 = "$($kv['top'])" -split '\|'
+    if ($top2[0]) {
+        $ta = Ease (($vt - 0.2) / 0.4)
+        Txt $g "Top answer" (AF 12) (SB (Fade $Dim $ta)) $cx $cy $cw 16
+        Txt $g $top2[0] (AF 17 "Consolas") (SB (Fade $Fg $ta)) $cx ($cy + 16) $cw 24
+        if ($top2.Count -ge 2 -and $top2[1]) { Txt $g "$($top2[1])% sure$(if ($kv['how']) { "  -  $($kv['how'])" })" (AF 12) (SB (Fade $Dim $ta)) $cx ($cy + 42) $cw 18 }
+    }
+}
+
 function Paint-Anim($g, [int]$w, [int]$h) {
     $now = NowT
     $script:dt = if ($script:lastFrame) { [Math]::Max(0.0, [Math]::Min(0.25, ($now - $script:lastFrame).TotalSeconds)) } else { 0.05 }
@@ -782,7 +1033,8 @@ function Paint-Anim($g, [int]$w, [int]$h) {
         [void]$tiles.Add(@{ Label = $p[0]; Value = $(if ($p.Count -ge 2) { $p[1] } else { "" }); Col = $(if ($p.Count -ge 3 -and $p[2] -match '^#[0-9a-fA-F]{6}$') { C $p[2] } else { $Fg }) })
     }
     $si = $script:scanInfo; $ti = $script:tickInfo
-    if (-not $tiles.Count -and $si -and $si.Total -gt 0) {
+    Theatre-Step $now; $th = $si -and $script:thShow
+    if (-not $tiles.Count -and $si -and $si.Total -gt 0 -and -not $th) {
         [void]$tiles.Add(@{ Label = "Scans finished"; Value = "$([Math]::Max(0, $si.Written)) of $($si.Total)"; Col = $Fg })
         [void]$tiles.Add(@{ Label = "Running now"; Value = "$($si.Running)"; Col = $ac })
         [void]$tiles.Add(@{ Label = "Cut off (too slow)"; Value = "$($si.Hung.Count)"; Col = $(if ($si.Hung.Count) { C "#f87171" } else { $Dim }) })
@@ -796,7 +1048,13 @@ function Paint-Anim($g, [int]$w, [int]$h) {
     $right = if ($ti) { "ticks" } elseif ($panels.Count -and $left -ne "panels") { "panels" } else { "" }
     $rw = if ($left -and $right) { [Math]::Floor($bodyW * 0.38) } elseif ($right) { $bodyW } else { 0 }
     $lw = if ($left) { $bodyW - $rw - $(if ($rw) { 16 } else { 0 }) } else { 0 }
-    if ($left -eq "scans") { Anim-Scans $g $pad $top $lw $bodyH $now $t }
+    if ($left -eq "scans" -and $th) {
+        # A scan job with a label on stage: the Label Theatre on the left, the scan list beside it (no test ticks).
+        $thW = [Math]::Floor($bodyW * 0.64); $right = ""
+        Anim-Theatre $g $pad $top $thW $bodyH $now $t
+        Anim-Scans $g ($pad + $thW + 16) $top ($bodyW - $thW - 16) $bodyH $now $t
+    }
+    elseif ($left -eq "scans") { Anim-Scans $g $pad $top $lw $bodyH $now $t }
     elseif ($left -eq "curves") { Anim-Curves $g $pad $top $lw $bodyH $curves $t }
     if ($right -eq "ticks") { Anim-Ticks $g ($w - $pad - $rw) $top $rw $bodyH $now $t }
     if ("panels" -in @($left, $right)) {
@@ -915,7 +1173,7 @@ function Refresh {
         if ($script:liveKv["step"]) { $step = $script:liveKv["step"] }
         $jk = "$($st['JOB'])|$($st['JOBSTART'])"
         if ($jk -ne $script:twJob) { Reset-Anim; $script:twJob = $jk }
-        $script:scanInfo = Read-Scans; $script:tickInfo = Read-Ticks; Feed-Ticks $script:tickInfo
+        $script:scanInfo = Read-Scans; Read-Theatre; $script:tickInfo = Read-Ticks; Feed-Ticks $script:tickInfo
         $stage.Text = $step
         $js = ParseTime $st["JOBSTART"]; $el = if ($js) { $now - $js } else { [TimeSpan]::Zero }
         $t2 = Typical $hist $st["KIND"] $st["SIG"]; $typ = $t2[0]

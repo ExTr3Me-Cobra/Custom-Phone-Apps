@@ -62,8 +62,8 @@ internal object ReportCard {
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
             val t = System.nanoTime()
             val log = DiagnosticLog()
-            val out = ScanWatch.scan("${ph.name}-s$sd", log, limit) { stop ->
-                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).run(frames, PhotoKit.userMode().copy(layout = layout), progress = stop.progress, cancelled = stop)
+            val out = ScanWatch.scan("${ph.name}-s$sd", log, limit, frames, ph.truth) { stop ->
+                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).also(stop::attach).run(frames, PhotoKit.userMode().copy(layout = layout), progress = stop.progress, cancelled = stop)
             }
             val secs = (System.nanoTime() - t) / 1e9
             // Owner, Dec 15: a dual label that stops on its UPS number never has its USPS number judged. The same frames
@@ -71,8 +71,8 @@ internal object ReportCard {
             val behind = if (out == null || PhotoKit.how(out) != "ups-stop") null else {
                 val tb = System.nanoTime()
                 val lb = DiagnosticLog()
-                ScanWatch.scan("${ph.name}-s$sd-b", lb, limit) { stop ->
-                    RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = lb)
+                ScanWatch.scan("${ph.name}-s$sd-b", lb, limit, frames, ph.truth) { stop ->
+                    RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = lb).also(stop::attach)
                         .run(frames, PhotoKit.userMode().copy(layout = layout, stopOnUps = false), progress = stop.progress, cancelled = stop)
                 } to (System.nanoTime() - tb) / 1e9
             }

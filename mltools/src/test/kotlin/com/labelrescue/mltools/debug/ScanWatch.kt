@@ -2,6 +2,11 @@ package com.labelrescue.mltools.debug
 
 import com.labelrescue.core.fusion.CancelledException
 import com.labelrescue.core.fusion.DiagnosticLog
+import com.labelrescue.core.fusion.RecoveryOutput
+import com.labelrescue.core.fusion.RecoveryPipeline
+import com.labelrescue.core.fusion.Step2View
+import com.labelrescue.core.fusion.UpsLive
+import com.labelrescue.core.image.GrayImage
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -30,8 +35,20 @@ internal object ScanWatch {
      * One running scan. It is also the scan's cancel check (pass it as `cancelled`), and [progress] (pass it as
      * `progress`) keeps the pipeline's own stage and percent for the runner window (the app's live scan stages).
      */
-    class Scan(val name: String, val log: DiagnosticLog, val limitS: Long) : () -> Boolean {
+    class Scan(val name: String, val log: DiagnosticLog, val limitS: Long,
+               /** The scan's frames and true number, for the runner window's label theatre (display only). */
+               val frames: List<GrayImage>? = null, val truth: String? = null) : () -> Boolean {
         private val t0 = System.nanoTime()
+        @Volatile var ended = false; internal set
+        private var pipe: RecoveryPipeline? = null
+        private var onStep2: ((Step2View) -> Unit)? = null
+        private var onUps: ((UpsLive) -> Unit)? = null
+        /** Pass the scan's pipeline (`RecoveryPipeline(...).also(stop::attach)`) so the theatre can watch it if featured. */
+        fun attach(p: RecoveryPipeline) = synchronized(this) { pipe = p; onStep2?.let { p.step2 = it }; onUps?.let { p.upsLive = it } }
+        internal fun feature(s2: (Step2View) -> Unit, u: (UpsLive) -> Unit) = synchronized(this) {
+            onStep2 = s2; onUps = u; pipe?.let { it.step2 = s2; it.upsLive = u }
+        }
+        internal fun unfeature() = synchronized(this) { onStep2 = null; onUps = null; pipe?.let { it.step2 = null; it.upsLive = null }; pipe = null }
         @Volatile var cut = false; private set
         @Volatile var phase = ""; private set
         @Volatile var pct = 0; private set
@@ -60,6 +77,7 @@ internal object ScanWatch {
         if (!keepHung) hung.clear()
         if (out == null || ticker != null) return
         startFreezeRecorder(out)
+        Theatre.start { running.toList() }
         ticker = Thread {
             try { while (true) { writeStatus("running"); Thread.sleep(5_000) } } catch (_: InterruptedException) { }
         }.apply { isDaemon = true; name = "scan-watch"; start() }
@@ -106,19 +124,23 @@ internal object ScanWatch {
 
     @Synchronized fun end() {
         ticker?.interrupt(); ticker = null
+        Theatre.stop()
         writeStatus("finished")
     }
 
     /** Runs one scan with the cut-off; null = cut off (HUNG). */
-    fun <R> scan(name: String, log: DiagnosticLog, limitS: Long, body: (scan: Scan) -> R): R? {
-        val s = Scan(name, log, limitS); running += s
+    fun <R> scan(name: String, log: DiagnosticLog, limitS: Long, frames: List<GrayImage>? = null, truth: String? = null, body: (scan: Scan) -> R): R? {
+        val s = Scan(name, log, limitS, frames, truth); running += s
+        var res: R? = null
         try {
-            return body(s)
+            res = body(s)
+            return res
         } catch (e: CancelledException) {
             if (!s.cut) throw e
             return null
         } finally {
-            running -= s
+            running -= s; s.ended = true
+            Theatre.ended(s, res as? RecoveryOutput)
             val e = ended.incrementAndGet()
             out?.let { o -> runCatching { File(o, ".cases").writeText("$e\n") } }
         }

@@ -43,6 +43,12 @@ object LiveFeed {
         write(name, "P5\n$w $h\n255\n".toByteArray() + px)
     }
 
+    /** A plain ASCII text file (other characters dropped), e.g. the runner window's label theatre. */
+    fun text(name: String, s: String) {
+        if (!on) return
+        write(name, s.filter { it == '\n' || it.code in 32..126 }.toByteArray(Charsets.US_ASCII))
+    }
+
     /** Adds one label's outcome to the strip of coloured squares (green right, orange in the list, red wrong). */
     fun strip(name: String, rank: Int, total: Int) {
         if (!on) return

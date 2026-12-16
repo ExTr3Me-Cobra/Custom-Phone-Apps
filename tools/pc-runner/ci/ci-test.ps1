@@ -219,7 +219,28 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
     $shots = Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }) "shots"; New-Item -ItemType Directory -Force $shots | Out-Null
     $liveDir = "$State\status\live"; New-Item -ItemType Directory -Force $liveDir | Out-Null
     $ppm = [byte[]]([Text.Encoding]::ASCII.GetBytes("P6`n8 8`n255`n") + [byte[]](1..192 | ForEach-Object { ($_ * 37) % 256 }))
+    # A made-up label for the Label Theatre (240x320 grey): a barcode band, then a row of 22 digit blocks.
+    $lw0 = 240; $lh0 = 320; $lab = New-Object byte[] ($lw0 * $lh0)
+    for ($yy = 0; $yy -lt $lh0; $yy++) { for ($xx = 0; $xx -lt $lw0; $xx++) {
+        $v = 225
+        if ($yy -ge 120 -and $yy -lt 170 -and $xx -ge 20 -and $xx -lt 220 -and (($xx * 7) % 5) -lt 2) { $v = 30 }
+        if ($yy -ge 222 -and $yy -lt 238 -and $xx -ge 20 -and $xx -lt 218 -and (($xx - 20) % 9) -lt 7 -and ((($xx + $yy) % 4) -lt 3)) { $v = 40 }
+        if ($yy -ge 20 -and $yy -lt 26 -and $xx -ge 20 -and $xx -lt 150) { $v = 90 }
+        $lab[$yy * $lw0 + $xx] = [byte]$v } }
+    $labPpm = [byte[]]([Text.Encoding]::ASCII.GetBytes("P5`n$lw0 $lh0`n255`n") + $lab)
+    $s2b = New-Object byte[] (120 * 40); for ($i = 0; $i -lt $s2b.Length; $i++) { $s2b[$i] = [byte]$(if ((($i % 120) * 3) % 7 -lt 3) { 20 } else { 235 }) }
+    $s2Ppm = [byte[]]([Text.Encoding]::ASCII.GetBytes("P5`n120 40`n255`n") + $s2b)
+    $thNum = "9400111899223344556677"
+    $thEnd = @("end=1", "num=$thNum", "sure=$((0..21 | ForEach-Object { @(100, 99, 97, 72, 100, 45, 98, 99)[$_ % 8] }) -join ',')",
+        (0..21 | ForEach-Object { "box.$_=$([int]((20 + 9 * $_) * 10000 / 240)),6875,$([int]((27 + 9 * $_) * 10000 / 240)),7437|$(if ($_ -eq 13) { 1 } else { 0 })|0" }),
+        "bar=833,3750,9166,5312", "top=9400111899223344516677|45", "how=digits + barcode", "result=inlist", "rank=2")
+    $thStat = @("scans written: 23 of 64; right 18", "running (2): 0102 s1, 0140 s2", "stages: 0102 s1=Step 2: reading barcodes|62; 0140 s2=Looking for the barcode|3", "hung (cut off): none")
+    $thHead = @("id=0102 s1", "name=0102 s1", "img=theatre.ppm|240|320|0", "phase=Step 2: reading barcodes", "pct=62", "secs=14", "frames=5")
     $scen = @(
+        @{ Name = "theatre-mid"; Kind = "photo-test"; Sig = ";ReportCardAllOnTest"; Bin = @{ "theatre.ppm" = $labPpm; "step2.ppm" = $s2Ppm }; Files = @{
+            "status.txt" = $thStat; "theatre.txt" = @($thHead + "step2=3|2|4|1|3|Sharpen|0|7") } },
+        @{ Name = "theatre-end"; Kind = "photo-test"; Sig = ";ReportCardAllOnTest"; Bin = @{ "theatre.ppm" = $labPpm }; Files = @{
+            "status.txt" = $thStat; "theatre.txt" = @($thHead + $thEnd) } },
         @{ Name = "reportcard"; Kind = "photo-test"; Sig = ";ReportCardAllOnTest"; Files = @{
             "status.txt" = @("scans written: 23 of 64; right 18", "running (3): 0102 s1, 0140 s2, 0031 s1",
                 "stages: 0102 s1=Step 2: reading barcodes|62; 0140 s2=Looking for the barcode|3; 0031 s1=Answer settled|100", "hung (cut off): none") } },
@@ -234,6 +255,7 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
         Get-ChildItem $liveDir -File -ErrorAction SilentlyContinue | Remove-Item -Force
         foreach ($k in $sc.Files.Keys) { [IO.File]::WriteAllLines("$liveDir\$k", [string[]]@($sc.Files[$k] | ForEach-Object { $_ })) }
         [IO.File]::WriteAllBytes("$liveDir\p0.ppm", $ppm)
+        if ($sc.Bin) { foreach ($k in $sc.Bin.Keys) { [IO.File]::WriteAllBytes("$liveDir\$k", $sc.Bin[$k]) } }
         [IO.File]::WriteAllLines("$State\status\status.txt", [string[]]@("STATE job", "STAGE In the box", "STAGESTART $((Get-Date).ToString('o'))",
             "TODAY 2", "LIMIT 6", "ENABLED yes", "AUDIT PASS", "AUDITTIME $((Get-Date).ToUniversalTime().ToString('o'))", "UPDATED $((Get-Date).ToString('o'))",
             "JOB ci-$($sc.Name)", "KIND $($sc.Kind)", "SIG $($sc.Sig)", "JOBSTART $((Get-Date).AddMinutes(-4).ToString('o'))"))
