@@ -774,7 +774,7 @@ function Anim-Theatre($g, [double]$x, [double]$y, [double]$w, [double]$h, $now, 
     $sure = @("$($kv['sure'])" -split ',' | ForEach-Object { $v = 0; [void][int]::TryParse($_, [ref]$v); $v })
     Txt $g "LABEL BEING SCANNED" (AF 13 "Segoe UI Semibold") (SB (C "#c5cfdc")) ($x + 20) ($y + 16) ($w * 0.6) 20
     # Layout: label on the left, words on the right, the number strip along the bottom.
-    $stripH = 84; $ix = $x + 20; $iy = $y + 46; $ihMax = $h - 46 - $stripH - 14
+    $stripH = 84; $ix = $x + 20; $iy = $y + 46; $ihMax = $h - 46 - $stripH - 28
     $img = $sh.Img
     $asp = if ($img) { $img.Width / [double]$img.Height } else { 0.75 }
     $iw = [Math]::Min($ihMax * $asp, $w * 0.52); $ih = $iw / $asp
