@@ -272,8 +272,20 @@ class TrackActivity : Activity() {
         // UPS named this USPS number and USPS doesn't know it: keep it anyway, flagged Bad Barcode (owner, Dec 11).
         fromUps?.let { u ->
             val mine = found.filter { it.n == u }
-            if (mine.isNotEmpty() && mine.none { it.real }) {
+            // What USPS's card said goes into the app events (every export), so a wrong verdict can be traced.
+            fun cardNote(v: String) = com.labelrescue.app.data.CrashLog.note("USPS card for UPS's number $u ($v): " + mine.joinToString(" | ") { it.text.take(300) })
+            // An unclear card (a status next to a "not found" word, or no status the guide knows) is NOT "USPS doesn't know it":
+            // UPS named the number, so it is taken without the Bad Barcode flag (Dec 16: a delivered package was flagged).
+            if (mine.isNotEmpty() && mine.none { it.real } && mine.any { it.unsure } && auto) {
                 decided = true
+                cardNote("unclear")
+                note("auto: USPS's card for UPS's number $u is unclear; taken on UPS's word, no Bad Barcode")
+                finishWith(u, "UPS says USPS delivers it under this number. USPS's page was unclear.")
+                return
+            }
+            if (mine.isNotEmpty() && mine.none { it.real || it.unsure }) {
+                decided = true
+                cardNote("not known")
                 note("UPS's USPS number $u is not valid on USPS: Bad Barcode")
                 if (auto) progress(95, "USPS doesn't know ${com.labelrescue.core.usps.TrackingFormat.grouped(u)}. Bad Barcode.")
                 finishWith(u, "UPS gave this number; USPS doesn't know it. Bad Barcode.", bad = true)

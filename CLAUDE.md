@@ -246,6 +246,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   locator is on) are in. Single scan with it: ReportCardOnePhotoTest LOCATOR=1. v2 with real strips (LocatorReal.kt: 3000 strips / 50 non-exam intact labels) = v1 on the 34 exam labels
   (both 100% loose in 7 of 8 conditions) -> v1 kept, v2 not committed. Next: a case for turning it on needs labels where the current cropper costs the answer (phone exports with
   Digit Cropper Score misses), or the cleaner Digit Crops it gives for training. Layout cache at 119 of 220 (LayoutToolTest carries on).
+- **False Bad Barcode fixed (Dec 16, Export Last Label 181459, app 0.1.513):** clean UPS Ground Saver label (Shutterfly, 9261 2968..., 1Z1A1T81YW80104434,
+  training package, +26 Digit Crops, PostageCues 160); ups.com named the USPS number, the USPS page's card was not "real" and the app said Bad Barcode twice
+  (33-35 s each = the guide's 25 s wait on an unclear card). TrackActivity: an unclear card (status next to a "not found" word, or no known status) is no
+  longer "USPS doesn't know it": number taken on UPS's word, no Bad Barcode; Bad Barcode only on a clear not-known card. App events now log "USPS card for
+  UPS's number ... (unclear / not known): <card text>" -> **read it in the next export** and fix web_guide.js NOT_REAL / KNOWN from the real wording.
+  First phone evidence of "mid-scan website check (UPS)" (0.36 s). intake.py's 9261 29 watch now reads single-label exports (report/<id>.txt). That label's
+  Digit Crops include the thick black rule printed under the number line (boxes run low; app 513 = before the Digit Locator).
 - **Export Last Label (Dev settings, Dec 15, ead86d9):** ZIPs only the last scan (frames, logs, report, all crops) to Downloads as LabelRescue-training-last-<id>-<stamp>.zip (ExportCleanup deletes after 10 min) and removes that scan from the phone/main export. Owner sends these for single problem labels.
 - **Runner window Classic / Animated toggle (owner, Dec 16; built 06919b0, needs the next reinstall):** button top right; choice in
   %LOCALAPPDATA%\LabelRescueRunner\view.txt. Animated = big glide bar + timer, tiles, scan stages (live/status.txt `stages:`),

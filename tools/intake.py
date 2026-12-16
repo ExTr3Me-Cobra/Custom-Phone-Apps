@@ -171,6 +171,15 @@ def next_export_checklist(ex, scans, per, p):
     def ups_marked(s):
         return bool(s.get('ups')) or re.search(r'sure\s*post|ground\s*saver|mail\s*innovations|(?<![0-9A-Za-z])1Z[0-9A-Z]{6}', s.get('raw', ''), re.I) is not None
     real = [s for s in scans if s.get('real')]
+    if not real:  # Export Last Label: no training report, the one scan's own report/<id>.txt instead
+        for r, _, fs in os.walk(ex):
+            if os.path.basename(r) != 'report': continue
+            for f in fs:
+                if not f.endswith('.txt'): continue
+                raw = open(os.path.join(r, f), errors='replace').read()
+                m = re.search(r'^REAL NUMBER: ([0-9 ]+)', raw, re.M)
+                if m: real.append({'id': f[:-4], 'real': m.group(1).replace(' ', ''), 'raw': raw,
+                                   'ups': re.search(r'^UPS(?: REAL NUMBER)?: 1Z', raw, re.M) is not None})
     start = [s for s in real if len(s['real']) == 26 and s['real'].startswith('926129')]
     no_ups = [s['id'] for s in start if not ups_marked(s)]
     other = [s['id'] + ' ' + s['real'][:6] for s in real if ups_marked(s) and s not in start]
