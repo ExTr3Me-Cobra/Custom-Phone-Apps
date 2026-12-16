@@ -328,8 +328,8 @@ class ReportCardOffFocusedReReadTest {
         com.labelrescue.core.barcode.DataMatrixRescue.FOCUSED_RECROP = false }
 }
 
-class ReportCardOnCombinedEvidenceTest {
-    @Test fun on() = ReportCard.run("combined-evidence", "Combined Evidence Search on (format chosen on all evidence)") { RecoveryPipeline.COMBINED_EVIDENCE = true }
+class ReportCardOffCombinedEvidenceTest {
+    @Test fun off() = ReportCard.run("combined-evidence", "Combined Evidence Search off (format chosen by the read vote alone)") { RecoveryPipeline.COMBINED_EVIDENCE = false }
 }
 
 class ReportCardOnPrintedLineMeshTest {

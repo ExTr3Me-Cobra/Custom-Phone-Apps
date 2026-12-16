@@ -34,9 +34,10 @@ object LineMesh {
     /** Angle error (degrees) a line may have against its family's vanishing point. */
     const val VP_TOL_DEG = 1.0
     /** Share of each family's printing (by edge votes) that must meet at its vanishing point (one flat plane). */
+    // Dec 16 sheets: does not split folds from good warps (good 41.3 at 38%, bad 52-60%), so no threshold.
     @JvmStatic var MIN_AGREE = 0.0
-    /** Margin around the printing's bounds (1.10 = 10% out from the middle): number lines the mesh missed at the edge stay in. */
-    const val PAD = 1.10
+    /** Margin around the printing's bounds (1.18 = 18% out from the middle): number lines the mesh missed at the edge stay in. */
+    const val PAD = 1.18
 
     fun find(img: GrayImage, why: ((String) -> Unit)? = null, segs: ((List<Seg>) -> Unit)? = null): Quad? {
         val s = min(1.0, 900.0 / max(img.width, img.height))

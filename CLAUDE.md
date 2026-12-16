@@ -125,7 +125,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   ~5% faster across the board (Blank Cells off -4% too) -> within timing drift, kept current. UPS card Dec 15 (7c427c2, 24 proven
   photos x 2): 12 UPS right + 36 right USPS answers, rank 1.000, 35.6 s/scan (Dec 13: 105); Burst Fusion/Shipper Patterns/Ranked
   Reading off = TIE, kept on.
-- **On:** Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **Combined Evidence Search ON (Dec 16, card-20261216-132852, abee7f0):** 59 vs 58 right per seed (fixed 0168 LT...GB both seeds),
+  0 broke, no confident-wrong, rank 0.917 -> 0.932, +7% time -> rule 3 win; LR_NO_COMBINED=1 off. S10 regex now allows spaces.
+- **Printed Line Mesh (Dec 16, LR_LINE_MESH=1 + LR_WARP_FRAME=1, off):** image/LineMesh.kt straightens from printed lines/bars when
+  Label Corner Finder finds no outline; eye check 129 warps, ~6 bad (box folds); PAD 1.18 keeps the number line; ZXing 17 -> 21/40.
+  Card test OnPrintedLineMesh pending. Layout Tool: mltools debug/LayoutToolTest.kt (Digit Cropper boxes vs true boxes, H/O/M).
+- **On:** Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner

@@ -7,8 +7,8 @@ import com.labelrescue.core.usps.TrackingFormat
 import kotlin.math.ln
 
 /**
- * Combined Evidence Search (Dec 16, behind [RecoveryPipeline.COMBINED_EVIDENCE], off unless LR_COMBINED=1;
- * the Report Card decides).
+ * Combined Evidence Search (Dec 16, behind [RecoveryPipeline.COMBINED_EVIDENCE], on since the Dec 16 Report Card,
+ * LR_NO_COMBINED=1 off).
  *
  * The format vote counts reads: every partial read that lines up with a format adds to it, so a
  * stray code read many times (exam 0168: a 13-digit Royal Mail code read in every frame, lined up as
