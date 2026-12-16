@@ -331,3 +331,9 @@ class ReportCardOffFocusedReReadTest {
 class ReportCardOnCombinedEvidenceTest {
     @Test fun on() = ReportCard.run("combined-evidence", "Combined Evidence Search on (format chosen on all evidence)") { RecoveryPipeline.COMBINED_EVIDENCE = true }
 }
+
+class ReportCardOnPrintedLineMeshTest {
+    @Test fun on() = ReportCard.run("printed-line-mesh", "Label Corner Finder extra frame + Printed Line Mesh on (unsure scans)") {
+        RecoveryPipeline.WARP_FRAME = true; RecoveryPipeline.LINE_MESH = true
+    }
+}

@@ -45,7 +45,10 @@ class WarpReadTest {
             val bi = ImageIO.read(f) ?: continue
             val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
             val img = GrayImage.fromArgb(bi.width, bi.height, px)
-            val q = LabelCorners.find(img) ?: continue
+            // MESH=1: only photos without a found outline, straightened by the Printed Line Mesh instead. MAXN caps the count.
+            val q = if (System.getenv("MESH") != null) { if (LabelCorners.find(img) != null) continue; com.labelrescue.core.image.LineMesh.find(img) ?: continue }
+                else LabelCorners.find(img) ?: continue
+            if (n >= (System.getenv("MAXN")?.toIntOrNull() ?: Int.MAX_VALUE)) break
             val w = LabelCorners.warp(img, q); n++
             val o = BufferedImage(w.width, w.height, BufferedImage.TYPE_BYTE_GRAY)
             for (y in 0 until w.height) for (x in 0 until w.width) { val v = w[x, y]; o.setRGB(x, y, (0xFF shl 24) or (v shl 16) or (v shl 8) or v) }

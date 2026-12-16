@@ -36,13 +36,27 @@ class LabelCornersSheetTest {
                 var why = ""
                 val t0 = System.nanoTime()
                 var cand: LabelCorners.Quad? = null
-                val q = LabelCorners.find(img, { why = it }) { cand = it }
+                var q = LabelCorners.find(img, { why = it }) { cand = it }
+                var mesh = false
+                // MESH=1: photos without an outline try the Printed Line Mesh (blue outline, segments drawn).
+                var segs: List<com.labelrescue.core.image.LineMesh.Seg> = emptyList()
+                if (q == null && System.getenv("MESH") != null) {
+                    var mw = ""
+                    q = com.labelrescue.core.image.LineMesh.find(img, { mw = it }) { segs = it }
+                    why = "$why / mesh: $mw"; mesh = q != null
+                }
                 val ms = (System.nanoTime() - t0) / 1_000_000
                 val k = cell.toDouble() / maxOf(img.width, img.height)
                 g.drawImage(toBi(img.scaled((img.width * k).toInt().coerceAtLeast(1), (img.height * k).toInt().coerceAtLeast(1))), 0, i * cell, null)
                 if (q != null) {
                     found++
-                    g.color = Color.GREEN; g.stroke = BasicStroke(3f)
+                    g.color = if (mesh) Color.BLUE else Color.GREEN; g.stroke = BasicStroke(3f)
+                    if (mesh) {
+                        val ks = k
+                        g.color = Color.MAGENTA; g.stroke = BasicStroke(1f)
+                        for (sg in segs) g.drawLine((sg.a.x * ks).toInt(), (sg.a.y * ks).toInt() + i * cell, (sg.b.x * ks).toInt(), (sg.b.y * ks).toInt() + i * cell)
+                        g.color = Color.BLUE; g.stroke = BasicStroke(3f)
+                    }
                     val p = q.points
                     for (j in 0 until 4) {
                         val a = p[j]; val b = p[(j + 1) % 4]
@@ -63,7 +77,7 @@ class LabelCornersSheetTest {
                 }
                 g.color = Color.BLUE; g.drawString(id, 8, i * cell + 26)
                 g.color = Color.BLACK; g.drawLine(0, i * cell, sheet.width, i * cell)
-                index.append("$id|${f.path}|${if (q != null) "warp" else "none"}|$why|${ms}ms\n")
+                index.append("$id|${f.path}|${if (q != null) (if (mesh) "mesh" else "warp") else "none"}|$why|${ms}ms\n")
             }
             ImageIO.write(sheet, "png", File(out, "sheet_%03d.png".format(s + 1)))
         }

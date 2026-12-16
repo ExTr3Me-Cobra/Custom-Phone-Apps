@@ -1,0 +1,163 @@
+package com.labelrescue.mltools.debug
+
+import com.labelrescue.core.barcode.ZxingDecoder
+import com.labelrescue.core.fusion.DiagnosticLog
+import com.labelrescue.core.fusion.DigitGrid
+import com.labelrescue.core.fusion.RecoveryPipeline
+import com.labelrescue.core.image.GrayImage
+import com.labelrescue.core.image.IntRect
+import com.labelrescue.core.ml.CharCrop
+import com.labelrescue.core.ml.RefNet
+import com.labelrescue.core.ocr.PaddleLineRecognizer
+import com.labelrescue.core.ocr.PaddlePage
+import com.labelrescue.core.usps.LayoutFamily
+import com.labelrescue.mltools.OrtDetNet
+import com.labelrescue.mltools.OrtSequenceNet
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.awt.BasicStroke
+import java.awt.Color
+import java.awt.image.BufferedImage
+import java.io.File
+import javax.imageio.ImageIO
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Layout Tool: the true box of every printed digit on the owner's proven labels, damaged ones too, and the
+ * Digit Cropper graded against them (a missing digit counts as a failure).
+ *
+ * True boxes: on an intact label, learn mode (the barcode proves the number, each printed digit is located).
+ * On a damaged one, the app's own boxes whose Digit Crop the Digit Reader reads as the TRUE digit (p >= 0.6;
+ * the app can't do this, it doesn't know the truth) anchor the label's grid (DigitGrid.fit, the design's digit
+ * groups), which places the rest, worn or missing digits included. A label with fewer than 5 anchors in 2 groups
+ * gets no true boxes ("no layout").
+ *
+ * Grade per digit: HIT = the app's box centre within half a pitch and half a digit height of the true box;
+ * OFF = a box elsewhere; MISSING = no box (estimated / blank cells count as missing: never cut for reading).
+ * Also writes the label's regions (number line, barcode) for region samples, and sheets for an eye check
+ * (green = true boxes, red = the Digit Cropper's).
+ *   PHOTOS=<photos.list> OUT=<dir> [ROOT=<photo repo>] [MAXN=n] [ONLY=damaged|intact] ./gradlew :mltools:test --rerun --tests '*LayoutToolTest*'
+ * Writes OUT/layout.txt (per label), OUT/regions.txt, OUT/sheet_NNN.png. Photos and sheets stay in private places.
+ */
+class LayoutToolTest {
+    private class Row(val name: String, val truth: String, val kind: String, val frame: GrayImage, val truthBoxes: List<IntRect>,
+                      val app: Map<Int, IntRect>, val grade: CharArray)
+
+    @Test fun layout() {
+        val list = System.getenv("PHOTOS"); val outDir = System.getenv("OUT")?.let { File(it) }
+        assumeTrue(list != null && outDir != null)
+        outDir!!.mkdirs()
+        val root = File(System.getenv("ROOT") ?: File(list!!).parent)
+        val maxN = System.getenv("MAXN")?.toIntOrNull() ?: Int.MAX_VALUE
+        val only = System.getenv("ONLY")
+        val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
+        val page = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
+        val net = RefNet.load(File(System.getenv("MODEL") ?: "../models/digit_classifier.lrw").readBytes()).runner()
+        fun load(f: File): GrayImage { val bi = ImageIO.read(f); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width); return GrayImage.fromArgb(bi.width, bi.height, px) }
+        fun pTrue(img: GrayImage, box: IntRect, d: Int): Double {
+            val r = box.intersect(IntRect(0, 0, img.width, img.height)); if (r.isEmpty || r.width < 3 || r.height < 3) return 0.0
+            return net.run(CharCrop.extract(img, r), CharCrop.SIZE, CharCrop.SIZE)[d].toDouble()
+        }
+        fun med(v: List<Double>) = v.sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
+
+        val rows = File(list).readLines().filter { "|" in it }.map { it.split("|").map(String::trim) }
+            .filter { it[1].length >= 20 && it[1].all(Char::isDigit) }
+        val out = StringBuilder("name|truth|family|kind|anchors|hit|off|missing|grades (H/O/M per digit)\n")
+        val regions = StringBuilder("name|truth|kind|frame w x h|number line l,t,r,b|barcode l,t,r,b\n")
+        val done = ArrayList<Row>(); val skipped = HashMap<String, Int>()
+        for ((path, truth) in rows) {
+            if (done.size >= maxN) break
+            val f = File(path).let { if (it.isAbsolute) it else File(root, path) }
+            val img = runCatching { load(f) }.getOrNull() ?: run { skipped.merge("missing/unreadable", 1, Int::plus); null } ?: continue
+            val frames = listOf(img.limited(1440), img)
+            // Intact? learn mode proves every digit's place.
+            val learn = runCatching { RecoveryPipeline(listOf(ZxingDecoder()), page, log = DiagnosticLog()).run(frames, RecoveryPipeline.Options(learnFromIntact = true)) }.getOrNull()
+            val intact = learn?.fullDecode?.tracking == truth
+            if (only == "damaged" && intact || only == "intact" && !intact) { skipped.merge("not $only", 1, Int::plus); continue }
+            // The Digit Cropper as the app runs it (User Mode: no learn mode).
+            val app = runCatching { RecoveryPipeline(listOf(ZxingDecoder()), page, log = DiagnosticLog()).run(frames, RecoveryPipeline.Options()) }.getOrNull()
+            val appLocs = app?.locations.orEmpty().filter { it.value.frame < frames.size }
+            // The frame the app cut most digits on (else learn mode's).
+            val fi = appLocs.values.filter { !it.estimated && !it.blank }.groupingBy { it.frame }.eachCount().maxByOrNull { it.value }?.key
+                ?: learn?.locations?.values?.firstOrNull()?.frame ?: run { skipped.merge("no digits located", 1, Int::plus); null } ?: continue
+            val frame = frames[fi]
+            val n = truth.length
+            var kind: String; var anchors: Int
+            val truthBoxes: List<IntRect>? = if (intact && learn!!.locations.values.count { it.frame == fi && !it.estimated } >= n * 3 / 4) {
+                kind = "intact"
+                val boxes = (0 until n).map { i -> learn.locations[i]?.takeIf { it.frame == fi && !it.estimated }?.box }
+                anchors = boxes.count { it != null }
+                if (anchors == n) boxes.map { it!! } else DigitGrid.fit(frame, n, boxes) { boxes[it] != null }
+            } else {
+                kind = "damaged"
+                val boxes = (0 until n).map { i -> appLocs[i]?.takeIf { it.frame == fi && !it.estimated && !it.blank }?.box }
+                val ok = (0 until n).filter { i -> boxes[i]?.let { pTrue(frame, it, truth[i] - '0') >= 0.6 } == true }.toSet()
+                anchors = ok.size
+                val groups = com.labelrescue.core.usps.TrackingFormat.groups(n)
+                val groupOf = IntArray(n).also { g -> var i = 0; for ((gi, len) in groups.withIndex()) repeat(len) { if (i < n) g[i++] = gi } }
+                if (ok.size < 5 || ok.map { groupOf[it] }.distinct().size < 2) null else DigitGrid.fit(frame, n, boxes) { it in ok }
+            }
+            if (truthBoxes == null || truthBoxes.size < n) { skipped.merge("no layout ($kind)", 1, Int::plus); println("LayoutTool: ${f.name} no layout"); continue }
+            val pitch = med(truthBoxes.zipWithNext().map { (a, b) -> (b.left + b.right - a.left - a.right) / 2.0 }.filter { it > 0 })
+                .takeIf { it > 0 } ?: med(truthBoxes.map { it.width.toDouble() })
+            val grade = CharArray(n) { i ->
+                val a = appLocs[i]?.takeIf { it.frame == fi && !it.estimated && !it.blank }?.box ?: return@CharArray 'M'
+                val t = truthBoxes[i]
+                val dx = abs((a.left + a.right - t.left - t.right) / 2.0); val dy = abs((a.top + a.bottom - t.top - t.bottom) / 2.0)
+                if (dx <= pitch / 2 && dy <= t.height / 2.0) 'H' else 'O'
+            }
+            val appBoxes = (0 until n).mapNotNull { i -> appLocs[i]?.takeIf { it.frame == fi && !it.estimated && !it.blank }?.let { i to it.box } }.toMap()
+            done += Row(f.name, truth, kind, frame, truthBoxes, appBoxes, grade)
+            out.append("${f.name}|$truth|${LayoutFamily.of(truth) ?: "?"}|$kind|$anchors|${grade.count { it == 'H' }}|${grade.count { it == 'O' }}|${grade.count { it == 'M' }}|${String(grade)}\n")
+            val k = img.width.toDouble() / frame.width
+            fun full(r: IntRect) = "${(r.left * k).roundToInt()},${(r.top * k).roundToInt()},${(r.right * k).roundToInt()},${(r.bottom * k).roundToInt()}"
+            val line = IntRect(truthBoxes.minOf { it.left }, truthBoxes.minOf { it.top }, truthBoxes.maxOf { it.right }, truthBoxes.maxOf { it.bottom })
+            val bar = (learn?.barcodeArea ?: app?.barcodeArea)?.takeIf { it.frame < frames.size }?.let { b -> val kk = img.width.toDouble() / frames[b.frame].width
+                "${(b.box.left * kk).roundToInt()},${(b.box.top * kk).roundToInt()},${(b.box.right * kk).roundToInt()},${(b.box.bottom * kk).roundToInt()}" } ?: "-"
+            regions.append("${f.name}|$truth|$kind|${img.width}x${img.height}|${full(line)}|$bar\n")
+            println("LayoutTool: ${f.name} $kind anchors $anchors ${String(grade)}")
+        }
+
+        // Totals: intact vs damaged.
+        val sb = StringBuilder()
+        for (kind in listOf("intact", "damaged")) {
+            val g = done.filter { it.kind == kind }.flatMap { it.grade.toList() }
+            val labels = done.filter { it.kind == kind }
+            sb.append("$kind: ${labels.size} labels, ${g.size} digits: hit ${g.count { it == 'H' }} (%.1f%%), off ${g.count { it == 'O' }}, missing ${g.count { it == 'M' }}; labels with every digit hit: ${labels.count { r -> r.grade.all { it == 'H' } }}\n"
+                .format(100.0 * g.count { it == 'H' } / max(1, g.size)))
+        }
+        sb.append("skipped: ${skipped.entries.joinToString { "${it.key} ${it.value}" }}\n")
+        out.append("# ").append(sb.toString().replace("\n", "\n# "))
+        File(outDir, "layout.txt").writeText(out.toString()); File(outDir, "regions.txt").writeText(regions.toString())
+        println(sb)
+
+        // Sheets: the number line of 6 labels each, true boxes green, the Digit Cropper's red.
+        val W = 900; val H = 150
+        for ((si, chunk) in done.chunked(6).withIndex()) {
+            val sheet = BufferedImage(W, H * chunk.size, BufferedImage.TYPE_INT_RGB)
+            val g = sheet.createGraphics(); g.color = Color.WHITE; g.fillRect(0, 0, W, sheet.height)
+            for ((ri, r) in chunk.withIndex()) {
+                val tb = r.truthBoxes; val h = med(tb.map { it.height.toDouble() })
+                val area = IntRect((tb.minOf { it.left } - h).toInt(), (tb.minOf { it.top } - 1.5 * h).toInt(), (tb.maxOf { it.right } + h).toInt(), (tb.maxOf { it.bottom } + 1.5 * h).toInt())
+                    .intersect(IntRect(0, 0, r.frame.width, r.frame.height))
+                val s = min((W - 10.0) / area.width, (H - 22.0) / area.height)
+                val crop = r.frame.crop(area)
+                val bi = BufferedImage(crop.width, crop.height, BufferedImage.TYPE_INT_RGB)
+                for (y in 0 until crop.height) for (x in 0 until crop.width) { val v = crop[x, y]; bi.setRGB(x, y, (v shl 16) or (v shl 8) or v) }
+                val oy = ri * H + 20
+                g.drawImage(bi, 5, oy, (crop.width * s).toInt(), (crop.height * s).toInt(), null)
+                g.stroke = BasicStroke(1.5f)
+                fun box(b: IntRect, c: Color) { g.color = c; g.drawRect(5 + ((b.left - area.left) * s).toInt(), oy + ((b.top - area.top) * s).toInt(), (b.width * s).toInt(), (b.height * s).toInt()) }
+                tb.forEach { box(it, Color(0, 170, 0)) }
+                r.app.values.forEach { box(it, Color.RED) }
+                g.color = Color.BLACK
+                g.drawString("${si + 1}.${ri + 1} ${r.name} ${r.kind} ${String(r.grade)}", 5, ri * H + 14)
+            }
+            g.dispose()
+            ImageIO.write(sheet, "png", File(outDir, "sheet_%03d.png".format(si + 1)))
+        }
+    }
+}

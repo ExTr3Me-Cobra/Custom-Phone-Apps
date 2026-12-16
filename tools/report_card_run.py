@@ -28,7 +28,7 @@ TESTFILE = "mltools/src/test/kotlin/com/labelrescue/mltools/debug/ReportCardTest
 # Audit R4: Number Line Early Stop dropped (tally closed); add it back with --tests when it changes.
 DEFAULT = ["AllOn", "OffDataMatrixRepair", "OffDamagedBarcodeSolver", "OffCurvedDigitBands", "OffCloserDigitCrop",
            "OffAdaptiveBurst", "OffFirstTwoDigitFinder", "OffShipperDigitPatterns", "OffDigitCropperSlipFix",
-           "OffBlankCells", "OnSharedTextBoxes", "OffFocusedReRead", "OnAuditDeadline", "OnDataMatrixOneBudget", "OnCombinedEvidence", "Speed"]
+           "OffBlankCells", "OnSharedTextBoxes", "OffFocusedReRead", "OnAuditDeadline", "OnDataMatrixOneBudget", "OnCombinedEvidence", "OnLabelCornerFrame", "OnPrintedLineMesh", "Speed"]
 
 
 def git(*a, cwd):

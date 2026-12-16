@@ -288,6 +288,9 @@ class RecoveryPipeline(
          *  upright from the full-resolution photo, as one extra frame at the end. Never replaces a photo; never in learn
          *  mode (no Digit Crops from a resampled image). OFF until the PC keep-or-drop (LR_WARP_FRAME=1 on). */
         @JvmStatic var WARP_FRAME = System.getenv("LR_WARP_FRAME") != null
+        /** Printed Line Mesh (Dec 16): with WARP_FRAME, a photo without a found label outline is straightened from its printed lines and
+         *  barcode bars (image/LineMesh.kt). OFF until the PC keep-or-drop (LR_LINE_MESH=1 on, needs LR_WARP_FRAME=1). */
+        @JvmStatic var LINE_MESH = System.getenv("LR_LINE_MESH") != null
         /** Combined Evidence Search (Dec 16): when the format vote is close enough to matter, rank the top voted formats on all
          *  evidence at once (reads, barcode partials, check digit, priors) and switch only if another format's best number is
          *  clearly (MARGIN) more likely. OFF until the PC keep-or-drop (LR_COMBINED=1 on). */
@@ -674,9 +677,13 @@ class RecoveryPipeline(
                 System.currentTimeMillis() < deadline) {
                 val src = order.firstOrNull { isLargest(work[it]) } ?: order.first()
                 val img = timed("label warp") {
-                    runCatching { com.labelrescue.core.image.LabelCorners.find(work[src])?.let { com.labelrescue.core.image.LabelCorners.warp(work[src], it) } }.getOrNull()
+                    runCatching {
+                        val q = com.labelrescue.core.image.LabelCorners.find(work[src])
+                            ?: if (LINE_MESH) com.labelrescue.core.image.LineMesh.find(work[src], { log?.line("label warp: printed line mesh on f$src: $it") }) else null
+                        q?.let { com.labelrescue.core.image.LabelCorners.warp(work[src], it) }
+                    }.getOrNull()
                 }
-                if (img == null) log?.line("label warp: no label outline found on f$src")
+                if (img == null) log?.line("label warp: no label outline${if (LINE_MESH) " or printed line mesh" else ""} found on f$src")
                 else {
                     val fi = work.size
                     work = work + img
