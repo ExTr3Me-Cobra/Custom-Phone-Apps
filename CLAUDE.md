@@ -143,7 +143,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   **Dec 16 audit** (`tools/pc-runner/AUDIT-2026-12-16.md`, ranked, tagged a/b/c by where the fix lands): cloud side done
   (34fae8d: pcjob wait exit 4 on FAILED/STOPPED/OOM, RESULT REJECTED instead of tracebacks, STOPPED BEFORE START, `queue`
   verb, STALE status, 24 h warning). Windows side = runner v13 (DESIGN.md v13: lost jobs reported, Republish-Pending, bounded
-  waits, idle health status, hive-baseline install recovery): **owner must run Reinstall-Runner.bat once** (pin chain below).
+  waits, idle health status, hive-baseline install recovery) + box image pc-runner-rootfs-500 (sized tmpfs, process-group kills,
+  honest stall watch). Pin chain done: A2 ee65053 (rootfs pin) -> B fea003b (get-installer) -> C 7f3f1d7 (Reinstall-Runner.bat).
+  **Owner must run the new Reinstall-Runner.bat once** (raw link at commit C; given Dec 16 ~07:15Z).
   Box side (B1-B7 tmpfs size, orphan JVM, stall watch counting sys.txt, precedence bug, memory sizing) = next `[build rootfs]`.
   Lost job Dec 16: 20261216-051509-018034 (All On) taken, never published (cause only in the PC's runner.log; v13 would have
   reported it); All On rerun as 20261216-061041-fb86b5.
@@ -153,7 +155,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   its batch. Memory watch (box run-job.sh): `memory=` status line, result `=== memory`, stops a job (137, OUT OF MEMORY) before the VM
   runs out = backstop only (owner: the cure is jobs that fit). CaseParallel workers capped by test heap (~1 GB/case). Next: read the
   memory lines of the next card, then size gradle -Xmx / test heap / workers to the real VM. Never add swap. DESIGN.md v12.
-  **TODO (promised owner, Dec 16):** reinstall stopped "no recorded registry starting point" ($Flags\hive-baseline.txt gone
+  **DONE Dec 16 (v13):** reinstall stopped "no recorded registry starting point" ($Flags\hive-baseline.txt gone
   between the Dec 15 install and Dec 16; check added Dec 5, not v12) -> owner had to uninstall + make new keys. Find what removed
   it (Audit/Recover/BoxReset/WSL trouble) and make the installer recover without an uninstall, without weakening the audit.
 - **PC runner tools:** UPS card: pcjob submit --kind photo-test --test UpsReportCard<X>Test. `report_card_run.py` reuses a
