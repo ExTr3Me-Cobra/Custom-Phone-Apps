@@ -172,7 +172,7 @@ foreach ($round in 1, 2) {
     # The live status publish (Dec 15: it threw under strict mode and failed every job): up to the push it must
     # work (signed with the installed key); the push itself fails (public repo, no key) and is only logged.
     # Written here, run by ci-helper.ps1 as LRHelper (only that account may sign with the key), checked below.
-    $defs2 = ($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in "Log", "Git-Run", "G", "Sync", "Publish-Status" }, $false) | ForEach-Object { $_.Extent.Text }) -join "`n"
+    $defs2 = ($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in "Log", "Git-Run", "G", "Sync", "Publish-Status", "Runner-Lines" }, $false) | ForEach-Object { $_.Extent.Text }) -join "`n"
     $vars2 = ($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -match '^\$(State|Git|GitSafe|Log|Owner) ' -or $_.Extent.Text -match '^\$GitSafe = ' -or $_.Extent.Text -match '^\$script:(GitErr|StatusFailJob) = ' } | ForEach-Object { $_.Extent.Text }) -join "`n"
     $stPs = "$State\jobs\status-test.ps1"
     Set-Content $stPs ('$ErrorActionPreference = "Stop"; Set-StrictMode -Version 3; $env:GIT_TERMINAL_PROMPT = "0"' + "`n" + $vars2 + "`n" + '$Log = "' + $State + '\jobs\status-test.log"' + "`n" + $defs2 + "`n" + @'

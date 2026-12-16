@@ -564,7 +564,7 @@ function Publish-Status([string]$stateText, [bool]$final = $false) {
             $t += "BOX (sent $([int]($now - $script:BoxStatusAt).TotalSeconds) s ago):"
             $t += @($script:BoxStatus -split "`n" | Select-Object -First 40 | ForEach-Object { $c = $_ -replace '[^\x20-\x7E]', ''; "| " + $c.Substring(0, [Math]::Min(200, $c.Length)) })
         } elseif (-not $final -and $j) { $t += "BOX: nothing sent yet" }
-        $t += Runner-Lines
+        if (Get-Command Runner-Lines -ErrorAction SilentlyContinue) { $t += Runner-Lines }
         $body = (($t | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "`n") + "`n"
         $sign = @("-c", "gpg.format=ssh", "-c", "gpg.ssh.program=C:/Windows/System32/OpenSSH/ssh-keygen.exe",
                   "-c", "user.signingkey=$State\secrets\results_ed25519", "-c", "user.name=LabelRescue runner", "-c", "user.email=runner@localhost")

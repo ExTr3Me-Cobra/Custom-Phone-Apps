@@ -116,6 +116,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   rank 2 -> 12). Strict rule 4 favoured OLD by that one label; owner chose NEW (Dec 15). Dec 14 UPS recipe (UPS1) lost.
 - **Reader:** PP-OCRv6 Tiny shipped Dec 14 (TIE, -60% time; LR_PPOCR5=1 = old). UpsStickerReadTest (30 proven 1Z):
   Tiny 23/30, PP-OCRv5 26/30 (2 wrong each).
+- **Report Card Dec 16 (0d252a2, card-20261216-0515):** All On 102/128 right (58+58), no confident-wrong, 8.2 s/scan; Focused Re-Read off = TIE,
+  +5% slower -> stays ON; A13 LR_AUDIT_DEADLINE and A1 LR_DM_ONE_BUDGET = identical answers, +0% / -1% -> stay OFF (no difference).
+  First `=== memory` lines: VM 37.2 GB, lowest free 22.8 GB, 0% stalled, test JVM 5.4 GB + gradle 0.5 GB (32 GB PC has room).
 - **Last Report Cards:** PC Dec 15 (3c113a1, 64 exam scans/seed): all-on 102/128 right (+20 UPS stops), rank 0.956, 7.7 s/scan,
   no confident-wrong; every switch kept as is (Data Matrix Repair off breaks 0032; Damaged Barcode Solver off rank -0.008; Adaptive
   Burst off +25% time; others TIE). Slip fix off / Shared Text Boxes on: TIE, 5-6% faster, but jobs run late in the card were
