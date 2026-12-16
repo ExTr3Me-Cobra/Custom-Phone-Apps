@@ -109,4 +109,32 @@ class OcrInterpreterTest {
         assertNull(o.boxes[3])
         assertEquals((4 until 12).toList(), (0 until 22).filter { o.boxes[it] != null })
     }
+
+    /** Scan 20261216-120303 frame 2: a clean "93612896 84071754 2368 12" line with uneven ML Kit x-positions. */
+    private fun unevenLine(squeeze: Boolean = false): OcrLine {
+        val xs = if (squeeze) intArrayOf(339, 349, 368, 387, 406, 425, 444, 463, 482, 500, 517, 534, 590, 596, 598, 600, 680, 695, 710, 725, 790, 805) else intArrayOf(339, 349, 368, 387, 406, 425, 444, 463, 482, 500, 517, 534, 564, 579, 594, 603, 634, 649, 665, 680, 708, 723)
+        val text = "9361289684071754236812"
+        val elements = listOf(0 until 8, 8 until 16, 16 until 20, 20 until 22).map { r ->
+            val syms = r.map { OcrSymbol(text[it].toString(), 0.99f, IntRect(xs[it] - 7, 100, xs[it] + 7, 130)) }
+            OcrElement(r.joinToString("") { text[it].toString() }, 0.99f, IntRect(xs[r.first] - 7, 100, xs[r.last] + 7, 130), syms)
+        }
+        return OcrLine("93612896 84071754 2368 12", 1f, IntRect(330, 100, 730, 130), 0f, elements)
+    }
+
+    private fun digits(o: com.labelrescue.core.fusion.Observation) = o.slots.joinToString("") { it?.let { d -> d.best.toString() } ?: "?" }
+
+    @Test fun orderedLineReadsUnevenCleanLine() {
+        val was = OcrInterpreter.ORDERED_LINE
+        try {
+            OcrInterpreter.ORDERED_LINE = true
+            val on = interpret(unevenLine()).single()
+            assertEquals(TrackingFormat.IMPB_22, on.format)
+            assertEquals("9361289684071754236812", digits(on))
+            assertEquals("9361289684071754236812", digits(interpret(unevenLine(squeeze = true)).single()))
+            // A wrong check digit: no ordered read (the x-fit result stands, here mangled by the squeeze).
+            val bad = interpret(unevenLine(squeeze = true).let { l -> l.copy(elements = l.elements.dropLast(1) + l.elements.last().let { e ->
+                e.copy(text = "13", symbols = listOf(e.symbols[0], e.symbols[1].copy(text = "3"))) }) }).singleOrNull()
+            assertTrue(bad == null || digits(bad) != "9361289684071754236813")
+        } finally { OcrInterpreter.ORDERED_LINE = was }
+    }
 }

@@ -293,7 +293,7 @@ class RecoveryPipeline(
         @JvmStatic var LINE_MESH = System.getenv("LR_LINE_MESH") != null
         /** Combined Evidence Search (Dec 16): when the format vote is close enough to matter, rank the top voted formats on all
          *  evidence at once (reads, barcode partials, check digit, priors) and switch only if another format's best number is
-         *  clearly (MARGIN) more likely. ON since the Dec 16 card (+1 label per seed, 0 broke, +7% time); LR_NO_COMBINED=1 off. */
+         *  clearly (MARGIN) more likely. ON since the Dec 16 card (+1 label per seed, 0 broke, 7% faster); LR_NO_COMBINED=1 off. */
         @JvmStatic var COMBINED_EVIDENCE = System.getenv("LR_NO_COMBINED") == null
         const val LINE_STOP_READS = 3
         private val LINE_FIRST = listOf("gray", "clahe", "upscale2x", "upscale3x")

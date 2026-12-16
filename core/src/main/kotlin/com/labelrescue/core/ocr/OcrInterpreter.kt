@@ -5,6 +5,7 @@ import com.labelrescue.core.fusion.Observation
 import com.labelrescue.core.fusion.Source
 import com.labelrescue.core.image.Affine
 import com.labelrescue.core.image.IntRect
+import com.labelrescue.core.usps.CheckDigits
 import com.labelrescue.core.usps.TrackingFormat
 import kotlin.math.abs
 import kotlin.math.ln
@@ -167,7 +168,7 @@ object OcrInterpreter {
             // beats a "complete" legacy 20-digit read.
             if (best == null || a.cost + formatPenalty(a.format) < best.cost + formatPenalty(best.format)) best = a
         }
-        val al = best ?: return null
+        val al = orderedLine(cs, best, ref) ?: best ?: return null
         val f = al.format
         if (al.matched < f.length - 4) return null
         // (With a reference, the cost also counts disagreement with it, so allow more.)
@@ -208,6 +209,29 @@ object OcrInterpreter {
     }
 
     private fun groupIndex(f: TrackingFormat, i: Int) = i / 4
+
+    /**
+     * Ordered Line Read (scan 20261216-120303, Dec 16): a whole clean line, exactly the number's
+     * length, but its character x-positions are uneven (ML Kit splits each word box evenly; this
+     * label printed "93612896 84071754 2368 12"), so the x-fit dropped a digit and added a '?'.
+     * When every character is a digit read at >= 90%, the count is exactly 22 or 26, the line
+     * starts 92-95 and the check digit holds, the characters are taken in order instead.
+     * LR_ORDERED_LINE=1 on; off until the Report Card decides.
+     */
+    @JvmStatic var ORDERED_LINE = System.getenv("LR_ORDERED_LINE") == "1"
+
+    private fun orderedLine(cs: List<Ch>, dp: Alignment?, ref: Reference?): Alignment? {
+        if (!ORDERED_LINE) return null
+        val f = when (cs.size) { 22 -> TrackingFormat.IMPB_22; 26 -> TrackingFormat.IMPB_26; else -> return null }
+        if (ref != null && ref.format != f) return null
+        if (dp != null && dp.format == f && dp.matched == f.length) return null
+        if (cs.any { !it.c.isDigit() || it.conf < 0.9f }) return null
+        val text = cs.joinToString("") { it.c.toString() }
+        if (text[0] != '9' || text[1] !in '2'..'5' || !CheckDigits.isValidMod10(text)) return null
+        val u0 = cs.first().u
+        val pitch = ((cs.last().u - u0) / (f.length - 1)).coerceAtLeast(1.0)
+        return Alignment(f, IntArray(f.length) { it }, 0.0, u0, pitch, 0.0, f.length)
+    }
 
     /** Dynamic-programming alignment of characters to positions along the line. */
     fun alignForTest(us: List<Double>, elements: List<Int>, f: TrackingFormat): Alignment? =

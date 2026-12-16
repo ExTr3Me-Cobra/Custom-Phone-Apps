@@ -337,3 +337,9 @@ class ReportCardOnPrintedLineMeshTest {
         RecoveryPipeline.WARP_FRAME = true; RecoveryPipeline.LINE_MESH = true
     }
 }
+
+/** Off in the app; this switches ON the Ordered Line Read (a clean whole line with a valid check digit is read in order). */
+class ReportCardOnOrderedLineReadTest {
+    @Test fun on() = ReportCard.run("ordered-line-read", "Ordered Line Read on (clean 22/26-digit line with a valid check digit taken in order, not by x-fit)") {
+        com.labelrescue.core.ocr.OcrInterpreter.ORDERED_LINE = true }
+}
