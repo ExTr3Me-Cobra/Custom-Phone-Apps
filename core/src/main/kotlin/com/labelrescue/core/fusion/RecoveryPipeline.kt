@@ -288,6 +288,10 @@ class RecoveryPipeline(
          *  upright from the full-resolution photo, as one extra frame at the end. Never replaces a photo; never in learn
          *  mode (no Digit Crops from a resampled image). OFF until the PC keep-or-drop (LR_WARP_FRAME=1 on). */
         @JvmStatic var WARP_FRAME = System.getenv("LR_WARP_FRAME") != null
+        /** Combined Evidence Search (Dec 16): when the format vote is close enough to matter, rank the top voted formats on all
+         *  evidence at once (reads, barcode partials, check digit, priors) and switch only if another format's best number is
+         *  clearly (MARGIN) more likely. OFF until the PC keep-or-drop (LR_COMBINED=1 on). */
+        @JvmStatic var COMBINED_EVIDENCE = System.getenv("LR_COMBINED") != null
         const val LINE_STOP_READS = 3
         private val LINE_FIRST = listOf("gray", "clahe", "upscale2x", "upscale3x")
         /** "Sure" for a Text Reader digit here: its share tops out at 0.95 (DigitConfusion), so SlotDist.CERTAIN (0.97)
@@ -1021,8 +1025,14 @@ class RecoveryPipeline(
         val partials = timed("barcode partial decode") { partialDecoder.decodeAll(evidence.map { it.ev }) }
         log?.partials(partials)
         val groundSaver = Fusion.GROUND_SAVER.containsMatchIn(labelText) || results.any { it.zones.ups != null }
-        val format = Fusion.chooseFormat(observations, partials, groundSaver)
-        log?.formatVote(Fusion.formatScores(observations, partials, groundSaver), format)
+        val votes = Fusion.formatScores(observations, partials, groundSaver)
+        var format = Fusion.chooseFormat(observations, partials, groundSaver)
+        log?.formatVote(votes, format)
+        if (COMBINED_EVIDENCE && format != null && votes.size > 1) {
+            val pick = CombinedEvidence.pickFormat(format, votes, observations, partials, labelText, stats)
+            log?.line("combined evidence: " + pick.scores.entries.joinToString { "${it.key}=${"%.1f".format(it.value)} (${pick.best[it.key]})" } + " -> ${pick.format}")
+            format = pick.format
+        }
         stats = stats.copy(ocrObservations = observations.size, millis = System.currentTimeMillis() - t0)
         if (format == null) {
             notes += "No tracking number found. Try cropping to the number, more light, or type the digits."

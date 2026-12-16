@@ -327,3 +327,7 @@ class ReportCardOffFocusedReReadTest {
     @Test fun off() = ReportCard.run("focused-re-read", "Data Matrix Repair Focused Re-Read off (old wide re-read, overlapping tiles' patches tried again)") {
         com.labelrescue.core.barcode.DataMatrixRescue.FOCUSED_RECROP = false }
 }
+
+class ReportCardOnCombinedEvidenceTest {
+    @Test fun on() = ReportCard.run("combined-evidence", "Combined Evidence Search on (format chosen on all evidence)") { RecoveryPipeline.COMBINED_EVIDENCE = true }
+}

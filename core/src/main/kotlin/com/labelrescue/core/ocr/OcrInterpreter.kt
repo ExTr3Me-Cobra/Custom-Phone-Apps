@@ -41,7 +41,8 @@ object OcrInterpreter {
     class Alignment(val format: TrackingFormat, val assigned: IntArray, val cost: Double, val u0: Double, val pitch: Double, val gap: Double, val matched: Int)
 
     private val TRACKING_FORMATS = listOf(TrackingFormat.IMPB_22, TrackingFormat.IMPB_26, TrackingFormat.IMPB_20)
-    private val S10_REGEX = Regex("([A-Z]{2})\\s?([0-9OIlSB]{3})\\s?([0-9OIlSB]{3})\\s?([0-9OIlSB]{3})\\s?([A-Z]{2})")
+    // Any grouping of the 9 digits: US labels print "EA 123 456 789 US", Royal Mail "LT 6385 2111 8GB" (exam 0168, Dec 16).
+    private val S10_REGEX = Regex("([A-Z]{2})\\s?((?:[0-9OIlSB]\\s?){9})([A-Z]{2})")
 
     /**
      * Re-alignment hint: the current per-position evidence for [format] (from all sources,
@@ -339,7 +340,7 @@ object OcrInterpreter {
     private fun s10(line: OcrLine, frame: Int, variant: String): Observation? {
         val t = line.text.uppercase()
         val mt = S10_REGEX.find(t) ?: return null
-        val s = mt.groupValues.drop(1).joinToString("")
+        val s = mt.groupValues.drop(1).joinToString("").filter { !it.isWhitespace() }
         if (s.length != 13) return null
         val f = TrackingFormat.S10
         val slots = s.mapIndexed { i, c ->
