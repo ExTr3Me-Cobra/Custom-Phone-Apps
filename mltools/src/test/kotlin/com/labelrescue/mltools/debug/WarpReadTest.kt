@@ -30,6 +30,7 @@ class WarpReadTest {
         val list = System.getenv("LIST")?.let(::File); val out = System.getenv("OUT")?.let(::File)
         assumeTrue(list != null && out != null)
         File(out, "warps").mkdirs()
+        if (System.getenv("CURVES") != null) LabelCorners.CURVES = true  // Curved Edge Fit on
         val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
         val line = PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict)
         val pageRec = PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict)
