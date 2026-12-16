@@ -99,7 +99,7 @@ fun main(args: Array<String>) {
     methods["Digit Grid (current core)"] = { r, img, rd, _ ->
         if (rd.size < r.truth.length) null else DigitGrid.fit(img, r.truth.length, rd) { rd[it] != null }?.let { g -> DigitGrid.shiftByGaps(img, g) ?: g }
     }
-    if (locNet != null) methods["Digit Locator Model + Fit"] = { r, img, rd, _ -> DigitLocator.locateFromBoxes(locNet, img, rd, r.truth.length, groupsOf(r.truth.length))?.boxes }
+    if (locNet != null) methods["Digit Locator Model + Fit"] = { r, img, rd, _ -> DigitLocator.locateFromBoxes(locNet, img, rd, r.truth.length, groupsOf(r.truth.length)) { if (System.getenv("DBG") != null) println("WHY ${r.name}: $it (reader boxes ${rd.count { b -> b != null }}, heights ${rd.filterNotNull().map { b -> b.height }.sorted()}, true h ${r.truthBoxes[0].height})") }?.boxes }
     methods["Ink + Fit"] = { r, img, rd, _ -> DigitLocator.locateFromBoxes({ s: GrayImage -> DigitMarks.ink(s) }, img, rd, r.truth.length, groupsOf(r.truth.length))?.boxes }
     if (digNet != null) methods["Sliding Digit Reader + Fit"] = { r, img, rd, _ -> DigitLocator.locateFromBoxes({ s: GrayImage -> DigitMarks.sliding(digNet, s) }, img, rd, r.truth.length, groupsOf(r.truth.length))?.boxes }
     // Downloaded character detector: its character-centre map (dark = centre), read along the strip. As photographed only.

@@ -226,6 +226,18 @@ class ReportCardOnSharedTextBoxesTest {
         RecoveryPipeline.SHARED_BOXES = true }
 }
 
+/** Off in the app; this switches ON the Digit Locator (a vision model marks every digit along the number line; stretch-aware fit). */
+class ReportCardOnDigitLocatorTest {
+    @Test fun on() = ReportCard.run("digit-locator", "Digit Locator on (Digit Locator Model + Stretch-Aware Fit place the Digit Crop boxes; digit grid only when it finds no fit)") {
+        com.labelrescue.core.fusion.DigitLocator.NET = com.labelrescue.core.ml.RefNet.load(java.io.File("../models/digit_locator.lrw").readBytes()).runner() }
+}
+
+/** As above, but the marks come from the ink alone (no model): tells how much the model adds over the fit. */
+class ReportCardOnDigitLocatorInkTest {
+    @Test fun on() = ReportCard.run("digit-locator-ink", "Digit Locator on with ink marks (Stretch-Aware Fit over the printed ink, no model)") {
+        com.labelrescue.core.fusion.DigitLocator.MARKER = { com.labelrescue.core.fusion.DigitMarks.ink(it) } }
+}
+
 /** Off in the app; this switches ON the audit-frame time limit (audit A13: batch 1 also stops at the scan's time limit). */
 class ReportCardOnAuditDeadlineTest {
     @Test fun on() = ReportCard.run("audit-deadline", "Audit frame time limit on (the first barcode frame also stops at the scan's time limit)") {

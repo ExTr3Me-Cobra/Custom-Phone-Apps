@@ -197,6 +197,16 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Queued for the next retrain / full card:** Export Last Label 20261216-120303 (private repo exports/20261216-last-120303 + photos/, e165e40):
   9361289684071754236812 = exam package (split 1), 0 Digit Crops (no confirm then; fixed above), PostageCues 157 packages. **Owner (Dec 16): Digit
   Cropper is the top problem; maximum effort on a cropper that holds in every scenario (a vision model drawing the boxes is allowed).**
+- **Digit Locator (Dec 16, off; LR switch = Report Card tests OnDigitLocator / OnDigitLocatorInk):** fusion/DigitLocator.kt: number line cut as a
+  48 px strip (digits ~22 px), Digit Locator Model (models/digit_locator.lrw, 275 KB, made-up strips only: mltools LocatorData.kt, training/train_locator.py;
+  marks per column: digit centre, group gap, top, bottom) + Stretch-Aware Fit (align: n digits in groups laid over the marks, spacing may drift, reader boxes
+  only a hint, unmarked digits settled from the marked ones, strip re-cut at the height the marks show). DigitMarks.kt = ink / sliding Digit Reader marks.
+  Shoot-out (mltools CropperShootout.kt on the Layout Tool cache, 49 labels; standalone compile scripts in scratch, redo with gradle): loose hit as
+  photographed intact 99.8% (Current 94.5, only miss 160540 = wrong truth) / damaged 100% (98.1); 6 reader boxes only 99.1 / 100 (Digit Grid 89 / 82);
+  damage added 99.7 (97.1); left third torn 98.3 (93.9). Ink + Fit: fine clean, breaks under smudges. Downloaded character detector (CRAFT, 83 MB) + Fit:
+  no better than our model. Barcode-Anchored Spacing: number line sits at a fixed place per design relative to the barcode's bar ends (Amazon 0.393-0.398
+  of barcode width) = backup idea only, needs exact bar ends. Next: Report Card verdict; real strips (LocatorReal.kt, non-exam intact labels) for a retrain;
+  phone model loader (tflite exported) + animation; finish the 220-label cache (LayoutToolTest carries on from its cache).
 - **Export Last Label (Dev settings, Dec 15, ead86d9):** ZIPs only the last scan (frames, logs, report, all crops) to Downloads as LabelRescue-training-last-<id>-<stamp>.zip (ExportCleanup deletes after 10 min) and removes that scan from the phone/main export. Owner sends these for single problem labels.
 - **Runner window Classic / Animated toggle (owner, Dec 16; built 06919b0, needs the next reinstall):** button top right; choice in
   %LOCALAPPDATA%\LabelRescueRunner\view.txt. Animated = big glide bar + timer, tiles, scan stages (live/status.txt `stages:`),

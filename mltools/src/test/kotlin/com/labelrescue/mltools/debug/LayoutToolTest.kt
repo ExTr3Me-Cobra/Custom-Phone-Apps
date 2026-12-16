@@ -41,7 +41,7 @@ import kotlin.math.roundToInt
  * OFF = a box elsewhere; MISSING = no box (estimated / blank cells count as missing: never cut for reading).
  * Also writes the label's regions (number line, barcode) for region samples, and sheets for an eye check
  * (green = true boxes, red = the Digit Cropper's).
- *   PHOTOS=<photos.list> OUT=<dir> [ROOT=<photo repo>] [MAXN=n] [ONLY=damaged|intact] ./gradlew :mltools:test --rerun --tests '*LayoutToolTest*'
+ *   PHOTOS=<photos.list> OUT=<dir> [LOCATOR=<digit_locator.lrw>] [ROOT=<photo repo>] [MAXN=n] [ONLY=damaged|intact] ./gradlew :mltools:test --rerun --tests '*LayoutToolTest*'
  * Writes OUT/layout.txt (per label), OUT/regions.txt, OUT/sheet_NNN.png. Photos and sheets stay in private places.
  */
 class LayoutToolTest {
@@ -65,13 +65,18 @@ class LayoutToolTest {
         }
         fun med(v: List<Double>) = v.sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
 
+        // LOCATOR=<digit_locator.lrw>: the Digit Locator places the boxes (the grade then tells how it does inside the app's flow).
+        System.getenv("LOCATOR")?.let { com.labelrescue.core.fusion.DigitLocator.NET = RefNet.load(File(it).readBytes()).runner() }
         val rows = File(list).readLines().filter { "|" in it }.map { it.split("|").map(String::trim) }
             .filter { it[1].length >= 20 && it[1].all(Char::isDigit) }
         val out = StringBuilder("name|truth|family|kind method|anchors|hit|off|missing|grades (H hit, O off, M missing, a = anchor of the true layout, not graded)\n")
         val regions = StringBuilder("name|truth|kind|frame w x h|number line l,t,r,b|barcode l,t,r,b\n")
         val done = ArrayList<Row>(); val skipped = HashMap<String, Int>()
+        // A stopped run carries on: photos already in the shoot-out cache are skipped.
+        val cached = File(outDir, "cache/index.txt").takeIf { it.exists() }?.readLines()?.filter { it.isNotBlank() }?.map { it.split("|")[1] }?.toSet().orEmpty()
         for ((path, truth) in rows) {
             if (done.size >= maxN) break
+            if (File(path).name in cached) continue
             val f = File(path).let { if (it.isAbsolute) it else File(root, path) }
             val img = runCatching { load(f) }.getOrNull() ?: run { skipped.merge("missing/unreadable", 1, Int::plus); null } ?: continue
             val frames = listOf(img.limited(1440), img)
@@ -147,7 +152,7 @@ class LayoutToolTest {
                     .intersect(IntRect(0, 0, frame.width, frame.height))
                 val c = frame.crop(area)
                 val bi = BufferedImage(c.width, c.height, BufferedImage.TYPE_BYTE_GRAY); bi.raster.setDataElements(0, 0, c.width, c.height, c.data)
-                val id = "%03d".format(done.size)
+                val id = "%03d".format(cached.size + done.size)
                 ImageIO.write(bi, "png", File(cacheDir, "$id.png"))
                 fun bx(r: IntRect?) = r?.let { "${it.left - area.left},${it.top - area.top},${it.right - area.left},${it.bottom - area.top}" } ?: "-"
                 val barBox = (learn?.barcodeArea ?: app?.barcodeArea)?.takeIf { it.frame < frames.size }?.let { b -> val kk = frame.width.toDouble() / frames[b.frame].width

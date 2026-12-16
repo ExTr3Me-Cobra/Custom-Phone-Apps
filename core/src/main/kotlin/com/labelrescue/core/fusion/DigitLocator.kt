@@ -251,9 +251,29 @@ object DigitLocator {
     /** [locate] with the marks from [marker] (the model, or another way of marking digits along the strip). */
     fun locateWith(marker: (GrayImage) -> Marks, frame: GrayImage, x0: Double, y0: Double, x1: Double, y1: Double, digitH: Double, n: Int, groups: List<Int>,
                why: ((String) -> Unit)? = null, pad: Double = 4.0, hint: ((Strip) -> DoubleArray)? = null): Located? {
-        val st = strip(frame, x0, y0, x1, y1, digitH, pad) ?: run { why?.invoke("no strip"); return null }
-        val fit = align(marker(st.img), n, groups, hint?.invoke(st), why) ?: return null
-        return Located(boxes(st, fit), fit, st)
+        fun cut(xa: Double, ya: Double, xb: Double, yb: Double, h: Double): Located? {
+            val st = strip(frame, xa, ya, xb, yb, h, pad * digitH / h) ?: return null
+            val fit = align(marker(st.img), n, groups, hint?.invoke(st)) ?: return null
+            return Located(boxes(st, fit), fit, st)
+        }
+        fun marked(l: Located?) = l?.fit?.places?.count { it.mark >= 0.5 } ?: 0
+        var best = cut(x0, y0, x1, y1, digitH)
+        // The reader's line can be the wrong height or off-centre (a ruled line or a second text line caught in its
+        // boxes): the strip is cut again at the height and centre the marks themselves show. No fit at all: other heights are tried.
+        val seen = best?.fit?.places?.filter { it.mark >= 0.5 && !it.top.isNaN() && it.bottom - it.top >= 4 }.orEmpty()
+        if (best != null && seen.size >= 4) {
+            val hm = seen.map { it.bottom - it.top }.sorted()[seen.size / 2]; val vm = seen.map { (it.top + it.bottom) / 2 }.sorted()[seen.size / 2]
+            if (hm < 0.85 * DIGIT || hm > 1.2 * DIGIT || abs(vm - H / 2.0) > 4) {
+                val st = best.strip; val d = (vm - H / 2.0) * st.k
+                val again = cut(x0 - d * st.uy, y0 + d * st.ux, x1 - d * st.uy, y1 + d * st.ux, digitH * hm / DIGIT)
+                if (marked(again) >= marked(best)) { why?.invoke("strip cut again: digits %.0f px tall, not %.0f".format(digitH * hm / DIGIT, digitH)); best = again }
+            }
+        } else if (best == null) for (f in doubleArrayOf(0.6, 1.5, 0.45)) {
+            val again = cut(x0, y0, x1, y1, digitH * f)
+            if (marked(again) > marked(best)) best = again
+        }
+        if (best == null) why?.invoke("no fit at any strip height")
+        return best
     }
 
     /** Test hook: the text reader's character boxes the Digit Cropper starts from (frame index, frame, boxes). */
@@ -261,6 +281,24 @@ object DigitLocator {
 
     /** The Digit Locator Model, when one is loaded and switched on (null = the digit grid is used as before). */
     @JvmStatic @Volatile var NET: NetRunner? = null
+        set(v) { field = v; MARKER = v?.let { n -> { s: GrayImage -> marks(n, s) } } }
+
+    /** How the strip is marked when the Digit Locator is on (the model's marks, or another marker in tests). Null = off. */
+    @JvmStatic @Volatile var MARKER: ((GrayImage) -> Marks)? = null
+
+    /** The last few answers, so the two places of a scan that ask for the same frame's boxes mark the strip once. */
+    private val recent = java.util.Collections.synchronizedMap(object : LinkedHashMap<List<Any?>, Located?>(8, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<List<Any?>, Located?>?) = size > 6 })
+
+    /** The Digit Locator's boxes for this frame when it is on, else null. */
+    fun located(frame: GrayImage, boxes: List<IntRect?>, n: Int, groups: List<Int>, why: ((String) -> Unit)? = null): Located? {
+        val marker = MARKER ?: return null
+        val key = listOf(System.identityHashCode(frame), frame.width, frame.height, boxes, n, System.identityHashCode(marker))
+        synchronized(recent) { if (recent.containsKey(key)) return recent[key] }
+        val r = locateFromBoxes(marker, frame, boxes, n, groups, why)
+        recent[key] = r
+        return r
+    }
 
     /** [locate] along the line through the text reader's character [boxes] (any of them; which position each is doesn't matter). */
     fun locateFromBoxes(net: NetRunner, frame: GrayImage, boxes: List<IntRect?>, n: Int, groups: List<Int>, why: ((String) -> Unit)? = null): Located? =
