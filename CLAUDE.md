@@ -129,7 +129,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   0 broke, no confident-wrong, rank 0.917 -> 0.932, 7% faster -> rule 3 win; LR_NO_COMBINED=1 off. (Card "time: X vs Y" = changed vs All On.) S10 regex now allows spaces.
 - **Printed Line Mesh (Dec 16, LR_LINE_MESH=1 + LR_WARP_FRAME=1, off):** image/LineMesh.kt straightens from printed lines/bars when
   Label Corner Finder finds no outline; eye check 129 warps, ~6 bad (box folds); PAD 1.18 keeps the number line; ZXing 17 -> 21/40.
-  Card test OnPrintedLineMesh pending. Layout Tool: mltools debug/LayoutToolTest.kt (Digit Cropper boxes vs true boxes, H/O/M).
+  Cards (e3c3750): identical answers both runs, time -9% then -3% with a fresh All On -> TIE, stays OFF. Layout Tool: mltools debug/LayoutToolTest.kt (Digit Cropper boxes vs true boxes, H/O/M).
 - **On:** Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
