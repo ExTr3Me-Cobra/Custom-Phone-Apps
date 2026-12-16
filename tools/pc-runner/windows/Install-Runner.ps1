@@ -21,8 +21,8 @@ $State   = "C:\LabelRescueRunner"          # LRHelper's working state (mirror, s
 $Flags   = "C:\ProgramData\LabelRescueRunner"  # SYSTEM-owned: audit flag, expected hashes and versions
 $Wsl     = "C:\Program Files\WSL\wsl.exe"
 $Git     = "C:\Program Files\Git\cmd\git.exe"
-$RootfsUrl = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/pc-runner-rootfs-499/lr-rootfs.tar.gz"
-$RootfsSha = "4e97f82e2a44c937d273bbf26faf3e363ec185077c97a756825ea323bb20baed"  # re-pinned at review time
+$RootfsUrl = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/pc-runner-rootfs-500/lr-rootfs.tar.gz"
+$RootfsSha = "593ca71f63da50415d49b3a6b822622308b9f2205e2ebec95dc773d85ed666c3"  # re-pinned at review time
 $WslHyperVId = "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}"
 
 # Account rights (log on as a batch job, deny logon) set through Windows' own LSA calls: no policy
