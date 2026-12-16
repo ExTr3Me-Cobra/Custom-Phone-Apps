@@ -90,9 +90,10 @@ def preflight(commit, tests):
     jobs_dir = os.path.join(JOBS, "jobs")
     cdir = os.path.join(JOBS, "cancel")
     cancelled = set(os.listdir(cdir)) if os.path.isdir(cdir) else set()
+    floor = time.strftime("%Y%m%d", time.localtime(time.time() - 2 * 86400))   # older = never answered, not queued
     waiting = [f[:-5] for f in sorted(os.listdir(jobs_dir)) if f.endswith(".json")
                and f"results/{f[:-5]}.txt" not in done and f[:-5] not in cancelled
-               and f[:8] >= time.strftime("%Y%m%d", time.localtime(time.time() - 2 * 86400))]   # older = never answered, not queued if os.path.isdir(jobs_dir) else []
+               and f[:8] >= floor] if os.path.isdir(jobs_dir) else []
     print(f"pre-flight OK: commit {commit[:7]}, {len(tests)} jobs, last runner result {age_h:.1f} h ago, "
           f"{len(waiting)} job(s) ahead in the queue (~{8 * (len(waiting) + len(tests))} min to the last result)")
     return waiting
@@ -119,7 +120,8 @@ def main():
         line = [l for l in open(a.resume) if l.startswith("submitted:")][-1]
         ids = {j: t for t, j in (x.split("=", 1) for x in line.split()[1:])}
         assert all(re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}", j) for j in ids), ids
-        out = a.out or os.path.join(RESULTS, "files", "card-" + time.strftime("%Y%m%d-%H%M%S"))
+        outs = [l.split(" ", 1)[1].strip() for l in open(a.resume) if l.startswith("out: ")]
+        out = a.out or (outs[-1] if outs else os.path.join(RESULTS, "files", "card-" + time.strftime("%Y%m%d-%H%M%S")))
         return wait_and_judge(ids, out, a)
     preflight(commit, tests)
     if a.dry_run:
@@ -137,6 +139,7 @@ def main():
         ids[r.stdout.strip().split("\n")[-1]] = t
         time.sleep(2)
     print("submitted:", " ".join(f"{t}={j}" for j, t in ids.items()), flush=True)
+    print("out:", out, flush=True)
     wait_and_judge(ids, out, a)
 
 
@@ -148,8 +151,9 @@ def wait_and_judge(ids, out, a):
             if subprocess.run(["git", "cat-file", "-e", f"origin/main:results/{j}.txt"], cwd=RESULTS, capture_output=True).returncode == 0:
                 r = subprocess.run([sys.executable, "-I", PCJOB, "wait", j, "--timeout", "120", "--out", out],
                                    capture_output=True, text=True)
-                bad = "NOT FINISHED" in r.stdout or r.returncode
-                print(f"{pending[j]} ({j}): {'FAILED - see results/' + j + '.txt' if bad else 'done'}", flush=True)
+                why = next((l for l in r.stdout.split("\n") if l.startswith(("NOT FINISHED", "RESULT REJECTED"))), "")
+                bad = why or r.returncode
+                print(f"{pending[j]} ({j}): {'NOT FINISHED: ' + (why or r.stderr.strip()[-200:]) + ' (results/' + j + '.txt)' if bad else 'done'}", flush=True)
                 del pending[j]
                 last_new = time.time()
         if pending and time.time() - last_new > a.stall_min * 60:

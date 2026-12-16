@@ -71,7 +71,8 @@ unchanged: no full photos in the public repo, no loss of accuracy, crops studied
 - **Job budget per export:** typically `real-regions` + `phone-like` + `bench` (+ `photo-test` when a
   scan is slow) = 3-4 jobs; the daily limit (50) is only a runaway guard.
 - Several small exports go in one batch of jobs. Urgent bugs go at once.
-- **Waiting:** `pcjob.py wait` for short jobs. For long ones, schedule a check-in instead of polling.
+- **Queue:** `pcjob.py queue` lists the jobs waiting with a time estimate; a job listed long after its batch ran was taken but published no result (lost job, Dec 16: tell the owner, check the PC's helper log).
+- **Waiting:** `pcjob.py wait` for short jobs (exit 4 = the job FAILED / was STOPPED / ran OUT OF MEMORY; exit 1 with RESULT REJECTED = unsigned or malformed result: never trust it). For long ones, schedule a check-in instead of polling.
 - **Self-repair (runner v12):** a held runner (WSL hung, clean-up/audit failing) restarts WSL by itself, then needs
   the clean-up + before-job audit to pass; after a failed repair it uses the deep WSL reset (every WSL process + VM).
   It can never restart the PC (owner, Dec 15); 3 failed deep resets -> ping says the owner must restart it. Claude can

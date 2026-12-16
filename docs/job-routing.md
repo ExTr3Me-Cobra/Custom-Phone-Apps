@@ -24,7 +24,7 @@ Every result, wherever it ran, goes to the private results repo AND the PC's res
 | Code Check | 82 s (+2.5-5 min cold box) | ~2 min (inside the app build) | ~3 min est. |
 | Quick Phone Simulation (photos) | ~2.5 min (+start-up) | not allowed | ~15 min est. |
 | One Report Card on/off job (76 scans) | 6.5 min (6 runs) | not allowed | ~45 min est. |
-| Whole Report Card: All On + 5 off + 3 on + Digit Cropper (1 job-hour each) + speed (2) = 11 jobs, **exactly 12 job-hours = one box** | ~80 min + start-up | not allowed | never |
+| Whole Report Card (`--full`, Dec 16: 15 tests, 1 job-hour each; since Dec 15 only All On + changed switches are run) = up to 15 jobs, **exactly 12 job-hours = one box** | ~80 min + start-up | not allowed | never |
 | One-photo rerun with full log | box start-up dominates | not allowed | 2.5 min (measured) |
 | Sureness data (all photos x 4 seeds) | ~45 min est. | not allowed | ~5 h est. (never) |
 | real-regions / Layout Guess Model on real photos | 94 s / 6.5 min | not allowed | ~10 / ~30 min est. |
@@ -98,7 +98,7 @@ seed only when the first is close; reuse the All On baseline for the same commit
 - Photos never on GitHub (incl. TEACH=regions-real). Per job: lowest wait + start-up + run (PC 2.5-5 min cold / ~25 s warm,
   GitHub 3, container 0); Model Training -> GitHub once the PC has > ~15-20 min queued, digits-cv > ~10 min.
 - Code Check + builds: GitHub always. Keep-or-drop sets (All On + on/offs + speed): one PC box, never split, never
-  the container (its seconds don't count). Whole Report Card = 9 jobs (~1.2 h real): extra same-commit
+  the container (its seconds don't count). Whole Report Card (--full) = 15 jobs (~2 h real; normal card 2-5 jobs): extra same-commit
   jobs start a second box (queue them first/separately).
 - Container: single-scan explanations, analysis (fits, verdicts, sheets), and only when the PC is off/busy short
   accuracy-only photo jobs marked provisional; push each result at once. Independent public jobs fan out on GitHub.

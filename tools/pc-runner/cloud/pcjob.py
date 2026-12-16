@@ -76,6 +76,10 @@ def preflight(a, commit):
         sys.exit(f"preflight: commit {commit[:9]} not on origin (push it first)")
     if a.kind == "ping":
         return
+    git("fetch", "-q", "origin", "main", cwd=RESULTS)
+    age_h = (time.time() - int(git("log", "-1", "--format=%ct", "origin/main", cwd=RESULTS))) / 3600
+    if age_h > 24:   # CLAUDE.md: runner idle > 24 h = tell the owner (audit C8); the job is still queued
+        print(f"preflight warning: no runner result for {age_h:.0f} h (PC off or runner held?) - tell the owner", file=sys.stderr)
     if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/claude/label-rescue-app"], cwd=APP).returncode:
         print(f"preflight warning: {commit[:9]} is not on claude/label-rescue-app", file=sys.stderr)
     if a.kind == "photo-test":
@@ -105,7 +109,9 @@ def ping(a):
     jid = submit(sub_a)
     try:
         wait(argparse.Namespace(job=jid, timeout=a.timeout, out=None))
-    except SystemExit:
+    except SystemExit as e:
+        if e.code == 4:
+            raise
         git("fetch", "-q", "origin", "main", cwd=RESULTS)
         last = git("log", "-1", "--format=%ci %s", "origin/main", cwd=RESULTS)
         print(f"NO ANSWER in {a.timeout} s (asleep, off, or busy with a batch). Last result: {last}")
@@ -126,6 +132,80 @@ def signed_commit(path):
     return last
 
 
+MINUTES = {"photo-test": 8, "core-test": 2, "digits-cv": 40, "train": 55, "train-regions-real": 55, "bench": 9,
+           "phone-like": 9, "real-regions": 9, "ping": 1}   # typical job times (CLAUDE.md), for the queue estimate
+
+
+def queued_jobs():
+    """Jobs in the queue with no result and no cancel mark, newest two days (older = never answered)."""
+    subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=JOBS, capture_output=True)
+    git("fetch", "-q", "origin", "main", cwd=RESULTS)
+    done = set(git("ls-tree", "--name-only", "origin/main", "results/", cwd=RESULTS).split("\n"))
+    names = git("ls-tree", "--name-only", "origin/main", "jobs/", "cancel/", cwd=JOBS).split("\n")
+    cancelled = {n[7:] for n in names if n.startswith("cancel/")}
+    floor = time.strftime("%Y%m%d", time.localtime(time.time() - 2 * 86400))
+    out = []
+    for n in sorted(names):
+        if not re.fullmatch(r"jobs/[0-9]{8}-[0-9]{6}-[0-9a-f]{6}\.json", n):
+            continue
+        jid = n[5:-5]
+        if f"results/{jid}.txt" in done or jid in cancelled or jid[:8] < floor:
+            continue
+        try:
+            job = json.loads(git("cat-file", "blob", f"origin/main:{n}", cwd=JOBS))
+            kind, test, commit = str(job.get("kind", "?")), str(job.get("test", "")), str(job.get("commit", ""))[:7]
+        except Exception:
+            kind, test, commit = "?", "", ""
+        out.append((jid, re.sub(r"[^A-Za-z0-9_-]", "?", kind)[:20], re.sub(r"[^A-Za-z0-9_-]", "?", test)[:60], commit))
+    return out
+
+
+def queue(a):
+    """Lists the jobs waiting on the PC with a time estimate (audit C12/C13); exit 1 when the queue is empty."""
+    q = queued_jobs()
+    mins = 0
+    for jid, kind, test, commit in q:
+        mins += MINUTES.get(kind, 9)
+        print(f"{jid}  {kind:11} {test:40} {commit}  ~{mins} min")
+    print(f"{len(q)} job(s) queued" + (f", ~{mins} min of work" if q else ""))
+    if not q:
+        sys.exit(1)
+
+
+def read_status():
+    """Fetches and verifies the runner's status commit: (commit, printable text, age s, stale). Stale (audit C4):
+    older than 5 min while the results branch has a newer commit, so its STATE line is about an earlier job."""
+    r = subprocess.run(["git", "fetch", "-q", "--no-tags", "origin", "+refs/heads/status:refs/remotes/origin/status", "main"],
+                       cwd=RESULTS, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit("no status yet (runner not updated, or nothing published): " + r.stderr.strip()[-200:])
+    c = git("rev-parse", "refs/remotes/origin/status", cwd=RESULTS)
+    v = subprocess.run(["git", "-c", "gpg.ssh.program=ssh-keygen", "-c", f"gpg.ssh.allowedSignersFile={SIGNERS}",
+                        "verify-commit", c], cwd=RESULTS, capture_output=True)
+    parents = git("rev-list", "--parents", "-n", "1", c, cwd=RESULTS).split()[1:]
+    names = git("ls-tree", "--name-only", c, cwd=RESULTS).split("\n")
+    msg = git("log", "-1", "--format=%s", c, cwd=RESULTS)
+    if v.returncode or parents or names != ["status.txt"] or msg != "status":
+        sys.exit("STATUS REJECTED: not a signed runner status commit")
+    text = git("cat-file", "blob", f"{c}:status.txt", cwd=RESULTS)
+    text = "".join(ch if ch == "\n" or " " <= ch <= "~" else "?" for ch in text[:20000])
+    when = int(git("log", "-1", "--format=%ct", c, cwd=RESULTS))
+    age = int(time.time()) - when
+    newest = int(git("log", "-1", "--format=%ct", "origin/main", cwd=RESULTS))
+    return c, text, age, age > 300 and newest > when
+
+
+def status_brief():
+    """One diagnosis line for a wait that ran out (audit C3): the newest status and result."""
+    try:
+        c, text, age, stale = read_status()
+        state = next((l for l in text.split("\n") if l.startswith("STATE ")), "STATE ?")
+        last = git("log", "-1", "--format=%ci %s", "origin/main", cwd=RESULTS)
+        return f"runner: {state} ({age // 60} min ago{', stale' if stale else ''}); last result: {last}"
+    except SystemExit as e:
+        return f"runner: no readable status ({e})"
+
+
 def status(a):
     """Prints the runner's live text status: the results repo's "status" branch, one parentless commit
     signed by the runner holding only status.txt (DESIGN.md v11). The box's lines start with "| " and are
@@ -136,24 +216,10 @@ def status(a):
         sys.exit("ssh-keygen missing: apt-get install -y openssh-client")
     last = None
     while True:
-        r = subprocess.run(["git", "fetch", "-q", "--no-tags", "origin", "+refs/heads/status:refs/remotes/origin/status"],
-                           cwd=RESULTS, capture_output=True, text=True)
-        if r.returncode:
-            sys.exit("no status yet (runner not updated, or nothing published): " + r.stderr.strip()[-200:])
-        c = git("rev-parse", "refs/remotes/origin/status", cwd=RESULTS)
+        c, text, age, stale = read_status()
         if c != last:
-            v = subprocess.run(["git", "-c", "gpg.ssh.program=ssh-keygen", "-c", f"gpg.ssh.allowedSignersFile={SIGNERS}",
-                                "verify-commit", c], cwd=RESULTS, capture_output=True)
-            parents = git("rev-list", "--parents", "-n", "1", c, cwd=RESULTS).split()[1:]
-            names = git("ls-tree", "--name-only", c, cwd=RESULTS).split("\n")
-            msg = git("log", "-1", "--format=%s", c, cwd=RESULTS)
-            if v.returncode or parents or names != ["status.txt"] or msg != "status":
-                sys.exit("STATUS REJECTED: not a signed runner status commit")
-            text = git("cat-file", "blob", f"{c}:status.txt", cwd=RESULTS)
-            when = int(git("log", "-1", "--format=%ct", c, cwd=RESULTS))
-            age = int(time.time()) - when
-            print(f"--- status, published {age // 60} min {age % 60} s ago ---")
-            print("".join(ch if ch == "\n" or " " <= ch <= "~" else "?" for ch in text[:20000]), flush=True)
+            print(f"--- status, published {age // 60} min {age % 60} s ago{' - STALE: newer results exist' if stale else ''} ---")
+            print(text, flush=True)
             last = c
         if not a.watch:
             return
@@ -209,46 +275,67 @@ def wait(a):
     assert re.fullmatch(r"[a-z0-9-]{1,40}", a.job)
     path = f"results/{a.job}.txt"
     deadline = time.time() + a.timeout
+    polls = 0
     while time.time() < deadline:
         git("fetch", "-q", "origin", "main", cwd=RESULTS)
         if subprocess.run(["git", "cat-file", "-e", f"origin/main:{path}"], cwd=RESULTS, capture_output=True).returncode == 0:
-            c = signed_commit(path)
-            text = subprocess.run(["git", "show", f"{c}:{path}"], cwd=RESULTS, check=True, capture_output=True).stdout.decode("ascii", "replace")
-            lines = text.split("\n")
-            assert lines[0] == f"JOB {a.job}", "result names another job"
-            want = {}
-            for l in lines:
-                m = re.fullmatch(r"FILE ([A-Za-z0-9_.-]{1,64}) ([0-9a-f]{64})", l)
-                if m:
-                    want[m.group(1)] = m.group(2)
-            print(text)
-            bad = [l for l in lines if l.startswith(("| TIMED OUT", "| STALLED")) or (l.startswith("| EXIT ") and l != "| EXIT 0")]
-            if bad:   # files of a failed or cut-short job are never taken as results (review Dec 6)
-                print("NOT FINISHED (" + "; ".join(x[2:] for x in bad) + "): its files are not saved")
-                return
-            tree = git("ls-tree", c, f"results/{a.job}/", cwd=RESULTS)
-            have = {}
-            for row in filter(None, tree.split("\n")):
-                meta, name = row.split("\t", 1)
-                mode, kind, obj = meta.split()
-                assert mode == "100644" and kind == "blob", f"not a plain file: {name}"
-                have[name.rsplit("/", 1)[1]] = obj
-            assert set(have) == set(want), f"files differ from the signed list: {sorted(set(have) ^ set(want))}"
-            if want:
-                out = a.out or os.path.join(RESULTS, "files", a.job)
-                os.makedirs(out, exist_ok=True)
-                for n, obj in have.items():
-                    data = subprocess.run(["git", "cat-file", "blob", obj], cwd=RESULTS, check=True, capture_output=True).stdout
-                    assert hashlib.sha256(data).hexdigest() == want[n], f"hash mismatch: {n}"
-                    dst = os.path.join(out, n)
-                    if os.path.lexists(dst):
-                        os.remove(dst)
-                    with open(dst, "xb") as f:
-                        f.write(data)
-                print("files:", out, sorted(have))
+            try:
+                take_result(a, path)
+            except (AssertionError, subprocess.CalledProcessError) as e:
+                sys.exit(f"RESULT REJECTED (not signed by the runner, or malformed): {path}: {e}")   # exit 1 (C7)
             return
+        # Dec 16 (C2): a queued job that pcjob stop removed (jobs/<id>.json gone, no result) would be waited on for hours.
+        polls += 1
+        if polls % 5 == 0 and not job_queued(a.job):
+            sys.exit(f"STOPPED BEFORE START: jobs/{a.job}.json is gone from the queue and no result exists")
         time.sleep(60)
+    print(status_brief())
     sys.exit("timed out waiting for the PC")
+
+
+def job_queued(jid):
+    subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=JOBS, capture_output=True)
+    return subprocess.run(["git", "cat-file", "-e", f"origin/main:jobs/{jid}.json"], cwd=JOBS, capture_output=True).returncode == 0
+
+
+def take_result(a, path):
+    c = signed_commit(path)
+    text = subprocess.run(["git", "show", f"{c}:{path}"], cwd=RESULTS, check=True, capture_output=True).stdout.decode("ascii", "replace")
+    lines = text.split("\n")
+    assert lines[0] == f"JOB {a.job}", "result names another job"
+    want = {}
+    for l in lines:
+        m = re.fullmatch(r"FILE ([A-Za-z0-9_.-]{1,64}) ([0-9a-f]{64})", l)
+        if m:
+            want[m.group(1)] = m.group(2)
+    print(text)
+    # Dec 16 (audit C1): FAILED / STOPPED / OUT OF MEMORY / RESTART results are not finished jobs either.
+    bad = [l for l in lines if l.startswith(("| TIMED OUT", "| STALLED", "| STOPPED", "| OUT OF MEMORY", "FAILED", "STOPPED",
+                                             "OUT OF MEMORY", "RESTART"))
+           or (l.startswith("| EXIT ") and l != "| EXIT 0")]
+    if bad:   # files of a failed or cut-short job are never taken as results (review Dec 6)
+        print("NOT FINISHED (" + "; ".join(x.removeprefix("| ") for x in bad) + "): its files are not saved")
+        sys.exit(4)
+    tree = git("ls-tree", c, f"results/{a.job}/", cwd=RESULTS)
+    have = {}
+    for row in filter(None, tree.split("\n")):
+        meta, name = row.split("\t", 1)
+        mode, kind, obj = meta.split()
+        assert mode == "100644" and kind == "blob", f"not a plain file: {name}"
+        have[name.rsplit("/", 1)[1]] = obj
+    assert set(have) == set(want), f"files differ from the signed list: {sorted(set(have) ^ set(want))}"
+    if want:
+        out = a.out or os.path.join(RESULTS, "files", a.job)
+        os.makedirs(out, exist_ok=True)
+        for n, obj in have.items():
+            data = subprocess.run(["git", "cat-file", "blob", obj], cwd=RESULTS, check=True, capture_output=True).stdout
+            assert hashlib.sha256(data).hexdigest() == want[n], f"hash mismatch: {n}"
+            dst = os.path.join(out, n)
+            if os.path.lexists(dst):
+                os.remove(dst)
+            with open(dst, "xb") as f:
+                f.write(data)
+        print("files:", out, sorted(have))
 
 
 ap = argparse.ArgumentParser()
@@ -267,6 +354,7 @@ rs = sub.add_parser("restart"); rs.add_argument("--deep", action="store_true")
 w = sub.add_parser("wait"); w.add_argument("job"); w.add_argument("--timeout", type=int, default=13 * 3600)
 w.add_argument("--out")
 p = sub.add_parser("ping"); p.add_argument("--timeout", type=int, default=300)
+sub.add_parser("queue")
 ss = sub.add_parser("status"); ss.add_argument("--watch", type=int, default=0, help="seconds between checks (min 30); 0 = once")
 a = ap.parse_args()
-{"submit": submit, "wait": wait, "stop": stop, "ping": ping, "status": status, "restart": restart}[a.cmd](a)
+{"submit": submit, "wait": wait, "stop": stop, "ping": ping, "status": status, "restart": restart, "queue": queue}[a.cmd](a)
