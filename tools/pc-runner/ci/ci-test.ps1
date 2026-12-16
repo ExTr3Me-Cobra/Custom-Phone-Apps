@@ -70,6 +70,25 @@ foreach ($f in $Files | Where-Object { $_ -like "*.ps1" }) {
     $clash = @($names | Where-Object { Get-Alias $_ -ErrorAction SilentlyContinue })
     Check "$f function names don't clash with aliases" (-not $clash.Count) ($clash -join ', ')
 }
+# Outside functions, a plain $x IS $script:X (names ignore case). Dec 16: $script:Waiting (a count) overwrote
+# the main loop's $waiting list, and the loop threw "property 'Count' cannot be found" every pass. So no
+# top-level variable may share a name with a $script: variable, except ones that are deliberately the same.
+$sameOnPurpose = @("today")   # Helper: the loop's $today is the daily count published as $script:Today
+foreach ($f in $Files | Where-Object { $_ -like "*.ps1" }) {
+    $ast = [Management.Automation.Language.Parser]::ParseFile("$W\$f", [ref]$null, [ref]$null)
+    $vars = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.VariableExpressionAst] }, $true))
+    $scriptNames = @($vars | Where-Object { $_.VariablePath.IsScript } | ForEach-Object { ($_.VariablePath.UserPath -replace '^(?i)script:', '').ToLowerInvariant() } | Sort-Object -Unique)
+    $hits = @()
+    foreach ($v in $vars) {
+        if (-not $v.VariablePath.IsUnqualified) { continue }
+        $n = $v.VariablePath.UserPath.ToLowerInvariant()
+        if ($scriptNames -notcontains $n -or $sameOnPurpose -contains $n) { continue }
+        $p = $v.Parent; $inFn = $false
+        while ($p) { if ($p -is [Management.Automation.Language.FunctionDefinitionAst]) { $inFn = $true; break }; $p = $p.Parent }
+        if (-not $inFn) { $hits += "line $($v.Extent.StartLineNumber): `$$($v.VariablePath.UserPath)" }
+    }
+    Check "$f top-level variables don't clash with script: variables" (-not $hits.Count) (($hits | Select-Object -Unique) -join '; ')
+}
 # The C# parts (Add-Type) of every runner script compile (the parse check above can't see inside them),
 # in a separate PowerShell so the CI's own types don't clash.
 foreach ($f in $Files | Where-Object { $_ -like "*.ps1" }) {
