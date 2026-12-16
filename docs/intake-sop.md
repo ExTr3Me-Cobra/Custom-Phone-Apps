@@ -1,6 +1,7 @@
 # Intake SOP (moved from CLAUDE.md, Dec 14; read at the start of every intake)
 
 ## SOP: whenever the owner sends data (exports, bug reports, logs, photos, screenshots)
+**Full exports only (owner, Dec 16).** An Export Last Label (single label) gets the short intake in CLAUDE.md: answer, research, fix, archive, merge its data.
 Do every step, every time, in order. Keep a checklist in your working notes and tick each step; the
 final report to the owner lists the steps and their outcome (done / nothing to do / blocked + why).
 Nothing the owner sends is only for the question at hand: every file is archived and mined.

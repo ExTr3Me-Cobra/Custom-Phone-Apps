@@ -73,6 +73,9 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
 
 
 ## Where the procedures live (read the file when the moment comes)
+- **Export Last Label = short intake (owner, Dec 16):** the 10-step SOP is for full exports only. A single-label export: answer the owner's
+  question, research the problem, log and fix what's needed, archive it (private repo) and add the label's data where it belongs (Digit Crops after
+  the eye pass, photos.list / ups.list, label signs) so it merges with the next full export. No step checklist, no step 10.
 - **Any data from the owner** (exports, bug reports, logs, photos, screenshots): `docs/intake-sop.md`, steps 1-10, every
   step every time, checklist in the final report. Starts with `python3 -I tools/intake.py <export>`; archive to the private
   repo before analysing; Digit Crops through `tools/crop_sheets.py` + helper-agent first pass; ends with the intake review.
