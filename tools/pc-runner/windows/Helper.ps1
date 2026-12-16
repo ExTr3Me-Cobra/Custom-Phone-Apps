@@ -35,6 +35,7 @@ function Log($m) { "$([DateTime]::Now.ToString('s')) $($m -replace '[^\x20-\x7E]
 # Plain "KEY value" lines; the dashboard only shows them. Never breaks the runner if it fails.
 $StatusDir = "$State\status"
 $script:Job = $null; $script:JobStart = $null; $script:Stage = "Waiting for jobs"; $script:StageStart = [DateTime]::Now; $script:Today = 0; $script:Summary = ""
+$script:BoxStatus = ""; $script:BoxStatusAt = $null   # read by every status publish (the first one runs before any job)
 function Status([string]$stage) {
     try {
         if ($stage -and $stage -ne $script:Stage) { $script:Stage = $stage; $script:StageStart = [DateTime]::Now }
@@ -545,7 +546,7 @@ function Runner-Lines {
         $on = (Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled"
         $box = "?"; try { $box = (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "BoxRun" -ErrorAction Stop).State } catch { }
         $up = [int]((Get-Date) - (Get-Process -Id $PID).StartTime).TotalMinutes
-        @("TODAY $($script:Today) of $DailyLimit", "WAITING $($script:Waiting)", "ENABLED $(if ($on) { 'yes' } else { 'no' })",
+        @("TODAY $($script:Today) of $DailyLimit", "WAITING $($script:WaitingCount)", "ENABLED $(if ($on) { 'yes' } else { 'no' })",
           "AUDIT $(if ($a.Count) { $a[0] } else { 'none yet' })", "FLOOR $floor", "BOXRUN $box", "HELPER up $up min",
           "HEALTH clean-up fails $($script:CleanFails), repair fails $($script:RepairFails), WSL hangs $($script:WslHangs)",
           "RECOVER $(if ($script:LastRecover) { $script:LastRecover } else { 'none' })")
@@ -724,7 +725,8 @@ $script:AuditAt = [DateTime]::MinValue
 $script:WslHangs = 0   # box starts in a row where WSL stopped answering (1: held until a repair passes)
 $script:CleanFails = 0; $script:CleanTry = [DateTime]::MinValue   # failed box clean-ups in a row, last try
 $script:RepairFails = 0; $script:BoxBroke = $false; $script:LastRecover = ""   # self-repair (DESIGN.md v12)
-$script:Waiting = 0; $script:IdleStatusAt = [DateTime]::MinValue
+# Not $script:Waiting: PowerShell names ignore case, so that would be the loop's own $waiting list (Dec 16 bug).
+$script:WaitingCount = 0; $script:IdleStatusAt = [DateTime]::MinValue
 # Order of waiting jobs: small kinds first (photo-test with scale < 1 counts as small).
 $Size = @{ "core-test" = 0; "phone-like" = 1; "real-regions" = 3; "photo-test" = 4; "bench" = 5; "digits-cv" = 6; "train-regions-real" = 6; "train" = 7 }
 $done = "$State\jobs\done.txt"; if (-not (Test-Path $done)) { New-Item $done | Out-Null }
@@ -758,8 +760,8 @@ while ($true) {
             $id = [IO.Path]::GetFileNameWithoutExtension($f)
             if ($taken.ContainsKey($id)) { continue }
             try {
-                $job = Read-Job (Read-GitBlob $jr "HEAD:$f" 4096)
-                if ($job.id -cne $id) { throw "id doesn't match file name" }
+                $jf = Read-Job (Read-GitBlob $jr "HEAD:$f" 4096)
+                if ($jf.id -cne $id) { throw "id doesn't match file name" }
             } catch {
                 $why = $_.Exception.Message -replace '[^\x20-\x7E]', '?'
                 "$day $id refused" | Add-Content $done   # a bad job file spends no daily slot (audit W9)
@@ -767,12 +769,12 @@ while ($true) {
                 Add-JobHistory "FAILED: $why"; try { Publish $id "FAILED $why" $null "" } catch { }
                 $script:Job = $null; continue
             }
-            if ($job.kind -eq "ping") { $pings += $id; continue }
-            $w = if ($Size.ContainsKey($job.kind)) { $Size[$job.kind] } else { 9 }
-            if ($job.kind -eq "photo-test" -and $job.scale -lt 1) { $w = 2 }
-            $waiting += [pscustomobject]@{ W = $w; Id = $id; Job = $job }
+            if ($jf.kind -eq "ping") { $pings += $id; continue }
+            $w = if ($Size.ContainsKey($jf.kind)) { $Size[$jf.kind] } else { 9 }
+            if ($jf.kind -eq "photo-test" -and $jf.scale -lt 1) { $w = 2 }
+            $waiting += [pscustomobject]@{ W = $w; Id = $id; Job = $jf }
         }
-        $script:Waiting = $waiting.Count
+        $script:WaitingCount = $waiting.Count
         # Idle: every 10 min a signed status (runner health, audit W16) and the late-publish sweep (W1).
         if (-not $waiting.Count -and ([DateTime]::UtcNow - $script:IdleStatusAt).TotalMinutes -ge 10) {
             $script:IdleStatusAt = [DateTime]::UtcNow
