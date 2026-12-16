@@ -136,8 +136,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (audit A7), heat lines vs late-scan slowdown, Digit Crop trim (< half), Early Website Check time/no wrong takes, UPS sticker
   answers + ups.com page detection (web test log), 0139-like labels give Digit Crops, ups_crops/, speed_check.txt (owner runs Settings > Phone Speed Check first; decides A5/A9/A10), "text model times" line (wait vs run per scan; decides A5).
 - **PC runner fixed** (Dec 15 eve): owner reinstalled ea7c06e; smoke core-test OK (20261215-203334-d3a5b5, 236 tests). Two jobs froze the whole test JVM mid-card (a67e99 OffAdaptiveBurst, 07e7ca AllOn: status clock stopped, 7 scans "running", none at the 180 s cut-off -> watchdog EXIT 125). 8436697: ScanWatch freeze recorder writes files/freeze-N.txt (memory, CPU per thread, thread states, GC.heap_info, Thread.print, JIT log tail) when live status is 75/150 s stale; read it after the next stall. Full card on 8436697 submitted 20:59Z (15 jobs, ids in scratch log card-1215c). New switches (off unless set): LR_AUDIT_DEADLINE=1 (A13), LR_DM_ONE_BUDGET=1 (A1: one Data Matrix rescue budget per scan + ink-square tiles first), LR_MEASURE_DUP=1 (A2 counters only; 0 pixel-identical repeats -> dedupe pointless).
-- **Runner v12 self-repair (Dec 15, pinned dd09e31/4f9d3dc, Windows CI passed; needs owner to run Reinstall-Runner.bat once):** held runner restarts WSL itself (SYSTEM Recover task),
-  then the PC (limits); `pcjob.py restart [--reboot]` + `wait <id>`; a stopped job ends its batch. DESIGN.md v12.
+- **Runner v12 self-repair (Dec 16, bat pins 0e54b6c, box image pc-runner-rootfs-499; owner must run Reinstall-Runner.bat once):** held runner
+  resets WSL itself (SYSTEM Recover task: "wsl", then "deep" = kill WSL processes + hcsdiag); never restarts the PC (owner, Dec 15; CI
+  checks no shutdown call); after 3 failed deep resets it asks the owner. `pcjob.py restart [--deep]` + `wait <id>`; a stopped job ends
+  its batch. Memory watch (box run-job.sh): `memory=` status line, result `=== memory`, stops a job (137, OUT OF MEMORY) before the VM
+  runs out = backstop only (owner: the cure is jobs that fit). CaseParallel workers capped by test heap (~1 GB/case). Next: read the
+  memory lines of the next card, then size gradle -Xmx / test heap / workers to the real VM. Never add swap. DESIGN.md v12.
 - **PC runner tools:** UPS card: pcjob submit --kind photo-test --test UpsReportCard<X>Test. `report_card_run.py` reuses a
   same-tree All On unless --fresh-allon; --resume LOG re-waits on a log's jobs. `pcjob stop` on a queued job deletes it (never
   starts); a running one ends in 1-2 min, but Dec 15 a stop mid-batch was followed by a WSL timeout (Wsl/Service/WSAETIMEDOUT), box hardening failed, jobs held until a PC restart: stop running jobs only when really needed. Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55.
