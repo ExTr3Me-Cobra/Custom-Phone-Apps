@@ -21,4 +21,15 @@ class UpsSignsTest {
         assertTrue(UpsSigns.present("UPS\nSHIP TO:"))  // a lone UPS with no USPS service name still counts
         assertTrue(UpsSigns.present("UPS SUREPOST\nUSPS TRACKING #"))
     }
+
+    @Test
+    fun uspsNumberStartAsDualLabelSign() {
+        // Owner, Dec 16: a 26-digit USPS number starting 9261 29 = a UPS SurePost / Ground Saver label.
+        assertTrue(UpsSigns.uspsStart("92612909838531581003836497"))
+        assertTrue(UpsSigns.uspsStart("9261 2909 8385 3158 1003 8364 97"))
+        assertFalse(UpsSigns.uspsStart("9261290983853158100383"))        // 22 digits
+        assertFalse(UpsSigns.uspsStart("92001909838531581003836497"))    // another 92 start
+        assertFalse(UpsSigns.uspsStart("9400136208000312293331"))
+        assertFalse(UpsSigns.uspsStart(null))
+    }
 }

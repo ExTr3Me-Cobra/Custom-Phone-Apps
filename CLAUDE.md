@@ -145,7 +145,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Pass that keeps training data, in the background since Dec 15); dev dual label (USPS confirm locked until UPS confirmed or
   skipped); logs: crash/hang + last 10 problem scans in every mode, every scan's full log in Developer Mode; a successful
   export wipes them all. Printed label: Data Matrix copies rotated 90 degrees each.
-- **Check in the next export:** background Training Pass log lines (waited / paused N x / done after s; Digit Crops vs answer pass), Digit Cropper Score, phone stage times with Tiny + Text-Read Cache, "phase 1 reader times"
+- **Check in the next export:** 9261 29 dual-label sign line (every export), "mid-scan website check (UPS)" lines, background Training Pass log lines (waited / paused N x / done after s; Digit Crops vs answer pass), Digit Cropper Score, phone stage times with Tiny + Text-Read Cache, "phase 1 reader times"
   (audit A7), heat lines vs late-scan slowdown, Digit Crop trim (< half), Early Website Check time/no wrong takes, UPS sticker
   answers + ups.com page detection (web test log), 0139-like labels give Digit Crops, ups_crops/, speed_check.txt (owner runs Settings > Phone Speed Check first; decides A5/A9/A10), "text model times" line (wait vs run per scan; decides A5).
 - **PC runner fixed** (Dec 15 eve): owner reinstalled ea7c06e; smoke core-test OK (20261215-203334-d3a5b5, 236 tests). Two jobs froze the whole test JVM mid-card (a67e99 OffAdaptiveBurst, 07e7ca AllOn: status clock stopped, 7 scans "running", none at the 180 s cut-off -> watchdog EXIT 125). 8436697: ScanWatch freeze recorder writes files/freeze-N.txt (memory, CPU per thread, thread states, GC.heap_info, Thread.print, JIT log tail) when live status is 75/150 s stale; read it after the next stall. Full card on 8436697 submitted 20:59Z (15 jobs, ids in scratch log card-1215c). New switches (off unless set): LR_AUDIT_DEADLINE=1 (A13), LR_DM_ONE_BUDGET=1 (A1: one Data Matrix rescue budget per scan + ink-square tiles first), LR_MEASURE_DUP=1 (A2 counters only; 0 pixel-identical repeats -> dedupe pointless).
@@ -212,6 +212,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   confirmed at once (also when UPS names no USPS number; results UPS card + mid-scan); with a USPS answer held, ups.com is asked next with the best 1Z so
   far (vm.askUpsNext) and the held number prints the moment UPS is proven; the same 1Z is asked only once per scan. Not run on a phone yet. Owner (Dec 16): UPS always names a USPS number on a dual label, as far as
   he knows -> the "ups.com knows the 1Z but names no USPS number" path should be rare; log it when it happens.
+- **9261 29 = dual-label sign (owner, Dec 16):** a 26-digit USPS number starting 9261 29 (website-proven, barcode-read or top guess) makes Developer Mode
+  treat the label as dual even with every UPS mark gone (UpsSigns.uspsStart; type-in / sticker / Skip UPS). **Owner: monitor every export that the rule
+  holds** - intake.py prints "9261 29 dual-label sign" (that start without a UPS mark; UPS mark with another start); look at each flagged photo by eye
+  (helper agent) and report it. Held on all labels so far (postage_eye_notes.txt).
 - **Queued for the next retrain / full card:** Export Last Label 20261216-120303 (private repo exports/20261216-last-120303 + photos/, e165e40):
   9361289684071754236812 = exam package (split 1), 0 Digit Crops (no confirm then; fixed above), PostageCues 159 packages (= sum of BASE). **Owner (Dec 16): Digit
   Cropper is the top problem; maximum effort on a cropper that holds in every scenario (a vision model drawing the boxes is allowed).**

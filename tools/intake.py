@@ -167,6 +167,17 @@ def next_export_checklist(ex, scans, per, p):
         hits = [os.path.join(r, name) for r, _, fs in os.walk(ex) if name in fs]
         p('  %s: %s' % (name, hits[0][len(ex):].lstrip('/') if hits else 'not in export'))
     p('  ups_crops/ present: %s' % ('yes' if any('ups_crops' in r for r, _, _ in os.walk(ex)) else 'no'))
+    # Dual-label sign (owner, Dec 16): a 26-digit USPS number starting 9261 29 = a UPS label. Watched every export.
+    def ups_marked(s):
+        return bool(s.get('ups')) or re.search(r'sure\s*post|ground\s*saver|mail\s*innovations|(?<![0-9A-Za-z])1Z[0-9A-Z]{6}', s.get('raw', ''), re.I) is not None
+    real = [s for s in scans if s.get('real')]
+    start = [s for s in real if len(s['real']) == 26 and s['real'].startswith('926129')]
+    no_ups = [s['id'] for s in start if not ups_marked(s)]
+    other = [s['id'] + ' ' + s['real'][:6] for s in real if ups_marked(s) and s not in start]
+    p('  9261 29 dual-label sign: %d scan(s) with that start, %d of them with a UPS mark in the report%s%s' % (
+        len(start), len(start) - len(no_ups),
+        ('; NO UPS MARK (look at the photo: rule broken, or UPS side destroyed?): ' + ', '.join(no_ups)) if no_ups else '',
+        ('; UPS mark with ANOTHER start (look: rule too narrow?): ' + ', '.join(other)) if other else ''))
     p('  by eye: Digit Cropper Score trend, Early Website Check time + no wrong takes, UPS sticker answers + ups.com page'
       ' detection (web test log), 0139-like labels give Digit Crops')
 

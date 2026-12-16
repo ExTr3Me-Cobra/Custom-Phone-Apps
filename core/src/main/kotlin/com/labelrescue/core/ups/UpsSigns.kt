@@ -16,6 +16,18 @@ object UpsSigns {
 
     fun present(labelText: String): Boolean = which(labelText) != null
 
+    /**
+     * The USPS number itself as a dual-label sign (owner, Dec 16): every UPS SurePost / Ground Saver label in the
+     * owner's photos carries a 26-digit USPS number starting 9261 29 (training/postage_eye_notes.txt), so that start
+     * says "UPS label" even when the UPS barcode, the 1Z line and the service words are all gone. Watched in every
+     * export (tools/intake.py: 9261 29 numbers without a UPS sign, and UPS labels with another start).
+     */
+    fun uspsStart(tracking: String?): Boolean {
+        val d = tracking?.filter { it.isDigit() } ?: return false
+        return d.length == 26 && d.startsWith(DUAL_START)
+    }
+    const val DUAL_START = "926129"
+
     /** The text that counted as a UPS sign (for the scan log), or null. */
     fun which(labelText: String): String? {
         val t = labelText.lowercase()

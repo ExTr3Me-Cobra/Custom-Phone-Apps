@@ -67,7 +67,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     fun useCopied(n: com.labelrescue.core.usps.ParsedNumber) {
         vm.useUspsNumber(n)
         // Developer Mode, a dual label: the UPS number is confirmed or skipped first (owner, Dec 14).
-        if (upsPendingNow(vm) && screen != Screen.PROCESSING) { afterUps = n.tracking; screen = Screen.RESULTS }
+        if (upsPendingNow(vm, n.tracking) && screen != Screen.PROCESSING) { afterUps = n.tracking; screen = Screen.RESULTS }
         else goPrint(n.tracking)
     }
     val dev by vm.devMode.collectAsStateWithLifecycle()
@@ -346,7 +346,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     }
                     val upsDone by vm.upsDone.collectAsStateWithLifecycle()
                     val stickerUpsNow by vm.stickerUps.collectAsStateWithLifecycle()
-                    val upsPending = upsPending(dev, outNow, stickerUpsNow, upsDone)
+                    val upsPending = upsPending(dev, outNow, stickerUpsNow, upsDone, listOf(st?.ranked?.best?.tracking, afterUps))
                     androidx.compose.runtime.LaunchedEffect(clean, dev, upsPending) {
                         if (clean != null && cleanShown != clean && !upsPending) {
                             cleanShown = clean
@@ -418,9 +418,12 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
 }
 
 /** Developer Mode, a dual label (owner, Dec 14): the USPS number can't be confirmed until UPS is confirmed or skipped. */
-internal fun upsPending(dev: Boolean, out: com.labelrescue.core.fusion.RecoveryOutput?, sticker: com.labelrescue.core.ups.UpsNumber?, done: Boolean): Boolean =
+internal fun upsPending(dev: Boolean, out: com.labelrescue.core.fusion.RecoveryOutput?, sticker: com.labelrescue.core.ups.UpsNumber?, done: Boolean,
+                        usps: List<String?> = emptyList()): Boolean =
     dev && !done && out != null &&
-        (sticker != null || out.ups.isNotEmpty() || out.labelText?.let(com.labelrescue.core.ups.UpsSigns::present) == true)
+        (sticker != null || out.ups.isNotEmpty() || out.labelText?.let(com.labelrescue.core.ups.UpsSigns::present) == true ||
+            // The USPS number's own start (9261 29, 26 digits): a UPS label whose UPS marks are all gone.
+            (usps + out.fullDecode?.tracking).any(com.labelrescue.core.ups.UpsSigns::uspsStart))
 
-private fun upsPendingNow(vm: AppViewModel) =
-    upsPending(vm.devMode.value, vm.photo.state.value?.photo?.output, vm.stickerUps.value, vm.upsDone.value)
+private fun upsPendingNow(vm: AppViewModel, usps: String? = null) =
+    upsPending(vm.devMode.value, vm.photo.state.value?.photo?.output, vm.stickerUps.value, vm.upsDone.value, listOf(usps, vm.photo.state.value?.ranked?.best?.tracking))

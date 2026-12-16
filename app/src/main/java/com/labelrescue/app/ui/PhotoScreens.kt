@@ -155,7 +155,9 @@ fun PhotoResultsScreen(
             val uspsConf = if (out.fullDecode != null) 1.0 else state.ranked?.best?.confidence
             if (stickerBusy) StickerBusyCard()
             UpsNumberCard(listOfNotNull(stickerUps) + out.ups, uspsConf, state, onUseUspsNumber, simple = simple, sticker = stickerUps, onSaveUps = onSaveUps)
-            if (onSaveUps != null && stickerUps == null && out.ups.isEmpty() && out.labelText?.let(com.labelrescue.core.ups.UpsSigns::present) == true) UpsTypeInCard(onSaveUps)
+            // No whole 1Z read on a UPS label (its words, a partial 1Z, or a USPS number starting 9261 29): type it in.
+            if (onSaveUps != null && stickerUps == null && out.ups.isEmpty() && (out.labelText?.let(com.labelrescue.core.ups.UpsSigns::present) == true ||
+                    listOf(out.fullDecode?.tracking, state.ranked?.best?.tracking).any(com.labelrescue.core.ups.UpsSigns::uspsStart))) UpsTypeInCard(onSaveUps)
             if (onSkipUps != null) UpsGate(upsPending, upsDone, onSkipUps, websiteWaiting)
         }
         ResultsPanel(state, actions, crops = state.photo?.crops.orEmpty(), cropNotes = state.photo?.cropNotes.orEmpty(), simple = simple,
