@@ -179,3 +179,5 @@ direct 20261211 target-upsgs-stuck-progress | 9261 2999 (26) | UPS Ground Saver;
 # Pattern held: every 9261 29xx 26-digit UPS eVS Parcel Select label had a Ground Saver or SurePost header and a 1Z. No "Retail".
 # --- Dec 16 Export Last Label (1 photo, new package; exam package by split) ---
 120303 | 9361 2896 (22) | "USPS TRACKING # eVS"; Parcel Select; box faded "PARCEL SELECT / U.S. POSTAGE PAID / AFS / eVS"; Amazon (B OS5 sort box, 4 square codes); left side torn, scuffs over barcode; number printed 4-4-4-4-4-2. Counts added (BASE 93 +1, Amazon 93 +1, prefix 936128968407 +1).
+# --- Dec 16 Export Last Label 151723 (1 photo, new package; exam package by split) ---
+151723 | 9261 2909 (26) | "UPS SUREPOST" header + 1Z; "USPS TRACKING # eVS"; box "PARCEL SELECT / U.S. POSTAGE PAID / UPS / eVS"; Amazon Fulfillment Services (JFK8 sort box, MaxiCode, 4 square codes); torn sticker residue covers the right quarter of the USPS barcode and the number line from digit 24 on; centre fold. Counts added (BASE 92 +1, Amazon 92 +1, UPS 92 +1). Pattern held (9261 29xx 26-digit UPS eVS Parcel Select + SurePost + 1Z).

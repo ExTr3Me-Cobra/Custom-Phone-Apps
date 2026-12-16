@@ -197,10 +197,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Website number always prints (Dec 16, from Export Last Label 151723, app 0.1.497):** a UPS-first label (scan stops at the 1Z, no USPS result) whose
   USPS number came from the website opened the typing screen instead of the print screen, and "Mark as confirmed" there never printed. Now useCopied
   always goes to print (UPS-pending dual labels first, as before) and the typing screen's confirm prints too. That export: 9261290983853158100383**6497**,
-  exam package, private repo exports/ + photos/20261216-last-151723 (photos.list line added: +1 exam photo at the next card), 2 dead print-head columns
-  over digits 23-24, Training Pass read it right at 99%; 0 Digit Crops (0.1.497 had no website-confirm save; exam package anyway).
+  exam package, private repo exports/ + photos/20261216-last-151723 (photos.list line added: +1 exam photo at the next card), torn sticker residue
+  over the number line from digit 24 on (by eye; the log's "dead print-head columns" are that residue), Training Pass read it right at 99%; 0 Digit Crops (0.1.497 had no website-confirm save; exam package anyway).
 - **Queued for the next retrain / full card:** Export Last Label 20261216-120303 (private repo exports/20261216-last-120303 + photos/, e165e40):
-  9361289684071754236812 = exam package (split 1), 0 Digit Crops (no confirm then; fixed above), PostageCues 157 packages. **Owner (Dec 16): Digit
+  9361289684071754236812 = exam package (split 1), 0 Digit Crops (no confirm then; fixed above), PostageCues 159 packages (= sum of BASE). **Owner (Dec 16): Digit
   Cropper is the top problem; maximum effort on a cropper that holds in every scenario (a vision model drawing the boxes is allowed).**
 - **Digit Locator (Dec 16, off; LR switch = Report Card tests OnDigitLocator / OnDigitLocatorInk):** fusion/DigitLocator.kt: number line cut as a
   48 px strip (digits ~22 px), Digit Locator Model (models/digit_locator.lrw, 275 KB, made-up strips only: mltools LocatorData.kt, training/train_locator.py;
@@ -217,8 +217,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   only 98.9 intact / 98.4 damaged (Digit Grid 93.2 / 81.3), at an angle 99.2 (96.0), wavy 99.3 (96.6), damage added 97.8 (97.6), left third torn 97.6 (96.4).
   Locator misses: 155635 (damaged, real), ep.jpg + l2_reprint.png (every method misses: check their true boxes), 160540 (wrong truth).
   Phone loader (OnDeviceModels: models/digit_locator.tflite, 1280 wide, not packed yet) + sweep animation (LiveScanView.numberLine, shown when the
-  locator is on) are in. Single scan with it: ReportCardOnePhotoTest LOCATOR=1. Next: v2 with real strips (LocatorReal.kt: 3000 strips / 50 non-exam
-  intact labels), compare on exam labels only; a case for turning it on needs labels where the current cropper costs the answer (phone exports with
+  locator is on) are in. Single scan with it: ReportCardOnePhotoTest LOCATOR=1. v2 with real strips (LocatorReal.kt: 3000 strips / 50 non-exam intact labels) = v1 on the 34 exam labels
+  (both 100% loose in 7 of 8 conditions) -> v1 kept, v2 not committed. Next: a case for turning it on needs labels where the current cropper costs the answer (phone exports with
   Digit Cropper Score misses), or the cleaner Digit Crops it gives for training. Layout cache at 119 of 220 (LayoutToolTest carries on).
 - **Export Last Label (Dev settings, Dec 15, ead86d9):** ZIPs only the last scan (frames, logs, report, all crops) to Downloads as LabelRescue-training-last-<id>-<stamp>.zip (ExportCleanup deletes after 10 min) and removes that scan from the phone/main export. Owner sends these for single problem labels.
 - **Runner window Classic / Animated toggle (owner, Dec 16; built 06919b0, needs the next reinstall):** button top right; choice in

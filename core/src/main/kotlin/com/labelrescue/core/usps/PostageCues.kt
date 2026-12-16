@@ -4,7 +4,7 @@ import kotlin.math.ln
 
 /**
  * Signs on the printed label of how postage was paid, with how often each went with each first two
- * digits. The counts come from looking at every one of the user's label photos by eye (156 packages,
+ * digits. The counts come from looking at every one of the user's label photos by eye (159 packages,
  * Dec 2026: 75 starting 92, 41 starting 93, 35 starting 94, 6 starting 95); one count per package. The app's text
  * reader only finds the signs; whether a sign means anything is decided by these counts.
  *
@@ -22,7 +22,7 @@ object PostageCues {
     private fun cue(name: String, counts: Map<String, Int>, re: String) =
         Cue(name, counts, Regex(re, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)))
 
-    val BASE = mapOf("92" to 75, "93" to 42, "94" to 35, "95" to 6)
+    val BASE = mapOf("92" to 76, "93" to 42, "94" to 35, "95" to 6)
 
     private const val EVS_RE = "(?<![a-z])e\\s?[-–]?\\s?vs(?![a-z])|tracking\\s*(?:#|number)?\\s*[-–]?\\s*v\\s*s(?![a-z])"
     private const val SHIP_RE = "usps\\s*ship"
@@ -34,7 +34,7 @@ object PostageCues {
      * shipped by "AMAZON.COM.DEDC LLC" (92, with the UPS sign). (The row of four square codes at the
      * bottom is not Amazon-only: a UPS SurePost label had it too, with a "T CRB" sort box, and 92.)
      */
-    val AMAZON = cue("Amazon", mapOf("93" to 27, "92" to 7), "amaz[o0]n|(?<![a-z])afs(?![a-z])|(?<![a-z0-9])[b8]\\W?[il1|]?\\s?[o0]s5(?![0-9])")
+    val AMAZON = cue("Amazon", mapOf("93" to 27, "92" to 8), "amaz[o0]n|(?<![a-z])afs(?![a-z])|(?<![a-z0-9])[b8]\\W?[il1|]?\\s?[o0]s5(?![0-9])")
 
     /** "eVS" (banner or postage box) on a label with no Amazon sign: 29 of 29 started 92 (UPS, FedEx, permit mailers). */
     val EVS_NOT_AMAZON = cue("eVS, not Amazon", mapOf("92" to 41), EVS_RE)
@@ -52,7 +52,7 @@ object PostageCues {
         // Banner "USPS TRACKING # USPS Ship" or "USPS Ship" in the postage box: never on a 94 label.
         cue("USPS Ship", mapOf("92" to 36, "93" to 13), SHIP_RE),
         cue("Shippo", mapOf("93" to 5), "shippo"),
-        cue("UPS", mapOf("92" to 46), "gr[o0]und\\s*saver|sure\\s*p[o0]st|mail\\s*innovations|(?<![a-z])ups(?![a-z])"),
+        cue("UPS", mapOf("92" to 47), "gr[o0]und\\s*saver|sure\\s*p[o0]st|mail\\s*innovations|(?<![a-z])ups(?![a-z])"),
         cue("FedEx", mapOf("92" to 2), "fed\\s*ex"),
         cue("DHL eCommerce", mapOf("92" to 2), "(?<![a-z])dhl(?![a-z])"),
         cue("OSM", mapOf("92" to 1), "(?<![a-z])osm(?![a-z])"),
