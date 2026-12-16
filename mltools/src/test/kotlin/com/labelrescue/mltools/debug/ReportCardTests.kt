@@ -316,7 +316,7 @@ class ReportCardSpeedTest {
 
 /**
  * One Report Card scan with its full diagnostic log (to explain a wrong or confident-wrong row):
- * PHOTO=<file> TRUTH=<number> SEED=<1|2>, same burst, models and User Mode as [ReportCard];
+ * PHOTO=<file> TRUTH=<number> SEED=<1|2> [LOCATOR=1], same burst, models and User Mode as [ReportCard];
  * the log goes to build/report-card-one.log (stays local: it can show label text).
  */
 class ReportCardOnePhotoTest {
@@ -326,6 +326,8 @@ class ReportCardOnePhotoTest {
         // LEARN=1 copies the learning phase exactly (same frames: seeded by the file name).
         val frames = PhotoKit.burst(PhotoKit.load(File(path!!)), if (System.getenv("LEARN") != null) Random(File(path).name.hashCode()) else Random(truth.hashCode() xor sd))
         val log = DiagnosticLog()
+        // LOCATOR=1: the Digit Locator on, as in ReportCardOnDigitLocatorTest.
+        if (System.getenv("LOCATOR") != null) com.labelrescue.core.fusion.DigitLocator.NET = com.labelrescue.core.ml.RefNet.load(File("../models/digit_locator.lrw").readBytes()).runner()
         val out = RecoveryPipeline(listOf(ZxingDecoder()), PhotoKit.page(), models = Models(digits = PhotoKit.digits()), log = log)
             .run(frames, PhotoKit.userMode(timeBudget = System.getenv("NO_BUDGET") == null).copy(learnFromIntact = System.getenv("LEARN") != null))  // NO_BUDGET=1: slow machines
         val (rank, top, conf) = PhotoKit.judge(out, truth)
