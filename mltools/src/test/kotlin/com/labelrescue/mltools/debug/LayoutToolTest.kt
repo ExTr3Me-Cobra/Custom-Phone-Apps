@@ -91,7 +91,7 @@ class LayoutToolTest {
                 finally { RecoveryPipeline.DATAMATRIX_RESCUE = dm }
             appRun.exceptionOrNull()?.let { println("LayoutTool: ${f.name} app run failed: $it") }
             val app = appRun.getOrNull()
-            if (System.getenv("LT_DEBUG") != null) println("LayoutTool: ${f.name} app fmt=${app?.format} notes=${app?.notes} locs=${app?.locations?.size} real=${app?.locations?.values?.count { !it.estimated && !it.blank }}\n" + appLog.text().lines().takeLast(40).joinToString("\n"))
+            if (System.getenv("LT_DEBUG") != null) println("LayoutTool: ${f.name} app fmt=${app?.format} notes=${app?.notes} locs=${app?.locations?.size} real=${app?.locations?.values?.count { !it.estimated && !it.blank }}\n" + appLog.text().lines().takeLast(System.getenv("LT_DEBUG")!!.toIntOrNull() ?: 40).joinToString("\n"))
             val appLocs = app?.locations.orEmpty().filter { it.value.frame < frames.size }
             // The frame the app cut most digits on (else learn mode's).
             val fi = appLocs.values.filter { !it.estimated && !it.blank }.groupingBy { it.frame }.eachCount().maxByOrNull { it.value }?.key
