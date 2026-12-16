@@ -34,8 +34,8 @@ import kotlin.math.roundToInt
  * the app can't do this, it doesn't know the truth) anchor the label's grid (DigitGrid.fit, the design's digit
  * groups), which places the rest, worn or missing digits included. A label with fewer than 5 anchors in 2 groups
  * gets no true boxes ("no layout"); its anchors are shown as 'a' and not graded (they hit by construction).
- * On an intact label the app run has no barcode decoders and no early stop, else the barcode or the quick printed-number
- * read ends the scan before the Digit Cropper runs.
+ * On an intact label the app run has no barcode decoders, no Data Matrix rescue and no early stop, else the barcode or the
+ * quick printed-number read ends the scan before the Digit Cropper runs.
  *
  * Grade per digit: HIT = the app's box centre within half a pitch and half a digit height of the true box;
  * OFF = a box elsewhere; MISSING = no box (estimated / blank cells count as missing: never cut for reading).
@@ -83,7 +83,15 @@ class LayoutToolTest {
             // before the cropper runs, so there it runs with no barcode decoders and no early stop
             // (a clean printed number is otherwise settled by the quick read; the cropper itself is unchanged).
             val decs = if (intact) emptyList() else listOf(ZxingDecoder())
-            val app = runCatching { RecoveryPipeline(decs, page, log = DiagnosticLog()).run(frames, RecoveryPipeline.Options(earlyStop = !intact)) }.getOrNull()
+            val appLog = DiagnosticLog()
+            // The Data Matrix rescue is a full decode too: off for that run (restored after).
+            val dm = RecoveryPipeline.DATAMATRIX_RESCUE
+            if (intact) RecoveryPipeline.DATAMATRIX_RESCUE = false
+            val appRun = try { runCatching { RecoveryPipeline(decs, page, log = appLog).run(frames, RecoveryPipeline.Options(earlyStop = !intact)) } }
+                finally { RecoveryPipeline.DATAMATRIX_RESCUE = dm }
+            appRun.exceptionOrNull()?.let { println("LayoutTool: ${f.name} app run failed: $it") }
+            val app = appRun.getOrNull()
+            if (System.getenv("LT_DEBUG") != null) println("LayoutTool: ${f.name} app fmt=${app?.format} notes=${app?.notes} locs=${app?.locations?.size} real=${app?.locations?.values?.count { !it.estimated && !it.blank }}\n" + appLog.text().lines().takeLast(40).joinToString("\n"))
             val appLocs = app?.locations.orEmpty().filter { it.value.frame < frames.size }
             // The frame the app cut most digits on (else learn mode's).
             val fi = appLocs.values.filter { !it.estimated && !it.blank }.groupingBy { it.frame }.eachCount().maxByOrNull { it.value }?.key
@@ -92,9 +100,13 @@ class LayoutToolTest {
             val n = truth.length
             val kind = if (intact) "intact" else "damaged"
             var method: String; var anchors: Int; var used: Set<Int> = emptySet()
-            val truthBoxes: List<IntRect>? = if (intact && learn!!.locations.values.count { it.frame == fi && !it.estimated } >= n * 3 / 4) {
+            // Learn mode's frame (the frames are one photo at two sizes, so its boxes scale onto the app's frame).
+            val lf = learn?.locations?.values?.filter { !it.estimated }?.groupingBy { it.frame }?.eachCount()?.maxByOrNull { it.value }?.key
+            val ks = if (lf != null) frame.width.toDouble() / frames[lf].width else 1.0
+            fun scaled(r: IntRect) = IntRect((r.left * ks).roundToInt(), (r.top * ks).roundToInt(), (r.right * ks).roundToInt(), (r.bottom * ks).roundToInt())
+            val truthBoxes: List<IntRect>? = if (intact && lf != null && learn!!.locations.values.count { it.frame == lf && !it.estimated } >= n * 3 / 4) {
                 method = "learn"
-                val boxes = (0 until n).map { i -> learn.locations[i]?.takeIf { it.frame == fi && !it.estimated }?.box }
+                val boxes = (0 until n).map { i -> learn.locations[i]?.takeIf { it.frame == lf && !it.estimated }?.box?.let(::scaled) }
                 anchors = boxes.count { it != null }
                 if (anchors == n) boxes.map { it!! } else DigitGrid.fit(frame, n, boxes) { boxes[it] != null }
             } else {
