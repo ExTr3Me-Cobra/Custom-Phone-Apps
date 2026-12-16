@@ -384,6 +384,18 @@ private fun DrawScope.numberLine(boxes: List<Rect>, crops: LiveCrops, d: LiveDig
         drawRect(Night.sure(p).copy(alpha = if (k == lit) 1f else 0.7f), b.topLeft, b.size, style = Stroke((if (k == lit) 2.5f else 1.2f).dp.toPx()))
         if (k == lit) drawRect(Night.warn.copy(alpha = 0.25f), b.topLeft, b.size)
     }
+    // Digit Locator on: a marker sweeps along the line and a tick under each digit lights as it passes (the model
+    // marks every digit's centre along the line; the boxes above are laid over those marks).
+    if (com.labelrescue.core.fusion.DigitLocator.MARKER != null && keys.isNotEmpty()) {
+        val q = (t % 1600) / 1600f; val sx = u.left + u.width * q; val half = 14.dp.toPx()
+        drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Night.warn.copy(alpha = 0.5f), Color.Transparent), sx - half, sx + half), Offset(sx - half, u.top), Size(2 * half, u.height))
+        for (k in keys) {
+            val b = map(crops.boxes.getValue(k)); val cx = b.center.x
+            val since = ((sx - cx) / u.width).let { if (it < 0f) it + 1f else it }          // how long ago the marker passed (0..1 of a sweep)
+            val a = (1f - since * 3f).coerceIn(0.25f, 1f)
+            drawLine(Night.warn.copy(alpha = a), Offset(cx, u.bottom + 1.dp.toPx()), Offset(cx, u.bottom + (if (a > 0.6f) 7 else 4).dp.toPx()), strokeWidth = 2.dp.toPx())
+        }
+    }
 }
 
 /** Step 2: the barcode's parts lighting up as the photos are checked, a beam crossing it, Data Matrix cells blinking. */

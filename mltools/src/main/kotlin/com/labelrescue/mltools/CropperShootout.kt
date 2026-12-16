@@ -96,6 +96,7 @@ fun main(args: Array<String>) {
     fun groupsOf(n: Int) = TrackingFormat.groups(n)
     val methods = LinkedHashMap<String, (Row, GrayImage, List<IntRect?>, Boolean) -> List<IntRect?>?>()
     methods["Current Digit Cropper (app)"] = { r, _, _, asIs -> if (asIs) r.app else null }
+    methods["(true boxes, for reference)"] = { r, _, _, _ -> r.truthBoxes }
     methods["Digit Grid (current core)"] = { r, img, rd, _ ->
         if (rd.size < r.truth.length) null else DigitGrid.fit(img, r.truth.length, rd) { rd[it] != null }?.let { g -> DigitGrid.shiftByGaps(img, g) ?: g }
     }
@@ -117,15 +118,17 @@ fun main(args: Array<String>) {
             ?: barcodeBoxes(r)?.let { bb -> DigitLocator.locateFromBoxes(locNet, img, bb, r.truth.length, groupsOf(r.truth.length))?.boxes }
     }
 
-    class Tally { var digits = 0; var strict = 0; var loose = 0; var labels = 0; var allStrict = 0; var allLoose = 0; var none = 0; val bad = ArrayList<String>() }
-    val conditions = listOf("as photographed", "few reader boxes (6 in a row)", "damage added (intact labels)", "left third torn off (intact labels)")
+    val reader = digNet?.let { com.labelrescue.core.ml.DigitModel(it) }
+    class Tally { var read = 0; var digits = 0; var strict = 0; var loose = 0; var labels = 0; var allStrict = 0; var allLoose = 0; var none = 0; val bad = ArrayList<String>() }
+    val conditions = listOf("as photographed", "few reader boxes (6 in a row)", "damage added (intact labels)", "left third torn off (intact labels)",
+        "seen at an angle: spacing shrinks by a third along the line (intact labels)", "wavy: line bends up and down by a third of a digit (intact labels)")
     val out = StringBuilder()
     for ((ci, cond) in conditions.withIndex()) for (kind in listOf("intact", "damaged")) {
         if (ci >= 2 && kind == "damaged") continue
         val tallies = methods.keys.filter { only == null || only.any { o -> it.startsWith(o) } }.associateWith { Tally() }
         for (r in rows.filter { it.kind == kind }) {
             val rnd = Random(r.id.hashCode() * 31 + ci)
-            val n = r.truth.length; val t = r.truthBoxes
+            val n = r.truth.length; var t = r.truthBoxes
             val th = med(t.map { it.height.toDouble() })
             val pitch = med(t.zipWithNext().map { (a, b) -> (b.centerX - a.centerX).toDouble() }.filter { it > 0 })
             var img = r.img; var rd = r.reader
@@ -140,6 +143,20 @@ fun main(args: Array<String>) {
                     img = com.labelrescue.core.synth.Synth.fade(img, 0.2 + rnd.nextDouble() * 0.35)
                     rd = rd.map { b -> b?.takeIf { rnd.nextBoolean() }?.let { val j = (th * 0.15).toInt() + 1; IntRect(it.left + rnd.nextInt(-j, j + 1), it.top + rnd.nextInt(-j, j + 1), it.right + rnd.nextInt(-j, j + 1), it.bottom + rnd.nextInt(-j, j + 1)) } }
                 }
+                4, 5 -> {
+                    // new picture(x, y) = old picture(sx(x), y + wy(x)); boxes move the other way.
+                    val w = img.width; val a = if (ci == 4) 0.2 * (if (rnd.nextBoolean()) 1 else -1) else 0.0
+                    val amp = if (ci == 5) th / 3 else 0.0; val lam = th * (9 + rnd.nextDouble() * 8); val ph = rnd.nextDouble() * 6.28
+                    fun sx(x: Double) = x * (1 - a) + a * x * x / w                 // monotone for |a| < 1; ends stay put
+                    fun wy(x: Double) = amp * kotlin.math.sin(2 * Math.PI * x / lam + ph)
+                    fun inv(xs: Double): Double { var lo = 0.0; var hi = w.toDouble(); repeat(40) { val m = (lo + hi) / 2; if (sx(m) < xs) lo = m else hi = m }; return (lo + hi) / 2 }
+                    val src = img; val dst = GrayImage(w, src.height)
+                    for (y in 0 until src.height) for (x in 0 until w) dst[x, y] = src.sample(sx(x + 0.5) - 0.5, y + wy(x + 0.5), 235).roundToInt().coerceIn(0, 255)
+                    img = dst
+                    fun mv(b: IntRect): IntRect { val l = inv(b.left.toDouble()); val rr = inv(b.right.toDouble()); val dy = wy((l + rr) / 2)
+                        return IntRect(l.roundToInt(), (b.top - dy).roundToInt(), rr.roundToInt(), (b.bottom - dy).roundToInt()) }
+                    t = t.map(::mv); rd = rd.map { it?.let(::mv) }
+                }
                 3 -> {
                     img = img.copy(); val cut = line.left + line.width / 3
                     for (y in 0 until img.height) for (x in 0 until min(img.width, cut + rnd.nextInt(5))) img[x, y] = 228 + rnd.nextInt(10)
@@ -152,6 +169,7 @@ fun main(args: Array<String>) {
                 if (asIsOnly && ci != 0) continue
                 if (got == null) tally.none++
                 tally.labels++
+                val pitch = med(t.zipWithNext().map { (a, b) -> (b.centerX - a.centerX).toDouble() }.filter { it > 0 })
                 var s = 0; var l = 0
                 val g = CharArray(n) { i ->
                     val b = got?.getOrNull(i) ?: return@CharArray 'M'
@@ -159,15 +177,20 @@ fun main(args: Array<String>) {
                     if (dx <= pitch / 4 && dy <= th / 4) { s++; l++; 'H' } else if (dx <= pitch / 2 && dy <= th / 2) { l++; 'h' } else 'O'
                 }
                 tally.digits += n; tally.strict += s; tally.loose += l
+                // What it is all for: does the Digit Reader read the true digit from this box?
+                if (reader != null && got != null) for (i in 0 until n) { val b = got.getOrNull(i)?.intersect(IntRect(0, 0, img.width, img.height)) ?: continue
+                    if (b.width < 3 || b.height < 3) continue
+                    val pr = reader.classify(img, b); var bk = 0; for (k in 1 until 10) if (pr[k] > pr[bk]) bk = k
+                    if (bk == r.truth[i] - '0') tally.read++ }
                 if (s == n) tally.allStrict++; if (l == n) tally.allLoose++
                 if (l < n) tally.bad += "${r.name}:${String(g)}"
                 if (l < n / 2 && got != null && System.getenv("DBG") != null) println("DBG $cond $name ${r.name}: true x ${t.first().centerX}..${t.last().centerX} y ${t.first().centerY} h ${th.toInt()} pitch %.1f | got x ${got.first()?.centerX}..${got.last()?.centerX} y ${got.first()?.centerY}..${got.last()?.centerY} h ${got.first()?.height} | reader ${rd.count { it != null }} boxes x ${rd.filterNotNull().minOfOrNull { it.centerX }}..${rd.filterNotNull().maxOfOrNull { it.centerX }} h ${rd.filterNotNull().map { it.height }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }} | img ${img.width}x${img.height}".format(pitch))
-                if (dump != null && ci == 0 && got != null && l < n) dumpRow(dump, name, r, img, got)
+                if (dump != null && got != null && (ci == 0 && l < n || System.getenv("DUMPALL") != null && r.id.toInt() % 7 == 3 && ci in setOf(0, 2, 5))) dumpRow(dump, "c${ci}_$name", r, img, got)
             }
         }
         out.append("\n== $cond, $kind labels ==\n")
-        out.append("%-38s %7s %8s %8s %10s %10s %6s\n".format("method", "labels", "strict%", "loose%", "all strict", "all loose", "none"))
-        for ((name, t) in tallies) if (t.labels > 0) out.append("%-38s %7d %8.1f %8.1f %10d %10d %6d\n".format(name, t.labels, 100.0 * t.strict / max(1, t.digits), 100.0 * t.loose / max(1, t.digits), t.allStrict, t.allLoose, t.none))
+        out.append("%-38s %7s %8s %8s %10s %10s %6s %7s\n".format("method", "labels", "strict%", "loose%", "all strict", "all loose", "none", "read%"))
+        for ((name, t) in tallies) if (t.labels > 0) out.append("%-38s %7d %8.1f %8.1f %10d %10d %6d %7.1f\n".format(name, t.labels, 100.0 * t.strict / max(1, t.digits), 100.0 * t.loose / max(1, t.digits), t.allStrict, t.allLoose, t.none, 100.0 * t.read / max(1, t.digits)))
         for ((name, t) in tallies) out.append("  misses $name: ${t.bad.take(40).joinToString(" ")}\n")
     }
     println(out)

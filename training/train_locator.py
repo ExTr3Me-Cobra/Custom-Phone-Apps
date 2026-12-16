@@ -64,8 +64,9 @@ def main():
     model.fit(ds, validation_data=dv, epochs=epochs, verbose=2)
     os.makedirs(out, exist_ok=True)
     common.export_lrw(model, os.path.join(out, "digit_locator.lrw"), meta={"kind": "locator", "h": H})
-    fixed = keras.Sequential([keras.Input((H, 960, 1))] + model.layers)
-    print("tflite bytes", common.export_tflite(fixed, os.path.join(out, "digit_locator.tflite"), (H, 960, 1)))
+    fixed = keras.Sequential([keras.Input((H, 1280, 1))] + model.layers)     # the phone's copy: DigitLocator.MAX_W wide
+    print("tflite bytes", common.export_tflite(fixed, os.path.join(out, "digit_locator.tflite"), (H, 1280, 1)))
+    model.save(os.path.join(out, "digit_locator.keras"))
     # Peak check on the validation strips: marked centres vs true ones.
     p = model.predict(xv[:500].astype(np.float32)[..., None] / 255.0 if xv.shape[-1] != 1 else xv[:500].astype(np.float32) / 255.0, verbose=0).mean(axis=1)[..., 0]
     t = yv[:500, :, 0].astype(np.float32) / 255.0

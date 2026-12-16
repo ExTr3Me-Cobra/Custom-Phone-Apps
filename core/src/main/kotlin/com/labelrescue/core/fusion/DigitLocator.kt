@@ -92,6 +92,20 @@ object DigitLocator {
         return Marks(ch(0), ch(1), ch(2), ch(3))
     }
 
+    /**
+     * A model that only takes strips exactly [fixedW] wide (the phone's LiteRT copy) made to take any strip up to
+     * that width: the strip is padded with white on the right and the marks for the padding are dropped.
+     */
+    fun fixedWidth(net: NetRunner, fixedW: Int): NetRunner = NetRunner { input, h, w ->
+        if (w == fixedW) return@NetRunner net.run(input, h, w)
+        require(w < fixedW) { "strip $w px wider than the model's $fixedW" }
+        val x = FloatArray(h * fixedW) { 1f }
+        for (r in 0 until h) System.arraycopy(input, r * w, x, r * fixedW, w)
+        val out = net.run(x, h, fixedW)
+        val mF = fixedW / STRIDE; val m = w / STRIDE; val rows = out.size / (mF * CHANNELS)
+        FloatArray(rows * m * CHANNELS).also { o -> for (r in 0 until rows) System.arraycopy(out, r * mF * CHANNELS, o, r * m * CHANNELS, m * CHANNELS) }
+    }
+
     /** One digit's place in the strip. [mark] = the model's centre mark there (0..1): low = no digit seen at this place. */
     class Place(val centre: Double, val pitch: Double, val top: Double, val bottom: Double, val mark: Double)
     class Fit(val places: List<Place>, val gapRatio: Double, val score: Double)

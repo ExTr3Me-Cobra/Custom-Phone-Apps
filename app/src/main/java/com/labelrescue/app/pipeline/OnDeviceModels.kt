@@ -291,6 +291,12 @@ object OnDeviceModels {
             restore = runner(Models.RESTORE)?.let { RestoreModel(it) },
             regions = runner(Models.REGIONS)?.let { RegionModel(it) },
         )
+        // Digit Locator Model: packed only once the Report Card kept it (models/digit_locator.tflite present = on).
+        if (only == null) com.labelrescue.core.fusion.DigitLocator.NET = try {
+            if (runCatching { ctx.assets.open("models/digit_locator.tflite").close() }.isSuccess)
+                com.labelrescue.core.fusion.DigitLocator.fixedWidth(LiteRtRunner(ctx, "models/digit_locator.tflite").also { parts += "digit locator (${if (it.usesGpu) "GPU" else "CPU"})" }, com.labelrescue.core.fusion.DigitLocator.MAX_W)
+            else null
+        } catch (e: Throwable) { Log.w("LabelRescueModels", "Couldn't load the digit locator: ${e.message}"); null }
         status = (if (parts.isEmpty()) "no LiteRT model passed the benchmark" else parts.joinToString()) +
             (if (runCatching { ctx.assets.open("models/ppocr/rec.tflite").close() }.isSuccess) "; PaddleOCR (${if (TextReader.USE_ML_KIT) "2nd OCR" else "text reader"}, LiteRT${paddleOn?.let { " on $it" } ?: ""})" else "")
         return models
