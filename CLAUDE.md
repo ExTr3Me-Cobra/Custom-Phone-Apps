@@ -196,7 +196,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   the print screen both run confirm(tracking, "photo") (Digit Crops, barcode example, burst, report); ScanState.confirmAsked stops double saves.
 - **Website number always prints (Dec 16, from Export Last Label 151723, app 0.1.497):** a UPS-first label (scan stops at the 1Z, no USPS result) whose
   USPS number came from the website opened the typing screen instead of the print screen, and "Mark as confirmed" there never printed. Now useCopied
-  always goes to print (UPS-pending dual labels first, as before) and the typing screen's confirm prints too. That export: 9261290983853158100383**6497**,
+  always goes to print (UPS-pending dual labels first, as before) and the typing screen's confirm prints too. Audit of every
+  print path (Dec 16): also fixed a website-proven number on the typing screen (only filled in the digits) and the same clean label scanned twice in a
+  row (cleanShown never reset -> the repeat stayed on results). Left by design: Developer Mode dual label waits for UPS confirm/skip (owner asked Dec 16
+  whether to keep), a different website answer after a clean barcode already printed is ignored. That export: 9261290983853158100383**6497**,
   exam package, private repo exports/ + photos/20261216-last-151723 (photos.list line added: +1 exam photo at the next card), torn sticker residue
   over the number line from digit 24 on (by eye; the log's "dead print-head columns" are that residue), Training Pass read it right at 99%; 0 Digit Crops (0.1.497 had no website-confirm save; exam package anyway).
 - **Queued for the next retrain / full card:** Export Last Label 20261216-120303 (private repo exports/20261216-last-120303 + photos/, e165e40):

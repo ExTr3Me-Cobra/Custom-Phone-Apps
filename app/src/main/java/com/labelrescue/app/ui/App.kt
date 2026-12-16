@@ -151,6 +151,9 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
             confirmButton = { androidx.compose.material3.Button(onClick = vm::splitExportShown) { Text("OK, I'll send all ${sp.parts}") } },
         )
     }
+    // A new scan starts clean: the same label scanned twice in a row prints on its own the second time too
+    // (cleanShown used to keep the last scan's number, so the repeat stayed on the results screen).
+    LaunchedEffect(screen) { if (screen == Screen.HOME || screen == Screen.CAMERA) cleanShown = null }
     LaunchedEffect(screen) { if (screen == Screen.HOME) afterUps = null; com.labelrescue.app.data.CrashLog.note("screen ${screen.name}"); if (screen == Screen.SETTINGS) vm.loadSettings() }
     // The progress screen with no scan running and no error to show: Android closed the app while
     // it was away (the screen is restored, the pictures and the scan are not), or no pictures came.
@@ -216,7 +219,8 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         ResultActions(
                             vm.manual::pick, vm.manual::unpick, vm.manual::select,
                             onConfirm = { vm.confirm(it, "manual"); goPrint(it) },   // a confirmed typed number prints, like a scanned one
-                            onUseNumber = { vm.onManualText(it.tracking) },
+                            // A number the website proved from the typing screen prints too (it used to only fill in the digits).
+                            onUseNumber = { n -> useCopied(n) },
                         ),
                     )
                 }
