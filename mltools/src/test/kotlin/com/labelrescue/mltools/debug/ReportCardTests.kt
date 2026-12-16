@@ -350,6 +350,18 @@ class ReportCardOnPrintedLineMeshTest {
     }
 }
 
+/** Off in the app; this switches ON the Bar Straightener (each bar read along its own slant, an upright barcode redrawn for the decoders). */
+class ReportCardOnBarStraightenerTest {
+    @Test fun on() = ReportCard.run("bar-straightener", "Bar Straightener on (slanted/bent bars redrawn upright before decoding)") { RecoveryPipeline.BAR_STRAIGHTENER = true }
+}
+
+/** Off in the app; this switches ON the Curved Edge Fit inside the Label Corner Finder's extra frame (curved label sides, not straight ones). */
+class ReportCardOnCurvedEdgeFitTest {
+    @Test fun on() = ReportCard.run("curved-edge-fit", "Label Corner Finder extra frame with Curved Edge Fit on (unsure scans)") {
+        RecoveryPipeline.WARP_FRAME = true; com.labelrescue.core.image.LabelCorners.CURVES = true
+    }
+}
+
 /** Off in the app; this switches ON the Ordered Line Read (a clean whole line with a valid check digit is read in order). */
 class ReportCardOnOrderedLineReadTest {
     @Test fun on() = ReportCard.run("ordered-line-read", "Ordered Line Read on (clean 22/26-digit line with a valid check digit taken in order, not by x-fit)") {
