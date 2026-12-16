@@ -671,11 +671,13 @@ while ($true) {
     try {
         $jr = Sync "jobs" "$Owner/labelrescue-jobs.git"
         $day = (Get-Date).ToString('yyyy-MM-dd')
-        $today = @(Get-Content $done | Where-Object { $_ -like "$day *" }).Count
+        # Only started jobs count against the daily limit; "refused" lines (commit rejected before any box
+        # ran) only mark their ids as taken (Dec 16: 176 pre-reinstall jobs each burned a slot, one per loop).
+        $today = @(Get-Content $done | Where-Object { $_ -like "$day *" -and $_ -notlike "* refused" }).Count
         $script:Today = $today; Status "Waiting for jobs"
         $names = Git-Run @("-C", $jr, "ls-tree", "--name-only", "HEAD", "jobs/")
         # Waiting jobs, small kinds first (owner, Dec 6), then by id (submit order).
-        $taken = @{}; foreach ($l in Get-Content $done) { $taken[($l -split ' ', 2)[1]] = 1 }
+        $taken = @{}; foreach ($l in Get-Content $done) { $taken[($l -split ' ')[1]] = 1 }
         $waiting = @(); $pings = @()
         foreach ($f in $names) {
             if ($f -cnotmatch '^jobs/[a-z0-9-]{1,40}\.json\z') { continue }
@@ -775,10 +777,23 @@ while ($true) {
                     # was marked FAILED until the queue was empty).
                     $hold = $true; $script:CleanFails = [Math]::Max(2, $script:CleanFails + 1)
                 }
-                elseif (-not (@(Get-Content $done | Where-Object { ($_ -split ' ', 2)[1] -ceq $j0.id }).Count)) {
+                elseif ($why -in "commit not on the branch", "commit older than the reviewed one", "no floor commit") {
+                    # The commit itself is refused (checked before any job ran): every waiting job of that commit is
+                    # refused at once, and none of them spends a daily slot (Dec 16: 176 stale jobs, one refusal per
+                    # loop, spent the whole day's limit before the real queue was reached).
+                    $takenNow = @{}; foreach ($l in Get-Content $done) { $takenNow[($l -split ' ')[1]] = 1 }
+                    foreach ($w in @($waiting | Where-Object { $_.Job.commit -ceq $j0.commit })) {
+                        $jr0 = $w.Job
+                        if ($takenNow.ContainsKey($jr0.id)) { continue }
+                        "$day $($jr0.id) refused" | Add-Content $done
+                        $script:Job = $jr0; $script:JobStart = [DateTime]::Now; Add-JobHistory "FAILED: $why"
+                        try { Publish $jr0.id "FAILED $why" $null "" } catch { Log "publish for refused $($jr0.id): $($_.Exception.Message)" }
+                    }
+                }
+                elseif (-not (@(Get-Content $done | Where-Object { ($_ -split ' ')[1] -ceq $j0.id }).Count)) {
                     "$day $($j0.id)" | Add-Content $done
                     $script:Job = $j0; $script:JobStart = [DateTime]::Now; Add-JobHistory "FAILED: $why"
-                    try { Publish $j0.id "FAILED $why" $null "" } catch { }
+                    try { Publish $j0.id "FAILED $why" $null "" } catch { Log "publish for failed $($j0.id): $($_.Exception.Message)" }
                 }
             }
             finally {
