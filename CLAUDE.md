@@ -210,7 +210,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   no-sticker cases). Hole closed: a mid-scan USPS website answer on a dual label (UPS reads seen, UPS not done) is kept (App earlyHeld), the scan goes
   on, and the results screen prints it once UPS is confirmed or skipped. Fastest route to both (owner, Dec 16): a 1Z that ups.com knows counts as
   confirmed at once (also when UPS names no USPS number; results UPS card + mid-scan); with a USPS answer held, ups.com is asked next with the best 1Z so
-  far (vm.askUpsNext) and the held number prints the moment UPS is proven; the same 1Z is asked only once per scan. Not run on a phone yet.
+  far (vm.askUpsNext) and the held number prints the moment UPS is proven; the same 1Z is asked only once per scan. Not run on a phone yet. Owner (Dec 16): UPS always names a USPS number on a dual label, as far as
+  he knows -> the "ups.com knows the 1Z but names no USPS number" path should be rare; log it when it happens.
 - **Queued for the next retrain / full card:** Export Last Label 20261216-120303 (private repo exports/20261216-last-120303 + photos/, e165e40):
   9361289684071754236812 = exam package (split 1), 0 Digit Crops (no confirm then; fixed above), PostageCues 159 packages (= sum of BASE). **Owner (Dec 16): Digit
   Cropper is the top problem; maximum effort on a cropper that holds in every scenario (a vision model drawing the boxes is allowed).**
