@@ -4,7 +4,7 @@
 # and changes nothing; everything it shows is treated as plain text.
 # -Check (Windows test): builds the window, reads the status once and prints what it would show.
 # -Minimized: starts minimized on the taskbar (the Startup-folder shortcut at Windows sign-in).
-param([switch]$Check, [switch]$Minimized)
+param([switch]$Check, [switch]$Minimized, [string]$Shot)
 $ErrorActionPreference = "Stop"
 $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -161,7 +161,7 @@ $time = New-Object Windows.Forms.Label; $time.Location = New-Object Drawing.Poin
 # Live view: drawn from $Status\live (live.txt key=value lines + .ppm pictures the job made).
 $live = New-Object Windows.Forms.Panel; $live.Location = New-Object Drawing.Point(20, 136); $live.BackColor = $Bg; $live.Anchor = "Top, Bottom, Left, Right"
 $live.Size = New-Object Drawing.Size(($f.ClientSize.Width - $RightW - 60), ($f.ClientSize.Height - 156))
-$live.Add_Paint({ param($s, $e) try { Paint-Live $e.Graphics $s.Width $s.Height } catch { } })
+$live.Add_Paint({ param($s, $e) try { if ($script:animOn) { Paint-Anim $e.Graphics $s.Width $s.Height } else { Paint-Live $e.Graphics $s.Width $s.Height } } catch { $script:animErr = $_.Exception.Message } })
 $live.GetType().GetProperty("DoubleBuffered", [Reflection.BindingFlags]"Instance, NonPublic").SetValue($live, $true, $null)
 
 # Right column: rings, checks, history, log.
@@ -187,12 +187,29 @@ $open.Location = New-Object Drawing.Point($rx, ($f.ClientSize.Height - 50))
 $open.Add_Click({ if (Test-Path "$State\results") { Start-Process explorer.exe "`"$State\results`"" } })
 $note = New-Object Windows.Forms.Label; $note.AutoSize = $true; $note.Anchor = "Bottom, Right"; $note.ForeColor = $Dim; $note.Font = New-Object Drawing.Font("Segoe UI", 8)
 $note.Location = New-Object Drawing.Point(($rx + 150), ($f.ClientSize.Height - 44)); $note.Text = "View only."
-$f.Controls.AddRange(@($light, $kindL, $title, $stage, $bar, $time, $live, $rings, $checks, $hl, $list, $ll, $log, $open, $note))
+# Classic / Animated switch (owner, Dec 16). The choice is kept per Windows user, outside the runner's folders.
+$ViewFile = Join-Path $env:LOCALAPPDATA "LabelRescueRunner\view.txt"
+$script:animOn = $false
+if (-not $Check) { try { $script:animOn = ((Get-Content -LiteralPath $ViewFile -TotalCount 1 -ErrorAction Stop) -eq "Animated") } catch { } }
+$modeB = New-Object Windows.Forms.Button; $modeB.AutoSize = $true; $modeB.FlatStyle = "Flat"; $modeB.BackColor = $Track; $modeB.ForeColor = $Fg
+$modeB.FlatAppearance.BorderColor = $Line; $modeB.TabStop = $false; $modeB.Anchor = "Top, Left"
+$modeB.Add_Click({ Set-View (-not $script:animOn) })
+$f.Controls.AddRange(@($light, $kindL, $title, $stage, $bar, $time, $live, $rings, $checks, $hl, $list, $ll, $log, $open, $note, $modeB))
+$Classic = @($light, $kindL, $title, $stage, $bar, $time, $rings, $checks, $hl, $list, $ll, $log, $open, $note)
+function Apply-View {
+    foreach ($c in $Classic) { $c.Visible = -not $script:animOn }
+    $modeB.Text = if ($script:animOn) { "Classic view" } else { "Animated view" }
+    $script:lastFrame = $null; Layout-Right; $modeB.BringToFront(); $live.Invalidate()
+}
+function Set-View([bool]$on) {
+    $script:animOn = $on; Apply-View
+    try { [void](New-Item -ItemType Directory -Force -Path (Split-Path $ViewFile)); Set-Content -LiteralPath $ViewFile -Value $(if ($on) { "Animated" } else { "Classic" }) -Encoding ASCII } catch { }
+}
 
 # Right column laid out from the window's real size and font heights (owner's screenshot, Dec 7: at high display
 # scaling the fixed positions cut off the button, squeezed the log to one line and clipped the history).
 $list.ShowItemToolTips = $true
-foreach ($c in @($rings, $checks, $hl, $list, $ll, $log, $open, $note)) { $c.Anchor = "Top, Left" }
+foreach ($c in @($rings, $checks, $hl, $list, $ll, $log, $open, $note, $live)) { $c.Anchor = "Top, Left" }
 function Layout-Right {
     $W = $f.ClientSize.Width; $H = $f.ClientSize.Height; $x = $W - $RightW - 20
     $rings.SetBounds($x, 16, $RightW, 170); $checks.SetBounds($x, 196, $RightW, 96)
@@ -205,6 +222,14 @@ function Layout-Right {
     $ll.Location = New-Object Drawing.Point($x, $y); $y += $ll.Height + 6
     $log.SetBounds($x, $y, $RightW, [Math]::Max(60, $open.Top - 12 - $y))
     # Columns fill the list's width exactly: no sideways scrollbar; the full result shows as a tooltip.
+    if ($script:animOn) {
+        $live.SetBounds(12, 12, [Math]::Max(100, $W - 24), [Math]::Max(100, $H - 24))
+        $modeB.Location = New-Object Drawing.Point(($W - $modeB.Width - 30), 24)
+    } else {
+        $live.SetBounds(20, 136, [Math]::Max(100, $W - $RightW - 60), [Math]::Max(100, $H - 156))
+        $modeB.Location = New-Object Drawing.Point(($open.Right + 10), $open.Top)
+        $note.Location = New-Object Drawing.Point(($modeB.Right + 14), ($open.Top + [int](($open.Height - $note.Height) / 2)))
+    }
     $cw = $list.ClientSize.Width - 4; $w0 = [int]($cw * 0.25); $w1 = [int]($cw * 0.40); $w2 = [int]($cw * 0.13)
     $list.Columns[0].Width = $w0; $list.Columns[1].Width = $w1; $list.Columns[2].Width = $w2; $list.Columns[3].Width = [Math]::Max(40, $cw - $w0 - $w1 - $w2)
 }
@@ -323,14 +348,16 @@ function Read-Live {
     foreach ($l in ($txt -split "`r?`n" | Where-Object { $_ })) { $k, $v = $l -split '=', 2; if ($k -match '^[a-z0-9_.]{1,40}$' -and $null -ne $v) { $kv[$k] = $v.Substring(0, [Math]::Min(200, $v.Length)) } }
     $kv
 }
-function Paint-Live($g, $w, $h) {
-    $g.Clear($Bg); $g.SmoothingMode = "AntiAlias"; $g.InterpolationMode = "NearestNeighbor"
-    $kv = $script:liveKv
+function Paint-Live($g, $w, $h, $kvIn = $null, [switch]$NoClear) {
+    if (-not $NoClear) { $g.Clear($Bg) }; $g.SmoothingMode = "AntiAlias"; $g.InterpolationMode = "NearestNeighbor"
+    $kv = if ($null -ne $kvIn) { $kvIn } else { $script:liveKv }
+    $feeds = $null -eq $kvIn -and ($script:scanInfo -or $script:tickInfo)
     $hf = New-Object Drawing.Font("Segoe UI Semibold", 8.5); $hb = New-Object Drawing.SolidBrush (C "#c5cfdc")
     $tf = New-Object Drawing.Font("Segoe UI", 10); $fb = New-Object Drawing.SolidBrush $Fg; $db = New-Object Drawing.SolidBrush $Dim
     $cb = New-Object Drawing.SolidBrush $Card; $lp = New-Object Drawing.Pen $Line
     $panels = @($kv.Keys | Where-Object { $_ -match '^panel\.\d+$' } | Sort-Object { [int]($_ -split '\.')[1] })
     $stats = @($kv.Keys | Where-Object { $_ -match '^stat\.\d+$' } | Sort-Object { [int]($_ -split '\.')[1] })
+    if (-not $panels.Count -and -not $stats.Count -and $feeds) { Paint-Fallback $g $w $h 0; return }
     if (-not $panels.Count -and -not $stats.Count) {
         $g.FillRectangle($cb, 0, 0, $w - 1, 120); $g.DrawRectangle($lp, 0, 0, $w - 1, 120)
         $g.DrawString("LIVE VIEW", $hf, $hb, 14, 12)
@@ -350,6 +377,7 @@ function Paint-Live($g, $w, $h) {
         }
         $y = $sh + 12
     }
+    if (-not $panels.Count -and $feeds) { Paint-Fallback $g $w $h $y; return }
     # Panels: up to 6, two per row when there are more than two; each picture scaled to fit its card.
     $n = [Math]::Min(6, $panels.Count); if (-not $n) { return }
     # Pictures first, then the column count that shows them biggest (owner, Dec 6: portrait labels were
@@ -382,6 +410,452 @@ function Paint-Live($g, $w, $h) {
     }
 }
 
+# --- Animated view (owner, Dec 16): one big moving picture of the job, drawn from the same live files
+# (live.txt, status.txt = scan stages, tests.txt = test ticks). The box writes them every ~10 s; this view
+# glides between snapshots so numbers count up, bars fill and curves draw in smoothly. Classic is the view
+# above. The button at the top right switches; the choice is kept for this Windows user. Read-only too.
+$script:scanInfo = $null; $script:tickInfo = $null; $script:animErr = $null; $script:fakeNow = $null
+$script:viewSt = "none"; $script:jobT = $null; $script:estText = ""; $script:barGoal = 0.0; $script:barTyp = 0.0
+function Reset-Anim {
+    $script:tw = @{}; $script:seenAt = @{}; $script:tickSeen = -1; $script:lastFrame = $null
+    $script:tickQ = New-Object System.Collections.ArrayList; $script:tickList = New-Object System.Collections.ArrayList
+    $script:tickNext = [DateTime]::MinValue; $script:twJob = $null
+}
+Reset-Anim
+function NowT { if ($null -ne $script:fakeNow) { $script:fakeNow } else { [DateTime]::Now } }
+# Moves a shown number toward its newest value (k = speed per second); new keys start at 0, so they count up.
+function Glide([string]$key, [double]$goal, [double]$k = 3.0) {
+    $v = if ($script:tw.ContainsKey($key)) { [double]$script:tw[$key] } else { 0.0 }
+    $v += ($goal - $v) * (1 - [Math]::Exp(-$k * $script:dt))
+    if ([Math]::Abs($goal - $v) -lt 0.0004) { $v = $goal }
+    $script:tw[$key] = $v; $v
+}
+# When a key was first seen (rows slide in, changed tiles flash); returns seconds since.
+function Age([string]$key, $now, [string]$val = "") {
+    if ($script:seenAt.ContainsKey($key)) { $e = $script:seenAt[$key]; if ($e[0] -eq $val) { return ($now - $e[1]).TotalSeconds } }
+    $script:seenAt[$key] = @($val, $now); 0.0
+}
+$script:fonts = @{}; $script:brushes = @{}
+function AF([double]$px, [string]$fam = "Segoe UI") {
+    $k = "$fam|$px"
+    if (-not $script:fonts.ContainsKey($k)) { $script:fonts[$k] = New-Object Drawing.Font($fam, [single]$px, [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Pixel) }
+    $script:fonts[$k]
+}
+function SB([Drawing.Color]$c) {
+    $k = $c.ToArgb()
+    if (-not $script:brushes.ContainsKey($k)) {
+        if ($script:brushes.Count -gt 600) { foreach ($b in $script:brushes.Values) { $b.Dispose() }; $script:brushes = @{} }
+        $script:brushes[$k] = New-Object Drawing.SolidBrush $c
+    }
+    $script:brushes[$k]
+}
+function Fade([Drawing.Color]$c, [double]$a) { [Drawing.Color]::FromArgb([int](255 * [Math]::Max(0.0, [Math]::Min(1.0, $a)) * $c.A / 255), $c.R, $c.G, $c.B) }
+function Mix([Drawing.Color]$c1, [Drawing.Color]$c2, [double]$t) {
+    [Drawing.Color]::FromArgb([int]($c1.R + ($c2.R - $c1.R) * $t), [int]($c1.G + ($c2.G - $c1.G) * $t), [int]($c1.B + ($c2.B - $c1.B) * $t))
+}
+function RoundPath([double]$x, [double]$y, [double]$rw, [double]$rh, [double]$r) {
+    $p = New-Object Drawing.Drawing2D.GraphicsPath
+    $r = [Math]::Max(0.5, [Math]::Min($r, [Math]::Min($rw, $rh) / 2)); $d = [single](2 * $r)
+    $p.AddArc([single]$x, [single]$y, $d, $d, 180, 90); $p.AddArc([single]($x + $rw - $d), [single]$y, $d, $d, 270, 90)
+    $p.AddArc([single]($x + $rw - $d), [single]($y + $rh - $d), $d, $d, 0, 90); $p.AddArc([single]$x, [single]($y + $rh - $d), $d, $d, 90, 90)
+    $p.CloseFigure(); , $p
+}
+function FillRound($g, $brush, [double]$x, [double]$y, [double]$rw, [double]$rh, [double]$r) {
+    if ($rw -lt 1 -or $rh -lt 1) { return }
+    $p = RoundPath $x $y $rw $rh $r; $g.FillPath($brush, $p); $p.Dispose()
+}
+function NewSf([string]$al) { $s = New-Object Drawing.StringFormat; $s.Alignment = $al; $s.LineAlignment = "Near"; $s.Trimming = "EllipsisCharacter"; $s.FormatFlags = "NoWrap"; , $s }
+$script:sfL = NewSf "Near"; $script:sfR = NewSf "Far"; $script:sfC = NewSf "Center"
+function Txt($g, [string]$s, $fnt, $brush, [double]$x, [double]$y, [double]$bw, [double]$th, $sf = $script:sfL) {
+    if ($bw -lt 4 -or -not $s) { return }
+    $g.DrawString($s, $fnt, $brush, (New-Object Drawing.RectangleF([single]$x, [single]$y, [single]$bw, [single]$th)), $sf)
+}
+function Card($g, [double]$x, [double]$y, [double]$cw2, [double]$ch2) {
+    FillRound $g (SB $Card) $x $y $cw2 $ch2 14
+    $p = RoundPath $x $y $cw2 $ch2 14; $pen = New-Object Drawing.Pen $Line; $g.DrawPath($pen, $p); $pen.Dispose(); $p.Dispose()
+}
+# Tick, cross or dash, drawn (no font needed).
+function Mark($g, [string]$res, [double]$x, [double]$y, [double]$sz, [double]$a) {
+    $col = if ($res -eq "ok") { C "#22c55e" } elseif ($res -eq "FAILED") { C "#ef4444" } else { $Dim }
+    $pen = New-Object Drawing.Pen((Fade $col $a), [single]([Math]::Max(2.0, $sz / 7))); $pen.StartCap = "Round"; $pen.EndCap = "Round"
+    if ($res -eq "ok") { $g.DrawLines($pen, [Drawing.PointF[]]@((New-Object Drawing.PointF([single]($x + $sz * 0.15), [single]($y + $sz * 0.52))), (New-Object Drawing.PointF([single]($x + $sz * 0.42), [single]($y + $sz * 0.78))), (New-Object Drawing.PointF([single]($x + $sz * 0.88), [single]($y + $sz * 0.22))))) }
+    elseif ($res -eq "FAILED") { $g.DrawLine($pen, [single]($x + $sz * 0.2), [single]($y + $sz * 0.2), [single]($x + $sz * 0.8), [single]($y + $sz * 0.8)); $g.DrawLine($pen, [single]($x + $sz * 0.8), [single]($y + $sz * 0.2), [single]($x + $sz * 0.2), [single]($y + $sz * 0.8)) }
+    else { $g.DrawLine($pen, [single]($x + $sz * 0.22), [single]($y + $sz * 0.5), [single]($x + $sz * 0.78), [single]($y + $sz * 0.5)) }
+    $pen.Dispose()
+}
+# A soft light band sweeping across a filled area (the app's shimmer), clipped to that area.
+function Shimmer($g, [double]$x, [double]$y, [double]$sw, [double]$sh, [double]$r, [double]$period, [double]$t, [double]$strength = 0.30) {
+    if ($sw -lt 6 -or $sh -lt 2) { return }
+    $band = [Math]::Max(24.0, [Math]::Min(160.0, $sw * 0.35)); $pos = ($t % $period) / $period
+    $bx2 = $x - $band + ($sw + $band) * $pos
+    $state = $g.Save(); $p = RoundPath $x $y $sw $sh $r; $g.SetClip($p)
+    $lg = New-Object Drawing.Drawing2D.LinearGradientBrush((New-Object Drawing.RectangleF([single]$bx2, [single]$y, [single]$band, [single]$sh)), [Drawing.Color]::Transparent, [Drawing.Color]::Transparent, [single]0)
+    $cb = New-Object Drawing.Drawing2D.ColorBlend(3); $cb.Colors = [Drawing.Color[]]@((Fade ([Drawing.Color]::White) 0), (Fade ([Drawing.Color]::White) $strength), (Fade ([Drawing.Color]::White) 0)); $cb.Positions = [single[]]@(0, 0.5, 1)
+    $lg.InterpolationColors = $cb; $g.FillRectangle($lg, [single]$bx2, [single]$y, [single]$band, [single]$sh)
+    $lg.Dispose(); $p.Dispose(); $g.Restore($state)
+}
+# Which of the app's four scan steps a phase line belongs to (same words as the app's LiveScanView).
+$SegNames = @("Barcode", "Printed number", "Barcodes", "Answer"); $SegEdge = @(0, 5, 40, 95, 100)
+function SegOf([string]$p, [double]$pct) {
+    if ($p.Contains("Step 2")) { return 2 }; if ($p.Contains("Step 1")) { return 1 }; if ($p.Contains("barcode")) { return 0 }
+    if ($p.Contains("straightened") -or $p.Contains("printed number")) { return 1 }; if ($p.Contains("Answer settled") -or $p.Contains("Finishing")) { return 3 }
+    if ($pct -lt 5) { 0 } elseif ($pct -lt 40) { 1 } elseif ($pct -lt 95) { 2 } else { 3 }
+}
+function Words([string]$s) { if ($s.Contains(" ")) { $s } else { ($s -creplace '(?<=[a-z0-9])(?=[A-Z])', ' ').Trim() } }
+
+# --- Feeds (plain text, ASCII only, size-capped, read through LiveRead like everything else) ---
+function Read-LiveText([string]$name, [int]$max) {
+    $raw = [LiveRead]::Read("$Status\live", $name, $max)
+    if (-not $raw) { return @() }
+    @(([Text.Encoding]::ASCII.GetString($raw) -replace '[^\x20-\x7E\n]', '') -split "`n" | ForEach-Object { $_.TrimEnd() } | Where-Object { $_ })
+}
+function Read-Scans {
+    $ls = @(Read-LiveText "status.txt" 16384)
+    if (-not $ls.Count) { return $null }
+    $o = @{ Written = -1; Total = -1; Running = 0; Hung = @(); Stages = (New-Object System.Collections.ArrayList) }
+    foreach ($l in $ls) {
+        if ($l -match '^scans written: (\d{1,6}) of (\d{1,6})') { $o.Written = [int]$Matches[1]; $o.Total = [int]$Matches[2] }
+        elseif ($l -match '^running \((\d{1,6})\)') { $o.Running = [int]$Matches[1] }
+        elseif ($l -match '^hung \(cut off\): (.+)$') { if ($Matches[1] -ne "none") { $o.Hung = @($Matches[1] -split ', ' | Select-Object -First 20) } }
+        elseif ($l -match '^stages: (.+)$') {
+            foreach ($part in ($Matches[1] -split '; ' | Select-Object -First 8)) {
+                $eq = $part.IndexOf('='); $vb = $part.LastIndexOf('|'); $pc = 0
+                if ($eq -lt 1 -or $vb -lt $eq) { continue }
+                if (-not [int]::TryParse($part.Substring($vb + 1), [ref]$pc)) { continue }
+                [void]$o.Stages.Add(@{ Name = $part.Substring(0, $eq); Phase = $part.Substring($eq + 1, $vb - $eq - 1); Pct = [Math]::Max(0, [Math]::Min(100, $pc)) })
+            }
+        }
+    }
+    $o
+}
+function Read-Ticks {
+    $ls = @(Read-LiveText "tests.txt" 16384)
+    if (-not $ls.Count) { return $null }
+    $o = @{ Done = 0; Ok = 0; Failed = 0; Skipped = 0; Ticks = (New-Object System.Collections.ArrayList) }
+    foreach ($l in $ls) {
+        $k, $v = $l -split '=', 2
+        if ($null -eq $v) { continue }
+        $n = 0
+        if ($k -match '^tests_(done|ok|failed|skipped)$') { if ([int]::TryParse($v, [ref]$n)) { $o[$Matches[1]] = $n } }
+        elseif ($k -match '^tick\.\d{1,2}$') {
+            $p = $v -split '\|', 4
+            if ($p.Count -ge 3) { [void]$o.Ticks.Add(@{ Cls = $p[0].Substring(0, [Math]::Min(80, $p[0].Length)); Name = $p[1].Substring(0, [Math]::Min(120, $p[1].Length)); Res = $p[2]; At = [DateTime]::MinValue }) }
+        }
+    }
+    $o
+}
+# New test results queue up and are let out one by one (faster when many wait), so the list keeps ticking
+# between the box's ~10 s updates.
+function Feed-Ticks($ti) {
+    if (-not $ti) { return }
+    $cnt = $ti.Ticks.Count
+    if ($script:tickSeen -lt 0) {
+        $new = [Math]::Min($cnt, 5)
+        for ($i = 0; $i -lt $cnt - $new; $i++) { $script:tickList.Insert(0, $ti.Ticks[$i]) }
+    } else { $new = [Math]::Min($cnt, [Math]::Max(0, $ti.Done - $script:tickSeen)) }
+    for ($i = $cnt - $new; $i -lt $cnt; $i++) { [void]$script:tickQ.Add($ti.Ticks[$i]) }
+    while ($script:tickQ.Count -gt 40) { $script:tickQ.RemoveAt(0) }
+    $script:tickSeen = $ti.Done
+}
+function Read-Curves($kv) {
+    $out = New-Object System.Collections.ArrayList
+    foreach ($k in @($kv.Keys | Where-Object { $_ -match '^curve\.\d$' } | Sort-Object)) {
+        $p = $kv[$k] -split '\|', 3
+        if ($p.Count -lt 3 -or $p[1] -notmatch '^#[0-9a-fA-F]{6}$' -or $p[2] -notmatch '^(\d{1,7}):(.*)$') { continue }
+        $real = [int]$Matches[1]; $ys = New-Object System.Collections.ArrayList; $d = 0.0
+        foreach ($s in ($Matches[2] -split ',')) { if ([double]::TryParse($s, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d) -and -not [double]::IsNaN($d) -and -not [double]::IsInfinity($d)) { [void]$ys.Add($d) } }
+        if ($ys.Count) { [void]$out.Add(@{ Label = $p[0]; Col = (C $p[1]); Real = $real; Ys = $ys }) }
+    }
+    , $out
+}
+
+# --- Animated painters ---
+function Anim-Idle($g, [int]$w, [int]$h, [double]$t) {
+    $col = if ($light.Tag -is [Drawing.Color]) { $light.Tag } else { [Drawing.Color]::Gray }
+    $cx = $w / 2; $cy = [Math]::Max(150, $h * 0.36); $br = 0.5 + 0.5 * [Math]::Sin($t * 1.7)
+    for ($i = 3; $i -ge 1; $i--) { $r = 44 + $i * (14 + 6 * $br); $g.FillEllipse((SB (Fade $col (0.07 + 0.03 * $br))), [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r)) }
+    $g.FillEllipse((SB $col), [single]($cx - 44), [single]($cy - 44), 88, 88)
+    Txt $g $title.Text (AF 38 "Segoe UI Semibold") (SB $Fg) 40 ($cy + 104) ($w - 80) 52 $script:sfC
+    Txt $g $stage.Text (AF 19) (SB $Dim) 40 ($cy + 160) ($w - 80) 30 $script:sfC
+    Txt $g $time.Text (AF 16) (SB $Dim) 40 ($cy + 194) ($w - 80) 26 $script:sfC
+}
+function Anim-Tiles($g, [double]$x, [double]$y, [double]$aw, $tiles, $now) {
+    $n = [Math]::Min(12, $tiles.Count); if (-not $n) { return 0 }
+    $cols = [Math]::Min($n, 6); $rows = [Math]::Ceiling($n / $cols); $gap = 14; $th = 88
+    $cw2 = ($aw - $gap * ($cols - 1)) / $cols
+    for ($i = 0; $i -lt $n; $i++) {
+        $tl = $tiles[$i]; $tx = $x + ($i % $cols) * ($cw2 + $gap); $ty = $y + [Math]::Floor($i / $cols) * ($th + $gap)
+        $ago = Age "tile|$($tl.Label)" $now $tl.Value
+        Card $g $tx $ty $cw2 $th
+        if ($ago -lt 1.6) {
+            $pen = New-Object Drawing.Pen((Fade $script:acc (1 - $ago / 1.6)), 2.5); $p = RoundPath $tx $ty $cw2 $th 14; $g.DrawPath($pen, $p); $p.Dispose(); $pen.Dispose()
+        }
+        Txt $g $tl.Label.ToUpper() (AF 12.5 "Segoe UI Semibold") (SB $Dim) ($tx + 16) ($ty + 14) ($cw2 - 28) 20
+        $val = $tl.Value
+        if ($val -match '^(-?\d{1,9})(\.\d{1,3})?(.*)$') {
+            $num = $Matches[1] + $Matches[2]; $dec = if ($Matches[2]) { $Matches[2].Length - 1 } else { 0 }; $rest = $Matches[3]
+            $gv = Glide "tile|$($tl.Label)" ([double]::Parse($num, [Globalization.CultureInfo]::InvariantCulture)) 2.5
+            $val = $gv.ToString("F$dec", [Globalization.CultureInfo]::InvariantCulture) + $rest
+        }
+        Txt $g $val (AF 28 "Segoe UI Semibold") (SB $tl.Col) ($tx + 16) ($ty + 38) ($cw2 - 28) 40
+    }
+    $rows * ($th + $gap)
+}
+function Anim-Scans($g, [double]$x, [double]$y, [double]$sw, [double]$sh, $now, [double]$t) {
+    $si = $script:scanInfo
+    Card $g $x $y $sw $sh
+    Txt $g "SCANS RUNNING NOW" (AF 13 "Segoe UI Semibold") (SB (C "#c5cfdc")) ($x + 20) ($y + 16) ($sw * 0.5) 20
+    if ($si.Total -gt 0) { Txt $g "$($si.Written) of $($si.Total) written" (AF 13) (SB $Dim) ($x + $sw * 0.5) ($y + 16) ($sw * 0.5 - 20) 20 $script:sfR }
+    $lx = $x + 20; $lw = $sw - 40; $bx0 = $lx + $lw * 0.40; $bw0 = $lw * 0.60 - 64; $gap = 6; $segW = ($bw0 - 3 * $gap) / 4
+    for ($k = 0; $k -lt 4; $k++) { Txt $g $SegNames[$k] (AF 11.5) (SB $Dim) ($bx0 + $k * ($segW + $gap)) ($y + 44) $segW 16 $script:sfC }
+    $top = $y + 70; $rowH = 62; $foot = if ($si.Hung.Count) { 30 } else { 0 }
+    $max = [Math]::Max(1, [Math]::Floor(($sh - ($top - $y) - 12 - $foot) / $rowH))
+    $rowsN = [Math]::Min($max, $si.Stages.Count)
+    if (-not $rowsN) {
+        $cx = $x + $sw / 2; $cy = $top + [Math]::Max(40, ($sh - ($top - $y) - $foot) / 2 - 20)
+        for ($k = 0; $k -lt 3; $k++) {
+            $a = $t * 2.4 + $k * 2.094; $px = $cx + 22 * [Math]::Cos($a); $py = $cy + 22 * [Math]::Sin($a)
+            $g.FillEllipse((SB (Fade $script:acc (0.45 + 0.45 * [Math]::Sin($t * 3 + $k)))), [single]($px - 6), [single]($py - 6), 12, 12)
+        }
+        Txt $g "Waiting for the next scan" (AF 15) (SB $Dim) $x ($cy + 38) $sw 24 $script:sfC
+    }
+    for ($i = 0; $i -lt $rowsN; $i++) {
+        $s = $si.Stages[$i]; $ry = $top + $i * $rowH
+        $ago = Age "row|$($s.Name)" $now "row"; $a = [Math]::Min(1.0, $ago / 0.45); $dx = (1 - $a) * 40
+        $pv = Glide "scan|$($s.Name)" $s.Pct 1.8
+        $seg = SegOf $s.Phase $pv
+        Txt $g (Words $s.Name) (AF 16 "Segoe UI Semibold") (SB (Fade $Fg $a)) ($lx + $dx) $ry ($lw * 0.40 - 12) 24
+        Txt $g $s.Phase (AF 13) (SB (Fade $Dim $a)) ($lx + $dx) ($ry + 24) ($lw * 0.40 - 12) 20
+        for ($k = 0; $k -lt 4; $k++) {
+            $sx = $bx0 + $k * ($segW + $gap) + $dx; $sy = $ry + 8
+            FillRound $g (SB (Fade $Track $a)) $sx $sy $segW 14 7
+            if ($k -lt $seg) { FillRound $g (SB (Fade $script:acc $a)) $sx $sy $segW 14 7 }
+            elseif ($k -eq $seg) {
+                $fr = [Math]::Max(0.08, [Math]::Min(1.0, ($pv - $SegEdge[$k]) / ($SegEdge[$k + 1] - $SegEdge[$k])))
+                FillRound $g (SB (Fade $script:acc $a)) $sx $sy ($segW * $fr) 14 7
+                Shimmer $g $sx $sy ($segW * $fr) 14 7 1.4 $t 0.45
+            }
+        }
+        Txt $g ("{0}%" -f [int][Math]::Floor($pv)) (AF 16 "Segoe UI Semibold") (SB (Fade $script:acc $a)) ($lx + $lw - 60) ($ry + 4) 60 24 $script:sfR
+    }
+    if ($si.Hung.Count) { Txt $g ("Cut off (too slow): " + ($si.Hung -join ", ")) (AF 13) (SB (C "#f87171")) ($x + 20) ($y + $sh - 32) ($sw - 40) 20 }
+}
+function Anim-Curves($g, [double]$x, [double]$y, [double]$cw2, [double]$ch2, $curves, [double]$t) {
+    Card $g $x $y $cw2 $ch2
+    Txt $g "HOW THE TRAINING IS GOING" (AF 13 "Segoe UI Semibold") (SB (C "#c5cfdc")) ($x + 20) ($y + 16) ($cw2 * 0.6) 20
+    $ep = 0; $eps = 0; [void][int]::TryParse("$($script:liveKv['epoch'])", [ref]$ep); [void][int]::TryParse("$($script:liveKv['epochs'])", [ref]$eps)
+    if ($ep -gt 0) { Txt $g ("Lesson $ep" + $(if ($eps -gt 0) { " of $eps" } else { "" })) (AF 15 "Segoe UI Semibold") (SB $script:acc) ($x + $cw2 * 0.5) ($y + 14) ($cw2 * 0.5 - 20) 22 $script:sfR }
+    $lgx = $x + 20
+    foreach ($cv in $curves) {
+        $g.FillEllipse((SB $cv.Col), [single]$lgx, [single]($y + 48), 10, 10)
+        $tw2 = $g.MeasureString($cv.Label, (AF 13)).Width
+        Txt $g $cv.Label (AF 13) (SB $Dim) ($lgx + 16) ($y + 43) ($tw2 + 6) 20; $lgx += $tw2 + 40
+    }
+    $loss = @($curves | Where-Object { $_.Label -notlike "*score*" }); $score = @($curves | Where-Object { $_.Label -like "*score*" })
+    $py = $y + 76; $ph = $ch2 - 96
+    $xMax = [Math]::Max(2, $eps); foreach ($cv in $curves) { $xMax = [Math]::Max($xMax, $cv.Real) }
+    $parts = @(); if ($loss.Count) { $parts += , @($loss, "mistake level") }; if ($score.Count) { $parts += , @($score, "quiz score") }
+    $gap = 18; $hh = ($ph - $gap * ($parts.Count - 1)) / [Math]::Max(1, $parts.Count)
+    for ($pi2 = 0; $pi2 -lt $parts.Count; $pi2++) {
+        $set = $parts[$pi2][0]; $ry = $py + $pi2 * ($hh + $gap); $rx = $x + 64; $rw = $cw2 - 84; $rh = $hh - 10
+        $lo = 0.0; $hi = 0.0; foreach ($cv in $set) { foreach ($v in $cv.Ys) { $hi = [Math]::Max($hi, $v); $lo = [Math]::Min($lo, $v) } }
+        if ($parts[$pi2][1] -eq "quiz score" -and $hi -le 1.0) { $hi = 1.0 } else { $hi = if ($hi -gt $lo) { $hi * 1.08 } else { $lo + 1 } }
+        $gp = New-Object Drawing.Pen((Fade $Line 1), 1)
+        for ($k = 0; $k -le 4; $k++) {
+            $gy = $ry + $rh * $k / 4; $g.DrawLine($gp, [single]$rx, [single]$gy, [single]($rx + $rw), [single]$gy)
+            Txt $g ("{0:0.##}" -f ($hi - ($hi - $lo) * $k / 4)) (AF 11) (SB $Dim) ($x + 6) ($gy - 8) 52 16 $script:sfR
+        }
+        $gp.Dispose()
+        foreach ($cv in $set) {
+            $k2 = $cv.Ys.Count; $shown = Glide "curve|$($cv.Label)" $k2 1.6
+            $pts = New-Object System.Collections.ArrayList
+            for ($j = 0; $j -lt $k2; $j++) {
+                $idx = if ($k2 -gt 1) { [Math]::Round($j * ($cv.Real - 1) / ($k2 - 1)) } else { $cv.Real - 1 }
+                [void]$pts.Add((New-Object Drawing.PointF([single]($rx + $rw * $idx / [Math]::Max(1, $xMax - 1)), [single]($ry + $rh * (1 - ($cv.Ys[$j] - $lo) / ($hi - $lo))))))
+            }
+            $whole = [Math]::Min($k2, [Math]::Floor($shown)); $frac = $shown - $whole
+            $draw = New-Object System.Collections.ArrayList; for ($j = 0; $j -lt [Math]::Max(1, $whole); $j++) { [void]$draw.Add($pts[$j]) }
+            if ($whole -ge 1 -and $whole -lt $k2 -and $frac -gt 0) {
+                $p0 = $pts[$whole - 1]; $p1 = $pts[$whole]
+                [void]$draw.Add((New-Object Drawing.PointF([single]($p0.X + ($p1.X - $p0.X) * $frac), [single]($p0.Y + ($p1.Y - $p0.Y) * $frac))))
+            }
+            $arr = [Drawing.PointF[]]$draw.ToArray(); $head = $arr[$arr.Length - 1]
+            if ($arr.Length -ge 2) {
+                $fillPts = [Drawing.PointF[]]($arr + @((New-Object Drawing.PointF($head.X, [single]($ry + $rh))), (New-Object Drawing.PointF($arr[0].X, [single]($ry + $rh)))))
+                $g.FillPolygon((SB (Fade $cv.Col 0.10)), $fillPts)
+                $pen = New-Object Drawing.Pen($cv.Col, 3); $pen.LineJoin = "Round"; $g.DrawLines($pen, $arr); $pen.Dispose()
+            }
+            $pr = 5 + 2.5 * [Math]::Sin($t * 4); $g.FillEllipse((SB (Fade $cv.Col 0.25)), [single]($head.X - $pr * 2), [single]($head.Y - $pr * 2), [single]($pr * 4), [single]($pr * 4))
+            $g.FillEllipse((SB $cv.Col), [single]($head.X - 5), [single]($head.Y - 5), 10, 10)
+            $last = $cv.Ys[[Math]::Max(0, [Math]::Min($k2, [int][Math]::Ceiling($shown)) - 1)]
+            Txt $g ("{0:0.###}" -f $last) (AF 12.5 "Segoe UI Semibold") (SB $cv.Col) ([Math]::Min($head.X + 10, $rx + $rw - 60)) ($head.Y - 22) 60 18
+        }
+    }
+}
+function Anim-Ticks($g, [double]$x, [double]$y, [double]$aw, [double]$th, $now, [double]$t) {
+    $ti = $script:tickInfo
+    Card $g $x $y $aw $th
+    Txt $g "TESTS" (AF 13 "Segoe UI Semibold") (SB (C "#c5cfdc")) ($x + 20) ($y + 16) ($aw - 40) 20
+    $cols = @(@("passed", $ti.Ok, (C "#22c55e")), @("failed", $ti.Failed, (C "#ef4444")), @("skipped", $ti.Skipped, $Dim))
+    $cw3 = ($aw - 40) / 3
+    for ($k = 0; $k -lt 3; $k++) {
+        $v = [int][Math]::Round((Glide "ticks|$($cols[$k][0])" $cols[$k][1] 2.5))
+        $col = if ($k -eq 1 -and $v -eq 0) { $Dim } else { $cols[$k][2] }
+        Txt $g "$v" (AF 34 "Segoe UI Semibold") (SB $col) ($x + 20 + $k * $cw3) ($y + 42) $cw3 44
+        Txt $g $cols[$k][0] (AF 12.5) (SB $Dim) ($x + 22 + $k * $cw3) ($y + 88) $cw3 18
+    }
+    # Let one waiting result out when its turn comes.
+    $q = $script:tickQ.Count
+    if ($q -and $now -ge $script:tickNext) {
+        $tk = $script:tickQ[0]; $script:tickQ.RemoveAt(0); $tk.At = $now; $script:tickList.Insert(0, $tk)
+        while ($script:tickList.Count -gt 40) { $script:tickList.RemoveAt($script:tickList.Count - 1) }
+        $script:tickNext = $now.AddSeconds([Math]::Max(0.12, [Math]::Min(0.7, 8.0 / ($q + 1))))
+    }
+    $ly = $y + 120; $rowH = 34; $rows = [Math]::Max(0, [Math]::Floor(($th - 132) / $rowH))
+    $lpen = New-Object Drawing.Pen $Line; $g.DrawLine($lpen, [single]($x + 16), [single]($ly - 6), [single]($x + $aw - 16), [single]($ly - 6)); $lpen.Dispose()
+    $off = 0.0
+    if ($script:tickList.Count) { $a0 = ($now - $script:tickList[0].At).TotalSeconds; if ($a0 -lt 0.3) { $off = $rowH * (1 - $a0 / 0.3) } }
+    for ($i = 0; $i -lt [Math]::Min($rows, $script:tickList.Count); $i++) {
+        $tk = $script:tickList[$i]; $ago = ($now - $tk.At).TotalSeconds
+        $a = if ($i -eq 0) { [Math]::Min(1.0, $ago / 0.3) } else { 1.0 }
+        $a *= 1 - 0.55 * $i / [Math]::Max(1, $rows)
+        $ry = $ly + $i * $rowH - $(if ($i -gt 0) { $off } else { 0 })
+        $dx = if ($i -eq 0) { (1 - $a) * 50 } else { 0 }
+        if ($ago -lt 1.2) { FillRound $g (SB (Fade $script:acc (0.18 * (1 - $ago / 1.2)))) ($x + 10) ($ry - 3) ($aw - 20) ($rowH - 4) 8 }
+        Mark $g $tk.Res ($x + 18 + $dx) ($ry + 2) 20 $a
+        Txt $g (Words $tk.Name) (AF 14.5) (SB (Fade $Fg $a)) ($x + 48 + $dx) ($ry + 2) ($aw * 0.62 - 40) 22
+        Txt $g (Words ($tk.Cls -replace 'Test$', '')) (AF 12) (SB (Fade $Dim $a)) ($x + $aw * 0.62 + 12) ($ry + 5) ($aw * 0.38 - 32) 18 $script:sfR
+    }
+    if (-not $script:tickList.Count) { Txt $g "Tests appear here as they finish" (AF 14) (SB $Dim) ($x + 20) $ly ($aw - 40) 22 }
+}
+function Paint-Anim($g, [int]$w, [int]$h) {
+    $now = NowT
+    $script:dt = if ($script:lastFrame) { [Math]::Max(0.0, [Math]::Min(0.25, ($now - $script:lastFrame).TotalSeconds)) } else { 0.05 }
+    $script:lastFrame = $now
+    $t = ($now - $now.Date).TotalSeconds
+    $g.SmoothingMode = "AntiAlias"; $g.TextRenderingHint = "AntiAliasGridFit"; $g.Clear($Bg)
+    $ac = $script:acc
+    # A slow breathing glow in the job's colour behind everything.
+    $gp = New-Object Drawing.Drawing2D.GraphicsPath; $gp.AddEllipse([single](-$w * 0.35), [single](-$h * 0.7), [single]($w * 1.1), [single]($h * 1.15))
+    $pg = New-Object Drawing.Drawing2D.PathGradientBrush($gp); $pg.CenterColor = Fade $ac (0.10 + 0.04 * [Math]::Sin($t * 0.9)); $pg.SurroundColors = [Drawing.Color[]]@((Fade $ac 0))
+    $g.FillPath($pg, $gp); $pg.Dispose(); $gp.Dispose()
+    if ($script:viewSt -ne "job") { Anim-Idle $g $w $h $t; return }
+    $pad = 28; $btnRoom = 200
+    Txt $g $kindL.Text (AF 14 "Segoe UI Semibold") (SB $ac) $pad 22 ($w - 2 * $pad - $btnRoom) 20
+    Txt $g ($title.Text -replace '^Running: ', '') (AF 36 "Segoe UI Semibold") (SB $Fg) ($pad - 2) 42 ($w - 2 * $pad - $btnRoom) 50
+    Txt $g $stage.Text (AF 18) (SB $Dim) $pad 94 ($w - 2 * $pad) 28
+    # The big progress bar: glides to each new value, a shimmer runs across it; no estimate = a sweeping glow.
+    $bx = $pad; $by = 136; $bw = $w - 2 * $pad; $bh = 30
+    $goal = [double]$script:barGoal
+    if ($script:barTyp -gt 0 -and $script:jobT) { $goal = [Math]::Min(0.95, ($now - $script:jobT).TotalSeconds / $script:barTyp) }
+    FillRound $g (SB $Track) $bx $by $bw $bh 15
+    if ($goal -lt 0) {
+        $ph = ($t * 0.45) % 2; $pos = if ($ph -lt 1) { $ph } else { 2 - $ph }; $pos = (1 - [Math]::Cos($pos * [Math]::PI)) / 2
+        $sw = $bw * 0.24
+        $state = $g.Save(); $p = RoundPath $bx $by $bw $bh 15; $g.SetClip($p)
+        $sx = $bx + ($bw - $sw) * $pos
+        $lg = New-Object Drawing.Drawing2D.LinearGradientBrush((New-Object Drawing.RectangleF([single]$sx, [single]$by, [single]$sw, [single]$bh)), $ac, $ac, [single]0)
+        $cb = New-Object Drawing.Drawing2D.ColorBlend(3); $cb.Colors = [Drawing.Color[]]@((Fade $ac 0), $ac, (Fade $ac 0)); $cb.Positions = [single[]]@(0, 0.5, 1); $lg.InterpolationColors = $cb
+        $g.FillRectangle($lg, [single]$sx, [single]$by, [single]$sw, [single]$bh); $lg.Dispose(); $p.Dispose(); $g.Restore($state)
+        Txt $g "no time estimate yet" (AF 14) (SB $Fg) ($bx + 14) ($by + 6) ($bw - 28) 20 $script:sfR
+    } else {
+        $v = Glide "bar" $goal 1.4
+        $fw = [Math]::Max($bh, $bw * $v)
+        $lg = New-Object Drawing.Drawing2D.LinearGradientBrush((New-Object Drawing.RectangleF([single]$bx, [single]$by, [single]$fw, [single]$bh)), (Mix $ac $Bg 0.45), $ac, [single]0)
+        FillRound $g $lg $bx $by $fw $bh 15; $lg.Dispose()
+        Shimmer $g $bx $by $fw $bh 15 2.2 $t 0.28
+        $pt = "{0}%" -f [int][Math]::Floor(100 * $v)
+        if ($fw -gt 90) { Txt $g $pt (AF 16 "Segoe UI Semibold") (SB ([Drawing.Color]::White)) $bx ($by + 4) ($fw - 14) 22 $script:sfR }
+        else { Txt $g $pt (AF 16 "Segoe UI Semibold") (SB $Fg) ($bx + $fw + 10) ($by + 4) 80 22 }
+    }
+    # The live timer: ticks every second; the estimate beside it.
+    $el = if ($script:jobT) { $now - $script:jobT } else { [TimeSpan]::Zero }; if ($el.Ticks -lt 0) { $el = [TimeSpan]::Zero }
+    $clock = "{0}:{1:00}:{2:00}" -f [int][Math]::Floor($el.TotalHours), $el.Minutes, $el.Seconds
+    $cf = AF 40 "Segoe UI Semibold"; Txt $g $clock $cf (SB $Fg) ($pad - 2) 176 300 54
+    $cwid = $g.MeasureString($clock, $cf).Width
+    Txt $g $script:estText (AF 16) (SB $Dim) ($pad + $cwid + 16) 196 ($w - 2 * $pad - $cwid - 16) 24
+    # Body: number tiles, then the job's own moving picture.
+    $kv = $script:liveKv; $top = 248
+    $tiles = New-Object System.Collections.ArrayList
+    foreach ($k in @($kv.Keys | Where-Object { $_ -match '^stat\.\d+$' } | Sort-Object { [int]($_ -split '\.')[1] })) {
+        $p = $kv[$k] -split '\|', 3
+        [void]$tiles.Add(@{ Label = $p[0]; Value = $(if ($p.Count -ge 2) { $p[1] } else { "" }); Col = $(if ($p.Count -ge 3 -and $p[2] -match '^#[0-9a-fA-F]{6}$') { C $p[2] } else { $Fg }) })
+    }
+    $si = $script:scanInfo; $ti = $script:tickInfo
+    if (-not $tiles.Count -and $si -and $si.Total -gt 0) {
+        [void]$tiles.Add(@{ Label = "Scans finished"; Value = "$([Math]::Max(0, $si.Written)) of $($si.Total)"; Col = $Fg })
+        [void]$tiles.Add(@{ Label = "Running now"; Value = "$($si.Running)"; Col = $ac })
+        [void]$tiles.Add(@{ Label = "Cut off (too slow)"; Value = "$($si.Hung.Count)"; Col = $(if ($si.Hung.Count) { C "#f87171" } else { $Dim }) })
+    }
+    $top += Anim-Tiles $g $pad $top ($w - 2 * $pad) $tiles $now
+    $top += 2; $bodyH = $h - $top - 20; $bodyW = $w - 2 * $pad
+    if ($bodyH -lt 80) { return }
+    $curves = Read-Curves $kv
+    $panels = @($kv.Keys | Where-Object { $_ -match '^panel\.\d+$' } | Sort-Object { [int]($_ -split '\.')[1] } | Where-Object { -not ($curves.Count -and $kv[$_] -like "curve*") })
+    $left = if ($si -and ($si.Total -gt 0 -or $si.Stages.Count)) { "scans" } elseif ($curves.Count) { "curves" } elseif ($panels.Count) { "panels" } else { "" }
+    $right = if ($ti) { "ticks" } elseif ($panels.Count -and $left -ne "panels") { "panels" } else { "" }
+    $rw = if ($left -and $right) { [Math]::Floor($bodyW * 0.38) } elseif ($right) { $bodyW } else { 0 }
+    $lw = if ($left) { $bodyW - $rw - $(if ($rw) { 16 } else { 0 }) } else { 0 }
+    if ($left -eq "scans") { Anim-Scans $g $pad $top $lw $bodyH $now $t }
+    elseif ($left -eq "curves") { Anim-Curves $g $pad $top $lw $bodyH $curves $t }
+    if ($right -eq "ticks") { Anim-Ticks $g ($w - $pad - $rw) $top $rw $bodyH $now $t }
+    if ("panels" -in @($left, $right)) {
+        $px = if ($left -eq "panels") { $pad } else { $w - $pad - $rw }; $pw = if ($left -eq "panels") { $lw } else { $rw }
+        $kv2 = @{}; $i = 0; foreach ($k in ($panels | Select-Object -First $(if ($left -eq "panels") { 6 } else { 2 }))) { $kv2["panel.$i"] = $kv[$k]; $i++ }
+        $state = $g.Save(); $g.TranslateTransform([single]$px, [single]$top); $g.SetClip((New-Object Drawing.RectangleF(0, 0, [single]$pw, [single]$bodyH)))
+        Paint-Live $g ([int]$pw) ([int]$bodyH) $kv2 -NoClear; $g.Restore($state)
+    }
+    if (-not $left -and -not $right) {
+        $cx = $w / 2; $cy = $top + $bodyH / 2 - 20
+        for ($k = 0; $k -lt 8; $k++) {
+            $a = $t * 1.6 + $k * [Math]::PI / 4; $r = 34
+            $g.FillEllipse((SB (Fade $ac (0.15 + 0.85 * (($k + [Math]::Floor($t * 8)) % 8) / 8))), [single]($cx + $r * [Math]::Cos($a) - 6), [single]($cy + $r * [Math]::Sin($a) - 6), 12, 12)
+        }
+        Txt $g "Working" (AF 16) (SB $Dim) 0 ($cy + 54) $w 24 $script:sfC
+    }
+}
+
+# Classic view for jobs without pictures or numbers of their own: the scans and tests feeds as plain cards.
+function Paint-Fallback($g, [int]$w, [int]$h, [int]$y0) {
+    $si = $script:scanInfo; $ti = $script:tickInfo; $y = $y0
+    $hb = SB (C "#c5cfdc"); $hf = AF 12 "Segoe UI Semibold"; $tf = AF 13.5
+    if ($si) {
+        $n = [Math]::Min(8, $si.Stages.Count); $ch2 = 62 + 30 * [Math]::Max(1, $n) + $(if ($si.Hung.Count) { 26 } else { 0 })
+        Card $g 0 $y ($w - 1) $ch2
+        Txt $g "SCANS" $hf $hb 14 ($y + 12) 200 18
+        Txt $g ("Finished $([Math]::Max(0, $si.Written)) of $([Math]::Max(0, $si.Total))   -   running now: $($si.Running)") $tf (SB $Fg) 14 ($y + 34) ($w - 28) 20
+        if (-not $n) { Txt $g "Waiting for the next scan" $tf (SB $Dim) 14 ($y + 62) ($w - 28) 20 }
+        $segW = ($w * 0.34 - 18) / 4
+        for ($i = 0; $i -lt $n; $i++) {
+            $s = $si.Stages[$i]; $ry = $y + 62 + 30 * $i; $seg = SegOf $s.Phase $s.Pct
+            Txt $g (Words $s.Name) $tf (SB $Fg) 14 $ry ($w * 0.30 - 14) 20
+            for ($k = 0; $k -lt 4; $k++) {
+                $sx = $w * 0.30 + $k * ($segW + 6)
+                FillRound $g (SB $Track) $sx ($ry + 5) $segW 10 5
+                $fr = if ($k -lt $seg) { 1.0 } elseif ($k -eq $seg) { [Math]::Max(0.08, [Math]::Min(1.0, ($s.Pct - $SegEdge[$k]) / ($SegEdge[$k + 1] - $SegEdge[$k]))) } else { 0 }
+                if ($fr -gt 0) { FillRound $g (SB $script:acc) $sx ($ry + 5) ($segW * $fr) 10 5 }
+            }
+            Txt $g ("$($s.Pct)%  $($s.Phase)") $tf (SB $Dim) ($w * 0.66) $ry ($w * 0.34 - 14) 20
+        }
+        if ($si.Hung.Count) { Txt $g ("Cut off (too slow): " + ($si.Hung -join ", ")) $tf (SB (C "#f87171")) 14 ($y + $ch2 - 28) ($w - 28) 20 }
+        $y += $ch2 + 12
+    }
+    if ($ti -and $h - $y -gt 90) {
+        $ch2 = $h - $y - 1
+        Card $g 0 $y ($w - 1) $ch2
+        Txt $g "TESTS" $hf $hb 14 ($y + 12) 200 18
+        Txt $g "Passed $($ti.Ok)" $tf (SB (C "#4ade80")) 14 ($y + 34) 160 20
+        Txt $g "Failed $($ti.Failed)" $tf (SB $(if ($ti.Failed) { C "#f87171" } else { $Dim })) 180 ($y + 34) 160 20
+        Txt $g "Skipped $($ti.Skipped)" $tf (SB $Dim) 346 ($y + 34) 160 20
+        $rows = [Math]::Min($ti.Ticks.Count, [Math]::Floor(($ch2 - 66) / 26))
+        for ($i = 0; $i -lt $rows; $i++) {
+            $tk = $ti.Ticks[$ti.Ticks.Count - 1 - $i]; $ry = $y + 64 + 26 * $i
+            Mark $g $tk.Res 14 $ry 18 1.0
+            Txt $g ((Words $tk.Name) + "   (" + (Words ($tk.Cls -replace 'Test$', '')) + ")") $tf (SB $Fg) 40 $ry ($w - 54) 20
+        }
+    }
+}
+
 # Typical time per job kind (median of finished jobs) for the progress bar.
 # Jobs with the same settings first (a photo test can take 2 minutes or 4 hours); else the kind's
 # median, marked as rough. Returns @(seconds, sameSettings).
@@ -397,6 +871,7 @@ $script:logText = $null; $script:histKey = $null
 function Refresh {
     $st = KeyValues "$Status\status.txt"
     $script:liveKv = if ($st["STATE"] -eq "job") { Read-Live } else { @{} }
+    $script:viewSt = "other"; $script:scanInfo = $null; $script:tickInfo = $null
     if ($st["STATE"] -ne "job") { $kindL.Text = ""; $script:acc = C "#3b82f6" }
     try { $script:vm = Read-Vm } catch { }
     $now = [DateTime]::Now
@@ -438,6 +913,9 @@ function Refresh {
                     else { "Starting the sealed box (import + seal self-test, a few minutes)" }
         }
         if ($script:liveKv["step"]) { $step = $script:liveKv["step"] }
+        $jk = "$($st['JOB'])|$($st['JOBSTART'])"
+        if ($jk -ne $script:twJob) { Reset-Anim; $script:twJob = $jk }
+        $script:scanInfo = Read-Scans; $script:tickInfo = Read-Ticks; Feed-Ticks $script:tickInfo
         $stage.Text = $step
         $js = ParseTime $st["JOBSTART"]; $el = if ($js) { $now - $js } else { [TimeSpan]::Zero }
         $t2 = Typical $hist $st["KIND"] $st["SIG"]; $typ = $t2[0]
@@ -454,6 +932,9 @@ function Refresh {
         } else {
             $bar.Tag = -1.0; $time.Text = "Running for $(Span $el)  -  first job of this kind: no time estimate yet"
         }
+        $script:viewSt = "job"; $script:jobT = $js; $script:barGoal = [double]$bar.Tag
+        $script:barTyp = if (-not $script:liveKv["progress"] -and $typ -gt 0) { [double]$typ } else { 0.0 }
+        $script:estText = $time.Text -replace '^Running for .*?  -  ', ''
     } elseif ($st["STAGE"] -like "Problem:*") {
         $light.Tag = (C "#f59e0b"); $title.Text = "Runner has a problem"
         $stage.Text = $st["STAGE"].Substring(9).Trim() + "  (it retries every 30 s)"
@@ -495,7 +976,27 @@ function Refresh {
     if ($lt -ne $script:logText) { $script:logText = $lt; $log.Text = $lt; $log.SelectionStart = $log.Text.Length; $log.ScrollToCaret() }
 }
 
-if ($Check) { Refresh; "TITLE $($title.Text)"; "STAGE $($stage.Text)"; "CHECKS $($checks.Text -replace "^CHECKS`n", '' -replace "`n", '     ')"; "RINGS $($script:vm.Cpu) $($script:vm.Mem)"; "LIVE $($script:liveKv.Count)"; "JOBS $($list.Items.Count)"; "LOG $($log.Lines.Count)"; return }
+if ($Check) { Refresh; "TITLE $($title.Text)"; "STAGE $($stage.Text)"; "CHECKS $($checks.Text -replace "^CHECKS`n", '' -replace "`n", '     ')"; "RINGS $($script:vm.Cpu) $($script:vm.Mem)"; "LIVE $($script:liveKv.Count)"; "JOBS $($list.Items.Count)"; "LOG $($log.Lines.Count)"
+    if ($Shot) {
+        # CI pictures of both views from the fake status files (the Animated one after ~4.5 s of motion).
+        foreach ($mode in "animated", "classic") {
+            try {
+                $script:animErr = $null
+                if ($mode -eq "animated") {
+                    $bmp = New-Object Drawing.Bitmap(1256, 820); $gr = [Drawing.Graphics]::FromImage($bmp); $t0 = [DateTime]::Now
+                    for ($i = 0; $i -lt 90; $i++) { $script:fakeNow = $t0.AddMilliseconds(50 * $i); Paint-Anim $gr 1256 820 }
+                    $gr.Dispose(); $script:fakeNow = $null
+                } else {
+                    $script:animOn = $false; Apply-View
+                    $bmp = New-Object Drawing.Bitmap($live.Width, $live.Height); $gr = [Drawing.Graphics]::FromImage($bmp); Paint-Live $gr $live.Width $live.Height; $gr.Dispose(); $bmp.Dispose()
+                    $bmp = New-Object Drawing.Bitmap($f.Width, $f.Height); $f.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $f.Width, $f.Height)))
+                }
+                if ($script:animErr) { throw $script:animErr }
+                $bmp.Save("$Shot-$mode.png", [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); "SHOT OK $Shot-$mode.png"
+            } catch { "SHOT FAIL $mode $($_.Exception.Message) $($_.InvocationInfo.ScriptLineNumber)" }
+        }
+    }
+    return }
 # A chime when a job finishes (owner, Dec 6): three rising notes when it went well, two falling
 # ones when it didn't. Made here as a tiny WAV in memory (no sound files).
 function Make-Chime([double[]]$notes) {
@@ -559,9 +1060,12 @@ $f.Add_FormClosing({
     }
 })
 $timer = New-Object Windows.Forms.Timer; $timer.Interval = 1500
+# Animated view: about 20 pictures a second, only while it is on screen.
+$frameTimer = New-Object Windows.Forms.Timer; $frameTimer.Interval = 50
+$frameTimer.Add_Tick({ if ($script:animOn -and $f.Visible -and $f.WindowState -ne [Windows.Forms.FormWindowState]::Minimized) { $live.Invalidate() } })
 $timer.Add_Tick({ try { Refresh } catch { $stage.Text = "Couldn't read the status: $($_.Exception.Message)" } })
-$f.Add_Shown({ try { Layout-Right } catch { }; foreach ($c in @($list, $log)) { try { [void][LR.Theme]::SetWindowTheme($c.Handle, "DarkMode_Explorer", $null) } catch { } }; try { Refresh } catch { }; $timer.Start() })
+$f.Add_Shown({ try { Apply-View } catch { }; foreach ($c in @($list, $log)) { try { [void][LR.Theme]::SetWindowTheme($c.Handle, "DarkMode_Explorer", $null) } catch { } }; try { Refresh } catch { }; $timer.Start(); $frameTimer.Start() })
 # Application.Run, not ShowDialog: hiding a dialog would end it; this keeps it alive in the tray.
 if ($Minimized) { $f.WindowState = [Windows.Forms.FormWindowState]::Minimized }
 [Windows.Forms.Application]::Run($f)
-$timer.Dispose(); $tray.Dispose()
+$timer.Dispose(); $frameTimer.Dispose(); $tray.Dispose()

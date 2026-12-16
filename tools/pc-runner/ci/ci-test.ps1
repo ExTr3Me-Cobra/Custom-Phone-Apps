@@ -215,6 +215,33 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
     Write-Host "dashboard: $($dash -join ' | ')"
     Check "dashboard shows the running job" (($dash -contains "TITLE Running: Code check (for bugs)") -and ($dash -contains "STAGE Running the job in the sealed box") -and ($dash -contains "JOBS 1") -and ($dash -contains "LOG 2"))
     Check "dashboard shows the checks" (@($dash | Where-Object { $_ -like "CHECKS Runner: on*Safety audit: OK*Jobs left today: 4 of 6" }).Count -eq 1)
+    # Pictures of both views (Classic, Animated) on three made-up live jobs; uploaded as a CI artifact.
+    $shots = Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }) "shots"; New-Item -ItemType Directory -Force $shots | Out-Null
+    $liveDir = "$State\status\live"; New-Item -ItemType Directory -Force $liveDir | Out-Null
+    $ppm = [byte[]]([Text.Encoding]::ASCII.GetBytes("P6`n8 8`n255`n") + [byte[]](1..192 | ForEach-Object { ($_ * 37) % 256 }))
+    $scen = @(
+        @{ Name = "reportcard"; Kind = "photo-test"; Sig = ";ReportCardAllOnTest"; Files = @{
+            "status.txt" = @("scans written: 23 of 64; right 18", "running (3): 0102 s1, 0140 s2, 0031 s1",
+                "stages: 0102 s1=Step 2: reading barcodes|62; 0140 s2=Looking for the barcode|3; 0031 s1=Answer settled|100", "hung (cut off): none") } },
+        @{ Name = "train"; Kind = "train"; Sig = ""; Files = @{
+            "live.txt" = @("title=Training the Digit Model", "step=Epoch 7 of 20", "progress=35", "epoch=7", "epochs=20",
+                "stat.0=Train loss|0.142|#4FC3F7", "stat.1=Real Digit Crops right|97.1%|#81C784", "panel.0=p0.ppm|Hardest Digit Crops",
+                "curve.0=Train loss|#4FC3F7|0:0.9,0.6,0.41,0.3,0.24,0.19,0.16,0.142", "curve.1=Exam right|#81C784|1:0.80,0.88,0.92,0.94,0.95,0.96,0.97,0.971") } },
+        @{ Name = "codecheck"; Kind = "core-test"; Sig = ""; Files = @{
+            "tests.txt" = @("tests_done=41", "tests_ok=40", "tests_failed=1", "tests_skipped=0",
+                (0..11 | ForEach-Object { "tick.$_=com.labelrescue.core.FusionTest|reads case $_|$(if ($_ -eq 7) { 'FAILED' } else { 'ok' })|$(12 * $_)" })) } })
+    foreach ($sc in $scen) {
+        Get-ChildItem $liveDir -File -ErrorAction SilentlyContinue | Remove-Item -Force
+        foreach ($k in $sc.Files.Keys) { [IO.File]::WriteAllLines("$liveDir\$k", [string[]]@($sc.Files[$k] | ForEach-Object { $_ })) }
+        [IO.File]::WriteAllBytes("$liveDir\p0.ppm", $ppm)
+        [IO.File]::WriteAllLines("$State\status\status.txt", [string[]]@("STATE job", "STAGE In the box", "STAGESTART $((Get-Date).ToString('o'))",
+            "TODAY 2", "LIMIT 6", "ENABLED yes", "AUDIT PASS", "AUDITTIME $((Get-Date).ToUniversalTime().ToString('o'))", "UPDATED $((Get-Date).ToString('o'))",
+            "JOB ci-$($sc.Name)", "KIND $($sc.Kind)", "SIG $($sc.Sig)", "JOBSTART $((Get-Date).AddMinutes(-4).ToString('o'))"))
+        $out = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "$Install\Dashboard.ps1" -Check -Shot "$shots\$($sc.Name)" 2>&1 | ForEach-Object { "$_" })
+        Write-Host "dashboard shots $($sc.Name): $(@($out | Where-Object { $_ -like 'SHOT*' }) -join ' | ')"
+        Check "dashboard draws $($sc.Name) (Animated + Classic)" ((@($out | Where-Object { $_ -like "SHOT OK*" }).Count -eq 2) -and -not @($out | Where-Object { $_ -like "SHOT FAIL*" }).Count -and (Test-Path "$shots\$($sc.Name)-animated.png") -and (Test-Path "$shots\$($sc.Name)-classic.png"))
+    }
+    Remove-Item $liveDir -Recurse -Force -ErrorAction SilentlyContinue
     Get-ChildItem "$State\status" -File | Remove-Item -Force
     $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $mine = @((Get-Acl "$State\status").GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $me -and $_.AccessControlType -eq "Allow" })

@@ -32,3 +32,10 @@ jobs:
         run: |
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/pc-runner/ci/ci-test.ps1 -Sha $env:GITHUB_SHA
           exit $LASTEXITCODE
+      - name: Runner window pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runner-window-${{ matrix.os }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
