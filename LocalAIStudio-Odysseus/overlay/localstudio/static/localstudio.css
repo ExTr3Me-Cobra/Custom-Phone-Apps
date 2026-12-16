@@ -127,3 +127,25 @@ a.ls-file-link svg { width: 16px; height: 16px; }
   .ms-lockup { gap: 14px; }
   .ms-lockup-sub { font-size: 11px; letter-spacing: 0.26em; }
 }
+
+/* Medusa: typography like the Claude app. Clean sans for the interface and
+   your messages, a book serif (Source Serif 4, SIL Open Font License,
+   bundled so it works offline) for Demi's replies. Code stays monospace. */
+@font-face { font-family: 'Source Serif 4'; font-style: normal; font-weight: 400 700; font-display: swap;
+  src: url('/lo/static/fonts/SourceSerif4-normal-latin.woff2') format('woff2'); }
+@font-face { font-family: 'Source Serif 4'; font-style: italic; font-weight: 400 700; font-display: swap;
+  src: url('/lo/static/fonts/SourceSerif4-italic-latin.woff2') format('woff2'); }
+:root { --font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif !important; }
+.msg-ai .body {
+  font-family: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  font-size: 16.5px; line-height: 1.65; letter-spacing: 0;
+}
+.msg-ai .body pre, .msg-ai .body code, .msg-ai .body kbd, .msg-ai .body samp {
+  font-family: 'Fira Code', ui-monospace, Consolas, monospace;
+}
+.msg-ai .body pre { font-size: 13.5px; line-height: 1.5; }
+.msg-ai .body code { font-size: 0.88em; }
+.msg-ai .body [class*="thinking"], .msg-ai .body [class*="tool-"] {
+  font-family: 'Inter', system-ui, 'Segoe UI', sans-serif; font-size: 14px; line-height: 1.5;
+}
+.msg-ai .body li + li { margin-top: 4px; }

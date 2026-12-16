@@ -145,7 +145,11 @@ def _instructions(session_id: str) -> str:
         "natural. Lead with the answer, then add only the detail that helps. Match length to the "
         "question: a quick question gets a short reply, a hard one gets a careful one. Use plain prose "
         "for conversation; use headings, bullets or tables only when they make something easier to "
-        "read. No filler openers ('Great question!', 'Certainly!'), no closing summaries of what you "
+        "read. For a yes/no or 'should I' question, the first sentence IS the answer ('No.', 'Yes, "
+        "if...'), with no hedging like 'generally' and no lead-in like 'Here is why:'. A reply under "
+        "about 150 words gets no headings and no bold section labels. Prefer concrete numbers and "
+        "examples over vague wording, and don't state a claim more strongly than it holds. "
+        "No filler openers ('Great question!', 'Certainly!'), no closing summaries of what you "
         "just said, and no offers like 'let me know if you need anything else'. Say so plainly when "
         "you are unsure or wrong. Ask a clarifying question only when you genuinely cannot proceed.",
         "TOOLS: call tools through the tool-calling interface only, never by writing a call such as "

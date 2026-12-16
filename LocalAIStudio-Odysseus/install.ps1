@@ -1,4 +1,4 @@
-# Medusa AI Studio 3.6 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.7 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -110,7 +110,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        MEDUSA AI STUDIO 3.6 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.7 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -405,7 +405,7 @@ if ($haveUnf) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.6'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.7'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell
@@ -435,6 +435,30 @@ foreach ($l in $links) {
         $s.Save()
     } catch { Write-Host "Could not create shortcut $($l.Path); START.bat in $InstallDir still works." -ForegroundColor Yellow }
 }
+
+# Sharp taskbar icon: point any pinned Medusa shortcut (pinned from the Start menu or from the
+# running window) at the new multi-size icon, drop the app window's cached favicon so it loads
+# the new one, and ask Windows to refresh its icon cache.
+if (Test-Path -LiteralPath $appIcon) {
+    $pinDir = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+    $appWin = (Join-Path $InstallDir 'data\app-window').ToLower()
+    if (Test-Path -LiteralPath $pinDir) {
+        foreach ($pin in @(Get-ChildItem -LiteralPath $pinDir -Filter '*.lnk' -ErrorAction SilentlyContinue)) {
+            try {
+                $ps = $shell.CreateShortcut($pin.FullName)
+                $a = ([string]$ps.Arguments).ToLower()
+                if ($a.Contains($appWin) -or $a.Contains((Join-Path $InstallDir 'START.ps1').ToLower())) {
+                    $ps.IconLocation = "$appIcon,0"; $ps.Save(); Write-Host '  updated the pinned taskbar icon'
+                }
+            } catch {}
+        }
+    }
+}
+foreach ($fav in @('Favicons', 'Favicons-journal')) {
+    $fp = Join-Path $InstallDir "data\app-window\Default\$fav"
+    if (Test-Path -LiteralPath $fp) { Remove-Item -LiteralPath $fp -Force -ErrorAction SilentlyContinue }
+}
+try { Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\ie4uinit.exe') -ArgumentList '-show' -WindowStyle Hidden -ErrorAction Stop } catch {}
 
 # Tidy up old downloads: delete earlier Medusa AI Studio / Local AI Studio ZIPs and their extracted
 # folders, plus this version's ZIP. This version's extracted folder is in use while the installer runs,

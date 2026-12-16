@@ -89,7 +89,7 @@ function hideUnused() {
 
 // ------------------------------------------------------------------ Medusa branding
 
-const BRAND_ICON = '/lo/static/brand/medusa-tile.svg';
+const BRAND_ICON = '/lo/static/brand/medusa-small.svg';
 const BRAND_TOUCH = '/lo/static/brand/tile-192.png';
 
 // The theme code repaints the favicon in the accent colour on every theme

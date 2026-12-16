@@ -1922,8 +1922,10 @@ export function mdToHtml(src, opts) {
     // In a note, a single `*` only opens emphasis when text follows it and only
     // closes it after text, on the same line, as in CommonMark. Otherwise the
     // `* ` of a bullet paired with the next bullet's and the list became italics.
-    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-         .replace(notesDialect ? /\*(?![\s*])([^*\n]*[^\s*])\*/g : /\*([^*]+)\*/g, '<em>$1</em>');
+    // Medusa: chat uses the same same-line rule (bold included), so a reply's
+    // `* ` bullets never pair up into italics and swallow the list.
+    s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+         .replace(/\*(?![\s*])([^*\n]*[^\s*])\*/g, '<em>$1</em>');
     s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
   }
 
@@ -1969,7 +1971,7 @@ export function mdToHtml(src, opts) {
       return indent ? `<uli data-indent="${indent}">${text}</uli>` : `<uli>${text}</uli>`;
     });
   } else {
-    s = s.replace(commonmark ? /^[ \t]*(?:[-*+] )(.*)$/gm : /^(?:- |\* )(.*)$/gm, '<uli>$1</uli>');
+    s = s.replace(commonmark ? /^[ \t]*(?:[-*+] )(.*)$/gm : /^[ \t]*(?:- |\* )(.*)$/gm, '<uli>$1</uli>');
   }
   s = s.replace(/(^|\n)((?:<uli\b[^>]*>[^\n]*<\/uli>(?:\n|$))+)/g, (_, prefix, block) =>
     `${prefix}<ul>${block.trim().replace(/<uli\b([^>]*)>/g, '<li$1>').replace(/<\/uli>/g, '</li>')}</ul>`);
