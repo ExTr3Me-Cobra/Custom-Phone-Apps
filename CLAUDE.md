@@ -127,6 +127,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Reading off = TIE, kept on.
 - **Combined Evidence Search ON (Dec 16, card-20261216-132852, abee7f0):** 59 vs 58 right per seed (fixed 0168 LT...GB both seeds),
   0 broke, no confident-wrong, rank 0.917 -> 0.932, 7% faster -> rule 3 win; LR_NO_COMBINED=1 off. (Card "time: X vs Y" = changed vs All On.) S10 regex now allows spaces.
+- **Ordered Line Read (Dec 16, LR_ORDERED_LINE=1, off; fd2b75a, APK 504):** OcrInterpreter takes a clean 22/26-digit line (all >=0.9,
+  9 + 2-5 start, mod10 OK) in character order when the x-position fit misses slots. From Export Last Label 120303 (photo f2's
+  99% reads mangled by the fit -> quick finish refused, 25 s barcode audit incl. 7 s Data Matrix rescue on a clean shipper code;
+  frames in private repo photos/20261216-last-120303/). Mangle not reproducible on desktop. Card card-20261216-171759: identical
+  answers (60/60 both seeds), -2% time -> TIE, stays OFF. Retry after the label is in the exam or the mangle is reproduced.
 - **Printed Line Mesh (Dec 16, LR_LINE_MESH=1 + LR_WARP_FRAME=1, off):** image/LineMesh.kt straightens from printed lines/bars when
   Label Corner Finder finds no outline; eye check 129 warps, ~6 bad (box folds); PAD 1.18 keeps the number line; ZXing 17 -> 21/40.
   Cards (e3c3750): identical answers both runs, time -9% then -3% with a fresh All On -> TIE, stays OFF. Layout Tool: mltools debug/LayoutToolTest.kt (Digit Cropper boxes vs true boxes, H/O/M). Dec 16 score (60 photos): intact 728/764 digits hit (95.3%), 32/34 labels; damaged 24/26 labels. Misses: 153558 (intact, 4-4-4-8-2 print: reader digits matched 2 positions off upstream, not the grid fit; a regroup fit was tried and fixed nothing), 151916 wavy drift, 093624/153812 faint print pitch; 160540 fold = wrong true boxes.
