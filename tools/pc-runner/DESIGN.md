@@ -376,4 +376,11 @@ published; the other three jobs of its batch finished.
   Any doubt keeps the old refusal. The uninstaller keeps `hive-baseline.*` when the LRBox profile could not be removed
   (and waits up to 60 s for WSL to let go of it), so the recorded starting point stays with the profile it belongs to.
   Audit.ps1 unchanged (still fails closed without a baseline).
+- **Box (rootfs, same day).** Sandbox tmpfs sizes (`/tmp` 2 GiB, `/dev/shm` 256 MiB, `/run` and `/mnt` 64 MiB; before: half the
+  VM's memory each, so a job filling /tmp could freeze the VM past the memory guard); the job step runs in its own process
+  group and every kill reaches the whole group (gradle client and test worker); java/python left behind are ended before
+  the result is written; the stall watch no longer counts the runner's own `sys.txt` as progress (a frozen JVM reached the
+  watchdog instead of the stall cut on Dec 15) and every kind has a stall limit (core-test 15 min, cv/train 30 min, their
+  job log counts as progress); the OUT OF MEMORY kill prefers the test worker or python over the gradle client and names
+  what it killed (`memory.txt`, with the sandbox /tmp peak); a precedence bug marked every 124 exit as the hour limit.
 - Not changed: the seal, the audit, the pinned owner-typed install chain, swap=0, no PC restart ever.

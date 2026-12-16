@@ -49,8 +49,10 @@ case "$LR_KIND" in
     case "${LR_TEST:-}" in *Ups*|*UPS*) stall_max=600 ;; *) stall_max=300 ;; esac
     # Report Card (bench): several test methods build synthetic sets or load models between writes (review Dec 14).
     if [ "$LR_KIND" = bench ]; then stall_max=900; fi ;;
-  *) stall_max=0 ;;
+  core-test) stall_max=900 ;;
+  *) stall_max=1800 ;;   # digits-cv / train: a quiet epoch is long; a frozen JVM writes nothing for 30 min (audit B3)
 esac
+case "$LR_KIND" in bench|phone-like|real-regions|photo-test) stall_log=0 ;; *) stall_log=1 ;; esac
 # Memory watch (Dec 15, owner: "make runner so good that we never have to restart it"). The WSL VM has no
 # swap (part of the seal: photos never touch the disk), so a job that outgrows memory does not fail
 # cleanly: Linux first starves everything of page cache, the whole VM freezes and WSL stops answering
@@ -75,6 +77,8 @@ sys_check() {
     top=$(for s in /proc/[0-9]*/status; do awk '/^Name:/{n=$2} /^VmRSS:/{r=$2} END{if(r>0) print r, n}' "$s" 2>/dev/null; done |
       sort -rn | head -n 3 | awk '{printf "%s%s %.1fG", (NR>1?", ":""), $2, $1/1048576}')
     shm=$(df -k /home/builder/out 2>/dev/null | awk 'NR==2{printf "%.1fG", $3/1048576}')
+    tmpu=$(df -k /tmp 2>/dev/null | awk 'NR==2{printf "%.1fG", $3/1048576}'); shm="$shm; tmp ${tmpu:-?}"
+    tmpk=$(df -k /tmp 2>/dev/null | awk 'NR==2{print $3+0}'); [ "${tmpk:-0}" -gt "${tmp_max_k:-0}" ] && { tmp_max_k=$tmpk; tmp_max=$tmpu; }
     cpu=$(awk '/^some/{for(i=2;i<=NF;i++) if($i ~ /^avg10=/){sub("avg10=","",$i); print int($i)}}' /proc/pressure/cpu 2>/dev/null)
     io=$(awk '/^some/{for(i=2;i<=NF;i++) if($i ~ /^avg10=/){sub("avg10=","",$i); print int($i)}}' /proc/pressure/io 2>/dev/null)
     mkdir -p "$O/live" && printf 'memory=%s of %s GB free (lowest %s), stalled on memory %s%%, cpu %s%%, io %s%%; out %s; top %s\n' \
@@ -85,44 +89,54 @@ sys_check() {
   return 0
 }
 oom_kill() {
-  # The biggest process by memory (the test JVM, or the build's own JVM): SIGKILL frees it at once.
-  big=$(for s in /proc/[0-9]*/status; do awk -v p="${s#/proc/}" '/^VmRSS:/{r=$2} END{if(r>0){sub("/status","",p); print r, p}}' "$s" 2>/dev/null; done |
-    sort -rn | head -n 1 | awk '{print $2}')
-  [ -n "$big" ] && [ "$big" != "$$" ] && kill -KILL "$big" 2>/dev/null
+  # The biggest process by memory: SIGKILL frees it at once. A test worker or python (the job's own work) goes
+  # before the gradle client, whatever their sizes (audit B5); who was killed is written to memory.txt.
+  list=$(for s in /proc/[0-9]*/status; do awk -v p="${s#/proc/}" '/^Name:/{n=$2} /^VmRSS:/{r=$2} END{if(r>0){sub("/status","",p); print r, p, n}}' "$s" 2>/dev/null; done | sort -rn)
+  big=""
+  for p in $(echo "$list" | awk '{print $2}'); do
+    [ "$p" != "$$" ] || continue
+    if tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -qE 'Gradle Test Executor|GradleWorkerMain|python'; then big=$p; break; fi
+  done
+  [ -n "$big" ] || big=$(echo "$list" | awk -v me="$$" '$2 != me {print $2; exit}')
+  [ -n "$big" ] || return 0
+  echo "$list" | awk -v p="$big" '$2 == p {printf "killed pid %s %s (%.1f GB)\n", $2, $3, $1/1048576}' >> "$O/oom-kills.txt"
+  kill -KILL "$big" 2>/dev/null
 }
 mem_report() {
   [ "${mem_total_kb:-0}" -gt 0 ] || return 0
   awk "BEGIN{printf \"VM memory %.1f GB, lowest free %.1f GB, most time stalled on memory %d%%\n\", $mem_total_kb/1048576, $mem_min_kb/1048576, $psi_max}" > "$O/memory.txt"
-  [ "$oom" = 1 ] && echo "OUT OF MEMORY: the biggest process was killed before the VM could freeze" >> "$O/memory.txt"
+  [ "$oom" = 1 ] && { echo "OUT OF MEMORY: the biggest process was killed before the VM could freeze" >> "$O/memory.txt"; cat "$O/oom-kills.txt" >> "$O/memory.txt" 2>/dev/null; }
+  [ -n "${tmp_max:-}" ] && echo "sandbox /tmp peak $tmp_max" >> "$O/memory.txt"
   return 0
 }
 run() {
   [ "$timedout" = 0 ] || return 124
   left=$(( deadline - $(date +%s) )); [ "$left" -gt 0 ] || { timedout=1; return 124; }
-  timeout --kill-after=30 "$left" "$@" >>"$J/log.txt" 2>&1 &
-  pid=$!
+  setsid timeout --kill-after=30 "$left" "$@" >>"$J/log.txt" 2>&1 &
+  pid=$!   # = its process group (setsid): a kill of -$pid reaches the test worker too, not only the gradle client (audit B2)
   touch "$J/.progress"; armed=0; seen=$(date +%s); tick=0
   while kill -0 "$pid" 2>/dev/null; do
     tick=$(( tick + 1 ))
     if [ "$stall_max" -gt 0 ] && [ "$stopped" = 0 ] && [ $(( tick % 10 )) = 0 ]; then
       # live/status.txt is rewritten every 15 s by a timer (ScanWatch), so it never counts as progress.
-      if [ -n "$(find "$O" -newer "$J/.progress" ! -name status.txt ! -name .status.txt 2>/dev/null | head -n 1)" ]; then
+      if [ -n "$(find "$O" -newer "$J/.progress" ! -name status.txt ! -name .status.txt ! -name sys.txt ! -name .sys.txt 2>/dev/null | head -n 1)" ] ||
+         { [ "$stall_log" = 1 ] && [ -n "$(find "$J/log.txt" -newer "$J/.progress" 2>/dev/null)" ]; }; then
         touch "$J/.progress"; armed=1; seen=$(date +%s)
       elif [ "$armed" = 1 ] && [ $(( $(date +%s) - seen )) -ge "$stall_max" ]; then
-        stopped=1; stalled=1; timedout=1; kill -TERM "$pid" 2>/dev/null
-        ( sleep 30; kill -KILL "$pid" 2>/dev/null ) &
+        stopped=1; stalled=1; timedout=1; kill -TERM -- "-$pid" 2>/dev/null
+        ( sleep 30; kill -KILL -- "-$pid" 2>/dev/null ) &
       fi
     fi
     sys_check
     if [ "$mem_low" -ge 2 ] && [ "$oom" = 0 ]; then
-      oom=1; stopped=1; timedout=1; oom_kill; kill -TERM "$pid" 2>/dev/null
-      ( sleep 30; kill -KILL "$pid" 2>/dev/null ) &
+      oom=1; stopped=1; timedout=1; oom_kill; kill -TERM -- "-$pid" 2>/dev/null
+      ( sleep 30; kill -KILL -- "-$pid" 2>/dev/null ) &
     elif [ "$oom" = 1 ] && [ "$mem_low" -ge 2 ]; then
       oom_kill                                 # still short (the next biggest, e.g. the build JVM)
     fi
     if [ -e "$O/.stop" ] && [ "$stopped" = 0 ]; then
-      stopped=1; timedout=1; kill -TERM "$pid" 2>/dev/null
-      ( sleep 30; kill -KILL "$pid" 2>/dev/null ) &
+      stopped=1; timedout=1; kill -TERM -- "-$pid" 2>/dev/null
+      ( sleep 30; kill -KILL -- "-$pid" 2>/dev/null ) &
     fi
     sleep 3
   done
@@ -131,7 +145,7 @@ run() {
   [ "$oom" = 1 ] && return 137
   [ "$stalled" = 1 ] && return 125           # own exit codes (R3): stall 125, stop 130, hour limit 124, out of memory 137
   [ "$stopped" = 1 ] && return 130
-  [ "$rc" = 124 ] || [ "$rc" = 137 ] && [ "$(date +%s)" -ge "$deadline" ] && timedout=1
+  if { [ "$rc" = 124 ] || [ "$rc" = 137 ]; } && [ "$(date +%s)" -ge "$deadline" ]; then timedout=1; fi
   return $rc
 }
 # Live view (DESIGN.md v10): a title and step for every kind; the tests and training scripts then
@@ -194,6 +208,11 @@ case "$LR_KIND" in
     echo "unknown kind" >>"$J/log.txt"; false ;;
 esac
 code=$?
+# Nothing of the job outlives it (audit B2): a test worker left behind by a killed gradle client is ended here.
+for s in /proc/[0-9]*/status; do
+  p=${s#/proc/}; p=${p%/status}; [ "$p" != "$$" ] || continue
+  case "$(awk '/^Name:/{print $2; exit}' "$s" 2>/dev/null)" in java|python|python3) kill -KILL "$p" 2>/dev/null ;; esac
+done
 {
   echo "KIND $LR_KIND"
   echo "EXIT $code"

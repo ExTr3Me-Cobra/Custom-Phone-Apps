@@ -11,7 +11,7 @@ exec bwrap \
   --unshare-all --new-session --die-with-parent --cap-drop ALL \
   --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /opt/lr /opt/lr \
   --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/sbin /sbin \
-  --proc /proc --tmpfs /proc/sys --dev /dev --tmpfs /dev/shm --tmpfs /tmp --tmpfs /run --tmpfs /mnt \
+  --proc /proc --tmpfs /proc/sys --dev /dev --size 268435456 --tmpfs /dev/shm --size 2147483648 --tmpfs /tmp --size 67108864 --tmpfs /run --size 67108864 --tmpfs /mnt \
   --dir "$H" --bind "$H/job" "$H/job" --ro-bind-try "$S/private" "$H/private" --bind-try "$S/out" "$H/out" \
   --setenv HOME "$H" --setenv PATH /usr/bin:/bin --unsetenv WSL_INTEROP --unsetenv WSL_DISTRO_NAME \
   --seccomp 3 \
