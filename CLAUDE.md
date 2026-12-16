@@ -192,6 +192,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   the number and waits for Take photo, which needs a frame after the press to read the same number (1.5 s), else drops the live read and bursts. App-wide queue (Dec 15): passes survive the screen closing (hubScope); each queued scan is also kept in private
   filesDir/train_queue/<id>/ (frames + meta, deleted when its pass ends, on discard and on export) and resumes at the next
   start (max 2 tries; Developer Mode off = dropped); resumed/lost lines go to crash_logs/training_passes.txt (exported).
+- **Website = confirmed, Done = confirmed (owner, Dec 16):** Developer Mode: a website-proven number (mid-scan take or pasted) and Done on
+  the print screen both run confirm(tracking, "photo") (Digit Crops, barcode example, burst, report); ScanState.confirmAsked stops double saves.
+- **Queued for the next retrain / full card:** Export Last Label 20261216-120303 (private repo exports/20261216-last-120303 + photos/, e165e40):
+  9361289684071754236812 = exam package (split 1), 0 Digit Crops (no confirm then; fixed above), PostageCues 157 packages. **Owner (Dec 16): Digit
+  Cropper is the top problem; maximum effort on a cropper that holds in every scenario (a vision model drawing the boxes is allowed).**
 - **Export Last Label (Dev settings, Dec 15, ead86d9):** ZIPs only the last scan (frames, logs, report, all crops) to Downloads as LabelRescue-training-last-<id>-<stamp>.zip (ExportCleanup deletes after 10 min) and removes that scan from the phone/main export. Owner sends these for single problem labels.
 - **Runner window Classic / Animated toggle (owner, Dec 16; built 06919b0, needs the next reinstall):** button top right; choice in
   %LOCALAPPDATA%\LabelRescueRunner\view.txt. Animated = big glide bar + timer, tiles, scan stages (live/status.txt `stages:`),

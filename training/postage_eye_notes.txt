@@ -177,3 +177,5 @@ direct 20261211 target-upsgs-stuck-progress | 9261 2999 (26) | UPS Ground Saver;
 153925 | 9200 1903 (22) | USPS Ship; "USPS APIs" header; Ground Advantage; Legendary Holdings; very faded; read text had "UPS GROUND ADVANTAGE" (false UPS sign, fixed in UpsSigns)
 162706 | 9434 6362 (22) | plain banner; EasyPost IMI; Vinted; new label stuck over an old one
 # Pattern held: every 9261 29xx 26-digit UPS eVS Parcel Select label had a Ground Saver or SurePost header and a 1Z. No "Retail".
+# --- Dec 16 Export Last Label (1 photo, new package; exam package by split) ---
+120303 | 9361 2896 (22) | "USPS TRACKING # eVS"; Parcel Select; box faded "PARCEL SELECT / U.S. POSTAGE PAID / AFS / eVS"; Amazon (B OS5 sort box, 4 square codes); left side torn, scuffs over barcode; number printed 4-4-4-4-4-2. Counts added (BASE 93 +1, Amazon 93 +1, prefix 936128968407 +1).

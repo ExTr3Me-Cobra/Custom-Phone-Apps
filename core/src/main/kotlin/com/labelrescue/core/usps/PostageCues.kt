@@ -22,7 +22,7 @@ object PostageCues {
     private fun cue(name: String, counts: Map<String, Int>, re: String) =
         Cue(name, counts, Regex(re, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)))
 
-    val BASE = mapOf("92" to 75, "93" to 41, "94" to 35, "95" to 6)
+    val BASE = mapOf("92" to 75, "93" to 42, "94" to 35, "95" to 6)
 
     private const val EVS_RE = "(?<![a-z])e\\s?[-–]?\\s?vs(?![a-z])|tracking\\s*(?:#|number)?\\s*[-–]?\\s*v\\s*s(?![a-z])"
     private const val SHIP_RE = "usps\\s*ship"
@@ -34,7 +34,7 @@ object PostageCues {
      * shipped by "AMAZON.COM.DEDC LLC" (92, with the UPS sign). (The row of four square codes at the
      * bottom is not Amazon-only: a UPS SurePost label had it too, with a "T CRB" sort box, and 92.)
      */
-    val AMAZON = cue("Amazon", mapOf("93" to 26, "92" to 7), "amaz[o0]n|(?<![a-z])afs(?![a-z])|(?<![a-z0-9])[b8]\\W?[il1|]?\\s?[o0]s5(?![0-9])")
+    val AMAZON = cue("Amazon", mapOf("93" to 27, "92" to 7), "amaz[o0]n|(?<![a-z])afs(?![a-z])|(?<![a-z0-9])[b8]\\W?[il1|]?\\s?[o0]s5(?![0-9])")
 
     /** "eVS" (banner or postage box) on a label with no Amazon sign: 29 of 29 started 92 (UPS, FedEx, permit mailers). */
     val EVS_NOT_AMAZON = cue("eVS, not Amazon", mapOf("92" to 41), EVS_RE)
@@ -77,7 +77,7 @@ object PostageCues {
      * digits), counted on the owner's confirmed numbers, by the sign that identifies the shipper.
      */
     val PREFIXES: Map<String, Map<String, Int>> = mapOf(
-        "Amazon" to mapOf("936128968407" to 20, "933958968407" to 4, "9361289768770" to 1, "933468969600" to 1, "934198968400" to 1),
+        "Amazon" to mapOf("936128968407" to 21, "933958968407" to 4, "9361289768770" to 1, "933468969600" to 1, "934198968400" to 1),
         "EasyPost" to mapOf("940013620812" to 7, "940013620800" to 6, "943463620812" to 3, "943463620819" to 2, "943463620800" to 1),
         "Vinted" to mapOf("940013620812" to 7, "940013620800" to 6, "943463620812" to 3, "943463620819" to 2, "943463620800" to 2),
         "Pitney Bowes" to mapOf("940010810624" to 3, "943460810624" to 2, "944900810624" to 2),

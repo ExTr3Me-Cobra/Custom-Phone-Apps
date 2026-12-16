@@ -294,7 +294,8 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     if (t != null) BarcodeScreen(
                         t, full?.zip?.takeIf { full.tracking == t },
                         onBack = { screen = Screen.RESULTS },
-                        onDone = { vm.endScan(); AutoLookup.badBarcode = null; screen = Screen.HOME },
+                        // Done confirms the number shown (owner, Dec 16); a number already confirmed is not saved twice.
+                        onDone = { if (dev && vm.photo.state.value?.photo?.output != null) vm.confirm(t, "photo"); vm.endScan(); AutoLookup.badBarcode = null; screen = Screen.HOME },
                         role = com.labelrescue.app.data.UserRole.current(androidx.compose.ui.platform.LocalContext.current),
                         badBarcode = AutoLookup.badBarcode == t,
                     )

@@ -159,6 +159,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         @Volatile var device: String = ""
         @Volatile var confirmed: String? = null
         @Volatile var pasted: String? = null
+        /** The number a confirm was already started for (set at once, so Done or a website answer never saves twice). */
+        @Volatile var confirmAsked: String? = null
         /** Developer Mode: the UPS number typed or corrected for this scan, and where from ("label" / "sticker"). */
         @Volatile var ups: String? = null
         @Volatile var upsFrom: String? = null
@@ -508,6 +510,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun confirmClean(tracking: String) {
         if (!_devMode.value || scanConfirmed == tracking) return
         val s = cur
+        s.confirmAsked = tracking
         viewModelScope.launch {
             db.confirmed().insert(ConfirmedNumber(tracking = tracking, confirmedAt = System.currentTimeMillis(), source = "photo"))
             s.confirmed = tracking; writeReport(s)
@@ -517,6 +520,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun confirm(tracking: String, source: String) {
         // This scan's state: the person may be on a newer scan by the time its background Training Pass ends.
         val s = cur
+        if (s.confirmAsked == tracking || s.confirmed == tracking) return
+        s.confirmAsked = tracking
         savesPending.incrementAndGet()
         // Not viewModelScope: the saves wait for the Training Pass, which outlives this screen (closing the app).
         hubScope.launch {
@@ -558,10 +563,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         s.log?.line("USPS number pasted from the website: ${n.tracking}")
         s.pasted = n.tracking
         writeReport(s)
-        savesPending.incrementAndGet()
-        pendingPass(s)?.let { s.pasteSave = true }
-        persistMeta(s)
-        hubScope.launch { try { pendingPass(s)?.await(); keepBarcodeExample(n.tracking, s.trainOutput ?: s.out, "pasted", s) } finally { savesPending.decrementAndGet() } }
+        if (_devMode.value) {
+            // The website is the confirmation (owner, Dec 16): saved like "This is correct" (Digit Crops, barcode example, burst).
+            confirm(n.tracking, "photo")
+        } else {
+            savesPending.incrementAndGet()
+            pendingPass(s)?.let { s.pasteSave = true }
+            persistMeta(s)
+            hubScope.launch { try { pendingPass(s)?.await(); keepBarcodeExample(n.tracking, s.trainOutput ?: s.out, "pasted", s) } finally { savesPending.decrementAndGet() } }
+        }
         val st = photo.state.value ?: return false
         if (st.format.trackingFormat != n.format.trackingFormat) return false
         val off = st.format.routingLength
