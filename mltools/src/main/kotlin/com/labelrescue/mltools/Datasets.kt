@@ -335,5 +335,19 @@ fun main(args: Array<String>) {
         for (part in 0 until 3) job { regions("regions_train_$part.lrd", (5000 * scale / 3).toInt(), 50 + part) }
         job { regions("regions_val.lrd", (500 * scale).toInt(), 6) }
     }
+    // Digit Locator Model strips (only when asked for by name: `datasets <out> <scale> locator`).
+    fun locator(name: String, n: Int, seed: Int) {
+        val rnd = Random(seed); planned.addAndGet(n.toLong())
+        val m = LocatorData.W / com.labelrescue.core.fusion.DigitLocator.STRIDE
+        DatasetWriter(File(out, name), mapOf("kind" to "locator", "h" to com.labelrescue.core.fusion.DigitLocator.H, "w" to LocatorData.W, "c" to 1,
+            "label" to listOf(m, com.labelrescue.core.fusion.DigitLocator.CHANNELS))).use { w ->
+            repeat(n) { val s = LocatorData.sample(rnd); w.add(s.x, s.y); made.incrementAndGet() }
+            println("$name: ${w.count}")
+        }
+    }
+    if ("locator" in which) {
+        for (part in 0 until 4) job { locator("locator_train_$part.lrd", (6000 * scale).toInt(), 70 + part) }
+        job { locator("locator_val.lrd", (1500 * scale).toInt(), 79) }
+    }
     jobs.forEach { it.join() }
 }

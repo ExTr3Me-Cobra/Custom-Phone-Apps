@@ -57,7 +57,7 @@ def export_lrw(model, path, residual=False, meta=None):
             layers.append({"type": "conv", "k": int(k.shape[0]), "stride": int(l.strides[0]), "in": int(k.shape[2]),
                            "out": int(k.shape[3]), "act": _act(l), "w": put(k), "b": put(b)})
         elif isinstance(l, keras.layers.MaxPooling2D):
-            layers.append({"type": "maxpool"})
+            layers.append({"type": "vpool" if tuple(l.pool_size) == (2, 1) else "maxpool"})
         elif isinstance(l, keras.layers.Flatten):
             layers.append({"type": "flatten"})
         elif isinstance(l, keras.layers.Dense):
@@ -67,7 +67,7 @@ def export_lrw(model, path, residual=False, meta=None):
             continue
         else:
             raise ValueError(f"unsupported layer {l}")
-    spec = {"input": [int(d) for d in model.input_shape[1:]], "layers": layers, "residual": residual, "meta": meta or {}}
+    spec = {"input": [int(d) if d else 0 for d in model.input_shape[1:]], "layers": layers, "residual": residual, "meta": meta or {}}
     js = json.dumps(spec).encode()
     with open(path, "wb") as f:
         f.write(b"LRW1")

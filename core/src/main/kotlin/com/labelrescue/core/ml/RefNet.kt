@@ -26,6 +26,7 @@ class RefNet private constructor(
     private sealed class Layer {
         class Conv(val k: Int, val stride: Int, val cin: Int, val cout: Int, val w: FloatArray, val b: FloatArray, val act: String) : Layer()
         data object Pool : Layer()
+        data object VPool : Layer()
         data object Flatten : Layer()
         class Dense(val nin: Int, val nout: Int, val w: FloatArray, val b: FloatArray, val act: String) : Layer()
     }
@@ -40,6 +41,7 @@ class RefNet private constructor(
         for (l in layers) t = when (l) {
             is Layer.Conv -> conv(t, l)
             Layer.Pool -> pool(t)
+            Layer.VPool -> vpool(t)
             Layer.Flatten -> Tensor(1, 1, t.h * t.w * t.c, t.data)
             is Layer.Dense -> dense(t, l)
         }
@@ -79,6 +81,15 @@ class RefNet private constructor(
         }
         activate(out, l.act, cout)
         return Tensor(oh, ow, cout, out)
+    }
+
+    /** Max over pairs of rows only (the width is kept): for nets that read a text line column by column. */
+    private fun vpool(x: Tensor): Tensor {
+        val oh = x.h / 2
+        val out = FloatArray(oh * x.w * x.c)
+        val row = x.w * x.c
+        for (y in 0 until oh) for (i in 0 until row) out[y * row + i] = max(x.data[2 * y * row + i], x.data[(2 * y + 1) * row + i])
+        return Tensor(oh, x.w, x.c, out)
     }
 
     private fun pool(x: Tensor): Tensor {
@@ -147,6 +158,7 @@ class RefNet private constructor(
                         Layer.Conv(k, i(m, "stride"), cin, cout, arr(i(m, "w"), k * k * cin * cout), arr(i(m, "b"), cout), m["act"] as String)
                     }
                     "maxpool" -> Layer.Pool
+                    "vpool" -> Layer.VPool
                     "flatten" -> Layer.Flatten
                     "dense" -> { val a = i(m, "in"); val b = i(m, "out"); Layer.Dense(a, b, arr(i(m, "w"), a * b), arr(i(m, "b"), b), m["act"] as String) }
                     else -> error("unsupported layer ${m["type"]}")

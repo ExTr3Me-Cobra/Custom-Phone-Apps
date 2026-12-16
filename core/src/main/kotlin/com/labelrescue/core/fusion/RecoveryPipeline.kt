@@ -1093,7 +1093,9 @@ class RecoveryPipeline(
                 val o = os.maxBy { o -> o.weight * o.boxes.count { it != null } }
                 val m = 2
                 // Every digit's box from the label's digit grid (fitted to the clear digits), where it fits.
-                val grid = (if (DIGIT_GRID) DigitGrid.fit(frame, format.length, o.boxes, { log?.line("digit model f$fi: no digit grid ($it)") }) { i -> (ocr.getOrNull(i)?.bestP ?: 0.0) >= 0.8 } else null)
+                val located = DigitLocator.NET?.let { net -> DigitLocator.locateFromBoxes(net, frame, o.boxes, format.length, TrackingFormat.groups(format.length)) { log?.line("digit locator f$fi: $it") } }
+                if (located != null) log?.line("digit locator f$fi: %d of %d digits marked, gap %.2f".format(located.fit.places.count { it.mark >= 0.5 }, format.length, located.fit.gapRatio))
+                val grid = located?.boxes ?: (if (DIGIT_GRID) DigitGrid.fit(frame, format.length, o.boxes, { log?.line("digit model f$fi: no digit grid ($it)") }) { i -> (ocr.getOrNull(i)?.bestP ?: 0.0) >= 0.8 } else null)
                     ?.let { g -> if (!SHIFT_GRID) g else DigitGrid.shiftByGaps(frame, g, results.firstOrNull { it.frame == fi }?.deadLines.orEmpty()) { log?.line("digit model f$fi: $it") } ?: g }
                 if (grid != null) log?.line("digit grid f$fi: pitch %.1f px".format(grid[1].centerX - grid[0].centerX))
                 val boxes = (grid ?: o.boxes).map { b -> b?.takeIf { !it.isEmpty && it.left >= m && it.top >= m && it.right <= frame.width - m && it.bottom <= frame.height - m } }
@@ -1790,8 +1792,9 @@ class RecoveryPipeline(
         if (!DIGIT_GRID || format == TrackingFormat.S10) return null
         for (o in obs.sortedByDescending { o -> o.weight * o.boxes.count { it != null } }.take(4)) {
             val frame = work.getOrNull(o.frame) ?: continue
-            val g0 = DigitGrid.fit(frame, format.length, o.boxes, { log?.line("digit crops f${o.frame}: no digit grid ($it)") }, anchor) ?: continue
-            val g = if (!SHIFT_GRID) g0 else DigitGrid.shiftByGaps(frame, g0, results.firstOrNull { it.frame == o.frame }?.deadLines.orEmpty()) { log?.line("digit crops f${o.frame}: $it") } ?: g0
+            val located = DigitLocator.NET?.let { net -> DigitLocator.locateFromBoxes(net, frame, o.boxes, format.length, TrackingFormat.groups(format.length)) { log?.line("digit locator crops f${o.frame}: $it") } }
+            val g0 = located?.boxes ?: DigitGrid.fit(frame, format.length, o.boxes, { log?.line("digit crops f${o.frame}: no digit grid ($it)") }, anchor) ?: continue
+            val g = if (located != null) g0 else if (!SHIFT_GRID) g0 else DigitGrid.shiftByGaps(frame, g0, results.firstOrNull { it.frame == o.frame }?.deadLines.orEmpty()) { log?.line("digit crops f${o.frame}: $it") } ?: g0
             val inside = IntRect(0, 0, frame.width, frame.height)
             log?.line("digit crops f${o.frame}: ink contrast per cell " + g.joinToString(" ") { DigitGrid.inkContrast(frame, it.intersect(inside)).toString() })
             val blank = if (DigitGrid.BLANK_CELLS) DigitGrid.blankCells(frame, g.map { it.intersect(inside) }) else emptySet()
