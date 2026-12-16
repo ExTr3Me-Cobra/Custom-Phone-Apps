@@ -105,11 +105,34 @@ class RecoveryPipeline(
     private val upsRaw = java.util.Collections.synchronizedList(ArrayList<String>())
     @Volatile private var upsBarcode: String? = null
     private val upsLiveAt = java.util.concurrent.atomic.AtomicLong(0)
+    /** The mid-scan website hook of this scan ([Options.onLeader]), and whether its UPS check was already offered. */
+    @Volatile private var leaderHook: ((Leaders) -> Unit)? = null
+    private val upsLeaderSent = java.util.concurrent.atomic.AtomicBoolean(false)
+    /**
+     * Whichever number the scan is sure of first gets its website check first (owner, Dec 16). The USPS side has
+     * its own offers (a barcode read once, a steady leader); this is the UPS side: a 1Z number with a valid check
+     * digit that the barcode gave, or that [UPS_LEADER_READS] printed reads spelled out the same way, is offered
+     * for a ups.com look-up while the scan goes on (ups.com names the USPS number for SurePost / Ground Saver).
+     */
+    private fun upsLeaderCheck() {
+        val hook = leaderHook ?: return
+        if (upsLeaderSent.get()) return
+        // A barcode-read 1Z ends a User Mode scan by itself within a few frames (upsStopCheck: the UPS look-up then opens
+        // at once), unless a USPS barcode was seen too; only then, or without that stop, is it offered here.
+        val n = upsBarcode?.takeIf { (!stopOnUps || decodeVotes.isNotEmpty()) && com.labelrescue.core.ups.UpsNumber.isValid(it) }
+            ?: synchronized(upsRaw) { upsRaw.filter { it.length == 18 }.groupingBy { it }.eachCount() }
+                .filter { it.value >= UPS_LEADER_READS && com.labelrescue.core.ups.UpsNumber.isValid(it.key) }.maxByOrNull { it.value }?.key
+            ?: return
+        if (!upsLeaderSent.compareAndSet(false, true)) return
+        log?.line("mid-scan website check (UPS): $n (scan continues)")
+        runCatching { hook(Leaders(listOf(n), listOf(1.0), emptyList(), ups = true)) }
+    }
     private fun noteUps(text: String?, barcode: String? = null) {
-        val l = upsLive ?: return
         val raw = if (text == null) emptyList() else runCatching { UpsBurstFusion.rawReads(text) }.getOrDefault(emptyList())
         if (raw.isEmpty() && barcode == null) return
         upsRaw += raw; if (barcode != null && upsBarcode == null) upsBarcode = barcode
+        upsLeaderCheck()
+        val l = upsLive ?: return
         val now = System.currentTimeMillis(); val last = upsLiveAt.get()
         if (barcode == null && (now - last < 300 || !upsLiveAt.compareAndSet(last, now))) return
         upsLiveAt.set(now)
@@ -255,6 +278,8 @@ class RecoveryPipeline(
         }
         /** Clean barcode reads of one UPS number that end a user-mode scan. */
         const val UPS_STOP_READS = 2
+        /** Printed 1Z reads that must agree character for character (check digit valid) before ups.com is asked mid-scan. */
+        const val UPS_LEADER_READS = 2
         /**
          * USPS first (owner, Dec 12): a UPS stop waits until this many frames had every fast decoder,
          * and never happens once any USPS barcode was read (a USPS answer goes straight to USPS
@@ -435,7 +460,7 @@ class RecoveryPipeline(
         cancelled: () -> Boolean = { false },
     ): RecoveryOutput {
         val t0 = System.currentTimeMillis()
-        readCache.clear(); measureStats.clear(); measureDups.set(0); rescueSpent.set(0); measureSeen.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
+        readCache.clear(); measureStats.clear(); measureDups.set(0); rescueSpent.set(0); measureSeen.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; leaderHook = opt.onLeader; upsLeaderSent.set(false); decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
         return (try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
             log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
             RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
@@ -998,7 +1023,8 @@ class RecoveryPipeline(
                      val leaders: List<Pair<String, Double>> = emptyList())
 
     /** A mid-scan website check: the guesses (best first), their shares, and the ZIPs read on the label so far. */
-    class Leaders(val numbers: List<String>, val confidences: List<Double>, val zips: List<String>)
+    /** [ups]: the numbers are UPS 1Z numbers for ups.com (else USPS numbers for USPS.com). */
+    class Leaders(val numbers: List<String>, val confidences: List<Double>, val zips: List<String>, val ups: Boolean = false)
 
     private fun checkpoint(n: Int, results: List<FrameWork>, work: List<GrayImage>): Checkpoint {
         val out = combine(results.toList(), work, PipelineStats(), System.currentTimeMillis(), null, ArrayList())

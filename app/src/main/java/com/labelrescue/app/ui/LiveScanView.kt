@@ -127,6 +127,8 @@ fun LiveScanView(
     photo: Bitmap?,
     startedAt: Long,
     web: Boolean,
+    /** The open website check asks ups.com (a 1Z was the first number the scan was sure of), not USPS.com. */
+    webUps: Boolean = false,
     onCancel: () -> Unit,
     gauges: Boolean,
     step2: com.labelrescue.app.LiveStep2? = null,
@@ -208,7 +210,7 @@ fun LiveScanView(
                 UpsGather(ups, clock, Modifier.align(Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, bottom = 46.dp))
             androidx.compose.animation.AnimatedVisibility(web, Modifier.align(Alignment.TopCenter).padding(8.dp),
                 enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(500)),
-                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(500))) { WebBadge(clock) }
+                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(500))) { WebBadge(clock, webUps) }
         }
         DigitPanel(digits, cropImages.filterKeys { it in landed }, step, clock, slots)
         OutlinedButton(
@@ -501,7 +503,7 @@ private fun DrawScope.settled(t: Long) {
 
 /** The website check: a large USPS-blue banner with rings going out and a shine, over whatever step is running. */
 @Composable
-private fun WebBadge(clock: androidx.compose.runtime.MutableLongState) {
+private fun WebBadge(clock: androidx.compose.runtime.MutableLongState, ups: Boolean = false) {
     val blue = Color(0xFF2A5BD7)
     val t = clock.longValue
     val glow = 0.55f + 0.45f * kotlin.math.abs(sin(t / 500.0)).toFloat()
@@ -524,8 +526,8 @@ private fun WebBadge(clock: androidx.compose.runtime.MutableLongState) {
             drawCircle(Color.White, 5.dp.toPx(), c)
         }
         Column(Modifier.padding(start = 12.dp)) {
-            Text("Checking USPS.com", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("Asking USPS which guess is a real package" + ".".repeat(((t / 400) % 4).toInt()), color = Color(0xFFB8C8F0), fontSize = 13.sp)
+            Text(if (ups) "Checking ups.com" else "Checking USPS.com", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text((if (ups) "Asking UPS for this package's USPS number" else "Asking USPS which guess is a real package") + ".".repeat(((t / 400) % 4).toInt()), color = Color(0xFFB8C8F0), fontSize = 13.sp)
         }
     }
 }

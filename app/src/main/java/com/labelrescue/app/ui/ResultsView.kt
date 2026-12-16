@@ -501,6 +501,8 @@ object AutoLookup {
     var earlyBusy by mutableStateOf(false)
     /** Developer Mode: the UPS check is open (the USPS check waits for it: UPS first, then USPS). */
     var upsBusy by mutableStateOf(false)
+    /** The 1Z already looked up on ups.com mid-scan (this scan): the end-of-scan UPS look-up doesn't ask it again. */
+    var upsAsked by mutableStateOf<String?>(null)
     /** The scan (its result object) whose end-of-scan USPS.com check already started: once per scan. */
     var autoFor: Any? = null
 }

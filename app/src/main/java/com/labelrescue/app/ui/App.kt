@@ -75,7 +75,10 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     // while the scan runs. Taken (AutoTake rule, or the person picks) -> scan cancelled, number printed.
     val early by vm.earlyCheck.collectAsStateWithLifecycle()
     val earlyFailed = { vm.earlyCheck.value?.let { vm.earlyCheckFailed(it) }; Unit }
-    val earlyTrack = rememberTrackLauncher(onNone = earlyFailed, onNoAnswer = earlyFailed, onStop = { vm.stopEarly() }) { n ->
+    // The 1Z that ups.com knew in a mid-scan UPS check (it then named the USPS number): proven, so it counts as confirmed.
+    var earlyUps by remember { mutableStateOf<String?>(null) }
+    val earlyTrack = rememberTrackLauncher(onNone = earlyFailed, onNoAnswer = earlyFailed, onStop = { vm.stopEarly() }, onUps = { earlyUps = it }) { n ->
+        earlyUps?.let { if (vm.devMode.value) vm.confirmUps(it, "website"); earlyUps = null }
         // A clean barcode read already went to printing: it stands (a different website answer is ignored).
         if (screen == Screen.BARCODE && barcodeNumber != null && barcodeNumber != n.tracking) { earlyFailed(); return@rememberTrackLauncher }
         // Developer Mode: prints like User Mode; the scan's Training Pass runs in the background.
@@ -87,7 +90,9 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     val onceTrack = rememberTrackLauncher(onNone = { AutoLookup.uspsNone++ }) { n -> useCopied(n) }
     androidx.compose.runtime.LaunchedEffect(early) {
         AutoLookup.earlyBusy = early != null
-        early?.takeIf { vm.markEarlyOpened(it) }?.let { l -> earlyTrack(com.labelrescue.app.TrackActivity.intent(earlyCtx, uspsComUrl(l.numbers), l.numbers, l.confidences,
+        // Whichever number the scan was sure of first is looked up first: USPS.com for a USPS number, ups.com for a 1Z.
+        early?.takeIf { vm.markEarlyOpened(it) }?.let { l -> if (l.ups) AutoLookup.upsAsked = l.numbers[0]; earlyTrack(com.labelrescue.app.TrackActivity.intent(earlyCtx,
+            if (l.ups) com.labelrescue.app.TrackActivity.upsUrl(l.numbers[0]) else uspsComUrl(l.numbers), l.numbers, l.confidences,
             l.zips, dev = dev, midScan = true)) }
     }
     /** User mode: the clean barcode read that already went straight to printing (once per scan). */
@@ -153,7 +158,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     }
     // A new scan starts clean: the same label scanned twice in a row prints on its own the second time too
     // (cleanShown used to keep the last scan's number, so the repeat stayed on the results screen).
-    LaunchedEffect(screen) { if (screen == Screen.HOME || screen == Screen.CAMERA) cleanShown = null }
+    LaunchedEffect(screen) { if (screen == Screen.HOME || screen == Screen.CAMERA) { cleanShown = null; AutoLookup.upsAsked = null } }
     LaunchedEffect(screen) { if (screen == Screen.HOME) afterUps = null; com.labelrescue.app.data.CrashLog.note("screen ${screen.name}"); if (screen == Screen.SETTINGS) vm.loadSettings() }
     // The progress screen with no scan running and no error to show: Android closed the app while
     // it was away (the screen is restored, the pictures and the scan are not), or no pictures came.
@@ -257,7 +262,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     val photo by vm.preview.collectAsStateWithLifecycle()
                     val step2 by vm.step2.collectAsStateWithLifecycle()
                     val ups by vm.upsLive.collectAsStateWithLifecycle()
-                    LiveScanView(progress, status, live, digits, crops, photo, vm.scanStartedAt, web = early != null, onCancel = { back() }, gauges = dev, step2 = step2, ups = ups)
+                    LiveScanView(progress, status, live, digits, crops, photo, vm.scanStartedAt, web = early != null, webUps = early?.ups == true, onCancel = { back() }, gauges = dev, step2 = step2, ups = ups)
                 }
                 Screen.HISTORY -> {
                     val items by vm.history.collectAsStateWithLifecycle()

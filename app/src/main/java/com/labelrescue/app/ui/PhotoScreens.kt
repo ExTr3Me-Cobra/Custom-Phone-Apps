@@ -310,8 +310,10 @@ private fun UpsNumberCard(
     // Developer Mode: always, first (the USPS look-up waits for it), so both numbers get verified.
     val base = androidx.compose.runtime.remember { AutoLookup.uspsNone }
     var autoUps by androidx.compose.runtime.saveable.rememberSaveable(key) { androidx.compose.runtime.mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(AutoLookup.uspsNone, state == null) {
-        if (asRead.isNotEmpty() && !autoUps && com.labelrescue.app.TrackActivity.autoOn(ctx) && (!simple || state == null || AutoLookup.uspsNone > base)) {
+    androidx.compose.runtime.LaunchedEffect(AutoLookup.uspsNone, state == null, AutoLookup.earlyBusy) {
+        // Not while a mid-scan look-up is still open, and not for a 1Z ups.com was already asked about mid-scan.
+        if (asRead.isNotEmpty() && !autoUps && !AutoLookup.earlyBusy && AutoLookup.upsAsked != asRead[0].tracking &&
+            com.labelrescue.app.TrackActivity.autoOn(ctx) && (!simple || state == null || AutoLookup.uspsNone > base)) {
             autoUps = true
             openUps()
         }
