@@ -82,6 +82,19 @@ def preflight(a, commit):
         print(f"preflight warning: no runner result for {age_h:.0f} h (PC off or runner held?) - tell the owner", file=sys.stderr)
     if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/claude/label-rescue-app"], cwd=APP).returncode:
         print(f"preflight warning: {commit[:9]} is not on claude/label-rescue-app", file=sys.stderr)
+    # Audit C6: the runner's reviewed floor and daily count, from its signed status (runner v13 lines; older: skipped).
+    try:
+        c, text, age, stale = read_status()
+        for l in text.split("\n"):
+            if re.fullmatch(r"FLOOR [0-9a-f]{40}", l) and subprocess.run(["git", "merge-base", "--is-ancestor", l[6:], commit], cwd=APP).returncode:
+                sys.exit(f"preflight: {commit[:9]} is older than the runner's reviewed commit {l[6:16]} (the Helper would refuse it)")
+            m = re.fullmatch(r"TODAY (\d+) of (\d+)", l)
+            if m and int(m.group(1)) >= int(m.group(2)) and age < 6 * 3600:
+                print(f"preflight warning: the runner's daily limit is used up ({l[6:]}); the job waits for local midnight", file=sys.stderr)
+    except SystemExit as e:
+        if str(e.code).startswith("preflight"):
+            raise
+        print(f"preflight: runner status not readable ({e.code})", file=sys.stderr)
     if a.kind == "photo-test":
         hits = subprocess.run(["git", "grep", "-l", "-E", rf"class {a.test}\b", commit, "--", "mltools/src/test"],
                               cwd=APP, capture_output=True, text=True).stdout.split()
