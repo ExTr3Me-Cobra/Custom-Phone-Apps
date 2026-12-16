@@ -2535,7 +2535,7 @@ def setup_chat_routes(
         _set_user_time_from_request(request)
 
         form_data = await request.form()
-        # Local AI Studio: force safe settings and pick the model for this message.
+        # Medusa AI Studio: force safe settings and pick the model for this message.
         import localstudio.policy as _ls_policy
         form_data = await _ls_policy.rewrite_chat_form(request, form_data, chat_handler)
         message = form_data.get("message")

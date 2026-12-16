@@ -1,4 +1,4 @@
-// Local AI Studio interface layer for Odysseus.
+// Medusa AI Studio interface layer for Odysseus.
 //  * hides features this build does not use
 //  * Internet switch and per-chat Personality & rules next to the chat box
 //  * shows friendly model names on answers (the model is picked automatically)
@@ -50,7 +50,7 @@ function pruneSlashCommands() {
     for (const [k, v] of Object.entries(LEGACY_ALIASES)) {
       if (!COMMANDS[v.parent] || (v.parent === 'toggle' && REMOVED_TOGGLES.includes(v.sub))) delete LEGACY_ALIASES[k];
     }
-  } catch (e) { console.warn('Local AI Studio: could not prune slash commands', e); }
+  } catch (e) { console.warn('Medusa AI Studio: could not prune slash commands', e); }
 }
 
 // Shortcuts that would open removed features. The server clears them too; this covers
@@ -73,12 +73,58 @@ function hideUnused() {
   clearRemovedKeybinds();
   document.querySelectorAll('.vis-label').forEach((l) => {
     const t = l.firstChild;
-    if (t && t.nodeType === 3 && t.textContent.trim() === 'Odysseus') t.textContent = 'Local AI Studio ';
+    if (t && t.nodeType === 3 && t.textContent.trim() === 'Odysseus') t.textContent = 'Medusa AI Studio ';
   });
   const meta = document.getElementById('current-meta');
-  if (meta && meta.textContent === 'Odysseus Chat') meta.textContent = 'Local AI Studio';
+  if (meta && meta.textContent === 'Odysseus Chat') meta.textContent = 'Medusa AI Studio';
   const titleEl = document.querySelector('title');
-  if (titleEl && !/Local AI Studio/.test(titleEl.textContent)) titleEl.textContent = 'Local AI Studio';
+  if (titleEl && !/Medusa AI Studio/.test(titleEl.textContent)) titleEl.textContent = 'Medusa AI Studio';
+  // A few built-in messages still label the assistant with the old name.
+  document.querySelectorAll('.role').forEach((r) => {
+    if (r.textContent === 'Odysseus') r.textContent = 'Demi';
+  });
+}
+
+// ------------------------------------------------------------------ Medusa branding
+
+const BRAND_ICON = '/lo/static/brand/medusa-tile.svg';
+const BRAND_TOUCH = '/lo/static/brand/tile-192.png';
+
+// The theme code repaints the favicon in the accent colour on every theme
+// change; put the Medusa icon back each time.
+function pinBrandIcon() {
+  const icon = document.querySelector("link[rel='icon']");
+  if (icon && !icon.href.endsWith(BRAND_ICON)) { icon.type = 'image/svg+xml'; icon.href = BRAND_ICON; }
+  const apple = document.querySelector("link[rel='apple-touch-icon']");
+  if (apple && !apple.href.endsWith(BRAND_TOUCH)) apple.href = BRAND_TOUCH;
+}
+
+// The logo is white on dark themes and near-black on light ones.
+function setBrandInk() {
+  const bg = getComputedStyle(document.body).backgroundColor || '';
+  const m = bg.match(/[\d.]+/g);
+  if (!m || m.length < 3) return;
+  const lum = (0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]) / 255;
+  document.documentElement.style.setProperty('--ms-ink', lum > 0.55 ? '#111114' : '#fafafa');
+}
+
+function watchBrand() {
+  pinBrandIcon();
+  setBrandInk();
+  new MutationObserver(pinBrandIcon).observe(document.head, { subtree: true, childList: true, attributes: true, attributeFilter: ['href'] });
+  new MutationObserver(() => requestAnimationFrame(setBrandInk))
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+  setInterval(setBrandInk, 2000);
+  // The composer resets its hint text on resize; keep it addressed to Demi.
+  const ta = document.getElementById('message');
+  const fixHint = () => {
+    const ph = ta.getAttribute('placeholder') || '';
+    if (ph.includes('Odysseus')) ta.setAttribute('placeholder', ph.replace('Odysseus', 'Demi'));
+  };
+  if (ta) {
+    fixHint();
+    new MutationObserver(fixHint).observe(ta, { attributes: true, attributeFilter: ['placeholder'] });
+  }
 }
 
 // ------------------------------------------------------------------ composer buttons
@@ -376,6 +422,7 @@ async function boot() {
     const s = await (await fetch('/lo/api/state')).json();
     state = { ...state, ...s };
   } catch (_) {}
+  watchBrand();
   new MutationObserver(onMutations).observe(document.body, { childList: true, subtree: true, characterData: true });
   onMutations();
   setInterval(() => refreshPersonaBtn(false), 1500);

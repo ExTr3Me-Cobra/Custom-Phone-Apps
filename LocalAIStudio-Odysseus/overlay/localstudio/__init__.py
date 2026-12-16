@@ -1,4 +1,4 @@
-"""Local AI Studio: a privacy-first layer on top of Odysseus.
+"""Medusa AI Studio: a privacy-first layer on top of Odysseus.
 
 app.py calls ``install_early()`` right after reading .env (before the rest of
 Odysseus is imported) and ``install(app)`` once the FastAPI app exists.
@@ -78,8 +78,8 @@ def _patch_builtin_mcp() -> None:
     for gone in ("email", "image_gen"):
         b._BUILTIN_SERVERS.pop(gone, None)
     b._BUILTIN_NPX_SERVERS.clear()  # no Playwright web browser in the main app
-    b._BUILTIN_SERVERS["lsweb"] = ("localstudio/web_agent_server.py", "Local AI Studio: Web helper")
-    b._BUILTIN_SERVERS["lsfiles"] = ("localstudio/files_server.py", "Local AI Studio: File export")
+    b._BUILTIN_SERVERS["lsweb"] = ("localstudio/web_agent_server.py", "Medusa AI Studio: Web helper")
+    b._BUILTIN_SERVERS["lsfiles"] = ("localstudio/files_server.py", "Medusa AI Studio: File export")
     b._BUILTIN_SERVICE_ENV["lsweb"] = ("LS_OLLAMA_URL", "LS_MODEL_MAIN", "LS_MODEL_VISION",
                                        "LS_KEEP_ALIVE", "LS_WEB_MODEL", "LS_SEARXNG_URL")
     b._BUILTIN_SERVICE_ENV["lsfiles"] = ()
@@ -193,7 +193,7 @@ async def _register_endpoint() -> None:
                 ep_id = (r.json() or {}).get("id")
                 if ep_id:
                     state.set_endpoint(ep_id, base)
-                    logger.info("Local AI Studio endpoint ready (%s)", ep_id)
+                    logger.info("Medusa AI Studio endpoint ready (%s)", ep_id)
                     return
             logger.info("Endpoint registration answered %s", r.status_code)
         except Exception as e:
@@ -209,7 +209,7 @@ def install(app) -> None:
     try:
         _seed_settings()
     except Exception:
-        logger.exception("Could not seed Local AI Studio settings")
+        logger.exception("Could not seed Medusa AI Studio settings")
 
     try:
         _patch_prefs()
@@ -240,10 +240,10 @@ def install(app) -> None:
     async def _localstudio_headers(request: Request, call_next):
         path = request.url.path
         if path.startswith(_NO_EXEC):
-            return JSONResponse({"detail": "Running commands is disabled in Local AI Studio."}, status_code=403)
+            return JSONResponse({"detail": "Running commands is disabled in Medusa AI Studio."}, status_code=403)
         if (path.startswith(_NO_WRITE) and request.method not in ("GET", "HEAD", "OPTIONS")
                 and not hmac.compare_digest(request.headers.get("X-LocalStudio-Internal", ""), _INTERNAL)):
-            return JSONResponse({"detail": "This feature is not part of Local AI Studio."}, status_code=403)
+            return JSONResponse({"detail": "This feature is not part of Medusa AI Studio."}, status_code=403)
         response = await call_next(request)
         if path == "/lo/frame":
             for h in ("X-Frame-Options", "Content-Security-Policy"):
@@ -260,7 +260,7 @@ def install(app) -> None:
         # A custom header cannot be sent cross-site without a CORS preflight,
         # so other websites cannot flip these switches through your browser.
         if request.headers.get("x-localstudio") != "1":
-            raise HTTPException(403, "Missing Local AI Studio header")
+            raise HTTPException(403, "Missing Medusa AI Studio header")
 
     @app.get("/lo/api/state")
     async def lo_state():
@@ -330,7 +330,7 @@ def install(app) -> None:
         return HTMLResponse(frame_html.read_text(encoding="utf-8"),
                             headers={"Cache-Control": "no-store"})
 
-    logger.info("Local AI Studio installed (internet %s)", "on" if state.internet_enabled() else "off")
+    logger.info("Medusa AI Studio installed (internet %s)", "on" if state.internet_enabled() else "off")
 
 
 def new_export_token() -> str:

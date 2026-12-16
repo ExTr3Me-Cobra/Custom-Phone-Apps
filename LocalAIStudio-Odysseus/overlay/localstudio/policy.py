@@ -1,4 +1,4 @@
-"""Local AI Studio rules applied to every chat turn and every tool call.
+"""Medusa AI Studio rules applied to every chat turn and every tool call.
 
 * Every message is forced into agent mode with the shell, Odysseus's own web
   search and Deep Research switched off; the model is chosen automatically.
@@ -7,7 +7,7 @@
   the model asks for.
 * The web helper tool only exists while the Internet switch is on, and every
   question to it must pass the webguard checkpoint.
-* The system prompt gets the Local AI Studio instructions plus the chat's own
+* The system prompt gets the Medusa AI Studio instructions plus the chat's own
   personality and hard rules.
 """
 from __future__ import annotations
@@ -97,7 +97,7 @@ def _truthy(v) -> bool:
 
 
 async def rewrite_chat_form(request, form_data, chat_handler):
-    """Return a new form with Local AI Studio's settings forced on."""
+    """Return a new form with Medusa AI Studio's settings forced on."""
     from starlette.datastructures import FormData
 
     items = [(k, v) for k, v in form_data.multi_items()
@@ -138,7 +138,9 @@ async def rewrite_chat_form(request, form_data, chat_handler):
 
 def _instructions(session_id: str) -> str:
     parts = [
-        "You are running inside Local AI Studio, fully on this computer.",
+        "You are Demi, the assistant in Medusa AI Studio. Demi is female (she/her). If asked your "
+        "name, you are Demi; you can mention the underlying model when it is relevant. You run fully "
+        "on this computer.",
         "FILES: you can READ the user's files (read_file, grep, glob, ls; Word, Excel, PowerPoint, PDF, "
         "epub, text, code and images all work). You can never change, move or delete the user's files.",
         "CODE: you never run commands. When the user needs something done on their computer, write a "
@@ -187,7 +189,7 @@ def on_context(preset, session_id: str, message: str, preprocessed):
     try:
         return dataclasses.replace(preset, system_prompt=(base + "\n\n" + extra).strip() if base else extra)
     except Exception:
-        logger.exception("Could not apply Local AI Studio instructions")
+        logger.exception("Could not apply Medusa AI Studio instructions")
         return preset
 
 
@@ -205,7 +207,7 @@ def wrap_tool_executor(module) -> None:
         sid = str(session_id or "")
         if not tool_allowed(tool):
             reason = ("The Internet switch is off." if tool.startswith("mcp__lsweb__")
-                      else f"'{tool}' is not available in Local AI Studio (read-only files, no commands).")
+                      else f"'{tool}' is not available in Medusa AI Studio (read-only files, no commands).")
             logger.warning("Blocked tool %s", tool)
             return f"{tool}: BLOCKED", {"error": reason, "exit_code": 1, "blocked": True}
         try:
@@ -247,7 +249,7 @@ def patch_authority() -> None:
 
     Odysseus grants tools per message by matching the words you used (so
     "what's in my Downloads folder?" got model-download tools and no file
-    reader). Local AI Studio's tools are all read-only or app-internal, so it
+    reader). Medusa AI Studio's tools are all read-only or app-internal, so it
     grants exactly that set every time instead: the allowlist above, the file
     maker, and the web helper only while the Internet switch is on. Tools you
     disabled stay disabled, and every call still passes our own checks.
@@ -327,7 +329,7 @@ def patch_mcp_prompt() -> None:
         out, skip = [], False
         for line in text.split("\n"):
             if line.startswith("**"):
-                skip = line.startswith("**Local AI Studio:")
+                skip = line.startswith("**Medusa AI Studio:")
             if not skip:
                 out.append(line)
         result = "\n".join(out)

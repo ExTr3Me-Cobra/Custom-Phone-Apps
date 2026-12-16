@@ -1,4 +1,4 @@
-/* Local AI Studio: features not used in this build are hidden, not just greyed out. */
+/* Medusa AI Studio: features not used in this build are hidden, not just greyed out. */
 #tool-calendar-btn, #tool-compare-btn, #tool-cookbook-btn, #tool-research-btn,
 #tool-notes-btn, #tool-tasks-btn, #notes-new-note-btn,
 #rail-calendar, #rail-compare, #rail-cookbook, #rail-email, #rail-notes, #rail-tasks, #rail-research,
@@ -9,7 +9,7 @@
 .settings-nav-item[data-settings-tab="added-models"],
 [data-settings-section="deep-research"],
 /* Settings that do not apply: models are fixed and picked automatically, there is no
-   login, and tools/approvals are set by Local AI Studio itself. */
+   login, and tools/approvals are set by Medusa AI Studio itself. */
 .settings-nav-item[data-settings-tab="services"], .settings-nav-item[data-settings-tab="ai"],
 .settings-nav-item[data-settings-tab="account"], .settings-nav-item[data-settings-tab="tools"],
 .settings-nav-item[data-settings-tab="users"], #settings-logout-btn, #user-bar-profile,
@@ -103,3 +103,25 @@ a.ls-file-link { display: inline-flex; align-items: center; gap: 8px; padding: 8
   background: var(--bg-secondary, rgba(127,127,127,.06)); font-weight: 600; }
 a.ls-file-link:hover { border-color: var(--accent, #7c6cf0); }
 a.ls-file-link svg { width: 16px; height: 16px; }
+
+/* Medusa AI Studio branding: logo beside the name on the opening screen (design 1D-C),
+   small logo in the sidebar. Colours follow the theme so the logo works in light themes too. */
+#welcome-screen .welcome-name {
+  background: none !important;
+  -webkit-text-fill-color: currentColor !important;
+  color: var(--fg);
+  letter-spacing: normal;
+  margin-bottom: 14px;
+}
+.ms-lockup { display: inline-flex; align-items: center; gap: 22px; }
+.ms-lockup-logo { width: clamp(84px, 11vw, 132px); height: clamp(84px, 11vw, 132px); flex: none; color: var(--ms-ink, var(--fg)); }
+.ms-lockup-words { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; }
+.ms-lockup-name { font-weight: 300; font-size: clamp(40px, 5.4vw, 62px); line-height: 1; letter-spacing: -0.01em; color: var(--ms-ink, var(--fg)); }
+.ms-lockup-sub { font-weight: 500; font-size: 13px; letter-spacing: 0.34em; white-space: nowrap; color: color-mix(in srgb, var(--fg) 62%, transparent); }
+#welcome-screen .welcome-sub { max-width: none; font-size: 0.95rem; opacity: 0.75; }
+.ms-brand-logo { width: 22px; height: 22px; flex: none; margin-right: 8px; vertical-align: middle; }
+.sidebar-brand { display: flex; align-items: center; }
+@media (max-width: 520px) {
+  .ms-lockup { gap: 14px; }
+  .ms-lockup-sub { font-size: 11px; letter-spacing: 0.26em; }
+}

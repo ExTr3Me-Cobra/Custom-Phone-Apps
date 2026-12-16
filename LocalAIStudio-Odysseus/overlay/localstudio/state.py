@@ -1,4 +1,4 @@
-"""Local AI Studio settings and small persistent state (data/localstudio.json)."""
+"""Medusa AI Studio settings and small persistent state (data/localstudio.json)."""
 from __future__ import annotations
 
 import json

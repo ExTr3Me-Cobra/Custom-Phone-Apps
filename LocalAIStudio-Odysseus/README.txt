@@ -1,11 +1,16 @@
-LOCAL AI STUDIO 3.2 (built on Odysseus)
-=======================================
+MEDUSA AI STUDIO 3.3 (built on Odysseus)
+========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
-(github.com/pewdiepie-archdaemon/odysseus) with a Local AI Studio layer on top:
+(github.com/pewdiepie-archdaemon/odysseus) with a Medusa AI Studio layer on top:
 two local models picked automatically, read-only access to your files, PowerShell-only
 coding, Word and text file exports, Claude-style artifacts, and an optional, isolated
-internet helper.
+internet helper. The assistant is called Demi.
+
+Updating from Local AI Studio 3.2: run the new INSTALL.bat. It updates in place,
+keeps your chats, memory and settings, and swaps the old "Local AI Studio"
+shortcuts for "Medusa AI Studio" ones with the new icon. The install folder keeps
+its old name (LocalAIStudio) so nothing has to move.
 
 
 INSTALL (one time)
@@ -21,7 +26,7 @@ INSTALL (one time)
      - the two AI models, about 42 GB in total (the long step)
    If anything stops (internet drop, low disk space), just run INSTALL.bat again.
    It resumes where it stopped and keeps your chats and settings.
-3. Use the "Local AI Studio" icon on your desktop or in the Start menu.
+3. Use the "Medusa AI Studio" icon on your desktop or in the Start menu.
    The app opens in its own window. Under the hood it is a local page served at
    http://127.0.0.1:7420 (only this PC can reach it), shown with Microsoft Edge's
    "app window" mode: no tabs or address bar, a private profile separate from your
@@ -29,7 +34,7 @@ INSTALL (one time)
    access at all. Only the app on this PC can be loaded in it.
 
 Closing the window closes the app and unloads the AI models from memory.
-"Stop Local AI Studio" in the Start menu does the same if anything is left running.
+"Stop Medusa AI Studio" in the Start menu does the same if anything is left running.
 
 
 THE TWO MODELS (picked automatically, no model menu)
@@ -104,7 +109,7 @@ WHERE THINGS ARE
     search-vm\  the private web-search Linux system
 Models live in Ollama's folder (%USERPROFILE%\.ollama\models).
 
-UNINSTALL: run "Stop Local AI Studio", then in PowerShell run
+UNINSTALL: run "Stop Medusa AI Studio", then in PowerShell run
     wsl --unregister LocalAIStudio-Search
 then delete %LOCALAPPDATA%\LocalAIStudio and the shortcuts. Ollama can be removed from Windows Settings > Apps.
 The old Local AI Studio 2.0 lived in %LOCALAPPDATA%\LocalBankingAI; you can delete

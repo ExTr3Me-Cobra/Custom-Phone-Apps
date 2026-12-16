@@ -1,4 +1,4 @@
-"""Markdown to Word (.docx) using only the standard library (from Local AI Studio v2)."""
+"""Markdown to Word (.docx) using only the standard library (from the earlier Local AI Studio v2)."""
 import html as html_lib
 import io
 import re

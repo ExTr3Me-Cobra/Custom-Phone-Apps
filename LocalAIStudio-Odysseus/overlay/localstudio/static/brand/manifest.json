@@ -1,0 +1,26 @@
+{
+ "name": "Medusa AI Studio",
+ "short_name": "Medusa",
+ "start_url": "/",
+ "scope": "/",
+ "display": "standalone",
+ "background_color": "#0b0b0c",
+ "theme_color": "#0b0b0c",
+ "icons": [
+  {
+   "src": "/lo/static/brand/tile-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "/lo/static/brand/tile-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "/lo/static/brand/medusa-tile.svg",
+   "sizes": "any",
+   "type": "image/svg+xml"
+  }
+ ]
+}

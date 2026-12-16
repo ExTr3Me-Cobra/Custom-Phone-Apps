@@ -1,6 +1,6 @@
 """Process-wide outbound network guard for the main Odysseus process.
 
-Local AI Studio's rule: the process that holds your files, chats and memory
+Medusa AI Studio's rule: the process that holds your files, chats and memory
 never talks to the internet. Only the separate web-helper process may, and it
 is never given any of that data.
 
@@ -72,7 +72,7 @@ def _name_ok(host) -> bool:
 def _guarded_getaddrinfo(host, *args, **kwargs):
     if not _name_ok(host):
         logger.warning("Blocked outbound lookup from the main process: %s", host)
-        raise PermissionError(f"Local AI Studio blocked an internet lookup for {host!r} "
+        raise PermissionError(f"Medusa AI Studio blocked an internet lookup for {host!r} "
                               "(the main app is not allowed online)")
     res = _orig_getaddrinfo(host, *args, **kwargs)
     if host and not _is_loopback(str(host)) and str(host).lower() not in ("localhost",):
@@ -100,14 +100,14 @@ def _addr_ok(address) -> bool:
 def _guarded_connect(self, address):
     if self.family in (socket.AF_INET, socket.AF_INET6) and not _addr_ok(address):
         logger.warning("Blocked outbound connection from the main process: %s", address)
-        raise PermissionError(f"Local AI Studio blocked an internet connection to {address!r}")
+        raise PermissionError(f"Medusa AI Studio blocked an internet connection to {address!r}")
     return _orig_connect(self, address)
 
 
 def _guarded_connect_ex(self, address):
     if self.family in (socket.AF_INET, socket.AF_INET6) and not _addr_ok(address):
         logger.warning("Blocked outbound connection from the main process: %s", address)
-        raise PermissionError(f"Local AI Studio blocked an internet connection to {address!r}")
+        raise PermissionError(f"Medusa AI Studio blocked an internet connection to {address!r}")
     return _orig_connect_ex(self, address)
 
 

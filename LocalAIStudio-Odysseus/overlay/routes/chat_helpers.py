@@ -1194,7 +1194,7 @@ async def build_chat_context(
         auto_opened_docs=auto_opened_docs,
         allow_tool_preprocessing=allow_tool_preprocessing,
     )
-    # Local AI Studio: its instructions plus this chat's personality and rules.
+    # Medusa AI Studio: its instructions plus this chat's personality and rules.
     import localstudio.policy as _ls_policy
     preset = _ls_policy.on_context(preset, session_id, message, preprocessed)
 

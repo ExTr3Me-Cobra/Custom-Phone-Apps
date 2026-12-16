@@ -1,4 +1,4 @@
-# Local AI Studio 3.2 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.3 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # makes Invoke-WebRequest much faster on PowerShell 5.1
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
-$AppName     = 'Local AI Studio'
+$AppName     = 'Medusa AI Studio'
 $InstallDir  = Join-Path $env:LOCALAPPDATA 'LocalAIStudio'
 $AppDir      = Join-Path $InstallDir 'app'
 $DataDir     = Join-Path $InstallDir 'data'
@@ -106,7 +106,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        LOCAL AI STUDIO 3.2 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.3 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -114,7 +114,7 @@ Write-Host 'Your chats, files and memory never leave this PC.'
 if ($env:OS -ne 'Windows_NT') { Fail 'This installer is for Windows 10/11.' }
 
 $required = @('install.ps1', 'verify_tree.py', 'START.ps1', 'STOP.ps1', 'README.txt', 'search\setup.sh', 'search\run.sh', 'overlay\app.py', 'overlay\localstudio\__init__.py',
-              'overlay\routes\chat_routes.py', 'overlay\routes\chat_helpers.py', 'overlay\static\index.html', 'overlay\static\js\markdown.js')
+              'overlay\routes\chat_routes.py', 'overlay\routes\chat_helpers.py', 'overlay\static\index.html', 'overlay\static\js\markdown.js', 'overlay\localstudio\static\brand\medusa.ico')
 foreach ($f in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $SourceDir $f))) { Fail "The package is missing $f. Right-click the ZIP, choose 'Extract All', and run INSTALL.bat from the extracted folder." }
 }
@@ -188,7 +188,7 @@ Write-Host 'All files match the pinned, tested version.' -ForegroundColor Green
 if (Test-Path -LiteralPath $AppDir) { Remove-Item -LiteralPath $AppDir -Recurse -Force }
 Move-Item -LiteralPath $src -Destination $AppDir
 Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
-Write-Host 'Adding the Local AI Studio changes (two models, safe internet helper, artifacts, read-only files)...'
+Write-Host 'Adding the Medusa AI Studio changes (two models, safe internet helper, artifacts, read-only files)...'
 Copy-Item -Path (Join-Path $SourceDir 'overlay\*') -Destination $AppDir -Recurse -Force
 
 # Keep the installer, launcher and docs next to the app so START, STOP and repairs work later.
@@ -230,7 +230,7 @@ $bytes = New-Object byte[] 24
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
 $adminPw = ([BitConverter]::ToString($bytes) -replace '-', '').ToLower()
 $lines += ''
-$lines += '# ---- Local AI Studio (written by install.ps1; later lines win) ----'
+$lines += '# ---- Medusa AI Studio (written by install.ps1; later lines win) ----'
 $lines += 'AUTH_ENABLED=false'
 $lines += "APP_PORT=$Port"
 $lines += 'ODYSSEUS_DATA_DIR=' + ($DataDir -replace '\\', '/')
@@ -373,15 +373,21 @@ foreach ($m in $Models) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.2'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.3'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell
 $programs = [Environment]::GetFolderPath('Programs')
+$appIcon = Join-Path $InstallDir 'medusa.ico'
+try { Copy-Item -LiteralPath (Join-Path $AppDir 'localstudio\static\brand\medusa.ico') -Destination $appIcon -Force } catch {}
+# The app used to be called Local AI Studio: remove those shortcuts so only the new ones remain.
+foreach ($old in @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Local AI Studio.lnk'), (Join-Path $programs 'Local AI Studio.lnk'), (Join-Path $programs 'Stop Local AI Studio.lnk'))) {
+    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }
+}
 $links = @(
-    @{ Path = (Join-Path ([Environment]::GetFolderPath('Desktop')) "$AppName.lnk"); Script = 'START.ps1'; Desc = 'Local AI Studio - private local AI chat'; Icon = 76 },
-    @{ Path = (Join-Path $programs "$AppName.lnk");                                    Script = 'START.ps1'; Desc = 'Local AI Studio - private local AI chat'; Icon = 76 },
-    @{ Path = (Join-Path $programs "Stop $AppName.lnk");                               Script = 'STOP.ps1';  Desc = 'Stop Local AI Studio and free its memory'; Icon = 93 }
+    @{ Path = (Join-Path ([Environment]::GetFolderPath('Desktop')) "$AppName.lnk"); Script = 'START.ps1'; Desc = 'Medusa AI Studio - private local AI chat'; Icon = 'app' },
+    @{ Path = (Join-Path $programs "$AppName.lnk");                                    Script = 'START.ps1'; Desc = 'Medusa AI Studio - private local AI chat'; Icon = 'app' },
+    @{ Path = (Join-Path $programs "Stop $AppName.lnk");                               Script = 'STOP.ps1';  Desc = 'Stop Medusa AI Studio and free its memory'; Icon = 93 }
 )
 foreach ($l in $links) {
     try {
@@ -390,7 +396,9 @@ foreach ($l in $links) {
         $s.Arguments = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $InstallDir $l.Script) + '"'
         $s.WorkingDirectory = $InstallDir
         $s.Description = $l.Desc
-        $s.IconLocation = "$env:SystemRoot\System32\imageres.dll,$($l.Icon)"
+        if ($l.Icon -eq 'app' -and (Test-Path -LiteralPath $appIcon)) { $s.IconLocation = "$appIcon,0" }
+        elseif ($l.Icon -eq 'app') { $s.IconLocation = "$env:SystemRoot\System32\imageres.dll,76" }
+        else { $s.IconLocation = "$env:SystemRoot\System32\imageres.dll,$($l.Icon)" }
         $s.WindowStyle = 7
         $s.Save()
     } catch { Write-Host "Could not create shortcut $($l.Path); START.bat in $InstallDir still works." -ForegroundColor Yellow }
@@ -401,9 +409,9 @@ if ($missing.Count -gt 0) {
     Write-Host ('These models are not downloaded yet: ' + ($missing -join ', ')) -ForegroundColor Yellow
     Write-Host 'Free some disk space or check your connection, then run INSTALL.bat again; it resumes where it stopped.' -ForegroundColor Yellow
 }
-Write-Host 'Local AI Studio is starting now. Next time, use the "Local AI Studio" icon on your desktop or in the Start menu.' -ForegroundColor Green
+Write-Host 'Medusa AI Studio is starting now. Next time, use the "Medusa AI Studio" icon on your desktop or in the Start menu.' -ForegroundColor Green
 Write-Host "Your chats, memory and settings are stored in $DataDir"
-Write-Host 'To close the app and free its memory, use "Stop Local AI Studio" in the Start menu.'
+Write-Host 'To close the app and free its memory, use "Stop Medusa AI Studio" in the Start menu.'
 try { Stop-Transcript | Out-Null } catch {}
 Start-Process -FilePath $psExe -ArgumentList ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $InstallDir 'START.ps1') + '"')
 Start-Sleep -Seconds 3

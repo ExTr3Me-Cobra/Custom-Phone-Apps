@@ -1,4 +1,4 @@
-# Local AI Studio - stop the app and unload the AI models so their memory is freed.
+# Medusa AI Studio - stop the app and unload the AI models so their memory is freed.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
 param([switch]$Quiet)
 $ErrorActionPreference = 'Continue'
@@ -37,6 +37,6 @@ try {
     }
 } catch {}
 if (-not $Quiet) {
-    $msg = if ($stopped -gt 0) { 'Local AI Studio has been stopped and its AI models unloaded.' } else { 'Local AI Studio was not running. Any loaded AI models were unloaded.' }
-    [void](New-Object -ComObject WScript.Shell).Popup($msg, 5, 'Local AI Studio', 64)
+    $msg = if ($stopped -gt 0) { 'Medusa AI Studio has been stopped and its AI models unloaded.' } else { 'Medusa AI Studio was not running. Any loaded AI models were unloaded.' }
+    [void](New-Object -ComObject WScript.Shell).Popup($msg, 5, 'Medusa AI Studio', 64)
 }

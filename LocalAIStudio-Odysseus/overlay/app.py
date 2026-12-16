@@ -67,7 +67,7 @@ from dotenv import load_dotenv
 # utf-8-sig reads plain UTF-8 (no BOM) identically, so this is safe everywhere.
 load_dotenv(encoding="utf-8-sig")
 
-# Local AI Studio: lock the network and apply its rules before anything else loads.
+# Medusa AI Studio: lock the network and apply its rules before anything else loads.
 import localstudio
 localstudio.install_early()
 
@@ -1573,7 +1573,7 @@ async def _shutdown_event():
     logger.info("Application shutdown complete")
 
 
-# Local AI Studio routes, headers and startup tasks.
+# Medusa AI Studio routes, headers and startup tasks.
 localstudio.install(app)
 
 

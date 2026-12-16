@@ -1,13 +1,13 @@
-# Local AI Studio - start the app in the background and open it in its own window.
+# Medusa AI Studio - start the app in the background and open it in its own window.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $shell = New-Object -ComObject WScript.Shell
-function Show-Message([string]$m, [int]$icon = 48, [int]$secs = 0) { [void]$shell.Popup($m, $secs, 'Local AI Studio', $icon) }
+function Show-Message([string]$m, [int]$icon = 48, [int]$secs = 0) { [void]$shell.Popup($m, $secs, 'Medusa AI Studio', $icon) }
 
 $cfgPath = Join-Path $Root 'install.json'
-if (-not (Test-Path -LiteralPath $cfgPath)) { Show-Message 'Local AI Studio is not fully installed yet. Run INSTALL.bat again.'; exit 1 }
+if (-not (Test-Path -LiteralPath $cfgPath)) { Show-Message 'Medusa AI Studio is not fully installed yet. Run INSTALL.bat again.'; exit 1 }
 $cfg = Get-Content -LiteralPath $cfgPath -Raw | ConvertFrom-Json
 $port = [int]$cfg.port
 $url = "http://127.0.0.1:$port/"
@@ -86,7 +86,7 @@ try { $busy = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction S
 if ($busy) {
     Start-Sleep -Seconds 3
     if (Test-App) { [void](Open-AppWindow); exit 0 }
-    Show-Message "Another program is already using port $port, so Local AI Studio cannot start. Close that program or restart Windows, then try again."
+    Show-Message "Another program is already using port $port, so Medusa AI Studio cannot start. Close that program or restart Windows, then try again."
     exit 1
 }
 
@@ -98,7 +98,7 @@ Start-Process -FilePath $py -ArgumentList @('-m', 'uvicorn', 'app:app', '--host'
     -WorkingDirectory $appDir -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $logDir 'server.log') -RedirectStandardError (Join-Path $logDir 'server-errors.log') | Out-Null
 
-Show-Message 'Local AI Studio is starting. Its window will open in a moment.' 64 3
+Show-Message 'Medusa AI Studio is starting. Its window will open in a moment.' 64 3
 for ($i = 0; $i -lt 90; $i++) {
     if (Test-App) {
         if (Open-AppWindow) { Wait-WindowThenStop }
@@ -106,5 +106,5 @@ for ($i = 0; $i -lt 90; $i++) {
     }
     Start-Sleep -Seconds 2
 }
-Show-Message "Local AI Studio did not start within 3 minutes. Details are in $logDir\server-errors.log"
+Show-Message "Medusa AI Studio did not start within 3 minutes. Details are in $logDir\server-errors.log"
 exit 1

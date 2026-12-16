@@ -1,5 +1,5 @@
 #!/bin/bash
-# Local AI Studio search helper (SearXNG). Runs as root inside the private
+# Medusa AI Studio search helper (SearXNG). Runs as root inside the private
 # "LocalAIStudio-Search" WSL system, once at install time. Safe to run again.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -31,7 +31,7 @@ SECRET=$(sed -n 's/^  secret_key: "\([0-9a-f]*\)"$/\1/p' /etc/searxng/settings.y
 cat > /etc/searxng/settings.yml <<CONF
 use_default_settings: true
 general:
-  instance_name: "Local AI Studio search"
+  instance_name: "Medusa AI Studio search"
   enable_metrics: false
 search:
   safe_search: 0
