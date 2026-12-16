@@ -9,7 +9,7 @@ $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"   
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw "Run PowerShell as administrator."
 }
-$Commit = "b6d7776db2ec44600e231f674afd1cd06b4d14a4"
+$Commit = "36c204fca565d35c35d10fea88dc0beebd03e32b"
 $Files = [ordered]@{
     "Install-Runner.ps1" = "372b765aa50c725c97a46943972edb365699712a7b8e9ea4589931108884a2be"
     "Helper.ps1"         = "a050af22c63f783592db3bd5ede35509ebd5871cdc2f0a4e48b5355bf8ecb787"
@@ -19,7 +19,7 @@ $Files = [ordered]@{
     "Recover.ps1"        = "3c3524931e98d2159e052d826e799149a05ff45bb6f69d5d4997f52072b1231a"
     "Update-Wsl.ps1"     = "5ed7a7db87e9f4a5f082006bfba397870d605c0f4fee687ead823a433358b63d"
     "askpass.sh"         = "f499ab7b949ec416b7fb09a1b4741aaab0160f4366c2d2337292049da8b26073"
-    "Dashboard.ps1"      = "605413b7070b7026ca333b83e52caa0d3df7e7f1f5e24fefdcc945eea923dad3"
+    "Dashboard.ps1"      = "6dabe9e60506a368e701e1080dcd1759e4d9dc311f55e3748a5cd50b2791173b"
 }
 if ($Commit -notmatch '^[0-9a-f]{40}$') { throw "This installer hasn't been reviewed yet (no pinned commit)." }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
