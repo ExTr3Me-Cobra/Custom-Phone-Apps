@@ -142,6 +142,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   its batch. Memory watch (box run-job.sh): `memory=` status line, result `=== memory`, stops a job (137, OUT OF MEMORY) before the VM
   runs out = backstop only (owner: the cure is jobs that fit). CaseParallel workers capped by test heap (~1 GB/case). Next: read the
   memory lines of the next card, then size gradle -Xmx / test heap / workers to the real VM. Never add swap. DESIGN.md v12.
+  **TODO (promised owner, Dec 16):** reinstall stopped "no recorded registry starting point" ($Flags\hive-baseline.txt gone
+  between the Dec 15 install and Dec 16; check added Dec 5, not v12) -> owner had to uninstall + make new keys. Find what removed
+  it (Audit/Recover/BoxReset/WSL trouble) and make the installer recover without an uninstall, without weakening the audit.
 - **PC runner tools:** UPS card: pcjob submit --kind photo-test --test UpsReportCard<X>Test. `report_card_run.py` reuses a
   same-tree All On unless --fresh-allon; --resume LOG re-waits on a log's jobs. `pcjob stop` on a queued job deletes it (never
   starts); a running one ends in 1-2 min, but Dec 15 a stop mid-batch was followed by a WSL timeout (Wsl/Service/WSAETIMEDOUT), box hardening failed, jobs held until a PC restart: stop running jobs only when really needed. Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55.
