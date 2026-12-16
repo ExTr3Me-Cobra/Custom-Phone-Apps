@@ -144,7 +144,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (34fae8d: pcjob wait exit 4 on FAILED/STOPPED/OOM, RESULT REJECTED instead of tracebacks, STOPPED BEFORE START, `queue`
   verb, STALE status, 24 h warning). Windows side = runner v13 (DESIGN.md v13: lost jobs reported, Republish-Pending, bounded
   waits, idle health status, hive-baseline install recovery) + box image pc-runner-rootfs-500 (sized tmpfs, process-group kills,
-  honest stall watch). Pin chain done: A2 ee65053 (rootfs pin) -> B fea003b (get-installer) -> C 7f3f1d7 (Reinstall-Runner.bat).
+  honest stall watch). Pin chain: A2 ee65053 (rootfs pin) -> fix dbf220e (install self-test stopped on the normal no-job pipe timeout, a v13 bug) -> B 50dae7e (get-installer) -> C (Reinstall-Runner.bat).
   **Owner must run the new Reinstall-Runner.bat once** (raw link at commit C; given Dec 16 ~07:15Z).
   Box side (B1-B7 tmpfs size, orphan JVM, stall watch counting sys.txt, precedence bug, memory sizing) = next `[build rootfs]`.
   Lost job Dec 16: 20261216-051509-018034 (All On) taken, never published (cause only in the PC's runner.log; v13 would have
