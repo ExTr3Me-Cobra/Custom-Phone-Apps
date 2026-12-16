@@ -34,7 +34,8 @@ import kotlin.math.roundToInt
  * the app can't do this, it doesn't know the truth) anchor the label's grid (DigitGrid.fit, the design's digit
  * groups), which places the rest, worn or missing digits included. A label with fewer than 5 anchors in 2 groups
  * gets no true boxes ("no layout"); its anchors are shown as 'a' and not graded (they hit by construction).
- * On an intact label the app run has no barcode decoders, else the barcode ends the scan before the Digit Cropper runs.
+ * On an intact label the app run has no barcode decoders and no early stop, else the barcode or the quick printed-number
+ * read ends the scan before the Digit Cropper runs.
  *
  * Grade per digit: HIT = the app's box centre within half a pitch and half a digit height of the true box;
  * OFF = a box elsewhere; MISSING = no box (estimated / blank cells count as missing: never cut for reading).
@@ -79,9 +80,10 @@ class LayoutToolTest {
             val intact = learn?.fullDecode?.tracking == truth
             if (only == "damaged" && intact || only == "intact" && !intact) { skipped.merge("not $only", 1, Int::plus); continue }
             // The Digit Cropper as the app runs it (User Mode: no learn mode). On an intact label the barcode would end the scan
-            // before the cropper runs, so there it runs with no barcode decoders (the cropper itself is unchanged).
+            // before the cropper runs, so there it runs with no barcode decoders and no early stop
+            // (a clean printed number is otherwise settled by the quick read; the cropper itself is unchanged).
             val decs = if (intact) emptyList() else listOf(ZxingDecoder())
-            val app = runCatching { RecoveryPipeline(decs, page, log = DiagnosticLog()).run(frames, RecoveryPipeline.Options()) }.getOrNull()
+            val app = runCatching { RecoveryPipeline(decs, page, log = DiagnosticLog()).run(frames, RecoveryPipeline.Options(earlyStop = !intact)) }.getOrNull()
             val appLocs = app?.locations.orEmpty().filter { it.value.frame < frames.size }
             // The frame the app cut most digits on (else learn mode's).
             val fi = appLocs.values.filter { !it.estimated && !it.blank }.groupingBy { it.frame }.eachCount().maxByOrNull { it.value }?.key
