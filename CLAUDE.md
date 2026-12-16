@@ -205,8 +205,16 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   photographed intact 99.8% (Current 94.5, only miss 160540 = wrong truth) / damaged 100% (98.1); 6 reader boxes only 99.1 / 100 (Digit Grid 89 / 82);
   damage added 99.7 (97.1); left third torn 98.3 (93.9). Ink + Fit: fine clean, breaks under smudges. Downloaded character detector (CRAFT, 83 MB) + Fit:
   no better than our model. Barcode-Anchored Spacing: number line sits at a fixed place per design relative to the barcode's bar ends (Amazon 0.393-0.398
-  of barcode width) = backup idea only, needs exact bar ends. Next: Report Card verdict; real strips (LocatorReal.kt, non-exam intact labels) for a retrain;
-  phone model loader (tflite exported) + animation; finish the 220-label cache (LayoutToolTest carries on from its cache).
+  of barcode width) = backup idea only, needs exact bar ends. **Report Card Dec 16 (card-20261216-191505, 35971ba): TIE, stays OFF** - 60/60 right per seed both ways, no
+  confident-wrong, +2% time (Ink + Fit +5%); the only answers that moved are the print-streak package 653140 (already wrong: rank 5/12 -> 43/38), so
+  rank -0.002. The exam's failing labels don't fail on box placement, so the card can't show the gain. Shoot-out on 119 labels (75 intact, 44 damaged;
+  loose hit / Digit Reader reads true digit): intact 99.2 / 99.8 (Current 96.9 / 97.7), damaged 98.4 / 93.1 (97.6 / 92.3; true boxes 92.9), 6 reader boxes
+  only 98.9 intact / 98.4 damaged (Digit Grid 93.2 / 81.3), at an angle 99.2 (96.0), wavy 99.3 (96.6), damage added 97.8 (97.6), left third torn 97.6 (96.4).
+  Locator misses: 155635 (damaged, real), ep.jpg + l2_reprint.png (every method misses: check their true boxes), 160540 (wrong truth).
+  Phone loader (OnDeviceModels: models/digit_locator.tflite, 1280 wide, not packed yet) + sweep animation (LiveScanView.numberLine, shown when the
+  locator is on) are in. Single scan with it: ReportCardOnePhotoTest LOCATOR=1. Next: v2 with real strips (LocatorReal.kt: 3000 strips / 50 non-exam
+  intact labels), compare on exam labels only; a case for turning it on needs labels where the current cropper costs the answer (phone exports with
+  Digit Cropper Score misses), or the cleaner Digit Crops it gives for training. Layout cache at 119 of 220 (LayoutToolTest carries on).
 - **Export Last Label (Dev settings, Dec 15, ead86d9):** ZIPs only the last scan (frames, logs, report, all crops) to Downloads as LabelRescue-training-last-<id>-<stamp>.zip (ExportCleanup deletes after 10 min) and removes that scan from the phone/main export. Owner sends these for single problem labels.
 - **Runner window Classic / Animated toggle (owner, Dec 16; built 06919b0, needs the next reinstall):** button top right; choice in
   %LOCALAPPDATA%\LabelRescueRunner\view.txt. Animated = big glide bar + timer, tiles, scan stages (live/status.txt `stages:`),
