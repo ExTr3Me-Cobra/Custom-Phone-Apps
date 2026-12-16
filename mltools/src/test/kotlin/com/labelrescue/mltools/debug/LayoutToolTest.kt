@@ -33,7 +33,8 @@ import kotlin.math.roundToInt
  * On a damaged one, the app's own boxes whose Digit Crop the Digit Reader reads as the TRUE digit (p >= 0.6;
  * the app can't do this, it doesn't know the truth) anchor the label's grid (DigitGrid.fit, the design's digit
  * groups), which places the rest, worn or missing digits included. A label with fewer than 5 anchors in 2 groups
- * gets no true boxes ("no layout").
+ * gets no true boxes ("no layout"); its anchors are shown as 'a' and not graded (they hit by construction).
+ * On an intact label the app run has no barcode decoders, else the barcode ends the scan before the Digit Cropper runs.
  *
  * Grade per digit: HIT = the app's box centre within half a pitch and half a digit height of the true box;
  * OFF = a box elsewhere; MISSING = no box (estimated / blank cells count as missing: never cut for reading).
@@ -65,7 +66,7 @@ class LayoutToolTest {
 
         val rows = File(list).readLines().filter { "|" in it }.map { it.split("|").map(String::trim) }
             .filter { it[1].length >= 20 && it[1].all(Char::isDigit) }
-        val out = StringBuilder("name|truth|family|kind|anchors|hit|off|missing|grades (H/O/M per digit)\n")
+        val out = StringBuilder("name|truth|family|kind method|anchors|hit|off|missing|grades (H hit, O off, M missing, a = anchor of the true layout, not graded)\n")
         val regions = StringBuilder("name|truth|kind|frame w x h|number line l,t,r,b|barcode l,t,r,b\n")
         val done = ArrayList<Row>(); val skipped = HashMap<String, Int>()
         for ((path, truth) in rows) {
@@ -77,56 +78,59 @@ class LayoutToolTest {
             val learn = runCatching { RecoveryPipeline(listOf(ZxingDecoder()), page, log = DiagnosticLog()).run(frames, RecoveryPipeline.Options(learnFromIntact = true)) }.getOrNull()
             val intact = learn?.fullDecode?.tracking == truth
             if (only == "damaged" && intact || only == "intact" && !intact) { skipped.merge("not $only", 1, Int::plus); continue }
-            // The Digit Cropper as the app runs it (User Mode: no learn mode).
-            val app = runCatching { RecoveryPipeline(listOf(ZxingDecoder()), page, log = DiagnosticLog()).run(frames, RecoveryPipeline.Options()) }.getOrNull()
+            // The Digit Cropper as the app runs it (User Mode: no learn mode). On an intact label the barcode would end the scan
+            // before the cropper runs, so there it runs with no barcode decoders (the cropper itself is unchanged).
+            val decs = if (intact) emptyList() else listOf(ZxingDecoder())
+            val app = runCatching { RecoveryPipeline(decs, page, log = DiagnosticLog()).run(frames, RecoveryPipeline.Options()) }.getOrNull()
             val appLocs = app?.locations.orEmpty().filter { it.value.frame < frames.size }
             // The frame the app cut most digits on (else learn mode's).
             val fi = appLocs.values.filter { !it.estimated && !it.blank }.groupingBy { it.frame }.eachCount().maxByOrNull { it.value }?.key
                 ?: learn?.locations?.values?.firstOrNull()?.frame ?: run { skipped.merge("no digits located", 1, Int::plus); null } ?: continue
             val frame = frames[fi]
             val n = truth.length
-            var kind: String; var anchors: Int
+            val kind = if (intact) "intact" else "damaged"
+            var method: String; var anchors: Int; var used: Set<Int> = emptySet()
             val truthBoxes: List<IntRect>? = if (intact && learn!!.locations.values.count { it.frame == fi && !it.estimated } >= n * 3 / 4) {
-                kind = "intact"
+                method = "learn"
                 val boxes = (0 until n).map { i -> learn.locations[i]?.takeIf { it.frame == fi && !it.estimated }?.box }
                 anchors = boxes.count { it != null }
                 if (anchors == n) boxes.map { it!! } else DigitGrid.fit(frame, n, boxes) { boxes[it] != null }
             } else {
-                kind = "damaged"
+                method = "reader"
                 val boxes = (0 until n).map { i -> appLocs[i]?.takeIf { it.frame == fi && !it.estimated && !it.blank }?.box }
                 val ok = (0 until n).filter { i -> boxes[i]?.let { pTrue(frame, it, truth[i] - '0') >= 0.6 } == true }.toSet()
-                anchors = ok.size
+                anchors = ok.size; used = ok
                 val groups = com.labelrescue.core.usps.TrackingFormat.groups(n)
                 val groupOf = IntArray(n).also { g -> var i = 0; for ((gi, len) in groups.withIndex()) repeat(len) { if (i < n) g[i++] = gi } }
                 if (ok.size < 5 || ok.map { groupOf[it] }.distinct().size < 2) null else DigitGrid.fit(frame, n, boxes) { it in ok }
             }
-            if (truthBoxes == null || truthBoxes.size < n) { skipped.merge("no layout ($kind)", 1, Int::plus); println("LayoutTool: ${f.name} no layout"); continue }
+            if (truthBoxes == null || truthBoxes.size < n) { skipped.merge("no layout ($kind, $method)", 1, Int::plus); println("LayoutTool: ${f.name} no layout"); continue }
             val pitch = med(truthBoxes.zipWithNext().map { (a, b) -> (b.left + b.right - a.left - a.right) / 2.0 }.filter { it > 0 })
                 .takeIf { it > 0 } ?: med(truthBoxes.map { it.width.toDouble() })
             val grade = CharArray(n) { i ->
                 val a = appLocs[i]?.takeIf { it.frame == fi && !it.estimated && !it.blank }?.box ?: return@CharArray 'M'
                 val t = truthBoxes[i]
                 val dx = abs((a.left + a.right - t.left - t.right) / 2.0); val dy = abs((a.top + a.bottom - t.top - t.bottom) / 2.0)
-                if (dx <= pitch / 2 && dy <= t.height / 2.0) 'H' else 'O'
+                if (i in used) 'a' else if (dx <= pitch / 2 && dy <= t.height / 2.0) 'H' else 'O'
             }
             val appBoxes = (0 until n).mapNotNull { i -> appLocs[i]?.takeIf { it.frame == fi && !it.estimated && !it.blank }?.let { i to it.box } }.toMap()
             done += Row(f.name, truth, kind, frame, truthBoxes, appBoxes, grade)
-            out.append("${f.name}|$truth|${LayoutFamily.of(truth) ?: "?"}|$kind|$anchors|${grade.count { it == 'H' }}|${grade.count { it == 'O' }}|${grade.count { it == 'M' }}|${String(grade)}\n")
+            out.append("${f.name}|$truth|${LayoutFamily.of(truth) ?: "?"}|$kind $method|$anchors|${grade.count { it == 'H' }}|${grade.count { it == 'O' }}|${grade.count { it == 'M' }}|${String(grade)}\n")
             val k = img.width.toDouble() / frame.width
             fun full(r: IntRect) = "${(r.left * k).roundToInt()},${(r.top * k).roundToInt()},${(r.right * k).roundToInt()},${(r.bottom * k).roundToInt()}"
             val line = IntRect(truthBoxes.minOf { it.left }, truthBoxes.minOf { it.top }, truthBoxes.maxOf { it.right }, truthBoxes.maxOf { it.bottom })
             val bar = (learn?.barcodeArea ?: app?.barcodeArea)?.takeIf { it.frame < frames.size }?.let { b -> val kk = img.width.toDouble() / frames[b.frame].width
                 "${(b.box.left * kk).roundToInt()},${(b.box.top * kk).roundToInt()},${(b.box.right * kk).roundToInt()},${(b.box.bottom * kk).roundToInt()}" } ?: "-"
             regions.append("${f.name}|$truth|$kind|${img.width}x${img.height}|${full(line)}|$bar\n")
-            println("LayoutTool: ${f.name} $kind anchors $anchors ${String(grade)}")
+            println("LayoutTool: ${f.name} $kind $method anchors $anchors ${String(grade)}")
         }
 
         // Totals: intact vs damaged.
         val sb = StringBuilder()
         for (kind in listOf("intact", "damaged")) {
-            val g = done.filter { it.kind == kind }.flatMap { it.grade.toList() }
+            val g = done.filter { it.kind == kind }.flatMap { it.grade.toList() }.filter { it != 'a' }
             val labels = done.filter { it.kind == kind }
-            sb.append("$kind: ${labels.size} labels, ${g.size} digits: hit ${g.count { it == 'H' }} (%.1f%%), off ${g.count { it == 'O' }}, missing ${g.count { it == 'M' }}; labels with every digit hit: ${labels.count { r -> r.grade.all { it == 'H' } }}\n"
+            sb.append("$kind: ${labels.size} labels, ${g.size} digits: hit ${g.count { it == 'H' }} (%.1f%%), off ${g.count { it == 'O' }}, missing ${g.count { it == 'M' }}; labels with every graded digit hit: ${labels.count { r -> r.grade.all { it == 'H' || it == 'a' } }}\n"
                 .format(100.0 * g.count { it == 'H' } / max(1, g.size)))
         }
         sb.append("skipped: ${skipped.entries.joinToString { "${it.key} ${it.value}" }}\n")
