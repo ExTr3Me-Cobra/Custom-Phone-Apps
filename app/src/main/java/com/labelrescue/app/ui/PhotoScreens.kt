@@ -287,15 +287,16 @@ private fun UpsNumberCard(
             AutoLookup.upsBusy = false
             if (n != null) {
                 verified = n
+                // ups.com knows this 1Z (a real package): proven, so Developer Mode's dual-label lock opens at once,
+                // also when UPS names no USPS number (the print screen then needs only the USPS confirmation).
+                onSaveUps?.invoke(n, "website")
                 all.indexOfFirst { it.tracking == n }.takeIf { it >= 0 }?.let { selected = it }
                 typed = n
             }
         },
     ) { n ->
         launched = false; AutoLookup.upsBusy = false
-        // ups.com knew the 1Z and named the USPS number USPS.com then found: the UPS number is proven, so it counts as
-        // confirmed (Developer Mode's dual-label lock opens and the USPS number prints).
-        verified?.let { onSaveUps?.invoke(it, "website") }
+        // (The 1Z ups.com knew was already counted as confirmed in onUps, so the USPS number prints.)
         onUse(n)
     }
     /** Up to 3 guesses, most likely first: ups.com is asked one at a time until it knows one. */

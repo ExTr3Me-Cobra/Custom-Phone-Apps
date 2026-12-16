@@ -79,7 +79,17 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     var earlyUps by remember { mutableStateOf<String?>(null) }
     /** Developer Mode dual label: the USPS number a mid-scan website check proved while UPS was still unconfirmed. */
     var earlyHeld by rememberSaveable { mutableStateOf<String?>(null) }
-    val earlyTrack = rememberTrackLauncher(onNone = earlyFailed, onNoAnswer = earlyFailed, onStop = { vm.stopEarly() }, onUps = { earlyUps = it }) { n ->
+    // A mid-scan check that returned no USPS number. If it was ups.com and it knows the 1Z (a real UPS package), the
+    // UPS number is proven all the same: Developer Mode counts it as confirmed, and a USPS answer kept back for it
+    // prints at once (dual label: both are confirmed now).
+    val earlyNone = {
+        val u = earlyUps; earlyUps = null
+        val held = earlyHeld?.let { com.labelrescue.core.usps.LabelFit.findUsps(it) }
+        if (u != null && vm.devMode.value && vm.confirmUps(u, "website") && held != null && vm.running.value) {
+            earlyHeld = null; vm.earlyTaken(); vm.useUspsNumber(held); goPrint(held.tracking)
+        } else earlyFailed()
+    }
+    val earlyTrack = rememberTrackLauncher(onNone = earlyNone, onNoAnswer = earlyFailed, onStop = { vm.stopEarly() }, onUps = { earlyUps = it }) { n ->
         earlyUps?.let { if (vm.devMode.value) vm.confirmUps(it, "website"); earlyUps = null }
         // A clean barcode read already went to printing: it stands (a different website answer is ignored).
         if (screen == Screen.BARCODE && barcodeNumber != null && barcodeNumber != n.tracking) { earlyFailed(); return@rememberTrackLauncher }
@@ -88,7 +98,11 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
         // the results screen prints it once UPS is confirmed or skipped.
         if (vm.devMode.value && vm.running.value && vm.upsLive.value != null && !vm.upsDone.value) {
             com.labelrescue.app.data.CrashLog.note("mid-scan USPS answer ${n.tracking} kept until UPS is confirmed (dual label)")
-            earlyHeld = n.tracking; earlyFailed(); return@rememberTrackLauncher
+            earlyHeld = n.tracking
+            // Straight on to ups.com with the best 1Z read so far (barcode, or the printed reads' vote when its check digit holds).
+            vm.upsLive.value?.let { l -> l.barcode ?: l.vote.takeIf(com.labelrescue.core.ups.UpsNumber::isValid) }
+                ?.takeIf { it != AutoLookup.upsAsked }?.let { vm.askUpsNext(it) }
+            earlyFailed(); return@rememberTrackLauncher
         }
         // Developer Mode: prints like User Mode; the scan's Training Pass runs in the background.
         if (vm.devMode.value && vm.running.value) { vm.earlyTaken(); vm.useUspsNumber(n); goPrint(n.tracking); return@rememberTrackLauncher }
@@ -100,6 +114,8 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     androidx.compose.runtime.LaunchedEffect(early) {
         AutoLookup.earlyBusy = early != null
         // Whichever number the scan was sure of first is looked up first: USPS.com for a USPS number, ups.com for a 1Z.
+        // The same 1Z is asked on ups.com only once per scan.
+        early?.takeIf { it.ups && it.numbers[0] == AutoLookup.upsAsked && vm.markEarlyOpened(it) }?.let { vm.earlyCheckFailed(it); return@LaunchedEffect }
         early?.takeIf { vm.markEarlyOpened(it) }?.let { l -> if (l.ups) AutoLookup.upsAsked = l.numbers[0]; earlyTrack(com.labelrescue.app.TrackActivity.intent(earlyCtx,
             if (l.ups) com.labelrescue.app.TrackActivity.upsUrl(l.numbers[0]) else uspsComUrl(l.numbers), l.numbers, l.confidences,
             l.zips, dev = dev, midScan = true)) }

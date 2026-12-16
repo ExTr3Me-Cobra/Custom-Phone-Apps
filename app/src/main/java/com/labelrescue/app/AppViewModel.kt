@@ -830,6 +830,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         cancelRecovery()
         if (item != null) hubScope.launch { j?.join(); queueTraining(s, null, item) }
     }
+    /**
+     * Developer Mode dual label: the USPS number is already proven mid-scan and only UPS is missing, so ups.com is asked
+     * next, ahead of anything else waiting, with the best 1Z read so far (the print screen needs both confirmed).
+     */
+    fun askUpsNext(n: String) = synchronized(earlyQueue) {
+        if (earlyStopped) return@synchronized
+        currentLog?.line("mid-scan website check (UPS, to finish a dual label): $n")
+        earlyQueue.addFirst(RecoveryPipeline.Leaders(listOf(n), listOf(1.0), emptyList(), ups = true))
+    }
     fun stopEarly() = synchronized(earlyQueue) {
         currentLog?.line("mid-scan website check: closed by the person; no more mid-scan checks this scan")
         earlyStopped = true; earlyQueue.clear(); _earlyCheck.value = null
