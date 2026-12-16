@@ -36,11 +36,25 @@ def image(name, a):
     _write(name, head + b"\n%d %d\n255\n" % (a.shape[1], a.shape[0]) + a.tobytes())
 
 
+def series(ys, room=150):
+    """Numbers as 'n:v,v,...' (n = how many there really were), thinned evenly to fit room characters; the
+    dashboard's Animated view draws these curves itself."""
+    ys = [float(y) for y in ys]
+    n = len(ys)
+    for k in range(min(n, 40), 0, -1):
+        pick = ys if k >= n else [ys[round(i * (n - 1) / (k - 1))] if k > 1 else ys[-1] for i in range(k)]
+        t = f"{n}:" + ",".join(f"{y:.3g}" for y in pick)
+        if len(t) <= room:
+            return t
+    return f"{n}:"
+
+
 def update(**kv):
-    """title=, step=, progress= (0..1), stats=[(label, value, '#hex')], panels=[(file, caption)]."""
+    """title=, step=, progress= (0..1), stats=[(label, value, '#hex')], panels=[(file, caption)],
+    curves=[(label, '#hex', [numbers])] (at most 4; for the dashboard's Animated view)."""
     if not on():
         return
-    stats = kv.pop("stats", None); panels = kv.pop("panels", None)
+    stats = kv.pop("stats", None); panels = kv.pop("panels", None); curves = kv.pop("curves", None)
     _state.update({k: v for k, v in kv.items() if v is not None})
     if stats is not None:
         for k in [k for k in _state if k.startswith("stat.")]:
@@ -52,6 +66,11 @@ def update(**kv):
             del _state[k]
         for i, (f, cap) in enumerate(panels):
             _state[f"panel.{i}"] = f"{f}|{cap}"
+    if curves is not None:
+        for k in [k for k in _state if k.startswith("curve.")]:
+            del _state[k]
+        for i, (lab, col, ys) in enumerate(curves[:4]):
+            _state[f"curve.{i}"] = f"{lab}|{col}|" + series(ys)
     lines = []
     for k, v in _state.items():
         v = str(v).replace("\n", " ")[:200]
@@ -156,6 +175,11 @@ class EpochFeed:
             ok = [bool(a == b) for a, b in zip(p, self.y)]
             image("crops.ppm", wall(self.x[..., 0] if self.x.ndim == 4 else self.x, ok))
             panels.append(("crops.ppm", f"real digit crops: {sum(ok)}/{len(ok)} read right (red = wrong)"))
-        update(title=self.title, step=f"{self.step}: lesson {epoch + 1}",
+        curves = [("mistake level, practice", "#3b82f6", self.hist["loss"])]
+        if self.hist["val_loss"]:
+            curves.append(("mistake level, quiz", "#f59e0b", self.hist["val_loss"]))
+        if self.hist["val_acc"]:
+            curves.append(("quiz score", "#22c55e", self.hist["val_acc"]))
+        update(curves=curves, epoch=epoch + 1, epochs=self.epochs or "", title=self.title, step=f"{self.step}: lesson {epoch + 1}",
                progress=f"{(epoch + 1) / self.epochs:.3f}" if self.epochs else None,
                stats=stats + list(self.extra()), panels=panels + list(self.extra_panels(model)))

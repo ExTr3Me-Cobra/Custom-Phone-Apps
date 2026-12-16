@@ -145,8 +145,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   verb, STALE status, 24 h warning). Windows side = runner v13 (DESIGN.md v13: lost jobs reported, Republish-Pending, bounded
   waits, idle health status, hive-baseline install recovery) + box image pc-runner-rootfs-500 (sized tmpfs, process-group kills,
   honest stall watch). Pin chain: A2 ee65053 (rootfs pin) -> fix dbf220e (install self-test stopped on the normal no-job pipe timeout, a v13 bug) -> fix 4b (Helper name clashes: PowerShell names ignore case, $script:Waiting was the loop's $waiting -> "Count cannot be found" every loop, pings unanswered; $script:Job = loop $job; BoxStatusAt unset -> no status published; sim in container with pwsh 7 caught it) -> get-installer 959656a -> Reinstall-Runner.bat. Rule: never name a $script:X the same (any case) as a loop variable.
-  **Owner must run the new Reinstall-Runner.bat once** (raw link at commit C; given Dec 16 ~07:15Z).
-  Box side (B1-B7 tmpfs size, orphan JVM, stall watch counting sys.txt, precedence bug, memory sizing) = next `[build rootfs]`.
+  Owner reinstalled 959656a Dec 16 ~08:05Z: idle health status OK, ping answered. Box side B1-B5/B7 done (rootfs-500).
+  CI (ci-test.ps1) now fails on a top-level variable sharing a name with a $script: one (6b22c60).
   Lost job Dec 16: 20261216-051509-018034 (All On) taken, never published (cause only in the PC's runner.log; v13 would have
   reported it); All On rerun as 20261216-061041-fb86b5.
 - **Runner v12 self-repair (Dec 16, box image pc-runner-rootfs-499):** held runner

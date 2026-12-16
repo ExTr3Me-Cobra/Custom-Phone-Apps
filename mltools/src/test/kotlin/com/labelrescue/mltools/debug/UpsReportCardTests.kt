@@ -59,7 +59,7 @@ internal object UpsReportCard {
             val t = System.nanoTime()
             val log = DiagnosticLog()
             val out = ScanWatch.scan("${ph.name}-s$sd$tag", log, limit) { stop ->
-                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).run(frames, opt, cancelled = stop)
+                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).run(frames, opt, progress = stop.progress, cancelled = stop)
             }
             return out to (System.nanoTime() - t) / 1e9
         }

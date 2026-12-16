@@ -63,7 +63,7 @@ internal object ReportCard {
             val t = System.nanoTime()
             val log = DiagnosticLog()
             val out = ScanWatch.scan("${ph.name}-s$sd", log, limit) { stop ->
-                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).run(frames, PhotoKit.userMode().copy(layout = layout), cancelled = stop)
+                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).run(frames, PhotoKit.userMode().copy(layout = layout), progress = stop.progress, cancelled = stop)
             }
             val secs = (System.nanoTime() - t) / 1e9
             // Owner, Dec 15: a dual label that stops on its UPS number never has its USPS number judged. The same frames
@@ -73,7 +73,7 @@ internal object ReportCard {
                 val lb = DiagnosticLog()
                 ScanWatch.scan("${ph.name}-s$sd-b", lb, limit) { stop ->
                     RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = lb)
-                        .run(frames, PhotoKit.userMode().copy(layout = layout, stopOnUps = false), cancelled = stop)
+                        .run(frames, PhotoKit.userMode().copy(layout = layout, stopOnUps = false), progress = stop.progress, cancelled = stop)
                 } to (System.nanoTime() - tb) / 1e9
             }
             CardCase(out, secs, behind, frames[0], out?.let { LiveViews.Snap.of(it, frames, view.focus) })

@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
  * never skipped. At the cut, the case threads' stacks and the end of that scan's log (redacted) go to
  * files/hung-<photo>-s<seed>[-b].txt so the hang can be found.
  *
- * While a job runs, live/status.txt (rewritten every 15 s) says what is running and for how long; the runner sends it
+ * While a job runs, live/status.txt (rewritten every 5 s; its stages: line feeds the runner window's scan stages) says what is running and for how long; the runner sends it
  * to Claude about once a minute (DESIGN.md v11). It doesn't count as progress for the box's stall watchdog
  * (run-job.sh skips it); .cases, touched whenever any scan ends, does.
  */
@@ -26,14 +26,22 @@ internal object ScanWatch {
     private val out: File? = System.getenv("LR_OUT")?.let { File(it) }
     private val override = System.getenv("LR_SCAN_LIMIT_S")?.toLongOrNull()?.coerceAtLeast(10)
 
-    class Scan(val name: String, val log: DiagnosticLog, val limitS: Long) {
+    /**
+     * One running scan. It is also the scan's cancel check (pass it as `cancelled`), and [progress] (pass it as
+     * `progress`) keeps the pipeline's own stage and percent for the runner window (the app's live scan stages).
+     */
+    class Scan(val name: String, val log: DiagnosticLog, val limitS: Long) : () -> Boolean {
         private val t0 = System.nanoTime()
         @Volatile var cut = false; private set
+        @Volatile var phase = ""; private set
+        @Volatile var pct = 0; private set
+        val progress: (com.labelrescue.core.fusion.Progress) -> Unit = { p -> phase = p.phase; pct = p.done }
         fun secs() = (System.nanoTime() - t0) / 1e9
         fun cancelled(): Boolean {
             if (!cut && secs() > limitS) synchronized(this) { if (!cut) { cut = true; onCut(this) } }
             return cut
         }
+        override fun invoke() = cancelled()
     }
 
     private val running: MutableSet<Scan> = ConcurrentHashMap.newKeySet()
@@ -53,7 +61,7 @@ internal object ScanWatch {
         if (out == null || ticker != null) return
         startFreezeRecorder(out)
         ticker = Thread {
-            try { while (true) { writeStatus("running"); Thread.sleep(15_000) } } catch (_: InterruptedException) { }
+            try { while (true) { writeStatus("running"); Thread.sleep(5_000) } } catch (_: InterruptedException) { }
         }.apply { isDaemon = true; name = "scan-watch"; start() }
     }
 
@@ -79,7 +87,7 @@ internal object ScanWatch {
                   [ "${'$'}n" -lt 2 ] && [ "${'$'}age" -ge ${'$'}(( 75 + 75 * n )) ] || continue
                   n=${'$'}((n+1)); f="${'$'}O/files/freeze-${'$'}n.txt"; mkdir -p "${'$'}O/files"
                   {
-                    echo "live/status.txt not rewritten for ${'$'}age s (the JVM's own 15 s timer): the whole JVM is stuck"; date -u
+                    echo "live/status.txt not rewritten for ${'$'}age s (the JVM's own 5 s timer): the whole JVM is stuck"; date -u
                     echo "=== memory"; grep -E 'VmRSS|VmSwap|VmHWM|Threads' /proc/${'$'}P/status; free -m
                     echo "=== CPU ticks per thread in 5 s (ticks, name, state; busy threads first)"
                     cpu > /tmp/lr-freeze-a; sleep 5; cpu > /tmp/lr-freeze-b
@@ -102,10 +110,10 @@ internal object ScanWatch {
     }
 
     /** Runs one scan with the cut-off; null = cut off (HUNG). */
-    fun <R> scan(name: String, log: DiagnosticLog, limitS: Long, body: (cancelled: () -> Boolean) -> R): R? {
+    fun <R> scan(name: String, log: DiagnosticLog, limitS: Long, body: (scan: Scan) -> R): R? {
         val s = Scan(name, log, limitS); running += s
         try {
-            return body(s::cancelled)
+            return body(s)
         } catch (e: CancelledException) {
             if (!s.cut) throw e
             return null
@@ -140,6 +148,7 @@ internal object ScanWatch {
             sb.append("scans written: $done of $total; scans ended (any order): $ended\n")
             sb.append("running (${now.size}): ").append(now.take(16).joinToString(", ") { "${it.name} ${it.secs().toInt()}s${if (it.cut) " CUT" else ""}" }).append('\n')
             val h = synchronized(hung) { hung.toList() }
+            sb.append("stages: ").append(now.take(8).joinToString("; ") { "${it.name.take(40)}=${it.phase.take(60).replace(';', ',').replace('=', '-')}|${it.pct}" }).append('\n')
             sb.append("hung (cut off): ${if (h.isEmpty()) "none" else h.take(20).joinToString(", ")}\n")
             val d = File(o, "live").apply { mkdirs() }
             val tmp = File(d, ".status.txt"); tmp.writeText(sb.toString().filter { it == '\n' || it.code in 32..126 })

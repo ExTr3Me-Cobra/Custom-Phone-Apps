@@ -52,3 +52,5 @@ tasks.test {
         })
     }
 }
+
+apply(from = rootProject.file("gradle/live-ticks.gradle.kts"))

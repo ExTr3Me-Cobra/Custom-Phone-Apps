@@ -107,3 +107,5 @@ tasks.register<JavaExec>("curateCrops") {
         modelsDir.asFile.path,
     )
 }
+
+apply(from = rootProject.file("gradle/live-ticks.gradle.kts"))
