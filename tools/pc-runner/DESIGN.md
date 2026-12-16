@@ -373,9 +373,8 @@ published; the other three jobs of its batch finished.
 - **Install recovery (promised Dec 16).** A box profile with no recorded registry starting point no longer forces an
   uninstall: when the profile is provably the box's own (`LRBox*` folder, not loaded) it is removed, checked gone (folder,
   ProfileList key and `.bak`) and created again like a first install; `.pending` makes the next audit record the baseline.
-  Any doubt keeps the old refusal. The uninstaller keeps `hive-baseline.*` when the LRBox profile could not be removed
-  (and waits up to 60 s for WSL to let go of it), so the recorded starting point stays with the profile it belongs to.
-  Audit.ps1 unchanged (still fails closed without a baseline).
+  Any doubt keeps the old refusal. The uninstaller waits up to 60 s for WSL to let go of the box profile (5 s was not
+  always enough). Audit.ps1 unchanged (still fails closed without a baseline).
 - **Box (rootfs, same day).** Sandbox tmpfs sizes (`/tmp` 2 GiB, `/dev/shm` 256 MiB, `/run` and `/mnt` 64 MiB; before: half the
   VM's memory each, so a job filling /tmp could freeze the VM past the memory guard); the job step runs in its own process
   group and every kill reaches the whole group (gradle client and test worker); java/python left behind are ended before
