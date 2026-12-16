@@ -224,9 +224,9 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
             "status.txt" = @("scans written: 23 of 64; right 18", "running (3): 0102 s1, 0140 s2, 0031 s1",
                 "stages: 0102 s1=Step 2: reading barcodes|62; 0140 s2=Looking for the barcode|3; 0031 s1=Answer settled|100", "hung (cut off): none") } },
         @{ Name = "train"; Kind = "train"; Sig = ""; Files = @{
-            "live.txt" = @("title=Training the Digit Model", "step=Epoch 7 of 20", "progress=35", "epoch=7", "epochs=20",
+            "live.txt" = @("title=Training the Digit Model", "step=Epoch 7 of 20", "progress=0.35", "epoch=7", "epochs=20",
                 "stat.0=Train loss|0.142|#4FC3F7", "stat.1=Real Digit Crops right|97.1%|#81C784", "panel.0=p0.ppm|Hardest Digit Crops",
-                "curve.0=Train loss|#4FC3F7|0:0.9,0.6,0.41,0.3,0.24,0.19,0.16,0.142", "curve.1=Exam right|#81C784|1:0.80,0.88,0.92,0.94,0.95,0.96,0.97,0.971") } },
+                "curve.0=mistake level, practice|#3b82f6|7:0.9,0.6,0.41,0.3,0.24,0.19,0.142", "curve.1=mistake level, quiz|#f59e0b|7:0.95,0.7,0.5,0.42,0.36,0.33,0.31", "curve.2=quiz score|#22c55e|7:0.80,0.88,0.92,0.94,0.95,0.96,0.971") } },
         @{ Name = "codecheck"; Kind = "core-test"; Sig = ""; Files = @{
             "tests.txt" = @("tests_done=41", "tests_ok=40", "tests_failed=1", "tests_skipped=0",
                 (0..11 | ForEach-Object { "tick.$_=com.labelrescue.core.FusionTest|reads case $_|$(if ($_ -eq 7) { 'FAILED' } else { 'ok' })|$(12 * $_)" })) } })
@@ -241,7 +241,7 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
         Write-Host "dashboard shots $($sc.Name): $(@($out | Where-Object { $_ -like 'SHOT*' }) -join ' | ')"
         Check "dashboard draws $($sc.Name) (Animated + Classic)" ((@($out | Where-Object { $_ -like "SHOT OK*" }).Count -eq 2) -and -not @($out | Where-Object { $_ -like "SHOT FAIL*" }).Count -and (Test-Path "$shots\$($sc.Name)-animated.png") -and (Test-Path "$shots\$($sc.Name)-classic.png"))
     }
-    Remove-Item $liveDir -Recurse -Force -ErrorAction SilentlyContinue
+    Get-ChildItem $liveDir -File -ErrorAction SilentlyContinue | Remove-Item -Force   # the folder itself stays (made by the install, checked below)
     Get-ChildItem "$State\status" -File | Remove-Item -Force
     $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $mine = @((Get-Acl "$State\status").GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $me -and $_.AccessControlType -eq "Allow" })

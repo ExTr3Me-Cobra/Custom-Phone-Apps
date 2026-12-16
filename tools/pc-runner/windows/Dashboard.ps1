@@ -724,7 +724,7 @@ function Anim-Ticks($g, [double]$x, [double]$y, [double]$aw, [double]$th, $now, 
         if ($ago -lt 1.2) { FillRound $g (SB (Fade $script:acc (0.18 * (1 - $ago / 1.2)))) ($x + 10) ($ry - 3) ($aw - 20) ($rowH - 4) 8 }
         Mark $g $tk.Res ($x + 18 + $dx) ($ry + 2) 20 $a
         Txt $g (Words $tk.Name) (AF 14.5) (SB (Fade $Fg $a)) ($x + 48 + $dx) ($ry + 2) ($aw * 0.62 - 40) 22
-        Txt $g (Words ($tk.Cls -replace 'Test$', '')) (AF 12) (SB (Fade $Dim $a)) ($x + $aw * 0.62 + 12) ($ry + 5) ($aw * 0.38 - 32) 18 $script:sfR
+        Txt $g (Words ($tk.Cls -replace '^.*\.', '' -replace 'Test$', '')) (AF 12) (SB (Fade $Dim $a)) ($x + $aw * 0.62 + 12) ($ry + 5) ($aw * 0.38 - 32) 18 $script:sfR
     }
     if (-not $script:tickList.Count) { Txt $g "Tests appear here as they finish" (AF 14) (SB $Dim) ($x + 20) $ly ($aw - 40) 22 }
 }
@@ -851,7 +851,7 @@ function Paint-Fallback($g, [int]$w, [int]$h, [int]$y0) {
         for ($i = 0; $i -lt $rows; $i++) {
             $tk = $ti.Ticks[$ti.Ticks.Count - 1 - $i]; $ry = $y + 64 + 26 * $i
             Mark $g $tk.Res 14 $ry 18 1.0
-            Txt $g ((Words $tk.Name) + "   (" + (Words ($tk.Cls -replace 'Test$', '')) + ")") $tf (SB $Fg) 40 $ry ($w - 54) 20
+            Txt $g ((Words $tk.Name) + "   (" + (Words ($tk.Cls -replace '^.*\.', '' -replace 'Test$', '')) + ")") $tf (SB $Fg) 40 $ry ($w - 54) 20
         }
     }
 }
@@ -988,8 +988,7 @@ if ($Check) { Refresh; "TITLE $($title.Text)"; "STAGE $($stage.Text)"; "CHECKS $
                     $gr.Dispose(); $script:fakeNow = $null
                 } else {
                     $script:animOn = $false; Apply-View
-                    $bmp = New-Object Drawing.Bitmap($live.Width, $live.Height); $gr = [Drawing.Graphics]::FromImage($bmp); Paint-Live $gr $live.Width $live.Height; $gr.Dispose(); $bmp.Dispose()
-                    $bmp = New-Object Drawing.Bitmap($f.Width, $f.Height); $f.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $f.Width, $f.Height)))
+                    $bmp = New-Object Drawing.Bitmap($live.Width, $live.Height); $gr = [Drawing.Graphics]::FromImage($bmp); $gr.Clear($Bg); Paint-Live $gr $live.Width $live.Height; $gr.Dispose()
                 }
                 if ($script:animErr) { throw $script:animErr }
                 $bmp.Save("$Shot-$mode.png", [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); "SHOT OK $Shot-$mode.png"
