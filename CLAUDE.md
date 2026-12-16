@@ -126,7 +126,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   photos x 2): 12 UPS right + 36 right USPS answers, rank 1.000, 35.6 s/scan (Dec 13: 105); Burst Fusion/Shipper Patterns/Ranked
   Reading off = TIE, kept on.
 - **Combined Evidence Search ON (Dec 16, card-20261216-132852, abee7f0):** 59 vs 58 right per seed (fixed 0168 LT...GB both seeds),
-  0 broke, no confident-wrong, rank 0.917 -> 0.932, +7% time -> rule 3 win; LR_NO_COMBINED=1 off. S10 regex now allows spaces.
+  0 broke, no confident-wrong, rank 0.917 -> 0.932, 7% faster -> rule 3 win; LR_NO_COMBINED=1 off. (Card "time: X vs Y" = changed vs All On.) S10 regex now allows spaces.
 - **Printed Line Mesh (Dec 16, LR_LINE_MESH=1 + LR_WARP_FRAME=1, off):** image/LineMesh.kt straightens from printed lines/bars when
   Label Corner Finder finds no outline; eye check 129 warps, ~6 bad (box folds); PAD 1.18 keeps the number line; ZXing 17 -> 21/40.
   Card test OnPrintedLineMesh pending. Layout Tool: mltools debug/LayoutToolTest.kt (Digit Cropper boxes vs true boxes, H/O/M).
