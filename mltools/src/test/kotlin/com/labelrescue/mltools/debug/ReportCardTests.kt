@@ -226,10 +226,10 @@ class ReportCardOnSharedTextBoxesTest {
         RecoveryPipeline.SHARED_BOXES = true }
 }
 
-/** Off in the app; this switches ON the Digit Locator (a vision model marks every digit along the number line; stretch-aware fit). */
-class ReportCardOnDigitLocatorTest {
-    @Test fun on() = ReportCard.run("digit-locator", "Digit Locator on (Digit Locator Model + Stretch-Aware Fit place the Digit Crop boxes; digit grid only when it finds no fit)") {
-        com.labelrescue.core.fusion.DigitLocator.NET = com.labelrescue.core.ml.RefNet.load(java.io.File("../models/digit_locator.lrw").readBytes()).runner() }
+/** On in the app since Dec 16 (a vision model marks every digit along the number line; stretch-aware fit); this switches it OFF. */
+class ReportCardOffDigitLocatorTest {
+    @Test fun off() = ReportCard.run("digit-locator", "Digit Locator off (the digit grid places the Digit Crop boxes, as before Dec 16)") {
+        com.labelrescue.core.fusion.DigitLocator.NET = null }
 }
 
 /** As above, but the marks come from the ink alone (no model): tells how much the model adds over the fit. */
@@ -316,7 +316,7 @@ class ReportCardSpeedTest {
 
 /**
  * One Report Card scan with its full diagnostic log (to explain a wrong or confident-wrong row):
- * PHOTO=<file> TRUTH=<number> SEED=<1|2> [LOCATOR=1], same burst, models and User Mode as [ReportCard];
+ * PHOTO=<file> TRUTH=<number> SEED=<1|2> [LR_NO_LOCATOR=1 = Digit Locator off], same burst, models and User Mode as [ReportCard];
  * the log goes to build/report-card-one.log (stays local: it can show label text).
  */
 class ReportCardOnePhotoTest {
@@ -326,8 +326,6 @@ class ReportCardOnePhotoTest {
         // LEARN=1 copies the learning phase exactly (same frames: seeded by the file name).
         val frames = PhotoKit.burst(PhotoKit.load(File(path!!)), if (System.getenv("LEARN") != null) Random(File(path).name.hashCode()) else Random(truth.hashCode() xor sd))
         val log = DiagnosticLog()
-        // LOCATOR=1: the Digit Locator on, as in ReportCardOnDigitLocatorTest.
-        if (System.getenv("LOCATOR") != null) com.labelrescue.core.fusion.DigitLocator.NET = com.labelrescue.core.ml.RefNet.load(File("../models/digit_locator.lrw").readBytes()).runner()
         val out = RecoveryPipeline(listOf(ZxingDecoder()), PhotoKit.page(), models = Models(digits = PhotoKit.digits()), log = log)
             .run(frames, PhotoKit.userMode(timeBudget = System.getenv("NO_BUDGET") == null).copy(learnFromIntact = System.getenv("LEARN") != null))  // NO_BUDGET=1: slow machines
         val (rank, top, conf) = PhotoKit.judge(out, truth)

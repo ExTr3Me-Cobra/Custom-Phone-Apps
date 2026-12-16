@@ -40,6 +40,9 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   Live old-vs-new name page: https://claude.ai/artifact/HuKszRJxQbh8opZp2Hfrw2 (republish on every name change).
 - **Animations follow scanning (owner, Dec 15):** every change to how scanning works brings the animations along: build
   new ones for new steps, remove ones for steps that are gone, so what the screen shows always matches what the scan does.
+- **Improvement is improvement (owner, Dec 16):** a tool that measurably does its own job better (e.g. Digit Crop boxes on the right digit) goes ON
+  even when the Report Card's answers tie, unless it is slower or brings a new confident-wrong. "The rest of the label found the answer anyway" is not a
+  reason to keep the worse part.
 - When asked for agent opinions or red-team reviews, actually spawn fresh agents.
 - Helper agents for reading (owner, Dec 6): Claude may start one on its own for big one-off reading (CI logs,
   exports, long files where one fact is needed) when worth it; read and summarise only, no changes or decisions;
@@ -135,7 +138,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Printed Line Mesh (Dec 16, LR_LINE_MESH=1 + LR_WARP_FRAME=1, off):** image/LineMesh.kt straightens from printed lines/bars when
   Label Corner Finder finds no outline; eye check 129 warps, ~6 bad (box folds); PAD 1.18 keeps the number line; ZXing 17 -> 21/40.
   Cards (e3c3750): identical answers both runs, time -9% then -3% with a fresh All On -> TIE, stays OFF. Layout Tool: mltools debug/LayoutToolTest.kt (Digit Cropper boxes vs true boxes, H/O/M). Dec 16 score (60 photos): intact 728/764 digits hit (95.3%), 32/34 labels; damaged 24/26 labels. Misses: 153558 (intact, 4-4-4-8-2 print: reader digits matched 2 positions off upstream, not the grid fit; a regroup fit was tried and fixed nothing), 151916 wavy drift, 093624/153812 faint print pitch; 160540 fold = wrong true boxes.
-- **On:** Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
@@ -219,7 +222,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Queued for the next retrain / full card:** Export Last Label 20261216-120303 (private repo exports/20261216-last-120303 + photos/, e165e40):
   9361289684071754236812 = exam package (split 1), 0 Digit Crops (no confirm then; fixed above), PostageCues 159 packages (= sum of BASE). **Owner (Dec 16): Digit
   Cropper is the top problem; maximum effort on a cropper that holds in every scenario (a vision model drawing the boxes is allowed).**
-- **Digit Locator (Dec 16, off; LR switch = Report Card tests OnDigitLocator / OnDigitLocatorInk):** fusion/DigitLocator.kt: number line cut as a
+- **Digit Locator ON (owner, Dec 16: better Digit Crops count even on an answer tie):** models/digit_locator.lrw + .tflite (1280 wide) = v2 (made-up + 3000
+  real strips from 50 non-exam labels; = v1 on the 34 exam labels); phone loads the tflite (falls back to the digit grid on any failure, logged), desktop
+  PhotoKit loads the lrw the same fixed-width way; LR_NO_LOCATOR=1 / Report Card test OffDigitLocator = off. Scan log line "digit locator: N number lines
+  placed in X s" = its real cost (PC pure Kotlin ~240 ms per line, 15 per damaged scan after the answer cache was widened; phone unknown -> read it in the
+  next export; if it is slow there, shrink the model before switching off). Confirming card: AllOn + OffDigitLocator (see below when done).
+  History:
+  **Digit Locator (Dec 16, off; LR switch = Report Card tests OnDigitLocator / OnDigitLocatorInk):** fusion/DigitLocator.kt: number line cut as a
   48 px strip (digits ~22 px), Digit Locator Model (models/digit_locator.lrw, 275 KB, made-up strips only: mltools LocatorData.kt, training/train_locator.py;
   marks per column: digit centre, group gap, top, bottom) + Stretch-Aware Fit (align: n digits in groups laid over the marks, spacing may drift, reader boxes
   only a hint, unmarked digits settled from the marked ones, strip re-cut at the height the marks show). DigitMarks.kt = ink / sliding Digit Reader marks.

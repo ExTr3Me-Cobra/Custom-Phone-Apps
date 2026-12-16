@@ -300,19 +300,31 @@ object DigitLocator {
     /** How the strip is marked when the Digit Locator is on (the model's marks, or another marker in tests). Null = off. */
     @JvmStatic @Volatile var MARKER: ((GrayImage) -> Marks)? = null
 
-    /** The last few answers, so the two places of a scan that ask for the same frame's boxes mark the strip once. */
+    /** The scan's recent answers, so the two places of a scan that ask for the same frame's boxes mark the strip once. */
     private val recent = java.util.Collections.synchronizedMap(object : LinkedHashMap<List<Any?>, Located?>(8, 0.75f, true) {
-        override fun removeEldestEntry(e: MutableMap.MutableEntry<List<Any?>, Located?>?) = size > 6 })
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<List<Any?>, Located?>?) = size > 40 })   // a whole burst: the two places ask far apart in time
 
     /** The Digit Locator's boxes for this frame when it is on, else null. */
     fun located(frame: GrayImage, boxes: List<IntRect?>, n: Int, groups: List<Int>, why: ((String) -> Unit)? = null): Located? {
         val marker = MARKER ?: return null
         val key = listOf(System.identityHashCode(frame), frame.width, frame.height, boxes, n, System.identityHashCode(marker))
         synchronized(recent) { if (recent.containsKey(key)) return recent[key] }
-        val r = locateFromBoxes(marker, frame, boxes, n, groups, why)
+        val t0 = System.nanoTime()
+        // Any failure (a model that won't take the strip, a bad output size) means "no fit": the digit grid places the boxes.
+        val r = try { locateFromBoxes(marker, frame, boxes, n, groups, why) }
+                catch (e: Exception) { why?.invoke("failed (${e.javaClass.simpleName}: ${e.message}); digit grid used"); failures.incrementAndGet(); null }
+        spentNs.addAndGet(System.nanoTime() - t0); calls.incrementAndGet()
         recent[key] = r
         return r
     }
+
+    /** Time and calls since [resetTimes] (the scan log's "digit locator" line; the phone's real cost). */
+    private val spentNs = java.util.concurrent.atomic.AtomicLong(); private val calls = java.util.concurrent.atomic.AtomicInteger()
+    private val failures = java.util.concurrent.atomic.AtomicInteger()
+    fun resetTimes() { spentNs.set(0); calls.set(0); failures.set(0); recent.clear() }
+    fun timeLine(): String? = calls.get().takeIf { it > 0 }?.let { c ->
+        "digit locator: $c number lines placed in %.2f s (%.0f ms each)".format(spentNs.get() / 1e9, spentNs.get() / 1e6 / c) +
+            (failures.get().takeIf { it > 0 }?.let { ", $it failed (digit grid used)" } ?: "") }
 
     /** [locate] along the line through the text reader's character [boxes] (any of them; which position each is doesn't matter). */
     fun locateFromBoxes(net: NetRunner, frame: GrayImage, boxes: List<IntRect?>, n: Int, groups: List<Int>, why: ((String) -> Unit)? = null): Located? =

@@ -65,7 +65,16 @@ internal object PhotoKit {
     fun page() = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()),
         PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), com.labelrescue.mltools.PpocrModels.dict.readLines()))
     // Photo set (PHOTO_SET, default the held-out exam) and its digit model: see ExamSplit.
-    fun digits() = DigitModel(RefNet.load(com.labelrescue.mltools.ExamSplit.digitModelFile(File("../models")).readBytes()).runner())
+    /**
+     * The Digit Locator as the phone runs it (on since Dec 16): the model takes strips of one fixed width, shorter ones
+     * padded. LR_NO_LOCATOR=1 = off (digit grid).
+     */
+    private val locator: Unit by lazy {
+        val f = File("../models/digit_locator.lrw")
+        if (System.getenv("LR_NO_LOCATOR") == null && f.exists()) com.labelrescue.core.fusion.DigitLocator.NET =
+            com.labelrescue.core.fusion.DigitLocator.fixedWidth(RefNet.load(f.readBytes()).runner(), com.labelrescue.core.fusion.DigitLocator.MAX_W)
+    }
+    fun digits() = locator.let { _ -> DigitModel(RefNet.load(com.labelrescue.mltools.ExamSplit.digitModelFile(File("../models")).readBytes()).runner()) }
     fun setNote() = "photos: ${com.labelrescue.mltools.ExamSplit.set} set; digit model ${com.labelrescue.mltools.ExamSplit.digitModelFile(File("../models")).name}"
     fun modelsPresent() = com.labelrescue.mltools.PpocrModels.det().exists() && com.labelrescue.mltools.PpocrModels.rec().exists()
 

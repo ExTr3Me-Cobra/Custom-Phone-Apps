@@ -460,7 +460,7 @@ class RecoveryPipeline(
         cancelled: () -> Boolean = { false },
     ): RecoveryOutput {
         val t0 = System.currentTimeMillis()
-        readCache.clear(); measureStats.clear(); measureDups.set(0); rescueSpent.set(0); measureSeen.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; leaderHook = opt.onLeader; upsLeaderSent.set(false); decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
+        readCache.clear(); measureStats.clear(); measureDups.set(0); rescueSpent.set(0); measureSeen.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; leaderHook = opt.onLeader; upsLeaderSent.set(false); DigitLocator.resetTimes(); decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
         return (try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
             log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
             RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
@@ -806,6 +806,7 @@ class RecoveryPipeline(
         out.framesStoppedEarly = stoppedEarly
         out.checkpoints = checkpoints
         log?.line("time by stage (summed over up to $MAX_WORKERS workers): ${stageTimes()}")
+        DigitLocator.timeLine()?.let { log?.line(it) }
         if (measureStats.isNotEmpty()) log?.line("barcode measuring by pass/variant (calls, ms, readings): " +
             measureStats.entries.sortedByDescending { it.value[1] }.joinToString { "${it.key} ${it.value[0]}/${it.value[1]}/${it.value[2]}" } +
             if (MEASURE_DUP) "; pixel-identical repeats ${measureDups.get()}" else "")
