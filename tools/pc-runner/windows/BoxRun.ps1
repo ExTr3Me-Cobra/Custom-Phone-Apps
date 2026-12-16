@@ -173,7 +173,10 @@ try {
     # connect at Identification level and say hello so it can check who we are.
     $c = New-Object System.IO.Pipes.NamedPipeClientStream(".", $Pipe, [System.IO.Pipes.PipeDirection]::InOut,
         [System.IO.Pipes.PipeOptions]::None, [System.Security.Principal.TokenImpersonationLevel]::Identification)
-    try { $c.Connect(5000) } catch { Add-Content $SelfTestOut "no job pipe: $($_.Exception.Message -replace '[^\x20-\x7E]', '?')"; $c.Dispose(); $c = $null }   # audit W7: say why
+    # No job waiting = a timeout (install check, normal); any other connect error is kept and noted
+    # after the seal line (audit W7), never before it: the installer reads the first line written.
+    $noPipe = $null
+    try { $c.Connect(5000) } catch { $e = $_.Exception; if ($e.InnerException) { $e = $e.InnerException }; if ($e -isnot [TimeoutException]) { $noPipe = "no job pipe: $($e.Message -replace '[^\x20-\x7E]', '?')" }; $c.Dispose(); $c = $null }
     if ($c) {
         $br = New-Object System.IO.BinaryReader($c); $bw = New-Object System.IO.BinaryWriter($c)
         $bw.Write([int32]0x5842524C); $bw.Flush()
@@ -211,6 +214,7 @@ try {
     $sealArgs = @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/seal-test.sh") + @(if (-not $c) { "full" })
     $seal = (Text (Run-Wsl $sealArgs -timeoutSec 600)).Trim()
     $seal | Set-Content $SelfTestOut -Encoding ASCII
+    if ($noPipe) { $noPipe | Add-Content $SelfTestOut -Encoding ASCII }
     if ($seal -ne "SEAL OK") { throw "seal self-test failed" }
 
     if ($c) {
