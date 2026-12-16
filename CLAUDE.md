@@ -186,7 +186,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Runner window Classic / Animated toggle (owner, Dec 16; built 06919b0, needs the next reinstall):** button top right; choice in
   %LOCALAPPDATA%\LabelRescueRunner\view.txt. Animated = big glide bar + timer, tiles, scan stages (live/status.txt `stages:`),
   test ticks (live/tests.txt from gradle/live-ticks.gradle.kts), training curves (live.txt curve.N, epoch/epochs). Classic gained
-  SCANS/TESTS cards for jobs without panels. CI: `Dashboard.ps1 -Check -Shot <path>` draws both views on 3 made-up jobs;
+  SCANS/TESTS cards for jobs without panels. **Label Theatre** (Dec 16, Animated, scan jobs): mltools debug/Theatre.kt features the newest running scan
+  (theatre.txt + theatre.ppm, step2.ppm; hooks step2/upsLive on that scan only, never `live` - its snapshot calls combine(), which
+  changes state; the app always sets live, card scans don't: a known app-vs-card gap) -> label with sweep overlays, at the end
+  Digit Crops fly into the number strip coloured by sureness, then the verdict. Display only; answers unchanged. CI: `Dashboard.ps1 -Check -Shot <path>` draws both views on 5 made-up jobs (2 Label Theatre);
   pictures = artifact runner-window-<os> of "PC runner Windows test".
 - **Plan order:** speed work (after a fresh export; audit A-items); perspective correction + layout tool; Combined Evidence Search (exam headroom small, Dec 15: of the 3 failing non-UPS exam labels, 0069 has no evidence for its true digits, LT...GB is outside the number list, and 0031 loses only because the clear-print rule (Fusion.unanimous -> EPS_OUTVOTED) outvotes digit model + barcode partial that both have the true 8/9 - that rule came from a real label, so not touched; Dec 14: score every candidate number on all evidence at once -
   partial bars, single digits, Data Matrix pieces, check digit, postage signs - instead of per-reader votes; behind a switch,
