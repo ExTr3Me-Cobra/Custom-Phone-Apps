@@ -194,6 +194,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   start (max 2 tries; Developer Mode off = dropped); resumed/lost lines go to crash_logs/training_passes.txt (exported).
 - **Website = confirmed, Done = confirmed (owner, Dec 16):** Developer Mode: a website-proven number (mid-scan take or pasted) and Done on
   the print screen both run confirm(tracking, "photo") (Digit Crops, barcode example, burst, report); ScanState.confirmAsked stops double saves.
+- **Website number always prints (Dec 16, from Export Last Label 151723, app 0.1.497):** a UPS-first label (scan stops at the 1Z, no USPS result) whose
+  USPS number came from the website opened the typing screen instead of the print screen, and "Mark as confirmed" there never printed. Now useCopied
+  always goes to print (UPS-pending dual labels first, as before) and the typing screen's confirm prints too. That export: 9261290983853158100383**6497**,
+  exam package, private repo exports/ + photos/20261216-last-151723 (photos.list line added: +1 exam photo at the next card), 2 dead print-head columns
+  over digits 23-24, Training Pass read it right at 99%; 0 Digit Crops (0.1.497 had no website-confirm save; exam package anyway).
 - **Queued for the next retrain / full card:** Export Last Label 20261216-120303 (private repo exports/20261216-last-120303 + photos/, e165e40):
   9361289684071754236812 = exam package (split 1), 0 Digit Crops (no confirm then; fixed above), PostageCues 157 packages. **Owner (Dec 16): Digit
   Cropper is the top problem; maximum effort on a cropper that holds in every scenario (a vision model drawing the boxes is allowed).**

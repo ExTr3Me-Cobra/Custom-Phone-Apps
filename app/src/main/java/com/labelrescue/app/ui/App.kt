@@ -60,18 +60,15 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     val onScanResult = { screen = Screen.RESULTS }
     /**
      * A number copied from USPS.com or ups.com and accepted: USPS confirmed it, so it goes straight to the
-     * barcode screen (the results show it too, for Back). Developer mode keeps it as the scan's result first,
-     * and opens it as a typed number if its length differs.
+     * barcode screen in every mode (owner, Dec 16: the website is the confirmation). Developer Mode also shows
+     * it in the scan's result when it fits one; a label whose scan stopped at the UPS number has no USPS result
+     * to fit it into, and still prints (it used to open the typing screen, which never reached the print screen).
      */
     fun useCopied(n: com.labelrescue.core.usps.ParsedNumber) {
-        val fits = vm.useUspsNumber(n)
-        when {
-            // Developer Mode, a dual label: the UPS number is confirmed or skipped first (owner, Dec 14).
-            fits && upsPendingNow(vm) && screen != Screen.PROCESSING -> { afterUps = n.tracking; screen = Screen.RESULTS }
-            // A UPS Sticker read on its own (Developer Mode home): USPS confirmed the number, so it prints.
-            !vm.devMode.value || fits || (vm.stickerOnly.value && vm.photo.state.value == null) -> goPrint(n.tracking)
-            else -> { vm.onManualText(n.tracking); screen = Screen.MANUAL }
-        }
+        vm.useUspsNumber(n)
+        // Developer Mode, a dual label: the UPS number is confirmed or skipped first (owner, Dec 14).
+        if (upsPendingNow(vm) && screen != Screen.PROCESSING) { afterUps = n.tracking; screen = Screen.RESULTS }
+        else goPrint(n.tracking)
     }
     val dev by vm.devMode.collectAsStateWithLifecycle()
     // Mid-scan website check (owner, Dec 12): a barcode read once, or the top 3 at 50%+, looked up on USPS.com
@@ -218,7 +215,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         text, vm::onManualText, err, st,
                         ResultActions(
                             vm.manual::pick, vm.manual::unpick, vm.manual::select,
-                            onConfirm = { vm.confirm(it, "manual") },
+                            onConfirm = { vm.confirm(it, "manual"); goPrint(it) },   // a confirmed typed number prints, like a scanned one
                             onUseNumber = { vm.onManualText(it.tracking) },
                         ),
                     )
