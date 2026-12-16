@@ -87,8 +87,10 @@ class LayoutToolTest {
             // The Data Matrix rescue is a full decode too: off for that run (restored after).
             val dm = RecoveryPipeline.DATAMATRIX_RESCUE
             if (intact) RecoveryPipeline.DATAMATRIX_RESCUE = false
+            val tapped = HashMap<Int, List<IntRect?>>()
+            com.labelrescue.core.fusion.DigitLocator.TAP = { tf, _, tb -> if (tf !in tapped || tb.count { it != null } > tapped[tf]!!.count { it != null }) tapped[tf] = tb.toList() }
             val appRun = try { runCatching { RecoveryPipeline(decs, page, log = appLog).run(frames, RecoveryPipeline.Options(earlyStop = !intact)) } }
-                finally { RecoveryPipeline.DATAMATRIX_RESCUE = dm }
+                finally { RecoveryPipeline.DATAMATRIX_RESCUE = dm; com.labelrescue.core.fusion.DigitLocator.TAP = null }
             appRun.exceptionOrNull()?.let { println("LayoutTool: ${f.name} app run failed: $it") }
             val app = appRun.getOrNull()
             if (System.getenv("LT_DEBUG") != null) println("LayoutTool: ${f.name} app fmt=${app?.format} notes=${app?.notes} locs=${app?.locations?.size} real=${app?.locations?.values?.count { !it.estimated && !it.blank }}\n" + appLog.text().lines().takeLast(System.getenv("LT_DEBUG")!!.toIntOrNull() ?: 40).joinToString("\n"))
@@ -137,6 +139,23 @@ class LayoutToolTest {
                 "${(b.box.left * kk).roundToInt()},${(b.box.top * kk).roundToInt()},${(b.box.right * kk).roundToInt()},${(b.box.bottom * kk).roundToInt()}" } ?: "-"
             regions.append("${f.name}|$truth|$kind|${img.width}x${img.height}|${full(line)}|$bar\n")
             println("LayoutTool: ${f.name} $kind $method anchors $anchors ${String(grade)}")
+            // Saved inputs for the Digit Cropper shoot-out: the number line's surroundings (no address area) and every box.
+            run {
+                val cacheDir = File(outDir, "cache").apply { mkdirs() }
+                val th = med(truthBoxes.map { it.height.toDouble() })
+                val area = IntRect((truthBoxes.minOf { it.left } - 8 * th).toInt(), (truthBoxes.minOf { it.top } - 3 * th).toInt(), (truthBoxes.maxOf { it.right } + 8 * th).toInt(), (truthBoxes.maxOf { it.bottom } + 3 * th).toInt())
+                    .intersect(IntRect(0, 0, frame.width, frame.height))
+                val c = frame.crop(area)
+                val bi = BufferedImage(c.width, c.height, BufferedImage.TYPE_BYTE_GRAY); bi.raster.setDataElements(0, 0, c.width, c.height, c.data)
+                val id = "%03d".format(done.size)
+                ImageIO.write(bi, "png", File(cacheDir, "$id.png"))
+                fun bx(r: IntRect?) = r?.let { "${it.left - area.left},${it.top - area.top},${it.right - area.left},${it.bottom - area.top}" } ?: "-"
+                val barBox = (learn?.barcodeArea ?: app?.barcodeArea)?.takeIf { it.frame < frames.size }?.let { b -> val kk = frame.width.toDouble() / frames[b.frame].width
+                    IntRect((b.box.left * kk).roundToInt(), (b.box.top * kk).roundToInt(), (b.box.right * kk).roundToInt(), (b.box.bottom * kk).roundToInt()) }
+                val reader = tapped[fi] ?: tapped.maxByOrNull { e -> e.value.count { it != null } }?.takeIf { frames[it.key].width == frame.width }?.value
+                File(cacheDir, "index.txt").appendText(listOf(id, f.name, truth, kind, method, truthBoxes.joinToString(";") { bx(it) }, (reader ?: emptyList()).joinToString(";") { bx(it) }.ifEmpty { "-" },
+                    bx(barBox), (0 until n).joinToString(";") { bx(appBoxes[it]) }, String(grade)).joinToString("|") + "\n")
+            }
         }
 
         // Totals: intact vs damaged.

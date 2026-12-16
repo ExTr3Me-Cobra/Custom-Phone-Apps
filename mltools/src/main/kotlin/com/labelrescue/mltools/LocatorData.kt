@@ -91,13 +91,13 @@ object LocatorData {
         val s = hD / (DigitLocator.DIGIT * (0.72 + rnd.nextDouble() * 0.66))        // canvas px per strip px
         val xStart = x0 - (if (rnd.nextInt(12) == 0) -rnd.nextDouble() * 3 else rnd.nextDouble() * 7) * adv
         val q = if (rnd.nextInt(5) < 2) 0.0 else (rnd.nextDouble() * 2 - 1) * 0.28
-        val tilt = (rnd.nextDouble() * 2 - 1) * 0.07
+        val tilt = (rnd.nextDouble() * 2 - 1) * 0.022
         val amp = if (rnd.nextInt(5) < 3) 0.0 else rnd.nextDouble() * 0.22 * hD
         val lambda = 150 + rnd.nextDouble() * 600; val phase = rnd.nextDouble() * 2 * PI
         val yMid = (inkTop + inkBot) / 2 + (rnd.nextDouble() * 2 - 1) * 0.3 * hD
         val vs = 0.88 + rnd.nextDouble() * 0.24
         fun canvasX(u: Double) = xStart + s * (u + q * u * u / W)
-        fun yShift(u: Double) = tilt * (canvasX(u) - xStart) + amp * sin(2 * PI * u / lambda + phase)
+        fun yShift(u: Double) = tilt * s * u + amp * sin(2 * PI * u / lambda + phase)
         fun uOf(x: Double): Double { val d = (x - xStart) / s; return if (q == 0.0) d else { val a = q / W; val disc = 1 + 4 * a * d; if (disc <= 0) -1e6 else (-1 + sqrt(disc)) / (2 * a) } }
         var strip = GrayImage(W, H)
         for (v in 0 until H) for (u in 0 until W) {

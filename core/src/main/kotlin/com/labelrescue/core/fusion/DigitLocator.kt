@@ -33,7 +33,7 @@ object DigitLocator {
     const val STRIDE = 2
     const val CHANNELS = 4
     /** Widest strip the model is run on (strip pixels). */
-    const val MAX_W = 960
+    const val MAX_W = 1280
 
     /** A straight cut-out of the number line. Strip point (u, v) -> frame point ([fx], [fy]); [k] = frame px per strip px. */
     class Strip(val img: GrayImage, val ox: Double, val oy: Double, val ux: Double, val uy: Double, val k: Double) {
@@ -99,49 +99,70 @@ object DigitLocator {
     private val GAP_RATIOS = doubleArrayOf(0.0, 0.2, 0.35, 0.5, 0.65, 0.8, 1.0, 1.25)
     private const val P_MIN = 9.0
     private const val P_MAX = 26.0
-    private const val P_STEP = 0.5
-    /** Cost of the spacing changing by one step between neighbours (it may drift, not jump). */
-    private const val DRIFT_COST = 0.04
-    private const val GAP_WEIGHT = 0.5
+    /** The fit works in half strip pixels (positions and spacing), so a steady spacing adds up exactly. */
+    private const val SUB = 2
+    /** Cost of the spacing changing by one step (half a pixel) between neighbours: it may drift, not jump. */
+    private const val DRIFT_COST = 0.04f
+    private const val GAP_WEIGHT = 0.5f
+    /** What a digit landing where the text reader boxed that position is worth (a hint: a mark counts for 1). */
+    private const val HINT_WEIGHT = 0.2f
 
     /**
      * The number's shape laid over the marks: [n] digits in [groups], or null when fewer than a third of them
-     * land on a mark. The digits may start before or end after the strip (a torn label).
+     * land on a mark. The digits may start before or end after the strip (a torn label). [hint]: where the text
+     * reader boxed each position (strip u, NaN = not boxed); only a nudge, the marks decide.
      */
-    fun align(marks: Marks, n: Int, groups: List<Int>, why: ((String) -> Unit)? = null): Fit? {
+    fun align(marks: Marks, n: Int, groups: List<Int>, hint: DoubleArray? = null, why: ((String) -> Unit)? = null): Fit? {
         val m = marks.centre.size
-        val margin = (8 * DIGIT).toInt()
-        val w = m * STRIDE + 2 * margin
-        // Marks per strip pixel, with empty room either side for digits off the strip.
-        fun spread(a: FloatArray) = FloatArray(w) { x ->
-            val t = (x - margin - (STRIDE - 1) / 2.0) / STRIDE
+        val margin = (10 * DIGIT).toInt()
+        val wPx = m * STRIDE + 2 * margin
+        val w = wPx * SUB
+        // Marks per half pixel, with empty room either side for digits off the strip.
+        fun spread(a: FloatArray) = FloatArray(w) { xi ->
+            val t = (xi.toDouble() / SUB - margin - (STRIDE - 1) / 2.0) / STRIDE
             if (t < -0.5 || t > m - 0.5) 0f else { val j = floor(t).toInt().coerceIn(0, m - 1); val j1 = min(m - 1, j + 1); val f = (t - j).coerceIn(0.0, 1.0).toFloat(); a[j] * (1 - f) + a[j1] * f }
         }
         val heat = spread(marks.centre); val gap = spread(marks.gap)
         val boundary = BooleanArray(n).also { b -> var i = 0; for (g in groups) { i += g; if (i < n) b[i] = true } }   // digit i starts a group
-        val kN = ((P_MAX - P_MIN) / P_STEP).toInt() + 1
+        val k0 = (P_MIN * SUB).toInt(); val kN = ((P_MAX - P_MIN) * SUB).toInt() + 1
+        // The reader's hint per digit as a bump around its place.
+        val hintAt: Array<FloatArray?> = Array(n) { i ->
+            val u = hint?.getOrNull(i)?.takeIf { !it.isNaN() } ?: return@Array null
+            val c = (u + margin) * SUB
+            FloatArray(w) { xi -> val d = (xi - c) / SUB; if (abs(d) > 20) 0f else HINT_WEIGHT * exp(-d * d / (2 * 6.0 * 6.0)).toFloat() }
+        }
+        // The reader's boxes also give the spacing roughly (from pairs of boxed positions): the fit stays near it.
+        var kLo = 0; var kHi = kN - 1
+        if (hint != null) {
+            val idx = hint.indices.filter { !hint[it].isNaN() }
+            val est = ArrayList<Double>()
+            for (a in idx.indices) for (b in a + 1 until idx.size) { val i = idx[a]; val j = idx[b]; if (j - i >= 2) { val nb = (i + 1..j).count { boundary[it] }; est += (hint[j] - hint[i]) / (j - i + 0.5 * nb) } }
+            if (est.size >= 3) { val p0 = est.sorted()[est.size / 2]
+                if (p0 in P_MIN..P_MAX) { kLo = ((p0 * 0.78 - P_MIN) * SUB).toInt().coerceIn(0, kN - 1); kHi = ((p0 * 1.28 - P_MIN) * SUB).toInt().coerceIn(kLo, kN - 1) } }
+        }
         var best: Fit? = null
         val neg = -1e9f
         for (r in GAP_RATIOS) {
             if (r > 0 && groups.size < 2) continue
-            var cur = FloatArray(w * kN) { heat[it / kN] }
+            val h0 = hintAt[0]
+            var cur = FloatArray(w * kN) { if (it % kN < kLo || it % kN > kHi) neg else heat[it / kN] + (h0?.get(it / kN) ?: 0f) }
             val back = Array(n) { ByteArray(w * kN) }
             for (i in 1 until n) {
                 val nxt = FloatArray(w * kN) { neg }
-                val bi = back[i]
-                val mul = if (boundary[i]) 1 + r else 1.0
-                for (x in 0 until w) for (k in 0 until kN) {
-                    val s0 = cur[x * kN + k]; if (s0 <= neg) continue
+                val bi = back[i]; val hi = hintAt[i]
+                val isB = boundary[i] && r > 0
+                for (k2 in kLo..kHi) {
+                    val step = if (isB) ((k0 + k2) * (1 + r)).roundToInt() else k0 + k2
                     for (dk in -1..1) {
-                        val k2 = k + dk; if (k2 < 0 || k2 >= kN) continue
-                        val step = (P_MIN + k2 * P_STEP) * mul
-                        val f = floor(step).toInt()
-                        for (c in 0..1) {
-                            val x2 = x + f + c; if (x2 >= w) continue
-                            val mid = (x + x2) / 2
-                            val s = s0 + heat[x2] - (if (dk != 0) DRIFT_COST.toFloat() else 0f) + (if (boundary[i] && r > 0) GAP_WEIGHT.toFloat() * gap[mid] else -GAP_WEIGHT.toFloat() * gap[mid])
+                        val k = k2 - dk; if (k < kLo || k > kHi) continue
+                        val cost = if (dk != 0) DRIFT_COST else 0f
+                        for (x2 in step until w) {
+                            val x = x2 - step
+                            val s0 = cur[x * kN + k]; if (s0 <= neg) continue
+                            val gm = gap[(x + x2) / 2]
+                            val s = s0 + heat[x2] - cost + (if (isB) GAP_WEIGHT * gm else -GAP_WEIGHT * gm) + (hi?.get(x2) ?: 0f)
                             val t = x2 * kN + k2
-                            if (s > nxt[t]) { nxt[t] = s; bi[t] = ((dk + 1) * 2 + c).toByte() }
+                            if (s > nxt[t]) { nxt[t] = s; bi[t] = (dk + 1).toByte() }
                         }
                     }
                 }
@@ -156,33 +177,68 @@ object DigitLocator {
             for (i in n - 1 downTo 0) {
                 xs[i] = x; ks[i] = k
                 if (i == 0) break
-                val ch = back[i][x * kN + k].toInt(); val dk = ch / 2 - 1; val c = ch % 2
-                val step = (P_MIN + k * P_STEP) * (if (boundary[i]) 1 + r else 1.0)
-                x -= floor(step).toInt() + c; k -= dk
+                val dk = back[i][x * kN + k].toInt() - 1
+                val step = if (boundary[i] && r > 0) ((k0 + k) * (1 + r)).roundToInt() else k0 + k
+                x -= step; k -= dk
             }
             val places = (0 until n).map { i ->
-                // The mark's own peak near the fitted place (the fit moves in whole pixels).
+                // The mark's own peak near the fitted place.
                 var c = xs[i].toDouble()
                 val x0 = xs[i]
-                if (x0 in 2 until w - 2 && heat[x0] >= 0.3f) {
-                    var px = x0; for (d in -2..2) if (heat[x0 + d] > heat[px]) px = x0 + d
-                    if (px in 1 until w - 1) {
-                        val a = heat[px - 1]; val b = heat[px]; val cc = heat[px + 1]; val den = a - 2 * b + cc
-                        c = px + if (abs(den) > 1e-6) (0.5 * (a - cc) / den).coerceIn(-0.5, 0.5) else 0.0
-                    }
+                if (x0 in 4 until w - 4 && heat[x0] >= 0.3f) {
+                    var px = x0; for (d in -3..3) if (heat[x0 + d] > heat[px]) px = x0 + d
+                    val a = heat[px - 1]; val b = heat[px]; val cc = heat[px + 1]; val den = a - 2 * b + cc
+                    c = px + if (abs(den) > 1e-6) (0.5 * (a - cc) / den).coerceIn(-0.5, 0.5) else 0.0
                 }
-                val u = c - margin + 0.5
+                val u = c / SUB - margin
                 val j = ((u - (STRIDE - 1) / 2.0) / STRIDE).roundToInt()
                 val inside = j in 0 until m
-                Place(u, P_MIN + ks[i] * P_STEP, if (inside) marks.top[j] * H.toDouble() else Double.NaN, if (inside) marks.bottom[j] * H.toDouble() else Double.NaN,
-                    if (x0 in 0 until w) heat[x0].toDouble() else 0.0)
+                Place(u, (k0 + ks[i]).toDouble() / SUB, if (inside) marks.top[j] * H.toDouble() else Double.NaN, if (inside) marks.bottom[j] * H.toDouble() else Double.NaN,
+                    heat[x0].toDouble())
             }
             best = Fit(places, r, bs.toDouble())
         }
-        val f = best ?: run { why?.invoke("no fit"); return null }
-        val seen = f.places.count { it.mark >= 0.5 }
+        val f0 = best ?: run { why?.invoke("no fit"); return null }
+        val seen = f0.places.count { it.mark >= 0.5 }
         if (seen < max(4, n / 3)) { why?.invoke("only $seen of $n digits marked"); return null }
-        return f
+        return settleUnmarked(f0, boundary)
+    }
+
+    /**
+     * Digits with no mark (worn off, torn away) take their place from the marked ones: the line's own spacing,
+     * group gap and stretch, fitted through every marked digit, instead of the last few steps of the fit.
+     */
+    private fun settleUnmarked(f: Fit, boundary: BooleanArray): Fit {
+        val p = f.places; val n = p.size
+        val marked = p.indices.filter { p[it].mark >= 0.5 }
+        if (marked.size < 6 || marked.size == n) return f
+        val nb = IntArray(n).also { var c = 0; for (i in 0 until n) { if (boundary[i]) c++; it[i] = c } }
+        val curved = marked.size >= 10 && marked.last() - marked.first() >= 0.6 * n
+        val useGap = f.gapRatio > 0 && marked.map { nb[it] }.distinct().size >= 3
+        // centre = a + b * i [+ g * groups before i] [+ q * i^2], least squares over the marked digits.
+        fun row(i: Int): DoubleArray { val v = ArrayList<Double>(); v += 1.0; v += i.toDouble(); if (useGap) v += nb[i].toDouble(); if (curved) v += (i.toDouble() * i); return v.toDoubleArray() }
+        val dim = row(0).size
+        val ata = Array(dim) { DoubleArray(dim + 1) }
+        for (i in marked) { val rw = row(i); for (a in 0 until dim) { for (b in 0 until dim) ata[a][b] += rw[a] * rw[b]; ata[a][dim] += rw[a] * p[i].centre } }
+        for (c in 0 until dim) {
+            var piv = c; for (rr in c + 1 until dim) if (abs(ata[rr][c]) > abs(ata[piv][c])) piv = rr
+            if (abs(ata[piv][c]) < 1e-9) return f
+            val t = ata[c]; ata[c] = ata[piv]; ata[piv] = t
+            for (rr in 0 until dim) if (rr != c) { val m = ata[rr][c] / ata[c][c]; for (cc in c..dim) ata[rr][cc] -= m * ata[c][cc] }
+        }
+        val beta = DoubleArray(dim) { ata[it][dim] / ata[it][it] }
+        fun at(i: Int): Double { val rw = row(i); var s = 0.0; for (a in 0 until dim) s += beta[a] * rw[a]; return s }
+        // Without a fitted gap term the fit's own gap stays in: offsets are taken relative to the nearest marked digit.
+        val places = p.mapIndexed { i, pl ->
+            if (pl.mark >= 0.5) pl else {
+                val near = marked.minBy { abs(it - i) }
+                val c = if (useGap) at(i) else p[near].centre + (at(i) - at(near)) + f.gapRatio * p[near].pitch * (nb[i] - nb[near])
+                // Order kept: never past a neighbour's place.
+                Place(c, pl.pitch, pl.top, pl.bottom, pl.mark)
+            }
+        }
+        for (i in 1 until n) if (places[i].centre <= places[i - 1].centre) return f
+        return Fit(places, f.gapRatio, f.score)
     }
 
     /**
@@ -190,17 +246,27 @@ object DigitLocator {
      * line through the digits the text reader boxed, [digitH] their height.
      */
     fun locate(net: NetRunner, frame: GrayImage, x0: Double, y0: Double, x1: Double, y1: Double, digitH: Double, n: Int, groups: List<Int>,
-               why: ((String) -> Unit)? = null): Located? {
-        val st = strip(frame, x0, y0, x1, y1, digitH) ?: run { why?.invoke("no strip"); return null }
-        val fit = align(marks(net, st.img), n, groups, why) ?: return null
+               why: ((String) -> Unit)? = null): Located? = locateWith({ marks(net, it) }, frame, x0, y0, x1, y1, digitH, n, groups, why)
+
+    /** [locate] with the marks from [marker] (the model, or another way of marking digits along the strip). */
+    fun locateWith(marker: (GrayImage) -> Marks, frame: GrayImage, x0: Double, y0: Double, x1: Double, y1: Double, digitH: Double, n: Int, groups: List<Int>,
+               why: ((String) -> Unit)? = null, pad: Double = 4.0, hint: ((Strip) -> DoubleArray)? = null): Located? {
+        val st = strip(frame, x0, y0, x1, y1, digitH, pad) ?: run { why?.invoke("no strip"); return null }
+        val fit = align(marker(st.img), n, groups, hint?.invoke(st), why) ?: return null
         return Located(boxes(st, fit), fit, st)
     }
+
+    /** Test hook: the text reader's character boxes the Digit Cropper starts from (frame index, frame, boxes). */
+    @JvmStatic @Volatile var TAP: ((Int, GrayImage, List<IntRect?>) -> Unit)? = null
 
     /** The Digit Locator Model, when one is loaded and switched on (null = the digit grid is used as before). */
     @JvmStatic @Volatile var NET: NetRunner? = null
 
     /** [locate] along the line through the text reader's character [boxes] (any of them; which position each is doesn't matter). */
-    fun locateFromBoxes(net: NetRunner, frame: GrayImage, boxes: List<IntRect?>, n: Int, groups: List<Int>, why: ((String) -> Unit)? = null): Located? {
+    fun locateFromBoxes(net: NetRunner, frame: GrayImage, boxes: List<IntRect?>, n: Int, groups: List<Int>, why: ((String) -> Unit)? = null): Located? =
+        locateFromBoxes({ marks(net, it) }, frame, boxes, n, groups, why)
+
+    fun locateFromBoxes(marker: (GrayImage) -> Marks, frame: GrayImage, boxes: List<IntRect?>, n: Int, groups: List<Int>, why: ((String) -> Unit)? = null): Located? {
         val bs = boxes.filterNotNull().filter { !it.isEmpty }.sortedBy { it.left + it.right }
         if (bs.size < 2) { why?.invoke("fewer than 2 reader boxes"); return null }
         val h = bs.map { it.height }.sorted()[bs.size / 2].toDouble()
@@ -211,7 +277,14 @@ object DigitLocator {
         val sl = if (slopes.isEmpty()) 0.0 else slopes.sorted()[slopes.size / 2]
         val ic = cx.indices.map { cy[it] - sl * cx[it] }.sorted()[cx.size / 2]
         val xa = cx.first(); val xb = max(cx.last(), xa + 1)
-        return locate(net, frame, xa, ic + sl * xa, xb, ic + sl * xb, h, n, groups, why)
+        // Room for the digits the reader didn't box: the whole number may lie to either side of the ones it did.
+        val spanned = (xb - xa) / (0.75 * h) + 1
+        val pad = (4.0 + 0.85 * max(0.0, n * 1.15 - spanned)).coerceAtMost(n.toDouble())
+        return locateWith(marker, frame, xa, ic + sl * xa, xb, ic + sl * xb, h, n, groups, why, pad) { st ->
+            DoubleArray(n) { i -> boxes.getOrNull(i)?.takeIf { !it.isEmpty }?.let { b ->
+                val dx = (b.left + b.right) / 2.0 - st.ox; val dy = (b.top + b.bottom) / 2.0 - st.oy
+                (dx * st.ux + dy * st.uy) / st.k } ?: Double.NaN }
+        }
     }
 
     class Located(val boxes: List<IntRect>, val fit: Fit, val strip: Strip) {
