@@ -198,8 +198,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   USPS number came from the website opened the typing screen instead of the print screen, and "Mark as confirmed" there never printed. Now useCopied
   always goes to print (UPS-pending dual labels first, as before) and the typing screen's confirm prints too. Audit of every
   print path (Dec 16): also fixed a website-proven number on the typing screen (only filled in the digits) and the same clean label scanned twice in a
-  row (cleanShown never reset -> the repeat stayed on results). Left by design: Developer Mode dual label waits for UPS confirm/skip (owner asked Dec 16
-  whether to keep), a different website answer after a clean barcode already printed is ignored. That export: 9261290983853158100383**6497**,
+  row (cleanShown never reset -> the repeat stayed on results). Left by design: Developer Mode dual label waits for UPS confirm/skip (owner confirmed Dec 16), a different website answer after a clean barcode already printed is ignored. That export: 9261290983853158100383**6497**,
   exam package, private repo exports/ + photos/20261216-last-151723 (photos.list line added: +1 exam photo at the next card), torn sticker residue
   over the number line from digit 24 on (by eye; the log's "dead print-head columns" are that residue), Training Pass read it right at 99%; 0 Digit Crops (0.1.497 had no website-confirm save; exam package anyway).
 - **First sure number searches first (owner, Dec 16):** whichever of USPS / UPS the scan is sure of first gets its website check first. USPS side as
@@ -207,8 +206,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   ups.com opens (as before); new: a printed 1Z spelled the same in 2 reads with a valid check digit (or a barcode 1Z when a USPS barcode was seen too)
   is offered mid-scan to ups.com (RecoveryPipeline.upsLeaderCheck, Leaders.ups; only with onLeader = phone answer pass, so Report Cards are unchanged);
   the end-of-scan UPS look-up waits for an open mid-scan check and doesn't re-ask the same 1Z (AutoLookup.upsAsked); live banner says "Checking ups.com".
-  Not run on a phone yet: check the next export's log for "mid-scan website check (UPS)". Open question to the owner: Developer Mode dual label still
-  waits for UPS confirm/skip when USPS.com proved the USPS number first.
+  Not run on a phone yet: check the next export's log for "mid-scan website check (UPS)". **Owner (Dec 16): Developer Mode dual labels print only after both UPS and USPS are confirmed** (Skip UPS stays for
+  no-sticker cases). Hole closed: a mid-scan USPS website answer on a dual label (UPS reads seen, UPS not done) is kept (App earlyHeld), the scan goes
+  on, and the results screen prints it once UPS is confirmed or skipped.
 - **Queued for the next retrain / full card:** Export Last Label 20261216-120303 (private repo exports/20261216-last-120303 + photos/, e165e40):
   9361289684071754236812 = exam package (split 1), 0 Digit Crops (no confirm then; fixed above), PostageCues 159 packages (= sum of BASE). **Owner (Dec 16): Digit
   Cropper is the top problem; maximum effort on a cropper that holds in every scenario (a vision model drawing the boxes is allowed).**

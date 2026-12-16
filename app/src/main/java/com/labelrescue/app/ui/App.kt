@@ -77,10 +77,19 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     val earlyFailed = { vm.earlyCheck.value?.let { vm.earlyCheckFailed(it) }; Unit }
     // The 1Z that ups.com knew in a mid-scan UPS check (it then named the USPS number): proven, so it counts as confirmed.
     var earlyUps by remember { mutableStateOf<String?>(null) }
+    /** Developer Mode dual label: the USPS number a mid-scan website check proved while UPS was still unconfirmed. */
+    var earlyHeld by rememberSaveable { mutableStateOf<String?>(null) }
     val earlyTrack = rememberTrackLauncher(onNone = earlyFailed, onNoAnswer = earlyFailed, onStop = { vm.stopEarly() }, onUps = { earlyUps = it }) { n ->
         earlyUps?.let { if (vm.devMode.value) vm.confirmUps(it, "website"); earlyUps = null }
         // A clean barcode read already went to printing: it stands (a different website answer is ignored).
         if (screen == Screen.BARCODE && barcodeNumber != null && barcodeNumber != n.tracking) { earlyFailed(); return@rememberTrackLauncher }
+        // Developer Mode, a dual label (UPS reads seen, UPS not confirmed yet): nothing prints until both numbers are
+        // confirmed (owner, Dec 16). The USPS answer is kept, the scan goes on (the UPS check may be next in line), and
+        // the results screen prints it once UPS is confirmed or skipped.
+        if (vm.devMode.value && vm.running.value && vm.upsLive.value != null && !vm.upsDone.value) {
+            com.labelrescue.app.data.CrashLog.note("mid-scan USPS answer ${n.tracking} kept until UPS is confirmed (dual label)")
+            earlyHeld = n.tracking; earlyFailed(); return@rememberTrackLauncher
+        }
         // Developer Mode: prints like User Mode; the scan's Training Pass runs in the background.
         if (vm.devMode.value && vm.running.value) { vm.earlyTaken(); vm.useUspsNumber(n); goPrint(n.tracking); return@rememberTrackLauncher }
         vm.cancelRecovery(); useCopied(n)
@@ -158,7 +167,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     }
     // A new scan starts clean: the same label scanned twice in a row prints on its own the second time too
     // (cleanShown used to keep the last scan's number, so the repeat stayed on the results screen).
-    LaunchedEffect(screen) { if (screen == Screen.HOME || screen == Screen.CAMERA) { cleanShown = null; AutoLookup.upsAsked = null } }
+    LaunchedEffect(screen) { if (screen == Screen.HOME || screen == Screen.CAMERA) { cleanShown = null; AutoLookup.upsAsked = null; earlyHeld = null } }
     LaunchedEffect(screen) { if (screen == Screen.HOME) afterUps = null; com.labelrescue.app.data.CrashLog.note("screen ${screen.name}"); if (screen == Screen.SETTINGS) vm.loadSettings() }
     // The progress screen with no scan running and no error to show: Android closed the app while
     // it was away (the screen is restored, the pictures and the scan are not), or no pictures came.
@@ -329,6 +338,11 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                             vm.confirmClean(clean)
                             goPrint(clean)
                         }
+                    }
+                    // The scan ended with a mid-scan USPS answer kept back for UPS: it goes the usual way now
+                    // (waits on this screen while UPS is pending, prints otherwise).
+                    androidx.compose.runtime.LaunchedEffect(earlyHeld) {
+                        earlyHeld?.let { t -> earlyHeld = null; com.labelrescue.core.usps.LabelFit.findUsps(t)?.let { useCopied(it) } }
                     }
                     // The website-confirmed USPS number waited for UPS (confirmed or skipped): now it prints.
                     androidx.compose.runtime.LaunchedEffect(upsPending, afterUps) {
