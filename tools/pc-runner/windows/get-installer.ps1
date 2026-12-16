@@ -9,15 +9,15 @@ $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"   
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw "Run PowerShell as administrator."
 }
-$Commit = "849a09cb70f90bc94df3a60461ff9bf435f67f98"
+$Commit = "ee650538900ac3ab35d11be2556578cbbf96216e"
 $Files = [ordered]@{
-    "Install-Runner.ps1" = "ca9ce214fee90ec0869ae6ea367e9483b6e9a690c811a0c5c48ee1cf649e48f1"
-    "Helper.ps1"         = "66b60b48296d4182154cb4429fa97ce89a740d089779bbf84ca13cd74adbf062"
-    "BoxRun.ps1"         = "ad9142ff2a63334edb29f41102d2ca5575b01c0e798ebacd8201ac20d16d95d6"
+    "Install-Runner.ps1" = "372b765aa50c725c97a46943972edb365699712a7b8e9ea4589931108884a2be"
+    "Helper.ps1"         = "df27a1f69b036977942ca316e25d603d8e5dc436d66231fd040f0729cc2b5f8f"
+    "BoxRun.ps1"         = "7c60b0eec9f21c2853887d37702997dcbeb57f704004da951beb5cfef1eb5a78"
     "BoxReset.ps1"       = "c2322b88b21c00b337f62f2aaa1fd30601cc077d98308e480445ceffc1e10f92"
-    "Audit.ps1"          = "f2092363ffaadc02c8a3986680cf7a3815d9eefe5c93fdb10f5f2d85d724745a"
+    "Audit.ps1"          = "e9875ece17d673c0a19248e24281fe9d6ed910d68a4bcb7d56c03cb117790748"
     "Recover.ps1"        = "3c3524931e98d2159e052d826e799149a05ff45bb6f69d5d4997f52072b1231a"
-    "Update-Wsl.ps1"     = "145e5f288c8edd68c364e6b54be8a39035f66f108c81cefaadeae7c7a6a68154"
+    "Update-Wsl.ps1"     = "5ed7a7db87e9f4a5f082006bfba397870d605c0f4fee687ead823a433358b63d"
     "askpass.sh"         = "f499ab7b949ec416b7fb09a1b4741aaab0160f4366c2d2337292049da8b26073"
     "Dashboard.ps1"      = "963c326bbf06243430d5ffa272698b64a13a27145133447f1027b5791156e27f"
 }
