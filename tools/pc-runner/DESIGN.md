@@ -354,3 +354,26 @@ runner held all jobs until the owner restarted the PC.
    `RECOVER <time> <mode> <answer>`.
 5. **Not added, on purpose:** a self-update of the privileged scripts (it would let a pushed commit change
    what SYSTEM runs; installs stay owner-typed with pinned hashes).
+
+## v13 (Dec 16): no job vanishes, the wait has an end, the install recovers
+Audit of Dec 16 (`AUDIT-2026-12-16.md`), Windows side. Trigger: Report Card job 018034 was taken (TODAY 4 of 50) and never
+published; the other three jobs of its batch finished.
+- **Every result reaches the repo or is reported.** `Publish` writes the local copy first (as before) and `Push-Result` pushes
+  it; a result already in the repo is no longer an error (a push that landed but reported a failure made the job look lost).
+  `Republish-Pending` (Helper start, and every 10 idle minutes) pushes local results of the last 3 days the repo lacks, and
+  reports every job in `done.txt` (today/yesterday, not refused) with no result anywhere as
+  `FAILED runner restarted during the job`. Nothing in the repo is ever replaced.
+- **Bounded waits.** The result wait ends after the job's hour limit + 20 min, or after 20 min without a box status frame once
+  frames were coming (a dead box no longer holds the Helper until BoxRun's 14 h task limit). `Invoke-Recover` waits 16 min
+  (a deep reset takes up to ~15). `Update-Wsl.ps1` skips a week while a box runs and gives `wsl --update` 30 min at most.
+- **Visibility.** Signed status also when idle (every 10 min) with the runner's health lines (TODAY/LIMIT, WAITING, ENABLED,
+  AUDIT, FLOOR = installed commit, BOXRUN state, Helper uptime, clean-up/repair/WSL-hang counters, last repair); the PONG
+  carries the same. A failing stop check (pcjob stop) is logged once per job; a bad job file is "refused" (no daily slot).
+  BoxRun writes why it found no job pipe. Strict mode is restored after the status publisher's catch.
+- **Install recovery (promised Dec 16).** A box profile with no recorded registry starting point no longer forces an
+  uninstall: when the profile is provably the box's own (`LRBox*` folder, not loaded) it is removed, checked gone (folder,
+  ProfileList key and `.bak`) and created again like a first install; `.pending` makes the next audit record the baseline.
+  Any doubt keeps the old refusal. The uninstaller keeps `hive-baseline.*` when the LRBox profile could not be removed
+  (and waits up to 60 s for WSL to let go of it), so the recorded starting point stays with the profile it belongs to.
+  Audit.ps1 unchanged (still fails closed without a baseline).
+- Not changed: the seal, the audit, the pinned owner-typed install chain, swap=0, no PC restart ever.

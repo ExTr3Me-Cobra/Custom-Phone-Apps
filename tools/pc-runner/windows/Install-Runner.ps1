@@ -452,24 +452,39 @@ foreach ($t in "BoxRun", "BoxReset", "Audit", "Recover") {
 Say "Box account profile"
 $boxProfile = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid | Select-Object -First 1) | ForEach-Object { $_.LocalPath }
 $freshProfile = -not $boxProfile
-if (-not $boxProfile) {
+function New-BoxProfile {
     Task-Start "BoxReset"          # the first S4U run creates the profile
     [void](Wait-Until { Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid } 120)
-    $boxProfile = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid | Select-Object -First 1) | ForEach-Object { $_.LocalPath }
     # Let that first run finish before the profile root's permissions change below (Windows test, Dec 6:
     # changing them while the account was still signed in made its next sign-in a temporary profile,
     # C:\Users\TEMP; it depended on timing).
     [void](Wait-Until { (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "BoxReset").State -ne "Running" } 300)
     [void](Wait-Until { -not (Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $boxSid -and $_.Loaded }) } 60)
-    $boxProfile = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid | Select-Object -First 1) | ForEach-Object { $_.LocalPath }
+    (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid | Select-Object -First 1) | ForEach-Object { $_.LocalPath }
 }
+if (-not $boxProfile) { $boxProfile = New-BoxProfile }
 if (-not $boxProfile -or $boxProfile -like "*TEMP*") { Fail "LRBox profile wasn't created normally ($boxProfile)" }
 # The audit compares LRBox's registry with its starting point, recorded by the next audit for a new
 # profile (no job has run as LRBox yet). A reinstall keeps the recorded one.
-if ($freshProfile) { Remove-Item "$Flags\hive-baseline.txt" -Force -ErrorAction SilentlyContinue; "" | Set-Content "$Flags\hive-baseline.pending" }
-elseif (-not (Test-Path "$Flags\hive-baseline.txt") -and -not (Test-Path "$Flags\hive-baseline.pending")) {
-    Fail "the box account has no recorded registry starting point (left from an older install). Run Uninstall-Runner.ps1, then the install line again."
+if (-not $freshProfile -and -not (Test-Path "$Flags\hive-baseline.txt") -and -not (Test-Path "$Flags\hive-baseline.pending")) {
+    # A profile with no recorded starting point (Dec 16: an uninstall removed C:\ProgramData\LabelRescueRunner but
+    # could not remove the box account's profile). The audit must never guess a baseline, so the profile itself is
+    # replaced: only when it is provably the box's own and not in use; it is removed, checked gone, and made anew
+    # like a first install. Anything else still stops here (the owner uninstalls first).
+    Say "Box account profile without a recorded registry starting point: replacing it"
+    $stop = "the box account has no recorded registry starting point (left from an older install). Run Uninstall-Runner.ps1, then the install line again."
+    $p = Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid | Select-Object -First 1
+    $ok = [bool]($p -and -not $p.Loaded -and (Split-Path $p.LocalPath -Leaf) -match '^LRBox(\..+)?$')
+    if ($ok) { try { Remove-CimInstance $p -ErrorAction Stop } catch { $ok = $false } }
+    $pl = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"
+    if ($ok -and ((Test-Path -LiteralPath $p.LocalPath) -or (Test-Path "$pl\$($boxSid.Value)") -or (Test-Path "$pl\$($boxSid.Value).bak"))) { $ok = $false }
+    if (-not $ok) { Fail $stop }
+    $boxProfile = New-BoxProfile
+    if (-not $boxProfile -or $boxProfile -like "*TEMP*") { Fail "LRBox profile wasn't created normally ($boxProfile)" }
+    $freshProfile = $true
+    Say "replaced; the next safety audit records the new profile's registry starting point"
 }
+if ($freshProfile) { Remove-Item "$Flags\hive-baseline.txt" -Force -ErrorAction SilentlyContinue; "" | Set-Content "$Flags\hive-baseline.pending" }
 $mem = [int][Math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB * 0.6)
 $cpu = [Math]::Max(2, (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors - 2)
 $wslconfig = @"

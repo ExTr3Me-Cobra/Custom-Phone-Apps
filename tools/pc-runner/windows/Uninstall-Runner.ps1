@@ -81,6 +81,7 @@ function Step($what, [scriptblock]$s) {
     try { $r = & $s; Write-Host "ok    $what$(if ($r) { ": $r" })" }
     catch { $script:problems++; Write-Host "PROBLEM $what : $($_.Exception.Message)" -ForegroundColor Yellow }
 }
+function Wait-For([scriptblock]$c, [int]$sec) { $end = (Get-Date).AddSeconds($sec); while ((Get-Date) -lt $end) { if (& $c) { return $true }; Start-Sleep 2 }; [bool](& $c) }
 function Native($exe, [string[]]$a) {
     $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     try { & $exe @a 2>&1 | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | Out-Null } finally { $ErrorActionPreference = $old }
@@ -289,6 +290,7 @@ Step "keep your job results" {
 }
 
 # 4. The accounts: rights, then profile (with the box's WSL disk), then the account.
+$script:boxProfileGone = $false   # Dec 16: the audit's registry starting point is kept while the box profile stays
 foreach ($name in $Users) {
     $sid = Sid-Of $name
     if (-not $sid) { Write-Host "ok    account ${name}: not there"; continue }
@@ -298,8 +300,12 @@ foreach ($name in $Users) {
         if (@(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count) {
             Write-Host "      (stopping WSL for a moment; any WSL of your own starts again when you open it)"
             Stop-Service WslService -Force -ErrorAction SilentlyContinue; Start-Sleep 5
+            # Dec 16: 5 s was not always enough; the profile then stayed and the next install stopped.
+            [void](Wait-For { -not @(Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $sid -and $_.Loaded }).Count } 60)
         }
-        Remove-Profile $sid
+        $r = Remove-Profile $sid
+        if ($name -eq "LRBox" -and $r -eq "removed") { $script:boxProfileGone = $true }
+        $r
     }
     Step "$name account" {
         if (((Test-Path "$ProfileList\$sid") -or (Test-Path "$ProfileList\$sid.bak")) -and -not (Get-ScheduledTask -TaskPath "\LabelRescueCleanup\" -TaskName "Profile-$sid" -ErrorAction SilentlyContinue)) { throw "kept, because its profile is still there" }
@@ -365,7 +371,15 @@ Step "Windows Update restart setting" {
     else { Set-ItemProperty -Path $au -Name NoAutoRebootWithLoggedOnUsers -Value ([int]$auBefore) -Type DWord; "set back to $auBefore" }
 }
 Step "C:\Program Files\LabelRescueRunner" { Remove-Folder $Install }
-Step "C:\ProgramData\LabelRescueRunner" { Remove-Folder $Flags }
+Step "C:\ProgramData\LabelRescueRunner" {
+    # The box profile is still there (in use, or removed only at the next restart): its recorded registry starting
+    # point stays with it, so a later install can use the profile instead of stopping (Dec 16). Everything else goes.
+    if ($script:boxProfileGone -or -not (Test-Path "$Flags\hive-baseline.txt")) { return (Remove-Folder $Flags) }
+    foreach ($f in @(Get-ChildItem -LiteralPath $Flags -Force | Where-Object { $_.Name -notlike "hive-baseline.*" })) {
+        if ($f.PSIsContainer) { [void](Remove-Folder $f.FullName) } else { Remove-Item -LiteralPath $f.FullName -Force }
+    }
+    "kept hive-baseline.txt for the box profile that is still there"
+}
 Step "C:\ProgramData\LRProbe" { Remove-Folder $Probe }
 Step "dashboard shortcuts" {
     $n = 0

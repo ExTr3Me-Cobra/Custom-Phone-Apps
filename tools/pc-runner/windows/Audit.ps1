@@ -194,8 +194,8 @@ $psi = New-Object System.Diagnostics.ProcessStartInfo $wslExe
 $psi.Arguments = "--version"; $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
 $psi.StandardOutputEncoding = [Text.Encoding]::UTF8; $psi.EnvironmentVariables["WSL_UTF8"] = "1"
 $wp = [System.Diagnostics.Process]::Start($psi); $wo = $wp.StandardOutput.ReadToEndAsync(); [void]$wp.StandardError.ReadToEndAsync()
-if (-not $wp.WaitForExit(60000)) { try { $wp.Kill() } catch { }; throw "wsl.exe did not answer (restart the PC)" }
-if (-not $wo.Wait(10000)) { throw "wsl.exe output did not end (restart the PC)" }
+if (-not $wp.WaitForExit(60000)) { try { $wp.Kill() } catch { }; throw "wsl.exe did not answer (the runner repairs WSL by itself)" }
+if (-not $wo.Wait(10000)) { throw "wsl.exe output did not end (the runner repairs WSL by itself)" }
 $ver = (($wo.Result -replace "`0", "") -split "`r?`n" | Select-String "WSL" | Select-Object -First 1) -as [string]
 if ($ver -ne (Get-Content "$Flags\wsl-version.txt" -ErrorAction SilentlyContinue)) {
     $sig = Get-AuthenticodeSignature $wslExe

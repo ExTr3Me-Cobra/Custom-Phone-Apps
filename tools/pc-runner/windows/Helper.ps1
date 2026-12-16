@@ -245,7 +245,7 @@ function Invoke-Recover([string]$mode) {
         $nonce = -join ((1..16) | ForEach-Object { "{0:x2}" -f (Get-Random -Maximum 256) })
         $mode | Set-Content "$State\jobs\recover_mode.txt"; $nonce | Set-Content "$State\jobs\recover_nonce.txt"
         Start-RunnerTask "Recover"
-        $deadline = (Get-Date).AddMinutes(8)
+        $deadline = (Get-Date).AddMinutes(16)   # a deep reset can take ~15 min (audit W3, Dec 16: was 8)
         while ((Get-Date) -lt $deadline) {
             Start-Sleep 5
             $a = @(Get-Content "$Flags\recover.txt" -ErrorAction SilentlyContinue)
@@ -444,11 +444,16 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 # still returns what it has so far.
                 # The box also sends short status frames (negative length, DESIGN.md v11) while the job runs; each
                 # is kept as text and published, at most once a minute, to the results repo's signed status branch.
-                $lb = New-Object byte[] 8; $next = (Get-Date).AddSeconds(60); $stopped = $false
+                $lb = New-Object byte[] 8; $next = (Get-Date).AddSeconds(60); $stopped = $false; $stopCheckWarned = $false
                 $script:BoxStatus = ""; $script:BoxStatusAt = $null; $pubNext = Get-Date
+                # Audit W2 (Dec 16): the wait itself has an end. The box has the job's hour limit plus the watchdog's
+                # margin; past that, or 20 min without a status frame once frames were coming, the box is stuck.
+                $resultBy = (Get-Date).AddSeconds([int](Job-Hours $job) * 3600 + 1200)
                 while ($true) {
                     $rt = $srv.ReadAsync($lb, 0, 8)
                     while (-not $rt.Wait(5000)) {
+                        if ((Get-Date) -gt $resultBy) { throw "no result within the job's time limit + 20 min" }
+                        if ($script:BoxStatusAt -and ([DateTime]::UtcNow - $script:BoxStatusAt).TotalMinutes -gt 20) { throw "box silent for 20 min (no status frame)" }
                         if ((Get-Date) -ge $pubNext) { $pubNext = (Get-Date).AddSeconds(60); try { Publish-Status $(if ($stopped) { "stopping (asked by Claude)" } else { "running" }) } catch { } }
                         # A stopped job that doesn't end within 10 min: the box is stuck; end the batch (clean-up and
                         # WSL repair follow).
@@ -462,7 +467,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                                 "stop" | Set-Content "$State\jobs\stop.txt" -Encoding ASCII; $stopped = $true; $stopAt = Get-Date
                                 Log "job $($job.id): stop asked by Claude"; Status "Stopping (asked by Claude)"
                             }
-                        } catch { }
+                        } catch { if (-not $stopCheckWarned) { $stopCheckWarned = $true; Log "job $($job.id): stop check failed (pcjob stop would be missed): $($_.Exception.Message -replace '[^\x20-\x7E]', '?')" } }
                     }
                     $got = $rt.Result
                     while ($got -lt 8) { $k = $srv.Read($lb, $got, 8 - $got); if ($k -le 0) { throw "result cut short" }; $got += $k }
@@ -531,6 +536,22 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
 # The Helper's own lines first; the box's text (from the pipe, never from an LRBox file) is printable
 # ASCII only, at most 40 lines of 200 characters, each prefixed "| ". Results are read only from main,
 # so a status commit can't pass as a result. Never throws: a failed push is logged once per job.
+# The runner's own health lines for the live status and the PONG (audit W16/C6, Dec 16). Never throws.
+function Runner-Lines {
+    try {
+        Set-StrictMode -Off
+        $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
+        $floor = (Get-Content "$Flags\floor.txt" -ErrorAction SilentlyContinue | Select-Object -First 1)
+        $on = (Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled"
+        $box = "?"; try { $box = (Get-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "BoxRun" -ErrorAction Stop).State } catch { }
+        $up = [int]((Get-Date) - (Get-Process -Id $PID).StartTime).TotalMinutes
+        @("TODAY $($script:Today) of $DailyLimit", "WAITING $($script:Waiting)", "ENABLED $(if ($on) { 'yes' } else { 'no' })",
+          "AUDIT $(if ($a.Count) { $a[0] } else { 'none yet' })", "FLOOR $floor", "BOXRUN $box", "HELPER up $up min",
+          "HEALTH clean-up fails $($script:CleanFails), repair fails $($script:RepairFails), WSL hangs $($script:WslHangs)",
+          "RECOVER $(if ($script:LastRecover) { $script:LastRecover } else { 'none' })")
+    } catch { @("HEALTH lines failed: $($_.Exception.Message)") } finally { Set-StrictMode -Version 3 }
+}
+
 function Publish-Status([string]$stateText, [bool]$final = $false) {
     $step = "text"
     try {
@@ -542,7 +563,8 @@ function Publish-Status([string]$stateText, [bool]$final = $false) {
         if ($script:BoxStatusAt) {
             $t += "BOX (sent $([int]($now - $script:BoxStatusAt).TotalSeconds) s ago):"
             $t += @($script:BoxStatus -split "`n" | Select-Object -First 40 | ForEach-Object { $c = $_ -replace '[^\x20-\x7E]', ''; "| " + $c.Substring(0, [Math]::Min(200, $c.Length)) })
-        } elseif (-not $final) { $t += "BOX: nothing sent yet" }
+        } elseif (-not $final -and $j) { $t += "BOX: nothing sent yet" }
+        $t += Runner-Lines
         $body = (($t | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "`n") + "`n"
         $sign = @("-c", "gpg.format=ssh", "-c", "gpg.ssh.program=C:/Windows/System32/OpenSSH/ssh-keygen.exe",
                   "-c", "user.signingkey=$State\secrets\results_ed25519", "-c", "user.name=LabelRescue runner", "-c", "user.email=runner@localhost")
@@ -566,10 +588,12 @@ function Publish-Status([string]$stateText, [bool]$final = $false) {
         # second time on the PC only, not in CI), so strict mode is off from here on and every read is guarded.
         Set-StrictMode -Off
         $e = $_
+        try {
         try { $jid = ""; $j = Get-Variable -Scope Script -Name Job -ValueOnly -ErrorAction SilentlyContinue; if ($j) { $jid = "$($j.id)" }
               $last = Get-Variable -Scope Script -Name StatusFailJob -ValueOnly -ErrorAction SilentlyContinue
               if ($last -ne $jid) { Set-Variable -Scope Script -Name StatusFailJob -Value $jid -ErrorAction SilentlyContinue
                                     Log "status not published ($step): $($e.Exception.Message) / $(Get-Variable -Scope Script -Name GitErr -ValueOnly -ErrorAction SilentlyContinue)" } } catch { }
+        } finally { Set-StrictMode -Version 3 }
     }
 }
 
@@ -591,6 +615,13 @@ function Publish([string]$id, [string]$head, $files, [string]$boxText = "") {
     [void][IO.Directory]::CreateDirectory($local)
     [IO.File]::WriteAllText((Join-Path $local "result.txt"), ($body -replace "`n", "`r`n") + "`r`n", [Text.Encoding]::ASCII)
     if ($files) { foreach ($nm in $files.Keys) { [IO.File]::WriteAllBytes((Join-Path $local $nm), $files[$nm]) } }
+    Push-Result $id $body $files
+}
+
+# Pushes one result (its text body and files) as a signed commit; retried 4 times. A result already in the
+# repo is left alone (Dec 16, audit W15: a push that landed but reported a failure was retried as "already
+# exists" and the job looked lost). Nothing in the repo is ever replaced.
+function Push-Result([string]$id, [string]$body, $files) {
     $sign = @("-c", "gpg.format=ssh", "-c", "gpg.ssh.program=C:/Windows/System32/OpenSSH/ssh-keygen.exe",
               "-c", "user.signingkey=$State\secrets\results_ed25519", "-c", "user.name=LabelRescue runner", "-c", "user.email=runner@localhost")
     $tmp = "$State\jobs\blob.tmp"; $idx = "$State\jobs\results.index"
@@ -599,7 +630,7 @@ function Publish([string]$id, [string]$head, $files, [string]$boxText = "") {
         $parent = (G @("-C", $r, "rev-parse", "refs/heads/main")) | Select-Object -First 1
         foreach ($p in "results/$id.txt", "results/$id") {
             Git-Run @("-C", $r, "cat-file", "-e", "${parent}:$p") | Out-Null
-            if (-not $script:GitExit) { throw "results/$id already exists" }
+            if (-not $script:GitExit) { Log "results/$id is already published"; return }
         }
         $env:GIT_INDEX_FILE = $idx
         try {
@@ -620,6 +651,45 @@ function Publish([string]$id, [string]$head, $files, [string]$boxText = "") {
         Start-Sleep (15 * $i)
     }
     throw "results push failed"
+}
+
+# Audit W1 (Dec 16): a result that could not be pushed (network, GitHub) is kept in $State\results\<id>\result.txt;
+# whenever the runner is idle it pushes the ones the repo lacks (last 3 days). Also: a job taken (done.txt)
+# whose box never produced a result (Helper restarted mid-job, Publish failed before the local copy) is
+# reported FAILED, so no job can vanish without a trace.
+function Republish-Pending {
+    $r = Sync "results" "$Owner/labelrescue-results.git"
+    $have = @(Git-Run @("-C", $r, "ls-tree", "--name-only", "HEAD", "results/"))
+    $cut = (Get-Date).AddDays(-3)
+    foreach ($d in @(Get-ChildItem "$State\results" -Directory -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $cut })) {
+        $id = $d.Name
+        if ($id -cnotmatch '^[a-z0-9-]{1,40}$' -or $have -ccontains "results/$id.txt") { continue }
+        $rt = Join-Path $d.FullName "result.txt"
+        if (-not (Test-Path $rt)) { continue }
+        try {
+            $body = ([IO.File]::ReadAllText($rt, [Text.Encoding]::ASCII) -replace "`r", "").TrimEnd("`n")
+            if ($body -cnotlike "JOB $id`n*" -and $body -cne "JOB $id") { throw "result.txt names another job" }
+            $files = [ordered]@{}
+            foreach ($f in @(Get-ChildItem $d.FullName -File | Where-Object { $_.Name -cne "result.txt" })) {
+                if ($f.Name -cnotmatch '^[A-Za-z0-9_.-]{1,64}$' -or $f.Length -gt $MaxFiles) { throw "odd file $($f.Name)" }
+                $files[$f.Name] = [IO.File]::ReadAllBytes($f.FullName)
+            }
+            if (-not $files.Count) { $files = $null }
+            Push-Result $id $body $files
+            Log "result $id published late (kept on this PC since $($d.LastWriteTime.ToString('s')))"
+        } catch { Log "late publish of ${id}: $($_.Exception.Message -replace '[^\x20-\x7E]', '?')" }
+    }
+    # Taken jobs of the last two days with no result anywhere: the runner stopped in the middle of them.
+    $days = @((Get-Date).ToString('yyyy-MM-dd'), (Get-Date).AddDays(-1).ToString('yyyy-MM-dd'))
+    foreach ($l in @(Get-Content $done -ErrorAction SilentlyContinue)) {
+        $w = $l -split ' '
+        if ($w.Count -lt 2 -or $days -cnotcontains $w[0] -or ($w.Count -ge 3 -and $w[2] -ceq "refused")) { continue }
+        $id = $w[1]
+        if ($id -cnotmatch '^[a-z0-9-]{1,40}$' -or $have -ccontains "results/$id.txt" -or (Test-Path "$State\results\$id\result.txt")) { continue }
+        if ($script:Job -and $script:Job.id -ceq $id) { continue }
+        Log "job $id was taken but has no result: reporting it FAILED"
+        try { Publish $id "FAILED runner restarted during the job (no result was produced)" $null "" } catch { Log "lost job ${id}: $($_.Exception.Message)" }
+    }
 }
 
 Add-Type @"
@@ -654,10 +724,14 @@ $script:AuditAt = [DateTime]::MinValue
 $script:WslHangs = 0   # box starts in a row where WSL stopped answering (1: held until a repair passes)
 $script:CleanFails = 0; $script:CleanTry = [DateTime]::MinValue   # failed box clean-ups in a row, last try
 $script:RepairFails = 0; $script:BoxBroke = $false; $script:LastRecover = ""   # self-repair (DESIGN.md v12)
+$script:Waiting = 0; $script:IdleStatusAt = [DateTime]::MinValue
 # Order of waiting jobs: small kinds first (photo-test with scale < 1 counts as small).
 $Size = @{ "core-test" = 0; "phone-like" = 1; "real-regions" = 3; "photo-test" = 4; "bench" = 5; "digits-cv" = 6; "train-regions-real" = 6; "train" = 7 }
 $done = "$State\jobs\done.txt"; if (-not (Test-Path $done)) { New-Item $done | Out-Null }
 Log "helper started"
+# Results kept on this PC that never reached the repo, and jobs taken with no result at all (audit W1).
+try { Republish-Pending } catch { Log "start sweep: $($_.Exception.Message)" }
+try { Publish-Status "runner started" } catch { }
 # The PC stays awake the whole time the helper runs (owner, Dec 11: a sleeping PC kills a job and
 # misses new ones; was: only during jobs + 10 minutes). Only the system-required flag: the screen
 # may still turn off. Windows drops the flag by itself when this process ends (task disabled or
@@ -688,7 +762,7 @@ while ($true) {
                 if ($job.id -cne $id) { throw "id doesn't match file name" }
             } catch {
                 $why = $_.Exception.Message -replace '[^\x20-\x7E]', '?'
-                "$day $id" | Add-Content $done; $today++
+                "$day $id refused" | Add-Content $done   # a bad job file spends no daily slot (audit W9)
                 Log "job $id refused: $why"; $script:Job = @{ id = $id; kind = "?" }; $script:JobStart = [DateTime]::Now
                 Add-JobHistory "FAILED: $why"; try { Publish $id "FAILED $why" $null "" } catch { }
                 $script:Job = $null; continue
@@ -697,6 +771,13 @@ while ($true) {
             $w = if ($Size.ContainsKey($job.kind)) { $Size[$job.kind] } else { 9 }
             if ($job.kind -eq "photo-test" -and $job.scale -lt 1) { $w = 2 }
             $waiting += [pscustomobject]@{ W = $w; Id = $id; Job = $job }
+        }
+        $script:Waiting = $waiting.Count
+        # Idle: every 10 min a signed status (runner health, audit W16) and the late-publish sweep (W1).
+        if (-not $waiting.Count -and ([DateTime]::UtcNow - $script:IdleStatusAt).TotalMinutes -ge 10) {
+            $script:IdleStatusAt = [DateTime]::UtcNow
+            try { Republish-Pending } catch { Log "idle sweep: $($_.Exception.Message)" }
+            try { Publish-Status $(if ($script:RepairFails -ge 3) { "held: WSL can't be repaired by itself" } elseif ($script:CleanFails -ge 2 -or $script:WslHangs -ge 1) { "held: repairing by itself" } else { "idle" }) } catch { }
         }
         # Pings: answered at once with the queue state; "ping <id>" in done.txt (not a day line, so
         # pings never count toward the daily limit).
@@ -712,7 +793,7 @@ while ($true) {
                     $(if ($script:RepairFails -ge 3) { "BOX deep WSL resets failed $($script:RepairFails) times: the owner must restart the PC`n" }) +
                     $(if ($script:WslHangs -ge 1) { "BOX WSL stopped answering $($script:WslHangs) times: jobs held, repairing by itself`n" }) +
                     $(if ($script:CleanFails -ge 2) { "BOX clean-up or safety audit failed $($script:CleanFails) times: jobs held, repairing by itself (failed repairs $($script:RepairFails))`n" } else { "" }) +
-                    $(if ($script:LastRecover) { "RECOVER $($script:LastRecover)`n" } else { "" })
+                    ((Runner-Lines | Where-Object { $_ -notlike "TODAY *" -and $_ -notlike "WAITING *" -and $_ -notlike "ENABLED *" -and $_ -notlike "AUDIT *" -and $_ -notlike "RECOVER *" }) -join "`n") + "`n"
             try { Publish $id $head $null ""; Log "ping $id answered" } catch { Log "ping ${id}: $($_.Exception.Message)" }
         }
         # Claude's restart asks (cloud/pcjob.py restart: restart/<id> in the jobs repo, "wsl" or "deep"; same

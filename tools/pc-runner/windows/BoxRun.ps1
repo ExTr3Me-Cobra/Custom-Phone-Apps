@@ -173,7 +173,7 @@ try {
     # connect at Identification level and say hello so it can check who we are.
     $c = New-Object System.IO.Pipes.NamedPipeClientStream(".", $Pipe, [System.IO.Pipes.PipeDirection]::InOut,
         [System.IO.Pipes.PipeOptions]::None, [System.Security.Principal.TokenImpersonationLevel]::Identification)
-    try { $c.Connect(5000) } catch { $c.Dispose(); $c = $null }
+    try { $c.Connect(5000) } catch { Add-Content $SelfTestOut "no job pipe: $($_.Exception.Message -replace '[^\x20-\x7E]', '?')"; $c.Dispose(); $c = $null }   # audit W7: say why
     if ($c) {
         $br = New-Object System.IO.BinaryReader($c); $bw = New-Object System.IO.BinaryWriter($c)
         $bw.Write([int32]0x5842524C); $bw.Flush()
