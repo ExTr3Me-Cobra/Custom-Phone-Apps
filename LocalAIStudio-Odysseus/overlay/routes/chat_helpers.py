@@ -1665,6 +1665,12 @@ def clean_thinking_for_save(content: str, metadata: dict | None = None) -> tuple
     return content, md
 
 
+import contextvars as _medusa_cv
+# Medusa: the text actually saved for the turn, so the stream can swap in
+# the cleaned version (e.g. after a textual tool call was removed).
+MEDUSA_LAST_SAVED = _medusa_cv.ContextVar("medusa_last_saved", default=None)
+
+
 def save_assistant_response(
     sess,
     session_manager,
@@ -1739,6 +1745,7 @@ def save_assistant_response(
     if incognito:
         _append_incognito_message(session_id, "assistant", _content, md)
         return None
+    MEDUSA_LAST_SAVED.set(_content)
     sess.add_message(ChatMessage("assistant", _content, metadata=md))
 
     from core.database import update_session_last_accessed

@@ -231,6 +231,23 @@ class _AgentRenderState:
         return self.metadata({"type": "message_saved", "id": message_id})
 
 
+def _medusa_saved_replacement(render_state):
+    """Medusa: if the saved reply was cleaned (leaked tool-call text removed),
+    send it as the turn's final text so the live bubble matches history."""
+    try:
+        from routes.chat_helpers import MEDUSA_LAST_SAVED
+        saved = MEDUSA_LAST_SAVED.get()
+        MEDUSA_LAST_SAVED.set(None)
+    except Exception:
+        return
+    if not saved or not isinstance(saved, str):
+        return
+    shown = str(getattr(render_state, "content", "") or "")
+    if shown.strip() and saved.strip() != shown.strip():
+        event = render_state.consume({"type": "final_response", "content": saved})
+        yield "data: " + json.dumps(event) + "\n\n"
+
+
 def _visible_response_text_for_save(text: object) -> str:
     value = clean_repeated_assistant_content(text)
     value = value.strip()
@@ -5041,6 +5058,7 @@ def setup_chat_routes(
                                         accumulate_token_usage(session, terminal_metadata)
                                         _stream_set(session, status="error")
                                         if _saved_id:
+                                            for _medusa_evt in _medusa_saved_replacement(_render_state): yield _medusa_evt
                                             yield f'data: {json.dumps(_render_state.message_saved(_saved_id))}\n\n'
                                     yield chunk
                                 elif data.get("type") == "metrics":
@@ -5102,6 +5120,7 @@ def setup_chat_routes(
                                         )
                                         _terminal_saved = True
                                         if _saved_id:
+                                            for _medusa_evt in _medusa_saved_replacement(_render_state): yield _medusa_evt
                                             yield f'data: {json.dumps(_render_state.message_saved(_saved_id))}\n\n'
                                         run_post_response_tasks(
                                             sess, session_manager, session, message, _saveable_no_tool_response,
@@ -5174,6 +5193,7 @@ def setup_chat_routes(
                                     incognito=incognito,
                                 )
                                 if _saved_id:
+                                    for _medusa_evt in _medusa_saved_replacement(_render_state): yield _medusa_evt
                                     yield f'data: {json.dumps(_render_state.message_saved(_saved_id))}\n\n'
                                 run_post_response_tasks(
                                     sess, session_manager, session, message, _response_to_save,
@@ -5240,6 +5260,7 @@ def setup_chat_routes(
                         _terminal_saved = True
                         _stream_set(session, status="error")
                         if _saved_id:
+                            for _medusa_evt in _medusa_saved_replacement(_render_state): yield _medusa_evt
                             yield f'data: {json.dumps(_render_state.message_saved(_saved_id))}\n\n'
                 except (asyncio.CancelledError, GeneratorExit):
                     # Client disconnected — save partial response. Wrap

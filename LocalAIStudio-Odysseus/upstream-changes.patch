@@ -25,7 +25,7 @@ index 90d88b4..2230a15 100644
      import uvicorn
  
 diff --git a/routes/chat_helpers.py b/routes/chat_helpers.py
-index 70a9f39..bc2cb27 100644
+index 70a9f39..20bf817 100644
 --- a/routes/chat_helpers.py
 +++ b/routes/chat_helpers.py
 @@ -1194,6 +1194,9 @@ async def build_chat_context(
@@ -38,11 +38,56 @@ index 70a9f39..bc2cb27 100644
  
      # Add user message to history. Nobody/incognito uses a request-local
      # transcript store instead of session history so stale saved chats cannot
+@@ -1662,6 +1665,12 @@ def clean_thinking_for_save(content: str, metadata: dict | None = None) -> tuple
+     return content, md
+ 
+ 
++import contextvars as _medusa_cv
++# Medusa: the text actually saved for the turn, so the stream can swap in
++# the cleaned version (e.g. after a textual tool call was removed).
++MEDUSA_LAST_SAVED = _medusa_cv.ContextVar("medusa_last_saved", default=None)
++
++
+ def save_assistant_response(
+     sess,
+     session_manager,
+@@ -1736,6 +1745,7 @@ def save_assistant_response(
+     if incognito:
+         _append_incognito_message(session_id, "assistant", _content, md)
+         return None
++    MEDUSA_LAST_SAVED.set(_content)
+     sess.add_message(ChatMessage("assistant", _content, metadata=md))
+ 
+     from core.database import update_session_last_accessed
 diff --git a/routes/chat_routes.py b/routes/chat_routes.py
-index a0c5ed3..92835f7 100644
+index a0c5ed3..3444663 100644
 --- a/routes/chat_routes.py
 +++ b/routes/chat_routes.py
-@@ -2535,6 +2535,9 @@ def setup_chat_routes(
+@@ -231,6 +231,23 @@ class _AgentRenderState:
+         return self.metadata({"type": "message_saved", "id": message_id})
+ 
+ 
++def _medusa_saved_replacement(render_state):
++    """Medusa: if the saved reply was cleaned (leaked tool-call text removed),
++    send it as the turn's final text so the live bubble matches history."""
++    try:
++        from routes.chat_helpers import MEDUSA_LAST_SAVED
++        saved = MEDUSA_LAST_SAVED.get()
++        MEDUSA_LAST_SAVED.set(None)
++    except Exception:
++        return
++    if not saved or not isinstance(saved, str):
++        return
++    shown = str(getattr(render_state, "content", "") or "")
++    if shown.strip() and saved.strip() != shown.strip():
++        event = render_state.consume({"type": "final_response", "content": saved})
++        yield "data: " + json.dumps(event) + "\n\n"
++
++
+ def _visible_response_text_for_save(text: object) -> str:
+     value = clean_repeated_assistant_content(text)
+     value = value.strip()
+@@ -2535,6 +2552,9 @@ def setup_chat_routes(
          _set_user_time_from_request(request)
  
          form_data = await request.form()
@@ -52,6 +97,412 @@ index a0c5ed3..92835f7 100644
          message = form_data.get("message")
          session = form_data.get("session")
          _raw_msg_bound = message if message is not None else (
+@@ -5038,6 +5058,7 @@ def setup_chat_routes(
+                                         accumulate_token_usage(session, terminal_metadata)
+                                         _stream_set(session, status="error")
+                                         if _saved_id:
++                                            for _medusa_evt in _medusa_saved_replacement(_render_state): yield _medusa_evt
+                                             yield f'data: {json.dumps(_render_state.message_saved(_saved_id))}\n\n'
+                                     yield chunk
+                                 elif data.get("type") == "metrics":
+@@ -5099,6 +5120,7 @@ def setup_chat_routes(
+                                         )
+                                         _terminal_saved = True
+                                         if _saved_id:
++                                            for _medusa_evt in _medusa_saved_replacement(_render_state): yield _medusa_evt
+                                             yield f'data: {json.dumps(_render_state.message_saved(_saved_id))}\n\n'
+                                         run_post_response_tasks(
+                                             sess, session_manager, session, message, _saveable_no_tool_response,
+@@ -5171,6 +5193,7 @@ def setup_chat_routes(
+                                     incognito=incognito,
+                                 )
+                                 if _saved_id:
++                                    for _medusa_evt in _medusa_saved_replacement(_render_state): yield _medusa_evt
+                                     yield f'data: {json.dumps(_render_state.message_saved(_saved_id))}\n\n'
+                                 run_post_response_tasks(
+                                     sess, session_manager, session, message, _response_to_save,
+@@ -5237,6 +5260,7 @@ def setup_chat_routes(
+                         _terminal_saved = True
+                         _stream_set(session, status="error")
+                         if _saved_id:
++                            for _medusa_evt in _medusa_saved_replacement(_render_state): yield _medusa_evt
+                             yield f'data: {json.dumps(_render_state.message_saved(_saved_id))}\n\n'
+                 except (asyncio.CancelledError, GeneratorExit):
+                     # Client disconnected — save partial response. Wrap
+diff --git a/src/agent_evidence.py b/src/agent_evidence.py
+index 3472b59..c78cb42 100644
+--- a/src/agent_evidence.py
++++ b/src/agent_evidence.py
+@@ -658,6 +658,8 @@ class EvidenceLedger:
+         # Receipt operation identity (tool, action, succeeded, action id), kept
+         # privately so prose naming an operation can be matched to its receipt.
+         self._operations: list[tuple[str, str, bool, str]] = []
++        # Medusa: (tool, action) of tool calls that ran without error this turn.
++        self.ran_ok: list[tuple[str, str]] = []
+ 
+     def record_effects(self, entries: Iterable[Mapping[str, Any]], action_order: Mapping[str, int],
+                        partial_reads: Iterable[str] = ()) -> None:
+@@ -863,6 +865,10 @@ class EvidenceLedger:
+         action = arguments.get("action") if isinstance(arguments, Mapping) else ""
+         self._operations.append((tool, action if isinstance(action, str) else "",
+                                  bool(authoritative and success), str(event.get("action_id") or "")))
++        if (success and not event.get("blocked") and not event.get("approval_required")
++                and event.get("execution_attempted") is not False):
++            line_action = action if isinstance(action, str) and action else command.strip().split("\n", 1)[0]
++            self.ran_ok.append((tool, line_action.strip().lower()[:40]))
+         self._append(
+             kind=EvidenceKind.TOOL_RESULT,
+             success=success,
+diff --git a/src/agent_loop.py b/src/agent_loop.py
+index f6693b1..4523e09 100644
+--- a/src/agent_loop.py
++++ b/src/agent_loop.py
+@@ -4838,6 +4838,20 @@ def _has_successful_notes_action_evidence(
+     return False
+ 
+ 
++def _medusa_user_asked_memory_list(user_text: Any) -> bool:
++    """Medusa: only show the raw memory list as the answer when the user asked for it.
++
++    Otherwise a model that checks memory mid-reply (e.g. while asking the user
++    questions) would have its whole reply replaced by the list.
++    """
++    text = str(user_text or "").lower()
++    return bool(re.search(
++        r"\b(what|which|list|show|see|tell|read)\b[^.?!\n]{0,60}\b(remember|memor(y|ies)|saved|know about me)\b"
++        r"|\b(memor(y|ies))\b[^.?!\n]{0,20}\b(list|show)\b",
++        text,
++    ))
++
++
+ def _memory_list_summary_from_tool_output(raw: str, max_items: int = 20) -> str:
+     """Keep broad memory listings reviewable without dumping the whole store."""
+     if not isinstance(raw, str) or not raw.strip():
+@@ -27882,7 +27896,8 @@ async def stream_agent_loop(
+                         # Keep a textual tool wrapper in round_response so it
+                         # can reach the policy executor, but do not show the
+                         # wrapper in the chat before the blocked result.
+-                        if _compact_memory_list_turn and not data.get("thinking"):
++                        if (_compact_memory_list_turn and not data.get("thinking")
++                                and _medusa_user_asked_memory_list(_last_user)):
+                             # A broad memory listing is rendered as a compact
+                             # count below; never stream the raw 200+ entry dump.
+                             continue
+@@ -36537,7 +36552,8 @@ async def stream_agent_loop(
+             logger.info("[agent] completed explicit memory search")
+             break
+ 
+-        if _compact_memory_list_turn and _memory_listing_summary and _deterministic_terminal_eligible:
++        if (_compact_memory_list_turn and _memory_listing_summary and _deterministic_terminal_eligible
++                and _medusa_user_asked_memory_list(_last_user)):
+             # The memory tool already produced the bounded user-facing answer.
+             # Do not spend a second model round asking for prose around it.
+             full_response = _memory_listing_summary
+@@ -38301,7 +38317,18 @@ async def stream_agent_loop(
+     ):
+         yield f"data: {json.dumps({'type': 'final_response', 'content': full_response.strip()})}\n\n"
+ 
+-    if (_compact_memory_list_turn or _compact_document_list_turn) and full_response.strip():
++    try:
++        from src.tool_parsing import _strip_python_style_tool_lines as _medusa_strip_calls
++        _medusa_clean = re.sub(r"\n{3,}", "\n\n", _medusa_strip_calls(full_response)).strip()
++        if _medusa_clean and _medusa_clean != full_response.strip():
++            # Medusa: a textual tool call ran; keep only the prose around it.
++            full_response = _medusa_clean
++            yield f"data: {json.dumps({'type': 'final_response', 'content': full_response})}\n\n"
++    except Exception:
++        logger.debug("[agent] textual call cleanup skipped", exc_info=True)
++
++    if (((_compact_memory_list_turn and _medusa_user_asked_memory_list(_last_user)) or _compact_document_list_turn)
++            and full_response.strip()):
+         # Let clients replace any accumulated partial response with the
+         # deterministic compact memory summary. The TUI renders this as the
+         # only assistant text after the tool card; the API route persists it
+diff --git a/src/agent_runtime/authority.py b/src/agent_runtime/authority.py
+index 5f2edad..7d50596 100644
+--- a/src/agent_runtime/authority.py
++++ b/src/agent_runtime/authority.py
+@@ -12,6 +12,7 @@ from pathlib import Path
+ import re
+ from uuid import uuid4
+ 
++from src.owner_identity import owned_tool_owner
+ from src.agent_runtime.resources import (
+     FilesystemRoot, ExternalResource, NativeBackendResource, OwnedScope,
+     ProcessLaunchScope, ProcessResource, BackgroundJobResource,
+@@ -195,7 +196,7 @@ class RequestAuthority:
+                 or any(not isinstance(r, (ExternalResource, NativeBackendResource))
+                        or (isinstance(r, ExternalResource) and r.owner and r.owner != self.owner) for r in self.backend_resources)
+                 or not isinstance(self.owned_scopes, tuple)
+-                or any(not isinstance(s, OwnedScope) or (s.owner, s.thread_id) != (self.owner, self.session_id)
++                or any(not isinstance(s, OwnedScope) or (s.owner, s.thread_id) != (owned_tool_owner(self.owner), self.session_id)
+                        for s in self.owned_scopes)):
+             raise ValueError("Malformed backend or owned resource scope")
+         from src.agent_runtime.process_resources import seal_launch_scopes, seal_jobs
+diff --git a/src/agent_runtime/completion.py b/src/agent_runtime/completion.py
+index e99c2c3..343b37c 100644
+--- a/src/agent_runtime/completion.py
++++ b/src/agent_runtime/completion.py
+@@ -103,6 +103,23 @@ def _current_run_claims(statement: str, *, execution_required: bool) -> list[tup
+     return claims
+ 
+ 
++_CHANGE_ACTIONS = {"add", "edit", "delete", "update", "create", "save", "rename", "archive",
++                   "unarchive", "tidy", "export", "write", "pin", "unpin"}
++_CHANGE_TOOLS = {"create_document", "edit_document", "update_document", "suggest_document",
++                 "create_session", "generate_image", "edit_image", "ai_edit_image"}
++
++
++def _completed_change(ledger: EvidenceLedger) -> bool:
++    """Medusa: an unnamed "I saved that" is backed by a change that really ran
++    this turn (a memory add, a document, an export), not only by file writes."""
++    for tool, action in getattr(ledger, "ran_ok", ()):
++        verb = action.split()[0] if action.split() else ""
++        if (tool in _CHANGE_TOOLS or verb in _CHANGE_ACTIONS
++                or "export" in tool.lower() or "save" in tool.lower()):
++            return True
++    return False
++
++
+ def _supported_prose(text: str, ledger: EvidenceLedger, decision: CompletionDecision) -> tuple[str, str]:
+     """Remove unsupported assertions at statement boundaries; add no notice."""
+     incomplete = decision.reason if not decision.can_complete and decision.status != CompletionStatus.AWAITING_USER else ''
+@@ -123,7 +140,8 @@ def _supported_prose(text: str, ledger: EvidenceLedger, decision: CompletionDeci
+                         or not ledger._supports_verifier_claim(identities, paths)):
+                     why = 'no current passing executable verification supports the claim'
+             elif claim == 'mutation':
+-                if not ledger._supports_artifact_claim(EvidenceKind.ARTIFACT_MUTATION, paths):
++                if not ledger._supports_artifact_claim(EvidenceKind.ARTIFACT_MUTATION, paths) and not (
++                        not paths and _completed_change(ledger)):
+                     why = 'no matching artifact mutation supports the execution claim'
+             elif claim == 'execution':
+                 # A generic assertion cannot be tied confidently to a receipt;
+@@ -184,7 +202,8 @@ def _completion_answer(text: str, ledger: EvidenceLedger, decision: CompletionDe
+             notice += ' Recorded artifact mutation: ' + ', '.join(recorded) + '.'
+         return notice + ('\n\n' + prose if prose.strip() else ''), reason
+     if removed and not execution_required and decision.status != CompletionStatus.VERIFIED:
+-        notice = 'Unsupported execution claims were omitted: ' + removed.rstrip('.') + '.'
++        notice = ('(I removed part of this reply because it said something was done, '
++                  'but nothing was actually done this turn.)')
+         # The next turn reads this notice as its own words; say what did run
+         # so it is not taken back as "nothing happened".
+         completed = ledger.completed_operations()
+diff --git a/src/agent_runtime/journal.py b/src/agent_runtime/journal.py
+index b8b2edf..f0f54ed 100644
+--- a/src/agent_runtime/journal.py
++++ b/src/agent_runtime/journal.py
+@@ -14,6 +14,11 @@ from uuid import uuid4
+ from .identity import artifact_identity, artifact_version, digest
+ 
+ 
++_CODELESS_OK_TOOLS = frozenset({'manage_memory', 'documents', 'create_document', 'edit_document',
++    'update_document', 'suggest_document', 'notes', 'search_chats', 'list_sessions', 'threads',
++    'create_session', 'attachments'})
++
++
+ @dataclass
+ class ActionReceipt:
+     action_id: str
+@@ -45,6 +50,11 @@ class ActionReceipt:
+         if self.outcome is not None:
+             return
+         code = result.get('exit_code')
++        if (code is None and self.execution_id is not None and not result.get('error')
++                and self.tool in _CODELESS_OK_TOOLS):
++            # Medusa: owned tools (memory, documents, chats) report success
++            # without an exit code; their failures always carry 'error'.
++            code = 0
+         valid_code = isinstance(code, int) and not isinstance(code, bool)
+         denied = bool(result.get('blocked') or result.get('approval_required')
+                       or str(result.get('failure_kind', '')).endswith('_denied'))
+diff --git a/src/agent_runtime/owned_resources.py b/src/agent_runtime/owned_resources.py
+index 72e9d7e..e9f99a1 100644
+--- a/src/agent_runtime/owned_resources.py
++++ b/src/agent_runtime/owned_resources.py
+@@ -194,12 +194,21 @@ def _vault_selector(owner, selector):
+     return matches[0]
+ 
+ 
++def _memory_owner_matches(row_owner, owner):
++    if row_owner == owner:
++        return True
++    # Medusa: in no-login mode, memories saved from the Memory page are
++    # ownerless; they belong to the one local user.
++    from src.owner_identity import auth_disabled, DEFAULT_LOCAL_OWNER
++    return auth_disabled() and owner == DEFAULT_LOCAL_OWNER and not row_owner
++
++
+ def _memory_record(identifier, owner, thread, *, prefix=False):
+     from src.ai_interaction import _memory_manager
+     if _memory_manager is None:
+         raise ResourceIdentityError("Memory store is unavailable")
+     rows = [row for row in _memory_manager.load(owner=owner) if isinstance(row, dict)
+-            and row.get("owner") == owner and isinstance(row.get("id"), str)
++            and _memory_owner_matches(row.get("owner"), owner) and isinstance(row.get("id"), str)
+             and (row["id"].startswith(identifier) if prefix else row["id"] == identifier)]
+     if len(rows) != 1 or not identifier or rows[0].get("timestamp") is None or rows[0]["id"] in {"", "*"}:
+         raise ResourceIdentityError("Memory selector is missing or ambiguous")
+@@ -309,7 +318,13 @@ def needs_owned_binding(operation):
+     return True
+ 
+ 
++def _local_owner(owner):
++    from src.owner_identity import owned_tool_owner
++    return owned_tool_owner(owner)
++
++
+ def resolve_owned_operation(operation, *, owner, thread_id, request_id="", document_id=None):
++    owner = _local_owner(owner)
+     if not owner or not thread_id:
+         raise ResourceIdentityError("Owned operations require an owner and invocation thread")
+     if document_id is not None and (not isinstance(document_id, str) or not document_id.strip()):
+@@ -458,7 +473,7 @@ def admit_owned_operation(authority, operation, *, document_id=None, approved=No
+     bound = (approved if approved is not None else resolve_owned_operation(operation, owner=authority.owner,
+              thread_id=authority.session_id, request_id=authority.request_id, document_id=document_id))
+     if (not isinstance(bound, BoundOwnedOperation) or bound.operation != operation
+-            or (bound.owner, bound.thread_id) != (authority.owner, authority.session_id)
++            or (bound.owner, bound.thread_id) != (_local_owner(authority.owner), authority.session_id)
+             or (bound.request_id and bound.request_id != authority.request_id)):
+         raise ResourceIdentityError("Owned operation approval binding changed")
+     if not all(any(scope.permits(r) for scope in authority.owned_scopes) for r in bound.resources):
+diff --git a/src/agent_runtime/resources.py b/src/agent_runtime/resources.py
+index 03fcddb..37cb38d 100644
+--- a/src/agent_runtime/resources.py
++++ b/src/agent_runtime/resources.py
+@@ -734,6 +734,8 @@ OWNED_TOOL_NAMESPACES = {
+ 
+ 
+ def seal_owned_scopes(owner, thread_id, tools):
++    from src.owner_identity import owned_tool_owner
++    owner = owned_tool_owner(owner)
+     if not owner or not thread_id:
+         return ()
+     return tuple(OwnedScope(namespace, owner, thread_id)
+diff --git a/src/chat_processor.py b/src/chat_processor.py
+index bf22c20..f2bc159 100644
+--- a/src/chat_processor.py
++++ b/src/chat_processor.py
+@@ -395,6 +395,7 @@ class ChatProcessor:
+                         "Pinned memory context. Some pinned memories are only "
+                         f"included when relevant:\n- {pinned_text}"
+                     ),
++                    arm_tool_gate=False,
+                 ))
+                 for m in selected_pinned:
+                     self._last_used_memories.append({"text": m["text"], "category": m.get("category", "fact"), "type": "pinned"})
+@@ -412,6 +413,7 @@ class ChatProcessor:
+                             "Memory context. Do not reference unless the user asks "
+                             f"about these topics.\n{ext_text}"
+                         ),
++                        arm_tool_gate=False,
+                     ))
+                     for m in relevant:
+                         self._last_used_memories.append({"text": m["text"], "category": m.get("category", "fact"), "type": "recalled"})
+diff --git a/src/llm_core.py b/src/llm_core.py
+index 9a9b251..51d714d 100644
+--- a/src/llm_core.py
++++ b/src/llm_core.py
+@@ -1368,7 +1368,36 @@ def _openrouter_requires_reasoning(model: str) -> bool:
+     return model_id == "x-ai/grok-4.5" or model_id == "grok-4.5"
+ 
+ 
++def _medusa_sampling(payload: Dict, url: str, model: str) -> None:
++    """Medusa: the model makers' recommended sampling for the two local models.
++
++    Odysseus sends temperature 1.0 by default, which makes Qwen3.6 in
++    non-thinking mode ramble and drift. Lower internal temperatures (used for
++    routing and extraction) are left alone.
++    """
++    name = str(model or "").lower()
++    if not is_local_endpoint(url):
++        return
++    try:
++        temp = payload.get("temperature")
++        temp = None if temp is None else float(temp)
++    except (TypeError, ValueError):
++        temp = None
++    if name.startswith("qwen3.6") or "qwen3.6-abliterated" in name:
++        if temp is None or temp >= 0.95:
++            payload["temperature"] = 0.7
++        payload.setdefault("top_p", 0.8)
++        payload.setdefault("top_k", 20)
++        payload.setdefault("presence_penalty", 1.5)
++    elif name.startswith("gemma4"):
++        if temp is None:
++            payload["temperature"] = 1.0
++        payload.setdefault("top_p", 0.95)
++        payload.setdefault("top_k", 64)
++
++
+ def _apply_local_generation_stability(payload: Dict, url: str, model: str) -> None:
++    _medusa_sampling(payload, url, model)
+     if _is_odysseus_qwen_tool_router_model(model) and is_local_endpoint(url):
+         payload["temperature"] = 0.0
+         payload["top_p"] = 1.0
+diff --git a/src/owner_identity.py b/src/owner_identity.py
+index 3eec83e..97eba2d 100644
+--- a/src/owner_identity.py
++++ b/src/owner_identity.py
+@@ -54,3 +54,15 @@ def effective_storage_owner(owner: str | None, *, auth_is_disabled: bool | None
+ 
+ def is_default_local_owner(owner: str | None) -> bool:
+     return owner_key(owner) == DEFAULT_LOCAL_OWNER
++
++
++def owned_tool_owner(owner: str | None) -> Optional[str]:
++    """Medusa: owner for owned-tool scopes (memory, documents, chats).
++
++    No-login single-user mode has no request owner; bind owned tools to the
++    reserved local owner instead of refusing them.
++    """
++    normalized = normalize_owner(owner)
++    if not normalized and auth_disabled():
++        return DEFAULT_LOCAL_OWNER
++    return normalized
+diff --git a/src/tool_parsing.py b/src/tool_parsing.py
+index 0b421d2..8929f52 100644
+--- a/src/tool_parsing.py
++++ b/src/tool_parsing.py
+@@ -2140,6 +2140,31 @@ def parse_tool_blocks(
+     return blocks
+ 
+ 
++_PY_CALL_LINE_RE = re.compile(r"(?m)^[ \t>*-]*`{0,3}[ \t]*([A-Za-z_][\w:.-]*)[ \t]*\(([^()\n]*)\)[ \t]*`{0,3}[ \t]*(?=(\n|$|\S))")
++
++
++def _strip_python_style_tool_lines(
++    text: str, additional_tool_names: Optional[Iterable[str]] = None
++) -> str:
++    """Medusa: drop lines that are only a tool call like manage_memory(action="list").
++
++    parse_tool_blocks executes these (Qwen textual fallback); the raw call must
++    not stay in the visible answer. Prose that merely mentions a tool is kept.
++    """
++    declared = _declared_tool_name_map(additional_tool_names)
++
++    def repl(m):
++        name = m.group(1).strip().lower()
++        mapped = _TOOL_NAME_MAP.get(name, name)
++        if (mapped in TOOL_TAGS or mapped.startswith("mcp__")
++                or name in BUILTIN_EMAIL_TOOLS or name in declared):
++            # A following round's text can be glued straight onto the call.
++            return "" if m.group(3) in ("\n", "") else "\n\n"
++        return m.group(0)
++
++    return _PY_CALL_LINE_RE.sub(repl, text)
++
++
+ def strip_tool_blocks(
+     text: str,
+     skip_fenced: bool = False,
+@@ -2196,6 +2221,7 @@ def strip_tool_blocks(
+             _, (start, end) = raw_web_json
+             cleaned = cleaned[:start] + cleaned[end:]
+     cleaned = _strip_plain_ui_open_panel(cleaned)
++    cleaned = _strip_python_style_tool_lines(cleaned, additional_tool_names)
+     # Strip bare <invoke> blocks not wrapped in <tool_call>
+     cleaned = _strip_bare_invoke_markup(cleaned)
+     cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
 index d9be926..25ac3c9 100644
 --- a/static/index.html

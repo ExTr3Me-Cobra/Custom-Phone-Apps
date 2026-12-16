@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.4 (built on Odysseus)
+MEDUSA AI STUDIO 3.5 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -7,7 +7,7 @@ two local models picked automatically, read-only access to your files, PowerShel
 coding, Word and text file exports, Claude-style artifacts, and an optional, isolated
 internet helper. The assistant is called Demi.
 
-Updating from Medusa AI Studio 3.3 or Local AI Studio 3.2: run the new INSTALL.bat. It updates in place,
+Updating from Medusa AI Studio 3.3 or 3.4, or Local AI Studio 3.2: run the new INSTALL.bat. It updates in place,
 keeps your chats, memory and settings, and swaps the old "Local AI Studio"
 shortcuts for "Medusa AI Studio" ones with the new icon. The install folder keeps
 its old name (LocalAIStudio) so nothing has to move.
