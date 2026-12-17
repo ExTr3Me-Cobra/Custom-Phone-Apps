@@ -31,6 +31,8 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
 - [ ] UPS sticker samples (`sticker_samples/`, Collect UPS Stickers) -> private `stickers/<export>/<sample>/` whole (photo, live frames,
       reads, chars); photos.list line `stickers/<export>/<sample>/photo.jpg|<1Z>` only when meta truth is set (owner-checked).
       The UPS Character Crops in chars/ also go to `training/ups_crops/` after the eye review (step 4 rules).
+      `training/ups_crops/labels.csv` has a `source` column (owner, Dec 17): `sticker` for crops from sticker samples, `label` for crops from the
+      1Z line printed on a label (export `ups_crops/`, report photos). Different fonts: never mix them unlabelled.
 - [ ] DataMatrix crops from `scan_crops/` (kind datamatrix_*) -> `datamatrix/<truth>_<n>.png`.
 - [ ] Never put full photos in the public repo.
 

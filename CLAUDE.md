@@ -269,6 +269,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   UPS's number ... (unclear / not known): <card text>" -> **read it in the next export** and fix web_guide.js NOT_REAL / KNOWN from the real wording.
   First phone evidence of "mid-scan website check (UPS)" (0.36 s). intake.py's 9261 29 watch now reads single-label exports (report/<id>.txt). That label's
   Digit Crops include the thick black rule printed under the number line (boxes run low; app 513 = before the Digit Locator).
+- **UPS label font vs sticker font (owner, Dec 17):** training/ups_crops/labels.csv now has a `source` column (label / sticker). All 441 UPS Character
+  Crops trace to label photos (415 from report photos, 26 from the in-app cropper) -> all `label`; none looks like the sticker face (helper-agent eye check,
+  sheets in scratch upsfont/). Label 1Z lines: ~4 sans styles (condensed medium-bold is typical; heavier; Arial-like; wide bold). Sticker face = much heavier and
+  wider, but the archive has ONE sticker sample (stickers/20261214-1633/...1Z095Y8VYW07217717) and only ~5 of its 18 Character Crops are usable (slivers) ->
+  the sticker cropper needs work before stickers can train anything. Many label groups hold doubled / underlined / blurred crops (G03, G21, G23, G12, G08,
+  G17, G27, G28, G34...): UPS Character Crop quality is a likely reason the Dec 14 UPS recipe lost. Plan (owner OK): judge label and sticker reading
+  separately; clean the label crops (eye review) before any UPS Digit Reader; more sticker samples needed (Collect UPS Stickers).
 - **Export Last Label (Dev settings, Dec 15, ead86d9):** ZIPs only the last scan (frames, logs, report, all crops) to Downloads as LabelRescue-training-last-<id>-<stamp>.zip (ExportCleanup deletes after 10 min) and removes that scan from the phone/main export. Owner sends these for single problem labels.
 - **Runner window Classic / Animated toggle (owner, Dec 16; built 06919b0, needs the next reinstall):** button top right; choice in
   %LOCALAPPDATA%\LabelRescueRunner\view.txt. Animated = big glide bar + timer, tiles, scan stages (live/status.txt `stages:`),
