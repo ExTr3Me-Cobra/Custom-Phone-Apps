@@ -367,3 +367,9 @@ class ReportCardOnOrderedLineReadTest {
     @Test fun on() = ReportCard.run("ordered-line-read", "Ordered Line Read on (clean 22/26-digit line with a valid check digit taken in order, not by x-fit)") {
         com.labelrescue.core.ocr.OcrInterpreter.ORDERED_LINE = true }
 }
+
+/** On since Dec 17 (owner's pass rule: same answers, own job better or faster); these switch each one OFF. */
+class ReportCardOffSharedTextBoxesTest { @Test fun off() = ReportCard.run("shared-text-boxes-off", "Shared Text Boxes off") { RecoveryPipeline.SHARED_BOXES = false } }
+class ReportCardOffBarStraightenerTest { @Test fun off() = ReportCard.run("bar-straightener-off", "Bar Straightener off") { RecoveryPipeline.BAR_STRAIGHTENER = false } }
+class ReportCardOffLabelCornerFrameTest { @Test fun off() = ReportCard.run("label-corner-frame-off", "Label Corner Finder extra frame off") { RecoveryPipeline.WARP_FRAME = false } }
+class ReportCardOffOrderedLineReadTest { @Test fun off() = ReportCard.run("ordered-line-read-off", "Ordered Line Read off") { com.labelrescue.core.ocr.OcrInterpreter.ORDERED_LINE = false } }

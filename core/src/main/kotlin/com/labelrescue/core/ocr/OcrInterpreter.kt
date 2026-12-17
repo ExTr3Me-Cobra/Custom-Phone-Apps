@@ -216,9 +216,9 @@ object OcrInterpreter {
      * label printed "93612896 84071754 2368 12"), so the x-fit dropped a digit and added a '?'.
      * When every character is a digit read at >= 90%, the count is exactly 22 or 26, the line
      * starts 92-95 and the check digit holds, the characters are taken in order instead.
-     * LR_ORDERED_LINE=1 on; off until the Report Card decides.
+     * ON since Dec 17 (Report Card: same answers; LR_NO_ORDERED_LINE=1 off).
      */
-    @JvmStatic var ORDERED_LINE = System.getenv("LR_ORDERED_LINE") == "1"
+    @JvmStatic var ORDERED_LINE = System.getenv("LR_NO_ORDERED_LINE") == null
 
     private fun orderedLine(cs: List<Ch>, dp: Alignment?, ref: Reference?): Alignment? {
         if (!ORDERED_LINE) return null

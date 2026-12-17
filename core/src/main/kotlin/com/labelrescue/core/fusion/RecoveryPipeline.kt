@@ -243,8 +243,8 @@ class RecoveryPipeline(
         @JvmStatic var BARCODE_SOLVER = System.getenv("LR_NO_SOLVER") == null
         /** Barcode-as-ruler flattened number line (Dec 7); off until the PC keep-or-drop says otherwise (LR_FLATTEN on). */
         @JvmStatic var FLATTEN = System.getenv("LR_FLATTEN") != null
-        /** Bar Straightener extra pass (Dec 14); off until the PC keep-or-drop says otherwise (LR_BAR_STRAIGHT on). */
-        @JvmStatic var BAR_STRAIGHTENER = System.getenv("LR_BAR_STRAIGHT") != null
+        /** Bar Straightener fallback pass (Dec 14; ON since Dec 17: 6 more of 208 Damaged Barcode Crops read, 0 wrong; LR_NO_BAR_STRAIGHT=1 off). */
+        @JvmStatic var BAR_STRAIGHTENER = System.getenv("LR_NO_BAR_STRAIGHT") == null
         /** Digit boxes from the label's fitted digit grid (a switch for comparison runs). */
         @JvmStatic var DIGIT_GRID = System.getenv("LR_NO_GRID") == null
         /** Learn step: Digit Crop boxes settled on the printed digits ([DigitGrid.settle]); off = the clean ink split only. */
@@ -252,11 +252,11 @@ class RecoveryPipeline(
         /** Digit grid slid part by part onto the gaps between digits (DigitGrid.shiftByGaps), for the digit model and the Digit Crops shown; off = the fitted grid as is. */
         @JvmStatic var SHIFT_GRID = System.getenv("LR_NO_SHIFT") == null
         /**
-         * Audit A3 (off until a Report Card pair): the whole-frame CLAHE read reuses the gray read's
+         * Audit A3 (ON since Dec 17: same answers, 7% faster; LR_NO_SHARED_BOXES=1 off): the whole-frame CLAHE read reuses the gray read's
          * line boxes (one text-finder pass per frame instead of two), but only when the gray read
          * found a number line; otherwise CLAHE gets its own full pass. LR_SHARED_BOXES=1 = on.
          */
-        @JvmStatic var SHARED_BOXES = System.getenv("LR_SHARED_BOXES") == "1"
+        @JvmStatic var SHARED_BOXES = System.getenv("LR_NO_SHARED_BOXES") == null
         /**
          * Audit A13: the audit frame (barcode batch 1) also stops at the scan's time limit (the full limit, not less;
          * the other frames already do). Off = it always runs fully. LR_AUDIT_DEADLINE=1 = on.
@@ -311,8 +311,8 @@ class RecoveryPipeline(
         @JvmStatic var UPS_REPAIR = System.getenv("LR_UPS_REPAIR") != null
         /** Label Corner Finder extra frame (Dec 13): an unsure scan (top under 90% at the last checkpoint; 0031 stopped at a wrong 84%) also reads the label straightened
          *  upright from the full-resolution photo, as one extra frame at the end. Never replaces a photo; never in learn
-         *  mode (no Digit Crops from a resampled image). OFF until the PC keep-or-drop (LR_WARP_FRAME=1 on). */
-        @JvmStatic var WARP_FRAME = System.getenv("LR_WARP_FRAME") != null
+         *  mode (no Digit Crops from a resampled image). ON since Dec 17 (LR_NO_WARP_FRAME=1 off; was LR_WARP_FRAME=1 on). */
+        @JvmStatic var WARP_FRAME = System.getenv("LR_NO_WARP_FRAME") == null
         /** Printed Line Mesh (Dec 16): with WARP_FRAME, a photo without a found label outline is straightened from its printed lines and
          *  barcode bars (image/LineMesh.kt). OFF until the PC keep-or-drop (LR_LINE_MESH=1 on, needs LR_WARP_FRAME=1). */
         @JvmStatic var LINE_MESH = System.getenv("LR_LINE_MESH") != null
