@@ -86,7 +86,9 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
 - [ ] **Number line picture + yellow digit box for every crop on the review page (owner, Dec 17):** before any crop of an export (full or single
       label) goes on the page: gradle `CropsFromPhotoTest` on the export's photos (FORCE=1; writes digit_boxes.txt), then
       `python3 -I tools/review_numbers.py --boxes <OUT>/digit_boxes.txt --review <scratch review/>` (number line pictures -> numbers.json, each digit's
-      box -> boxes.json), then `--check` (must report 0 crops without a picture and list the ones without a box); publish index.html, crops.json,
+      box -> boxes.json), then `--check` (must report 0 crops without a picture and **0 digit count / position problems**: every crop's tracking number is a whole
+      true number from photos.list / ups.list, never a 22-digit piece of a 26-digit one, right length and check digit, position inside it, digit =
+      the character at that position, file name agrees; owner, Dec 17: "this error happens a lot"; it also lists the crops without a box); publish index.html, crops.json,
       numbers.json and boxes.json together. A crop without a number line picture does not go on the page.
 - [ ] **Owner's review page (owner, Dec 17; full exports and Export Last Label alike):** every Digit Crop / Character Crop added in this step
       goes on https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh before the step is ticked: USPS Digit Crops (`add`), damaged-exam Digit

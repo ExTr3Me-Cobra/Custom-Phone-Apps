@@ -9,7 +9,9 @@ Per tracking number the photo with the most located ("seen") digits is used: the
 + 4% width each side, + 0.6 of the line height above and below) into numbers.json, and every digit's box goes into boxes.json
 as fractions of that picture: {tracking: {position: [x0, y0, x1, y1, 1 if estimated else 0]}}.
 --keep: tracking numbers whose existing picture stays (their boxes are dropped: no yellow box).
---check: every crops.json entry must have a number line picture (exit 1 otherwise); entries without a box are counted.
+--check: every crops.json entry must have a number line picture and pass the digit count / position check (whole true number from
+photos.list / ups.list, not a piece of a longer one; valid length and check digit; position inside the number; digit = the character
+at that position; file name agrees); exit 1 otherwise. Entries without a box are counted.
 """
 import argparse, base64, collections, io, json, os, sys
 
@@ -20,6 +22,8 @@ def main():
     ap.add_argument('--review', required=True)
     ap.add_argument('--keep', default='')
     ap.add_argument('--check', action='store_true')
+    ap.add_argument('--truth', nargs='*', default=['/home/user/labelrescue-photos/photos.list', '/home/user/labelrescue-photos/ups.list'],
+                    help='files of path|true number lines')
     a = ap.parse_args()
     np_, bp = os.path.join(a.review, 'numbers.json'), os.path.join(a.review, 'boxes.json')
     nums = json.load(open(np_)) if os.path.exists(np_) else {}
@@ -68,8 +72,60 @@ def main():
         len(crops), len(nopic), len(nobox), len({str(c['t']) for c in nobox})))
     for t in nopic[:30]:
         print('  no picture: ' + t)
-    if a.check and nopic:
+    bad = count_problems(crops, a.truth)
+    print('digit count / position check: %d problems' % len(bad))
+    for b in bad[:40]:
+        print('  ' + b)
+    if a.check and (nopic or bad):
         sys.exit(1)
+
+
+def usps_ok(t):
+    d = [int(c) for c in t]
+    return (10 - (sum(d[-2::-2]) * 3 + sum(d[-3::-2])) % 10) % 10 == d[-1]
+
+
+def count_problems(crops, truth_files):
+    """Every crop: its tracking number is a whole true number (not a 22-digit piece of a 26-digit one), the position is inside it,
+    the digit is the one at that position, the file name says the same, and no position appears twice in one source."""
+    import re
+    known = set()
+    for f in truth_files:
+        if os.path.exists(f):
+            for line in open(f):
+                p = line.strip().split('|')
+                if len(p) >= 2:
+                    known.add(p[1].strip())
+    bad, seen, nolist = [], set(), set()
+    for c in crops:
+        t, p, d, f = str(c['t']), c['p'], str(c['d']), c['f']
+        who = '%s %s' % (c.get('s'), f)
+        if t.isdigit():
+            if len(t) not in (20, 22, 26, 30, 34):
+                bad.append('%s: %d digits is not a USPS length' % (who, len(t)))
+            elif not usps_ok(t):
+                bad.append('%s: check digit of %s does not hold' % (who, t))
+        elif not re.fullmatch(r'1Z[0-9A-Z]{16}', t):
+            bad.append('%s: %s is neither a USPS number nor a 1Z' % (who, t))
+        longer = [k for k in known if k != t and t in k]
+        if longer:
+            bad.append('%s: %s is a piece of the longer true number %s' % (who, t, longer[0]))
+        elif known and t not in known:
+            nolist.add(t)
+        if not isinstance(p, int) or not 0 <= p < len(t):
+            bad.append('%s: position %s outside the %d characters' % (who, p, len(t)))
+        elif d.upper() != t[p].upper():
+            bad.append('%s: says "%s" but character %d of %s is "%s"' % (who, d, p + 1, t, t[p]))
+        m = re.search(r'_(\d+)_(\w)\.png$', f)
+        if m and isinstance(p, int) and (int(m.group(1)) != p or (m.group(2).upper() != d.upper() and m.group(2) != 'r')):
+            bad.append('%s: file name says position %s "%s", entry says %s "%s"' % (who, m.group(1), m.group(2), p, d))
+        k = (t, p, c.get('s'), f)
+        if k in seen:
+            bad.append('%s: listed twice' % who)
+        seen.add(k)
+    if nolist:
+        print('note: %d tracking numbers have no archived photo (not in photos.list / ups.list): %s' % (len(nolist), ' '.join(sorted(nolist))))
+    return bad
 
 
 if __name__ == '__main__':
