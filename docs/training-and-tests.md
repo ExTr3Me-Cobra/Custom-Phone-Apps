@@ -19,6 +19,13 @@
   BENCH_PHOTOS=list of "path|truth" full photos kept in the scratchpad, BENCH_N scale,
   BENCH_REAL_EVERY). Run tools one at a time (separate gradle invocations, never two gradle runs at
   once). `modes` takes hours at full size; use BENCH_N=0.3 BENCH_REAL_EVERY=6 for a quick check.
+- **Scan Order Lab** (Dec 17, for tool-order work; training photos so the exam stays unseen): `ORDER_LAB=1 PHOTO_SET=train
+  PHOTOS=<photos.list> LR_OUT=<scratch> LAB_TAG=<name> [LR_PLAN=1] ./gradlew :mltools:test --rerun --tests '*ScanOrderLabTest*'`
+  scans every photo one at a time in User Mode and keeps each scan's timed log (local only: logs can show label text).
+  `python3 -I tools/scan_order.py <scratch> <tag> [--compare <other tag>]` lists what ended each scan, when, the seconds
+  it kept working after its proof was on the table, and (with --compare) the time difference per ending and any answer
+  that changed. Container seconds are slower than the PC and split differently from the phone (text reading is the slow
+  part here, Data Matrix Repair on the phone): use it to compare orders, the Report Card to judge.
 - Text-reader model files for desktop tests: `python3 training/fetch_test_models.py` (build/ppocr).
 
 ## How models are trained and judged (Dec 2026 methodology review with a fresh agent)
