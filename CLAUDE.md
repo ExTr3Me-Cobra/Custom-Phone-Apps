@@ -221,7 +221,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   the counts). RecoveryPipeline.ruleOutUps (every ending, via withUps): such a sign drops every guessed UPS number and skips UPS Burst Fusion / Ranked
   Reading / Barcode Repair, unless the label has a real UPS sign (UPS barcode or MaxiCode read, a printed 1Z as it stands, a UPS service word, 9261 29
   start): then UPS is kept and the log says "not-UPS sign ... on a label with a UPS sign: UPS kept (look at this label)" -> **check every export for that
-  line** (it means a count is wrong). Log: "not a UPS label: <cue>". Lab on the Vinted label (both photos): no UPS number. UPS card must stay identical.
+  line** (it means a count is wrong). Log: "not a UPS label: <cue>". Lab on the Vinted label (both photos): no UPS number. UPS card 20261217-153345-9a7807 (3596b00, build 530): right 44, in
+  the list 1, no confident-wrong, every row identical to 134527-a83df3.
 - **Misprinted barcode (082620 / 101302, helper-agent measurement of the Barcode Crops):** photo sharp, no streaks; the print itself is off: bar/space
   widths step in 0.35-module units, narrowest spaces 0.35-0.45 module, four bars wider than Code 128 allows (one holds a closed 1-module space), symbols
   86-139 px instead of ~98. No filter helps (thinning / fattening / upscales tried with ZXing: nothing). Idea for the Damaged Barcode Solver: Viterbi over
