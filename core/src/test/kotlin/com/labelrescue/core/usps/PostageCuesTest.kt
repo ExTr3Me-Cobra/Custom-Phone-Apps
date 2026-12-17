@@ -25,6 +25,17 @@ class PostageCuesTest {
             assertTrue(t, names(t).isEmpty())
     }
 
+    /** Signs no UPS label has carried rule UPS out; signs UPS labels do carry (or too few labels) don't. */
+    @Test fun notUpsSigns() {
+        assertEquals("Vinted", PostageCues.notUps("SHIP TO:\nID # 12220835 3b72\nVinted.com")?.name)
+        assertTrue(PostageCues.notUps("US POSTAGE PAID IMI\neasypost") != null)
+        assertNull(PostageCues.notUps("UPS GROUND SAVER\nUSPS TRACKING # eVS"))
+        assertNull(PostageCues.notUps("Amazon Fulfillment Services\nUSPS TRACKING # eVS"))
+        assertNull(PostageCues.notUps("USPS TRACKING # USPS Ship"))
+        // Every cue that rules UPS out was never seen on a 92 label, on at least NOT_UPS_MIN labels.
+        for (c in PostageCues.CUES) if ("92" in c.counts) assertNull(c.name, PostageCues.notUps(c.name).takeIf { it?.name == c.name })
+    }
+
     @Test fun weightFollowsTheCounts() {
         val evs = PostageCues.found("USPS TRACKING #eVS")
         assertEquals("92", PostageCues.likelyChannel(evs))

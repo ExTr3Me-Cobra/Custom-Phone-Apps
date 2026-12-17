@@ -106,6 +106,8 @@ class RecoveryPipeline(
     /** Reads starting "12" seen before any UPS sign: not shown or offered as 1Z numbers until one appears ([noteUps]). */
     private val upsLoose = ArrayList<String>()
     @Volatile private var upsSignLive = false
+    /** The not-UPS sign that ruled UPS out for this scan (PostageCues.notUps), or null. */
+    @Volatile private var upsRuledOut: String? = null
     @Volatile private var upsBarcode: String? = null
     private val upsLiveAt = java.util.concurrent.atomic.AtomicLong(0)
     /** The mid-scan website hook of this scan ([Options.onLeader]), and whether its UPS check was already offered. */
@@ -588,11 +590,26 @@ class RecoveryPipeline(
         var stats = PipelineStats(frames = frames.size)
         val notes = ArrayList<String>()
         fun check() { if (cancelled()) throw CancelledException() }
-        upsFound.clear(); upsEvidence.clear()
+        upsFound.clear(); upsEvidence.clear(); upsRuledOut = null
+        // Not a UPS label (owner, Dec 17): a sign no UPS label has ever carried (PostageCues.notUps: Vinted, EasyPost, IMI...)
+        // drops every guessed UPS number, unless the label shows a real UPS sign (a UPS barcode or MaxiCode read, a printed
+        // 1Z read as it stands, a UPS service word, the 9261 29 start): then UPS wins and the clash is logged.
+        fun ruleOutUps(o: RecoveryOutput, text: String) {
+            if (upsRuledOut != null) return
+            val cue = runCatching { com.labelrescue.core.usps.PostageCues.notUps(text) }.getOrNull() ?: return
+            val strong = upsBarcode != null || upsFound.values.any { !it.corrected } || com.labelrescue.core.ups.UpsSigns.present(text) ||
+                com.labelrescue.core.ups.UpsSigns.uspsStart(runCatching { if (o.format != null) rankQuick(o)?.best?.tracking else null }.getOrNull())
+            if (strong) { log?.line("not-UPS sign \"${cue.name}\" on a label with a UPS sign: UPS kept (look at this label)"); return }
+            upsRuledOut = cue.name
+            log?.line("not a UPS label: \"${cue.name}\" (never seen on a UPS label); ${upsFound.size} guessed UPS numbers dropped, UPS reading skipped")
+            upsFound.clear()
+        }
         fun withUps(o: RecoveryOutput): RecoveryOutput {
             val printed = UpsNumber.find(o.labelText, "printed text", allowCorrection = true)
             for (u in printed) upsFound.putIfAbsent(u.tracking, u)
             settleUpsContest(o.labelText)
+            ruleOutUps(o, o.labelText)
+            if (upsRuledOut != null) { upsFound.clear(); o.ups = emptyList(); return o }
             // UPS Barcode Repair (Dec 17 rebuild), a fallback: only when no reader decoded the 1Z barcode or MaxiCode.
             if (UPS_REPAIR && upsEvidence.isNotEmpty() && upsFound.values.none { it.source.contains("barcode", true) || it.source.contains("MaxiCode") }) {
                 val ev = upsEvidence.toList().takeLast(400)
@@ -963,6 +980,7 @@ class RecoveryPipeline(
             val lineText = results.flatMap { it.pages }.joinToString("\n") { it.page.text }
             for (u in UpsNumber.find(lineText, "printed text", allowCorrection = true)) upsFound.putIfAbsent(u.tracking, u)
             settleUpsContest(o.labelText + "\n" + lineText)
+            ruleOutUps(o, o.labelText + "\n" + lineText)
             // Without any UPS sign on the label (UPS words, a UPS barcode or barcode area, a clean printed 1Z, the 9261 29
             // start), a "12..." read does not count as a "1Z..." read: only reads with a real Z do.
             val upsSigned = upsBarcode != null || upsFound.values.any { !it.corrected } || results.any { it.zones.ups != null } ||
@@ -973,7 +991,7 @@ class RecoveryPipeline(
                 if (loose > 0) log?.line("UPS reading: no UPS sign on this label; $loose reads starting \"12\" are not taken as 1Z numbers")
             }
             // UPS Burst Fusion: no proven or clean printed read -> vote the 1Z line over the frames.
-            if (UPS_FUSION && upsFound.values.none { !it.corrected && !it.source.contains("repair", true) }) {
+            if (UPS_FUSION && upsRuledOut == null && upsFound.values.none { !it.corrected && !it.source.contains("repair", true) }) {
                 val reads = results.flatMap { it.pages }.groupBy { it.frame }.values
                     .map { ps -> ps.flatMap { UpsBurstFusion.rawReads(it.page.text, literalZ = !upsSigned) }.distinct() }.filter { it.size == 1 }.map { it[0] }
                 UpsBurstFusion.fuse(reads)?.let { f ->
@@ -983,7 +1001,7 @@ class RecoveryPipeline(
             }
             // UPS Ranked Reading: nothing sure yet -> every raw 1Z read and the digit model's reads of the
             // package digits vote per position; the best numbers passing the check digit go to UPS.com.
-            if (UpsRanker.ON && upsFound.values.none { it.confidence >= 0.9 }) {
+            if (UpsRanker.ON && upsRuledOut == null && upsFound.values.none { it.confidence >= 0.9 }) {
                 val pages = results.flatMap { it.pages }
                 val reads = pages.flatMap { UpsBurstFusion.rawReads(it.page.text, literalZ = !upsSigned) }
                 val digits = models.digits

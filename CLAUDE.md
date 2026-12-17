@@ -216,6 +216,16 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   mid-scan ups.com check (noteUps) still took "12..." reads as 1Z. Fix: noteUps holds such reads (upsLoose) until a UPS sign shows (UPS barcode, a read
   spelled "1Z", UpsSigns word). **First phone scan with All-Core Barcode Step:** 37.2 s (was 52.8), "all-core barcode step: 6 areas and the 2D pass on 6
   threads" took ~3.7 s (areas were ~16 s on one core); 2D Code Order 8.5 s on one core (Data Matrix Repair 5.5 s + tile readers 3 s), rest = text reading.
+- **Not-UPS signs (owner, Dec 17: "rule out the UPS possibility based off of features no UPS label has ever had"):** `PostageCues.notUps` = any cue
+  seen on >= 5 labels and never on a 92 label (as of 161 packages: Vinted, EasyPost, IMI, Commercial, Zone, Pitney Bowes, Endicia, Retail, Shippo; follows
+  the counts). RecoveryPipeline.ruleOutUps (every ending, via withUps): such a sign drops every guessed UPS number and skips UPS Burst Fusion / Ranked
+  Reading / Barcode Repair, unless the label has a real UPS sign (UPS barcode or MaxiCode read, a printed 1Z as it stands, a UPS service word, 9261 29
+  start): then UPS is kept and the log says "not-UPS sign ... on a label with a UPS sign: UPS kept (look at this label)" -> **check every export for that
+  line** (it means a count is wrong). Log: "not a UPS label: <cue>". Lab on the Vinted label (both photos): no UPS number. UPS card must stay identical.
+- **Misprinted barcode (082620 / 101302, helper-agent measurement of the Barcode Crops):** photo sharp, no streaks; the print itself is off: bar/space
+  widths step in 0.35-module units, narrowest spaces 0.35-0.45 module, four bars wider than Code 128 allows (one holds a closed 1-module space), symbols
+  86-139 px instead of ~98. No filter helps (thinning / fattening / upscales tried with ZXing: nothing). Idea for the Damaged Barcode Solver: Viterbi over
+  Code 128 symbols on the 1-D profile with free per-symbol width, 2-4 px bar gain and a "narrow space closed" option, checksum + printed digits as limits.
 - **Tile Readers On Every Core (Dec 17, off; LR_TILE_CORES=1, card test OnTileReadersEveryCore):** twoDPass makes and reads each tile's variants side by
   side (readAhead), then settles the reads tile by tile in the old order. Lab (35 training scans that reach the 2D pass): endings and answers identical
   except the time-limit scan 20261211-155104 (already wrong), 1,282 -> 1,235 s. Report Card pending.

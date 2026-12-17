@@ -142,5 +142,14 @@ object PostageCues {
         return s.entries.firstOrNull { kotlin.math.exp(it.value) / z >= 0.9 }?.key
     }
 
+    /**
+     * A sign no UPS label has ever carried (owner, Dec 17: "rule out the UPS possibility based off of features no UPS label
+     * has ever had"): every UPS SurePost / Ground Saver label in the owner's photos starts 92, so a cue seen on at least
+     * [NOT_UPS_MIN] labels and never on a 92 one (Vinted, EasyPost, IMI, Commercial, Zone, Pitney Bowes, Endicia, Retail,
+     * Shippo as of 161 packages) says "not a UPS label". Follows the counts: a cue that ever shows up on a 92 label drops out.
+     */
+    fun notUps(labelText: String): Cue? = found(labelText).firstOrNull { "92" !in it.counts && it.counts.values.sum() >= NOT_UPS_MIN }
+    const val NOT_UPS_MIN = 5
+
     fun explain(labelText: String): String = found(labelText).joinToString { c -> "${c.name} (${c.counts.entries.joinToString(", ") { "${it.key}: ${it.value}" }})" }.ifEmpty { "none" }
 }
