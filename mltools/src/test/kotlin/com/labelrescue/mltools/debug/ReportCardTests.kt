@@ -382,5 +382,5 @@ class ReportCardOnSettleBeforeRepairTest { @Test fun on() = ReportCard.run("sett
 /** All-Core Barcode Step (Dec 17, ON): the first photo's barcode areas and its 2D pass side by side (RecoveryPipeline.ALL_CORES). */
 class ReportCardOffDataMatrixEveryCoreTest { @Test fun off() = ReportCard.run("data-matrix-every-core-off", "Data Matrix Repair's tries one after another on one core") { RecoveryPipeline.DM_CORES = false } }
 class ReportCardOffSurenessRefitTest { @Test fun off() = ReportCard.run("sureness-refit-off", "Sureness Double-Check Model with the first (Dec 7) weights") { com.labelrescue.core.fusion.Sureness.useRefit(false) } }
-class ReportCardOnTileReadersEveryCoreTest { @Test fun on() = ReportCard.run("tile-readers-every-core-on", "the 2D pass's tiles read side by side on every core") { RecoveryPipeline.TILE_CORES = true } }
+class ReportCardOffTileReadersEveryCoreTest { @Test fun off() = ReportCard.run("tile-readers-every-core-off", "the 2D pass's tiles read one after another") { RecoveryPipeline.TILE_CORES = false } }
 class ReportCardOffAllCoreBarcodeStepTest { @Test fun off() = ReportCard.run("all-core-barcode-step-off", "the first photo's barcode step on one core, area after area") { RecoveryPipeline.ALL_CORES = false } }

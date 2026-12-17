@@ -333,9 +333,10 @@ class RecoveryPipeline(
          */
         /**
          * Tile Readers On Every Core (Dec 17): the 2D pass's tiles are cut, filtered and read by the readers side by side;
-         * the reads are then taken tile by tile in the old order (3.1 s of a 5.7 s 2D Code Order on the phone). LR_TILE_CORES=1 = on.
+         * the reads are then taken tile by tile in the old order (3.1 s of a 5.7 s 2D Code Order on the phone). On since Dec 17
+         * (Report Card card-20261217-152743: every row identical; lab -4% on scans that reach the 2D pass). LR_NO_TILE_CORES=1 = off.
          */
-        @JvmStatic var TILE_CORES = System.getenv("LR_TILE_CORES") == "1"
+        @JvmStatic var TILE_CORES = System.getenv("LR_NO_TILE_CORES") == null
         /**
          * Data Matrix Repair On Every Core (Dec 17): the repair's tries on a photo area (the whole area, each ink
          * square alone and with thin gaps filled, each square's re-reads) run side by side, and the first result in

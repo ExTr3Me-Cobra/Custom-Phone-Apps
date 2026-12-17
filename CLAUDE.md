@@ -226,9 +226,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   widths step in 0.35-module units, narrowest spaces 0.35-0.45 module, four bars wider than Code 128 allows (one holds a closed 1-module space), symbols
   86-139 px instead of ~98. No filter helps (thinning / fattening / upscales tried with ZXing: nothing). Idea for the Damaged Barcode Solver: Viterbi over
   Code 128 symbols on the 1-D profile with free per-symbol width, 2-4 px bar gain and a "narrow space closed" option, checksum + printed digits as limits.
-- **Tile Readers On Every Core (Dec 17, off; LR_TILE_CORES=1, card test OnTileReadersEveryCore):** twoDPass makes and reads each tile's variants side by
+- **Tile Readers On Every Core ON (Dec 17; LR_NO_TILE_CORES=1 off; Report Card card-20261217-152743: every row identical incl. sureness, 5.6 = 5.6 s on the PC):** twoDPass makes and reads each tile's variants side by
   side (readAhead), then settles the reads tile by tile in the old order. Lab (35 training scans that reach the 2D pass): endings and answers identical
-  except the time-limit scan 20261211-155104 (already wrong), 1,282 -> 1,235 s. Report Card pending.
+  except the time-limit scan 20261211-155104 (already wrong), 1,282 -> 1,235 s. **Next export: 2D Code Order ms (was 8.5 s) and "tile readers on every core" lines.**
 - **Re-test of every off/tie tool (owner, Dec 16-17: "any worse = fail; tie + faster = pass"; fallbacks must be judged where they fire, time on other labels
   is irrelevant):** cards card-20261216-224025 (4ed98c5), -224322, confirm at bf3f73f (All On 61/61 right per seed, rank 0.932, 8.4 s/scan, was 8.7).
   All nine tie tools gave identical answers. **Now ON (build 518):** Shared Text Boxes (-7%; off = +5%; LR_NO_SHARED_BOXES=1), Bar Straightener as a fallback
@@ -243,7 +243,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   printed candidate (two independent sources), fix its sureness scale, re-test with UpsReportCardOnBarcodeRepairTest (prints "UPS Barcode Repair alone").
   **Printed 1Z confident-wrong with symbols hidden (first card that judges pass 2):** 93% wrong on 0159 (J read as 1; J and 1 share a check-digit value),
   0023, 0190, 0050; truth at rank 2 each time; 22X54J/2K1W60/K6B764 are known shippers, so UPS Shipper Patterns should have won: look at it with the rebuild.
-- **On:** Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
