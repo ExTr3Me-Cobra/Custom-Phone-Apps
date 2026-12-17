@@ -273,7 +273,8 @@ class RecoveryPipeline(
          *       readers and Data Matrix Repair now, before the printed number is read on every photo and before any bar
          *       measuring (that pass always runs in the barcode step, so reading it first adds no work);
          *     - Printed Number Order (no ink square): as before.
-         *  4. Optional, OFF (owner decides; PLAN_SETTLE_FIRST), Settle Before Repair: when the audit photo's barcode readings
+         *  4. Settle Before Repair (PLAN_SETTLE_FIRST; ON, owner Dec 17, after a full export where Data Matrix Repair found
+         *     nothing 18 of 18 times and three 99% printed numbers waited 9-32 s for it): when the audit photo's barcode readings
          *     settle the answer, its Data Matrix Repair (7-40 s on the phone) is skipped, or stopped when it runs beside
          *     them (ALL_CORES). First version (settled at 80%): 3 of 128 exam scans showed the right number at 82-92% where
          *     Data Matrix Repair had proven it. Second version (Dec 17): only when the answer is at least [SETTLE_SURE]
@@ -282,14 +283,14 @@ class RecoveryPipeline(
          * Nothing is dropped: an order that proves nothing ends in the same work as before.
          * ON since Dec 17 (Report Card card-20261217-065200: every answer, rank and sureness the same on 128 exam scans,
          * 8.5 -> 6.2 s per scan; Data Matrix Repair labels 61% faster). LR_NO_PLAN=1 off; LR_PLAN_OFF=peek,2d,now leaves
-         * parts out; LR_PLAN_SETTLE=1 adds step 4.
+         * parts out; LR_NO_PLAN_SETTLE=1 leaves step 4 out.
          */
         @JvmStatic var PLAN = System.getenv("LR_NO_PLAN") == null
         private val PLAN_OFF = (System.getenv("LR_PLAN_OFF") ?: "").split(",").map { it.trim() }.toSet()
         /** Scan Planner parts (for telling their effects apart in a test). */
         @JvmStatic var PLAN_PEEK = "peek" !in PLAN_OFF
         @JvmStatic var PLAN_2D_FIRST = "2d" !in PLAN_OFF
-        @JvmStatic var PLAN_SETTLE_FIRST = System.getenv("LR_PLAN_SETTLE") != null
+        @JvmStatic var PLAN_SETTLE_FIRST = System.getenv("LR_NO_PLAN_SETTLE") == null
         @JvmStatic var PLAN_CONFIRM_NOW = "now" !in PLAN_OFF
         /**
          * All-Core Barcode Step (Dec 17): the first (audit) photo's barcode step ran alone on one core while the others

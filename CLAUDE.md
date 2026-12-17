@@ -46,7 +46,7 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
 - **Every new Digit Crop goes on the owner's review page (owner, Dec 17; missed Dec 14-17, caught up):** https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh,
   in the same step that adds it to the repo (full exports and Export Last Label alike; USPS Digit Crops, damaged-exam Digit Crops, UPS Character Crops each
   in their own source: `add` / `exam` / `ups` / `stk` (UPS Sticker section, owner Dec 17; from private repo stickers/*/chars), new ones with `nw:1` so the page opens on "Added Since Your Last Review"). Build: scratch `review/`
-  (crops.json = list of f,d,t,p,s,i base64; marks in the page's db per tracking number, key `<p>_<s>`); if the scratch copy is gone, Artifact read the
+  (crops.json = list of f,d,t,p,s,i base64; numbers.json = tracking -> JPEG of the number line (export scan_crops/<scan>_number_N.png via photos.list, else the lower 70% of barcode_examples/<tracking>_confirmed.png): add it for every new tracking number (owner, Dec 17: it was missing); marks in the page's db per tracking number, key `<p>_<s>`); if the scratch copy is gone, Artifact read the
   page's files first. Read the owner's marks (ArtifactData, collection `marks`) before every retrain: red = remove, typed digit = relabel.
 - **Damaged labels are test material first (owner, Dec 17, SOP step 4):** a new label with real damage on its number line (after the eye check) goes to
   the damaged exam (`training/real_damaged_test/`), never to training; undamaged labels follow the fixed 28% exam split by tracking number.
@@ -119,7 +119,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 
 ## Known state / pending (short; older detail: `docs/project-notes.md`, Known state snapshots)
-- **Owner:** US Eastern time. **Open owner questions:** Settle Before Repair on? (Dec 17 full export: would have fired on 3 of 5 scans that reached Data Matrix Repair, saving 20 / 9 / 32 s; recommended ON, owner decides); old reader for UPS stickers only? (reader choice; doesn't change training data)
+- **Owner:** US Eastern time. **Open owner questions:** old reader for UPS stickers only? (reader choice; doesn't change training data)
 - **Last full export 20261217-1612 (app 0.1.533 + older; private repo exports/ + photos/20261217-1612, photos.list 268):** 43 scans / 44 photos, 36 right
   on the phone; rerun on the shipped code + this push (Scan Order Lab): 41 of 43 right, no confident-wrong; left: 151551 (Target Ground Saver, print streaks
   over the last 4 digits + barcode end: wrong at 53%, a 22-digit number on top) and 121326 (old app, UPS pieces glued over the USPS half). +489 Digit Crops
@@ -130,7 +130,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   `UpsSigns.mailInnovationsOnly` = no UPS confirm when those words are read without another UPS sign)**, Japan Post / Australia Post S10 packets (read by
   barcode), HAZMAT eVS banner + "H" mark (9339 5896, 9336 2896), First-Class Pkg Return Service (9202 0902), TikTok on USPS APIs (9234).
   Phone findings: 2D Code Order found nothing 8 of 8 times (4-39 s), Data Matrix Repair "nothing valid" 18 of 18; 3 of 5 scans that reached it had the
-  printed number at 99% after 4 photos (20 / 9 / 32 s lost) -> **Settle Before Repair recommended ON, owner decides**; 155318 was 99% at 14 s but the website
+  printed number at 99% after 4 photos (20 / 9 / 32 s lost) -> **Settle Before Repair ON (owner, Dec 17; LR_NO_PLAN_SETTLE=1 off, card test OffSettleBeforeRepair; next export: "settle before repair" lines and the scans it ends)**; 155318 was 99% at 14 s but the website
   check came at 47 s -> **Early Leader Check ON (LR_NO_EARLY_OFFER=1 off; phone answer pass only): a printed number >= 98% share and >= 95% Sureness
   Double-Check after the first 4 photos is offered to the website at once**; text reader drops one of repeated digits ("9999" -> "999") on 155430 / 155810
   (Quick Read 16 of 19 refused; try LR_PPOCR5 on those photos); re-alignment still 28.6 s summed on build 533 (cores did not cure it) -> **APK is now built
@@ -263,7 +263,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   printed candidate (two independent sources), fix its sureness scale, re-test with UpsReportCardOnBarcodeRepairTest (prints "UPS Barcode Repair alone").
   **Printed 1Z confident-wrong with symbols hidden (first card that judges pass 2):** 93% wrong on 0159 (J read as 1; J and 1 share a check-digit value),
   0023, 0190, 0050; truth at rank 2 each time; 22X54J/2K1W60/K6B764 are known shippers, so UPS Shipper Patterns should have won: look at it with the rebuild.
-- **On:** Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
