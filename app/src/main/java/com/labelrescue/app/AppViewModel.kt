@@ -498,6 +498,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             s.log?.line("UPS number confirmed in app ($from): $t")
             s.ups = t; s.upsFrom = from; writeReport(s); persistMeta(s)
+            keepStickerShot(t, from)
             _message.value = "Saved UPS number $t for teaching UPS digit reading."
         }
         return true
@@ -1170,6 +1171,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         job?.cancel()
         photo.clear(); _noResult.value = null; _status.value = null
         _stickerUps.value = null; _stickerAsked.value = false; _stickerOnly.value = false
+        keepStickerShot(null, "")
         val frames = _frames.value
         if (frames.isEmpty()) {
             // Never a silent stop: the progress screen leaves (running stays false) with this note.
@@ -1437,6 +1439,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Starts a sticker-only read (Developer Mode home, owner Dec 14): the last scan's result is left behind. False while a scan runs. */
     fun startStickerOnly(): Boolean {
         if (_running.value) { showMessage("A scan is still running. Wait for it to finish first."); return false }
+        keepStickerShot(null, "")
         // A fresh state: the last scan's own (and its background Training Pass, if any) is left as it is.
         cur = ScanState()
         photo.clear(); currentLog = null; _noResult.value = null
@@ -1459,10 +1462,84 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The sticker's 1Z number confirmed on the live preview (no photo was needed). */
     fun useLiveUpsSticker(c: com.labelrescue.core.ups.UpsLiveConfirm.Confirmed) {
+        holdStickerShot(null, c.tracking, "live preview, ${c.frames} frames${if (c.fused) " fused" else " agree"}")
         val n = com.labelrescue.core.ups.UpsNumber(c.tracking, "UPS sticker (live, ${c.frames} frames${if (c.fused) " fused" else " agree"})", false, c.confidence)
         _stickerUps.value = n
         currentLog?.line("UPS sticker live: ${n.tracking}, ${c.frames} frames, fused=${c.fused}")
         _message.value = "UPS sticker read: ${n.grouped} (${(n.confidence * 100).toInt()}% sure)."
+    }
+
+    // ---- Developer Mode: every sticker read keeps a UPS sticker sample (owner, Dec 17) ----
+    // The owner read ~18 stickers with the home screen's UPS Sticker button and the export held none: only
+    // Settings > "Collect UPS stickers" kept samples. Now each sticker read here is held, and kept (StickerSamples,
+    // sent with the next export) once its 1Z is confirmed (ups.com or the owner): the last preview frames, the photo
+    // when one was taken, the reads, and UPS Character Crops cut with the confirmed number as truth. A read that is
+    // never confirmed is kept without truth and without Character Crops.
+    private class StickerShot(val frames: List<Pair<GrayImage, String>>, val log: String, val photo: GrayImage?, val read: String, val how: String)
+    private val stickerLive = ArrayDeque<Pair<GrayImage, String>>()
+    private val stickerLiveLog = StringBuilder()
+    private var stickerShot: StickerShot? = null
+
+    /** Each live text read in the sticker camera (Developer Mode): the last frames and a line per read. */
+    fun onStickerLive(frame: GrayImage, lines: List<String>, exact: List<String>, raw: List<String>, leader: String?,
+                      confirmed: com.labelrescue.core.ups.UpsLiveConfirm.Confirmed?, guide: String) {
+        if (!_devMode.value) return
+        val line = "exact=${exact.joinToString("/")} raw=${raw.joinToString("/")} leader=${leader ?: "-"}" +
+            (confirmed?.let { " CONFIRMED ${it.tracking} frames=${it.frames} fused=${it.fused}" } ?: "") + " guide=[$guide] lines=" + lines.joinToString(" | ")
+        synchronized(stickerLive) {
+            stickerLiveLog.append(line).append('\n')
+            stickerLive.addLast(frame to line)
+            while (stickerLive.size > com.labelrescue.app.StickerCollect.LIVE_KEEP) stickerLive.removeFirst()
+        }
+    }
+
+    private fun holdStickerShot(photo: GrayImage?, read: String, how: String) {
+        if (!_devMode.value) return
+        synchronized(stickerLive) {
+            stickerShot = StickerShot(stickerLive.toList(), stickerLiveLog.toString(), photo, read, how)
+            stickerLive.clear(); stickerLiveLog.setLength(0)
+        }
+    }
+
+    /** Keeps the held sticker read as a sample. [truth]: the confirmed 1Z (null = never confirmed). */
+    private fun keepStickerShot(truth: String?, from: String) {
+        val shot = synchronized(stickerLive) { stickerShot.also { stickerShot = null } } ?: return
+        val app = getApplication<Application>()
+        hubScope.launch(Dispatchers.Default) {
+            runCatching {
+                var crops: Pair<List<Pair<Int, FloatArray>>, String>? = null
+                var reads = emptyList<Pair<Int, String>>()
+                var input: GrayImage? = shot.photo
+                if (truth != null) {
+                    val t = com.labelrescue.app.pipeline.TextReader.single(app)
+                    try {
+                        // The photo first, then the preview frames from the newest back; each also upside down and sideways.
+                        search@ for (img in listOfNotNull(shot.photo) + shot.frames.map { it.first }.reversed().take(3)) {
+                            for (q in listOf(0, 2, 1, 3)) {
+                                val d = com.labelrescue.core.ups.UpsSticker.readDetailed(t, if (q == 0) img else img.rotated90(q).first)
+                                val cut = com.labelrescue.core.ups.UpsSticker.characterCrops(d, truth) ?: continue
+                                crops = cut; input = d.image; reads = listOf(q to com.labelrescue.core.ups.StickerSampleReport.reads(d, q))
+                                break@search
+                            }
+                        }
+                    } finally { (t as? AutoCloseable)?.close() }
+                }
+                val meta = listOf(
+                    "truth" to (truth ?: ""), "typed" to (truth ?: shot.read),
+                    "truth_how" to (if (truth == null) "not confirmed (not training truth)" else "confirmed in the app ($from) after a sticker read"),
+                    "collected" to "automatically, from a UPS Sticker read (not the Collect UPS Stickers screen)",
+                    "reader_answer" to shot.read, "reader_how" to shot.how,
+                    "reader_right" to (truth?.let { (it == shot.read).toString() } ?: ""),
+                    "live_reads" to shot.log.lines().count { it.isNotBlank() }.toString(),
+                    "photo" to (shot.photo?.let { "${it.width}x${it.height} (grey, as read)" } ?: "none: read on the live preview"),
+                    "character_crops" to (crops?.let { "${it.first.size}: ${it.second}" } ?: if (truth != null) "none (no line matched)" else "not cut (not confirmed)"),
+                    "phone" to "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})",
+                    "app" to com.labelrescue.app.BuildConfig.VERSION_NAME,
+                )
+                stickerSamples.save(com.labelrescue.app.data.StickerSamples.Sample(null, 0, input, reads, shot.frames, shot.log, crops?.first.orEmpty(), truth ?: "", meta))
+            }.onFailure { android.util.Log.w("LabelRescue", "sticker sample not kept", it) }
+            refreshExportLines()
+        }
     }
 
     private fun readSticker(load: () -> GrayImage?) {
@@ -1484,6 +1561,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _message.value = "Couldn't read a UPS number on that photo. Take it closer, straight on, with the 1Z number sharp."
             } else {
                 _stickerUps.value = r.number
+                holdStickerShot(runCatching { load() }.getOrNull(), r.number.tracking, "photo, ${r.agreeing} of ${r.reads} reads agree")
                 currentLog?.line("UPS sticker: ${r.number.tracking}, ${r.agreeing} of ${r.reads} reads agree, ${(r.number.confidence * 100).toInt()}%")
                 _message.value = "UPS sticker read: ${r.number.grouped} (${(r.number.confidence * 100).toInt()}% sure)."
             }

@@ -12,31 +12,37 @@ import kotlin.math.max
  */
 object ScanCropFinder {
     data class Crop(val kind: String, val rect: IntRect)
+    const val MAX_BARCODES = 4
 
     fun find(frame: GrayImage): List<Crop> {
         val out = ArrayList<Crop>()
         val all = IntRect(0, 0, frame.width, frame.height)
         // 1D barcodes: located by their bars, then trimmed to the bars' own extent.
         val bars = ArrayList<BarcodeBounds.Bounds>()
-        for (r in BarcodeLocator.locate(frame, 4).filter { !it.vertical }) {
+        for (r in BarcodeLocator.locate(frame, 8).filter { !it.vertical }) {
             val b = BarcodeBounds.find(frame, r.rect) ?: continue
             if (!isBarcode(frame, b)) continue
             if (bars.any { o -> val i = o.rect.intersect(b.rect); !i.isEmpty && i.width.toLong() * i.height > 0.5 * b.rect.width.toLong() * b.rect.height }) continue
             bars += b
-            if (bars.size >= 2) break
+            if (bars.size >= MAX_BARCODES) break
         }
-        // Top to bottom: with two barcodes, the upper one is the UPS one (Ground Saver) or the ZIP
-        // routing barcode, whose printed text is above it; the USPS tracking barcode is the lowest,
-        // with its number under the bars.
+        // Top to bottom. A UPS Ground Saver / SurePost label has three: the ZIP routing barcode, the 1Z barcode (its
+        // printed 1Z line above the bars) and, lowest, the USPS barcode with its number under the bars. Until Dec 17 only
+        // the first two found were kept and one line each, so the USPS line was often missing and "number_1" showed the
+        // 1Z line or the banner (owner: the full digit line across the whole barcode, USPS and UPS alike). Now every
+        // barcode gets both lines, each as wide as its bars plus a margin: number_N under the bars, above_N over them.
         bars.sortBy { it.rect.top }
         for ((k, b) in bars.withIndex()) {
             out += Crop("barcode_${k + 1}", b.rect)
             val h = b.rect.height
             val w = b.barsRight - b.barsLeft
-            val above = bars.size == 2 && k == 0
-            val num = (if (above) IntRect(b.barsLeft - w / 20, b.rect.top - (h * 0.45).toInt(), b.barsRight + w / 20, b.rect.top + h / 10)
-                else IntRect(b.barsLeft - w / 20, b.rect.bottom - h / 10, b.barsRight + w / 20, b.rect.bottom + (h * 0.45).toInt())).intersect(all)
-            if (!num.isEmpty) out += Crop("number_${k + 1}", num)
+            // The 1Z line starts left of its bars ("TRACKING #: 1Z ...") and a bent label shifts the line: a wider margin.
+            val l = b.barsLeft - w / 8
+            val r = b.barsRight + w / 8
+            val below = IntRect(l, b.rect.bottom - h / 10, r, b.rect.bottom + (h * 0.5).toInt()).intersect(all)
+            val above = IntRect(l, b.rect.top - (h * 0.5).toInt(), r, b.rect.top + h / 10).intersect(all)
+            if (!below.isEmpty) out += Crop("number_${k + 1}", below)
+            if (!above.isEmpty) out += Crop("above_${k + 1}", above)
         }
         // DataMatrix codes: square patches of dense ink of a plausible size.
         val side = { r: IntRect -> minOf(r.width, r.height) }

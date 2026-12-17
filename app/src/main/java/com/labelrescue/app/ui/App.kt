@@ -264,7 +264,8 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                     CameraScreen(onFrame = { shot = it }, onBurstDone = {
                         shot?.let(vm::readUpsStickerImage) ?: vm.showMessage("No sticker photo was taken.")
                         screen = Screen.RESULTS
-                    }, sticker = true, onUpsLive = { vm.useLiveUpsSticker(it); screen = Screen.RESULTS })
+                    }, sticker = true, onUpsLive = { vm.useLiveUpsSticker(it); screen = Screen.RESULTS },
+                        onLiveRead = if (dev) { f, lines, exact, raw, leader, conf, guide -> vm.onStickerLive(f, lines, exact, raw, leader, conf, guide) } else null)
                 }
                 Screen.STICKER_COLLECT -> StickerCollectScreen(vm.stickerCollect, onDone = { screen = Screen.SETTINGS; vm.loadSettings() })
                 Screen.CROP -> {

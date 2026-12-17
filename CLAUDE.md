@@ -137,6 +137,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   non-debuggable (debug type isDebuggable = false): read the "re-alignment" timers in the next export**, then profile on the phone; false problem flags
   ("answer corrected", "no number found") on mid-scan website takes and UPS stops fixed (AppViewModel). No crashes. Not-UPS lines: IMI x2, Shippo x2, no
   "UPS kept". Heat "severe" at the start of 155430 / 155810. Barcode Peek 268-626 ms, never a read on the phone.
+- **Number Line Crops + sticker samples (owner, Dec 17):** ScanCropFinder keeps up to 4 barcodes, each with number_N (under the bars) and above_N (over
+  them, = the printed 1Z on UPS labels), as wide as the bars + 1/8 each side (checked on 254 archived photos: full USPS and 1Z lines). Developer Mode now
+  keeps a UPS sticker sample from every UPS Sticker read (home button / results), not only Settings > Collect UPS Stickers (it was the only one that saved).
+  **Next export: sticker_samples/ count, above_N crops.**
 - **Downloaded APK clean-up (owner, Dec 17):** ExportCleanup.sweepApks deletes LabelRescue*.apk in Downloads (this app's package, this version or older)
   with the 10-minute export sweep and at app start; needs "All files access" once (Settings > "Also Delete Downloaded APKs"). Not tried on a phone.
 - **Export 20261214-1633 (app 0.1.480 + older):** 21 scans, 16 right (all 3 wrong = one Target Ground Saver package with
