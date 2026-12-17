@@ -427,7 +427,27 @@ class RecoveryPipeline(
 
     private class FoundException(val found: Found, val labelText: String, val frame: Int) : RuntimeException()
 
-    private val UPS_REPAIR_MIN = 0.9
+    /** Bar readings that must agree before UPS Barcode Repair's word counts (and 3x the runner-up). */
+    private val UPS_PICK_VOTES = 3
+
+    /**
+     * Printed 1Z reads that contradict each other (Dec 17: 22X541 for 22X54J, both pass the check digit, the wrong one was
+     * shown at 93%): two different check-digit-valid reads can't both be right, so none stays sure. Ordered by the
+     * UPS Shipper Patterns, then by how often each was read; the winner is capped under 0.9 unless it was read 3+ times
+     * and 3x as often as the next, the others drop to 0.6. Under 0.9, UPS Ranked Reading and UPS Barcode Repair still run.
+     */
+    private fun settleUpsContest(text: String) {
+        val printed = upsFound.values.filter { it.source == "printed text" && !it.corrected && it.measuredConfidence == null }
+        if (printed.size < 2) return
+        val count = UpsBurstFusion.rawReads(text).groupingBy { it }.eachCount()
+        val scored = printed.map { Triple(it, com.labelrescue.core.ups.UpsPatterns.let { p -> if (p.ON) p.score(it.tracking) else 0 }, count[it.tracking] ?: 0) }
+            .sortedWith(compareByDescending<Triple<UpsNumber, Int, Int>> { it.second }.thenByDescending { it.third })
+        val (win, second) = scored[0] to scored[1]
+        val clear = win.second >= second.second && win.third >= 3 && win.third >= 3 * maxOf(1, second.third)
+        upsFound[win.first.tracking] = UpsNumber(win.first.tracking, win.first.source, measuredConfidence = if (clear) 0.93 else 0.89)
+        for (o in scored.drop(1)) upsFound[o.first.tracking] = UpsNumber(o.first.tracking, o.first.source, measuredConfidence = 0.6)
+        log?.line("UPS printed reads disagree: " + scored.joinToString { "${it.first.tracking} (signs ${it.second}, read ${it.third} x)" } + " -> ${win.first.tracking}${if (clear) "" else ", not sure"}")
+    }
     private class UpsStopException(val ups: UpsNumber) : RuntimeException()
     /** Clean UPS barcode reads by number: the frames they came from (two readers on one frame count once). */
     private val upsReads = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
@@ -487,14 +507,36 @@ class RecoveryPipeline(
         fun check() { if (cancelled()) throw CancelledException() }
         upsFound.clear(); upsEvidence.clear()
         fun withUps(o: RecoveryOutput): RecoveryOutput {
-            if (UPS_REPAIR && upsEvidence.isNotEmpty() && upsFound.values.none { it.source.contains("barcode", true) || it.source.contains("MaxiCode") }) {
-                val r = timed("UPS barcode repair") { runCatching { com.labelrescue.core.ups.UpsBarcodeRepair.repair(upsEvidence.toList().takeLast(400)) }.getOrNull() }
-                log?.line("UPS Barcode Repair: ${upsEvidence.size} readings -> ${r?.let { "${it.number} ${"%.2f".format(it.confidence)}" } ?: "nothing"}")
-                if (r != null && r.confidence >= UPS_REPAIR_MIN)
-                    upsFound.putIfAbsent(r.number, UpsNumber(r.number, "UPS Barcode Repair", measuredConfidence = minOf(r.confidence, 0.95)))
-            }
             val printed = UpsNumber.find(o.labelText, "printed text", allowCorrection = true)
             for (u in printed) upsFound.putIfAbsent(u.tracking, u)
+            settleUpsContest(o.labelText)
+            // UPS Barcode Repair (Dec 17 rebuild), a fallback: only when no reader decoded the 1Z barcode or MaxiCode.
+            if (UPS_REPAIR && upsEvidence.isNotEmpty() && upsFound.values.none { it.source.contains("barcode", true) || it.source.contains("MaxiCode") }) {
+                val ev = upsEvidence.toList().takeLast(400)
+                fun back(n: String, why: String) {
+                    val old = upsFound[n]
+                    val sure = if (old != null && !old.corrected) 0.96 else 0.88
+                    upsFound[n] = UpsNumber(n, (old?.source?.substringBefore(" + ") ?: "printed look-alike") + " + UPS Barcode Repair", measuredConfidence = sure)
+                    // The bars chose: the other printed answers can no longer be sure.
+                    for ((k, v) in upsFound.entries.toList()) if (k != n && v.confidence > 0.6) upsFound[k] = UpsNumber(k, v.source, v.corrected, 0.6)
+                    log?.line("UPS Barcode Repair backs $n ($why)")
+                }
+                // 1. The bars judge between the printed candidates and their look-alike twins.
+                val cands = upsFound.keys.toList().let { ks -> ks + ks.flatMap { com.labelrescue.core.ups.UpsPatterns.twins(it) }.filter { UpsNumber.isValid(it) } }.distinct()
+                val pick = timed("UPS barcode repair") { runCatching { com.labelrescue.core.ups.UpsBarcodeRepair.pick(cands, ev) }.getOrNull() }
+                log?.line("UPS Barcode Repair judge: ${cands.size} candidates, ${ev.size} readings -> " + (pick?.let { "${it.number} votes ${it.votes} runner-up ${it.runnerUp} of ${it.measurings}" } ?: "no verdict"))
+                val picked = pick != null && pick.votes >= UPS_PICK_VOTES && pick.votes >= 3 * maxOf(1, pick.runnerUp)
+                if (picked) back(pick!!.number, "${pick.votes} bar readings to ${pick.runnerUp}")
+                // 2. The bars alone (beam search under both checks): several measurings spelling the same 18 characters.
+                if (!picked) {
+                    val r = timed("UPS barcode repair") { runCatching { com.labelrescue.core.ups.UpsBarcodeRepair.repair(ev) }.getOrNull() }
+                    log?.line("UPS Barcode Repair: ${upsEvidence.size} readings -> ${r?.let { "${it.number} ${"%.2f".format(it.confidence)} votes ${it.votes} of ${it.measurings}; next ${it.altVotes.values.maxOrNull() ?: 0}" } ?: "nothing"}")
+                    if (r != null && r.votes >= UPS_PICK_VOTES && r.votes >= 3 * maxOf(1, r.altVotes.values.maxOrNull() ?: 0)) {
+                        if (upsFound.containsKey(r.number)) back(r.number, "${r.votes} bar readings spell it")
+                        else upsFound.putIfAbsent(r.number, UpsNumber(r.number, "UPS Barcode Repair", corrected = true, measuredConfidence = minOf(0.85, 0.40 + 0.05 * r.votes)))
+                    }
+                }
+            }
             o.ups = upsFound.values.sortedWith(compareBy<UpsNumber> { it.corrected }.thenByDescending { it.confidence })
             if (o.ups.isNotEmpty()) log?.line("UPS numbers: " + o.ups.joinToString { "${it.tracking} (${it.source}${if (it.corrected) ", corrected" else ""}${if (it.isUspsHandoff) ", Ground Saver/SurePost → USPS" else ""})" })
             return o
@@ -746,6 +788,7 @@ class RecoveryPipeline(
             // The number-line reads too: a UPS 1Z line is often read there and not in the page text.
             val lineText = results.flatMap { it.pages }.joinToString("\n") { it.page.text }
             for (u in UpsNumber.find(lineText, "printed text", allowCorrection = true)) upsFound.putIfAbsent(u.tracking, u)
+            settleUpsContest(o.labelText + "\n" + lineText)
             // UPS Burst Fusion: no proven or clean printed read -> vote the 1Z line over the frames.
             if (UPS_FUSION && upsFound.values.none { !it.corrected && !it.source.contains("repair", true) }) {
                 val reads = results.flatMap { it.pages }.groupBy { it.frame }.values

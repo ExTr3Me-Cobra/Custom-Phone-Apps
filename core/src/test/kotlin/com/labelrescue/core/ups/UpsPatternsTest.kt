@@ -44,4 +44,12 @@ class UpsPatternsTest {
         assertTrue(UpsNumber(withCheck("ABC123YN1234567"), "t").isUspsHandoff)
         assertTrue(UpsNumber(withCheck("ABC123YP1234567"), "t").isUspsHandoff)
     }
+
+    /** J and 1 have the same check-digit value at every position: the known shipper wins (Dec 17, exam 0159). */
+    @Test fun sameValueLookAlikeGoesToTheKnownShipper() {
+        val right = (0..9).map { "1Z22X54JYW8119447$it" }.first { UpsNumber.isValid(it) }
+        val read = right.replace("22X54J", "22X541")
+        assertTrue(UpsNumber.isValid(read))
+        assertEquals(right, UpsPatterns.prefer(read))
+    }
 }

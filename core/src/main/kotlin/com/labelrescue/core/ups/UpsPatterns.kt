@@ -34,10 +34,13 @@ object UpsPatterns {
         return s
     }
 
-    /** Same-check-digit twins of [t]: one blind-spot swap at a doubled position. */
-    fun twins(t: String): List<String> = (3 until 17 step 2).mapNotNull { i ->
+    /** Look-alikes with the SAME check-digit value (J = 1, T = 1, Z = 7): invisible to the check digit at every position (Dec 17: 22X541 read for 22X54J at 93%). */
+    private val SAME = mapOf('J' to "1", '1' to "JT", 'T' to "1", 'Z' to "7", '7' to "Z")
+
+    /** Same-check-digit twins of [t]: one blind-spot swap at a doubled position, or one same-value look-alike anywhere. */
+    fun twins(t: String): List<String> = ((3 until 17 step 2).mapNotNull { i ->
         TWIN[t[i]]?.let { t.substring(0, i) + it + t.substring(i + 1) }
-    }
+    } + (2 until 17).flatMap { i -> SAME[t[i]].orEmpty().map { c -> t.substring(0, i) + c + t.substring(i + 1) } }).distinct()
 
     /** [t], or the one twin that fits the signs clearly better (ties keep [t]). */
     fun prefer(t: String): String {

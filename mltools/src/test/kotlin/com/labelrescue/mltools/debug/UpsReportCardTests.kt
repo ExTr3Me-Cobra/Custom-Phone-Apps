@@ -44,6 +44,7 @@ internal object UpsReportCard {
 
     /** What UPS Barcode Repair alone said in each scan ("number sureness" or "nothing"), from the scan log. */
     private val repairLines = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val judgeLines = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     fun run(tool: String, change: String, setup: () -> Unit = {}) {
         repairLines.clear()
@@ -65,6 +66,8 @@ internal object UpsReportCard {
             val out = ScanWatch.scan("${ph.name}-s$sd$tag", log, limit, frames) { stop ->
                 RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).also(stop::attach).run(frames, opt, progress = stop.progress, cancelled = stop)
             }
+            log.text().lineSequence().filter { it.contains("UPS Barcode Repair judge:") || it.contains("UPS Barcode Repair backs") || it.contains("UPS printed reads disagree") }
+                .joinToString(" || ") { it.substringAfter("] ").trim() }.takeIf { it.isNotEmpty() }?.let { judgeLines["${ph.name}-s$sd$tag"] = it }
             log.text().lineSequence().lastOrNull { it.contains("UPS Barcode Repair:") }?.let { repairLines["${ph.name}-s$sd$tag"] = it.substringAfter("-> ").trim() }
             return out to (System.nanoTime() - t) / 1e9
         }
@@ -116,10 +119,11 @@ internal object UpsReportCard {
             rows += listOf(ph.name, ph.truth, sd, how.replace(',', ';'), rank, top?.tracking ?: "-", top?.source?.replace(',', ';') ?: "-",
                 ((top?.confidence ?: 0.0) * 100).toInt(), "%.1f".format(s), app.replace(',', ';'), appRank, full?.second?.let { "%.1f".format(it) } ?: "").joinToString(",")
             // UPS Barcode Repair's own job: the 1Z it read from the damaged bars alone (the last scan of this photo that ran it).
+            (judgeLines["${ph.name}-s$sd-full"] ?: judgeLines["${ph.name}-s$sd"])?.let { lines.append("${ph.name} seed $sd: $it\n") }
             val rep = repairLines["${ph.name}-s$sd-full"] ?: repairLines["${ph.name}-s$sd"]
             if (rep != null) {
                 repRan++
-                val num = rep.substringBefore(' '); val cf = rep.substringAfter(' ', "").toDoubleOrNull() ?: 0.0
+                val num = rep.substringBefore(' '); val cf = rep.substringAfter(' ', "").substringBefore(' ').toDoubleOrNull() ?: 0.0
                 if (rep == "nothing") repNone++ else if (num == ph.truth) repRight++ else { repWrong++; if (cf >= 0.9) repSureWrong++ }
                 lines.append("${ph.name} seed $sd: UPS Barcode Repair alone: $rep ${if (rep == "nothing") "" else if (num == ph.truth) "RIGHT" else if (cf >= 0.9) "CONFIDENT-WRONG" else "wrong (below 90%, not used)"}\n")
             }

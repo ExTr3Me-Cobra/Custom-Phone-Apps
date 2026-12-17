@@ -5,6 +5,7 @@ import com.labelrescue.core.barcode.SymbolEvidence
 import com.labelrescue.core.synth.Synth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
@@ -60,5 +61,24 @@ class UpsBarcodeRepairTest {
             if (UpsBarcodeRepair.repair(listOf(evidence(v, dmg)))?.number == t) ok++
         }
         assertEquals(30, ok)
+    }
+
+    /** The judge: bars of 22X54J tell it apart from the look-alike read 22X541 (same check digit), even with damage. */
+    @Test fun barsPickBetweenLookAlikes() {
+        val truth = fix("1Z22X54JYW81194470"); val wrong = truth.replace("22X54J", "22X541")
+        assertTrue(UpsNumber.isValid(wrong))
+        val v = UpsBarcodeRepair.encode(truth)
+        val ev = List(5) { evidence(v, mapOf(3 to null, 11 to null)) }
+        val p = UpsBarcodeRepair.pick(listOf(wrong, truth), ev)!!
+        assertEquals(truth, p.number); assertEquals(5, p.votes); assertEquals(0, p.runnerUp)
+    }
+
+    /** Bars that can't tell the candidates apart (the differing symbol is destroyed) give no vote. */
+    @Test fun noVoteWhenTheDifferenceIsDestroyed() {
+        val truth = fix("1Z22X54JYW81194470"); val wrong = truth.replace("22X54J", "22X541")
+        val v = UpsBarcodeRepair.encode(truth); val w = UpsBarcodeRepair.encode(wrong)
+        val diff = v.indices.filter { v[it] != w[it] }
+        val ev = List(5) { evidence(v, diff.associateWith { null }) }
+        assertEquals(null, UpsBarcodeRepair.pick(listOf(wrong, truth), ev))
     }
 }

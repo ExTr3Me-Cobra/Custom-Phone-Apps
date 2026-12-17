@@ -13,7 +13,37 @@ import kotlin.math.max
  * Shipper Patterns break ties between candidates the two checks can't tell apart.
  */
 object UpsBarcodeRepair {
-    data class Result(val number: String, val confidence: Double, val alternatives: List<Pair<String, Double>>)
+    /** [votes]: measurings whose own best valid 1Z is [number] (garbage measurings never agree on 18 characters); [measurings]: usable ones. */
+    data class Result(val number: String, val confidence: Double, val alternatives: List<Pair<String, Double>>, val votes: Int = 0, val measurings: Int = 0,
+                      val altVotes: Map<String, Int> = emptyMap())
+
+    /** The bars' verdict between given candidates: [votes] per candidate, over [measurings] measurings that could hold a 1Z of that length. */
+    data class Pick(val number: String, val votes: Int, val runnerUp: Int, val measurings: Int, val perCandidate: Map<String, Int>)
+
+    /**
+     * UPS Barcode Repair as a judge (Dec 17 rebuild): each measuring of the damaged bars votes for the candidate 1Z whose
+     * bar pattern it fits best. Candidates come from the printed text (reads, ranked guesses, look-alike twins), so the
+     * bars only have to tell a few numbers apart, which they can do long before they can spell a number alone.
+     * A measuring votes only when its best candidate fits clearly better than the second (log-likelihood gap >= [gap]).
+     */
+    fun pick(candidates: Collection<String>, evidence: List<SymbolEvidence>, gap: Double = 2.0): Pick? {
+        val cs = candidates.filter { UpsNumber.isValid(it) }.distinct()
+        if (cs.size < 2) return null
+        val enc = cs.associateWith { encode(it) }
+        val votes = HashMap<String, Int>(); var used = 0
+        for (e in evidence) {
+            if (!(e.extentAnchored || e.probs[0][Code128.START_B] >= 0.3)) continue
+            val n = e.symbolCount
+            val fit = enc.filterValues { it.size == n + 2 }.mapValues { (_, v) -> (0..n).sumOf { k -> ln(max(e.probs[k][v[k]], FLOOR)) } }
+            if (fit.size < 2) continue
+            val ranked = fit.entries.sortedByDescending { it.value }
+            used++
+            if (ranked[0].value - ranked[1].value >= gap) votes.merge(ranked[0].key, 1, Int::plus)
+        }
+        val top = votes.entries.sortedByDescending { it.value }
+        if (top.isEmpty()) return null
+        return Pick(top[0].key, top[0].value, top.getOrNull(1)?.value ?: 0, used, votes)
+    }
 
     private const val CODE_C = 99
     private const val CODE_B = 100
@@ -25,10 +55,11 @@ object UpsBarcodeRepair {
     fun repair(evidence: List<SymbolEvidence>, beam: Int = 2000): Result? {
         val usable = evidence.filter { it.extentAnchored || it.probs[0][Code128.START_B] >= 0.3 }
         if (usable.isEmpty()) return null
-        val total = HashMap<String, Double>()
+        val total = HashMap<String, Double>(); val votes = HashMap<String, Int>()
         for (e in usable) {
             val cands = decode(e, beam)
             if (cands.isEmpty()) continue
+            votes.merge(cands[0].first, 1, Int::plus)
             val top = cands.maxOf { it.second }
             val z = cands.sumOf { exp(it.second - top) }
             for ((t, s) in cands) total.merge(t, exp(s - top) / z / usable.size, Double::plus)
@@ -37,7 +68,10 @@ object UpsBarcodeRepair {
         val weighted = total.mapValues { (t, p) -> p * exp(0.3 * UpsPatterns.score(t)) }
         val norm = weighted.values.sum()
         val ranked = weighted.entries.sortedByDescending { it.value }.map { it.key to it.value / norm }
-        return Result(ranked[0].first, ranked[0].second, ranked.drop(1).take(4))
+        // The answer is the number most measurings agree on (ties: the old share order), not the diluted share.
+        val byVotes = ranked.sortedByDescending { votes[it.first] ?: 0 }
+        return Result(byVotes[0].first, byVotes[0].second, byVotes.drop(1).take(4), votes[byVotes[0].first] ?: 0, usable.size,
+            byVotes.drop(1).take(4).associate { it.first to (votes[it.first] ?: 0) })
     }
 
     /** Valid 1Z candidates with their log scores for one evidence. */
