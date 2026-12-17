@@ -30,6 +30,7 @@ class CropsFromPhotoTest {
         val page = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
         val summary = StringBuilder()
         val lines = StringBuilder()
+        val boxes = StringBuilder()
         for (row in File(list!!).readLines().filter { "|" in it }) {
             val (path, truth) = row.split("|").map { it.trim() }
             fun load(f: File): GrayImage { val bi = ImageIO.read(f); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width); return GrayImage.fromArgb(bi.width, bi.height, px) }
@@ -50,6 +51,12 @@ class CropsFromPhotoTest {
                 for (i in c.indices) { val v = 255 - (c[i] * 255).toInt().coerceIn(0, 255); o.raster.setSample(i % CharCrop.SIZE, i / CharCrop.SIZE, 0, v) }
                 ImageIO.write(o, "png", File(outDir, "${truth}_${File(path).nameWithoutExtension}_${pos}_${truth[pos]}.png")); n++
             }
+            // Every located digit's box in full-photo pixels (review page: the yellow mark on the number line picture).
+            for ((pos, loc) in out.locations) {
+                if (pos >= truth.length) continue
+                val k = frames.last().width.toDouble() / frames[loc.frame].width
+                boxes.append("$path|$truth|$pos|${(loc.box.left * k).toInt()},${(loc.box.top * k).toInt()},${(loc.box.right * k).toInt()},${(loc.box.bottom * k).toInt()}|${if (loc.estimated) "est" else "seen"}\n")
+            }
             // Number-line box (for the review page's Number Scan Crop): union of the located digits, in full-photo pixels.
             val locs = out.locations.values.filter { !it.estimated }
             if (locs.isNotEmpty()) {
@@ -63,6 +70,7 @@ class CropsFromPhotoTest {
             File(outDir, "${File(path).nameWithoutExtension}.log").writeText(log.text())
         }
         File(outDir, "number_lines.txt").writeText(lines.toString())
+        File(outDir, "digit_boxes.txt").writeText(boxes.toString())
         File(outDir, "summary.txt").writeText(summary.toString()); println(summary)
     }
 }
