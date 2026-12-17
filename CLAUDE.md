@@ -244,7 +244,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   printed candidate (two independent sources), fix its sureness scale, re-test with UpsReportCardOnBarcodeRepairTest (prints "UPS Barcode Repair alone").
   **Printed 1Z confident-wrong with symbols hidden (first card that judges pass 2):** 93% wrong on 0159 (J read as 1; J and 1 share a check-digit value),
   0023, 0190, 0050; truth at rank 2 each time; 22X54J/2K1W60/K6B764 are known shippers, so UPS Shipper Patterns should have won: look at it with the rebuild.
-- **On:** Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Number Line Picker, Re-Alignment On Every Core, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
@@ -261,7 +261,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   6.5 s on the phone = ~23 of 46 s, outside every stage timer; its two re-alignment passes were 2.5 s each (desktop: ~0.1 s, so the lab can't show it).
   **Re-Alignment On Every Core ON (LR_NO_REALIGN_CORES=1 off)** + new stage timers "re-alignment" and "re-alignment fusing" -> **next export: read those
   two timers; if the combining step is still seconds, profile it on the phone (consensus / fuse / ranking) and stop re-combining when nothing changed.**
-  Report Card tests OffNumberLinePicker, OffReAlignmentEveryCore.
+  Report Card card-20261217-182921 (6361a8b, build 533): Number Line Picker 61/61 right both ways, no confident-wrong, picker off = +9% time (5.4 vs
+  5.0 s); moved rows: 0080 now ends at Quick Read at 98% (was proven 100% by barcode / Data Matrix), wrong package 653140 (0069 rank 30/31 -> 27/30; 0068 s2
+  behind a UPS stop rank 149 -> not listed), 0031 top 77/50 -> 81/54%. Re-Alignment On Every Core: no difference on the PC (5.0 = 5.0 s) -> phone decides.
 - **App (Dec 14):** live scan view (ui/LiveScanView.kt) + ScanOutro; Developer Mode two passes (answer pass, then Training
   Pass that keeps training data, in the background since Dec 15); dev dual label (USPS confirm locked until UPS confirmed or
   skipped); logs: crash/hang + last 10 problem scans in every mode, every scan's full log in Developer Mode; a successful
@@ -293,6 +295,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   same-tree All On unless --fresh-allon; --resume LOG re-waits on a log's jobs. `pcjob stop` on a queued job deletes it (never
   starts); a running one ends in 1-2 min, but Dec 15 a stop mid-batch was followed by a WSL timeout (Wsl/Service/WSAETIMEDOUT), box hardening failed, jobs held until a PC restart: stop running jobs only when really needed. Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55.
 - **Builds Dec 17:** 526 UPS "12..." fix, 527 review button, 528 Data Matrix Repair On Every Core + Sureness Refit, 529 live-view UPS hold, 530 Not-UPS signs,
+  533 Number Line Picker + Re-Alignment On Every Core + review page in an in-app tab,
   532 Tile Readers On Every Core (531's publish step failed "Too many retries": re-dispatched build.yml; wait_release's download can 403 once: rerun it).
 - **Pushing:** no push while a build runs (publish 403 = tag on a commit no longer the head; fix: re-dispatch build.yml).
 - **Label Corner Finder** (`image/LabelCorners.kt`): extra frame wired in behind LR_WARP_FRAME=1, Report Card TIE twice (Dec 13/14) ->
