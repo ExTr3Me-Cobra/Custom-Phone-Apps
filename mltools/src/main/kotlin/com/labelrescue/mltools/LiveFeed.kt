@@ -18,8 +18,13 @@ object LiveFeed {
     val on get() = dir != null
     private val results = ArrayList<Int>()     // 1 right, 2 right number not first, 0 wrong (label strip)
 
+    // The runner's stall watch counts any new file as progress, so an unchanged view must not be rewritten: on Dec 17 a hung
+    // practice-data step redrew the same "65931 of 66000" every 2 s and the watch never fired.
+    private val last = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private fun write(name: String, bytes: ByteArray) {
         val d = dir ?: return
+        val h = bytes.contentHashCode() * 31 + bytes.size
+        if (last.put(name, h) == h) return
         d.mkdirs()
         val tmp = File(d, ".$name"); tmp.writeBytes(bytes)
         Files.move(tmp.toPath(), File(d, name).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
@@ -70,6 +75,9 @@ object LiveFeed {
     }
 
     /** live.txt: stats = (label, value, #colour), panels = (file, caption). */
+    /** This stage's stall limit for the runner's watch (seconds, 120..1800; it can only shorten the job kind's limit). */
+    fun stallLimit(seconds: Int) { if (on) write("stall.txt", "$seconds\n".toByteArray(Charsets.US_ASCII)) }
+
     fun update(title: String, step: String, progress: Double?, stats: List<Triple<String, String, String>>, panels: List<Pair<String, String>>) {
         if (!on) return
         fun clean(s: String) = s.replace('\n', ' ').filter { it.code in 32..126 }.take(200)

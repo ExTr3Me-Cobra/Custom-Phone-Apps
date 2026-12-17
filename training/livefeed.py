@@ -19,12 +19,25 @@ def on():
     return _DIR is not None
 
 
+_last = {}
+
+
 def _write(name, data):
+    # an unchanged view is not rewritten: the runner's stall watch counts any new file as progress (Dec 17 hang)
+    if _last.get(name) == data:
+        return
+    _last[name] = data
     os.makedirs(_DIR, exist_ok=True)
     tmp = os.path.join(_DIR, "." + name)
     with open(tmp, "wb") as f:
         f.write(data)
     os.replace(tmp, os.path.join(_DIR, name))
+
+
+def stall_limit(seconds):
+    """This stage's stall limit for the runner's watch (seconds, 120..1800; it can only shorten the job kind's limit)."""
+    if on():
+        _write("stall.txt", b"%d\n" % seconds)
 
 
 def image(name, a):
@@ -183,3 +196,11 @@ class EpochFeed:
         update(curves=curves, epoch=epoch + 1, epochs=self.epochs or "", title=self.title, step=f"{self.step}: lesson {epoch + 1}",
                progress=f"{(epoch + 1) / self.epochs:.3f}" if self.epochs else None,
                stats=stats + list(self.extra()), panels=panels + list(self.extra_panels(model)))
+
+
+# Each Python stage starts on the job kind's own stall limit (a stage before it may have set a shorter one).
+if _DIR is not None:
+    try:
+        stall_limit(1800)
+    except OSError:
+        pass

@@ -109,6 +109,12 @@ mem_report() {
   [ -n "${tmp_max:-}" ] && echo "sandbox /tmp peak $tmp_max" >> "$O/memory.txt"
   return 0
 }
+# Stall limit per stage (Dec 17: a hung practice-data step sat under the 30 min training limit): a stage may write its own
+# limit in seconds to live/stall.txt (digits only, 120..1800; anything else = the job kind's limit). It can only shorten.
+stage_stall() {
+  s=$(head -c 8 "$O/live/stall.txt" 2>/dev/null | tr -cd '0-9')
+  if [ -n "$s" ] && [ "$s" -ge 120 ] && [ "$s" -lt "$stall_max" ] && [ ! -L "$O/live/stall.txt" ]; then echo "$s"; else echo "$stall_max"; fi
+}
 run() {
   [ "$timedout" = 0 ] || return 124
   left=$(( deadline - $(date +%s) )); [ "$left" -gt 0 ] || { timedout=1; return 124; }
@@ -119,10 +125,10 @@ run() {
     tick=$(( tick + 1 ))
     if [ "$stall_max" -gt 0 ] && [ "$stopped" = 0 ] && [ $(( tick % 10 )) = 0 ]; then
       # live/status.txt is rewritten every 15 s by a timer (ScanWatch), so it never counts as progress.
-      if [ -n "$(find "$O" -newer "$J/.progress" ! -name status.txt ! -name .status.txt ! -name sys.txt ! -name .sys.txt 2>/dev/null | head -n 1)" ] ||
+      if [ -n "$(find "$O" -newer "$J/.progress" ! -name status.txt ! -name .status.txt ! -name sys.txt ! -name .sys.txt ! -name stall.txt ! -name .stall.txt 2>/dev/null | head -n 1)" ] ||
          { [ "$stall_log" = 1 ] && [ -n "$(find "$J/log.txt" -newer "$J/.progress" 2>/dev/null)" ]; }; then
         touch "$J/.progress"; armed=1; seen=$(date +%s)
-      elif [ "$armed" = 1 ] && [ $(( $(date +%s) - seen )) -ge "$stall_max" ]; then
+      elif [ "$armed" = 1 ] && [ $(( $(date +%s) - seen )) -ge "$(stage_stall)" ]; then
         stopped=1; stalled=1; timedout=1; kill -TERM -- "-$pid" 2>/dev/null
         ( sleep 30; kill -KILL -- "-$pid" 2>/dev/null ) &
       fi
@@ -217,7 +223,7 @@ done
   echo "KIND $LR_KIND"
   echo "EXIT $code"
   if [ "$oom" = 1 ]; then echo "OUT OF MEMORY: the job was stopped before the VM ran out (see === memory); partial results below"
-  elif [ "$stalled" = 1 ]; then echo "STALLED: nothing new for $(( stall_max / 60 )) min, stopped; partial results below"
+  elif [ "$stalled" = 1 ]; then echo "STALLED: nothing new for $(( $(stage_stall) / 60 )) min, stopped; partial results below"
   elif [ "$stopped" = 1 ]; then echo "STOPPED (asked by Claude): partial results below"
   elif [ "$timedout" = 1 ]; then echo "TIMED OUT after ${LR_HOURS:-1} h: partial results below"; fi
   echo "SECONDS $(( $(date +%s) - start ))"

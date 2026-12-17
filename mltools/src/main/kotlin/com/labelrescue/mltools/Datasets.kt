@@ -273,6 +273,7 @@ fun main(args: Array<String>) {
     // Live view (PC runner window): examples made of all planned, and the latest made-up digit.
     val made = java.util.concurrent.atomic.AtomicLong(); val planned = java.util.concurrent.atomic.AtomicLong()
     val sampleRef = java.util.concurrent.atomic.AtomicReference<ByteArray?>(null)
+    LiveFeed.stallLimit(300)   // practice data counts up every few seconds: 5 min without a new example = hung
     if (LiveFeed.on) Thread {
         while (true) {
             runCatching {
@@ -350,4 +351,5 @@ fun main(args: Array<String>) {
         job { locator("locator_val.lrd", (1500 * scale).toInt(), 79) }
     }
     jobs.forEach { it.join() }
+    LiveFeed.stallLimit(1800)   // back to the job kind's limit for the stages that follow
 }
