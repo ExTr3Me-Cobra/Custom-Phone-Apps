@@ -8,6 +8,8 @@
 # keep their committed files. TEACH_REGIONS_REAL=<folder of real region samples> also teaches the
 # Layout Guess Model on the owner's real photos (was the separate train-regions-real job).
 set -euo pipefail
+# Hard check (owner, Dec 17): only owner-approved crops may train. Never remove; ask the owner.
+"${PYTHON:-python3}" "$(dirname "$0")/review_guard.py"
 cd "$(dirname "$0")/.."
 SCALE="${1:-1.0}"
 DATA="${DATA_DIR:-build/datasets}"

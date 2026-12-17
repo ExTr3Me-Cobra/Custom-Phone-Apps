@@ -78,6 +78,12 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   `k` (the page drops entries without one; tools/add_crops.py sets and checks it); `s` stays only as the mark key (`<p>_<s>`; replacements for reds use
   rc1..3). Build: scratch `review/` (crops.json = list of f,d,t,p,s,k,i base64; numbers.json = tracking -> JPEG of the number line, for every new tracking
   number); if the scratch copy is gone, Artifact read the page's files first.
+- **Hard check: Review Guard (owner, Dec 17):** `training/review_guard.py` stops every trainer (train_all.sh, train_digits.py, cv_digits.py) and fails
+  the push (workflow Review Guard) when any crop in real_crops / real_damaged_test / ups_crops lacks the owner's approval = a row in
+  `<folder>/owner_reviewed.csv` (file sha256) + a green mark in `training/owner_review/marks/` (the page's marks as downloaded). Both are written ONLY by
+  `python3 -I tools/review_marks.py --marks <downloaded marks> --review <scratch review/>` (matches each file pixel for pixel to a green crop on the
+  page). Never hand-edit them, never loosen or bypass the guard; a failing guard means: the owner has crops to mark. New crops therefore block training
+  until the owner greens them (wanted).
 - **Red = manual recrop, then fix the cropper (owner, Dec 17):** a red Digit Crop is re-cut by hand (box by eye on the photo, not by the tool) before the
   replacement goes on the review page; once the owner marks it green, that position is a cropper test case: keep its true box, try to make the tool cut
   it right without making any other label worse (Layout Tool score), report fixed / not yet. Then the upgraded tool re-cuts every originally red position and those go on the review page (source `upN`)

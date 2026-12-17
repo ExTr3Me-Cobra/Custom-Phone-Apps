@@ -276,6 +276,8 @@ def main():
     ap.add_argument("--final-seeds", type=int, default=3, help="with --final: seeds to train; the best on the damaged exam is kept")
     ap.add_argument("--force", action="store_true", help="with --final: ship even if worse on the damaged exam than the current model")
     a = ap.parse_args()
+    import review_guard  # hard check (owner, Dec 17): only owner-approved crops may train
+    review_guard.check()
     load_ups(a.ups)
     global EXCLUDE_EXAM
     EXCLUDE_EXAM = a.exclude_exam

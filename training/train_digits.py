@@ -153,6 +153,8 @@ def main():
     ap.add_argument("--force", action="store_true", help="replace the model even if it's worse on the held-out real crops")
     ap.add_argument("--export-only", action="store_true", help="re-export the saved Keras model without training")
     a = ap.parse_args()
+    import review_guard  # hard check (owner, Dec 17): only owner-approved crops may train
+    review_guard.check()
     tf.keras.utils.set_random_seed(1)
     _, xt, yt = common.load_lrd(os.path.join(a.data, "digits_train.lrd"))
     _, xv, yv = common.load_lrd(os.path.join(a.data, "digits_val.lrd"))

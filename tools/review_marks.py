@@ -18,6 +18,7 @@ FOLDER = {'real': 'real_crops', 'add': 'real_crops', 'new': 'real_crops', 'exam'
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--marks', required=True)
+    ap.add_argument('--review', help="the review page's scratch folder (crops.json): needed to write the owner approvals")
     ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
     red = {}
@@ -55,6 +56,55 @@ def main():
     print('never_crop.txt: %d Super Red positions (%d new)' % (len(old | never), len(never - old)))
     if not a.dry_run and never - old:
         open(nc, 'w').write(''.join('%s,%s\n' % k for k in sorted(old | never)))
+
+    approve(a)
+
+
+def approve(a):
+    """Owner approvals for the hard check (training/review_guard.py): written here only, from the downloaded marks + the page's crops.json."""
+    import hashlib, shutil
+    if not a.review:
+        print('no --review folder: approvals not updated')
+        return
+    tr = os.path.join(ROOT, 'training')
+    marks = {fn[:-5]: json.load(open(os.path.join(a.marks, fn))) for fn in os.listdir(a.marks) if fn.endswith('.json')}
+    marks = {t: d.get('m', d) for t, d in marks.items()}
+    # a file is approved when its exact picture (pixel for pixel) is on the page with a green mark, in the kind that belongs to its folder
+    import base64, io
+    from PIL import Image
+
+    def px(b):
+        im = Image.open(io.BytesIO(b)).convert('RGB')
+        return hashlib.sha256(repr(im.size).encode() + im.tobytes()).hexdigest()
+    page = {}
+    for e in json.load(open(os.path.join(a.review, 'crops.json'))):
+        folder = {'exam': 'real_damaged_test', 'ups': 'ups_crops'}.get(e['s'], 'real_crops' if e['s'] in ('real', 'add', 'new') else None)
+        if folder:
+            h = px(base64.b64decode(e['i']))
+            page.setdefault((folder, h), []).append((str(e['t']), '%s_%s' % (e['p'], e['s'])))
+    for folder in ('real_crops', 'real_damaged_test', 'ups_crops'):
+        d = os.path.join(tr, folder)
+        rows, miss = [], 0
+        for f in sorted(x for x in os.listdir(d) if x.endswith('.png')):
+            raw = open(os.path.join(d, f), 'rb').read()
+            h = hashlib.sha256(raw).hexdigest()
+            hit = [(t, key) for t, key in page.get((folder, px(raw)), []) if f.startswith(t + '_') and marks.get(t, {}).get(key) == 'g']
+            if hit:
+                rows.append((f, h, hit[0][0], hit[0][1]))
+            else:
+                miss += 1
+        print('%s: %d owner-approved, %d not approved' % (folder, len(rows), miss))
+        if not a.dry_run:
+            with open(os.path.join(d, 'owner_reviewed.csv'), 'w', newline='') as o:
+                w = csv.writer(o, lineterminator='\n')
+                w.writerow(('file', 'sha256', 'tracking', 'key'))
+                w.writerows(rows)
+    if not a.dry_run:
+        out = os.path.join(tr, 'owner_review', 'marks')
+        shutil.rmtree(out, ignore_errors=True)
+        os.makedirs(out)
+        for t, m in marks.items():
+            json.dump({'m': m}, open(os.path.join(out, t + '.json'), 'w'), sort_keys=True)
 
 
 if __name__ == '__main__':

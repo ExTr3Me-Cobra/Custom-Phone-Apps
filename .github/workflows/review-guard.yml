@@ -1,0 +1,18 @@
+name: Review Guard
+
+# Hard check (owner, Dec 17): every Digit Crop / Character Crop in training/ and the damaged exam must carry the owner's
+# green mark (training/review_guard.py). Fails the push otherwise. The trainers run the same check before they start.
+on:
+  push:
+    paths: ["training/**", "tools/review_marks.py", ".github/workflows/review-guard.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -I training/review_guard.py
