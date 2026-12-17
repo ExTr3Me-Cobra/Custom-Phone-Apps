@@ -27,6 +27,27 @@ and read the part named; don't work from memory.
 | Deciding a label-sign rule (first digits, dual label, not-UPS) | by eye on the photos, `training/postage_eye_notes.txt`, PostageCues counts |
 | Changing how scanning works | animations follow (LiveScanView); switch + Report Card |
 
+### Scripts: use them, don't do these steps by hand (audited Dec 17: all run clean on export 20261217-1612)
+All with `python3 -I`. Doing by hand what a script does counts as deviating from the SOP (ask first). A script that fails or looks wrong: fix the
+script, don't work around it.
+
+| When | Script | What it does |
+|---|---|---|
+| Any export arrives (first thing) | `tools/intake.py <export> [--archive <private repo>]` | unpack, summary, every standing check (9261 29 sign, sticker samples, heat, timers, Digit Crop trim) |
+| Intake step 3, every export incl. single label | `tools/scan_order.py --phone <export>` | phone timings per scan + order check flags |
+| Step 4, before the eye pass | `tools/crop_sheets.py <training_crops> <out> [--rejects f] [--export <name>]` | review sheets + automatic flags; `--export` appends the Digit Cropper Score (only once per real export, never in a test run) |
+| Step 4, after the eye pass | `tools/add_crops.py <training_crops> --rejects f [--damaged f] --review <scratch review/> [--dry-run]` | copies accepted Digit Crops to training / damaged exam, rows, review page crops.json, exam guard, obeys never_crop.txt; `--dry-run` first |
+| Owner pressed Done / says reviewed; before every training | ArtifactData list `marks` with out_dir, then `tools/review_marks.py --marks <dir> --review <scratch review/>` | removes Red / Super Red, writes the owner approvals (owner_reviewed.csv + owner_review/marks) |
+| Before any training or push of training data | `training/review_guard.py`, `training/exam_guard.py` | must both pass; the trainers and the Review Guard workflow run the first one themselves |
+| Re-cutting Digit Crops from archived photos (reference for hand recrops, upgraded-tool proof) | gradle `CropsFromPhotoTest` (PHOTOS, OUT; FORCE=1 for labels that don't decode) | cuts every located digit, named by the true number |
+| Before any push that starts a job / choosing where a job runs | `tools/route.py` | PC queue + runner last seen |
+| PC jobs | `tools/pc-runner/cloud/pcjob.py submit / wait / status / queue / stop / ping / restart` | `queue` exits 1 when empty (normal); `wait` exits 4 on a failed job |
+| Report Card | `tools/report_card_run.py --tests AllOn,<changed> [--dry-run]`, verdicts by `tools/report_card.py` | pre-flight, submit, one waiter, keep-or-drop verdicts |
+| A build was pushed | `tools/wait_release.sh <sha> 2400` | waits for the release, downloads the APK, checks the signature |
+| Sureness refit after a full export | `training/fit_sureness.py <sureness-data.csv>` | new weights + calibration |
+| Intake step 10 | `tools/token_audit.py <session.jsonl>` | where the context went |
+| Label signs | `training/postage_cues.py <truth json> ...` | how often the reader finds each sign (the rule itself is decided by eye) |
+
 ## What this is
 An offline Android app (only the in-app USPS/UPS lookup goes online) that recovers USPS tracking numbers from damaged labels (the owner is a mail
 carrier). Modules: `app` (Android, Compose), `core` (pure Kotlin: OCR fusion, barcode rescue,

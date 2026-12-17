@@ -167,6 +167,8 @@ def next_export_checklist(ex, scans, per, p):
         hits = [os.path.join(r, name) for r, _, fs in os.walk(ex) if name in fs]
         p('  %s: %s' % (name, hits[0][len(ex):].lstrip('/') if hits else 'not in export'))
     p('  ups_crops/ present: %s' % ('yes' if any('ups_crops' in r for r, _, _ in os.walk(ex)) else 'no'))
+    n = sum(len(fs) for r, _, fs in os.walk(ex) if 'sticker_samples' in r)
+    p('  sticker_samples/: %d file(s)%s' % (n, '' if n else '  <-- NONE: every UPS Sticker read in Developer Mode should save one (app 535+); ask the owner if he scanned stickers'))
     # Dual-label sign (owner, Dec 16): a 26-digit USPS number starting 9261 29 = a UPS label. Watched every export.
     def ups_marked(s):
         return bool(s.get('ups')) or re.search(r'sure\s*post|ground\s*saver|mail\s*innovations|(?<![0-9A-Za-z])1Z[0-9A-Z]{6}', s.get('raw', ''), re.I) is not None
