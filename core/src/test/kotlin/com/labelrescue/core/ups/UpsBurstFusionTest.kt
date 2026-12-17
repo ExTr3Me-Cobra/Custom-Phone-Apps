@@ -30,5 +30,9 @@ class UpsBurstFusionTest {
     @Test fun rawReadsSkipsUspsLines() {
         assertEquals(listOf(good), UpsBurstFusion.rawReads("TRACKING #: 1Z 5R8 939 03 5756 712 7"))
         assertTrue(UpsBurstFusion.rawReads("9400 1000 0000 0000 0000 00").isEmpty())
+        // A "12..." start is a 1Z guess; with literalZ only a real Z counts (eBay "ID 1220835 3672 ..." line, Dec 17).
+        assertEquals(1, UpsBurstFusion.rawReads("ID 12 20835 3672 4010 063").size)
+        assertTrue(UpsBurstFusion.rawReads("ID 12 20835 3672 4010 063", literalZ = true).isEmpty())
+        assertEquals(listOf(good), UpsBurstFusion.rawReads("TRACKING #: 1Z 5R8 939 03 5756 712 7", literalZ = true))
     }
 }

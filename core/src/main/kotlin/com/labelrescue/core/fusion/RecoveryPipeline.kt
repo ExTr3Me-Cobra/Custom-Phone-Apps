@@ -941,10 +941,19 @@ class RecoveryPipeline(
             val lineText = results.flatMap { it.pages }.joinToString("\n") { it.page.text }
             for (u in UpsNumber.find(lineText, "printed text", allowCorrection = true)) upsFound.putIfAbsent(u.tracking, u)
             settleUpsContest(o.labelText + "\n" + lineText)
+            // Without any UPS sign on the label (UPS words, a UPS barcode or barcode area, a clean printed 1Z, the 9261 29
+            // start), a "12..." read does not count as a "1Z..." read: only reads with a real Z do.
+            val upsSigned = upsBarcode != null || upsFound.values.any { !it.corrected } || results.any { it.zones.ups != null } ||
+                com.labelrescue.core.ups.UpsSigns.present(o.labelText + "\n" + lineText) ||
+                com.labelrescue.core.ups.UpsSigns.uspsStart(runCatching { if (o.format != null) rankQuick(o)?.best?.tracking else null }.getOrNull())
+            if (!upsSigned) {
+                val loose = results.flatMap { it.pages }.sumOf { UpsBurstFusion.rawReads(it.page.text).size - UpsBurstFusion.rawReads(it.page.text, literalZ = true).size }
+                if (loose > 0) log?.line("UPS reading: no UPS sign on this label; $loose reads starting \"12\" are not taken as 1Z numbers")
+            }
             // UPS Burst Fusion: no proven or clean printed read -> vote the 1Z line over the frames.
             if (UPS_FUSION && upsFound.values.none { !it.corrected && !it.source.contains("repair", true) }) {
                 val reads = results.flatMap { it.pages }.groupBy { it.frame }.values
-                    .map { ps -> ps.flatMap { UpsBurstFusion.rawReads(it.page.text) }.distinct() }.filter { it.size == 1 }.map { it[0] }
+                    .map { ps -> ps.flatMap { UpsBurstFusion.rawReads(it.page.text, literalZ = !upsSigned) }.distinct() }.filter { it.size == 1 }.map { it[0] }
                 UpsBurstFusion.fuse(reads)?.let { f ->
                     log?.line("UPS Burst Fusion: ${f.reads} frames -> ${f.number}${if (f.swapped) " (one contested swap)" else ""}")
                     upsFound.putIfAbsent(f.number, UpsNumber(f.number, "UPS Burst Fusion", corrected = f.swapped, measuredConfidence = f.confidence))
@@ -954,9 +963,10 @@ class RecoveryPipeline(
             // package digits vote per position; the best numbers passing the check digit go to UPS.com.
             if (UpsRanker.ON && upsFound.values.none { it.confidence >= 0.9 }) {
                 val pages = results.flatMap { it.pages }
-                val reads = pages.flatMap { UpsBurstFusion.rawReads(it.page.text) }
+                val reads = pages.flatMap { UpsBurstFusion.rawReads(it.page.text, literalZ = !upsSigned) }
                 val digits = models.digits
-                val votes = if (digits == null) emptyList() else pages.flatMap { pr ->
+                // The digit model's lines too only on a label with a UPS sign or a real 1Z read (their window is as loose as a "12" read).
+                val votes = if (digits == null || (!upsSigned && reads.isEmpty())) emptyList() else pages.flatMap { pr ->
                     val frame = work.getOrNull(pr.frame) ?: return@flatMap emptyList()
                     pr.page.lines.mapNotNull { l ->
                         val cs = l.elements.flatMap { it.symbols }.filter { it.text.length == 1 && it.text[0].isLetterOrDigit() && it.box != null }
