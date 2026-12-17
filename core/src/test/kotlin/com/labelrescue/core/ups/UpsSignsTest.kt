@@ -32,4 +32,11 @@ class UpsSignsTest {
         assertFalse(UpsSigns.uspsStart("9400136208000312293331"))
         assertFalse(UpsSigns.uspsStart(null))
     }
+
+    @Test fun mailInnovationsLabelHasNoOneZ() {
+        assertTrue(UpsSigns.mailInnovationsOnly("PARCEL SELECT\nU.S. POSTAGE PAID\nUPS MAIL INNOVATIONS\neVS\nUSPS TRACKING # eVS"))
+        assertFalse(UpsSigns.mailInnovationsOnly("UPS GROUND SAVER\nTRACKING #: 1Z 16D 13W YW 7335 3346\nUPS MAIL INNOVATIONS"))
+        assertFalse(UpsSigns.mailInnovationsOnly("UPS SUREPOST\nUSPS TRACKING # eVS"))
+        assertFalse(UpsSigns.mailInnovationsOnly(null))
+    }
 }

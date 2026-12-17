@@ -346,6 +346,9 @@ class RecoveryPipeline(
         @JvmStatic var DM_CORES = System.getenv("LR_NO_DM_CORES") == null
         /** Number Line Picker (LR_NO_LINE_PICK=1 off): see [OcrInterpreter.numberLineScore]. */
         @JvmStatic var LINE_PICK = System.getenv("LR_NO_LINE_PICK") == null
+        /** Early Leader Check (LR_NO_EARLY_OFFER=1 off): the first photos' checkpoint may start the mid-scan website check (phone only: needs [Options.onLeader]). */
+        @JvmStatic var EARLY_OFFER = System.getenv("LR_NO_EARLY_OFFER") == null
+        const val EARLY_OFFER_SHARE = 0.98
         /**
          * Re-Alignment On Every Core (LR_NO_REALIGN_CORES=1 off): the two re-alignment passes of the combining step lay
          * every text read over the fused digits again; each read is independent, so they go side by side and are
@@ -779,6 +782,25 @@ class RecoveryPipeline(
             // Adaptive burst (Dec 7, speed): the sharpest few frames first. When their answer is already very sure
             // after the Sureness Double-Check Model, the rest wait: they are read only if the audit barcode frame
             // doesn't confirm it (below). Doubtful scans read every frame, as before.
+            // Mid-scan website check (defined here so the first photos' checkpoint can offer its leader too).
+            val offered = HashSet<String>()
+            var steadyTop: String? = null
+            var steady = 0
+            fun offer(cp: Checkpoint, sureNow: Boolean = false) {
+                val hook = opt.onLeader ?: return
+                val zips = cp.out?.let { o -> (listOfNotNull(o.zip) + com.labelrescue.core.usps.ServiceHints.zips(o.labelText)).map { it.take(5) }.distinct() }.orEmpty()
+                if (cp.top != null && cp.confidence >= MID_CHECK_CONFIDENCE) {
+                    steady = if (sureNow) MID_CHECK_STEADY else if (cp.top == steadyTop) steady + 1 else 1
+                    steadyTop = cp.top
+                } else { steadyTop = null; steady = 0 }
+                val top = cp.leaders.firstOrNull()?.takeIf { steady >= MID_CHECK_STEADY && it.first == cp.top }
+                val sets = pendingFound.keys.toList().map { listOf(it to 1.0) } + listOfNotNull(top?.let { listOf(it) })
+                for (set in sets) if (set.any { it.first !in offered }) {
+                    offered += set.map { it.first }
+                    log?.line("mid-scan website check: " + set.joinToString { "${it.first} ${(it.second * 100).toInt()}%" } + " (scan continues)")
+                    runCatching { hook(Leaders(set.map { it.first }, set.map { it.second }, zips)) }
+                }
+            }
             var textLater = emptyList<Int>()
             held?.let { f -> readText(order.take(TEXT_FIRST)); throw FoundException(f, results.joinToString("\n") { it.labelText }, order[0]) }
             if (ADAPTIVE_TEXT && opt.earlyStop && order.size > TEXT_FIRST) {
@@ -795,6 +817,10 @@ class RecoveryPipeline(
                 val sure = first.out?.let { o -> if (o.format == null) null else rankQuick(o)?.let { r -> Sureness.check(o, r) } } ?: 0.0
                 // Settle Before Repair: a printed number this sure waits for the audit photo's barcode readings first.
                 val hold2d = PLAN_SETTLE_FIRST && first.top != null && first.confidence >= SETTLE_SURE && sure >= SETTLE_SURE
+                // Early Leader Check: a printed number this sure after the first photos goes to the website now, not after
+                // the 2D pass and the audit photo (phone scan 155318: 99% at 14 s, looked up at 47 s). Otherwise the
+                // checkpoint counts as the first of the two steady ones.
+                if (EARLY_OFFER) offer(first, sureNow = first.confidence >= EARLY_OFFER_SHARE && sure >= SETTLE_SURE)
                 if (plan && hold2d) log?.line("scan planner: printed number ${first.top} ${(sure * 100).toInt()}% sure: the 2D pass waits for the audit photo's barcode readings (Settle Before Repair)")
                 val squares = if (!plan || !PLAN_2D_FIRST || hold2d || pendingFound.isNotEmpty() || !DATAMATRIX_RESCUE) 0 else timed("scan planner") {
                     first2d.sumOf { fi -> runCatching { com.labelrescue.core.barcode.DataMatrixRescue.inkSquares(work[fi]).count { !com.labelrescue.core.barcode.DataMatrixRescue.hasBullseye(work[fi], it) } }.getOrDefault(0) }
@@ -834,24 +860,6 @@ class RecoveryPipeline(
                     log?.line("adaptive burst: ${first.top} ${(sure * 100).toInt()}% sure after $TEXT_FIRST frames: other ${textLater.size} frames read only if the barcode audit disagrees")
                 } else readText(order.drop(TEXT_FIRST))
             } else readText(order)
-            val offered = HashSet<String>()
-            var steadyTop: String? = null
-            var steady = 0
-            fun offer(cp: Checkpoint) {
-                val hook = opt.onLeader ?: return
-                val zips = cp.out?.let { o -> (listOfNotNull(o.zip) + com.labelrescue.core.usps.ServiceHints.zips(o.labelText)).map { it.take(5) }.distinct() }.orEmpty()
-                if (cp.top != null && cp.confidence >= MID_CHECK_CONFIDENCE) {
-                    steady = if (cp.top == steadyTop) steady + 1 else 1
-                    steadyTop = cp.top
-                } else { steadyTop = null; steady = 0 }
-                val top = cp.leaders.firstOrNull()?.takeIf { steady >= MID_CHECK_STEADY && it.first == cp.top }
-                val sets = pendingFound.keys.toList().map { listOf(it to 1.0) } + listOfNotNull(top?.let { listOf(it) })
-                for (set in sets) if (set.any { it.first !in offered }) {
-                    offered += set.map { it.first }
-                    log?.line("mid-scan website check: " + set.joinToString { "${it.first} ${(it.second * 100).toInt()}%" } + " (scan continues)")
-                    runCatching { hook(Leaders(set.map { it.first }, set.map { it.second }, zips)) }
-                }
-            }
             var afterText = checkpoint(results.size, results, work)
             if (plan) textSoFar = afterText.out
             checkpoints += afterText

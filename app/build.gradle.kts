@@ -40,6 +40,9 @@ android {
         // build, so a new build installs over the old one (keeping history and settings). Without
         // them it uses the runner's throwaway debug key, which changes every build.
         debug {
+            // Dec 17: the downloadable APK is this build. Debuggable apps run without the runtime's full optimisations
+            // (phone scans spent seconds in plain Kotlin steps that take milliseconds on the PC), so it is not debuggable.
+            isDebuggable = false
             signingConfigs.findByName("release")?.let { signingConfig = it }
         }
         release {

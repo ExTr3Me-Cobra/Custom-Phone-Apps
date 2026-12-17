@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
  * Training exports are deleted 10 minutes after they're saved: long enough to send, and they
  * don't pile up in Downloads (they hold unredacted label photos). A background job deletes each
  * one on time; every app start also sweeps any the job missed (phone off, app force-stopped).
+ * The same sweep deletes the app's downloaded APKs ([sweepApks]).
  */
 object ExportCleanup {
     const val LIFETIME_MS = 10 * 60 * 1000L
@@ -42,6 +43,30 @@ object ExportCleanup {
         } else {
             val dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: ctx.filesDir
             dir.listFiles { f -> f.name.startsWith(PREFIX) && f.lastModified() < cutoff }?.forEach { if (it.delete()) n++ }
+        }
+        runCatching { sweepApks(ctx) }
+        return n
+    }
+
+    private val APK = Regex("^LabelRescue.*\\.apk$", RegexOption.IGNORE_CASE)
+
+    /** True when the phone lets this app delete other apps' downloads (Android 11+: "All files access", granted by the owner in Settings). */
+    fun canSweepApks(): Boolean = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+
+    /**
+     * Owner, Dec 17: the export sweep also deletes the app's own downloaded APKs (LabelRescue*.apk in Downloads) of
+     * this version and older. A newer one (downloaded, not installed yet) stays. The browser saved them, so this
+     * needs "All files access"; without it nothing happens.
+     */
+    fun sweepApks(ctx: Context): Int {
+        if (!canSweepApks()) return 0
+        val mine = ctx.packageManager.getPackageInfo(ctx.packageName, 0).let { androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(it) }
+        var n = 0
+        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        dir.listFiles { f -> f.isFile && APK.matches(f.name) }?.forEach { f ->
+            val info = runCatching { ctx.packageManager.getPackageArchiveInfo(f.path, 0) }.getOrNull()
+            // Only this app's own APKs, and never one newer than the installed app. An unreadable (half-downloaded) file stays.
+            if (info != null && info.packageName == ctx.packageName && androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info) <= mine && f.delete()) n++
         }
         return n
     }

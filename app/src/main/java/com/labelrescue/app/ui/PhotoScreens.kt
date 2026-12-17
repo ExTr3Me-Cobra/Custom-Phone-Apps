@@ -156,7 +156,7 @@ fun PhotoResultsScreen(
             if (stickerBusy) StickerBusyCard()
             UpsNumberCard(listOfNotNull(stickerUps) + out.ups, uspsConf, state, onUseUspsNumber, simple = simple, sticker = stickerUps, onSaveUps = onSaveUps)
             // No whole 1Z read on a UPS label (its words, a partial 1Z, or a USPS number starting 9261 29): type it in.
-            if (onSaveUps != null && stickerUps == null && out.ups.isEmpty() && (out.labelText?.let(com.labelrescue.core.ups.UpsSigns::present) == true ||
+            if (onSaveUps != null && stickerUps == null && out.ups.isEmpty() && !com.labelrescue.core.ups.UpsSigns.mailInnovationsOnly(out.labelText) && (out.labelText?.let(com.labelrescue.core.ups.UpsSigns::present) == true ||
                     listOf(out.fullDecode?.tracking, state.ranked?.best?.tracking).any(com.labelrescue.core.ups.UpsSigns::uspsStart))) UpsTypeInCard(onSaveUps)
             if (onSkipUps != null) UpsGate(upsPending, upsDone, onSkipUps, websiteWaiting)
         }

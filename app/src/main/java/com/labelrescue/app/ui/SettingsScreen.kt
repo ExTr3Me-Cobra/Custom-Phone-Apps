@@ -207,6 +207,22 @@ fun SettingsScreen(
                 "in 10 minutes. Its data then leaves the phone, so the main export no longer holds it.\n" + (lastScanInfo ?: "No scan to export."),
             style = MaterialTheme.typography.bodySmall,
         )
+        run {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val allowed = com.labelrescue.app.data.ExportCleanup.canSweepApks()
+            androidx.compose.material3.OutlinedButton(onClick = {
+                if (android.os.Build.VERSION.SDK_INT >= 30) runCatching {
+                    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:" + ctx.packageName)))
+                }.onFailure { runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } }
+            }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(if (allowed) "Downloaded APKs Are Deleted With Exports (on)" else "Also Delete Downloaded APKs")
+            }
+            Text(
+                "With \"All files access\" allowed, the 10-minute export clean-up (and every app start) also deletes LabelRescue APK files of this " +
+                    "version and older from Downloads. A newer APK you haven't installed yet stays. Nothing else is touched.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         androidx.compose.material3.OutlinedButton(onClick = onClearCrops, enabled = ui.cropCount > 0 || ui.barcodeCount > 0, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             Text("Delete crops and barcode examples")
         }

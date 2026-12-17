@@ -119,8 +119,27 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 
 ## Known state / pending (short; older detail: `docs/project-notes.md`, Known state snapshots)
-- **Owner:** US Eastern time. **Open owner questions:** Settle Before Repair on? (owner, Dec 17: decide after the next full export shows how often it would fire; stays off); old reader for UPS stickers only? (reader choice; doesn't change training data)
-- **Last export 20261214-1633 (app 0.1.480 + older):** 21 scans, 16 right (all 3 wrong = one Target Ground Saver package with
+- **Owner:** US Eastern time. **Open owner questions:** Settle Before Repair on? (Dec 17 full export: would have fired on 3 of 5 scans that reached Data Matrix Repair, saving 20 / 9 / 32 s; recommended ON, owner decides); old reader for UPS stickers only? (reader choice; doesn't change training data)
+- **Last full export 20261217-1612 (app 0.1.533 + older; private repo exports/ + photos/20261217-1612, photos.list 268):** 43 scans / 44 photos, 36 right
+  on the phone; rerun on the shipped code + this push (Scan Order Lab): 41 of 43 right, no confident-wrong; left: 151551 (Target Ground Saver, print streaks
+  over the last 4 digits + barcode end: wrong at 53%, a 22-digit number on top) and 121326 (old app, UPS pieces glued over the USPS half). +489 Digit Crops
+  to training (9 rejected by eye: 9336...5903 p14, p17-21 one slot off; ...531412 p11; ...341824 p5, p6; Digit Cropper Score 98.6%), **damaged exam now 262
+  digits / 13 labels** (+124: ...834922, ...704645, ...531412, ...341824, ...516962), all 613 on the review page (`add` / `exam`, nw:1); no owner marks
+  pending (marks = snapshot marks3). PostageCues 199 packages (+38: 30 start 92, 8 start 93). New label kinds: **UPS Mail Innovations returns label
+  (084807: 9261 29 number, "UPS MAIL INNOVATIONS" in the postage box, NO 1Z by design -> the 9261 29 dual-label rule has this one exception;
+  `UpsSigns.mailInnovationsOnly` = no UPS confirm when those words are read without another UPS sign)**, Japan Post / Australia Post S10 packets (read by
+  barcode), HAZMAT eVS banner + "H" mark (9339 5896, 9336 2896), First-Class Pkg Return Service (9202 0902), TikTok on USPS APIs (9234).
+  Phone findings: 2D Code Order found nothing 8 of 8 times (4-39 s), Data Matrix Repair "nothing valid" 18 of 18; 3 of 5 scans that reached it had the
+  printed number at 99% after 4 photos (20 / 9 / 32 s lost) -> **Settle Before Repair recommended ON, owner decides**; 155318 was 99% at 14 s but the website
+  check came at 47 s -> **Early Leader Check ON (LR_NO_EARLY_OFFER=1 off; phone answer pass only): a printed number >= 98% share and >= 95% Sureness
+  Double-Check after the first 4 photos is offered to the website at once**; text reader drops one of repeated digits ("9999" -> "999") on 155430 / 155810
+  (Quick Read 16 of 19 refused; try LR_PPOCR5 on those photos); re-alignment still 28.6 s summed on build 533 (cores did not cure it) -> **APK is now built
+  non-debuggable (debug type isDebuggable = false): read the "re-alignment" timers in the next export**, then profile on the phone; false problem flags
+  ("answer corrected", "no number found") on mid-scan website takes and UPS stops fixed (AppViewModel). No crashes. Not-UPS lines: IMI x2, Shippo x2, no
+  "UPS kept". Heat "severe" at the start of 155430 / 155810. Barcode Peek 268-626 ms, never a read on the phone.
+- **Downloaded APK clean-up (owner, Dec 17):** ExportCleanup.sweepApks deletes LabelRescue*.apk in Downloads (this app's package, this version or older)
+  with the 10-minute export sweep and at app start; needs "All files access" once (Settings > "Also Delete Downloaded APKs"). Not tried on a phone.
+- **Export 20261214-1633 (app 0.1.480 + older):** 21 scans, 16 right (all 3 wrong = one Target Ground Saver package with
   print streaks, 92612999944006581344818619, now in the damaged exam); +246 real Digit Crops (6 rejected); damaged exam 138
   digits / 8 labels (17 retired to training/exam_retired; exam_guard.py checks both). PostageCues 156 packages. Fixed: false UPS
   sign from "UPS GROUND ADVANTAGE" misread (UpsSigns), UPS-stop dual labels no longer logged as problem scans.
@@ -244,7 +263,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   printed candidate (two independent sources), fix its sureness scale, re-test with UpsReportCardOnBarcodeRepairTest (prints "UPS Barcode Repair alone").
   **Printed 1Z confident-wrong with symbols hidden (first card that judges pass 2):** 93% wrong on 0159 (J read as 1; J and 1 share a check-digit value),
   0023, 0190, 0050; truth at rank 2 each time; 22X54J/2K1W60/K6B764 are known shippers, so UPS Shipper Patterns should have won: look at it with the rebuild.
-- **On:** Number Line Picker, Re-Alignment On Every Core, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
@@ -296,7 +315,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   same-tree All On unless --fresh-allon; --resume LOG re-waits on a log's jobs. `pcjob stop` on a queued job deletes it (never
   starts); a running one ends in 1-2 min, but Dec 15 a stop mid-batch was followed by a WSL timeout (Wsl/Service/WSAETIMEDOUT), box hardening failed, jobs held until a PC restart: stop running jobs only when really needed. Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55.
 - **Builds Dec 17:** 526 UPS "12..." fix, 527 review button, 528 Data Matrix Repair On Every Core + Sureness Refit, 529 live-view UPS hold, 530 Not-UPS signs,
-  533 Number Line Picker + Re-Alignment On Every Core + review page in an in-app tab,
+  533 Number Line Picker + Re-Alignment On Every Core + review page in an in-app tab, 534 review page in the app's own browser (ReviewActivity),
   532 Tile Readers On Every Core (531's publish step failed "Too many retries": re-dispatched build.yml; wait_release's download can 403 once: rerun it).
 - **Pushing:** no push while a build runs (publish 403 = tag on a commit no longer the head; fix: re-dispatch build.yml).
 - **Label Corner Finder** (`image/LabelCorners.kt`): extra frame wired in behind LR_WARP_FRAME=1, Report Card TIE twice (Dec 13/14) ->

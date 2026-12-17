@@ -28,6 +28,18 @@ object UpsSigns {
     }
     const val DUAL_START = "926129"
 
+    /**
+     * UPS Mail Innovations (export Dec 17, a Gap returns label): a 9261 29 number, "UPS MAIL INNOVATIONS" in the postage
+     * box, and no 1Z anywhere (no UPS header, MaxiCode or 1Z barcode by design). Such a label is not a dual label: there
+     * is no UPS number to confirm. True only when those words were read and no other UPS sign (service word, 1Z start) was.
+     */
+    fun mailInnovationsOnly(labelText: String?): Boolean {
+        val t = labelText?.lowercase() ?: return false
+        return MAIL_INNOVATIONS.containsMatchIn(t) && !DUAL_WORDS.containsMatchIn(t) && !PARTIAL_1Z.containsMatchIn(t)
+    }
+    private val MAIL_INNOVATIONS = Regex("mail\\s*inn[o0]vati[o0]ns")
+    private val DUAL_WORDS = Regex("gr[o0]und\\s*saver|sure\\s*p[o0]st")
+
     /** The text that counted as a UPS sign (for the scan log), or null. */
     fun which(labelText: String): String? {
         val t = labelText.lowercase()

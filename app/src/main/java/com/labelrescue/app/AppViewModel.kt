@@ -250,7 +250,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val quickStop = secs < 10 && (scanEnding == "cancelled" || scanEnding.startsWith("stopped"))
         if (scanEnding.isNotEmpty() && !scanEnding.startsWith("finished") && !quickStop) problems += scanEnding
         // A dual label that stopped on a clean UPS read has no USPS answer by design; the website gives the USPS number.
-        val upsStop = out?.ups?.isNotEmpty() == true && lastRanked?.best == null && out.fullDecode == null
+        val upsStop = (out?.ups?.isNotEmpty() == true || scanUps != null) && lastRanked?.best == null && out?.fullDecode == null
         if (scanEnding == "finished: no number found" && !upsStop) problems += "no number found"
         val slow = com.labelrescue.app.data.ScanHistory.slowLimit(app)
         if (secs > slow) problems += "slow: %.0f s (this phone's limit %.0f s)".format(secs, slow)
@@ -260,7 +260,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Compare tracking parts (a 420+ZIP prefix or spacing is not a difference).
         val same = { a: String -> top != null && (a.endsWith(top) || top.endsWith(a)) }
         val conf = norm(scanConfirmed)
-        conf?.takeIf { !same(it) }?.let { problems += if (lastRanked?.candidates.orEmpty().any { c -> norm(c.tracking) == it }) "answer corrected: the true number was ranked lower" else "answer corrected: the true number was not in the list" }
+        // A scan stopped before it had an answer (website answer taken mid-scan, UPS stop) has nothing to correct.
+        conf?.takeIf { !same(it) && !(top == null && (s.earlyTake || upsStop)) }?.let { problems += if (lastRanked?.candidates.orEmpty().any { c -> norm(c.tracking) == it }) "answer corrected: the true number was ranked lower" else "answer corrected: the true number was not in the list" }
         norm(scanPasted)?.takeIf { top != null && !same(it) && it != conf }?.let { problems += "website number differed from the app's top answer" }
         if (top != null && norm(s.badBarcode)?.let { same(it) } == true) problems += "website flagged a bad barcode"
         s.websiteTrouble?.let { problems += it }

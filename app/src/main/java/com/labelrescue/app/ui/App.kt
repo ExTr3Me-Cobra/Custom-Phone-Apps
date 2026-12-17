@@ -421,6 +421,8 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
 internal fun upsPending(dev: Boolean, out: com.labelrescue.core.fusion.RecoveryOutput?, sticker: com.labelrescue.core.ups.UpsNumber?, done: Boolean,
                         usps: List<String?> = emptyList()): Boolean =
     dev && !done && out != null &&
+        // UPS Mail Innovations: a 9261 29 number but no 1Z by design, so nothing to confirm with UPS.
+        !(sticker == null && out.ups.isEmpty() && com.labelrescue.core.ups.UpsSigns.mailInnovationsOnly(out.labelText)) &&
         (sticker != null || out.ups.isNotEmpty() || out.labelText?.let(com.labelrescue.core.ups.UpsSigns::present) == true ||
             // The USPS number's own start (9261 29, 26 digits): a UPS label whose UPS marks are all gone.
             (usps + out.fullDecode?.tracking).any(com.labelrescue.core.ups.UpsSigns::uspsStart))
