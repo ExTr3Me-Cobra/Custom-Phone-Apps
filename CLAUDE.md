@@ -43,6 +43,13 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
 - **Improvement is improvement (owner, Dec 16):** a tool that measurably does its own job better (e.g. Digit Crop boxes on the right digit) goes ON
   even when the Report Card's answers tie, unless it is slower or brings a new confident-wrong. "The rest of the label found the answer anyway" is not a
   reason to keep the worse part.
+- **Every new Digit Crop goes on the owner's review page (owner, Dec 17; missed Dec 14-17, caught up):** https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh,
+  in the same step that adds it to the repo (full exports and Export Last Label alike; USPS Digit Crops, damaged-exam Digit Crops, UPS Character Crops each
+  in their own source: `add` / `exam` / `ups`, new ones with `nw:1` so the page opens on "Added Since Your Last Review"). Build: scratch `review/`
+  (crops.json = list of f,d,t,p,s,i base64; marks in the page's db per tracking number, key `<p>_<s>`); if the scratch copy is gone, Artifact read the
+  page's files first. Read the owner's marks (ArtifactData, collection `marks`) before every retrain: red = remove, typed digit = relabel.
+- **Damaged labels are test material first (owner, Dec 17, SOP step 4):** a new label with real damage on its number line (after the eye check) goes to
+  the damaged exam (`training/real_damaged_test/`), never to training; undamaged labels follow the fixed 28% exam split by tracking number.
 - When asked for agent opinions or red-team reviews, actually spawn fresh agents.
 - Helper agents for reading (owner, Dec 6): Claude may start one on its own for big one-off reading (CI logs,
   exports, long files where one fact is needed) when worth it; read and summarise only, no changes or decisions;
