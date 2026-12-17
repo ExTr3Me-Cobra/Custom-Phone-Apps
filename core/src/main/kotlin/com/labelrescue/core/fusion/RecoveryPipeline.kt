@@ -241,6 +241,34 @@ class RecoveryPipeline(
         @JvmStatic var NO_FULL_DECODE = System.getenv("LR_NO_FULL") != null
         /** Damaged Barcode Solver: bar measuring + partial Code 128 decode (a switch for Report Card on/off runs). */
         @JvmStatic var BARCODE_SOLVER = System.getenv("LR_NO_SOLVER") == null
+        /**
+         * Scan Planner (Dec 17, owner: "the most optimized tool order for every damaged label scenario, and a way for the app
+         * to pick it"). The same tools and the same proof rules; the order is picked from cheap looks at the label, cheapest
+         * and most likely proof first, and every proof is taken the moment it exists.
+         *  1. First look, right after Phase 1: Quick Read and Barcode Peek side by side (Barcode Peek = the barcode readers
+         *     alone, no measuring, on the located bars of the sharpest photos; two photos reading the same number is proof).
+         *  2. Barcode Order (the peek read the barcode once): the other photos' bars at once, then the printed number on the
+         *     first photos confirms the read (before: the read was only looked at after a photo's whole barcode work).
+         *  3. Printed number on the first photos. Then the label's order:
+         *     - Printed Number Order (the printed number is already very sure, or no ink square): barcode readings of the
+         *       audit photo, and if they settle the answer the slow Data Matrix Repair is not run at all (it adds no
+         *       evidence to a settled answer; before, it always ran inside the audit photo's work: 7-40 s on the phone);
+         *     - 2D Code Order (printed number not sure, no barcode read, an ink square that may be a Data Matrix): the 2D
+         *       readers and Data Matrix Repair on the audit photo and the full-resolution photo now, before the printed
+         *       number is read on every photo and before any bar measuring.
+         * Nothing is dropped: an order that proves nothing ends in the same work as before.
+         * Off until the Report Card says otherwise (LR_PLAN=1 on; LR_PLAN_OFF=peek,2d,settle,now leaves parts out).
+         */
+        @JvmStatic var PLAN = System.getenv("LR_PLAN") != null
+        private val PLAN_OFF = (System.getenv("LR_PLAN_OFF") ?: "").split(",").map { it.trim() }.toSet()
+        /** Scan Planner parts (for telling their effects apart in a test). */
+        @JvmStatic var PLAN_PEEK = "peek" !in PLAN_OFF
+        @JvmStatic var PLAN_2D_FIRST = "2d" !in PLAN_OFF
+        @JvmStatic var PLAN_SETTLE_FIRST = "settle" !in PLAN_OFF
+        @JvmStatic var PLAN_CONFIRM_NOW = "now" !in PLAN_OFF
+        /** Barcode Peek: how many of the sharpest photos, and which cleanups (cheap ones only). */
+        const val PEEK_FRAMES = 4
+        private val PEEK_VARIANTS = setOf("gray", "clahe")
         /** Barcode-as-ruler flattened number line (Dec 7); off until the PC keep-or-drop says otherwise (LR_FLATTEN on). */
         @JvmStatic var FLATTEN = System.getenv("LR_FLATTEN") != null
         /** Bar Straightener fallback pass (Dec 14; ON since Dec 17: 6 more of 208 Damaged Barcode Crops read, 0 wrong; LR_NO_BAR_STRAIGHT=1 off). */
@@ -457,6 +485,11 @@ class RecoveryPipeline(
     /** Bar measurements from the UPS barcode area, for UPS Barcode Repair when no reader decodes it. */
     private val upsEvidence = java.util.concurrent.ConcurrentLinkedQueue<com.labelrescue.core.barcode.SymbolEvidence>()
     @Volatile private var stopOnUps = false
+    /** Scan Planner: the printed-number reading so far (set once stage 1 has a checkpoint), for confirming a barcode read at once. */
+    @Volatile private var textSoFar: RecoveryOutput? = null
+    /** Scan Planner: photos whose 2D pass (2D readers + Data Matrix Repair) already ran in the 2D Code Order: its milliseconds. */
+    private val twoDTried = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    private val twoDSkipped: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /**
      * Text reads of this scan, so a read done once (the quick read, then Stage 1 on the same frame
@@ -483,7 +516,7 @@ class RecoveryPipeline(
         cancelled: () -> Boolean = { false },
     ): RecoveryOutput {
         val t0 = System.currentTimeMillis()
-        readCache.clear(); measureStats.clear(); measureDups.set(0); rescueSpent.set(0); measureSeen.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; leaderHook = opt.onLeader; upsLeaderSent.set(false); DigitLocator.resetTimes(); decodeVotes.clear(); pendingFound.clear(); stageMs.clear()
+        readCache.clear(); measureStats.clear(); measureDups.set(0); rescueSpent.set(0); measureSeen.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; leaderHook = opt.onLeader; upsLeaderSent.set(false); DigitLocator.resetTimes(); decodeVotes.clear(); pendingFound.clear(); stageMs.clear(); textSoFar = null; twoDTried.clear(); twoDSkipped.clear()
         return (try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
             log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
             RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
@@ -596,9 +629,53 @@ class RecoveryPipeline(
         log?.line("processing order (sharpest first): " + order.joinToString { "f$it" })
         // Quick read: a clearly printed number needs no barcode work. The printed number alone, on
         // the two sharpest frames; if enough reads agree exactly (and the check digit holds), done.
+        // A full decode taken: two different valid numbers decoded on one label, or a bare 20-digit number (other carriers'
+        // barcodes pass the USPS check digit too), are still the answer, but checked on USPS.com first.
+        fun taken(f: Found, label: String, fi: Int): RecoveryOutput {
+            val t = f.parsed.tracking
+            val other = decodeVotes.keys.firstOrNull { it != t }
+            val doubtful = other != null || looksForeign(t)
+            if (doubtful) log?.line("barcode $t: ${if (other != null) "another number ($other) was also decoded" else "20 digits, may be another carrier's"}; checked on USPS.com first")
+            return done(f, label, fi).also { if (doubtful) it.fullDecodeOnce = true }
+        }
+        val largest = order.filter { isLargest(work[it]) }
+        // Scan Planner: which order this label gets (see PLAN). "printed number" = the order as it was.
+        val plan = PLAN && opt.earlyStop && opt.barcodeCrop == null && !opt.learnFromIntact
         if (opt.earlyStop && text != null && opt.barcodeCrop == null) {
             progress("Reading the printed number", 5)
-            quickRead(work, order.take(2), opt, stats, t0, notes)?.let { return withUps(it) }
+            // First look: Barcode Peek beside the Quick Read (its own two threads).
+            val peekStop = AtomicBoolean(false)
+            val peekPool = if (plan && PLAN_PEEK) Executors.newFixedThreadPool(3) else null   // two peeking, one waiting on them
+            val tPeek = System.currentTimeMillis()
+            fun peek(fs: List<Int>): Found? {
+                val pp = peekPool ?: return null
+                val futures = fs.map { fi -> pp.submit<Found?> { peekBarcodes(fi, work[fi]) { peekStop.get() || cancelled() } } }
+                return futures.mapNotNull { runCatching { it.get() }.getOrNull() }.firstOrNull()
+            }
+            val peekFirst = peekPool?.submit<Found?> { peek(order.take(PEEK_FRAMES)) }
+            val quick = try { quickRead(work, order.take(2), opt, stats, t0, notes) } catch (e: Throwable) {
+                peekStop.set(true); runCatching { peekFirst?.get() }; peekPool?.shutdownNow(); throw e
+            }
+            if (quick != null) peekStop.set(true)
+            // The peek's threads always finish before the scan goes on (they write this scan's barcode reads).
+            var peeked = runCatching { peekFirst?.get() }.getOrNull()
+            if (quick != null) { peekPool?.shutdownNow(); return withUps(quick) }
+            if (plan) {
+                check()
+                // Barcode Order: read once on the sharpest photos -> the other photos' bars at once (a second read is proof).
+                if (peeked == null && pendingFound.isNotEmpty() && order.size > PEEK_FRAMES) {
+                    progress("Checking the barcode on the other photos", 6)
+                    peeked = peek(order.drop(PEEK_FRAMES))
+                }
+                peekPool?.shutdownNow()
+                val peekMs = System.currentTimeMillis() - tPeek
+                peeked?.let { f ->
+                    log?.line("scan planner: Barcode Peek read the barcode on two photos (first look $peekMs ms)")
+                    return taken(f, "", order[0])
+                }
+                upsStopCheck()
+                log?.line("scan planner: first look ${System.currentTimeMillis() - tPeek} ms (Quick Read: no; Barcode Peek: ${if (!PLAN_PEEK) "off" else if (pendingFound.isEmpty()) "no read" else "read once"})")
+            }
         }
 
         val stop = AtomicBoolean(false)
@@ -639,11 +716,41 @@ class RecoveryPipeline(
             if (ADAPTIVE_TEXT && opt.earlyStop && order.size > TEXT_FIRST) {
                 readText(order.take(TEXT_FIRST))
                 val first = checkpoint(results.size, results, work)
+                // Scan Planner: a barcode read once (Barcode Peek) that the first photos' printed number confirms: done.
+                if (plan) { textSoFar = first.out; confirmedByText(first.out)?.let { throw FoundException(it, "", order[0]) } }
                 val sure = first.out?.let { o -> if (o.format == null) null else rankQuick(o)?.let { r -> Sureness.check(o, r) } } ?: 0.0
                 if (first.top != null && first.confidence >= TEXT_FIRST_SHARE && sure >= TEXT_FIRST_SURE) {
                     textLater = order.drop(TEXT_FIRST)
                     log?.line("adaptive burst: ${first.top} ${(sure * 100).toInt()}% sure after $TEXT_FIRST frames: other ${textLater.size} frames read only if the barcode audit disagrees")
-                } else readText(order.drop(TEXT_FIRST))
+                    if (plan) log?.line("scan planner: printed number very sure -> Printed Number Order")
+                } else {
+                    // Scan Planner: the printed number is not sure and no barcode was read. An ink square that may be a
+                    // Data Matrix -> 2D Code Order: the 2D readers and Data Matrix Repair now, on the audit photo and the
+                    // full-resolution one, before the printed number is read on every photo and before any bar measuring.
+                    val first2d = (order.take(1) + largest.take(1)).distinct()
+                    val squares = if (!plan || !PLAN_2D_FIRST || pendingFound.isNotEmpty() || !DATAMATRIX_RESCUE) 0 else timed("scan planner") {
+                        first2d.sumOf { fi -> runCatching { com.labelrescue.core.barcode.DataMatrixRescue.inkSquares(work[fi]).count { !com.labelrescue.core.barcode.DataMatrixRescue.hasBullseye(work[fi], it) } }.getOrDefault(0) }
+                    }
+                    if (plan) log?.line("scan planner: printed number not sure (${first.top} ${(first.confidence * 100).toInt()}%), " +
+                        (if (pendingFound.isNotEmpty()) "barcode read once" else "$squares ink squares on ${first2d.joinToString { "f$it" }}") + " -> ${if (squares > 0) "2D Code Order" else "Printed Number Order"}")
+                    if (squares > 0) {
+                        progress("Reading the 2D code first", 12)
+                        val t2 = System.currentTimeMillis()
+                        val fs = first2d.map { fi ->
+                            pool.submit<Unit> {
+                                val w = FrameWork(fi); val tf = budgetNow()
+                                try {
+                                    twoDPass(fi, work[fi], opt, w, order.indexOf(fi), lite.get(), if (opt.timeBudgetMs >= Long.MAX_VALUE / 4) Long.MAX_VALUE else t0 + opt.timeBudgetMs,
+                                        { if (stop.get() || cancelled()) throw CancelledException() },
+                                        { img, where -> fullDecode(img, where)?.let { throw FoundException(it, "", fi) } }) { stop.get() || cancelled() }
+                                } finally { twoDTried[fi] = budgetNow() - tf }
+                            }
+                        }
+                        for (fu in fs) await(fu)
+                        log?.line("scan planner: 2D Code Order found nothing valid in ${System.currentTimeMillis() - t2} ms; on with the printed number")
+                    }
+                    readText(order.drop(TEXT_FIRST))
+                }
             } else readText(order)
             val offered = HashSet<String>()
             var steadyTop: String? = null
@@ -664,6 +771,7 @@ class RecoveryPipeline(
                 }
             }
             var afterText = checkpoint(results.size, results, work)
+            if (plan) textSoFar = afterText.out
             checkpoints += afterText
             log?.line("stage 1 (printed number, ${results.size} frames, ${(System.currentTimeMillis() - t0) / 1000} s): ${afterText.top} ${(afterText.confidence * 100).toInt()}%")
 
@@ -671,7 +779,6 @@ class RecoveryPipeline(
             // code is the only one big enough to read). The first is an audit run always: barcode
             // measurement checks every digit at once, so a confidently wrong text read is caught.
             // Then frame by frame while the answer isn't settled.
-            val largest = order.filter { isLargest(work[it]) }
             val bOrder = (order.take(1) + largest + order.drop(1)).distinct()
                 .filterIndexed { k, fi -> k < opt.barcodeFrames || fi in largest }
             var bDone = 0
@@ -692,17 +799,34 @@ class RecoveryPipeline(
                 )
                 // In parallel batches; the first batch is the audit frame alone.
                 val batch = if (k == 0) bOrder.take(1) else bOrder.subList(k, minOf(limit, k + threads))
+                val split = plan && PLAN_SETTLE_FIRST && k == 0
                 val fs = batch.map { fi ->
                     val w = byFrame[fi] ?: FrameWork(fi)
                     val rank = order.indexOf(fi)
-                    pool.submit<Unit> { barcodeStage(w, work[fi], opt, rank, lite.get(), if (k == 0 && !AUDIT_DEADLINE) Long.MAX_VALUE else deadline) { stop.get() || cancelled() } }
+                    pool.submit<Unit> { barcodeStage(w, work[fi], opt, rank, lite.get(), if (k == 0 && !AUDIT_DEADLINE) Long.MAX_VALUE else deadline, if (split) 1 else 0) { stop.get() || cancelled() } }
                 }
                 for (fu in fs) await(fu)
+                // Scan Planner: the audit photo's barcode readings are in. If they settle the answer (the same rule as below),
+                // its Data Matrix Repair is not run: it adds no evidence, and the scan ends here either way.
+                var auditCp: Checkpoint? = null
+                if (split) {
+                    confirmedByText(afterText.out)?.let { throw FoundException(it, "", order[0]) }
+                    val early = checkpoint(results.size, results, work)
+                    if (early.top != null && early.top == afterText.top && early.confidence >= STOP_CONFIDENCE && afterText.confidence >= STOP_CONFIDENCE) {
+                        auditCp = early
+                        log?.line("scan planner: the audit photo's barcode readings settle ${early.top} ${(early.confidence * 100).toInt()}%: its 2D pass (Data Matrix Repair) is not needed")
+                    } else {
+                        progress("Step 2 of 2: checking barcodes (the 2D code)", 44)
+                        for (fu in batch.map { fi -> val w = byFrame[fi] ?: FrameWork(fi)
+                            pool.submit<Unit> { barcodeStage(w, work[fi], opt, order.indexOf(fi), lite.get(), if (!AUDIT_DEADLINE) Long.MAX_VALUE else deadline, 2) { stop.get() || cancelled() } } }) await(fu)
+                    }
+                }
                 k += batch.size; bDone += batch.size
                 progress("Step 2 of 2: checking barcodes ($bDone of ${minOf(limit, bOrder.size)} photos)", 40 + 55 * bDone / minOf(limit, bOrder.size))
                 if (k == 1 && bOrder.size > 1) {
                     // Adaptive, from the audit frame's time: a slow phone gets the lighter mode and fewer frames.
-                    val first = budgetNow() - bStart
+                    // (A 2D pass done first in the 2D Code Order still counts as the audit photo's time.)
+                    val first = budgetNow() - bStart + (twoDTried[bOrder[0]]?.takeIf { twoDSkipped.contains(bOrder[0]) } ?: 0L)
                     val projected = first * ((bOrder.size - 1 + threads - 1) / threads)
                     if (projected > SLOW_BUDGET_MS) {
                         lite.set(true)
@@ -712,11 +836,12 @@ class RecoveryPipeline(
                 }
                 // A barcode read once, which the printed number (read before any barcode work) confirms: done.
                 confirmedByText(afterText.out)?.let { throw FoundException(it, "", order[0]) }
-                var cp = checkpoint(results.size, results, work)
+                var cp = auditCp ?: checkpoint(results.size, results, work)
                 if (textLater.isNotEmpty() && !(cp.top != null && cp.top == afterText.top && cp.confidence >= STOP_CONFIDENCE)) {
                     log?.line("adaptive burst: barcode audit gives ${cp.top} ${(cp.confidence * 100).toInt()}%, not settled: reading the other ${textLater.size} frames")
                     readText(textLater); textLater = emptyList()
                     afterText = checkpoint(results.size, results, work)
+                    if (plan) textSoFar = afterText.out
                     cp = afterText
                 }
                 checkpoints += cp
@@ -769,13 +894,7 @@ class RecoveryPipeline(
             }
         } catch (e: FoundException) {
             stop.set(true); pool.shutdownNow()
-            val t = e.found.parsed.tracking
-            // Two different valid numbers decoded on one label, or a bare 20-digit number (other carriers'
-            // barcodes pass the USPS check digit too): still the answer, but checked on USPS.com first.
-            val other = decodeVotes.keys.firstOrNull { it != t }
-            val doubtful = other != null || looksForeign(t)
-            if (doubtful) log?.line("barcode $t: ${if (other != null) "another number ($other) was also decoded" else "20 digits, may be another carrier's"}; checked on USPS.com first")
-            return done(e.found, e.labelText, e.frame).also { if (doubtful) it.fullDecodeOnce = true }
+            return taken(e.found, e.labelText, e.frame)
         } finally {
             stop.set(true)
             pool.shutdownNow()
@@ -1522,14 +1641,18 @@ class RecoveryPipeline(
     }
 
     /** The barcode stage for a frame the text stage read ([w], filled further). */
-    private fun barcodeStage(w: FrameWork, frame: GrayImage, opt: Options, rank: Int, lite: Boolean, deadline: Long, stopped: () -> Boolean) {
+    private fun barcodeStage(w: FrameWork, frame: GrayImage, opt: Options, rank: Int, lite: Boolean, deadline: Long, part: Int = 0, stopped: () -> Boolean) {
         fun check() { if (stopped()) throw CancelledException() }
         fun full(img: GrayImage, where: String) {
             w.barcodeDecodes += decoders.size
             fullDecode(img, where)?.let { throw FoundException(it, w.labelText, w.frame) }
+            // Scan Planner: a read the printed number already confirms is taken now, not after this photo's whole barcode work.
+            if (PLAN && PLAN_CONFIRM_NOW && pendingFound.isNotEmpty()) textSoFar?.let { confirmedByText(it) }?.let { throw FoundException(it, "", w.frame) }
             upsStopCheck()
         }
-        barcodeWork(w.frame, frame, opt, w, w.grayLines, w.lineBoxes, w.detected, rank, lite, ::check, ::full, deadline, stopped)
+        // part 0: everything; 1: all but the 2D pass; 2: the 2D pass alone (Scan Planner: settle check in between).
+        if (part == 2) twoDOnce(w.frame, frame, opt, w, rank, lite, deadline, ::check, ::full, stopped)
+        else barcodeWork(w.frame, frame, opt, w, w.grayLines, w.lineBoxes, w.detected, rank, lite, ::check, ::full, deadline, stopped, twoD = part == 0)
     }
 
     /** The barcode layers of [processFrame]: located areas, partial measurements, 2D codes. */
@@ -1538,7 +1661,7 @@ class RecoveryPipeline(
         grayLines: List<Pair<com.labelrescue.core.ocr.OcrLine, IntRect?>>, lineBoxes: MutableList<IntRect>,
         detected: List<DetectedRegion>, rank: Int, lite: Boolean,
         check: () -> Unit, full: (GrayImage, String) -> Unit,
-        deadline: Long = Long.MAX_VALUE, stopped: () -> Boolean = { false },
+        deadline: Long = Long.MAX_VALUE, stopped: () -> Boolean = { false }, twoD: Boolean = true,
     ) {
         // The scan's time limit (User Mode): past it, the frame's remaining barcode work is skipped.
         // The loop only checked it between batches, so one batch could run for minutes (Dec 11: 305 s).
@@ -1677,7 +1800,31 @@ class RecoveryPipeline(
         }
 
         if (droppedUps > 0) log?.line("f$fi left out $droppedUps barcode readings in the UPS barcode area")
+        if (twoD) twoDOnce(fi, frame, opt, w, rank, lite, deadline, check, full, stopped)
+    }
 
+    /**
+     * A photo's 2D pass, unless the Scan Planner's 2D Code Order already ran it: same pixels, same result, unless dead
+     * print-head columns were found since (they are read as unknown in the repair): then it runs again.
+     */
+    private fun twoDOnce(
+        fi: Int, frame: GrayImage, opt: Options, w: FrameWork, rank: Int, lite: Boolean, deadline: Long,
+        check: () -> Unit, full: (GrayImage, String) -> Unit, stopped: () -> Boolean,
+    ) {
+        if (PLAN && twoDTried.containsKey(fi) && w.deadLines.isEmpty()) {
+            twoDSkipped += fi
+            log?.line("f$fi 2D codes: read first in the 2D Code Order (${twoDTried[fi]} ms), not repeated")
+            return
+        }
+        twoDPass(fi, frame, opt, w, rank, lite, deadline, check, full, stopped)
+    }
+
+    /** The 2D-code layer of [barcodeWork]: the full readers on the tile crops, then Data Matrix Repair. */
+    private fun twoDPass(
+        fi: Int, frame: GrayImage, opt: Options, w: FrameWork, rank: Int, lite: Boolean, deadline: Long,
+        check: () -> Unit, full: (GrayImage, String) -> Unit, stopped: () -> Boolean,
+    ) {
+        fun late() = System.currentTimeMillis() > deadline
         // DataMatrix (and any barcode) on many crops: Reed-Solomon survives heavy damage. Only on
         // the sharpest few frames (the sharpest one alone in the lighter mode).
         // The burst's full-resolution photo (one among preview-sized frames) is the only one where
@@ -1722,6 +1869,28 @@ class RecoveryPipeline(
         }
         if (tileCrops.isNotEmpty() && DATAMATRIX_RESCUE) log?.line("f$fi DataMatrix rescue: nothing valid (${rescueMs} ms${if (budgetNow() > rescueEnd) ", time limit reached" else ""})")
         if (tileCrops.isNotEmpty()) log?.line("f$fi 2D codes: full decoders found no valid tracking number in ${tileCrops.size} crops")
+    }
+
+    /**
+     * Scan Planner first look, Barcode Peek: the barcode readers alone (no measuring) on the located bars of [frame],
+     * cleaned crop, gray and CLAHE. Returns a number read on two photos (or a 2D code); a single read waits in pendingFound.
+     */
+    private fun peekBarcodes(fi: Int, frame: GrayImage, stopped: () -> Boolean): Found? {
+        val seen = ArrayList<IntRect>()
+        for (r in timed("barcode peek") { runCatching { BarcodeLocator.locate(frame) }.getOrDefault(emptyList()) }) {
+            if (stopped() || seen.size >= 2) break
+            if (r.vertical) continue
+            val b = timed("barcode peek") { runCatching { BarcodeBounds.find(frame, r.rect) }.getOrNull() } ?: continue
+            if (seen.any { o -> val i = o.intersect(b.rect); !i.isEmpty && i.width.toLong() * i.height > 0.8 * b.rect.width.toLong() * b.rect.height }) continue
+            seen += b.rect
+            val vs = timed("barcode peek") { Variants.make(BarcodeBounds.cleanCrop(frame, b), null, Variants.Options(maxSide = 2400, upscaleBelow = 900, rotations = emptyList()), PEEK_VARIANTS) }
+            for ((k, v) in vs.withIndex()) {
+                if (stopped()) return null
+                emitStep2(fi, seen.size, 2, k + 1, vs.size, v.name, v.image)
+                fullDecode(v.image, "frame ${fi + 1} peek bars ${v.name}")?.let { return it }
+            }
+        }
+        return null
     }
 
     /** [DataMatrixRescue] on [img] (frame area [at]), with the frame's dead print-head columns as erasures. */
