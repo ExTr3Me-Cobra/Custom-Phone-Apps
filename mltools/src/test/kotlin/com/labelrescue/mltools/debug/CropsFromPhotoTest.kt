@@ -18,6 +18,7 @@ import javax.imageio.ImageIO
 /**
  * The app's training crops (learn mode on an intact label), cut on the desktop from full-resolution
  * photos: PHOTOS = "path|truth" lines (path = a photo or a burst-sample folder), OUT = folder for <truth>_<pos>_<digit>.png, the log and number_lines.txt
+ * FORCE=1 cuts the located digits even when the decode misses (damaged labels; names by the true number, eye review decides).
  * (path|truth|digits located|left,top,right,bottom of the number line in full-photo pixels).
  */
 class CropsFromPhotoTest {
@@ -39,12 +40,15 @@ class CropsFromPhotoTest {
             val out = RecoveryPipeline(listOf(ZxingDecoder()), page, log = log).run(frames, RecoveryPipeline.Options(learnFromIntact = true))
             val got = out.fullDecode?.tracking
             var n = 0
-            if (got == truth) for ((pos, loc) in out.locations) {
+            // FORCE=1 (damaged labels that don't decode): cut the located digits anyway and name them by the true number, for eye review.
+            val force = System.getenv("FORCE") == "1"
+            if (got == truth || force) for ((pos, loc) in out.locations) {
+                if (pos >= truth.length) continue
                 val f = frames[loc.frame]
                 val c = CharCrop.extract(f, loc.box)
                 val o = BufferedImage(CharCrop.SIZE, CharCrop.SIZE, BufferedImage.TYPE_BYTE_GRAY)
                 for (i in c.indices) { val v = 255 - (c[i] * 255).toInt().coerceIn(0, 255); o.raster.setSample(i % CharCrop.SIZE, i / CharCrop.SIZE, 0, v) }
-                ImageIO.write(o, "png", File(outDir, "${truth}_${pos}_${truth[pos]}.png")); n++
+                ImageIO.write(o, "png", File(outDir, "${truth}_${File(path).nameWithoutExtension}_${pos}_${truth[pos]}.png")); n++
             }
             // Number-line box (for the review page's Number Scan Crop): union of the located digits, in full-photo pixels.
             val locs = out.locations.values.filter { !it.estimated }
