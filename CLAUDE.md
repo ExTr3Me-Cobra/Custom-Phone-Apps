@@ -164,6 +164,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   1Z is in hand (not needed with learn-from-intact: that reads the photo's text at a barcode ending), and the planner no longer switches off under
   learn-from-intact (the owner's phone has it on: every exported barcode ending shows "learn from intact label"). Four-label check (Scan Order Lab,
   LAB_HIDE_UPS=1, LAB_UPS_TOO=1 / LAB_LEARN=1): Developer Mode 4 of 4 with the true 1Z at 93%; User Mode 2 of 4 end without it, by design.
+  **Final cards on the shipped code (a60deb1, build 523):** Report Card card-20261217-073424 (All On vs OffScanPlanner): rank / top / sureness identical
+  on every row, 61/61 per seed, 6.3 vs 8.4 s per scan (planner off = +33%). UPS card 20261217-074945-4e41b7: UPS answers identical (right 44, in the
+  list 1, no confident-wrong), app scans 1,721 -> 1,342 s; only 0132 and 0207 (User Mode Barcode Peek endings, 2-6 s instead of 19-48 s) end without the 1Z.
 - **Re-test of every off/tie tool (owner, Dec 16-17: "any worse = fail; tie + faster = pass"; fallbacks must be judged where they fire, time on other labels
   is irrelevant):** cards card-20261216-224025 (4ed98c5), -224322, confirm at bf3f73f (All On 61/61 right per seed, rank 0.932, 8.4 s/scan, was 8.7).
   All nine tie tools gave identical answers. **Now ON (build 518):** Shared Text Boxes (-7%; off = +5%; LR_NO_SHARED_BOXES=1), Bar Straightener as a fallback
