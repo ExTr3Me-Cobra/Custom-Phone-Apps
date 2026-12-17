@@ -280,6 +280,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **PC runner tools:** UPS card: pcjob submit --kind photo-test --test UpsReportCard<X>Test. `report_card_run.py` reuses a
   same-tree All On unless --fresh-allon; --resume LOG re-waits on a log's jobs. `pcjob stop` on a queued job deletes it (never
   starts); a running one ends in 1-2 min, but Dec 15 a stop mid-batch was followed by a WSL timeout (Wsl/Service/WSAETIMEDOUT), box hardening failed, jobs held until a PC restart: stop running jobs only when really needed. Job times: Report Card job ~8 min, Speed 8.5, UPS 14, core-test 1.5, PC train 55.
+- **Builds Dec 17:** 526 UPS "12..." fix, 527 review button, 528 Data Matrix Repair On Every Core + Sureness Refit, 529 live-view UPS hold, 530 Not-UPS signs,
+  532 Tile Readers On Every Core (531's publish step failed "Too many retries": re-dispatched build.yml; wait_release's download can 403 once: rerun it).
 - **Pushing:** no push while a build runs (publish 403 = tag on a commit no longer the head; fix: re-dispatch build.yml).
 - **Label Corner Finder** (`image/LabelCorners.kt`): extra frame wired in behind LR_WARP_FRAME=1, Report Card TIE twice (Dec 13/14) ->
   off; next only with a text/barcode-line mesh or box-fold split.
