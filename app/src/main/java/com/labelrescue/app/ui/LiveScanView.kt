@@ -100,8 +100,8 @@ internal enum class LiveStep(val title: String, val seg: Int) {
         fun of(phase: String?): LiveStep = when {
             phase == null -> WORKING
             "Step 2" in phase -> STEP2
-            // Scan Planner: the 2D code read first, or the barcode checked on the other photos: the same close-up scene.
-            "2D code" in phase || "other photos" in phase -> STEP2
+            // Scan Planner: the 2D code read first, or the Barcode Peek on the sharpest photos: the same close-up scene.
+            "2D code" in phase || "sharpest photos" in phase -> STEP2
             "Step 1" in phase -> NUMBER
             "barcode" in phase -> BARCODE
             "straightened" in phase -> STRAIGHTEN

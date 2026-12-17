@@ -489,6 +489,8 @@ class RecoveryPipeline(
     @Volatile private var textSoFar: RecoveryOutput? = null
     /** Scan Planner: photos whose 2D pass (2D readers + Data Matrix Repair) already ran in the 2D Code Order: its milliseconds. */
     private val twoDTried = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    /** The dead print-head columns that 2D pass knew of (a later pass with other columns is not a repeat). */
+    private val twoDDead = java.util.concurrent.ConcurrentHashMap<Int, List<DeadLines.Line>>()
     private val twoDSkipped: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /**
@@ -516,7 +518,7 @@ class RecoveryPipeline(
         cancelled: () -> Boolean = { false },
     ): RecoveryOutput {
         val t0 = System.currentTimeMillis()
-        readCache.clear(); measureStats.clear(); measureDups.set(0); rescueSpent.set(0); measureSeen.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; leaderHook = opt.onLeader; upsLeaderSent.set(false); DigitLocator.resetTimes(); decodeVotes.clear(); pendingFound.clear(); stageMs.clear(); textSoFar = null; twoDTried.clear(); twoDSkipped.clear()
+        readCache.clear(); measureStats.clear(); measureDups.set(0); rescueSpent.set(0); measureSeen.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; leaderHook = opt.onLeader; upsLeaderSent.set(false); DigitLocator.resetTimes(); decodeVotes.clear(); pendingFound.clear(); stageMs.clear(); textSoFar = null; twoDTried.clear(); twoDSkipped.clear(); twoDDead.clear()
         return (try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
             log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
             RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
@@ -643,38 +645,28 @@ class RecoveryPipeline(
         val plan = PLAN && opt.earlyStop && opt.barcodeCrop == null && !opt.learnFromIntact
         if (opt.earlyStop && text != null && opt.barcodeCrop == null) {
             progress("Reading the printed number", 5)
-            // First look: Barcode Peek beside the Quick Read (its own two threads).
-            val peekStop = AtomicBoolean(false)
-            val peekPool = if (plan && PLAN_PEEK) Executors.newFixedThreadPool(3) else null   // two peeking, one waiting on them
+            quickRead(work, order.take(2), opt, stats, t0, notes)?.let { return withUps(it) }
+            // Scan Planner first look, after the Quick Read said no: Barcode Peek on the sharpest photos, on every core.
+            // (Beside the Quick Read it cost the clean-print labels a second each: Scan Order Lab, Dec 17.)
             val tPeek = System.currentTimeMillis()
-            fun peek(fs: List<Int>): Found? {
-                val pp = peekPool ?: return null
-                val futures = fs.map { fi -> pp.submit<Found?> { peekBarcodes(fi, work[fi]) { peekStop.get() || cancelled() } } }
-                return futures.mapNotNull { runCatching { it.get() }.getOrNull() }.firstOrNull()
-            }
-            val peekFirst = peekPool?.submit<Found?> { peek(order.take(PEEK_FRAMES)) }
-            val quick = try { quickRead(work, order.take(2), opt, stats, t0, notes) } catch (e: Throwable) {
-                peekStop.set(true); runCatching { peekFirst?.get() }; peekPool?.shutdownNow(); throw e
-            }
-            if (quick != null) peekStop.set(true)
-            // The peek's threads always finish before the scan goes on (they write this scan's barcode reads).
-            var peeked = runCatching { peekFirst?.get() }.getOrNull()
-            if (quick != null) { peekPool?.shutdownNow(); return withUps(quick) }
-            if (plan) {
+            if (plan && PLAN_PEEK) {
                 check()
-                // Barcode Order: read once on the sharpest photos -> the other photos' bars at once (a second read is proof).
-                if (peeked == null && pendingFound.isNotEmpty() && order.size > PEEK_FRAMES) {
-                    progress("Checking the barcode on the other photos", 6)
-                    peeked = peek(order.drop(PEEK_FRAMES))
-                }
-                peekPool?.shutdownNow()
-                val peekMs = System.currentTimeMillis() - tPeek
+                progress("Checking the barcode on the sharpest photos", 6)
+                val pp = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(1, MAX_WORKERS))
+                fun peek(fs: List<Int>): Found? = fs.map { fi -> pp.submit<Found?> { peekBarcodes(fi, work[fi].limited(2400)) { cancelled() } } }
+                    .mapNotNull { runCatching { it.get() }.getOrNull() }.firstOrNull()
+                val peeked = try {
+                    // Barcode Order: read once on the sharpest photos -> the other photos' bars at once (a second read is proof).
+                    peek(order.take(PEEK_FRAMES)) ?: if (pendingFound.isNotEmpty() && order.size > PEEK_FRAMES) peek(order.drop(PEEK_FRAMES)) else null
+                } finally { pp.shutdownNow() }
                 peeked?.let { f ->
-                    log?.line("scan planner: Barcode Peek read the barcode on two photos (first look $peekMs ms)")
+                    log?.line("scan planner: Barcode Peek read the barcode on two photos (${System.currentTimeMillis() - tPeek} ms)")
                     return taken(f, "", order[0])
                 }
+            }
+            if (plan) {
                 upsStopCheck()
-                log?.line("scan planner: first look ${System.currentTimeMillis() - tPeek} ms (Quick Read: no; Barcode Peek: ${if (!PLAN_PEEK) "off" else if (pendingFound.isEmpty()) "no read" else "read once"})")
+                log?.line("scan planner: first look (Quick Read: no; Barcode Peek ${System.currentTimeMillis() - tPeek} ms: ${if (!PLAN_PEEK) "off" else if (pendingFound.isEmpty()) "no read" else "read once"})")
             }
         }
 
@@ -727,7 +719,9 @@ class RecoveryPipeline(
                     // Scan Planner: the printed number is not sure and no barcode was read. An ink square that may be a
                     // Data Matrix -> 2D Code Order: the 2D readers and Data Matrix Repair now, on the audit photo and the
                     // full-resolution one, before the printed number is read on every photo and before any bar measuring.
-                    val first2d = (order.take(1) + largest.take(1)).distinct()
+                    // The photos that get a 2D pass in the barcode step anyway (the sharpest few and the full-resolution one).
+                    val first2d = (order.take(1) + largest + order.drop(1)).distinct().filterIndexed { k, fi -> k < opt.barcodeFrames || fi in largest }
+                        .filter { order.indexOf(it) < TILE_FRAMES || it in largest }.take(3)
                     val squares = if (!plan || !PLAN_2D_FIRST || pendingFound.isNotEmpty() || !DATAMATRIX_RESCUE) 0 else timed("scan planner") {
                         first2d.sumOf { fi -> runCatching { com.labelrescue.core.barcode.DataMatrixRescue.inkSquares(work[fi]).count { !com.labelrescue.core.barcode.DataMatrixRescue.hasBullseye(work[fi], it) } }.getOrDefault(0) }
                     }
@@ -738,7 +732,11 @@ class RecoveryPipeline(
                         val t2 = System.currentTimeMillis()
                         val fs = first2d.map { fi ->
                             pool.submit<Unit> {
-                                val w = FrameWork(fi); val tf = budgetNow()
+                                val w = byFrame[fi] ?: FrameWork(fi); val tf = budgetNow()
+                                val stopNow = { if (stop.get() || cancelled()) throw CancelledException() }
+                                // Dead print-head columns at the barcode first: Data Matrix Repair reads them as unknown.
+                                runCatching { barcodeWork(fi, work[fi], opt, w, w.grayLines, w.lineBoxes, w.detected, order.indexOf(fi), lite.get(), stopNow, { _, _ -> }, discoverOnly = true) }
+                                twoDDead[fi] = w.deadLines
                                 try {
                                     twoDPass(fi, work[fi], opt, w, order.indexOf(fi), lite.get(), if (opt.timeBudgetMs >= Long.MAX_VALUE / 4) Long.MAX_VALUE else t0 + opt.timeBudgetMs,
                                         { if (stop.get() || cancelled()) throw CancelledException() },
@@ -1662,6 +1660,8 @@ class RecoveryPipeline(
         detected: List<DetectedRegion>, rank: Int, lite: Boolean,
         check: () -> Unit, full: (GrayImage, String) -> Unit,
         deadline: Long = Long.MAX_VALUE, stopped: () -> Boolean = { false }, twoD: Boolean = true,
+        /** Scan Planner: only find the barcode areas and the dead print-head columns at the bars (nothing is read). */
+        discoverOnly: Boolean = false,
     ) {
         // The scan's time limit (User Mode): past it, the frame's remaining barcode work is skipped.
         // The loop only checked it between batches, so one batch could run for minutes (Dec 11: 305 s).
@@ -1761,9 +1761,11 @@ class RecoveryPipeline(
             val dead = DeadLines.find(frame, IntRect(b.barsLeft, b.rect.top, b.barsRight, b.rect.bottom))
             log?.line("f$fi barcode bars ${b.barsLeft}..${b.barsRight} in ${b.rect}" + if (dead.lines.isNotEmpty()) "; ${dead.lines.size} dead print-head columns at x " + dead.lines.joinToString { "%.0f(%d px)".format(it.x0, it.width) } else "")
             if (dead.lines.isNotEmpty() && w.deadLines.isEmpty()) { w.deadLines = dead.lines; w.deadBars = b.barsLeft to b.barsRight }
+            if (discoverOnly) continue
             // Only lines seen in the ruled lines both above and below: one line alone can have breaks.
             read(BarcodeBounds.cleanCrop(frame, b), Affine.translate(b.rect.left.toDouble(), b.rect.top.toDouble()), b.rect, false, "bars ", if (DEAD_MASK && dead.bands == 2) dead.lines else emptyList())
         }
+        if (discoverOnly) return
         for ((rect, vertical) in chosenRegions) {
             check()
             if (late()) break
@@ -1811,7 +1813,7 @@ class RecoveryPipeline(
         fi: Int, frame: GrayImage, opt: Options, w: FrameWork, rank: Int, lite: Boolean, deadline: Long,
         check: () -> Unit, full: (GrayImage, String) -> Unit, stopped: () -> Boolean,
     ) {
-        if (PLAN && twoDTried.containsKey(fi) && w.deadLines.isEmpty()) {
+        if (PLAN && twoDTried.containsKey(fi) && w.deadLines == twoDDead[fi]) {
             twoDSkipped += fi
             log?.line("f$fi 2D codes: read first in the 2D Code Order (${twoDTried[fi]} ms), not repeated")
             return
@@ -1887,7 +1889,7 @@ class RecoveryPipeline(
             for ((k, v) in vs.withIndex()) {
                 if (stopped()) return null
                 emitStep2(fi, seen.size, 2, k + 1, vs.size, v.name, v.image)
-                fullDecode(v.image, "frame ${fi + 1} peek bars ${v.name}")?.let { return it }
+                fullDecode(v.image, "peek frame ${fi + 1} bars ${v.name}")?.let { return it }
             }
         }
         return null
