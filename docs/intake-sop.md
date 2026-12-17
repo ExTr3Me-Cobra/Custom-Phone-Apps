@@ -73,6 +73,8 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       a hand-made copy script let a rejected Digit Crop in and left 20 files without rows). Then republish the review page.
 - [ ] Add accepted crops to `training/real_crops/` + `labels.csv` (`file,digit,trusted,agreed_by,tracking`;
       trusted=1 when the number is barcode/owner-proven; owner "fairly sure" -> trusted=0).
+- [ ] **No training before the owner's review (owner, Dec 17):** no `[train models]` / PC training until the owner has marked every Unconfirmed
+      crop on the page; apply the marks with `tools/review_marks.py`; after the training ships, empty the page of what was trained or rejected.
 - [ ] **Owner's review page (owner, Dec 17; full exports and Export Last Label alike):** every Digit Crop / Character Crop added in this step
       goes on https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh before the step is ticked: USPS Digit Crops (`add`), damaged-exam Digit
       Crops (`exam`), UPS label Character Crops (`ups`), UPS Sticker Character Crops (`stk`), each with `nw:1`. Report the count in the final report.

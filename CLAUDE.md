@@ -43,11 +43,16 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
 - **Improvement is improvement (owner, Dec 16):** a tool that measurably does its own job better (e.g. Digit Crop boxes on the right digit) goes ON
   even when the Report Card's answers tie, unless it is slower or brings a new confident-wrong. "The rest of the label found the answer anyway" is not a
   reason to keep the worse part.
-- **Every new Digit Crop goes on the owner's review page (owner, Dec 17; missed Dec 14-17, caught up):** https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh,
-  in the same step that adds it to the repo (full exports and Export Last Label alike; USPS Digit Crops, damaged-exam Digit Crops, UPS Character Crops each
-  in their own source: `add` / `exam` / `ups` / `stk` (UPS Sticker section, owner Dec 17; from private repo stickers/*/chars), new ones with `nw:1` so the page opens on "Added Since Your Last Review"). Build: scratch `review/`
-  (crops.json = list of f,d,t,p,s,i base64; numbers.json = tracking -> JPEG of the number line (export scan_crops/<scan>_number_N.png via photos.list, else the lower 70% of barcode_examples/<tracking>_confirmed.png): add it for every new tracking number (owner, Dec 17: it was missing); marks in the page's db per tracking number, key `<p>_<s>`); if the scratch copy is gone, Artifact read the
-  page's files first. Read the owner's marks (ArtifactData, collection `marks`) before every retrain: red = remove, typed digit = relabel.
+- **Owner reviews before anything trains (owner, Dec 17; broken that day: the retrain started before the review):** every new Digit Crop / Character Crop
+  goes on the review page https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh in the same step that adds it to the repo (full exports and Export Last Label
+  alike). **No `[train models]` and no PC training until the owner has marked every Unconfirmed one**; then `python3 -I tools/review_marks.py --marks <dir>`
+  (ArtifactData collection `marks` downloaded; red = file + row removed, typed character = relabel by hand) and only then train. **After a training has
+  shipped, empty the page of everything that was trained or rejected** (owner: "the web app should clear itself"); only Unconfirmed ones stay.
+  **Page filters are fixed and permanent (owner, Dec 17; never add one):** kind = USPS Digit Crops (`k: usps`) / UPS Digit Crops (`ups`) / UPS Sticker
+  Crops (`stk`) / Damaged Exam Digit Crops (`exam`); status = Unconfirmed (no mark) / Confirmed (green) / Rejected (red). Every crops.json entry carries
+  `k` (the page drops entries without one; tools/add_crops.py sets and checks it); `s` stays only as the mark key (`<p>_<s>`; replacements for reds use
+  rc1..3). Build: scratch `review/` (crops.json = list of f,d,t,p,s,k,i base64; numbers.json = tracking -> JPEG of the number line, for every new tracking
+  number); if the scratch copy is gone, Artifact read the page's files first.
 - **Damaged labels are test material first (owner, Dec 17, SOP step 4):** a new label with real damage on its number line (after the eye check) goes to
   the damaged exam (`training/real_damaged_test/`), never to training; undamaged labels follow the fixed 28% exam split by tracking number.
 - When asked for agent opinions or red-team reviews, actually spawn fresh agents.

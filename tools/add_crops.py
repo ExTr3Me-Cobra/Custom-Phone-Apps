@@ -78,6 +78,9 @@ def main():
         p = os.path.join(a.review, 'crops.json')
         data = json.load(open(p))
         have = {(e['f'], e['s']) for e in data}
+        # the page has four fixed kinds (owner, Dec 17): usps, ups, stk, exam; nothing else is shown
+        KIND = {'add': 'usps', 'exam': 'exam'}
+        assert all(e.get('k') in ('usps', 'ups', 'stk', 'exam') for e in data), 'crops.json entry without a valid kind'
         n = 0
         for src, folder, new in (('add', rc, train), ('exam', dt, exam)):
             for r in new:
@@ -85,7 +88,7 @@ def main():
                     continue
                 t, pos, d = r[0][:-4].split('_')
                 img = base64.b64encode(open(os.path.join(folder, r[0]), 'rb').read()).decode()
-                data.append({'f': r[0], 'd': d, 't': t, 'p': int(pos), 's': src, 'nw': 1, 'i': img})
+                data.append({'f': r[0], 'd': d, 't': t, 'p': int(pos), 's': src, 'k': KIND[src], 'i': img})
                 n += 1
         shutil.copy(p, p + '.before-add')
         json.dump(data, open(p, 'w'), separators=(',', ':'))
