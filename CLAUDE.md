@@ -272,7 +272,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **UPS rebuild results (Dec 17, UPS card 25 proven photos x 2, symbols hidden; jobs 20261217-024607-874a10 off / -024610-d0194f on, 8d4f303):** printed-1Z
   fixes (ON: contradicting printed reads settled by UPS Shipper Patterns + read counts and capped under 0.9, RecoveryPipeline.settleUpsContest; same-value
   look-alike twins J/1, T/1, Z/7 in UpsPatterns) -> right 36 -> 41 of 50, in the list 7 -> 4; left: 0190 x2, 0050 s2 wrong at 93% (rival was a corrected
-  read) -> b37f079 counts corrected reads as rivals (card 20261217-033105-9ee72d pending: read it). **UPS Barcode Repair rebuilt (judge: bar readings vote
+  read) -> b37f079 counts corrected reads as rivals: card 20261217-033105-9ee72d = right 44 of 50, in the list 1, NO confident-wrong (build 520); left: 0039 (nothing read), 0130, 0186. **UPS Barcode Repair rebuilt (judge: bar readings vote
   between printed candidates + twins, UpsBarcodeRepair.pick; bars alone by agreeing measurings) = still no gain, stays OFF:** on = off answers, mean 49 vs
   34.5 s; judge margins are noise (10 v 8, 14 v 12 of ~80); bars alone right 6 of 23. Root cause: Code128Partial.measureUps reads these barcodes badly
   although ZXing decodes most of them (they are only hidden for the test) -> next step for the repair = fix the UPS bar measuring (Code Set B/C, counts
