@@ -33,6 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
+/** The owner's Digit Crop review page (private to the owner's claude.ai account; opens in the browser). */
+private const val REVIEW_PAGE = "https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh"
+
 @Composable
 fun HomeScreen(
     onScan: (() -> Unit)?,
@@ -60,6 +63,11 @@ fun HomeScreen(
         onUpsSticker?.let { BigButton("UPS Sticker", AppIcons.CameraAlt, onClick = it) }
         onImport?.let { BigButton("Import photos", AppIcons.PhotoLibrary, onClick = it) }
         BigButton("Type digits", AppIcons.Keyboard, onClick = onManual)
+        // Developer Mode only (this screen): the owner's web page for reviewing every new Digit Crop by eye (owner, Dec 17).
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        BigButton("Review Digit Crops (web)", AppIcons.PhotoLibrary) {
+            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(REVIEW_PAGE))) }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             onHistory?.let { BigButton("History", AppIcons.History, Modifier.weight(1f), onClick = it) }
             onSettings?.let { BigButton("Settings", AppIcons.Settings, Modifier.weight(1f), onClick = it) }

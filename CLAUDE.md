@@ -193,7 +193,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   label, no UPS mark (eye check), round thank-you sticker over the service band; right at 91% in 52.8 s. **Owner: "it started treating it like a ups label".**
   Cause: the label's "ID # 12..." line was read as a "12" start, which the raw-read rule took for "1Z"; UPS Ranked Reading made three 25% 1Z guesses and any UPS
   number makes Developer Mode ask for a UPS confirm. Fix (3d8c8f4): with no UPS sign on the label (UPS barcode, uncorrected 1Z read, UPS zone, UpsSigns words,
-  9261 29 start) a "12..." read is not a 1Z (`UpsBurstFusion.rawReads(literalZ)`), log line "UPS reading: no UPS sign on this label". Merged: training package,
+  9261 29 start) a "12..." read is not a 1Z (`UpsBurstFusion.rawReads(literalZ)`), log line "UPS reading: no UPS sign on this label". UPS card with the fix
+  (20261217-134527-a83df3): right 44, in the list 1, no confident-wrong, every shared row identical to 074945-4e41b7. Merged: training package,
   +20 Digit Crops (p13 rejected by eye: two digits in the box; Digit Cropper Score 95.2%), PostageCues 161 packages, photos.list 223, private repo exports/ +
   photos/20261217-last-082620. Phone timings (one core, before All-Core): Barcode Peek 241 ms (no read), 2D Code Order 5.7 s (Data Matrix Repair 2.6 s + tile
   readers 3.1 s; the label's two Data Matrix codes hold no tracking number), audit photo's barcode step 16.3 s, text reading 28.3 s summed, Digit Locator 4.7 s
@@ -218,6 +219,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
   Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta, UPS Barcode Repair (rebuild pending), Curved Edge Fit, Printed Line Mesh.
+- **Review page button (owner, Dec 17):** Developer Mode home screen has "Review Digit Crops (web)" (HomeScreen.REVIEW_PAGE, opens the browser).
 - **App (Dec 14):** live scan view (ui/LiveScanView.kt) + ScanOutro; Developer Mode two passes (answer pass, then Training
   Pass that keeps training data, in the background since Dec 15); dev dual label (USPS confirm locked until UPS confirmed or
   skipped); logs: crash/hang + last 10 problem scans in every mode, every scan's full log in Developer Mode; a successful
