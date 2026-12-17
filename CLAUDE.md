@@ -249,8 +249,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
   Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta, UPS Barcode Repair (rebuild pending), Curved Edge Fit, Printed Line Mesh.
-- **Review page button (owner, Dec 17):** Developer Mode home screen has "Review Digit Crops" (HomeScreen.REVIEW_PAGE): a browser tab inside the app
-  (Custom Tab = keeps the browser's claude.ai sign-in; a plain WebView can't sign in with Google), plain browser as fallback.
+- **Review page button (owner, Dec 17):** Developer Mode home screen has "Review Digit Crops" (HomeScreen.REVIEW_PAGE) -> ReviewActivity = the app's
+  own browser (WebView, owner: "similar to the ups and USPS website lookup", not a Chrome tab); cookies kept for the claude.ai sign-in, but User Mode's
+  website lookup wipes all WebView cookies when it closes (signs the page out). Google sign-in may refuse a WebView: sign in with the email code instead.
 - **Export Last Label 104938 (Dec 17, app 0.1.529, third scan of the Vinted package; private repo exports/ + photos/20261217-last-104938, photos.list 225;
   no new Digit Crops):** owner asked for the order of operations and whether it was efficient. Right at 97% in 46 s; should have ended at Quick Read (~3 s).
   Cause 1: the close re-read of the number line went to the first two lines with 12+ digits ("0901000029882" and the hex "ID 1222e835..." line), never

@@ -33,7 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
-/** The owner's Digit Crop review page (private to the owner's claude.ai account; opens in the browser). */
+/** The owner's Digit Crop review page (private to the owner's claude.ai account; opens in the app's own browser). */
 private const val REVIEW_PAGE = "https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh"
 
 @Composable
@@ -66,10 +66,8 @@ fun HomeScreen(
         // Developer Mode only (this screen): the owner's web page for reviewing every new Digit Crop by eye (owner, Dec 17).
         val ctx = androidx.compose.ui.platform.LocalContext.current
         BigButton("Review Digit Crops", AppIcons.PhotoLibrary) {
-            // A browser tab inside the app (keeps the browser's claude.ai sign-in); the plain browser if that fails.
-            val uri = android.net.Uri.parse(REVIEW_PAGE)
-            runCatching { androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(ctx, uri) }
-                .onFailure { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) } }
+            // The app's own browser (ReviewActivity), like the USPS / UPS lookup.
+            runCatching { ctx.startActivity(android.content.Intent(ctx, com.labelrescue.app.ReviewActivity::class.java).putExtra(com.labelrescue.app.ReviewActivity.URL, REVIEW_PAGE)) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             onHistory?.let { BigButton("History", AppIcons.History, Modifier.weight(1f), onClick = it) }
