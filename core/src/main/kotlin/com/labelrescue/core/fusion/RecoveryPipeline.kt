@@ -727,10 +727,19 @@ class RecoveryPipeline(
                     val t2 = System.currentTimeMillis()
                     val fs = first2d.map { fi ->
                         pool.submit<Unit> {
-                            val w = byFrame[fi] ?: FrameWork(fi); val tf = budgetNow()
+                            // On a copy of the photo's work, so nothing the barcode step will find is set early. The dead
+                            // print-head columns Data Matrix Repair reads as unknown are looked for the way the scan would
+                            // find them later (above the number line first, then at the barcode's bars); if the barcode step
+                            // ends up with other columns, its 2D pass runs again (twoDOnce).
+                            val real = byFrame[fi]; val tf = budgetNow()
+                            val w = FrameWork(fi, deadLines = real?.deadLines.orEmpty(), deadBars = real?.deadBars)
                             val stopNow = { if (stop.get() || cancelled()) throw CancelledException() }
-                            // Dead print-head columns at the barcode first: Data Matrix Repair reads them as unknown.
-                            runCatching { barcodeWork(fi, work[fi], opt, w, w.grayLines, w.lineBoxes, w.detected, order.indexOf(fi), lite.get(), stopNow, { _, _ -> }, discoverOnly = true) }
+                            if (w.deadLines.isEmpty() && real != null && !real.deadChecked && DEAD_DIGITS) runCatching {
+                                val obs = real.observations.filter { first.out?.format == null || it.format == first.out?.format }
+                                obs.maxByOrNull { o -> o.boxes.count { it != null } }?.boxes?.filterNotNull()?.filter { !it.isEmpty }?.reduceOrNull { a, b -> a.union(b) }
+                                    ?.let { line -> deadLinesAbove(work[fi], line)?.let { (lines, bars) -> w.deadLines = lines; w.deadBars = bars } }
+                            }
+                            runCatching { barcodeWork(fi, work[fi], opt, w, real?.grayLines.orEmpty(), ArrayList(real?.lineBoxes.orEmpty()), real?.detected.orEmpty(), order.indexOf(fi), lite.get(), stopNow, { _, _ -> }, discoverOnly = true) }
                             twoDDead[fi] = w.deadLines
                             try {
                                 twoDPass(fi, work[fi], opt, w, order.indexOf(fi), lite.get(), if (opt.timeBudgetMs >= Long.MAX_VALUE / 4) Long.MAX_VALUE else t0 + opt.timeBudgetMs,
