@@ -12,7 +12,19 @@ set -f                                   # no globbing while job values are read
 J=/home/builder/job; P=/home/builder/private; O=/home/builder/out
 F=$O/files
 mkdir -p "$O/bench" "$F"
-mkdir -p "$J/src" && tar -x -C "$J/src" -f "$J/src.tar" --no-same-owner --no-same-permissions
+if [ -z "${LR_RUNJOB_REPO:-}" ]; then
+  mkdir -p "$J/src" && tar -x -C "$J/src" -f "$J/src.tar" --no-same-owner --no-same-permissions
+  # The job's own commit brings its job logic (owner, Dec 17: "as much control over the box as possible", fixes for hangs
+  # without a reinstall): this script from the unpacked code takes over, when the commit has one. It runs exactly where
+  # this one does: as builder inside bubblewrap (sandbox.sh), like every test of that commit, so the seal is the same
+  # (harden.sh, sandbox.sh, the seccomp filter, seal-test.sh, receive.sh, stop.sh, live.sh, result.sh and files.sh stay
+  # the image's own, hash-pinned by the installer). A regular file only, never a link.
+  R="$J/src/tools/pc-runner/box/run-job.sh"
+  if [ -f "$R" ] && [ ! -L "$R" ] && [ ! -L "$J/src/tools" ] && [ ! -L "$J/src/tools/pc-runner" ] && [ ! -L "$J/src/tools/pc-runner/box" ] && /bin/sh -n "$R" 2>/dev/null; then
+    LR_RUNJOB_REPO=1; export LR_RUNJOB_REPO
+    exec /bin/sh "$R"
+  fi
+fi
 mkdir -p "$J/src/build" && ln -sfn /opt/lr/ppocr "$J/src/build/ppocr"
 set -a; . "$J/job.env"; set +a          # the tests read BENCH etc. from the environment
 set +f                                   # job values are in; globs below are ours
@@ -112,8 +124,10 @@ mem_report() {
 # Stall limit per stage (Dec 17: a hung practice-data step sat under the 30 min training limit): a stage may write its own
 # limit in seconds to live/stall.txt (digits only, 120..1800; anything else = the job kind's limit). It can only shorten.
 stage_stall() {
-  s=$(head -c 8 "$O/live/stall.txt" 2>/dev/null | tr -cd '0-9')
-  if [ -n "$s" ] && [ "$s" -ge 120 ] && [ "$s" -lt "$stall_max" ] && [ ! -L "$O/live/stall.txt" ]; then echo "$s"; else echo "$stall_max"; fi
+  s=""
+  # A plain file only, read with a time limit: a pipe or link there must not block the watch loop (review Dec 17).
+  if [ -f "$O/live/stall.txt" ] && [ ! -L "$O/live/stall.txt" ]; then s=$(timeout 2 head -c 8 "$O/live/stall.txt" 2>/dev/null | tr -cd '0-9'); fi
+  if [ -n "$s" ] && [ "$s" -ge 120 ] && [ "$s" -lt "$stall_max" ]; then echo "$s"; else echo "$stall_max"; fi
 }
 run() {
   [ "$timedout" = 0 ] || return 124
@@ -124,11 +138,12 @@ run() {
   while kill -0 "$pid" 2>/dev/null; do
     tick=$(( tick + 1 ))
     if [ "$stall_max" -gt 0 ] && [ "$stopped" = 0 ] && [ $(( tick % 10 )) = 0 ]; then
-      # live/status.txt is rewritten every 15 s by a timer (ScanWatch), so it never counts as progress.
-      if [ -n "$(find "$O" -newer "$J/.progress" ! -name status.txt ! -name .status.txt ! -name sys.txt ! -name .sys.txt ! -name stall.txt ! -name .stall.txt 2>/dev/null | head -n 1)" ] ||
+      # live/status.txt is rewritten every 15 s by a timer (ScanWatch), so it never counts as progress. Files only (-type f):
+      # the folder live/ changes with every sys.txt rename, which made this watch blind from v12 to v14 (review Dec 17).
+      if [ -n "$(find "$O" -type f -newer "$J/.progress" ! -name status.txt ! -name .status.txt ! -name sys.txt ! -name .sys.txt ! -name stall.txt ! -name .stall.txt 2>/dev/null | head -n 1)" ] ||
          { [ "$stall_log" = 1 ] && [ -n "$(find "$J/log.txt" -newer "$J/.progress" 2>/dev/null)" ]; }; then
         touch "$J/.progress"; armed=1; seen=$(date +%s)
-      elif [ "$armed" = 1 ] && [ $(( $(date +%s) - seen )) -ge "$(stage_stall)" ]; then
+      elif [ "$armed" = 1 ] && fired=$(stage_stall) && [ $(( $(date +%s) - seen )) -ge "$fired" ]; then
         stopped=1; stalled=1; timedout=1; kill -TERM -- "-$pid" 2>/dev/null
         ( sleep 30; kill -KILL -- "-$pid" 2>/dev/null ) &
       fi
@@ -223,7 +238,7 @@ done
   echo "KIND $LR_KIND"
   echo "EXIT $code"
   if [ "$oom" = 1 ]; then echo "OUT OF MEMORY: the job was stopped before the VM ran out (see === memory); partial results below"
-  elif [ "$stalled" = 1 ]; then echo "STALLED: nothing new for $(( $(stage_stall) / 60 )) min, stopped; partial results below"
+  elif [ "$stalled" = 1 ]; then echo "STALLED: nothing new for $(( ${fired:-$stall_max} / 60 )) min, stopped; partial results below"
   elif [ "$stopped" = 1 ]; then echo "STOPPED (asked by Claude): partial results below"
   elif [ "$timedout" = 1 ]; then echo "TIMED OUT after ${LR_HOURS:-1} h: partial results below"; fi
   echo "SECONDS $(( $(date +%s) - start ))"

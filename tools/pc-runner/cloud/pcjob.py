@@ -324,7 +324,7 @@ def take_result(a, path):
     print(text)
     # Dec 16 (audit C1): FAILED / STOPPED / OUT OF MEMORY / RESTART results are not finished jobs either.
     bad = [l for l in lines if l.startswith(("| TIMED OUT", "| STALLED", "| STOPPED", "| OUT OF MEMORY", "FAILED", "STOPPED",
-                                             "OUT OF MEMORY", "RESTART"))
+                                             "OUT OF MEMORY", "RESTART", "| NO RESULT", "NO RESULT"))
            or (l.startswith("| EXIT ") and l != "| EXIT 0")]
     if bad:   # files of a failed or cut-short job are never taken as results (review Dec 6)
         print("NOT FINISHED (" + "; ".join(x.removeprefix("| ") for x in bad) + "): its files are not saved")

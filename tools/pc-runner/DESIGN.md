@@ -383,3 +383,27 @@ published; the other three jobs of its batch finished.
   job log counts as progress); the OUT OF MEMORY kill prefers the test worker or python over the gradle client and names
   what it killed (`memory.txt`, with the sandbox /tmp peak); a precedence bug marked every 124 exit as the hour limit.
 - Not changed: the seal, the audit, the pinned owner-typed install chain, swap=0, no PC restart ever.
+
+## v14 (Dec 17): the job's commit brings its job logic; failed jobs explain themselves
+Owner: "I want you to have as much control over the box as possible", fixes for hangs without a reinstall. A training job hung in
+"Making Practice Data": the stall watch never fired (the live view was redrawn every 2 s and counted as progress), the box went silent,
+the stop timed out and the FAILED result was one line.
+- **Job logic follows the commit.** The image's `run-job.sh` unpacks the code and, when the commit has `tools/pc-runner/box/run-job.sh`
+  (a regular file, no links on the way), hands over to it (`exec`, `LR_RUNJOB_REPO=1`). It runs exactly where the image's copy runs: as
+  builder inside bubblewrap with the seccomp filter, like every test of that commit, so nothing about the seal changes. Stall limits,
+  watchdogs, freeze records, job steps and reports now change with a push. **Not handed over, hash-pinned as before:** `harden.sh`,
+  `sandbox.sh`, the seccomp filter, `seal-test.sh`, `receive.sh`, `stop.sh`, `live.sh`, `result.sh`, `files.sh`, the image's packages,
+  and everything on the Windows side. An automatic update of the image itself was considered and rejected: root runs `harden.sh`
+  from the image before the sandbox exists, so the image is part of the seal and stays owner-installed.
+- **Stall watch:** an unchanged live view is no longer rewritten (LiveFeed.kt, livefeed.py); a stage may shorten its own stall limit
+  (`live/stall.txt`, 120..1800 s; practice data 300 s).
+- **Failed jobs explain themselves (Helper):** a FAILED result carries the box's last live status and this job's runner.log lines
+  (the runner's own messages, printable ASCII). The dead job's status is cleared after the result. Box silence limit 20 -> 35 min (review Dec 17: frames are sent only
+  when the status text changes, so silence is not proof of a dead box; the limit sits above the box's longest stall limit).
+- **Review fixes (fresh agent, Dec 17).** The box stall watch had been blind since v12: its `find` also matched the folder `live/`, which
+  changes with every `sys.txt` rename, so "nothing new" never came true (now `-type f`). `stall.txt` is read as a plain file with a time
+  limit. The hand-off runs `sh -n` on the commit's script first and keeps the image's logic when it does not parse. pcjob treats
+  `NO RESULT` as a failed job. Open: a heartbeat status frame from BoxRun every ~2 min (then the silence limit can come down), a CI case
+  "job that only sleeps -> exit 125".
+- New job kinds and anything the helper validates still need a runner-file change (Windows test, re-pin, owner reinstall).
+

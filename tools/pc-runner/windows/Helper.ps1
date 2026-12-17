@@ -448,13 +448,13 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 $lb = New-Object byte[] 8; $next = (Get-Date).AddSeconds(60); $stopped = $false; $stopCheckWarned = $false
                 $script:BoxStatus = ""; $script:BoxStatusAt = $null; $pubNext = Get-Date
                 # Audit W2 (Dec 16): the wait itself has an end. The box has the job's hour limit plus the watchdog's
-                # margin; past that, or 20 min without a status frame once frames were coming, the box is stuck.
+                # margin; past that, or 35 min without a status frame once frames were coming (above the box's own longest stall limit, 30 min; frames are sent only when the text changes), the box is stuck.
                 $resultBy = (Get-Date).AddSeconds([int](Job-Hours $job) * 3600 + 1200)
                 while ($true) {
                     $rt = $srv.ReadAsync($lb, 0, 8)
                     while (-not $rt.Wait(5000)) {
                         if ((Get-Date) -gt $resultBy) { throw "no result within the job's time limit + 20 min" }
-                        if ($script:BoxStatusAt -and ([DateTime]::UtcNow - $script:BoxStatusAt).TotalMinutes -gt 20) { throw "box silent for 20 min (no status frame)" }
+                        if ($script:BoxStatusAt -and ([DateTime]::UtcNow - $script:BoxStatusAt).TotalMinutes -gt 35) { throw "box silent for 35 min (no status frame)" }
                         if ((Get-Date) -ge $pubNext) { $pubNext = (Get-Date).AddSeconds(60); try { Publish-Status $(if ($stopped) { "stopping (asked by Claude)" } else { "running" }) } catch { } }
                         # A stopped job that doesn't end within 10 min: the box is stuck; end the batch (clean-up and
                         # WSL repair follow).
@@ -519,8 +519,26 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 Log "job $($job.id) refused or failed: $why"
                 Add-JobHistory "FAILED: $why"
                 $seal = (Get-Content "$State\jobs\selftest.txt" -Tail 200 -ErrorAction SilentlyContinue) -join "`n"
-                try { Publish $job.id "FAILED $why" $null "box: $seal" } catch { Log "job $($job.id): result not published: $($_.Exception.Message)" }
+                # A failed job tells what the runner saw (Dec 17: a hung training came back as one line, the cause was only
+                # in this PC's runner.log): the box's last live status and this job's own runner log lines. The runner's own
+                # messages and the status text the signed status branch already shows (no photos), printable ASCII, 200 characters a line.
+                $diag = ""
+                try {
+                    if ($script:BoxStatusAt) {
+                        $diag += "LAST BOX STATUS (sent $([int]([DateTime]::UtcNow - $script:BoxStatusAt).TotalSeconds) s before this result)`n"
+                        $diag += (@($script:BoxStatus -split "`n" | Select-Object -First 40 | ForEach-Object { "BOXSTATUS " + $(if ($_.Length -gt 200) { $_.Substring(0, 200) } else { $_ }) }) -join "`n") + "`n"
+                    }
+                } catch { }
+                try {
+                    $since = $script:JobStart.ToString('s')
+                    $rl = @(Get-Content $Log -Tail 600 -ErrorAction SilentlyContinue | Where-Object { $_.Length -ge 19 -and $_.Substring(0, 19) -ge $since } | Select-Object -Last 60)
+                    $diag += (@($rl | ForEach-Object { "RUNNER $_" }) -join "`n")
+                } catch { }
+                try { $diag = ($diag -replace '[^\x20-\x7E\n]', '?').TrimEnd("`n") } catch { $diag = "" }
+                try { Publish $job.id $(if ($diag) { "FAILED $why`n$diag" } else { "FAILED $why" }) $null "box: $seal" } catch { Log "job $($job.id): result not published: $($_.Exception.Message)" }
                 try { Publish-Status "FAILED, result published" $true } catch { }
+                # The dead job's last picture must not stay up as if it were running (owner, Dec 17).
+                $script:BoxStatus = ""; $script:BoxStatusAt = $null
                 # WSL stopped answering inside the box start (BoxRun's Wsl-Quiet): the PC's fault, not the job's.
                 if ($seal -match 'UNSAFE wsl \S+ (output )?did not (answer|end)') { $wslHung = $true; $script:WslHangs++ }
             }
