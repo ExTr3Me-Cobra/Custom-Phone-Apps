@@ -269,6 +269,16 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   UPS's number ... (unclear / not known): <card text>" -> **read it in the next export** and fix web_guide.js NOT_REAL / KNOWN from the real wording.
   First phone evidence of "mid-scan website check (UPS)" (0.36 s). intake.py's 9261 29 watch now reads single-label exports (report/<id>.txt). That label's
   Digit Crops include the thick black rule printed under the number line (boxes run low; app 513 = before the Digit Locator).
+- **UPS rebuild results (Dec 17, UPS card 25 proven photos x 2, symbols hidden; jobs 20261217-024607-874a10 off / -024610-d0194f on, 8d4f303):** printed-1Z
+  fixes (ON: contradicting printed reads settled by UPS Shipper Patterns + read counts and capped under 0.9, RecoveryPipeline.settleUpsContest; same-value
+  look-alike twins J/1, T/1, Z/7 in UpsPatterns) -> right 36 -> 41 of 50, in the list 7 -> 4; left: 0190 x2, 0050 s2 wrong at 93% (rival was a corrected
+  read) -> b37f079 counts corrected reads as rivals (card 20261217-033105-9ee72d pending: read it). **UPS Barcode Repair rebuilt (judge: bar readings vote
+  between printed candidates + twins, UpsBarcodeRepair.pick; bars alone by agreeing measurings) = still no gain, stays OFF:** on = off answers, mean 49 vs
+  34.5 s; judge margins are noise (10 v 8, 14 v 12 of ~80); bars alone right 6 of 23. Root cause: Code128Partial.measureUps reads these barcodes badly
+  although ZXing decodes most of them (they are only hidden for the test) -> next step for the repair = fix the UPS bar measuring (Code Set B/C, counts
+  12..20, zone crop) and test it on clean UPS barcodes with known 1Z first (should spell ~all); only then re-judge the repair.
+  **UPS Character Locator (owner, Dec 17: "do what you think is best"):** build the Digit Locator approach for the 1Z line (label and sticker), behind a
+  switch, judged on Character Crop placement, label and sticker separately; owner sends more stickers Dec 17.
 - **UPS label font vs sticker font (owner, Dec 17):** training/ups_crops/labels.csv now has a `source` column (label / sticker). All 441 UPS Character
   Crops trace to label photos (415 from report photos, 26 from the in-app cropper) -> all `label`; none looks like the sticker face (helper-agent eye check,
   sheets in scratch upsfont/). Label 1Z lines: ~4 sans styles (condensed medium-bold is typical; heavier; Arial-like; wide bold). Sticker face = much heavier and
