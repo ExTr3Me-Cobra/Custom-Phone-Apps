@@ -437,15 +437,18 @@ class RecoveryPipeline(
      * and 3x as often as the next, the others drop to 0.6. Under 0.9, UPS Ranked Reading and UPS Barcode Repair still run.
      */
     private fun settleUpsContest(text: String) {
-        val printed = upsFound.values.filter { it.source == "printed text" && !it.corrected && it.measuredConfidence == null }
+        // Every printed answer counts as a rival, also one that needed a look-alike fix (Dec 17: 2FA502YH read clean at 93%,
+        // the true YW only as a corrected read at 80%).
+        val printed = upsFound.values.filter { it.source == "printed text" && it.measuredConfidence == null }
         if (printed.size < 2) return
         val count = UpsBurstFusion.rawReads(text).groupingBy { it }.eachCount()
         val scored = printed.map { Triple(it, com.labelrescue.core.ups.UpsPatterns.let { p -> if (p.ON) p.score(it.tracking) else 0 }, count[it.tracking] ?: 0) }
-            .sortedWith(compareByDescending<Triple<UpsNumber, Int, Int>> { it.second }.thenByDescending { it.third })
+            .sortedWith(compareByDescending<Triple<UpsNumber, Int, Int>> { it.second }.thenByDescending { it.third }.thenBy { it.first.corrected })
         val (win, second) = scored[0] to scored[1]
-        val clear = win.second >= second.second && win.third >= 3 && win.third >= 3 * maxOf(1, second.third)
-        upsFound[win.first.tracking] = UpsNumber(win.first.tracking, win.first.source, measuredConfidence = if (clear) 0.93 else 0.89)
-        for (o in scored.drop(1)) upsFound[o.first.tracking] = UpsNumber(o.first.tracking, o.first.source, measuredConfidence = 0.6)
+        val clear = !win.first.corrected && win.second >= second.second && win.third >= 3 && win.third >= 3 * maxOf(1, second.third)
+        upsFound[win.first.tracking] = UpsNumber(win.first.tracking, win.first.source, win.first.corrected, if (clear) 0.93 else if (win.first.corrected) 0.80 else 0.89)
+        // The losers are taken as misreads (sorted after the winner whatever its own flag).
+        for (o in scored.drop(1)) upsFound[o.first.tracking] = UpsNumber(o.first.tracking, o.first.source, true, 0.6)
         log?.line("UPS printed reads disagree: " + scored.joinToString { "${it.first.tracking} (signs ${it.second}, read ${it.third} x)" } + " -> ${win.first.tracking}${if (clear) "" else ", not sure"}")
     }
     private class UpsStopException(val ups: UpsNumber) : RuntimeException()
