@@ -65,8 +65,11 @@ fun HomeScreen(
         BigButton("Type digits", AppIcons.Keyboard, onClick = onManual)
         // Developer Mode only (this screen): the owner's web page for reviewing every new Digit Crop by eye (owner, Dec 17).
         val ctx = androidx.compose.ui.platform.LocalContext.current
-        BigButton("Review Digit Crops (web)", AppIcons.PhotoLibrary) {
-            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(REVIEW_PAGE))) }
+        BigButton("Review Digit Crops", AppIcons.PhotoLibrary) {
+            // A browser tab inside the app (keeps the browser's claude.ai sign-in); the plain browser if that fails.
+            val uri = android.net.Uri.parse(REVIEW_PAGE)
+            runCatching { androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(ctx, uri) }
+                .onFailure { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             onHistory?.let { BigButton("History", AppIcons.History, Modifier.weight(1f), onClick = it) }

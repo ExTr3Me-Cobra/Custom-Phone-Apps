@@ -249,7 +249,19 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
   Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta, UPS Barcode Repair (rebuild pending), Curved Edge Fit, Printed Line Mesh.
-- **Review page button (owner, Dec 17):** Developer Mode home screen has "Review Digit Crops (web)" (HomeScreen.REVIEW_PAGE, opens the browser).
+- **Review page button (owner, Dec 17):** Developer Mode home screen has "Review Digit Crops" (HomeScreen.REVIEW_PAGE): a browser tab inside the app
+  (Custom Tab = keeps the browser's claude.ai sign-in; a plain WebView can't sign in with Google), plain browser as fallback.
+- **Export Last Label 104938 (Dec 17, app 0.1.529, third scan of the Vinted package; private repo exports/ + photos/20261217-last-104938, photos.list 225;
+  no new Digit Crops):** owner asked for the order of operations and whether it was efficient. Right at 97% in 46 s; should have ended at Quick Read (~3 s).
+  Cause 1: the close re-read of the number line went to the first two lines with 12+ digits ("0901000029882" and the hex "ID 1222e835..." line), never
+  to the tracking number line -> Quick Read had 4 agreeing reads (needs 5), the ID-line reads became rival numbers (printed number 10-17% until the
+  barcode's bars confirmed it). **Number Line Picker ON (LR_NO_LINE_PICK=1 off; OcrInterpreter.numberLineScore: 2 = digits-only USPS number with a
+  holding check digit, 1 = 18+ characters >= 90% digits, 0 = rest; stable sort, top two re-read).** Lab on the three scans of this label: 101302 and
+  104938 end at Quick Read in 4.5 s (were 51 s), 082620 38 s (71). Cause 2: the combining step (checkpoint = combine + ranking) ran 4 times at 2.4 / 7 / 7 /
+  6.5 s on the phone = ~23 of 46 s, outside every stage timer; its two re-alignment passes were 2.5 s each (desktop: ~0.1 s, so the lab can't show it).
+  **Re-Alignment On Every Core ON (LR_NO_REALIGN_CORES=1 off)** + new stage timers "re-alignment" and "re-alignment fusing" -> **next export: read those
+  two timers; if the combining step is still seconds, profile it on the phone (consensus / fuse / ranking) and stop re-combining when nothing changed.**
+  Report Card tests OffNumberLinePicker, OffReAlignmentEveryCore.
 - **App (Dec 14):** live scan view (ui/LiveScanView.kt) + ScanOutro; Developer Mode two passes (answer pass, then Training
   Pass that keeps training data, in the background since Dec 15); dev dual label (USPS confirm locked until UPS confirmed or
   skipped); logs: crash/hang + last 10 problem scans in every mode, every scan's full log in Developer Mode; a successful

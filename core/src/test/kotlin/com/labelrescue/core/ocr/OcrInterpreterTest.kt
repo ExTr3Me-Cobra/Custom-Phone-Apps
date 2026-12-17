@@ -34,6 +34,13 @@ class OcrInterpreterTest {
 
     private fun interpret(l: OcrLine) = OcrInterpreter.interpret(OcrPage(listOf(l)), Affine.IDENTITY, 0, "test")
 
+    @Test fun numberLineScoreKnowsATrackingNumberFromAnOrderId() {
+        assertEquals(2, OcrInterpreter.numberLineScore("9434 6362 0800 0362 0693 22"))
+        assertEquals(1, OcrInterpreter.numberLineScore("9434 6362 0800 0362 0693 27"))   // check digit fails: still a digit line
+        assertEquals(0, OcrInterpreter.numberLineScore("ID 1222e835 3b72 4c10 0063 181921"))
+        assertEquals(0, OcrInterpreter.numberLineScore("0901000029882"))
+    }
+
     @Test fun cleanLine() {
         val o = interpret(line(truth)).single()
         assertEquals(TrackingFormat.IMPB_22, o.format)

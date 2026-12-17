@@ -114,6 +114,25 @@ object OcrInterpreter {
     fun numberLineBoxes(page: OcrPage): List<IntRect> =
         page.lines.filter { l -> l.text.count { it.isDigit() } >= 12 }.mapNotNull { it.box }
 
+    /**
+     * How much a text line looks like the tracking number line (Number Line Picker): 2 = only digits
+     * that make a USPS number with a holding check digit, 1 = 18+ characters, nearly all digits,
+     * 0 = anything else with 12+ digits (an order ID, a reference line, a hex code).
+     */
+    fun numberLineScore(text: String): Int {
+        val t = text.filter { !it.isWhitespace() }
+        val digits = t.count { it.isDigit() }
+        if (digits == t.length && digits >= 20) {
+            val p = com.labelrescue.core.usps.ImpbParser.parse(t)
+            if (p != null && p.checkValid && p.channel in com.labelrescue.core.usps.ImpbParser.CHANNELS) return 2
+        }
+        return if (digits >= 18 && digits >= 0.9 * t.length) 1 else 0
+    }
+
+    /** [numberLineBoxes] with each line's [numberLineScore]. */
+    fun numberLinesScored(page: OcrPage): List<Pair<IntRect, Int>> =
+        page.lines.filter { l -> l.text.count { it.isDigit() } >= 12 }.mapNotNull { l -> l.box?.let { it to numberLineScore(l.text) } }
+
     private fun chars(line: OcrLine): List<Ch> {
         val a = Math.toRadians(line.angle.toDouble())
         val ca = cos(a); val sa = sin(a)

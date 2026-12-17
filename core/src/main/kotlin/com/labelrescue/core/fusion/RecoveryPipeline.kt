@@ -344,6 +344,14 @@ class RecoveryPipeline(
          * card-20261217-142751: identical answers and sureness, -5% time); LR_NO_DM_CORES=1 = off.
          */
         @JvmStatic var DM_CORES = System.getenv("LR_NO_DM_CORES") == null
+        /** Number Line Picker (LR_NO_LINE_PICK=1 off): see [OcrInterpreter.numberLineScore]. */
+        @JvmStatic var LINE_PICK = System.getenv("LR_NO_LINE_PICK") == null
+        /**
+         * Re-Alignment On Every Core (LR_NO_REALIGN_CORES=1 off): the two re-alignment passes of the combining step lay
+         * every text read over the fused digits again; each read is independent, so they go side by side and are
+         * joined in the old order (same result). Phone scan 104938: 2.5 s per pass on one core, ~23 of 46 s in all.
+         */
+        @JvmStatic var REALIGN_CORES = System.getenv("LR_NO_REALIGN_CORES") == null
         @JvmStatic var DM_ONE_BUDGET = System.getenv("LR_DM_ONE_BUDGET") == "1"
         private fun pixelHash(g: GrayImage, salt: Int): Long {
             var h = 1469598103934665603L xor (g.width.toLong() shl 32 or g.height.toLong()) xor salt.toLong()
@@ -1291,6 +1299,20 @@ class RecoveryPipeline(
     }.getOrNull()
 
     /** Combines the evidence of [results] into one output. [log] null for a quiet checkpoint. */
+    /** [f] over [items], side by side on every core when [on] (results in the items' order). */
+    private fun <T, R> everyCore(items: List<T>, on: Boolean, f: (T) -> R): List<R> {
+        val n = Runtime.getRuntime().availableProcessors().coerceIn(1, MAX_WORKERS).coerceAtMost(items.size)
+        if (!on || n < 2) return items.map(f)
+        val pool = Executors.newFixedThreadPool(n)
+        try {
+            return items.map { pool.submit<R> { f(it) } }.map { it.get() }
+        } catch (e: ExecutionException) {
+            throw (e.cause ?: e)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
     private fun combine(
         results: List<FrameWork>, work: List<GrayImage>, stats0: PipelineStats, t0: Long,
         log: DiagnosticLog?, notes: MutableList<String>,
@@ -1343,15 +1365,17 @@ class RecoveryPipeline(
         val barcodeRef = partial?.takeIf { it.structure.trackingFormat == format }?.trackingDigits
         if (pages.isNotEmpty()) for (pass in 1..2) {
             val refSlots = if (pass == 1 && barcodeRef != null) barcodeRef else slots
-            val again = pages.flatMap { pr ->
+            val again = timed("re-alignment") { everyCore(pages, REALIGN_CORES) { pr ->
                 val ref = OcrInterpreter.Reference(format, refSlots, xWeight = if (pr.source == Source.OCR2) 0.35 else 1.0)
                 OcrInterpreter.interpret(pr.page, pr.toFrame, pr.frame, pr.variant, pr.source, ref)
-            }
+            }.flatten() }
             ocrObs = again.filter { it.source == Source.OCR }
             ocr2Obs = again.filter { it.source == Source.OCR2 }
-            ocr = soften(Fusion.consensus(ocrObs, format), crossed)
-            ocr2 = if (ocr2Obs.isNotEmpty()) soften(Fusion.consensus(ocr2Obs, format), crossed) else emptyList()
-            slots = Fusion.fuse(format, ocr, partial, digitModel, ocr2, clearSet(ocrObs + ocr2Obs))
+            timed("re-alignment fusing") {
+                ocr = soften(Fusion.consensus(ocrObs, format), crossed)
+                ocr2 = if (ocr2Obs.isNotEmpty()) soften(Fusion.consensus(ocr2Obs, format), crossed) else emptyList()
+                slots = Fusion.fuse(format, ocr, partial, digitModel, ocr2, clearSet(ocrObs + ocr2Obs))
+            }
             finalReads = again.map { "${it.source}/${it.variant}=" + it.slots.joinToString("") { s -> s?.best?.toString() ?: "?" } }
             log?.line("re-alignment pass $pass: " + finalReads.joinToString(" | "))
         }
@@ -1597,6 +1621,7 @@ class RecoveryPipeline(
         // OCR: whole frame first, to find the number line and the label text.
         val numberRegion = opt.numberCrop?.toPixels(frame.width, frame.height)
         val lineBoxes = ArrayList<IntRect>()
+        val lineScore = HashMap<IntRect, Int>()
         val grayLines = ArrayList<Pair<com.labelrescue.core.ocr.OcrLine, IntRect?>>()
         if (text != null) {
             val ocrBase = Variants.make(frame, numberRegion, Variants.Options(maxSide = 2000, rotations = emptyList(), includeThreshold = false), GRAY_CLAHE)
@@ -1628,7 +1653,7 @@ class RecoveryPipeline(
                 w.pages += PageRec(page, v.toFrame, fi, v.name, Source.OCR)
                 noteUps(page.text)
                 log?.ocr(fi, "ML Kit full ${v.name}", page, obs)
-                for (b in OcrInterpreter.numberLineBoxes(page)) lineBoxes += v.toFrame.mapRect(b)
+                for ((b, sc) in OcrInterpreter.numberLinesScored(page)) { val fb = v.toFrame.mapRect(b); lineBoxes += fb; lineScore[fb] = maxOf(sc, lineScore[fb] ?: 0) }
             }
         }
 
@@ -1659,7 +1684,11 @@ class RecoveryPipeline(
 
         // OCR again, zoomed onto the number line, with every variant (and the second engine).
         if (text != null || text2 != null) {
-            val lines = (lineBoxes.map { it.inflate(it.width / 12 + 6, it.height + 4) } + listOfNotNull(numberRegion)).take(2)
+            // Number Line Picker: the two lines that look most like a tracking number get the close
+            // re-read (an order ID or reference line printed above it used to take both places).
+            val picked = if (LINE_PICK) lineBoxes.sortedByDescending { lineScore[it] ?: 0 } else lineBoxes
+            if (LINE_PICK && picked.take(2) != lineBoxes.take(2)) log?.line("f$fi number line picker: re-reading the lines that look like a tracking number (scores ${picked.take(2).joinToString { "${lineScore[it] ?: 0}" }}), not the first two of ${lineBoxes.size}")
+            val lines = (picked.map { it.inflate(it.width / 12 + 6, it.height + 4) } + listOfNotNull(numberRegion)).take(2)
             for (lr in lines) {
                 val r = lr.intersect(IntRect(0, 0, frame.width, frame.height))
                 if (r.isEmpty) continue

@@ -383,4 +383,8 @@ class ReportCardOnSettleBeforeRepairTest { @Test fun on() = ReportCard.run("sett
 class ReportCardOffDataMatrixEveryCoreTest { @Test fun off() = ReportCard.run("data-matrix-every-core-off", "Data Matrix Repair's tries one after another on one core") { RecoveryPipeline.DM_CORES = false } }
 class ReportCardOffSurenessRefitTest { @Test fun off() = ReportCard.run("sureness-refit-off", "Sureness Double-Check Model with the first (Dec 7) weights") { com.labelrescue.core.fusion.Sureness.useRefit(false) } }
 class ReportCardOffTileReadersEveryCoreTest { @Test fun off() = ReportCard.run("tile-readers-every-core-off", "the 2D pass's tiles read one after another") { RecoveryPipeline.TILE_CORES = false } }
+/** Number Line Picker (Dec 17, ON): the close re-read goes to the lines that look like a tracking number (RecoveryPipeline.LINE_PICK). */
+class ReportCardOffNumberLinePickerTest { @Test fun off() = ReportCard.run("number-line-picker-off", "the close re-read takes the first two lines with 12+ digits") { RecoveryPipeline.LINE_PICK = false } }
+/** Re-Alignment On Every Core (Dec 17, ON): the combining step's re-alignment passes side by side (RecoveryPipeline.REALIGN_CORES). */
+class ReportCardOffReAlignmentEveryCoreTest { @Test fun off() = ReportCard.run("re-alignment-every-core-off", "the re-alignment passes on one core") { RecoveryPipeline.REALIGN_CORES = false } }
 class ReportCardOffAllCoreBarcodeStepTest { @Test fun off() = ReportCard.run("all-core-barcode-step-off", "the first photo's barcode step on one core, area after area") { RecoveryPipeline.ALL_CORES = false } }
