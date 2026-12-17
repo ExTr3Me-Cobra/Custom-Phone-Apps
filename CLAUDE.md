@@ -200,6 +200,16 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   readers 3.1 s; the label's two Data Matrix codes hold no tracking number), audit photo's barcode step 16.3 s, text reading 28.3 s summed, Digit Locator 4.7 s
   for 14 number lines (336 ms each; Training Pass 128 ms), line reader 7.1 ms/call (waited 0.7 s), order check flags: none. The barcode itself never read
   (heavy print) although it looks clean: a label to try on barcode work.
+- **Data Matrix Repair On Every Core ON (Dec 17; LR_NO_DM_CORES=1 off):** DataMatrixRescue.firstOf runs the repair's tries on a photo area (whole area, each
+  ink square alone and with thin gaps filled, each square's re-reads) side by side and takes the first result in the old order (unit test: 60 damaged codes,
+  one core = four cores). Report Card card-20261217-142751 (dc88e40, AllOn 142753-f39dc1): answers and sureness identical on every row, 5.6 vs 5.9 s/scan
+  (-5%). Tiles of a photo still go one after another (shared `Tried`), tile readers too (3.1 s of the 5.7 s 2D Code Order on phone scan 082620: next).
+  **Next export: Data Matrix Repair ms per photo (was 7-42 s).**
+- **Sureness Refit ON (Dec 17; LR_SURENESS_FIRST=1 = Dec 7 weights):** data job 20261217-130742-780d6b (314 scans, 73 packages, 4 seeds; first try b57f69
+  aborted with SIGABRT after 48 scans, not reproduced, rerun clean). Each package held out: first weights 0 confident-wrong but 71 right answers under 90%;
+  refit 1 confident-wrong (0031 s1 at 92%) and 31 under 90%; refit with bias -0.5 (shipped as Sureness.W_REFIT): 0 confident-wrong, 40 under 90%.
+  Report Card (same card): answers identical, no confident-wrong, clear right answers 92% -> 98%, 0168 89 -> 91/92%, wrong 0069 61/57 -> 52/37%, right 0049
+  54/61 -> 35/42% (the one that got worse). Refit again after the next full export (`python3 -I training/fit_sureness.py <sureness-data.csv>`).
 - **Re-test of every off/tie tool (owner, Dec 16-17: "any worse = fail; tie + faster = pass"; fallbacks must be judged where they fire, time on other labels
   is irrelevant):** cards card-20261216-224025 (4ed98c5), -224322, confirm at bf3f73f (All On 61/61 right per seed, rank 0.932, 8.4 s/scan, was 8.7).
   All nine tie tools gave identical answers. **Now ON (build 518):** Shared Text Boxes (-7%; off = +5%; LR_NO_SHARED_BOXES=1), Bar Straightener as a fallback
@@ -214,7 +224,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   printed candidate (two independent sources), fix its sureness scale, re-test with UpsReportCardOnBarcodeRepairTest (prints "UPS Barcode Repair alone").
   **Printed 1Z confident-wrong with symbols hidden (first card that judges pass 2):** 93% wrong on 0159 (J read as 1; J and 1 share a check-digit value),
   0023, 0190, 0050; truth at rank 2 each time; 22X54J/2K1W60/K6B764 are known shippers, so UPS Shipper Patterns should have won: look at it with the rebuild.
-- **On:** Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner

@@ -43,14 +43,15 @@ object Sureness {
     /**
      * Refit of Dec 17 (PC job 780d6b: 314 scans, 73 packages, 4 burst seeds, lambda 30; bias lowered by 0.5 so the one
      * held-out wrong answer it left at 92% falls under 90% with room). Each package held out: wrong at >= 90%: 0 (as
-     * with [W]); right answers held under 90%: 40 instead of 71. Off until a Report Card agrees: LR_SURENESS_REFIT=1.
+     * with the first weights); right answers held under 90%: 40 instead of 71. On since Dec 17 (Report Card card-20261217-142751: same
+     * answers, no confident-wrong, 2 more right answers at >= 90%, none lost); LR_SURENESS_FIRST=1 = the Dec 7 weights.
      */
     @JvmField val W_REFIT: DoubleArray = doubleArrayOf(0.22397, 1.44044, 0.11704, 0.65678, 1.19816, -0.03002, -0.03625,
         -0.44650, -0.03436, -0.26563, 0.25025, 0.33272, -0.03874, -0.01471)
     @JvmField val W_FIRST: DoubleArray = W.copyOf()
     /** Switches between the Dec 7 weights and the Dec 17 refit. */
     @JvmStatic fun useRefit(on: Boolean) { W = if (on) W_REFIT else W_FIRST }
-    init { if (System.getenv("LR_SURENESS_REFIT") == "1") W = W_REFIT }
+    init { if (System.getenv("LR_SURENESS_FIRST") == null) W = W_REFIT }
 
     private val TEXT = setOf(Source.OCR, Source.OCR2)
 

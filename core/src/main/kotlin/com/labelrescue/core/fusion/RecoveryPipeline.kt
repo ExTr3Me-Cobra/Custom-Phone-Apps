@@ -322,9 +322,10 @@ class RecoveryPipeline(
         /**
          * Data Matrix Repair On Every Core (Dec 17): the repair's tries on a photo area (the whole area, each ink
          * square alone and with thin gaps filled, each square's re-reads) run side by side, and the first result in
-         * the old order is taken: same answer, less waiting (7-42 s on one core on the phone). LR_DM_CORES=1 = on.
+         * the old order is taken: same answer, less waiting (7-42 s on one core on the phone). On since Dec 17 (Report Card
+         * card-20261217-142751: identical answers and sureness, -5% time); LR_NO_DM_CORES=1 = off.
          */
-        @JvmStatic var DM_CORES = System.getenv("LR_DM_CORES") == "1"
+        @JvmStatic var DM_CORES = System.getenv("LR_NO_DM_CORES") == null
         @JvmStatic var DM_ONE_BUDGET = System.getenv("LR_DM_ONE_BUDGET") == "1"
         private fun pixelHash(g: GrayImage, salt: Int): Long {
             var h = 1469598103934665603L xor (g.width.toLong() shl 32 or g.height.toLong()) xor salt.toLong()
