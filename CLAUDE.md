@@ -211,6 +211,14 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   refit 1 confident-wrong (0031 s1 at 92%) and 31 under 90%; refit with bias -0.5 (shipped as Sureness.W_REFIT): 0 confident-wrong, 40 under 90%.
   Report Card (same card): answers identical, no confident-wrong, clear right answers 92% -> 98%, 0168 89 -> 91/92%, wrong 0069 61/57 -> 52/37%, right 0049
   54/61 -> 35/42% (the one that got worse). Refit again after the next full export (`python3 -I training/fit_sureness.py <sureness-data.csv>`).
+- **Export Last Label 101302 (Dec 17, app 0.1.526, same package as 082620; private repo exports/ + photos/20261217-last-101302, photos.list 224, no new
+  Digit Crops):** owner still saw UPS in the live preview. The answer was clean (report "UPS: -", log "no UPS sign on this label"); the live view and the
+  mid-scan ups.com check (noteUps) still took "12..." reads as 1Z. Fix: noteUps holds such reads (upsLoose) until a UPS sign shows (UPS barcode, a read
+  spelled "1Z", UpsSigns word). **First phone scan with All-Core Barcode Step:** 37.2 s (was 52.8), "all-core barcode step: 6 areas and the 2D pass on 6
+  threads" took ~3.7 s (areas were ~16 s on one core); 2D Code Order 8.5 s on one core (Data Matrix Repair 5.5 s + tile readers 3 s), rest = text reading.
+- **Tile Readers On Every Core (Dec 17, off; LR_TILE_CORES=1, card test OnTileReadersEveryCore):** twoDPass makes and reads each tile's variants side by
+  side (readAhead), then settles the reads tile by tile in the old order. Lab (35 training scans that reach the 2D pass): endings and answers identical
+  except the time-limit scan 20261211-155104 (already wrong), 1,282 -> 1,235 s. Report Card pending.
 - **Re-test of every off/tie tool (owner, Dec 16-17: "any worse = fail; tie + faster = pass"; fallbacks must be judged where they fire, time on other labels
   is irrelevant):** cards card-20261216-224025 (4ed98c5), -224322, confirm at bf3f73f (All On 61/61 right per seed, rank 0.932, 8.4 s/scan, was 8.7).
   All nine tie tools gave identical answers. **Now ON (build 518):** Shared Text Boxes (-7%; off = +5%; LR_NO_SHARED_BOXES=1), Bar Straightener as a fallback

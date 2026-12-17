@@ -103,6 +103,9 @@ class RecoveryPipeline(
     /** Live view of UPS digit gathering, at most every ~0.3 s while 1Z reads arrive. Null: none made. */
     @Volatile var upsLive: ((UpsLive) -> Unit)? = null
     private val upsRaw = java.util.Collections.synchronizedList(ArrayList<String>())
+    /** Reads starting "12" seen before any UPS sign: not shown or offered as 1Z numbers until one appears ([noteUps]). */
+    private val upsLoose = ArrayList<String>()
+    @Volatile private var upsSignLive = false
     @Volatile private var upsBarcode: String? = null
     private val upsLiveAt = java.util.concurrent.atomic.AtomicLong(0)
     /** The mid-scan website hook of this scan ([Options.onLeader]), and whether its UPS check was already offered. */
@@ -128,7 +131,14 @@ class RecoveryPipeline(
         runCatching { hook(Leaders(listOf(n), listOf(1.0), emptyList(), ups = true)) }
     }
     private fun noteUps(text: String?, barcode: String? = null) {
-        val raw = if (text == null) emptyList() else runCatching { UpsBurstFusion.rawReads(text) }.getOrDefault(emptyList())
+        // A "12..." read counts as a 1Z only once the label has shown a UPS sign (a UPS barcode, a read spelled "1Z", a UPS
+        // word): until then it waits (Dec 17: an "ID # 12..." line made the live view gather a UPS number on a USPS-only label).
+        val raw = if (text == null) emptyList() else runCatching {
+            if (!upsSignLive && (barcode != null || UpsBurstFusion.rawReads(text, literalZ = true).isNotEmpty() || com.labelrescue.core.ups.UpsSigns.present(text))) upsSignLive = true
+            val all = UpsBurstFusion.rawReads(text)
+            if (upsSignLive) synchronized(upsLoose) { (upsLoose + all).also { upsLoose.clear() } } else { synchronized(upsLoose) { upsLoose += all }; emptyList() }
+        }.getOrDefault(emptyList())
+        if (barcode != null) upsSignLive = true
         if (raw.isEmpty() && barcode == null) return
         upsRaw += raw; if (barcode != null && upsBarcode == null) upsBarcode = barcode
         upsLeaderCheck()
@@ -553,7 +563,7 @@ class RecoveryPipeline(
         cancelled: () -> Boolean = { false },
     ): RecoveryOutput {
         val t0 = System.currentTimeMillis()
-        readCache.clear(); measureStats.clear(); measureDups.set(0); rescueSpent.set(0); measureSeen.clear(); upsRaw.clear(); upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; leaderHook = opt.onLeader; upsLeaderSent.set(false); DigitLocator.resetTimes(); decodeVotes.clear(); pendingFound.clear(); stageMs.clear(); textSoFar = null; twoDTried.clear(); twoDSkipped.clear(); twoDDead.clear()
+        readCache.clear(); measureStats.clear(); measureDups.set(0); rescueSpent.set(0); measureSeen.clear(); upsRaw.clear(); synchronized(upsLoose) { upsLoose.clear() }; upsSignLive = false; upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; leaderHook = opt.onLeader; upsLeaderSent.set(false); DigitLocator.resetTimes(); decodeVotes.clear(); pendingFound.clear(); stageMs.clear(); textSoFar = null; twoDTried.clear(); twoDSkipped.clear(); twoDDead.clear()
         return (try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
             log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
             RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
