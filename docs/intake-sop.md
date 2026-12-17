@@ -75,6 +75,11 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       trusted=1 when the number is barcode/owner-proven; owner "fairly sure" -> trusted=0).
 - [ ] **No training before the owner's review (owner, Dec 17):** no `[train models]` / PC training until the owner has marked every Unconfirmed
       crop on the page; apply the marks with `tools/review_marks.py`; after the training ships, empty the page of what was trained or rejected.
+- [ ] **Red marks = manual recrop, then a cropper lesson (owner, Dec 17):** a Digit Crop the owner marks Red is cut again BY HAND (box placed by eye on
+      the full photo's number line, never by re-running the Digit Cropper / Digit Locator) before it goes back on the review page as a replacement.
+      When the owner marks that replacement green, the position becomes a cropper test case: keep the hand-placed box as a true box (Layout Tool),
+      find out why the tool missed it, and try to make the tool cut that case right; a change goes in only if the Layout Tool / shoot-out score on all
+      other labels does not get worse. Report each case: fixed / not fixable yet (why).
 - [ ] **Owner's review page (owner, Dec 17; full exports and Export Last Label alike):** every Digit Crop / Character Crop added in this step
       goes on https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh before the step is ticked: USPS Digit Crops (`add`), damaged-exam Digit
       Crops (`exam`), UPS label Character Crops (`ups`), UPS Sticker Character Crops (`stk`), each with `nw:1`. Report the count in the final report.
