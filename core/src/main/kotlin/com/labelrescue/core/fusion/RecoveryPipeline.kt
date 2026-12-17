@@ -249,22 +249,23 @@ class RecoveryPipeline(
          *     alone, no measuring, on the located bars of the sharpest photos; two photos reading the same number is proof).
          *  2. Barcode Order (the peek read the barcode once): the other photos' bars at once, then the printed number on the
          *     first photos confirms the read (before: the read was only looked at after a photo's whole barcode work).
-         *  3. Printed number on the first photos. Then the label's order:
-         *     - Printed Number Order (the printed number is already very sure, or no ink square): barcode readings of the
-         *       audit photo, and if they settle the answer the slow Data Matrix Repair is not run at all (it adds no
-         *       evidence to a settled answer; before, it always ran inside the audit photo's work: 7-40 s on the phone);
-         *     - 2D Code Order (printed number not sure, no barcode read, an ink square that may be a Data Matrix): the 2D
-         *       readers and Data Matrix Repair on the audit photo now, before the printed number is read on every photo
-         *       and before any bar measuring.
+         *  3. Printed number on the first photos. Then:
+         *     - 2D Code Order (no barcode read, an ink square that may be a Data Matrix on the audit photo): that photo's 2D
+         *       readers and Data Matrix Repair now, before the printed number is read on every photo and before any bar
+         *       measuring (that pass always runs in the barcode step, so reading it first adds no work);
+         *     - Printed Number Order (no ink square): as before.
+         *  4. Optional, OFF (owner decides; PLAN_SETTLE_FIRST): when the audit photo's barcode readings settle the answer,
+         *     skip its Data Matrix Repair (7-40 s on the phone). Report Card Dec 17: 3 of 128 scans then showed the right
+         *     number at 82-92% where Data Matrix Repair had proven it (100%).
          * Nothing is dropped: an order that proves nothing ends in the same work as before.
-         * Off until the Report Card says otherwise (LR_PLAN=1 on; LR_PLAN_OFF=peek,2d,settle,now leaves parts out).
+         * Off until the Report Card says otherwise (LR_PLAN=1 on; LR_PLAN_OFF=peek,2d,now leaves parts out; LR_PLAN_SETTLE=1 adds step 4).
          */
         @JvmStatic var PLAN = System.getenv("LR_PLAN") != null
         private val PLAN_OFF = (System.getenv("LR_PLAN_OFF") ?: "").split(",").map { it.trim() }.toSet()
         /** Scan Planner parts (for telling their effects apart in a test). */
         @JvmStatic var PLAN_PEEK = "peek" !in PLAN_OFF
         @JvmStatic var PLAN_2D_FIRST = "2d" !in PLAN_OFF
-        @JvmStatic var PLAN_SETTLE_FIRST = "settle" !in PLAN_OFF
+        @JvmStatic var PLAN_SETTLE_FIRST = System.getenv("LR_PLAN_SETTLE") != null
         @JvmStatic var PLAN_CONFIRM_NOW = "now" !in PLAN_OFF
         /** Barcode Peek: how many of the sharpest photos, and which cleanups (cheap ones only). */
         const val PEEK_FRAMES = 4
@@ -710,46 +711,41 @@ class RecoveryPipeline(
                 val first = checkpoint(results.size, results, work)
                 // Scan Planner: a barcode read once (Barcode Peek) that the first photos' printed number confirms: done.
                 if (plan) { textSoFar = first.out; confirmedByText(first.out)?.let { throw FoundException(it, "", order[0]) } }
+                // Scan Planner: no barcode was read, and an ink square that may be a Data Matrix is on the audit photo ->
+                // 2D Code Order: its 2D readers and Data Matrix Repair now, before the printed number is read on every photo
+                // and before any bar measuring. That pass always runs in the barcode step, so reading it first adds no work.
+                // (Scan Order Lab, Dec 17: 7 of 8 Data Matrix Repairs came from the audit photo; three photos up front cost
+                // the hard labels 20-30 s, because their barcode step reaches the time limit after the audit photo.)
+                val first2d = order.take(1)
+                val squares = if (!plan || !PLAN_2D_FIRST || pendingFound.isNotEmpty() || !DATAMATRIX_RESCUE) 0 else timed("scan planner") {
+                    first2d.sumOf { fi -> runCatching { com.labelrescue.core.barcode.DataMatrixRescue.inkSquares(work[fi]).count { !com.labelrescue.core.barcode.DataMatrixRescue.hasBullseye(work[fi], it) } }.getOrDefault(0) }
+                }
+                if (plan) log?.line("scan planner: printed number ${first.top} ${(first.confidence * 100).toInt()}% after $TEXT_FIRST photos, " +
+                    (if (pendingFound.isNotEmpty()) "barcode read once" else "$squares ink squares on ${first2d.joinToString { "f$it" }}") + " -> ${if (squares > 0) "2D Code Order" else "Printed Number Order"}")
+                if (squares > 0) {
+                    progress("Reading the 2D code first", 12)
+                    val t2 = System.currentTimeMillis()
+                    val fs = first2d.map { fi ->
+                        pool.submit<Unit> {
+                            val w = byFrame[fi] ?: FrameWork(fi); val tf = budgetNow()
+                            val stopNow = { if (stop.get() || cancelled()) throw CancelledException() }
+                            // Dead print-head columns at the barcode first: Data Matrix Repair reads them as unknown.
+                            runCatching { barcodeWork(fi, work[fi], opt, w, w.grayLines, w.lineBoxes, w.detected, order.indexOf(fi), lite.get(), stopNow, { _, _ -> }, discoverOnly = true) }
+                            twoDDead[fi] = w.deadLines
+                            try {
+                                twoDPass(fi, work[fi], opt, w, order.indexOf(fi), lite.get(), if (opt.timeBudgetMs >= Long.MAX_VALUE / 4) Long.MAX_VALUE else t0 + opt.timeBudgetMs,
+                                    stopNow, { img, where -> fullDecode(img, where)?.let { throw FoundException(it, "", fi) } }) { stop.get() || cancelled() }
+                            } finally { twoDTried[fi] = budgetNow() - tf }
+                        }
+                    }
+                    for (fu in fs) await(fu)
+                    log?.line("scan planner: 2D Code Order found nothing valid in ${System.currentTimeMillis() - t2} ms; on with the printed number")
+                }
                 val sure = first.out?.let { o -> if (o.format == null) null else rankQuick(o)?.let { r -> Sureness.check(o, r) } } ?: 0.0
                 if (first.top != null && first.confidence >= TEXT_FIRST_SHARE && sure >= TEXT_FIRST_SURE) {
                     textLater = order.drop(TEXT_FIRST)
                     log?.line("adaptive burst: ${first.top} ${(sure * 100).toInt()}% sure after $TEXT_FIRST frames: other ${textLater.size} frames read only if the barcode audit disagrees")
-                    if (plan) log?.line("scan planner: printed number very sure -> Printed Number Order")
-                } else {
-                    // Scan Planner: the printed number is not sure and no barcode was read. An ink square that may be a
-                    // Data Matrix -> 2D Code Order: the 2D readers and Data Matrix Repair now, on the audit photo, before the
-                    // printed number is read on every photo and before any bar measuring.
-                    // The audit photo only: its 2D pass always runs in the barcode step, so reading it first adds no work.
-                    // (Scan Order Lab, Dec 17: 7 of 8 Data Matrix Repairs came from it; three photos up front cost the hard
-                    // labels 20-30 s, because their barcode step reaches the time limit after the audit photo.)
-                    val first2d = order.take(1)
-                    val squares = if (!plan || !PLAN_2D_FIRST || pendingFound.isNotEmpty() || !DATAMATRIX_RESCUE) 0 else timed("scan planner") {
-                        first2d.sumOf { fi -> runCatching { com.labelrescue.core.barcode.DataMatrixRescue.inkSquares(work[fi]).count { !com.labelrescue.core.barcode.DataMatrixRescue.hasBullseye(work[fi], it) } }.getOrDefault(0) }
-                    }
-                    if (plan) log?.line("scan planner: printed number not sure (${first.top} ${(first.confidence * 100).toInt()}%), " +
-                        (if (pendingFound.isNotEmpty()) "barcode read once" else "$squares ink squares on ${first2d.joinToString { "f$it" }}") + " -> ${if (squares > 0) "2D Code Order" else "Printed Number Order"}")
-                    if (squares > 0) {
-                        progress("Reading the 2D code first", 12)
-                        val t2 = System.currentTimeMillis()
-                        val fs = first2d.map { fi ->
-                            pool.submit<Unit> {
-                                val w = byFrame[fi] ?: FrameWork(fi); val tf = budgetNow()
-                                val stopNow = { if (stop.get() || cancelled()) throw CancelledException() }
-                                // Dead print-head columns at the barcode first: Data Matrix Repair reads them as unknown.
-                                runCatching { barcodeWork(fi, work[fi], opt, w, w.grayLines, w.lineBoxes, w.detected, order.indexOf(fi), lite.get(), stopNow, { _, _ -> }, discoverOnly = true) }
-                                twoDDead[fi] = w.deadLines
-                                try {
-                                    twoDPass(fi, work[fi], opt, w, order.indexOf(fi), lite.get(), if (opt.timeBudgetMs >= Long.MAX_VALUE / 4) Long.MAX_VALUE else t0 + opt.timeBudgetMs,
-                                        { if (stop.get() || cancelled()) throw CancelledException() },
-                                        { img, where -> fullDecode(img, where)?.let { throw FoundException(it, "", fi) } }) { stop.get() || cancelled() }
-                                } finally { twoDTried[fi] = budgetNow() - tf }
-                            }
-                        }
-                        for (fu in fs) await(fu)
-                        log?.line("scan planner: 2D Code Order found nothing valid in ${System.currentTimeMillis() - t2} ms; on with the printed number")
-                    }
-                    readText(order.drop(TEXT_FIRST))
-                }
+                } else readText(order.drop(TEXT_FIRST))
             } else readText(order)
             val offered = HashSet<String>()
             var steadyTop: String? = null
