@@ -1,4 +1,4 @@
-# Medusa AI Studio 3.7 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.7.1 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -110,7 +110,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        MEDUSA AI STUDIO 3.7 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.7.1 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -295,7 +295,7 @@ try {
         $txt = [IO.File]::ReadAllText((Join-Path $SourceDir "search\$f"))
         $txt | & $wsl -d $SearchDistro -u root --exec sh -c "mkdir -p /tmp/ls-search && tr -d '\r' > /tmp/ls-search/$f"
     }
-    Write-Host 'Installing SearXNG inside it (a few minutes the first time)...'
+    Write-Host 'Checking SearXNG inside it (a few minutes the first time, quick after that)...'
     Invoke-Native { & $wsl -d $SearchDistro -u root --exec bash /tmp/ls-search/setup.sh }
     if ($LASTEXITCODE -ne 0) { throw 'SearXNG setup failed inside the Linux system (if you use a VPN, pause it and run INSTALL.bat again)' }
     Invoke-Native { & $wsl --terminate $SearchDistro | Out-Null }   # applies the lock-down settings
@@ -405,7 +405,7 @@ if ($haveUnf) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.7'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.7.1'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell

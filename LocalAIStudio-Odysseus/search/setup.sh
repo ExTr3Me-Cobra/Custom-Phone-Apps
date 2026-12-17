@@ -5,6 +5,15 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 HOME_DIR=/opt/searxng
 
+# Already set up with these same scripts? Then there is nothing to do; SearXNG
+# keeps itself up to date weekly (see run.sh).
+STAMP="$HOME_DIR/.setup-stamp"
+WANT=$(cat /tmp/ls-search/setup.sh /tmp/ls-search/run.sh | sha256sum | cut -d' ' -f1)
+if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$WANT" ] && [ -x "$HOME_DIR/venv/bin/granian" ] && [ -f /etc/searxng/settings.yml ]; then
+    echo "SEARCH-ALREADY-SET-UP"
+    exit 0
+fi
+
 # Lock the system down: no access to Windows drives, cannot start Windows programs.
 cat > /etc/wsl.conf <<'CONF'
 [automount]
@@ -66,4 +75,5 @@ venv/bin/pip install -q -r src/requirements.txt -r src/requirements-server.txt
 venv/bin/pip install -q --no-build-isolation -e src
 touch .last_update
 '
+echo "$WANT" > "$STAMP"
 echo "SEARCH-SETUP-OK"
