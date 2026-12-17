@@ -141,12 +141,25 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Printed Line Mesh (Dec 16, LR_LINE_MESH=1 + LR_WARP_FRAME=1, off):** image/LineMesh.kt straightens from printed lines/bars when
   Label Corner Finder finds no outline; eye check 129 warps, ~6 bad (box folds); PAD 1.18 keeps the number line; ZXing 17 -> 21/40.
   Cards (e3c3750): identical answers both runs, time -9% then -3% with a fresh All On -> TIE, stays OFF. Layout Tool: mltools debug/LayoutToolTest.kt (Digit Cropper boxes vs true boxes, H/O/M). Dec 16 score (60 photos): intact 728/764 digits hit (95.3%), 32/34 labels; damaged 24/26 labels. Misses: 153558 (intact, 4-4-4-8-2 print: reader digits matched 2 positions off upstream, not the grid fit; a regroup fit was tried and fixed nothing), 151916 wavy drift, 093624/153812 faint print pitch; 160540 fold = wrong true boxes.
+- **Re-test of every off/tie tool (owner, Dec 16-17: "any worse = fail; tie + faster = pass"; fallbacks must be judged where they fire, time on other labels
+  is irrelevant):** cards card-20261216-224025 (4ed98c5), -224322, confirm at bf3f73f (All On 61/61 right per seed, rank 0.932, 8.4 s/scan, was 8.7).
+  All nine tie tools gave identical answers. **Now ON (build 518):** Shared Text Boxes (-7%; off = +5%; LR_NO_SHARED_BOXES=1), Bar Straightener as a fallback
+  (only while no USPS barcode is read; 208 archived Damaged Barcode Crops: +6 read, 0 wrong; LR_NO_BAR_STRAIGHT=1), Label Corner Finder frame (unsure scans;
+  WarpReadTest 45 photos: ZXing +2, printed same; LR_NO_WARP_FRAME=1), Ordered Line Read (-3%; LR_NO_ORDERED_LINE=1). **Stay off:** Printed Line Mesh (ZXing +2/45
+  but its warp alone loses 3 printed reads), Curved Edge Fit (FAIL: loses 2/45 vs plain fit), Audit Deadline / Data Matrix One Budget (no speed gain),
+  Flattened Number Line (fallback-gated since 51ce200: still +7%, no gain), Learned Barcode Positions (+3%, same), Same-Label Digit Matcher (-2%, same),
+  Smudge Cleaner Model (+39%, same), Layout Guess Model (FAIL: broke 0132/s2, 0186/s1, +34%). Digit Locator confirm (e099da6): on = off answers, +0% time -> ON.
+  **UPS Barcode Repair was built wrong (owner was right):** UPS card (25 proven photos, 1Z symbols hidden, 51ce200; jobs 224635-075907 off / 224638-a8c8f7 on):
+  on = off (right 36, in the list 7, missed 7 of 50); its sureness never passes 0.20 (bar is 0.90) even when right; bars alone right 7 of 24 scans (0124, 0126,
+  0053 both seeds, 0190 s1 - there the printed read was wrong at 93%). **Next: rebuild** as a fallback that backs/overrules the printed 1Z when it matches a
+  printed candidate (two independent sources), fix its sureness scale, re-test with UpsReportCardOnBarcodeRepairTest (prints "UPS Barcode Repair alone").
+  **Printed 1Z confident-wrong with symbols hidden (first card that judges pass 2):** 93% wrong on 0159 (J read as 1; J and 1 share a check-digit value),
+  0023, 0190, 0050; truth at rank 2 each time; 22X54J/2K1W60/K6B764 are known shippers, so UPS Shipper Patterns should have won: look at it with the rebuild.
 - **On:** Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
-  Check, Auto-take rule, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
+  Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
-  Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta, UPS Barcode Repair, Bar
-  Straightener, Curved Edge Fit, Label Corner Finder extra frame.
+  Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta, UPS Barcode Repair (rebuild pending), Curved Edge Fit, Printed Line Mesh.
 - **App (Dec 14):** live scan view (ui/LiveScanView.kt) + ScanOutro; Developer Mode two passes (answer pass, then Training
   Pass that keeps training data, in the background since Dec 15); dev dual label (USPS confirm locked until UPS confirmed or
   skipped); logs: crash/hang + last 10 problem scans in every mode, every scan's full log in Developer Mode; a successful
