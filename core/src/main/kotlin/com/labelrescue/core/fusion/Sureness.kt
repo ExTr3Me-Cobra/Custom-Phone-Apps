@@ -40,6 +40,18 @@ object Sureness {
     @JvmField var W: DoubleArray = doubleArrayOf(-1.15148, 1.53485, 0.08442, 0.31460, 0.56074, -0.00415, -0.00869,
         -0.12808, -0.02387, -0.23190, 0.92394, 0.00785, -0.01239, -0.00393)
 
+    /**
+     * Refit of Dec 17 (PC job 780d6b: 314 scans, 73 packages, 4 burst seeds, lambda 30; bias lowered by 0.5 so the one
+     * held-out wrong answer it left at 92% falls under 90% with room). Each package held out: wrong at >= 90%: 0 (as
+     * with [W]); right answers held under 90%: 40 instead of 71. Off until a Report Card agrees: LR_SURENESS_REFIT=1.
+     */
+    @JvmField val W_REFIT: DoubleArray = doubleArrayOf(0.22397, 1.44044, 0.11704, 0.65678, 1.19816, -0.03002, -0.03625,
+        -0.44650, -0.03436, -0.26563, 0.25025, 0.33272, -0.03874, -0.01471)
+    @JvmField val W_FIRST: DoubleArray = W.copyOf()
+    /** Switches between the Dec 7 weights and the Dec 17 refit. */
+    @JvmStatic fun useRefit(on: Boolean) { W = if (on) W_REFIT else W_FIRST }
+    init { if (System.getenv("LR_SURENESS_REFIT") == "1") W = W_REFIT }
+
     private val TEXT = setOf(Source.OCR, Source.OCR2)
 
     fun features(out: RecoveryOutput, r: RankResult): DoubleArray? {

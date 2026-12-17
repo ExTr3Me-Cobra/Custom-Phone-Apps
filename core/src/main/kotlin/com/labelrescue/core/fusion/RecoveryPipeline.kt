@@ -319,6 +319,12 @@ class RecoveryPipeline(
          * go first (every tile is still tried while time is left). Off = each frame its own limit, fixed tile order.
          * LR_DM_ONE_BUDGET=1 = on.
          */
+        /**
+         * Data Matrix Repair On Every Core (Dec 17): the repair's tries on a photo area (the whole area, each ink
+         * square alone and with thin gaps filled, each square's re-reads) run side by side, and the first result in
+         * the old order is taken: same answer, less waiting (7-42 s on one core on the phone). LR_DM_CORES=1 = on.
+         */
+        @JvmStatic var DM_CORES = System.getenv("LR_DM_CORES") == "1"
         @JvmStatic var DM_ONE_BUDGET = System.getenv("LR_DM_ONE_BUDGET") == "1"
         private fun pixelHash(g: GrayImage, salt: Int): Long {
             var h = 1469598103934665603L xor (g.width.toLong() shl 32 or g.height.toLong()) xor salt.toLong()
@@ -1996,7 +2002,7 @@ class RecoveryPipeline(
     private fun rescueDataMatrix(img: GrayImage, at: IntRect, w: FrameWork, budgetMs: Long = RESCUE_BUDGET_MS, stop: () -> Boolean = { false }, tried: DataMatrixRescue.Tried? = null): ParsedNumber? {
         val dead = w.deadLines
         val mask: ((Int, Int) -> Boolean)? = if (dead.isEmpty()) null else { x, y -> DeadLines.covers(dead, x + at.left, y + at.top) }
-        val r = timed("DataMatrix rescue") { try { DataMatrixRescue.decode(img, mask, budgetMs, stop, tried, clock = { budgetNow() }) } catch (e: Exception) { null } } ?: return null
+        val r = timed("DataMatrix rescue") { try { DataMatrixRescue.decode(img, mask, budgetMs, stop, tried, clock = { budgetNow() }, cores = if (DM_CORES) Runtime.getRuntime().availableProcessors().coerceIn(1, MAX_WORKERS) else 1) } catch (e: Exception) { null } } ?: return null
         val p = ImpbParser.extractFromPayload(r.text).firstOrNull { it.checkValid } ?: return null
         log?.line("DataMatrix rescue: \"${r.text.replace("\u001D", "<GS>")}\" (${r.erasures} codewords erased, ${r.errors} corrected)")
         return p

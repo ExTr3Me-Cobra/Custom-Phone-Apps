@@ -42,10 +42,40 @@ object DataMatrixRescue {
      * logos, text) can otherwise keep a full-resolution photo busy for minutes.
      */
     fun decode(img: GrayImage, dead: ((Int, Int) -> Boolean)? = null, budgetMs: Long = Long.MAX_VALUE / 4, stop: () -> Boolean = { false }, tried: Tried? = null,
-               clock: () -> Long = SYSTEM_CLOCK): Result? {
-        val prev = deadline.get(); val prevStop = stopFn.get(); val prevClock = clockFn.get()
-        deadline.set(clock() + minOf(budgetMs, Long.MAX_VALUE / 4)); stopFn.set(stop); clockFn.set(clock)
-        try { return decodeWithin(img, dead, tried) } finally { deadline.set(prev); stopFn.set(prevStop); clockFn.set(prevClock) }
+               clock: () -> Long = SYSTEM_CLOCK, cores: Int = 1): Result? {
+        val prev = deadline.get(); val prevStop = stopFn.get(); val prevClock = clockFn.get(); val prevCores = coresTl.get()
+        deadline.set(clock() + minOf(budgetMs, Long.MAX_VALUE / 4)); stopFn.set(stop); clockFn.set(clock); coresTl.set(cores)
+        try { return decodeWithin(img, dead, tried) } finally { deadline.set(prev); stopFn.set(prevStop); clockFn.set(prevClock); coresTl.set(prevCores) }
+    }
+
+    /** How many cores this thread's [decode] may use for its tries (1 = one after another, the old way). */
+    private val coresTl = ThreadLocal.withInitial { 1 }
+
+    /**
+     * The first result of [tries], in their order: exactly what running them one after another gives (a later
+     * try's result is only taken when every earlier one came back empty; an earlier try's error is thrown the same
+     * way), but with more than one core the tries run side by side, and tries after a hit are dropped.
+     */
+    private fun firstOf(tries: List<() -> Result?>): Result? {
+        val cores = minOf(coresTl.get(), tries.size)
+        if (cores <= 1) { for (t in tries) t()?.let { return it }; return null }
+        val dl = deadline.get(); val st = stopFn.get(); val ck = clockFn.get()
+        val hit = java.util.concurrent.atomic.AtomicInteger(Int.MAX_VALUE)
+        val ex = java.util.concurrent.Executors.newFixedThreadPool(cores)
+        try {
+            val fs = tries.mapIndexed { i, t ->
+                ex.submit<Result?> {
+                    if (i > hit.get()) return@submit null
+                    deadline.set(dl); stopFn.set { st() || i > hit.get() }; clockFn.set(ck); coresTl.set(1)
+                    t()?.also { hit.getAndUpdate { h -> minOf(h, i) } }
+                }
+            }
+            for (f in fs) {
+                val r = try { f.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
+                if (r != null) return r
+            }
+            return null
+        } finally { ex.shutdownNow() }
     }
 
     /**
@@ -82,6 +112,7 @@ object DataMatrixRescue {
             val m = max(8, b.width / 2) + 2
             if (b.left - m >= 0 && b.top - m >= 0 && b.right + m <= img.width && b.bottom + m <= img.height) tried.boxes += inFrame(b)
         }
+        if (coresTl.get() > 1) return firstOf(tries(img, dead, fresh))
         decodeLocal(img, dead, fresh)?.let { return it }
         // On a big image the patches are found on a shrunken copy, a few pixels off: read each
         // one again as its own image, with a generous margin (ZXing's detector needs the quiet
@@ -100,6 +131,33 @@ object DataMatrixRescue {
             decodeLocal(crop, d, sq)?.let { return it }
         }
         return null
+    }
+
+    /**
+     * Everything [decodeWithin] tries on [fresh], as separate tries in the very same order (the whole image, each
+     * patch alone and with thin gaps filled, each patch's re-reads), for [firstOf].
+     */
+    private fun tries(img: GrayImage, dead: ((Int, Int) -> Boolean)?, fresh: List<com.labelrescue.core.image.IntRect>): List<() -> Result?> {
+        val out = ArrayList<() -> Result?>()
+        out += { decodeOne(img, dead, fresh) }
+        for (box in fresh) for (r in 0..3) out += {
+            val m = max(8, box.width / 6)
+            val area = com.labelrescue.core.image.IntRect(box.left - m, box.top - m, box.right + m, box.bottom + m).intersect(com.labelrescue.core.image.IntRect(0, 0, img.width, img.height))
+            val crop = img.crop(area)
+            val d = dead?.let { f -> { x: Int, y: Int -> f(x + area.left, y + area.top) } }
+            val local = listOf(com.labelrescue.core.image.IntRect(box.left - area.left, box.top - area.top, box.right - area.left, box.bottom - area.top))
+            decodeOne(if (r == 0) crop else closeH(crop, r), d, local)
+        }
+        if (max(img.width, img.height) > 900) for (box in fresh) for (frac in doubleArrayOf(0.3, 0.5)) out += tryRecrop@{
+            val m = max(8, (box.width * frac).toInt())
+            val area = com.labelrescue.core.image.IntRect(box.left - m, box.top - m, box.right + m, box.bottom + m).intersect(com.labelrescue.core.image.IntRect(0, 0, img.width, img.height))
+            val crop = img.crop(area)
+            if (FOCUSED_RECROP && max(crop.width, crop.height) > 900) return@tryRecrop null
+            val sq = inkSquares(crop).let { all -> if (FOCUSED_RECROP) all.filter { it.width >= 0.6 * box.width && it.width <= 1.6 * box.width } else all }
+            val d = dead?.let { f -> { x: Int, y: Int -> f(x + area.left, y + area.top) } }
+            decodeLocal(crop, d, sq)
+        }
+        return out
     }
 
     private fun decodeLocal(img: GrayImage, dead: ((Int, Int) -> Boolean)?, squares: List<com.labelrescue.core.image.IntRect>): Result? {

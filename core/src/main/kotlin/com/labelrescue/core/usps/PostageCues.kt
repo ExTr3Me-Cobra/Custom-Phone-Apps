@@ -4,7 +4,7 @@ import kotlin.math.ln
 
 /**
  * Signs on the printed label of how postage was paid, with how often each went with each first two
- * digits. The counts come from looking at every one of the user's label photos by eye (160 packages,
+ * digits. The counts come from looking at every one of the user's label photos by eye (161 packages,
  * Dec 2026: 75 starting 92, 41 starting 93, 35 starting 94, 6 starting 95); one count per package. The app's text
  * reader only finds the signs; whether a sign means anything is decided by these counts.
  *
@@ -22,7 +22,7 @@ object PostageCues {
     private fun cue(name: String, counts: Map<String, Int>, re: String) =
         Cue(name, counts, Regex(re, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)))
 
-    val BASE = mapOf("92" to 77, "93" to 42, "94" to 35, "95" to 6)
+    val BASE = mapOf("92" to 77, "93" to 42, "94" to 36, "95" to 6)
 
     private const val EVS_RE = "(?<![a-z])e\\s?[-–]?\\s?vs(?![a-z])|tracking\\s*(?:#|number)?\\s*[-–]?\\s*v\\s*s(?![a-z])"
     private const val SHIP_RE = "usps\\s*ship"
@@ -40,7 +40,7 @@ object PostageCues {
     val EVS_NOT_AMAZON = cue("eVS, not Amazon", mapOf("92" to 42), EVS_RE)
 
     /** "USPS TRACKING #" with nothing after it: 27 of 27 PC Postage labels (94), one Priority Mail label starting 92. */
-    val PLAIN_BANNER = cue("plain USPS TRACKING #", mapOf("94" to 35, "92" to 1), "^\\s*usps\\s*tracking\\s*(?:#|number|n[o0]\\.?)?\\s*[:.]?\\s*$")
+    val PLAIN_BANNER = cue("plain USPS TRACKING #", mapOf("94" to 36, "92" to 1), "^\\s*usps\\s*tracking\\s*(?:#|number|n[o0]\\.?)?\\s*[:.]?\\s*$")
 
     /** Retail counter labels: "Retail" top right of the USPS header (2 of 2 started 95). */
     val RETAIL = cue("Retail", mapOf("95" to 6), "(?<![a-z])retail(?![a-z])")
@@ -57,15 +57,15 @@ object PostageCues {
         cue("DHL eCommerce", mapOf("92" to 2), "(?<![a-z])dhl(?![a-z])"),
         cue("OSM", mapOf("92" to 1), "(?<![a-z])osm(?![a-z])"),
         cue("USPS APIs", mapOf("92" to 13, "93" to 4), "usps\\s*apis"),
-        cue("IMI", mapOf("94" to 21), "(?<![a-z])imi(?![a-z])"),
-        cue("Commercial", mapOf("94" to 21), "commercial"),
-        cue("Zone", mapOf("94" to 24), "(?<![a-z])zone\\s*\\d(?![0-9])"),
-        cue("EasyPost", mapOf("94" to 11), "easy\\s*p[o0]st"),
+        cue("IMI", mapOf("94" to 22), "(?<![a-z])imi(?![a-z])"),
+        cue("Commercial", mapOf("94" to 22), "commercial"),
+        cue("Zone", mapOf("94" to 25), "(?<![a-z])zone\\s*\\d(?![0-9])"),
+        cue("EasyPost", mapOf("94" to 12), "easy\\s*p[o0]st"),
         cue("Pitney Bowes", mapOf("94" to 5), "pitney\\s*b[o0]wes"),
         cue("Endicia", mapOf("94" to 6), "endicia"),
         cue("Stamps.com", mapOf("94" to 1), "stamps\\s*[.,]\\s*c[o0]m"),
         cue("Click-N-Ship", mapOf("94" to 2), "click\\s*[-–]?\\s*n\\s*[-–]?\\s*ship"),
-        cue("Vinted", mapOf("94" to 12), "vinted"),
+        cue("Vinted", mapOf("94" to 13), "vinted"),
         cue("Poshmark", mapOf("94" to 1), "p[o0]shmark"),
         cue("PayPal", emptyMap(), "pay\\s*pal"),
         cue("eBay", emptyMap(), "(?<![a-z])ebay(?![a-z])"),

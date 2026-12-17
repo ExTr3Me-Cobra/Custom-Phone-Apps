@@ -77,6 +77,32 @@ class DataMatrixRescueTest {
         assertTrue("ZXing $zxOk, with the rescue $either", either >= zxOk * 1.2)
     }
 
+    /** Data Matrix Repair On Every Core: the side-by-side tries give exactly what one core gives (read or not, same text, same repair counts). */
+    @Test fun everyCoreGivesTheOneCoreResult() {
+        val rnd = Random(23)
+        var read = 0
+        repeat(60) {
+            val num = withCheck("93" + (1..19).joinToString("") { rnd.nextInt(10).toString() })
+            val px = 6 + rnd.nextInt(4)
+            var img = render(num, "%05d".format(rnd.nextInt(100000)), px)
+            val bands = ArrayList<Pair<Int, Int>>()
+            repeat(1 + rnd.nextInt(5)) {
+                val w = (px * (0.3 + rnd.nextDouble() * 1.2)).toInt().coerceAtLeast(1)
+                val x0 = 20 + rnd.nextInt(img.width - 40 - w)
+                bands += x0 to w
+                for (y in 0 until img.height) for (x in x0 until x0 + w) img[x, y] = 235
+            }
+            img = Filters.gaussianBlur(img, 0.4 + rnd.nextDouble() * 1.0)
+            for (i in img.data.indices) img.data[i] = ((img.data[i].toInt() and 0xFF) + rnd.nextInt(-8, 9)).coerceIn(0, 255).toByte()
+            val dead: (Int, Int) -> Boolean = { x, _ -> bands.any { (b, w) -> x >= b - 1 && x <= b + w } }
+            val one = DataMatrixRescue.decode(img, dead)
+            val all = DataMatrixRescue.decode(img, dead, cores = 4)
+            assertEquals(one?.text, all?.text); assertEquals(one?.erasures, all?.erasures); assertEquals(one?.errors, all?.errors)
+            if (one != null) read++
+        }
+        assertTrue("read $read of 60", read in 10..59)
+    }
+
     private fun withCheck(body: String): String {
         var s = 0
         for ((i, c) in body.reversed().withIndex()) s += (c - '0') * (if (i % 2 == 0) 3 else 1)

@@ -380,4 +380,6 @@ class ReportCardOffBarcodePeekTest { @Test fun off() = ReportCard.run("barcode-p
 class ReportCardOff2dCodeOrderTest { @Test fun off() = ReportCard.run("2d-code-order-off", "Scan Planner without the 2D Code Order") { RecoveryPipeline.PLAN_2D_FIRST = false } }
 class ReportCardOnSettleBeforeRepairTest { @Test fun on() = ReportCard.run("settle-before-repair", "Settle Before Repair (second version, 95% sure) with the All-Core Barcode Step: Data Matrix Repair left out or stopped once the audit photo's barcode readings settle the answer") { RecoveryPipeline.PLAN_SETTLE_FIRST = true } }
 /** All-Core Barcode Step (Dec 17, ON): the first photo's barcode areas and its 2D pass side by side (RecoveryPipeline.ALL_CORES). */
+class ReportCardOnDataMatrixEveryCoreTest { @Test fun on() = ReportCard.run("data-matrix-every-core-on", "Data Matrix Repair's tries side by side on every core") { RecoveryPipeline.DM_CORES = true } }
+class ReportCardOnSurenessRefitTest { @Test fun on() = ReportCard.run("sureness-refit-on", "Sureness Double-Check Model with the Dec 17 weights") { com.labelrescue.core.fusion.Sureness.useRefit(true) } }
 class ReportCardOffAllCoreBarcodeStepTest { @Test fun off() = ReportCard.run("all-core-barcode-step-off", "the first photo's barcode step on one core, area after area") { RecoveryPipeline.ALL_CORES = false } }

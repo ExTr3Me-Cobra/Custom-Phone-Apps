@@ -112,7 +112,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 
 ## Known state / pending (short; older detail: `docs/project-notes.md`, Known state snapshots)
-- **Owner:** US Eastern time. **Open owner questions:** Settle Before Repair on? (Scan Planner, below); old reader for UPS stickers only? (reader choice; doesn't change training data)
+- **Owner:** US Eastern time. **Open owner questions:** Settle Before Repair on? (owner, Dec 17: decide after the next full export shows how often it would fire; stays off); old reader for UPS stickers only? (reader choice; doesn't change training data)
 - **Last export 20261214-1633 (app 0.1.480 + older):** 21 scans, 16 right (all 3 wrong = one Target Ground Saver package with
   print streaks, 92612999944006581344818619, now in the damaged exam); +246 real Digit Crops (6 rejected); damaged exam 138
   digits / 8 labels (17 retired to training/exam_retired; exam_guard.py checks both). PostageCues 156 packages. Fixed: false UPS
@@ -182,6 +182,16 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Code Order back. Same card: answers identical to All-Core alone (0149 and 0080 proven at 100% again = the three errors are gone), no PC time gain.
   **Sureness Double-Check Model:** fitted Dec 7, never refitted (reader, Digit Reader, Digit Locator, Combined Evidence Search changed since); refit data
   job 20261217-123010-b57f69 (SurenessDataTest on the PC) -> training/fit_sureness.py, compare calibration old vs new weights before changing Sureness.W.
+- **Export Last Label 082620 (Dec 17, app 0.1.523, first phone scan with the Scan Planner; build 526 = fix):** 9434636208000362069322, plain EasyPost / Vinted
+  label, no UPS mark (eye check), round thank-you sticker over the service band; right at 91% in 52.8 s. **Owner: "it started treating it like a ups label".**
+  Cause: the label's "ID # 12..." line was read as a "12" start, which the raw-read rule took for "1Z"; UPS Ranked Reading made three 25% 1Z guesses and any UPS
+  number makes Developer Mode ask for a UPS confirm. Fix (3d8c8f4): with no UPS sign on the label (UPS barcode, uncorrected 1Z read, UPS zone, UpsSigns words,
+  9261 29 start) a "12..." read is not a 1Z (`UpsBurstFusion.rawReads(literalZ)`), log line "UPS reading: no UPS sign on this label". Merged: training package,
+  +20 Digit Crops (p13 rejected by eye: two digits in the box; Digit Cropper Score 95.2%), PostageCues 161 packages, photos.list 223, private repo exports/ +
+  photos/20261217-last-082620. Phone timings (one core, before All-Core): Barcode Peek 241 ms (no read), 2D Code Order 5.7 s (Data Matrix Repair 2.6 s + tile
+  readers 3.1 s; the label's two Data Matrix codes hold no tracking number), audit photo's barcode step 16.3 s, text reading 28.3 s summed, Digit Locator 4.7 s
+  for 14 number lines (336 ms each; Training Pass 128 ms), line reader 7.1 ms/call (waited 0.7 s), order check flags: none. The barcode itself never read
+  (heavy print) although it looks clean: a label to try on barcode work.
 - **Re-test of every off/tie tool (owner, Dec 16-17: "any worse = fail; tie + faster = pass"; fallbacks must be judged where they fire, time on other labels
   is irrelevant):** cards card-20261216-224025 (4ed98c5), -224322, confirm at bf3f73f (All On 61/61 right per seed, rank 0.932, 8.4 s/scan, was 8.7).
   All nine tie tools gave identical answers. **Now ON (build 518):** Shared Text Boxes (-7%; off = +5%; LR_NO_SHARED_BOXES=1), Bar Straightener as a fallback
