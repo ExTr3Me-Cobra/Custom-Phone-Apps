@@ -746,7 +746,7 @@ class RecoveryPipeline(
                             // find them later (above the number line first, then at the barcode's bars); if the barcode step
                             // ends up with other columns, its 2D pass runs again (twoDOnce).
                             val real = byFrame[fi]; val tf = budgetNow()
-                            val w = FrameWork(fi, deadLines = real?.deadLines.orEmpty(), deadBars = real?.deadBars)
+                            val w = FrameWork(fi, deadLines = real?.deadLines.orEmpty(), deadBars = real?.deadBars).also { it.labelText = first.out?.labelText ?: real?.labelText.orEmpty() }
                             val stopNow = { if (stop.get() || cancelled()) throw CancelledException() }
                             if (w.deadLines.isEmpty() && real != null && !real.deadChecked && DEAD_DIGITS) runCatching {
                                 val obs = real.observations.filter { first.out?.format == null || it.format == first.out?.format }
