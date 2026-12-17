@@ -261,9 +261,12 @@ class RecoveryPipeline(
          *       readers and Data Matrix Repair now, before the printed number is read on every photo and before any bar
          *       measuring (that pass always runs in the barcode step, so reading it first adds no work);
          *     - Printed Number Order (no ink square): as before.
-         *  4. Optional, OFF (owner decides; PLAN_SETTLE_FIRST): when the audit photo's barcode readings settle the answer,
-         *     skip its Data Matrix Repair (7-40 s on the phone). Report Card Dec 17: 3 of 128 scans then showed the right
-         *     number at 82-92% where Data Matrix Repair had proven it (100%).
+         *  4. Optional, OFF (owner decides; PLAN_SETTLE_FIRST), Settle Before Repair: when the audit photo's barcode readings
+         *     settle the answer, its Data Matrix Repair (7-40 s on the phone) is skipped, or stopped when it runs beside
+         *     them (ALL_CORES). First version (settled at 80%): 3 of 128 exam scans showed the right number at 82-92% where
+         *     Data Matrix Repair had proven it. Second version (Dec 17): only when the answer is at least [SETTLE_SURE]
+         *     sure after the Sureness Double-Check Model, before and after the barcode readings; a printed number that
+         *     sure after the first photos also holds the 2D Code Order back to that point.
          * Nothing is dropped: an order that proves nothing ends in the same work as before.
          * ON since Dec 17 (Report Card card-20261217-065200: every answer, rank and sureness the same on 128 exam scans,
          * 8.5 -> 6.2 s per scan; Data Matrix Repair labels 61% faster). LR_NO_PLAN=1 off; LR_PLAN_OFF=peek,2d,now leaves
@@ -395,6 +398,8 @@ class RecoveryPipeline(
          *  wait (the checked one tops out near 0.92 on real scans, so 0.9 would almost never fire). */
         const val TEXT_FIRST_SHARE = 0.95
         const val TEXT_FIRST_SURE = 0.75
+        /** Settle Before Repair: Data Matrix Repair is left out only at this sureness (share and Sureness Double-Check Model both). */
+        const val SETTLE_SURE = 0.95
         /** A scan projected to take longer than this (a slow phone) switches to the lighter mode. */
         const val SLOW_BUDGET_MS = 25_000L
         /** 2D-code retries on crops: only the sharpest few frames (a code that won't decode there won't on blurrier ones). */
@@ -738,7 +743,11 @@ class RecoveryPipeline(
                 // (Scan Order Lab, Dec 17: 7 of 8 Data Matrix Repairs came from the audit photo; three photos up front cost
                 // the hard labels 20-30 s, because their barcode step reaches the time limit after the audit photo.)
                 val first2d = order.take(1)
-                val squares = if (!plan || !PLAN_2D_FIRST || pendingFound.isNotEmpty() || !DATAMATRIX_RESCUE) 0 else timed("scan planner") {
+                val sure = first.out?.let { o -> if (o.format == null) null else rankQuick(o)?.let { r -> Sureness.check(o, r) } } ?: 0.0
+                // Settle Before Repair: a printed number this sure waits for the audit photo's barcode readings first.
+                val hold2d = PLAN_SETTLE_FIRST && first.top != null && first.confidence >= SETTLE_SURE && sure >= SETTLE_SURE
+                if (plan && hold2d) log?.line("scan planner: printed number ${first.top} ${(sure * 100).toInt()}% sure: the 2D pass waits for the audit photo's barcode readings (Settle Before Repair)")
+                val squares = if (!plan || !PLAN_2D_FIRST || hold2d || pendingFound.isNotEmpty() || !DATAMATRIX_RESCUE) 0 else timed("scan planner") {
                     first2d.sumOf { fi -> runCatching { com.labelrescue.core.barcode.DataMatrixRescue.inkSquares(work[fi]).count { !com.labelrescue.core.barcode.DataMatrixRescue.hasBullseye(work[fi], it) } }.getOrDefault(0) }
                 }
                 if (plan) log?.line("scan planner: printed number ${first.top} ${(first.confidence * 100).toInt()}% after $TEXT_FIRST photos, " +
@@ -771,7 +780,6 @@ class RecoveryPipeline(
                     for (fu in fs) await(fu)
                     log?.line("scan planner: 2D Code Order found nothing valid in ${System.currentTimeMillis() - t2} ms; on with the printed number")
                 }
-                val sure = first.out?.let { o -> if (o.format == null) null else rankQuick(o)?.let { r -> Sureness.check(o, r) } } ?: 0.0
                 if (first.top != null && first.confidence >= TEXT_FIRST_SHARE && sure >= TEXT_FIRST_SURE) {
                     textLater = order.drop(TEXT_FIRST)
                     log?.line("adaptive burst: ${first.top} ${(sure * 100).toInt()}% sure after $TEXT_FIRST frames: other ${textLater.size} frames read only if the barcode audit disagrees")
@@ -824,28 +832,24 @@ class RecoveryPipeline(
                 )
                 // In parallel batches; the first batch is the audit frame alone.
                 val batch = if (k == 0) bOrder.take(1) else bOrder.subList(k, minOf(limit, k + threads))
-                val split = plan && PLAN_SETTLE_FIRST && k == 0
+                // Settle Before Repair (off; owner decides): asked by the audit photo once its barcode readings are in. True =
+                // they settle the answer at [SETTLE_SURE], so its Data Matrix Repair is left out (or stopped).
+                var auditCp: Checkpoint? = null
+                val settle: (() -> Boolean)? = if (!(plan && PLAN_SETTLE_FIRST && k == 0)) null else { ->
+                    val early = checkpoint(results.size, results, work)
+                    val sureNow = early.out?.let { o -> if (o.format == null) null else rankQuick(o)?.let { r -> Sureness.check(o, r) } } ?: 0.0
+                    val sureText = afterText.out?.let { o -> if (o.format == null) null else rankQuick(o)?.let { r -> Sureness.check(o, r) } } ?: 0.0
+                    (pendingFound.isEmpty() && early.top != null && early.top == afterText.top && early.confidence >= SETTLE_SURE && afterText.confidence >= SETTLE_SURE &&
+                        sureNow >= SETTLE_SURE && sureText >= SETTLE_SURE).also {
+                        if (it) { auditCp = early; log?.line("scan planner: the audit photo's barcode readings settle ${early.top} ${(sureNow * 100).toInt()}% sure: Data Matrix Repair left out (Settle Before Repair)") }
+                    }
+                }
                 val fs = batch.map { fi ->
                     val w = byFrame[fi] ?: FrameWork(fi)
                     val rank = order.indexOf(fi)
-                    pool.submit<Unit> { barcodeStage(w, work[fi], opt, rank, lite.get(), if (k == 0 && !AUDIT_DEADLINE) Long.MAX_VALUE else deadline, if (split) 1 else 0, if (k == 0) threads else 1) { stop.get() || cancelled() } }
+                    pool.submit<Unit> { barcodeStage(w, work[fi], opt, rank, lite.get(), if (k == 0 && !AUDIT_DEADLINE) Long.MAX_VALUE else deadline, 0, if (k == 0) threads else 1, settle) { stop.get() || cancelled() } }
                 }
                 for (fu in fs) await(fu)
-                // Scan Planner: the audit photo's barcode readings are in. If they settle the answer (the same rule as below),
-                // its Data Matrix Repair is not run: it adds no evidence, and the scan ends here either way.
-                var auditCp: Checkpoint? = null
-                if (split) {
-                    confirmedByText(afterText.out)?.let { throw FoundException(it, afterText.out?.labelText.orEmpty(), order[0]) }
-                    val early = checkpoint(results.size, results, work)
-                    if (early.top != null && early.top == afterText.top && early.confidence >= STOP_CONFIDENCE && afterText.confidence >= STOP_CONFIDENCE) {
-                        auditCp = early
-                        log?.line("scan planner: the audit photo's barcode readings settle ${early.top} ${(early.confidence * 100).toInt()}%: its 2D pass (Data Matrix Repair) is not needed")
-                    } else {
-                        progress("Step 2 of 2: checking barcodes (the 2D code)", 44)
-                        for (fu in batch.map { fi -> val w = byFrame[fi] ?: FrameWork(fi)
-                            pool.submit<Unit> { barcodeStage(w, work[fi], opt, order.indexOf(fi), lite.get(), if (!AUDIT_DEADLINE) Long.MAX_VALUE else deadline, 2) { stop.get() || cancelled() } } }) await(fu)
-                    }
-                }
                 k += batch.size; bDone += batch.size
                 progress("Step 2 of 2: checking barcodes ($bDone of ${minOf(limit, bOrder.size)} photos)", 40 + 55 * bDone / minOf(limit, bOrder.size))
                 if (k == 1 && bOrder.size > 1) {
@@ -1666,7 +1670,7 @@ class RecoveryPipeline(
     }
 
     /** The barcode stage for a frame the text stage read ([w], filled further). */
-    private fun barcodeStage(w: FrameWork, frame: GrayImage, opt: Options, rank: Int, lite: Boolean, deadline: Long, part: Int = 0, cores: Int = 1, stopped: () -> Boolean) {
+    private fun barcodeStage(w: FrameWork, frame: GrayImage, opt: Options, rank: Int, lite: Boolean, deadline: Long, part: Int = 0, cores: Int = 1, settle: (() -> Boolean)? = null, stopped: () -> Boolean) {
         fun check() { if (stopped()) throw CancelledException() }
         fun full(img: GrayImage, where: String) {
             synchronized(w) { w.barcodeDecodes += decoders.size }
@@ -1677,7 +1681,7 @@ class RecoveryPipeline(
         }
         // part 0: everything; 1: all but the 2D pass; 2: the 2D pass alone (Scan Planner: settle check in between).
         if (part == 2) twoDOnce(w.frame, frame, opt, w, rank, lite, deadline, ::check, ::full, stopped)
-        else barcodeWork(w.frame, frame, opt, w, w.grayLines, w.lineBoxes, w.detected, rank, lite, ::check, ::full, deadline, stopped, twoD = part == 0, cores = cores)
+        else barcodeWork(w.frame, frame, opt, w, w.grayLines, w.lineBoxes, w.detected, rank, lite, ::check, ::full, deadline, stopped, twoD = part == 0, cores = cores, settle = settle)
     }
 
     /** The barcode layers of [processFrame]: located areas, partial measurements, 2D codes. */
@@ -1691,6 +1695,8 @@ class RecoveryPipeline(
         discoverOnly: Boolean = false,
         /** All-Core Barcode Step: more than 1 = this photo's areas (and its 2D pass) side by side on that many threads. */
         cores: Int = 1,
+        /** Settle Before Repair: asked once the areas are read; true = the 2D pass is left out (stopped when it runs beside them). */
+        settle: (() -> Boolean)? = null,
     ) {
         // The scan's time limit (User Mode): past it, the frame's remaining barcode work is skipped.
         // The loop only checked it between batches, so one batch could run for minutes (Dec 11: 305 s).
@@ -1821,6 +1827,14 @@ class RecoveryPipeline(
         var twoDJob: java.util.concurrent.Future<*>? = null
         var sidePool: java.util.concurrent.ExecutorService? = null
         val sideStop = AtomicBoolean(false)
+        // What a side-by-side job threw first (a proof, a stop): it stops the other jobs and is what the photo's step throws.
+        val sideErr = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+        fun sideJob(body: () -> Unit): () -> Unit = {
+            try { body() } catch (t: Throwable) {
+                if (!(sideStop.get() && (t is CancelledException || t is InterruptedException))) sideErr.compareAndSet(null, t)
+                sideStop.set(true); throw t
+            }
+        }
         if (!side) {
             val out = AreaOut()
             for (job in jobs) { job(out, check); out.flush() }
@@ -1831,10 +1845,10 @@ class RecoveryPipeline(
             log?.line("f$fi all-core barcode step: ${jobs.size} areas${if (twoD) " and the 2D pass" else ""} on $cores threads")
             try {
                 // The 2D pass beside the areas (its dead print-head columns are known by now).
-                if (twoD) twoDJob = ex.submit { twoDOnce(fi, frame, opt, w, rank, lite, deadline, chk, full) { sideStop.get() || stopped() } }
-                val outs = jobs.map { job -> val out = AreaOut(); out to ex.submit { job(out, chk) } }
+                if (twoD) twoDJob = ex.submit(sideJob { twoDOnce(fi, frame, opt, w, rank, lite, deadline, chk, full) { sideStop.get() || stopped() } })
+                val outs = jobs.map { job -> val out = AreaOut(); out to ex.submit(sideJob { job(out, chk) }) }
                 for ((out, fu) in outs) { sideAwait(fu); out.flush() }
-            } catch (e: Throwable) { sideStop.set(true); ex.shutdownNow(); throw e }
+            } catch (e: Throwable) { sideStop.set(true); ex.shutdownNow(); throw sideErr.get() ?: e }
         }
 
         // Bar Straightener (Dec 14, off until a Report Card on/off): each bar read along its own
@@ -1858,11 +1872,17 @@ class RecoveryPipeline(
         }
 
         if (droppedUps.get() > 0) log?.line("f$fi left out ${droppedUps.get()} barcode readings in the UPS barcode area")
+        val settled = twoD && settle != null && !twoDTried.containsKey(fi) && settle()
         if (twoDJob != null) {
-            try { sideAwait(twoDJob) } catch (e: Throwable) { sideStop.set(true); throw e } finally { sidePool?.shutdownNow() }
+            try {
+                if (settled && !twoDJob.isDone) {
+                    sideStop.set(true)
+                    try { sideAwait(twoDJob) } catch (e: CancelledException) { } catch (e: InterruptedException) { }
+                } else sideAwait(twoDJob)
+            } catch (e: Throwable) { sideStop.set(true); throw sideErr.get() ?: e } finally { sidePool?.shutdownNow() }
         } else {
             sidePool?.shutdownNow()
-            if (twoD) twoDOnce(fi, frame, opt, w, rank, lite, deadline, check, full, stopped)
+            if (twoD && !settled) twoDOnce(fi, frame, opt, w, rank, lite, deadline, check, full, stopped)
         }
     }
 
