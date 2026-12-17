@@ -49,7 +49,10 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   (ArtifactData collection `marks` downloaded; red = file + row removed, typed character = relabel by hand) and only then train. **After a training has
   shipped, empty the page of everything that was trained or rejected** (owner: "the web app should clear itself"); only Unconfirmed ones stay.
   **Page filters are fixed and permanent (owner, Dec 17; never add one):** kind = USPS Digit Crops (`k: usps`) / UPS Digit Crops (`ups`) / UPS Sticker
-  Crops (`stk`) / Damaged Exam Digit Crops (`exam`); status = Unconfirmed (no mark) / Confirmed (green) / Rejected (red). Every crops.json entry carries
+  Crops (`stk`) / Damaged Exam Digit Crops (`exam`); status = Unconfirmed (no mark) / Confirmed (green = good) / Red (`r` = bad Crop: cut it again from the photos and put the
+  replacement on the page) / Super Red (`x` = remove from everything, no replacement; review_marks.py writes training/never_crop.txt, add_crops.py obeys it).
+  **Done button (top right):** writes db doc `done/latest` (counts, time) and pings this session (room.sendToClaudeSession); on a ping, or when the owner
+  says done, read `done/latest` + the marks and carry on (apply marks, recrop reds, train when nothing is Unconfirmed). Capabilities: db + room. Every crops.json entry carries
   `k` (the page drops entries without one; tools/add_crops.py sets and checks it); `s` stays only as the mark key (`<p>_<s>`; replacements for reds use
   rc1..3). Build: scratch `review/` (crops.json = list of f,d,t,p,s,k,i base64; numbers.json = tracking -> JPEG of the number line, for every new tracking
   number); if the scratch copy is gone, Artifact read the page's files first.

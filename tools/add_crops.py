@@ -51,11 +51,15 @@ def main():
             if f.endswith('.png'):
                 known.setdefault(f.split('_')[0], name)
     export = {r['file']: r for r in rows(a.crops)}
+    nc = os.path.join(TRAIN, 'never_crop.txt')
+    never = {tuple(l.strip().split(',')) for l in open(nc)} if os.path.exists(nc) else set()
     train, exam, skipped = [], [], {}
     for f in sorted(os.listdir(a.crops)):
         if not f.endswith('.png') or f in rej:
             continue
         t, p, d = f[:-4].split('_')
+        if (t, p) in never:   # owner's Super Red: never again
+            continue
         if t in known:
             skipped[t] = known[t]
         elif t in dmg:
