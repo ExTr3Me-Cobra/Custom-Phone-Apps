@@ -203,7 +203,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Data Matrix Repair On Every Core ON (Dec 17; LR_NO_DM_CORES=1 off):** DataMatrixRescue.firstOf runs the repair's tries on a photo area (whole area, each
   ink square alone and with thin gaps filled, each square's re-reads) side by side and takes the first result in the old order (unit test: 60 damaged codes,
   one core = four cores). Report Card card-20261217-142751 (dc88e40, AllOn 142753-f39dc1): answers and sureness identical on every row, 5.6 vs 5.9 s/scan
-  (-5%). Tiles of a photo still go one after another (shared `Tried`), tile readers too (3.1 s of the 5.7 s 2D Code Order on phone scan 082620: next).
+  (-5%). Scan Order Lab (143 training scans, container): one answer moved (20261211-155104, already wrong, a 60 s time-limit scan: repair 3.7 s instead of
+  8.9 s on its first photo, so it got further). Tiles of a photo still go one after another (shared `Tried`), tile readers too (3.1 s of the 5.7 s 2D Code Order on phone scan 082620: next).
   **Next export: Data Matrix Repair ms per photo (was 7-42 s).**
 - **Sureness Refit ON (Dec 17; LR_SURENESS_FIRST=1 = Dec 7 weights):** data job 20261217-130742-780d6b (314 scans, 73 packages, 4 seeds; first try b57f69
   aborted with SIGABRT after 48 scans, not reproduced, rerun clean). Each package held out: first weights 0 confident-wrong but 71 right answers under 90%;
