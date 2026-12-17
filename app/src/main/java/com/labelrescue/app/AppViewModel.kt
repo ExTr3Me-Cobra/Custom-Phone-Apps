@@ -1364,6 +1364,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }.run(
                     frames,
                     RecoveryPipeline.Options(barcodeCrop = s.barcodeCrop, numberCrop = s.numberCrop, earlyStop = quick, learnFromIntact = learn, layout = layout,
+                        upsToo = _devMode.value,
                         // User mode: done once the UPS number is solid, and an answer within about a minute.
                         // Developer mode keeps solving (training).
                         stopOnUps = fast, timeBudgetMs = if (fast) 60_000L else Long.MAX_VALUE, giveUpWhenEmpty = fast,

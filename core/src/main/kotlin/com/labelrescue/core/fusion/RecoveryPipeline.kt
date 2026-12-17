@@ -205,6 +205,13 @@ class RecoveryPipeline(
          * a real package going to 05641, or one the scan was sure of; never the picker).
          */
         val onLeader: ((Leaders) -> Unit)? = null,
+        /**
+         * Developer Mode: a dual label's 1Z is wanted too. A scan the Scan Planner ends on the barcode before any printed
+         * text was read (Barcode Peek) first reads the sharpest photos' text, so the printed 1Z and the UPS signs go with
+         * the answer (UPS Report Card, Dec 17: four dual labels ended without their 1Z). Not needed with
+         * [learnFromIntact]: that reads the photo's text at a barcode ending anyway.
+         */
+        val upsToo: Boolean = false,
     )
 
     companion object {
@@ -645,7 +652,8 @@ class RecoveryPipeline(
         }
         val largest = order.filter { isLargest(work[it]) }
         // Scan Planner: which order this label gets (see PLAN). "printed number" = the order as it was.
-        val plan = PLAN && opt.earlyStop && opt.barcodeCrop == null && !opt.learnFromIntact
+        val plan = PLAN && opt.earlyStop && opt.barcodeCrop == null
+        var held: Found? = null
         if (opt.earlyStop && text != null && opt.barcodeCrop == null) {
             progress("Reading the printed number", 5)
             quickRead(work, order.take(2), opt, stats, t0, notes)?.let { return withUps(it) }
@@ -664,7 +672,10 @@ class RecoveryPipeline(
                 } finally { pp.shutdownNow() }
                 peeked?.let { f ->
                     log?.line("scan planner: Barcode Peek read the barcode on two photos (${System.currentTimeMillis() - tPeek} ms)")
-                    return taken(f, "", order[0])
+                    // Developer Mode without learn-from-intact: the 1Z isn't read yet -> the first photos' text first (below).
+                    if (!opt.upsToo || opt.learnFromIntact || text == null || upsFound.isNotEmpty()) return taken(f, "", order[0])
+                    held = f
+                    log?.line("scan planner: Developer Mode, no 1Z read yet: the sharpest photos' printed text is read before the scan ends")
                 }
             }
             if (plan) {
@@ -708,11 +719,12 @@ class RecoveryPipeline(
             // after the Sureness Double-Check Model, the rest wait: they are read only if the audit barcode frame
             // doesn't confirm it (below). Doubtful scans read every frame, as before.
             var textLater = emptyList<Int>()
+            held?.let { f -> readText(order.take(TEXT_FIRST)); throw FoundException(f, results.joinToString("\n") { it.labelText }, order[0]) }
             if (ADAPTIVE_TEXT && opt.earlyStop && order.size > TEXT_FIRST) {
                 readText(order.take(TEXT_FIRST))
                 val first = checkpoint(results.size, results, work)
                 // Scan Planner: a barcode read once (Barcode Peek) that the first photos' printed number confirms: done.
-                if (plan) { textSoFar = first.out; confirmedByText(first.out)?.let { throw FoundException(it, "", order[0]) } }
+                if (plan) { textSoFar = first.out; confirmedByText(first.out)?.let { throw FoundException(it, first.out?.labelText.orEmpty(), order[0]) } }
                 // Scan Planner: no barcode was read, and an ink square that may be a Data Matrix is on the audit photo ->
                 // 2D Code Order: its 2D readers and Data Matrix Repair now, before the printed number is read on every photo
                 // and before any bar measuring. That pass always runs in the barcode step, so reading it first adds no work.
@@ -745,7 +757,7 @@ class RecoveryPipeline(
                             twoDDead[fi] = w.deadLines
                             try {
                                 twoDPass(fi, work[fi], opt, w, order.indexOf(fi), lite.get(), if (opt.timeBudgetMs >= Long.MAX_VALUE / 4) Long.MAX_VALUE else t0 + opt.timeBudgetMs,
-                                    stopNow, { img, where -> fullDecode(img, where)?.let { throw FoundException(it, "", fi) } }) { stop.get() || cancelled() }
+                                    stopNow, { img, where -> fullDecode(img, where)?.let { throw FoundException(it, first.out?.labelText.orEmpty(), fi) } }) { stop.get() || cancelled() }
                             } finally { twoDTried[fi] = budgetNow() - tf }
                         }
                     }
@@ -793,7 +805,7 @@ class RecoveryPipeline(
             val deadline = if (opt.timeBudgetMs >= Long.MAX_VALUE / 4) Long.MAX_VALUE else t0 + opt.timeBudgetMs
             var limit = bOrder.size
             var k = 0
-            confirmedByText(afterText.out)?.let { throw FoundException(it, "", order[0]) }
+            confirmedByText(afterText.out)?.let { throw FoundException(it, afterText.out?.labelText.orEmpty(), order[0]) }
             offer(afterText)
             while (k < minOf(limit, bOrder.size)) {
                 check()
@@ -816,7 +828,7 @@ class RecoveryPipeline(
                 // its Data Matrix Repair is not run: it adds no evidence, and the scan ends here either way.
                 var auditCp: Checkpoint? = null
                 if (split) {
-                    confirmedByText(afterText.out)?.let { throw FoundException(it, "", order[0]) }
+                    confirmedByText(afterText.out)?.let { throw FoundException(it, afterText.out?.labelText.orEmpty(), order[0]) }
                     val early = checkpoint(results.size, results, work)
                     if (early.top != null && early.top == afterText.top && early.confidence >= STOP_CONFIDENCE && afterText.confidence >= STOP_CONFIDENCE) {
                         auditCp = early
@@ -841,7 +853,7 @@ class RecoveryPipeline(
                     } else log?.line("adaptive: audit frame's barcodes took $first ms (rest ~${projected / 1000} s): full mode")
                 }
                 // A barcode read once, which the printed number (read before any barcode work) confirms: done.
-                confirmedByText(afterText.out)?.let { throw FoundException(it, "", order[0]) }
+                confirmedByText(afterText.out)?.let { throw FoundException(it, afterText.out?.labelText.orEmpty(), order[0]) }
                 var cp = auditCp ?: checkpoint(results.size, results, work)
                 if (textLater.isNotEmpty() && !(cp.top != null && cp.top == afterText.top && cp.confidence >= STOP_CONFIDENCE)) {
                     log?.line("adaptive burst: barcode audit gives ${cp.top} ${(cp.confidence * 100).toInt()}%, not settled: reading the other ${textLater.size} frames")
@@ -1653,7 +1665,7 @@ class RecoveryPipeline(
             w.barcodeDecodes += decoders.size
             fullDecode(img, where)?.let { throw FoundException(it, w.labelText, w.frame) }
             // Scan Planner: a read the printed number already confirms is taken now, not after this photo's whole barcode work.
-            if (PLAN && PLAN_CONFIRM_NOW && pendingFound.isNotEmpty()) textSoFar?.let { confirmedByText(it) }?.let { throw FoundException(it, "", w.frame) }
+            if (PLAN && PLAN_CONFIRM_NOW && pendingFound.isNotEmpty()) textSoFar?.let { confirmedByText(it) }?.let { throw FoundException(it, textSoFar?.labelText.orEmpty(), w.frame) }
             upsStopCheck()
         }
         // part 0: everything; 1: all but the 2D pass; 2: the 2D pass alone (Scan Planner: settle check in between).
