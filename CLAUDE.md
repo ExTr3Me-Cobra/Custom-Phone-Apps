@@ -45,7 +45,7 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   reason to keep the worse part.
 - **Every new Digit Crop goes on the owner's review page (owner, Dec 17; missed Dec 14-17, caught up):** https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh,
   in the same step that adds it to the repo (full exports and Export Last Label alike; USPS Digit Crops, damaged-exam Digit Crops, UPS Character Crops each
-  in their own source: `add` / `exam` / `ups`, new ones with `nw:1` so the page opens on "Added Since Your Last Review"). Build: scratch `review/`
+  in their own source: `add` / `exam` / `ups` / `stk` (UPS Sticker section, owner Dec 17; from private repo stickers/*/chars), new ones with `nw:1` so the page opens on "Added Since Your Last Review"). Build: scratch `review/`
   (crops.json = list of f,d,t,p,s,i base64; marks in the page's db per tracking number, key `<p>_<s>`); if the scratch copy is gone, Artifact read the
   page's files first. Read the owner's marks (ArtifactData, collection `marks`) before every retrain: red = remove, typed digit = relabel.
 - **Damaged labels are test material first (owner, Dec 17, SOP step 4):** a new label with real damage on its number line (after the eye check) goes to
@@ -82,7 +82,7 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
 ## Where the procedures live (read the file when the moment comes)
 - **Export Last Label = short intake (owner, Dec 16):** the 10-step SOP is for full exports only. A single-label export: answer the owner's
   question, research the problem, log and fix what's needed, archive it (private repo) and add the label's data where it belongs (Digit Crops after
-  the eye pass, photos.list / ups.list, label signs) so it merges with the next full export. No step checklist, no step 10.
+  the eye pass **and onto the owner's review page**, photos.list / ups.list, label signs) so it merges with the next full export. No step checklist, no step 10.
 - **Scan order check on every export (owner, Dec 17):** intake step 3 runs `python3 -I tools/scan_order.py --phone <export>` (phone timings per
   scan + "order check flags"); every finding becomes a Scan Planner order change behind a switch, Scan Order Lab then Report Card. Single-label
   exports get the same check on their one scan.

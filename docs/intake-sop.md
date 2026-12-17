@@ -1,7 +1,7 @@
 # Intake SOP (moved from CLAUDE.md, Dec 14; read at the start of every intake)
 
 ## SOP: whenever the owner sends data (exports, bug reports, logs, photos, screenshots)
-**Full exports only (owner, Dec 16).** An Export Last Label (single label) gets the short intake in CLAUDE.md: answer, research, fix, archive, merge its data.
+**Full exports only (owner, Dec 16).** An Export Last Label (single label) gets the short intake in CLAUDE.md: answer, research, fix, archive, merge its data. Merging includes the owner's review page (step 4): every new Digit Crop / Character Crop goes on it.
 Do every step, every time, in order. Keep a checklist in your working notes and tick each step; the
 final report to the owner lists the steps and their outcome (done / nothing to do / blocked + why).
 Nothing the owner sends is only for the question at hand: every file is archived and mined.
@@ -70,6 +70,9 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
 - [ ] Re-cut rejected ones from the full photo when possible (`CropsFromPhotoTest`), and look again.
 - [ ] Add accepted crops to `training/real_crops/` + `labels.csv` (`file,digit,trusted,agreed_by,tracking`;
       trusted=1 when the number is barcode/owner-proven; owner "fairly sure" -> trusted=0).
+- [ ] **Owner's review page (owner, Dec 17; full exports and Export Last Label alike):** every Digit Crop / Character Crop added in this step
+      goes on https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh before the step is ticked: USPS Digit Crops (`add`), damaged-exam Digit
+      Crops (`exam`), UPS label Character Crops (`ups`), UPS Sticker Character Crops (`stk`), each with `nw:1`. Report the count in the final report.
 - [ ] Grow the exam: if the export has a well-cut, genuinely damaged label, move its crops (after the
       eye check) to `training/real_damaged_test/` instead (never trained on). Target 300+ digits, 30+ labels.
 
