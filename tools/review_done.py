@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""The owner pressed Done (or says the review is finished). Run with python3 -I.
+
+  first: ArtifactData list, collection `marks`, out_dir <dir>      (and get `done/latest`)
+  python3 -I tools/review_done.py --marks <dir>/marks --review <scratch review/> [--dry-run]
+
+Applies the marks (tools/review_marks.py: Red and Super Red out of training / the damaged exam, owner approvals written), then
+prints what is left to do: Unconfirmed count per kind, every Red position that needs a HAND recrop (with its photos from
+photos.list: a cases file for tools/hand_crop.py is started, boxes to fill in by eye), typed corrections to apply by hand,
+green replacements (cropper test cases), and the Review Guard verdict. Training may start only when nothing is Unconfirmed,
+no Red is waiting for a recrop and the guard passes.
+"""
+import argparse, collections, json, os, subprocess, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--marks', required=True)
+    ap.add_argument('--review', required=True)
+    ap.add_argument('--photos', default='/home/user/labelrescue-photos')
+    ap.add_argument('--dry-run', action='store_true')
+    a = ap.parse_args()
+    cmd = [sys.executable, '-I', os.path.join(ROOT, 'tools', 'review_marks.py'), '--marks', a.marks, '--review', a.review]
+    r = subprocess.run(cmd + (['--dry-run'] if a.dry_run else []))
+    if r.returncode:
+        sys.exit('review_marks.py failed')
+    marks = {f[:-5]: json.load(open(os.path.join(a.marks, f))).get('m', {}) for f in os.listdir(a.marks) if f.endswith('.json')}
+    crops = json.load(open(os.path.join(a.review, 'crops.json')))
+    photos = collections.defaultdict(list)
+    for name in ('photos.list', 'ups.list'):
+        p = os.path.join(a.photos, name)
+        if os.path.exists(p):
+            for line in open(p):
+                f = line.strip().split('|')
+                if len(f) >= 2:
+                    photos[f[1]].append(os.path.join(a.photos, f[0]))
+    un = collections.Counter()
+    state = collections.defaultdict(dict)            # (t, p) -> source -> mark
+    for c in crops:
+        t, key = str(c['t']), '%s_%s' % (c['p'], c['s'])
+        m = marks.get(t, {}).get(key)
+        state[(t, c['p'])][c['s']] = m
+        if m is None:
+            un[c['k']] += 1
+    print('\nUnconfirmed: %s' % (', '.join('%s %d' % kv for kv in sorted(un.items())) or 'none'))
+    need, tests, typed = [], [], []
+    for (t, p), s in sorted(state.items()):
+        vals = set(s.values())
+        repl = {k: v for k, v in s.items() if k.startswith('rc') or k.startswith('up')}
+        if 'x' in vals:
+            continue                                 # Super Red: never again
+        if 'r' in vals and 'g' not in vals and not any(v is None for v in repl.values()):
+            need.append((t, p))                      # red, and no replacement waiting for the owner
+        if any(v == 'g' for v in repl.values()) and any(v == 'r' for k, v in s.items() if k not in repl):
+            tests.append((t, p))
+    for t, m in sorted(marks.items()):
+        typed += ['%s %s -> %s' % (t, k[:-1], v) for k, v in sorted(m.items()) if k.endswith('!')]
+    print('Red positions that need a hand recrop: %d' % len(need))
+    cases = os.path.join(a.review, 'hand_cases.txt')
+    with open(cases, 'w') as o:
+        for t, p in need:
+            ph = photos.get(t, ['<no archived photo>'])
+            o.write('%s|%s|%d|l,t,r,b\n' % (ph[0], t, p))
+            print('  %s position %d (%d photo(s))' % (t, p, len(photos.get(t, []))))
+    if need:
+        print('  cases started in %s: place each box by eye, then tools/hand_crop.py' % cases)
+    print('Green replacements = cropper test cases: %d' % len(tests))
+    for t, p in tests:
+        print('  %s position %d' % (t, p))
+    print('Typed corrections (apply by hand, then re-run): %d' % len(typed))
+    for x in typed:
+        print('  ' + x)
+    g = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'training', 'review_guard.py')], capture_output=True, text=True)
+    print(g.stdout.strip().split('\n')[0])
+    ok = not un and not need and g.returncode == 0
+    print('\nTRAINING MAY START' if ok else '\nNO TRAINING YET')
+    sys.exit(0 if ok else 2)
+
+
+if __name__ == '__main__':
+    main()
