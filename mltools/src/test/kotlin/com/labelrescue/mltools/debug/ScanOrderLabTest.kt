@@ -13,7 +13,7 @@ import kotlin.random.Random
  * Scan Order Lab: every photo of the set (PHOTOS, PHOTO_SET) scanned one at a time in User Mode, each scan's timed log
  * kept (LR_OUT/logs/<photo>-s<seed>.log, local only: logs can show label text) plus a table of how each scan ended,
  * its seconds and its time by stage. tools/scan_order.py reads the logs: which tool ended each scan, and how long the
- * scan took to reach it. LR_ROUTE picks the order under test (see RecoveryPipeline.ROUTE); SEEDS=1,2; one scan at a
+ * scan took to reach it. LR_NO_PLAN=1 = the Scan Planner off (one fixed order; see RecoveryPipeline.PLAN); SEEDS=1,2; one scan at a
  * time so seconds compare between routes of one machine.
  */
 class ScanOrderLabTest {

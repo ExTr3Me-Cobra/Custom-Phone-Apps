@@ -258,9 +258,11 @@ class RecoveryPipeline(
          *     skip its Data Matrix Repair (7-40 s on the phone). Report Card Dec 17: 3 of 128 scans then showed the right
          *     number at 82-92% where Data Matrix Repair had proven it (100%).
          * Nothing is dropped: an order that proves nothing ends in the same work as before.
-         * Off until the Report Card says otherwise (LR_PLAN=1 on; LR_PLAN_OFF=peek,2d,now leaves parts out; LR_PLAN_SETTLE=1 adds step 4).
+         * ON since Dec 17 (Report Card card-20261217-065200: every answer, rank and sureness the same on 128 exam scans,
+         * 8.5 -> 6.2 s per scan; Data Matrix Repair labels 61% faster). LR_NO_PLAN=1 off; LR_PLAN_OFF=peek,2d,now leaves
+         * parts out; LR_PLAN_SETTLE=1 adds step 4.
          */
-        @JvmStatic var PLAN = System.getenv("LR_PLAN") != null
+        @JvmStatic var PLAN = System.getenv("LR_NO_PLAN") == null
         private val PLAN_OFF = (System.getenv("LR_PLAN_OFF") ?: "").split(",").map { it.trim() }.toSet()
         /** Scan Planner parts (for telling their effects apart in a test). */
         @JvmStatic var PLAN_PEEK = "peek" !in PLAN_OFF

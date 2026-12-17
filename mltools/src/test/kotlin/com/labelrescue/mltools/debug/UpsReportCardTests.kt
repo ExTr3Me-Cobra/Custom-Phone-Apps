@@ -147,6 +147,6 @@ class UpsReportCardOffBurstFusionTest { @Test fun off() = UpsReportCard.run("ups
 class UpsReportCardOffBarcodeRepairTest { @Test fun off() = UpsReportCard.run("ups-barcode-repair", "UPS Barcode Repair off") { RecoveryPipeline.UPS_REPAIR = false } }
 /** Off in the app; this switches it ON and also reports what the repair alone read from the bars (its own job). */
 class UpsReportCardOnBarcodeRepairTest { @Test fun on() = UpsReportCard.run("ups-barcode-repair-on", "UPS Barcode Repair on") { RecoveryPipeline.UPS_REPAIR = true } }
-class UpsReportCardOnScanPlannerTest { @Test fun on() = UpsReportCard.run("scan-planner-on", "Scan Planner on") { RecoveryPipeline.PLAN = true } }
+class UpsReportCardOffScanPlannerTest { @Test fun off() = UpsReportCard.run("scan-planner-off", "Scan Planner off") { RecoveryPipeline.PLAN = false } }
 class UpsReportCardOffShipperPatternsTest { @Test fun off() = UpsReportCard.run("ups-shipper-patterns", "UPS Shipper Patterns off") { UpsPatterns.ON = false } }
 class UpsReportCardOffRankedReadingTest { @Test fun off() = UpsReportCard.run("ups-ranked-reading", "UPS Ranked Reading off") { com.labelrescue.core.ups.UpsRanker.ON = false } }

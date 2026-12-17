@@ -20,7 +20,7 @@
   BENCH_REAL_EVERY). Run tools one at a time (separate gradle invocations, never two gradle runs at
   once). `modes` takes hours at full size; use BENCH_N=0.3 BENCH_REAL_EVERY=6 for a quick check.
 - **Scan Order Lab** (Dec 17, for tool-order work; training photos so the exam stays unseen): `ORDER_LAB=1 PHOTO_SET=train
-  PHOTOS=<photos.list> LR_OUT=<scratch> LAB_TAG=<name> [LR_PLAN=1] ./gradlew :mltools:test --rerun --tests '*ScanOrderLabTest*'`
+  PHOTOS=<photos.list> LR_OUT=<scratch> LAB_TAG=<name> [LR_NO_PLAN=1] ./gradlew :mltools:test --rerun --tests '*ScanOrderLabTest*'`
   scans every photo one at a time in User Mode and keeps each scan's timed log (local only: logs can show label text).
   `python3 -I tools/scan_order.py <scratch> <tag> [--compare <other tag>]` lists what ended each scan, when, the seconds
   it kept working after its proof was on the table, and (with --compare) the time difference per ending and any answer

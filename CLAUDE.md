@@ -109,7 +109,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 
 ## Known state / pending (short; older detail: `docs/project-notes.md`, Known state snapshots)
-- **Owner:** US Eastern time. **Open owner questions:** old reader for UPS stickers only? (reader choice; doesn't change training data)
+- **Owner:** US Eastern time. **Open owner questions:** Settle Before Repair on? (Scan Planner, below); old reader for UPS stickers only? (reader choice; doesn't change training data)
 - **Last export 20261214-1633 (app 0.1.480 + older):** 21 scans, 16 right (all 3 wrong = one Target Ground Saver package with
   print streaks, 92612999944006581344818619, now in the damaged exam); +246 real Digit Crops (6 rejected); damaged exam 138
   digits / 8 labels (17 retired to training/exam_retired; exam_guard.py checks both). PostageCues 156 packages. Fixed: false UPS
@@ -141,6 +141,22 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Printed Line Mesh (Dec 16, LR_LINE_MESH=1 + LR_WARP_FRAME=1, off):** image/LineMesh.kt straightens from printed lines/bars when
   Label Corner Finder finds no outline; eye check 129 warps, ~6 bad (box folds); PAD 1.18 keeps the number line; ZXing 17 -> 21/40.
   Cards (e3c3750): identical answers both runs, time -9% then -3% with a fresh All On -> TIE, stays OFF. Layout Tool: mltools debug/LayoutToolTest.kt (Digit Cropper boxes vs true boxes, H/O/M). Dec 16 score (60 photos): intact 728/764 digits hit (95.3%), 32/34 labels; damaged 24/26 labels. Misses: 153558 (intact, 4-4-4-8-2 print: reader digits matched 2 positions off upstream, not the grid fit; a regroup fit was tried and fixed nothing), 151916 wavy drift, 093624/153812 faint print pitch; 160540 fold = wrong true boxes.
+- **Scan Planner ON (owner, Dec 17: "the most optimized tool order for every damaged-label scenario, and a way for the app to pick it"; per-label
+  orders, not one average order):** RecoveryPipeline `PLAN` (LR_NO_PLAN=1 off; LR_PLAN_OFF=peek,2d,now leaves parts out). No tool is dropped; only the
+  order changes and every proof is taken the moment it exists. (1) Quick Read as before; if it says no, **Barcode Peek** (barcode area of the 4 sharpest
+  photos, gray + clahe, full readers; one read -> the other photos peeked too) -> **Barcode Order** ends the scan on two reads. (2) After the first 4
+  printed-number photos: a barcode read once that the printed number confirms ends the scan (existing confirmedByText rule, less text behind it); then
+  ink squares on the audit photo -> **2D Code Order** (tile readers + Data Matrix Repair on that photo now, with the dead print-head columns the barcode
+  step would use; not repeated later unless the mask changed), else **Printed Number Order** (as before). (3) Instant confirm: any later barcode read the
+  printed number already confirms ends the scan at once. Report Cards Dec 17 (card-20261217-065200, 67716d4): identical rank / top / sureness on all 128
+  exam scans, 61/61 right per seed, no confident-wrong, 8.5 -> 6.2 s/scan (-26%; Data Matrix Repair labels -61%, UPS stops -23%, ranked answers -11%).
+  **Off, owner decides: Settle Before Repair** (LR_PLAN_SETTLE=1; card test OnSettleBeforeRepair): skips Data Matrix Repair once the audit photo's barcode
+  readings settle the answer; would save ~7-25 s on the phone for very sure printed numbers, but 3 of 128 exam scans (0149 x2, 0080 s2) then end right
+  at 82-92% instead of proven 100%, and the PC shows no time gain. Tools: Scan Order Lab (mltools debug/ScanOrderLabTest.kt, training photos) +
+  `tools/scan_order.py` (docs/training-and-tests.md). Lab baseline (142 training scans, container): ranked answers = 69% of all scan time; a proof sat
+  unused up to 11 s; Data Matrix labels waited 18-45 s. Phone logs: Data Matrix Repair 7-42 s per failing photo, audit photo bar measuring ~18 s (next
+  phone cost). Not run on a phone yet -> next export: "scan planner:" lines, "barcode peek" ms, 2D Code Order ms, "not repeated" lines. Rejected: reading
+  the rest of the printed-number photos after the audit (settles on less text). Animations: close-up scene shows for the two new steps (LiveScanView).
 - **Re-test of every off/tie tool (owner, Dec 16-17: "any worse = fail; tie + faster = pass"; fallbacks must be judged where they fire, time on other labels
   is irrelevant):** cards card-20261216-224025 (4ed98c5), -224322, confirm at bf3f73f (All On 61/61 right per seed, rank 0.932, 8.4 s/scan, was 8.7).
   All nine tie tools gave identical answers. **Now ON (build 518):** Shared Text Boxes (-7%; off = +5%; LR_NO_SHARED_BOXES=1), Bar Straightener as a fallback
@@ -155,7 +171,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   printed candidate (two independent sources), fix its sureness scale, re-test with UpsReportCardOnBarcodeRepairTest (prints "UPS Barcode Repair alone").
   **Printed 1Z confident-wrong with symbols hidden (first card that judges pass 2):** 93% wrong on 0159 (J read as 1; J and 1 share a check-digit value),
   0023, 0190, 0050; truth at rank 2 each time; 22X54J/2K1W60/K6B764 are known shippers, so UPS Shipper Patterns should have won: look at it with the rebuild.
-- **On:** Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Scan Planner (Barcode Peek, 2D Code Order, instant confirm), Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
@@ -164,7 +180,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Pass that keeps training data, in the background since Dec 15); dev dual label (USPS confirm locked until UPS confirmed or
   skipped); logs: crash/hang + last 10 problem scans in every mode, every scan's full log in Developer Mode; a successful
   export wipes them all. Printed label: Data Matrix copies rotated 90 degrees each.
-- **Check in the next export:** 9261 29 dual-label sign line (every export), "mid-scan website check (UPS)" lines, background Training Pass log lines (waited / paused N x / done after s; Digit Crops vs answer pass), Digit Cropper Score, phone stage times with Tiny + Text-Read Cache, "phase 1 reader times"
+- **Check in the next export:** 9261 29 dual-label sign line (every export), "scan planner:" lines + Barcode Peek / 2D Code Order ms on the phone, "mid-scan website check (UPS)" lines, background Training Pass log lines (waited / paused N x / done after s; Digit Crops vs answer pass), Digit Cropper Score, phone stage times with Tiny + Text-Read Cache, "phase 1 reader times"
   (audit A7), heat lines vs late-scan slowdown, Digit Crop trim (< half), Early Website Check time/no wrong takes, UPS sticker
   answers + ups.com page detection (web test log), 0139-like labels give Digit Crops, ups_crops/, speed_check.txt (owner runs Settings > Phone Speed Check first; decides A5/A9/A10), "text model times" line (wait vs run per scan; decides A5).
 - **PC runner fixed** (Dec 15 eve): owner reinstalled ea7c06e; smoke core-test OK (20261215-203334-d3a5b5, 236 tests). Two jobs froze the whole test JVM mid-card (a67e99 OffAdaptiveBurst, 07e7ca AllOn: status clock stopped, 7 scans "running", none at the 180 s cut-off -> watchdog EXIT 125). 8436697: ScanWatch freeze recorder writes files/freeze-N.txt (memory, CPU per thread, thread states, GC.heap_info, Thread.print, JIT log tail) when live status is 75/150 s stale; read it after the next stall. Full card on 8436697 submitted 20:59Z (15 jobs, ids in scratch log card-1215c). New switches (off unless set): LR_AUDIT_DEADLINE=1 (A13), LR_DM_ONE_BUDGET=1 (A1: one Data Matrix rescue budget per scan + ink-square tiles first), LR_MEASURE_DUP=1 (A2 counters only; 0 pixel-identical repeats -> dedupe pointless).

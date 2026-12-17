@@ -374,8 +374,8 @@ class ReportCardOffBarStraightenerTest { @Test fun off() = ReportCard.run("bar-s
 class ReportCardOffLabelCornerFrameTest { @Test fun off() = ReportCard.run("label-corner-frame-off", "Label Corner Finder extra frame off") { RecoveryPipeline.WARP_FRAME = false } }
 class ReportCardOffOrderedLineReadTest { @Test fun off() = ReportCard.run("ordered-line-read-off", "Ordered Line Read off") { com.labelrescue.core.ocr.OcrInterpreter.ORDERED_LINE = false } }
 
-/** Scan Planner (Dec 17): the order of the tools picked per label, proofs taken at once (RecoveryPipeline.PLAN). Parts apart: the four below. */
-class ReportCardOnScanPlannerTest { @Test fun on() = ReportCard.run("scan-planner", "Scan Planner on (tool order picked per label)") { RecoveryPipeline.PLAN = true } }
-class ReportCardOnScanPlannerNoPeekTest { @Test fun on() = ReportCard.run("scan-planner-no-peek", "Scan Planner on, Barcode Peek left out") { RecoveryPipeline.PLAN = true; RecoveryPipeline.PLAN_PEEK = false } }
-class ReportCardOnScanPlannerNo2dFirstTest { @Test fun on() = ReportCard.run("scan-planner-no-2d-first", "Scan Planner on, 2D Code Order left out") { RecoveryPipeline.PLAN = true; RecoveryPipeline.PLAN_2D_FIRST = false } }
-class ReportCardOnScanPlannerSettleFirstTest { @Test fun on() = ReportCard.run("scan-planner-settle-first", "Scan Planner on, plus: no Data Matrix Repair once the audit photo's barcode readings settle the answer") { RecoveryPipeline.PLAN = true; RecoveryPipeline.PLAN_SETTLE_FIRST = true } }
+/** Scan Planner (Dec 17, ON): the order of the tools picked per label, proofs taken at once (RecoveryPipeline.PLAN). Parts apart: the three below. */
+class ReportCardOffScanPlannerTest { @Test fun off() = ReportCard.run("scan-planner-off", "Scan Planner off (one fixed tool order)") { RecoveryPipeline.PLAN = false } }
+class ReportCardOffBarcodePeekTest { @Test fun off() = ReportCard.run("barcode-peek-off", "Scan Planner without Barcode Peek") { RecoveryPipeline.PLAN_PEEK = false } }
+class ReportCardOff2dCodeOrderTest { @Test fun off() = ReportCard.run("2d-code-order-off", "Scan Planner without the 2D Code Order") { RecoveryPipeline.PLAN_2D_FIRST = false } }
+class ReportCardOnSettleBeforeRepairTest { @Test fun on() = ReportCard.run("settle-before-repair", "Scan Planner plus: no Data Matrix Repair once the audit photo's barcode readings settle the answer") { RecoveryPipeline.PLAN_SETTLE_FIRST = true } }
