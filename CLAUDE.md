@@ -170,6 +170,18 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   **Final cards on the shipped code (a60deb1, build 523):** Report Card card-20261217-073424 (All On vs OffScanPlanner): rank / top / sureness identical
   on every row, 61/61 per seed, 6.3 vs 8.4 s per scan (planner off = +33%). UPS card 20261217-074945-4e41b7: UPS answers identical (right 44, in the
   list 1, no confident-wrong), app scans 1,721 -> 1,342 s; only 0132 and 0207 (User Mode Barcode Peek endings, 2-6 s instead of 19-48 s) end without the 1Z.
+- **All-Core Barcode Step ON (Dec 17, build after 67e0262; LR_NO_ALL_CORES=1 off):** the first (audit) photo's barcode step ran on one core while the
+  others idled (phone scan 120303: 25 s = 9 s measuring area after area, 4 s readers, 2 s 2D crops, 7 s Data Matrix Repair). Its areas are now jobs on
+  every core with the 2D pass beside them; readings are joined in the old order (evidence identical: Scan Order Lab, 21 scans, same checkpoints after
+  the audit; audit time 304 -> 234 s on 4 container cores). Report Card card-20261217-122954: same answers (only 0068 s1's already-wrong number behind a
+  UPS stop moved: a time-limit scan), 5.9 vs 6.2 s/scan (-5%; the PC's cores are shared between scans, the phone should gain more). **Next export: "all-core
+  barcode step" lines and "adaptive: audit frame's barcodes took N ms" (was 25-41 s).** Still on one core: Phase 1 (14 photos one after another, 2.3 s on
+  the phone; not split yet: found-first and UPS-stop order would change) and Data Matrix Repair's ink squares (7-42 s; next).
+  **Settle Before Repair, second version (off, LR_PLAN_SETTLE=1; owner decides):** the repair is left out (stopped when it runs beside the areas) only when
+  share and Sureness Double-Check Model are both >= 95% before and after the audit photo's barcode readings; a printed number that sure also holds the 2D
+  Code Order back. Same card: answers identical to All-Core alone (0149 and 0080 proven at 100% again = the three errors are gone), no PC time gain.
+  **Sureness Double-Check Model:** fitted Dec 7, never refitted (reader, Digit Reader, Digit Locator, Combined Evidence Search changed since); refit data
+  job 20261217-123010-b57f69 (SurenessDataTest on the PC) -> training/fit_sureness.py, compare calibration old vs new weights before changing Sureness.W.
 - **Re-test of every off/tie tool (owner, Dec 16-17: "any worse = fail; tie + faster = pass"; fallbacks must be judged where they fire, time on other labels
   is irrelevant):** cards card-20261216-224025 (4ed98c5), -224322, confirm at bf3f73f (All On 61/61 right per seed, rank 0.932, 8.4 s/scan, was 8.7).
   All nine tie tools gave identical answers. **Now ON (build 518):** Shared Text Boxes (-7%; off = +5%; LR_NO_SHARED_BOXES=1), Bar Straightener as a fallback
@@ -184,7 +196,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   printed candidate (two independent sources), fix its sureness scale, re-test with UpsReportCardOnBarcodeRepairTest (prints "UPS Barcode Repair alone").
   **Printed 1Z confident-wrong with symbols hidden (first card that judges pass 2):** 93% wrong on 0159 (J read as 1; J and 1 share a check-digit value),
   0023, 0190, 0050; truth at rank 2 each time; 22X54J/2K1W60/K6B764 are known shippers, so UPS Shipper Patterns should have won: look at it with the rebuild.
-- **On:** Scan Planner (Barcode Peek, 2D Code Order, instant confirm), Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner

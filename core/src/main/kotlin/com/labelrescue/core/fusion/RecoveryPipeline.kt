@@ -283,9 +283,10 @@ class RecoveryPipeline(
          * All-Core Barcode Step (Dec 17): the first (audit) photo's barcode step ran alone on one core while the others
          * waited (phone, Export Last Label 120303: 25 s: 9 s measuring area after area, 4 s readers, 2 s 2D crops, 7 s
          * Data Matrix Repair). Its areas are now read side by side and its 2D pass runs beside them; the readings are
-         * put together in the old order, so the evidence is the same. LR_ALL_CORES=1 on (Report Card decides).
+         * put together in the old order, so the evidence is the same. ON (Report Card card-20261217-122954: same
+         * answers, -5% on the PC, where other scans keep the cores busy); LR_NO_ALL_CORES=1 off.
          */
-        @JvmStatic var ALL_CORES = System.getenv("LR_ALL_CORES") != null
+        @JvmStatic var ALL_CORES = System.getenv("LR_NO_ALL_CORES") == null
         /** Barcode Peek: how many of the sharpest photos, and which cleanups (cheap ones only). */
         const val PEEK_FRAMES = 4
         private val PEEK_VARIANTS = setOf("gray", "clahe")
