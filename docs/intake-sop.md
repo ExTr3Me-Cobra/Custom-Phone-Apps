@@ -43,6 +43,18 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
 - [ ] Bug report / log text: crash records (Android's exit reasons, Tombstone decoder output),
       memory, warnings, scan timeline, stage times, the last scan's per-digit evidence.
 - [ ] diagnostic_log.txt (last scan), barcode_examples/, barcode_layout.txt, confirmed_numbers.csv.
+- [ ] **Scan order check (owner, Dec 17): look at the timings and improve the tool order.**
+      `python3 -I tools/scan_order.py --phone <export>` reads every scan's answer pass (how it ended, which Scan Planner
+      route, seconds to each step, Data Matrix Repair / Barcode Peek / 2D Code Order seconds) and prints "order check flags".
+      For every flag and for the slowest ending kind, open that scan's log and answer: which tool ended the scan, when was
+      that tool first able to run, and what ran before it that added nothing? Typical findings: a proof that waited (> 2 s),
+      a slow step that didn't end the scan (Data Matrix Repair, the first photo's barcode step), a route the planner picked
+      wrong (2D Code Order on a label with no square code, Printed Number Order on one that had it), Barcode Peek slow on
+      the phone. Compare the per-ending means with the last export's (CLAUDE.md).
+      Each finding becomes an order change in RecoveryPipeline (Scan Planner) behind a switch: no tool dropped, no proof
+      rule loosened; checked on the Scan Order Lab (training photos, `--compare`: answers changed must be 0), then judged
+      by the Report Card (any worse answer = fail; same answers + faster = on). The phone's seconds decide what is worth
+      changing, the PC only proves the answers. Report in step 10: flags, what was changed, what was left and why.
 - [ ] Screenshots: read what the screen shows (progress text, results, errors) and compare with the
       owner's description.
 
