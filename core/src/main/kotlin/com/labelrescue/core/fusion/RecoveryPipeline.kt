@@ -276,6 +276,13 @@ class RecoveryPipeline(
         @JvmStatic var PLAN_2D_FIRST = "2d" !in PLAN_OFF
         @JvmStatic var PLAN_SETTLE_FIRST = System.getenv("LR_PLAN_SETTLE") != null
         @JvmStatic var PLAN_CONFIRM_NOW = "now" !in PLAN_OFF
+        /**
+         * All-Core Barcode Step (Dec 17): the first (audit) photo's barcode step ran alone on one core while the others
+         * waited (phone, Export Last Label 120303: 25 s: 9 s measuring area after area, 4 s readers, 2 s 2D crops, 7 s
+         * Data Matrix Repair). Its areas are now read side by side and its 2D pass runs beside them; the readings are
+         * put together in the old order, so the evidence is the same. LR_ALL_CORES=1 on (Report Card decides).
+         */
+        @JvmStatic var ALL_CORES = System.getenv("LR_ALL_CORES") != null
         /** Barcode Peek: how many of the sharpest photos, and which cleanups (cheap ones only). */
         const val PEEK_FRAMES = 4
         private val PEEK_VARIANTS = setOf("gray", "clahe")
@@ -821,7 +828,7 @@ class RecoveryPipeline(
                 val fs = batch.map { fi ->
                     val w = byFrame[fi] ?: FrameWork(fi)
                     val rank = order.indexOf(fi)
-                    pool.submit<Unit> { barcodeStage(w, work[fi], opt, rank, lite.get(), if (k == 0 && !AUDIT_DEADLINE) Long.MAX_VALUE else deadline, if (split) 1 else 0) { stop.get() || cancelled() } }
+                    pool.submit<Unit> { barcodeStage(w, work[fi], opt, rank, lite.get(), if (k == 0 && !AUDIT_DEADLINE) Long.MAX_VALUE else deadline, if (split) 1 else 0, if (k == 0) threads else 1) { stop.get() || cancelled() } }
                 }
                 for (fu in fs) await(fu)
                 // Scan Planner: the audit photo's barcode readings are in. If they settle the answer (the same rule as below),
@@ -1659,10 +1666,10 @@ class RecoveryPipeline(
     }
 
     /** The barcode stage for a frame the text stage read ([w], filled further). */
-    private fun barcodeStage(w: FrameWork, frame: GrayImage, opt: Options, rank: Int, lite: Boolean, deadline: Long, part: Int = 0, stopped: () -> Boolean) {
+    private fun barcodeStage(w: FrameWork, frame: GrayImage, opt: Options, rank: Int, lite: Boolean, deadline: Long, part: Int = 0, cores: Int = 1, stopped: () -> Boolean) {
         fun check() { if (stopped()) throw CancelledException() }
         fun full(img: GrayImage, where: String) {
-            w.barcodeDecodes += decoders.size
+            synchronized(w) { w.barcodeDecodes += decoders.size }
             fullDecode(img, where)?.let { throw FoundException(it, w.labelText, w.frame) }
             // Scan Planner: a read the printed number already confirms is taken now, not after this photo's whole barcode work.
             if (PLAN && PLAN_CONFIRM_NOW && pendingFound.isNotEmpty()) textSoFar?.let { confirmedByText(it) }?.let { throw FoundException(it, textSoFar?.labelText.orEmpty(), w.frame) }
@@ -1670,7 +1677,7 @@ class RecoveryPipeline(
         }
         // part 0: everything; 1: all but the 2D pass; 2: the 2D pass alone (Scan Planner: settle check in between).
         if (part == 2) twoDOnce(w.frame, frame, opt, w, rank, lite, deadline, ::check, ::full, stopped)
-        else barcodeWork(w.frame, frame, opt, w, w.grayLines, w.lineBoxes, w.detected, rank, lite, ::check, ::full, deadline, stopped, twoD = part == 0)
+        else barcodeWork(w.frame, frame, opt, w, w.grayLines, w.lineBoxes, w.detected, rank, lite, ::check, ::full, deadline, stopped, twoD = part == 0, cores = cores)
     }
 
     /** The barcode layers of [processFrame]: located areas, partial measurements, 2D codes. */
@@ -1682,6 +1689,8 @@ class RecoveryPipeline(
         deadline: Long = Long.MAX_VALUE, stopped: () -> Boolean = { false }, twoD: Boolean = true,
         /** Scan Planner: only find the barcode areas and the dead print-head columns at the bars (nothing is read). */
         discoverOnly: Boolean = false,
+        /** All-Core Barcode Step: more than 1 = this photo's areas (and its 2D pass) side by side on that many threads. */
+        cores: Int = 1,
     ) {
         // The scan's time limit (User Mode): past it, the frame's remaining barcode work is skipped.
         // The loop only checked it between batches, so one batch could run for minutes (Dec 11: 305 s).
@@ -1715,9 +1724,12 @@ class RecoveryPipeline(
         val chosenRegions = dedupe(regions, frame)
         log?.line("f$fi barcode regions: " + chosenRegions.joinToString { "${it.first}${if (it.second) " vertical" else ""}" } +
             (if (detected.isNotEmpty()) "; detector: " + detected.joinToString { "${it.kind}@${it.box}" } else ""))
-        var droppedUps = 0
-        var area = 0; var areas = 0
-        fun read(img: GrayImage, outer: Affine, rect: IntRect, whole: Boolean, tag: String, dead: List<DeadLines.Line> = emptyList()) {
+        val droppedUps = java.util.concurrent.atomic.AtomicInteger()
+        var areas = 0
+        // One area's readings, kept apart until they are put with the photo's evidence in area order.
+        class AreaOut { val evidence = ArrayList<LocatedEvidence>(); val ups = ArrayList<com.labelrescue.core.barcode.SymbolEvidence>() }
+        fun AreaOut.flush() { w.evidence += evidence; upsEvidence += ups; evidence.clear(); ups.clear() }
+        fun read(img: GrayImage, outer: Affine, rect: IntRect, whole: Boolean, tag: String, dead: List<DeadLines.Line> = emptyList(), area: Int, out: AreaOut, check: () -> Unit) {
             // Only an area reaching the UPS block can give a UPS reading (each one is kept only if
             // its middle is inside the block): elsewhere measuring the UPS barcode is wasted time
             // (9.5 s on a dual label, Dec 15). A margin covers the +-3 degree turns.
@@ -1728,7 +1740,7 @@ class RecoveryPipeline(
             for ((k, v) in vs.withIndex()) {
                 check()
                 if (late()) break
-                w.variants++
+                synchronized(w) { w.variants++ }
                 emitStep2(fi, area, areas, k + 1, vs.size, v.name, v.image)
                 full(v.image, "frame ${fi + 1} $tag${v.name}")
                 val toFrame = v.toFrame.then(outer)
@@ -1746,17 +1758,17 @@ class RecoveryPipeline(
                 log?.measurements(fi, "$rect $tag${v.name}", ms)
                 if (BARCODE_SOLVER && zones.ups != null && nearUps) for (ev in timed("UPS barcode measuring") { partialDecoder.measureUps(v.image) }) {
                     val x0 = ev.slotX.firstOrNull() ?: 0.0; val x1 = ev.slotX.lastOrNull() ?: 0.0
-                    if (zones.centerInUps(toFrame.mapRect(IntRect(x0.toInt(), ev.yTop, x1.toInt() + 1, ev.yBottom + 1)))) upsEvidence += ev
+                    if (zones.centerInUps(toFrame.mapRect(IntRect(x0.toInt(), ev.yTop, x1.toInt() + 1, ev.yBottom + 1)))) out.ups += ev
                 }
                 for (ev in ms) {
                     val t = toFrame
                     if (zones.ups != null) {
                         val x0 = ev.slotX.firstOrNull() ?: 0.0; val x1 = ev.slotX.lastOrNull() ?: 0.0
-                        if (zones.centerInUps(t.mapRect(IntRect(x0.toInt(), ev.yTop, x1.toInt() + 1, ev.yBottom + 1)))) { droppedUps++; continue }
+                        if (zones.centerInUps(t.mapRect(IntRect(x0.toInt(), ev.yTop, x1.toInt() + 1, ev.yBottom + 1)))) { droppedUps.incrementAndGet(); continue }
                     }
-                    w.evidence += LocatedEvidence(ev, fi, t)
+                    out.evidence += LocatedEvidence(ev, fi, t)
                 }
-                w.measurements++
+                synchronized(w) { w.measurements++ }
             }
         }
         // First the barcodes' own extent, quiet zones cleaned: located areas often reach the box's
@@ -1774,31 +1786,55 @@ class RecoveryPipeline(
             if (bars.size >= 2) break
         }
         areas = bars.size + chosenRegions.size
-        for (b in bars) {
-            check()
-            if (late()) break
-            area++
+        fun discover(b: BarcodeBounds.Bounds): DeadLines.Found {
             val dead = DeadLines.find(frame, IntRect(b.barsLeft, b.rect.top, b.barsRight, b.rect.bottom))
             log?.line("f$fi barcode bars ${b.barsLeft}..${b.barsRight} in ${b.rect}" + if (dead.lines.isNotEmpty()) "; ${dead.lines.size} dead print-head columns at x " + dead.lines.joinToString { "%.0f(%d px)".format(it.x0, it.width) } else "")
             if (dead.lines.isNotEmpty() && w.deadLines.isEmpty()) { w.deadLines = dead.lines; w.deadBars = b.barsLeft to b.barsRight }
-            if (discoverOnly) continue
-            // Only lines seen in the ruled lines both above and below: one line alone can have breaks.
-            read(BarcodeBounds.cleanCrop(frame, b), Affine.translate(b.rect.left.toDouble(), b.rect.top.toDouble()), b.rect, false, "bars ", if (DEAD_MASK && dead.bands == 2) dead.lines else emptyList())
+            return dead
         }
-        if (discoverOnly) return
-        for ((rect, vertical) in chosenRegions) {
-            check()
-            if (late()) break
-            area++
-            val (img, outer) = regionImage(frame, rect, vertical)
-            val whole = rect.width == frame.width && rect.height == frame.height
-            if (zones.inUps(rect)) {
-                // The UPS barcode: read it whole (for the UPS number) but don't measure it as USPS.
-                full(frame.crop(rect), "frame ${fi + 1} UPS area")
-                log?.line("f$fi $rect is the UPS barcode area: not read as the USPS number")
-                continue
+        // Every area's work as a job, in the old order (bars first, then the areas).
+        val side = cores > 1 && !discoverOnly && ALL_CORES
+        // Side by side: the dead print-head columns of every bar first, in order (the 2D pass and the first-found rule need them).
+        val deadOf = if (side) bars.associateWith { discover(it) } else emptyMap()
+        val jobs = ArrayList<(AreaOut, () -> Unit) -> Unit>()
+        for ((n, b) in bars.withIndex()) jobs += { out, chk ->
+            chk()
+            if (!late()) {
+                val dead = deadOf[b] ?: discover(b)
+                // Only lines seen in the ruled lines both above and below: one line alone can have breaks.
+                if (!discoverOnly) read(BarcodeBounds.cleanCrop(frame, b), Affine.translate(b.rect.left.toDouble(), b.rect.top.toDouble()), b.rect, false, "bars ", if (DEAD_MASK && dead.bands == 2) dead.lines else emptyList(), n + 1, out, chk)
             }
-            read(img, outer, rect, whole, "")
+        }
+        if (!discoverOnly) for ((n, region) in chosenRegions.withIndex()) jobs += { out, chk ->
+            val (rect, vertical) = region
+            chk()
+            if (!late()) {
+                val (img, outer) = regionImage(frame, rect, vertical)
+                val whole = rect.width == frame.width && rect.height == frame.height
+                if (zones.inUps(rect)) {
+                    // The UPS barcode: read it whole (for the UPS number) but don't measure it as USPS.
+                    full(frame.crop(rect), "frame ${fi + 1} UPS area")
+                    log?.line("f$fi $rect is the UPS barcode area: not read as the USPS number")
+                } else read(img, outer, rect, whole, "", emptyList(), bars.size + n + 1, out, chk)
+            }
+        }
+        var twoDJob: java.util.concurrent.Future<*>? = null
+        var sidePool: java.util.concurrent.ExecutorService? = null
+        val sideStop = AtomicBoolean(false)
+        if (!side) {
+            val out = AreaOut()
+            for (job in jobs) { job(out, check); out.flush() }
+            if (discoverOnly) return
+        } else {
+            val ex = Executors.newFixedThreadPool(cores); sidePool = ex
+            val chk = { if (sideStop.get()) throw CancelledException(); check() }
+            log?.line("f$fi all-core barcode step: ${jobs.size} areas${if (twoD) " and the 2D pass" else ""} on $cores threads")
+            try {
+                // The 2D pass beside the areas (its dead print-head columns are known by now).
+                if (twoD) twoDJob = ex.submit { twoDOnce(fi, frame, opt, w, rank, lite, deadline, chk, full) { sideStop.get() || stopped() } }
+                val outs = jobs.map { job -> val out = AreaOut(); out to ex.submit { job(out, chk) } }
+                for ((out, fu) in outs) { sideAwait(fu); out.flush() }
+            } catch (e: Throwable) { sideStop.set(true); ex.shutdownNow(); throw e }
         }
 
         // Bar Straightener (Dec 14, off until a Report Card on/off): each bar read along its own
@@ -1821,8 +1857,18 @@ class RecoveryPipeline(
             }
         }
 
-        if (droppedUps > 0) log?.line("f$fi left out $droppedUps barcode readings in the UPS barcode area")
-        if (twoD) twoDOnce(fi, frame, opt, w, rank, lite, deadline, check, full, stopped)
+        if (droppedUps.get() > 0) log?.line("f$fi left out ${droppedUps.get()} barcode readings in the UPS barcode area")
+        if (twoDJob != null) {
+            try { sideAwait(twoDJob) } catch (e: Throwable) { sideStop.set(true); throw e } finally { sidePool?.shutdownNow() }
+        } else {
+            sidePool?.shutdownNow()
+            if (twoD) twoDOnce(fi, frame, opt, w, rank, lite, deadline, check, full, stopped)
+        }
+    }
+
+    /** Waits for a side-by-side job; what it threw (a proof, a stop) is thrown here as it was. */
+    private fun sideAwait(fu: java.util.concurrent.Future<*>) {
+        try { fu.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
     }
 
     /**
@@ -1864,7 +1910,7 @@ class RecoveryPipeline(
             check()
             if (late()) { log?.line("f$fi 2D codes: scan time limit reached, remaining crops skipped"); break }
             val vs = Variants.make(frame, crop, Variants.Options(maxSide = 1600, rotations = emptyList()), TWO_D_VARIANTS)
-            for ((k, v) in vs.withIndex()) { w.variants++; emitStep2(fi, ci + 1, tileCrops.size, k + 1, vs.size, v.name, v.image, twoD = true); full(v.image, "frame ${fi + 1} crop ${v.name}") }
+            for ((k, v) in vs.withIndex()) { synchronized(w) { w.variants++ }; emitStep2(fi, ci + 1, tileCrops.size, k + 1, vs.size, v.name, v.image, twoD = true); full(v.image, "frame ${fi + 1} crop ${v.name}") }
         }
         val tried = DataMatrixRescue.Tried()
         // A1 (DM_ONE_BUDGET): tiles that hold an ink square seen on the whole frame first.
