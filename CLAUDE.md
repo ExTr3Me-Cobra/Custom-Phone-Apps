@@ -5,6 +5,28 @@ this way unless the owner says otherwise. (Last major update: Dec 2026.)
 
 **Replies (owner, Dec 12): as few words as still clear. No progress reports while working; only the final result.**
 
+## SOPs are non-negotiable (owner, Dec 17)
+The procedures below are followed exactly, every step, every time. Only the owner can change or waive one. **If Claude wants to deviate (skip, reorder,
+shorten, swap a step for something "equivalent", or the SOP doesn't fit the case), Claude stops and asks the owner first, and waits for the answer.**
+Speed, a busy runner, "it's only one label" or "the result would be the same" are not reasons. Before starting any of these situations, open the file
+and read the part named; don't work from memory.
+
+| Situation | Read and follow |
+|---|---|
+| Owner sends a full export, bug report, logs, photos or screenshots | `docs/intake-sop.md` steps 1-10 (starts with `tools/intake.py`; checklist in the final report) |
+| Owner sends an Export Last Label (single label) | short intake: "Where the procedures live" below + `docs/intake-sop.md` step 4 parts (eye pass, review page, damaged-first) |
+| Adding any Digit Crop / Character Crop to the repo | `docs/intake-sop.md` step 4: `tools/crop_sheets.py`, helper-agent first pass, `tools/add_crops.py`, review page in the same step |
+| Owner marks Digit Crops (Done button, or says reviewed) | `docs/intake-sop.md` step 4: `tools/review_marks.py`; Red = hand recrop -> page; green replacement -> cropper test case -> upgraded tool re-cuts the originals -> page; Super Red = never again |
+| Before any training (`[train models]`, PC training) | every Unconfirmed crop marked by the owner + every open data question answered; `docs/training-and-tests.md`; after it ships: empty the review page |
+| A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
+| Changing a generator or filter of training data | blind eye test (`docs/intake-sop.md`, end) |
+| Changing a test, running a Report Card | `docs/training-and-tests.md` |
+| Any push that starts a job; choosing where a job runs | `docs/job-routing.md` (check the PC queue first) |
+| Submitting, waiting on, stopping PC jobs; runner trouble | `docs/pc-runner-sop.md` |
+| A build finishes | signature check, direct link in a code block, push notification ("Owner's standing rules") |
+| Deciding a label-sign rule (first digits, dual label, not-UPS) | by eye on the photos, `training/postage_eye_notes.txt`, PostageCues counts |
+| Changing how scanning works | animations follow (LiveScanView); switch + Report Card |
+
 ## What this is
 An offline Android app (only the in-app USPS/UPS lookup goes online) that recovers USPS tracking numbers from damaged labels (the owner is a mail
 carrier). Modules: `app` (Android, Compose), `core` (pure Kotlin: OCR fusion, barcode rescue,
