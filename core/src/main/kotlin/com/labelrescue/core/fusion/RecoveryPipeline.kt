@@ -254,8 +254,8 @@ class RecoveryPipeline(
          *       audit photo, and if they settle the answer the slow Data Matrix Repair is not run at all (it adds no
          *       evidence to a settled answer; before, it always ran inside the audit photo's work: 7-40 s on the phone);
          *     - 2D Code Order (printed number not sure, no barcode read, an ink square that may be a Data Matrix): the 2D
-         *       readers and Data Matrix Repair on the audit photo and the full-resolution photo now, before the printed
-         *       number is read on every photo and before any bar measuring.
+         *       readers and Data Matrix Repair on the audit photo now, before the printed number is read on every photo
+         *       and before any bar measuring.
          * Nothing is dropped: an order that proves nothing ends in the same work as before.
          * Off until the Report Card says otherwise (LR_PLAN=1 on; LR_PLAN_OFF=peek,2d,settle,now leaves parts out).
          */
@@ -717,11 +717,12 @@ class RecoveryPipeline(
                     if (plan) log?.line("scan planner: printed number very sure -> Printed Number Order")
                 } else {
                     // Scan Planner: the printed number is not sure and no barcode was read. An ink square that may be a
-                    // Data Matrix -> 2D Code Order: the 2D readers and Data Matrix Repair now, on the audit photo and the
-                    // full-resolution one, before the printed number is read on every photo and before any bar measuring.
-                    // The photos that get a 2D pass in the barcode step anyway (the sharpest few and the full-resolution one).
-                    val first2d = (order.take(1) + largest + order.drop(1)).distinct().filterIndexed { k, fi -> k < opt.barcodeFrames || fi in largest }
-                        .filter { order.indexOf(it) < TILE_FRAMES || it in largest }.take(3)
+                    // Data Matrix -> 2D Code Order: the 2D readers and Data Matrix Repair now, on the audit photo, before the
+                    // printed number is read on every photo and before any bar measuring.
+                    // The audit photo only: its 2D pass always runs in the barcode step, so reading it first adds no work.
+                    // (Scan Order Lab, Dec 17: 7 of 8 Data Matrix Repairs came from it; three photos up front cost the hard
+                    // labels 20-30 s, because their barcode step reaches the time limit after the audit photo.)
+                    val first2d = order.take(1)
                     val squares = if (!plan || !PLAN_2D_FIRST || pendingFound.isNotEmpty() || !DATAMATRIX_RESCUE) 0 else timed("scan planner") {
                         first2d.sumOf { fi -> runCatching { com.labelrescue.core.barcode.DataMatrixRescue.inkSquares(work[fi]).count { !com.labelrescue.core.barcode.DataMatrixRescue.hasBullseye(work[fi], it) } }.getOrDefault(0) }
                     }
