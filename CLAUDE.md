@@ -58,7 +58,8 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   number); if the scratch copy is gone, Artifact read the page's files first.
 - **Red = manual recrop, then fix the cropper (owner, Dec 17):** a red Digit Crop is re-cut by hand (box by eye on the photo, not by the tool) before the
   replacement goes on the review page; once the owner marks it green, that position is a cropper test case: keep its true box, try to make the tool cut
-  it right without making any other label worse (Layout Tool score), report fixed / not yet. Detail: `docs/intake-sop.md` step 4.
+  it right without making any other label worse (Layout Tool score), report fixed / not yet. Then the upgraded tool re-cuts every originally red position and those go on the review page (source `upN`)
+  for the owner to confirm the upgrade. Detail: `docs/intake-sop.md` step 4.
 - **Damaged labels are test material first (owner, Dec 17, SOP step 4):** a new label with real damage on its number line (after the eye check) goes to
   the damaged exam (`training/real_damaged_test/`), never to training; undamaged labels follow the fixed 28% exam split by tracking number.
 - When asked for agent opinions or red-team reviews, actually spawn fresh agents.

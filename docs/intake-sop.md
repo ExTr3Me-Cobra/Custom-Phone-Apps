@@ -80,6 +80,9 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       When the owner marks that replacement green, the position becomes a cropper test case: keep the hand-placed box as a true box (Layout Tool),
       find out why the tool missed it, and try to make the tool cut that case right; a change goes in only if the Layout Tool / shoot-out score on all
       other labels does not get worse. Report each case: fixed / not fixable yet (why).
+      **Proof for the owner:** after a cropper change has passed, the changed tool cuts every position that was originally marked Red (same photos
+      as the original Digit Crops) and those go on the review page as Unconfirmed (mark key source `up1`, `up2`... per upgrade; caption "cut by the
+      upgraded tool"); the upgrade counts as working only when the owner marks them green. His reds there start the loop again.
 - [ ] **Owner's review page (owner, Dec 17; full exports and Export Last Label alike):** every Digit Crop / Character Crop added in this step
       goes on https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh before the step is ticked: USPS Digit Crops (`add`), damaged-exam Digit
       Crops (`exam`), UPS label Character Crops (`ups`), UPS Sticker Character Crops (`stk`), each with `nw:1`. Report the count in the final report.
