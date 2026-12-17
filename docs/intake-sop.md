@@ -68,6 +68,9 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       barcode slices, cut-off/offset, wrong digit, destroyed beyond reading, ruled lines from old app
       versions, packages already in `training/real_crops` or in the exam. Unsure -> sheet to the owner.
 - [ ] Re-cut rejected ones from the full photo when possible (`CropsFromPhotoTest`), and look again.
+- [ ] `python3 -I tools/add_crops.py <export>/training_crops --rejects <file> --damaged <file of damaged tracking numbers> --review <scratch review/>`
+      does the next three items in one go (copies, rows with the export's own agreed_by, damaged exam, review page crops.json, exam guard; Dec 17:
+      a hand-made copy script let a rejected Digit Crop in and left 20 files without rows). Then republish the review page.
 - [ ] Add accepted crops to `training/real_crops/` + `labels.csv` (`file,digit,trusted,agreed_by,tracking`;
       trusted=1 when the number is barcode/owner-proven; owner "fairly sure" -> trusted=0).
 - [ ] **Owner's review page (owner, Dec 17; full exports and Export Last Label alike):** every Digit Crop / Character Crop added in this step
@@ -137,6 +140,8 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       Habits (adopted Dec 6, reaffirmed Dec 11): batch checks into one command; filter outputs to the lines needed
       (tail/grep, never whole logs); exactly one background waiter per build/training run, never sleep-polling or
       repeated status checks; short replies; images only through the helper-agent first pass. Cached re-reads cost ~1/10 of new input.
+      Dec 17 review (adopted): helper agents write their notes to a scratch file and hand back only the path + a 10-line summary (a 44-label
+      report came back whole into the context); tools/add_crops.py for step 4; the export rerun (Scan Order Lab on the new photos) starts right after step 2.
 - [ ] Put what is adopted into this SOP, a script, or "Known state / pending", and give the owner
       a short list: what will be faster next time, and anything that needs their OK.
 
