@@ -320,6 +320,11 @@ class RecoveryPipeline(
          * LR_DM_ONE_BUDGET=1 = on.
          */
         /**
+         * Tile Readers On Every Core (Dec 17): the 2D pass's tiles are cut, filtered and read by the readers side by side;
+         * the reads are then taken tile by tile in the old order (3.1 s of a 5.7 s 2D Code Order on the phone). LR_TILE_CORES=1 = on.
+         */
+        @JvmStatic var TILE_CORES = System.getenv("LR_TILE_CORES") == "1"
+        /**
          * Data Matrix Repair On Every Core (Dec 17): the repair's tries on a photo area (the whole area, each ink
          * square alone and with thin gaps filled, each square's re-reads) run side by side, and the first result in
          * the old order is taken: same answer, less waiting (7-42 s on one core on the phone). On since Dec 17 (Report Card
@@ -1944,12 +1949,33 @@ class RecoveryPipeline(
         // Fast readers first on every crop: the slow DataMatrix rescue (37% of phone stage time,
         // Dec 11) only runs once all of them failed on this frame, and stops as soon as another
         // frame confirms the number.
-        for ((ci, crop) in tileCrops.withIndex()) {
-            check()
-            if (late()) { log?.line("f$fi 2D codes: scan time limit reached, remaining crops skipped"); break }
-            val vs = Variants.make(frame, crop, Variants.Options(maxSide = 1600, rotations = emptyList()), TWO_D_VARIANTS)
-            for ((k, v) in vs.withIndex()) { synchronized(w) { w.variants++ }; emitStep2(fi, ci + 1, tileCrops.size, k + 1, vs.size, v.name, v.image, twoD = true); full(v.image, "frame ${fi + 1} crop ${v.name}") }
+        // Tile Readers On Every Core: each tile's variants are made and read by every reader side by side; what the
+        // reads mean (votes, a found number, UPS numbers) is then settled tile by tile in the old order, from the same reads.
+        val cores = if (TILE_CORES && !NO_FULL_DECODE) minOf(Runtime.getRuntime().availableProcessors().coerceIn(1, MAX_WORKERS), tileCrops.size) else 1
+        val ahead: List<java.util.concurrent.Future<List<Pair<com.labelrescue.core.image.Variant, List<List<BarcodeRead>>>>>>? = if (cores <= 1) null else {
+            val ex = Executors.newFixedThreadPool(cores)
+            try {
+                tileCrops.map { crop -> ex.submit<List<Pair<com.labelrescue.core.image.Variant, List<List<BarcodeRead>>>>> {
+                    if (stopped() || late()) return@submit emptyList()
+                    Variants.make(frame, crop, Variants.Options(maxSide = 1600, rotations = emptyList()), TWO_D_VARIANTS).map { v ->
+                        v to (if (stopped()) emptyList() else decoders.map { d -> timed("barcode decoders") { try { d.decode(v.image) } catch (e: Exception) { emptyList() } } })
+                    }
+                } }.also { log?.line("f$fi tile readers on every core: ${tileCrops.size} tiles on $cores threads") }
+            } finally { ex.shutdown() }
         }
+        try {
+            for ((ci, crop) in tileCrops.withIndex()) {
+                check()
+                if (late()) { log?.line("f$fi 2D codes: scan time limit reached, remaining crops skipped"); break }
+                val read = ahead?.get(ci)?.let { fu -> try { fu.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e } }?.takeIf { it.isNotEmpty() }
+                val vs = read?.map { it.first } ?: Variants.make(frame, crop, Variants.Options(maxSide = 1600, rotations = emptyList()), TWO_D_VARIANTS)
+                for ((k, v) in vs.withIndex()) {
+                    synchronized(w) { w.variants++ }; emitStep2(fi, ci + 1, tileCrops.size, k + 1, vs.size, v.name, v.image, twoD = true)
+                    read?.get(k)?.second?.takeIf { it.size == decoders.size }?.let { readAhead.set(it) }
+                    try { full(v.image, "frame ${fi + 1} crop ${v.name}") } finally { readAhead.remove() }
+                }
+            }
+        } finally { ahead?.forEach { it.cancel(true) } }
         val tried = DataMatrixRescue.Tried()
         // A1 (DM_ONE_BUDGET): tiles that hold an ink square seen on the whole frame first.
         val rescueTiles = if (!DM_ONE_BUDGET || !DATAMATRIX_RESCUE || tileCrops.size < 2) tileCrops else {
@@ -2009,11 +2035,15 @@ class RecoveryPipeline(
         return p
     }
 
+    /** Reads of the next [fullDecode] image, one list per reader, made ahead on other cores ([TILE_CORES]); used once. */
+    private val readAhead = ThreadLocal<List<List<BarcodeRead>>?>()
+
     private fun fullDecode(img: GrayImage, where: String): Found? {
         if (NO_FULL_DECODE) return null
+        val ahead = readAhead.get(); readAhead.remove()
         for ((di, d) in decoders.withIndex()) {
             val td = System.nanoTime()
-            val reads: List<BarcodeRead> = timed("barcode decoders") { try { d.decode(img) } catch (e: Exception) { emptyList() } }
+            val reads: List<BarcodeRead> = ahead?.get(di) ?: timed("barcode decoders") { try { d.decode(img) } catch (e: Exception) { emptyList() } }
             // Audit A7(a): Phase 1 time per reader (where the clean path's seconds go).
             if (where.startsWith("frame")) phase1Ms.getOrPut("${di + 1}:${d.javaClass.simpleName.ifEmpty { "decoder" }}") { java.util.concurrent.atomic.AtomicLong() }.addAndGet((System.nanoTime() - td) / 1_000_000)
             log?.let { l -> if (reads.isNotEmpty()) l.line("decode $where: " + reads.joinToString { "${it.decoder}/${it.kind}: \"${it.text.replace("\u001D", "<GS>")}\"" }) }
