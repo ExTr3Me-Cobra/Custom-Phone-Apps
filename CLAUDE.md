@@ -254,6 +254,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Python stacks land in stall-diag.txt when the stall watch fires); BoxRun heartbeat status frame every 2 min (**Windows side: live only after the
   next Reinstall-Runner.bat**; silence limit stays 35 min). No live views for LayoutToolTest / WarpReadTest / ReportCardOnePhotoTest: they are
   not runner jobs. **Owner (Dec 18): all UPS work waits for the next export** (UPS Character Locator, 1Z cutter, UPS cropper test cases).
+  **Layout Tool cache finished (Dec 18 evening; scratch layout-all/cache, log layout4.log):** 217 photos with true boxes (117 intact, 100 damaged;
+  was 119); 29 of the archive's photos give no layout (no true boxes possible: 15 damaged, 14 intact). The 127 photos of this run, current cropper:
+  intact 944 of 977 digits hit (96.6%), 36 of 42 labels all hit; damaged 27 of 45 graded digits, 50 of 56 labels all hit. Runner v-next pinned:
+  get-installer ba1020b, Reinstall-Runner.bat 8959ea1 (Windows test + box test passed on eab0a6d; build 555 = 554 scanning).
 - **Yellow box page bug (owner, Dec 18, page version 35):** the page kept the box of the first Digit Crop opened on a number line when stepping to the
   next one (boxes.json was right; every earlier check looked at the data, never at the page). Fixed (placeBox on every step); `tools/review_page.py`'s
   browser test now opens every Digit Crop in turn and compares the box drawn with boxes.json (old page: 2,137 of 4,031 wrong). The page exposes
