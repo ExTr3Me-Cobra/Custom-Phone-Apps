@@ -66,7 +66,12 @@ class LayoutToolTest {
         fun med(v: List<Double>) = v.sorted().let { if (it.isEmpty()) 0.0 else it[it.size / 2] }
 
         // LOCATOR=<digit_locator.lrw>: the Digit Locator places the boxes (the grade then tells how it does inside the app's flow).
-        System.getenv("LOCATOR")?.let { com.labelrescue.core.fusion.DigitLocator.NET = RefNet.load(File(it).readBytes()).runner() }
+        // Default (Dec 18): the shipped Digit Locator as the phone runs it, so the grade is the app's cropper. Until then this
+        // test graded the old digit grid unless LOCATOR was set (same slip as CropsFromPhotoTest). LR_NO_LOCATOR=1 = digit grid.
+        val lf = File(System.getenv("LOCATOR") ?: "../models/digit_locator.lrw")
+        if (System.getenv("LR_NO_LOCATOR") == null && lf.exists()) com.labelrescue.core.fusion.DigitLocator.NET =
+            com.labelrescue.core.fusion.DigitLocator.fixedWidth(RefNet.load(lf.readBytes()).runner(), com.labelrescue.core.fusion.DigitLocator.MAX_W)
+        println("LayoutTool: boxes by the ${if (com.labelrescue.core.fusion.DigitLocator.NET != null) "Digit Locator" else "digit grid"}")
         val rows = File(list).readLines().filter { "|" in it }.map { it.split("|").map(String::trim) }
             .filter { it[1].length >= 20 && it[1].all(Char::isDigit) }
         val out = StringBuilder("name|truth|family|kind method|anchors|hit|off|missing|grades (H hit, O off, M missing, a = anchor of the true layout, not graded)\n")
