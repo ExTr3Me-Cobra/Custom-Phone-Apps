@@ -128,21 +128,38 @@ object Bench {
     fun run(cases: List<BenchCase>, models: Models, onCase: (Int) -> Unit = {}): Result = runEach(cases, models) { i, _, _, _ -> onCase(i) }
 
     /** As [run]; [onCase] also gets the case just scanned and whether it was right first / in the top 3 (live view). */
+    /**
+     * Cases scanned side by side (efficiency audit Dec 18: the Benchmark ran one case at a time on ~2 of the PC's 30
+     * threads, three passes over 96 cases at the end of every training). A scan uses up to
+     * [RecoveryPipeline.MAX_WORKERS] threads, so cores / that many at once; LR_BENCH_THREADS overrides (1 = one at a
+     * time, as before). Every case builds its own pipeline; results are reported in case order.
+     */
+    val atOnce: Int = System.getenv("LR_BENCH_THREADS")?.toIntOrNull()?.coerceIn(1, 64)
+        ?: minOf(Runtime.getRuntime().availableProcessors() / RecoveryPipeline.MAX_WORKERS,
+            ((Runtime.getRuntime().maxMemory() + (1L shl 29)) / (1L shl 30)).toInt() - 1).coerceAtLeast(1)
+
     fun runEach(cases: List<BenchCase>, models: Models, onCase: (Int, BenchCase, Boolean, Boolean) -> Unit): Result {
-        val engine = CandidateEngine()
         val t0 = System.currentTimeMillis()
         val top1 = BooleanArray(cases.size); val top3 = BooleanArray(cases.size)
-        for ((i, c) in cases.withIndex()) {
+        fun scan(c: BenchCase): List<String> {
             val out = RecoveryPipeline(listOf(ZxingDecoder()), c.ocr, models = models).run(c.frames, RecoveryPipeline.Options(maxFrames = c.frames.size))
-            val nums = when {
+            return when {
                 out.fullDecode != null -> listOf(out.fullDecode!!.tracking)
-                out.format != null -> engine.rank(out.format!!, out.slots, out.prior(HistoryStats.EMPTY), out.exactEvidence()).candidates.map { it.tracking }
+                out.format != null -> CandidateEngine().rank(out.format!!, out.slots, out.prior(HistoryStats.EMPTY), out.exactEvidence()).candidates.map { it.tracking }
                 else -> emptyList()
             }
+        }
+        fun take(i: Int, c: BenchCase, nums: List<String>) {
             top1[i] = nums.firstOrNull() == c.truth
             top3[i] = c.truth in nums.take(3)
             onCase(i + 1, c, top1[i], top3[i])
         }
+        if (atOnce == 1) { for ((i, c) in cases.withIndex()) take(i, c, scan(c)); return Result(top1, top3, System.currentTimeMillis() - t0) }
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(atOnce) { r -> Thread(r, "bench-case").apply { isDaemon = true } }
+        try {
+            val jobs = cases.map { c -> pool.submit<List<String>> { scan(c) } }
+            for ((i, c) in cases.withIndex()) take(i, c, try { jobs[i].get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause ?: e) })
+        } finally { pool.shutdownNow() }
         return Result(top1, top3, System.currentTimeMillis() - t0)
     }
 

@@ -41,15 +41,6 @@ tasks.register<JavaExec>("datasets") {
 }
 
 /** ./gradlew :mltools:benchmark  — compares recovery with/without each model and writes models/manifest.json. */
-tasks.register<JavaExec>("benchmark") {
-    group = "ml"
-    description = "Recovery rate with and without each model; keeps only models that help."
-    classpath = sourceSets["main"].runtimeClasspath
-    mainClass.set("com.labelrescue.mltools.BenchmarkKt")
-    jvmArgs("-Xmx3g", "-Djava.awt.headless=true")
-    args(modelsDir.asFile.path, (project.findProperty("cases") as String?) ?: "96")
-}
-
 // Test memory: 2 GB, or more on a big machine where labels run side by side (CaseParallel):
 // about 1 GB per label at once, at most a third of the machine's memory.
 val testHeapGb: Long = run {
@@ -57,6 +48,17 @@ val testHeapGb: Long = run {
     val total = (ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).totalMemorySize
     (cases + 1).toLong().coerceAtMost(total / 3 / (1L shl 30)).coerceAtLeast(2L)
 }
+
+tasks.register<JavaExec>("benchmark") {
+    group = "ml"
+    description = "Recovery rate with and without each model; keeps only models that help."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.labelrescue.mltools.BenchmarkKt")
+    // Cases run side by side (Benchmark.atOnce): the same memory rule as the tests, never under the old 3 GB.
+    jvmArgs("-Xmx${maxOf(3L, testHeapGb)}g", "-Djava.awt.headless=true")
+    args(modelsDir.asFile.path, (project.findProperty("cases") as String?) ?: "96")
+}
+
 
 // Java crash reports (Dec 6: two C2 SIGSEGVs left no trace): the test JVM writes them here, and the
 // finalizer prints the key part into the job log (gradle -q shows it), even when the test run failed.

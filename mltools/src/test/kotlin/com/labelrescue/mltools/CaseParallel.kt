@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicLong
  * original order, so reports are identical to a one-at-a-time run. Each scan already uses up to
  * [RecoveryPipeline.MAX_WORKERS] threads, so the number of cases at once is cores / that (env
  * LR_CASE_THREADS overrides): 1 on a 4-core machine (unchanged), about 7 on the owner's 30-thread
- * PC. At most twice that many cases are made ahead of time, to keep memory bounded.
+ * PC. At most twice that many cases are unfinished at any time (8 x handed out), to keep memory bounded.
  */
 object CaseParallel {
     val workers: Int = System.getenv("LR_CASE_THREADS")?.toIntOrNull()?.coerceIn(1, 64)
@@ -35,7 +35,8 @@ object CaseParallel {
      * [giveUpSec] (with [giveUp]): a case still running that many seconds after it STARTED is abandoned with
      * [giveUp]'s result instead of 3 x [slowMinutes] (Report Cards: a scan that ignored its own cut-off, ScanWatch).
      */
-    fun <T, R> forEachOrdered(items: Sequence<T>, work: (T) -> R, giveUp: ((T) -> R)? = null, giveUpSec: Long? = null, consume: (T, R) -> Unit) {
+    fun <T, R> forEachOrdered(items: Sequence<T>, work: (T) -> R, giveUp: ((T) -> R)? = null, giveUpSec: Long? = null, atOnce: Int = CaseParallel.workers, consume: (T, R) -> Unit) {
+        val workers = atOnce   // [atOnce]: tests only
         if (workers == 1 && giveUpSec == null) { for (t in items) consume(t, work(t)); return }
         var made = 0
         val pool = Executors.newFixedThreadPool(workers) { r -> Thread(r, "case-${++made}").apply { isDaemon = true } }
@@ -71,10 +72,21 @@ object CaseParallel {
             consume(t, r)
         }
         try {
+            // Efficiency audit Dec 18: the next case used to wait for the OLDEST one whenever 2 x workers were out, so one
+            // slow scan at the head left the other workers idle for up to its whole run. Now it waits only while 2 x
+            // workers are unfinished (or 8 x workers handed out, to bound what is kept); finished ones behind a slow head
+            // are kept and still consumed in the original order, so reports are unchanged.
             for (t in items) {
+                while (true) {
+                    while (inFlight.isNotEmpty() && inFlight.first().second.isDone) drainOne()
+                    if (inFlight.size < workers * 8 && inFlight.count { !it.second.isDone } < workers * 2) break
+                    val (_, hf, hs) = inFlight.first()
+                    val overdue = giveUp != null && giveUpSec != null && hs.get() != 0L && (System.nanoTime() - hs.get()) / 1_000_000_000 >= giveUpSec
+                    if (inFlight.size >= workers * 8 || overdue) drainOne()   // waits for the head, with the slow-case watchdog
+                    else try { hf.get(50, TimeUnit.MILLISECONDS) } catch (e: TimeoutException) { } catch (e: ExecutionException) { }   // drainOne rethrows it
+                }
                 val st = AtomicLong(0)
                 inFlight.addLast(Triple(t, pool.submit<R> { st.set(System.nanoTime()); work(t) }, st))
-                if (inFlight.size >= workers * 2) drainOne()
             }
             while (inFlight.isNotEmpty()) drainOne()
         } finally { pool.shutdownNow() }

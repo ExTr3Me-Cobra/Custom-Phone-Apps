@@ -57,9 +57,26 @@ elif [ -n "${DIGIT_RECIPE:-}" ]; then
   live_stage "Digit Reader Training"
   # Decided by cross-validation on the real crops (digits-cv.yml): the winning recipe on ALL real
   # crops; the synthetic benchmark below only guards against breakage for it.
-  "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT" "${FONT_ARGS[@]}"
-  # The photo-exam model: same recipe without the held-out packages (scores the photo exam honestly).
-  "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT" --exclude-exam "${FONT_ARGS[@]}"
+  # The photo-exam model (same recipe without the held-out packages: scores the photo exam honestly) trains beside
+  # the shipped one (efficiency audit Dec 18: the two ran one after the other, each on a few of the PC's 30 threads;
+  # they share nothing but the read-only data, and write different files). Its output is printed when it ends, it
+  # draws no live view (one writer), and its failure fails the training. LR_TRAIN_SERIAL=1 = one after the other.
+  EXAM_LOG="$(mktemp)"; EXAM_PID=""
+  if [ "${LR_TRAIN_SERIAL:-0}" != "1" ]; then
+    LR_OUT="" "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT" --exclude-exam "${FONT_ARGS[@]}" > "$EXAM_LOG" 2>&1 &
+    EXAM_PID=$!
+  fi
+  SHIP_RC=0
+  "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT" "${FONT_ARGS[@]}" || SHIP_RC=$?
+  if [ -n "$EXAM_PID" ]; then
+    EXAM_RC=0; wait "$EXAM_PID" || EXAM_RC=$?
+    echo "--- Photo-Exam Digit Reader Model (trained beside the shipped one) ---"; cat "$EXAM_LOG"; rm -f "$EXAM_LOG"
+    if [ "$EXAM_RC" != 0 ]; then echo "Photo-Exam Digit Reader Model training failed ($EXAM_RC)"; exit "$EXAM_RC"; fi
+  fi
+  if [ "$SHIP_RC" != 0 ]; then exit "$SHIP_RC"; fi
+  if [ -z "$EXAM_PID" ]; then
+    "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT" --exclude-exam "${FONT_ARGS[@]}"
+  fi
   export REAL_GATED=digit_classifier
 else
   live_stage "Digit Reader Training"
