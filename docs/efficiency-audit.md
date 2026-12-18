@@ -644,7 +644,7 @@ text reading outside the models ~6%.
   made-up quiz loss, gate) is unchanged and in seed order. LR_TRAIN_SERIAL=1 = old; LR_TRAIN_SIDE=1 forces it on a
   small machine (container test: 3 seeds, model written). First Baby Training (on 4338025) failed: TensorFlow
   thread setting came after TensorFlow had started (fixed: set first).
-- **Five Looks Per Digit (LR_DIGIT_LOOKS=1; card test OnFiveLooksPerDigit; off, owner decides):** the Digit Reader
+- **Five Looks Per Digit (ON, owner Dec 18; LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit):** the Digit Reader
   averages the digit as cut and 1 px up / down / left / right. Held-out Digit Crops (`DigitLooksTest`, LOOKS=1):
   damaged exam 230 = 230 of 233 right, sure-wrong 2 -> 1, mean log p(true) -0.064 -> -0.047; photo-exam packages
   1,120 -> 1,121 of 1,130, sure-wrong 4 -> 0, -0.027 -> -0.018 (9 looks: no better). Report Card (4338025,

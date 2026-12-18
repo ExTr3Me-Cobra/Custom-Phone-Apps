@@ -247,12 +247,12 @@ class DigitModel(private val net: NetRunner) {
         /** Cut 1 px closer on every side before reading (owner, Dec 7; saved Digit Crops: exam 613 -> 619 right, 0 broke). */
         @JvmStatic var CLOSER = System.getenv("LR_NO_CLOSER") == null
         /**
-         * Five Looks Per Digit (owner, Dec 18: spare CPU for accuracy; LR_DIGIT_LOOKS=1 on, off by default until its
-         * Report Card): the digit is read as cut and 1 px up / down / left / right, and the five readings are averaged.
+         * Five Looks Per Digit (owner, Dec 18: spare CPU for accuracy; ON since Dec 18, owner; LR_NO_DIGIT_LOOKS=1 off;
+         * Report Card: same answers, +3% time on the PC): the digit is read as cut and 1 px up / down / left / right, and the five readings are averaged.
          * Held-out Digit Crops (DigitLooksTest): same number right, but sure-wrong reads 2 -> 1 of 233 (damaged exam)
          * and 4 -> 0 of 1,130 (photo-exam packages), mean log-probability of the true digit -0.064 -> -0.047 / -0.027 -> -0.018.
          */
-        @JvmStatic var LOOKS = System.getenv("LR_DIGIT_LOOKS") != null
+        @JvmStatic var LOOKS = System.getenv("LR_NO_DIGIT_LOOKS") == null
         private val SHIFTS = arrayOf(intArrayOf(0, 0), intArrayOf(1, 0), intArrayOf(-1, 0), intArrayOf(0, 1), intArrayOf(0, -1))
 
         /** [a] (SIZE x SIZE, ink = 1) moved by ([dx], [dy]) pixels; what moves in is blank. */

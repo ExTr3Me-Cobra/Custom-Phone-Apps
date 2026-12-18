@@ -398,9 +398,9 @@ class ReportCardOffNumberLinePickerTest { @Test fun off() = ReportCard.run("numb
 /** Re-Alignment On Every Core (Dec 17, ON): the combining step's re-alignment passes side by side (RecoveryPipeline.REALIGN_CORES). */
 class ReportCardOffReAlignmentEveryCoreTest { @Test fun off() = ReportCard.run("re-alignment-every-core-off", "the re-alignment passes on one core") { RecoveryPipeline.REALIGN_CORES = false } }
 /** Digit Reader On Every Core (Dec 18, ON): the combining step reads each photo's digits side by side (RecoveryPipeline.DIGIT_CORES). */
-class ReportCardOnFiveLooksPerDigitTest {
-    @Test fun on() = ReportCard.run("five-looks-per-digit", "Five Looks Per Digit on (Digit Reader averages the digit as cut and 1 px up / down / left / right)") {
-        com.labelrescue.core.ml.DigitModel.LOOKS = true }
+class ReportCardOffFiveLooksPerDigitTest {
+    @Test fun off() = ReportCard.run("five-looks-per-digit-off", "Five Looks Per Digit off (Digit Reader reads each digit once, as cut)") {
+        com.labelrescue.core.ml.DigitModel.LOOKS = false }
 }
 
 class ReportCardOnThreeCloseLinesTest {
