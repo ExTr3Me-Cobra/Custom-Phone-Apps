@@ -355,6 +355,10 @@ class ReportCardOnStretchedLineReadTest {
         com.labelrescue.core.ocr.PaddleLineRecognizer.STRETCH = true }
 }
 
+class ReportCardOffCombineOnceTest {
+    @Test fun off() = ReportCard.run("combine-once-off", "Combine Once off (the combining step runs again even with nothing new)") { RecoveryPipeline.COMBINE_ONCE = false }
+}
+
 class ReportCardOffCombinedEvidenceTest {
     @Test fun off() = ReportCard.run("combined-evidence", "Combined Evidence Search off (format chosen by the read vote alone)") { RecoveryPipeline.COMBINED_EVIDENCE = false }
 }

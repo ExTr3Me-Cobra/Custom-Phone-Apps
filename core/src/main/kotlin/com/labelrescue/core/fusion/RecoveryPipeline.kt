@@ -367,6 +367,8 @@ class RecoveryPipeline(
          * joined in the old order (same result). Phone scan 104938: 2.5 s per pass on one core, ~23 of 46 s in all.
          */
         @JvmStatic var REALIGN_CORES = System.getenv("LR_NO_REALIGN_CORES") == null
+        /** Combine Once (Dec 18; LR_NO_COMBINE_ONCE=1 off; card test OffCombineOnce): see [checkpoint]. */
+        @JvmStatic var COMBINE_ONCE = System.getenv("LR_NO_COMBINE_ONCE") == null
         /**
          * Digit Reader On Every Core (LR_NO_DIGIT_CORES=1 off; efficiency audit Dec 18): the combining step placed and read
          * each photo's digits (Digit Locator, digit grid, Digit Reader) one photo after another on the scan's own thread
@@ -1328,12 +1330,47 @@ class RecoveryPipeline(
     /** [ups]: the numbers are UPS 1Z numbers for ups.com (else USPS numbers for USPS.com). */
     class Leaders(val numbers: List<String>, val confidences: List<Double>, val zips: List<String>, val ups: Boolean = false)
 
+    /**
+     * What the combining step reads, as a fingerprint: every photo's reads, barcode readings, pages, label text, dead
+     * print-head lines and zones (by identity), and the photos themselves. Equal fingerprints = nothing new came in.
+     */
+    private fun evidenceMark(results: List<FrameWork>, work: List<GrayImage>): List<Any?> {
+        val m = ArrayList<Any?>(results.size * 8 + work.size + 1)
+        m += work.size
+        for (w in work) m += System.identityHashCode(w)
+        for (r in results.toList()) {
+            m += r.frame; m += r.observations.size; m += r.evidence.size; m += r.pages.size
+            var h = 17L
+            for (o in r.observations.toList()) h = h * 31 + System.identityHashCode(o)
+            for (e in r.evidence.toList()) h = h * 31 + System.identityHashCode(e)
+            for (pg in r.pages.toList()) h = h * 31 + System.identityHashCode(pg)
+            m += h; m += r.labelText; m += System.identityHashCode(r.deadLines); m += r.deadBars; m += System.identityHashCode(r.zones)
+        }
+        return m
+    }
+    private val lastCheckpoint = java.util.concurrent.atomic.AtomicReference<Triple<List<Any?>, Checkpoint, List<Pair<String, Double>>>?>(null)
+
     private fun checkpoint(n: Int, results: List<FrameWork>, work: List<GrayImage>): Checkpoint {
+        // Combine Once (LR_NO_COMBINE_ONCE=1 off): with nothing new since the last combining step, its result stands
+        // (on the phone one combining step takes 2-7 s; the same evidence was combined again after a sure first look).
+        val mark = if (COMBINE_ONCE) evidenceMark(results, work) else null
+        if (mark != null) lastCheckpoint.get()?.let { (m, cp, top3) ->
+            if (m == mark && cp.frames == n) {
+                log?.line("combine once: nothing new since the last combining step, its result stands")
+                cp.out?.let { emitLive(it, n, cp.top, cp.confidence, top3) }
+                return cp
+            }
+        }
+        return checkpointNow(n, results, work, mark)
+    }
+
+    private fun checkpointNow(n: Int, results: List<FrameWork>, work: List<GrayImage>, mark: List<Any?>?): Checkpoint {
         val out = combine(results.toList(), work, PipelineStats(), System.currentTimeMillis(), null, ArrayList())
         val r = if (out.format != null) rankQuick(out) else null
-        emitLive(out, n, r?.best?.tracking, r?.best?.confidence ?: 0.0, r?.candidates.orEmpty().take(3).map { it.tracking to it.confidence })
+        val top3 = r?.candidates.orEmpty().take(3).map { it.tracking to it.confidence }
+        emitLive(out, n, r?.best?.tracking, r?.best?.confidence ?: 0.0, top3)
         return Checkpoint(n, r?.best?.tracking, r?.best?.confidence ?: 0.0, out,
-            r?.candidates.orEmpty().take(1).map { it.tracking to it.confidence })
+            r?.candidates.orEmpty().take(1).map { it.tracking to it.confidence }).also { if (mark != null) lastCheckpoint.set(Triple(mark, it, top3)) }
     }
 
     /** The app's ranking without the learned history prior (which the core doesn't have). */
