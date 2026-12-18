@@ -230,6 +230,14 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   test name per job); **final-model seeds train side by side** (cv_digits.py; LR_TRAIN_SERIAL=1 old; Baby Training 20261218-155258-5e5bab passed, 211 s;
   the time gain shows only on a full training); **Five Looks Per Digit ON (owner, Dec 18; build 552)** (card TIE 149 = 149, +3% on the PC, held-out Digit Crops sure-wrong 2 -> 1 and 4 -> 0;
   next export: "digit model" stage time); Three Close Lines (LR_CLOSE_LINES=3) loses: same answers, +32% time.
+  **Dec 18 evening (the 3 misread damaged-exam digits; Text Reader leaving digits out):** ...516962 p14 (5 read 6) / p19 (3 read 8) = heavy print
+  fills the digits' openings; ...559365 p3 (1 read 4, never sure) = off-centre Digit Crop. Rejected: thinning the ink at read time (helps bold, breaks
+  faint: damaged exam 230 -> 225; no safe trigger) and Heavy Print Copies as a training recipe (one-fold trial: 227 / 228 old vs 229 / 226, noise; the old
+  recipe read both digits right there = run-to-run variation; recipe not kept). Tools: mltools debug/DigitWhyTest (WHY=<files>), DigitLooksTest.
+  Text Reader: number lines are NOT squeezed (1 of 216 wider than the input); one read per archived photo (LineSqueezeTest, SQUEEZE=<photos.list>): 176
+  of 216 right, 5 wrong by one digit of a repeated run; old reader (LR_PPOCR5) 177 of 215 = no cure; two halves = no gain. **Stretched Line Read
+  (LR_STRETCH_LINES=1, card test OnStretchedLineRead; long lines pulled sideways to fill the reader's input): single reads 182 vs 176, but Report Card
+  card 20261218-180612-6531d5 / -180618-67ff05 (7057931): broke 0031/s2, fixed 0, +6% time -> LOSES, stays OFF.** Build 553 (= 552 behaviour).
   **Without the websites (owner asked, Dec 18; card 20261218-135141-4cd874, 158 scans):** USPS answer right 149 (94%): 89 proven by a barcode read,
   51 right at >= 90%, 9 right under 90%; wrong 9 (5 packages), none shown at >= 90%.
   **Owner notes on Repeat Failures (Dec 18, not done yet):** 0031: find why the combining step lets the Text Reader outvote Digit Reader + barcode bars,
