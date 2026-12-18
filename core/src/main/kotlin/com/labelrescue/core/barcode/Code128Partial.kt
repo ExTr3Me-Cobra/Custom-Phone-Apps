@@ -130,6 +130,8 @@ class Code128Partial(private val maxLines: Int = 32) {
     companion object {
         /** Judge bar darkness against nearby ink and paper (see localDark); a switch for comparison runs. */
         @JvmStatic var LOCAL_CONTRAST = System.getenv("LR_GLOBAL_CONTRAST") == null
+        /** UPS bars measured in each located barcode area first (Dec 18; LR_NO_UPS_AREAS=1 = whole photo only, as before). */
+        @JvmStatic var UPS_AREAS = System.getenv("LR_NO_UPS_AREAS") == null
         /** Bar width offsets (modules) tried when matching templates. */
         val BAR_BIAS = doubleArrayOf(-0.6, -0.3, 0.0, 0.3, 0.6)
     }
@@ -221,7 +223,7 @@ class Code128Partial(private val maxLines: Int = 32) {
      */
     fun measureUps(img: GrayImage): List<SymbolEvidence> {
         val out = ArrayList<SymbolEvidence>()
-        for (r in upsAreas(img)) {
+        if (UPS_AREAS) for (r in upsAreas(img)) {
             val c = img.crop(r)
             out += closings(c).flatMap { measure(c, it, null, UPS_COUNTS, Code128.START_B) }.map { it.shifted(r.left, r.top) }
         }

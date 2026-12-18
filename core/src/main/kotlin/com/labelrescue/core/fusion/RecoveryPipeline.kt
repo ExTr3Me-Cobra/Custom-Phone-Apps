@@ -1878,7 +1878,7 @@ class RecoveryPipeline(
                     if (MEASURE_DUP && !measureSeen.add(fi to pixelHash(v.image, dead.size))) measureDups.incrementAndGet()
                 }
                 log?.measurements(fi, "$rect $tag${v.name}", ms)
-                if (BARCODE_SOLVER && zones.ups != null && nearUps) for (ev in timed("UPS barcode measuring") { partialDecoder.measureUps(v.image) }) {
+                if (BARCODE_SOLVER && UPS_REPAIR && zones.ups != null && nearUps) for (ev in timed("UPS barcode measuring") { partialDecoder.measureUps(v.image) }) {
                     val x0 = ev.slotX.firstOrNull() ?: 0.0; val x1 = ev.slotX.lastOrNull() ?: 0.0
                     if (zones.centerInUps(toFrame.mapRect(IntRect(x0.toInt(), ev.yTop, x1.toInt() + 1, ev.yBottom + 1)))) out.ups += ev
                 }

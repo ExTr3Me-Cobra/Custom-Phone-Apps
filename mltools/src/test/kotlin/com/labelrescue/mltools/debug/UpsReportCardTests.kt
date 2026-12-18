@@ -151,3 +151,5 @@ class UpsReportCardOnBarcodeRepairTest { @Test fun on() = UpsReportCard.run("ups
 class UpsReportCardOffScanPlannerTest { @Test fun off() = UpsReportCard.run("scan-planner-off", "Scan Planner off") { RecoveryPipeline.PLAN = false } }
 class UpsReportCardOffShipperPatternsTest { @Test fun off() = UpsReportCard.run("ups-shipper-patterns", "UPS Shipper Patterns off") { UpsPatterns.ON = false } }
 class UpsReportCardOffRankedReadingTest { @Test fun off() = UpsReportCard.run("ups-ranked-reading", "UPS Ranked Reading off") { com.labelrescue.core.ups.UpsRanker.ON = false } }
+/** UPS Barcode Repair on with the old whole-photo bar measuring (Code128Partial.UPS_AREAS off): judges the Dec 18 area-first measuring. */
+class UpsReportCardOnBarcodeRepairWholePhotoTest { @Test fun on() = UpsReportCard.run("ups-barcode-repair-whole-photo", "UPS Barcode Repair on, bars measured on the whole photo") { RecoveryPipeline.UPS_REPAIR = true; com.labelrescue.core.barcode.Code128Partial.UPS_AREAS = false } }
