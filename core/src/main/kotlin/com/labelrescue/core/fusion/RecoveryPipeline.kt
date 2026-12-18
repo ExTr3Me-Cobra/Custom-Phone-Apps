@@ -362,6 +362,13 @@ class RecoveryPipeline(
          * joined in the old order (same result). Phone scan 104938: 2.5 s per pass on one core, ~23 of 46 s in all.
          */
         @JvmStatic var REALIGN_CORES = System.getenv("LR_NO_REALIGN_CORES") == null
+        /**
+         * Digit Reader On Every Core (LR_NO_DIGIT_CORES=1 off; efficiency audit Dec 18): the combining step placed and read
+         * each photo's digits (Digit Locator, digit grid, Digit Reader) one photo after another on the scan's own thread
+         * while the other cores idled (~11% of a damaged scan's CPU, all on one core). Each photo is independent: they go
+         * side by side, results and log lines joined in the old order (same result).
+         */
+        @JvmStatic var DIGIT_CORES = System.getenv("LR_NO_DIGIT_CORES") == null
         @JvmStatic var DM_ONE_BUDGET = System.getenv("LR_DM_ONE_BUDGET") == "1"
         private fun pixelHash(g: GrayImage, salt: Int): Long {
             var h = 1469598103934665603L xor (g.width.toLong() shl 32 or g.height.toLong()) xor salt.toLong()
@@ -1420,17 +1427,20 @@ class RecoveryPipeline(
         var strokes: Set<Int> = emptySet()
         val digits = models.digits
         if (digits != null && format != TrackingFormat.S10) {
-            val modelObs = ocrObs.filter { it.format == format }.groupBy { it.frame }.mapNotNull { (fi, os) ->
-                val frame = work.getOrNull(fi) ?: return@mapNotNull null
+            val perFrame = ocrObs.filter { it.format == format }.groupBy { it.frame }.entries.toList()
+            val read = everyCore(perFrame, DIGIT_CORES && DigitLocator.TAP == null) { (fi, os) ->
+                val said = ArrayList<String>()   // this photo's log lines, written out in photo order below
+                val obs: Observation? = run {
+                val frame = work.getOrNull(fi) ?: return@run null
                 val o = os.maxBy { o -> o.weight * o.boxes.count { it != null } }
                 val m = 2
                 // Every digit's box from the label's digit grid (fitted to the clear digits), where it fits.
                 DigitLocator.TAP?.invoke(fi, frame, o.boxes)
-                val located = DigitLocator.located(frame, o.boxes, format.length, TrackingFormat.groups(format.length)) { log?.line("digit locator f$fi: $it") }
-                if (located != null) log?.line("digit locator f$fi: %d of %d digits marked, gap %.2f".format(located.fit.places.count { it.mark >= 0.5 }, format.length, located.fit.gapRatio))
-                val grid = located?.boxes ?: (if (DIGIT_GRID) DigitGrid.fit(frame, format.length, o.boxes, { log?.line("digit model f$fi: no digit grid ($it)") }) { i -> (ocr.getOrNull(i)?.bestP ?: 0.0) >= 0.8 } else null)
-                    ?.let { g -> if (!SHIFT_GRID) g else DigitGrid.shiftByGaps(frame, g, results.firstOrNull { it.frame == fi }?.deadLines.orEmpty()) { log?.line("digit model f$fi: $it") } ?: g }
-                if (grid != null) log?.line("digit grid f$fi: pitch %.1f px".format(grid[1].centerX - grid[0].centerX))
+                val located = DigitLocator.located(frame, o.boxes, format.length, TrackingFormat.groups(format.length)) { said.add("digit locator f$fi: $it") }
+                if (located != null) said.add("digit locator f$fi: %d of %d digits marked, gap %.2f".format(located.fit.places.count { it.mark >= 0.5 }, format.length, located.fit.gapRatio))
+                val grid = located?.boxes ?: (if (DIGIT_GRID) DigitGrid.fit(frame, format.length, o.boxes, { said.add("digit model f$fi: no digit grid ($it)") }) { i -> (ocr.getOrNull(i)?.bestP ?: 0.0) >= 0.8 } else null)
+                    ?.let { g -> if (!SHIFT_GRID) g else DigitGrid.shiftByGaps(frame, g, results.firstOrNull { it.frame == fi }?.deadLines.orEmpty()) { said.add("digit model f$fi: $it") } ?: g }
+                if (grid != null) said.add("digit grid f$fi: pitch %.1f px".format(grid[1].centerX - grid[0].centerX))
                 val boxes = (grid ?: o.boxes).map { b -> b?.takeIf { !it.isEmpty && it.left >= m && it.top >= m && it.right <= frame.width - m && it.bottom <= frame.height - m } }
                 val found = boxes.map { b -> b?.let { com.labelrescue.core.ml.CharCrop.glyphAt(frame, it) } }
                 val glyphs = distinctGlyphs(boxes, found)
@@ -1442,9 +1452,13 @@ class RecoveryPipeline(
                 // (a very faded photo comes out as runs of 4s and 9s): left out.
                 val clear = ds.indices.filter { i -> ocr.getOrNull(i)?.let { it.bestP >= 0.9 } == true && ds[i] != null }
                 val agree = clear.count { i -> ds[i]!!.best == ocr[i]!!.best }
-                if (System.getenv("LR_NO_FRAMEFILTER") == null && clear.size >= 4 && agree < 0.5 * clear.size) { log?.line("digit model: f$fi left out (agrees with $agree of ${clear.size} clear printed digits)"); return@mapNotNull null }
+                if (System.getenv("LR_NO_FRAMEFILTER") == null && clear.size >= 4 && agree < 0.5 * clear.size) { said.add("digit model: f$fi left out (agrees with $agree of ${clear.size} clear printed digits)"); return@run null }
                 if (ds.count { it != null } >= format.length / 2) Observation(Source.DIGIT_MODEL, format, ds, 0.5, fi, "digit-model", o.boxes, o.boxQuality) else null
+                }
+                obs to said
             }
+            if (log != null) for ((_, said) in read) for (l in said) log.line(l)
+            val modelObs = read.mapNotNull { it.first }
             if (modelObs.isNotEmpty()) {
                 digitModel = Fusion.consensus(modelObs, format)
                 // A faded or half-erased 6, 8 or 9 leaves a vertical stroke that OCR reads as "1" (or
