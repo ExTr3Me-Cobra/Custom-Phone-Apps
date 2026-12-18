@@ -519,8 +519,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   144708 (wrong 1Z), 181712 / 154534 / 154924 (start/stop not found). The measuring now runs only with UPS Barcode Repair on (it was the repair's only
   reader = wasted time in the app). UPS cards (8de987c): All On 20261218-074225-22de0d right 44, no confident-wrong, 1,119 s (153345: 1,255 s;
   0186 s1 rank 3 -> not listed, already wrong, new digit model / sideways / phase 1 changed in between); repair on (area-first) 074228-aca414: right 44, no
-  confident-wrong (was 41 + 3 confident-wrong on 024610) but = All On answers and +72% time -> **UPS Barcode Repair stays OFF**. Whole-photo card:
-  20261218-084858-45ea80. Runner returned-file names: max 40 characters before the extension (Helper.ps1 kind.files).
+  confident-wrong (was 41 + 3 confident-wrong on 024610) but = All On answers and +72% time -> **UPS Barcode Repair stays OFF**. Whole-photo card
+  20261218-084858-45ea80 (repair on, LR_NO_UPS_AREAS): same 44 right, no confident-wrong, 1,779 s -> area-first ON (measures 346 vs 150 symbols; the
+  repair still adds nothing). Runner returned-file names: max 40 characters before the extension (Helper.ps1 kind.files).
   **UPS Character Locator (owner, Dec 17: "do what you think is best"):** build the Digit Locator approach for the 1Z line (label and sticker), behind a
   switch, judged on Character Crop placement, label and sticker separately; owner sends more stickers Dec 17.
 - **UPS label font vs sticker font (owner, Dec 17):** training/ups_crops/labels.csv now has a `source` column (label / sticker). All 441 UPS Character
