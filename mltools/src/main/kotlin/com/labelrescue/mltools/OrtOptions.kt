@@ -9,7 +9,7 @@ import ai.onnxruntime.OrtSession
  * spinning threads next to the scan's own. LR_ORT_THREADS=<n> sets the threads per call (0 = the library's default).
  */
 object OrtOptions {
-    val threads: Int = System.getenv("LR_ORT_THREADS")?.toIntOrNull()?.coerceIn(0, 64) ?: 0   // 0 until the Same Answer Check and a Report Card have judged 1
+    val threads: Int = System.getenv("LR_ORT_THREADS")?.toIntOrNull()?.coerceIn(0, 64) ?: 1
     fun make(): OrtSession.SessionOptions = OrtSession.SessionOptions().apply {
         setSessionLogLevel(ai.onnxruntime.OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR)
         if (threads > 0) {

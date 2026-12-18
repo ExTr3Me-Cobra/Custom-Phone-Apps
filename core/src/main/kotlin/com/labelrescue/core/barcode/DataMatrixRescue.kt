@@ -481,9 +481,10 @@ object DataMatrixRescue {
         var lo = soft.min(); var hi = soft.max()
         repeat(8) {
             val m = (lo + hi) / 2
-            val a = soft.filter { it < m }; val b = soft.filter { it >= m }
-            if (a.isEmpty() || b.isEmpty()) return null
-            lo = a.average(); hi = b.average()
+            var sa = 0.0; var na = 0; var sb = 0.0; var nb = 0
+            for (v in soft) if (v < m) { sa += v; na++ } else if (v >= m) { sb += v; nb++ }
+            if (na == 0 || nb == 0) return null
+            lo = sa / na; hi = sb / nb
         }
         if (hi - lo < 25) return null
         val thr = (lo + hi) / 2

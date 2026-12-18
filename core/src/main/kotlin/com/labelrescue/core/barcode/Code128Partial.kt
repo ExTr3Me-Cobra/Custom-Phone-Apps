@@ -385,21 +385,38 @@ class Code128Partial(private val maxLines: Int = 32) {
      * Where there's too little contrast nearby (a quiet zone, blank paper) the line's own levels
      * are used, so noise in blank areas isn't stretched into bars.
      */
-    private fun localDark(prof: DoubleArray, lo: Double, hi: Double): DoubleArray {
+    internal fun localDark(prof: DoubleArray, lo: Double, hi: Double): DoubleArray {
         val w = prof.size
         val r = max(8, w / 16)
         val mn = DoubleArray(w); val mx = DoubleArray(w)
-        for (x in 0 until w) {
-            var a = 255.0; var b = 0.0
-            for (k in max(0, x - r)..min(w - 1, x + r)) { val v = prof[k]; if (v < a) a = v; if (v > b) b = v }
-            mn[x] = a; mx[x] = b
+        // Lowest and highest value within r of each x, by two sliding queues (each value enters and leaves once): the
+        // same numbers as looking at all 2r+1 neighbours of every x, in a fraction of the steps (efficiency audit Dec 18).
+        run {
+            val qn = IntArray(w); val qx = IntArray(w)
+            var nh = 0; var nt = 0; var xh = 0; var xt = 0; var next = 0
+            for (x in 0 until w) {
+                val hiK = min(w - 1, x + r)
+                while (next <= hiK) {
+                    val v = prof[next]
+                    while (nt > nh && prof[qn[nt - 1]] >= v) nt--
+                    qn[nt++] = next
+                    while (xt > xh && prof[qx[xt - 1]] <= v) xt--
+                    qx[xt++] = next
+                    next++
+                }
+                val loK = x - r
+                while (qn[nh] < loK) nh++
+                while (qx[xh] < loK) xh++
+                mn[x] = min(255.0, prof[qn[nh]]); mx[x] = max(0.0, prof[qx[xh]])
+            }
         }
         val sr = max(2, r / 2)
         fun smooth(v: DoubleArray) = DoubleArray(w) { x -> var s = 0.0; var n = 0; for (k in max(0, x - sr)..min(w - 1, x + sr)) { s += v[k]; n++ }; s / n }
         val l = smooth(mn); val h = smooth(mx)
         val minRange = max(30.0, 0.3 * (hi - lo))
         return DoubleArray(w) { x ->
-            val (a, b) = if (h[x] - l[x] >= minRange) l[x] to h[x] else lo to hi
+            val local = h[x] - l[x] >= minRange
+            val a = if (local) l[x] else lo; val b = if (local) h[x] else hi
             ((b - prof[x]) / (b - a)).coerceIn(0.0, 1.0)
         }
     }
@@ -614,16 +631,16 @@ class Code128Partial(private val maxLines: Int = 32) {
         // Samples under a dead print-head line say nothing: left out of every measure below.
         val hidden = Array(shifts.size) { si -> BooleanArray(ns) { m -> ln.isMasked(xs + shifts[si] + (m + 0.5) * step) } }
         val center = samples[1]; val cHidden = hidden[1]
-        val seen = (0 until ns).count { !cHidden[it] }
+        var seen = 0; var visMax = Double.NEGATIVE_INFINITY; var visMin = Double.POSITIVE_INFINITY; var visSum = 0.0
+        for (m in 0 until ns) if (!cHidden[m]) { val c = center[m]; seen++; visSum += c; if (c > visMax) visMax = c; if (c < visMin) visMin = c }
         // Too much of the symbol hidden to tell patterns apart.
         if (seen < 0.55 * ns) return null
-        val visible = (0 until ns).filter { !cHidden[it] }.map { center[it] }
-        val range = visible.max() - visible.min()
+        val range = visMax - visMin
         if (range < 0.45) return null
         // Every symbol's bars cover 4-8 of its 11 modules: a slot that is nearly blank (lost
         // print) or nearly solid (smear) is unreadable, whatever template happens to fit.
         if (!isStop) {
-            val ink = visible.average()
+            val ink = visSum / seen
             if (ink < 0.12 || ink > 0.9) return null
         }
         // Code 128 never has a space wider than 4 modules. A wider light run is a band of lost
@@ -642,7 +659,8 @@ class Code128Partial(private val maxLines: Int = 32) {
         fun score(v: Int) {
             val t = templates[v]
             var b = Double.MAX_VALUE
-            for ((si, s) in samples.withIndex()) {
+            for (si in samples.indices) {
+                val s = samples[si]
                 val limit = if (bestSse == Double.MAX_VALUE) Double.MAX_VALUE else minOf(b, bestSse + margin)
                 val hd = hidden[si]
                 var e = 0.0
@@ -668,7 +686,8 @@ class Code128Partial(private val maxLines: Int = 32) {
             for (v in top) for (bi in BAR_BIAS.indices) {
                 if (BAR_BIAS[bi] == 0.0) continue
                 val t = biasTemplates[bi][v]
-                for ((si, smp) in samples.withIndex()) {
+                for (si in samples.indices) {
+                    val smp = samples[si]
                     var e = 0.0; var m = 0
                     val limit = sse[v]; val hd = hidden[si]
                     while (m < ns) { if (!hd[m]) { val d = smp[m] - t[m]; e += d * d; if (e > limit) break }; m++ }
@@ -685,7 +704,7 @@ class Code128Partial(private val maxLines: Int = 32) {
 
         // Measured bar/space widths, if this slot has exactly six clean elements.
         val edgeLl = DoubleArray(106)
-        val w = edgeWidths(ln, xs, module, modules)
+        val w = if (!isStart) seedW else edgeWidths(ln, xs, module, modules)   // same call as the seed's: measured once
         if (w != null) {
             // Edge-to-similar-edge distances (bar+space pairs) don't change when every bar is
             // printed wider or thinner: the classic ink-spread-tolerant Code 128 measure.

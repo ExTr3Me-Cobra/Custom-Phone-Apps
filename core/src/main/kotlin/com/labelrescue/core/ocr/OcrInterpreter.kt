@@ -29,7 +29,11 @@ object OcrInterpreter {
         val alts: Map<Char, Float>? = null,
     ) {
         /** A smudge mark standing where a digit should be. */
-        val placeholder: Boolean get() = DigitConfusion.digitFor(c) == null && c in DigitConfusion.SMUDGE
+        // Computed once per character (they were looked up again for every slot the alignment tried: efficiency audit Dec 18).
+        val digit: Pair<Int, Double>? = DigitConfusion.digitFor(c)
+        val placeholder: Boolean = digit == null && c in DigitConfusion.SMUDGE
+        /** The character's digit distribution (recognizer alternatives first), or null. */
+        val dist: SlotDist? by lazy { alts?.let { DigitConfusion.fromAlternatives(it) } ?: DigitConfusion.distribution(c, conf) }
     }
 
     /** Length priors: 22-digit IMpb is by far the most common; legacy 20-digit labels are rare. */
@@ -298,7 +302,7 @@ object OcrInterpreter {
     private fun structureCost(f: TrackingFormat, slot: Int, ch: Ch): Double {
         if (f != TrackingFormat.IMPB_22 && f != TrackingFormat.IMPB_26) return 0.0
         if (ch.placeholder) return 0.0
-        val d = DigitConfusion.digitFor(ch.c)?.first ?: return 0.0
+        val d = ch.digit?.first ?: return 0.0
         return when (slot) {
             0 -> if (d == 9) 0.0 else 2.0
             1 -> if (d in 2..5) 0.0 else 1.2
@@ -310,7 +314,7 @@ object OcrInterpreter {
     private fun refCost(ref: Reference?, slot: Int, ch: Ch): Double {
         val r = ref?.slots?.getOrNull(slot) ?: return 0.0
         if (ch.placeholder || r.alphabet != SlotDist.DIGITS) return 0.0
-        val d = (ch.alts?.let { DigitConfusion.fromAlternatives(it) } ?: DigitConfusion.distribution(ch.c, ch.conf)) ?: return 0.0
+        val d = ch.dist ?: return 0.0
         var agree = 0.0
         for (k in 0..9) agree += d.probs[k] * r.probs[k]
         return -0.6 * ln(max(0.03, agree))

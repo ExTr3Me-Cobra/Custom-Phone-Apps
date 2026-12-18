@@ -302,7 +302,7 @@ object DigitLocator {
 
     /** The scan's recent answers, so the two places of a scan that ask for the same frame's boxes mark the strip once. */
     private val recent = java.util.Collections.synchronizedMap(object : LinkedHashMap<List<Any?>, Located?>(8, 0.75f, true) {
-        override fun removeEldestEntry(e: MutableMap.MutableEntry<List<Any?>, Located?>?) = size > 40 })   // a whole burst: the two places ask far apart in time
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<List<Any?>, Located?>?) = size > 320 })   // a whole burst (the two places ask far apart in time), times the scans a test job runs side by side
 
     /** The Digit Locator's boxes for this frame when it is on, else null. */
     fun located(frame: GrayImage, boxes: List<IntRect?>, n: Int, groups: List<Int>, why: ((String) -> Unit)? = null): Located? {

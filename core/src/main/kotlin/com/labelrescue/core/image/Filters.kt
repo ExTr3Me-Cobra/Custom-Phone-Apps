@@ -106,16 +106,27 @@ object Filters {
         val k = DoubleArray(2 * r + 1) { exp(-((it - r) * (it - r)) / (2 * sigma * sigma)) }
         val ks = k.sum(); for (i in k.indices) k[i] /= ks
         val tmp = DoubleArray(img.width * img.height)
-        for (y in 0 until img.height) for (x in 0 until img.width) {
-            var a = 0.0
-            for (i in -r..r) a += k[i + r] * img.getClamped(x + i, y)
-            tmp[y * img.width + x] = a
+        // Same taps in the same order as the plain clamped loops (FiltersBlurTest checks bit-identical output); away from
+        // the edges the clamping is left out (efficiency audit Dec 18).
+        val w = img.width; val h = img.height; val src = img.data
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                var a = 0.0
+                if (x >= r && x + r < w) { val b = row + x - r; for (i in 0..2 * r) a += k[i] * (src[b + i].toInt() and 0xFF) }
+                else for (i in -r..r) a += k[i + r] * (src[row + (x + i).coerceIn(0, w - 1)].toInt() and 0xFF)
+                tmp[row + x] = a
+            }
         }
-        val out = GrayImage(img.width, img.height)
-        for (y in 0 until img.height) for (x in 0 until img.width) {
-            var a = 0.0
-            for (i in -r..r) a += k[i + r] * tmp[(y + i).coerceIn(0, img.height - 1) * img.width + x]
-            out[x, y] = a.roundToInt()
+        val out = GrayImage(w, h); val od = out.data
+        for (y in 0 until h) {
+            val inside = y >= r && y + r < h
+            for (x in 0 until w) {
+                var a = 0.0
+                if (inside) { var b = (y - r) * w + x; for (i in 0..2 * r) { a += k[i] * tmp[b]; b += w } }
+                else for (i in -r..r) a += k[i + r] * tmp[(y + i).coerceIn(0, h - 1) * w + x]
+                od[y * w + x] = a.roundToInt().coerceIn(0, 255).toByte()
+            }
         }
         return out
     }
