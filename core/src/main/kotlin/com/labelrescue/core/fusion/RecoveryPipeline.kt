@@ -426,6 +426,11 @@ class RecoveryPipeline(
          *  evidence at once (reads, barcode partials, check digit, priors) and switch only if another format's best number is
          *  clearly (MARGIN) more likely. ON since the Dec 16 card (+1 label per seed, 0 broke, 7% faster); LR_NO_COMBINED=1 off. */
         @JvmStatic var COMBINED_EVIDENCE = System.getenv("LR_NO_COMBINED") == null
+        /** Ground Saver Keeps 26 (Dec 18; LR_NO_GS_KEEP26=1 off; card test OffGroundSaverKeeps26): on a UPS Ground Saver label the
+         *  format vote's 26 digits (Fusion.formatScores: 26 every time on real labels, unless a whole 22-digit number was read
+         *  clearly twice) is not overturned to 22 by Combined Evidence Search. Found on three clean 26-digit labels whose
+         *  scan settled on the first 22 digits (the text reader had dropped repeated digits, so the 26-digit reading scored badly). */
+        @JvmStatic var GS_KEEP_26 = System.getenv("LR_NO_GS_KEEP26") == null
         const val LINE_STOP_READS = 3
         private val LINE_FIRST = listOf("gray", "clahe", "upscale2x", "upscale3x")
         /** "Sure" for a Text Reader digit here: its share tops out at 0.95 (DigitConfusion), so SlotDist.CERTAIN (0.97)
@@ -1417,7 +1422,9 @@ class RecoveryPipeline(
         if (COMBINED_EVIDENCE && format != null && votes.size > 1) {
             val pick = CombinedEvidence.pickFormat(format, votes, observations, partials, labelText, stats)
             log?.line("combined evidence: " + pick.scores.entries.joinToString { "${it.key}=${"%.1f".format(it.value)} (${pick.best[it.key]})" } + " -> ${pick.format}")
-            format = pick.format
+            if (GS_KEEP_26 && groundSaver && format == TrackingFormat.IMPB_26 && pick.format == TrackingFormat.IMPB_22 && !Fusion.clearWhole22(observations))
+                log?.line("ground saver keeps 26: Combined Evidence Search wanted 22 digits, no whole 22-digit number was read clearly twice")
+            else format = pick.format
         }
         stats = stats.copy(ocrObservations = observations.size, millis = System.currentTimeMillis() - t0)
         if (format == null) {

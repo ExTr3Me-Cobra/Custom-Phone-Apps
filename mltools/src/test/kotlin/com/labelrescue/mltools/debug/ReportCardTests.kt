@@ -359,6 +359,10 @@ class ReportCardOffCombineOnceTest {
     @Test fun off() = ReportCard.run("combine-once-off", "Combine Once off (the combining step runs again even with nothing new)") { RecoveryPipeline.COMBINE_ONCE = false }
 }
 
+class ReportCardOffGroundSaverKeeps26Test {
+    @Test fun off() = ReportCard.run("ground-saver-keeps-26-off", "Ground Saver Keeps 26 off (Combined Evidence Search may turn a Ground Saver label's 26 digits into 22)") { RecoveryPipeline.GS_KEEP_26 = false }
+}
+
 class ReportCardOffCombinedEvidenceTest {
     @Test fun off() = ReportCard.run("combined-evidence", "Combined Evidence Search off (format chosen by the read vote alone)") { RecoveryPipeline.COMBINED_EVIDENCE = false }
 }
