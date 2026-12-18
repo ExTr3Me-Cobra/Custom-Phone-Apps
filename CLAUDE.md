@@ -274,6 +274,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   20261215-175717, positions 23-26 not boxed). Damaged labels: grid 58 of 103 graded (22 off) vs locator 67 of 95 (0 off), but not like for like:
   a damaged label's true boxes are built from the cropper's own boxes, so the graded digits differ per run (5 more labels got a layout with the
   locator; their true boxes are not eye-checked yet).
+  **True boxes by hand (Dec 18 night; `training/layout_hand_truth.txt`, whole-photo pixels, "-" = digit not on the paper, not graded; LayoutToolTest
+  method `hand`):** 8 of the 10 left-out lines (two helper agents, boxes agree; Claude checked every box); layout_bad_truth.txt keeps only p8_small and
+  the zigzag Super Red label. Digit Locator on them: 160540 / ep / l2_reprint / 145247 / 175553 (creased) / 160841 (wavy) every digit hit; **misses =
+  the cropper cases: 20261202-155635 (first 8 digits torn off: 14 boxes off, laid out as if the line were whole, last 4 not boxed) and
+  20261217-160709 (curl: positions 23-26 not boxed) = the third 26-digit label that stops after 22 (with 144708, 175717).** Owner asked (Dec 18):
+  cropper after whole-label straightening? Curved / wavy lines already all hit; to measure: Layout Tool on a straightened frame vs as is.
 - **Yellow box page bug (owner, Dec 18, page version 35):** the page kept the box of the first Digit Crop opened on a number line when stepping to the
   next one (boxes.json was right; every earlier check looked at the data, never at the page). Fixed (placeBox on every step); `tools/review_page.py`'s
   browser test now opens every Digit Crop in turn and compares the box drawn with boxes.json (old page: 2,137 of 4,031 wrong). The page exposes
