@@ -9,7 +9,7 @@ import java.nio.FloatBuffer
 /** The PaddleOCR text detector through ONNX Runtime, with the phone model's NHWC in / flat map out. */
 class OrtDetNet(model: ByteArray) : NetRunner, AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
-    private val session: OrtSession = env.createSession(model, OrtSession.SessionOptions().apply { setSessionLogLevel(ai.onnxruntime.OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR) })
+    private val session: OrtSession = env.createSession(model, OrtOptions.make())
     private val inputName = session.inputNames.first()
 
     override fun run(input: FloatArray, h: Int, w: Int): FloatArray {

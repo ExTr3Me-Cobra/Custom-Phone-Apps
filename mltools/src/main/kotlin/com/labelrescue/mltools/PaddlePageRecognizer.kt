@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
  */
 class PaddlePageRecognizer(det: ByteArray, private val rec: TextRecognizer) : TextRecognizer, AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
-    private val session: OrtSession = env.createSession(det, OrtSession.SessionOptions().apply { setSessionLogLevel(ai.onnxruntime.OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR) })
+    private val session: OrtSession = env.createSession(det, OrtOptions.make())
     private val inputName = session.inputNames.first()
 
     override fun recognize(img: GrayImage): OcrPage {

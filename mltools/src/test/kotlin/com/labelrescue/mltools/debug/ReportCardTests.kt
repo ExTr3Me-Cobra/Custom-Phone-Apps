@@ -400,3 +400,37 @@ class ReportCardOffReAlignmentEveryCoreTest { @Test fun off() = ReportCard.run("
 class ReportCardOffSidewaysTest { @Test fun off() = ReportCard.run("sideways-off", "Sideways Label Check off (sideways photos scanned as they are)") { com.labelrescue.core.ocr.SidewaysCheck.ON = false } }
 class ReportCardOffPhase1CoresTest { @Test fun off() = ReportCard.run("phase1-cores-off", "Phase 1 reads the photos one after another (Phase 1 On Every Core off)") { RecoveryPipeline.PHASE1_CORES = false } }
 class ReportCardOffAllCoreBarcodeStepTest { @Test fun off() = ReportCard.run("all-core-barcode-step-off", "the first photo's barcode step on one core, area after area") { RecoveryPipeline.ALL_CORES = false } }
+
+/**
+ * Same Answer Check (for speed work that must not change any answer): SAME_PHOTOS=<file of "path|true number" lines, paths
+ * relative to SAME_ROOT>, each scanned like a Report Card scan but without the time limit (so a slow machine gives the same
+ * result); writes build/same-answer.txt: per scan the ending, every fused digit distribution to the last bit, per-source reads
+ * and the UPS numbers. Run before and after a change: the two files must be identical. [BEHIND=1 = UPS stop off.]
+ */
+class SameAnswerTest {
+    @Test fun same() {
+        val list = System.getenv("SAME_PHOTOS"); assumeTrue(list != null && PhotoKit.modelsPresent())
+        val root = File(System.getenv("SAME_ROOT") ?: "."); val sb = StringBuilder(); val times = StringBuilder()
+        for (ln in File(list!!).readLines().filter { it.isNotBlank() }) {
+            val (path, truth) = ln.split("|")
+            for (behind in listOf(false, true)) {
+                val burst = PhotoKit.burst(PhotoKit.load(File(root, path)), Random(truth.hashCode() xor 1))
+                val t0 = System.nanoTime(); val cpu0 = cpuAll()
+                val frames = PhotoKit.upright(burst, PhotoKit.page())
+                val out = RecoveryPipeline(listOf(ZxingDecoder()), PhotoKit.page(), models = Models(digits = PhotoKit.digits()))
+                    .run(frames, PhotoKit.userMode(timeBudget = false).copy(stopOnUps = !behind))
+                val wall = (System.nanoTime() - t0) / 1e9; val cpu = (cpuAll() - cpu0) / 1e9
+                val (rank, top, conf) = PhotoKit.judge(out, truth)
+                sb.append("== ${File(path).name} behind=$behind ${PhotoKit.how(out)} rank $rank top $top $conf% full=${out.fullDecode?.tracking} zip=${out.zip} format=${out.format}\n")
+                out.slots.forEachIndexed { i, s -> sb.append("#$i ${s.probs.joinToString(",") { java.lang.Double.doubleToLongBits(it).toString(16) }}\n") }
+                out.perSource.toSortedMap().forEach { (src, l) -> sb.append("$src ${l.joinToString("|") { d -> d?.probs?.joinToString(",") { java.lang.Double.doubleToLongBits(it).toString(16) } ?: "-" }}\n") }
+                sb.append("ups ${out.ups}\n")
+                times.append("%s behind=%s wall %.1f s cpu %.1f s rank %d %d%%\n".format(File(path).name, behind, wall, cpu, rank, conf))
+                if (out.ups.isEmpty() && out.format != null && !behind) break   // no UPS stop: the second scan would be the same
+            }
+            File("build/same-answer.txt").writeText(sb.toString()); File("build/same-answer-times.txt").writeText(times.toString())
+        }
+    }
+    /** CPU time of every thread in this JVM so far (ns), ended threads included. */
+    private fun cpuAll(): Long = (java.lang.management.ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).processCpuTime
+}
