@@ -52,7 +52,10 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
         if (img.height < 8 || img.width < 16) return OcrPage(emptyList())
         val h = HEIGHT
         // Keep the aspect ratio; a line wider than the model input is squeezed to fit.
-        val w = (img.width * h.toDouble() / img.height).roundToInt().coerceIn(16, WIDTH)
+        val natural = (img.width * h.toDouble() / img.height).roundToInt()
+        // Stretched Line Read: a long line (a tracking number line is ~9 times as wide as tall) is pulled sideways
+        // until it fills the input, so each character gets more reading steps (fewer left-out digits).
+        val w = (if (STRETCH && natural >= STRETCH_FROM * h) WIDTH else natural).coerceIn(16, WIDTH)
         val small = img.scaled(w, h)
         // Padding is 0 in normalized space (mid-gray), as in PaddleOCR's own preprocessing;
         // white padding makes the recognizer hallucinate letters at the ends.
@@ -295,6 +298,9 @@ class PaddleLineRecognizer(private val net: SequenceNet, dict: List<String>) : T
         /** Curved digit bands on tilted lines (Dec 6): off until the Digit Cropper score on all photos shows no loss (LR_CURVED_BAND=1 turns it on). */
         @JvmStatic var CURVED_BAND = System.getenv("LR_NO_CURVED_BAND") == null  // on since Dec 7 (PC pair: failed Digit Crops 177 -> 60, no label worse)
         const val HEIGHT = 48
+        /** Stretched Line Read (Dec 18, off; LR_STRETCH_LINES=1; card test OnStretchedLineRead). */
+        @JvmStatic var STRETCH = System.getenv("LR_STRETCH_LINES") != null
+        const val STRETCH_FROM = 6.0
         const val WIDTH = 640
     }
 }

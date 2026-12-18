@@ -349,6 +349,12 @@ class ReportCardOffFocusedReReadTest {
         com.labelrescue.core.barcode.DataMatrixRescue.FOCUSED_RECROP = false }
 }
 
+/** Off in the app; this switches ON the Stretched Line Read (long text lines pulled sideways to fill the Text Reader's input). */
+class ReportCardOnStretchedLineReadTest {
+    @Test fun on() = ReportCard.run("stretched-line-read", "Stretched Line Read on (long lines fill the Text Reader's input width)") {
+        com.labelrescue.core.ocr.PaddleLineRecognizer.STRETCH = true }
+}
+
 class ReportCardOffCombinedEvidenceTest {
     @Test fun off() = ReportCard.run("combined-evidence", "Combined Evidence Search off (format chosen by the read vote alone)") { RecoveryPipeline.COMBINED_EVIDENCE = false }
 }
