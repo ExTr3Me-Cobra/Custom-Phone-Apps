@@ -37,11 +37,17 @@ class CropsFromPhotoTest {
         val lines = StringBuilder()
         val boxes = StringBuilder()
         for (row in File(list!!).readLines().filter { "|" in it }) {
-            val (path, truth) = row.split("|").map { it.trim() }
+            val parts = row.split("|").map { it.trim() }
+            val path = parts[0]; val truth = parts[1]
+            // Optional 3rd field = quarter turns clockwise that stand a photo saved sideways upright (training/hand_boxes.csv
+            // turns); boxes are written back in the photo's raw pixels, like the hand boxes.
+            val turns = parts.getOrNull(2)?.toIntOrNull() ?: 0
+            var back = com.labelrescue.core.image.Affine.IDENTITY
             fun load(f: File): GrayImage { val bi = ImageIO.read(f); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width); return GrayImage.fromArgb(bi.width, bi.height, px) }
             // A folder = a burst sample (the phone's own frames, f00.jpg ...), used as the scan's frames.
             val frames = if (File(path).isDirectory) File(path).listFiles()!!.filter { it.name.matches(Regex("f\\d+\\.jpg")) }.sortedBy { it.name }.map(::load)
-                else load(File(path)).let { listOf(it.limited(1440), it) }
+                else load(File(path)).let { raw -> val (t, b) = raw.rotated90(turns); back = b; listOf(t.limited(1440), t) }
+            fun raw(r: com.labelrescue.core.image.IntRect) = back.mapRect(r)
             val log = DiagnosticLog()
             val out = RecoveryPipeline(listOf(ZxingDecoder()), page, log = log).run(frames, RecoveryPipeline.Options(learnFromIntact = true))
             val got = out.fullDecode?.tracking
@@ -60,7 +66,8 @@ class CropsFromPhotoTest {
             for ((pos, loc) in out.locations) {
                 if (pos >= truth.length) continue
                 val k = frames.last().width.toDouble() / frames[loc.frame].width
-                boxes.append("$path|$truth|$pos|${(loc.box.left * k).toInt()},${(loc.box.top * k).toInt()},${(loc.box.right * k).toInt()},${(loc.box.bottom * k).toInt()}|${if (loc.estimated) "est" else "seen"}\n")
+                val r = raw(com.labelrescue.core.image.IntRect((loc.box.left * k).toInt(), (loc.box.top * k).toInt(), (loc.box.right * k).toInt(), (loc.box.bottom * k).toInt()))
+                boxes.append("$path|$truth|$pos|${r.left},${r.top},${r.right},${r.bottom}|${if (loc.estimated) "est" else "seen"}\n")
             }
             // Number-line box (for the review page's Number Scan Crop): union of the located digits, in full-photo pixels.
             val locs = out.locations.values.filter { !it.estimated }
@@ -68,7 +75,8 @@ class CropsFromPhotoTest {
                 val fr = frames[locs[0].frame]; val full = frames.last()
                 val same = locs.filter { it.frame == locs[0].frame }
                 val k = full.width.toDouble() / fr.width
-                lines.append("$path|$truth|${same.size}|${(same.minOf { it.box.left } * k).toInt()},${(same.minOf { it.box.top } * k).toInt()},${(same.maxOf { it.box.right } * k).toInt()},${(same.maxOf { it.box.bottom } * k).toInt()}\n")
+                val r = raw(com.labelrescue.core.image.IntRect((same.minOf { it.box.left } * k).toInt(), (same.minOf { it.box.top } * k).toInt(), (same.maxOf { it.box.right } * k).toInt(), (same.maxOf { it.box.bottom } * k).toInt()))
+                lines.append("$path|$truth|${same.size}|${r.left},${r.top},${r.right},${r.bottom}\n")
             }
             val grid = log.text().lines().filter { "learn:" in it }.joinToString(" / ") { it.substringAfter("] ") }
             summary.append("${File(path).name}: decode ${got ?: "-"}${if (got != null && got != truth) " (NOT the truth)" else ""}; $n crops; $grid\n")
