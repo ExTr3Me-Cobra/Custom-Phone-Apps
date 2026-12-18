@@ -629,7 +629,10 @@ class Code128Partial(private val maxLines: Int = 32) {
         val shifts = doubleArrayOf(-0.35 * module, 0.0, 0.35 * module)
         val samples = Array(shifts.size) { si -> DoubleArray(ns) { m -> sampleDark(ln, xs + shifts[si] + (m + 0.5) * step) } }
         // Samples under a dead print-head line say nothing: left out of every measure below.
-        val hidden = Array(shifts.size) { si -> BooleanArray(ns) { m -> ln.isMasked(xs + shifts[si] + (m + 0.5) * step) } }
+        // (No dead line on this scan line, the usual case: nothing is hidden, and the loops below skip the check.)
+        val anyMask = ln.masked != null
+        val noneHidden = BooleanArray(if (anyMask) 0 else ns)
+        val hidden = Array(shifts.size) { si -> if (!anyMask) noneHidden else BooleanArray(ns) { m -> ln.isMasked(xs + shifts[si] + (m + 0.5) * step) } }
         val center = samples[1]; val cHidden = hidden[1]
         var seen = 0; var visMax = Double.NEGATIVE_INFINITY; var visMin = Double.POSITIVE_INFINITY; var visSum = 0.0
         for (m in 0 until ns) if (!cHidden[m]) { val c = center[m]; seen++; visSum += c; if (c > visMax) visMax = c; if (c < visMin) visMin = c }
@@ -665,7 +668,8 @@ class Code128Partial(private val maxLines: Int = 32) {
                 val hd = hidden[si]
                 var e = 0.0
                 var m = 0
-                while (m < ns) { if (!hd[m]) { val d = s[m] - t[m]; e += d * d; if (e > limit) break }; m++ }
+                if (!anyMask) while (m < ns) { val d = s[m] - t[m]; e += d * d; if (e > limit) break; m++ }
+                else while (m < ns) { if (!hd[m]) { val d = s[m] - t[m]; e += d * d; if (e > limit) break }; m++ }
                 if (e < b) b = e
             }
             if (v < 106) sse[v] = b
@@ -682,15 +686,27 @@ class Code128Partial(private val maxLines: Int = 32) {
         // Refine the best few with bar-width bias (ink loss or spread), only when the plain
         // template fits poorly: clean prints keep sharp, unbiased probabilities.
         if (!isStop && bestSse / ns > 0.05) {
-            val top = values.filter { it < 106 }.sortedBy { sse[it] }.take(12)
-            for (v in top) for (bi in BAR_BIAS.indices) {
+            val top = IntArray(12); var topN = 0
+            for (v in values) {
+                if (v >= 106) continue
+                var at = topN
+                while (at > 0 && sse[top[at - 1]] > sse[v]) at--      // strictly greater: equal fits keep their value order
+                if (at >= 12) continue
+                val last = if (topN < 12) topN else 11
+                for (j in last downTo at + 1) top[j] = top[j - 1]
+                top[at] = v
+                if (topN < 12) topN++
+            }
+            for (ti in 0 until topN) for (bi in BAR_BIAS.indices) {
+                val v = top[ti]
                 if (BAR_BIAS[bi] == 0.0) continue
                 val t = biasTemplates[bi][v]
                 for (si in samples.indices) {
                     val smp = samples[si]
                     var e = 0.0; var m = 0
                     val limit = sse[v]; val hd = hidden[si]
-                    while (m < ns) { if (!hd[m]) { val d = smp[m] - t[m]; e += d * d; if (e > limit) break }; m++ }
+                    if (!anyMask) while (m < ns) { val d = smp[m] - t[m]; e += d * d; if (e > limit) break; m++ }
+                    else while (m < ns) { if (!hd[m]) { val d = smp[m] - t[m]; e += d * d; if (e > limit) break }; m++ }
                     if (e < sse[v]) sse[v] = e
                 }
                 if (sse[v] < bestSse) bestSse = sse[v]
