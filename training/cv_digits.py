@@ -354,15 +354,15 @@ def main():
     ap.add_argument("--final-seeds", type=int, default=3, help="with --final: seeds to train; the best on the damaged exam is kept")
     ap.add_argument("--force", action="store_true", help="with --final: ship even if worse on the damaged exam than the current model")
     a = ap.parse_args()
+    threads = int(os.environ.get("LR_TF_THREADS", "0"))
+    if threads > 0:  # set before TensorFlow runs anything
+        tf.config.threading.set_intra_op_parallelism_threads(threads)
+        tf.config.threading.set_inter_op_parallelism_threads(2)
     import review_guard  # hard check (owner, Dec 17): only owner-approved crops may train
     review_guard.check()
     load_ups(a.ups)
     global EXCLUDE_EXAM
     EXCLUDE_EXAM = a.exclude_exam
-    threads = int(os.environ.get("LR_TF_THREADS", "0"))
-    if threads > 0:  # set before TensorFlow runs anything
-        tf.config.threading.set_intra_op_parallelism_threads(threads)
-        tf.config.threading.set_inter_op_parallelism_threads(2)
     if a.final:
         return final(a)
     runs = a.runs.split(",")

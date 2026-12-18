@@ -627,3 +627,29 @@ text reading outside the models ~6%.
    live-view hook.
 5. Small: Training Pass waits by 50 ms sleeps (AppViewModel), `System.getenv` inside the combining loops, JIT debug log
    on every test run.
+
+### Second round (owner, Dec 18: "take advantage of the new CPU headroom"; build 551)
+- **More labels at once on the PC: no gain.** `mltools/threads-per-case.txt` (optional, 16+ cores: cores counted per
+  label; heap may then take half the memory) tried at 3 and 2: 7 at once 187 s, 10 at once 189 s, 15 at once 197 s of
+  scanning, same answers (jobs 20261218-151614-e7e920, -152325-085472). Summed scan seconds grew in step (1,160 ->
+  1,668 s): the PC's 30 threads are full at 7 labels x 4 threads. Memory is not the limit (VM 37.2 GB = 60% of the PC's
+  64 GB; lowest free 21.8 / 16.4 / 11.6 GB). File removed = 7 at once stays; the knob stays for a bigger machine.
+- **Burst cache / card as one job: not built.** Each job runs in its own fresh sandbox (nothing may be kept between
+  jobs), so bursts can only be shared inside one job; a one-job card needs a list of tests (the runner's signed job
+  takes one test name: Windows-side change + reinstall) and the second test would run on a warmed-up JVM (unfair
+  times). Design that would be fair: All On and the changed test in two JVMs at the same time inside one job (half
+  the workers each; live views need one writer). Saves ~50 s of start-up per card job; not worth it yet.
+- **Final-model seeds side by side (training/cv_digits.py `final`):** on 8+ cores each of the 3 seeds trains in its own
+  process at once and hands back its weights + damaged-exam reads; the judging (best on the damaged exam, ties by
+  made-up quiz loss, gate) is unchanged and in seed order. LR_TRAIN_SERIAL=1 = old; LR_TRAIN_SIDE=1 forces it on a
+  small machine (container test: 3 seeds, model written). First Baby Training (on 4338025) failed: TensorFlow
+  thread setting came after TensorFlow had started (fixed: set first).
+- **Five Looks Per Digit (LR_DIGIT_LOOKS=1; card test OnFiveLooksPerDigit; off, owner decides):** the Digit Reader
+  averages the digit as cut and 1 px up / down / left / right. Held-out Digit Crops (`DigitLooksTest`, LOOKS=1):
+  damaged exam 230 = 230 of 233 right, sure-wrong 2 -> 1, mean log p(true) -0.064 -> -0.047; photo-exam packages
+  1,120 -> 1,121 of 1,130, sure-wrong 4 -> 0, -0.027 -> -0.018 (9 looks: no better). Report Card (4338025,
+  jobs 20261218-153055-14a05b / -153100-d05107): 149 = 149 right, fixed 0, broke 0, no confident-wrong, rank 0.947 both,
+  +3% time on the PC (pure-Kotlin model 2 ms a look; phone 0.2 ms). Sureness moved a little the right way: wrong
+  0069 39 -> 32%, wrong 0068 behind a UPS stop 59 -> 57%, right 0205 93/96 -> 97/98%, 0189 86 -> 88% (right 0031 68 -> 66%).
+- **Three Close Lines (LR_CLOSE_LINES=3; card test OnThreeCloseLines): LOSES.** Same answers, +32% time. Stays 2.
+
