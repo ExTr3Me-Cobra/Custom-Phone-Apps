@@ -585,3 +585,45 @@ kinds: one line each in the notes, not on the to-do list).
 - **A GPU for training:** trainings are about 6 min each on CPU; the waiting is in the benchmark and the serial layout (T1-T4).
 - **Splitting a Report Card across two PC boxes:** fixed overhead is only 3-5% and the rule says one box for comparable times; R4/R5 cut more.
 - **Skipping the Digit Crop eye review or sampling it harder:** the owner's rule (no accuracy loss in training data).
+
+## Dec 18 CPU Audit (owner: "more cores, more in parallel, faster; then test that accuracy and speed hold")
+
+Method: a Java profile (JFR) of a full damaged scan, three read-only helper audits (scan code, test harness + runner,
+training), then each change proven with the **Same Answer Check** (`SameAnswerTest`: 13 scans without the time limit,
+every fused digit distribution compared to the last bit) and a Report Card pair on the PC.
+
+### Done (all answers identical; builds 549 / 550)
+| Change | Where it helps | Measured |
+|---|---|---|
+| Text models: one thread per call, no spinning pool per model (`OrtOptions`, LR_ORT_THREADS) | PC jobs, container | container CPU -27%, wall -13% |
+| Hot loops: `Code128Partial.localDark` (sliding queues), `scoreSlot` (no boxed lists, no hidden check without a dead line, best 12 without a sort, edge widths once), `DataMatrixRescue.sample`, `OcrInterpreter` (a character's digit answers once), `Filters.gaussianBlur` | phone + PC | container CPU a further -16% |
+| Digit Locator answer cache 40 -> 320 (7 scans side by side overflowed it) | PC jobs | in the totals |
+| Digit Reader On Every Core (LR_NO_DIGIT_CORES=1 off; card test OffDigitReaderEveryCore) | phone (the step ran on one core) | PC: no difference (187 vs 190 s); container wall -4%; phone decides |
+| `CaseParallel`: the next scan no longer waits behind the oldest unfinished one | PC jobs | in the job totals |
+| Benchmark: cases side by side (LR_BENCH_THREADS) | training | 32 cases: 616 -> 296 s on 4 cores, same results |
+| Photo-Exam Digit Reader Model trains beside the shipped one (LR_TRAIN_SERIAL=1 = old) | training | Baby Training 20261218-140057-64e174 passed every stage (211 s) |
+
+Totals: Same Answer Check (container, 4 cores) wall 270 -> 181 s (-33%), CPU 870 -> 531 s (-39%). PC Report Card job
+(All On, 158 scans, 7 at a time): scans 338 s (107c11e) -> 258 s (3113ba8) -> 187 s (845c56b) = -45%; 149 right each
+time, no confident-wrong, rank 0.947. Per-scan seconds on a card are measured under load: with the workers kept busy
+they read 4.3 s (was 4.6), so compare cards from 845c56b on only with each other.
+
+### Where a damaged scan's CPU goes now (profile after the changes)
+Bar measuring (`Code128Partial.measure`) ~22%, Data Matrix Repair ~15%, combining step ~15% (Digit Locator + Digit Reader
+half of it), image variants ~13% (scaling, sharpen, small rotations), the test harness's burst maker ~12% (PC only),
+text reading outside the models ~6%.
+
+### Not done (next, in this order)
+1. **Phone: threads.** Pools are made per call and nest (4 photo workers x 4-thread side / tile / Data Matrix pools =
+   up to ~16 runnable threads on 4 big cores); TFLite CPU runners use 4 threads each beside 4 photo workers. One shared
+   bounded pool + one interpreter thread per worker. Needs phone timings (next export) to judge; behind a switch.
+2. **Phone: the combining step repeats itself** (the live view's combine right before a checkpoint's, the final combine
+   after the last checkpoint, ranking run again on the same result). Cache by evidence count. Desktop can't show the gain
+   (0.1 s there, seconds on the phone): read the "re-alignment" timers of the next export first.
+3. **PC: burst maker** = 12% of a job's CPU, the same bursts in every job of a card -> keep them between a card's jobs
+   (box cache), or run a whole card in one warm JVM ("card as one job": also saves ~30 s start-up per job).
+4. **Training:** the 3 seeds of each model one after another (parallel seeds would cut ~15 min more; changes which seed
+   wins only at float level, keep-or-drop decides), practice data rebuilt for every job (box cache), Keras per-batch
+   live-view hook.
+5. Small: Training Pass waits by 50 ms sleeps (AppViewModel), `System.getenv` inside the combining loops, JIT debug log
+   on every test run.

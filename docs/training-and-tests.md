@@ -26,6 +26,11 @@
   it kept working after its proof was on the table, and (with --compare) the time difference per ending and any answer
   that changed. Container seconds are slower than the PC and split differently from the phone (text reading is the slow
   part here, Data Matrix Repair on the phone): use it to compare orders, the Report Card to judge.
+- **Same Answer Check (Dec 18): any change meant to be speed-only** runs `SameAnswerTest` before and after
+  (`SAME_PHOTOS=<file of path|true number> SAME_ROOT=<private repo> ./gradlew -q :mltools:test --tests '*SameAnswerTest*'`,
+  scans without the time limit; build/same-answer.txt must be byte-identical, build/same-answer-times.txt = wall + CPU
+  per scan), then a Report Card pair (old commit vs new, `report_card_run.py --commit <40 hex> --tests AllOn --fresh-allon`).
+  Card times: compare "s in all" between jobs of the same harness; per-scan seconds depend on how busy the workers are.
 - **Repeat Failures (owner, Dec 18): after EVERY test result comes back** (Report Card, UPS card, damaged exam, any photo
   test), update the Repeat Failures mode of the review page https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh (top-left
   dropdown). Repeat offender = a label whose final answer was wrong in (nearly) every scan of it across all results so far
