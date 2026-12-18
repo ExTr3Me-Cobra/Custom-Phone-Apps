@@ -341,9 +341,9 @@ class RecoveryPipeline(
         /**
          * Phase 1 On Every Core (Dec 18): Phase 1's barcode readers read every photo side by side; the reads are then taken
          * photo by photo in the old order (found-first, second-read rule and UPS stop unchanged), so a scan ends on the same
-         * photo with the same answer. Phone: 14 photos one after another took ~2.3 s. LR_PHASE1_CORES=1 = on (off until a card).
+         * photo with the same answer. Phone: 14 photos one after another took ~2.3 s. ON (card-20261218-053238: same answers, -7%); LR_NO_PHASE1_CORES=1 = off.
          */
-        @JvmStatic var PHASE1_CORES = System.getenv("LR_PHASE1_CORES") != null
+        @JvmStatic var PHASE1_CORES = System.getenv("LR_NO_PHASE1_CORES") == null
         /**
          * Data Matrix Repair On Every Core (Dec 17): the repair's tries on a photo area (the whole area, each ink
          * square alone and with thin gaps filled, each square's re-reads) run side by side, and the first result in
