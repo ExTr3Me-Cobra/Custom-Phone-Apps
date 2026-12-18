@@ -1940,7 +1940,9 @@ class RecoveryPipeline(
                 for ((out, fu) in outs) { sideAwait(fu); out.flush() }
             } catch (e: Throwable) { sideStop.set(true); ex.shutdownNow(); throw sideErr.get() ?: e }
         }
-
+        // Whatever ends the rest of this step (a proof found by the Bar Straightener, a stop, an error), the side pool's
+        // threads end with it: a pool left running kept the Benchmark's JVM alive after its last label (Dec 18).
+        try {
         // Bar Straightener (Dec 14, off until a Report Card on/off): each bar read along its own
         // slant over its whole height (median, so spots and scratches drop out), then one clean
         // sharpened copy given to the full decoders (checksum + check digit verified). Reads bars
@@ -1974,6 +1976,7 @@ class RecoveryPipeline(
             sidePool?.shutdownNow()
             if (twoD && !settled) twoDOnce(fi, frame, opt, w, rank, lite, deadline, check, full, stopped)
         }
+        } finally { sidePool?.shutdownNow() }
     }
 
     /** Waits for a side-by-side job; what it threw (a proof, a stop) is thrown here as it was. */

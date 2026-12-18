@@ -253,4 +253,9 @@ fun main(args: Array<String>) {
     md.append("| Kept models together | ${combined.top1Count}/$n | ${combined.top3Count}/$n | | | |\n\nRule: ${manifest["rule"]}.\n")
     File(dir, "BENCHMARK.md").writeText(md.toString())
     println(md)
+    // A thread left running keeps this JVM (and the training job) alive after the last label (Dec 18): name each one, then end.
+    val left = Thread.getAllStackTraces().keys.filter { it.isAlive && !it.isDaemon && it != Thread.currentThread() && it.name != "DestroyJavaVM" }
+    if (left.isNotEmpty()) System.err.println("benchmark: ${left.size} threads still running at the end (a pool not shut down): ${left.map { it.name }.take(12)}")
+    System.out.flush(); System.err.flush()
+    kotlin.system.exitProcess(0)
 }
