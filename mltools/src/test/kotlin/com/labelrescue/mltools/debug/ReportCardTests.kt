@@ -288,14 +288,18 @@ class ReportCardSpeedTest {
         val rows = ArrayList<String>(); val lines = StringBuilder(); val med = ArrayList<Double>()
         val stageSum = HashMap<String, Double>()
         var right = 0
-        for ((n, ph) in photos.withIndex()) {
+        // Label Theatre in the runner window (display only: no cut-off; the same hooks the Report Card scans carry).
+        ScanWatch.begin("Report Card speed section", photos.size * 3)
+        try { for ((n, ph) in photos.withIndex()) {
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor 1))
             val runs = (1..3).map {
                 live(n, photos.size, right, med, frames[0], "Speed: ${ph.name}, run $it of 3")
                 val log = DiagnosticLog(); val t = System.nanoTime()
                 // Like the app: the Sideways Label Check runs inside the timed scan.
                 val up = PhotoKit.upright(frames, page, log)
-                val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = models, log = log).run(up, PhotoKit.userMode())
+                val out = ScanWatch.scan("${ph.name}-r$it", log, Long.MAX_VALUE, up, ph.truth) { w ->
+                    RecoveryPipeline(listOf(ZxingDecoder()), page, models = models, log = log).also(w::attach).run(up, PhotoKit.userMode(), progress = w.progress)
+                }!!
                 Triple(out, (System.nanoTime() - t) / 1e9, log.text())
             }.sortedBy { it.second }
             val (out, s, log) = runs[1]
@@ -313,7 +317,8 @@ class ReportCardSpeedTest {
                 "right ${right}; median ${"%.1f".format(PhotoKit.median(med))} s, mean ${"%.1f".format(med.average())} s, sum ${"%.0f".format(med.sum())} s\n" +
                 "time by stage (worker-seconds, median runs): " + stageSum.entries.sortedByDescending { it.value }.joinToString { "${it.key} ${"%.0f".format(it.value)}" } + "\n\n"
             PhotoKit.write("speed", head + lines, "photo,truth,how,rank,top,top_conf,seconds,runs,stages\n" + rows.joinToString("\n") + "\n")
-        }
+            ScanWatch.done = (n + 1) * 3
+        } } finally { ScanWatch.end() }
     }
 }
 

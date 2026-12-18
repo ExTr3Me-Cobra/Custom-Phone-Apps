@@ -20,7 +20,9 @@ class HandCropTest {
         val cases = System.getenv("CASES"); val outDir = System.getenv("OUT")?.let { File(it) }
         assumeTrue(cases != null && outDir != null)
         outDir!!.mkdirs()
-        for (row in File(cases!!).readLines().filter { it.count { c -> c == '|' } == 3 }) {
+        val rows = File(cases!!).readLines().filter { it.count { c -> c == '|' } == 3 }
+        var done = 0
+        for (row in rows) {
             val (path, truth, posS, boxS) = row.split("|").map { it.trim() }
             val pos = posS.toInt(); val b = boxS.split(",").map { it.trim().toInt() }
             val bi = ImageIO.read(File(path)); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
@@ -36,6 +38,13 @@ class HandCropTest {
             for (i in c.indices) { val v = 255 - (c[i] * 255).toInt().coerceIn(0, 255); o.raster.setSample(i % CharCrop.SIZE, i / CharCrop.SIZE, 0, v) }
             ImageIO.write(o, "png", File(outDir, "${truth}_hand_${pos}_${truth[pos]}.png"))
             println("hand crop: $truth position $pos")
+            // Runner window: the hand box on its photo and the Digit Crop as saved (display only; drawn after the file is written).
+            done++
+            if (com.labelrescue.mltools.LiveFeed.on) {
+                LiveViews.cutter(img, listOf(LiveViews.Cut(box, c, truth[pos], 0x22c55e)))
+                com.labelrescue.mltools.LiveFeed.update("Hand Recrop", "Digit Crop $done of ${rows.size}: $truth position $pos", done.toDouble() / rows.size,
+                    listOf(Triple("Hand Digit Crops cut", "$done", "#22c55e")), listOf("cut.ppm" to "Hand box on the photo and the Digit Crop as saved"))
+            }
         }
     }
 }

@@ -36,7 +36,9 @@ class CropsFromPhotoTest {
         val summary = StringBuilder()
         val lines = StringBuilder()
         val boxes = StringBuilder()
-        for (row in File(list!!).readLines().filter { "|" in it }) {
+        val rowsIn = File(list!!).readLines().filter { "|" in it }
+        val total = rowsIn.size; var done = 0; var saved = 0; var proved = 0
+        for (row in rowsIn) {
             val parts = row.split("|").map { it.trim() }
             val path = parts[0]; val truth = parts[1]
             // Optional 3rd field = quarter turns clockwise that stand a photo saved sideways upright (training/hand_boxes.csv
@@ -66,6 +68,17 @@ class CropsFromPhotoTest {
                 val o = BufferedImage(CharCrop.SIZE, CharCrop.SIZE, BufferedImage.TYPE_BYTE_GRAY)
                 for (i in c.indices) { val v = 255 - (c[i] * 255).toInt().coerceIn(0, 255); o.raster.setSample(i % CharCrop.SIZE, i / CharCrop.SIZE, 0, v) }
                 ImageIO.write(o, "png", File(outDir, "${truth}_${File(path).nameWithoutExtension}_${pos}_${truth[pos]}.png")); n++
+            }
+            // Runner window: this photo's number line with the boxes and the Digit Crops (display only; the files are written above).
+            done++; saved += n; if (got == truth) proved++
+            if (com.labelrescue.mltools.LiveFeed.on) {
+                val f0 = out.locations.values.groupingBy { it.frame }.eachCount().maxByOrNull { it.value }?.key
+                val shown = out.locations.toSortedMap().filter { it.key < truth.length && it.value.frame == f0 }
+                if (f0 != null) LiveViews.cutter(frames[f0], shown.map { (pos, l) -> LiveViews.Cut(l.box, CharCrop.extract(frames[f0], l.box), truth[pos],
+                    if (got != truth && !force) 0x6b7280 else if (l.estimated) 0xf59e0b else 0x22c55e) })
+                com.labelrescue.mltools.LiveFeed.update("Digit Crops From Photos", "Photo $done of $total: ${shown.size} digits located", done.toDouble() / total,
+                    listOf(Triple("Digit Crops saved", "$saved", "#22c55e"), Triple("Barcode proved the number", "$proved of $done", "#3b82f6")),
+                    listOf("cut.ppm" to "Number line: green = saved, orange = guessed box, grey = not saved"))
             }
             // Every located digit's box in full-photo pixels (review page: the yellow mark on the number line picture).
             for ((pos, loc) in out.locations) {

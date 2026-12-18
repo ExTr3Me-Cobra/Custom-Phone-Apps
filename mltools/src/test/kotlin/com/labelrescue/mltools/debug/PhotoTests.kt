@@ -208,12 +208,16 @@ class StageTimingTest {
         val rows = ArrayList<String>(); val lines = StringBuilder(); val totals = ArrayList<Double>()
         val stageSum = HashMap<String, Double>()
         var rank1 = 0
-        for ((n, ph) in photos.withIndex()) {
+        // Label Theatre in the runner window (display only: no cut-off, the scan runs as before).
+        ScanWatch.begin("Stage timing", photos.size)
+        try { for ((n, ph) in photos.withIndex()) {
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor seed))
             val log = DiagnosticLog()
             live(n, photos.size, rank1, totals, frames[0], "Scanning label ${n + 1} of ${photos.size}")
             val t = System.nanoTime()
-            val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = models, log = log).run(frames, PhotoKit.userMode())
+            val out = ScanWatch.scan(ph.name, log, Long.MAX_VALUE, frames, ph.truth) { w ->
+                RecoveryPipeline(listOf(ZxingDecoder()), page, models = models, log = log).also(w::attach).run(frames, PhotoKit.userMode(), progress = w.progress)
+            }!!
             val s = (System.nanoTime() - t) / 1e9
             File("build/photo-tests").mkdirs(); File("build/photo-tests/${ph.name}.log").writeText(log.text())   // stays in the box
             val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
@@ -237,7 +241,8 @@ class StageTimingTest {
                 stageSum.entries.sortedByDescending { it.value }.joinToString { "${it.key} ${"%.0f".format(it.value)}" } + "\n\n"
             PhotoKit.write(name, head + lines,
                 "photo,truth,seconds,frames_used,how,rank,top,top_conf,stage1_s,stages\n" + rows.joinToString("\n") + "\n")
-        }
+            ScanWatch.done = k
+        } } finally { ScanWatch.end() }
     }
 }
 
@@ -257,11 +262,16 @@ class FrameValueTest {
         val right = IntArray(sets.size); val decoded = IntArray(sets.size); val times = List(sets.size) { ArrayList<Double>() }
         // Labels the full burst didn't decode outright (the damaged ones): where frames matter.
         val hardRight = IntArray(sets.size); var hard = 0
-        for ((n, ph) in photos.withIndex()) {
+        // Label Theatre in the runner window (display only: no cut-off, the scans run as before).
+        ScanWatch.begin("Burst Test", photos.size * sets.size)
+        try { for ((n, ph) in photos.withIndex()) {
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode()))
             val res = sets.map { k ->
                 val t = System.nanoTime()
-                val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = models).run(frames.take(k), PhotoKit.userMode(timeBudget = false))
+                val fs = frames.take(k)
+                val out = ScanWatch.scan("${ph.name}-f$k", DiagnosticLog(), Long.MAX_VALUE, fs, ph.truth) { w ->
+                    RecoveryPipeline(listOf(ZxingDecoder()), page, models = models).also(w::attach).run(fs, PhotoKit.userMode(timeBudget = false), progress = w.progress)
+                }!!
                 Triple(out, PhotoKit.judge(out, ph.truth), (System.nanoTime() - t) / 1e9)
             }
             val isHard = res.last().first.fullDecode == null
@@ -282,7 +292,8 @@ class FrameValueTest {
             for (i in sets.indices) sb.append("first ${sets[i]} frames: right ${right[i]}/$k, decoded ${decoded[i]}, " +
                 "not-decoded labels right ${hardRight[i]}/$hard, time median ${"%.1f".format(PhotoKit.median(times[i]))} s, mean ${"%.1f".format(times[i].average())} s\n")
             PhotoKit.write("frame-value", sb.toString(), "photo,truth,frames,seconds,how,rank,top,top_conf\n" + rows.joinToString("\n") + "\n")
-        }
+            ScanWatch.done = k * sets.size
+        } } finally { ScanWatch.end() }
     }
 }
 
@@ -321,7 +332,8 @@ class ReportCardDigitCropperTest {
             com.labelrescue.mltools.LiveFeed.gray("photo.ppm", img, 420)
             com.labelrescue.mltools.LiveFeed.update("Report Card: Digit Cropper On Your Photos", "Photo ${n + 1} of ${photos.size} (${ph.name})", (n + 1.0) / photos.size,
                 listOf(Triple("Labels with every digit clean", "$clean of $used", "#22c55e"), Triple("Digits failed", "${flagged + missing} of $crops", "#ef4444"),
-                    Triple("Barcode didn't prove the number", "$notDecoded", "#f59e0b")), listOf("photo.ppm" to "now cutting digits"))
+                    Triple("Barcode didn't prove the number", "$notDecoded", "#f59e0b")),
+                listOf("photo.ppm" to "now cutting digits", "cut.ppm" to "Last label's Digit Crops (red = failed)"))
             if (out.fullDecode?.tracking != ph.truth) {
                 notDecoded++
                 lines.append("${ph.name} ${ph.truth}: no decode of the true number (${out.fullDecode?.tracking ?: "none"})\n")
@@ -361,6 +373,13 @@ class ReportCardDigitCropperTest {
                 for (pos in lost) rows += listOf(ph.name, ph.truth, pos, ph.truth[pos], "", "", "", "", "", "missing").joinToString(",")
                 if (bad.isEmpty()) clean++
                 lines.append("${ph.name} ${ph.truth}: ${out.locations.size} crops${if (bad.isEmpty()) ", all clean" else "; flagged ${bad.joinToString("; ")}"}\n")
+                // Runner window: the number line with every box and Digit Crop, failed ones in red (display only, after the score).
+                if (com.labelrescue.mltools.LiveFeed.on) {
+                    val badPos = bad.mapNotNull { it.substringBefore(':').toIntOrNull() }.toSet()
+                    val f0 = out.locations.values.groupingBy { it.frame }.eachCount().maxByOrNull { it.value }?.key
+                    if (f0 != null) LiveViews.cutter(frames[f0], out.locations.toSortedMap().filter { it.value.frame == f0 && it.key < ph.truth.length }.map { (pos, l) ->
+                        LiveViews.Cut(l.box, CharCrop.extract(frames[f0], l.box), ph.truth[pos], if (pos in badPos) 0xef4444 else 0x22c55e) })
+                }
             }
             val k = n + 1
             val head = "Report Card, Digit Cropper on real photos, $k of ${photos.size} photos: $used decoded to the true number ($notDecoded not); " +
@@ -412,10 +431,15 @@ class QuickScanTest {
         val start = System.nanoTime()
         val lines = StringBuilder(); val rows = ArrayList<String>(); val times = ArrayList<Double>()
         var right = 0; var listed = 0; var ups = 0; var done = 0; val sure = ArrayList<String>()
-        com.labelrescue.mltools.CaseParallel.forEachOrdered(photos.asSequence(), { ph ->
+        // Label Theatre in the runner window (display only: no cut-off, the scans run as before).
+        ScanWatch.begin("Quick scan test", photos.size)
+        try { com.labelrescue.mltools.CaseParallel.forEachOrdered(photos.asSequence(), { ph ->
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode()))
             val t = System.nanoTime()
-            val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = models, log = DiagnosticLog()).run(frames, PhotoKit.userMode())
+            val log = DiagnosticLog()
+            val out = ScanWatch.scan(ph.name, log, Long.MAX_VALUE, frames, ph.truth) { w ->
+                RecoveryPipeline(listOf(ZxingDecoder()), page, models = models, log = log).also(w::attach).run(frames, PhotoKit.userMode(), progress = w.progress)
+            }!!
             Triple(out, (System.nanoTime() - t) / 1e9, frames[0])
         }) { ph, (out, s, first) ->
             val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
@@ -427,7 +451,8 @@ class QuickScanTest {
             live(done, photos.size, right, times, first, "Scanned ${ph.name}")
             lines.append("${ph.name}: ${PhotoKit.how(out)}, ${if (rank == 1) "RIGHT" else if (rank > 1) "in the list (rank $rank)" else "WRONG/none"}, top $conf%, ${"%.1f".format(s)} s\n")
             rows += listOf(ph.name, ph.truth, PhotoKit.how(out).replace(',', ';'), rank, top, conf, "%.1f".format(s)).joinToString(",")
-        }
+            ScanWatch.done = done
+        } } finally { ScanWatch.end() }
         val wall = (System.nanoTime() - start) / 1e9
         val head = "Quick scan test (User Mode, ${photos.size} exam photos, ${com.labelrescue.mltools.CaseParallel.workers} at a time)\n" +
             "right $right/${photos.size - ups}, in the list ${listed}, wrong ${photos.size - ups - right - listed}, UPS-only (looked up on ups.com) $ups; confident-wrong (>= 90%): ${if (sure.isEmpty()) "none" else sure.joinToString()}\n" +

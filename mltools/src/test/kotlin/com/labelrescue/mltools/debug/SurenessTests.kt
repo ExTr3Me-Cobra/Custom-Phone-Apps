@@ -41,9 +41,13 @@ class SurenessDataTest {
         var done = 0; var right = 0; var kept = 0
         val total = photos.size * seeds.size
         val work = seeds.asSequence().flatMap { sd -> photos.asSequence().map { sd to it } }
-        com.labelrescue.mltools.CaseParallel.forEachOrdered(work, { (sd, ph) ->
+        // Runner window: scan list + Label Theatre (display only; no cut-off is passed, so every scan runs as before).
+        ScanWatch.begin("Sureness data", total)
+        try { com.labelrescue.mltools.CaseParallel.forEachOrdered(work, { (sd, ph) ->
             val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
-            val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = m).run(frames, PhotoKit.userMode())
+            val out = ScanWatch.scan("${ph.name}-s$sd", com.labelrescue.core.fusion.DiagnosticLog(), Long.MAX_VALUE, frames, ph.truth) { w ->
+                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m).also(w::attach).run(frames, PhotoKit.userMode(), progress = w.progress)
+            }!!
             val f = out.format
             val r = if (out.fullDecode == null && f != null) CandidateEngine().rank(f, out.slots, out.prior(HistoryStats.EMPTY), out.exactEvidence()) else null
             Triple(out, r, frames[0])
@@ -71,9 +75,10 @@ class SurenessDataTest {
             PhotoKit.write("sherlock-data", "Label Rescue Sherlock training rows: ${sherlock.size} (digit position x source) from $done scans\n",
                 "file,pos,truth,source,crossed," + (0..9).joinToString(",") { "p$it" } + "\n" + sherlock.joinToString("\n") + "\n")
             live(done, total, right, emptyList(), first, "Sureness rows: ${ph.name}, seed $sd ($kept rows so far)")
+            ScanWatch.done = done
             PhotoKit.write("sureness-data", "Sureness Double-Check Model training rows: $kept rows from $done scans " +
                 "(${photos.size} photos x seeds ${seeds.joinToString()}); scans that decoded in full have no row\n",
                 head + "\n" + rows.joinToString("\n") + "\n")
-        }
+        } } finally { ScanWatch.end() }
     }
 }

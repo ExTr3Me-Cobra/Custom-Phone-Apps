@@ -193,6 +193,48 @@ internal object LiveViews {
         return p
     }
 
+    /** One Digit Crop being cut: its box on [LiveViews.cutter]'s photo, the 32x32 cut (CharCrop ink 0..1) and its digit. */
+    class Cut(val box: IntRect, val crop: FloatArray?, val digit: Char?, val colour: Int = 0xfacc15)
+
+    /**
+     * Crop cutter view (Dec 18: CropsFromPhotoTest, HandCropTest, ReportCardDigitCropperTest): the number line of the photo
+     * being cut, a box drawn round each digit, and under it the Digit Crops as saved, each with its digit. Written as
+     * [name] only when the runner window is on; display only (the saved files are cut before this and never from it).
+     */
+    fun cutter(img: GrayImage, cuts: List<Cut>, name: String = "cut.ppm"): Boolean {
+        if (!LiveFeed.on || cuts.isEmpty()) return false
+        val u = cuts.map { it.box }.reduce { a, b -> a.union(b) }
+        // A single box (hand recrop) gets its neighbours as context: at least 4 box heights wide.
+        val area = pad(u, 0.08, 0.9).let { r -> val cx = (r.left + r.right) / 2; val half = max(r.width, 4 * u.height) / 2
+            IntRect(cx - half, r.top, cx + half, r.bottom) }.let { r -> IntRect(r.left.coerceIn(0, img.width - 1), r.top.coerceIn(0, img.height - 1),
+            r.right.coerceIn(1, img.width), r.bottom.coerceIn(1, img.height)) }
+        if (area.isEmpty) return false
+        val line = cut(img, area, 760)
+        val s = line.width.toDouble() / area.width
+        val cw = 34; val per = max(1, min(cuts.size, (line.width - 8) / (cw + 4)))
+        val rows = (cuts.size + per - 1) / per
+        val w = max(line.width + 12, 8 + per * (cw + 4)); val top = 6 + line.height + 8
+        val c = Canvas(w, top + rows * (cw + 26) + 4)
+        c.gray(line, 6, 6)
+        for (k in cuts) {
+            val b = k.box
+            c.outline(6 + ((b.left - area.left) * s).toInt(), 6 + ((b.top - area.top) * s).toInt(),
+                6 + ((b.right - area.left) * s).toInt(), 6 + ((b.bottom - area.top) * s).toInt(), k.colour, 1)
+        }
+        val n = com.labelrescue.core.ml.CharCrop.SIZE
+        cuts.forEachIndexed { i, k ->
+            val x = 6 + (i % per) * (cw + 4); val y = top + (i / per) * (cw + 26)
+            val g = GrayImage(n, n)
+            k.crop?.let { cr -> for (j in 0 until minOf(cr.size, n * n)) g[j % n, j / n] = 255 - (cr[j] * 255).toInt().coerceIn(0, 255) }
+                ?: run { for (j in 0 until n * n) g[j % n, j / n] = 60 }
+            c.gray(g, x, y, cw, cw)
+            c.fill(x, y + cw + 2, x + cw, y + cw + 22, if (k.colour == 0xef4444) 0x7f1d1d else 0x1f2937)
+            k.digit?.let { c.text(it.toString(), x + 11, y + cw + 5, 3, 0xffffff) }
+        }
+        c.write(name)
+        return true
+    }
+
     private val FONT: Map<Char, IntArray> = mapOf(
         '0' to intArrayOf(7, 5, 5, 5, 7), '1' to intArrayOf(2, 6, 2, 2, 7), '2' to intArrayOf(7, 1, 7, 4, 7), '3' to intArrayOf(7, 1, 7, 1, 7),
         '4' to intArrayOf(5, 5, 7, 1, 1), '5' to intArrayOf(7, 4, 7, 1, 7), '6' to intArrayOf(7, 4, 7, 5, 7), '7' to intArrayOf(7, 1, 2, 2, 2),

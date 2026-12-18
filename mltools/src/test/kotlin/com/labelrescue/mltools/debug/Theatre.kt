@@ -33,6 +33,8 @@ internal object Theatre {
 
     @Volatile private var cur: Show? = null
     private var ids = 0
+    /** theatre.txt as last written, without its clock: an unchanged scene is not rewritten, so a hung scan does not feed the box's stall watch. */
+    private var lastKey: String? = null
     private var fails = 0
     private var thread: Thread? = null
     private const val HOLD_MS = 4_500L
@@ -79,7 +81,6 @@ internal object Theatre {
         sb.append("img=theatre.ppm|").append(f.width).append('|').append(f.height).append('|').append(c.frame).append('\n')
         sb.append("phase=").append(c.scan.phase.take(80)).append('\n')
         sb.append("pct=").append(c.scan.pct).append('\n')
-        sb.append("secs=").append("%.1f".format(java.util.Locale.US, c.scan.secs())).append('\n')
         sb.append("frames=").append(fr.size).append('\n')
         c.step2?.let { v ->
             if (c.step2Written != c.step2Seq) { c.step2Written = c.step2Seq; LiveFeed.gray("step2.ppm", v.image, 360) }
@@ -93,6 +94,10 @@ internal object Theatre {
                 .append('|').append(u.reads.size).append('|').append(if (u.barcode != null) 1 else 0).append('\n')
         }
         c.end?.let { sb.append(it) }
+        val key = sb.toString()
+        if (key == lastKey) return
+        lastKey = key
+        sb.append("secs=").append("%.1f".format(java.util.Locale.US, c.scan.secs())).append('\n')
         LiveFeed.text("theatre.txt", sb.toString())
     }
 

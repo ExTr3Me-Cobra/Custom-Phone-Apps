@@ -29,12 +29,16 @@ class ScanOrderLabTest {
         val rows = ArrayList<String>()
         if (System.getenv("LAB_HIDE_UPS") != null) RecoveryPipeline.UPS_SYMBOLS_HIDDEN = true
         val opt = PhotoKit.userMode().copy(learnFromIntact = System.getenv("LAB_LEARN") != null, upsToo = System.getenv("LAB_UPS_TOO") != null)
-        for (sd in seeds) for (ph in photos) {
+        // Runner window: scan list + Label Theatre (display only; no cut-off is passed, so every scan runs as before).
+        ScanWatch.begin("Scan Order Lab ($tag)", photos.size * seeds.size)
+        try { for (sd in seeds) for (ph in photos) {
             val burst = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
             val log = DiagnosticLog()
             val t = System.nanoTime()
             val frames = PhotoKit.upright(burst, page, log)  // Sideways Label Check, as the app does before the scan
-            val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).run(frames, opt)
+            val out = ScanWatch.scan("${ph.name}-s$sd", log, Long.MAX_VALUE, frames, ph.truth) { w ->
+                RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).also(w::attach).run(frames, opt, progress = w.progress)
+            }!!
             val secs = (System.nanoTime() - t) / 1e9
             val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
             val how = PhotoKit.how(out)
@@ -45,6 +49,7 @@ class ScanOrderLabTest {
                 out.ups.maxByOrNull { it.confidence }?.let { "${it.tracking} ${(it.confidence * 100).toInt()}%" } ?: "-").joinToString(",")
             File(base, "order-lab-$tag.csv").writeText("photo,truth,seed,how,rank,top,top_conf,seconds,stage_ms,ups_top\n" + rows.joinToString("\n") + "\n")
             println("${rows.size}/${photos.size * seeds.size} ${ph.name} s$sd $how rank $rank $conf% ${"%.1f".format(secs)} s")
-        }
+            ScanWatch.done = rows.size
+        } } finally { ScanWatch.end() }
     }
 }

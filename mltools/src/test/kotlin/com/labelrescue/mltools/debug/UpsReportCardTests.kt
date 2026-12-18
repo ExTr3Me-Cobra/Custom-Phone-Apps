@@ -64,7 +64,7 @@ internal object UpsReportCard {
             val t = System.nanoTime()
             val log = DiagnosticLog()
             val frames = PhotoKit.upright(burst, page, log)  // Sideways Label Check, as the app does before the scan
-            val out = ScanWatch.scan("${ph.name}-s$sd$tag", log, limit, frames) { stop ->
+            val out = ScanWatch.scan("${ph.name}-s$sd$tag", log, limit, frames, uspsTruth[ph.name]?.takeIf { it.isNotEmpty() }) { stop ->
                 RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).also(stop::attach).run(frames, opt, progress = stop.progress, cancelled = stop)
             }
             log.text().lineSequence().filter { it.contains("UPS Barcode Repair judge:") || it.contains("UPS Barcode Repair backs") || it.contains("UPS printed reads disagree") }

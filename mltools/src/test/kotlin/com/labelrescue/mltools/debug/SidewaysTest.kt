@@ -27,6 +27,16 @@ class SidewaysTest {
                 if (k == 0) { asTaken++; if (v.turns != 0) { asTakenTurned++; turnedOriginals += "${ph.name} (${v.turns}: ${v.note})" } }
                 else when (v.turns) { want -> back++; 0 -> stayed++; else -> wrongWay++ }
                 rows += "${ph.name},$k,${v.turns},${v.tall},${v.wide},${v.ms},\"${v.note}\""
+                // Runner window: the photo as handed to the check and as the check turned it (display only, after the check).
+                if (com.labelrescue.mltools.LiveFeed.on) {
+                    val f = com.labelrescue.mltools.LiveFeed
+                    f.gray("given.ppm", t, 300); f.gray("upright.ppm", if (v.turns == 0) t else t.rotated90(v.turns).first, 300)
+                    f.update("Sideways Label Check", "Photo ${rows.size / 3 + 1} of ${photos.size}: turned ${k * 90} degrees, check turned it ${v.turns * 90} (${v.ms} ms)",
+                        rows.size / (3.0 * photos.size),
+                        listOf(Triple("Turned photos put back", "$back", "#22c55e"), Triple("Left sideways", "$stayed", "#f59e0b"),
+                            Triple("Turned the wrong way", "$wrongWay", "#ef4444"), Triple("As-taken photos it turned", "$asTakenTurned of $asTaken", "#94a3b8")),
+                        listOf("given.ppm" to "Photo as given to the check", "upright.ppm" to "After the check"))
+                }
             }
         }
         val n = photos.size
