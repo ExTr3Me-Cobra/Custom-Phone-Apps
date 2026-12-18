@@ -979,6 +979,20 @@ function Anim-Theatre($g, [double]$x, [double]$y, [double]$w, [double]$h, $now, 
     }
 }
 
+# CPU / memory / GPU rings, top right of the Animated view (owner, Dec 18: on every job's screen, whatever its live view).
+function Anim-Rings($g, [int]$w) {
+    $items = @(@("CPU", $script:vm.Cpu, "#60a5fa"), @("RAM", $script:vm.Mem, "#a78bfa"), @("GPU", 0, "#4b5563"))
+    $r = 21; $step = 64; $x0 = $w - 28 - 3 * $step + 10; $top = 66
+    for ($i = 0; $i -lt 3; $i++) {
+        $cx = $x0 + $i * $step + $r
+        $pt = New-Object Drawing.Pen($Track, 6); $g.DrawEllipse($pt, [single]($cx - $r), [single]$top, [single](2 * $r), [single](2 * $r)); $pt.Dispose()
+        $sweep = 3.6 * [Math]::Max(0, [Math]::Min(100, $items[$i][1]))
+        if ($sweep -gt 0) { $pv = New-Object Drawing.Pen((C $items[$i][2]), 6); $pv.StartCap = "Round"; $pv.EndCap = "Round"; $g.DrawArc($pv, [single]($cx - $r), [single]$top, [single](2 * $r), [single](2 * $r), -90, [single]$sweep); $pv.Dispose() }
+        $v = if ($i -eq 2) { "off" } else { "$($items[$i][1])%" }
+        Txt $g $v (AF 12 "Segoe UI Semibold") (SB $Fg) ($cx - $r) ($top + $r - 9) (2 * $r) 18 $script:sfC
+        Txt $g $items[$i][0] (AF 11 "Segoe UI Semibold") (SB $Dim) ($cx - 30) ($top + 2 * $r + 2) 60 16 $script:sfC
+    }
+}
 function Paint-Anim($g, [int]$w, [int]$h) {
     $now = NowT
     $script:dt = if ($script:lastFrame) { [Math]::Max(0.0, [Math]::Min(0.25, ($now - $script:lastFrame).TotalSeconds)) } else { 0.05 }
@@ -990,11 +1004,12 @@ function Paint-Anim($g, [int]$w, [int]$h) {
     $gp = New-Object Drawing.Drawing2D.GraphicsPath; $gp.AddEllipse([single](-$w * 0.35), [single](-$h * 0.7), [single]($w * 1.1), [single]($h * 1.15))
     $pg = New-Object Drawing.Drawing2D.PathGradientBrush($gp); $pg.CenterColor = Fade $ac (0.10 + 0.04 * [Math]::Sin($t * 0.9)); $pg.SurroundColors = [Drawing.Color[]]@((Fade $ac 0))
     $g.FillPath($pg, $gp); $pg.Dispose(); $gp.Dispose()
+    Anim-Rings $g $w
     if ($script:viewSt -ne "job") { Anim-Idle $g $w $h $t; return }
-    $pad = 28; $btnRoom = 200
+    $pad = 28; $btnRoom = 230
     Txt $g $kindL.Text (AF 14 "Segoe UI Semibold") (SB $ac) $pad 22 ($w - 2 * $pad - $btnRoom) 20
     Txt $g ($title.Text -replace '^Running: ', '') (AF 36 "Segoe UI Semibold") (SB $Fg) ($pad - 2) 42 ($w - 2 * $pad - $btnRoom) 50
-    Txt $g $stage.Text (AF 18) (SB $Dim) $pad 94 ($w - 2 * $pad) 28
+    Txt $g $stage.Text (AF 18) (SB $Dim) $pad 94 ($w - 2 * $pad - $btnRoom) 28
     # The big progress bar: glides to each new value, a shimmer runs across it; no estimate = a sweeping glow.
     $bx = $pad; $by = 136; $bw = $w - 2 * $pad; $bh = 30
     $goal = [double]$script:barGoal

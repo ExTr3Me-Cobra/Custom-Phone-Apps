@@ -39,6 +39,13 @@ $Install = "C:\Program Files\LabelRescueRunner"
 New-Item -ItemType Directory -Force $Install | Out-Null
 icacls $Install /setowner "*S-1-5-32-544" | Out-Null
 icacls $Install /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null
+# Stop the runner's tasks before any file is replaced, so no task runs a mix of old and new files
+# (the installer below disables and stops them again, then turns them back on when it finishes).
+foreach ($t in "Helper", "BoxRun", "Audit", "Recover") {
+    try { Disable-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction Stop | Out-Null } catch { }
+    try { Stop-ScheduledTask -TaskPath "\LabelRescue\" -TaskName $t -ErrorAction Stop } catch { }
+}
+try { Stop-ScheduledTask -TaskPath "\LabelRescue\" -TaskName "BoxReset" -ErrorAction Stop } catch { }   # stopped, not disabled (as the installer does)
 foreach ($name in $Files.Keys) { [IO.File]::WriteAllBytes((Join-Path $Install $name), $got[$name]) }
 Write-Progress -Activity "Getting the reviewed runner files" -Completed
 Write-Host "All files match the reviewed version ($Commit)."
