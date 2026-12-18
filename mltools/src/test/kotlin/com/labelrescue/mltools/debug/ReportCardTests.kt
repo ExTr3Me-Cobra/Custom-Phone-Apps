@@ -293,7 +293,9 @@ class ReportCardSpeedTest {
             val runs = (1..3).map {
                 live(n, photos.size, right, med, frames[0], "Speed: ${ph.name}, run $it of 3")
                 val log = DiagnosticLog(); val t = System.nanoTime()
-                val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = models, log = log).run(frames, PhotoKit.userMode())
+                // Like the app: the Sideways Label Check runs inside the timed scan.
+                val up = PhotoKit.upright(frames, page, log)
+                val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = models, log = log).run(up, PhotoKit.userMode())
                 Triple(out, (System.nanoTime() - t) / 1e9, log.text())
             }.sortedBy { it.second }
             val (out, s, log) = runs[1]
