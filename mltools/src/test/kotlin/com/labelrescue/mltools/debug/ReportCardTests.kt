@@ -367,6 +367,10 @@ class ReportCardOffTwoAgainstOneTest {
     @Test fun off() = ReportCard.run("two-against-one-off", "Two Against One off (bars + Digit Reader agreeing on a digit do not outvote the Text Reader)") { com.labelrescue.core.fusion.Fusion.TWO_AGAINST_ONE = false }
 }
 
+class ReportCardOffUspsBarcodeAreaOnlyTest {
+    @Test fun off() = ReportCard.run("usps-barcode-area-only-off", "USPS Barcode Area Only off (bars measured anywhere on the photo count for the USPS number)") { RecoveryPipeline.USPS_AREA_ONLY = false }
+}
+
 class ReportCardOffCombinedEvidenceTest {
     @Test fun off() = ReportCard.run("combined-evidence", "Combined Evidence Search off (format chosen by the read vote alone)") { RecoveryPipeline.COMBINED_EVIDENCE = false }
 }

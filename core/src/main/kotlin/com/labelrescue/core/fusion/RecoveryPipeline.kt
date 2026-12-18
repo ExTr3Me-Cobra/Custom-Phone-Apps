@@ -431,6 +431,12 @@ class RecoveryPipeline(
          *  clearly twice) is not overturned to 22 by Combined Evidence Search. Found on three clean 26-digit labels whose
          *  scan settled on the first 22 digits (the text reader had dropped repeated digits, so the 26-digit reading scored badly). */
         @JvmStatic var GS_KEEP_26 = System.getenv("LR_NO_GS_KEEP26") == null
+        /** USPS Barcode Area Only (Dec 18; LR_NO_USPS_AREA_ONLY=1 off; card test OffUspsBarcodeAreaOnly): when the label's text
+         *  places the USPS barcode (LabelZones.usps) and a located barcode area sits there, bar measurements taken elsewhere on the
+         *  photo are not evidence for the USPS number. From exam package ...653140 (0068 / 0069): the UPS barcode block was not
+         *  recognised by its text, its 1Z barcode was measured as a damaged USPS barcode and its digits (...631694) were laid over
+         *  the USPS number's last digits. Full barcode readers still read every area. */
+        @JvmStatic var USPS_AREA_ONLY = System.getenv("LR_NO_USPS_AREA_ONLY") == null
         const val LINE_STOP_READS = 3
         private val LINE_FIRST = listOf("gray", "clahe", "upscale2x", "upscale3x")
         /** "Sure" for a Text Reader digit here: its share tops out at 0.95 (DigitConfusion), so SlotDist.CERTAIN (0.97)
@@ -1910,6 +1916,12 @@ class RecoveryPipeline(
         log?.line("f$fi barcode regions: " + chosenRegions.joinToString { "${it.first}${if (it.second) " vertical" else ""}" } +
             (if (detected.isNotEmpty()) "; detector: " + detected.joinToString { "${it.kind}@${it.box}" } else ""))
         val droppedUps = java.util.concurrent.atomic.AtomicInteger()
+        val droppedElsewhere = java.util.concurrent.atomic.AtomicInteger()
+        // USPS Barcode Area Only: the text-placed USPS barcode area (a quarter taller), when a located barcode area's middle lies in it.
+        val uspsOnly: IntRect? = zones.usps?.takeIf { USPS_AREA_ONLY }?.let { u ->
+            val m = u.height / 4; val z = IntRect(u.left, u.top - m, u.right, u.bottom + m)
+            z.takeIf { chosenRegions.any { (r, _) -> !(r.width == frame.width && r.height == frame.height) && (r.left + r.right) / 2 in z.left..z.right && (r.top + r.bottom) / 2 in z.top..z.bottom } }
+        }
         var areas = 0
         // One area's readings, kept apart until they are put with the photo's evidence in area order.
         class AreaOut { val evidence = ArrayList<LocatedEvidence>(); val ups = ArrayList<com.labelrescue.core.barcode.SymbolEvidence>() }
@@ -1950,6 +1962,12 @@ class RecoveryPipeline(
                     if (zones.ups != null) {
                         val x0 = ev.slotX.firstOrNull() ?: 0.0; val x1 = ev.slotX.lastOrNull() ?: 0.0
                         if (zones.centerInUps(t.mapRect(IntRect(x0.toInt(), ev.yTop, x1.toInt() + 1, ev.yBottom + 1)))) { droppedUps.incrementAndGet(); continue }
+                    }
+                    if (uspsOnly != null) {
+                        val x0 = ev.slotX.firstOrNull() ?: 0.0; val x1 = ev.slotX.lastOrNull() ?: 0.0
+                        val er = t.mapRect(IntRect(x0.toInt(), ev.yTop, x1.toInt() + 1, ev.yBottom + 1))
+                        val cy = (er.top + er.bottom) / 2; val cx = (er.left + er.right) / 2
+                        if (cy !in uspsOnly.top..uspsOnly.bottom || cx !in uspsOnly.left..uspsOnly.right) { droppedElsewhere.incrementAndGet(); continue }
                     }
                     out.evidence += LocatedEvidence(ev, fi, t)
                 }
@@ -2053,6 +2071,7 @@ class RecoveryPipeline(
         }
 
         if (droppedUps.get() > 0) log?.line("f$fi left out ${droppedUps.get()} barcode readings in the UPS barcode area")
+        if (droppedElsewhere.get() > 0) log?.line("f$fi USPS barcode area only: left out ${droppedElsewhere.get()} barcode readings taken outside $uspsOnly")
         val settled = twoD && settle != null && !twoDTried.containsKey(fi) && settle()
         if (twoDJob != null) {
             try {

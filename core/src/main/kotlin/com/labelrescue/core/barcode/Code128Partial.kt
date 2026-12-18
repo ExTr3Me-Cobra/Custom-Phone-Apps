@@ -30,12 +30,14 @@ class SymbolEvidence(
     val yBottom: Int,
     /** Grid placed from the outermost bars (start/stop patterns unreadable). */
     val extentAnchored: Boolean = false,
+    /** FNC1 Anchor: the slot of the FNC1 inside the barcode that this grid was placed from (start and stop not found); -1 otherwise. */
+    val fncSlot: Int = -1,
 )
 
 /** This evidence measured on a crop whose top-left corner sits at ([dx], [dy]) of the image it was cut from. */
 internal fun SymbolEvidence.shifted(dx: Int, dy: Int) = SymbolEvidence(
     symbolCount, probs, quality, DoubleArray(slotX.size) { slotX[it] + dx }, moduleWidth, reversed, linesUsed,
-    yTop + dy, yBottom + dy, extentAnchored,
+    yTop + dy, yBottom + dy, extentAnchored, fncSlot,
 )
 
 /** A digit of the tracking number that the partial decoder filled in or confirmed. */
@@ -132,6 +134,19 @@ class Code128Partial(private val maxLines: Int = 32) {
         @JvmStatic var LOCAL_CONTRAST = System.getenv("LR_GLOBAL_CONTRAST") == null
         /** UPS bars measured in each located barcode area first (Dec 18; LR_NO_UPS_AREAS=1 = whole photo only, as before). */
         @JvmStatic var UPS_AREAS = System.getenv("LR_NO_UPS_AREAS") == null
+        /** Bar Gain Anchors (Dec 18; LR_NO_GAIN_ANCHORS=1 off; card test OffBarGainAnchors): the start and stop patterns are also
+         *  matched after taking out an even bar gain (heavy print: every bar wider, every space narrower by the same amount, up
+         *  to [MAX_GAIN] modules). Without it a heavily printed barcode has no pattern anchor and its grid is laid from the
+         *  outermost bars, which fails when one end is faded (exam package ...653140: left two thirds intact, never read). */
+        @JvmStatic var GAIN_ANCHORS = System.getenv("LR_NO_GAIN_ANCHORS") == null
+        const val MAX_GAIN = 0.7
+        /** FNC1 Anchor (Dec 18; LR_NO_FNC1_ANCHOR=1 off; card test OffFnc1Anchor): a barcode cut at both ends (start off the
+         *  label's edge, end faded) has neither a start / stop pattern nor true outer bars. The FNC1 symbol between "420 ZIP" and
+         *  the tracking number, found with a digit symbol before it and two after it, places the grid instead (exam package
+         *  ...653140: the bars read FNC1 92 61 29 09 81 57 90 58 13 cleanly and were never used). */
+        @JvmStatic var FNC1_ANCHOR = System.getenv("LR_NO_FNC1_ANCHOR") == null
+        /** (symbol count, barcode slot of the FNC1 before the tracking number) of every layout with a "420 ZIP" part. */
+        val MID_FNC1 = Gs1Structure.ALL.filter { it.routingDigits > 0 }.map { it.symbolCount to it.routingDigits / 2 + 2 }.distinct()
         /** Bar width offsets (modules) tried when matching templates. */
         val BAR_BIAS = doubleArrayOf(-0.6, -0.3, 0.0, 0.3, 0.6)
     }
@@ -287,6 +302,17 @@ class Code128Partial(private val maxLines: Int = 32) {
                 for (ln in lines) extent(ln)?.let { (x0, x1) -> st += Anchor(ln.y, x0, Double.NaN); en += Anchor(ln.y, x1, Double.NaN) }
                 if (st.size >= max(2, lines.size / 4)) measureOriented(Oriented(rev, lines, st, en), counts)?.let { out += it }
             }
+            if (FNC1_ANCHOR && start == Code128.START_C) for (side in o) {
+                val f = side.lines.mapNotNull { findFnc1(it) }
+                if (f.size < max(3, side.lines.size / 4)) continue
+                val m = f.map { it.module }.sorted()[f.size / 2]
+                for ((n, slot) in MID_FNC1) if (n in counts) {
+                    val st = f.map { Anchor(it.y, it.x - 11 * slot * m, it.module) }
+                    measureWithCount(side.lines, st, emptyList(), n, side.reversed)?.let { e ->
+                        out += SymbolEvidence(e.symbolCount, e.probs, e.quality, e.slotX, e.moduleWidth, e.reversed, e.linesUsed, e.yTop, e.yBottom, false, slot)
+                    }
+                }
+            }
         }
         return out
     }
@@ -298,6 +324,20 @@ class Code128Partial(private val maxLines: Int = 32) {
         for (ln in lines) extent(ln)?.let { (x0, x1) -> st += Anchor(ln.y, x0, Double.NaN); en += Anchor(ln.y, x1, Double.NaN) }
         val ev = measureWithCount(lines, st, en, n, false) ?: return listOf("no evidence (${st.size} extents of ${lines.size} lines)")
         return ev.probs.mapIndexed { k, p -> val b = p.indices.maxBy { p[it] }; "$b(${"%.2f".format(p[b])},q${"%.2f".format(ev.quality[k])})" }
+    }
+
+    /** Diagnostics: per scanline, the first runs (in modules of the first six) after the first quiet zone and the start pattern's error there. */
+    fun debugAnchors(img: GrayImage, close: Int): List<String> {
+        val lines = scanlines(img, false, close, band = if (close > 0) 4 else 1)
+        return lines.map { ln ->
+            val e = ln.edges
+            val st = findStart(ln); val sp = findStop(ln)
+            var i0 = -1
+            for (i in e.indices) { if (!ln.edgeDarkAfter[i]) continue; val w = widths(ln, i, 6) ?: break; val q = if (i == 0) e[0] else e[i] - e[i - 1]; if (q >= 2.5 * w.sum() / 11) { i0 = i; break } }
+            val w = if (i0 >= 0) widths(ln, i0, 8) else null
+            (if (ln.y == lines[lines.size / 2].y) "edges of y=${ln.y} (first dark=${ln.edgeDarkAfter.firstOrNull()}): " + e.joinToString(" ") { "%.1f".format(it) } + "\n  " else "") +
+            "y=${ln.y} edges=${e.size} start=${st?.let { "%.0f m%.2f".format(it.x, it.module) } ?: "-"} stop=${sp?.let { "%.0f".format(it.x) } ?: "-"} first@${if (i0 >= 0) "%.0f".format(e[i0]) else "-"} runs=${w?.let { ww -> val m = ww.take(6).sum() / 11; ww.joinToString(" ") { "%.1f".format(it / m) } + " err=%.2f/%.2f".format(patternError(ww.copyOf(6), Code128.PATTERNS[Code128.START_C]), patternErrorGain(ww.copyOf(6), Code128.PATTERNS[Code128.START_C])) } ?: "-"}"
+        }
     }
 
     private fun measureOriented(o: Oriented, known: Set<Int>): List<SymbolEvidence>? {
@@ -468,6 +508,46 @@ class Code128Partial(private val maxLines: Int = 32) {
         return e
     }
 
+    /** [patternError] after an even bar gain is taken out (bars at even indices); the gain's size is charged at half. */
+    private fun patternErrorGain(w: DoubleArray, pattern: IntArray): Double {
+        val raw = patternError(w, pattern)
+        if (!GAIN_ANCHORS) return raw
+        val total = w.sum(); val modules = pattern.sum()
+        var g = 0.0; var nb = 0; var ns = 0
+        for (k in w.indices) if (k % 2 == 0) { g += w[k] * modules / total - pattern[k]; nb++ } else ns++
+        val gb = g / nb; val gs = g / ns
+        if (abs(gb) > MAX_GAIN) return raw
+        var e = 0.0
+        for (k in w.indices) e += abs(w[k] * modules / total - pattern[k] - (if (k % 2 == 0) gb else -gs))
+        return min(raw, e + 0.5 * abs(gb))
+    }
+
+    /** Smallest pattern error of [w] (six runs, bar first) against the digit-pair symbols 0..99. */
+    private fun digitError(w: DoubleArray): Double { var b = 99.0; for (v in 0..99) { val e = patternErrorGain(w, Code128.PATTERNS[v]); if (e < b) b = e }; return b }
+
+    /** The FNC1 symbol inside the barcode: its pattern with a digit symbol right before it and two right after it, all of one module width. */
+    private fun findFnc1(ln: Line): Anchor? {
+        var best: Anchor? = null; var bestErr = 4.0
+        val p = Code128.PATTERNS[Code128.FNC1]
+        for (i in 6 until ln.edges.size) {
+            if (!ln.edgeDarkAfter[i]) continue
+            val w = widths(ln, i, 6) ?: break
+            val m = w.sum() / 11
+            val e0 = patternErrorGain(w, p)
+            if (e0 > 1.2) continue
+            if ((-6..18).any { val k = i + it; k in ln.edges.indices && ln.edgeAtMask(ln.edges[k]) }) continue
+            var err = e0; var ok = true
+            for (d in intArrayOf(-6, 6, 12)) {
+                val wn = widths(ln, i + d, 6); if (wn == null) { ok = false; break }
+                if (abs(wn.sum() / 11 - m) / m > 0.15) { ok = false; break }
+                val e = digitError(wn); if (e > 1.3) { ok = false; break }
+                err += e
+            }
+            if (ok && err < bestErr) { bestErr = err; best = Anchor(ln.y, ln.edges[i], m) }
+        }
+        return best
+    }
+
     private fun findStart(ln: Line, start: Int = Code128.START_C): Anchor? {
         var best: Anchor? = null; var bestErr = 1.6
         val p = Code128.PATTERNS[start]
@@ -478,7 +558,7 @@ class Code128Partial(private val maxLines: Int = 32) {
             val total = w.sum()
             val quiet = if (i == 0) ln.edges[0] else ln.edges[i] - ln.edges[i - 1]
             if (quiet < 2.5 * total / 11) continue
-            val err = patternError(w, p)
+            val err = patternErrorGain(w, p)
             if (err < bestErr) { bestErr = err; best = Anchor(ln.y, ln.edges[i], total / 11) }
         }
         return best
@@ -495,7 +575,7 @@ class Code128Partial(private val maxLines: Int = 32) {
             val end = ln.edges[i + 7]
             val quiet = if (i + 8 < ln.edges.size) ln.edges[i + 8] - end else ln.dark.size - end
             if (quiet < 2.5 * total / 13) continue
-            val err = patternError(w, p)
+            val err = patternErrorGain(w, p)
             if (err <= bestErr) { bestErr = err; best = Anchor(ln.y, end, total / 13) }
         }
         return best
@@ -770,7 +850,7 @@ class Code128Partial(private val maxLines: Int = 32) {
             val group = group0
             val slots = n + 2
             // Quality-weighted average of each slot over all measurements.
-            val probs = List(slots) { k ->
+            fun probsOf(group: List<SymbolEvidence>) = List(slots) { k ->
                 val acc = DoubleArray(106); var wsum = 0.0
                 // Grids placed from the outer bars are a fallback: when a start/stop-anchored grid
                 // exists for this layout, they count for much less.
@@ -783,10 +863,17 @@ class Code128Partial(private val maxLines: Int = 32) {
             }
             // The start symbol is often the damaged part (faded first bars); its probability only
             // weighs in through logZ, it doesn't veto the reading.
-            val representative = group.maxBy { it.quality.sum() }
+            // A grid placed from the FNC1 inside the barcode belongs only to the layouts with their FNC1 in that slot.
+            val plain = group.filter { it.fncSlot < 0 }
+            val plainProbs = if (plain.isNotEmpty()) probsOf(plain) else null
             for (st in Gs1Structure.ALL) {
                 if (st.symbolCount != n) continue
-                all += (solve(st, probs.subList(1, n + 1), representative) ?: continue).also { r -> r.support = group.count { !it.extentAnchored } }
+                val mid = if (st.routingDigits > 0) st.routingDigits / 2 + 2 else -1
+                val mine = group.filter { it.fncSlot < 0 || it.fncSlot == mid }
+                if (mine.isEmpty()) continue
+                val probs = if (mine.size == plain.size) plainProbs!! else probsOf(mine)
+                val representative = mine.maxBy { it.quality.sum() }
+                all += (solve(st, probs.subList(1, n + 1), representative) ?: continue).also { r -> r.support = mine.count { !it.extentAnchored } }
             }
         }
         // Layouts with fewer symbols always have a higher likelihood, so they are compared by how
@@ -809,6 +896,7 @@ class Code128Partial(private val maxLines: Int = 32) {
         val stop = e.quality[e.symbolCount + 1] >= 0.3
         // Placed from the outer bars: trust it only if the slots read cleanly.
         if (e.extentAnchored) return meanQuality(e) >= 0.5
+        if (e.fncSlot > 0) return e.quality[e.fncSlot] >= 0.3 && e.probs[e.fncSlot][Code128.FNC1] >= 0.5 && meanQuality(e) >= 0.3
         return (start || stop) && meanQuality(e) >= 0.3
     }
 
