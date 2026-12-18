@@ -8,6 +8,11 @@ runs, GitHub CI). Display only: nothing here feeds back into training.
 import os
 import numpy as np
 
+try:                                     # freeze record for a hung training job (stall watch, run-job.sh)
+    import freeze  # noqa: F401
+except Exception:
+    pass
+
 _DIR = os.path.join(os.environ["LR_OUT"], "live") if os.environ.get("LR_OUT") else None
 _state = {}
 

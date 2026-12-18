@@ -448,7 +448,7 @@ function Run-Batch($jobs, [scriptblock]$onStart) {
                 $lb = New-Object byte[] 8; $next = (Get-Date).AddSeconds(60); $stopped = $false; $stopCheckWarned = $false
                 $script:BoxStatus = ""; $script:BoxStatusAt = $null; $pubNext = Get-Date
                 # Audit W2 (Dec 16): the wait itself has an end. The box has the job's hour limit plus the watchdog's
-                # margin; past that, or 35 min without a status frame once frames were coming (above the box's own longest stall limit, 30 min; frames are sent only when the text changes), the box is stuck.
+                # margin; past that, or 35 min without a status frame once frames were coming (above the box's own longest stall limit, 30 min; frames come when the text changes and, from the Dec 18 BoxRun on, at least every 2 min while the box answers), the box is stuck.
                 $resultBy = (Get-Date).AddSeconds([int](Job-Hours $job) * 3600 + 1200)
                 while ($true) {
                     $rt = $srv.ReadAsync($lb, 0, 8)

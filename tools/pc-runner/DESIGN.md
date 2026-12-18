@@ -403,7 +403,12 @@ the stop timed out and the FAILED result was one line.
 - **Review fixes (fresh agent, Dec 17).** The box stall watch had been blind since v12: its `find` also matched the folder `live/`, which
   changes with every `sys.txt` rename, so "nothing new" never came true (now `-type f`). `stall.txt` is read as a plain file with a time
   limit. The hand-off runs `sh -n` on the commit's script first and keeps the image's logic when it does not parse. pcjob treats
-  `NO RESULT` as a failed job. Open: a heartbeat status frame from BoxRun every ~2 min (then the silence limit can come down), a CI case
-  "job that only sleeps -> exit 125".
+  `NO RESULT` as a failed job.
+- **Dec 18, the open items:** BoxRun sends a heartbeat status frame every 2 min when the text did not change (only after a live poll the
+  box answered; takes effect at the next reinstall; the Helper's 35 min silence limit is unchanged for now: the live view switches itself
+  off after 10 failed polls, and a healthy job must not be ended for that). CI case "a job that only sleeps -> STALLED, exit 125":
+  `tools/pc-runner/ci/box-stall-test.sh` (the commit's run-job.sh with only its two folders moved, in its own process namespace; workflow
+  "PC runner box test", and prepush.sh when box files change). Freeze record for training jobs: `training/freeze.py` (armed by
+  livefeed.py) writes every Python thread's stack on USR1; the stall watch asks for it and puts the code frames into stall-diag.txt.
 - New job kinds and anything the helper validates still need a runner-file change (Windows test, re-pin, owner reinstall).
 

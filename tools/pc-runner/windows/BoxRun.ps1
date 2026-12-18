@@ -241,7 +241,7 @@ try {
             if ($r -notmatch "^RECEIVED") { throw "receive failed" }
             $script:stopSent = $false; $script:stopTries = 0; $script:liveOff = $false; $script:livePolls = 0; $script:liveFails = 0; $script:liveOk = 0; $script:liveTotal = 0; $script:liveSkips = 0; $script:liveWhy = ""
             $script:liveNext = [DateTime]::Now; $script:liveStart = [DateTime]::Now
-            $script:liveStatus = ""; $script:statusSent = ""; $script:statusNext = [DateTime]::Now; $script:statusOff = $false
+            $script:liveStatus = ""; $script:statusSent = ""; $script:statusNext = [DateTime]::Now; $script:statusOff = $false; $script:beatNext = [DateTime]::Now
             [void](Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/sandbox.sh", "/opt/lr/run-job.sh") -timeoutSec ($hours * 3600 + 600) -whileRunning {
                 # Stop asked by Claude (the Helper writes "stop" into this file, install grants LRBox read).
                 # Its own try (Dec 15): a slow or failed stop.sh (busy box) used to end all polling, the stop with it.
@@ -272,13 +272,15 @@ try {
                         if ($why) { $script:liveSkips++; $script:liveWhy = $why }
                         else { $script:liveOk++ }
                         # Status frame to the Helper (negative length = status, not the result): at most one a minute,
-                        # only when it changed. Its own try: a failure here must not stop the polls (and the stop check).
-                        if (-not $script:statusOff -and $script:liveStatus -and $script:liveStatus -cne $script:statusSent -and [DateTime]::Now -ge $script:statusNext) {
+                        # when it changed, and as a heartbeat every 2 min when it did not (Dec 18: the box answered this
+                        # poll, so it is alive; silence at the Helper then means the box stopped answering, not "no news").
+                        # Its own try: a failure here must not stop the polls (and the stop check).
+                        if (-not $script:statusOff -and $script:liveStatus -and ($script:liveStatus -cne $script:statusSent -or [DateTime]::Now -ge $script:beatNext) -and [DateTime]::Now -ge $script:statusNext) {
                             try {
                                 $t = $script:liveStatus; if ($t.Length -gt 4096) { $t = $t.Substring(0, 4096) }
                                 $sb = [Text.Encoding]::ASCII.GetBytes($t)
                                 $bw.Write([int64](-(1 + $sb.Length))); $bw.Write($sb); $bw.Flush()
-                                $script:statusSent = $script:liveStatus; $script:statusNext = [DateTime]::Now.AddSeconds(55)
+                                $script:statusSent = $script:liveStatus; $script:statusNext = [DateTime]::Now.AddSeconds(55); $script:beatNext = [DateTime]::Now.AddSeconds(120)
                             } catch { $script:statusOff = $true; "STATUS OFF: $($_.Exception.Message -replace '[^\x20-\x7E]', '?')" | Add-Content $SelfTestOut -Encoding ASCII }
                         }
                     } catch {

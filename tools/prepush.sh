@@ -20,6 +20,9 @@ python3 -I training/exam_guard.py >/dev/null || fail "exam guard"
 # The box runs /bin/sh = dash, whose kill refuses "--": "kill -TERM -- -pid" was a silent no-op, so stall, stop and
 # out-of-memory kills never reached a hung job (Dec 18). Box scripts must also pass dash's syntax check.
 for s in tools/pc-runner/box/*.sh; do grep -qE 'kill +-[A-Z0-9]+ +--' "$s" && fail "$s: kill with -- (dash refuses it)"; dash -n "$s" 2>/dev/null || fail "$s: dash syntax"; done
+# Box job logic changed: a job that only sleeps must still end as STALLED / exit 125, with a hung Python's stacks (about 3 min).
+if echo "$changed" | grep -qE '^(tools/pc-runner/box/|tools/pc-runner/ci/box-stall-test\.sh|training/freeze\.py)'; then
+  echo "PRE-PUSH: box stall test"; sh tools/pc-runner/ci/box-stall-test.sh >/dev/null 2>&1 || fail "box stall test (sh tools/pc-runner/ci/box-stall-test.sh)"; fi
 # The runner keeps a photo-test's returned files only when the name is at most 40 characters before the extension
 # (Helper.ps1 kind.files); a longer card file name failed job 20261218-074230-10f954 after 14 minutes (Dec 18).
 for t in $(grep -ho 'UpsReportCard\.run("[a-z0-9-]*"' mltools/src/test/kotlin/com/labelrescue/mltools/debug/*.kt | cut -d'"' -f2); do

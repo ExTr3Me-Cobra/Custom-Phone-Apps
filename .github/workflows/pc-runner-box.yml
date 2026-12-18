@@ -1,0 +1,20 @@
+# Tests the PC runner's box job logic (tools/pc-runner/box/run-job.sh) on Linux: a job that only sleeps must end
+# as STALLED with exit 125, and a hung Python must leave its stacks in the result. No photos, no models.
+name: PC runner box test
+on:
+  push:
+    branches: [claude/label-rescue-app]
+    paths:
+      - 'tools/pc-runner/box/**'
+      - 'tools/pc-runner/ci/box-stall-test.sh'
+      - 'training/freeze.py'
+      - '.github/workflows/pc-runner-box.yml'
+  workflow_dispatch:
+jobs:
+  stall:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: A job that only sleeps ends as STALLED (exit 125)
+        run: sh tools/pc-runner/ci/box-stall-test.sh

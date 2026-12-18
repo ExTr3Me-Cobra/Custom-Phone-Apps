@@ -150,7 +150,21 @@ stall_diag() {
       [ "$(timeout 2 awk '{print $5}' "$d/stat" 2>/dev/null)" = "$1" ] || continue
       [ "$(timeout 2 awk '/^Name:/{print $2}' "$d/status" 2>/dev/null)" = java ] && kill -QUIT "${d#/proc/}" 2>/dev/null
     done
+    # Freeze record for training jobs (Dec 18): a Python that armed training/freeze.py left $O/.pystack-<pid>.txt and
+    # writes its threads' stacks there on USR1. Only those (a Python without the handler would die of the signal).
+    for f in "$O"/.pystack-*.txt; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      p=${f##*/.pystack-}; p=${p%.txt}
+      case "$p" in ''|*[!0-9]*) continue ;; esac
+      case "$(timeout 2 awk '/^Name:/{print $2}' "/proc/$p/status" 2>/dev/null)" in python*) kill -USR1 "$p" 2>/dev/null ;; esac
+    done
     sleep 5
+    echo "=== python stacks (code frames only)"
+    for f in "$O"/.pystack-*.txt; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      p=${f##*/.pystack-}; echo "--- python ${p%.txt}"
+      timeout 5 head -c 200000 "$f" 2>/dev/null | grep -aE '^(Thread|Current thread) 0x|^  File "' | cut -c1-200 | head -n 300
+    done
     echo "=== thread dumps (code frames only)"
     timeout 10 tail -c +$(( before + 1 )) "$J/log.txt" 2>/dev/null | grep -aE '^"[^"]*" .*(prio|tid)=|^[[:space:]]+(at |- (waiting|locked|parking))|java.lang.Thread.State' |
       cut -c1-160 | head -n 400

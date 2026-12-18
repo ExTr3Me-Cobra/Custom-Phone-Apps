@@ -249,6 +249,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   **Owner notes on Repeat Failures (Dec 18, not done yet):** 0031: find why the combining step lets the Text Reader outvote Digit Reader + barcode bars,
   tweak or re-weight without hurting any other label; 0068: no Data Matrix on that label (Data Matrix Repair is not a failure there unless it thinks it
   sees one), USPS barcode is almost complete across -> look at why the Damaged Barcode Solver doesn't finish it; plus the 0068 final-answer slip.
+- **Runner loose ends (Dec 18 evening):** box stall test `tools/pc-runner/ci/box-stall-test.sh` (a job that only sleeps ends STALLED / exit 125
+  in ~3 min; workflow "PC runner box test"; prepush.sh runs it when box files change); freeze record for training jobs (`training/freeze.py`:
+  Python stacks land in stall-diag.txt when the stall watch fires); BoxRun heartbeat status frame every 2 min (**Windows side: live only after the
+  next Reinstall-Runner.bat**; silence limit stays 35 min). No live views for LayoutToolTest / WarpReadTest / ReportCardOnePhotoTest: they are
+  not runner jobs. **Owner (Dec 18): all UPS work waits for the next export** (UPS Character Locator, 1Z cutter, UPS cropper test cases).
 - **Yellow box page bug (owner, Dec 18, page version 35):** the page kept the box of the first Digit Crop opened on a number line when stepping to the
   next one (boxes.json was right; every earlier check looked at the data, never at the page). Fixed (placeBox on every step); `tools/review_page.py`'s
   browser test now opens every Digit Crop in turn and compares the box drawn with boxes.json (old page: 2,137 of 4,031 wrong). The page exposes
