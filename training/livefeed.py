@@ -187,7 +187,7 @@ class EpochFeed:
             p = model.predict(self.x, verbose=0).argmax(-1)
             ok = [bool(a == b) for a, b in zip(p, self.y)]
             image("crops.ppm", wall(self.x[..., 0] if self.x.ndim == 4 else self.x, ok))
-            panels.append(("crops.ppm", f"real digit crops: {sum(ok)}/{len(ok)} read right (red = wrong)"))
+            panels.append(("crops.ppm", f"real Digit Crops: {sum(ok)}/{len(ok)} read right (red = wrong)"))
         curves = [("mistake level, practice", "#3b82f6", self.hist["loss"])]
         if self.hist["val_loss"]:
             curves.append(("mistake level, quiz", "#f59e0b", self.hist["val_loss"]))

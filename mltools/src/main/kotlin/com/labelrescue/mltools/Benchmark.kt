@@ -164,6 +164,9 @@ fun main(args: Array<String>) {
     val cases = (0 until n).map { Bench.makeCase(it) }
     val available = Bench.loadModels(dir)
     println("Benchmark: $n cases, models found: ${available.keys}")
+    // Dec 18: the benchmark had no live view (the PC dashboard kept the practice-data generator's last frame).
+    fun live(step: String) = LiveFeed.update("Model Training: Benchmark ($n made-up labels)", step, null, emptyList(), emptyList())
+    live("Without models")
     val base = Bench.run(cases, Models.NONE)
     println("baseline: top1 ${base.top1Count}/$n top3 ${base.top3Count}/$n (${base.millis / 1000}s)")
     val rows = ArrayList<Map<String, Any?>>()
@@ -182,6 +185,7 @@ fun main(args: Array<String>) {
             rows += mapOf("model" to name) + old.entries.associate { it.key as String to it.value }
             continue
         }
+        live("With $name")
         val r = Bench.run(cases, m)
         val gains = (0 until n).count { !base.top1[it] && r.top1[it] }
         val losses = (0 until n).count { base.top1[it] && !r.top1[it] }

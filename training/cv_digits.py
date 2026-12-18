@@ -149,7 +149,10 @@ def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed
     m = td.build()
     m.compile(optimizer=keras.optimizers.Adam(2e-3), loss="sparse_categorical_crossentropy", metrics=["accuracy"])
     if fixed:  # the final model: a fixed epoch count from the folds, nothing held out
-        m.fit(ds, epochs=epochs, verbose=2, callbacks=[keras.callbacks.ReduceLROnPlateau(monitor="loss", patience=2, factor=0.5)])
+        cb = [keras.callbacks.ReduceLROnPlateau(monitor="loss", patience=2, factor=0.5)]
+        if LIVE.get("feed") is not None:   # Dec 18: the final trainings had no live view (dashboard froze on the generator)
+            cb.append(LIVE["feed"].callback())
+        m.fit(ds, epochs=epochs, verbose=2, callbacks=cb)
         return m, epochs
     val = real_val if recipe in ("new", "real") else syn_val
     cb = [keras.callbacks.ReduceLROnPlateau(patience=2, factor=0.5),
@@ -224,7 +227,13 @@ def final(a):
     # Several seeds (one seed swings the damaged exam by several digits); keep the seed that reads the
     # most damaged-exam digits, ties to synthetic val loss.
     best = None
-    for seed in range(1, max(1, a.final_seeds) + 1):
+    n_seeds = max(1, a.final_seeds)
+    for seed in range(1, n_seeds + 1):
+        if livefeed.on():
+            which = "Photo-Exam Digit Reader Model" if EXCLUDE_EXAM else "Digit Reader Model"
+            pick = np.arange(min(96, len(yd)))   # damaged exam digits: what the seed is judged on
+            LIVE["feed"] = livefeed.EpochFeed(f"Model Training: {which}, recipe {a.final}",
+                                              x=xd[pick], y=yd[pick], epochs=a.epochs, step=f"{which}, seed {seed} of {n_seeds}")
         m_s, _ = train(a.final, seed, xs, ys, ws, xe, ye, wr, None, None, a.epochs, fixed=True, lr=le)
         ex = float((m_s.predict(xd, verbose=0).argmax(1) == yd).mean())
         vl = float(m_s.evaluate(xv, yv, verbose=0)[0])
