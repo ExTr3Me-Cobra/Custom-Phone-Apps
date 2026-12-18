@@ -93,9 +93,9 @@ sys_check() {
     tmpk=$(df -k /tmp 2>/dev/null | awk 'NR==2{print $3+0}'); [ "${tmpk:-0}" -gt "${tmp_max_k:-0}" ] && { tmp_max_k=$tmpk; tmp_max=$tmpu; }
     cpu=$(awk '/^some/{for(i=2;i<=NF;i++) if($i ~ /^avg10=/){sub("avg10=","",$i); print int($i)}}' /proc/pressure/cpu 2>/dev/null)
     io=$(awk '/^some/{for(i=2;i<=NF;i++) if($i ~ /^avg10=/){sub("avg10=","",$i); print int($i)}}' /proc/pressure/io 2>/dev/null)
-    mkdir -p "$O/live" && printf 'memory=%s of %s GB free (lowest %s), stalled on memory %s%%, cpu %s%%, io %s%%; out %s; top %s\n' \
+    mkdir -p "$O/live" && printf 'memory=%s of %s GB free (lowest %s), stalled on memory %s%%, cpu %s%%, io %s%%; out %s; top %s; quiet %s s\n' \
       "$(awk "BEGIN{printf \"%.1f\", $mem_avail_kb/1048576}")" "$(awk "BEGIN{printf \"%.1f\", $mem_total_kb/1048576}")" \
-      "$(awk "BEGIN{printf \"%.1f\", $mem_min_kb/1048576}")" "$psi_full" "${cpu:-?}" "${io:-?}" "${shm:-?}" "${top:-?}" \
+      "$(awk "BEGIN{printf \"%.1f\", $mem_min_kb/1048576}")" "$psi_full" "${cpu:-?}" "${io:-?}" "${shm:-?}" "${top:-?}" "${quiet:-0}" \
       > "$O/live/.sys.txt" && mv -f "$O/live/.sys.txt" "$O/live/sys.txt"
   fi
   return 0
@@ -129,35 +129,71 @@ stage_stall() {
   if [ -f "$O/live/stall.txt" ] && [ ! -L "$O/live/stall.txt" ]; then s=$(timeout 2 head -c 8 "$O/live/stall.txt" 2>/dev/null | tr -cd '0-9'); fi
   if [ -n "$s" ] && [ "$s" -ge 120 ] && [ "$s" -lt "$stall_max" ]; then echo "$s"; else echo "$stall_max"; fi
 }
+# What the job's processes were doing when the watch fired (state, kernel wait, threads), plus a Java thread dump of each
+# JVM in the group (QUIT prints it into the build log; only thread names and code frames are copied, never other text).
+# Every read has a time limit: a process stuck in the kernel must not stop the watch.
+stall_diag() {
+  {
+    echo "watch fired after $(( $(date +%s) - seen )) s without progress (limit ${fired:-?} s)"
+    for d in /proc/[0-9]*; do
+      [ "$(timeout 2 awk '{print $5}' "$d/stat" 2>/dev/null)" = "$1" ] || continue
+      printf '%s %s state=%s wchan=%s threads=%s\n' "${d#/proc/}" "$(timeout 2 awk '/^Name:/{print $2}' "$d/status" 2>/dev/null)" \
+        "$(timeout 2 awk '/^State:/{print $2}' "$d/status" 2>/dev/null)" "$(timeout 2 cat "$d/wchan" 2>/dev/null)" \
+        "$(timeout 2 awk '/^Threads:/{print $2}' "$d/status" 2>/dev/null)"
+      for t in "$d"/task/[0-9]*; do
+        st=$(timeout 2 awk '/^State:/{print $2}' "$t/status" 2>/dev/null)
+        [ "$st" = D ] && echo "  thread ${t##*/} $(timeout 2 awk '/^Name:/{print $2}' "$t/status" 2>/dev/null) D wchan=$(timeout 2 cat "$t/wchan" 2>/dev/null)"
+      done
+    done
+    before=$(timeout 5 stat -c %s "$J/log.txt" 2>/dev/null || echo 0)
+    for d in /proc/[0-9]*; do
+      [ "$(timeout 2 awk '{print $5}' "$d/stat" 2>/dev/null)" = "$1" ] || continue
+      [ "$(timeout 2 awk '/^Name:/{print $2}' "$d/status" 2>/dev/null)" = java ] && kill -QUIT "${d#/proc/}" 2>/dev/null
+    done
+    sleep 5
+    echo "=== thread dumps (code frames only)"
+    timeout 10 tail -c +$(( before + 1 )) "$J/log.txt" 2>/dev/null | grep -aE '^"[^"]*" .*(prio|tid)=|^[[:space:]]+(at |- (waiting|locked|parking))|java.lang.Thread.State' |
+      cut -c1-160 | head -n 400
+  } > "$O/stall-diag.txt" 2>/dev/null
+}
 run() {
   [ "$timedout" = 0 ] || return 124
   left=$(( deadline - $(date +%s) )); [ "$left" -gt 0 ] || { timedout=1; return 124; }
   setsid timeout --kill-after=30 "$left" "$@" >>"$J/log.txt" 2>&1 &
-  pid=$!   # = its process group (setsid): a kill of -$pid reaches the test worker too, not only the gradle client (audit B2)
-  touch "$J/.progress"; armed=0; seen=$(date +%s); tick=0
+  pid=$!   # (dash refuses a double dash after the signal, so none here; every group kill was a no-op until Dec 18) = its process group (setsid): a kill of -$pid reaches the test worker too, not only the gradle client (audit B2)
+  # The marker lives on tmpfs ($O), and every look at the disk ($J/log.txt) has a time limit: if the WSL disk freezes,
+  # the watch must still count and fire instead of blocking with the job (Dec 18: practice data hung 35 min, watch silent).
+  mark="$O/.progress"; touch "$mark"; armed=0; seen=$(date +%s); tick=0; logsz=0
   while kill -0 "$pid" 2>/dev/null; do
     tick=$(( tick + 1 ))
     if [ "$stall_max" -gt 0 ] && [ "$stopped" = 0 ] && [ $(( tick % 10 )) = 0 ]; then
       # live/status.txt is rewritten every 15 s by a timer (ScanWatch), so it never counts as progress. Files only (-type f):
       # the folder live/ changes with every sys.txt rename, which made this watch blind from v12 to v14 (review Dec 17).
-      if [ -n "$(find "$O" -type f -newer "$J/.progress" ! -name status.txt ! -name .status.txt ! -name sys.txt ! -name .sys.txt ! -name stall.txt ! -name .stall.txt 2>/dev/null | head -n 1)" ] ||
-         { [ "$stall_log" = 1 ] && [ -n "$(find "$J/log.txt" -newer "$J/.progress" 2>/dev/null)" ]; }; then
-        touch "$J/.progress"; armed=1; seen=$(date +%s)
-      elif [ "$armed" = 1 ] && fired=$(stage_stall) && [ $(( $(date +%s) - seen )) -ge "$fired" ]; then
-        stopped=1; stalled=1; timedout=1; kill -TERM -- "-$pid" 2>/dev/null
-        ( sleep 30; kill -KILL -- "-$pid" 2>/dev/null ) &
+      # A stage that set its own shorter limit (live/stall.txt) promises live progress files, so log lines don't count then.
+      lim=$(stage_stall); grew=0
+      if [ "$stall_log" = 1 ] && [ "$lim" -ge "$stall_max" ]; then
+        sz=$(timeout 5 stat -c %s "$J/log.txt" 2>/dev/null); sz=${sz:-$logsz}
+        [ "$sz" -gt "$logsz" ] && grew=1; logsz=$sz
+      fi
+      if [ -n "$(find "$O" -type f -newer "$mark" ! -name .progress ! -name status.txt ! -name .status.txt ! -name sys.txt ! -name .sys.txt ! -name stall.txt ! -name .stall.txt ! -name stall-diag.txt 2>/dev/null | head -n 1)" ] ||
+         [ "$grew" = 1 ]; then
+        touch "$mark"; armed=1; seen=$(date +%s)
+      elif [ "$armed" = 1 ] && [ $(( $(date +%s) - seen )) -ge "$lim" ]; then
+        fired=$lim; stopped=1; stalled=1; timedout=1; stall_diag "$pid"; kill -TERM "-$pid" 2>/dev/null
+        ( sleep 30; kill -KILL "-$pid" 2>/dev/null ) &
       fi
     fi
+    quiet=$(( $(date +%s) - seen ))
     sys_check
     if [ "$mem_low" -ge 2 ] && [ "$oom" = 0 ]; then
-      oom=1; stopped=1; timedout=1; oom_kill; kill -TERM -- "-$pid" 2>/dev/null
-      ( sleep 30; kill -KILL -- "-$pid" 2>/dev/null ) &
+      oom=1; stopped=1; timedout=1; oom_kill; kill -TERM "-$pid" 2>/dev/null
+      ( sleep 30; kill -KILL "-$pid" 2>/dev/null ) &
     elif [ "$oom" = 1 ] && [ "$mem_low" -ge 2 ]; then
       oom_kill                                 # still short (the next biggest, e.g. the build JVM)
     fi
     if [ -e "$O/.stop" ] && [ "$stopped" = 0 ]; then
-      stopped=1; timedout=1; kill -TERM -- "-$pid" 2>/dev/null
-      ( sleep 30; kill -KILL -- "-$pid" 2>/dev/null ) &
+      stopped=1; timedout=1; kill -TERM "-$pid" 2>/dev/null
+      ( sleep 30; kill -KILL "-$pid" 2>/dev/null ) &
     fi
     sleep 3
   done

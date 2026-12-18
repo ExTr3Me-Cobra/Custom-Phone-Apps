@@ -17,6 +17,9 @@ big=$(git diff --name-only --diff-filter=A FETCH_HEAD HEAD | grep -iE '\.(jpe?g|
 [ -z "$big" ] || fail "photo files in the push (full label photos never go in this repo): $(echo $big | head -c 200)"
 python3 -I training/review_guard.py >/dev/null || { python3 -I training/review_guard.py | head -5; fail "Review Guard"; }
 python3 -I training/exam_guard.py >/dev/null || fail "exam guard"
+# The box runs /bin/sh = dash, whose kill refuses "--": "kill -TERM -- -pid" was a silent no-op, so stall, stop and
+# out-of-memory kills never reached a hung job (Dec 18). Box scripts must also pass dash's syntax check.
+for s in tools/pc-runner/box/*.sh; do grep -qE 'kill +-[A-Z0-9]+ +--' "$s" && fail "$s: kill with -- (dash refuses it)"; dash -n "$s" 2>/dev/null || fail "$s: dash syntax"; done
 if git log --format=%B FETCH_HEAD..HEAD | grep -q '\[train models\]'; then
   echo "PRE-PUSH: this push STARTS A TRAINING. Allowed only after tools/review_done.py printed TRAINING MAY START on fresh marks."
   [ "${LR_TRAIN_OK:-}" = 1 ] || fail "set LR_TRAIN_OK=1 after review_done.py said TRAINING MAY START"
