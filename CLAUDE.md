@@ -513,7 +513,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   **UPS bar measuring fixed (Dec 18, 8de987c, APK 548):** Code128Partial.measureUps measures each located barcode area first (LR_NO_UPS_AREAS=1 = whole
   photo only): 21 clean UPS photos (mltools UpsMeasureTest) whole 1Z spelled 5 -> 16 (tight area 18 -> 19), symbols 150 -> 346 of 354; still wrong: 155635,
   144708 (wrong 1Z), 181712 / 154534 / 154924 (start/stop not found). The measuring now runs only with UPS Barcode Repair on (it was the repair's only
-  reader = wasted time in the app). UPS cards (5a72d3c-era code): All On 20261218-074225-22de0d right 44, no confident-wrong, 1,119 s (153345: 1,255 s;
+  reader = wasted time in the app). UPS cards (8de987c): All On 20261218-074225-22de0d right 44, no confident-wrong, 1,119 s (153345: 1,255 s;
   0186 s1 rank 3 -> not listed, already wrong, new digit model / sideways / phase 1 changed in between); repair on (area-first) 074228-aca414: right 44, no
   confident-wrong (was 41 + 3 confident-wrong on 024610) but = All On answers and +72% time -> **UPS Barcode Repair stays OFF**. Whole-photo card:
   20261218-084858-45ea80. Runner returned-file names: max 40 characters before the extension (Helper.ps1 kind.files).
