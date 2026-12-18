@@ -125,7 +125,10 @@ object Bench {
         val top3Count get() = top3.count { it }
     }
 
-    fun run(cases: List<BenchCase>, models: Models, onCase: (Int) -> Unit = {}): Result {
+    fun run(cases: List<BenchCase>, models: Models, onCase: (Int) -> Unit = {}): Result = runEach(cases, models) { i, _, _, _ -> onCase(i) }
+
+    /** As [run]; [onCase] also gets the case just scanned and whether it was right first / in the top 3 (live view). */
+    fun runEach(cases: List<BenchCase>, models: Models, onCase: (Int, BenchCase, Boolean, Boolean) -> Unit): Result {
         val engine = CandidateEngine()
         val t0 = System.currentTimeMillis()
         val top1 = BooleanArray(cases.size); val top3 = BooleanArray(cases.size)
@@ -138,7 +141,7 @@ object Bench {
             }
             top1[i] = nums.firstOrNull() == c.truth
             top3[i] = c.truth in nums.take(3)
-            onCase(i + 1)
+            onCase(i + 1, c, top1[i], top3[i])
         }
         return Result(top1, top3, System.currentTimeMillis() - t0)
     }
@@ -167,10 +170,36 @@ fun main(args: Array<String>) {
     println("Benchmark: $n cases, models found: ${available.keys}")
     // Dec 18: the benchmark had no live view (the PC dashboard kept the practice-data generator's last frame).
     // Per label (Dec 18): the runner's stall watch saw nothing new for 25+ min while one model ran its 96 labels.
-    fun live(step: String, done: Int = 0) = LiveFeed.update("Model Training: Benchmark ($n made-up labels)", "$step: label $done of $n",
-        done.toDouble() / n, emptyList(), emptyList())
+    // Runner animations (owner, Dec 18: "the screen literally what the job is doing"): the label just scanned (its first
+    // photo, damage and all), its true number, and one strip of coloured squares per model run (green first, orange in
+    // the top 3, red missed). Written from the scanning loop itself, so a hang still goes quiet for the stall watch.
+    val score = LinkedHashMap<String, IntArray>()
+    fun live(step: String, done: Int = 0, c: BenchCase? = null, r1: Boolean = false, r3: Boolean = false) {
+        if (!LiveFeed.on) return
+        val row = score.getOrPut(step) { IntArray(n) { -1 } }
+        if (c != null && done in 1..n) row[done - 1] = if (r1) 1 else if (r3) 2 else 0
+        c?.let { LiveFeed.gray("bench_label.ppm", it.frames.first(), 900) }
+        // Strips: one row per model run so far, one square per label.
+        val gap = 2; val cell = (1000 / n - gap).coerceIn(1, 9); val rows = score.size   // runner window reads pictures up to 1024 px
+        val w = n * (cell + gap) + gap; val h = rows * (9 + 3 * gap) + gap
+        val px = IntArray(w * h) { 0x151a22 }
+        score.values.forEachIndexed { ri, v ->
+            for (i in 0 until n) {
+                val col = when (v[i]) { 1 -> 0x22c55e; 2 -> 0xf59e0b; 0 -> 0xef4444; else -> 0x2a3240 }
+                val x0 = gap + i * (cell + gap); val y0 = gap + ri * (9 + 3 * gap)
+                for (y in y0 until y0 + 9) for (x in x0 until x0 + cell) px[y * w + x] = col
+            }
+        }
+        LiveFeed.rgb("bench_strip.ppm", w, h, px)
+        val stats = score.entries.map { (k, v) -> Triple(k, "${v.count { it == 1 }} right of ${v.count { it >= 0 }}", if (k == step) "#60a5fa" else "#e5e7eb") }
+        val panels = buildList {
+            if (c != null) add("bench_label.ppm" to "Label $done of $n: ${c.truth} (${if (r1) "right" else if (r3) "in the top 3" else "missed"})")
+            add("bench_strip.ppm" to "One row per run: ${score.keys.joinToString(", ")}")
+        }
+        LiveFeed.update("Model Training: Benchmark ($n made-up labels)", "$step: label $done of $n", done.toDouble() / n, stats.takeLast(6), panels)
+    }
     live("Without models")
-    val base = Bench.run(cases, Models.NONE) { live("Without models", it) }
+    val base = Bench.runEach(cases, Models.NONE) { i, c, a, b -> live("Without models", i, c, a, b) }
     println("baseline: top1 ${base.top1Count}/$n top3 ${base.top3Count}/$n (${base.millis / 1000}s)")
     val rows = ArrayList<Map<String, Any?>>()
     val kept = LinkedHashMap<String, Boolean>()
@@ -189,7 +218,7 @@ fun main(args: Array<String>) {
             continue
         }
         live("With $name")
-        val r = Bench.run(cases, m) { live("With $name", it) }
+        val r = Bench.runEach(cases, m) { i, c, a, b -> live("With $name", i, c, a, b) }
         val gains = (0 until n).count { !base.top1[it] && r.top1[it] }
         val losses = (0 until n).count { base.top1[it] && !r.top1[it] }
         // Models judged on real data first (REAL_GATED, e.g. the digit model after its cross-validation):
@@ -206,7 +235,7 @@ fun main(args: Array<String>) {
         restore = available[Models.RESTORE]?.restore?.takeIf { kept[Models.RESTORE] == true },
         regions = available[Models.REGIONS]?.regions?.takeIf { kept[Models.REGIONS] == true },
     )
-    val combined = if (all.names.isNotEmpty()) Bench.run(cases, all) { live("All kept models", it) } else base
+    val combined = if (all.names.isNotEmpty()) Bench.runEach(cases, all) { i, c, a, b -> live("All kept models", i, c, a, b) } else base
     println("kept ${all.names}: top1 ${combined.top1Count}/$n top3 ${combined.top3Count}/$n")
     val manifest = mapOf(
         "cases" to n,

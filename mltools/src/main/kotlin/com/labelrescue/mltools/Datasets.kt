@@ -273,15 +273,28 @@ fun main(args: Array<String>) {
     // Live view (PC runner window): examples made of all planned, and the latest made-up digit.
     val made = java.util.concurrent.atomic.AtomicLong(); val planned = java.util.concurrent.atomic.AtomicLong()
     val sampleRef = java.util.concurrent.atomic.AtomicReference<ByteArray?>(null)
+    val recent = ArrayDeque<ByteArray>()   // last 50 made-up digits for the live wall
+    fun keep(x: ByteArray) { sampleRef.set(x); synchronized(recent) { recent.addLast(x.copyOf()); while (recent.size > 50) recent.removeFirst() } }
     LiveFeed.stallLimit(300)   // practice data counts up every few seconds: 5 min without a new example = hung
     if (LiveFeed.on) Thread {
         while (true) {
             runCatching {
-                sampleRef.get()?.let { LiveFeed.gray("sample.ppm", com.labelrescue.core.image.GrayImage(CharCrop.SIZE, CharCrop.SIZE, it.copyOf()), 160) }
+                // Wall of the latest made-up digits (newest top left), 3x scale. Only changes while digits are being made,
+                // and LiveFeed skips unchanged files, so a hung generator still goes quiet for the stall watch.
+                val wall = synchronized(recent) { recent.toList() }
+                if (wall.isNotEmpty()) {
+                    val sz = CharCrop.SIZE; val k = 3; val cols = 10; val rows = (wall.size + cols - 1) / cols; val cell = sz * k + 4
+                    val w = cols * cell; val h = rows * cell; val px = IntArray(w * h) { 0x151a22 }
+                    wall.asReversed().forEachIndexed { n, d ->
+                        val x0 = (n % cols) * cell + 2; val y0 = (n / cols) * cell + 2
+                        for (y in 0 until sz * k) for (x in 0 until sz * k) { val v = d[(y / k) * sz + x / k].toInt() and 255; px[(y0 + y) * w + x0 + x] = (v shl 16) or (v shl 8) or v }
+                    }
+                    LiveFeed.rgb("sample.ppm", w, h, px)
+                }
                 val p = planned.get().coerceAtLeast(1)
                 LiveFeed.update("Making Practice Data (made-up labels and digits)", "Made ${made.get()} of about $p practice examples", made.get().toDouble() / p,
                     listOf(Triple("Examples made", "${made.get()}", "#e6edf3"), Triple("Planned", "$p", "#a78bfa")),
-                    if (sampleRef.get() != null) listOf("sample.ppm" to "a made-up digit just drawn") else emptyList())
+                    if (sampleRef.get() != null) listOf("sample.ppm" to "made-up digits just drawn (newest first)") else emptyList())
             }
             Thread.sleep(2000)
         }
@@ -289,7 +302,7 @@ fun main(args: Array<String>) {
     fun digits(name: String, n: Int, seed: Int) {
         val rnd = Random(seed); planned.addAndGet(n.toLong())
         DatasetWriter(File(out, name), mapOf("kind" to "digits", "h" to CharCrop.SIZE, "w" to CharCrop.SIZE, "c" to 1, "label" to listOf(1))).use { w ->
-            repeat(n) { val (x, y) = Generators.digitSample(rnd); w.add(x, byteArrayOf(y.toByte())); made.incrementAndGet(); if (it % 500 == 0) sampleRef.set(x) }
+            repeat(n) { val (x, y) = Generators.digitSample(rnd); w.add(x, byteArrayOf(y.toByte())); made.incrementAndGet(); if (it % 40 == 0) keep(x) }
             println("$name: ${w.count}")
         }
     }

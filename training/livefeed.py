@@ -161,9 +161,59 @@ class EpochFeed:
         feed = self
 
         class CB(tf.keras.callbacks.Callback):
+            def on_epoch_begin(self, epoch, logs=None):
+                feed.cur_epoch = epoch
+
+            def on_train_batch_end(self, batch, logs=None):
+                feed.batch_end(self.model, batch, (self.params or {}).get("steps"), logs or {})
+
             def on_epoch_end(self, epoch, logs=None):
                 feed.epoch_end(self.model, epoch, logs or {})
         return CB()
+
+    # Inside each lesson (owner, Dec 18: "the screen literally what the job is doing"): practice batch counter, running
+    # score and, every ~15 s, the crop wall re-read by the model as it is right now. Called from the training loop itself,
+    # so a hung training still goes quiet for the stall watch (nothing is drawn from a timer).
+    cur_epoch, _t_last, _t_wall = 0, 0.0, 0.0
+
+    def batch_end(self, model, batch, steps, logs):
+        import time
+        if not on():
+            return
+        now = time.time()
+        if now - self._t_last < 2.0:
+            return
+        self._t_last = now
+        e = self.cur_epoch
+        frac = (batch + 1) / steps if steps else None
+        stats = [("Study Pass", f"{e + 1}" + (f" of up to {self.epochs}" if self.epochs else ""), "#e6edf3"),
+                 ("Practice batch", f"{batch + 1}" + (f" of {steps}" if steps else ""), "#a78bfa")]
+        acc = logs.get("acc", logs.get("accuracy"))
+        if acc is not None:
+            stats.append(("Practice score (this lesson)", f"{100 * float(acc):.2f}%", "#60a5fa"))
+        if logs.get("loss") is not None:
+            stats.append(("Practice mistake level", f"{float(logs['loss']):.4f}", "#f59e0b"))
+        panels = [(f, c) for f, c in getattr(self, "_panels", [])]
+        if self.x is not None and len(self.x) and now - self._t_wall > 15:
+            self._t_wall = now
+            p = model.predict(self.x, verbose=0).argmax(-1)
+            ok = [bool(a == b) for a, b in zip(p, self.y)]
+            image("crops.ppm", wall(self.x[..., 0] if self.x.ndim == 4 else self.x, ok))
+            self._wall_cap = f"real Digit Crops read by the model right now: {sum(ok)}/{len(ok)} right (red = wrong)"
+        if getattr(self, "_wall_cap", None):
+            panels = [p for p in panels if p[0] != "crops.ppm"] + [("crops.ppm", self._wall_cap)]
+        prog = None
+        if self.epochs and frac is not None:
+            prog = f"{min(1.0, (e + frac) / self.epochs):.3f}"
+        curves = [("mistake level, practice", "#3b82f6", self.hist["loss"])]
+        if self.hist["val_loss"]:
+            curves.append(("mistake level, quiz", "#f59e0b", self.hist["val_loss"]))
+        if self.hist["val_acc"]:
+            curves.append(("quiz score", "#22c55e", self.hist["val_acc"]))
+        curves = [c for c in curves if c[2]]   # nothing to draw before the first lesson ends
+        update(curves=curves, epoch=e, epochs=self.epochs or "", title=self.title,
+               step=f"{self.step}: lesson {e + 1}" + (f", batch {batch + 1} of {steps}" if steps else ""),
+               progress=prog, stats=stats + list(self.extra()), panels=panels)
 
     def epoch_end(self, model, epoch, logs):
         if not on():
@@ -193,6 +243,9 @@ class EpochFeed:
             curves.append(("mistake level, quiz", "#f59e0b", self.hist["val_loss"]))
         if self.hist["val_acc"]:
             curves.append(("quiz score", "#22c55e", self.hist["val_acc"]))
+        self._panels = [p for p in panels if p[0] != "crops.ppm"]
+        if self.x is not None and len(self.x):
+            self._wall_cap = panels[-1][1]
         update(curves=curves, epoch=epoch + 1, epochs=self.epochs or "", title=self.title, step=f"{self.step}: lesson {epoch + 1}",
                progress=f"{(epoch + 1) / self.epochs:.3f}" if self.epochs else None,
                stats=stats + list(self.extra()), panels=panels + list(self.extra_panels(model)))
