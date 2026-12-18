@@ -43,10 +43,15 @@ tasks.register<JavaExec>("datasets") {
 /** ./gradlew :mltools:benchmark  — compares recovery with/without each model and writes models/manifest.json. */
 // Test memory: 2 GB, or more on a big machine where labels run side by side (CaseParallel):
 // about 1 GB per label at once, at most a third of the machine's memory.
+// mltools/threads-per-case.txt (optional, one number): cores counted per label on a big machine (16+ cores).
+// Without it 4 (= a scan's most threads at once). A scan averages fewer busy threads than that, so a lower
+// number runs more labels at once; the heap may then take up to half the machine's memory.
+val threadsPerCase: Int? = file("threads-per-case.txt").takeIf { it.exists() && Runtime.getRuntime().availableProcessors() >= 16 }
+    ?.readText()?.trim()?.toIntOrNull()?.coerceIn(1, 8)
+val casesAtOnce: Int = (Runtime.getRuntime().availableProcessors() / (threadsPerCase ?: 4)).coerceAtLeast(1)
 val testHeapGb: Long = run {
-    val cases = (Runtime.getRuntime().availableProcessors() / 4).coerceAtLeast(1)
     val total = (ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).totalMemorySize
-    (cases + 1).toLong().coerceAtMost(total / 3 / (1L shl 30)).coerceAtLeast(2L)
+    (casesAtOnce + 1).toLong().coerceAtMost(total / (if (threadsPerCase != null) 2 else 3) / (1L shl 30)).coerceAtLeast(2L)
 }
 
 tasks.register<JavaExec>("benchmark") {
@@ -88,6 +93,7 @@ tasks.test {
         "-Xlog:jit+compilation=debug:file=${crashDir.absolutePath}/jit.log:uptime,tid:filecount=2,filesize=20m")
     finalizedBy("printCrashReports")
     maxHeapSize = "${testHeapGb}g"
+    if (threadsPerCase != null && System.getenv("LR_CASE_THREADS") == null) environment("LR_CASE_THREADS", casesAtOnce.toString())
     testLogging { showStandardStreams = true; events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     // The PC box runs gradle -q: keep test output (incl. SLOW CASE watchdog lines) in the job log anyway.
     testLogging.quiet { events("standard_out", "standard_error", "failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
