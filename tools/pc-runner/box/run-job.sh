@@ -154,6 +154,19 @@ stall_diag() {
     echo "=== thread dumps (code frames only)"
     timeout 10 tail -c +$(( before + 1 )) "$J/log.txt" 2>/dev/null | grep -aE '^"[^"]*" .*(prio|tid)=|^[[:space:]]+(at |- (waiting|locked|parking))|java.lang.Thread.State' |
       cut -c1-160 | head -n 400
+    # Dec 18: the Gradle client was the only JVM in the group; the build itself runs in a daemon / test worker that
+    # leaves the group (own session), so its threads never showed. Every other JVM in the box (the box runs one job).
+    for d in /proc/[0-9]*; do
+      [ "$(timeout 2 awk '/^Name:/{print $2}' "$d/status" 2>/dev/null)" = java ] || continue
+      [ "$(timeout 2 awk '{print $5}' "$d/stat" 2>/dev/null)" = "$1" ] && continue
+      p=${d#/proc/}
+      printf '=== other JVM %s state=%s threads=%s cpu ticks=%s\n' "$p" "$(timeout 2 awk '/^State:/{print $2}' "$d/status" 2>/dev/null)" \
+        "$(timeout 2 awk '/^Threads:/{print $2}' "$d/status" 2>/dev/null)" "$(timeout 2 awk '{print $14+$15}' "$d/stat" 2>/dev/null)"
+      if command -v jcmd >/dev/null 2>&1; then
+        timeout 30 jcmd "$p" Thread.print 2>/dev/null | grep -aE '^"[^"]*" .*(prio|tid)=|^[[:space:]]+(at |- (waiting|locked|parking))|java.lang.Thread.State' |
+          cut -c1-160 | head -n 400
+      else echo "(no jcmd in the box)"; fi
+    done
   } > "$O/stall-diag.txt" 2>/dev/null
 }
 run() {

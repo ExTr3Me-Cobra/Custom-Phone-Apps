@@ -60,9 +60,10 @@ internal object UpsReportCard {
         val limit = ScanWatch.limit(300)
         val giveUpSec = limit * 2 + 60
         fun scan(ph: PhotoKit.Photo, sd: Int, opt: RecoveryPipeline.Options, tag: String): Pair<RecoveryOutput?, Double> {
-            val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
+            val burst = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
             val t = System.nanoTime()
             val log = DiagnosticLog()
+            val frames = PhotoKit.upright(burst, page, log)  // Sideways Label Check, as the app does before the scan
             val out = ScanWatch.scan("${ph.name}-s$sd$tag", log, limit, frames) { stop ->
                 RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).also(stop::attach).run(frames, opt, progress = stop.progress, cancelled = stop)
             }

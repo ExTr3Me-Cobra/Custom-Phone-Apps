@@ -19,6 +19,9 @@ class PaddlePage(private val detector: NetRunner, private val rec: TextRecognize
 
     override fun recognize(img: GrayImage): OcrPage = readBoxes(img, detect(img))
 
+    /** The line recognizer alone (one cut-out line in, its text out): Sideways Label Check. */
+    val lineReader: TextRecognizer get() = rec
+
     /**
      * Reads the lines in [boxes] (from [detect] on an image of the same size and place) without a
      * detector pass. Audit A3: the CLAHE page reuses the gray page's boxes.

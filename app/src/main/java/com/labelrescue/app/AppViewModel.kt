@@ -174,6 +174,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         @Volatile var out: RecoveryOutput? = null
         @Volatile var noResult = false
         @Volatile var frames: List<GrayImage> = emptyList()
+        @Volatile var uprightChecked = false
         @Volatile var barcodeCrop: NormRect? = null
         @Volatile var numberCrop: NormRect? = null
         /** The Training Pass's output (more Digit Crops and examples than the answer's). */
@@ -1207,7 +1208,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 var changed = false
                 for ((k, loc) in d.locations) {
                     if (cache[k]?.first == loc) continue
-                    val f = frames.getOrNull(loc.frame) ?: continue
+                    val f = s.frames.getOrNull(loc.frame) ?: continue
                     val b = runCatching { Images.zoomCrop(f, loc.box, 96)?.let { if (loc.blank) Images.crossOut(it) else it } }.getOrNull() ?: continue
                     cache[k] = loc to b
                     boxes[k] = android.graphics.RectF(loc.box.left / f.width.toFloat(), loc.box.top / f.height.toFloat(), loc.box.right / f.width.toFloat(), loc.box.bottom / f.height.toFloat())
@@ -1297,7 +1298,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             val crops = withContext(Dispatchers.Default) {
                 out.locations.mapNotNull { (pos, loc) ->
-                    frames.getOrNull(loc.frame)?.let { f -> Images.zoomCrop(f, loc.box)?.let { pos to (if (loc.blank) Images.crossOut(it) else it) } }
+                    s.frames.getOrNull(loc.frame)?.let { f -> Images.zoomCrop(f, loc.box)?.let { pos to (if (loc.blank) Images.crossOut(it) else it) } }
                 }.toMap()
             }
             s.out = out
@@ -1336,6 +1337,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun readLabel(s: ScanState, log: DiagnosticLog, gen: Int, fast: Boolean, cancelled: () -> Boolean, pausedMs: () -> Long = { 0L }): RecoveryOutput =
         MlKitBarcode().use { mb ->
+            // Sideways Label Check (LR_NO_SIDEWAYS): a label photographed on its side is turned upright first, once per scan
+            // (the Training Pass reuses the turned photos).
+            if (fast && !s.uprightChecked) {
+                s.uprightChecked = true
+                val page = if (com.labelrescue.core.ocr.SidewaysCheck.ON) OnDeviceModels.paddlePage(getApplication()) else null
+                if (page != null && s.frames.isNotEmpty()) {
+                    val v = runCatching { com.labelrescue.core.ocr.SidewaysCheck.check(s.frames[0], page::detect, page.lineReader) }.getOrNull()
+                    if (v == null) log.line("sideways check: failed, photos kept as taken")
+                    else if (v.turns == 0) log.line("sideways check: ${v.note} (${v.ms} ms)")
+                    else {
+                        if (gen == scanGen) _progress.value = Progress("Turning the label upright", 0, s.frames.size)
+                        val turned = com.labelrescue.core.ocr.SidewaysCheck.turn(s.frames, v.turns)
+                        s.frames = turned
+                        s.barcodeCrop = com.labelrescue.core.ocr.SidewaysCheck.turn(s.barcodeCrop, v.turns)
+                        s.numberCrop = com.labelrescue.core.ocr.SidewaysCheck.turn(s.numberCrop, v.turns)
+                        if (gen == scanGen) _frames.value = turned
+                        log.line("sideways label: turned ${v.turns} quarter turn(s) clockwise (${v.note}; ${v.ms} ms)")
+                    }
+                }
+            }
             val frames = s.frames
             // Text reading engine: see TextReader (PaddleOCR now, ML Kit kept).
             com.labelrescue.app.pipeline.TextReader.forScan(getApplication()).let { (mt, textEngine) ->

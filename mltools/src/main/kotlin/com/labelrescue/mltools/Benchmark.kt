@@ -125,7 +125,7 @@ object Bench {
         val top3Count get() = top3.count { it }
     }
 
-    fun run(cases: List<BenchCase>, models: Models): Result {
+    fun run(cases: List<BenchCase>, models: Models, onCase: (Int) -> Unit = {}): Result {
         val engine = CandidateEngine()
         val t0 = System.currentTimeMillis()
         val top1 = BooleanArray(cases.size); val top3 = BooleanArray(cases.size)
@@ -138,6 +138,7 @@ object Bench {
             }
             top1[i] = nums.firstOrNull() == c.truth
             top3[i] = c.truth in nums.take(3)
+            onCase(i + 1)
         }
         return Result(top1, top3, System.currentTimeMillis() - t0)
     }
@@ -165,9 +166,11 @@ fun main(args: Array<String>) {
     val available = Bench.loadModels(dir)
     println("Benchmark: $n cases, models found: ${available.keys}")
     // Dec 18: the benchmark had no live view (the PC dashboard kept the practice-data generator's last frame).
-    fun live(step: String) = LiveFeed.update("Model Training: Benchmark ($n made-up labels)", step, null, emptyList(), emptyList())
+    // Per label (Dec 18): the runner's stall watch saw nothing new for 25+ min while one model ran its 96 labels.
+    fun live(step: String, done: Int = 0) = LiveFeed.update("Model Training: Benchmark ($n made-up labels)", "$step: label $done of $n",
+        done.toDouble() / n, emptyList(), emptyList())
     live("Without models")
-    val base = Bench.run(cases, Models.NONE)
+    val base = Bench.run(cases, Models.NONE) { live("Without models", it) }
     println("baseline: top1 ${base.top1Count}/$n top3 ${base.top3Count}/$n (${base.millis / 1000}s)")
     val rows = ArrayList<Map<String, Any?>>()
     val kept = LinkedHashMap<String, Boolean>()
@@ -186,7 +189,7 @@ fun main(args: Array<String>) {
             continue
         }
         live("With $name")
-        val r = Bench.run(cases, m)
+        val r = Bench.run(cases, m) { live("With $name", it) }
         val gains = (0 until n).count { !base.top1[it] && r.top1[it] }
         val losses = (0 until n).count { base.top1[it] && !r.top1[it] }
         // Models judged on real data first (REAL_GATED, e.g. the digit model after its cross-validation):
@@ -203,7 +206,7 @@ fun main(args: Array<String>) {
         restore = available[Models.RESTORE]?.restore?.takeIf { kept[Models.RESTORE] == true },
         regions = available[Models.REGIONS]?.regions?.takeIf { kept[Models.REGIONS] == true },
     )
-    val combined = if (all.names.isNotEmpty()) Bench.run(cases, all) else base
+    val combined = if (all.names.isNotEmpty()) Bench.run(cases, all) { live("All kept models", it) } else base
     println("kept ${all.names}: top1 ${combined.top1Count}/$n top3 ${combined.top3Count}/$n")
     val manifest = mapOf(
         "cases" to n,

@@ -64,6 +64,13 @@ internal object PhotoKit {
 
     fun page() = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()),
         PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), com.labelrescue.mltools.PpocrModels.dict.readLines()))
+    /** Sideways Label Check as the app runs it (before the scan, on the first photo; its time counts as scan time). */
+    fun upright(frames: List<GrayImage>, page: PaddlePage, log: DiagnosticLog? = null): List<GrayImage> {
+        if (!com.labelrescue.core.ocr.SidewaysCheck.ON || frames.isEmpty()) return frames
+        val v = com.labelrescue.core.ocr.SidewaysCheck.check(frames[0], page::detect, page.lineReader)
+        log?.line(if (v.turns == 0) "sideways check: ${v.note} (${v.ms} ms)" else "sideways label: turned ${v.turns} quarter turn(s) clockwise (${v.note}; ${v.ms} ms)")
+        return com.labelrescue.core.ocr.SidewaysCheck.turn(frames, v.turns)
+    }
     // Photo set (PHOTO_SET, default the held-out exam) and its digit model: see ExamSplit.
     /**
      * The Digit Locator as the phone runs it (on since Dec 16): the model takes strips of one fixed width, shorter ones

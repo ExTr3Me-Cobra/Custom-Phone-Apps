@@ -59,9 +59,10 @@ internal object ReportCard {
             PhotoKit.write("report-card-$tool", head + lines, "photo,truth,seed,how,rank,top,top_conf,seconds,behind_how,behind_rank,behind_top,behind_conf,behind_seconds\n" + rows.joinToString("\n") + "\n")
         }
         com.labelrescue.mltools.CaseParallel.forEachOrdered(work, { (sd, ph) ->
-            val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
+            val burst = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
             val t = System.nanoTime()
             val log = DiagnosticLog()
+            val frames = PhotoKit.upright(burst, page, log)
             val out = ScanWatch.scan("${ph.name}-s$sd", log, limit, frames, ph.truth) { stop ->
                 RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).also(stop::attach).run(frames, PhotoKit.userMode().copy(layout = layout), progress = stop.progress, cancelled = stop)
             }
@@ -324,8 +325,9 @@ class ReportCardOnePhotoTest {
         val path = System.getenv("PHOTO"); assumeTrue(path != null && PhotoKit.modelsPresent())
         val truth = System.getenv("TRUTH") ?: ""; val sd = System.getenv("SEED")?.toIntOrNull() ?: 1
         // LEARN=1 copies the learning phase exactly (same frames: seeded by the file name).
-        val frames = PhotoKit.burst(PhotoKit.load(File(path!!)), if (System.getenv("LEARN") != null) Random(File(path).name.hashCode()) else Random(truth.hashCode() xor sd))
+        val burst = PhotoKit.burst(PhotoKit.load(File(path!!)), if (System.getenv("LEARN") != null) Random(File(path).name.hashCode()) else Random(truth.hashCode() xor sd))
         val log = DiagnosticLog()
+        val frames = PhotoKit.upright(burst, PhotoKit.page(), log)
         val out = RecoveryPipeline(listOf(ZxingDecoder()), PhotoKit.page(), models = Models(digits = PhotoKit.digits()), log = log)
             .run(frames, PhotoKit.userMode(timeBudget = System.getenv("NO_BUDGET") == null).copy(learnFromIntact = System.getenv("LEARN") != null))  // NO_BUDGET=1: slow machines
         val (rank, top, conf) = PhotoKit.judge(out, truth)
@@ -388,4 +390,5 @@ class ReportCardOffSettleBeforeRepairTest { @Test fun off() = ReportCard.run("se
 class ReportCardOffNumberLinePickerTest { @Test fun off() = ReportCard.run("number-line-picker-off", "the close re-read takes the first two lines with 12+ digits") { RecoveryPipeline.LINE_PICK = false } }
 /** Re-Alignment On Every Core (Dec 17, ON): the combining step's re-alignment passes side by side (RecoveryPipeline.REALIGN_CORES). */
 class ReportCardOffReAlignmentEveryCoreTest { @Test fun off() = ReportCard.run("re-alignment-every-core-off", "the re-alignment passes on one core") { RecoveryPipeline.REALIGN_CORES = false } }
+class ReportCardOffSidewaysTest { @Test fun off() = ReportCard.run("sideways-off", "Sideways Label Check off (sideways photos scanned as they are)") { com.labelrescue.core.ocr.SidewaysCheck.ON = false } }
 class ReportCardOffAllCoreBarcodeStepTest { @Test fun off() = ReportCard.run("all-core-barcode-step-off", "the first photo's barcode step on one core, area after area") { RecoveryPipeline.ALL_CORES = false } }

@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
@@ -88,6 +89,7 @@ internal object Night {
 
 /** What the scan is doing, from its progress text (any order: steps can repeat, be skipped or end early). */
 internal enum class LiveStep(val title: String, val seg: Int) {
+    TURN("Turning the label upright", 0),
     BARCODE("Looking for a readable barcode", 0),
     NUMBER("Reading the printed number", 1),
     STEP2("Checking the barcodes", 2),
@@ -99,6 +101,8 @@ internal enum class LiveStep(val title: String, val seg: Int) {
     companion object {
         fun of(phase: String?): LiveStep = when {
             phase == null -> WORKING
+            // Sideways Label Check: before every other step, the photos are turned upright.
+            "upright" in phase -> TURN
             "Step 2" in phase -> STEP2
             // Scan Planner: the 2D code read first, or the Barcode Peek on the sharpest photos: the same close-up scene.
             "2D code" in phase || "sharpest photos" in phase -> STEP2
@@ -348,6 +352,7 @@ private fun Stage(step: LiveStep, image: ImageBitmap?, d: LiveDigits?, crops: Li
             }
             LiveStep.STEP2 -> if (step2 != null) cleanedArea(step2, twoD, t) else barcodes(photoRect, d, progress, t)
             LiveStep.STRAIGHTEN -> straighten(photoRect, t)
+            LiveStep.TURN -> turnUpright(photoRect, t)
             LiveStep.SETTLED -> settled(t)
             LiveStep.FINISH -> leaders(d, t)
             LiveStep.WORKING -> orbit(t)
@@ -488,6 +493,27 @@ private fun DrawScope.straighten(r: Rect, t: Long) {
         val a = i / n.toFloat()
         drawLine(c, pt(a, 0f), pt(a, 1f), 1.5.dp.toPx()); drawLine(c, pt(0f, a), pt(1f, a), 1.5.dp.toPx())
     }
+}
+
+/** Sideways Label Check: the photo's outline swings a quarter turn upright, a curved arrow showing the way. */
+private fun DrawScope.turnUpright(r: Rect, t: Long) {
+    val q = (t % 1800) / 1800f
+    val k = kotlin.math.min(1f, q * 1.5f).let { 1 - (1 - it) * (1 - it) }  // eases into upright, then holds
+    val c = r.center
+    val w = r.width * 0.62f; val h = r.height * 0.62f
+    val done = k >= 0.999f
+    rotate(-90f * (1 - k), c) {
+        val box = Rect(Offset(c.x - w / 2, c.y - h / 2), Size(w, h))
+        drawRect((if (done) Night.good else Night.acc).copy(alpha = 0.85f), box.topLeft, box.size, style = Stroke(2.5.dp.toPx()))
+        // Text lines on the label: lying flat once upright.
+        for (i in 1..4) {
+            val y = box.top + box.height * (0.18f + 0.16f * i)
+            drawLine(Night.dim, Offset(box.left + box.width * 0.12f, y), Offset(box.left + box.width * (0.88f - 0.1f * (i % 2)), y), 2.dp.toPx())
+        }
+    }
+    val rad = min(r.width, r.height) * 0.42f
+    val arc = Rect(Offset(c.x - rad, c.y - rad), Size(rad * 2, rad * 2))
+    drawArc(Night.acc.copy(alpha = 0.6f * (1 - k) + 0.15f), -150f, 90f * kotlin.math.max(0.15f, k), false, arc.topLeft, arc.size, style = Stroke(3.dp.toPx()))
 }
 
 /** The answer settled: a tick drawing itself inside a pulsing ring. */

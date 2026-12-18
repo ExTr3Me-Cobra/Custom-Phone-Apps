@@ -30,9 +30,10 @@ class ScanOrderLabTest {
         if (System.getenv("LAB_HIDE_UPS") != null) RecoveryPipeline.UPS_SYMBOLS_HIDDEN = true
         val opt = PhotoKit.userMode().copy(learnFromIntact = System.getenv("LAB_LEARN") != null, upsToo = System.getenv("LAB_UPS_TOO") != null)
         for (sd in seeds) for (ph in photos) {
-            val frames = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
+            val burst = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
             val log = DiagnosticLog()
             val t = System.nanoTime()
+            val frames = PhotoKit.upright(burst, page, log)  // Sideways Label Check, as the app does before the scan
             val out = RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).run(frames, opt)
             val secs = (System.nanoTime() - t) / 1e9
             val (rank, top, conf) = PhotoKit.judge(out, ph.truth)
