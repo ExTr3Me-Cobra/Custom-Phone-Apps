@@ -147,6 +147,13 @@ object Fusion {
     const val EPS_OCR2 = 0.08
     /** Floor for the barcode and digit model where the printed digit is clear: they can still tip it, barely. */
     const val EPS_OUTVOTED = 0.6
+    /** Two Against One (Dec 18; LR_NO_TWO_VS_ONE=1 off; card test OffTwoAgainstOne): where the barcode's bars and the Digit
+     *  Reader name the same digit and the Text Reader another, the Text Reader is the one outvoted at that position (its
+     *  floor becomes [EPS_OUTVOTED]; the clear-print rule does not apply there). From exam label 0031: a worn 8 read as 6 and
+     *  a worn 9 read as 1 by the Text Reader in nearly every read, while bars and Digit Reader both had the true digits. */
+    @JvmField var TWO_AGAINST_ONE = System.getenv("LR_NO_TWO_VS_ONE") == null
+    const val TWO_MIN_DIGIT = 0.5
+    const val TWO_MIN_BAR = 0.25
 
     /**
      * Positions whose printed digit was read the same way in nearly every OCR read: at least
@@ -285,11 +292,14 @@ object Fusion {
             val p = DoubleArray(alphabet.length) { 1.0 }
             // Each source's factor is raised to its weight (W_*), fitted on real labels by
             // training/fit_fusion.py; the products are taken in logs to keep them in range.
-            ocr.getOrNull(i)?.let { s -> for (k in p.indices) p[k] *= Math.pow(floored(s.probs[k], EPS_OCR), W_OCR) }
+            val dmS = digitModel.getOrNull(i)?.takeIf { it.alphabet == alphabet }; val barS = bar?.getOrNull(i); val ocrS = ocr.getOrNull(i)
+            val two = TWO_AGAINST_ONE && ocrS != null && dmS != null && barS != null && dmS.best == barS.best && ocrS.best != dmS.best &&
+                dmS.bestP >= TWO_MIN_DIGIT && barS.bestP >= TWO_MIN_BAR
+            ocr.getOrNull(i)?.let { s -> for (k in p.indices) p[k] *= Math.pow(floored(s.probs[k], if (two) EPS_OUTVOTED else EPS_OCR), W_OCR) }
             // A clearly printed digit, read the same way in nearly every read, outweighs a damaged
             // barcode symbol or a digit-model guess at that spot (a real label: a clear 6 lost to
             // the barcode's 1 and the model's 0).
-            val clear = i in printedClear
+            val clear = i in printedClear && !two
             digitModel.getOrNull(i)?.takeIf { it.alphabet == alphabet }?.let { s -> for (k in p.indices) p[k] *= Math.pow(floored(s.probs[k], if (clear) EPS_OUTVOTED else EPS_DIGIT_MODEL), W_DIGIT_MODEL) }
             ocr2.getOrNull(i)?.takeIf { it.alphabet == alphabet }?.let { s -> for (k in p.indices) p[k] *= Math.pow(floored(s.probs[k], EPS_OCR2), W_OCR2) }
             // The barcode weight was fitted alongside the main OCR; where OCR didn't read this position,

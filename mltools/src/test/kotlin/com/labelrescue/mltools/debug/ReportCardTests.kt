@@ -363,6 +363,10 @@ class ReportCardOffGroundSaverKeeps26Test {
     @Test fun off() = ReportCard.run("ground-saver-keeps-26-off", "Ground Saver Keeps 26 off (Combined Evidence Search may turn a Ground Saver label's 26 digits into 22)") { RecoveryPipeline.GS_KEEP_26 = false }
 }
 
+class ReportCardOffTwoAgainstOneTest {
+    @Test fun off() = ReportCard.run("two-against-one-off", "Two Against One off (bars + Digit Reader agreeing on a digit do not outvote the Text Reader)") { com.labelrescue.core.fusion.Fusion.TWO_AGAINST_ONE = false }
+}
+
 class ReportCardOffCombinedEvidenceTest {
     @Test fun off() = ReportCard.run("combined-evidence", "Combined Evidence Search off (format chosen by the read vote alone)") { RecoveryPipeline.COMBINED_EVIDENCE = false }
 }
