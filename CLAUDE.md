@@ -16,7 +16,7 @@ and read the part named; don't work from memory.
 | Owner sends a full export, bug report, logs, photos or screenshots | `docs/intake-sop.md` steps 1-10 (starts with `tools/intake.py`; checklist in the final report) |
 | Owner sends an Export Last Label (single label) | short intake: "Where the procedures live" below + `docs/intake-sop.md` step 4 parts (eye pass, review page, damaged-first) |
 | Adding any Digit Crop / Character Crop to the repo | `docs/intake-sop.md` step 4: `tools/crop_sheets.py`, helper-agent first pass, `tools/add_crops.py`, review page in the same step |
-| Owner marks Digit Crops (Done button, or says reviewed) | `docs/intake-sop.md` step 4: `tools/review_marks.py`; Red = hand recrop -> page; green replacement -> cropper test case -> upgraded tool re-cuts the originals -> page; Super Red = never again |
+| Owner marks Digit Crops (says "done" / reviewed) | `docs/intake-sop.md` step 4: `tools/review_marks.py`; Red = hand recrop -> page; green replacement -> cropper test case -> upgraded tool re-cuts the originals -> page; Super Red = never again |
 | Before any training (`[train models]`, PC training) | every Unconfirmed crop marked by the owner + every open data question answered; `docs/training-and-tests.md`; after it ships: empty the review page |
 | A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
 | Changing a generator or filter of training data | blind eye test (`docs/intake-sop.md`, end) |
@@ -37,10 +37,10 @@ script, don't work around it.
 | Intake step 3, every export incl. single label | `tools/scan_order.py --phone <export>` | phone timings per scan + order check flags |
 | Step 4, before the eye pass | `tools/crop_sheets.py <training_crops> <out> [--rejects f] [--export <name>]` | review sheets + automatic flags; `--export` appends the Digit Cropper Score (only once per real export, never in a test run) |
 | Step 4, after the eye pass | `tools/add_crops.py <training_crops> --rejects f [--damaged f] --review <scratch review/> [--dry-run]` | copies accepted Digit Crops to training / damaged exam, rows, review page crops.json, exam guard, obeys never_crop.txt; `--dry-run` first |
-| Owner pressed Done / says reviewed; before every training | ArtifactData list `marks` with out_dir, then `tools/review_marks.py --marks <dir> --review <scratch review/>` | removes Red / Super Red, writes the owner approvals (owner_reviewed.csv + owner_review/marks) |
+| Owner says done / reviewed; before every training | ArtifactData list `marks` with out_dir, then `tools/review_marks.py --marks <dir> --review <scratch review/>` | removes Red / Super Red, writes the owner approvals (owner_reviewed.csv + owner_review/marks) |
 | Step 4, before anything goes on the review page (every export) | gradle `CropsFromPhotoTest` (FORCE=1) then `tools/review_numbers.py --boxes <digit_boxes.txt> --review <scratch review/>`, then `--check` | number line picture (numbers.json) + yellow digit box (boxes.json) for every crop; `--check` also proves digit count and position of every crop (whole true number, not a piece; digit = character at that position); any problem = not on the page; **yellow boxes: `--fix-positions --sheets <dir>` -> helper agents open every sheet, Claude every flagged one + ~10%, fix by hand (`--set-box`) or `--drop-box`, then `--eye-ok <file>`; `--check` refuses boxes without an eye OK (boxes_eye.json)** |
 | Putting an export's crops on the review page (replaces the manual chain) | `tools/review_page.py --review <scratch review/> --export <name>` (`--no-cut` = only re-check) | cutter, number line pictures, yellow boxes, kind / picture / digit count checks, browser test of the filters; publish only on READY |
-| Owner pressed Done / says reviewed | ArtifactData list `marks` (out_dir), then `tools/review_done.py --marks <dir>/marks --review <scratch review/>` | applies the marks, lists Unconfirmed, Reds needing a hand recrop (starts hand_cases.txt), green replacements (cropper test cases), typed corrections; prints TRAINING MAY START or NO TRAINING YET |
+| Owner says done / reviewed | ArtifactData list `marks` (out_dir), then `tools/review_done.py --marks <dir>/marks --review <scratch review/>` | applies the marks, lists Unconfirmed, Reds needing a hand recrop (starts hand_cases.txt), green replacements (cropper test cases), typed corrections; prints TRAINING MAY START or NO TRAINING YET |
 | A Red needs its hand recrop | `tools/hand_crop.py --cases <file> --review <scratch review/> --marks <downloaded marks>` (box by eye per line; `--prune-only`) | cuts like the app (gradle HandCropTest), appends ONE replacement as Unconfirmed, **takes the Red entry it replaces off the page** (owner, Dec 18; remembered in review/retired.json), keeps the box in training/hand_boxes.csv |
 | Before EVERY push | `tools/prepush.sh` | refuses while a build / training runs, on a failing Review Guard / exam guard / core test / app compile, on photo files, on `[train models]` without LR_TRAIN_OK=1 (set only after review_done.py said TRAINING MAY START) |
 | A training has shipped | `tools/review_clear.py --marks <fresh marks> --review <scratch review/>` | empties the page of every marked crop; Unconfirmed stay |
@@ -101,8 +101,8 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   **Page filters are fixed and permanent (owner, Dec 17; never add one):** kind = USPS Digit Crops (`k: usps`) / UPS Digit Crops (`ups`) / UPS Sticker
   Crops (`stk`) / Damaged Exam Digit Crops (`exam`); status = Unconfirmed (no mark) / Confirmed (green = good) / Red (`r` = bad Crop: cut it again from the photos and put the
   replacement on the page) / Super Red (`x` = remove from everything, no replacement; review_marks.py writes training/never_crop.txt, add_crops.py obeys it).
-  **Done button (top right):** writes db doc `done/latest` (counts, time) and pings this session (room.sendToClaudeSession); on a ping, or when the owner
-  says done, read `done/latest` + the marks and carry on (apply marks, recrop reds, train when nothing is Unconfirmed). Capabilities: db + room. Every crops.json entry carries
+  **No Done button (owner, Dec 18: removed; the page could not reach this session on its own):** the owner says "done" in the chat; then read the marks
+  and carry on (apply marks, recrop reds, train when nothing is Unconfirmed). Capabilities: db only. Every crops.json entry carries
   `k` (the page drops entries without one; tools/add_crops.py sets and checks it); `s` stays only as the mark key (`<p>_<s>`; replacements for reds use
   rc1..3). Build: scratch `review/` (crops.json = list of f,d,t,p,s,k,i base64; numbers.json = tracking -> JPEG of the number line, for every new tracking
   number); if the scratch copy is gone, Artifact read the page's files first.
@@ -188,7 +188,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 ## Known state / pending (short; older detail: `docs/project-notes.md`, Known state snapshots)
 - **Dec 17-18 (review page, guard, runner v14):** Review Guard + owner-review rules live (see rules above); two trainings started before the review were
-  cancelled, **no retrain yet: NO TRAINING until the owner presses Done and `tools/review_done.py` prints TRAINING MAY START** (then keep-or-drop card vs
+  cancelled, **no retrain yet: NO TRAINING until the owner says done and `tools/review_done.py` prints TRAINING MAY START** (then keep-or-drop card vs
   card-20261217-213104, then `tools/review_clear.py`). Page (version 33): 4,846 crops, 194 tool-cut replacements for the owner's reds are Unconfirmed
   (**must be redone by hand: `tools/hand_crop.py`, review/hand_cases.txt has 19 more red positions**), UPS reds 1ZH5A091 p6 / 1Z1969JF p6 + 4 typed UPS
   corrections not applied. Yellow boxes (boxes.json, eye OK in boxes_eye.json, published with the page): cutter boxes + snap onto ink, 3 eye rounds by
@@ -214,7 +214,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   sheet; training/hand_boxes.csv, 5th value = quarter turns for sideways photos; HandCropTest blanks everything outside the box) on page version 34 as
   Unconfirmed: exam 17, UPS sticker 16, USPS 13, UPS 2. NO TRAINING until the owner marks these 48** (then review_done.py, keep-or-drop card vs
   card-20261217-213104, review_clear.py). 68 green replacements = cropper test cases (not started). The 6 typed UPS corrections are already in
-  ups_crops/labels.csv (review_done.py keeps listing them). Runner: 3242858 made build.yml's rootfs job startable by hand (input `rootfs`) and built the v14 box image.
+  ups_crops/labels.csv (review_done.py keeps listing them). Runner: 3242858 made build.yml's rootfs job startable by hand (input `rootfs`) and built the v14 box image. v14 chain: rootfs-539 pinned (ddf7bac), Windows CI passed, get-installer pinned to ddf7bac (0a34df4), Reinstall-Runner.bat pinned to 0a34df4 -> **owner runs Reinstall-Runner.bat, then a test job.**
 - **Yellow box page bug (owner, Dec 18, page version 35):** the page kept the box of the first Digit Crop opened on a number line when stepping to the
   next one (boxes.json was right; every earlier check looked at the data, never at the page). Fixed (placeBox on every step); `tools/review_page.py`'s
   browser test now opens every Digit Crop in turn and compares the box drawn with boxes.json (old page: 2,137 of 4,031 wrong). The page exposes

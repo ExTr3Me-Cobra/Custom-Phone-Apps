@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The owner pressed Done (or says the review is finished). Run with python3 -I.
+"""The owner says the review is finished ("done"). Run with python3 -I.
 
-  first: ArtifactData list, collection `marks`, out_dir <dir>      (and get `done/latest`)
+  first: ArtifactData list, collection `marks`, out_dir <dir>
   python3 -I tools/review_done.py --marks <dir>/marks --review <scratch review/> [--dry-run]
 
 Applies the marks (tools/review_marks.py: Red and Super Red out of training / the damaged exam, owner approvals written), then
