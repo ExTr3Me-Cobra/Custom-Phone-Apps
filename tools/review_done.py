@@ -44,6 +44,9 @@ def main():
         state[(t, c['p'])][c['s']] = m
         if m is None:
             un[c['k']] += 1
+    rp = os.path.join(a.review, 'retired.json')         # Red entries a replacement took off the page (tools/hand_crop.py)
+    for c in (json.load(open(rp)) if os.path.exists(rp) else []):
+        state[(str(c['t']), c['p'])].setdefault(c['s'], 'r')
     print('\nUnconfirmed: %s' % (', '.join('%s %d' % kv for kv in sorted(un.items())) or 'none'))
     need, tests, typed = [], [], []
     for (t, p), s in sorted(state.items()):

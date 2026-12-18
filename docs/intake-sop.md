@@ -83,6 +83,11 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       **Proof for the owner:** after a cropper change has passed, the changed tool cuts every position that was originally marked Red (same photos
       as the original Digit Crops) and those go on the review page as Unconfirmed (mark key source `up1`, `up2`... per upgrade; caption "cut by the
       upgraded tool"); the upgrade counts as working only when the owner marks them green. His reds there start the loop again.
+- [ ] **A replacement takes the red one's place (owner, Dec 18: "you never deleted the previous reds that you recropped ... a bunch of alternate
+      crops of the same digits instead of just the good new one"):** one replacement per red position, and the moment it goes on the page the Red
+      entry (and any earlier red replacement) of that position leaves the page: `tools/hand_crop.py --marks <downloaded marks>` does it
+      (`--prune-only` = only that); the red position is remembered in scratch `review/retired.json` for `tools/review_done.py`. Never put
+      several alternates of one digit on the page.
 - [ ] **Number line picture + yellow digit box for every crop on the review page (owner, Dec 17):** before any crop of an export (full or single
       label) goes on the page: gradle `CropsFromPhotoTest` on the export's photos (FORCE=1; writes digit_boxes.txt), then
       `python3 -I tools/review_numbers.py --boxes <OUT>/digit_boxes.txt --review <scratch review/>` (number line pictures -> numbers.json, each digit's

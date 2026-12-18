@@ -13,7 +13,7 @@ import javax.imageio.ImageIO
  * Hand recrop (owner, Dec 17: a Digit Crop marked Red is cut again by hand): CASES = file of
  * "photo|true number|position|left,top,right,bottom" lines (the box placed by eye around the digit, full-photo pixels),
  * OUT = folder. Cuts each box the way the app saves a Digit Crop (CharCrop, the box taken as the digit itself, no tool
- * placement) to <true number>_hand_<position>_<digit>.png. Driven by tools/hand_crop.py.
+ * placement; everything outside the box is blanked) to <true number>_hand_<position>_<digit>.png. Driven by tools/hand_crop.py.
  */
 class HandCropTest {
     @Test fun crops() {
@@ -27,6 +27,11 @@ class HandCropTest {
             val img = GrayImage.fromArgb(bi.width, bi.height, px)
             val box = IntRect(b[0], b[1], b[2], b[3])
             val c = CharCrop.extract(img, box, box)
+            // Nothing outside the hand-placed box stays (owner, Dec 18: no rule under the digit, no neighbour slivers).
+            val r = CharCrop.square(box); val n = CharCrop.SIZE
+            val x0 = Math.ceil((box.left - r.left) * n.toDouble() / r.width).toInt(); val x1 = Math.floor((box.right - r.left) * n.toDouble() / r.width).toInt()
+            val y0 = Math.ceil((box.top - r.top) * n.toDouble() / r.height).toInt(); val y1 = Math.floor((box.bottom - r.top) * n.toDouble() / r.height).toInt()
+            for (y in 0 until n) for (x in 0 until n) if (x < x0 || x >= x1 || y < y0 || y >= y1) c[y * n + x] = 0f
             val o = BufferedImage(CharCrop.SIZE, CharCrop.SIZE, BufferedImage.TYPE_BYTE_GRAY)
             for (i in c.indices) { val v = 255 - (c[i] * 255).toInt().coerceIn(0, 255); o.raster.setSample(i % CharCrop.SIZE, i / CharCrop.SIZE, 0, v) }
             ImageIO.write(o, "png", File(outDir, "${truth}_hand_${pos}_${truth[pos]}.png"))
