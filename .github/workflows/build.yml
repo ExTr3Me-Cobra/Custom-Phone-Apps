@@ -34,6 +34,11 @@ on:
       - 'tools/pc-runner/box/**'
       - '.github/workflows/build.yml'
   workflow_dispatch:
+    inputs:
+      rootfs:
+        description: 'Also build the PC runner box image'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -218,9 +223,9 @@ jobs:
           path: out/
           if-no-files-found: error
 
-  # The PC runner's sealed-box image (tools/pc-runner/rootfs). Only on commits with "[build rootfs]".
+  # The PC runner's sealed-box image (tools/pc-runner/rootfs). Only on commits with "[build rootfs]" in the head commit, or a hand run with the rootfs box ticked.
   rootfs:
-    if: ${{ contains(github.event.head_commit.message, '[build rootfs]') }}
+    if: ${{ contains(github.event.head_commit.message, '[build rootfs]') || (github.event_name == 'workflow_dispatch' && inputs.rootfs) }}
     runs-on: ubuntu-24.04
     env:
       # Published at https://services.gradle.org/distributions/gradle-9.6.1-bin.zip.sha256
