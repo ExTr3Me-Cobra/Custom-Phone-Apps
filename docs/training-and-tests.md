@@ -26,6 +26,14 @@
   it kept working after its proof was on the table, and (with --compare) the time difference per ending and any answer
   that changed. Container seconds are slower than the PC and split differently from the phone (text reading is the slow
   part here, Data Matrix Repair on the phone): use it to compare orders, the Report Card to judge.
+- **Repeat Failures (owner, Dec 18): after EVERY test result comes back** (Report Card, UPS card, damaged exam, any photo
+  test), update the Repeat Failures mode of the review page https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh (top-left
+  dropdown). Repeat offender = a label whose final answer was wrong in (nearly) every scan of it across all results so far
+  (>= 90% of its scans, at least 3 results). Add new ones (first photo of the scan from the private repo as `fail/<id>.jpg`,
+  published with the page only, never committed; true number, wrong counts, top answer, known cause), refresh the counts
+  and causes of listed ones, and move one that now passes to "fixed" in its description (owner's note stays). Notes are
+  db `notes/<id>`: read them with each update and answer them in the chat. **A repeat offender holds nothing up:** no
+  test, training, push or SOP step waits on it; the page is only for the owner to comment on at any time.
 - Text-reader model files for desktop tests: `python3 training/fetch_test_models.py` (build/ppocr).
 
 ## How models are trained and judged (Dec 2026 methodology review with a fresh agent)
