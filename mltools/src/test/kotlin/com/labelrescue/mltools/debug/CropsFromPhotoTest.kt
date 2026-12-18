@@ -26,6 +26,11 @@ class CropsFromPhotoTest {
         val list = System.getenv("PHOTOS"); val outDir = System.getenv("OUT")?.let { File(it) }
         assumeTrue(list != null && outDir != null)
         outDir!!.mkdirs()
+        // The Digit Locator as the phone runs it (on since Dec 16); without it the pipeline falls back to the old digit grid,
+        // so these Digit Crops would not be the app's. LR_NO_LOCATOR=1 = digit grid.
+        val lf = File("../models/digit_locator.lrw")
+        if (System.getenv("LR_NO_LOCATOR") == null && lf.exists()) com.labelrescue.core.fusion.DigitLocator.NET =
+            com.labelrescue.core.fusion.DigitLocator.fixedWidth(com.labelrescue.core.ml.RefNet.load(lf.readBytes()).runner(), com.labelrescue.core.fusion.DigitLocator.MAX_W)
         val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
         val page = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
         val summary = StringBuilder()
