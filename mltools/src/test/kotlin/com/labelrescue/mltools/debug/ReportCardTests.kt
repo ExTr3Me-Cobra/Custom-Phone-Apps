@@ -324,7 +324,7 @@ class ReportCardSpeedTest {
 
 /**
  * One Report Card scan with its full diagnostic log (to explain a wrong or confident-wrong row):
- * PHOTO=<file> TRUTH=<number> SEED=<1|2> [LR_NO_LOCATOR=1 = Digit Locator off], same burst, models and User Mode as [ReportCard];
+ * PHOTO=<file> TRUTH=<number> SEED=<1|2> [BEHIND=1 = UPS stop off, as the card judges dual labels] [LR_NO_LOCATOR=1 = Digit Locator off], same burst, models and User Mode as [ReportCard];
  * the log goes to build/report-card-one.log (stays local: it can show label text).
  */
 class ReportCardOnePhotoTest {
@@ -336,7 +336,7 @@ class ReportCardOnePhotoTest {
         val log = DiagnosticLog()
         val frames = PhotoKit.upright(burst, PhotoKit.page(), log)
         val out = RecoveryPipeline(listOf(ZxingDecoder()), PhotoKit.page(), models = Models(digits = PhotoKit.digits()), log = log)
-            .run(frames, PhotoKit.userMode(timeBudget = System.getenv("NO_BUDGET") == null).copy(learnFromIntact = System.getenv("LEARN") != null))  // NO_BUDGET=1: slow machines
+            .run(frames, PhotoKit.userMode(timeBudget = System.getenv("NO_BUDGET") == null).copy(learnFromIntact = System.getenv("LEARN") != null, stopOnUps = System.getenv("BEHIND") == null))  // BEHIND=1: the USPS scan behind a UPS stop, like the card; NO_BUDGET=1: slow machines
         val (rank, top, conf) = PhotoKit.judge(out, truth)
         log.line("REPORT CARD ONE: seed $sd, ${PhotoKit.how(out)}, rank $rank, top $top $conf%")
         File("build/report-card-one.log").writeText(log.text())
