@@ -215,6 +215,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Unconfirmed: exam 17, UPS sticker 16, USPS 13, UPS 2. NO TRAINING until the owner marks these 48** (then review_done.py, keep-or-drop card vs
   card-20261217-213104, review_clear.py). 68 green replacements = cropper test cases (not started). The 6 typed UPS corrections are already in
   ups_crops/labels.csv (review_done.py keeps listing them). Runner: 3242858 made build.yml's rootfs job startable by hand (input `rootfs`) and built the v14 box image.
+- **Yellow box page bug (owner, Dec 18, page version 35):** the page kept the box of the first Digit Crop opened on a number line when stepping to the
+  next one (boxes.json was right; every earlier check looked at the data, never at the page). Fixed (placeBox on every step); `tools/review_page.py`'s
+  browser test now opens every Digit Crop in turn and compares the box drawn with boxes.json (old page: 2,137 of 4,031 wrong). The page exposes
+  `window.__lrTest` for that test: keep it. **Lesson: a check of the page means the page as shown in a browser, not its data files.**
 - **Owner:** US Eastern time. **Open owner questions:** old reader for UPS stickers only? (reader choice; doesn't change training data)
 - **Last full export 20261217-1612 (app 0.1.533 + older; private repo exports/ + photos/20261217-1612, photos.list 268):** 43 scans / 44 photos, 36 right
   on the phone; rerun on the shipped code + this push (Scan Order Lab): 41 of 43 right, no confident-wrong; left: 151551 (Target Ground Saver, print streaks
