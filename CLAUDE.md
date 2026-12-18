@@ -188,7 +188,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 ## Known state / pending (short; older detail: `docs/project-notes.md`, Known state snapshots)
 - **Dec 17-18 (review page, guard, runner v14):** Review Guard + owner-review rules live (see rules above); two trainings started before the review were
-  cancelled, **no retrain yet: NO TRAINING until the owner says done and `tools/review_done.py` prints TRAINING MAY START** (then keep-or-drop card vs
+  cancelled, (retrain done Dec 18, see Digit model) (then keep-or-drop card vs
   card-20261217-213104, then `tools/review_clear.py`). Page (version 33): 4,846 crops, 194 tool-cut replacements for the owner's reds are Unconfirmed
   (**must be redone by hand: `tools/hand_crop.py`, review/hand_cases.txt has 19 more red positions**), UPS reds 1ZH5A091 p6 / 1Z1969JF p6 + 4 typed UPS
   corrections not applied. Yellow boxes (boxes.json, eye OK in boxes_eye.json, published with the page): cutter boxes + snap onto ink, 3 eye rounds by
@@ -249,7 +249,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   sign from "UPS GROUND ADVANTAGE" misread (UpsSigns), UPS-stop dual labels no longer logged as problem scans.
   Phone Speed Check (SM-S948U): det GPU 11.8 ms / CPU 62 ms, rec CPU 2.9 ms, digits 0.2 ms -> A5/A9/A10 gain little; text-read
   stage time is outside model inference (profile pre/post-processing instead). Owner decides A5/A9/A10.
-- **Digit model:** Dec 14 retrain shipped (label-rescue-485, models-494; damaged exam 135/138 = 97.8% on the new 138-digit exam;
+- **Digit model:** **Dec 18 retrain shipped (PC train 20261218-062659-923beb, old recipe, 12 epochs, 3,585 real Digit Crops; commit 1363b03, APK 547):** damaged exam 230/233 (= old model on the same exam), val 98.53%. Keep-or-drop card-20261218-070707 (old, 98f4ffb) vs card-20261218-070727 (new): CHANGE WINS (rule 3): 148 -> 149 right (fixed 0031/s2), broke 0, no confident-wrong, rank 0.943 -> 0.947, 4.3 = 4.3 s/scan. Review page cleared after it (review_clear.py, marks snapshot marks10: 4,684 removed, 0 Unconfirmed; page version 38 empty). Next retrain = after the next export's crops are marked.
+  Earlier: Dec 14 retrain shipped (label-rescue-485, models-494; damaged exam 135/138 = 97.8% on the new 138-digit exam;
   Dec 12 was 95.4% on the old 114-digit exam). Keep-or-drop (Dec 15, PC card + container old-model rerun): TIE on right (102/128
   both, 10 new labels identical; shipped models both 138/138 damaged); rank -0.004 all from one already-wrong label (653140 seed 2
   rank 2 -> 12). Strict rule 4 favoured OLD by that one label; owner chose NEW (Dec 15). Dec 14 UPS recipe (UPS1) lost.
