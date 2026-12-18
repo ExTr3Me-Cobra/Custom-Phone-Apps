@@ -2,6 +2,7 @@ package com.labelrescue.core.barcode
 
 import com.labelrescue.core.candidates.SlotDist
 import com.labelrescue.core.image.GrayImage
+import com.labelrescue.core.image.IntRect
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
@@ -29,6 +30,12 @@ class SymbolEvidence(
     val yBottom: Int,
     /** Grid placed from the outermost bars (start/stop patterns unreadable). */
     val extentAnchored: Boolean = false,
+)
+
+/** This evidence measured on a crop whose top-left corner sits at ([dx], [dy]) of the image it was cut from. */
+internal fun SymbolEvidence.shifted(dx: Int, dy: Int) = SymbolEvidence(
+    symbolCount, probs, quality, DoubleArray(slotX.size) { slotX[it] + dx }, moduleWidth, reversed, linesUsed,
+    yTop + dy, yBottom + dy, extentAnchored,
 )
 
 /** A digit of the tracking number that the partial decoder filled in or confirmed. */
@@ -212,8 +219,42 @@ class Code128Partial(private val maxLines: Int = 32) {
      * UPS 1Z barcodes: Code Set B start (the text begins "1Z"), symbol counts 12..20 (B text with
      * an optional switch to Code Set C for digit runs). For [com.labelrescue.core.ups.UpsBarcodeRepair].
      */
-    fun measureUps(img: GrayImage): List<SymbolEvidence> =
-        closings(img).flatMap { measure(img, it, null, UPS_COUNTS, Code128.START_B) }
+    fun measureUps(img: GrayImage): List<SymbolEvidence> {
+        val out = ArrayList<SymbolEvidence>()
+        for (r in upsAreas(img)) {
+            val c = img.crop(r)
+            out += closings(c).flatMap { measure(c, it, null, UPS_COUNTS, Code128.START_B) }.map { it.shifted(r.left, r.top) }
+        }
+        // The whole image as before, unless a located area already shows a Code Set B start: its
+        // scanlines mostly miss the bars, and what they measure there only outvotes the area's.
+        if (out.none { it.probs[0][Code128.START_B] >= UPS_START_SEEN }) out += closings(img).flatMap { measure(img, it, null, UPS_COUNTS, Code128.START_B) }
+        return out
+    }
+
+    private val UPS_START_SEEN = 0.5
+
+    /**
+     * Where to measure a UPS barcode inside [img]: each located barcode area with horizontal bars
+     * (bars' extent plus quiet zones, all of the bars' height), then the whole image as before (see [measureUps]).
+     * On a whole photo or a wide area the scanlines are spread over the full height, so only a
+     * few cross the UPS bars and the USPS barcode and text beside them steer the orientation,
+     * anchors and symbol count (clean 1Z barcodes ZXing reads: 5 of 21 spelled from the whole
+     * photo, 18 of 21 from the bars' own area).
+     */
+    private fun upsAreas(img: GrayImage): List<IntRect> {
+        val whole = IntRect(0, 0, img.width, img.height)
+        val out = ArrayList<IntRect>()
+        if (img.width >= 300 && img.height >= 60) for (reg in BarcodeLocator.locate(img, 4)) {
+            if (reg.vertical) continue
+            val b = BarcodeBounds.find(img, reg.rect)
+            val r = (if (b == null) reg.rect else IntRect(b.rect.left, reg.rect.top, b.rect.right, reg.rect.bottom)).intersect(whole)
+            if (r.width < 60 || r.height < 12) continue
+            if (r.width.toLong() * r.height > 0.6 * img.width.toLong() * img.height) continue // about the whole image anyway
+            if (out.any { o -> o.intersect(r).let { i -> i.width > 0 && i.height > 0 && i.width.toLong() * i.height > 0.8 * r.width.toLong() * r.height } }) continue
+            out += r
+        }
+        return out
+    }
 
     val UPS_COUNTS: Set<Int> = (12..20).toSortedSet()
 
