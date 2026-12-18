@@ -81,6 +81,10 @@ class LayoutToolTest {
         val cached = File(outDir, "cache/index.txt").takeIf { it.exists() }?.readLines()?.filter { it.isNotBlank() }?.map { it.split("|")[1] }?.toSet().orEmpty()
         // Photos whose computed true boxes were found wrong by eye (training/layout_bad_truth.txt): not graded, not cached.
         val badTruth = File("../training/layout_bad_truth.txt").takeIf { it.exists() }?.readLines()?.filter { it.isNotBlank() && !it.startsWith("#") }?.map { it.substringBefore("|").trim() }?.toSet().orEmpty()
+        // True boxes set by hand (training/layout_hand_truth.txt: name | l,t,r,b;... in whole-photo pixels, "-" = digit not on the paper,
+        // not graded): they replace the computed ones.
+        val handTruth = File("../training/layout_hand_truth.txt").takeIf { it.exists() }?.readLines()?.filter { it.isNotBlank() && !it.startsWith("#") }?.associate { l ->
+            l.substringBefore("|").trim() to l.substringAfter("|").trim().split(";").map { b -> b.trim().takeIf { it != "-" }?.split(",")?.map { it.trim().toInt() }?.let { IntRect(it[0], it[1], it[2], it[3]) } } }.orEmpty()
         for ((path, truth) in rows) {
             if (done.size >= maxN) break
             if (File(path).name in badTruth) { skipped.merge("true boxes wrong by eye", 1, Int::plus); continue }
@@ -119,7 +123,17 @@ class LayoutToolTest {
             val lf = learn?.locations?.values?.filter { !it.estimated }?.groupingBy { it.frame }?.eachCount()?.maxByOrNull { it.value }?.key
             val ks = if (lf != null) frame.width.toDouble() / frames[lf].width else 1.0
             fun scaled(r: IntRect) = IntRect((r.left * ks).roundToInt(), (r.top * ks).roundToInt(), (r.right * ks).roundToInt(), (r.bottom * ks).roundToInt())
-            val truthBoxes: List<IntRect>? = if (intact && lf != null && learn!!.locations.values.count { it.frame == lf && !it.estimated } >= n * 3 / 4) {
+            val hand = handTruth[f.name]?.takeIf { it.size == n && it.count { b -> b != null } >= 2 }
+            val truthBoxes: List<IntRect>? = if (hand != null) {
+                method = "hand"
+                val kf = frame.width.toDouble() / img.width
+                val hb = hand.map { it?.let { r -> IntRect((r.left * kf).roundToInt(), (r.top * kf).roundToInt(), (r.right * kf).roundToInt(), (r.bottom * kf).roundToInt()) } }
+                anchors = hb.count { it != null }; used = hb.indices.filter { hb[it] == null }.toSet()
+                // A digit that is not on the paper gets a place holder one digit step from its nearest boxed neighbour (never graded).
+                val have = hb.indices.filter { hb[it] != null }
+                val step = med(have.zipWithNext().filter { (x, y) -> y == x + 1 }.map { (x, y) -> (hb[y]!!.left + hb[y]!!.right - hb[x]!!.left - hb[x]!!.right) / 2.0 }).takeIf { it > 0 } ?: hb[have[0]]!!.width.toDouble()
+                hb.indices.map { i -> hb[i] ?: have.minByOrNull { abs(it - i) }!!.let { j -> val d = ((i - j) * step).roundToInt(); hb[j]!!.let { r -> IntRect(r.left + d, r.top, r.right + d, r.bottom) } } }
+            } else if (intact && lf != null && learn!!.locations.values.count { it.frame == lf && !it.estimated } >= n * 3 / 4) {
                 method = "learn"
                 val boxes = (0 until n).map { i -> learn.locations[i]?.takeIf { it.frame == lf && !it.estimated }?.box?.let(::scaled) }
                 anchors = boxes.count { it != null }
@@ -137,6 +151,7 @@ class LayoutToolTest {
             val pitch = med(truthBoxes.zipWithNext().map { (a, b) -> (b.left + b.right - a.left - a.right) / 2.0 }.filter { it > 0 })
                 .takeIf { it > 0 } ?: med(truthBoxes.map { it.width.toDouble() })
             val grade = CharArray(n) { i ->
+                if (hand != null && i in used) return@CharArray 'a'
                 val a = appLocs[i]?.takeIf { it.frame == fi && !it.estimated && !it.blank }?.box ?: return@CharArray 'M'
                 val t = truthBoxes[i]
                 val dx = abs((a.left + a.right - t.left - t.right) / 2.0); val dy = abs((a.top + a.bottom - t.top - t.bottom) / 2.0)

@@ -1,12 +1,4 @@
 # Layout Tool: photos whose computed true digit boxes are wrong (eye check Dec 18: helper agents on all 217, Claude on
-# every flagged one + 18 others). LayoutToolTest leaves them out until true boxes are set by hand.   name | what is wrong
-20261123-160540.jpg | curved line, boxes drift below the digits at the right end
-ep.jpg | boxes drift right from position 13, one digit off by 17
-l2_reprint.png | boxes low, drift right from position 12
+# every flagged one + 18 others). LayoutToolTest leaves them out. The other 8 found then have true boxes by hand: layout_hand_truth.txt.   name | what is wrong
 p8_small.png | photos.list names the wrong tracking number for this photo (print reads 9261 2909 8157 9058 1324 ...)
-20261202-155635.jpg | first digits torn off, boxes laid out as if the line were whole (shifted more than a group)
 20261207-175533.jpg | zigzag frame artefact (owner: Super Red label)
-20261207-175553.jpg | last two boxes above the digits
-20261209-145247.jpg | first four boxes below the digits
-20261217-160709.jpg | label curls up at the right end, boxes 17-26 stay on a straight line
-20261217-160841.jpg | wavy line, boxes clipped vertically by about a third at several positions
