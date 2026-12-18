@@ -51,8 +51,43 @@ def problems():
     return bad
 
 
+def _live(bad):
+    """Runner dashboard only (display, never changes the verdict): which folders were checked, a sample of the
+    Digit Crops it checked framed green (approved) or red (not), and the count."""
+    if not os.environ.get('LR_OUT'):
+        return
+    try:
+        if HERE not in sys.path:
+            sys.path.append(HERE)   # python -I leaves the script's folder off the path
+        import livefeed
+        import numpy as np
+        from PIL import Image
+        badset = {(b[0], b[1]) for b in bad}
+        items = []
+        for folder in FOLDERS:
+            d = os.path.join(HERE, folder)
+            if os.path.isdir(d):
+                items += [(folder, f) for f in sorted(os.listdir(d)) if f.endswith('.png')]
+        rng = np.random.default_rng(3)
+        pick = [items[i] for i in sorted(rng.choice(len(items), size=min(120, len(items)), replace=False))] if items else []
+        pick = [b[:2] for b in bad[:24] if os.path.exists(os.path.join(HERE, b[0], b[1]))] + [p for p in pick if p not in badset][:120 - min(24, len(bad))]
+        crops = [np.asarray(Image.open(os.path.join(HERE, fo, f)).convert('L').resize((32, 32))) for fo, f in pick]
+        panels = []
+        if crops:
+            livefeed.image('guard.ppm', livefeed.wall(np.stack(crops), [(fo, f) not in badset for fo, f in pick], cols=15, scale=2))
+            panels = [('guard.ppm', 'Digit Crops checked against the owner\'s marks (green = owner-approved, red = not: stops training)')]
+        livefeed.show(title='Review Guard: only owner-approved Digit Crops may train',
+                      step=('%d Digit Crops without the owner\'s approval: training stops' % len(bad)) if bad else
+                           'every Digit Crop is owner-approved: training may start',
+                      panels=panels, stats=[('Digit Crops checked', '%d' % len(items), '#e6edf3'),
+                                            ('Not approved', '%d' % len(bad), '#ef4444' if bad else '#22c55e')])
+    except Exception:
+        pass
+
+
 def check():
     bad = problems()
+    _live(bad)
     if bad:
         print('REVIEW GUARD: %d crops without the owner\'s approval; nothing may train. First ones:' % len(bad))
         for b in bad[:20]:

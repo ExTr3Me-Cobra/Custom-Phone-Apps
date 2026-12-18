@@ -140,6 +140,8 @@ def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed
         wr = wr * (REAL_SHARE / (1 - REAL_SHARE)) * ws.sum() / max(wr.sum(), 1e-9)
     x = np.concatenate([xs, xr]); y = np.concatenate([ys, yr]); w = np.concatenate([ws, wr]).astype(np.float32)
     real = np.concatenate([np.zeros(len(ys), bool), np.ones(len(yr), bool)])
+    if LIVE.get("feed") is not None and LIVE["feed"].pool is None:   # live practice wall: the real Digit Crops it learns from
+        LIVE["feed"].pool = (xr, yr) if len(yr) else (x, y)
     ds = tf.data.Dataset.from_tensor_slices((x, y, w, real)).shuffle(len(y), seed=seed, reshuffle_each_iteration=True)
     if recipe in ("new", "real"):
         ds = ds.map(lambda a, b, c, r: (tf.cond(r, lambda: augment(a), lambda: a), b, c), num_parallel_calls=tf.data.AUTOTUNE)
@@ -213,7 +215,20 @@ def load_inputs(data, extra, damaged):
 
 def final(a):
     """The shipped model: the winning recipe on ALL real crops (the exam stays out), fixed epochs."""
+    which = "Photo-Exam Digit Reader Model" if EXCLUDE_EXAM else "Digit Reader Model"
+    if livefeed.on():
+        livefeed.show(title=f"Model Training: {which}, recipe {a.final}", step="Loading the real Digit Crops and the practice data",
+                      panels=[], stats=[("Stage", "loading", "#a78bfa")], progress="0")
     (xs, ys), (xv, yv), (xe, ye, te, le, files), (xd, yd, ld), dmg = load_inputs(a.data, a.extra, a.damaged)
+    if livefeed.on():
+        k = np.random.default_rng(7).choice(len(ye), size=min(108, len(ye)), replace=False) if len(ye) else []
+        if len(k):
+            livefeed.image("loaded.ppm", livefeed.wall(xe[np.sort(k)][..., 0] if xe.ndim == 4 else xe[np.sort(k)], [None] * len(k),
+                                                       cols=12, scale=2, reads=ye[np.sort(k)]))
+        livefeed.show(title=f"Model Training: {which}, recipe {a.final}", step="Real Digit Crops loaded, starting the first lesson",
+                      panels=[("loaded.ppm", f"a sample of the {len(ye)} owner-approved real Digit Crops it will learn from (number = true digit)")],
+                      stats=[("Real Digit Crops", f"{len(ye)}", "#22c55e"), ("Made-up digits", f"{len(ys)}", "#60a5fa"),
+                             ("Damaged exam digits", f"{len(yd)}", "#f59e0b")])
     wr = (td.shipper_weights(le) * np.where(te, 3.0, 1.0)).astype(np.float32)
     xs, ys = syn_for(a.final, xs, ys, a.data_fonts)
     ws = np.ones(len(ys), np.float32)
@@ -230,13 +245,27 @@ def final(a):
     n_seeds = max(1, a.final_seeds)
     for seed in range(1, n_seeds + 1):
         if livefeed.on():
-            which = "Photo-Exam Digit Reader Model" if EXCLUDE_EXAM else "Digit Reader Model"
             pick = np.arange(min(96, len(yd)))   # damaged exam digits: what the seed is judged on
             LIVE["feed"] = livefeed.EpochFeed(f"Model Training: {which}, recipe {a.final}",
                                               x=xd[pick], y=yd[pick], epochs=a.epochs, step=f"{which}, seed {seed} of {n_seeds}")
         m_s, _ = train(a.final, seed, xs, ys, ws, xe, ye, wr, None, None, a.epochs, fixed=True, lr=le)
-        ex = float((m_s.predict(xd, verbose=0).argmax(1) == yd).mean())
+        if livefeed.on():
+            livefeed.show(title=f"Model Training: {which}, recipe {a.final}", step=f"Judging seed {seed} of {n_seeds} on the damaged exam",
+                          panels=[], stats=[("Seed", f"{seed} of {n_seeds}", "#e6edf3")])
+        pd_s = m_s.predict(xd, verbose=0).argmax(1)
+        ex = float((pd_s == yd).mean())
         vl = float(m_s.evaluate(xv, yv, verbose=0)[0])
+        if livefeed.on():
+            okd = [bool(v) for v in (pd_s == yd)]
+            livefeed.image("judged.ppm", livefeed.wall(xd[..., 0] if xd.ndim == 4 else xd, okd, cols=20, scale=1, pad=2, reads=pd_s, truth=yd))
+            if best is None or (ex, -vl) > (best[1], -best[2]):
+                livefeed.image("kept.ppm", livefeed.wall(xd[..., 0] if xd.ndim == 4 else xd, okd, cols=20, scale=1, pad=2, reads=pd_s, truth=yd))
+            livefeed.show(title=f"Model Training: {which}, recipe {a.final}", step=f"Seed {seed} of {n_seeds} judged",
+                          panels=[("judged.ppm", f"seed {seed}: every damaged exam digit read by the new model: {sum(okd)}/{len(okd)} right "
+                                                 f"(red = wrong, read/true)")],
+                          stats=[("Seed", f"{seed} of {n_seeds}", "#e6edf3"), ("Damaged exam", f"{100 * ex:.1f}%", "#22c55e"),
+                                 ("Best so far", f"{100 * max(ex, best[1] if best else 0):.1f}%", "#a78bfa"),
+                                 ("Made-up quiz mistake level", f"{vl:.4f}", "#f59e0b")])
         print(f"final seed {seed}: damaged exam {ex:.3f}, synthetic val loss {vl:.4f}")
         if best is None or (ex, -vl) > (best[1], -best[2]):
             best = (m_s, ex, vl, seed)
@@ -251,9 +280,20 @@ def final(a):
     tfl = os.path.join(out, "digit_classifier.tflite")
     os.makedirs("build/candidates", exist_ok=True)
     cand = os.path.join("build/candidates", "digit_classifier.candidate.tflite")
+    if livefeed.on():
+        livefeed.show(title=f"Model Training: {which}, recipe {a.final}", step=f"Packing seed {seed} for the phone and comparing it with the current model",
+                      panels=[("kept.ppm", f"seed {seed} (kept): its damaged exam reads (red = wrong, read/true)")],
+                      stats=[("Kept seed", f"{seed}", "#e6edf3"), ("Damaged exam (kept seed)", f"{100 * exam:.1f}%", "#22c55e")])
     common.export_tflite(m, cand, (32, 32, 1))
     new_d = td.tflite_accuracy(cand, xd, yd)
     old_d = td.tflite_accuracy(tfl, xd, yd)
+    if livefeed.on():
+        keep = old_d is None or new_d >= old_d or a.force
+        livefeed.show(title=f"Model Training: {which}, recipe {a.final}",
+                      step="Gate: the new model ships" if keep else "Gate: the current model reads more damaged digits, it stays",
+                      stats=[("New model (phone file)", f"{100 * new_d:.1f}%", "#22c55e" if keep else "#ef4444"),
+                             ("Current model", "none" if old_d is None else f"{100 * old_d:.1f}%", "#60a5fa"),
+                             ("Verdict", "ship" if keep else "keep current", "#22c55e" if keep else "#f59e0b")])
     print(f"damaged exam: new model {new_d:.3f} (seed {seed}), current model {old_d if old_d is None else round(old_d, 3)}")
     if old_d is not None and new_d < old_d and not a.force:
         print("New model reads fewer real damaged digits; keeping the current model (candidate in build/candidates, --force to override).")

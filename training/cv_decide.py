@@ -185,6 +185,52 @@ def main():
                "challengers": {c: {"wins": bool(res[c][0]), "diff": float(res[c][1]["diff"])} for c in chals}},
               open(os.path.join(d, "decision.json"), "w"), indent=1)
     print("\n".join(rep))
+    _live(d, chals, res, base, recipe, epochs)
+
+
+def _live(d, chals, res, base, recipe, epochs):
+    """Runner dashboard only (display; the decision is already written): the real Digit Crops where OLD and the
+    challenger read differently (frame green = the challenger right, red = OLD right), the fold grid, the numbers."""
+    if not os.environ.get("LR_OUT"):
+        return
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.append(here)   # python -I leaves the script's folder off the path
+        import livefeed
+        from PIL import Image
+        c = chals[0]
+        rows = {r: [x for f in sorted(glob.glob(os.path.join(d, f"fold*_{r}.csv"))) for x in csv.DictReader(open(f)) if x["set"] == "cv"]
+                for r in ("old1", c)}
+        by = {x["file"]: x for x in rows[c]}
+        crops, ok, reads, truth = [], [], [], []
+        for x in rows["old1"]:
+            y = by.get(x["file"])
+            if y is None:
+                continue
+            po = int(np.argmax([float(x[f"p{i}"]) for i in range(10)])); pn = int(np.argmax([float(y[f"p{i}"]) for i in range(10)]))
+            t = int(x["digit"])
+            if po != pn and (po == t or pn == t):
+                fp = os.path.join(here, "real_crops", x["file"])
+                if os.path.exists(fp) and len(crops) < 96:
+                    crops.append(np.asarray(Image.open(fp).convert("L").resize((32, 32))))
+                    ok.append(pn == t); reads.append(pn); truth.append(t)
+        panels = []
+        if crops:
+            livefeed.image("disagree.ppm", livefeed.wall(np.stack(crops), ok, cols=12, scale=2, reads=reads, truth=truth))
+            panels.append(("disagree.ppm", f"real Digit Crops where OLD and {c.upper()} disagree: green = {c.upper()} right, "
+                                           f"red = OLD right (number = {c.upper()}'s read, /true when wrong)"))
+        if os.path.exists(os.path.join(os.environ["LR_OUT"], "live", "folds.ppm")):
+            panels.append(("folds.ppm", "Quiz Rounds x recipes"))
+        stats = []
+        for ch in chals[:3]:
+            stats.append((f"{ch.upper()} vs OLD", f"{res[ch][1]['diff']:+.2f} pts", "#22c55e" if res[ch][0] else "#f59e0b"))
+        stats.append(("Seed noise", f"{abs(res[chals[0]][2]['diff']):.2f} pts", "#a78bfa"))
+        stats.append(("Decision", f"{recipe.upper()}, {epochs} lessons", "#e6edf3"))
+        livefeed.show(title="Training Method Test: deciding the recipe", step=f"Decision: recipe {recipe.upper()} for {epochs} lessons",
+                      panels=panels, stats=stats, progress="1")
+    except Exception:
+        pass
 
 if __name__ == "__main__":
     main()

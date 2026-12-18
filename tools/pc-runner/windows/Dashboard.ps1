@@ -414,13 +414,14 @@ function Paint-Live($g, $w, $h, $kvIn = $null, [switch]$NoClear) {
 # (live.txt, status.txt = scan stages, tests.txt = test ticks). The box writes them every ~10 s; this view
 # glides between snapshots so numbers count up, bars fill and curves draw in smoothly. Classic is the view
 # above. The button at the top right switches; the choice is kept for this Windows user. Read-only too.
-$script:scanInfo = $null; $script:tickInfo = $null; $script:animErr = $null; $script:fakeNow = $null
+$script:scanInfo = $null; $script:tickInfo = $null; $script:stageInfo = $null; $script:animErr = $null; $script:fakeNow = $null
 $script:viewSt = "none"; $script:jobT = $null; $script:estText = ""; $script:barGoal = 0.0; $script:barTyp = 0.0
 function Reset-Anim {
     $script:tw = @{}; $script:seenAt = @{}; $script:tickSeen = -1; $script:lastFrame = $null
     $script:tickQ = New-Object System.Collections.ArrayList; $script:tickList = New-Object System.Collections.ArrayList
     $script:tickNext = [DateTime]::MinValue; $script:twJob = $null
     if ($script:thShow) { Drop-Show $script:thShow }; $script:thShow = $null; $script:thIn = $null
+    $script:bldSeen = New-Object System.Collections.ArrayList
 }
 Reset-Anim
 function NowT { if ($null -ne $script:fakeNow) { $script:fakeNow } else { [DateTime]::Now } }
@@ -993,6 +994,100 @@ function Anim-Rings($g, [int]$w) {
         Txt $g $items[$i][0] (AF 11 "Segoe UI Semibold") (SB $Dim) ($cx - 30) ($top + 2 * $r + 2) 60 16 $script:sfC
     }
 }
+# Stage strip + stage view (Dec 18): the job's steps (live/stages.txt), the gradle task running now (live/build.txt) and
+# the box's own numbers (live/sys.txt: memory, CPU, the biggest processes, quiet time). Display only; every file is
+# read size-capped as plain ASCII like the rest of live/.
+function Read-StageInfo {
+    $o = @{ Names = @(); Now = 0; Task = ""; Mem = ""; Cpu = ""; Top = @(); Quiet = "" }
+    foreach ($l in @(Read-LiveText "stages.txt" 2048)) {
+        $k, $v = $l -split '=', 2
+        if ($null -eq $v) { continue }
+        if ($k -eq "stages") { $o.Names = @($v -split '\|' | Where-Object { $_ } | Select-Object -First 10 | ForEach-Object { $_.Substring(0, [Math]::Min(40, $_.Length)) }) }
+        elseif ($k -eq "now") { $n = 0; if ([int]::TryParse($v, [ref]$n)) { $o.Now = $n } }
+    }
+    foreach ($l in @(Read-LiveText "build.txt" 1024)) {
+        if ($l -match '^task=(.{1,120})$') { $o.Task = $Matches[1] }
+    }
+    if ($o.Task) {
+        if (-not $script:bldSeen.Count -or $script:bldSeen[0].Task -ne $o.Task) {
+            $script:bldSeen.Insert(0, @{ Task = $o.Task; At = (NowT) })
+            while ($script:bldSeen.Count -gt 8) { $script:bldSeen.RemoveAt($script:bldSeen.Count - 1) }
+        }
+    }
+    foreach ($l in @(Read-LiveText "sys.txt" 4096)) {
+        if ($l -notmatch '^memory=') { continue }
+        foreach ($part in ($l -split ';')) {
+            $p = $part.Trim()
+            if ($p -match '^memory=(.{1,60}?)(,|$)') { $o.Mem = $Matches[1] }
+            if ($p -match 'cpu (\d{1,3})%') { $o.Cpu = $Matches[1] }
+            if ($p -match '^top (.{1,200})$') { $o.Top = @($Matches[1] -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -First 6) }
+            if ($p -match '^quiet (\d{1,7}) s') { $o.Quiet = $Matches[1] }
+        }
+        break
+    }
+    if (-not $o.Names.Count -and -not $o.Task -and -not $o.Mem) { return $null }
+    $o
+}
+# The job's steps as chips: done = tick, the running one pulses in the job's colour, the rest wait dimmed.
+function Anim-StageStrip($g, [double]$x, [double]$y, [double]$aw, $si2, [double]$t) {
+    $n = $si2.Names.Count; if (-not $n) { return 0 }
+    $gap = 8; $cw = ($aw - $gap * ($n - 1)) / $n; $ch = 30; $ac = $script:acc
+    for ($i = 0; $i -lt $n; $i++) {
+        $cx = $x + $i * ($cw + $gap); $k = $i + 1
+        if ($k -lt $si2.Now) { FillRound $g (SB (Mix $Track (C "#22c55e") 0.25)) $cx $y $cw $ch 15; $col = $Fg; Mark $g "ok" ($cx + 8) ($y + 7) 16 1 }
+        elseif ($k -eq $si2.Now) { FillRound $g (SB (Fade $ac (0.55 + 0.3 * [Math]::Sin($t * 3.2)))) $cx $y $cw $ch 15; $col = [Drawing.Color]::White }
+        else { FillRound $g (SB $Track) $cx $y $cw $ch 15; $col = $Dim }
+        Txt $g $si2.Names[$i] (AF 12.5 "Segoe UI Semibold") (SB $col) ($cx + 28) ($y + 7) ($cw - 34) 18
+    }
+    $ch + 10
+}
+# A job step with no pictures of its own (gradle starting / compiling, a guard, a decision): what it is doing
+# right now in big type, the build tasks as they start, and what the box is busy with.
+function Anim-StageView($g, [double]$x, [double]$y, [double]$aw, [double]$ah, $si2, [double]$t, $now) {
+    $ac = $script:acc
+    Card $g $x $y $aw $ah
+    $cur = if ($si2 -and $si2.Now -ge 1 -and $si2.Now -le $si2.Names.Count) { $si2.Names[$si2.Now - 1] } else { $stage.Text }
+    Txt $g "NOW" (AF 12 "Segoe UI Semibold") (SB $ac) ($x + 20) ($y + 16) 200 18
+    Txt $g $cur (AF 30 "Segoe UI Semibold") (SB $Fg) ($x + 20) ($y + 36) ($aw - 40) 42
+    $ly = $y + 92; $lw = [Math]::Floor(($aw - 60) * 0.58); $rx = $x + 40 + $lw
+    if ($script:bldSeen.Count) {
+        Txt $g "BUILD STEPS (gradle)" (AF 12 "Segoe UI Semibold") (SB $Dim) ($x + 20) $ly 300 18
+        $ry = $ly + 24
+        for ($i = 0; $i -lt $script:bldSeen.Count -and $ry -lt $y + $ah - 30; $i++) {
+            $b = $script:bldSeen[$i]; $age = [Math]::Max(0, [int]($now - $b.At).TotalSeconds)
+            if ($i -eq 0) {
+                FillRound $g (SB (Fade $ac (0.22 + 0.1 * [Math]::Sin($t * 3)))) ($x + 14) ($ry - 3) $lw 30 10
+                Txt $g $b.Task (AF 17 "Consolas") (SB $Fg) ($x + 24) $ry ($lw - 90) 24
+                Txt $g "$age s" (AF 14) (SB $Fg) ($x + 14) ($ry + 2) ($lw - 10) 22 $script:sfR
+                $ry += 36
+            } else {
+                Txt $g $b.Task (AF 14 "Consolas") (SB (Fade $Dim (1 - 0.1 * $i))) ($x + 24) $ry ($lw - 90) 20
+                Mark $g "ok" ($x + $lw - 30) ($ry + 2) 14 (1 - 0.1 * $i)
+                $ry += 26
+            }
+        }
+    } else {
+        # No build tasks: the step itself, with a slow scan bar so a frozen window is told apart from a quiet job.
+        $ph = ($t * 0.35) % 1
+        FillRound $g (SB $Track) ($x + 20) ($ly + 10) $lw 10 5
+        FillRound $g (SB $ac) ($x + 20 + ($lw - 80) * (0.5 - 0.5 * [Math]::Cos($ph * 2 * [Math]::PI))) ($ly + 10) 80 10 5
+        Txt $g $stage.Text (AF 15) (SB $Dim) ($x + 20) ($ly + 32) $lw 22
+    }
+    if ($si2 -and ($si2.Mem -or $si2.Top.Count)) {
+        Txt $g "IN THE BOX" (AF 12 "Segoe UI Semibold") (SB $Dim) $rx $ly 200 18
+        $ry = $ly + 24
+        if ($si2.Cpu) { Txt $g "CPU $($si2.Cpu)%" (AF 18 "Segoe UI Semibold") (SB $Fg) $rx $ry ($aw - $lw - 70) 26; $ry += 30 }
+        if ($si2.Mem) { Txt $g "Memory $($si2.Mem)" (AF 14) (SB $Fg) $rx $ry ($aw - $lw - 70) 22; $ry += 28 }
+        foreach ($p in $si2.Top) {
+            if ($ry -gt $y + $ah - 50) { break }
+            Txt $g $p (AF 14 "Consolas") (SB $Dim) $rx $ry ($aw - $lw - 70) 20; $ry += 22
+        }
+        if ($si2.Quiet) {
+            $qc = if ([int]$si2.Quiet -ge 900) { C "#f59e0b" } else { $Dim }
+            Txt $g "No new output for $($si2.Quiet) s" (AF 13) (SB $qc) $rx ($y + $ah - 34) ($aw - $lw - 70) 20
+        }
+    }
+}
 function Paint-Anim($g, [int]$w, [int]$h) {
     $now = NowT
     $script:dt = if ($script:lastFrame) { [Math]::Max(0.0, [Math]::Min(0.25, ($now - $script:lastFrame).TotalSeconds)) } else { 0.05 }
@@ -1055,12 +1150,20 @@ function Paint-Anim($g, [int]$w, [int]$h) {
         [void]$tiles.Add(@{ Label = "Cut off (too slow)"; Value = "$($si.Hung.Count)"; Col = $(if ($si.Hung.Count) { C "#f87171" } else { $Dim }) })
     }
     $top += Anim-Tiles $g $pad $top ($w - 2 * $pad) $tiles $now
+    $sg = $script:stageInfo
+    if ($sg -and $sg.Names.Count) { $top += Anim-StageStrip $g $pad $top ($w - 2 * $pad) $sg $t }
     $top += 2; $bodyH = $h - $top - 20; $bodyW = $w - 2 * $pad
     if ($bodyH -lt 80) { return }
     $curves = Read-Curves $kv
     $panels = @($kv.Keys | Where-Object { $_ -match '^panel\.\d+$' } | Sort-Object { [int]($_ -split '\.')[1] } | Where-Object { -not ($curves.Count -and $kv[$_] -like "curve*") })
+    # focus=panels (training's practice wall, the final fit's exam walls, guards): the job's real pictures get the big
+    # left side, its curves (else test ticks) the right.
+    $focus = $kv["focus"] -eq "panels" -and $panels.Count -and -not ($si -and ($si.Total -gt 0 -or $si.Stages.Count))
+    if ($focus) { $left = "panels"; $right = if ($curves.Count) { "curves" } elseif ($ti) { "ticks" } else { "" } }
+    else {
     $left = if ($si -and ($si.Total -gt 0 -or $si.Stages.Count)) { "scans" } elseif ($curves.Count) { "curves" } elseif ($panels.Count) { "panels" } else { "" }
     $right = if ($ti) { "ticks" } elseif ($panels.Count -and $left -ne "panels") { "panels" } else { "" }
+    }
     $rw = if ($left -and $right) { [Math]::Floor($bodyW * 0.38) } elseif ($right) { $bodyW } else { 0 }
     $lw = if ($left) { $bodyW - $rw - $(if ($rw) { 16 } else { 0 }) } else { 0 }
     if ($left -eq "scans" -and $th) {
@@ -1072,20 +1175,14 @@ function Paint-Anim($g, [int]$w, [int]$h) {
     elseif ($left -eq "scans") { Anim-Scans $g $pad $top $lw $bodyH $now $t }
     elseif ($left -eq "curves") { Anim-Curves $g $pad $top $lw $bodyH $curves $t }
     if ($right -eq "ticks") { Anim-Ticks $g ($w - $pad - $rw) $top $rw $bodyH $now $t }
+    if ($right -eq "curves") { Anim-Curves $g ($w - $pad - $rw) $top $rw $bodyH $curves $t }
     if ("panels" -in @($left, $right)) {
         $px = if ($left -eq "panels") { $pad } else { $w - $pad - $rw }; $pw = if ($left -eq "panels") { $lw } else { $rw }
         $kv2 = @{}; $i = 0; foreach ($k in ($panels | Select-Object -First $(if ($left -eq "panels") { 6 } else { 2 }))) { $kv2["panel.$i"] = $kv[$k]; $i++ }
         $state = $g.Save(); $g.TranslateTransform([single]$px, [single]$top); $g.SetClip((New-Object Drawing.RectangleF(0, 0, [single]$pw, [single]$bodyH)))
         Paint-Live $g ([int]$pw) ([int]$bodyH) $kv2 -NoClear; $g.Restore($state)
     }
-    if (-not $left -and -not $right) {
-        $cx = $w / 2; $cy = $top + $bodyH / 2 - 20
-        for ($k = 0; $k -lt 8; $k++) {
-            $a = $t * 1.6 + $k * [Math]::PI / 4; $r = 34
-            $g.FillEllipse((SB (Fade $ac (0.15 + 0.85 * (($k + [Math]::Floor($t * 8)) % 8) / 8))), [single]($cx + $r * [Math]::Cos($a) - 6), [single]($cy + $r * [Math]::Sin($a) - 6), 12, 12)
-        }
-        Txt $g "Working" (AF 16) (SB $Dim) 0 ($cy + 54) $w 24 $script:sfC
-    }
+    if (-not $left -and -not $right) { Anim-StageView $g $pad $top $bodyW $bodyH $sg $t $now }
 }
 
 # Classic view for jobs without pictures or numbers of their own: the scans and tests feeds as plain cards.
@@ -1144,7 +1241,7 @@ $script:logText = $null; $script:histKey = $null
 function Refresh {
     $st = KeyValues "$Status\status.txt"
     $script:liveKv = if ($st["STATE"] -eq "job") { Read-Live } else { @{} }
-    $script:viewSt = "other"; $script:scanInfo = $null; $script:tickInfo = $null
+    $script:viewSt = "other"; $script:scanInfo = $null; $script:tickInfo = $null; $script:stageInfo = $null
     if ($st["STATE"] -ne "job") { $kindL.Text = ""; $script:acc = C "#3b82f6" }
     try { $script:vm = Read-Vm } catch { }
     $now = [DateTime]::Now
@@ -1188,7 +1285,7 @@ function Refresh {
         if ($script:liveKv["step"]) { $step = $script:liveKv["step"] }
         $jk = "$($st['JOB'])|$($st['JOBSTART'])"
         if ($jk -ne $script:twJob) { Reset-Anim; $script:twJob = $jk }
-        $script:scanInfo = Read-Scans; Read-Theatre; $script:tickInfo = Read-Ticks; Feed-Ticks $script:tickInfo
+        $script:scanInfo = Read-Scans; Read-Theatre; $script:tickInfo = Read-Ticks; Feed-Ticks $script:tickInfo; $script:stageInfo = Read-StageInfo
         $stage.Text = $step
         $js = ParseTime $st["JOBSTART"]; $el = if ($js) { $now - $js } else { [TimeSpan]::Zero }
         $t2 = Typical $hist $st["KIND"] $st["SIG"]; $typ = $t2[0]

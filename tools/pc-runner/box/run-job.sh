@@ -223,6 +223,10 @@ run() {
 live_step() {
   mkdir -p "$O/live" && printf 'title=%s\nstep=%s\n' "$LIVE_TITLE" "$1" > "$O/live/.live.txt" && mv -f "$O/live/.live.txt" "$O/live/live.txt"
 }
+# Stage strip (Dec 18): the job's steps and the one running now (live/stages.txt; display only, train_all.sh writes its own).
+live_stages() {
+  { mkdir -p "$O/live" && printf 'stages=%s\nnow=%s\n' "$1" "$2" > "$O/live/.stages.txt" && mv -f "$O/live/.stages.txt" "$O/live/stages.txt"; } 2>/dev/null || true
+}
 case "$LR_KIND" in
   core-test) LIVE_TITLE="Code Check (for bugs)" ;; phone-like) LIVE_TITLE="Label Scans (20-label smoke test)" ;;
   bench) LIVE_TITLE="Report Card (checks if tools and models pass the class)" ;; real-regions) LIVE_TITLE="Mark Where The Barcode And Number Are On Your Photos" ;;
@@ -243,8 +247,10 @@ case "$LR_KIND" in
   photo-test)
     LR_FILES_PNG=1 PHOTOS="$J/photos.rel" run $G :mltools:test --rerun --tests "*${LR_TEST}*" ;;
   digits-cv)
+    live_stages "Practice Data|Quiz Round 1|Quiz Round 2|Quiz Round 3|Quiz Round 4|Quiz Round 5|Decision" 1
     run $G :mltools:datasets -Pout="$J/datasets" -Pscale=1.0 -Pwhich=digits
     for fold in 0 1 2 3 4; do
+      live_stages "Practice Data|Quiz Round 1|Quiz Round 2|Quiz Round 3|Quiz Round 4|Quiz Round 5|Decision" $(( fold + 2 ))
       run python training/cv_digits.py --data "$J/datasets" --fold "$fold" --out "$J/cv" --runs "$LR_RUNS"
       # Early stop (owner, Dec 6): after 3+ Quiz Rounds, end once the rest can't change the winner.
       if [ "$fold" -ge 2 ] && [ "$fold" -lt 4 ] && grep -q -- "--can-stop" training/cv_decide.py; then
@@ -252,6 +258,7 @@ case "$LR_KIND" in
         if [ $? = 10 ]; then echo "Stopped after Quiz Round $((fold + 1)): the rest can't change the winner" >"$O/early-stop.txt"; break; fi
       fi
     done
+    live_stages "Practice Data|Quiz Round 1|Quiz Round 2|Quiz Round 3|Quiz Round 4|Quiz Round 5|Decision" 7
     run python training/cv_decide.py "$J/cv" "$LR_CHALLENGER"; rc=$?
     if [ "$rc" = 0 ] && [ "$timedout" = 0 ]; then cp "$J/cv/REPORT.md" "$J/cv/decision.json" "$F/" 2>/dev/null; fi
     [ "$rc" = 0 ] ;;
@@ -270,7 +277,8 @@ case "$LR_KIND" in
     fi
     [ "$rc" = 0 ] ;;
   train-regions-real)
-    run $G :mltools:datasets -Pout="$J/datasets" -Pscale="$LR_SCALE" -Pwhich=regions &&
+    live_stages "Practice Data|Layout Guess Model Training" 1
+    run $G :mltools:datasets -Pout="$J/datasets" -Pscale="$LR_SCALE" -Pwhich=regions && live_stages "Practice Data|Layout Guess Model Training" 2 &&
       run python training/train_regions.py --data "$J/datasets" --out "$J/models-out" --real "$P/regions"; rc=$?
     if [ "$rc" = 0 ] && [ "$timedout" = 0 ]; then for f in "$J"/models-out/*; do [ -f "$f" ] && cp "$f" "$F/"; done; fi
     [ "$rc" = 0 ] ;;

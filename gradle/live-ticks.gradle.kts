@@ -26,3 +26,21 @@ tasks.withType<Test>().configureEach {
         }
     })
 }
+
+// Build steps (Dec 18): each task gradle starts goes to live/build.txt, so the window's stage view shows the build
+// itself (compiling, packing) instead of a spinner. Only in the runner's box (LR_OUT set); display only, never fails a task.
+// One small file per task start = real progress for the stall watch (a frozen compile still writes nothing).
+System.getenv("LR_OUT")?.let { out ->
+    val dir = java.io.File(out, "live")
+    tasks.configureEach {
+        val path = this.path
+        doFirst {
+            runCatching {
+                dir.mkdirs()
+                val tmp = java.io.File(dir, ".build-${Integer.toHexString(path.hashCode())}.tmp")
+                tmp.writeText("task=${path.filter { it.code in 32..126 }.take(120)}\n")
+                java.nio.file.Files.move(tmp.toPath(), java.io.File(dir, "build.txt").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            }
+        }
+    }
+}

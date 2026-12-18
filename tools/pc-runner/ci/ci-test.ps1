@@ -230,6 +230,11 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
     $labPpm = [byte[]]([Text.Encoding]::ASCII.GetBytes("P5`n$lw0 $lh0`n255`n") + $lab)
     $s2b = New-Object byte[] (120 * 40); for ($i = 0; $i -lt $s2b.Length; $i++) { $s2b[$i] = [byte]$(if ((($i % 120) * 3) % 7 -lt 3) { 20 } else { 235 }) }
     $s2Ppm = [byte[]]([Text.Encoding]::ASCII.GetBytes("P5`n120 40`n255`n") + $s2b)
+    # A made-up wall of Digit Crops (480x240 grey, 15x8 blocks) for the training / final-fit views; the box's sys.txt line.
+    $ww = 480; $wh = 240; $wb = New-Object byte[] ($ww * $wh)
+    for ($i = 0; $i -lt $wb.Length; $i++) { $xx = $i % $ww; $yy = [Math]::Floor($i / $ww); $wb[$i] = [byte]$(if ((($xx % 32) -gt 8 -and ($xx % 32) -lt 22 -and ($yy % 30) -gt 4 -and ($yy % 30) -lt 24) -and ((($xx * 3 + $yy * 5) % 11) -lt 6)) { 30 } else { 230 }) }
+    $wallPpm = [byte[]]([Text.Encoding]::ASCII.GetBytes("P5`n$ww $wh`n255`n") + $wb)
+    $sysLine = "memory=18.2 of 31.0 GB free (lowest 17.9), stalled on memory 0%, cpu 87%, io 2%; out 1.2 GB; tmp 0.3 GB; top java 5.1G, python3 2.4G, gradle 0.6G; quiet 12 s"
     $thNum = "9400111899223344556677"
     $thEnd = @("end=1", "num=$thNum", "sure=$((0..21 | ForEach-Object { @(100, 99, 97, 72, 100, 45, 98, 99)[$_ % 8] }) -join ',')",
         (0..21 | ForEach-Object { "box.$_=$([int]((20 + 9 * $_) * 10000 / 240)),6875,$([int]((27 + 9 * $_) * 10000 / 240)),7437|$(if ($_ -eq 13) { 1 } else { 0 })|0" }),
@@ -248,6 +253,20 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
             "live.txt" = @("title=Training the Digit Model", "step=Epoch 7 of 20", "progress=0.35", "epoch=7", "epochs=20",
                 "stat.0=Train loss|0.142|#4FC3F7", "stat.1=Real Digit Crops right|97.1%|#81C784", "panel.0=p0.ppm|Hardest Digit Crops",
                 "curve.0=mistake level, practice|#3b82f6|7:0.9,0.6,0.41,0.3,0.24,0.19,0.142", "curve.1=mistake level, quiz|#f59e0b|7:0.95,0.7,0.5,0.42,0.36,0.33,0.31", "curve.2=quiz score|#22c55e|7:0.80,0.88,0.92,0.94,0.95,0.96,0.971") } },
+        @{ Name = "train-practice"; Kind = "train"; Sig = ""; Bin = @{ "practice.ppm" = $wallPpm }; Files = @{
+            "stages.txt" = @("stages=Review Guard|Practice Data|Digit Reader Training|Benchmark", "now=3"); "sys.txt" = @($sysLine)
+            "live.txt" = @("title=Training the Digit Model", "step=Epoch 7 of 20", "progress=0.35", "epoch=7", "epochs=20", "focus=panels",
+                "stat.0=Train loss|0.142|#4FC3F7", "stat.1=Real Digit Crops right|97.1%|#81C784", "panel.0=practice.ppm|Real Digit Crops the model is reading now", "panel.1=p0.ppm|Hardest Digit Crops",
+                "curve.0=mistake level, practice|#3b82f6|7:0.9,0.6,0.41,0.3,0.24,0.19,0.142", "curve.1=quiz score|#22c55e|7:0.80,0.88,0.92,0.94,0.95,0.96,0.971") } },
+        @{ Name = "post-fit"; Kind = "digits-cv"; Sig = ""; Bin = @{ "judged.ppm" = $wallPpm; "kept.ppm" = $wallPpm }; Files = @{
+            "stages.txt" = @("stages=Practice Data|Quiz Round 1|Quiz Round 2|Quiz Round 3|Quiz Round 4|Quiz Round 5|Decision", "now=7")
+            "live.txt" = @("title=Final Digit Model", "step=Judging seed 2 of 3 on the damaged exam", "focus=panels", "stat.0=Damaged exam right|231 of 233|#81C784",
+                "panel.0=judged.ppm|Damaged exam Digit Crops (red = wrong)", "panel.1=kept.ppm|Best seed so far") } },
+        @{ Name = "gradle-build"; Kind = "train"; Sig = ""; Files = @{
+            "stages.txt" = @("stages=Review Guard|Practice Data|Digit Reader Training|Benchmark", "now=4"); "sys.txt" = @($sysLine)
+            "build.txt" = @("task=:mltools:compileKotlin") } },
+        @{ Name = "stage-only"; Kind = "digits-cv"; Sig = ""; Files = @{
+            "stages.txt" = @("stages=Practice Data|Quiz Round 1|Quiz Round 2|Quiz Round 3|Quiz Round 4|Quiz Round 5|Decision", "now=2"); "sys.txt" = @($sysLine) } },
         @{ Name = "codecheck"; Kind = "core-test"; Sig = ""; Files = @{
             "tests.txt" = @("tests_done=41", "tests_ok=40", "tests_failed=1", "tests_skipped=0",
                 (0..11 | ForEach-Object { "tick.$_=com.labelrescue.core.FusionTest|reads case $_|$(if ($_ -eq 7) { 'FAILED' } else { 'ok' })|$(12 * $_)" })) } })
