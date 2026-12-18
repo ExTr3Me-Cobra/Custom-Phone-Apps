@@ -351,6 +351,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   widths step in 0.35-module units, narrowest spaces 0.35-0.45 module, four bars wider than Code 128 allows (one holds a closed 1-module space), symbols
   86-139 px instead of ~98. No filter helps (thinning / fattening / upscales tried with ZXing: nothing). Idea for the Damaged Barcode Solver: Viterbi over
   Code 128 symbols on the 1-D profile with free per-symbol width, 2-4 px bar gain and a "narrow space closed" option, checksum + printed digits as limits.
+- **Viterbi Code 128 prototype (Dec 18, mltools debug/ViterbiCode128.kt + ViterbiBarcodeTest, VB_PHOTOS=<private repo>; test only):** misprinted label
+  9434636208000362069322: top answer right on 48 of 48 Barcode Crops (ZXing 0, Damaged Barcode Solver sure 32), but only 1 "clean"; archived Damaged
+  Barcode Crops (157): 24 clean answers WRONG (pass mod-103 + check digit; wrong layout or reversed) -> UNSAFE as a reader; 5-15 s per crop. Only use would
+  be a vote between printed candidates, printed length only, two agreeing row bands, margin vs second path, far fewer layouts. Not in the app.
 - **Tile Readers On Every Core ON (Dec 17; LR_NO_TILE_CORES=1 off; Report Card card-20261217-152743: every row identical incl. sureness, 5.6 = 5.6 s on the PC):** twoDPass makes and reads each tile's variants side by
   side (readAhead), then settles the reads tile by tile in the old order. Lab (35 training scans that reach the 2D pass): endings and answers identical
   except the time-limit scan 20261211-155104 (already wrong), 1,282 -> 1,235 s. **Next export: 2D Code Order ms (was 8.5 s) and "tile readers on every core" lines.**
