@@ -5,13 +5,12 @@ jobs = sys.argv[1] if len(sys.argv) > 1 else "/home/user/labelrescue-jobs"
 res = sys.argv[2] if len(sys.argv) > 2 else "/home/user/labelrescue-results"
 for d in (jobs, res):
     subprocess.run(["git", "-C", d, "pull", "-q", "--ff-only"], capture_output=True)
-done = {f[:-4] for f in os.listdir(os.path.join(res, "results")) if f.endswith(".txt")}
-queued = []
-for f in sorted(os.listdir(os.path.join(jobs, "jobs"))):
-    if f.endswith(".json") and f[:-5] not in done:
-        try: kind = json.load(open(os.path.join(jobs, "jobs", f))).get("kind", "?")
-        except Exception: kind = "?"
-        queued.append((f[:-5], kind))
+# The queue as pcjob sees it (no result, not cancelled, last two days): the old count here also took
+# failed jobs that never published a result as "queued" (Dec 18).
+pc = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pc-runner", "cloud", "pcjob.py")
+env = dict(os.environ, LR_JOBS=jobs, LR_RESULTS=res)
+out = subprocess.run([sys.executable, "-I", pc, "queue"], capture_output=True, text=True, env=env).stdout
+queued = [(l.split()[0], l.split()[1]) for l in out.splitlines() if l[:8].isdigit() and len(l.split()) > 1]
 last = subprocess.run(["git", "-C", res, "log", "-1", "--format=%ct", "--", "results"], capture_output=True, text=True).stdout.strip()
 age_h = (time.time() - int(last)) / 3600 if last else None
 print(f"queued on PC: {len(queued)}")
