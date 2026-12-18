@@ -393,4 +393,5 @@ class ReportCardOffNumberLinePickerTest { @Test fun off() = ReportCard.run("numb
 /** Re-Alignment On Every Core (Dec 17, ON): the combining step's re-alignment passes side by side (RecoveryPipeline.REALIGN_CORES). */
 class ReportCardOffReAlignmentEveryCoreTest { @Test fun off() = ReportCard.run("re-alignment-every-core-off", "the re-alignment passes on one core") { RecoveryPipeline.REALIGN_CORES = false } }
 class ReportCardOffSidewaysTest { @Test fun off() = ReportCard.run("sideways-off", "Sideways Label Check off (sideways photos scanned as they are)") { com.labelrescue.core.ocr.SidewaysCheck.ON = false } }
+class ReportCardOnPhase1CoresTest { @Test fun on() = ReportCard.run("phase1-cores-on", "Phase 1 On Every Core (the first barcode look reads every photo side by side)") { RecoveryPipeline.PHASE1_CORES = true } }
 class ReportCardOffAllCoreBarcodeStepTest { @Test fun off() = ReportCard.run("all-core-barcode-step-off", "the first photo's barcode step on one core, area after area") { RecoveryPipeline.ALL_CORES = false } }

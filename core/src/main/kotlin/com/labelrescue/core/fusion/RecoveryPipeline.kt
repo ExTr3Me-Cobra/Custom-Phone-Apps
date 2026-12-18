@@ -339,6 +339,12 @@ class RecoveryPipeline(
          */
         @JvmStatic var TILE_CORES = System.getenv("LR_NO_TILE_CORES") == null
         /**
+         * Phase 1 On Every Core (Dec 18): Phase 1's barcode readers read every photo side by side; the reads are then taken
+         * photo by photo in the old order (found-first, second-read rule and UPS stop unchanged), so a scan ends on the same
+         * photo with the same answer. Phone: 14 photos one after another took ~2.3 s. LR_PHASE1_CORES=1 = on (off until a card).
+         */
+        @JvmStatic var PHASE1_CORES = System.getenv("LR_PHASE1_CORES") != null
+        /**
          * Data Matrix Repair On Every Core (Dec 17): the repair's tries on a photo area (the whole area, each ink
          * square alone and with thin gaps filled, each square's re-reads) run side by side, and the first result in
          * the old order is taken: same answer, less waiting (7-42 s on one core on the phone). On since Dec 17 (Report Card
@@ -685,13 +691,33 @@ class RecoveryPipeline(
         log?.line("decoders: ${decoders.size}, OCR: ${text != null}, 2nd OCR: ${text2 != null}, models: ${models.names}")
 
         // Phase 1: quick full decode on every frame as-is.
+        val p1Cores = if (PHASE1_CORES && !NO_FULL_DECODE) minOf(Runtime.getRuntime().availableProcessors().coerceIn(1, MAX_WORKERS), frames.size) else 1
+        val p1Pool = if (p1Cores > 1) Executors.newFixedThreadPool(p1Cores) else null
+        val p1Ahead = p1Pool?.let { ex ->
+            frames.map { fr -> ex.submit<Pair<GrayImage, List<List<BarcodeRead>>>> {
+                val img = fr.limited(2400)
+                img to decoders.mapIndexed { di, d ->
+                    if (cancelled()) return@submit img to emptyList()
+                    val td = System.nanoTime()
+                    timed("barcode decoders") { try { d.decode(img) } catch (e: Exception) { emptyList() } }.also {
+                        phase1Ms.getOrPut("${di + 1}:${d.javaClass.simpleName.ifEmpty { "decoder" }}") { java.util.concurrent.atomic.AtomicLong() }.addAndGet((System.nanoTime() - td) / 1_000_000)
+                    }
+                }
+            } }.also { log?.line("phase 1 on every core: ${frames.size} photos on $p1Cores threads") }
+        }
+        p1Pool?.shutdown()
+        try {
         for ((fi, frame) in frames.withIndex()) {
             check()
             progress("Looking for a readable barcode", 5 * fi / frames.size.coerceAtLeast(1))
-            fullDecode(frame.limited(2400), "frame ${fi + 1}")?.let { f -> log?.line("phase 1 reader times (frames 1-${fi + 1}): ${phase1Times()}"); return done(f, "", fi).also { if (looksForeign(f.parsed.tracking) || decodeVotes.keys.any { it != f.parsed.tracking }) it.fullDecodeOnce = true } }
+            val pre = p1Ahead?.get(fi)?.let { fu -> try { fu.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e } }
+            val p1Img = pre?.first ?: frame.limited(2400)
+            pre?.second?.takeIf { it.size == decoders.size }?.let { readAhead.set(it); p1Timed.set(true) }
+            try { fullDecode(p1Img, "frame ${fi + 1}") } finally { readAhead.remove(); p1Timed.remove() }?.let { f -> log?.line("phase 1 reader times (frames 1-${fi + 1}): ${phase1Times()}"); return done(f, "", fi).also { if (looksForeign(f.parsed.tracking) || decodeVotes.keys.any { it != f.parsed.tracking }) it.fullDecodeOnce = true } }
             stats = stats.copy(barcodeDecodes = stats.barcodeDecodes + decoders.size)
             if (fi + 1 >= minOf(UPS_STOP_MIN_FRAMES, frames.size)) upsStopCheck()
         }
+        } finally { p1Ahead?.forEach { it.cancel(true) }; p1Pool?.shutdownNow() }
 
         log?.line("phase 1 reader times (${frames.size} frames, no read): ${phase1Times()}")
 
@@ -2107,6 +2133,8 @@ class RecoveryPipeline(
 
     /** Reads of the next [fullDecode] image, one list per reader, made ahead on other cores ([TILE_CORES]); used once. */
     private val readAhead = ThreadLocal<List<List<BarcodeRead>>?>()
+    /** Phase 1 reads made ahead already counted their own reader times (A7). */
+    private val p1Timed = ThreadLocal<Boolean?>()
 
     private fun fullDecode(img: GrayImage, where: String): Found? {
         if (NO_FULL_DECODE) return null
@@ -2115,7 +2143,7 @@ class RecoveryPipeline(
             val td = System.nanoTime()
             val reads: List<BarcodeRead> = ahead?.get(di) ?: timed("barcode decoders") { try { d.decode(img) } catch (e: Exception) { emptyList() } }
             // Audit A7(a): Phase 1 time per reader (where the clean path's seconds go).
-            if (where.startsWith("frame")) phase1Ms.getOrPut("${di + 1}:${d.javaClass.simpleName.ifEmpty { "decoder" }}") { java.util.concurrent.atomic.AtomicLong() }.addAndGet((System.nanoTime() - td) / 1_000_000)
+            if (where.startsWith("frame") && p1Timed.get() != true) phase1Ms.getOrPut("${di + 1}:${d.javaClass.simpleName.ifEmpty { "decoder" }}") { java.util.concurrent.atomic.AtomicLong() }.addAndGet((System.nanoTime() - td) / 1_000_000)
             log?.let { l -> if (reads.isNotEmpty()) l.line("decode $where: " + reads.joinToString { "${it.decoder}/${it.kind}: \"${it.text.replace("\u001D", "<GS>")}\"" }) }
             // USPS first: every read's USPS number before any UPS number is counted.
             for (r in reads) {
