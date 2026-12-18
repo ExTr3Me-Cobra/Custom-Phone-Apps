@@ -371,6 +371,14 @@ class ReportCardOffUspsBarcodeAreaOnlyTest {
     @Test fun off() = ReportCard.run("usps-barcode-area-only-off", "USPS Barcode Area Only off (bars measured anywhere on the photo count for the USPS number)") { RecoveryPipeline.USPS_AREA_ONLY = false }
 }
 
+class ReportCardOffFnc1AnchorTest {
+    @Test fun off() = ReportCard.run("fnc1-anchor-off", "FNC1 Anchor off (a barcode cut at both ends is not placed from the FNC1 inside it)") { com.labelrescue.core.barcode.Code128Partial.FNC1_ANCHOR = false }
+}
+
+class ReportCardOffBarGainAnchorsTest {
+    @Test fun off() = ReportCard.run("bar-gain-anchors-off", "Bar Gain Anchors off (start / stop patterns matched without allowing for fattened bars)") { com.labelrescue.core.barcode.Code128Partial.GAIN_ANCHORS = false }
+}
+
 class ReportCardOffCombinedEvidenceTest {
     @Test fun off() = ReportCard.run("combined-evidence", "Combined Evidence Search off (format chosen by the read vote alone)") { RecoveryPipeline.COMBINED_EVIDENCE = false }
 }
