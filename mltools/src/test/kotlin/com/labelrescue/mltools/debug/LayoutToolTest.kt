@@ -74,8 +74,11 @@ class LayoutToolTest {
         val done = ArrayList<Row>(); val skipped = HashMap<String, Int>()
         // A stopped run carries on: photos already in the shoot-out cache are skipped.
         val cached = File(outDir, "cache/index.txt").takeIf { it.exists() }?.readLines()?.filter { it.isNotBlank() }?.map { it.split("|")[1] }?.toSet().orEmpty()
+        // Photos whose computed true boxes were found wrong by eye (training/layout_bad_truth.txt): not graded, not cached.
+        val badTruth = File("../training/layout_bad_truth.txt").takeIf { it.exists() }?.readLines()?.filter { it.isNotBlank() && !it.startsWith("#") }?.map { it.substringBefore("|").trim() }?.toSet().orEmpty()
         for ((path, truth) in rows) {
             if (done.size >= maxN) break
+            if (File(path).name in badTruth) { skipped.merge("true boxes wrong by eye", 1, Int::plus); continue }
             if (File(path).name in cached) continue
             val f = File(path).let { if (it.isAbsolute) it else File(root, path) }
             val img = runCatching { load(f) }.getOrNull() ?: run { skipped.merge("missing/unreadable", 1, Int::plus); null } ?: continue

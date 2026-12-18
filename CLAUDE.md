@@ -258,6 +258,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   was 119); 29 of the archive's photos give no layout (no true boxes possible: 15 damaged, 14 intact). The 127 photos of this run, current cropper:
   intact 944 of 977 digits hit (96.6%), 36 of 42 labels all hit; damaged 27 of 45 graded digits, 50 of 56 labels all hit. Runner v-next pinned:
   get-installer ba1020b, Reinstall-Runner.bat 8959ea1 (Windows test + box test passed on eab0a6d; build 555 = 554 scanning).
+  **Layout Tool true boxes eye-checked (owner asked, Dec 18 night):** helper agents on all 217 number lines (scratch truebox/sheets), Claude on all
+  20 flagged + 18 others: no line had boxes on a neighbouring digit unnoticed; **10 with wrong true boxes are in `training/layout_bad_truth.txt`**
+  (LayoutToolTest skips them; cache index 207, the rest in index.bad.txt; fix = true boxes by hand). Borderline, kept: 20261201-181243, 20261204-154838
+  (vertical clipping only). **photos.list line 132 (photos/other/p8_small.png) names 92612909888642571048257340 but the print reads 9261 2909 8157 9058
+  1324 ...40 = the exam package ...653140: owner asked whether to correct it (adds one exam photo of that failing package to the Report Card).**
+  The 11 training Digit Crops of ...7340 come from its other photos (positions match 8886 4257). No owner review section was built (not needed).
 - **Yellow box page bug (owner, Dec 18, page version 35):** the page kept the box of the first Digit Crop opened on a number line when stepping to the
   next one (boxes.json was right; every earlier check looked at the data, never at the page). Fixed (placeBox on every step); `tools/review_page.py`'s
   browser test now opens every Digit Crop in turn and compares the box drawn with boxes.json (old page: 2,137 of 4,031 wrong). The page exposes
