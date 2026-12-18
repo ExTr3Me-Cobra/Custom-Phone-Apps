@@ -41,14 +41,19 @@ class CropsFromPhotoTest {
             val path = parts[0]; val truth = parts[1]
             // Optional 3rd field = quarter turns clockwise that stand a photo saved sideways upright (training/hand_boxes.csv
             // turns); boxes are written back in the photo's raw pixels, like the hand boxes.
-            val turns = parts.getOrNull(2)?.toIntOrNull() ?: 0
+            val given = parts.getOrNull(2)?.toIntOrNull()
+            val log = DiagnosticLog()
             var back = com.labelrescue.core.image.Affine.IDENTITY
             fun load(f: File): GrayImage { val bi = ImageIO.read(f); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width); return GrayImage.fromArgb(bi.width, bi.height, px) }
             // A folder = a burst sample (the phone's own frames, f00.jpg ...), used as the scan's frames.
             val frames = if (File(path).isDirectory) File(path).listFiles()!!.filter { it.name.matches(Regex("f\\d+\\.jpg")) }.sortedBy { it.name }.map(::load)
-                else load(File(path)).let { raw -> val (t, b) = raw.rotated90(turns); back = b; listOf(t.limited(1440), t) }
+                else load(File(path)).let { raw ->
+                    // No turns field: the Sideways Label Check decides, like the app (turns composed into `back`, so boxes stay raw pixels).
+                    val turns = given ?: if (!com.labelrescue.core.ocr.SidewaysCheck.ON) 0 else
+                        com.labelrescue.core.ocr.SidewaysCheck.check(raw.limited(1440), page::detect, page.lineReader).let { v ->
+                            log.line(if (v.turns == 0) "sideways check: ${v.note} (${v.ms} ms)" else "sideways label: turned ${v.turns} quarter turn(s) clockwise (${v.note}; ${v.ms} ms)"); v.turns }
+                    val (t, b) = raw.rotated90(turns); back = b; listOf(t.limited(1440), t) }
             fun raw(r: com.labelrescue.core.image.IntRect) = back.mapRect(r)
-            val log = DiagnosticLog()
             val out = RecoveryPipeline(listOf(ZxingDecoder()), page, log = log).run(frames, RecoveryPipeline.Options(learnFromIntact = true))
             val got = out.fullDecode?.tracking
             var n = 0
