@@ -90,6 +90,23 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       true number from photos.list / ups.list, never a 22-digit piece of a 26-digit one, right length and check digit, position inside it, digit =
       the character at that position, file name agrees; owner, Dec 17: "this error happens a lot"; it also lists the crops without a box); publish index.html, crops.json,
       numbers.json and boxes.json together. A crop without a number line picture does not go on the page.
+- [ ] **Every yellow box verified by eye before it reaches the page (owner, Dec 17: "hand verify and diagnose and solve all yellow highlights
+      before they get pushed"):** `python3 -I tools/review_numbers.py --review <scratch review/> --fix-positions --sheets <new scratch folder>`
+      (one sheet per tracking number whose boxes have no eye OK: every box drawn around its digit, the true digit above it; `--fix-positions`
+      moves a source's Digit Crops that sit one or two positions off to where their digits fit and prints the mark keys to clear on the page).
+      Helper agents open **every** sheet (each box = exactly one whole digit, and the digit printed above it); Claude opens every sheet they
+      flag plus ~10% of the OK ones, finds the cause (cutter slip, skipped digit, wrong photo) and fixes each bad box by hand
+      (`--set-box t:p:x0,y0,x1,y1`, then a new sheet) or removes it (`--drop-box t:p`: that digit shows no box); only then
+      `--eye-ok <file of tracking numbers that passed>`. `--check` (and `tools/review_page.py`) refuses the page while any box set has no eye OK,
+      boxes overlap, are out of order or odd-sized; changing a box or its picture voids its eye OK. The page draws the box as a thin outline
+      around the digit (never over it) at every zoom.
+      **The box tool is fixed in a loop (owner, Dec 17):** whenever the eye checkers refuse a box or Claude has to set one by hand, the
+      cause goes into the tool that draws the boxes (cutter boxes in `CropsFromPhotoTest`, `snap` / `snap_x` in review_numbers.py: tops,
+      bottoms and sides moved onto each digit's ink), the boxes are redrawn from the cutter's output and the sheets go back to the eye
+      checkers, until they pass. Hand-set lines (`--hand-line`) are the last resort and are listed in the report with the reason the tool
+      could not do them. (Owner's fallback if boxes ever prove too hard: a bold dot above the digit.)
+      **Two renditions, then no box (owner, Dec 18):** a box that still fails the eye test after two tool attempts goes on the page
+      without a box (`--drop-box`), and the tool change made only for it is reverted (no endless loop). Count of dropped boxes in the report.
 - [ ] **Owner's review page (owner, Dec 17; full exports and Export Last Label alike):** every Digit Crop / Character Crop added in this step
       goes on https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh before the step is ticked: USPS Digit Crops (`add`), damaged-exam Digit
       Crops (`exam`), UPS label Character Crops (`ups`), UPS Sticker Character Crops (`stk`), each with `nw:1`. Report the count in the final report.

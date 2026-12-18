@@ -59,7 +59,7 @@ def main():
     if set(kinds) - {'usps', 'ups', 'stk', 'exam'}:
         bad.append('crops without a valid kind: %s' % {k: v for k, v in kinds.items() if k not in ('usps', 'ups', 'stk', 'exam')})
     if subprocess.run(py + [os.path.join(ROOT, 'tools', 'review_numbers.py'), '--review', a.review, '--check']).returncode:
-        bad.append('number line pictures / digit count check (above)')
+        bad.append('number line pictures / digit count check / yellow boxes without an eye OK (above; eye pass: review_numbers.py --sheets, docs/intake-sop.md step 4)')
     src, idx = os.path.join(a.review, 'digit-crop-review.html'), os.path.join(a.review, 'index.html')
     if os.path.exists(src):
         shutil.copy(src, idx)

@@ -12,6 +12,23 @@ as fractions of that picture: {tracking: {position: [x0, y0, x1, y1, 1 if estima
 --check: every crops.json entry must have a number line picture and pass the digit count / position check (whole true number from
 photos.list / ups.list, not a piece of a longer one; valid length and check digit; position inside the number; digit = the character
 at that position; file name agrees); exit 1 otherwise. Entries without a box are counted.
+
+Yellow boxes are verified by eye before they reach the page (owner, Dec 17):
+  --sheets DIR     one picture per tracking number whose boxes have no eye OK yet: the number line with every box drawn AROUND
+                   its digit and the true digit printed above it. A helper agent opens every sheet (does each box hold exactly one
+                   whole digit, and is it the digit printed above?); Claude opens every one it flags and fixes or drops the box.
+  --eye-ok FILE    tracking numbers (one per line) whose sheet passed: recorded in boxes_eye.json with a hash of the boxes + picture
+                   (any later change to either asks for a new eye pass).
+  --drop-box t:p,..  removes single boxes (digit then shows no yellow box); --set-box t:p:x0,y0,x1,y1 sets one by hand (fractions).
+  --fix-positions  a source whose Digit Crops show the right digits one or two positions off (a skipped digit upstream) gets its
+                   page positions moved to where the digits fit (entry flag pf; files and training labels are untouched). Prints
+                   the mark keys that moved: clear those marks on the page so the owner judges them again.
+  --snap           every box's top and bottom are moved onto the ink of its own digit in the picture (boxes that sat low / high on a wavy
+                   line or ran into the bars); a box whose ink gives no sane height takes its neighbours' line. Voids the eye OK.
+  --hand-line t:y0,y1:x0-x1,x0-x1,...   boxes of a whole line by eye: picture pixels, one x range per printed group of digits (4s, the
+                   rest in the last group; a 1Z: 2-3-3-2-4-4), each group split evenly. Replaces that tracking number's boxes.
+                   --sheet-coords: the numbers are read off a --sheets picture. --drop-box t:* removes a whole line's boxes.
+--check also fails on: a box set without a matching eye OK, boxes out of order / overlapping / odd-sized.
 """
 import argparse, base64, collections, io, json, os, sys
 
@@ -22,6 +39,14 @@ def main():
     ap.add_argument('--review', required=True)
     ap.add_argument('--keep', default='')
     ap.add_argument('--check', action='store_true')
+    ap.add_argument('--sheets')
+    ap.add_argument('--eye-ok')
+    ap.add_argument('--drop-box', default='')
+    ap.add_argument('--set-box', action='append', default=[])
+    ap.add_argument('--fix-positions', action='store_true')
+    ap.add_argument('--snap', action='store_true')
+    ap.add_argument('--hand-line', action='append', default=[])
+    ap.add_argument('--sheet-coords', action='store_true')
     ap.add_argument('--truth', nargs='*', default=['/home/user/labelrescue-photos/photos.list', '/home/user/labelrescue-photos/ups.list'],
                     help='files of path|true number lines')
     a = ap.parse_args()
@@ -61,11 +86,69 @@ def main():
             W, H = R - L, B - T
             boxes[t] = {str(p): [round((bb[0] - L) / W, 4), round((bb[1] - T) / H, 4), round((bb[2] - L) / W, 4), round((bb[3] - T) / H, 4), int(e)]
                         for p, (bb, e) in sorted(d.items())}
+            snap(boxes[t], cut, t)            # the cutter's boxes moved onto each digit's ink (Dec 17)
             n += 1
         json.dump(nums, open(np_, 'w'), separators=(',', ':'))
         json.dump(boxes, open(bp, 'w'), separators=(',', ':'))
         print('%d number line pictures written (%d in numbers.json, %d with boxes)' % (n, len(nums), len(boxes)))
     crops = json.load(open(os.path.join(a.review, 'crops.json')))
+    ep = os.path.join(a.review, 'boxes_eye.json')
+    eye = json.load(open(ep)) if os.path.exists(ep) else {}
+    changed = False
+    for item in filter(None, a.drop_box.split(',')):
+        t, p = item.split(':')
+        if p == '*':
+            changed |= bool(boxes.pop(t, None))
+            continue
+        changed |= boxes.get(t, {}).pop(p, None) is not None
+    for item in a.set_box:
+        t, p, v = item.split(':')
+        boxes.setdefault(t, {})[p] = [round(float(x), 4) for x in v.split(',')] + [0]
+        changed = True
+    for item in a.hand_line:
+        t, ys, xs = item.split(':')
+        im = pic_gray(nums[t])
+        z, top = (max(1, min(4, 1800 // max(1, im.width))), 46) if a.sheet_coords else (1, 0)   # as read off a --sheets picture
+        y0, y1 = ((float(v) - top) / z / im.height for v in ys.split(','))
+        groups = [tuple(float(v) / z / im.width for v in g.split('-')) for g in xs.split(',')]
+        sizes = [2, 3, 3, 2, 4, 4] if t.startswith('1Z') else [4] * (len(t) // 4) + ([len(t) % 4] if len(t) % 4 else [])
+        if len(groups) != len(sizes):
+            sys.exit('%s: %d groups given, the number prints as %d groups' % (t, len(groups), len(sizes)))
+        bx, p = {}, 0
+        for (g0, g1), n in zip(groups, sizes):
+            for i in range(n):
+                bx[str(p)] = [round(g0 + (g1 - g0) * i / n, 4), round(y0, 4), round(g0 + (g1 - g0) * (i + 1) / n, 4), round(y1, 4), 0, 1]   # 6th value: set by hand
+                p += 1
+        boxes[t] = bx
+        changed = True
+    if a.snap:
+        n = sum(snap(boxes[t], pic_gray(nums[t]), t) for t in sorted(boxes) if t in nums and boxes[t])
+        print('snap: %d boxes moved onto their ink' % n)
+        changed = True
+    if changed:
+        json.dump(boxes, open(bp, 'w'), separators=(',', ':'))
+    if a.fix_positions:
+        moved = fix_positions(crops)
+        if moved:
+            json.dump(crops, open(os.path.join(a.review, 'crops.json'), 'w'), separators=(',', ':'))
+        for m in moved:
+            print('position fixed: ' + m)
+    if a.eye_ok:
+        for t in open(a.eye_ok).read().split():
+            if t in boxes and t in nums:
+                eye[t] = box_hash(boxes[t], nums[t])
+        json.dump(eye, open(ep, 'w'), separators=(',', ':'))
+    used = {str(c['t']) for c in crops}
+    noeye = sorted(t for t in boxes if t in used and t in nums and boxes[t] and eye.get(t) != box_hash(boxes[t], nums[t]))
+    if a.sheets:
+        os.makedirs(a.sheets, exist_ok=True)
+        for t in noeye:
+            sheet(t, nums[t], boxes[t]).save(os.path.join(a.sheets, t + '.png'))
+        print('%d sheets written to %s' % (len(noeye), a.sheets))
+    geo = [g for t in sorted(boxes) if t in used for g in box_problems(t, boxes[t])]
+    print('yellow boxes: %d tracking numbers without an eye OK, %d geometry problems' % (len(noeye), len(geo)))
+    for g in geo[:60]:
+        print('  ' + g)
     nopic = sorted({str(c['t']) for c in crops if str(c['t']) not in nums})
     nobox = [c for c in crops if str(c['p']) not in boxes.get(str(c['t']), {})]
     print('check: %d crops, %d tracking numbers without a number line picture, %d crops without a yellow box (%d tracking numbers)' % (
@@ -76,7 +159,7 @@ def main():
     print('digit count / position check: %d problems' % len(bad))
     for b in bad[:40]:
         print('  ' + b)
-    if a.check and (nopic or bad):
+    if a.check and (nopic or bad or noeye or geo):
         sys.exit(1)
 
 
@@ -117,7 +200,7 @@ def count_problems(crops, truth_files):
         elif d.upper() != t[p].upper():
             bad.append('%s: says "%s" but character %d of %s is "%s"' % (who, d, p + 1, t, t[p]))
         m = re.search(r'_(\d+)_(\w)\.png$', f)
-        if m and isinstance(p, int) and (int(m.group(1)) != p or (m.group(2).upper() != d.upper() and m.group(2) != 'r')):
+        if m and isinstance(p, int) and ((int(m.group(1)) != p and not c.get('pf')) or (m.group(2).upper() != d.upper() and m.group(2) != 'r')):
             bad.append('%s: file name says position %s "%s", entry says %s "%s"' % (who, m.group(1), m.group(2), p, d))
         k = (t, p, c.get('s'), f)
         if k in seen:
@@ -126,6 +209,241 @@ def count_problems(crops, truth_files):
     if nolist:
         print('note: %d tracking numbers have no archived photo (not in photos.list / ups.list): %s' % (len(nolist), ' '.join(sorted(nolist))))
     return bad
+
+
+def pic_gray(pic):
+    from PIL import Image
+    return Image.open(io.BytesIO(base64.b64decode(pic))).convert('L')
+
+
+def snap(bx, im, t=''):
+    """Top and bottom of every box onto the ink rows of its digit. Returns how many boxes changed."""
+    W, H = im.size
+    px = im.load()
+    runs = {}
+    for p, b in bx.items():
+        x0, x1 = b[0] * W, b[2] * W
+        y0, y1 = b[1] * H, b[3] * H
+        h, w = y1 - y0, x1 - x0
+        c0, c1 = int(max(0, x0 + 0.12 * w)), int(min(W, x1 - 0.12 * w))
+        r0, r1 = int(max(0, y0 - 0.6 * h)), int(min(H, y1 + 0.6 * h))
+        if c1 - c0 < 2 or r1 - r0 < 4:
+            continue
+        vals = sorted(px[c, r] for r in range(r0, r1) for c in range(c0, c1))
+        lo, hi = vals[len(vals) // 10], vals[len(vals) * 9 // 10]
+        if hi - lo < 40:
+            continue
+        thr = (lo + hi) / 2
+        # A row whose ink also fills the strips at the box's left and right edge is a printed rule or the dark edge of the
+        # label under the number, not the digit (eye pass 2: boxes ran down over the rule).
+        e = max(2, int(0.08 * w))
+        edge = [c for c in list(range(int(x0) - e, int(x0) + e // 2)) + list(range(int(x1) - e // 2, int(x1) + e)) if 0 <= c < W]
+        ink = [sum(px[c, r] < thr for c in range(c0, c1)) >= 1 and
+               not (edge and sum(px[c, r] < thr for c in edge) >= 0.7 * len(edge)) for r in range(r0, r1)]
+        gap, best, start, last = max(1, int(0.08 * h)), None, None, None
+        segs = []
+        for i, v in enumerate(ink + [False] * (gap + 1)):
+            if v:
+                if start is None:
+                    start = i
+                last = i
+            elif start is not None and i - last > gap:
+                segs.append((r0 + start, r0 + last + 1))
+                start = None
+        for a0, a1 in segs:
+            ov = min(a1, y1) - max(a0, y0)
+            if best is None or ov > best[0]:
+                best = (ov, a0, a1)
+        if best and best[0] > 0:
+            runs[p] = (best[1], best[2])
+    if not runs:
+        return 0
+    hs = sorted(b - a for a, b in runs.values())
+    m = hs[len(hs) // 2]
+    good = {p: r for p, r in runs.items() if 0.85 * m <= r[1] - r[0] <= 1.25 * m}
+    if len(good) < 3:
+        return 0
+    gp = sorted(int(p) for p in good)
+    n = 0
+    for p, b in bx.items():
+        if p in good:
+            t0, t1 = good[p]
+        else:                                # the line its nearest good neighbours draw
+            q = int(p)
+            l = max([g for g in gp if g < q], default=None)
+            r = min([g for g in gp if g > q], default=None)
+            if l is None or r is None:
+                t0, t1 = good[str(l if l is not None else r)]
+            else:
+                f = (q - l) / (r - l)
+                t0 = good[str(l)][0] + f * (good[str(r)][0] - good[str(l)][0])
+                t1 = good[str(l)][1] + f * (good[str(r)][1] - good[str(l)][1])
+        new = [b[0], round(max(0, t0 - 1) / H, 4), b[2], round(min(H, t1 + 1) / H, 4), b[4] if len(b) > 4 else 0] + list(b[5:])
+        if abs(new[1] - b[1]) > 0.004 or abs(new[3] - b[3]) > 0.004:
+            n += 1
+        bx[p] = new
+    if any(len(b) > 5 for b in bx.values()):      # a line set by hand keeps its left and right edges
+        return n
+    return n + snap_x(bx, im, len(bx), t)
+
+
+def snap_x(bx, im, want, tn=''):
+    """Left and right of every box onto the ink columns of its digit (after the tops and bottoms are right). When the line's ink
+    splits into exactly as many digits as there are boxes, the boxes take those digits in order; otherwise each box takes the one
+    digit-sized piece of ink it overlaps most, and keeps its place when there is none."""
+    W, H = im.size
+    px = im.load()
+    ps = sorted(bx, key=int)
+    cx = [((bx[p][0] + bx[p][2]) / 2 * W, bx[p][1] * H, bx[p][3] * H) for p in ps]
+    wmed = sorted((bx[p][2] - bx[p][0]) * W for p in ps)[len(ps) // 2]
+
+    def band(x):
+        if x <= cx[0][0]:
+            return cx[0][1], cx[0][2]
+        for (x0, t0, b0), (x1, t1, b1) in zip(cx, cx[1:]):
+            if x <= x1:
+                f = (x - x0) / max(1e-6, x1 - x0)
+                return t0 + f * (t1 - t0), b0 + f * (b1 - b0)
+        return cx[-1][1], cx[-1][2]
+    xa = int(max(0, min(bx[p][0] for p in ps) * W - 1.5 * wmed))
+    xb = int(min(W, max(bx[p][2] for p in ps) * W + 1.5 * wmed))
+    cols = {}
+    for x in range(xa, xb):
+        t, b = band(x)
+        cols[x] = [px[x, r] for r in range(int(max(0, t + 1)), int(min(H, b - 1)))]
+    vals = sorted(v for c in cols.values() for v in c)
+    if len(vals) < 50:
+        return 0
+    lo, hi = vals[len(vals) // 10], vals[len(vals) * 9 // 10]
+    if hi - lo < 40:
+        return 0
+    thr = (lo + hi) / 2
+    segs, start = [], None
+    for x in range(xa, xb + 1):
+        v = x < xb and sum(q < thr for q in cols[x]) >= 2
+        if v and start is None:
+            start = x
+        elif not v and start is not None:
+            segs.append((start, x))
+            start = None
+    ws = sorted(b - a for a, b in segs if b - a >= 3)
+    if not ws:
+        return 0
+    m = ws[len(ws) * 2 // 3]                     # a digit's ink width (a 1 is narrower, glued digits are wider)
+    parts = []
+    for a, b in segs:
+        if b - a < 0.22 * m:
+            continue
+        k = max(1, round((b - a) / (1.08 * m))) if b - a > 1.5 * m else 1
+        parts += [(a + (b - a) * i / k, a + (b - a) * (i + 1) / k) for i in range(k)]
+    n = 0
+    if len(parts) == want:
+        take = dict(zip(ps, parts))
+    else:
+        take, used = {}, {}
+        for p in ps:
+            b0, b1 = bx[p][0] * W, bx[p][2] * W
+            best = max(parts, key=lambda s: min(s[1], b1) - max(s[0], b0), default=None)
+            if best and min(best[1], b1) - max(best[0], b0) > 0.4 * (best[1] - best[0]):
+                used.setdefault(best, []).append(p)
+        for seg, who in used.items():
+            if len(who) == 1:
+                take[who[0]] = seg
+    for p, (a, b) in take.items():
+        # A digit with part of its ink gone keeps the cutter's width: the box shows where the digit is, not what is left of it.
+        one = int(p) < len(tn) and tn[int(p)] in '1I'
+        if b - a < (0.25 if one else 0.8) * m:
+            continue
+        new0, new1 = round(max(0, a - 1) / W, 4), round(min(W, b + 1) / W, 4)
+        if abs(new0 - bx[p][0]) > 0.003 or abs(new1 - bx[p][2]) > 0.003:
+            n += 1
+        bx[p][0], bx[p][2] = new0, new1
+    return n
+
+
+def box_hash(bx, pic):
+    import hashlib
+    return hashlib.sha256((json.dumps(bx, sort_keys=True) + pic[:2000] + str(len(pic))).encode()).hexdigest()[:16]
+
+
+def box_problems(t, bx):
+    out, ps = [], sorted(int(p) for p in bx)
+    if not ps:
+        return out
+    ws = sorted(bx[str(p)][2] - bx[str(p)][0] for p in ps)
+    med = ws[len(ws) // 2]
+    for i, p in enumerate(ps):
+        b = bx[str(p)]
+        w = b[2] - b[0]
+        if not (-0.01 <= b[0] < b[2] <= 1.01 and -0.01 <= b[1] < b[3] <= 1.01):
+            out.append('%s position %d: box outside the picture' % (t, p + 1))
+        if med > 0 and not (0.2 if p < len(t) and t[p] in '1I' else 0.45) * med <= w <= 1.8 * med:
+            out.append('%s position %d: box %.1f x the usual width' % (t, p + 1, w / med))
+        if i + 1 < len(ps):
+            n = bx[str(ps[i + 1])]
+            if (n[0] + n[2]) <= (b[0] + b[2]):
+                out.append('%s position %d: next box is not to the right' % (t, p + 1))
+            elif b[2] - n[0] > 0.25 * min(w, n[2] - n[0]):
+                out.append('%s positions %d / %d: boxes overlap' % (t, p + 1, ps[i + 1] + 1))
+    return out
+
+
+def sheet(t, pic, bx):
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.open(io.BytesIO(base64.b64decode(pic))).convert('RGB')
+    z = max(1, min(4, 1800 // max(1, im.width)))
+    im = im.resize((im.width * z, im.height * z))
+    top = 46
+    out = Image.new('RGB', (im.width, im.height + top), (20, 20, 20))
+    out.paste(im, (0, top))
+    d = ImageDraw.Draw(out)
+    try:
+        font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 26)
+    except Exception:
+        font = ImageFont.load_default()
+    for p in sorted(int(q) for q in bx):
+        b = bx[str(p)]
+        col = (255, 213, 74) if p % 2 == 0 else (60, 220, 255)
+        x0, y0, x1, y1 = b[0] * im.width - 2, b[1] * im.height + top - 2, b[2] * im.width + 2, b[3] * im.height + top + 2
+        d.rectangle((x0, y0, x1, y1), outline=col, width=2)
+        d.text(((x0 + x1) / 2 - 8, 4 if p % 2 == 0 else 14), t[p] if p < len(t) else '?', fill=col, font=font)
+    return out
+
+
+def fix_positions(crops):
+    """Per (tracking, source): when a digit does not fit its position, lay the Digit Crops over the true number in order
+    (each at most 2 positions away, digits must fit, order kept, least total movement). Only a full fit is applied."""
+    sets = collections.defaultdict(list)
+    for c in crops:
+        sets[(str(c['t']), c.get('s'))].append(c)
+    moved = []
+    for (t, s), es in sorted(sets.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))):
+        if all(isinstance(e['p'], int) and e['p'] < len(t) and t[e['p']].upper() == str(e['d']).upper() for e in es):
+            continue
+        es.sort(key=lambda e: e['p'])
+        if len({e['p'] for e in es}) != len(es):
+            continue
+        best = {(-1, -1): (0, [])}          # (index, new position) -> (cost, positions)
+        for i, e in enumerate(es):
+            nxt = {}
+            for (j, last), (cost, path) in best.items():
+                for q in range(max(last + 1, e['p'] - 2), min(len(t), e['p'] + 3)):
+                    if t[q].upper() == str(e['d']).upper():
+                        k = (i, q)
+                        v = (cost + abs(q - e['p']), path + [q])
+                        if k not in nxt or v[0] < nxt[k][0]:
+                            nxt[k] = v
+            best = nxt
+            if not best:
+                break
+        if not best:
+            continue
+        cost, path = min(best.values(), key=lambda v: v[0])
+        for e, q in zip(es, path):
+            if q != e['p']:
+                moved.append('%s %s: %s position %d -> %d (mark key %d_%s -> %d_%s)' % (t, s, e['f'], e['p'] + 1, q + 1, e['p'], s, q, s))
+                e['p'], e['pf'] = q, 1
+    return moved
 
 
 if __name__ == '__main__':
