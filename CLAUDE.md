@@ -267,6 +267,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   **Owner (Dec 18 night): don't correct it; at the NEXT EXPORT put one of the new labels into that slot** (replace photos.list line 132 in place:
   new photo path|its true number; never delete the line: the runner numbers photos by list order, p8_small = card id 0121, removing it would shift
   0122-0253). Until then the line stays as it is: ignore p8_small in training-photo tests (it is filed as a training package, so no card scans it).
+  **LayoutToolTest never loaded the Digit Locator either (fixed Dec 18 night; it now loads the shipped one by default and prints "boxes by the
+  Digit Locator"; LR_NO_LOCATOR=1 = digit grid): every Layout Tool score before this (Dec 16 95.3%, tonight's 96.6%) graded the old digit grid.**
+  Same photos, eye-checked true boxes (scratch layout-grid vs layout-now, logs layout5 / layout6): intact digit grid 2,477 of 2,508 hit (98.8%), 19
+  off, 12 missing, 105 of 110 labels all hit -> **Digit Locator 2,500 of 2,508 (99.7%), 0 off, 8 missing, 108 of 110** (left: 20261205-144708 and
+  20261215-175717, positions 23-26 not boxed). Damaged labels: grid 58 of 103 graded (22 off) vs locator 67 of 95 (0 off), but not like for like:
+  a damaged label's true boxes are built from the cropper's own boxes, so the graded digits differ per run (5 more labels got a layout with the
+  locator; their true boxes are not eye-checked yet).
 - **Yellow box page bug (owner, Dec 18, page version 35):** the page kept the box of the first Digit Crop opened on a number line when stepping to the
   next one (boxes.json was right; every earlier check looked at the data, never at the page). Fixed (placeBox on every step); `tools/review_page.py`'s
   browser test now opens every Digit Crop in turn and compares the box drawn with boxes.json (old page: 2,137 of 4,031 wrong). The page exposes
