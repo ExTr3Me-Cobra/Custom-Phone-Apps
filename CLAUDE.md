@@ -227,8 +227,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   model" / "digit locator" stage times and whole-scan time vs build 548.**
   **Second round (Dec 18, build 551; docs/efficiency-audit.md end):** more labels at once on the PC = no gain (7 / 10 / 15 at once: 187 / 189 / 197 s; the
   30 threads are full at 7, memory is not the limit; PC has 64 GB, the box gets 60%); burst cache / card as one job not built (fresh sandbox per job, one
-  test name per job); **final-model seeds train side by side** (cv_digits.py; LR_TRAIN_SERIAL=1 old; needs a passing Baby Training before the next full
-  training); **Five Looks Per Digit** (LR_DIGIT_LOOKS=1, off: card TIE 149 = 149, +3% on the PC, held-out Digit Crops sure-wrong 2 -> 1 and 4 -> 0:
+  test name per job); **final-model seeds train side by side** (cv_digits.py; LR_TRAIN_SERIAL=1 old; Baby Training 20261218-155258-5e5bab passed, 211 s;
+  the time gain shows only on a full training); **Five Looks Per Digit** (LR_DIGIT_LOOKS=1, off: card TIE 149 = 149, +3% on the PC, held-out Digit Crops sure-wrong 2 -> 1 and 4 -> 0:
   **owner decides**); Three Close Lines (LR_CLOSE_LINES=3) loses: same answers, +32% time.
   **Without the websites (owner asked, Dec 18; card 20261218-135141-4cd874, 158 scans):** USPS answer right 149 (94%): 89 proven by a barcode read,
   51 right at >= 90%, 9 right under 90%; wrong 9 (5 packages), none shown at >= 90%.
