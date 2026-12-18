@@ -243,18 +243,47 @@ def final(a):
     # most damaged-exam digits, ties to synthetic val loss.
     best = None
     n_seeds = max(1, a.final_seeds)
-    for seed in range(1, n_seeds + 1):
-        if livefeed.on():
-            pick = np.arange(min(96, len(yd)))   # damaged exam digits: what the seed is judged on
-            LIVE["feed"] = livefeed.EpochFeed(f"Model Training: {which}, recipe {a.final}",
-                                              x=xd[pick], y=yd[pick], epochs=a.epochs, step=f"{which}, seed {seed} of {n_seeds}")
-        m_s, _ = train(a.final, seed, xs, ys, ws, xe, ye, wr, None, None, a.epochs, fixed=True, lr=le)
-        if livefeed.on():
-            livefeed.show(title=f"Model Training: {which}, recipe {a.final}", step=f"Judging seed {seed} of {n_seeds} on the damaged exam",
-                          panels=[], stats=[("Seed", f"{seed} of {n_seeds}", "#e6edf3")])
-        pd_s = m_s.predict(xd, verbose=0).argmax(1)
-        ex = float((pd_s == yd).mean())
-        vl = float(m_s.evaluate(xv, yv, verbose=0)[0])
+    # Seeds side by side (efficiency audit Dec 18): on a big machine every seed trains in its own process at the same
+    # time (they share only the read-only data), hands back its weights and its exam reads, and this process judges
+    # them in seed order exactly as before. LR_TRAIN_SERIAL=1 or under 8 cores = one after the other (unchanged).
+    one = int(os.environ.get("LR_FINAL_SEED", "0")); sdir = os.environ.get("LR_FINAL_DIR", "")
+    cores = os.cpu_count() or 1
+    side = (one == 0 and n_seeds > 1 and os.environ.get("LR_TRAIN_SERIAL", "0") != "1"
+            and (cores >= 8 or os.environ.get("LR_TRAIN_SIDE") == "1"))   # LR_TRAIN_SIDE=1: also on a small machine (tests)
+    if side:
+        import subprocess, tempfile
+        sdir = tempfile.mkdtemp(prefix="final-seeds-")
+        per = max(2, cores // (2 * n_seeds))   # the shipped and the photo-exam model train at the same time
+        procs = []
+        for seed in range(1, n_seeds + 1):
+            env = dict(os.environ, LR_FINAL_SEED=str(seed), LR_FINAL_DIR=sdir, LR_TF_THREADS=str(per))
+            if seed != 1:
+                env["LR_OUT"] = ""   # one seed draws the live view
+            procs.append((seed, subprocess.Popen([sys.executable] + sys.argv, env=env)))
+        failed = [str(seed) for seed, p in procs if p.wait() != 0]
+        if failed:
+            sys.exit(f"final: seeds failed: {','.join(failed)}")
+    for seed in ([one] if one else range(1, n_seeds + 1)):
+        if side:
+            m_s = td.build(); m_s.load_weights(os.path.join(sdir, f"seed-{seed}.weights.h5"))
+            got = json.load(open(os.path.join(sdir, f"seed-{seed}.json")))
+            pd_s = np.array(got["reads"]); ex = got["exam"]; vl = got["val_loss"]
+        else:
+            if livefeed.on():
+                pick = np.arange(min(96, len(yd)))   # damaged exam digits: what the seed is judged on
+                LIVE["feed"] = livefeed.EpochFeed(f"Model Training: {which}, recipe {a.final}",
+                                                  x=xd[pick], y=yd[pick], epochs=a.epochs, step=f"{which}, seed {seed} of {n_seeds}")
+            m_s, _ = train(a.final, seed, xs, ys, ws, xe, ye, wr, None, None, a.epochs, fixed=True, lr=le)
+            if livefeed.on():
+                livefeed.show(title=f"Model Training: {which}, recipe {a.final}", step=f"Judging seed {seed} of {n_seeds} on the damaged exam",
+                              panels=[], stats=[("Seed", f"{seed} of {n_seeds}", "#e6edf3")])
+            pd_s = m_s.predict(xd, verbose=0).argmax(1)
+            ex = float((pd_s == yd).mean())
+            vl = float(m_s.evaluate(xv, yv, verbose=0)[0])
+            if one:   # a side-by-side seed: hand the weights and the reads to the judging process, nothing else
+                m_s.save_weights(os.path.join(sdir, f"seed-{seed}.weights.h5"))
+                json.dump({"reads": [int(v) for v in pd_s], "exam": ex, "val_loss": vl}, open(os.path.join(sdir, f"seed-{seed}.json"), "w"))
+                return
         if livefeed.on():
             okd = [bool(v) for v in (pd_s == yd)]
             livefeed.image("judged.ppm", livefeed.wall(xd[..., 0] if xd.ndim == 4 else xd, okd, cols=20, scale=1, pad=2, reads=pd_s, truth=yd))

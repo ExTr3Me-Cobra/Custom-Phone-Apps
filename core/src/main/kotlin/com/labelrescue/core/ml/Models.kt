@@ -246,6 +246,20 @@ class DigitModel(private val net: NetRunner) {
     companion object {
         /** Cut 1 px closer on every side before reading (owner, Dec 7; saved Digit Crops: exam 613 -> 619 right, 0 broke). */
         @JvmStatic var CLOSER = System.getenv("LR_NO_CLOSER") == null
+        /**
+         * Five Looks Per Digit (owner, Dec 18: spare CPU for accuracy; LR_DIGIT_LOOKS=1 on, off by default until its
+         * Report Card): the digit is read as cut and 1 px up / down / left / right, and the five readings are averaged.
+         * Held-out Digit Crops (DigitLooksTest): same number right, but sure-wrong reads 2 -> 1 of 233 (damaged exam)
+         * and 4 -> 0 of 1,130 (photo-exam packages), mean log-probability of the true digit -0.064 -> -0.047 / -0.027 -> -0.018.
+         */
+        @JvmStatic var LOOKS = System.getenv("LR_DIGIT_LOOKS") != null
+        private val SHIFTS = arrayOf(intArrayOf(0, 0), intArrayOf(1, 0), intArrayOf(-1, 0), intArrayOf(0, 1), intArrayOf(0, -1))
+
+        /** [a] (SIZE x SIZE, ink = 1) moved by ([dx], [dy]) pixels; what moves in is blank. */
+        fun shifted(a: FloatArray, dx: Int, dy: Int): FloatArray {
+            val n = CharCrop.SIZE
+            return FloatArray(n * n) { i -> val x = i % n - dx; val y = i / n - dy; if (x in 0 until n && y in 0 until n) a[y * n + x] else 0f }
+        }
     }
 
     fun classify(img: GrayImage, box: IntRect): DoubleArray = classify(img, box, CharCrop.glyphAt(img, box))
@@ -253,8 +267,17 @@ class DigitModel(private val net: NetRunner) {
     /** As [classify], with the glyph to read already chosen (null: the box as it is). */
     fun classify(img: GrayImage, box: IntRect, glyph: IntRect?): DoubleArray {
         val a = CharCrop.extract(img, box, glyph)
-        val p = net.run(if (CLOSER) CharCrop.closer(a) else a, CharCrop.SIZE, CharCrop.SIZE)
-        return DoubleArray(10) { p[it].toDouble() }
+        if (!LOOKS) {
+            val p = net.run(if (CLOSER) CharCrop.closer(a) else a, CharCrop.SIZE, CharCrop.SIZE)
+            return DoubleArray(10) { p[it].toDouble() }
+        }
+        val sum = DoubleArray(10)
+        for (sh in SHIFTS) {
+            val b = if (sh[0] == 0 && sh[1] == 0) a else shifted(a, sh[0], sh[1])
+            val p = net.run(if (CLOSER) CharCrop.closer(b) else b, CharCrop.SIZE, CharCrop.SIZE)
+            for (d in 0..9) sum[d] += p[d] / SHIFTS.size
+        }
+        return sum
     }
 }
 

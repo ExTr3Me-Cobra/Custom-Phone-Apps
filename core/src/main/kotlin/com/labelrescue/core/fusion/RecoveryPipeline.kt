@@ -351,6 +351,11 @@ class RecoveryPipeline(
          * card-20261217-142751: identical answers and sureness, -5% time); LR_NO_DM_CORES=1 = off.
          */
         @JvmStatic var DM_CORES = System.getenv("LR_NO_DM_CORES") == null
+        /**
+         * Lines given the close re-read per photo (owner, Dec 18: spare CPU for accuracy?). 2 as always; LR_CLOSE_LINES=3
+         * re-reads a third one (card test OnThreeCloseLines).
+         */
+        @JvmStatic var CLOSE_LINES = System.getenv("LR_CLOSE_LINES")?.toIntOrNull()?.coerceIn(2, 4) ?: 2
         /** Number Line Picker (LR_NO_LINE_PICK=1 off): see [OcrInterpreter.numberLineScore]. */
         @JvmStatic var LINE_PICK = System.getenv("LR_NO_LINE_PICK") == null
         /** Early Leader Check (LR_NO_EARLY_OFFER=1 off): the first photos' checkpoint may start the mid-scan website check (phone only: needs [Options.onLeader]). */
@@ -1737,7 +1742,7 @@ class RecoveryPipeline(
             // re-read (an order ID or reference line printed above it used to take both places).
             val picked = if (LINE_PICK) lineBoxes.sortedByDescending { lineScore[it] ?: 0 } else lineBoxes
             if (LINE_PICK && picked.take(2) != lineBoxes.take(2)) log?.line("f$fi number line picker: re-reading the lines that look like a tracking number (scores ${picked.take(2).joinToString { "${lineScore[it] ?: 0}" }}), not the first two of ${lineBoxes.size}")
-            val lines = (picked.map { it.inflate(it.width / 12 + 6, it.height + 4) } + listOfNotNull(numberRegion)).take(2)
+            val lines = (picked.map { it.inflate(it.width / 12 + 6, it.height + 4) } + listOfNotNull(numberRegion)).take(CLOSE_LINES)
             for (lr in lines) {
                 val r = lr.intersect(IntRect(0, 0, frame.width, frame.height))
                 if (r.isEmpty) continue

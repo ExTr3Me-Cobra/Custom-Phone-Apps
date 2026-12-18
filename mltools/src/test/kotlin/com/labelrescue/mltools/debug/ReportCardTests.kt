@@ -398,6 +398,16 @@ class ReportCardOffNumberLinePickerTest { @Test fun off() = ReportCard.run("numb
 /** Re-Alignment On Every Core (Dec 17, ON): the combining step's re-alignment passes side by side (RecoveryPipeline.REALIGN_CORES). */
 class ReportCardOffReAlignmentEveryCoreTest { @Test fun off() = ReportCard.run("re-alignment-every-core-off", "the re-alignment passes on one core") { RecoveryPipeline.REALIGN_CORES = false } }
 /** Digit Reader On Every Core (Dec 18, ON): the combining step reads each photo's digits side by side (RecoveryPipeline.DIGIT_CORES). */
+class ReportCardOnFiveLooksPerDigitTest {
+    @Test fun on() = ReportCard.run("five-looks-per-digit", "Five Looks Per Digit on (Digit Reader averages the digit as cut and 1 px up / down / left / right)") {
+        com.labelrescue.core.ml.DigitModel.LOOKS = true }
+}
+
+class ReportCardOnThreeCloseLinesTest {
+    @Test fun on() = ReportCard.run("three-close-lines", "Three Close Lines on (the close re-read takes three lines per photo instead of two)") {
+        RecoveryPipeline.CLOSE_LINES = 3 }
+}
+
 class ReportCardOffDigitReaderEveryCoreTest { @Test fun off() = ReportCard.run("digit-reader-every-core-off", "each photo's digits placed and read one photo after another") { RecoveryPipeline.DIGIT_CORES = false } }
 class ReportCardOffSidewaysTest { @Test fun off() = ReportCard.run("sideways-off", "Sideways Label Check off (sideways photos scanned as they are)") { com.labelrescue.core.ocr.SidewaysCheck.ON = false } }
 class ReportCardOffPhase1CoresTest { @Test fun off() = ReportCard.run("phase1-cores-off", "Phase 1 reads the photos one after another (Phase 1 On Every Core off)") { RecoveryPipeline.PHASE1_CORES = false } }
