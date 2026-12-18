@@ -187,6 +187,26 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 
 ## Known state / pending (short; older detail: `docs/project-notes.md`, Known state snapshots)
+- **Dec 17-18 (review page, guard, runner v14):** Review Guard + owner-review rules live (see rules above); two trainings started before the review were
+  cancelled, **no retrain yet: NO TRAINING until the owner presses Done and `tools/review_done.py` prints TRAINING MAY START** (then keep-or-drop card vs
+  card-20261217-213104, then `tools/review_clear.py`). Page (version 33): 4,846 crops, 194 tool-cut replacements for the owner's reds are Unconfirmed
+  (**must be redone by hand: `tools/hand_crop.py`, review/hand_cases.txt has 19 more red positions**), UPS reds 1ZH5A091 p6 / 1Z1969JF p6 + 4 typed UPS
+  corrections not applied. Yellow boxes (boxes.json, eye OK in boxes_eye.json, published with the page): cutter boxes + snap onto ink, 3 eye rounds by
+  helper agents, 144 number lines pass; hand-set lines (cutter could not): 9200190392589600278950, 9434650899562237364267, 92612909815791581344034416,
+  92612909886922581003660091; no boxes (failed twice or wrong picture): 92612903368622541526258403, 92612904851068571183210173, 9361289684070711835211,
+  92612903102478541514848167, 9434650106151175671291, single boxes 9336...5903 p15, 9361...0767 p16; 35 tracking numbers still have no number line
+  picture (23 without an archived photo; UPS lines need their own cutter). Page positions fixed (skipped digit upstream): 9202090368442377203324 `real`
+  p14-19 -> p15-20, 9405551903982862235938 `real` p2 -> p1 (files / training labels untouched; marks moved or cleared). Synthetic check (owner, Dec 18;
+  two helper agents, all 4,846 vs a sheet of made-up digits): none from the generator; every crop traces to an owner photo. Odd one: **92612903439198541476399411
+  (photo 20261207-175533, export 20261211-0834; on the page as `new` 26, `exam` 12, rc 21): digits torn into a row-by-row zigzag = looks like a frame-saving
+  artefact, not print damage; owner asked whether to remove it from the damaged exam.** Bad cuts seen there: rc1 of 92612968995521571327021675 (bars only),
+  rc3 of 92612999944006581344818619 (barcode pieces), 9361289684070651666425 rc3 (noise only).
+  **Runner:** PC training job 20261217-222755-8a35d5 hung at "Made 65931 of about 66000 practice examples" (cause unknown; no log came back). Found: the
+  box stall watch was blind since v12 (find matched the folder live/). **v14 (91a08e1, needs box image + reinstall):** job logic (run-job.sh) comes from
+  the job's commit inside the sandbox (fixes by push, no reinstall), FAILED results carry the runner log + last box status, stall watch fixed (-type f,
+  live/stall.txt per stage), silence limit 35 min. **Chain: `[build rootfs]` must be in the HEAD commit's message** -> re-pin RootfsUrl/RootfsSha in
+  Install-Runner.ps1 -> Windows CI -> get-installer pin -> owner runs Reinstall-Runner.bat -> test job (the now-working stall watch may stop quiet-but-healthy
+  stages: watch the first jobs). Open: heartbeat status frame from BoxRun, CI case "job that only sleeps -> 125", freeze recorder for training jobs.
 - **Owner:** US Eastern time. **Open owner questions:** old reader for UPS stickers only? (reader choice; doesn't change training data)
 - **Last full export 20261217-1612 (app 0.1.533 + older; private repo exports/ + photos/20261217-1612, photos.list 268):** 43 scans / 44 photos, 36 right
   on the phone; rerun on the shipped code + this push (Scan Order Lab): 41 of 43 right, no confident-wrong; left: 151551 (Target Ground Saver, print streaks
