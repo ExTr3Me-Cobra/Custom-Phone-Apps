@@ -510,6 +510,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   34.5 s; judge margins are noise (10 v 8, 14 v 12 of ~80); bars alone right 6 of 23. Root cause: Code128Partial.measureUps reads these barcodes badly
   although ZXing decodes most of them (they are only hidden for the test) -> next step for the repair = fix the UPS bar measuring (Code Set B/C, counts
   12..20, zone crop) and test it on clean UPS barcodes with known 1Z first (should spell ~all); only then re-judge the repair.
+  **UPS bar measuring fixed (Dec 18, 8de987c, APK 548):** Code128Partial.measureUps measures each located barcode area first (LR_NO_UPS_AREAS=1 = whole
+  photo only): 21 clean UPS photos (mltools UpsMeasureTest) whole 1Z spelled 5 -> 16 (tight area 18 -> 19), symbols 150 -> 346 of 354; still wrong: 155635,
+  144708 (wrong 1Z), 181712 / 154534 / 154924 (start/stop not found). The measuring now runs only with UPS Barcode Repair on (it was the repair's only
+  reader = wasted time in the app). UPS cards (5a72d3c-era code): All On 20261218-074225-22de0d right 44, no confident-wrong, 1,119 s (153345: 1,255 s;
+  0186 s1 rank 3 -> not listed, already wrong, new digit model / sideways / phase 1 changed in between); repair on (area-first) 074228-aca414: right 44, no
+  confident-wrong (was 41 + 3 confident-wrong on 024610) but = All On answers and +72% time -> **UPS Barcode Repair stays OFF**. Whole-photo card:
+  20261218-084858-45ea80. Runner returned-file names: max 40 characters before the extension (Helper.ps1 kind.files).
   **UPS Character Locator (owner, Dec 17: "do what you think is best"):** build the Digit Locator approach for the 1Z line (label and sticker), behind a
   switch, judged on Character Crop placement, label and sticker separately; owner sends more stickers Dec 17.
 - **UPS label font vs sticker font (owner, Dec 17):** training/ups_crops/labels.csv now has a `source` column (label / sticker). All 441 UPS Character
@@ -520,6 +527,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   G17, G27, G28, G34...): UPS Character Crop quality is a likely reason the Dec 14 UPS recipe lost. Plan (owner OK): judge label and sticker reading
   separately; clean the label crops (eye review) before any UPS Digit Reader; more sticker samples needed (Collect UPS Stickers).
 - **Export Last Label (Dev settings, Dec 15, ead86d9):** ZIPs only the last scan (frames, logs, report, all crops) to Downloads as LabelRescue-training-last-<id>-<stamp>.zip (ExportCleanup deletes after 10 min) and removes that scan from the phone/main export. Owner sends these for single problem labels.
+- **Runner live views for every job (owner, Dec 18: "the screen = what the job is doing"; tools/pc-runner/LIVE-VIEWS.md):** Label Theatre now also in
+  ReportCardSpeedTest, StageTimingTest, QuickScanTest, FrameValueTest, SurenessDataTest, ScanOrderLabTest; UPS card passes the USPS truth; cut.ppm panel
+  (number line + boxes + Digit Crops, red = failed) in CropsFromPhotoTest / HandCropTest; SidewaysTest shows before / after. theatre.txt rewritten only on
+  a scene change (a hung scan no longer feeds the stall watch). Gaps: LayoutToolTest, WarpReadTest, UpsStickerReadTest, ReportCardOnePhotoTest (need env
+  vars, not runner jobs); Dashboard.ps1 unchanged; needs the pinned reinstall (Reinstall-Runner.bat) for the window side.
 - **Runner window Classic / Animated toggle (owner, Dec 16; built 06919b0, needs the next reinstall):** button top right; choice in
   %LOCALAPPDATA%\LabelRescueRunner\view.txt. Animated = big glide bar + timer, tiles, scan stages (live/status.txt `stages:`),
   test ticks (live/tests.txt from gradle/live-ticks.gradle.kts), training curves (live.txt curve.N, epoch/epochs). Classic gained
