@@ -12,7 +12,7 @@ Run before every retrain; a retrain needs every new Digit Crop judged by the own
 import argparse, csv, json, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FOLDER = {'real': 'real_crops', 'add': 'real_crops', 'new': 'real_crops', 'exam': 'real_damaged_test'}
+FOLDER = {'real': 'real_crops', 'add': 'real_crops', 'new': 'real_crops', 'exam': 'real_damaged_test', 'ups': 'ups_crops'}
 
 
 def main():
@@ -39,8 +39,9 @@ def main():
         keep, gone = [], []
         for r in rows:
             parts = r[0][:-4].split('_') if r and r[0].endswith('.png') else []
-            (gone if len(parts) == 3 and (parts[0], parts[1]) in keys else keep).append(r)
-        found = {tuple(r[0][:-4].split('_')[:2]) for r in gone}
+            n = (3, 4) if folder == 'ups_crops' else (3,)       # UPS Character Crop names may carry the photo stamp: t_stamp_p_c
+            (gone if len(parts) in n and (parts[0], parts[-2]) in keys else keep).append(r)
+        found = {(r[0][:-4].split('_')[0], r[0][:-4].split('_')[-2]) for r in gone}
         print('%s: %d red marks, %d Digit Crops removed, %d not in the folder' % (folder, len(keys), len(gone), len(keys - found)))
         if a.dry_run:
             continue
