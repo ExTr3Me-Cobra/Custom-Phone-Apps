@@ -21,7 +21,7 @@ class SidewaysTest {
             val img = PhotoKit.load(ph.file).limited(2560)
             for (k in intArrayOf(0, 1, 3)) {
                 val t = if (k == 0) img else img.rotated90(k).first
-                val v = SidewaysCheck.check(t, page::detect, page.lineReader)
+                val v = SidewaysCheck.check(t, page::detect, page.lineReader, if (System.getenv("SIDE_DEBUG") != null && k == 0) { m -> println("${ph.name}: $m") } else null)
                 ms += v.ms.toDouble()
                 val want = (4 - k) % 4
                 if (k == 0) { asTaken++; if (v.turns != 0) { asTakenTurned++; turnedOriginals += "${ph.name} (${v.turns}: ${v.note})" } }

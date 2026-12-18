@@ -22,13 +22,14 @@ object SidewaysCheck {
     const val MIN_SCORE = 4.0
     const val MARGIN = 1.5
 
-    fun check(img: GrayImage, detect: (GrayImage) -> List<IntRect>, line: TextRecognizer): Verdict {
+    fun check(img: GrayImage, detect: (GrayImage) -> List<IntRect>, line: TextRecognizer, debug: ((String) -> Unit)? = null): Verdict {
         val t0 = System.currentTimeMillis()
         fun ms() = System.currentTimeMillis() - t0
         val boxes = detect(img)
         val tallBoxes = boxes.filter { it.height >= RATIO * it.width && it.width >= 4 }
         val wide = boxes.count { it.width >= RATIO * it.height }
         val tall = tallBoxes.size
+        debug?.invoke("image ${img.width}x${img.height}, boxes: " + boxes.joinToString(" ") { "${it.width}x${it.height}@${it.left},${it.top}" })
         if (tall < MIN_TALL || tall <= 2 * wide) return Verdict(0, tall, wide, "upright", ms())
         val top = tallBoxes.sortedByDescending { it.height }.take(LINES)
         var cw = 0.0; var ccw = 0.0
@@ -36,8 +37,9 @@ object SidewaysCheck {
             val c = b.intersect(IntRect(0, 0, img.width, img.height))
             if (c.isEmpty) continue
             val crop = img.crop(c)
-            cw += score(line.recognize(crop.rotated90(1).first))
-            ccw += score(line.recognize(crop.rotated90(3).first))
+            val a = line.recognize(crop.rotated90(1).first); val z = line.recognize(crop.rotated90(3).first)
+            debug?.invoke("box ${b.width}x${b.height}: cw '${a.lines.joinToString("|") { it.text + "/" + "%.2f".format(it.confidence) }}' ccw '${z.lines.joinToString("|") { it.text + "/" + "%.2f".format(it.confidence) }}'")
+            cw += score(a); ccw += score(z)
         }
         val turns = when {
             cw >= MIN_SCORE && cw >= MARGIN * ccw -> 1
