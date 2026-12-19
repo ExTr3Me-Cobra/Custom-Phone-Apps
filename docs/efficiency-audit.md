@@ -634,6 +634,9 @@ text reading outside the models ~6%.
   scanning, same answers (jobs 20261218-151614-e7e920, -152325-085472). Summed scan seconds grew in step (1,160 ->
   1,668 s): the PC's 30 threads are full at 7 labels x 4 threads. Memory is not the limit (VM 37.2 GB = 60% of the PC's
   64 GB; lowest free 21.8 / 16.4 / 11.6 GB). File removed = 7 at once stays; the knob stays for a bigger machine.
+  **Fewer at once (owner asked, Dec 19; jobs 20261219-0039xx, same code and scans, same answers):** 7 / 6 / 5 / 4 / 3 / 2 / 1 at
+  once = 192 / 193 / 203 / 214 / 240 / 318 / 555 s of scanning. A single scan gets faster with fewer beside it (mean 12.8 s at 7 down to
+  5.4 s alone), but the whole job gets slower: 7 at once stays the fastest (7 and 6 tie). The knob now accepts 1..32.
 - **Burst cache / card as one job: not built.** Each job runs in its own fresh sandbox (nothing may be kept between
   jobs), so bursts can only be shared inside one job; a one-job card needs a list of tests (the runner's signed job
   takes one test name: Windows-side change + reinstall) and the second test would run on a warmed-up JVM (unfair
