@@ -109,6 +109,8 @@ class RecoveryPipeline(
     /** The not-UPS sign that ruled UPS out for this scan (PostageCues.notUps), or null. */
     @Volatile private var upsRuledOut: String? = null
     @Volatile private var stickerTried = false
+    /** Upright Bars: a photo of this scan had its USPS barcode area placed by the label's own text = the label is upright on every photo of the scan. */
+    @Volatile private var uprightSeen = false
     @Volatile private var upsBarcode: String? = null
     private val upsLiveAt = java.util.concurrent.atomic.AtomicLong(0)
     /** The mid-scan website hook of this scan ([Options.onLeader]), and whether its UPS check was already offered. */
@@ -650,7 +652,7 @@ class RecoveryPipeline(
         var stats = PipelineStats(frames = frames.size)
         val notes = ArrayList<String>()
         fun check() { if (cancelled()) throw CancelledException() }
-        upsFound.clear(); upsEvidence.clear(); upsRuledOut = null; stickerTried = false; zipReads.clear(); hiddenShippers.clear()
+        upsFound.clear(); upsEvidence.clear(); upsRuledOut = null; stickerTried = false; uprightSeen = false; zipReads.clear(); hiddenShippers.clear()
         // Not a UPS label (owner, Dec 17): a sign no UPS label has ever carried (PostageCues.notUps: Vinted, EasyPost, IMI...)
         // drops every guessed UPS number, unless the label shows a real UPS sign (a UPS barcode or MaxiCode read, a printed
         // 1Z read as it stands, a UPS service word, the 9261 29 start): then UPS wins and the clash is logged.
@@ -1920,6 +1922,7 @@ class RecoveryPipeline(
         val zones = if (opt.barcodeCrop == null) com.labelrescue.core.usps.LabelZones.find(grayLines, lineBoxes, frame.width, frame.height, opt.layout)
         else com.labelrescue.core.usps.LabelZones.NONE
         w.zones = zones
+        if (zones.usps != null && !zones.learned) uprightSeen = true
         // The UPS "TRACKING #: 1Z…" line has enough digits to pass for the number line: drop it.
         lineBoxes.removeAll { zones.centerInUps(it) }
         if (zones.ups != null || zones.usps != null || zones.fedex != null) log?.line("f$fi label layout${if (zones.learned) " (learned)" else ""}: USPS barcode area ${zones.usps ?: "?"}, UPS barcode area ${zones.ups ?: "none"}" + (zones.fedex?.let { ", FedEx block $it (left out)" } ?: ""))
@@ -2001,7 +2004,7 @@ class RecoveryPipeline(
                     }
                     // Upright Bars: the label's own text placed the USPS barcode area on this photo, so the photo is upright and
                     // a barcode cannot run right to left; a reading measured backwards is noise (exam photo 0254).
-                    if (UPRIGHT_BARS && ev.reversed && zones.usps != null && !zones.learned) { droppedBackwards.incrementAndGet(); continue }
+                    if (UPRIGHT_BARS && ev.reversed && ((zones.usps != null && !zones.learned) || uprightSeen)) { droppedBackwards.incrementAndGet(); continue }
                     out.evidence += LocatedEvidence(ev, fi, t)
                 }
                 synchronized(w) { w.measurements++ }
