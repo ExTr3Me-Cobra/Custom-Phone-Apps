@@ -246,7 +246,55 @@ def dark_title_bar(window):
         pass
 
 
+def selftest(out_file, download):
+    """Run by the build against the finished exe (no window): checks the bundle has everything."""
+    import time
+    import traceback
+    report = {'ok': False}
+    try:
+        import yt_dlp
+        from yt_dlp.extractor import gen_extractor_classes
+        from yt_dlp.extractor.youtube.jsc._builtin import vendor
+        import yt_dlp_ejs.yt.solver  # noqa: F401
+        report['yt_dlp'] = yt_dlp.version.__version__
+        report['extractors'] = sum(1 for _ in gen_extractor_classes())
+        assert report['extractors'] > 1000, 'extractors missing'
+        for f in ('yt.solver.core.js', 'yt.solver.deno.lib.js'):
+            assert vendor.load_script(f), f'{f} missing'
+        for name in ('ffmpeg', 'ffprobe', 'deno'):
+            exe = core.tool(name)
+            assert exe and str(core.resource_dir()) in exe, f'{name} not bundled: {exe}'
+            r = core.run([exe, '--version' if name == 'deno' else '-version'], 60)
+            report[name] = (r.stdout or '').splitlines()[0]
+        assert (core.resource_dir() / 'ui' / 'index.html').is_file(), 'ui missing'
+        import send2trash  # noqa: F401
+        import webview  # noqa: F401
+        if download:
+            lib = core.Library()
+            lib.settings['folder'] = download
+            events = []
+            d = core.Downloader(lib, events.append)
+            d.add('https://archive.org/details/Popeye_forPresident')
+            t = time.time()
+            while d.list() and time.time() - t < 300:
+                time.sleep(1)
+            errs = [e['job']['error'] for e in events if e['type'] == 'job' and e['job'].get('error')]
+            assert not errs, errs
+            assert lib.entries and os.path.isfile(lib.entries[0]['path']), 'nothing downloaded'
+            report['downloaded'] = [lib.entries[0]['title'], os.path.getsize(lib.entries[0]['path'])]
+            report['thumbnail'] = bool(lib.thumb_uri(lib.entries[0]['id']))
+        report['ok'] = True
+    except Exception:
+        report['error'] = traceback.format_exc()
+    Path(out_file).write_text(json.dumps(report, indent=1), encoding='utf-8')
+    return 0 if report['ok'] else 1
+
+
 def main():
+    if '--selftest' in sys.argv:
+        i = sys.argv.index('--selftest')
+        dl = sys.argv[i + 2] if len(sys.argv) > i + 2 else None
+        sys.exit(selftest(sys.argv[i + 1], dl))
     import webview
     if os.name == 'nt':
         try:  # its own taskbar icon instead of Python's

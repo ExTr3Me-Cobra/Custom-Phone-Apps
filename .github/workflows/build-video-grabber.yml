@@ -30,8 +30,13 @@ jobs:
           pyinstaller --noconfirm --windowed --name "Video Grabber" --icon icon.ico `
             --add-data "ui;ui" --add-data "bin;bin" --add-data "yt_dlp/LICENSE.txt;." `
             --additional-hooks-dir yt_dlp/__pyinstaller `
-            --collect-submodules yt_dlp --collect-data yt_dlp --collect-data yt_dlp_ejs `
+            --add-data "yt_dlp/extractor/youtube/jsc/_builtin/vendor/*.js;yt_dlp/extractor/youtube/jsc/_builtin/vendor" `
+            --collect-submodules yt_dlp --collect-data yt_dlp_ejs `
             --hidden-import send2trash app.py
+          $env:APPDATA = "$PWD\st\appdata"; $env:LOCALAPPDATA = "$PWD\st\local"
+          $p = Start-Process -Wait -PassThru "dist/Video Grabber/Video Grabber.exe" -ArgumentList '--selftest', "$PWD\st\report.json", "$PWD\st\out"
+          Get-Content st/report.json
+          if ($p.ExitCode -ne 0) { throw "The built app failed its self-test" }
           Compress-Archive -Path "dist/Video Grabber" -DestinationPath VideoGrabber.zip
       - name: Publish
         env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
