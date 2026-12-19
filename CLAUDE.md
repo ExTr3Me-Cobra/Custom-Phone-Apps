@@ -335,6 +335,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   tools/final_exam.py sets ~20% of every new export's new packages aside (training/final_exam.txt; exam_split.is_exam is True for them, the everyday
   card skips them, PHOTO_SET=final scans them; empty until the next export). Sureness Refit 2
   weights were fitted on exam scans too (next refit is training-only). Repeat Failures page version 66.
+- **Cropper test cases (Dec 19 night; `python3 -I tools/cropper_cases.py --out <new scratch folder>`):** the app's cutter against the boxes placed
+  by hand on former Red positions (training/hand_boxes.csv; 61 USPS cases on 10 photos; 8 turned-frame and 91 UPS cases not graded yet). Boxes: 58
+  RIGHT, 3 OFF (20261218-181410 positions 0, 1, 15). The cuts by eye (helper + Claude on the bold-print sheet): 34 good, 21 bad, 6 unsure: **not
+  fixed yet on heavy bold print** (20261218-171815 / -171536 / -181333: the box is right but the cut takes a slice of a neighbour or sits off
+  centre; Box-Led Cut helps 9 cases, hurts none). So no `upN` re-cuts for the owner yet. A try (blank beyond the box when no glyph is found) changed
+  2 cases only: dropped. Next idea: probe those cases with CropProbeTest (which glyph piece is taken, how wide vs the box).
 - **Digit Crop saving widened (owner, Dec 19 night; TrainingCrops.save):** a number line with >= 3 troubled positions (a reader misread or was under 90% on the true digit) is kept whole, known shipper or not ("damaged number line, kept whole" in the message); a barcode-proven label past the shipper limit (5) still saves every digit a reader was not sure of ("N hard digit crops saved"). Clean labels of known shippers stay trimmed. On a barcode-proven number, digits no reader agreed with are saved too (agreed_by NONE; crop_sheets.py flags each as NO-READER: Claude opens every one); on an owner-confirmed number without a proving barcode they stay left out.
 - **Check in the next export:** NO-READER flags (how many, how many mis-cut), "damaged number line, kept whole" / "hard digit crops saved" messages and whether the Digit Crop trim still holds on clean labels (if most labels are kept whole, raise DAMAGED_MIN); any libbarhopper crash, crash_logs/training_pass_native.txt, "Training pass tried again" line, phase 1 "MlKitBarcode"
   ms and whole-scan time (one-at-a-time gate); "sticker hand-over", "upright bars: left out N", "ZIP barcode read", "combine once" lines; "UPS Character
