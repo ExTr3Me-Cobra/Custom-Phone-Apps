@@ -21,7 +21,7 @@ and read the part named; don't work from memory.
 | A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
 | Changing a generator or filter of training data | blind eye test (`docs/intake-sop.md`, end) |
 | Changing a test, running a Report Card | `docs/training-and-tests.md` |
-| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 46 = counts up to card 20261218-185247 (scratch review/index.html) |
+| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 47 = counts up to card 20261218-235105 (scratch review/index.html) |
 | Any push that starts a job; choosing where a job runs | `docs/job-routing.md` (check the PC queue first) |
 | Submitting, waiting on, stopping PC jobs; runner trouble | `docs/pc-runner-sop.md` |
 | A build finishes | signature check, direct link in a code block, push notification ("Owner's standing rules") |
@@ -188,6 +188,27 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 
 ## Known state / pending (short; older detail: `docs/project-notes.md`, Known state snapshots)
+- **Dec 19 (the three failing USPS exam labels; builds 556, 557; Report Card All On now 153 right of 158, rank 0.972, 4.5 s/scan, no
+  confident-wrong; was 149 / 0.947):** card ids are NOT photos.list line numbers (0031 = photos/exp10/20261201-151249.jpg, 0068 =
+  photos/exp8/20261130-154846.jpg, 0069 = photos/exp9/20261130-172055.jpg; take the truth from the card CSV). One scan like the card:
+  `ONE_PHOTO=<file> ONE_TRUTH=<n> SEED=1|2 [UPS_HIDDEN=1] ./gradlew :mltools:test --tests '*OneScanTest*' --rerun -q` -> mltools/build/one-scan.txt.
+  **Ground Saver Keeps 26 ON (LR_NO_GS_KEEP26=1 off; card test OffGroundSaverKeeps26; build 556):** the "cropper stops after 22 digits" labels
+  (144708, 175717, 160709) were Combined Evidence Search overturning the 26-digit format vote on UPS Ground Saver labels (Text Reader drops repeated
+  digits); now it may not, unless a whole 22-digit number was read clearly twice. Layout Tool: 144708 / 160709 all 26 hit, 175717 23 of 26. Card
+  card-20261218-232229 (220b0f7): TIE (149 = 149, 4.4 = 4.4 s) -> ON by "improvement is improvement". 155635 (first 8 digits torn off, no printed read)
+  = known cropper miss, left. The 5 labels that got a layout only with the Digit Locator: true boxes eye-checked, all right.
+  **Card card-20261218-235105 (be34554, build 557):** **Two Against One ON** (LR_NO_TWO_VS_ONE=1 off; Fusion.fuse: Digit Reader >= 0.5 and barcode
+  bars >= 0.25 agreeing on a digit that the Text Reader reads differently -> the Text Reader loses its clear-print right there): off breaks 0031/s1,
+  0068/s1, 0069/s2. **FNC1 Anchor ON** (LR_NO_FNC1_ANCHOR=1 off; Code128Partial.findFnc1: a barcode cut at both ends has no start / stop pattern and no
+  true outer bars; the FNC1 between "420 ZIP" and the tracking number, with a digit symbol before and two after, places the grid; evidence tagged
+  fncSlot counts only for layouts with their FNC1 in that slot): off breaks 0068 both seeds + 0069/s2. **USPS Barcode Area Only ON**
+  (LR_NO_USPS_AREA_ONLY=1 off; bars measured outside the USPS half no longer count for the USPS number: on 0068 the UPS 1Z barcode's digits had
+  been taken as USPS digits 21-26 because the UPS block was not recognised by its text): same answers, right answers surer (0068 42 / 69 -> 74 / 81%,
+  0069 s2 65 -> 83%), no time. **Bar Gain Anchors ON** (LR_NO_GAIN_ANCHORS=1 off; start / stop patterns matched allowing fattened bars): same
+  answers, right answers surer (0031 86 / 91 -> 91 / 94%, 0068 64 / 74 -> 74 / 81%), no time. No new confident-wrong on any. Now: 0031 right 91 / 94%,
+  0068 right 74 / 81% (behind the UPS stop), 0069 right on seed 2 (83%), 2nd at 29% on seed 1 (nothing reads digit 22 under the streak). Repeat
+  Failures page version 47: 0031 and 0068 taken off (cured; both owner notes answered), counts refreshed. **Next export: watch for "USPS barcode
+  area only: left out" lines on labels WITHOUT a UPS half (would mean a wrong USPS area) and any wrong answer at >= 90% (Two Against One).**
 - **Dec 17-18 (review page, guard, runner v14):** Review Guard + owner-review rules live (see rules above); two trainings started before the review were
   cancelled, (retrain done Dec 18, see Digit model) (then keep-or-drop card vs
   card-20261217-213104, then `tools/review_clear.py`). Page (version 33): 4,846 crops, 194 tool-cut replacements for the owner's reds are Unconfirmed
@@ -438,7 +459,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   **Printed 1Z confident-wrong with symbols hidden (first card that judges pass 2):** 93% wrong on 0159 (J read as 1; J and 1 share a check-digit value),
   0023, 0190, 0050; truth at rank 2 each time; 22X54J/2K1W60/K6B764 are known shippers, so UPS Shipper Patterns should have won: look at it with the rebuild.
 - **Sideways Label Check ON (Dec 18; LR_NO_SIDEWAYS=1 off; card test OffSideways):** core/ocr/SidewaysCheck.kt: on the first photo, text boxes standing tall (h >= 2.5 w, >= 4 of them and > 2x the wide ones) -> the 4 tallest read turned each way, the clearer reading (score >= 4 and >= 1.5x) turns every photo (and the Barcode / Number Line Crops) before the scan; LiveScanView step "Turning the label upright". Photo test mltools debug/SidewaysTest.kt (sideways.txt; SIDE_DEBUG=1 prints boxes + reads): 31 photos x 3 ways: 55 of 62 turned ones put back, 7 left sideways, 0 turned the wrong way; 1 as-taken photo turned = corner-bend-rodan-3, whose pixels ARE sideways (JPEG EXIF orientation 6; desktop PhotoKit ignores EXIF) = right; ~165 ms per check (container). Harnesses (Report Card, UPS card, Scan Order Lab, one photo) run it like the app.
-- **On:** Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Two Against One, FNC1 Anchor, USPS Barcode Area Only, Bar Gain Anchors, Ground Saver Keeps 26, Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
