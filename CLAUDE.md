@@ -21,7 +21,7 @@ and read the part named; don't work from memory.
 | A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
 | Changing a generator or filter of training data | blind eye test (`docs/intake-sop.md`, end) |
 | Changing a test, running a Report Card | `docs/training-and-tests.md` |
-| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 51 = counts up to card 20261218-235105 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
+| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 52 = counts up to card 20261219-123609 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
 | Any push that starts a job; choosing where a job runs | `docs/job-routing.md` (check the PC queue first) |
 | Submitting, waiting on, stopping PC jobs; runner trouble | `docs/pc-runner-sop.md` |
 | A build finishes | signature check, direct link in a code block, push notification ("Owner's standing rules") |
@@ -55,6 +55,7 @@ script, don't work around it.
 | A build was pushed | `tools/wait_release.sh <sha> 2400` | waits for the release, downloads the APK, checks the signature |
 | Sureness refit after a full export | `training/fit_sureness.py <sureness-data.csv>` | new weights + calibration |
 | Intake step 10 | `tools/token_audit.py <session.jsonl>` | where the context went |
+| After every full export (Ground Saver tables) | `tools/ground_saver_table.py` | prints GroundSaver.kt's known starts + shipper table from the private repo, training packages only |
 | Label signs | `training/postage_cues.py <truth json> ...` | how often the reader finds each sign (the rule itself is decided by eye) |
 
 ## What this is
@@ -235,6 +236,24 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (training package 92612909815672581045841142; done as the owner asked). Not done yet: Sureness refit (SurenessDataTest job), rerun of the export's
   photos on the shipped code (Scan Order Lab), re-cut of the 25 rejected Digit Crops, heavy-bold-print cropper case (photo 171815), Report Card with the
   new exam photos.
+- **Dec 19 (owner: "build 1-7 and do proper testing"; builds 560, 561; card card-20261219-123609 on 0431fac, exam now 88 scans per seed:
+  All On 169 right of 176, rank 0.963, 5.6 s/scan, no confident-wrong):** tables from TRAINING packages only (`python3 -I tools/ground_saver_table.py`
+  prints them from the private repo; rerun after every full export). **Ground Saver Fixed Digits ON** (LR_NO_GS_DIGITS=1 off; digit 15 = 5, digit 16 in
+  4 / 5 / 7 / 8, digit 17 = 1 as ranking weights): card every row identical, +0 time. **Ground Saver Known Starts ON** (LR_NO_GS_STARTS=1 off; 37 known
+  17-digit starts): same answers, right answer 0049 surer (32 / 40 -> 37 / 48%). **Shipper Match ON** (LR_NO_SHIPPER_MATCH=1 off; UPS barcode's shipper
+  -> its USPS start, 25 shippers): every row identical (the exam has 3 such labels, all right already; it can only show on a damaged USPS half of a
+  known shipper). **ZIP Hint ON** (LR_NO_ZIP_HINT=1 off; a read "420 ZIP" barcode at weight 40 and printed ZIPs at weight 4 tell the Damaged Barcode
+  Solver the ZIP symbols; log "ZIP barcode read"): same answers, 0068 74 / 81 -> 77 / 82%, 0069 s2 83 -> 85%, wrong top on 0069 s1 29 -> 21%; off was
+  +8% time. All four: TIE, no time cost, no confident-wrong -> ON. Card tests OffGroundSaverDigits / OffGroundSaverStarts / OffShipperMatch / OffZipHint.
+  **Dropped Character Fill OFF** (LR_DROP_FILL=1 on; UpsNumber.dropFill: one character lost in the middle of a sticker 1Z, put back by shipper list +
+  check digit): 45 sticker photos on = off (36 right, 3 wrong, 6 none), never fired. **Not built:** barcode ZIP vs printed ZIP as a ranking penalty
+  (ranking formats carry no ZIP: no effect; its useful form is inside ZIP Hint); Code 128 even-bar rule (the solver only fits whole valid patterns, all
+  of which obey it: nothing to add); MaxiCode fields / repair (no MaxiCode was ever read on the phone; ZXing's reader needs a flat, exactly cut code ->
+  needs our own bullseye finder + grid sampler first; the 1Z barcode gives the same shipper today).
+  **New Repeat Failure 0254 (photos/20261218-2201/20261218-083959.jpg, 9361289684071749784618; 0255 = the package's other photo, right):** number line
+  intact, Digit Reader 22 of 22 at 100% on every photo, true number at 99% after 4 photos, then the barcode step's weak Damaged Barcode Solver readings
+  (positions 13, 14, 17, 18) overrule it -> wrong at 4%. Also there: false UPS sign from the sender line read as "1z..." (3 made-up 1Z), and "USPS
+  barcode area only: left out" lines on a label without a UPS half (the watch item below). One-scan log: scratch one-0254.txt. **Not fixed yet: next.**
 - **Dec 19 (the three failing USPS exam labels; builds 556, 557; Report Card All On now 153 right of 158, rank 0.972, 4.5 s/scan, no
   confident-wrong; was 149 / 0.947):** card ids are NOT photos.list line numbers (0031 = photos/exp10/20261201-151249.jpg, 0068 =
   photos/exp8/20261130-154846.jpg, 0069 = photos/exp9/20261130-172055.jpg; take the truth from the card CSV). One scan like the card:
@@ -506,7 +525,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   **Printed 1Z confident-wrong with symbols hidden (first card that judges pass 2):** 93% wrong on 0159 (J read as 1; J and 1 share a check-digit value),
   0023, 0190, 0050; truth at rank 2 each time; 22X54J/2K1W60/K6B764 are known shippers, so UPS Shipper Patterns should have won: look at it with the rebuild.
 - **Sideways Label Check ON (Dec 18; LR_NO_SIDEWAYS=1 off; card test OffSideways):** core/ocr/SidewaysCheck.kt: on the first photo, text boxes standing tall (h >= 2.5 w, >= 4 of them and > 2x the wide ones) -> the 4 tallest read turned each way, the clearer reading (score >= 4 and >= 1.5x) turns every photo (and the Barcode / Number Line Crops) before the scan; LiveScanView step "Turning the label upright". Photo test mltools debug/SidewaysTest.kt (sideways.txt; SIDE_DEBUG=1 prints boxes + reads): 31 photos x 3 ways: 55 of 62 turned ones put back, 7 left sideways, 0 turned the wrong way; 1 as-taken photo turned = corner-bend-rodan-3, whose pixels ARE sideways (JPEG EXIF orientation 6; desktop PhotoKit ignores EXIF) = right; ~165 ms per check (container). Harnesses (Report Card, UPS card, Scan Order Lab, one photo) run it like the app.
-- **On:** Two Against One, FNC1 Anchor, USPS Barcode Area Only, Bar Gain Anchors, Ground Saver Keeps 26, Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Ground Saver Fixed Digits, Ground Saver Known Starts, Shipper Match, ZIP Hint, Check Digit Fill, Two Against One, FNC1 Anchor, USPS Barcode Area Only, Bar Gain Anchors, Ground Saver Keeps 26, Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
