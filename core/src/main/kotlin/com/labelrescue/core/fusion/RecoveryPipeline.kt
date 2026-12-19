@@ -441,6 +441,8 @@ class RecoveryPipeline(
          *  recognised by its text, its 1Z barcode was measured as a damaged USPS barcode and its digits (...631694) were laid over
          *  the USPS number's last digits. Full barcode readers still read every area. */
         @JvmStatic var USPS_AREA_ONLY = System.getenv("LR_NO_USPS_AREA_ONLY") == null
+        /** Upright Bars (Dec 19; LR_NO_UPRIGHT_BARS=1 off; card test OffUprightBars). */
+        @JvmStatic var UPRIGHT_BARS = System.getenv("LR_NO_UPRIGHT_BARS") == null
         /** Sticker Hand-Over (Dec 19; LR_NO_STICKER_HANDOVER=1 off; card test OffStickerHandOver). */
         @JvmStatic var STICKER_HANDOVER = System.getenv("LR_NO_STICKER_HANDOVER") == null
         private val STICKER_PRINT = Regex("(?i)(?<![0-9A-Z])1Z[0-9A-Z]{12}(?![0-9A-Z])")
@@ -1944,6 +1946,7 @@ class RecoveryPipeline(
             (if (detected.isNotEmpty()) "; detector: " + detected.joinToString { "${it.kind}@${it.box}" } else ""))
         val droppedUps = java.util.concurrent.atomic.AtomicInteger()
         val droppedElsewhere = java.util.concurrent.atomic.AtomicInteger()
+        val droppedBackwards = java.util.concurrent.atomic.AtomicInteger()
         // USPS Barcode Area Only: the text-placed USPS barcode area (a quarter taller), when a located barcode area's middle lies in it.
         val uspsOnly: IntRect? = zones.usps?.takeIf { USPS_AREA_ONLY }?.let { u ->
             val m = u.height / 4; val z = IntRect(u.left, u.top - m, u.right, u.bottom + m)
@@ -1996,6 +1999,9 @@ class RecoveryPipeline(
                         val cy = (er.top + er.bottom) / 2; val cx = (er.left + er.right) / 2
                         if (cy !in uspsOnly.top..uspsOnly.bottom || cx !in uspsOnly.left..uspsOnly.right) { droppedElsewhere.incrementAndGet(); continue }
                     }
+                    // Upright Bars: the label's own text placed the USPS barcode area on this photo, so the photo is upright and
+                    // a barcode cannot run right to left; a reading measured backwards is noise (exam photo 0254).
+                    if (UPRIGHT_BARS && ev.reversed && zones.usps != null && !zones.learned) { droppedBackwards.incrementAndGet(); continue }
                     out.evidence += LocatedEvidence(ev, fi, t)
                 }
                 synchronized(w) { w.measurements++ }
@@ -2098,6 +2104,7 @@ class RecoveryPipeline(
         }
 
         if (droppedUps.get() > 0) log?.line("f$fi left out ${droppedUps.get()} barcode readings in the UPS barcode area")
+        if (droppedBackwards.get() > 0) log?.line("f$fi upright bars: left out ${droppedBackwards.get()} barcode readings measured backwards on an upright label")
         if (droppedElsewhere.get() > 0) log?.line("f$fi USPS barcode area only: left out ${droppedElsewhere.get()} barcode readings taken outside $uspsOnly")
         val settled = twoD && settle != null && !twoDTried.containsKey(fi) && settle()
         if (twoDJob != null) {

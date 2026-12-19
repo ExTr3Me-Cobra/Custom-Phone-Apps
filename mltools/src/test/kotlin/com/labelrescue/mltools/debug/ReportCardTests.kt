@@ -378,6 +378,9 @@ class ReportCardOffShipperMatchTest {
 class ReportCardOffZipHintTest {
     @Test fun off() = ReportCard.run("zip-hint-off", "ZIP Hint off (a ZIP read elsewhere on the label does not steer the damaged USPS barcode)") { RecoveryPipeline.ZIP_HINT = false }
 }
+class ReportCardOffUprightBarsTest {
+    @Test fun off() = ReportCard.run("upright-bars-off", "Upright Bars off (barcode readings measured backwards on an upright label are kept)") { RecoveryPipeline.UPRIGHT_BARS = false }
+}
 class ReportCardOffStickerHandOverTest {
     @Test fun off() = ReportCard.run("sticker-hand-over-off", "Sticker Hand-Over off (a UPS sticker's print seen by the label scan is not passed to the UPS Sticker reader)") { RecoveryPipeline.STICKER_HANDOVER = false }
 }
