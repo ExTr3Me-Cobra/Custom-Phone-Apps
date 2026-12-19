@@ -25,6 +25,28 @@ VIDEO_EXTS = {'.mp4', '.m4v', '.mov', '.mkv', '.webm', '.avi', '.flv', '.ogv', '
 AUDIO_EXTS = {'.mp3', '.m4a', '.mka', '.opus', '.ogg', '.flac', '.wav', '.aac'}
 IMAGE_EXTS = ('*.jpg', '*.jpeg', '*.png', '*.webp', '*.bmp', '*.gif')
 
+# Download choices shown in the quality picker (key -> label).
+QUALITIES = {'best': 'Best quality', '2160': '4K', '1440': '1440p', '1080': '1080p', '720': '720p', '480': '480p', 'audio': 'Audio only (MP3)'}
+THEMES = ('midnight', 'forest', 'violet', 'light')
+# Window colour shown before the page paints (must match --bg in ui/style.css).
+THEME_BACKGROUNDS = {'midnight': '#111318', 'forest': '#172517', 'violet': '#15121d', 'light': '#f3f5f7'}
+
+
+def format_options(quality: str) -> dict:
+    """yt-dlp options for one of the QUALITIES."""
+    if quality == 'audio':
+        return {
+            'format': 'bestaudio/best',
+            'postprocessors': [{'key': 'FFmpegExtractAudio', 'preferredcodec': 'mp3', 'preferredquality': '0'}],
+        }
+    # Highest resolution up to the cap first; at the same resolution, the most compatible codecs
+    # (H.264 + AAC in MP4 plays and shows a thumbnail everywhere in Windows).
+    res = 'res' if quality == 'best' else f'res:{int(quality)}'
+    # Windows can't play Ogg video out of the box, so only take it when there's nothing else.
+    return {'format': 'bv*[ext!=ogv]+ba/b[ext!=ogv]/bv*+ba/b',
+            'format_sort': [res, 'vcodec:h264', 'acodec:aac'], 'merge_output_format': 'mp4'}
+
+
 
 def resource_dir() -> Path:
     return Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
@@ -185,6 +207,10 @@ class Library:
         self.settings: dict = data.get('settings', {})
         if not self.settings.get('folder') or not Path(self.settings['folder']).is_dir():
             self.settings['folder'] = default_folder()
+        if self.settings.get('quality') not in QUALITIES:
+            self.settings['quality'] = 'best'
+        if self.settings.get('theme') not in THEMES:
+            self.settings['theme'] = 'midnight'
 
     def save(self):
         with self.lock:
@@ -258,8 +284,9 @@ class Downloader:
         shutil.rmtree(temp_dir(), ignore_errors=True)
 
     # ---- called from the window
-    def add(self, url: str) -> dict:
-        job = {'id': uuid.uuid4().hex, 'url': url, 'title': url, 'thumb_url': None, 'status': 'queued',
+    def add(self, url: str, quality: str | None = None) -> dict:
+        quality = quality if quality in QUALITIES else self.lib.settings.get('quality', 'best')
+        job = {'id': uuid.uuid4().hex, 'url': url, 'quality': quality, 'title': url, 'thumb_url': None, 'status': 'queued',
                'percent': 0.0, 'detail': 'Waiting…', 'error': None, 'done_count': 0}
         with self.lock:
             self.jobs[job['id']] = job
@@ -280,7 +307,7 @@ class Downloader:
         job = self.jobs.get(job_id)
         if job and job['status'] == 'error':
             self._finish(job)
-            self.add(job['url'])
+            self.add(job['url'], job.get('quality'))
 
     def list(self):
         with self.lock:
@@ -391,7 +418,8 @@ class Downloader:
         def on_pp(d):
             check()
             if d['status'] == 'started' and d.get('postprocessor') not in ('MoveFiles', 'Record', 'Hook'):
-                job.update(status='processing', percent=100.0, detail='Finishing up…')
+                detail = 'Converting to MP3…' if d.get('postprocessor') == 'ExtractAudio' else 'Finishing up…'
+                job.update(status='processing', percent=100.0, detail=detail)
                 self._send(job)
 
         class RecordPP(PostProcessor):
@@ -406,9 +434,6 @@ class Downloader:
         opts = {
             'paths': {'home': self.lib.settings['folder'], 'temp': str(tmp)},
             'outtmpl': {'default': '%(title).150B.%(ext)s'},
-            # Most compatible first (H.264 + AAC in MP4 plays and shows a thumbnail everywhere in Windows).
-            'format_sort': ['vcodec:h264', 'res', 'acodec:aac'],
-            'merge_output_format': 'mp4',
             'windowsfilenames': True,
             'noplaylist': True,
             'ignoreerrors': 'only_download',
@@ -419,6 +444,7 @@ class Downloader:
             'ffmpeg_location': tool('ffmpeg'),
             'js_runtimes': {'deno': {'path': tool('deno')}},
         }
+        opts.update(format_options(job.get('quality', 'best')))
         job.update(status='downloading', detail='Getting video info…')
         self._send(job)
         with yt_dlp.YoutubeDL(opts) as ydl:

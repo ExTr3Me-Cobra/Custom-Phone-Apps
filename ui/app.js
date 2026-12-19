@@ -136,7 +136,7 @@ function removeJob(id) {
 async function grab(text) {
   text = (text || '').trim();
   if (!text) { $('url').focus(); return; }
-  const n = await call('download', text);
+  const n = await call('download', text, $('quality').value);
   if (n) {
     $('url').value = '';
     if (n > 1) toast(`Added ${n} links`);
@@ -241,6 +241,13 @@ function openMenu(e, anchor, x, y) {
   item('remove', 'Remove from library', () => remove(e, false));
   if (e.exists) item('trash', 'Delete file…', () => deleteDialog(e), 'danger');
 
+  placeMenu(m, anchor, x, y);
+  document.querySelectorAll('.card.sel').forEach((c) => c.classList.remove('sel'));
+  const card = document.querySelector(`.lib[data-id="${e.id}"]`);
+  if (card) card.classList.add('sel');
+  m.querySelector('button').focus();
+}
+function placeMenu(m, anchor, x, y) {
   m.hidden = false;
   const r = anchor ? anchor.getBoundingClientRect() : { left: x, right: x, top: y, bottom: y };
   const w = m.offsetWidth, h = m.offsetHeight;
@@ -249,10 +256,6 @@ function openMenu(e, anchor, x, y) {
   left = Math.min(Math.max(8, left), innerWidth - w - 8);
   m.style.left = left + 'px';
   m.style.top = top + 'px';
-  document.querySelectorAll('.card.sel').forEach((c) => c.classList.remove('sel'));
-  const card = document.querySelector(`.lib[data-id="${e.id}"]`);
-  if (card) card.classList.add('sel');
-  m.querySelector('button').focus();
 }
 function closeMenu() {
   $('menu').hidden = true;
@@ -352,6 +355,95 @@ $('paste').onclick = async () => {
 };
 $('changeFolder').onclick = async () => { const f = await call('choose_folder'); if (f) setFolder(f); };
 $('openFolder').onclick = () => call('open_download_folder');
+$('quality').addEventListener('change', () => call('set_quality', $('quality').value));
+
+// ------------------------------------------------------------ themes
+const THEMES = [
+  ['midnight', 'Midnight', '#3b82f6'],
+  ['forest', 'Forest (animated)', '#7cb871'],
+  ['violet', 'Violet', '#8b5cf6'],
+  ['light', 'Light', '#e6ebf0'],
+];
+function applyTheme(name) {
+  if (!THEMES.some((t) => t[0] === name)) name = 'midnight';
+  document.documentElement.dataset.theme = name;
+  try { localStorage.setItem('theme', name); } catch (_) { /* not needed */ }
+  petals(name === 'forest');
+}
+$('themeBtn').addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  const m = $('menu');
+  if (!m.hidden) { closeMenu(); return; }
+  m.replaceChildren();
+  const now = document.documentElement.dataset.theme;
+  for (const [key, label, color] of THEMES) {
+    const b = el('button');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitemradio');
+    b.setAttribute('aria-checked', String(key === now));
+    const sw = el('span', 'swatch');
+    sw.style.background = color;
+    b.append(sw, label);
+    if (key === now) b.appendChild(icon('check', 'ic check'));
+    b.onclick = () => { closeMenu(); applyTheme(key); call('set_theme', key); };
+    m.appendChild(b);
+  }
+  placeMenu(m, $('themeBtn'));
+  m.querySelector('[aria-checked="true"]').focus();
+});
+
+// Forest: soft petals drifting down behind the window's contents.
+const petalState = { on: false, raf: 0, list: [], w: 0, h: 0, last: 0 };
+function petals(on) {
+  const c = $('petals');
+  petalState.on = on;
+  c.hidden = !on;
+  cancelAnimationFrame(petalState.raf);
+  if (!on) return;
+  const ctx = c.getContext('2d');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const make = (anyY) => ({
+    x: Math.random() * petalState.w, y: anyY ? Math.random() * petalState.h : -12 - Math.random() * 40,
+    s: 3.5 + Math.random() * 5.5, rot: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 0.03,
+    fall: 0.25 + Math.random() * 0.55, sway: Math.random() * Math.PI * 2, swaySpeed: 0.006 + Math.random() * 0.012,
+    swayBy: 0.3 + Math.random() * 0.7, glow: 0.16 + Math.random() * 0.18,
+  });
+  const size = () => {
+    const d = Math.min(devicePixelRatio || 1, 2);
+    petalState.w = innerWidth; petalState.h = innerHeight;
+    c.width = petalState.w * d; c.height = petalState.h * d;
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    if (!petalState.list.length) petalState.list = Array.from({ length: 34 }, () => make(true));
+  };
+  size();
+  window.onresize = () => { if (petalState.on) { size(); if (still) frame(0); } };
+  const frame = (t) => {
+    const k = petalState.last ? Math.min(3, (t - petalState.last) / 16.7) : 1;
+    petalState.last = t;
+    ctx.clearRect(0, 0, petalState.w, petalState.h);
+    ctx.fillStyle = '#a8d5a2';
+    for (const p of petalState.list) {
+      if (!still) {
+        p.y += p.fall * k; p.rot += p.spin * k; p.sway += p.swaySpeed * k;
+        p.x += Math.sin(p.sway) * p.swayBy * k;
+        if (p.y > petalState.h + 15) Object.assign(p, make(false));
+      }
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.globalAlpha = p.glow;
+      ctx.beginPath(); ctx.ellipse(-p.s * 0.2, 0, p.s * 0.62, p.s * 0.3, 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = p.glow * 0.7;
+      ctx.beginPath(); ctx.ellipse(p.s * 0.2, 0, p.s * 0.62, p.s * 0.3, -0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    if (!still && petalState.on) petalState.raf = requestAnimationFrame(frame);
+  };
+  petalState.last = 0;
+  if (still) frame(0); else petalState.raf = requestAnimationFrame(frame);
+}
+try { applyTheme(localStorage.getItem('theme') || 'midnight'); } catch (_) { applyTheme('midnight'); }
+
 function setFolder(f) { $('openFolder').textContent = f; $('openFolder').title = 'Open ' + f; }
 $('filter').addEventListener('input', () => { state.filter = $('filter').value.trim().toLowerCase(); renderLibrary(); });
 
@@ -396,6 +488,8 @@ async function start() {
   const s = await call('state');
   if (!s) return;
   setFolder(s.folder);
+  if (s.theme && s.theme !== document.documentElement.dataset.theme) applyTheme(s.theme);
+  if (s.quality) $('quality').value = s.quality;
   state.library = s.library;
   renderLibrary();
   for (const j of s.jobs) { state.jobs.set(j.id, j); renderJob(j); }

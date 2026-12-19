@@ -3,6 +3,8 @@
 A simple Windows app for downloading videos, built on [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
 - **Paste a link** and press Download. You can also press Ctrl+V anywhere, drop a link onto the window, or paste several links at once.
+- **Quality picker** next to the link box: Best quality, 4K, 1440p, 1080p, 720p, 480p, or **Audio only (MP3)**. If a video isn't available at the size you picked, you get the next size down. Your choice is remembered.
+- **Themes**: press the palette button at the top right to pick Midnight, Forest (green, with petals drifting in the background), Violet or Light. The petals stay still if Windows is set to reduce animations.
 - **Progress bar** for each download, with speed and time left. Downloads run one at a time and you can cancel them.
 - **Library** of everything you've downloaded, with search. Play a video, or right-click it (or use ⋯) to:
   - **Rename** it. This renames the file too.

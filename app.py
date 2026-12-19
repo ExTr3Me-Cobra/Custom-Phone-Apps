@@ -54,15 +54,31 @@ class Api:
     # ------------------------------------------------------------ start-up
     def state(self):
         return {'library': [self._lib.view(e) for e in self._lib.entries],
-                'jobs': self._dl.list(), 'folder': self._lib.settings['folder']}
+                'jobs': self._dl.list(), 'folder': self._lib.settings['folder'],
+                'quality': self._lib.settings['quality'], 'qualities': core.QUALITIES,
+                'theme': self._lib.settings['theme']}
+
+    def set_quality(self, quality):
+        if quality in core.QUALITIES:
+            self._lib.settings['quality'] = quality
+            self._lib.save()
+        return self._lib.settings['quality']
+
+    def set_theme(self, theme):
+        if theme in core.THEMES:
+            self._lib.settings['theme'] = theme
+            self._lib.save()
+            if self._window is not None:
+                dark_title_bar(self._window, theme != 'light')
+        return self._lib.settings['theme']
 
     # ------------------------------------------------------------ downloading
-    def download(self, text):
+    def download(self, text, quality=None):
         urls = URL_RE.findall(text or '')
         if not urls and (text or '').strip():
             urls = [text.strip()]
         for u in urls:
-            self._dl.add(u.rstrip('.,);]>"\''))
+            self._dl.add(u.rstrip('.,);]>"\''), quality)
         return len(urls)
 
     def cancel(self, job_id):
@@ -234,11 +250,11 @@ class Api:
         webbrowser.open(self._entry(entry_id)['url'])
 
 
-def dark_title_bar(window):
-    """Windows 10/11: make the title bar dark to match."""
+def dark_title_bar(window, dark=True):
+    """Windows 10/11: make the title bar dark (or light, for the Light theme) to match."""
     try:
         hwnd = window.native.Handle.ToInt64()
-        val = ctypes.c_int(1)
+        val = ctypes.c_int(1 if dark else 0)
         for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (new, old)
             if ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)) == 0:
                 break
@@ -303,10 +319,11 @@ def main():
             pass
     api = Api()
     ui = core.resource_dir() / 'ui' / 'index.html'
+    theme = api._lib.settings.get('theme')
     window = webview.create_window(core.APP, str(ui), js_api=api, width=1060, height=740, min_size=(680, 480),
-                                   background_color='#111318', text_select=False)
+                                   background_color=core.THEME_BACKGROUNDS.get(theme, '#111318'), text_select=False)
     api._window = window
-    window.events.shown += lambda: dark_title_bar(window)
+    window.events.shown += lambda: dark_title_bar(window, api._lib.settings.get('theme') != 'light')
     webview.start(debug='--debug' in sys.argv, private_mode=False,
                   storage_path=str(core.data_dir() / 'webview'))
 
