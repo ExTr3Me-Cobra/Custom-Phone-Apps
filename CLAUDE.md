@@ -235,6 +235,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   clear and are in no folder: to get them in, re-cut from training/hand_boxes.csv and put them on the page for the owner again (not done).
   Then: Baby Training -> PC training -> keep-or-drop card -> review_clear.py. Owner runs Reinstall-Runner.bat some time. Open question: old reader
   for UPS stickers only? Owner: US Eastern time.
+- **Dec 19 night: 49 Unconfirmed on the review page (page version 58): NO TRAINING until the owner marks them.** They are the Dec 18 green hand
+  recrops that never reached a folder (49 positions, not 87: usps 13, exam 17, ups 3, stk 16), re-cut from training/hand_boxes.csv with
+  tools/hand_crop.py (now: kind from retired.json, never reuses a mark key that already has a mark -> keys rc2 / rc3, no second box row). After the
+  owner's "done": marks -> review_done.py -> add_replacements.py -> review_done.py -> full PC training (`pcjob submit --kind train --recipe old
+  --epochs 12`) -> card -> review_clear.py. Baby Training passed (job 20261219-183925-e3f8b7) after a fix in training/cv_digits.py (final fit called
+  evaluate on a side-by-side seed that is not compiled). review_numbers.py geometry messages count positions from 1 (drop / set-box from 0).
 - **Numbers now (Dec 19):** Report Card All On 172 right of 176 (88 exam scans per seed), rank 0.977, ~5 s/scan, no confident-wrong
   (card-20261219-155148, 084da47, build 567). UPS card: right 44 of 50, no confident-wrong. Damaged exam 288 digits (+18 Unconfirmed); Digit Reader
   retrain of Dec 18 shipped (damaged exam 230 / 233 then). photos.list 304 lines (line 132 / card id 0121 = photos/20261218-2201/20261218-181435.jpg;
