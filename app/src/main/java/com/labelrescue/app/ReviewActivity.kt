@@ -35,16 +35,6 @@ class ReviewActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
-            // Google refuses its sign-in inside an app's own browser (white screen; owner, Dec 19): this button opens the
-            // page in the phone's browser, where it works. The email-code sign-in works here.
-            addView(android.widget.Button(this@ReviewActivity).apply {
-                text = "White screen or Google sign-in refused? Open in the phone's browser"
-                isAllCaps = false
-                setOnClickListener {
-                    val u = web.url?.takeIf { it.startsWith("https://claude.ai/") } ?: intent.getStringExtra(URL)
-                    runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))) }
-                }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         })
