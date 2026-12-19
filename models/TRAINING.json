@@ -1,13 +1,14 @@
 {
   "digit_classifier": {
-    "damaged_exam_acc": 0.9871,
+    "damaged_exam_acc": 0.9814,
     "epochs": 12,
+    "exam_packages_excluded": true,
     "params": 167354,
-    "real_crops": 3585,
+    "real_crops": 2567,
     "recipe": "old",
-    "seed": 3,
-    "tflite_bytes": 674528,
-    "val_accuracy": 0.9853
+    "seed": 1,
+    "tflite_bytes": 674332,
+    "val_accuracy": 0.9858
   },
   "region_detector": {
     "params": 92788,
