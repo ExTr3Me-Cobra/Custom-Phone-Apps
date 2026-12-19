@@ -331,7 +331,8 @@ def final(a):
     size = common.export_tflite(m, tfl, (32, 32, 1))
     common.export_lrw(m, os.path.join(out, "digit_classifier.lrw"), meta={"classes": 10})
     common.write_testvec(os.path.join(out, "digit_classifier.testvec.json"), tfl, xv[:3])
-    loss, acc = m.evaluate(xv, yv, verbose=0)
+    # predict, not evaluate: a seed trained side by side is loaded from its weights file and is not compiled (Baby Training, Dec 19)
+    acc = float((m.predict(xv, verbose=0).argmax(1) == np.asarray(yv).reshape(-1)).mean())
     common.save_metrics(out, "digit_classifier", {"recipe": a.final, "epochs": a.epochs, "seed": seed, "real_crops": int(len(ye)),
                         "damaged_exam_acc": round(exam, 4), "val_accuracy": round(float(acc), 4), "tflite_bytes": size,
                         "params": int(m.count_params())})
