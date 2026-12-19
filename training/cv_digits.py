@@ -110,6 +110,31 @@ def sliver_copies(xr, yr, wr, seed, n=1):
     return out, np.tile(yr, n), np.tile(wr, n) * 0.5
 
 
+def half_copies(xr, yr, wr, seed, sides="TBLR"):
+    """Real crops with one half of the digit wiped to paper (owner's idea, Dec 19): T / B = top / bottom half gone
+    (cut across), L / R = left / right half gone (cut down). The cut sits at 45-55% of the digit's own ink extent,
+    its edge 1 px soft; one copy per side in `sides`, each at half weight."""
+    rng = np.random.default_rng(seed)
+    x = xr[..., 0] if xr.ndim == 4 else xr
+    out = []
+    for side in sides:
+        o = x.copy()
+        for i in range(len(o)):
+            ink = o[i] > 0.35
+            idx = np.flatnonzero(ink.any(axis=1 if side in "TB" else 0))
+            if len(idx) < 4: continue
+            cut = int(round(idx[0] + (idx[-1] + 1 - idx[0]) * rng.uniform(0.45, 0.55)))
+            v = o[i] if side in "TB" else o[i].T          # a view: rows = the axis that is cut
+            if side in "TL":
+                v[:cut] = 0; v[cut] *= 0.5
+            else:
+                v[cut + 1:] = 0; v[cut] *= 0.5
+        out.append(o)
+    out = np.concatenate(out).astype(np.float32)
+    if xr.ndim == 4: out = out[..., None]
+    return out, np.tile(yr, len(sides)), np.tile(wr, len(sides)) * 0.5
+
+
 UPS = {}
 
 
@@ -130,6 +155,9 @@ def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed
         xr, yr, wr = np.concatenate([xr, xa]), np.concatenate([yr, ya]), np.concatenate([wr, wa])
     if recipe == "sliver":
         xa, ya, wa = sliver_copies(xr, yr, wr, seed)
+        xr, yr, wr = np.concatenate([xr, xa]), np.concatenate([yr, ya]), np.concatenate([wr, wa])
+    if recipe in ("half", "halfh", "halfv"):   # OLD + half-wiped copies: both cuts / only across / only down
+        xa, ya, wa = half_copies(xr, yr, wr, seed, {"half": "TBLR", "halfh": "TB", "halfv": "LR"}[recipe])
         xr, yr, wr = np.concatenate([xr, xa]), np.concatenate([yr, ya]), np.concatenate([wr, wa])
     if recipe == "ups" and UPS.get("x") is not None:   # OLD + the owner-checked UPS digit crops (this fold's stickers held out)
         keep = UPS.get("train")
@@ -343,12 +371,12 @@ def main():
     exam_guard.check()  # owner: exam Digit Crops are never trained on
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True); ap.add_argument("--fold", type=int, default=-1)
-    ap.add_argument("--final", choices=["old", "new", "scan", "sliver", "real", "fonts", "ups"], help="train the shipped model with this recipe instead of a fold")
+    ap.add_argument("--final", choices=["old", "new", "scan", "sliver", "real", "fonts", "ups", "half", "halfh", "halfv"], help="train the shipped model with this recipe instead of a fold")
     ap.add_argument("--models-out", default="models")
     ap.add_argument("--folds", type=int, default=5); ap.add_argument("--out", default="build/cv")
     ap.add_argument("--extra", default="training/real_crops"); ap.add_argument("--damaged", default="training/real_damaged_test")
     ap.add_argument("--epochs", type=int, default=12)
-    ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan/sliver/real/fonts/ups")
+    ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan/sliver/real/fonts/ups/half/halfh/halfv")
     ap.add_argument("--ups", default="training/ups_crops", help="UPS digit crops added by recipe ups")
     ap.add_argument("--data-fonts", default="build/datasets_fonts", help="Synthetic Digits in real-label fonts only (recipe fonts)")
     ap.add_argument("--exclude-exam", action="store_true", help="with --final: the photo-exam model (digit_classifier_exam.lrw)")
