@@ -51,6 +51,8 @@ object CharCrop {
      */
     /** Box-Led Cut (Dec 19; LR_NO_BOX_LED=1 off). */
     @JvmStatic var BOX_LED = System.getenv("LR_NO_BOX_LED") == null
+    /** How far (share of the box width) a fused piece must reach past the box before Box-Led Cut takes the box's sides. */
+    @JvmStatic var BOX_LED_PAST = System.getenv("LR_BOX_LED_PAST")?.toDoubleOrNull() ?: 0.15
 
     fun refine(img: GrayImage, box: IntRect): IntRect = glyphAt(img, box) ?: box
 
@@ -224,7 +226,7 @@ object CharCrop {
         // when it also reaches more than 15% of the box's width past one of the box's sides, its sides are the box's. A glyph
         // standing alone (clear paper on both sides) is never touched.
         val found = if (!BOX_LED || wide == null || found0 == null) wide else {
-            val m = (0.15 * box.width).roundToInt()
+            val m = (BOX_LED_PAST * box.width).roundToInt()
             val past = wide.left < box.left - m || wide.right > box.right + m
             val piece = past && glyphs(img, box).any { it.left == found0.right || it.right == found0.left }
             val l = if (piece) maxOf(wide.left, box.left) else wide.left
