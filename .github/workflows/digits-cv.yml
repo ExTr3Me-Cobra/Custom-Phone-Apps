@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       runs:
-        description: "Runs per fold (<recipe><seed>: old/new/scan/sliver)"
+        description: "Runs per fold (<recipe><seed>: old/new/scan/sliver/half/halfh/halfv)"
         default: "old1,old2,new1,real1,fonts1,ups1"
       challenger:
         description: "The run compared with old1"

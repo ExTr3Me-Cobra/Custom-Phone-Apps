@@ -149,8 +149,27 @@ def load_ups(folder):
         print(f"UPS digit crops: {len(y)}")
 
 
+def recipe_alias():
+    """Exception (owner, Dec 19, away from the PC): the runner helper installed on the PC lets only the recipe names it knows
+    through (old / new / scan / sliver). While training/recipe_exception.txt exists, a line `sliver=half` in it makes a job sent
+    with recipe sliver train recipe half. Delete the file once the PC runs the updated helper (Reinstall-Runner.bat)."""
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recipe_exception.txt")
+    out = {}
+    if os.path.exists(p):
+        for line in open(p):
+            line = line.split("#")[0].strip()
+            if "=" in line:
+                a, b = [v.strip() for v in line.split("=", 1)]
+                out[a] = b
+    return out
+
+
 def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed=False, lr=None):
     tf.keras.utils.set_random_seed(seed)
+    alias = recipe_alias()
+    if recipe in alias:
+        print(f"RECIPE EXCEPTION (training/recipe_exception.txt): recipe {recipe} trains as recipe {alias[recipe]}", flush=True)
+        recipe = alias[recipe]
     if recipe == "real":   # real Digit Crops only: no Synthetic Digits, no Damaged Copies
         xs, ys, ws = xs[:0], ys[:0], ws[:0]
     if recipe == "scan":
@@ -367,10 +386,10 @@ def final(a):
     common.write_testvec(os.path.join(out, "digit_classifier.testvec.json"), tfl, xv[:3])
     # predict, not evaluate: a seed trained side by side is loaded from its weights file and is not compiled (Baby Training, Dec 19)
     acc = float((m.predict(xv, verbose=0).argmax(1) == np.asarray(yv).reshape(-1)).mean())
-    common.save_metrics(out, "digit_classifier", {"recipe": a.final, "epochs": a.epochs, "seed": seed, "real_crops": int(len(ye)), "exam_packages_excluded": True,
+    common.save_metrics(out, "digit_classifier", {"recipe": recipe_alias().get(a.final, a.final), "epochs": a.epochs, "seed": seed, "real_crops": int(len(ye)), "exam_packages_excluded": True,
                         "damaged_exam_acc": round(exam, 4), "val_accuracy": round(float(acc), 4), "tflite_bytes": size,
                         "params": int(m.count_params())})
-    print(f"final digit model ({a.final}, {a.epochs} epochs, {len(ye)} real crops, no photo-exam packages): damaged exam {exam:.3f}, synthetic val {acc:.4f}")
+    print(f"final digit model ({recipe_alias().get(a.final, a.final)}, {a.epochs} epochs, {len(ye)} real crops, no photo-exam packages): damaged exam {exam:.3f}, synthetic val {acc:.4f}")
 
 
 def main():

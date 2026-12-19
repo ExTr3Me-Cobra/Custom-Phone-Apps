@@ -284,6 +284,14 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   not) and the review page lists those 1,130 under Current Model AND Current Test; afterwards tools/review_archive.py puts them under
   Current Test only. A changed training/*.py means a new Baby Training before the next full one.
 - **Sureness weights too (Dec 19 night):** `training/fit_sureness.py` now fits the shipped weights and picks lambda on training packages only and reports the exam scans with exactly those weights (before: fitted on every scan, exam packages included; Sureness Refit 2 in the app is still such a fit: on its data a training-only fit gives the same exam result, 0 wrong at >= 90%). Applies from the next refit.
+- **Half-cut recipe (owner's idea, Dec 19 night; NOT trained on the PC yet):** recipes half / halfh / halfv in training/cv_digits.py (real
+  Digit Crops with the top / bottom / left / right half wiped, half weight). Container test, exam-model style, 3 seeds, 12 epochs: damaged exam
+  normal 315 / 313 / 317, half 318 / 318 / 317, across-only and down-only no gain; clean and made-up digits unchanged. **Blind eye test (fresh
+  agent, 100 samples): 77 right; top wiped 14 of 25, left wiped 17 of 25, bottom wiped 22, right wiped 24: by the rule the top and left cuts
+  must be toned down or dropped; waiting for the owner's decision.** Runner update for the new recipe names is in Helper.ps1 (needs
+  Reinstall-Runner.bat); until then `training/recipe_exception.txt` (`sliver=half`: a PC job sent with recipe sliver trains half; owner's
+  exception, delete the file after the reinstall). Chain when decided: digits-cv (`--runs old1,old2,sliver1 --challenger sliver1`) -> Baby ->
+  full training -> card. Scratch: half/res/*.json, eye/.
 - **Numbers now (Dec 19):** Report Card All On 172 right of 176 (88 exam scans per seed), rank 0.977, ~5 s/scan, no confident-wrong
   (card-20261219-155148, 084da47, build 567). UPS card: right 44 of 50, no confident-wrong. Damaged exam 323 digits; Digit Reader
   retrain of Dec 18 shipped (damaged exam 230 / 233 then). photos.list 304 lines (line 132 / card id 0121 = photos/20261218-2201/20261218-181435.jpg;
