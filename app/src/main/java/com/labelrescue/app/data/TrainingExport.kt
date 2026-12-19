@@ -62,6 +62,7 @@ object TrainingExport {
         val photos = report.photos()
         val reportText = report.text()
         val newCrops = crops.dir.listFiles().orEmpty().filter { it.extension == "png" && "training_crops/${it.name}" !in sent }
+        val upsCrops = crops.upsDir.listFiles().orEmpty().filter { it.extension == "png" }
         val newBarcodes = barcodes.files().filter { it.extension == "png" && "barcode_examples/${it.name}" !in sent }
         text(
             "README.txt",
@@ -69,6 +70,7 @@ object TrainingExport {
                 "training report: ${report.count()} scans, ${photos.size} photos\n" +
                 (stickers?.pending()?.size?.takeIf { it > 0 }?.let { "UPS sticker samples: $it\n" } ?: "") +
                 "digit crops: ${crops.count()} (${newCrops.size} new in this export) · barcode examples: ${barcodes.count()} (${newBarcodes.size} new) · confirmed numbers: ${confirmed.size}\n" +
+                "UPS Character Crops: ${upsCrops.size}\n" +
                 "Only files not exported before are included; label lists are complete.\n",
         )
         if (reportText.isNotBlank()) text("training_report.txt", reportText)
@@ -91,6 +93,8 @@ object TrainingExport {
         for (f in photos) file("report_photos/${f.name}", f, if (f.length() > 600_000) 2 else 4)
         newBarcodes.forEach { file("barcode_examples/${it.name}", it, 3) }
         newCrops.forEach { file("training_crops/${it.name}", it, 3) }
+        // UPS Character Crops (Dec 19: they were never in this ZIP, and the clear after it deleted them).
+        upsCrops.forEach { file("ups_crops/${it.name}", it, 3) }
         // Sticker samples: their text first (small), then photos and frames with the report photos.
         val stickerDirs = stickers?.pending().orEmpty()
         for (d in stickerDirs) d.walkTopDown().filter { it.isFile }.forEach { f ->

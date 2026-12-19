@@ -241,6 +241,14 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   owner's "done": marks -> review_done.py -> add_replacements.py -> review_done.py -> full PC training (`pcjob submit --kind train --recipe old
   --epochs 12`) -> card -> review_clear.py. Baby Training passed (job 20261219-183925-e3f8b7) after a fix in training/cv_digits.py (final fit called
   evaluate on a side-by-side seed that is not compiled). review_numbers.py geometry messages count positions from 1 (drop / set-box from 0).
+- **To-do item 3, Developer Mode data (Dec 19 night):** cause of "no `ups_crops/` in export 2201" found: the full export (TrainingExport.write) never
+  put `ups_crops/` in the ZIP and the clear after it deleted them. Fixed: full export sends them (README + export list count them); UPS Character
+  Crops are cut on EVERY Developer Mode scan for each barcode / MaxiCode-proven 1Z (AppViewModel.saveUpsCrops, from saveLearned; no longer only on the
+  USPS confirm path, no longer tied to the Save Training Crops switch) and for a 1Z the owner confirms; Export Last Label sends the scan's UPS
+  Character Crops by its 1Z numbers (not only after a UPS confirm), plus that scan's sticker samples, crash records and speed_check.txt; a discard
+  removes the scan's UPS Character Crops; a sticker photo that could NOT be read is kept at once as an unconfirmed sticker sample; a held sticker
+  read is kept when the app's screen model closes. Left out on purpose: all frames in the full export (size; burst samples cover it). Still open
+  from the audit: USPS Digit Crops are not saved for an unconfirmed scan without a backed decode or past the per-shipper cap (by design).
 - **Numbers now (Dec 19):** Report Card All On 172 right of 176 (88 exam scans per seed), rank 0.977, ~5 s/scan, no confident-wrong
   (card-20261219-155148, 084da47, build 567). UPS card: right 44 of 50, no confident-wrong. Damaged exam 288 digits (+18 Unconfirmed); Digit Reader
   retrain of Dec 18 shipped (damaged exam 230 / 233 then). photos.list 304 lines (line 132 / card id 0121 = photos/20261218-2201/20261218-181435.jpg;
@@ -265,7 +273,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta, UPS Barcode Repair (rebuild pending), Curved Edge Fit, Printed Line Mesh.
 - **Check in the next export:** any libbarhopper crash, crash_logs/training_pass_native.txt, "Training pass tried again" line, phase 1 "MlKitBarcode"
   ms and whole-scan time (one-at-a-time gate); "sticker hand-over", "upright bars: left out N", "ZIP barcode read", "combine once" lines; "UPS Character
-  Crops for <1Z>: N saved" + `ups_crops/` present; "UPSMI" label asks no UPS confirm; 9261 29 dual-label sign line (every export, flagged photos by eye);
+  Crops for <1Z>: N saved" on every scan with a barcode-proven 1Z + `ups_crops/` present in the FULL export (fixed Dec 19) + sticker sample of a failed sticker photo; "UPSMI" label asks no UPS confirm; 9261 29 dual-label sign line (every export, flagged photos by eye);
   "USPS barcode area only: left out" on labels WITHOUT a UPS half; any wrong answer at >= 90%; "not-UPS sign ... UPS kept" (a count is wrong);
   "USPS card for UPS's number ... (unclear / not known)" wording; "mid-scan website check (UPS)"; "scan planner:" lines, Barcode Peek / 2D Code Order /
   Data Matrix Repair ms, "settle before repair", "all-core barcode step", "tile readers on every core"; "digit model" / "digit locator" stage times,

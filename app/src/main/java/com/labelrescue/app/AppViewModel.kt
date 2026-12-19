@@ -97,17 +97,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         hubScope.launch(Dispatchers.IO) {
             val st = settings()
             if (st.saveTrainingCrops || st.learnFromIntact) runCatching { if (barcodeExamples.save(tracking, out, frames, truthFrom)) s.savedBarcode = tracking }
-            // UPS Character Crops: every 1Z number proven by a barcode or MaxiCode on this label.
-            if (st.saveTrainingCrops) runCatching {
-                out.ups.filter { it.tracking.startsWith("1Z") && (it.source.contains("barcode", true) || it.source.contains("MaxiCode", true)) }
-                    .distinctBy { it.tracking }.forEach {
-                        val n = crops.saveUps(it.tracking, out, frames)
-                        s.log?.line("UPS Character Crops for ${it.tracking}: $n saved (${out.upsLines.size} printed 1Z lines read, ${frames.size} photos)")
-                    }
-                if (out.ups.any { it.tracking.startsWith("1Z") } && out.ups.none { it.source.contains("barcode", true) || it.source.contains("MaxiCode", true) })
-                    s.log?.line("UPS Character Crops: none saved, no 1Z of this scan is proven by a barcode (${out.ups.joinToString { it.source }})")
-            }.onFailure { s.log?.line("UPS Character Crops: failed (${it.javaClass.simpleName})") }
+            saveUpsCrops(out, s)
         }
+    }
+
+    /**
+     * UPS Character Crops of every 1Z this scan proved by a barcode or MaxiCode, plus [owner] (a 1Z the owner confirmed).
+     * Developer Mode, every scan, whatever happens to the USPS number (owner, Dec 19: every label gives every kind of data).
+     * Runs on the caller's thread (IO); saving twice writes the same files again.
+     */
+    private fun saveUpsCrops(out: RecoveryOutput, s: ScanState, owner: String? = null) {
+        if (!_devMode.value || s.discarded) return
+        runCatching {
+            val proven = out.ups.filter { it.tracking.startsWith("1Z") && (it.source.contains("barcode", true) || it.source.contains("MaxiCode", true)) }.map { it.tracking }
+            (proven + listOfNotNull(owner)).distinct().forEach { t ->
+                val n = crops.saveUps(t, out, s.frames)
+                if (n > 0) s.savedUps += t
+                s.log?.line("UPS Character Crops for $t: $n saved (${out.upsLines.size} printed 1Z lines read, ${s.frames.size} photos" + (if (t == owner && t !in proven) ", number confirmed by the owner" else "") + ")")
+            }
+            if (owner == null && proven.isEmpty() && out.ups.any { it.tracking.startsWith("1Z") })
+                s.log?.line("UPS Character Crops: none saved, no 1Z of this scan is proven by a barcode (${out.ups.joinToString { it.source }})")
+        }.onFailure { s.log?.line("UPS Character Crops: failed (${it.javaClass.simpleName})") }
     }
 
     // ---- Training report (one compact entry per scan, cleared after export) ----
@@ -132,6 +142,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val scans = report.count(); val photos = report.photos().size
         if (scans > 0) out += "Training report: ${n(scans, "scan")}, ${n(photos, "label photo")}"
         crops.count().takeIf { it > 0 }?.let { out += n(it, "Digit Crop") }
+        (crops.upsDir.listFiles()?.size ?: 0).takeIf { it > 0 }?.let { out += n(it, "UPS Character Crop") }
         barcodeExamples.count().takeIf { it > 0 }?.let { out += n(it, "damaged barcode example") }
         scanCrops.count().takeIf { it > 0 }?.let { out += n(it, "Barcode / Number Line / Data Matrix Crop") }
         runCatching { bursts.pending().size }.getOrDefault(0).takeIf { it > 0 }?.let { out += n(it, "burst sample") }
@@ -168,6 +179,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         @Volatile var confirmAsked: String? = null
         /** Developer Mode: the UPS number typed or corrected for this scan, and where from ("label" / "sticker"). */
         @Volatile var ups: String? = null
+        /** The 1Z numbers this scan saved UPS Character Crops for (Export Last Label sends them, a discard removes them). */
+        val savedUps: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         @Volatile var upsFrom: String? = null
         @Volatile var lastRanked: com.labelrescue.core.candidates.RankResult? = null
         /** How the scan ended (scan history file); empty while it runs. */
@@ -454,13 +467,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val bc = s?.savedBarcode ?: num
                     val bcFiles = bc?.let { b -> barcodeExamples.dir.listFiles { f -> f.name.startsWith(b + "_") }.orEmpty().toList() }.orEmpty()
                     bcFiles.forEach { files += Triple("barcode_examples/${it.name}", it, 3) }
-                    val ups = s?.ups
-                    val upsFiles = ups?.let { u -> crops.upsDir.listFiles { f -> f.name.startsWith(u + "_") }.orEmpty().toList() }.orEmpty()
+                    val upsNums = (s?.savedUps.orEmpty() + listOfNotNull(s?.ups) + (s?.trainOutput ?: s?.out)?.ups.orEmpty().map { it.tracking }).toSet()
+                    val upsFiles = crops.upsDir.listFiles { f -> upsNums.any { u -> f.name.startsWith(u + "_") } }.orEmpty().toList()
                     upsFiles.forEach { files += Triple("ups_crops/${it.name}", it, 3) }
                     // Burst sample (Developer Mode switch).
                     val burstDirs = bursts.dir.listFiles { f -> f.isDirectory && f.name.endsWith("_$id") }.orEmpty().toList()
                     for (d in burstDirs) d.listFiles().orEmpty().forEach { files += Triple("burst_samples/${d.name}/${it.name}", it, if (it.extension == "png") 6 else 5) }
-                    notes.append("Digit Crops ${digit.size} · barcode examples ${bcFiles.size} · UPS Character Crops ${upsFiles.size} · burst samples ${burstDirs.size}\n")
+                    // UPS sticker samples of this scan (its 1Z, or saved since it started), crash records and the Phone Speed Check.
+                    val stickerDirs = runCatching { stickerSamples.pending() }.getOrDefault(emptyList())
+                        .filter { d -> upsNums.any { d.name.contains(it) } || (s != null && s.startMs > 0 && d.lastModified() >= s.startMs) }
+                    for (d in stickerDirs) d.walkTopDown().filter { it.isFile }.forEach { f -> files += Triple("sticker_samples/${d.name}/${f.relativeTo(d).invariantSeparatorsPath}", f, if (f.extension == "txt") 0 else 2) }
+                    val crashFiles = java.io.File(app.filesDir, "crash_logs").listFiles { f -> f.isFile }.orEmpty().toList()
+                    crashFiles.forEach { files += Triple("crash_logs/${it.name}", it, 0) }
+                    com.labelrescue.app.pipeline.PhoneSpeedCheck.file(app).takeIf { it.exists() && it.length() > 0 }?.let { files += Triple(com.labelrescue.app.pipeline.PhoneSpeedCheck.FILE, it, 0) }
+                    notes.append("Digit Crops ${digit.size} · barcode examples ${bcFiles.size} · UPS Character Crops ${upsFiles.size} · burst samples ${burstDirs.size} · UPS sticker samples ${stickerDirs.size} · crash records ${crashFiles.size}\n")
                     notes.append("Explain this label to Claude in chat; this ZIP deletes itself from Downloads in 10 minutes.\n")
                     texts.add(0, "README.txt" to notes.toString().toByteArray())
                     val r = com.labelrescue.app.data.TrainingExport.writeLast(app, id, texts, files)
@@ -504,6 +524,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             s.log?.line("UPS number confirmed in app ($from): $t")
             s.ups = t; s.upsFrom = from; writeReport(s); persistMeta(s)
+            (s.trainOutput ?: s.out)?.let { o -> withContext(Dispatchers.IO) { saveUpsCrops(o, s, owner = t) } }
             keepStickerShot(t, from)
             _message.value = "Saved UPS number $t for teaching UPS digit reading."
         }
@@ -1126,6 +1147,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Learn mode saves (Developer Mode only): from the Training Pass's output when it finished. */
     private suspend fun saveLearned(s: ScanState, out: RecoveryOutput) {
         if (s.discarded) return
+        // UPS Character Crops of every barcode-proven 1Z, on every scan (UPS stop, UPS-only label, clean USPS read alike).
+        withContext(Dispatchers.IO) { saveUpsCrops(out, s) }
         val frames = s.frames
         // Learn mode: an intact label's barcode proved the number, so its located printed
         // digits are saved right away as trusted training crops (no confirmation needed).
@@ -1413,7 +1436,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     // Background Training Passes keep running app-wide; the service stops once nothing runs.
-    override fun onCleared() { liveVms.remove(this); stopServiceIfIdle(); super.onCleared() }
+    override fun onCleared() { keepStickerShot(null, ""); liveVms.remove(this); stopServiceIfIdle(); super.onCleared() }
 
     fun cancelRecovery() { if (_running.value && scanEnding.isEmpty()) scanEnding = "stopped by the person (Back or cancel)"; clearEarly(); job?.cancel(); _running.value = false; stopServiceIfIdle(); _progress.value = null; _status.value = null; com.labelrescue.app.data.CrashLog.scanEnded() }
 
@@ -1429,12 +1452,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = cur
         s.discarded = true
         cancelRecovery()
-        val id = s.id; val start = s.startMs; val conf = s.confirmed; val bc = s.savedBarcode
+        val id = s.id; val start = s.startMs; val conf = s.confirmed; val bc = s.savedBarcode; val upsSaved = s.savedUps.toList()
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 runCatching {
                     id?.let { report.remove(it); scanCrops.remove(it); TrainQueueDisk.delete(getApplication(), it) }
                     bc?.let { barcodeExamples.remove(it) }
+                    upsSaved.forEach { u -> crops.upsDir.listFiles { f -> f.name.startsWith(u + "_") }?.forEach { it.delete() } }
                     conf?.let { t ->
                         crops.removeTracking(t)
                         db.confirmed().allOnce().filter { it.tracking == t && it.confirmedAt >= start }.forEach { db.confirmed().delete(it.id) }
@@ -1568,7 +1592,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     "app" to com.labelrescue.app.BuildConfig.VERSION_NAME,
                 )
                 stickerSamples.save(com.labelrescue.app.data.StickerSamples.Sample(null, 0, input, reads, shot.frames, shot.log, crops?.first.orEmpty(), truth ?: "", meta))
-            }.onFailure { android.util.Log.w("LabelRescue", "sticker sample not kept", it) }
+            }.onFailure { android.util.Log.w("LabelRescue", "sticker sample not kept", it); currentLog?.line("UPS sticker sample not kept (${it.javaClass.simpleName})") }
             refreshExportLines()
         }
     }
@@ -1588,6 +1612,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             _stickerBusy.value = false
             if (r == null) {
+                // Developer Mode: the photo of a sticker that could not be read is the sample we most need (owner, Dec 19): kept at once, without truth.
+                if (_devMode.value) { holdStickerShot(runCatching { load() }.getOrNull(), "", "photo, not read"); keepStickerShot(null, "") }
                 _stickerAsked.value = false
                 _message.value = "Couldn't read a UPS number on that photo. Take it closer, straight on, with the 1Z number sharp."
             } else {
