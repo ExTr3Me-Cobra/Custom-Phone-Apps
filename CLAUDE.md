@@ -196,7 +196,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Crops, sticker samples, Barcode / Data Matrix / Number Line Crops, bursts, reports, logs), and both export buttons must export all of it** (known
   hole: export 20261218-2201 had no `ups_crops/` at all); (4) **test audit (owner, Dec 19):** for every tool / model, look at its last-run test and decide whether the
   test setup is fair and properly designed for that specific tool / model; fix where needed, rerun, compare old flawed result vs new; then write the
-  test setup down permanently per tool / model (docs/training-and-tests.md) so it is not forgotten.
+  test setup down permanently per tool / model (docs/training-and-tests.md) so it is not forgotten; (5) **review page audit (owner, Dec 19):** audit the review web page for bugs and make it ironclad (page code, the scripts that build / publish it, a browser test of every function before each publish) so it has no more issues.
 - **Full export 20261218-2201 (Dec 19 intake; app 0.1.554 + one 0.1.548 scan; private repo exports/ + photos/20261218-2201 + stickers/, photos.list 304):**
   24 scans / 19 photos, top answer right 19 of 19 with a real number, no confident-wrong; order check flags: none; scan median 0.9 s, slowest 8.7 s.
   Phone timers: re-alignment 0.1-0.2 s (was 28 s: cured by the non-debuggable build), Digit Locator ~100 ms per line, Sideways Label Check ~40 ms,
