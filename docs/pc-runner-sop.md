@@ -126,3 +126,17 @@ unchanged: no full photos in the public repo, no loss of accuracy, crops studied
 - Done (Dec 14, audit S6): tests have job equivalents in docs/training-and-tests.md; the old Friday to-dos are closed.
 - Possible new job kind if re-cuts become frequent: `recut` (CropsFromPhotoTest, returns only 32x32
   Digit Crops). Any new kind is a runner-file change, so it needs the Windows test and a re-pin.
+
+## Runner update chain (how a change to the PC side reaches the owner's PC; written down Dec 19, SOP review)
+The PC runs only what the owner installed from a pinned, hash-checked commit. A change to `tools/pc-runner/windows/*` or the box image
+does nothing until this chain is done, in this order:
+1. Change the Windows scripts / box files; commit and push. (A box image change needs `[build rootfs]` in the HEAD commit's message, or
+   build.yml started by hand with input `rootfs`; then re-pin RootfsUrl / RootfsSha in `Install-Runner.ps1`.)
+2. Windows CI (the runner's own test workflow) must pass on that commit: Windows test + box test.
+3. Pin: `get-installer.ps1` gets the commit and the SHA-256 of every runner file; push; then `Reinstall-Runner.bat` gets the commit and
+   hash of `get-installer.ps1`; push. Note both pins in CLAUDE.md.
+4. Tell the owner: run `Reinstall-Runner.bat` once (asks for admin, Key A, Key B). Until then the old runner keeps working; never make a
+   cloud-side change that needs the new runner before the owner has reinstalled (or keep an exception path, as `recipe_exception.txt` was).
+5. After the reinstall: `pcjob.py ping`, then one Baby job of each changed kind; watch the first real jobs.
+Pending in the scripts but not pinned yet (rides with the next runner update, nothing waits on it): Helper.ps1 accepts the recipe names
+half / halfh / halfv (the half-cut recipe lost its recipe decision, Dec 19).

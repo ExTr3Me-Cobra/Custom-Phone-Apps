@@ -21,7 +21,7 @@ and read the part named; don't work from memory.
 | A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
 | Changing a generator or filter of training data | junk test (`docs/intake-sop.md`, end): automatic ink filter + one helper sheet per damage kind, no readability gate, no owner review |
 | Changing a test, running a Report Card | `docs/training-and-tests.md` |
-| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 66 = counts up to card 20261219-222315 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
+| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 67 = counts up to card 20261219-232217 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
 | Any push that starts a job; choosing where a job runs | `docs/job-routing.md` (check the PC queue first) |
 | Submitting, waiting on, stopping PC jobs; runner trouble | `docs/pc-runner-sop.md`: **Runner Job Standard** (route, ping, pushed commit, Baby run first, one waiter; `pcjob.py submit` refuses what breaks it) |
 | A build finishes | signature check, direct link in a code block, push notification ("Owner's standing rules") |
@@ -109,7 +109,7 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   and **Current Test** (the damaged exam); green ones stay under Confirmed until a training ships, then move there (`tools/review_archive.py` builds
   `archive.json` from the folders: entries `a` = m / t / w (w = approved, in no shipped model yet, e.g. every UPS Character Crop: shown under
   Confirmed); review_clear.py and review_page.py run it; publish archive.json with the page). Those two lists are locked (Unlock To Mark); a Red /
-  Super Red there goes through review_done.py like any other. Held-out photo-exam packages (`e`: 1) show under Current Model AND Current Test (USPS kind). Lists show everything at once (owner trial; `LIM` in the page, 600 = pages). On phones the menu scrolls away. Page version 66.
+  Super Red there goes through review_done.py like any other. Held-out photo-exam packages (`e`: 1) show under Current Model AND Current Test (USPS kind). Lists show everything at once (owner trial; `LIM` in the page, 600 = pages). On phones the menu scrolls away. Page version 67.
   **Page filters are fixed and permanent (owner, Dec 17; never add one; the two above were added by the owner):** kind = USPS Digit Crops (`k: usps`) / UPS Digit Crops (`ups`) / UPS Sticker
   Crops (`stk`) / Damaged Exam Digit Crops (`exam`); status = Unconfirmed (no mark) / Confirmed (green = good) / Red (`r` = bad Crop: cut it again from the photos and put the
   replacement on the page) / Super Red (`x` = remove from everything, no replacement; review_marks.py writes training/never_crop.txt, add_crops.py obeys it).
@@ -266,7 +266,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   photos). (1) SOP review: Training chain written (docs/training-and-tests.md); still to fix from the review: stale / contradicting lines in
   intake-sop.md (retrain route, bare cutter filter at :76 / :101, region samples, card size), typed corrections: tools/typed_corrections.py (done Dec 19 night),
   retired.json now has its durable copy in training/owner_review/retired.json (tools/retired_store.py; hand_cases.txt is rebuilt by review_done.py, placed boxes live in training/hand_boxes.csv), after-export jobs (Sureness refit, Ground Saver table, rerun) are not checklist items in the 10
-  steps, runner update chain not written, duplicated passages. (5) review page audit: fixed in page version 59: marks before the saved marks loaded
+  steps, runner update chain written (docs/pc-runner-sop.md), duplicated passages. (5) review page audit: fixed in page version 59: marks before the saved marks loaded
   are refused, a mark changes only its own keys (document read fresh first), failed saves retry with a red NOT SAVED line, Ctrl / Alt keys never
   mark, unknown mark values = Unconfirmed, unsaved Repeat Failures notes are never overwritten and save on leaving; scripts: review_clear.py guard,
   review_done.py keeps placed hand boxes, adders refuse a mark key that already has a mark. Still open from the audit: number line pictures keyed by
@@ -332,6 +332,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Owner (Dec 19 night): "do what you think is best" -> (a) the kept training seed is now the one with the lowest made-up-digit validation
   loss; the damaged exam is the strict gate + honest score only (new Baby Training needed); (b) PostageCues.PREFIXES recounted on training packages
   only (training/shipper_prefixes.py now does that); UpsPatterns.KNOWN_SHIPPERS waits for the next export (no UPS hold-out yet); (c) **final exam:**
+  PREFIXES card card-20261219-232217 (a6a3330, build 578): 172 of 176 as before, no confident-wrong, same time -> stays. training/recipe_exception.txt
+  deleted (half-cut lost; Helper.ps1's new recipe names ride with the next runner update: docs/pc-runner-sop.md "Runner update chain").
   tools/final_exam.py sets ~20% of every new export's new packages aside (training/final_exam.txt; exam_split.is_exam is True for them, the everyday
   card skips them, PHOTO_SET=final scans them; empty until the next export). Sureness Refit 2
   weights were fitted on exam scans too (next refit is training-only). Repeat Failures page version 66.

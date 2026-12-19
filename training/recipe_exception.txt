@@ -1,4 +1,0 @@
-# Exception (owner, Dec 19): the PC's installed runner helper only accepts the recipe names old / new / scan / sliver.
-# Until the owner has run Reinstall-Runner.bat, a PC job sent with recipe "sliver" trains recipe "half"
-# (real Digit Crops with one half wiped, training/cv_digits.py half_copies). Delete this file after the reinstall.
-sliver=half
