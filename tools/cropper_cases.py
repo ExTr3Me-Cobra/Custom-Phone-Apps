@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Cropper test cases: the Digit Cropper against boxes placed by hand (training/hand_boxes.csv).
+
+  python3 -I tools/cropper_cases.py --out <new scratch folder> [--photos <private repo>] [--env LR_NO_BOX_LED=1] [--boxes <digit_boxes.txt>]
+
+Every USPS row of training/hand_boxes.csv is a position the tool once cut wrong (the owner marked it Red) and Claude then boxed
+by eye; the owner's green mark on the hand recrop makes the box a test case (SOP step 4). This runs the app's cutter
+(gradle '*.CropsFromPhotoTest', FORCE=1; never beside another gradle run) on those photos and grades each case:
+  RIGHT    the tool's box centre lies inside the hand box and its width is 0.6-1.6x the hand box's
+  OFF      a box for that position, but not on the hand box
+  MISSING  no box for that position
+A regression score for cropper changes on real damaged / hard positions (the Layout Tool cannot judge those: test audit,
+Dec 19). Biased toward former failures by construction: read the change between two runs, not the level. UPS rows (1Z)
+are counted only; they wait for the UPS cutter work. --boxes grades an existing digit_boxes.txt without running gradle.
+"""
+import argparse, csv, os, subprocess, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--out', required=True)
+    ap.add_argument('--photos', default='/home/user/labelrescue-photos')
+    ap.add_argument('--env', action='append', default=[])
+    ap.add_argument('--boxes')
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    cases = [r for r in csv.DictReader(open(os.path.join(ROOT, 'training', 'hand_boxes.csv')))]
+    usps = [r for r in cases if not r['tracking'].startswith('1Z')]
+    turned = [r for r in usps if r['turns'] != '0']
+    usps = [r for r in usps if r['turns'] == '0']
+    paths = {}
+    for l in open(os.path.join(a.photos, 'photos.list')):
+        f = l.strip().split('|')
+        if len(f) >= 2:
+            paths.setdefault((os.path.basename(f[0]), f[1]), f[0])
+    lst = os.path.join(a.out, 'cases.list')
+    want = sorted({(r['photo'], r['tracking']) for r in usps})
+    nolist = [w for w in want if w not in paths]
+    with open(lst, 'w') as o:
+        for w in want:
+            if w in paths:
+                o.write('%s|%s\n' % (os.path.join(a.photos, paths[w]), w[1]))
+    boxes = a.boxes
+    if not boxes:
+        env = dict(os.environ, PHOTOS=lst, OUT=os.path.join(a.out, 'cut'), FORCE='1')
+        for e in a.env:
+            k, v = e.split('=', 1); env[k] = v
+        r = subprocess.run(['./gradlew', ':mltools:test', '--tests', '*.CropsFromPhotoTest', '--rerun', '-q'], cwd=ROOT, env=env, capture_output=True, text=True)
+        if r.returncode:
+            sys.exit('cutter failed:\n' + (r.stdout + r.stderr)[-1500:])
+        boxes = os.path.join(a.out, 'cut', 'digit_boxes.txt')
+    tool = {}
+    for l in open(boxes):
+        f = l.strip().split('|')
+        if len(f) >= 4:
+            tool[(os.path.basename(f[0]), f[1], f[2])] = ([int(v) for v in f[3].split(',')], f[4] if len(f) > 4 else '')
+    res = {'RIGHT': 0, 'OFF': 0, 'MISSING': 0}
+    rows = []
+    for r in usps:
+        if (r['photo'], r['tracking']) not in paths:
+            continue
+        h = [int(r[k]) for k in ('left', 'top', 'right', 'bottom')]
+        t = tool.get((r['photo'], r['tracking'], r['position']))
+        if t is None:
+            g = 'MISSING'
+        else:
+            b = t[0]; cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+            wr = (b[2] - b[0]) / max(1, h[2] - h[0])
+            g = 'RIGHT' if h[0] <= cx <= h[2] and h[1] <= cy <= h[3] and 0.6 <= wr <= 1.6 else 'OFF'
+        res[g] += 1
+        rows.append('%s|%s|%s|%s|%s' % (g, r['photo'], r['tracking'], r['position'], '' if t is None else t[1]))
+    open(os.path.join(a.out, 'cases.txt'), 'w').write('\n'.join(rows) + '\n')
+    n = sum(res.values())
+    print('Cropper test cases (hand boxes): %d USPS cases on %d photos; RIGHT %d, OFF %d, MISSING %d%s' % (
+        n, len(want) - len(nolist), res['RIGHT'], res['OFF'], res['MISSING'], ' [' + ' '.join(a.env) + ']' if a.env else ''))
+    print('not graded: %d on a turned frame, %d UPS (1Z) cases, %d photos not in photos.list' % (len(turned), len(cases) - len(usps) - len(turned), len(nolist)))
+    print('per case: %s' % os.path.join(a.out, 'cases.txt'))
+
+
+if __name__ == '__main__':
+    main()
