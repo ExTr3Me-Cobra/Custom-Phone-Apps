@@ -75,8 +75,11 @@ def main():
             need.append((t, p))                      # red, and no replacement waiting for the owner
         if any(v == 'g' for v in repl.values()) and any(v == 'r' for k, v in s.items() if k not in repl):
             tests.append((t, p))
-    for t, m in sorted(marks.items()):
-        typed += ['%s %s -> %s' % (t, k[:-1], v) for k, v in sorted(m.items()) if k.endswith('!')]
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import typed_corrections                         # same folder; an OPEN one (typed character != label) holds training
+    trows = typed_corrections.status(marks)
+    typed = ['%-8s %s %s -> %s  %s' % (s_, t, k, v, d.split('|')[0]) for t, k, v, s_, d in trows]
+    topen = sum(r[3] == 'OPEN' for r in trows)
     print('Red positions that need a hand recrop: %d' % len(need))
     cases = os.path.join(a.review, 'hand_cases.txt')
     # boxes already placed by eye (lines not ending in the l,t,r,b placeholder) are kept; --dry-run writes nothing (audit, Dec 19)
@@ -96,12 +99,12 @@ def main():
     print('Green replacements = cropper test cases: %d' % len(tests))
     for t, p in tests:
         print('  %s position %d' % (t, p))
-    print('Typed corrections (apply by hand, then re-run): %d' % len(typed))
+    print('Typed corrections: %d, open: %d (open = look at the picture, then tools/typed_corrections.py --settle or relabel)' % (len(typed), topen))
     for x in typed:
         print('  ' + x)
     g = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'training', 'review_guard.py')], capture_output=True, text=True)
     print(g.stdout.strip().split('\n')[0])
-    ok = not un and not need and g.returncode == 0
+    ok = not un and not need and not topen and g.returncode == 0
     print('\nTRAINING MAY START' if ok else '\nNO TRAINING YET')
     sys.exit(0 if ok else 2)
 
