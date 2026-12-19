@@ -113,26 +113,37 @@ def sliver_copies(xr, yr, wr, seed, n=1):
 def half_copies(xr, yr, wr, seed, sides="TBLR"):
     """Real crops with one half of the digit wiped to paper (owner's idea, Dec 19): T / B = top / bottom half gone
     (cut across), L / R = left / right half gone (cut down). The cut sits at 45-55% of the digit's own ink extent,
-    its edge 1 px soft; one copy per side in `sides`, each at half weight."""
+    its edge 1 px soft; one copy per side in `sides`, each at half weight. Junk filter (docs/intake-sop.md, junk test): a copy
+    that keeps under 20% of its original's ink or under 12 inked pixels (blank or nearly blank), or whose original has no
+    measurable digit, is left out."""
     rng = np.random.default_rng(seed)
     x = xr[..., 0] if xr.ndim == 4 else xr
-    out = []
+    out, keep = [], []
+    ink0 = (x > 0.35).reshape(len(x), -1).sum(1)
     for side in sides:
         o = x.copy()
+        ok = np.zeros(len(o), bool)
         for i in range(len(o)):
             ink = o[i] > 0.35
             idx = np.flatnonzero(ink.any(axis=1 if side in "TB" else 0))
             if len(idx) < 4: continue
+            ok[i] = True
             cut = int(round(idx[0] + (idx[-1] + 1 - idx[0]) * rng.uniform(0.45, 0.55)))
             v = o[i] if side in "TB" else o[i].T          # a view: rows = the axis that is cut
+            # wiped to the crop's own paper tone, not to pure white (junk pass, Dec 19: a white block beside grey paper is a
+            # cue no real label has)
+            paper = float(np.median(o[i][~ink])) if (~ink).any() else 0.0
             if side in "TL":
-                v[:cut] = 0; v[cut] *= 0.5
+                v[:cut] = paper; v[cut] = (v[cut] + paper) / 2
             else:
-                v[cut + 1:] = 0; v[cut] *= 0.5
-        out.append(o)
-    out = np.concatenate(out).astype(np.float32)
+                v[cut + 1:] = paper; v[cut] = (v[cut] + paper) / 2
+        left = (o > 0.35).reshape(len(o), -1).sum(1)
+        ok &= (left >= 12) & (left >= 0.2 * np.maximum(ink0, 1))
+        out.append(o); keep.append(ok)
+    out = np.concatenate(out).astype(np.float32); keep = np.concatenate(keep)
     if xr.ndim == 4: out = out[..., None]
-    return out, np.tile(yr, len(sides)), np.tile(wr, len(sides)) * 0.5
+    print(f"half copies ({sides}): {int(keep.sum())} made, {int((~keep).sum())} left out by the junk filter", flush=True)
+    return out[keep], np.tile(yr, len(sides))[keep], (np.tile(wr, len(sides)) * 0.5)[keep]
 
 
 UPS = {}

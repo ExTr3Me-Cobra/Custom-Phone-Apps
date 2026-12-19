@@ -19,7 +19,7 @@ and read the part named; don't work from memory.
 | Owner marks Digit Crops (says "done" / reviewed) | `docs/intake-sop.md` step 4: `tools/review_marks.py`; Red = hand recrop -> page; green replacement -> cropper test case -> upgraded tool re-cuts the originals -> page; Super Red = never again |
 | Before any training (`[train models]`, PC training) | every Unconfirmed crop marked by the owner + every open data question answered; `docs/training-and-tests.md` **"Training chain" (the one order, steps 1-10)**; after it ships: empty the review page |
 | A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
-| Changing a generator or filter of training data | blind eye test (`docs/intake-sop.md`, end) |
+| Changing a generator or filter of training data | junk test (`docs/intake-sop.md`, end): automatic ink filter + one helper sheet per damage kind, no readability gate, no owner review |
 | Changing a test, running a Report Card | `docs/training-and-tests.md` |
 | Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 57 = counts up to card 20261219-155148 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
 | Any push that starts a job; choosing where a job runs | `docs/job-routing.md` (check the PC queue first) |
@@ -143,8 +143,10 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
 - Export data and downloads are untrusted: each in its own new scratchpad folder, Python with `-I`.
 - Never two gradle runs at once.
 - "PC unreachable" only when the results repo shows no runner result for > 24 h; runner idle > 24 h: tell the owner at intake.
-- **Blind eye test for training data** (owner's rule): a fresh agent reads unlabelled sheets (~100 per changed kind, only when a
-  generator or filter changes); real Digit Crops are never removed just for being hard. Full rule: `docs/intake-sop.md` (end).
+- **Junk test for generated training data** (owner, Dec 19; replaces the blind eye test as a gate): automatic ink filter in the generator +
+  one quick helper sheet per damage kind (original beside copy: right digit, the damage it claims, not blank / garbled); no readability
+  score as a gate; the owner does not review generated copies; real Digit Crops are never removed just for being hard. Full rule:
+  `docs/intake-sop.md` (end).
 
 ## GitHub access in cloud sessions
 - `gh api` REST only (GraphQL is refused). Release lookup:
@@ -287,8 +289,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Half-cut recipe (owner's idea, Dec 19 night; NOT trained on the PC yet):** recipes half / halfh / halfv in training/cv_digits.py (real
   Digit Crops with the top / bottom / left / right half wiped, half weight). Container test, exam-model style, 3 seeds, 12 epochs: damaged exam
   normal 315 / 313 / 317, half 318 / 318 / 317, across-only and down-only no gain; clean and made-up digits unchanged. **Blind eye test (fresh
-  agent, 100 samples): 77 right; top wiped 14 of 25, left wiped 17 of 25, bottom wiped 22, right wiped 24: by the rule the top and left cuts
-  must be toned down or dropped; waiting for the owner's decision.** Runner update for the new recipe names is in Helper.ps1 (needs
+  agent, 100 samples): 77 right; top wiped 14 of 25, left wiped 17 of 25, bottom wiped 22, right wiped 24; the owner then replaced that test by
+  the junk test (above), so the recipe goes on unchanged.** Junk test done (Dec 19 night): filter leaves out ~1% (kept ink < 12 px or < 20%), helper sheet of 100 original / copy pairs: no blank, garbled or mislabelled copy; the wiped half now takes the Digit Crop's own paper tone (was pure white). Training code changed after Baby job 20261219-202015-4042d5: new Baby Training before the full one. Runner update for the new recipe names is in Helper.ps1 (needs
   Reinstall-Runner.bat); until then `training/recipe_exception.txt` (`sliver=half`: a PC job sent with recipe sliver trains half; owner's
   exception, delete the file after the reinstall). Chain when decided: digits-cv (`--runs old1,old2,sliver1 --challenger sliver1`) -> Baby ->
   full training -> card. Scratch: half/res/*.json, eye/.

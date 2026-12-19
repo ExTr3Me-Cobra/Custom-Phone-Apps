@@ -142,7 +142,7 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
 - SKIP this step in the checklist until the layout tool exists (audit S5, owner OK). Region samples (`RealRegionsTest`) are no longer collected
   (owner, Dec 19: only for a tool with a future; the Region Finder is off and replaced by Label Corner Finder + Digit Locator).
       The Layout Guess Model is off and these samples are intact labels only; the layout tool will produce them.
-- [ ] Generated/augmented data changes: blind eye test of ~100 per changed kind (rule at the end of this file).
+- [ ] Generated/augmented data changes: junk test (automatic ink filter + one helper sheet per damage kind; rule at the end of this file).
 
 **7. Fix what went wrong**
 - [ ] For every flagged scan/crash in step 3: find the cause in the logs/code, fix it, add a test
@@ -200,16 +200,19 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       a short list: what will be faster next time, and anything that needs their OK.
 
 
-## Blind eye test for training data (detail)
+## Junk test for generated training data (owner, Dec 19; replaces the blind eye test as a gate)
 
-- **Blind eye test for training data** (owner's rule, revised): a fresh agent (no answers, opens only the
-  sheets) reads unlabelled numbered sheets; results are reported to the owner (right / wrong / "?" per kind).
-  - Keep it cheap (owner's call): a blind sample of ~100 per kind, only when a generator or filter
-    changes; no reading every example.
-  - Generated or augmented examples (synthetic digits, scan-line copies, any damage type): a blind random
-    sample of every kind is read. Examples the agent judges **too destroyed to be detrimental** (marked
-    "?" or read as another digit) define what the automatic filter must remove; a damage type that fails
-    often is toned down or dropped. Re-test after changing a generator or filter.
+- **Junk test** (owner, Dec 19: "change the by eye test to a quick junk test, and leave my manual review out of it"). When a generator or
+  filter of training data is new or changes:
+  1. **Automatic filter in the generator:** a generated copy that keeps too little of the original's ink (blank or nearly blank) is never
+     made (e.g. `half_copies`: under 20% of the ink or under 12 inked pixels = left out; the count is printed).
+  2. **Quick junk pass by a helper agent, not blind:** one sheet per damage kind (~25 pairs, the original beside its copy). The only
+     question: is each copy the damage it claims, on the right digit, not blank, not garbled, the label still the original's? Claude opens
+     every pair the helper flags. Junk = a bug: fix the generator, run the pass again.
+  3. **No readability score as a gate** (why: the Digit Reader reads damaged digits better than a person; half-cut copies read 77 of 100
+     by eye, 94-99% by the trained model). The judges are the damaged exam, the Report Card and zero tolerance for a new wrong answer at
+     >= 90% (a model trained on half-digits must not become sure of digits that cannot be told apart).
+  4. The owner does not review generated copies.
   - Real crops (digit proven by barcode/owner): **not** removed just because they're hard (the model reads
     real damage better than Claude: 94.6% vs 88%). The test is a mistake-catcher: a confident read of a
     different digit means check the crop for mis-cutting/mis-filing; also remove crops the agent judges
@@ -218,5 +221,5 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
     is which); restore outputs checked as clearer, not just different. Final say: real-label accuracy.
   - Synthetic Digits made to keep (owner, Dec 12): they get their own sections on the Digit Crop review page for the owner to
     review before training. Review page sort: letters first (UPS, later), then digits 0,1,2... grouped by digit.
-  - First result (Dec 2026): scan-line copies 92.5% right, 5.5% wrong, 2% unreadable; real damaged
+  - Earlier blind reading results (kept for reference): scan-line copies 92.5% right, 5.5% wrong, 2% unreadable; real damaged
     digits 88% by eye (the model reads 94.6%). Failures: a band erasing the deciding stroke (9->0, 8->3, 6->5).
