@@ -45,6 +45,12 @@ def main():
         state[(t, c['p'])][c['s']] = m
         if m is None:
             un[c['k']] += 1
+    # Archive entries (Current Model / Current Test) the owner marked Red / Super Red count like page entries: a Red needs its hand recrop
+    arch = os.path.join(a.review, 'archive.json')
+    for c in (json.load(open(arch)) if os.path.exists(arch) else []):
+        m = marks.get(str(c['t']), {}).get('%s_%s' % (c['p'], c['s']))
+        if m in ('r', 'x'):
+            state[(str(c['t']), c['p'])][c['s']] = m
     rp = os.path.join(a.review, 'retired.json')         # Red entries a replacement took off the page (tools/hand_crop.py)
     for c in (json.load(open(rp)) if os.path.exists(rp) else []):
         state[(str(c['t']), c['p'])].setdefault(c['s'], 'r')

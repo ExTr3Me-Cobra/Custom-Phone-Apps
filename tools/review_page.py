@@ -59,6 +59,9 @@ def main():
         if subprocess.run(py + [os.path.join(ROOT, 'tools', 'review_numbers.py'), '--boxes', os.path.join(out, 'digit_boxes.txt'), '--review', a.review]).returncode:
             sys.exit('review_numbers.py failed')
     bad = []
+    # the archive (Current Model / Current Test / approved earlier) is rebuilt from the folders every time
+    if subprocess.run(py + [os.path.join(ROOT, 'tools', 'review_archive.py'), '--review', a.review]).returncode:
+        bad.append('review_archive.py failed (archive.json)')
     crops = json.load(open(os.path.join(a.review, 'crops.json')))
     kinds = collections.Counter(c.get('k') for c in crops)
     if set(kinds) - {'usps', 'ups', 'stk', 'exam'}:
@@ -92,7 +95,7 @@ def main():
     if bad:
         print('\nNOT READY:\n  ' + '\n  '.join(bad))
         sys.exit(1)
-    print('\nREADY: publish index.html, crops.json, numbers.json, boxes.json')
+    print('\nREADY: publish index.html, crops.json, numbers.json, boxes.json, archive.json')
 
 
 if __name__ == '__main__':

@@ -73,6 +73,32 @@ def main():
         with open(os.path.join(path, 'labels.csv'), 'w', newline='') as o:
             csv.writer(o, lineterminator='\n').writerows(keep)
 
+    # Archive entries (Current Model / Current Test / approved earlier; <review>/archive.json, tools/review_archive.py) the owner
+    # marked Red / Super Red: exactly that file leaves its folder, whatever source its mark key has (rc*, up*, ...).
+    ap_ = os.path.join(a.review, 'archive.json') if a.review else ''
+    if ap_ and os.path.exists(ap_):
+        mk = {fn[:-5]: json.load(open(os.path.join(a.marks, fn))) for fn in os.listdir(a.marks) if fn.endswith('.json')}
+        mk = {t: d.get('m', d) for t, d in mk.items()}
+        out = {}
+        for e in json.load(open(ap_)):
+            v = mk.get(str(e['t']), {}).get('%s_%s' % (e['p'], e['s']))
+            if v in ('r', 'x'):
+                out.setdefault({'usps': 'real_crops', 'exam': 'real_damaged_test', 'ups': 'ups_crops', 'stk': 'ups_crops'}[e['k']], set()).add(e['f'])
+                if v == 'x':
+                    never.add((str(e['t']), str(e['p'])))
+        for folder, files in sorted(out.items()):
+            path = os.path.join(ROOT, 'training', folder)
+            rows = list(csv.reader(open(os.path.join(path, 'labels.csv'))))
+            gone = [r for r in rows if r and r[0] in files]
+            print('%s: %d archive entries marked Red / Super Red, %d still in the folder -> removed' % (folder, len(files), len(gone)))
+            if a.dry_run or not gone:
+                continue
+            for r in gone:
+                if os.path.exists(os.path.join(path, r[0])):
+                    os.remove(os.path.join(path, r[0]))
+            with open(os.path.join(path, 'labels.csv'), 'w', newline='') as o:
+                csv.writer(o, lineterminator='\n').writerows([r for r in rows if not (r and r[0] in files)])
+
     nc = os.path.join(ROOT, 'training', 'never_crop.txt')
     old = {tuple(l.strip().split(',')) for l in open(nc)} if os.path.exists(nc) else set()
     print('never_crop.txt: %d Super Red positions (%d new)' % (len(old | never), len(never - old)))

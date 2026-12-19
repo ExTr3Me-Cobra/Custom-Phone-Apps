@@ -46,7 +46,8 @@ script, don't work around it.
 | A Red needs its hand recrop | `tools/hand_crop.py --cases <file> --review <scratch review/> --marks <downloaded marks>` (box by eye per line; `--prune-only`) | cuts like the app (gradle HandCropTest), appends ONE replacement as Unconfirmed, **takes the Red entry it replaces off the page** (owner, Dec 18; remembered in review/retired.json), keeps the box in training/hand_boxes.csv |
 | Owner marked hand recrops green (after review_done.py, before training) | `tools/add_replacements.py --marks <dir>/marks --review <scratch review/> [--dry-run]`, then review_done.py again | copies every green replacement (rc* / up*) into the folder of its kind (usps -> training, exam -> damaged exam, ups / stk -> ups_crops); stops with nothing written if a package would change sides (training vs test) |
 | Before EVERY push | `tools/prepush.sh` | refuses while a build / training runs, on a failing Review Guard / exam guard / core test / app compile, on photo files, on `[train models]` without LR_TRAIN_OK=1 (set only after review_done.py said TRAINING MAY START) |
-| A training has shipped | `tools/review_clear.py --marks <fresh marks> --review <scratch review/>` | empties the page of every marked crop; Unconfirmed stay; refuses while a green entry is in no folder; a Red without a replacement stays |
+| A training has shipped | `tools/review_clear.py --marks <fresh marks> --review <scratch review/>` | empties the page of every marked crop; Unconfirmed stay; refuses while a green entry is in no folder; a Red without a replacement stays; then rebuilds archive.json (Current Model / Current Test) |
+| Rebuilding the page's Current Model / Current Test lists | `tools/review_archive.py --review <scratch review/> [--marks <dir>]` | archive.json = every approved file that is no longer a page entry; Current Model = real_crops at the commit of the shipped model (count checked against models/TRAINING.json) |
 | Export Last Label arrives | `tools/intake_last.py <export> --out <new scratch folder> [--archive <private repo>]` | intake + scan order check + the short-intake checklist |
 | Before any training or push of training data | `training/review_guard.py`, `training/exam_guard.py` | must both pass; the trainers and the Review Guard workflow run the first one themselves |
 | Re-cutting Digit Crops from archived photos (reference for hand recrops, upgraded-tool proof) | gradle `--tests '*.CropsFromPhotoTest'` (PHOTOS, OUT; FORCE=1 for labels that don't decode; never `*CropsFromPhotoTest*`: that also starts the UPS cutter) | cuts every located digit, named by the true number |
@@ -102,7 +103,12 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   alike). **No `[train models]` and no PC training until the owner has marked every Unconfirmed one**; then `python3 -I tools/review_marks.py --marks <dir>`
   (ArtifactData collection `marks` downloaded; red = file + row removed, typed character = relabel by hand) and only then train. **After a training has
   shipped, empty the page of everything that was trained or rejected** (owner: "the web app should clear itself"); only Unconfirmed ones stay.
-  **Page filters are fixed and permanent (owner, Dec 17; never add one):** kind = USPS Digit Crops (`k: usps`) / UPS Digit Crops (`ups`) / UPS Sticker
+  **Nothing is wiped any more (owner, Dec 19 night):** the status menu also has **Current Model** (what the shipped Digit Reader was trained on)
+  and **Current Test** (the damaged exam); green ones stay under Confirmed until a training ships, then move there (`tools/review_archive.py` builds
+  `archive.json` from the folders: entries `a` = m / t / w (w = approved, in no shipped model yet, e.g. every UPS Character Crop: shown under
+  Confirmed); review_clear.py and review_page.py run it; publish archive.json with the page). Those two lists are locked (Unlock To Mark); a Red /
+  Super Red there goes through review_done.py like any other. Lists show 600 at a time. Page version 61.
+  **Page filters are fixed and permanent (owner, Dec 17; never add one; the two above were added by the owner):** kind = USPS Digit Crops (`k: usps`) / UPS Digit Crops (`ups`) / UPS Sticker
   Crops (`stk`) / Damaged Exam Digit Crops (`exam`); status = Unconfirmed (no mark) / Confirmed (green = good) / Red (`r` = bad Crop: cut it again from the photos and put the
   replacement on the page) / Super Red (`x` = remove from everything, no replacement; review_marks.py writes training/never_crop.txt, add_crops.py obeys it).
   **No Done button (owner, Dec 18: removed; the page could not reach this session on its own):** the owner says "done" in the chat; then read the marks

@@ -4,7 +4,8 @@
   python3 -I tools/review_clear.py --marks <fresh marks dir> --review <scratch review/> [--dry-run]
 
 Removes from crops.json every crop that carries a mark (green = trained / in the exam, Red and Super Red = handled); only Unconfirmed
-ones stay. Number line pictures and boxes of tracking numbers with no crop left are dropped too. The marks stay in the page's database
+ones stay. The green ones are not lost to the owner: tools/review_archive.py (run at the end) puts every approved file that is no longer
+a page entry into archive.json = the page's Current Model / Current Test lists (owner, Dec 19). Number line pictures and boxes of tracking numbers with no crop left are dropped too. The marks stay in the page's database
 (they are the owner's approvals; training/owner_review holds the copy the Review Guard checks). Refuses when the Review Guard fails or
 the repo's approvals are older than the marks given (run tools/review_done.py first). Then publish index.html + the three json files.
 """
@@ -53,7 +54,10 @@ def main():
         if os.path.exists(p):
             d = json.load(open(p))
             json.dump({k: v for k, v in d.items() if k in left}, open(p, 'w'), separators=(',', ':'))
-    print('publish index.html, crops.json, numbers.json, boxes.json')
+    # nothing is wiped (owner, Dec 19): what left the page is in the archive (Current Model / Current Test / Confirmed)
+    if subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'review_archive.py'), '--review', a.review, '--marks', a.marks]).returncode:
+        sys.exit('review_archive.py failed: do not publish')
+    print('publish index.html, crops.json, numbers.json, boxes.json, archive.json')
 
 
 if __name__ == '__main__':

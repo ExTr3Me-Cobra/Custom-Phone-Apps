@@ -48,5 +48,26 @@ const srv=http.createServer((q,r)=>{const f=path.join(dir,decodeURIComponent(q.u
   await pg.waitForTimeout(800);m=await pg.evaluate(t=>window.__store['marks/'+t].m,many.t);
   check('rapid marks on one label all stored',many.keys.every(([k,v])=>m[k]===v),many.keys.length+' marks');
   await pg.close();
+  // 6. the archive (Current Model / Current Test): counts, the lock, Clear never leaves an approved entry without its green mark
+  if(fs.existsSync(path.join(dir,'archive.json'))){
+    const arch=JSON.parse(fs.readFileSync(path.join(dir,'archive.json')));const cnt=(k,a)=>arch.filter(e=>e.k===k&&e.a===a).length;
+    pg=await open({});await pg.waitForFunction(()=>window.__lrTest.loaded&&window.__lrTest.archN>=0,null,{timeout:60000});
+    const shown=async(k,st)=>{await pg.selectOption('#filter',k);await pg.selectOption('#state',st);let n=await pg.locator('.t').count();
+      while(await pg.locator('#more').count()){await pg.click('#more');n=await pg.locator('.t').count()}return n};
+    check('Current Model shows the archive\'s model entries',await shown('usps','cm')===cnt('usps','m'),cnt('usps','m')+' USPS');
+    check('Current Test shows the archive\'s test entries',await shown('exam','ct')===cnt('exam','t'),cnt('exam','t')+' exam');
+    check('no archive entry is Unconfirmed',await shown('usps','un')===JSON.parse(fs.readFileSync(path.join(dir,'crops.json'))).filter(e=>e.k==='usps').length);
+    await pg.selectOption('#filter','usps');await pg.selectOption('#state','cm');
+    const e=await pg.evaluate(()=>{const T=window.__lrTest;const u=T.visible[0];const c=T.byFile.get(u);return {u,t:String(c.t),k:c.p+'_'+c.s}});
+    await pg.evaluate(u=>{const T=window.__lrTest;T.sel.add(u);T.apply('r')},e.u);await pg.waitForTimeout(300);
+    check('locked: a mark on a Current Model entry is refused',await pg.evaluate(()=>Object.keys(window.__store).length===0&&window.__lrTest.pending.size===0));
+    await pg.click('#bu');await pg.evaluate(u=>{const T=window.__lrTest;T.sel.clear();T.sel.add(u);T.apply('r')},e.u);await pg.waitForTimeout(300);
+    check('unlocked: Red is stored',(await pg.evaluate(a=>(window.__store['marks/'+a.t]||{m:{}}).m[a.k],e))==='r');
+    await pg.selectOption('#state','red');await pg.evaluate(u=>{const T=window.__lrTest;T.sel.clear();T.sel.add(u);T.apply(null)},e.u);await pg.waitForTimeout(300);
+    check('Clear on an archive entry stores green, not an empty mark',(await pg.evaluate(a=>window.__store['marks/'+a.t].m[a.k],e))==='g');
+    await pg.selectOption('#state','cm');
+    check('changing a filter locks again',await pg.evaluate(()=>window.__lrTest.unlocked===false));
+    await pg.close();
+  }
   console.log(out.join('\n'));console.log(bad?'PAGE TEST: '+bad+' FAILED':'PAGE TEST: all passed');await b.close();srv.close();process.exit(bad?1:0)
 })();
