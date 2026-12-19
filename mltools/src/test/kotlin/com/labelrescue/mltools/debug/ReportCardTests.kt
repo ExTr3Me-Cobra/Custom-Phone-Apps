@@ -498,3 +498,5 @@ class SameAnswerTest {
     /** CPU time of every thread in this JVM so far (ns), ended threads included. */
     private fun cpuAll(): Long = (java.lang.management.ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).processCpuTime
 }
+class ReportCardOffSurenessRefit2Test { @Test fun off() = ReportCard.run("sureness-refit2-off", "Sureness Double-Check Model with the Dec 17 weights (Dec 19 refit off)") { com.labelrescue.core.fusion.Sureness.useDec17() } }
+class ReportCardOffBoxLedCutTest { @Test fun off() = ReportCard.run("box-led-cut-off", "Box-Led Cut off (a Digit Crop's sides follow the ink found, also when heavy print fuses neighbouring digits)") { com.labelrescue.core.ml.CharCrop.BOX_LED = false } }

@@ -48,10 +48,19 @@ object Sureness {
      */
     @JvmField val W_REFIT: DoubleArray = doubleArrayOf(0.22397, 1.44044, 0.11704, 0.65678, 1.19816, -0.03002, -0.03625,
         -0.44650, -0.03436, -0.26563, 0.25025, 0.33272, -0.03874, -0.01471)
+    /**
+     * Refit of Dec 19 (PC job 1de3bc: 437 scans, 101 packages, 4 burst seeds, lambda 10; after the new reader switches and
+     * 28 more packages). Each package held out: wrong at >= 90%: 0 (highest wrong answer 71%); right answers held under 90%:
+     * 31, where the Dec 17 weights hold 65 of the same scans under 90%. LR_SURENESS_DEC17=1 = the Dec 17 weights.
+     */
+    @JvmField val W_REFIT2: DoubleArray = doubleArrayOf(-2.16234, 2.30229, 0.16317, 1.27860, 1.87628, 0.00875, -0.02423,
+        -0.14229, -0.01654, -0.30441, 3.71711, 0.18850, 0.00649, 0.00438)
     @JvmField val W_FIRST: DoubleArray = W.copyOf()
-    /** Switches between the Dec 7 weights and the Dec 17 refit. */
-    @JvmStatic fun useRefit(on: Boolean) { W = if (on) W_REFIT else W_FIRST }
-    init { if (System.getenv("LR_SURENESS_FIRST") == null) W = W_REFIT }
+    /** Switches between the Dec 7 weights and the newest refit. */
+    @JvmStatic fun useRefit(on: Boolean) { W = if (on) W_REFIT2 else W_FIRST }
+    /** Dec 17 weights instead of the Dec 19 refit (Report Card test OffSurenessRefit2). */
+    @JvmStatic fun useDec17() { W = W_REFIT }
+    init { W = if (System.getenv("LR_SURENESS_FIRST") != null) W_FIRST else if (System.getenv("LR_SURENESS_DEC17") != null) W_REFIT else W_REFIT2 }
 
     private val TEXT = setOf(Source.OCR, Source.OCR2)
 

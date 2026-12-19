@@ -34,6 +34,9 @@ class UpsCropsFromPhotoTest {
         val summary = StringBuilder(); val boxes = StringBuilder()
         for (row in File(list!!).readLines().filter { "|" in it }) {
             val parts = row.split("|").map { it.trim() }
+            // Only 1Z rows: a test filter like *CropsFromPhotoTest* also starts this test on a USPS list, and its cuts
+            // (same file names) used to overwrite the USPS Digit Crops CropsFromPhotoTest had just written (found Dec 19).
+            if (!parts.getOrElse(1) { "" }.uppercase().startsWith("1Z")) continue
             val (path, ups) = parts; val tag = parts.getOrElse(2) { "" }
             val bi = ImageIO.read(File(path)); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
             val full = GrayImage.fromArgb(bi.width, bi.height, px)

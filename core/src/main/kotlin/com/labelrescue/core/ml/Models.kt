@@ -49,6 +49,9 @@ object CharCrop {
      * half heights wide), dark columns form runs separated by the gaps between characters; the run
      * at (or nearest) the box's center is the character. [box] itself if nothing clear is found.
      */
+    /** Box-Led Cut (Dec 19; LR_NO_BOX_LED=1 off). */
+    @JvmStatic var BOX_LED = System.getenv("LR_NO_BOX_LED") == null
+
     fun refine(img: GrayImage, box: IntRect): IntRect = glyphAt(img, box) ?: box
 
     /** The glyph [refine] finds, or null if none is clear. */
@@ -214,7 +217,20 @@ object CharCrop {
         val found0 = found1 ?: band?.let { glyphAt(img, it) }
         // Small print: neighbouring digits touch and the ink found spans two. The box (one digit's
         // cell, e.g. from the label's digit grid) then sets the glyph's sides.
-        val found = if (found0 != null && found0.width > box.width * 1.3) IntRect(maxOf(found0.left, box.left), found0.top, minOf(found0.right, box.right), found0.bottom) else found0
+        val wide = if (found0 != null && found0.width > box.width * 1.3) IntRect(maxOf(found0.left, box.left), found0.top, minOf(found0.right, box.right), found0.bottom) else found0
+        // Box-Led Cut (Dec 19; LR_NO_BOX_LED=1 off): heavy print fuses neighbouring digits into one run of ink, which the glyph
+        // finder splits into equal pieces that need not sit on the digits (photo 20261218-171815: the Digit Locator's 22 boxes were
+        // all on their digits, the saved Digit Crops held slices of two). Such a piece touches its neighbour piece with no gap;
+        // when it also reaches more than 15% of the box's width past one of the box's sides, its sides are the box's. A glyph
+        // standing alone (clear paper on both sides) is never touched.
+        val found = if (!BOX_LED || wide == null || found0 == null) wide else {
+            val m = (0.15 * box.width).roundToInt()
+            val past = wide.left < box.left - m || wide.right > box.right + m
+            val piece = past && glyphs(img, box).any { it.left == found0.right || it.right == found0.left }
+            val l = if (piece) maxOf(wide.left, box.left) else wide.left
+            val r = if (piece) minOf(wide.right, box.right) else wide.right
+            if (r - l >= 3) IntRect(l, wide.top, r, wide.bottom) else wide
+        }
         val g = found ?: box
         // The square follows the glyph's height (the box's if the glyph came out short, like a dash).
         // A box much taller than the digits (its text line took in a ruled line) sizes by the ink band.

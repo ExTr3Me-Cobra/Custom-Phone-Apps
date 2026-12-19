@@ -48,7 +48,7 @@ script, don't work around it.
 | A training has shipped | `tools/review_clear.py --marks <fresh marks> --review <scratch review/>` | empties the page of every marked crop; Unconfirmed stay |
 | Export Last Label arrives | `tools/intake_last.py <export> --out <new scratch folder> [--archive <private repo>]` | intake + scan order check + the short-intake checklist |
 | Before any training or push of training data | `training/review_guard.py`, `training/exam_guard.py` | must both pass; the trainers and the Review Guard workflow run the first one themselves |
-| Re-cutting Digit Crops from archived photos (reference for hand recrops, upgraded-tool proof) | gradle `CropsFromPhotoTest` (PHOTOS, OUT; FORCE=1 for labels that don't decode) | cuts every located digit, named by the true number |
+| Re-cutting Digit Crops from archived photos (reference for hand recrops, upgraded-tool proof) | gradle `--tests '*.CropsFromPhotoTest'` (PHOTOS, OUT; FORCE=1 for labels that don't decode; never `*CropsFromPhotoTest*`: that also starts the UPS cutter) | cuts every located digit, named by the true number |
 | Before any push that starts a job / choosing where a job runs | `tools/route.py` | PC queue + runner last seen |
 | PC jobs | `tools/pc-runner/cloud/pcjob.py submit / wait / status / queue / stop / ping / restart` | `queue` exits 1 when empty (normal); `wait` exits 4 on a failed job |
 | Report Card | `tools/report_card_run.py --tests AllOn,<changed> [--dry-run]`, verdicts by `tools/report_card.py` | pre-flight, submit, one waiter, keep-or-drop verdicts |
@@ -197,6 +197,33 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   hole: export 20261218-2201 had no `ups_crops/` at all); (4) **test audit (owner, Dec 19):** for every tool / model, look at its last-run test and decide whether the
   test setup is fair and properly designed for that specific tool / model; fix where needed, rerun, compare old flawed result vs new; then write the
   test setup down permanently per tool / model (docs/training-and-tests.md) so it is not forgotten; (5) **review page audit (owner, Dec 19):** audit the review web page for bugs and make it ironclad (page code, the scripts that build / publish it, a browser test of every function before each publish) so it has no more issues.
+- **Dec 19 afternoon (owner's four leftovers; builds 566, 567):** **Upright Bars for the whole scan (build 566):** 0255/s2 broke because backwards
+  barcode readings were left out only on photos whose USPS barcode area was placed by text; one photo without a placed area let them back in. Now
+  one such photo decides for the whole scan (RecoveryPipeline.uprightSeen). Card card-20261219-151622 (334dad5): All On 172 right of 176, rank 0.977,
+  5.4 s; off loses 0069/s1, 0254 both seeds, +4% time; 0255 right on both seeds (68 / 96%); no confident-wrong. Repeat Failures page version 56.
+  **tools/route.py** said "PC UNREACHABLE" wrongly (results clone on a detached commit, pull did nothing): fixed (fetch + origin/main).
+  **Rerun of export 20261218-2201's 19 photos on the shipped code (Scan Order Lab, seed 1):** 15 USPS answers right, 4 UPS stops with the 1Z at 99%,
+  no wrong answer. **The 25 eye-rejected positions:** boxes by eye, cut with tools/hand_crop.py (add_crops.py refuses single positions of a package
+  already in training), page version 55: **110 Unconfirmed (85 + 25: exam 18, usps 7): NO TRAINING until the owner marks them.**
+  **Tool bug found (since Dec 12): the test filter `*CropsFromPhotoTest*` also started UpsCropsFromPhotoTest, which cut the USPS number line at the
+  Text Reader's symbol boxes and overwrote CropsFromPhotoTest's Digit Crops (same file names).** Every USPS tool re-cut made with that filter was the
+  wrong cutter's work (the 194 tool-cut replacements of Dec 17-18, "tool re-cut still bad" verdicts, upN proofs); digit_boxes.txt / yellow boxes were
+  not affected. Fixed: UpsCropsFromPhotoTest skips rows that are not 1Z, review_page.py runs `*.CropsFromPhotoTest`. **Always use the filter
+  `'*.CropsFromPhotoTest'`.** New debug tool mltools debug/CropProbeTest (`PROBE="<photo>|l,t,r,b;..." [PROBE_MAX=1440] [PROBE_FRAME=1] OUT=<dir>`:
+  what CharCrop.extract makes of given boxes + the glyphs found).
+  **Heavy-bold-print cropper case (photo 20261218-171815; hand truth in training/layout_hand_truth.txt):** Digit Locator boxes 22 of 22 hit (Layout
+  Tool); the fault was after the box: fused digits form one ink run, the glyph finder cuts it into equal pieces that don't sit on the digits.
+  **Box-Led Cut ON (LR_NO_BOX_LED=1 off; card test OffBoxLedCut):** a glyph piece touching its neighbour piece and reaching > 15% of the box width
+  past the box takes the box's sides. That label: slices of two digits at positions 0, 4, 9, 13, 17 now single digits; still off: 5, 6, 8, 10, 15,
+  19, 21 (box a few pixels off on fused digits = Digit Locator case, not yet). 40 other archived photos: 6 of 819 cuts change (2 fixed, 4 on one
+  already mis-boxed label), none worse. Card: see below when done.
+  **Sureness Refit 2 ON (LR_SURENESS_DEC17=1 = Dec 17 weights; card test OffSurenessRefit2):** data job 20261219-150841-1de3bc (437 scans, 101
+  packages, 4 seeds, lambda 10), each package held out: wrong at >= 90%: 0 (highest wrong 71%), right answers under 90%: 31 (Dec 17 weights on the
+  same scans: 65). Card: see below when done.
+  **Intake review (step 10) of export 20261219-0814:** crash-only export, steps 4-6 had nothing to do; re-do: the two review-tool bugs after the
+  first review_clear. Token audit: 395M tokens, 98% context re-reads (mean 199k per turn, 1,944 turns), 49 compactions, 216 status checks, 74 images
+  in the main context. Proposal (owner decides): move old "Known state" entries of this file to docs/project-notes.md (this file is ~112k
+  characters, re-read every turn).
 - **Full export 20261218-2201 (Dec 19 intake; app 0.1.554 + one 0.1.548 scan; private repo exports/ + photos/20261218-2201 + stickers/, photos.list 304):**
   24 scans / 19 photos, top answer right 19 of 19 with a real number, no confident-wrong; order check flags: none; scan median 0.9 s, slowest 8.7 s.
   Phone timers: re-alignment 0.1-0.2 s (was 28 s: cured by the non-debuggable build), Digit Locator ~100 ms per line, Sideways Label Check ~40 ms,
