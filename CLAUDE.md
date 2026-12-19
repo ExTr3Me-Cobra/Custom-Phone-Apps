@@ -556,6 +556,8 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 - **Review page button (owner, Dec 17):** Developer Mode home screen has "Review Digit Crops" (HomeScreen.REVIEW_PAGE) -> ReviewActivity = the app's
   own browser (WebView, owner: "similar to the ups and USPS website lookup", not a Chrome tab); cookies kept for the claude.ai sign-in, but User Mode's
   website lookup wipes all WebView cookies when it closes (signs the page out). Google sign-in may refuse a WebView: sign in with the email code instead.
+  Dec 19: owner got a white screen after Google sign-in there -> ReviewActivity has a button "Open in the phone's browser" (Google blocks its sign-in in
+  an app's own browser; never work around that by changing the browser's identity).
 - **Export Last Label 104938 (Dec 17, app 0.1.529, third scan of the Vinted package; private repo exports/ + photos/20261217-last-104938, photos.list 225;
   no new Digit Crops):** owner asked for the order of operations and whether it was efficient. Right at 97% in 46 s; should have ended at Quick Read (~3 s).
   Cause 1: the close re-read of the number line went to the first two lines with 12+ digits ("0901000029882" and the hex "ID 1222e835..." line), never
