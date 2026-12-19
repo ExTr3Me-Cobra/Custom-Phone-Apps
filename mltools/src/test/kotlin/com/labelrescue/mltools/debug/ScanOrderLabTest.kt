@@ -21,6 +21,9 @@ import kotlin.random.Random
 class ScanOrderLabTest {
     @Test fun lab() {
         assumeTrue(System.getenv("ORDER_LAB") != null && PhotoKit.modelsPresent())
+        // The photo set must be named (test audit, Dec 19): the default set is the held-out exam, and scan order must not be
+        // tuned on exam photos. PHOTO_SET=train for order work, all for a rerun of an export's own photo list, exam only to report.
+        check(System.getenv("PHOTO_SET") != null) { "Scan Order Lab: set PHOTO_SET=train (order work) | all (an export's photos) | exam (report only)" }
         val photos = PhotoKit.photos(); assumeTrue(photos.isNotEmpty())
         val seeds = (System.getenv("SEEDS") ?: "1").split(",").map { it.trim().toInt() }
         val tag = System.getenv("LAB_TAG") ?: "standard"

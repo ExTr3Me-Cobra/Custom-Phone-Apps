@@ -32,8 +32,11 @@ internal object ReportCard {
         assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
         val photos = PhotoKit.photos()
         assumeTrue("no photos", photos.isNotEmpty())
+        // The Digit Reader is loaded BEFORE the test's switch: loading it also turns the Digit Locator on (PhotoKit.locator),
+        // which until Dec 19 ran after setup() and silently undid "Digit Locator off" / "ink marks" (both ran as All On).
+        val digits = PhotoKit.digits()
         setup()
-        val page = PhotoKit.page(); val m = models(Models(digits = PhotoKit.digits()))
+        val page = PhotoKit.page(); val m = models(Models(digits = digits))
         val rows = ArrayList<String>(); val lines = StringBuilder()
         val start = System.nanoTime()
         var right = 0; var done = 0; val times = ArrayList<Double>(); val sure = ArrayList<String>()

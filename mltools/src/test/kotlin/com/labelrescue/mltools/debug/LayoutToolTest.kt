@@ -88,7 +88,7 @@ class LayoutToolTest {
         for ((path, truth) in rows) {
             if (done.size >= maxN) break
             if (File(path).name in badTruth) { skipped.merge("true boxes wrong by eye", 1, Int::plus); continue }
-            if (File(path).name in cached) continue
+            if (File(path).name in cached) { skipped.merge("already in this OUT folder's cache (totals below leave them out: use a new OUT for a full score)", 1, Int::plus); continue }
             val f = File(path).let { if (it.isAbsolute) it else File(root, path) }
             val img = runCatching { load(f) }.getOrNull() ?: run { skipped.merge("missing/unreadable", 1, Int::plus); null } ?: continue
             val frames = listOf(img.limited(1440), img)
@@ -194,7 +194,14 @@ class LayoutToolTest {
             sb.append("$kind: ${labels.size} labels, ${g.size} digits: hit ${g.count { it == 'H' }} (%.1f%%), off ${g.count { it == 'O' }}, missing ${g.count { it == 'M' }}; labels with every graded digit hit: ${labels.count { r -> r.grade.all { it == 'H' || it == 'a' } }}\n"
                 .format(100.0 * g.count { it == 'H' } / max(1, g.size)))
         }
-        sb.append("skipped: ${skipped.entries.joinToString { "${it.key} ${it.value}" }}\n")
+        // Held-out exam packages apart from training packages (test audit, Dec 19): the Digit Locator trained on real strips of
+        // training packages and the cropper was tuned with this tool, so only the exam line is an unseen score.
+        for ((nm, ex) in listOf("exam packages (unseen)" to true, "training packages (seen in tuning)" to false)) {
+            val labels = done.filter { com.labelrescue.mltools.ExamSplit.isExam(it.truth) == ex }
+            val g = labels.flatMap { it.grade.toList() }.filter { it != 'a' }
+            sb.append("$nm: ${labels.size} labels, ${g.size} digits: hit ${g.count { it == 'H' }} (%.1f%%), off ${g.count { it == 'O' }}, missing ${g.count { it == 'M' }}\n".format(100.0 * g.count { it == 'H' } / max(1, g.size)))
+        }
+        sb.append("NOT GRADED (count as cropper failures when it is 'no digits located' / 'no layout'): ${skipped.entries.joinToString { "${it.key} ${it.value}" }.ifEmpty { "none" }}\n")
         out.append("# ").append(sb.toString().replace("\n", "\n# "))
         File(outDir, "layout.txt").writeText(out.toString()); File(outDir, "regions.txt").writeText(regions.toString())
         println(sb)

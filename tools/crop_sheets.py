@@ -59,9 +59,11 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     per = {}
     for n in os.listdir(a.crops):
-        m = re.match(r'([0-9A-Z]+)_(\d+)_(\d)\.png$', n)
+        m = re.match(r'([0-9A-Z]+)_(?:[0-9]{8}-[0-9]{6}_)?(\d+)_(\d)\.png$', n)   # phone names, and the desktop cutter's (<truth>_<photo>_<pos>_<digit>)
         if m:
             per.setdefault(m.group(1), []).append((int(m.group(2)), int(m.group(3)), n))
+    if not per:
+        sys.exit('no Digit Crops found in %s (file names <tracking>_<pos>_<digit>.png): nothing to score' % a.crops)
     T = templates(a.repo, set(per))
     flags = []
     # Digit Crops no reader agreed with (app keeps them only on barcode-proven numbers, agreed_by NONE): each one is

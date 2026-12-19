@@ -18,7 +18,10 @@ UN = set()  # the set in force for the tool being judged
 
 
 def unrec_for(name):
-    return {p for p, t in UNREC.items() if not t or any(x.lower() in name.lower() for x in t)}
+    # csv names are hyphenated ("report-card-digit-cropper-slip-fix"), the list's tool names are not ("DigitCropper"):
+    # compare letters and digits only (test audit, Dec 19: before, a tool name never matched).
+    norm = lambda v: "".join(c for c in v.lower() if c.isalnum())
+    return {p for p, t in UNREC.items() if not t or any(norm(x) in norm(name) for x in t)}
 
 
 def load(path):

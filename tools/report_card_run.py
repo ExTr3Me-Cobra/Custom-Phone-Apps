@@ -25,10 +25,12 @@ RESULTS = "/home/user/labelrescue-results"
 PCJOB = os.path.join(HERE, "pc-runner", "cloud", "pcjob.py")
 TESTFILE = "mltools/src/test/kotlin/com/labelrescue/mltools/debug/ReportCardTests.kt"
 # The standing card (CLAUDE.md): All On + 7 switched-on tools off + Speed.
+# Test audit Dec 19: OnSharedTextBoxes / OnLabelCornerFrame / OnOrderedLineRead / OnBarStraightener dropped (those tools are on by
+# default now, so the classes were copies of All On; their Off classes stay).
 # Audit R4: Number Line Early Stop dropped (tally closed); add it back with --tests when it changes.
 DEFAULT = ["AllOn", "OffDataMatrixRepair", "OffDamagedBarcodeSolver", "OffCurvedDigitBands", "OffCloserDigitCrop",
            "OffAdaptiveBurst", "OffFirstTwoDigitFinder", "OffShipperDigitPatterns", "OffDigitCropperSlipFix",
-           "OffBlankCells", "OffScanPlanner", "OffAllCoreBarcodeStep", "OffDataMatrixEveryCore", "OffTileReadersEveryCore", "OffNumberLinePicker", "OffSettleBeforeRepair", "OffGroundSaverKeeps26", "OffGroundSaverDigits", "OffGroundSaverStarts", "OffShipperMatch", "OffZipHint", "OffStickerHandOver", "OffUprightBars", "OffSurenessRefit2", "OffBoxLedCut", "OffTwoAgainstOne", "OffUspsBarcodeAreaOnly", "OffFnc1Anchor", "OffBarGainAnchors", "OffReAlignmentEveryCore", "OffDigitReaderEveryCore", "OffFiveLooksPerDigit", "OffSurenessRefit", "OnSharedTextBoxes", "OffDigitLocator", "OnDigitLocatorInk", "OffFocusedReRead", "OnAuditDeadline", "OnDataMatrixOneBudget", "OffCombinedEvidence", "OnLabelCornerFrame", "OnPrintedLineMesh", "OnOrderedLineRead", "OnFlattenedNumberLine", "OnBarStraightener", "OnCurvedEdgeFit", "OffSharedTextBoxes", "OffBarStraightener", "OffLabelCornerFrame", "OffOrderedLineRead", "Speed"]
+           "OffBlankCells", "OffScanPlanner", "OffAllCoreBarcodeStep", "OffDataMatrixEveryCore", "OffTileReadersEveryCore", "OffNumberLinePicker", "OffSettleBeforeRepair", "OffGroundSaverKeeps26", "OffGroundSaverDigits", "OffGroundSaverStarts", "OffShipperMatch", "OffZipHint", "OffStickerHandOver", "OffUprightBars", "OffSurenessRefit2", "OffBoxLedCut", "OffTwoAgainstOne", "OffUspsBarcodeAreaOnly", "OffFnc1Anchor", "OffBarGainAnchors", "OffReAlignmentEveryCore", "OffDigitReaderEveryCore", "OffFiveLooksPerDigit", "OffSurenessRefit", "OffDigitLocator", "OnDigitLocatorInk", "OffFocusedReRead", "OnAuditDeadline", "OnDataMatrixOneBudget", "OffCombinedEvidence", "OnPrintedLineMesh", "OnFlattenedNumberLine", "OnCurvedEdgeFit", "OffSharedTextBoxes", "OffBarStraightener", "OffLabelCornerFrame", "OffOrderedLineRead", "Speed"]
 
 
 def git(*a, cwd):
