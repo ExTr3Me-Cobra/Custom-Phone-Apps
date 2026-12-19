@@ -77,6 +77,18 @@ object CrashLog {
         runCatching { File(d, "scan_in_progress.txt").writeText("SCAN IN PROGRESS, saved $stamp\n${memory()}\n${NativeWatch.snapshot()}\nRecent app events:\n${crumbsText()}\n\n" + log.text(redactProgress).takeLast(200_000)) }
     }
 
+    @Volatile private var passNativeAt = 0L
+    /** A background Training Pass is about to call ML Kit's barcode reader: what is in flight, at most every 300 ms
+     *  (crash_logs/training_pass_native.txt, exported; removed when the pass ends). After a native crash it names the call. */
+    fun passNative(scan: String) {
+        val d = dir ?: return
+        val now = System.currentTimeMillis()
+        if (now - passNativeAt < 300) return
+        passNativeAt = now
+        runCatching { File(d, "training_pass_native.txt").writeText("TRAINING PASS of scan $scan, saved $stamp\n${memory()}\n${NativeWatch.snapshot()}\n") }
+    }
+    fun passEnded() { dir?.let { File(it, "training_pass_native.txt").delete() } }
+
     /**
      * The in-progress file, shortened: its header (memory, native calls, events) and the scan
      * log's last lines without the per-character and label-text dumps.

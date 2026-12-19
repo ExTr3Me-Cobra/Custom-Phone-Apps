@@ -1070,7 +1070,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             log.section("Training pass (Developer Mode, in the background): every frame, no time limits; the answer shown stays")
             if (t0 - item.queuedMs > 1000) log.line("waited %.1f s for older scans' Training Passes".format((t0 - item.queuedMs) / 1000.0))
             withContext(Dispatchers.IO) {
-                readLabel(s, log, gen = -1, fast = false, cancelled = { item.waitForAnswerPass(active); s.discarded || !active() }, pausedMs = item::pausedMs)
+                // Tried again after the app stopped during it (owner's crash, Dec 18: inside ML Kit's barcode reader, twice): this
+                // time without that reader, so the pass ends and the app doesn't stop a second time.
+                val retry = item.attempts > 1
+                if (retry) log.line("Training pass tried again after the app stopped during it: ML Kit's barcode reader left out this time")
+                try { readLabel(s, log, gen = -1, fast = false, cancelled = { item.waitForAnswerPass(active); s.discarded || !active() }, pausedMs = item::pausedMs, retry = retry) }
+                finally { com.labelrescue.app.data.CrashLog.passEnded() }
             }
         } catch (e: CancelledException) {
             null
@@ -1335,8 +1340,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Developer Mode solves as fast as User Mode). Not fast = Developer Mode's training pass afterwards: no
      * time limits, every frame, so all the training data is gathered; it never changes the answer shown.
      */
-    private suspend fun readLabel(s: ScanState, log: DiagnosticLog, gen: Int, fast: Boolean, cancelled: () -> Boolean, pausedMs: () -> Long = { 0L }): RecoveryOutput =
-        MlKitBarcode().use { mb ->
+    private suspend fun readLabel(s: ScanState, log: DiagnosticLog, gen: Int, fast: Boolean, cancelled: () -> Boolean, pausedMs: () -> Long = { 0L }, retry: Boolean = false): RecoveryOutput =
+        MlKitBarcode(trainingPass = if (fast) null else (s.id ?: "?"), off = !fast && retry).use { mb ->
             // Sideways Label Check (LR_NO_SIDEWAYS): a label photographed on its side is turned upright first, once per scan
             // (the Training Pass reuses the turned photos).
             if (fast && !s.uprightChecked) {
