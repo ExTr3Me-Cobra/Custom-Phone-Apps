@@ -8,9 +8,13 @@
   training only by the Training chain below; `--full` cards after a broad scan change.
   Held-out photo exam (Dec 6): packages with crc32("exam:"+tracking)%100 < 28 (training/exam_split.py,
   mltools ExamSplit; ~30% of packages). Photo tests score only exam photos (PHOTO_SET=exam|train|all) with
-  `digit_classifier_exam.lrw` (trained without exam packages by train_all.sh; never shipped); the shipped
-  model trains on every Digit Crop in training/real_crops (the photo-exam packages' crops included: the phone should have every real
-  crop), which is why the photo exam is scanned with the exam model, never the shipped one. The damaged exam
+  `digit_classifier_exam.lrw`. **One model (owner, Dec 19): the Digit Reader that ships never trains on the photo-exam packages
+  and is the model the tests score** (cv_digits.py / train_digits.py leave `exam_split.is_exam` packages out of the final fit and of
+  every recipe-decision fold, and write the same model as digit_classifier.tflite / .lrw and digit_classifier_exam.lrw;
+  `training/model_split_check.py`, run by train_all.sh and prepush, proves the two files are identical once
+  models/TRAINING.json says `exam_packages_excluded`). Until the first training under this rule ships, the Dec 18 pair stays:
+  that shipped model trained on the exam packages' Digit Crops and its twin (the exam file) did not; measured Dec 19 on Digit
+  Crops neither had seen: damaged exam 316 vs 314 of 323, made-up digits 5,919 vs 5,897 of 6,000. The damaged exam
   (training/real_damaged_test) is never trained on by any model (exam guard).
   The 20-label test stays only as a quick smoke test. Timing: a fixed ~12-photo set chosen by scan path
   (median of 3, old vs new commit in the same job; phone stage times from exports are the real measure).

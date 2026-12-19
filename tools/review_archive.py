@@ -10,7 +10,9 @@ mark key it was approved under, plus `a`:
   m = Current Model: in training/real_crops when the shipped Digit Reader was trained (the oldest commit that holds the shipped
       models/digit_classifier.tflite; its count must equal models/TRAINING.json real_crops)
   t = Current Test: training/real_damaged_test (never trained on)
-  e = 1 on a real_crops entry of a held-out photo-exam package: listed under Current Test too (USPS kind)
+  e = 1 on a real_crops entry of a held-out photo-exam package while the shipped model is the Dec 18 one, which trained on
+      them: listed under Current Model and Current Test. From the first model trained after Dec 19 (TRAINING.json
+      exam_packages_excluded) those entries are a = t only: every entry is in exactly one list.
   w = approved, in no shipped model yet (real_crops added since that training; every UPS Character Crop): shown under Confirmed
 A Red / Super Red mark on an archive entry is handled like any other (review_marks.py / review_done.py read archive.json).
 """
@@ -41,10 +43,20 @@ def trained_blobs():
         meta, name = line.split('\t', 1)
         if name.endswith('.png'):
             blobs[os.path.basename(name)] = meta.split()[2]
-    want = json.load(open(os.path.join(ROOT, 'models', 'TRAINING.json'))).get('digit_classifier', {}).get('real_crops')
-    if want is not None and want != len(blobs):
-        sys.exit('shipped model trained on %s real Digit Crops, commit %s holds %d: cannot tell what is in the Current Model' % (want, commit[:7], len(blobs)))
-    return blobs, commit
+    meta = json.load(open(os.path.join(ROOT, 'models', 'TRAINING.json'))).get('digit_classifier', {})
+    # From the first training after Dec 19 the shipped model leaves the held-out photo-exam packages out (exam_packages_excluded);
+    # the Dec 18 model trained on them. Labels of the damaged exam never train.
+    split = bool(meta.get('exam_packages_excluded'))
+    dmg = set()
+    for line in git('show', commit + ':training/real_damaged_test/labels.csv').splitlines()[1:]:
+        f = line.split(',')
+        if len(f) >= 3:
+            dmg.add(f[2])
+    trained = {f: b for f, b in blobs.items() if f.split('_')[0] not in dmg and not (split and is_exam(f.split('_')[0]))}
+    want = meta.get('real_crops')
+    if want is not None and want != len(trained):
+        sys.exit('shipped model trained on %s real Digit Crops, commit %s gives %d: cannot tell what is in the Current Model' % (want, commit[:7], len(trained)))
+    return trained, commit, split
 
 
 def main():
@@ -55,7 +67,7 @@ def main():
     a = ap.parse_args()
     marks = {f[:-5]: json.load(open(os.path.join(a.marks, f))).get('m', {}) for f in os.listdir(a.marks) if f.endswith('.json')}
     page = {(str(c['t']), '%s_%s' % (c['p'], c['s'])) for c in json.load(open(os.path.join(a.review, 'crops.json')))}
-    blobs, commit = trained_blobs()
+    blobs, commit, split = trained_blobs()
     now = {}
     for line in git('ls-files', '-s', 'training/real_crops').splitlines():
         meta, name = line.split('\t', 1)
@@ -79,9 +91,11 @@ def main():
             row = rows[f]
             k = kind or ('stk' if row.get('source') == 'sticker' else 'ups')
             where = 't' if folder == 'real_damaged_test' else 'm' if folder == 'real_crops' and blobs.get(f) and blobs[f] == now.get(f) else 'w'
-            n[(k, where)] += 1
             # a held-out photo-exam package (training/exam_split.py): the model the tests use never trains on it, the shipped one does
             ex = folder == 'real_crops' and is_exam(t)
+            if ex and split:
+                where, ex = 't', False       # the shipped model never trained on it: Current Test only
+            n[(k, where)] += 1
             n[(k, 'e')] += ex
             out.append({'f': f, 'd': row.get('char') or row.get('digit'), 't': t, 'p': int(p), 's': s, 'k': k, 'a': where, **({'e': 1} if ex else {}),
                         'i': base64.b64encode(open(os.path.join(d, f), 'rb').read()).decode()})

@@ -142,6 +142,9 @@ def load_ups(folder):
     """UPS Character Crops the owner checked (training/ups_crops); letters are skipped by load_extra."""
     if folder and os.path.exists(os.path.join(folder, "labels.csv")):
         x, y, _, labels = td.load_extra(folder)
+        from exam_split import is_exam
+        keep = np.array([not is_exam(l) for l in labels], bool)   # held-out packages never train (recipe ups)
+        x, y, labels = x[keep], y[keep], [l for l, k in zip(labels, keep) if k]
         UPS["x"], UPS["y"], UPS["labels"] = x, y, labels
         print(f"UPS digit crops: {len(y)}")
 
@@ -194,7 +197,10 @@ def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed
     return m, best
 
 
-EXCLUDE_EXAM = False
+# Owner, Dec 19: the held-out photo-exam packages (exam_split.is_exam) never train anything: not the shipped model, not a
+# fold of the recipe decision. The model that is tested is the model that ships (it is also written as
+# digit_classifier_exam.lrw, the file the photo tests read). Before: the shipped model trained on them, a twin without them was tested.
+EXCLUDE_EXAM = True
 
 
 def load_syn(data):
@@ -222,9 +228,10 @@ def load_inputs(data, extra, damaged):
     xd, yd, _, ld = td.load_extra(damaged)
     xe, ye, te, le = td.load_extra(extra)
     ok = np.array([l not in set(ld) for l in le])
-    if EXCLUDE_EXAM:  # the exam model: no crops from held-out photo-exam packages
+    if EXCLUDE_EXAM:  # no crops from held-out photo-exam packages
         from exam_split import is_exam
         ok &= np.array([not is_exam(l) for l in le])
+        print(f"photo-exam packages left out of training: {int(sum(is_exam(l) for l in le))} Digit Crops of {len(set(l for l in le if is_exam(l)))} packages")
     xe, ye, te, le = xe[ok], ye[ok], te[ok], [l for l, k in zip(le, ok) if k]
     files = []
     import csv
@@ -243,7 +250,8 @@ def load_inputs(data, extra, damaged):
 
 def final(a):
     """The shipped model: the winning recipe on ALL real crops (the exam stays out), fixed epochs."""
-    which = "Photo-Exam Digit Reader Model" if EXCLUDE_EXAM else "Digit Reader Model"
+    which = "Digit Reader Model"
+    from exam_split import is_exam
     if livefeed.on():
         livefeed.show(title=f"Model Training: {which}, recipe {a.final}", step="Loading the real Digit Crops and the practice data",
                       panels=[], stats=[("Stage", "loading", "#a78bfa")], progress="0")
@@ -257,14 +265,14 @@ def final(a):
                       panels=[("loaded.ppm", f"a sample of the {len(ye)} owner-approved real Digit Crops it will learn from (number = true digit)")],
                       stats=[("Real Digit Crops", f"{len(ye)}", "#22c55e"), ("Made-up digits", f"{len(ys)}", "#60a5fa"),
                              ("Damaged exam digits", f"{len(yd)}", "#f59e0b")])
+    if not EXCLUDE_EXAM or any(is_exam(l) for l in le) or set(le) & set(ld):
+        sys.exit("final: a photo-exam package or a damaged-exam label is in the training set; nothing trained")
     wr = (td.shipper_weights(le) * np.where(te, 3.0, 1.0)).astype(np.float32)
     xs, ys = syn_for(a.final, xs, ys, a.data_fonts)
     ws = np.ones(len(ys), np.float32)
     if dmg is not None:
         okd = np.array([t not in set(ld) for t in dmg[2]])
-        if EXCLUDE_EXAM:
-            from exam_split import is_exam
-            okd &= np.array([not is_exam(t) for t in dmg[2]])
+        okd &= np.array([not is_exam(t) for t in dmg[2]])   # Damaged Copies of photo-exam packages stay out too
         xs = np.concatenate([xs, dmg[0][okd]]); ys = np.concatenate([ys, dmg[1][okd]])
         ws = np.concatenate([ws, np.full(int(okd.sum()), 0.5, np.float32)])
     # Several seeds (one seed swings the damaged exam by several digits); keep the seed that reads the
@@ -328,10 +336,6 @@ def final(a):
             best = (m_s, ex, vl, seed)
     m, exam, _, seed = best
     out = a.models_out
-    if EXCLUDE_EXAM:  # only the JVM weights: used by the photo-exam tests, never shipped
-        common.export_lrw(m, os.path.join(out, "digit_classifier_exam.lrw"), meta={"classes": 10})
-        print(f"exam digit model ({a.final}, {a.epochs} epochs, {len(ye)} real crops without photo-exam packages): damaged exam {exam:.3f}")
-        return
     # Gate (as train_digits.py): never ship a model that reads fewer damaged-exam digits than the current one.
     # Dec 11: run 381 shipped 116/131 against the current 123/131 because this path had no gate.
     tfl = os.path.join(out, "digit_classifier.tflite")
@@ -358,13 +362,15 @@ def final(a):
     common.save_keras(m, out, "digit_classifier")
     size = common.export_tflite(m, tfl, (32, 32, 1))
     common.export_lrw(m, os.path.join(out, "digit_classifier.lrw"), meta={"classes": 10})
+    # the photo tests read this file: the same model, byte for byte (training/model_split_check.py proves it)
+    common.export_lrw(m, os.path.join(out, "digit_classifier_exam.lrw"), meta={"classes": 10})
     common.write_testvec(os.path.join(out, "digit_classifier.testvec.json"), tfl, xv[:3])
     # predict, not evaluate: a seed trained side by side is loaded from its weights file and is not compiled (Baby Training, Dec 19)
     acc = float((m.predict(xv, verbose=0).argmax(1) == np.asarray(yv).reshape(-1)).mean())
-    common.save_metrics(out, "digit_classifier", {"recipe": a.final, "epochs": a.epochs, "seed": seed, "real_crops": int(len(ye)),
+    common.save_metrics(out, "digit_classifier", {"recipe": a.final, "epochs": a.epochs, "seed": seed, "real_crops": int(len(ye)), "exam_packages_excluded": True,
                         "damaged_exam_acc": round(exam, 4), "val_accuracy": round(float(acc), 4), "tflite_bytes": size,
                         "params": int(m.count_params())})
-    print(f"final digit model ({a.final}, {a.epochs} epochs, all {len(ye)} real crops): damaged exam {exam:.3f}, synthetic val {acc:.4f}")
+    print(f"final digit model ({a.final}, {a.epochs} epochs, {len(ye)} real crops, no photo-exam packages): damaged exam {exam:.3f}, synthetic val {acc:.4f}")
 
 
 def main():
@@ -379,7 +385,7 @@ def main():
     ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan/sliver/real/fonts/ups/half/halfh/halfv")
     ap.add_argument("--ups", default="training/ups_crops", help="UPS digit crops added by recipe ups")
     ap.add_argument("--data-fonts", default="build/datasets_fonts", help="Synthetic Digits in real-label fonts only (recipe fonts)")
-    ap.add_argument("--exclude-exam", action="store_true", help="with --final: the photo-exam model (digit_classifier_exam.lrw)")
+    ap.add_argument("--exclude-exam", action="store_true", help="no effect any more: photo-exam packages are always left out (Dec 19)")
     ap.add_argument("--final-seeds", type=int, default=3, help="with --final: seeds to train; the best on the damaged exam is kept")
     ap.add_argument("--force", action="store_true", help="with --final: ship even if worse on the damaged exam than the current model")
     a = ap.parse_args()
@@ -390,8 +396,6 @@ def main():
     import review_guard  # hard check (owner, Dec 17): only owner-approved crops may train
     review_guard.check()
     load_ups(a.ups)
-    global EXCLUDE_EXAM
-    EXCLUDE_EXAM = a.exclude_exam
     if a.final:
         return final(a)
     runs = a.runs.split(",")
@@ -429,8 +433,9 @@ def main():
     xr, yr, wrr = xe[train_r], ye[train_r], wr[train_r]
     okd = None
     if dmg is not None:
+        from exam_split import is_exam
         held = {l for l, t in zip(le, test | inner) if t} | set(ld)
-        okd = np.array([t not in held for t in dmg[2]])
+        okd = np.array([t not in held and not is_exam(t) for t in dmg[2]])
 
     def syn_set(recipe):   # per recipe: synthetic set (all fonts or matched fonts) + this fold's damaged copies
         sx, sy = syn_for(recipe, xs, ys, a.data_fonts)

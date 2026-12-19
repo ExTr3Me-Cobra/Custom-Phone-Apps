@@ -173,7 +173,9 @@ def main():
     if a.extra:
         xe, ye, te, le = load_extra(a.extra)
         # The damaged test's labels stay out of training entirely.
-        keep = np.array([l not in test_labels for l in le])
+        # Held-out photo-exam packages never train either (owner, Dec 19): the model tested is the model shipped.
+        from exam_split import is_exam
+        keep = np.array([l not in test_labels and not is_exam(l) for l in le])
         xe, ye, te, le = xe[keep], ye[keep], te[keep], [l for l, k in zip(le, keep) if k]
         hold = split_by_label(le)
         sw = shipper_weights(le)
@@ -269,8 +271,10 @@ def main():
     tfl = os.path.join(a.out, "digit_classifier.tflite")
     size = common.export_tflite(m, tfl, (32, 32, 1))
     common.export_lrw(m, os.path.join(a.out, "digit_classifier.lrw"), meta={"classes": 10})
+    if a.extra:   # the file the photo tests read: the same model (training/model_split_check.py)
+        common.export_lrw(m, os.path.join(a.out, "digit_classifier_exam.lrw"), meta={"classes": 10})
     common.write_testvec(os.path.join(a.out, "digit_classifier.testvec.json"), tfl, xv[:3])
-    common.save_metrics(a.out, "digit_classifier", {"val_accuracy": round(float(acc), 4), "val_loss": round(float(loss), 4),
+    common.save_metrics(a.out, "digit_classifier", {"exam_packages_excluded": bool(a.extra), "val_accuracy": round(float(acc), 4), "val_loss": round(float(loss), 4),
                                                    "mean_p_true": round(true_p, 4), "tflite_bytes": size, "params": int(m.count_params())})
     print(f"digit_classifier: val acc {acc:.4f}, {size / 1024:.0f} KiB")
 

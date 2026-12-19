@@ -55,28 +55,12 @@ elif [ -n "${DIGIT_RECIPE:-}" ]; then
     FONT_ARGS=(--data-fonts "${DATA}_fonts")
   fi
   live_stage "Digit Reader Training"
-  # Decided by cross-validation on the real crops (digits-cv.yml): the winning recipe on ALL real
-  # crops; the synthetic benchmark below only guards against breakage for it.
-  # The photo-exam model (same recipe without the held-out packages: scores the photo exam honestly) trains beside
-  # the shipped one (efficiency audit Dec 18: the two ran one after the other, each on a few of the PC's 30 threads;
-  # they share nothing but the read-only data, and write different files). Its output is printed when it ends, it
-  # draws no live view (one writer), and its failure fails the training. LR_TRAIN_SERIAL=1 = one after the other.
-  EXAM_LOG="$(mktemp)"; EXAM_PID=""
-  if [ "${LR_TRAIN_SERIAL:-0}" != "1" ]; then
-    LR_OUT="" "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT" --exclude-exam "${FONT_ARGS[@]}" > "$EXAM_LOG" 2>&1 &
-    EXAM_PID=$!
-  fi
-  SHIP_RC=0
-  "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT" "${FONT_ARGS[@]}" || SHIP_RC=$?
-  if [ -n "$EXAM_PID" ]; then
-    EXAM_RC=0; wait "$EXAM_PID" || EXAM_RC=$?
-    echo "--- Photo-Exam Digit Reader Model (trained beside the shipped one) ---"; cat "$EXAM_LOG"; rm -f "$EXAM_LOG"
-    if [ "$EXAM_RC" != 0 ]; then echo "Photo-Exam Digit Reader Model training failed ($EXAM_RC)"; exit "$EXAM_RC"; fi
-  fi
-  if [ "$SHIP_RC" != 0 ]; then exit "$SHIP_RC"; fi
-  if [ -z "$EXAM_PID" ]; then
-    "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT" --exclude-exam "${FONT_ARGS[@]}"
-  fi
+  # Decided by cross-validation on the real crops (digits-cv.yml): the winning recipe on the real crops of the
+  # training packages; the synthetic benchmark below only guards against breakage for it.
+  # One model (owner, Dec 19): it never trains on the held-out photo-exam packages, and it is the one the photo tests
+  # score (cv_digits.py writes it as digit_classifier.tflite / .lrw and, the same bytes, digit_classifier_exam.lrw).
+  # Before: the shipped model trained on those packages and a twin without them was tested.
+  "$PY" training/cv_digits.py --data "$DATA" --final "$DIGIT_RECIPE" --epochs "${DIGIT_EPOCHS:-12}" --models-out "$OUT" "${FONT_ARGS[@]}"
   export REAL_GATED=digit_classifier
 else
   live_stage "Digit Reader Training"
@@ -91,4 +75,5 @@ if teach regions; then live_stage "Layout Guess Model Training"; "$PY" training/
 ONLY=""; teach digits && ONLY="$ONLY,digit_classifier"; { teach restore || [ "${TRAIN_RESTORE:-0}" = "1" ]; } && ONLY="$ONLY,restore"; teach regions && ONLY="$ONLY,region_detector"
 live_stage "Benchmark"
 BENCH_ONLY="${ONLY#,}" $GRADLE :mltools:benchmark -Pcases="${CASES:-96}"
+"$PY" training/model_split_check.py "$OUT"
 cat "$OUT/manifest.json"
