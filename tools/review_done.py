@@ -10,6 +10,7 @@ photos.list: a cases file for tools/hand_crop.py is started, boxes to fill in by
 green replacements (cropper test cases), and the Review Guard verdict. Training may start only when nothing is Unconfirmed,
 no Red is waiting for a recrop and the guard passes.
 """
+import csv
 import argparse, collections, json, os, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -47,6 +48,16 @@ def main():
     rp = os.path.join(a.review, 'retired.json')         # Red entries a replacement took off the page (tools/hand_crop.py)
     for c in (json.load(open(rp)) if os.path.exists(rp) else []):
         state[(str(c['t']), c['p'])].setdefault(c['s'], 'r')
+    # Marks of entries that are no longer on the page (review_clear.py took trained crops off it) still count for their position:
+    # a red position whose replacement the owner marked green earlier is done (Dec 19: after a clear, every old red came back
+    # as "needs a hand recrop").
+    for (t, p), st in list(state.items()):
+        for k, v in marks.get(t, {}).items():
+            if k.endswith('!') or '_' not in k:
+                continue
+            pos, src = k.split('_', 1)
+            if pos == str(p) and v in ('g', 'r', 'x'):
+                st.setdefault(src, v)
     print('\nUnconfirmed: %s' % (', '.join('%s %d' % kv for kv in sorted(un.items())) or 'none'))
     need, tests, typed = [], [], []
     for (t, p), s in sorted(state.items()):

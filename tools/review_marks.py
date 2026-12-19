@@ -93,16 +93,29 @@ def approve(a):
             page.setdefault((folder, h), []).append((str(e['t']), '%s_%s' % (e['p'], e['s'])))
     for folder in ('real_crops', 'real_damaged_test', 'ups_crops'):
         d = os.path.join(tr, folder)
-        rows, miss = [], 0
+        rows, miss, kept = [], 0, 0
+        # An approval given earlier stands after the page was emptied (review_clear.py takes trained crops off the page): the same
+        # file (sha256) whose mark is still green in the downloaded marks keeps its row. Dec 19: without this, the first review after
+        # a clear dropped all 4,258 earlier approvals.
+        before = {}
+        prev = os.path.join(d, 'owner_reviewed.csv')
+        if os.path.exists(prev):
+            for r in list(csv.reader(open(prev)))[1:]:
+                if len(r) >= 4:
+                    before[r[0]] = r
         for f in sorted(x for x in os.listdir(d) if x.endswith('.png')):
             raw = open(os.path.join(d, f), 'rb').read()
             h = hashlib.sha256(raw).hexdigest()
             hit = [(t, key) for t, key in page.get((folder, px(raw)), []) if f.startswith(t + '_') and marks.get(t, {}).get(key) == 'g']
+            old = before.get(f)
             if hit:
                 rows.append((f, h, hit[0][0], hit[0][1]))
+            elif old and old[1] == h and marks.get(old[2], {}).get(old[3]) == 'g':
+                rows.append(tuple(old[:4]))
+                kept += 1
             else:
                 miss += 1
-        print('%s: %d owner-approved, %d not approved' % (folder, len(rows), miss))
+        print('%s: %d owner-approved (%d of them approved earlier, no longer on the page), %d not approved' % (folder, len(rows), kept, miss))
         if not a.dry_run:
             with open(os.path.join(d, 'owner_reviewed.csv'), 'w', newline='') as o:
                 w = csv.writer(o, lineterminator='\n')

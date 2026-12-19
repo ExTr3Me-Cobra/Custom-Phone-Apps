@@ -236,6 +236,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (training package 92612909815672581045841142; done as the owner asked). Not done yet: Sureness refit (SurenessDataTest job), rerun of the export's
   photos on the shipped code (Scan Order Lab), re-cut of the 25 rejected Digit Crops, heavy-bold-print cropper case (photo 171815), Report Card with the
   new exam photos.
+- **Owner's review of the 613 (Dec 19, marks snapshot marks11, applied with review_done.py):** Unconfirmed none; **85 Red** (USPS 13: 9 of
+  92612903366197551014143703, 3 of 9234690418531803383657, ...564602 p15; exam 1: ...4137428; UPS Character Crops 71 over 20 numbers, stickers and
+  labels) -> removed from training, **each needs a hand recrop (review/hand_cases.txt, tools/hand_crop.py) and the owner's green before any training:
+  NO TRAINING YET**. The other 528 are approved; branch crops-2201 is merged and pushed (Review Guard passes: 3,801 + 287 + 698 approved). 6 typed UPS
+  corrections listed are the old ones already in labels.csv. **Two tool bugs fixed (first review after a review_clear):** review_marks.py dropped
+  every earlier approval whose crop is no longer on the page (4,258 rows; now a row stays while the file's sha256 is unchanged and its mark is still
+  green), review_done.py listed every old red again (202; now marks of entries no longer on the page count for their position).
 - **Export 20261219-0814 (Dec 19, app 0.1.561; crash records only, 0 scans; private repo exports/20261219-0814 + photos/direct/20261219/
   uld-sticker-torn-crash.jpg):** the owner scanned the torn ULD sticker with the regular label camera (1 photo, 2252x4000): native SIGABRT inside
   libbarhopper_v3.so again, twice in 16 s (08:14:14, 08:14:30), this time in an ANSWER pass; every libbarhopper crash so far happened with several ML Kit
