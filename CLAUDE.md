@@ -243,6 +243,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   corrections listed are the old ones already in labels.csv. **Two tool bugs fixed (first review after a review_clear):** review_marks.py dropped
   every earlier approval whose crop is no longer on the page (4,258 rows; now a row stays while the file's sha256 is unchanged and its mark is still
   green), review_done.py listed every old red again (202; now marks of entries no longer on the page count for their position).
+  **Hand recrops done (Dec 19, page version 53):** all 85 boxed by eye by three helper agents, every cut checked by Claude on one sheet (all show the
+  right single character); stickers of this export have no photo.jpg (read on the live preview), so their boxes are on the sample's reader_input.jpg
+  (training/hand_boxes.csv). The 85 Red entries are off the page, **85 replacements are Unconfirmed (UPS sticker 69, USPS 13, UPS label 2, exam 1): NO
+  TRAINING until the owner marks them**; then review_done.py, Baby Training, PC training, keep-or-drop card, review_clear.py. Build 565 = 563 scanning.
 - **Export 20261219-0814 (Dec 19, app 0.1.561; crash records only, 0 scans; private repo exports/20261219-0814 + photos/direct/20261219/
   uld-sticker-torn-crash.jpg):** the owner scanned the torn ULD sticker with the regular label camera (1 photo, 2252x4000): native SIGABRT inside
   libbarhopper_v3.so again, twice in 16 s (08:14:14, 08:14:30), this time in an ANSWER pass; every libbarhopper crash so far happened with several ML Kit
