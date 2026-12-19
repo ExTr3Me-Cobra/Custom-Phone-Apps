@@ -363,6 +363,22 @@ class ReportCardOffGroundSaverKeeps26Test {
     @Test fun off() = ReportCard.run("ground-saver-keeps-26-off", "Ground Saver Keeps 26 off (Combined Evidence Search may turn a Ground Saver label's 26 digits into 22)") { RecoveryPipeline.GS_KEEP_26 = false }
 }
 
+class ReportCardOffGroundSaverDigitsTest {
+    @Test fun off() = ReportCard.run("ground-saver-digits-off", "Ground Saver Fixed Digits off (digits 15-17 of a 9261 29 number are free)") { com.labelrescue.core.usps.GroundSaver.FIXED_DIGITS = false }
+}
+
+class ReportCardOffGroundSaverStartsTest {
+    @Test fun off() = ReportCard.run("ground-saver-starts-off", "Ground Saver Known Starts off (no list of 17-digit starts seen before)") { com.labelrescue.core.usps.GroundSaver.KNOWN_STARTS = false }
+}
+
+class ReportCardOffShipperMatchTest {
+    @Test fun off() = ReportCard.run("shipper-match-off", "Shipper Match off (the UPS shipper number does not name the USPS number's start)") { com.labelrescue.core.usps.GroundSaver.SHIPPER_MATCH = false }
+}
+
+class ReportCardOffZipHintTest {
+    @Test fun off() = ReportCard.run("zip-hint-off", "ZIP Hint off (a ZIP read elsewhere on the label does not steer the damaged USPS barcode)") { RecoveryPipeline.ZIP_HINT = false }
+}
+
 class ReportCardOffTwoAgainstOneTest {
     @Test fun off() = ReportCard.run("two-against-one-off", "Two Against One off (bars + Digit Reader agreeing on a digit do not outvote the Text Reader)") { com.labelrescue.core.fusion.Fusion.TWO_AGAINST_ONE = false }
 }

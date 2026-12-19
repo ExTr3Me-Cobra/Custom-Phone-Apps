@@ -92,11 +92,15 @@ class RecoveryOutput(
     /** Text-reader lines that look like a printed 1Z line, with per-character boxes in frame coordinates (UPS Character Crops). */
     var upsLines: List<com.labelrescue.core.ups.UpsLine> = emptyList()
 
+    /** UPS shipper numbers (1Z characters 3-8) read from a UPS barcode on this label: they name the start of a Ground Saver USPS number. */
+    var upsShippers: List<String> = emptyList()
+
     val recovered: List<RecoveredDigit> get() = partial?.recovered.orEmpty()
     val serviceHints: List<ServiceHints.Hint> get() = ServiceHints.serviceHints(labelText)
 
     fun prior(history: HistoryStats): RankingPrior = CompositePrior(
-        listOf(StructurePrior(serviceHints, listOfNotNull(zip) + ServiceHints.zips(labelText), com.labelrescue.core.usps.PostageCues.found(labelText)), HistoryPrior(history), SuggestionPrior(suggestions)),
+        listOf(StructurePrior(serviceHints, listOfNotNull(zip) + ServiceHints.zips(labelText), com.labelrescue.core.usps.PostageCues.found(labelText)), HistoryPrior(history), SuggestionPrior(suggestions),
+            com.labelrescue.core.usps.GroundSaver.Prior(upsShippers, upsShippers.isNotEmpty() || Fusion.GROUND_SAVER.containsMatchIn(labelText))),
     )
 
     /**

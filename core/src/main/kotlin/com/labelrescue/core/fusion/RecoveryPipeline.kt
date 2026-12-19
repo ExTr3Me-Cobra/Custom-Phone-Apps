@@ -431,6 +431,9 @@ class RecoveryPipeline(
          *  clearly twice) is not overturned to 22 by Combined Evidence Search. Found on three clean 26-digit labels whose
          *  scan settled on the first 22 digits (the text reader had dropped repeated digits, so the 26-digit reading scored badly). */
         @JvmStatic var GS_KEEP_26 = System.getenv("LR_NO_GS_KEEP26") == null
+        /** ZIP Hint: a ZIP known from a "420 ZIP" barcode read (strong) or the printed address (mild) steers the ZIP symbols of the damaged USPS barcode. LR_NO_ZIP_HINT=1 = off. */
+        @JvmStatic var ZIP_HINT = System.getenv("LR_NO_ZIP_HINT") == null
+        private val ZIP_ONLY = Regex("420(\\d{5}|\\d{9})")
         /** USPS Barcode Area Only (Dec 18; LR_NO_USPS_AREA_ONLY=1 off; card test OffUspsBarcodeAreaOnly): when the label's text
          *  places the USPS barcode (LabelZones.usps) and a located barcode area sits there, bar measurements taken elsewhere on the
          *  photo are not evidence for the USPS number. From exam package ...653140 (0068 / 0069): the UPS barcode block was not
@@ -507,6 +510,13 @@ class RecoveryPipeline(
 
     /** UPS 1Z numbers seen in this run (barcodes, MaxiCode, printed text). */
     private val upsFound = java.util.concurrent.ConcurrentHashMap<String, UpsNumber>()
+    /** Shipper numbers of the 1Z numbers a UPS barcode or MaxiCode spelled on this label (never a printed read). */
+    private fun barcodeShippers(): List<String> = (upsFound.values
+        .filter { !it.corrected && (it.source.contains("barcode", true) || it.source.contains("MaxiCode", true)) }.map { it.shipper } + synchronized(hiddenShippers) { hiddenShippers.toList() }).distinct()
+    /** Test mode "UPS symbols hidden" (the USPS reading of a dual label is graded on its own): the UPS barcode's shipper number is still kept, as the app would have it. */
+    private val hiddenShippers: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet())
+    /** ZIP codes spelled by a "420 ZIP" barcode read on this label (the UPS postal barcode, or a USPS barcode's own start). */
+    private val zipReads: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet())
 
     private class LocatedEvidence(val ev: SymbolEvidence, val frame: Int, val toFrame: Affine)
 
@@ -634,7 +644,7 @@ class RecoveryPipeline(
         var stats = PipelineStats(frames = frames.size)
         val notes = ArrayList<String>()
         fun check() { if (cancelled()) throw CancelledException() }
-        upsFound.clear(); upsEvidence.clear(); upsRuledOut = null
+        upsFound.clear(); upsEvidence.clear(); upsRuledOut = null; zipReads.clear(); hiddenShippers.clear()
         // Not a UPS label (owner, Dec 17): a sign no UPS label has ever carried (PostageCues.notUps: Vinted, EasyPost, IMI...)
         // drops every guessed UPS number, unless the label shows a real UPS sign (a UPS barcode or MaxiCode read, a printed
         // 1Z read as it stands, a UPS service word, the 9261 29 start): then UPS wins and the clash is logged.
@@ -1419,7 +1429,8 @@ class RecoveryPipeline(
         val labelText = results.flatMap { it.labelText.lines() }.map { it.trim() }.filter { it.isNotEmpty() }
             .distinct().joinToString("\n")
 
-        val partials = timed("barcode partial decode") { partialDecoder.decodeAll(evidence.map { it.ev }) }
+        val zipHints = if (!ZIP_HINT) emptyList() else synchronized(zipReads) { zipReads.map { it to 40.0 } } + com.labelrescue.core.usps.ServiceHints.zips(labelText).map { it to 4.0 }
+        val partials = timed("barcode partial decode") { partialDecoder.decodeAll(evidence.map { it.ev }, zipHints) }
         log?.partials(partials)
         val groundSaver = Fusion.GROUND_SAVER.containsMatchIn(labelText) || results.any { it.zones.ups != null }
         val votes = Fusion.formatScores(observations, partials, groundSaver)
@@ -1582,6 +1593,7 @@ class RecoveryPipeline(
         val privacy = results.firstOrNull()?.let { Redactor.blankBoxes(it.privacyLines, work[pf].width, work[pf].height) }
         log?.line("privacy: " + (privacy?.let { "${it.size} text areas whited out on frame ${pf + 1}" } ?: "no safe photo (no OCR line positions)"))
         return RecoveryOutput(format, slots, perSource, null, null, zip, labelText, partial, locs, stats, notes, log, finalReads, privacy, pf)
+            .also { it.upsShippers = barcodeShippers() }
             .also { it.deadCrossed = crossed; it.suggestions = if (System.getenv("LR_NO_SUGGEST") == null) suggestions(format, partial, ocr, groundSaver) else emptyList() }
     }
 
@@ -2241,6 +2253,10 @@ class RecoveryPipeline(
                 if (sources.size >= 2) return f
                 if (pendingFound.putIfAbsent(found.tracking, f) == null) log?.line("barcode read ${found.tracking} by ${r.decoder} once so far: waiting for a second read or the printed number to agree")
             }
+            for (r in reads) ZIP_ONLY.matchEntire(r.text.replace("\u001D", ""))?.let { m ->
+                if (zipReads.add(m.groupValues[1])) log?.line("ZIP barcode read ($where): 420 + ${m.groupValues[1].length} digits, handed to the Damaged Barcode Solver")
+            }
+            if (UPS_SYMBOLS_HIDDEN) for (r in reads) for (u in UpsNumber.find(r.text, "barcode")) if (!u.corrected) hiddenShippers += u.shipper
             for (r in reads) {
                 for (u in if (UPS_SYMBOLS_HIDDEN) emptyList() else UpsNumber.find(r.text, "${r.decoder} barcode") + UpsNumber.fromMaxiCode(r.text)) {
                     upsFound.putIfAbsent(u.tracking, u)

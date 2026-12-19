@@ -843,7 +843,13 @@ class Code128Partial(private val maxLines: Int = 32) {
     fun decode(evidence: List<SymbolEvidence>): PartialResult? = decodeAll(evidence).firstOrNull()
 
     /** Results for every layout that fits, best (highest likelihood) first. */
-    fun decodeAll(evidence: List<SymbolEvidence>): List<PartialResult> {
+    fun decodeAll(evidence: List<SymbolEvidence>): List<PartialResult> = decodeAll(evidence, emptyList())
+
+    /**
+     * [zipHints]: ZIP codes known from elsewhere on the label (digits, weight): the "420 ZIP" symbols that spell one count
+     * that many times more. With the ZIP symbols settled the checksum has fewer unknowns left for the damaged ones.
+     */
+    fun decodeAll(evidence: List<SymbolEvidence>, zipHints: List<Pair<String, Double>>): List<PartialResult> {
         val all = ArrayList<PartialResult>()
         for ((n, group0) in evidence.filter { isAnchored(it) }.groupBy { it.symbolCount }) {
             // Measurements that read well dominate; poor ones still add a little.
@@ -873,7 +879,7 @@ class Code128Partial(private val maxLines: Int = 32) {
                 if (mine.isEmpty()) continue
                 val probs = if (mine.size == plain.size) plainProbs!! else probsOf(mine)
                 val representative = mine.maxBy { it.quality.sum() }
-                all += (solve(st, probs.subList(1, n + 1), representative) ?: continue).also { r -> r.support = mine.count { !it.extentAnchored } }
+                all += (solve(st, zipHinted(st, probs.subList(1, n + 1), zipHints), representative) ?: continue).also { r -> r.support = mine.count { !it.extentAnchored } }
             }
         }
         // Layouts with fewer symbols always have a higher likelihood, so they are compared by how
@@ -898,6 +904,26 @@ class Code128Partial(private val maxLines: Int = 32) {
         if (e.extentAnchored) return meanQuality(e) >= 0.5
         if (e.fncSlot > 0) return e.quality[e.fncSlot] >= 0.3 && e.probs[e.fncSlot][Code128.FNC1] >= 0.5 && meanQuality(e) >= 0.3
         return (start || stop) && meanQuality(e) >= 0.3
+    }
+
+    private fun zipHinted(st: Gs1Structure, symbolProbs: List<DoubleArray>, hints: List<Pair<String, Double>>): List<DoubleArray> {
+        if (hints.isEmpty() || st.routingDigits <= 3) return symbolProbs
+        val zipLen = st.routingDigits - 3
+        // A 9-digit hint also names a 5-digit ZIP; a 5-digit hint names the first five of a 9-digit one.
+        val known = hints.map { (z, w) -> "420" + z.take(zipLen) to w }
+        return symbolProbs.mapIndexed { k, p ->
+            val d = (st.slots.getOrNull(k) as? Gs1Structure.Slot.Pair)?.digitIndex ?: return@mapIndexed p
+            if (d + 1 < 3 || d >= st.routingDigits) return@mapIndexed p
+            DoubleArray(p.size) { v ->
+                if (v > 99) return@DoubleArray p[v]
+                var f = 1.0
+                for ((z, w) in known) {
+                    val a = z.getOrNull(d); val b = z.getOrNull(d + 1)
+                    if ((a == null || a - '0' == v / 10) && (b == null || b - '0' == v % 10) && (a != null || b != null)) f = maxOf(f, w)
+                }
+                p[v] * f
+            }
+        }
     }
 
     private fun solve(st: Gs1Structure, symbolProbs: List<DoubleArray>, ev: SymbolEvidence): PartialResult? {
