@@ -403,18 +403,19 @@ function petals(on) {
   if (!on) return;
   const ctx = c.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Same look as Medusa's Forest: 30 petals, 3-8px, falling 0.3-0.9px a frame with a gentle sideways sway.
   const make = (anyY) => ({
-    x: Math.random() * petalState.w, y: anyY ? Math.random() * petalState.h : -12 - Math.random() * 40,
-    s: 3.5 + Math.random() * 5.5, rot: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 0.03,
-    fall: 0.25 + Math.random() * 0.55, sway: Math.random() * Math.PI * 2, swaySpeed: 0.006 + Math.random() * 0.012,
-    swayBy: 0.3 + Math.random() * 0.7, glow: 0.16 + Math.random() * 0.18,
+    x: Math.random() * petalState.w, y: anyY ? Math.random() * petalState.h : -10 - Math.random() * 40,
+    s: 3 + Math.random() * 5, rot: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 0.03,
+    fall: 0.3 + Math.random() * 0.6, sway: Math.random() * Math.PI * 2, swaySpeed: 0.008 + Math.random() * 0.012,
+    swayBy: 0.3 + Math.random() * 0.8,
   });
   const size = () => {
     const d = Math.min(devicePixelRatio || 1, 2);
     petalState.w = innerWidth; petalState.h = innerHeight;
     c.width = petalState.w * d; c.height = petalState.h * d;
     ctx.setTransform(d, 0, 0, d, 0, 0);
-    if (!petalState.list.length) petalState.list = Array.from({ length: 34 }, () => make(true));
+    if (!petalState.list.length) petalState.list = Array.from({ length: 30 }, () => make(true));
   };
   size();
   window.onresize = () => { if (petalState.on) { size(); if (still) frame(0); } };
@@ -432,10 +433,10 @@ function petals(on) {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rot);
-      ctx.globalAlpha = p.glow;
-      ctx.beginPath(); ctx.ellipse(-p.s * 0.2, 0, p.s * 0.62, p.s * 0.3, 0.3, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = p.glow * 0.7;
-      ctx.beginPath(); ctx.ellipse(p.s * 0.2, 0, p.s * 0.62, p.s * 0.3, -0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 0.2;
+      ctx.beginPath(); ctx.ellipse(-p.s * 0.2, 0, p.s * 0.6, p.s * 0.3, 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 0.15;
+      ctx.beginPath(); ctx.ellipse(p.s * 0.2, 0, p.s * 0.6, p.s * 0.3, -0.3, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
     if (!still && petalState.on) petalState.raf = requestAnimationFrame(frame);

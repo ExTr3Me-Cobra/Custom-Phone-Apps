@@ -28,11 +28,11 @@
 
 /* ---------- themes (picked from the palette button; saved in settings) */
 :root[data-theme="forest"] {
-  --bg: #172517; --panel: rgba(20,36,20,.9); --card: rgba(31,50,30,.82); --card-hi: rgba(40,64,39,.9);
-  --line: #355c35; --text: #e2f0de; --dim: #a8d5a2; --faint: #6e9868;
-  --accent: #7cb871; --accent-hi: #92c987; --on-accent: #0f1d0f; --ok: #8fd48a;
-  --hover: #2f4a2e; --btn: #2a422a; --btn-hi: #34523a; --menu: #1d311d; --menu-line: #3d6b3d; --menu-hi: #2a452a;
-  --thumb: #0e170e; --thumb-ic: #3d5a3b; --scroll: #355c35; --veil: rgba(16,28,16,.9);
+  --bg: #1b2a1b; --panel: #142414; --card: rgba(20,36,20,.88); --card-hi: rgba(30,50,30,.92);
+  --line: #3d6b3d; --text: #a8d5a2; --dim: #8fb889; --faint: #66905f;
+  --accent: #7cb871; --accent-hi: #8fc685; --on-accent: #142414; --ok: #8fd48a;
+  --hover: #2a452a; --btn: #223a22; --btn-hi: #2c482c; --menu: #142414; --menu-line: #3d6b3d; --menu-hi: #223a22;
+  --thumb: #0f1c0f; --thumb-ic: #3d6b3d; --scroll: #3d6b3d; --veil: rgba(27,42,27,.9);
 }
 :root[data-theme="violet"] {
   --bg: #15121d; --panel: #1c1827; --card: #221d30; --card-hi: #2a243b; --line: #352d4a;
@@ -59,7 +59,6 @@
 /* Forest: soft petals drifting down behind everything */
 #petals { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
 .top, main { position: relative; z-index: 1; }
-:root[data-theme="forest"] body { background: radial-gradient(120% 90% at 20% 0%, #1f331f 0%, var(--bg) 55%, #121d12 100%); }
 :root[data-theme="forest"] .top { backdrop-filter: blur(6px); }
 * { box-sizing: border-box; }
 html, body { height: 100%; }

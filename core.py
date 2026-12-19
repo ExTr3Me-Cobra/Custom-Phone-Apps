@@ -29,7 +29,7 @@ IMAGE_EXTS = ('*.jpg', '*.jpeg', '*.png', '*.webp', '*.bmp', '*.gif')
 QUALITIES = {'best': 'Best quality', '2160': '4K', '1440': '1440p', '1080': '1080p', '720': '720p', '480': '480p', 'audio': 'Audio only (MP3)'}
 THEMES = ('midnight', 'dark', 'forest', 'violet', 'light')
 # Window colour shown before the page paints (must match --bg in ui/style.css).
-THEME_BACKGROUNDS = {'midnight': '#111318', 'dark': '#0e0e0e', 'forest': '#172517', 'violet': '#15121d', 'light': '#f3f5f7'}
+THEME_BACKGROUNDS = {'midnight': '#111318', 'dark': '#0e0e0e', 'forest': '#1b2a1b', 'violet': '#15121d', 'light': '#f3f5f7'}
 
 
 def format_options(quality: str) -> dict:
