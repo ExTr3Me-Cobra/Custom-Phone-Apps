@@ -264,7 +264,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   box filter is the exact class name from the next rootfs build (today `*Name*` also starts UpsReportCard twins, which skip themselves without UPS
   photos). (1) SOP review: Training chain written (docs/training-and-tests.md); still to fix from the review: stale / contradicting lines in
   intake-sop.md (retrain route, bare cutter filter at :76 / :101, region samples, card size), typed corrections: tools/typed_corrections.py (done Dec 19 night),
-  retired.json / hand_cases.txt live only in scratch, after-export jobs (Sureness refit, Ground Saver table, rerun) are not checklist items in the 10
+  retired.json now has its durable copy in training/owner_review/retired.json (tools/retired_store.py; hand_cases.txt is rebuilt by review_done.py, placed boxes live in training/hand_boxes.csv), after-export jobs (Sureness refit, Ground Saver table, rerun) are not checklist items in the 10
   steps, runner update chain not written, duplicated passages. (5) review page audit: fixed in page version 59: marks before the saved marks loaded
   are refused, a mark changes only its own keys (document read fresh first), failed saves retry with a red NOT SAVED line, Ctrl / Alt keys never
   mark, unknown mark values = Unconfirmed, unsaved Repeat Failures notes are never overwritten and save on leaving; scripts: review_clear.py guard,

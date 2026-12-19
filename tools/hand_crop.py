@@ -15,6 +15,8 @@ marks>, every Red entry of a position that now has a replacement (waiting or gre
 """
 import argparse, base64, csv, json, os, subprocess, sys, tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import retired_store
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -26,15 +28,14 @@ def prune(review, marks_dir):
     mk = lambda e: marks.get(str(e['t']), {}).get('%s_%s' % (e['p'], e['s']))
     live = {(str(e['t']), e['p'], e['k']) for e in data
             if (str(e['s']).startswith('rc') or str(e['s']).startswith('up')) and mk(e) in (None, 'g')}
-    rp = os.path.join(review, 'retired.json')
-    retired = json.load(open(rp)) if os.path.exists(rp) else []
+    retired = retired_store.load(review)
     keep = []
     for e in data:
         if mk(e) == 'r' and (str(e['t']), e['p'], e['k']) in live:
             retired.append({'t': str(e['t']), 'p': e['p'], 's': e['s'], 'k': e['k']})
         else:
             keep.append(e)
-    json.dump(retired, open(rp, 'w'), separators=(',', ':'))
+    retired = retired_store.save(review, retired)
     json.dump(keep, open(cp, 'w'), separators=(',', ':'))
     print('%d Red entries with a replacement taken off the page (%d remembered in retired.json)' % (len(data) - len(keep), len(retired)))
     return len(data) - len(keep)
@@ -86,8 +87,7 @@ def main():
     kinds = {}
     for e in json.load(open(os.path.join(a.review, 'crops.json'))):
         kinds.setdefault((str(e['t']), e['p']), e['k'])       # a replacement keeps the kind of the entry it replaces
-    rp = os.path.join(a.review, 'retired.json')
-    for e in (json.load(open(rp)) if os.path.exists(rp) else []):
+    for e in retired_store.load(a.review):
         kinds.setdefault((str(e['t']), e['p']), e['k'])       # a position that left the page keeps the kind it had there
     # a source key that already carries a mark on the page is never used again: the new entry would show that old mark, not Unconfirmed
     marked = {(f[:-5], k) for f in os.listdir(a.marks) if f.endswith('.json') for k in json.load(open(os.path.join(a.marks, f))).get('m', {})}

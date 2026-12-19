@@ -51,8 +51,9 @@ def main():
         m = marks.get(str(c['t']), {}).get('%s_%s' % (c['p'], c['s']))
         if m in ('r', 'x'):
             state[(str(c['t']), c['p'])][c['s']] = m
-    rp = os.path.join(a.review, 'retired.json')         # Red entries a replacement took off the page (tools/hand_crop.py)
-    for c in (json.load(open(rp)) if os.path.exists(rp) else []):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import retired_store                                 # Red entries a replacement took off the page (tools/hand_crop.py); durable copy in the repo
+    for c in retired_store.load(a.review):
         state[(str(c['t']), c['p'])].setdefault(c['s'], 'r')
     # Marks of entries that are no longer on the page (review_clear.py took trained crops off it) still count for their position:
     # a red position whose replacement the owner marked green earlier is done (Dec 19: after a clear, every old red came back
