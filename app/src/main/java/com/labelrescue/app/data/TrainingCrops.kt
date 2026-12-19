@@ -97,7 +97,10 @@ class TrainingCrops(ctx: Context) {
             if (loc.source != Source.OCR || loc.estimated || loc.blank || pos >= tracking.length) continue
             val digit = tracking[pos]
             val agree = TrainingCropFilter.agreeing(out.perSource, pos, digit)
-            if (agree.isEmpty()) { skipped++; continue }
+            // No reader agreed with the digit: normally a mis-cut crop or a wrong confirmation, so it is left out. On a
+            // barcode-proven number ([trusted]) it is kept (owner, Dec 19): the most damaged digits are exactly these.
+            // Marked agreed_by NONE, so intake opens every one by eye (tools/crop_sheets.py flag NO-READER).
+            if (agree.isEmpty() && !trusted) { skipped++; continue }
             if (!damagedLine && hardOnly && isSure(out, pos, digit)) { easy++; continue }
             if (!damagedLine && !keepEasy && isEasy(out, pos, digit)) { easy++; continue }
             val frame = frames.getOrNull(loc.frame) ?: continue
@@ -109,7 +112,7 @@ class TrainingCrops(ctx: Context) {
             bmp.recycle()
             // Re-confirming the same label replaces its rows.
             val rows = readRows().filter { it[0] != name }
-            writeRows(rows + listOf(listOf(name, digit.toString(), if (trusted) "1" else "0", agree.joinToString("+") { it.name }, tracking)))
+            writeRows(rows + listOf(listOf(name, digit.toString(), if (trusted) "1" else "0", if (agree.isEmpty()) "NONE" else agree.joinToString("+") { it.name }, tracking)))
             saved++
         }
         if (saved > 0 && history.readLinesOrEmpty().none { it == tracking }) history.appendText(tracking + "\n")

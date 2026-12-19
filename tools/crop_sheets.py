@@ -10,6 +10,7 @@ position under each. Flags printed (and in <out>/flags.txt), checked by eye befo
               repo's real Digit Crops (other packages only).
   MISMATCH    a single crop that matches another digit much better than its own (mis-cut or mis-filed?).
   BLANK/DUP   nearly empty crop, or identical to its neighbour.
+  NO-READER   no reader agreed with the digit (kept by the app only on a barcode-proven number): open each one.
 Flags only point the eye; a crop is never rejected on a flag alone.
 """
 import os, re, sys, csv, argparse
@@ -63,6 +64,14 @@ def main():
             per.setdefault(m.group(1), []).append((int(m.group(2)), int(m.group(3)), n))
     T = templates(a.repo, set(per))
     flags = []
+    # Digit Crops no reader agreed with (app keeps them only on barcode-proven numbers, agreed_by NONE): each one is
+    # opened by eye (right digit? cut on the digit?); they point the eye only and do not count in the Digit Cropper Score.
+    lab = os.path.join(a.crops, 'labels.csv')
+    if os.path.exists(lab):
+        with open(lab) as fh:
+            for r in csv.DictReader(fh):
+                if (r.get('agreed_by') or '').strip().upper() == 'NONE':
+                    flags.append('NO-READER %s (no reader agreed with the digit; barcode-proven number)' % r.get('file'))
     bad = set()  # Digit Crop names the flags point at
     S = 32 * a.scale
     for t, items in sorted(per.items()):
