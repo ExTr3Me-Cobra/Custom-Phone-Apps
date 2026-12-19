@@ -121,5 +121,10 @@ seed-to-seed difference. Known limits are written down instead of hidden.
 | Data Matrix Repair, Barcode tools | Report Card off-classes | exam photos | answers, time | `OffDamagedBarcodeSolver` also removes everything fed by bar measuring (FNC1 Anchor, Bar Gain Anchors, ZIP Hint, Upright Bars, Two Against One): judge those by their own classes. |
 | Smoke tests (`PhoneLikeTest`, `RealCasesTest`, `ToolBench crops`, `DigitMapTest`) | none (not judges) | mostly training packages, digit grid instead of the Digit Locator | - | Catch crashes and gross breakage only; never evidence of accuracy. |
 
+Audit reruns (Dec 19, card-20261219-222315): Digit Locator off (first run where the switch really was off) 172 of 176 both ways, -4% time,
+tie -> stays on by its own-job score; old Text Reader same answers at 12.9 s vs 4.8 s per scan. Layout Tool with the split: intact labels 2,722
+of 2,725 digits (exam packages 825 of 825); damaged labels: 185 gradable digits (142 hit), 24 labels not graded: no fair damaged score until the
+exam packages' damaged photos have boxes by hand.
+
 No card class exists for: Check Digit Fill, Early Leader Check, Text-Read Cache (speed only, same output by test), Not-UPS signs, USPS-first
 order, and the app-only tools (ML Kit Barcode Crash Guard, Early Website Check, Auto-take): they rest on unit tests and exports.

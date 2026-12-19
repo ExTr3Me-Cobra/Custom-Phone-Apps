@@ -318,6 +318,20 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
   Model, Learned Barcode Positions, Flattened Number Line, Same-Label Digit Matcher, DigitTta, UPS Barcode Repair (rebuild pending), Curved Edge Fit, Printed Line Mesh.
+- **Test audit (to-do 4; Dec 19 night):** the permanent per-tool record is docs/training-and-tests.md, "Test setup per tool / model". Found and fixed:
+  the card classes OffDigitLocator / OnDigitLocatorInk never flipped the switch (the Digit Locator was loaded after the switch and turned itself on
+  again: both ran as All On since Dec 16); report_card.py's unrecoverable-list tool names never matched; four On classes in the standing card were
+  copies of All On; crop_sheets.py scored an empty folder as 100% and could not read the desktop cutter's names; Scan Order Lab defaulted to the exam
+  photos (PHOTO_SET must now be named); Layout Tool had no exam / training split and hid its skipped labels. Reruns, card-20261219-222315 (decbf7d):
+  Digit Locator off: 172 of 176 both ways, no confident-wrong, -4% time (tie; 0031/s1 sureness 99 -> 78 without it) -> stays ON; ink marks: no
+  difference; old Text Reader (PP-OCRv5): same answers, 12.9 s vs 4.8 s per scan -> PP-OCRv6 Tiny stays. Layout Tool (239 labels graded, new OUT):
+  intact labels 2,722 of 2,725 digits (exam packages 825 of 825: the Digit Locator is not over-fitted); damaged labels only 185 digits gradable
+  (142 hit) and 24 labels not graded at all: **the Layout Tool cannot judge damaged labels** (its truth there is the app's own boxes); a fair damaged
+  test needs boxes by hand on the exam packages' damaged photos (open work, Claude by eye; training/hand_boxes.csv has the hand recrops' boxes).
+  Not fixed, for the owner: (a) the damaged exam picks the best of 3 training seeds, is the gate and the reported score, and the gate has no noise
+  band; (b) PostageCues PREFIXES / UpsPatterns.KNOWN_SHIPPERS are counted on every package incl. exam packages (standing rule says training only:
+  rebuild, then card); (c) the exam photos are a development set by now: a fresh, untouched final set from the next exports. Sureness Refit 2
+  weights were fitted on exam scans too (next refit is training-only). Repeat Failures page version 66.
 - **Digit Crop saving widened (owner, Dec 19 night; TrainingCrops.save):** a number line with >= 3 troubled positions (a reader misread or was under 90% on the true digit) is kept whole, known shipper or not ("damaged number line, kept whole" in the message); a barcode-proven label past the shipper limit (5) still saves every digit a reader was not sure of ("N hard digit crops saved"). Clean labels of known shippers stay trimmed. On a barcode-proven number, digits no reader agreed with are saved too (agreed_by NONE; crop_sheets.py flags each as NO-READER: Claude opens every one); on an owner-confirmed number without a proving barcode they stay left out.
 - **Check in the next export:** NO-READER flags (how many, how many mis-cut), "damaged number line, kept whole" / "hard digit crops saved" messages and whether the Digit Crop trim still holds on clean labels (if most labels are kept whole, raise DAMAGED_MIN); any libbarhopper crash, crash_logs/training_pass_native.txt, "Training pass tried again" line, phase 1 "MlKitBarcode"
   ms and whole-scan time (one-at-a-time gate); "sticker hand-over", "upright bars: left out N", "ZIP barcode read", "combine once" lines; "UPS Character
