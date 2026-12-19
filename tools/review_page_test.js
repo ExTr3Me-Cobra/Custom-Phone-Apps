@@ -56,6 +56,7 @@ const srv=http.createServer((q,r)=>{const f=path.join(dir,decodeURIComponent(q.u
       while(await pg.locator('#more').count()){await pg.click('#more');n=await pg.locator('.t').count()}return n};
     check('Current Model shows the archive\'s model entries',await shown('usps','cm')===cnt('usps','m'),cnt('usps','m')+' USPS');
     check('Current Test shows the archive\'s test entries',await shown('exam','ct')===cnt('exam','t'),cnt('exam','t')+' exam');
+    check('Current Test shows the held-out test packages (USPS)',await shown('usps','ct')===arch.filter(e=>e.e===1).length,arch.filter(e=>e.e===1).length+' USPS');
     check('no archive entry is Unconfirmed',await shown('usps','un')===JSON.parse(fs.readFileSync(path.join(dir,'crops.json'))).filter(e=>e.k==='usps').length);
     await pg.selectOption('#filter','usps');await pg.selectOption('#state','cm');
     const e=await pg.evaluate(()=>{const T=window.__lrTest;const u=T.visible[0];const c=T.byFile.get(u);return {u,t:String(c.t),k:c.p+'_'+c.s}});

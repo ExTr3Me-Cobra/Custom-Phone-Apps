@@ -10,12 +10,17 @@ mark key it was approved under, plus `a`:
   m = Current Model: in training/real_crops when the shipped Digit Reader was trained (the oldest commit that holds the shipped
       models/digit_classifier.tflite; its count must equal models/TRAINING.json real_crops)
   t = Current Test: training/real_damaged_test (never trained on)
+  e = 1 on a real_crops entry of a held-out photo-exam package: listed under Current Test too (USPS kind)
   w = approved, in no shipped model yet (real_crops added since that training; every UPS Character Crop): shown under Confirmed
 A Red / Super Red mark on an archive entry is handled like any other (review_marks.py / review_done.py read archive.json).
 """
 import argparse, base64, collections, csv, json, os, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+sys.path.insert(0, os.path.join(ROOT, 'training'))
+from exam_split import is_exam
 
 
 def git(*a):
@@ -75,12 +80,15 @@ def main():
             k = kind or ('stk' if row.get('source') == 'sticker' else 'ups')
             where = 't' if folder == 'real_damaged_test' else 'm' if folder == 'real_crops' and blobs.get(f) and blobs[f] == now.get(f) else 'w'
             n[(k, where)] += 1
-            out.append({'f': f, 'd': row.get('char') or row.get('digit'), 't': t, 'p': int(p), 's': s, 'k': k, 'a': where,
+            # a held-out photo-exam package (training/exam_split.py): the model the tests use never trains on it, the shipped one does
+            ex = folder == 'real_crops' and is_exam(t)
+            n[(k, 'e')] += ex
+            out.append({'f': f, 'd': row.get('char') or row.get('digit'), 't': t, 'p': int(p), 's': s, 'k': k, 'a': where, **({'e': 1} if ex else {}),
                         'i': base64.b64encode(open(os.path.join(d, f), 'rb').read()).decode()})
     json.dump(out, open(os.path.join(a.review, 'archive.json'), 'w'), separators=(',', ':'))
-    name = {'m': 'Current Model', 't': 'Current Test', 'w': 'Confirmed (in no shipped model yet)'}
+    name = {'e': 'of these: held-out test packages (also under Current Test)', 'm': 'Current Model', 't': 'Current Test', 'w': 'Confirmed (in no shipped model yet)'}
     print('archive.json: %d entries (shipped model trained from %s)' % (len(out), commit[:7]))
-    for (k, w), c in sorted(n.items()):
+    for (k, w), c in sorted(n.items(), key=lambda x: (x[0][0], x[0][1] == 'e', x[0][1])):
         print('  %-5s %-36s %d' % (k, name[w], c))
     print('  entries that share a mark key with another one: %d' % shared)
     if True:
