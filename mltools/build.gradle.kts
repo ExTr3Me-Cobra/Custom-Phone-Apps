@@ -47,7 +47,7 @@ tasks.register<JavaExec>("datasets") {
 // Without it 4 (= a scan's most threads at once). A scan averages fewer busy threads than that, so a lower
 // number runs more labels at once; the heap may then take up to half the machine's memory.
 val threadsPerCase: Int? = file("threads-per-case.txt").takeIf { it.exists() && Runtime.getRuntime().availableProcessors() >= 16 }
-    ?.readText()?.trim()?.toIntOrNull()?.coerceIn(1, 8)
+    ?.readText()?.trim()?.toIntOrNull()?.coerceIn(1, 32)
 val casesAtOnce: Int = (Runtime.getRuntime().availableProcessors() / (threadsPerCase ?: 4)).coerceAtLeast(1)
 val testHeapGb: Long = run {
     val total = (ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).totalMemorySize
