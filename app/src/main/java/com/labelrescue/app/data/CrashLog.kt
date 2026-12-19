@@ -85,7 +85,7 @@ object CrashLog {
         val now = System.currentTimeMillis()
         if (now - passNativeAt < 300) return
         passNativeAt = now
-        runCatching { File(d, "training_pass_native.txt").writeText("TRAINING PASS of scan $scan, saved $stamp\n${memory()}\n${NativeWatch.snapshot()}\n") }
+        runCatching { File(d, "training_pass_native.txt").writeText("ML Kit barcode read in flight (scan / pass: $scan), saved $stamp\n${memory()}\n${NativeWatch.snapshot()}\n") }
     }
     fun passEnded() { dir?.let { File(it, "training_pass_native.txt").delete() } }
 

@@ -108,6 +108,7 @@ class RecoveryPipeline(
     @Volatile private var upsSignLive = false
     /** The not-UPS sign that ruled UPS out for this scan (PostageCues.notUps), or null. */
     @Volatile private var upsRuledOut: String? = null
+    @Volatile private var stickerTried = false
     @Volatile private var upsBarcode: String? = null
     private val upsLiveAt = java.util.concurrent.atomic.AtomicLong(0)
     /** The mid-scan website hook of this scan ([Options.onLeader]), and whether its UPS check was already offered. */
@@ -440,6 +441,9 @@ class RecoveryPipeline(
          *  recognised by its text, its 1Z barcode was measured as a damaged USPS barcode and its digits (...631694) were laid over
          *  the USPS number's last digits. Full barcode readers still read every area. */
         @JvmStatic var USPS_AREA_ONLY = System.getenv("LR_NO_USPS_AREA_ONLY") == null
+        /** Sticker Hand-Over (Dec 19; LR_NO_STICKER_HANDOVER=1 off; card test OffStickerHandOver). */
+        @JvmStatic var STICKER_HANDOVER = System.getenv("LR_NO_STICKER_HANDOVER") == null
+        private val STICKER_PRINT = Regex("(?i)(?<![0-9A-Z])1Z[0-9A-Z]{12}(?![0-9A-Z])")
         const val LINE_STOP_READS = 3
         private val LINE_FIRST = listOf("gray", "clahe", "upscale2x", "upscale3x")
         /** "Sure" for a Text Reader digit here: its share tops out at 0.95 (DigitConfusion), so SlotDist.CERTAIN (0.97)
@@ -644,7 +648,7 @@ class RecoveryPipeline(
         var stats = PipelineStats(frames = frames.size)
         val notes = ArrayList<String>()
         fun check() { if (cancelled()) throw CancelledException() }
-        upsFound.clear(); upsEvidence.clear(); upsRuledOut = null; zipReads.clear(); hiddenShippers.clear()
+        upsFound.clear(); upsEvidence.clear(); upsRuledOut = null; stickerTried = false; zipReads.clear(); hiddenShippers.clear()
         // Not a UPS label (owner, Dec 17): a sign no UPS label has ever carried (PostageCues.notUps: Vinted, EasyPost, IMI...)
         // drops every guessed UPS number, unless the label shows a real UPS sign (a UPS barcode or MaxiCode read, a printed
         // 1Z read as it stands, a UPS service word, the 9261 29 start): then UPS wins and the clash is logged.
@@ -664,6 +668,17 @@ class RecoveryPipeline(
             settleUpsContest(o.labelText)
             ruleOutUps(o, o.labelText)
             if (upsRuledOut != null) { upsFound.clear(); o.ups = emptyList(); return o }
+            // Sticker Hand-Over (owner, Dec 19: a UPS sticker scanned with the label camera gave nothing): the text shows a
+            // sticker's print (1Z + 12 characters in one piece; labels print the 1Z in spaced groups) and no 1Z is read as it
+            // stands -> the UPS Sticker reader looks at the sharpest photos, once per scan.
+            val stickerText = text
+            if (STICKER_HANDOVER && !stickerTried && stickerText != null && upsFound.values.none { !it.corrected } && STICKER_PRINT.containsMatchIn(o.labelText)) {
+                stickerTried = true
+                progress("Finishing: reading the UPS sticker", 97)
+                val r = timed("UPS sticker hand-over") { runCatching { frames.take(2).firstNotNullOfOrNull { com.labelrescue.core.ups.UpsSticker.read(stickerText, it) } }.getOrNull() }
+                log?.line("sticker hand-over: the text shows a UPS sticker's print -> UPS Sticker reader: " + (r?.let { "${it.number.tracking} (${it.agreeing} of ${it.reads} reads; ${it.number.source})" } ?: "nothing read"))
+                if (r != null) { upsFound.entries.removeAll { it.value.corrected }; upsFound[r.number.tracking] = r.number }
+            }
             // UPS Barcode Repair (Dec 17 rebuild), a fallback: only when no reader decoded the 1Z barcode or MaxiCode.
             if (UPS_REPAIR && upsEvidence.isNotEmpty() && upsFound.values.none { it.source.contains("barcode", true) || it.source.contains("MaxiCode") }) {
                 val ev = upsEvidence.toList().takeLast(400)

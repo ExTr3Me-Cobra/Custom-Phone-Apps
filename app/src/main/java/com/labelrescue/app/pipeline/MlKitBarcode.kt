@@ -25,22 +25,24 @@ class MlKitBarcode(
     companion object {
         /** One scanner for the app's life, never closed (see [MlKitText]). */
         private val passGate = java.util.concurrent.Semaphore(1)
+        /** ML Kit Barcode Crash Guard (owner's crashes Dec 18 and 19: SIGABRT inside libbarhopper, every time with several reads
+         *  running at once): every read in the app goes one at a time, and after a crash inside that library the reader stays
+         *  off until this time (set by ScanSpeed.init; the ZXing readers stay on), so the same label can be scanned again. */
+        @Volatile var offUntil = 0L
         private val shared by lazy {
             BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_CODE_128, Barcode.FORMAT_DATA_MATRIX).build())
         }
     }
 
     override fun decode(img: GrayImage): List<BarcodeRead> {
-        if (off) return emptyList()
+        if (off || System.currentTimeMillis() < offUntil) return emptyList()
         val input = InputImage.fromByteArray(Images.toNv21(img), img.width, img.height, 0, InputImage.IMAGE_FORMAT_NV21)
-        val result = if (trainingPass == null) read(img, input) else {
-            passGate.acquireUninterruptibly()
-            try {
-                val id = com.labelrescue.app.data.NativeWatch.begin("ML Kit barcode [${img.width}x${img.height}]")
-                try { com.labelrescue.app.data.CrashLog.passNative(trainingPass); client.process(input).awaitFully(20_000) }
-                finally { com.labelrescue.app.data.NativeWatch.end(id, "ML Kit barcode") }
-            } finally { passGate.release() }
-        } ?: return emptyList()
+        passGate.acquireUninterruptibly()
+        val result = try {
+            val id = com.labelrescue.app.data.NativeWatch.begin("ML Kit barcode [${img.width}x${img.height}]")
+            try { com.labelrescue.app.data.CrashLog.passNative(trainingPass ?: "answer pass"); client.process(input).awaitFully(20_000) }
+            finally { com.labelrescue.app.data.NativeWatch.end(id, "ML Kit barcode") }
+        } finally { passGate.release() } ?: return emptyList()
         return result.mapNotNull { b ->
             val text = b.rawValue ?: b.displayValue ?: return@mapNotNull null
             val kind = when (b.format) {
@@ -51,9 +53,6 @@ class MlKitBarcode(
             BarcodeRead(kind, text, "ML Kit", b.boundingBox?.let { IntRect(it.left, it.top, it.right, it.bottom) })
         }
     }
-
-    private fun read(img: GrayImage, input: InputImage) =
-        com.labelrescue.app.data.NativeWatch.track("ML Kit barcode [${img.width}x${img.height}]") { client.process(input).awaitFully(20_000) }
 
     /** Nothing to close: the scanner is shared and lives as long as the app. */
     override fun close() {}

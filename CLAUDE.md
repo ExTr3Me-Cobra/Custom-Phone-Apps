@@ -236,6 +236,26 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (training package 92612909815672581045841142; done as the owner asked). Not done yet: Sureness refit (SurenessDataTest job), rerun of the export's
   photos on the shipped code (Scan Order Lab), re-cut of the 25 rejected Digit Crops, heavy-bold-print cropper case (photo 171815), Report Card with the
   new exam photos.
+- **Export 20261219-0814 (Dec 19, app 0.1.561; crash records only, 0 scans; private repo exports/20261219-0814 + photos/direct/20261219/
+  uld-sticker-torn-crash.jpg):** the owner scanned the torn ULD sticker with the regular label camera (1 photo, 2252x4000): native SIGABRT inside
+  libbarhopper_v3.so again, twice in 16 s (08:14:14, 08:14:30), this time in an ANSWER pass; every libbarhopper crash so far happened with several ML Kit
+  barcode reads running at once (the Dec 18 one-at-a-time gate covered only the Training Pass) and on this same sticker scene, so it is either
+  concurrency or this picture. **ML Kit Barcode Crash Guard (build after this intake):** MlKitBarcode reads one at a time everywhere (answer pass,
+  Training Pass, live preview; one gate), the in-flight record (crash_logs/training_pass_native.txt, "ML Kit barcode read in flight") is written for
+  every pass, and ScanSpeed.init: a native crash whose record names libbarhopper no longer lowers the scan speed; instead that reader is off for 30
+  minutes (MlKitBarcode.offUntil, prefs mlkit_off_until; ZXing readers stay on; app event "the app stopped inside ML Kit's barcode library"). The two
+  crashes had lowered the phone to speed level 2 (reset by the next app update). **Next export: any libbarhopper crash (then it is the picture, not
+  concurrency -> move ML Kit's barcode reader to its own process), training_pass_native.txt, phase 1 "MlKitBarcode" ms and whole-scan time (the gate
+  could cost time: 51 reads of ~13 ms in that scan).** **Sticker Hand-Over ON (LR_NO_STICKER_HANDOVER=1 off; card tests OffStickerHandOver /
+  UpsReportCardOffStickerHandOver):** RecoveryPipeline.withUps: the label text shows a sticker's print (1Z + 12 characters in one piece) and no 1Z is
+  read as it stands -> UpsSticker.read on the 2 sharpest photos, once per scan (progress "Finishing: reading the UPS sticker"). The owner's photo: label
+  scan gave nothing, now 1ZJ46891YW24363757 at 60% (Check Digit Fill, 3 of 6 reads; +2.5 s at the end of the scan on the desktop). It runs at the end of
+  the scan (after ~30 s of label work on the desktop): moving it to the front for a photo with no USPS sign is the next step. Cards: see below when done.
+  **0254 parked (findings in scratch notes-0254.txt, repeated here):** barcode upright, start pattern scuffed -> Code128Partial.measure finds more
+  anchors reversed than forward and keeps only "rev" readings (q 0.4-0.5, garbage digits; LR_NO_GAIN_ANCHORS=1 no cure); Text Reader reads with
+  dropped digits are slotted 1-2 places off at weight 0.61; in the final fuse the Digit Reader (22 of 22 at 1.00) is outvoted at positions 9-20 by
+  those two. Ideas: (A) drop reversed barcode readings when the frame's number line was read upright, (B) place short reads by the Digit Locator's 22
+  boxes, (C) a Digit Reader line at ~1.00 on every photo with a valid check digit is not outvoted by sources under 0.6.
 - **Dec 19 (owner: "build 1-7 and do proper testing"; builds 560, 561; card card-20261219-123609 on 0431fac, exam now 88 scans per seed:
   All On 169 right of 176, rank 0.963, 5.6 s/scan, no confident-wrong):** tables from TRAINING packages only (`python3 -I tools/ground_saver_table.py`
   prints them from the private repo; rerun after every full export). **Ground Saver Fixed Digits ON** (LR_NO_GS_DIGITS=1 off; digit 15 = 5, digit 16 in
@@ -525,7 +545,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   **Printed 1Z confident-wrong with symbols hidden (first card that judges pass 2):** 93% wrong on 0159 (J read as 1; J and 1 share a check-digit value),
   0023, 0190, 0050; truth at rank 2 each time; 22X54J/2K1W60/K6B764 are known shippers, so UPS Shipper Patterns should have won: look at it with the rebuild.
 - **Sideways Label Check ON (Dec 18; LR_NO_SIDEWAYS=1 off; card test OffSideways):** core/ocr/SidewaysCheck.kt: on the first photo, text boxes standing tall (h >= 2.5 w, >= 4 of them and > 2x the wide ones) -> the 4 tallest read turned each way, the clearer reading (score >= 4 and >= 1.5x) turns every photo (and the Barcode / Number Line Crops) before the scan; LiveScanView step "Turning the label upright". Photo test mltools debug/SidewaysTest.kt (sideways.txt; SIDE_DEBUG=1 prints boxes + reads): 31 photos x 3 ways: 55 of 62 turned ones put back, 7 left sideways, 0 turned the wrong way; 1 as-taken photo turned = corner-bend-rodan-3, whose pixels ARE sideways (JPEG EXIF orientation 6; desktop PhotoKit ignores EXIF) = right; ~165 ms per check (container). Harnesses (Report Card, UPS card, Scan Order Lab, one photo) run it like the app.
-- **On:** Ground Saver Fixed Digits, Ground Saver Known Starts, Shipper Match, ZIP Hint, Check Digit Fill, Two Against One, FNC1 Anchor, USPS Barcode Area Only, Bar Gain Anchors, Ground Saver Keeps 26, Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Sticker Hand-Over, ML Kit Barcode Crash Guard, Ground Saver Fixed Digits, Ground Saver Known Starts, Shipper Match, ZIP Hint, Check Digit Fill, Two Against One, FNC1 Anchor, USPS Barcode Area Only, Bar Gain Anchors, Ground Saver Keeps 26, Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner

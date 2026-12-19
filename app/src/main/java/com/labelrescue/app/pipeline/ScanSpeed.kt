@@ -26,6 +26,7 @@ object ScanSpeed {
         val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
         if (prefs.getString("version", "") != version) prefs.edit().clear().putString("version", version).apply()
         index = prefs.getInt("level", 0).coerceIn(0, LEVELS.lastIndex)
+        MlKitBarcode.offUntil = prefs.getLong("mlkit_off_until", 0)
         // The app died while a GPU was starting: no GPU from now on (until an update).
         if (prefs.getBoolean("gpu_starting", false)) {
             prefs.edit().putBoolean("gpu_starting", false).putBoolean("gpu_crashed", true).apply()
@@ -39,6 +40,17 @@ object ScanSpeed {
         prefs.edit().putLong("handled", exit.timestamp).apply()
         val progress = File(File(ctx.filesDir, "crash_logs"), "scan_in_progress.txt")
         val duringScan = progress.exists() && exit.timestamp - progress.lastModified() in -5_000..60_000
+        MlKitBarcode.offUntil = prefs.getLong("mlkit_off_until", 0)
+        // A crash inside ML Kit's barcode library is not a speed problem: the speed stays, that reader rests for 30 minutes.
+        val inBarcodeLibrary = exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE && runCatching {
+            exit.traceInputStream?.use { com.labelrescue.core.diag.Tombstone.decode(it.readBytes()) }?.contains("libbarhopper") == true
+        }.getOrDefault(false)
+        if (inBarcodeLibrary) {
+            MlKitBarcode.offUntil = System.currentTimeMillis() + 30 * 60_000L
+            prefs.edit().putLong("mlkit_off_until", MlKitBarcode.offUntil).apply()
+            CrashLog.note("the app stopped inside ML Kit's barcode library; that reader is off for 30 minutes (the ZXing readers stay on), scan speed unchanged")
+            return
+        }
         if (exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE && duringScan && index < LEVELS.lastIndex) {
             index++
             prefs.edit().putInt("level", index).apply()
