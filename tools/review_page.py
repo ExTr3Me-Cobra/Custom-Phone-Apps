@@ -7,7 +7,7 @@
    -> digit_boxes.txt. Skipped with --no-cut (only re-check a page that is already built).
 2. tools/review_numbers.py: number line pictures (numbers.json) + yellow digit boxes (boxes.json).
 3. Checks, all must pass: every crop has a kind (usps / ups / stk / exam) and a number line picture; digit count and position of every
-   crop; the page's files are in step (index.html = digit-crop-review.html).
+   crop; the page's files are in step (index.html is the one source of the page).
 4. Browser test: the page is opened headless and every kind filter must show exactly the crops of that kind.
 Exit 0 = ready: publish index.html, crops.json, numbers.json, boxes.json together (Artifact). Anything else: fix, don't publish.
 """
@@ -65,9 +65,9 @@ def main():
         bad.append('crops without a valid kind: %s' % {k: v for k, v in kinds.items() if k not in ('usps', 'ups', 'stk', 'exam')})
     if subprocess.run(py + [os.path.join(ROOT, 'tools', 'review_numbers.py'), '--review', a.review, '--check']).returncode:
         bad.append('number line pictures / digit count check / yellow boxes without an eye OK (above; eye pass: review_numbers.py --sheets, docs/intake-sop.md step 4)')
-    src, idx = os.path.join(a.review, 'digit-crop-review.html'), os.path.join(a.review, 'index.html')
-    if os.path.exists(src):
-        shutil.copy(src, idx)
+    # index.html is the page's one source (Dec 19: copying an older digit-crop-review.html over it threw away the Repeat Failures work).
+    if 'id="rf"' not in open(os.path.join(a.review, 'index.html')).read() or '__lrTest' not in open(os.path.join(a.review, 'index.html')).read():
+        bad.append('index.html has no Repeat Failures section or no window.__lrTest: wrong / old page file')
     js = os.path.join(tempfile.mkdtemp(prefix='review-js-'), 't.js')
     open(js, 'w').write(JS)
     r = subprocess.run(['node', js, a.review], capture_output=True, text=True, env=dict(os.environ, NODE_PATH=os.environ.get('NODE_PATH', '/usr/lib/node_modules:/usr/local/lib/node_modules')))
