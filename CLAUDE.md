@@ -44,6 +44,7 @@ script, don't work around it.
 | Putting an export's crops on the review page (replaces the manual chain) | `tools/review_page.py --review <scratch review/> --export <name>` (`--no-cut` = only re-check) | cutter, number line pictures, yellow boxes, kind / picture / digit count checks, browser test of the filters; publish only on READY |
 | Owner says done / reviewed | ArtifactData list `marks` (out_dir), then `tools/review_done.py --marks <dir>/marks --review <scratch review/>` | applies the marks, lists Unconfirmed, Reds needing a hand recrop (starts hand_cases.txt), green replacements (cropper test cases), typed corrections; prints TRAINING MAY START or NO TRAINING YET |
 | A Red needs its hand recrop | `tools/hand_crop.py --cases <file> --review <scratch review/> --marks <downloaded marks>` (box by eye per line; `--prune-only`) | cuts like the app (gradle HandCropTest), appends ONE replacement as Unconfirmed, **takes the Red entry it replaces off the page** (owner, Dec 18; remembered in review/retired.json), keeps the box in training/hand_boxes.csv |
+| Owner marked hand recrops green (after review_done.py, before training) | `tools/add_replacements.py --marks <dir>/marks --review <scratch review/> [--dry-run]`, then review_done.py again | copies every green replacement (rc* / up*) into the folder of its kind (usps -> training, exam -> damaged exam, ups / stk -> ups_crops); stops with nothing written if a package would change sides (training vs test) |
 | Before EVERY push | `tools/prepush.sh` | refuses while a build / training runs, on a failing Review Guard / exam guard / core test / app compile, on photo files, on `[train models]` without LR_TRAIN_OK=1 (set only after review_done.py said TRAINING MAY START) |
 | A training has shipped | `tools/review_clear.py --marks <fresh marks> --review <scratch review/>` | empties the page of every marked crop; Unconfirmed stay |
 | Export Last Label arrives | `tools/intake_last.py <export> --out <new scratch folder> [--archive <private repo>]` | intake + scan order check + the short-intake checklist |
@@ -227,10 +228,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   characters, re-read every turn).
 - **Owner's review of the 110 (Dec 19 evening, marks snapshot marks12, review_done.py = TRAINING MAY START):** 107 green; the owner left 3 UPS
   sticker Character Crops of 1ZW0810WYW01084262 (positions 0, 5, 13: blurred, doubled image) to Claude's judgement -> left out (Super Red, written
-  to the page's marks by Claude on the owner's word; never_crop.txt). **Gap found: no tool puts a green hand recrop into training / the damaged
-  exam** (replacements only become cropper test cases; 194 green positions so far, Dec 18 ones included, are in no folder). **Asked the owner
-  whether they should go in; NO TRAINING until answered** (it changes the training data). Then: Baby Training -> PC training -> keep-or-drop card
-  -> review_clear.py. Owner runs Reinstall-Runner.bat some time. Open question: old reader for UPS stickers only? Owner: US Eastern time.
+  to the page's marks by Claude on the owner's word; never_crop.txt). **Gap closed (owner: "do what you think is best, just never mix training
+  material and test material"): green hand recrops now go where the Red one was** (`tools/add_replacements.py`; review_marks.py approves rc* / up*
+  entries by kind and an old Red mark no longer removes a position whose replacement is green): +20 training, +19 damaged exam (**306 digits**),
+  +68 UPS Character Crops; Review Guard 3,821 + 306 + 766 approved. The green replacements of Dec 18 (87 positions) left the page with the Dec 18
+  clear and are in no folder: to get them in, re-cut from training/hand_boxes.csv and put them on the page for the owner again (not done).
+  Then: Baby Training -> PC training -> keep-or-drop card -> review_clear.py. Owner runs Reinstall-Runner.bat some time. Open question: old reader
+  for UPS stickers only? Owner: US Eastern time.
 - **Numbers now (Dec 19):** Report Card All On 172 right of 176 (88 exam scans per seed), rank 0.977, ~5 s/scan, no confident-wrong
   (card-20261219-155148, 084da47, build 567). UPS card: right 44 of 50, no confident-wrong. Damaged exam 288 digits (+18 Unconfirmed); Digit Reader
   retrain of Dec 18 shipped (damaged exam 230 / 233 then). photos.list 304 lines (line 132 / card id 0121 = photos/20261218-2201/20261218-181435.jpg;

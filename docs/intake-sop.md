@@ -89,6 +89,9 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       **Proof for the owner:** after a cropper change has passed, the changed tool cuts every position that was originally marked Red (same photos
       as the original Digit Crops) and those go on the review page as Unconfirmed (mark key source `up1`, `up2`... per upgrade; caption "cut by the
       upgraded tool"); the upgrade counts as working only when the owner marks them green. His reds there start the loop again.
+- [ ] **A green replacement goes into the Red one's folder (owner, Dec 19: never mix training and test material):** after review_done.py,
+      `python3 -I tools/add_replacements.py --marks <dir>/marks --review <scratch review/>` (dry run first), then review_done.py again; a package
+      never changes sides (the script stops if it would).
 - [ ] **A replacement takes the red one's place (owner, Dec 18: "you never deleted the previous reds that you recropped ... a bunch of alternate
       crops of the same digits instead of just the good new one"):** one replacement per red position, and the moment it goes on the page the Red
       entry (and any earlier red replacement) of that position leaves the page: `tools/hand_crop.py --marks <downloaded marks>` does it

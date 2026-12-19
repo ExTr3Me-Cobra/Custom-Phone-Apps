@@ -26,12 +26,25 @@ def main():
     red = {}
     red_src = {}
     never = set()
+    # A Red position whose replacement (hand recrop rc*, upgraded-tool re-cut up*) the owner marked green holds that replacement
+    # now (tools/add_replacements.py puts it in the Red one's place, same file name): the old Red mark no longer removes it.
+    import re
+    replaced = set()
+    for fn in sorted(os.listdir(a.marks)):
+        if fn.endswith('.json'):
+            d = json.load(open(os.path.join(a.marks, fn)))
+            for k, v in d.get('m', d).items():
+                pos, src = k.split('_', 1)
+                if v == 'g' and re.fullmatch(r'(rc|up)\d+', src):
+                    replaced.add((fn[:-5], pos))
     for fn in sorted(os.listdir(a.marks)):
         if not fn.endswith('.json'):
             continue
         d = json.load(open(os.path.join(a.marks, fn)))
         for k, v in d.get('m', d).items():
             pos, src = k.split('_', 1)
+            if v == 'r' and (fn[:-5], pos) in replaced:
+                continue
             if v == 'x' and not k.endswith('!'):
                 never.add((fn[:-5], pos))
             if v in ('r', 'x') and src in FOLDER:
@@ -88,6 +101,9 @@ def approve(a):
     page = {}
     for e in json.load(open(os.path.join(a.review, 'crops.json'))):
         folder = {'exam': 'real_damaged_test', 'ups': 'ups_crops', 'stk': 'ups_crops'}.get(e['s'], 'real_crops' if e['s'] in ('real', 'add', 'new') else None)
+        # a green hand recrop / upgraded-tool re-cut (source rc* / up*) belongs to the folder of its kind (tools/add_replacements.py)
+        if folder is None and __import__('re').fullmatch(r'(rc|up)\d+', str(e['s'])):
+            folder = {'usps': 'real_crops', 'exam': 'real_damaged_test', 'ups': 'ups_crops', 'stk': 'ups_crops'}.get(e.get('k'))
         if folder:
             h = px(base64.b64decode(e['i']))
             page.setdefault((folder, h), []).append((str(e['t']), '%s_%s' % (e['p'], e['s'])))
