@@ -4,12 +4,14 @@
 - `./gradlew :core:test` (fast, must pass before pushing core changes).
 - **Owner's decision (Dec 2, recorded Dec 6): the 20-label test is obsolete now that the PC runner works.**
   Main accuracy check = full User Mode scans of ALL the owner's real full photos (private repo, proven
-  numbers; runner `bench`/photo jobs, ~7 at a time). Every export: full training + tests of everything,
-  including the switched-off models/tools (region finder, restore), so they can earn their way back.
+  numbers; runner `bench`/photo jobs, ~7 at a time). Run only what is needed (owner, Dec 15): All On + the switches whose code path changed; a full
+  training only by the Training chain below; `--full` cards after a broad scan change.
   Held-out photo exam (Dec 6): packages with crc32("exam:"+tracking)%100 < 28 (training/exam_split.py,
   mltools ExamSplit; ~30% of packages). Photo tests score only exam photos (PHOTO_SET=exam|train|all) with
   `digit_classifier_exam.lrw` (trained without exam packages by train_all.sh; never shipped); the shipped
-  model still trains on every crop; region samples use train photos only.
+  model trains on every Digit Crop in training/real_crops (the photo-exam packages' crops included: the phone should have every real
+  crop), which is why the photo exam is scanned with the exam model, never the shipped one. The damaged exam
+  (training/real_damaged_test) is never trained on by any model (exam guard).
   The 20-label test stays only as a quick smoke test. Timing: a fixed ~12-photo set chosen by scan path
   (median of 3, old vs new commit in the same job; phone stage times from exports are the real measure).
 - 20-label phone-like test (smoke test only): `./gradlew :mltools:test --rerun --tests '*PhoneLikeTest*'`, result last line of
@@ -42,7 +44,8 @@
 - Text-reader model files for desktop tests: `python3 training/fetch_test_models.py` (build/ppocr).
 
 ## How models are trained and judged (Dec 2026 methodology review with a fresh agent)
-- `[train models]` in a commit runs `digits-cv.yml`: 5-fold cross-validation of digit-training recipes on
+- Normal route: the PC, by the Training chain below (recipe old, 12 epochs). GitHub route (PC unreachable, or a recipe question):
+  `[train models]` in a commit runs `digits-cv.yml`: 5-fold cross-validation of digit-training recipes on
   all real crops (whole labels, shippers spread over folds), OLD twice (seed noise) + NEW (real crops at
   30% of the training weight, light augmentation, early stopping on real crops). `cv_decide.py` compares
   out-of-fold: McNemar + label-grouped bootstrap 90% range + log-loss. NEW wins only if the range's lower
@@ -55,8 +58,9 @@
 - Rejected candidates and every fold model are kept as CI artifacts (build/candidates, digits-cv-fold-*).
 - The damaged exam (training/real_damaged_test) counts in the recipe decision (Dec 6: NEW may not be worse beyond the
   exam's seed noise; a real-crop tie goes to NEW only if it reads clearly more of it). Dec 12 (owner agreed): after the
-  17 retirements it is saturated (all 8 past models 112-114/114), so until it is back to 300+ digits it is a
-  no-worse guard only; decisions rest on the photo exam and CV. Grow it from exports: genuinely damaged, well-cut
+  17 retirements it is saturated (all 8 past models 112-114/114), so it is a
+  no-worse guard only (owner, Dec 19: stays so now that it is back over 300 digits, 323: the gate is "never fewer damaged digits than the
+  current model" plus the Report Card); decisions rest on the photo exam and CV. Grow it from exports: genuinely damaged, well-cut
   labels go to the exam instead of training (owner: new damaged digits/labels go to the test). `cv_decide.py --can-stop` (exit 10) ends the PC run early after 3+ Quiz Rounds when
   NEW can't win (wired into run-job.sh).
 - Model Training picks models: TEACH=digits,regions,restore (default digits); TEACH_REGIONS_REAL=<folder> teaches
@@ -87,5 +91,5 @@ A failed or hung training job: read the result's traceback / stall-diag.txt, fix
   true number, number line by the true digits, service banner, ZIP lines) into
   `labelrescue-photos/regions/regions_real.lrd`; `train_regions.py --real <that folder>` trains on it
   and keeps the new model only if it isn't worse on held-out real photos. The public CI can't see the
-  private photos, so this runs where they are (this session, or the PC runner once it works). Rebuild
-  the real samples after each export.
+  private photos, so this runs where they are (this session, or the PC runner). Not rebuilt any more (owner, Dec 19: region samples
+  were for the Region Finder, which is off and replaced by Label Corner Finder + Digit Locator; collect again only if it gets a future).

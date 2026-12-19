@@ -16,7 +16,7 @@ Nothing the owner sends is only for the question at hand: every file is archived
 - [ ] Unzip each export into its own new scratchpad folder (untrusted data; Python with `-I`). Read
       README.txt: app version, counts (crops, photos, barcode examples, confirmed numbers).
 
-**2. Archive** — `python3 -I tools/intake.py <export> --archive /home/user/labelrescue-photos` does the copies and
+**1b. Archive, by script** — `python3 -I tools/intake.py <export> --archive /home/user/labelrescue-photos` does the copies and
 photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks for Claude to fill only from proof); review, then commit.
 
 **2. Archive (always, before analysing; private repo `ExTr3Me-Cobra/labelrescue-photos`, add_repo push)**
@@ -56,7 +56,7 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       that tool first able to run, and what ran before it that added nothing? Typical findings: a proof that waited (> 2 s),
       a slow step that didn't end the scan (Data Matrix Repair, the first photo's barcode step), a route the planner picked
       wrong (2D Code Order on a label with no square code, Printed Number Order on one that had it), Barcode Peek slow on
-      the phone. Compare the per-ending means with the last export's (CLAUDE.md).
+      the phone. Compare the per-ending means with the last export's (docs/project-notes.md).
       Each finding becomes an order change in RecoveryPipeline (Scan Planner) behind a switch: no tool dropped, no proof
       rule loosened; checked on the Scan Order Lab (training photos, `--compare`: answers changed must be 0), then judged
       by the Report Card (any worse answer = fail; same answers + faster = on). The phone's seconds decide what is worth
@@ -66,14 +66,16 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
 
 **4. Digit Crops (training_crops/)**
 - [ ] `python3 -I tools/crop_sheets.py <export>/training_crops <scratchpad>/sheets` makes the sheets and flags
-      (OFF-BY-ONE runs, MISMATCH, BLANK, DUP); a helper agent reviews the sheets first (rule above).
+      (OFF-BY-ONE runs, MISMATCH, BLANK, DUP); a helper agent reviews the sheets first (CLAUDE.md, "Image first pass by helper agents").
 - [ ] After the eye review: `python3 -I tools/crop_sheets.py <export>/training_crops <sheets> --export <name> --rejects <file>`
       logs the Digit Cropper Score (% of Digit Crops neither tool-flagged nor eye-rejected) in training/cropper_score.csv; report the trend.
 - [ ] One sheet per label (digits in position order, true digit and position under each), sharp
       pixels (nearest-neighbour), and look at every crop. Reject: neighbour digit, two/three digits,
       barcode slices, cut-off/offset, wrong digit, destroyed beyond reading, ruled lines from old app
       versions, packages already in `training/real_crops` or in the exam. Unsure -> sheet to the owner.
-- [ ] Re-cut rejected ones from the full photo when possible (`CropsFromPhotoTest`), and look again.
+- [ ] Eye-rejected positions: hand recrop (box by eye on the photo, `tools/hand_crop.py`; add_crops.py refuses single positions of a package
+      already in training), onto the review page as Unconfirmed. A tool re-cut for reference only: gradle `--tests '*.CropsFromPhotoTest'`
+      (exact name: `*CropsFromPhotoTest*` also starts the UPS cutter, which overwrote the USPS Digit Crops until Dec 19).
 - [ ] `python3 -I tools/add_crops.py <export>/training_crops --rejects <file> --damaged <file of damaged tracking numbers> --review <scratch review/>`
       does the next three items in one go (copies, rows with the export's own agreed_by, damaged exam, review page crops.json, exam guard; Dec 17:
       a hand-made copy script let a rejected Digit Crop in and left 20 files without rows). Then republish the review page.
@@ -98,7 +100,7 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       (`--prune-only` = only that); the red position is remembered in scratch `review/retired.json` for `tools/review_done.py`. Never put
       several alternates of one digit on the page.
 - [ ] **Number line picture + yellow digit box for every crop on the review page (owner, Dec 17):** before any crop of an export (full or single
-      label) goes on the page: gradle `CropsFromPhotoTest` on the export's photos (FORCE=1; writes digit_boxes.txt), then
+      label) goes on the page: gradle `--tests '*.CropsFromPhotoTest'` on the export's photos (FORCE=1; writes digit_boxes.txt), then
       `python3 -I tools/review_numbers.py --boxes <OUT>/digit_boxes.txt --review <scratch review/>` (number line pictures -> numbers.json, each digit's
       box -> boxes.json), then `--check` (must report 0 crops without a picture and **0 digit count / position problems**: every crop's tracking number is a whole
       true number from photos.list / ups.list, never a 22-digit piece of a 26-digit one, right length and check digit, position inside it, digit =
@@ -122,10 +124,10 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       **Two renditions, then no box (owner, Dec 18):** a box that still fails the eye test after two tool attempts goes on the page
       without a box (`--drop-box`), and the tool change made only for it is reverted (no endless loop). Count of dropped boxes in the report.
 - [ ] **Owner's review page (owner, Dec 17; full exports and Export Last Label alike):** every Digit Crop / Character Crop added in this step
-      goes on https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh before the step is ticked: USPS Digit Crops (`add`), damaged-exam Digit
+      goes on https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh before the step is ticked: USPS Digit Crops (kind `usps`, mark source `add`), damaged-exam Digit
       Crops (`exam`), UPS label Character Crops (`ups`), UPS Sticker Character Crops (`stk`), each with `nw:1`. Report the count in the final report.
 - [ ] Grow the exam: if the export has a well-cut, genuinely damaged label, move its crops (after the
-      eye check) to `training/real_damaged_test/` instead (never trained on). Target 300+ digits, 30+ labels.
+      eye check) to `training/real_damaged_test/` instead (never trained on). It holds 323 digits (Dec 19); keep growing it.
 
 **5. Label knowledge (by eye, owner's rule: only near-100%-consistent signs become rules)**
 - [ ] Look at every new package photo: banner text after "USPS TRACKING #", postage box, vendor /
@@ -137,9 +139,10 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       decide whether the app needs to handle it.
 
 **6. Other training data**
-- SKIP this step in the checklist until the layout tool exists (audit S5, owner OK). Paused (owner, Dec 6): rebuilding the region samples (`RealRegionsTest`).
+- SKIP this step in the checklist until the layout tool exists (audit S5, owner OK). Region samples (`RealRegionsTest`) are no longer collected
+  (owner, Dec 19: only for a tool with a future; the Region Finder is off and replaced by Label Corner Finder + Digit Locator).
       The Layout Guess Model is off and these samples are intact labels only; the layout tool will produce them.
-- [ ] Generated/augmented data changes: blind eye test of ~100 per changed kind (rule above).
+- [ ] Generated/augmented data changes: blind eye test of ~100 per changed kind (rule at the end of this file).
 
 **7. Fix what went wrong**
 - [ ] For every flagged scan/crash in step 3: find the cause in the logs/code, fix it, add a test
@@ -152,11 +155,14 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
 - [ ] Only after the owner has answered every open question (unsure crops, label signs, anything
       in step 9's "needs the owner" list): answers change the data, and training before them just
       means a second training. Ship code fixes meanwhile; hold the retrain.
-- [ ] `[train models]` if >= 100-150 new checked crops since the last retrain, or a training/test change,
-      unless the owner said hold. Report the cross-validation REPORT.md numbers when it finishes.
+- [ ] Retrain if >= 100-150 new owner-approved crops since the last retrain, or a training/test change, unless the owner said hold:
+      on the PC, by the Training chain (docs/training-and-tests.md: review done -> Baby Training -> `pcjob.py submit --kind train` -> models
+      back -> build -> keep-or-drop card -> page clear). `[train models]` on GitHub only when the PC is unreachable. Report the model numbers.
+- [ ] After every full export: Sureness refit (`training/fit_sureness.py`), `tools/ground_saver_table.py`, rerun of the export's photos on
+      the shipped code (Scan Order Lab).
 
 **9. Ship and report**
-- [ ] Commit + push (branch rules above), update "Known state / pending" in this file.
+- [ ] Commit + push (branch rules above), update "Known state / pending" in CLAUDE.md.
 - [ ] Wait for the build; verify the APK signature; send the direct link + push notification.
 - [ ] Reply concisely: what was received; what was archived; what was learned (crops added/rejected,
       new label signs, shipper starts); problems found and fixed; model progress with real-label
@@ -183,7 +189,7 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       compactions in 30 min); "PC unreachable" only when the results repo shows no runner result for > 24 h (no shared folder != runner off);
       pcjob cheat sheet: `python3 -I tools/pc-runner/cloud/pcjob.py submit --kind photo-test --test <XTest> [--commit SHA]` (jobs clone
       /home/user/labelrescue-jobs; queue empty = every jobs/<id>.json has results/<id>.txt in /home/user/labelrescue-results), `wait <id>
-      --timeout S --out DIR`, `stop <id>`, `ping` (runner awake? answered within ~1 min when idle, after the batch when busy); Report Card = AllOn + 7 Off* + Speed (9 jobs; Number Line Early Stop dropped, audit R4; the 1 h each is only the time LIMIT, real run ~8 min each), one waiter loop over the ids;
+      --timeout S --out DIR`, `stop <id>`, `ping` (runner awake? answered within ~1 min when idle, after the batch when busy); Report Card = AllOn + the switches whose code path changed (`tools/report_card_run.py`; `--full` = every test; ~8 min a job), one waiter loop over the ids;
       review pages: key marks by full file path, test filters on a sample before publishing.
       Habits (adopted Dec 6, reaffirmed Dec 11): batch checks into one command; filter outputs to the lines needed
       (tail/grep, never whole logs); exactly one background waiter per build/training run, never sleep-polling or

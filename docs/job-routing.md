@@ -1,7 +1,7 @@
 # Where each job runs: PC, GitHub or Claude's container
 
 Agreed Dec 6 between Claude and a fresh reviewer agent (owner's request: every scenario, most efficient,
-agreed and confident). Short rules in CLAUDE.md ("Job routing"). Revisit when a measurement in
+agreed and confident). Short rules at the end of this file. Revisit when a measurement in
 "Measure next" moves a break-even.
 
 ## The three places
@@ -23,7 +23,7 @@ Every result, wherever it ran, goes to the private results repo AND the PC's res
 |---|---|---|---|
 | Code Check | 82 s (+2.5-5 min cold box) | ~2 min (inside the app build) | ~3 min est. |
 | Quick Phone Simulation (photos) | ~2.5 min (+start-up) | not allowed | ~15 min est. |
-| One Report Card on/off job (76 scans) | 6.5 min (6 runs) | not allowed | ~45 min est. |
+| One Report Card on/off job (88 exam scans per seed) | 6.5 min (6 runs) | not allowed | ~45 min est. |
 | Whole Report Card (`--full`, Dec 16: 15 tests, 1 job-hour each; since Dec 15 only All On + changed switches are run) = up to 15 jobs, **exactly 12 job-hours = one box** | ~80 min + start-up | not allowed | never |
 | One-photo rerun with full log | box start-up dominates | not allowed | 2.5 min (measured) |
 | Sureness data (all photos x 4 seeds) | ~45 min est. | not allowed | ~5 h est. (never) |

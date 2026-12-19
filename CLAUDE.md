@@ -262,8 +262,17 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   review_done.py keeps placed hand boxes, adders refuse a mark key that already has a mark. Still open from the audit: number line pictures keyed by
   tracking only (1ZX33954YW61544579 is on the page as sticker and label), Super Red / hand-recrop bookkeeping is per position without kind, no
   freshness stamp on a marks download, overlay caption wording, more page functions in the browser test. (2) and (4) not started.
+- **Retrain of Dec 19 night NOT kept (keep-or-drop rule):** PC job 20261219-185817-069b5a (3,834 owner-approved Digit Crops, recipe old, 12
+  epochs, 11.5 min): damaged exam 316 of 323 (gate passed), synthetic benchmark 78 of 96 (was 76). Card card-20261219-191527 (ecc3c95, build 572):
+  All On 171 right of 176 against 172 (card-20261219-155148): broke 0069/s1 (digits 21-22 "65" read "03", true number second, 87%), nothing fixed,
+  no confident-wrong, 5% faster, seed-to-seed difference 0 -> CHANGE LOSES -> models/ put back to the Dec 18 models (build 573). The candidate's
+  files stay in labelrescue-results/files/20261219-185817-069b5a. The 3,834 + 323 + 785 approved crops stay in their folders for the next training.
+  **Review page not cleared (no training shipped); every entry is marked.** Repeat Failures page version 60. Owner's SOP decisions (Dec 19): the
+  damaged exam stays a no-worse gate + Report Card now that it is over 300 digits; region samples are no longer collected (Region Finder has no
+  future for now). Stale lines in intake-sop.md / training-and-tests.md / job-routing.md fixed (retrain route = PC Training chain, exact cutter
+  filter, hand recrop for eye-rejects, after-export jobs as checklist items, card size).
 - **Numbers now (Dec 19):** Report Card All On 172 right of 176 (88 exam scans per seed), rank 0.977, ~5 s/scan, no confident-wrong
-  (card-20261219-155148, 084da47, build 567). UPS card: right 44 of 50, no confident-wrong. Damaged exam 288 digits (+18 Unconfirmed); Digit Reader
+  (card-20261219-155148, 084da47, build 567). UPS card: right 44 of 50, no confident-wrong. Damaged exam 323 digits; Digit Reader
   retrain of Dec 18 shipped (damaged exam 230 / 233 then). photos.list 304 lines (line 132 / card id 0121 = photos/20261218-2201/20261218-181435.jpg;
   never delete a line: card ids follow list order, and card ids are NOT line numbers: take photo + truth from the card CSV). PostageCues 217 packages.
   Text Reader = PP-OCRv6 Tiny (LR_PPOCR5=1 = old). Repeat Failures left: 0069 (right in the last three cards), 0126, 0212 (USPS half behind a UPS
