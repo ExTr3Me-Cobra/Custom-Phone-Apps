@@ -1,0 +1,3 @@
+# Final exam packages: one tracking number per line (# comments). Written ONLY by tools/final_exam.py at intake, before
+# the export is looked at. Held out of every training, table and fit, and out of the everyday Report Card (PHOTO_SET=final
+# scans them). Never build, tune or debug a tool on these; a line is never removed.

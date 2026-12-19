@@ -24,6 +24,10 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
 - [ ] Report photos -> `photos/<export>/` + lines in `photos.list` (`path|true number`). The number
       comes from that scan's own "REAL NUMBER" in training_report.txt (match by scan id = photo name;
       never carry a number across scans; blank if unknown; S10 numbers like LO...GB are valid).
+- [ ] **Final exam pick (Dec 19, full exports):** `python3 -I tools/final_exam.py --export <name>` right after the list lines are in,
+      BEFORE the eye pass, any scan of the photos or `tools/add_crops.py`: about 20% of the export's new packages go to
+      `training/final_exam.txt` (held out of every training / table / fit and of the everyday Report Card). Never build, tune or
+      debug a tool on a final-exam package; their scans are looked at only in a milestone report (`PHOTO_SET=final`). Commit the file.
 - [ ] Chat images (owner, Dec 11: Claude's judgement): real package photos -> `photos/direct/<date>/` (+ photos.list line
       only with a proven number). App screenshots are not kept: what they show goes into the commit message/notes. Keep one
       only if it is the sole evidence of a still-open problem, in `screenshots/<date>/`, never in photos.list (tests and

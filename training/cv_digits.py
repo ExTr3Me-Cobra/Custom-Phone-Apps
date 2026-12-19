@@ -305,8 +305,10 @@ def final(a):
         okd &= np.array([not is_exam(t) for t in dmg[2]])   # Damaged Copies of photo-exam packages stay out too
         xs = np.concatenate([xs, dmg[0][okd]]); ys = np.concatenate([ys, dmg[1][okd]])
         ws = np.concatenate([ws, np.full(int(okd.sum()), 0.5, np.float32)])
-    # Several seeds (one seed swings the damaged exam by several digits); keep the seed that reads the
-    # most damaged-exam digits, ties to synthetic val loss.
+    # Several seeds (one seed swings the damaged exam by several digits). The kept seed is the one with the lowest
+    # made-up-digit validation loss: a training-side measure (test audit, Dec 19). Until then the damaged exam picked the
+    # seed, was the gate and the reported score at once, so the reported number was a best-of-3. The exam is now only
+    # the gate (strict, unchanged) and an honest score of the one kept model; every seed's exam read is still printed.
     best = None
     n_seeds = max(1, a.final_seeds)
     # Seeds side by side (efficiency audit Dec 18): on a big machine every seed trains in its own process at the same
@@ -353,16 +355,16 @@ def final(a):
         if livefeed.on():
             okd = [bool(v) for v in (pd_s == yd)]
             livefeed.image("judged.ppm", livefeed.wall(xd[..., 0] if xd.ndim == 4 else xd, okd, cols=20, scale=1, pad=2, reads=pd_s, truth=yd))
-            if best is None or (ex, -vl) > (best[1], -best[2]):
+            if best is None or vl < best[2]:
                 livefeed.image("kept.ppm", livefeed.wall(xd[..., 0] if xd.ndim == 4 else xd, okd, cols=20, scale=1, pad=2, reads=pd_s, truth=yd))
             livefeed.show(title=f"Model Training: {which}, recipe {a.final}", step=f"Seed {seed} of {n_seeds} judged",
                           panels=[("judged.ppm", f"seed {seed}: every damaged exam digit read by the new model: {sum(okd)}/{len(okd)} right "
                                                  f"(red = wrong, read/true)")],
                           stats=[("Seed", f"{seed} of {n_seeds}", "#e6edf3"), ("Damaged exam", f"{100 * ex:.1f}%", "#22c55e"),
-                                 ("Best so far", f"{100 * max(ex, best[1] if best else 0):.1f}%", "#a78bfa"),
+                                 ("Kept seed so far", f"{100 * (ex if best is None or vl < best[2] else best[1]):.1f}%", "#a78bfa"),
                                  ("Made-up quiz mistake level", f"{vl:.4f}", "#f59e0b")])
         print(f"final seed {seed}: damaged exam {ex:.3f}, synthetic val loss {vl:.4f}")
-        if best is None or (ex, -vl) > (best[1], -best[2]):
+        if best is None or vl < best[2]:
             best = (m_s, ex, vl, seed)
     m, exam, _, seed = best
     out = a.models_out

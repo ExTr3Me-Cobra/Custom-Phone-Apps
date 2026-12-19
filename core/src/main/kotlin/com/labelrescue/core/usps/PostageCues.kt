@@ -77,14 +77,16 @@ object PostageCues {
      * digits), counted on the owner's confirmed numbers, by the sign that identifies the shipper.
      */
     val PREFIXES: Map<String, Map<String, Int>> = mapOf(
-        "Amazon" to mapOf("936128968407" to 28, "933958968407" to 5, "936128976877" to 2, "933628967400" to 1, "933468969600" to 1, "934198968400" to 1),
-        "EasyPost" to mapOf("940013620812" to 7, "940013620800" to 6, "943463620812" to 3, "943463620819" to 2, "943463620800" to 2),
-        "Vinted" to mapOf("940013620812" to 7, "940013620800" to 6, "943463620812" to 3, "943463620819" to 2, "943463620800" to 3),
+        // Counted on TRAINING packages only (test audit, Dec 19: before, on every package, held-out test packages included;
+        // recount: the block in docs/training-and-tests.md). A start seen only on test packages is not listed.
+        "Amazon" to mapOf("936128968407" to 18, "933958968407" to 3, "936128976877" to 2, "933628967400" to 1, "933468969600" to 1, "934198968400" to 1),
+        "EasyPost" to mapOf("940013620812" to 3, "940013620800" to 3, "943463620812" to 2, "943463620819" to 2, "943463620800" to 3),
+        "Vinted" to mapOf("940013620812" to 3, "940013620800" to 3, "943463620812" to 2, "943463620819" to 2, "943463620800" to 3),
         "Pitney Bowes" to mapOf("940010810624" to 3, "943460810624" to 2, "944900810624" to 2),
-        "Endicia" to mapOf("943465089956" to 4, "943465190371" to 1, "940015020621" to 1, "940555190398" to 1),
-        "UPS" to mapOf("926129" to 84, "923959" to 1, "92419902" to 1),
+        "Endicia" to mapOf("943465089956" to 3, "943465190371" to 1, "940015020621" to 1),
+        "UPS" to mapOf("926129" to 54, "923959" to 1, "92419902" to 3),
         "DHL eCommerce" to mapOf("926129" to 1),
-        "Shippo" to mapOf("930012084550" to 7, "933462076260" to 4),
+        "Shippo" to mapOf("930012084550" to 6, "933462076260" to 2),
     )
 
     /** Bonus for a number starting like the shippers the signs name: up to ln 20 for a start seen on most of them. */

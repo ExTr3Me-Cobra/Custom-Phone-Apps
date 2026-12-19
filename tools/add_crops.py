@@ -22,6 +22,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TRAIN = os.path.join(HERE, '..', 'training')
+sys.path.insert(0, TRAIN)
+from exam_split import is_final
 
 
 def lines(path):
@@ -63,11 +65,14 @@ def main():
             continue
         if t in known:
             skipped[t] = known[t]
-        elif t in dmg:
+        elif t in dmg and not is_final(t):
             exam.append((f, d, t, p))
         else:
             e = export.get(f, {})
             train.append((f, d, e.get('trusted', '1'), e.get('agreed_by', 'OCR'), t))
+    fin = {r[4] for r in train if is_final(r[4])}
+    if fin:   # final-exam packages sit in real_crops (held out by exam_split.is_exam like exam packages), never in the damaged exam
+        print('%d of those labels are final-exam packages (training/final_exam.txt): held out of every training, damaged or not' % len(fin))
     print('%d Digit Crops to training (%d labels), %d to the damaged exam (%d labels), %d rejected by eye' % (
         len(train), len({r[4] for r in train}), len(exam), len({r[2] for r in exam}), len(rej)))
     for t, why in sorted(skipped.items()):

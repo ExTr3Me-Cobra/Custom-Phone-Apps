@@ -6,25 +6,41 @@ import java.util.zip.CRC32
  * The held-out photo exam (owner, Dec 6): about 28% of packages by a fixed rule on the tracking
  * number (training/exam_split.py is its twin). Full-scan tests on the owner's photos score exam
  * packages with the digit model trained without them (models/digit_classifier_exam.lrw).
- * PHOTO_SET=exam (default) | train | all.
+ * PHOTO_SET=exam (default) | train | all | final.
  */
 object ExamSplit {
     const val SHARE = 28
 
+    /**
+     * Final exam packages (training/final_exam.txt, written by tools/final_exam.py; twin of training/exam_split.py): held out
+     * like exam packages and kept out of the everyday Report Card; PHOTO_SET=final scans them (milestone report only).
+     */
+    val FINAL: Set<String> by lazy {
+        listOf("../training/final_exam.txt", "training/final_exam.txt").map { java.io.File(it) }.firstOrNull { it.exists() }
+            ?.readLines()?.map { l -> l.substringBefore("#").uppercase().filter { it.isLetterOrDigit() } }?.filter { it.isNotEmpty() }?.toSet().orEmpty()
+    }
+
+    fun isFinal(tracking: String) = tracking.uppercase().filter { it.isLetterOrDigit() } in FINAL
+
+    /** Held out from everything that learns: everyday exam packages and final-exam packages. */
     fun isExam(tracking: String): Boolean {
         val t = tracking.uppercase().filter { it.isLetterOrDigit() }
         if (t.isEmpty()) return false
+        if (t in FINAL) return true
         val c = CRC32(); c.update(("exam:$t").toByteArray(Charsets.US_ASCII))
         return c.value % 100 < SHARE
     }
 
     val set: String get() = System.getenv("PHOTO_SET") ?: "exam"
 
-    fun keep(tracking: String) = when (set) { "all" -> true; "train" -> !isExam(tracking); else -> isExam(tracking) }
+    fun keep(tracking: String) = when (set) {
+        "all" -> true; "train" -> !isExam(tracking); "final" -> isFinal(tracking)
+        else -> isExam(tracking) && !isFinal(tracking)      // the everyday exam never holds a final-exam package
+    }
 
     /** The digit model for scoring the chosen photos: the exam model when scoring exam photos. */
     fun digitModelFile(models: java.io.File): java.io.File {
         val exam = java.io.File(models, "digit_classifier_exam.lrw")
-        return if (set == "exam" && exam.exists()) exam else java.io.File(models, "digit_classifier.lrw")
+        return if ((set == "exam" || set == "final") && exam.exists()) exam else java.io.File(models, "digit_classifier.lrw")
     }
 }

@@ -36,6 +36,7 @@ script, don't work around it.
 |---|---|---|
 | Any export arrives (first thing) | `tools/intake.py <export> [--archive <private repo>]` | unpack, summary, every standing check (9261 29 sign, sticker samples, heat, timers, Digit Crop trim) |
 | Intake step 3, every export incl. single label | `tools/scan_order.py --phone <export>` | phone timings per scan + order check flags |
+| Full export archived (step 2), before anything of it is looked at | `tools/final_exam.py --export <name>` | sets ~20% of the export's NEW packages aside as the final exam (`training/final_exam.txt`): out of every training / table / fit and of the everyday Report Card; `PHOTO_SET=final` scans them for a milestone report only; never tune or debug on them |
 | Step 4, before the eye pass | `tools/crop_sheets.py <training_crops> <out> [--rejects f] [--export <name>]` | review sheets + automatic flags; `--export` appends the Digit Cropper Score (only once per real export, never in a test run) |
 | Step 4, after the eye pass | `tools/add_crops.py <training_crops> --rejects f [--damaged f] --review <scratch review/> --marks <downloaded marks> [--dry-run]` | copies accepted Digit Crops to training / damaged exam, rows, review page crops.json, exam guard, obeys never_crop.txt; `--dry-run` first |
 | Step 4, UPS Character Crops (stickers + label 1Z lines), every export | `tools/add_ups_crops.py --stickers <dir> / --labels <UpsCropsFromPhotoTest OUT> --rejects f --review <scratch review/> --marks <downloaded marks> [--boxes-out f] [--dry-run]` | copies accepted UPS Character Crops to training/ups_crops (labels.csv source `sticker` / `label`), review page kinds `stk` / `ups`, obeys never_crop.txt |
@@ -328,9 +329,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   intact labels 2,722 of 2,725 digits (exam packages 825 of 825: the Digit Locator is not over-fitted); damaged labels only 185 digits gradable
   (142 hit) and 24 labels not graded at all: **the Layout Tool cannot judge damaged labels** (its truth there is the app's own boxes); a fair damaged
   test needs boxes by hand on the exam packages' damaged photos (open work, Claude by eye; training/hand_boxes.csv has the hand recrops' boxes).
-  Not fixed, for the owner: (a) the damaged exam picks the best of 3 training seeds, is the gate and the reported score, and the gate has no noise
-  band; (b) PostageCues PREFIXES / UpsPatterns.KNOWN_SHIPPERS are counted on every package incl. exam packages (standing rule says training only:
-  rebuild, then card); (c) the exam photos are a development set by now: a fresh, untouched final set from the next exports. Sureness Refit 2
+  Owner (Dec 19 night): "do what you think is best" -> (a) the kept training seed is now the one with the lowest made-up-digit validation
+  loss; the damaged exam is the strict gate + honest score only (new Baby Training needed); (b) PostageCues.PREFIXES recounted on training packages
+  only (training/shipper_prefixes.py now does that); UpsPatterns.KNOWN_SHIPPERS waits for the next export (no UPS hold-out yet); (c) **final exam:**
+  tools/final_exam.py sets ~20% of every new export's new packages aside (training/final_exam.txt; exam_split.is_exam is True for them, the everyday
+  card skips them, PHOTO_SET=final scans them; empty until the next export). Sureness Refit 2
   weights were fitted on exam scans too (next refit is training-only). Repeat Failures page version 66.
 - **Digit Crop saving widened (owner, Dec 19 night; TrainingCrops.save):** a number line with >= 3 troubled positions (a reader misread or was under 90% on the true digit) is kept whole, known shipper or not ("damaged number line, kept whole" in the message); a barcode-proven label past the shipper limit (5) still saves every digit a reader was not sure of ("N hard digit crops saved"). Clean labels of known shippers stay trimmed. On a barcode-proven number, digits no reader agreed with are saved too (agreed_by NONE; crop_sheets.py flags each as NO-READER: Claude opens every one); on an owner-confirmed number without a proving barcode they stay left out.
 - **Check in the next export:** NO-READER flags (how many, how many mis-cut), "damaged number line, kept whole" / "hard digit crops saved" messages and whether the Digit Crop trim still holds on clean labels (if most labels are kept whole, raise DAMAGED_MIN); any libbarhopper crash, crash_logs/training_pass_native.txt, "Training pass tried again" line, phase 1 "MlKitBarcode"
