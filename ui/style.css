@@ -40,6 +40,12 @@
   --hover: #352d49; --btn: #2f2842; --btn-hi: #3a3250; --menu: #241f34; --menu-line: #3b3352; --menu-hi: #332b47;
   --thumb: #0d0b12; --thumb-ic: #3f3854; --scroll: #352d4a; --veil: rgba(21,18,29,.88);
 }
+:root[data-theme="dark"] {
+  --bg: #0e0e0e; --panel: #151515; --card: #1a1a1a; --card-hi: #222222; --line: #2a2a2a;
+  --text: #ececec; --dim: #a3a3a3; --faint: #6e6e6e; --accent: #e5e5e5; --accent-hi: #ffffff; --on-accent: #111111;
+  --hover: #2c2c2c; --btn: #262626; --btn-hi: #313131; --menu: #1d1d1d; --menu-line: #333333; --menu-hi: #2a2a2a;
+  --thumb: #080808; --thumb-ic: #3a3a3a; --scroll: #2e2e2e; --veil: rgba(14,14,14,.9);
+}
 :root[data-theme="light"] {
   --bg: #f3f5f7; --panel: #ffffff; --card: #ffffff; --card-hi: #eef2f6; --line: #d6dce3;
   --text: #1d2530; --dim: #4f5b69; --faint: #85909d; --accent: #2563eb; --accent-hi: #3b76f0; --bad: #d93636;

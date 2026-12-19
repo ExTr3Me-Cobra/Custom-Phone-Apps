@@ -360,6 +360,7 @@ $('quality').addEventListener('change', () => call('set_quality', $('quality').v
 // ------------------------------------------------------------ themes
 const THEMES = [
   ['midnight', 'Midnight', '#3b82f6'],
+  ['dark', 'Dark', '#2a2a2a'],
   ['forest', 'Forest (animated)', '#7cb871'],
   ['violet', 'Violet', '#8b5cf6'],
   ['light', 'Light', '#e6ebf0'],
