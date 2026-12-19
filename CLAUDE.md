@@ -283,6 +283,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   passes the gate and the card; until then models/ is the Dec 18 pair (app model trained on the 1,130 exam-package Digit Crops, twin did
   not) and the review page lists those 1,130 under Current Model AND Current Test; afterwards tools/review_archive.py puts them under
   Current Test only. A changed training/*.py means a new Baby Training before the next full one.
+- **Sureness weights too (Dec 19 night):** `training/fit_sureness.py` now fits the shipped weights and picks lambda on training packages only and reports the exam scans with exactly those weights (before: fitted on every scan, exam packages included; Sureness Refit 2 in the app is still such a fit: on its data a training-only fit gives the same exam result, 0 wrong at >= 90%). Applies from the next refit.
 - **Numbers now (Dec 19):** Report Card All On 172 right of 176 (88 exam scans per seed), rank 0.977, ~5 s/scan, no confident-wrong
   (card-20261219-155148, 084da47, build 567). UPS card: right 44 of 50, no confident-wrong. Damaged exam 323 digits; Digit Reader
   retrain of Dec 18 shipped (damaged exam 230 / 233 then). photos.list 304 lines (line 132 / card id 0121 = photos/20261218-2201/20261218-181435.jpg;

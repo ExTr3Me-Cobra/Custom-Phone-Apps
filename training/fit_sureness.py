@@ -9,7 +9,8 @@ held out together, so burst seeds of the same photo never leak), with the app's 
 checked percentage is min(ranking's share, model). Reports, for the ranking's share vs the checked
 percentage: log-loss, Brier score, calibration by bins, confident-wrong (>= 90%) count, and right
 answers pushed below 90% (what the check costs). The exam photos are reported on their own too.
-Prints the Kotlin weights (fitted on every row) for Sureness.W.
+Prints the Kotlin weights for Sureness.W, fitted on the training packages' rows only (owner, Dec 19: test
+packages never train anything); the exam rows are reported with exactly those weights.
 """
 import csv
 import math
@@ -105,19 +106,28 @@ def main():
         sys.exit(f"not enough rows to fit ({len(y)} scans, {int((y == 0).sum())} wrong)")
     share = X[:, 0]
     best = None
+    tr0 = ~exam   # lambda is chosen on the training packages only (the exam packages pick nothing)
     for lam in (0.3, 1.0, 3.0, 10.0, 30.0):
-        p = np.minimum(share, lopo(X, y, groups, lam))
-        ll = scores(p, y)[0]
-        print(f"lambda {lam}: held-out log-loss {ll:.3f}")
+        p = np.minimum(share[tr0], lopo(X[tr0], y[tr0], groups[tr0], lam))
+        ll = scores(p, y[tr0])[0]
+        print(f"lambda {lam}: held-out log-loss on the training packages {ll:.3f}")
         if best is None or ll < best[0]:
-            best = (ll, lam, p)
-    _, lam, checked = best
+            best = (ll, lam)
+    _, lam = best
+    checked = np.minimum(share, lopo(X, y, groups, lam))
     print(f"chosen lambda {lam} ({len(np.unique(groups))} packages)")
     report("All photos, each package held out", share, checked, y)
     if exam.any():
         report("Exam photos only, each package held out", share[exam], checked[exam], y[exam])
-    w = fit(X, y, lam)
-    print("\nWeights (bias, then " + ", ".join(NAMES) + "):")
+    # Owner, Dec 19: test packages never train anything. The weights that ship are fitted on the training packages only;
+    # the exam scans are then a true held-out check of exactly those weights.
+    tr = ~exam
+    if tr.sum() < 10 or y[tr].min() == y[tr].max():
+        sys.exit(f"not enough training-package rows to fit ({int(tr.sum())} scans)")
+    w = fit(X[tr], y[tr], lam)
+    if exam.any():
+        report("Exam photos, read with the weights below (fitted without them)", share[exam], np.minimum(share[exam], predict(w, X[exam])), y[exam])
+    print(f"\nWeights fitted on the {int(tr.sum())} scans of training packages (bias, then " + ", ".join(NAMES) + "):")
     print("Sureness.W = doubleArrayOf(" + ", ".join(f"{v:.5f}" for v in w) + ")")
     wrong = [(r["photo"], r["seed"], float(r["share"]), c) for r, c, yy in zip(rows, checked, y) if yy == 0]
     print("\nWrong top answers (photo, seed, share -> checked):")
