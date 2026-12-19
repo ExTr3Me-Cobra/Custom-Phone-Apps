@@ -116,6 +116,57 @@ data class UpsNumber(
             return out.values.toList()
         }
 
+        /** The check digit that completes the 17 characters "1Z" + 15 (no check of its own: any 17 characters get one). */
+        fun withCheckDigit(t17: String): String? {
+            if (t17.length != 17 || !t17.startsWith("1Z") || t17.any { it !in '0'..'9' && it !in 'A'..'Z' }) return null
+            var sum = 0
+            for (i in 0 until 15) sum += charValue(t17[i + 2]) * (if (i % 2 == 1) 2 else 1)
+            return t17 + ('0' + (10 - sum % 10) % 10)
+        }
+
+        private val SHORT_TAIL = Regex("^(?:\\s*[A-Z0-9]){3}\\s*$")
+        private val TO_DIGIT = mapOf('O' to '0', 'D' to '0', 'Q' to '0', 'I' to '1', 'L' to '1', 'S' to '5', 'B' to '8', 'Z' to '2', 'G' to '6')
+
+        /**
+         * Check Digit Fill (owner, Dec 19: a sticker whose folded flap hid the last character): the sticker's 1Z print with
+         * exactly its LAST character missing = the 14-character head and, as the nearest line to its right, a group of 3
+         * instead of 4. (17 characters on ONE line are not taken: on two archived stickers that was a whole number with a
+         * character dropped in the middle by the reader, and the filled-in number was wrong.) The missing character is the check digit, so it follows
+         * from the other 17. Returns the completed 18-character numbers. Nothing checks them (a misread among the 17 gets
+         * a matching check digit too): the caller must treat them as unsure and let ups.com confirm. The 7 package
+         * characters must be digits (lookalike letters are turned into their digits).
+         */
+        fun findShort(lines: List<Placed>): List<String> {
+            val out = LinkedHashSet<String>()
+            fun take(raw: String) {
+                val r = raw.uppercase().filter { !it.isWhitespace() }
+                if (r.length != 17) return
+                val body = r.substring(2, 10) + r.substring(10).map { TO_DIGIT[it] ?: it }.joinToString("")
+                if (body.substring(8).any { it !in '0'..'9' }) return
+                if (r[1] == '2' && body.none { it in 'A'..'Z' }) return      // digits only: not a 1Z (see find)
+                withCheckDigit("1Z$body")?.let { out += it }
+            }
+            for (a in lines) {
+                val text = a.text.uppercase()
+                if (text.count { it in '0'..'9' } >= 20 && text.count { it in 'A'..'Z' } <= 2) continue
+                val head = HEAD.find(text) ?: continue
+                val ah = a.bottom - a.top
+                if (ah <= 0f) continue
+                val acy = (a.top + a.bottom) / 2
+                // The nearest line to the right on the same row, whatever its length: only a group of exactly 3 counts.
+                val tail = lines.asSequence()
+                    .filter { it !== a && it.text.isNotBlank() }
+                    .filter { b ->
+                        val bh = b.bottom - b.top
+                        b.left >= a.right - 0.5f * ah && b.left - a.right <= 8f * ah &&
+                            kotlin.math.abs((b.top + b.bottom) / 2 - acy) <= 0.75f * maxOf(ah, bh)
+                    }
+                    .minByOrNull { it.left - a.right } ?: continue
+                if (SHORT_TAIL.matches(tail.text.uppercase())) take(head.value + tail.text)
+            }
+            return out.toList()
+        }
+
         /** [find] on the page text plus [findSplit] on its line boxes. */
         fun find(page: com.labelrescue.core.ocr.OcrPage, source: String, allowCorrection: Boolean = false): List<UpsNumber> {
             val out = LinkedHashMap<String, UpsNumber>()

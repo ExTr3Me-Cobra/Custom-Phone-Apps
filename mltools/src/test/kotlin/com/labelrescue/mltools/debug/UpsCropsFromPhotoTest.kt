@@ -19,7 +19,7 @@ import javax.imageio.ImageIO
 
 /**
  * UPS Digit Crops: PHOTOS = "path|1Z number|tag" lines, OUT = folder. Finds the printed 1Z line with the text reader,
- * cuts each of its 18 characters at the reader's symbol boxes (<1Z>_<pos>_<char>.png) and writes reads.csv
+ * cuts each of its 18 characters at the reader's symbol boxes (<1Z>_<photo>_<pos>_<char>.png; boxes.txt + frame_*.jpg for the review page) and writes reads.csv
  * (file,pos,number char,reader char,model digit,model prob,tag) so a person can confirm each character.
  */
 class UpsCropsFromPhotoTest {
@@ -31,7 +31,7 @@ class UpsCropsFromPhotoTest {
         val page = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
         val digits = DigitModel(RefNet.load(File("../models/digit_classifier.lrw").readBytes()).runner())
         val csv = StringBuilder("file,tracking,pos,number_char,reader_char,model_digit,model_prob,tag\n")
-        val summary = StringBuilder()
+        val summary = StringBuilder(); val boxes = StringBuilder()
         for (row in File(list!!).readLines().filter { "|" in it }) {
             val parts = row.split("|").map { it.trim() }
             val (path, ups) = parts; val tag = parts.getOrElse(2) { "" }
@@ -54,6 +54,10 @@ class UpsCropsFromPhotoTest {
             val cut = UpsCharacterCropper.cut(f, syms.map { it.box!! }, ups) ?: continue
             val how = cut.how
             val stem = File(path).nameWithoutExtension
+            // the frame the boxes are in + one line per character (review page number line picture and yellow boxes)
+            val fb = BufferedImage(f.width, f.height, BufferedImage.TYPE_BYTE_GRAY); fb.raster.setDataElements(0, 0, f.width, f.height, f.data)
+            val pic = File(outDir, "frame_${stem}_$ups.jpg"); ImageIO.write(fb, "jpg", pic)
+            for ((pos, r) in cut.where.withIndex()) boxes.append("${pic.path}|$ups|$pos|${r.left},${r.top},${r.right},${r.bottom}|seen\n")
             for ((pos, part) in cut.parts.withIndex()) {
                 val (src, cell, glyph) = part
                 val c = cut.crops[pos]
@@ -68,6 +72,7 @@ class UpsCropsFromPhotoTest {
             summary.append("${File(path).name} $ups: cut ${syms.size}, reader differs at $bestMiss, frame ${f.width}\n")
         }
         File(outDir, "reads.csv").writeText(csv.toString()); File(outDir, "summary.txt").writeText(summary.toString())
+        File(outDir, "boxes.txt").writeText(boxes.toString())
     }
 
 }

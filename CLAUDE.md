@@ -38,6 +38,7 @@ script, don't work around it.
 | Intake step 3, every export incl. single label | `tools/scan_order.py --phone <export>` | phone timings per scan + order check flags |
 | Step 4, before the eye pass | `tools/crop_sheets.py <training_crops> <out> [--rejects f] [--export <name>]` | review sheets + automatic flags; `--export` appends the Digit Cropper Score (only once per real export, never in a test run) |
 | Step 4, after the eye pass | `tools/add_crops.py <training_crops> --rejects f [--damaged f] --review <scratch review/> [--dry-run]` | copies accepted Digit Crops to training / damaged exam, rows, review page crops.json, exam guard, obeys never_crop.txt; `--dry-run` first |
+| Step 4, UPS Character Crops (stickers + label 1Z lines), every export | `tools/add_ups_crops.py --stickers <dir> / --labels <UpsCropsFromPhotoTest OUT> --rejects f --review <scratch review/> [--boxes-out f] [--dry-run]` | copies accepted UPS Character Crops to training/ups_crops (labels.csv source `sticker` / `label`), review page kinds `stk` / `ups`, obeys never_crop.txt |
 | Owner says done / reviewed; before every training | ArtifactData list `marks` with out_dir, then `tools/review_marks.py --marks <dir> --review <scratch review/>` | removes Red / Super Red, writes the owner approvals (owner_reviewed.csv + owner_review/marks) |
 | Step 4, before anything goes on the review page (every export) | gradle `CropsFromPhotoTest` (FORCE=1) then `tools/review_numbers.py --boxes <digit_boxes.txt> --review <scratch review/>`, then `--check` | number line picture (numbers.json) + yellow digit box (boxes.json) for every crop; `--check` also proves digit count and position of every crop (whole true number, not a piece; digit = character at that position); any problem = not on the page; **yellow boxes: `--fix-positions --sheets <dir>` -> helper agents open every sheet, Claude every flagged one + ~10%, fix by hand (`--set-box`) or `--drop-box`, then `--eye-ok <file>`; `--check` refuses boxes without an eye OK (boxes_eye.json)** |
 | Putting an export's crops on the review page (replaces the manual chain) | `tools/review_page.py --review <scratch review/> --export <name>` (`--no-cut` = only re-check) | cutter, number line pictures, yellow boxes, kind / picture / digit count checks, browser test of the filters; publish only on READY |
@@ -188,6 +189,11 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 
 ## Known state / pending (short; older detail: `docs/project-notes.md`, Known state snapshots)
+- **Owner's to-do list (Dec 19; not started unless noted):** (1) review every SOP and say what should be added; (2) answer the owner: how much
+  tool work does Claude still do by hand, and what is not good enough yet for the tools / models to do it all (list per tool); (3) **review the whole
+  Developer Mode: it must collect every kind of data our tools and models need from every label and sticker (USPS Digit Crops, UPS label Character
+  Crops, sticker samples, Barcode / Data Matrix / Number Line Crops, bursts, reports, logs), and both export buttons must export all of it** (known
+  hole: export 20261218-2201 had no `ups_crops/` at all).
 - **Full export 20261218-2201 (Dec 19 intake; app 0.1.554 + one 0.1.548 scan; private repo exports/ + photos/20261218-2201 + stickers/, photos.list 304):**
   24 scans / 19 photos, top answer right 19 of 19 with a real number, no confident-wrong; order check flags: none; scan median 0.9 s, slowest 8.7 s.
   Phone timers: re-alignment 0.1-0.2 s (was 28 s: cured by the non-debuggable build), Digit Locator ~100 ms per line, Sideways Label Check ~40 ms,
@@ -199,16 +205,28 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   after the app stopped during it"). **Next export: training_pass_native.txt, that log line, any libbarhopper crash.**
   **Unread UPS sticker (owner's chat photo, private repo photos/direct/20261218/uld-sticker-torn.jpg):** ULD container sticker, flap folded over the
   end: "1ZJ46891YW2436 375" + one hidden character; if only the check digit is hidden the number is 1ZJ46891YW24363757 (asked the owner whether ups.com
-  knows it). No sample is saved for an unread sticker. Idea, not built: a sticker read of 17 characters -> fill in the check digit, ups.com confirms.
+  knows it). No sample is saved for an unread sticker. Owner: that number is right. **Check Digit Fill ON (build 559; LR_NO_CHECK_FILL=1 off):**
+  UpsSticker.checkDigitFill: sticker print "14 characters + 3" (last one hidden), same 17 in >= 2 of the 6 reads -> the check digit is filled in at 60%
+  ("last character filled in from the check digit", ups.com confirms). Torn sticker: right, 3 of 6 reads; 37 archived sticker photos: no answer changed
+  (a first version that also took 17 characters on one line gave 2 wrong fills: removed). Stickers only, not label 1Z lines.
+  **Tricks found, not built (owner asked, Dec 19; all from the archive's 82 UPS Ground Saver numbers / 41 proven pairs):** (a) UPS shipper number
+  (1Z characters 3-8) -> USPS Mailer ID (digits 6-14): 35 shippers, never two Mailer IDs for one shipper = a read 1Z barcode pins 9 USPS digits for a
+  known shipper; (b) 9261 29 numbers: digit 15 is always 5, digit 16 only 4 / 5 / 7 / 8, digit 17 is 1 on 79 of 82; (c) UPS check digit solving one
+  unknown character in the middle (36 choices -> ~4); (d) MaxiCode payload fields (ZIP, service, shipper) unused, no damaged-MaxiCode repair; (e) the
+  UPS label's "420 ZIP" barcode unused; (f) barcode ZIP vs printed ZIP has no mismatch penalty; (g) Code 128 "bars sum to an even number of modules" rule unused.
   **Digit Crops:** +229 training (10 labels), **damaged exam +55 (3 labels: ...4137428 fold, ...2793201, 9434...4890633) = 288 digits**; 25 rejected by eye
   (9434636208000334890633: 14, heavy bold print merges the digits = Digit Cropper case; ...564602: 7; ...4137428: 4); Digit Cropper Score 91.9% (was 98.6).
-  **Review page version 48: 284 Unconfirmed (usps 229, exam 55): NO TRAINING until the owner marks them.** **The 284 files are NOT pushed: prepush.sh's Review Guard refuses a push with unapproved Digit Crops. They sit in the local commit on branch `crops-2201` (never pushed) and can be rebuilt with tools/add_crops.py from the private repo's exports/20261218-2201 + exports/20261218-2201/eye/rejects.txt, damaged.txt; after the owner's marks: merge that branch (or re-run add_crops.py), review_done.py, then push.** Yellow boxes: 13 lines eye-checked;
+  **Review page version 50: 613 Unconfirmed (usps 229, exam 55, stk 233, ups 96): NO TRAINING until the owner marks them.** **The 284 files are NOT pushed: prepush.sh's Review Guard refuses a push with unapproved Digit Crops. They sit in the local commit on branch `crops-2201` (never pushed) and can be rebuilt with tools/add_crops.py from the private repo's exports/20261218-2201 + exports/20261218-2201/eye/rejects.txt, damaged.txt; after the owner's marks: merge that branch (or re-run add_crops.py), review_done.py, then push.** Yellow boxes: 13 lines eye-checked;
   ...4137428 (folded, slanted line) p1-4 no box, p15 / p16 set by hand. 92612902803989581002793201 (scan 181346, UPS stop, number from the website) has
   no report photo: its number line picture comes from the export's barcode_examples/..._confirmed.png (review_page.py --photos). review_page.py's cutter
   run now has --rerun (gradle reused the last run and wrote nothing).
-  **18 UPS sticker samples (reader right 18 of 18): 324 Character Crops, helper agent: 258 good / 66 bad (6 samples mostly bad; notes scratch
-  eye-2201/stickers.txt, not yet checked by Claude); NOT added to training/ups_crops yet (no tool for `source=sticker` / page kind `stk`): first job of the
-  UPS work, now unblocked** (UPS Character Locator, 1Z cutter, UPS cropper test cases, sticker Character Crop quality).
+  **UPS Character Crops (Dec 19, owner: "why aren't there any on the review page"):** 18 sticker samples -> Claude's eye pass of every sheet: 233 accepted of
+  16 numbers (2 samples dropped as duplicates of one 1Z; rejects in the private repo exports/20261218-2201/eye/stk-rejects.txt), page kind `stk`; yellow
+  boxes failed the eye test twice on 12 of the 16 sticker lines -> no box there (sticker cropper / box work pending). The export had NO `ups_crops/`
+  (phone saved none; cause not found: build 559 logs "UPS Character Crops for <1Z>: N saved (N printed 1Z lines read ...)" -> read it in the next
+  export): 7 proven dual-label photos added to the private ups.list, UpsCropsFromPhotoTest cut 6 (181306: no 1Z line found), 96 accepted / 12 rejected
+  (1ZX33954YW61544579 p11-17 slipped), page kind `ups`, W boxes widened by hand. All 329 files sit unapproved on the local branch `crops-2201` with the
+  284 Digit Crops (never pushed). review_marks.py: a mark made on kind `stk` / `ups` only touches rows of that font. **UPS work now unblocked** (UPS Character Locator, 1Z cutter, UPS cropper test cases, sticker Character Crop quality).
   PostageCues 217 packages (+18: 11 start 92, 6 start 93, 1 start 94). **9261 29 watch: 100846 = UPS Mail Innovations label marked only "UPSMI", no 1Z by
   design (second after 084807); the app asked for a UPS confirm, owner skipped at 140 s -> UpsSigns.mailInnovationsOnly now knows "UPSMI" (works only if
   the label text is read at a barcode ending: check the next export).** photos.list slot 132 (card id 0121, was p8_small) = photos/20261218-2201/20261218-181435.jpg

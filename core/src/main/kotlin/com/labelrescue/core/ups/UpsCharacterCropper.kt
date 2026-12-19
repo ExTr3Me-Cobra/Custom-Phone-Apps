@@ -15,7 +15,7 @@ data class UpsLine(val frame: Int, val chars: List<Pair<Char, IntRect>>)
  */
 class UpsCharacterCropper private constructor() {
     /** Per position: the (cleaned) source image, the cell and the glyph box in it; crops = CharCrop.extract of each. */
-    class Result(val parts: List<Triple<GrayImage, IntRect, IntRect?>>, val how: String) {
+    class Result(val parts: List<Triple<GrayImage, IntRect, IntRect?>>, val how: String, val where: List<IntRect> = emptyList()) {
         val crops: List<FloatArray> by lazy { parts.map { (src, cell, glyph) -> CharCrop.extract(src, cell, glyph) } }
     }
 
@@ -26,7 +26,7 @@ class UpsCharacterCropper private constructor() {
             val c = UpsCharacterCropper()
             val (glyphs, how) = c.cells(img, boxes, number)
             val parts = glyphs.map { (cell0, glyph0) -> if (glyph0 == null) Triple(img, cell0, null) else c.cleanWindow(img, cell0, glyph0) }
-            return Result(parts, how)
+            return Result(parts, how, glyphs.map { (cell0, glyph0) -> glyph0 ?: cell0 })   // where = each cut in the photo's own pixels
         }
 
         /**

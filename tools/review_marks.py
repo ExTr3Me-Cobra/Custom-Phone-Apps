@@ -12,7 +12,9 @@ Run before every retrain; a retrain needs every new Digit Crop judged by the own
 import argparse, csv, json, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FOLDER = {'real': 'real_crops', 'add': 'real_crops', 'new': 'real_crops', 'exam': 'real_damaged_test', 'ups': 'ups_crops'}
+FOLDER = {'real': 'real_crops', 'add': 'real_crops', 'new': 'real_crops', 'exam': 'real_damaged_test', 'ups': 'ups_crops', 'stk': 'ups_crops'}
+# ups_crops holds two fonts (labels.csv column `source`): mark source `stk` = sticker rows, `ups` = label rows of the same 1Z and position
+UPS_SOURCE = {'stk': 'sticker', 'ups': 'label'}
 
 
 def main():
@@ -22,6 +24,7 @@ def main():
     ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
     red = {}
+    red_src = {}
     never = set()
     for fn in sorted(os.listdir(a.marks)):
         if not fn.endswith('.json'):
@@ -33,6 +36,8 @@ def main():
                 never.add((fn[:-5], pos))
             if v in ('r', 'x') and src in FOLDER:
                 red.setdefault(FOLDER[src], set()).add((fn[:-5], pos))
+                if src in UPS_SOURCE:
+                    red_src.setdefault((fn[:-5], pos), set()).add(UPS_SOURCE[src])
     for folder, keys in sorted(red.items()):
         path = os.path.join(ROOT, 'training', folder)
         rows = list(csv.reader(open(os.path.join(path, 'labels.csv'))))
@@ -40,7 +45,10 @@ def main():
         for r in rows:
             parts = r[0][:-4].split('_') if r and r[0].endswith('.png') else []
             n = (3, 4) if folder == 'ups_crops' else (3,)       # UPS Character Crop names may carry the photo stamp: t_stamp_p_c
-            (gone if len(parts) in n and (parts[0], parts[-2]) in keys else keep).append(r)
+            hit = len(parts) in n and (parts[0], parts[-2]) in keys
+            if hit and folder == 'ups_crops' and len(r) > 5:        # only the font the mark was made on
+                hit = r[5] in red_src.get((parts[0], parts[-2]), ())
+            (gone if hit else keep).append(r)
         found = {(r[0][:-4].split('_')[0], r[0][:-4].split('_')[-2]) for r in gone}
         print('%s: %d red marks, %d Digit Crops removed, %d not in the folder' % (folder, len(keys), len(gone), len(keys - found)))
         if a.dry_run:
@@ -79,7 +87,7 @@ def approve(a):
         return hashlib.sha256(repr(im.size).encode() + im.tobytes()).hexdigest()
     page = {}
     for e in json.load(open(os.path.join(a.review, 'crops.json'))):
-        folder = {'exam': 'real_damaged_test', 'ups': 'ups_crops'}.get(e['s'], 'real_crops' if e['s'] in ('real', 'add', 'new') else None)
+        folder = {'exam': 'real_damaged_test', 'ups': 'ups_crops', 'stk': 'ups_crops'}.get(e['s'], 'real_crops' if e['s'] in ('real', 'add', 'new') else None)
         if folder:
             h = px(base64.b64decode(e['i']))
             page.setdefault((folder, h), []).append((str(e['t']), '%s_%s' % (e['p'], e['s'])))
