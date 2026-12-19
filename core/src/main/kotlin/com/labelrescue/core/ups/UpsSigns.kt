@@ -37,7 +37,7 @@ object UpsSigns {
         val t = labelText?.lowercase() ?: return false
         return MAIL_INNOVATIONS.containsMatchIn(t) && !DUAL_WORDS.containsMatchIn(t) && !PARTIAL_1Z.containsMatchIn(t)
     }
-    private val MAIL_INNOVATIONS = Regex("mail\\s*inn[o0]vati[o0]ns")
+    private val MAIL_INNOVATIONS = Regex("mail\\s*inn[o0]vati[o0]ns|(?<![a-z])upsm[i1l](?![a-z])")   // "UPSMI" alone at the top (export Dec 18, photo 100846)
     private val DUAL_WORDS = Regex("gr[o0]und\\s*saver|sure\\s*p[o0]st")
 
     /** The text that counted as a UPS sign (for the scan log), or null. */

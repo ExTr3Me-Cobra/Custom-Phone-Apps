@@ -37,6 +37,7 @@ class UpsSignsTest {
         assertTrue(UpsSigns.mailInnovationsOnly("PARCEL SELECT\nU.S. POSTAGE PAID\nUPS MAIL INNOVATIONS\neVS\nUSPS TRACKING # eVS"))
         assertFalse(UpsSigns.mailInnovationsOnly("UPS GROUND SAVER\nTRACKING #: 1Z 16D 13W YW 7335 3346\nUPS MAIL INNOVATIONS"))
         assertFalse(UpsSigns.mailInnovationsOnly("UPS SUREPOST\nUSPS TRACKING # eVS"))
+        assertTrue(UpsSigns.mailInnovationsOnly("UPSMI\nUSPS PARCEL SELECT\nU.S. POSTAGE PAID\nWASHINGTON DC\nPERMIT NO. 3024\nUSPS TRACKING # USPS Ship"))
         assertFalse(UpsSigns.mailInnovationsOnly(null))
     }
 }

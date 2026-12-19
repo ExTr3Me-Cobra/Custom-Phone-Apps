@@ -188,6 +188,33 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 
 ## Known state / pending (short; older detail: `docs/project-notes.md`, Known state snapshots)
+- **Full export 20261218-2201 (Dec 19 intake; app 0.1.554 + one 0.1.548 scan; private repo exports/ + photos/20261218-2201 + stickers/, photos.list 304):**
+  24 scans / 19 photos, top answer right 19 of 19 with a real number, no confident-wrong; order check flags: none; scan median 0.9 s, slowest 8.7 s.
+  Phone timers: re-alignment 0.1-0.2 s (was 28 s: cured by the non-debuggable build), Digit Locator ~100 ms per line, Sideways Label Check ~40 ms,
+  audit photo's barcodes 3.2-4.4 s, "combine once" 0 lines, Settle Before Repair 5 lines in 2 scans, mid-scan UPS website check on 7 scans, no "UPS kept".
+  **Crash (owner saw it): native SIGABRT inside ML Kit's barcode library (libbarhopper_v3.so) during the background Training Pass of scan 171511, twice
+  (the resumed pass crashed again; third start dropped the pass by the 2-tries rule, photos gone = not reproducible).** Mitigation (build after this
+  intake): in a Training Pass ML Kit barcode reads go one at a time (MlKitBarcode passGate), an in-flight record crash_logs/training_pass_native.txt
+  (CrashLog.passNative / passEnded), and the retry of a pass that killed the app runs without ML Kit's barcode reader (log "Training pass tried again
+  after the app stopped during it"). **Next export: training_pass_native.txt, that log line, any libbarhopper crash.**
+  **Unread UPS sticker (owner's chat photo, private repo photos/direct/20261218/uld-sticker-torn.jpg):** ULD container sticker, flap folded over the
+  end: "1ZJ46891YW2436 375" + one hidden character; if only the check digit is hidden the number is 1ZJ46891YW24363757 (asked the owner whether ups.com
+  knows it). No sample is saved for an unread sticker. Idea, not built: a sticker read of 17 characters -> fill in the check digit, ups.com confirms.
+  **Digit Crops:** +229 training (10 labels), **damaged exam +55 (3 labels: ...4137428 fold, ...2793201, 9434...4890633) = 288 digits**; 25 rejected by eye
+  (9434636208000334890633: 14, heavy bold print merges the digits = Digit Cropper case; ...564602: 7; ...4137428: 4); Digit Cropper Score 91.9% (was 98.6).
+  **Review page version 48: 284 Unconfirmed (usps 229, exam 55): NO TRAINING until the owner marks them.** **The 284 files are NOT pushed: prepush.sh's Review Guard refuses a push with unapproved Digit Crops. They sit in the local commit on branch `crops-2201` (never pushed) and can be rebuilt with tools/add_crops.py from the private repo's exports/20261218-2201 + exports/20261218-2201/eye/rejects.txt, damaged.txt; after the owner's marks: merge that branch (or re-run add_crops.py), review_done.py, then push.** Yellow boxes: 13 lines eye-checked;
+  ...4137428 (folded, slanted line) p1-4 no box, p15 / p16 set by hand. 92612902803989581002793201 (scan 181346, UPS stop, number from the website) has
+  no report photo: its number line picture comes from the export's barcode_examples/..._confirmed.png (review_page.py --photos). review_page.py's cutter
+  run now has --rerun (gradle reused the last run and wrote nothing).
+  **18 UPS sticker samples (reader right 18 of 18): 324 Character Crops, helper agent: 258 good / 66 bad (6 samples mostly bad; notes scratch
+  eye-2201/stickers.txt, not yet checked by Claude); NOT added to training/ups_crops yet (no tool for `source=sticker` / page kind `stk`): first job of the
+  UPS work, now unblocked** (UPS Character Locator, 1Z cutter, UPS cropper test cases, sticker Character Crop quality).
+  PostageCues 217 packages (+18: 11 start 92, 6 start 93, 1 start 94). **9261 29 watch: 100846 = UPS Mail Innovations label marked only "UPSMI", no 1Z by
+  design (second after 084807); the app asked for a UPS confirm, owner skipped at 140 s -> UpsSigns.mailInnovationsOnly now knows "UPSMI" (works only if
+  the label text is read at a barcode ending: check the next export).** photos.list slot 132 (card id 0121, was p8_small) = photos/20261218-2201/20261218-181435.jpg
+  (training package 92612909815672581045841142; done as the owner asked). Not done yet: Sureness refit (SurenessDataTest job), rerun of the export's
+  photos on the shipped code (Scan Order Lab), re-cut of the 25 rejected Digit Crops, heavy-bold-print cropper case (photo 171815), Report Card with the
+  new exam photos.
 - **Dec 19 (the three failing USPS exam labels; builds 556, 557; Report Card All On now 153 right of 158, rank 0.972, 4.5 s/scan, no
   confident-wrong; was 149 / 0.947):** card ids are NOT photos.list line numbers (0031 = photos/exp10/20261201-151249.jpg, 0068 =
   photos/exp8/20261130-154846.jpg, 0069 = photos/exp9/20261130-172055.jpg; take the truth from the card CSV). One scan like the card:

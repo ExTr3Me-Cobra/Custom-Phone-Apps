@@ -53,7 +53,7 @@ def main():
         out = os.path.join(work, 'out')
         env = dict(os.environ, PHOTOS=os.path.abspath(lst), OUT=out, FORCE='1')
         print('cutter: %d photos (gradle, never beside another gradle run)' % sum(1 for _ in open(lst)))
-        r = subprocess.run(['./gradlew', ':mltools:test', '--tests', '*CropsFromPhotoTest*', '-q'], cwd=ROOT, env=env, capture_output=True, text=True)
+        r = subprocess.run(['./gradlew', ':mltools:test', '--tests', '*CropsFromPhotoTest*', '--rerun', '-q'], cwd=ROOT, env=env, capture_output=True, text=True)
         if r.returncode or not os.path.exists(os.path.join(out, 'digit_boxes.txt')):
             sys.exit('cutter failed:\n' + (r.stdout + r.stderr)[-1500:])
         if subprocess.run(py + [os.path.join(ROOT, 'tools', 'review_numbers.py'), '--boxes', os.path.join(out, 'digit_boxes.txt'), '--review', a.review]).returncode:
