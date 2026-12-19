@@ -24,7 +24,24 @@ def main():
     marks = {f[:-5]: json.load(open(os.path.join(a.marks, f))).get('m', {}) for f in os.listdir(a.marks) if f.endswith('.json')}
     cp = os.path.join(a.review, 'crops.json')
     crops = json.load(open(cp))
-    keep = [c for c in crops if marks.get(str(c['t']), {}).get('%s_%s' % (c['p'], c['s'])) is None]
+    mk = lambda c: marks.get(str(c['t']), {}).get('%s_%s' % (c['p'], c['s']))
+    # Dec 18: the clear threw away green hand recrops that were in no folder yet (49 positions had to be cut and reviewed again).
+    FOLDER = {'usps': 'real_crops', 'exam': 'real_damaged_test', 'ups': 'ups_crops', 'stk': 'ups_crops'}
+    lost = []
+    for c in crops:
+        if mk(c) != 'g':
+            continue
+        folder = os.path.join(ROOT, 'training', FOLDER[c['k']])
+        t, p = str(c['t']), c['p']
+        names = [c['f'], '%s_%d_%s.png' % (t, p, t[p]), '%s_hand_%d_%s.png' % (t, p, t[p])]
+        if not any(os.path.exists(os.path.join(folder, n)) for n in names) and not any(
+                f.startswith(t + '_') and f.endswith('_%d_%s.png' % (p, t[p])) for f in os.listdir(folder)):
+            lost.append('%s position %d (%s, %s)' % (t, p, c['k'], c['s']))
+    if lost:
+        sys.exit('NOTHING CLEARED: %d green entries are in no training / exam folder yet (tools/add_replacements.py, then review_done.py):\n  ' % len(lost) + '\n  '.join(lost[:40]))
+    live = {(str(c['t']), c['p'], c['k']) for c in crops if mk(c) in (None, 'g')}
+    # a Red whose position has no replacement (waiting or green) stays on the page: it still needs its hand recrop
+    keep = [c for c in crops if mk(c) is None or (mk(c) == 'r' and (str(c['t']), c['p'], c['k']) not in live)]
     left = {str(c['t']) for c in keep}
     print('%d crops on the page, %d marked ones removed, %d Unconfirmed stay' % (len(crops), len(crops) - len(keep), len(keep)))
     if a.dry_run:

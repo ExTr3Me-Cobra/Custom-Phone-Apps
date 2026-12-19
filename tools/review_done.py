@@ -73,10 +73,17 @@ def main():
         typed += ['%s %s -> %s' % (t, k[:-1], v) for k, v in sorted(m.items()) if k.endswith('!')]
     print('Red positions that need a hand recrop: %d' % len(need))
     cases = os.path.join(a.review, 'hand_cases.txt')
-    with open(cases, 'w') as o:
+    # boxes already placed by eye (lines not ending in the l,t,r,b placeholder) are kept; --dry-run writes nothing (audit, Dec 19)
+    placed = {}
+    if os.path.exists(cases):
+        for l in open(cases):
+            f = l.strip().split('|')
+            if len(f) == 4 and f[3] != 'l,t,r,b':
+                placed[(f[1], f[2])] = l.strip()
+    with open(os.devnull if a.dry_run else cases, 'w') as o:
         for t, p in need:
             ph = photos.get(t, ['<no archived photo>'])
-            o.write('%s|%s|%d|l,t,r,b\n' % (ph[0], t, p))
+            o.write(placed.get((t, str(p)), '%s|%s|%d|l,t,r,b' % (ph[0], t, p)) + '\n')
             print('  %s position %d (%d photo(s))' % (t, p, len(photos.get(t, []))))
     if need:
         print('  cases started in %s: place each box by eye, then tools/hand_crop.py' % cases)

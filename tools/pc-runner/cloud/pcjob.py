@@ -28,7 +28,8 @@ RUN = re.compile(r"(old|new|scan|sliver)[1-9]")
 
 
 def git(*a, cwd):
-    return subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+    # a time limit on every git call: a stalled connection must not hold a submit or a wait for ever (runner job standard, Dec 19)
+    return subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True, timeout=600).stdout.strip()
 
 
 def submit(a):
@@ -81,7 +82,7 @@ def preflight(a, commit):
     if age_h > 24:   # CLAUDE.md: runner idle > 24 h = tell the owner (audit C8); the job is still queued
         print(f"preflight warning: no runner result for {age_h:.0f} h (PC off or runner held?) - tell the owner", file=sys.stderr)
     if subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/claude/label-rescue-app"], cwd=APP).returncode:
-        print(f"preflight warning: {commit[:9]} is not on claude/label-rescue-app", file=sys.stderr)
+        sys.exit(f"preflight: {commit[:9]} is not on origin/claude/label-rescue-app (push it first; the PC can only fetch pushed commits)")
     # Audit C6: the runner's reviewed floor and daily count, from its signed status (runner v13 lines; older: skipped).
     try:
         c, text, age, stale = read_status()
@@ -100,6 +101,13 @@ def preflight(a, commit):
                               cwd=APP, capture_output=True, text=True).stdout.split()
         if not hits:
             sys.exit(f"preflight: no class {a.test} in mltools/src/test at {commit[:9]}")
+        # The box runs the gradle filter *Name*: a second class whose name contains this one would run too (the
+        # *CropsFromPhotoTest* trap of Dec 19, where the UPS cutter overwrote the USPS cutter's files).
+        names = subprocess.run(["git", "grep", "-h", "-o", "-E", r"^(open |abstract )?class [A-Za-z0-9_]+", commit, "--", "mltools/src/test"],
+                               cwd=APP, capture_output=True, text=True).stdout.split("\n")
+        twins = sorted({n.split()[-1] for n in names if n and a.test in n.split()[-1] and n.split()[-1] != a.test})
+        if twins:
+            print(f"preflight warning: the box's filter *{a.test}* also starts {', '.join(twins)} (it skips itself only while its own photos are absent); boxes built after Dec 19 use the exact name", file=sys.stderr)
         path = hits[0].split(":", 1)[1]
         src = git("show", f"{commit}:{path}", cwd=APP)
         cls = re.search(rf"class {a.test}\b.*?(?=\nclass |\Z)", src, re.S).group(0)
@@ -110,8 +118,56 @@ def preflight(a, commit):
                 sys.exit(f"preflight: {a.test} needs PP-OCRv6 {size}, not in models/ at {commit[:9]} (the box is offline)")
         if a.test.startswith("Ups") and not os.path.exists(os.path.join(PHOTOS, "ups.list")):
             sys.exit("preflight: UPS job but no ups.list in the private photo repo")
-    if a.kind in ("bench", "photo-test", "phone-like", "real-regions") and not os.path.exists(os.path.join(PHOTOS, "photos.list")):
-        sys.exit("preflight: no photos.list in the private photo repo (attach it first)")
+    if a.kind in ("bench", "photo-test", "phone-like", "real-regions"):
+        if not os.path.exists(os.path.join(PHOTOS, "photos.list")):
+            sys.exit("preflight: no photos.list in the private photo repo (attach it first)")
+        # the PC clones the photo repo: what is only in this container's copy does not reach the job
+        if subprocess.run(["git", "status", "--porcelain"], cwd=PHOTOS, capture_output=True, text=True).stdout.strip():
+            sys.exit("preflight: the private photo repo has changes that are not committed (commit and push them first)")
+        subprocess.run(["git", "fetch", "-q", "origin"], cwd=PHOTOS, timeout=600)
+        ahead = subprocess.run(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=PHOTOS, capture_output=True, text=True)
+        if ahead.returncode == 0 and ahead.stdout.strip() not in ("", "0"):
+            sys.exit("preflight: the private photo repo has commits that are not pushed (push them first)")
+    if a.kind in ("train", "digits-cv"):
+        # No training before the owner's review (Review Guard), never exam material in training (exam guard): checked on the
+        # tree that is submitted, so the container's checkout must be that commit.
+        if git("rev-parse", "HEAD", cwd=APP) != commit or subprocess.run(["git", "status", "--porcelain", "--", "training"], cwd=APP, capture_output=True, text=True).stdout.strip():
+            sys.exit("preflight: a training is submitted from the checked-out, committed tree only (HEAD differs from the job's commit, or training/ has changes)")
+        for g in ("review_guard.py", "exam_guard.py"):
+            r = subprocess.run([sys.executable, "-I", os.path.join(APP, "training", g)], cwd=APP, capture_output=True, text=True)
+            if r.returncode:
+                sys.exit(f"preflight: training/{g} fails; no training ({(r.stdout + r.stderr).strip().splitlines()[-1][:200]})")
+    if a.kind == "train" and a.scale >= 1:
+        baby = baby_passed(commit)
+        if not baby:
+            sys.exit("preflight: no Baby Training passed on this training code (pcjob submit --kind train --recipe old --scale 0.05 --epochs 1, wait for EXIT 0, then the full training)")
+        print(f"preflight: Baby Training {baby} passed on the same training code", file=sys.stderr)
+
+
+TRAIN_CODE = ["training/*.py", "training/*.sh"]   # the box scripts are baked into the runner, not taken from the commit
+
+
+def baby_passed(commit):
+    """The newest finished small-scale train job whose training code (scripts + box) is the same as [commit]'s; None if there is none."""
+    git("fetch", "-q", "origin", "main", cwd=RESULTS)
+    subprocess.run(["git", "pull", "-q", "--ff-only"], cwd=JOBS, capture_output=True, timeout=600)
+    names = git("ls-tree", "-r", "--name-only", "origin/main", "results", cwd=RESULTS).split("\n")
+    for path in sorted((n for n in names if n.endswith(".txt")), reverse=True)[:60]:
+        jid = os.path.basename(path)[:-4]
+        text = git("show", "origin/main:" + path, cwd=RESULTS)
+        lines = text.split("\n")
+        if "KIND train" not in lines or "| EXIT 0" not in lines:
+            continue
+        mc = re.search(r"^COMMIT ([0-9a-f]{40})$", text, re.M)
+        added = subprocess.run(["git", "log", "--format=%H", "--diff-filter=A", "-1", "--", f"jobs/{jid}.json"], cwd=JOBS, capture_output=True, text=True).stdout.strip()
+        if not mc or not added:
+            continue
+        job = json.loads(git("show", f"{added}:jobs/{jid}.json", cwd=JOBS))
+        if float(job.get("scale", 1)) > 0.1:
+            continue
+        if subprocess.run(["git", "diff", "--quiet", mc.group(1), commit, "--", *TRAIN_CODE], cwd=APP).returncode == 0:
+            return jid
+    return None
 
 
 def ping(a):
@@ -353,7 +409,7 @@ def take_result(a, path):
 
 ap = argparse.ArgumentParser()
 sub = ap.add_subparsers(dest="cmd", required=True)
-s = sub.add_parser("submit"); s.add_argument("--kind", default="bench", choices=KINDS)
+s = sub.add_parser("submit"); s.add_argument("--kind", required=True, choices=KINDS)   # no default: a forgotten --kind was a 10-hour bench job
 s.add_argument("--tests", default=""); s.add_argument("--n", type=float, default=1.0)
 s.add_argument("--real-every", type=int, default=3); s.add_argument("--commit")
 s.add_argument("--recipe", default="none", choices=["none", "old", "new", "scan", "sliver"])

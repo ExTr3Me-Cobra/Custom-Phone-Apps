@@ -113,6 +113,7 @@ def main():
     ap.add_argument('--rejects', required=True)
     ap.add_argument('--skip-samples', default='')
     ap.add_argument('--review')
+    ap.add_argument('--marks', help='the page marks as downloaded (needed with --review)')
     ap.add_argument('--boxes-out')
     ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
@@ -193,6 +194,15 @@ def main():
     if a.boxes_out and not a.dry_run:
         open(a.boxes_out, 'w').write('\n'.join(boxes) + '\n')
         print('%d character boxes -> %s' % (len(boxes), a.boxes_out))
+    # A mark key that already carries a mark is never reused (review page audit, Dec 19): the new entry would show the old mark
+    # instead of Unconfirmed, and the old green would approve a picture the owner never saw. Checked before anything is written.
+    if a.review:
+        if not a.marks:
+            sys.exit('--marks <downloaded marks> is needed with --review (ArtifactData list marks, out_dir)')
+        marked = {f[:-5]: json.load(open(os.path.join(a.marks, f))).get('m', {}) for f in os.listdir(a.marks) if f.endswith('.json')}
+        clash = ['%s %s_%s' % (n[3], n[4], n[6]) for n in new if '%s_%s' % (n[4], n[6]) in marked.get(n[3], {})]
+        if clash:
+            sys.exit('NOTHING ADDED: the page already holds marks for these keys (ask the owner; the old marks must be cleared first):\n  ' + '\n  '.join(clash[:40]))
     if a.dry_run:
         return
     for n in new:

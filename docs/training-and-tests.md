@@ -62,6 +62,23 @@
 - Model Training picks models: TEACH=digits,regions,restore (default digits); TEACH_REGIONS_REAL=<folder> teaches
   the Layout Guess Model on real photos (replaces train-regions-real; PC wiring with the next runner update).
 
+## Training chain (the one order; owner's rules of Dec 17-19 in one place)
+
+1. Every new Digit Crop / Character Crop is on the review page; the owner says "done".
+2. Marks: ArtifactData list `marks` (out_dir) -> `tools/review_done.py`. Reds: `tools/hand_crop.py` -> page -> owner again.
+3. Green hand recrops: `tools/add_replacements.py`, then `tools/review_done.py` again. It must print TRAINING MAY START (nothing Unconfirmed,
+   Review Guard passes). Nothing that is green on the page may be missing from its folder before the page is cleared later.
+4. Commit + push the training data (`tools/prepush.sh`).
+5. Baby Training on the PC: `pcjob.py submit --kind train --recipe old --scale 0.05 --epochs 1`, wait for EXIT 0. Its models are never committed.
+   A failure: fix the script, push, Baby Training again.
+6. Full training: `pcjob.py submit --kind train --recipe old --epochs 12` (a new recipe only after a `digits-cv` job says it wins); one waiter.
+7. Models back: only from a job that ended EXIT 0; take them through `pcjob.py wait` (signed result, file hashes), compare the damaged exam and the
+   benchmark in the job's result with the shipped models, copy the model files into `models/`, commit, push (starts the build).
+8. Build: signature, direct link in a code block, push notification.
+9. Keep-or-drop Report Card, new models against the last card; report fixed / broke / time. Repeat Failures refresh.
+10. `tools/review_clear.py` with fresh marks; republish the page.
+A failed or hung training job: read the result's traceback / stall-diag.txt, fix, back to step 5.
+
 ## Training on real data
 - Digit model: real crops + synthetic digits minus near-destroyed ones (train_digits.py). Scan-line
   copies of real crops exist (`scan_lines`, SCAN_COPIES) but are off: two retrains with them read fewer

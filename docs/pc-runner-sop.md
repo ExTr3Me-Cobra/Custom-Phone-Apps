@@ -1,10 +1,43 @@
-# PC runner SOP draft (moved from CLAUDE.md, Dec 11)
+# PC runner SOP (moved from CLAUDE.md, Dec 11; Runner Job Standard added Dec 19)
 
-**Status:** set aside on Dec 5 at the owner's request. Nothing changes yet. CLAUDE.md's SOP stays in
-force until the runner has been installed, has passed its audit, and has finished its first real
-job with a correctly signed result. After that, apply the changes below to the SOP in CLAUDE.md and
-use the merged version from then on. Until that day, if the runner is offline, use the CLAUDE.md
-SOP as written (cloud session and CI).
+**Status (Dec 19):** in force. The runner is installed and has run 300+ signed jobs; the numbered notes below are kept as background.
+The binding part is the Runner Job Standard that follows.
+
+## Runner Job Standard (owner, Dec 19: jobs must not fail, crash or hang)
+
+One way to send every job kind. `pcjob.py submit` enforces the checks marked HARD (it refuses the job); `--no-preflight` only with the owner's word.
+History behind it (313 jobs, 63 not finished): 16 stopped by Claude (wrong batch found late), 13 "commit older than the reviewed one", 12 runner /
+WSL state, 6 training hangs or tracebacks, 4 test JVM crashes, the rest network / file names.
+
+1. **Route:** `python3 -I tools/route.py` (PC queue, runner last seen). Runner silent > 24 h: tell the owner, do not queue a batch.
+2. **Runner health before a batch or after any runner reinstall:** `pcjob.py ping` (answered between jobs). A `BOX ...` held line, a used-up daily
+   limit or no PONG with an empty queue: fix that first. After a reinstall the first job is one `core-test`.
+3. **Commit (HARD):** pushed and on `origin/claude/label-rescue-app`, not older than the runner's reviewed floor.
+4. **Kind (HARD):** `--kind` is always given (no default).
+5. **Static checks (HARD unless noted):** photo-test: the class exists; the reader models it needs are in the commit; a second class whose name
+   contains the test's name is reported (warning; boxes built after Dec 19 run the exact name); photo kinds: photos.list / ups.list present and the
+   private photo repo committed and pushed. Training kinds (`train`, `digits-cv`): submitted from the checked-out committed tree, Review Guard and exam
+   guard pass (and before that: `tools/review_done.py` said TRAINING MAY START). Before any job whose code changed since the last green run:
+   `./gradlew :mltools:compileTestKotlin` (or `:core:test`) in the container (prepush.sh does this for the pushed paths).
+6. **Baby run first, real job only after its EXIT 0** (a passed Baby on the same code counts; its result is never used as a result):
+   | Kind | Baby run | About |
+   |---|---|---|
+   | train | `--scale 0.05 --epochs 1` (HARD: a full `train` is refused without a passed Baby Training on the same training/*.py + *.sh) | 4 min |
+   | photo-test / Report Card | same test with `--scale 0.05` (every 20th photo) when the test class or the scan code path is new | 1-2 min |
+   | bench | `--n 0.05` | 2 min |
+   | core-test | is its own Baby | 1.5 min |
+   | digits-cv / train-regions-real | none yet: run the `train` Baby (same scripts) | 4 min |
+7. **Submit** the real job(s), all of one keep-or-drop set at one commit.
+8. **Exactly one waiter per job / card**, in the background, never sleep-polling: `pcjob.py wait <id>` (exit 4 = not finished) or
+   `report_card_run.py` (stall exit after 25 min without a result).
+9. **A job that looks stuck:** `pcjob.py status` first. Stop only a scan far past its limit or 10+ min without any change; never stop mid-batch
+   otherwise (Dec 15: a stop was followed by a WSL timeout and a held runner).
+10. **A failed job:** read its result text (traceback / stall-diag.txt / memory section), fix the cause in the repo, push, Baby run again, then the
+    real job. Never take files from a job that did not end `EXIT 0`; never re-send unchanged hoping it passes.
+11. **Report** each job to the owner: id, kind, result, time on the PC.
+
+Known places that can still hang without a cut-off of their own (to fix with the next runner update; the hour limit is the backstop): the stall
+watch arms only after the first progress file; `cv_decide.py --can-stop`, the end-of-job clean-up and the Helper's git calls have no time limit.
 
 This draft comes from comparing each step of the CLAUDE.md SOP with what the runner does (DESIGN.md v8).
 Job kinds are `core-test`, `phone-like`, `bench`, `real-regions`, `photo-test`, `digits-cv`, `train`

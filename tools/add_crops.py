@@ -39,6 +39,7 @@ def main():
     ap.add_argument('--rejects', required=True)
     ap.add_argument('--damaged')
     ap.add_argument('--review')
+    ap.add_argument('--marks', help='the page marks as downloaded (needed with --review): a new entry must not land on a key that already has a mark')
     ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
     rej, dmg = lines(a.rejects), lines(a.damaged)
@@ -71,6 +72,16 @@ def main():
         len(train), len({r[4] for r in train}), len(exam), len({r[2] for r in exam}), len(rej)))
     for t, why in sorted(skipped.items()):
         print('  skipped %s: already in %s' % (t, why))
+    # A mark key that already carries a mark is never reused (review page audit, Dec 19): the new entry would show the old mark
+    # instead of Unconfirmed, and the old green would approve a picture the owner never saw. Checked before anything is written.
+    if a.review:
+        if not a.marks:
+            sys.exit('--marks <downloaded marks> is needed with --review (ArtifactData list marks, out_dir)')
+        marked = {f[:-5]: json.load(open(os.path.join(a.marks, f))).get('m', {}) for f in os.listdir(a.marks) if f.endswith('.json')}
+        clash = ['%s %s_%s' % (t, int(f[:-4].split('_')[1]), src) for src, rows, t_i in (('add', train, 4), ('exam', exam, 2)) for r in rows
+                 for f, t in [(r[0], r[t_i])] if '%s_%s' % (int(f[:-4].split('_')[1]), src) in marked.get(t, {})]
+        if clash:
+            sys.exit('NOTHING ADDED: the page already holds marks for these keys (ask the owner; the old marks must be cleared first):\n  ' + '\n  '.join(clash[:40]))
     if a.dry_run:
         return
     for folder, new in ((rc, train), (dt, exam)):

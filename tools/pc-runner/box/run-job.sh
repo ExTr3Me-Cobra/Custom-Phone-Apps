@@ -259,7 +259,7 @@ case "$LR_KIND" in
   real-regions)
     PHOTOS="$J/photos.rel" OUT="$F" run $G :mltools:test --rerun --tests '*RealRegionsTest*' ;;
   photo-test)
-    LR_FILES_PNG=1 PHOTOS="$J/photos.rel" run $G :mltools:test --rerun --tests "*${LR_TEST}*" ;;
+    LR_FILES_PNG=1 PHOTOS="$J/photos.rel" run $G :mltools:test --rerun --tests "*.${LR_TEST}" ;;   # exact class name: "*Name*" also started every class whose name contains it (Dec 19)
   digits-cv)
     live_stages "Practice Data|Quiz Round 1|Quiz Round 2|Quiz Round 3|Quiz Round 4|Quiz Round 5|Decision" 1
     run $G :mltools:datasets -Pout="$J/datasets" -Pscale=1.0 -Pwhich=digits

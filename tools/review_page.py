@@ -83,6 +83,12 @@ def main():
         print('browser test, yellow box follows the opened Digit Crop: %s' % box)
     except Exception:
         bad.append('browser test did not run: ' + (r.stdout + r.stderr)[-300:])
+    # marking safety (review page audit, Dec 19): marks before the saved ones loaded, other marks of a label, Ctrl keys, failed saves, rapid marks
+    t = subprocess.run(['node', os.path.join(ROOT, 'tools', 'review_page_test.js'), a.review], capture_output=True, text=True,
+                       env=dict(os.environ, NODE_PATH=os.environ.get('NODE_PATH', '/opt/node-tools/node_modules:/usr/lib/node_modules:/usr/local/lib/node_modules')))
+    print(t.stdout.strip()[-900:])
+    if t.returncode:
+        bad.append('browser marking test failed: ' + (t.stdout + t.stderr)[-400:])
     if bad:
         print('\nNOT READY:\n  ' + '\n  '.join(bad))
         sys.exit(1)
