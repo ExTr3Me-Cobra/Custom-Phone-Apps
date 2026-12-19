@@ -16,6 +16,9 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
+
+import applog
 
 APP = 'Video Grabber'
 sys.path.insert(0, str(Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))))  # use ./yt_dlp
@@ -263,6 +266,13 @@ class Library:
 
 # ---------------------------------------------------------------- downloads
 
+lg = applog.get('core')
+
+# yt-dlp errors that mean "this page isn't something yt-dlp understands": try the hidden browser instead.
+BROWSER_FALLBACK = re.compile(r'Unsupported URL|No video formats found|Unable to extract|HTTP Error 40[13]|'
+                              r'Cloudflare|captcha|not a video|no suitable|Unable to download webpage', re.I)
+
+
 class Cancelled(Exception):
     pass
 
@@ -271,6 +281,8 @@ class Downloader:
     """Downloads one link at a time, in order, on a background thread.
     emit(event) is called with {'type': 'job', 'job': {...}}, {'type': 'job_done', 'id': ...}
     and {'type': 'added', 'entry': {...}}."""
+
+    browser = None  # set by app.py: a recorder.BrowserGrabber for links yt-dlp can't handle
 
     def __init__(self, library: Library, emit):
         self.lib = library
@@ -338,16 +350,31 @@ class Downloader:
             if not job or job.get('cancel'):
                 continue
             tmp = temp_dir() / job['id']
+            tag = job['id'][:8]
+            started = time.monotonic()
+            lg.info('[%s] job start: %s (quality %s)', tag, job['url'], job.get('quality'))
             try:
-                self._download(job, tmp)
+                try:
+                    self._download(job, tmp)
+                except Exception as e:
+                    if job.get('cancel') or isinstance(e, Cancelled) or job['done_count'] or not self.browser \
+                            or not BROWSER_FALLBACK.search(str(e)):
+                        raise
+                    lg.warning('[%s] yt-dlp can\'t handle this page (%s): trying the hidden browser', tag, applog.short(e, 300))
+                    self._via_browser(job, tmp)
                 if job['status'] != 'error':  # a playlist with some failures keeps its card up until ✕
                     self._finish(job)
+                lg.info('[%s] job finished in %.1fs: %s saved, status %s', tag, time.monotonic() - started,
+                        job['done_count'], job['status'])
             except Cancelled:
+                lg.info('[%s] job cancelled', tag)
                 self._finish(job)
             except Exception as e:  # shown on the card, with Retry
                 if job.get('cancel'):
+                    lg.info('[%s] job cancelled (%s)', tag, applog.short(e))
                     self._finish(job)
                 else:
+                    lg.error('[%s] job failed: %s', tag, e, exc_info=True)
                     job.update(status='error', error=self._nice_error(str(e)), detail='')
                     self._send(job)
             finally:
@@ -367,26 +394,13 @@ class Downloader:
             return 'The video wasn\'t found (it may be private or deleted).'
         return msg[:400]
 
-    def _download(self, job, tmp: Path):
+    def _download(self, job, tmp: Path, url: str | None = None, extra: dict | None = None):
         import yt_dlp
         from yt_dlp.postprocessor.common import PostProcessor
         from yt_dlp.utils import DownloadCancelled
 
         downloader = self
         errors: list[str] = []
-
-        class Log:
-            def debug(self, msg):
-                pass
-
-            def info(self, msg):
-                pass
-
-            def warning(self, msg):
-                pass
-
-            def error(self, msg):
-                errors.append(msg)
 
         def check():
             if job.get('cancel'):
@@ -437,20 +451,21 @@ class Downloader:
             'windowsfilenames': True,
             'noplaylist': True,
             'ignoreerrors': 'only_download',
-            'quiet': True, 'noprogress': True, 'no_warnings': True,
-            'logger': Log(),
+            'quiet': True, 'noprogress': True, 'verbose': True,
+            'logger': applog.YtdlpLog(job['id'], errors),
             'progress_hooks': [on_progress],
             'postprocessor_hooks': [on_pp],
             'ffmpeg_location': tool('ffmpeg'),
             'js_runtimes': {'deno': {'path': tool('deno')}},
         }
         opts.update(format_options(job.get('quality', 'best')))
+        opts.update(extra or {})
         job.update(status='downloading', detail='Getting video info…')
         self._send(job)
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.add_post_processor(RecordPP(), when='after_move')
             ydl.add_post_processor(_Hook(describe_selected), when='pre_process')
-            ydl.extract_info(job['url'], download=True)
+            ydl.extract_info(url or job['url'], download=True)
         if job.get('cancel'):
             raise Cancelled()
         if errors and not job['done_count']:
@@ -460,8 +475,128 @@ class Downloader:
                        error=f'{job["done_count"]} downloaded, {len(errors)} failed: {self._nice_error(errors[-1])}')
             self._send(job)
 
+    # ---- pages yt-dlp can't read: play them in a hidden browser window (see recorder.py)
+    def _via_browser(self, job, tmp: Path):
+        import recorder
+        tag = job['id'][:8]
+        host = (urlparse(job['url']).hostname or '').removeprefix('www.')
+        job.update(status='downloading', percent=0.0, error=None, detail='Opening the page in the background…', _site=host)
+        self._send(job)
+
+        def report(pct, detail):
+            if pct is not None:
+                job['percent'] = round(pct, 1)
+            job.update(status='downloading', detail=detail)
+            self._send(job, force=False)
+
+        session = self.browser.open(job['url'], job, tmp / 'browser', report, lambda: bool(job.get('cancel')))
+        try:
+            links, st = session.sniff()
+            title = re.sub(r'\s+', ' ', st.get('title') or '').strip() or host or 'Recording'
+            job.update(title=title, _title=title)
+            self._send(job)
+            # 1) A direct link the page loaded: yt-dlp downloads it at full speed and quality.
+            if self._try_links(job, tmp, links, st, session.page):
+                return
+            # 2) Record it as it plays.
+            job.update(status='downloading', percent=0.0, detail='Starting the recording…')
+            self._send(job)
+            result = session.record()
+        except recorder.RecorderError as e:
+            lg.warning('[%s] browser grab failed: %s', tag, e)
+            raise RuntimeError(str(e)) from None
+        finally:
+            session.close()
+        self._finish_recording(job, result)
+        if result.get('partial') and result.get('error'):
+            job.update(status='error', detail='', error='Saved what was recorded, but: ' + recorder.FRIENDLY.get(
+                result['error'], result['error']))
+            self._send(job)
+
+    def _try_links(self, job, tmp, links, st, page) -> bool:
+        tag = job['id'][:8]
+        rank = {'.m3u8': 0, '.mpd': 1}
+        links = [u for u in links if u.startswith(('http://', 'https://'))]
+        links.sort(key=lambda u: next((v for k, v in rank.items() if k in u.lower()), 2))
+        dur = st.get('duration') or 0
+
+        def same_video(info, *, incomplete=False):  # skips ads and previews: their length doesn't match
+            d = info.get('duration')
+            if dur > 0 and d and abs(d - dur) > max(5, dur * 0.1):
+                return f'{d:.0f}s long, the page\'s video is {dur:.0f}s'
+            return None
+
+        headers = {'Referer': page}
+        if st.get('ua'):
+            headers['User-Agent'] = st['ua']
+        for i, link in enumerate(links[:4]):
+            if job.get('cancel'):
+                raise Cancelled()
+            lg.info('[%s] trying the direct link %d: %s', tag, i + 1, link[:300])
+            try:
+                self._download(job, tmp / f'link{i}', url=link, extra={
+                    'http_headers': headers, 'match_filter': same_video,
+                    'outtmpl': {'default': clean_name(job['_title'])[:150] + '.%(ext)s'}})
+            except Cancelled:
+                raise
+            except Exception as e:
+                if job.get('cancel'):
+                    raise Cancelled()
+                lg.info('[%s] direct link %d didn\'t work: %s', tag, i + 1, applog.short(e, 300))
+                continue
+            if job['done_count']:
+                lg.info('[%s] got it from the direct link, no recording needed', tag)
+                return True
+        return False
+
+    def _finish_recording(self, job, result: dict):
+        """Turns the browser's recording (WebM/MP4 straight from MediaRecorder) into a normal MP4 or MP3."""
+        tag = job['id'][:8]
+        src = result['path']
+        audio = job.get('quality') == 'audio'
+        folder = Path(self.lib.settings['folder'])
+        folder.mkdir(parents=True, exist_ok=True)
+        base = clean_name(job.get('_title') or 'Recording') or 'Recording'
+        ext = '.mp3' if audio else '.mp4'
+        out = folder / (base + ext)
+        n = 2
+        while out.exists():
+            out = folder / f'{base} ({n}){ext}'
+            n += 1
+        job.update(status='processing', percent=100.0, detail='Converting to MP3…' if audio else 'Saving the video…')
+        self._send(job)
+        ff = [tool('ffmpeg'), '-y', '-v', 'error', '-fflags', '+genpts', '-i', src]
+        mime = (result.get('mime') or '').lower()
+        r = run([tool('ffprobe'), '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name',
+                 '-of', 'csv=p=0', src], 120)
+        vcodec = (r.stdout or '').strip().lower()
+        lg.info('[%s] recording is %s (%s), %s', tag, vcodec or '?', mime, human_size(os.path.getsize(src)))
+        attempts = []
+        if audio:
+            attempts.append(ff + ['-vn', '-c:a', 'libmp3lame', '-q:a', '0', str(out)])
+        else:
+            if vcodec == 'h264':
+                attempts.append(ff + ['-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', str(out)])
+            attempts.append(ff + ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
+                                  '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', str(out)])
+        for cmd in attempts:
+            lg.info('[%s] ffmpeg %s', tag, ' '.join(cmd[4:]))
+            r = run(cmd, 6 * 3600)
+            if r.returncode == 0 and out.exists() and out.stat().st_size > 1024:
+                break
+            lg.warning('[%s] ffmpeg failed (%s): %s', tag, r.returncode, (r.stderr or '')[-1500:])
+            out.unlink(missing_ok=True)
+        else:
+            raise RuntimeError('The recording couldn\'t be saved as ' + ext[1:].upper() + '.')
+        try:
+            dur = float(probe(str(out)).get('format', {}).get('duration') or 0) or result.get('duration')
+        except (TypeError, ValueError):
+            dur = result.get('duration')
+        self._record(job, {'filepath': str(out), 'title': job.get('_title'), 'webpage_url': job['url'],
+                           'duration': round(dur) if dur else None}, None)
+
     def _describe(self, job, info):
-        title = info.get('title') or info.get('fulltitle')
+        title = job.get('_title') or info.get('title') or info.get('fulltitle')
         if title:
             job['title'] = title
         if info.get('thumbnail'):
@@ -477,10 +612,10 @@ class Downloader:
             return
         entry = {
             'id': uuid.uuid4().hex,
-            'title': info.get('title') or Path(path).stem,
-            'url': info.get('webpage_url') or job['url'],
+            'title': job.get('_title') or info.get('title') or Path(path).stem,
+            'url': job['url'] if job.get('_title') else (info.get('webpage_url') or job['url']),
             'path': os.path.abspath(path),
-            'site': info.get('extractor_key') or '',
+            'site': job.get('_site') or info.get('extractor_key') or '',
             'uploader': info.get('uploader') or info.get('channel') or '',
             'duration': info.get('duration'),
             'added': time.strftime('%Y-%m-%d %H:%M'),
@@ -502,6 +637,7 @@ class Downloader:
             embed_cover(path, str(saved[1]))
             entry['size'] = os.path.getsize(path)
         self.lib.add(entry)
+        lg.info('[%s] saved to library: %s (%s)', job['id'][:8], entry['path'], human_size(entry['size']))
         job['done_count'] += 1
         self.emit({'type': 'added', 'entry': self.lib.view(entry)})
 

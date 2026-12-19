@@ -27,12 +27,13 @@ jobs:
       - name: Build the app
         run: |
           python make_icon.py
+          Set-Content build.txt "${{ github.run_number }}"
           pyinstaller --noconfirm --windowed --name "Video Grabber" --icon icon.ico `
-            --add-data "ui;ui" --add-data "bin;bin" --add-data "yt_dlp/LICENSE.txt;." `
+            --add-data "ui;ui" --add-data "bin;bin" --add-data "yt_dlp/LICENSE.txt;." --add-data "build.txt;." `
             --additional-hooks-dir yt_dlp/__pyinstaller `
             --add-data "yt_dlp/extractor/youtube/jsc/_builtin/vendor/*.js;yt_dlp/extractor/youtube/jsc/_builtin/vendor" `
             --collect-submodules yt_dlp --collect-data yt_dlp_ejs `
-            --hidden-import send2trash app.py
+            --hidden-import send2trash --hidden-import recorder --hidden-import applog app.py
           $env:APPDATA = "$PWD\st\appdata"; $env:LOCALAPPDATA = "$PWD\st\local"
           $p = Start-Process -Wait -PassThru "dist/Video Grabber/Video Grabber.exe" -ArgumentList '--selftest', "$PWD\st\report.json", "$PWD\st\out"
           Get-Content st/report.json

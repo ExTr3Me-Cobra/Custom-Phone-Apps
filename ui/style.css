@@ -212,6 +212,18 @@ main::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 5px; b
 .box .primary.danger { background: #dc4848; color: #fff; }
 .box .primary.danger:hover { background: #e25d5d; }
 
+/* activity log */
+.logbox { width: min(980px, 100%); height: min(680px, calc(100vh - 40px)); display: flex; flex-direction: column; }
+.logtext {
+  flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); font: 11.5px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre; user-select: text; color: var(--dim);
+}
+.logtext .e { color: var(--bad); }
+.logtext .w { color: #e0b350; }
+.logbox .row { align-items: center; flex-wrap: wrap; }
+.logbox .grow { flex: 1; }
+.danger-text:hover { color: var(--bad); }
+
 /* toast */
 .toast {
   position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 40; max-width: min(560px, calc(100% - 40px));

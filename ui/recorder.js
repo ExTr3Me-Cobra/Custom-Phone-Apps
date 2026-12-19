@@ -1,0 +1,291 @@
+/* Video Grabber page recorder. Injected by recorder.py into the hidden window that opens a page
+   yt-dlp can't handle. It finds the video, gets it playing (getting past invisible click-traps and
+   pop-ups), and records it in real time with MediaRecorder, pausing the recording while the video
+   buffers so the saved file has no frozen stretches. Protected (DRM) video is detected and refused. */
+(() => {
+  if (window.__vg) return;
+  const api = () => (window.pywebview && window.pywebview.api) || null;
+  const send = (fn, ...a) => {
+    try { const x = api(); if (x && x[fn]) return Promise.resolve(x[fn](...a)).catch(() => null); } catch (e) { /* page gone */ }
+    return Promise.resolve(null);
+  };
+  const log = (lvl, ...m) => send('rec_log', lvl, m.map(String).join(' ').slice(0, 3000));
+  window.addEventListener('error', (e) => log('debug', 'page error:', e.message, e.filename + ':' + e.lineno));
+
+  // ---------------------------------------------------------------- traps: pop-ups, new tabs, dialogs
+  const blocked = [];
+  try {
+    const realOpen = window.open;
+    window.open = function (u) { blocked.push(String(u)); log('info', 'blocked pop-up', u); return null; };
+    window.open.__real = realOpen;
+  } catch (e) { /* read-only on some pages */ }
+  for (const n of ['alert', 'confirm', 'prompt']) {
+    try { window[n] = function (m) { log('info', 'suppressed', n, m); return n === 'confirm' ? true : null; }; } catch (e) { /* ignore */ }
+  }
+  try { window.onbeforeunload = null; } catch (e) { /* ignore */ }
+  const home = location.hostname.split('.').slice(-2).join('.');
+  document.addEventListener('click', (e) => {
+    const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    let host = '';
+    try { host = new URL(a.href, location.href).hostname.split('.').slice(-2).join('.'); } catch (x) { /* bad href */ }
+    if ((a.target && a.target !== '_self') || (host && host !== home)) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      blocked.push(a.href);
+      log('info', 'blocked click-trap link', a.href);
+    }
+  }, true);
+
+  // ---------------------------------------------------------------- finding videos
+  function allVideos(root = document, out = []) {
+    root.querySelectorAll('video').forEach((v) => out.push(v));
+    root.querySelectorAll('*').forEach((n) => { if (n.shadowRoot) allVideos(n.shadowRoot, out); });
+    return out;
+  }
+  const area = (n) => { const r = n.getBoundingClientRect(); return Math.max(0, r.width) * Math.max(0, r.height); };
+  const playing = (v) => !v.paused && !v.ended && v.readyState > 2 && v.currentTime > 0;
+  function main() {
+    // The real video: longest known duration (ads are short), then the biggest on screen.
+    const vs = allVideos();
+    if (!vs.length) return null;
+    const score = (v) => (isFinite(v.duration) && v.duration > 0 ? v.duration : (v.duration === Infinity ? 1e7 : 0)) * 1e6 + area(v);
+    return vs.slice().sort((a, b) => score(b) - score(a))[0];
+  }
+  const MEDIA_RE = /\.(m3u8|mpd|mp4|m4v|webm|mov|flv|mkv)(\?|#|$)/i;
+  const SEGMENT_RE = /(seg|chunk|frag|init)[-_]?\d|\.m4s|\.ts(\?|$)|range=|bytes=/i;
+  function candidates() {
+    const urls = new Set();
+    try {
+      for (const e of performance.getEntriesByType('resource')) {
+        if (MEDIA_RE.test(e.name) && !SEGMENT_RE.test(e.name)) urls.add(e.name);
+      }
+    } catch (e) { /* ignore */ }
+    for (const v of allVideos()) {
+      for (const s of [v.currentSrc, v.src, ...[...v.querySelectorAll('source')].map((x) => x.src)]) {
+        if (s && /^https?:/.test(s)) urls.add(s);
+      }
+    }
+    document.querySelectorAll('meta[property="og:video"], meta[property="og:video:url"], meta[property="og:video:secure_url"]').forEach((m) => {
+      if (/^https?:/.test(m.content || '')) urls.add(m.content);
+    });
+    return [...urls];
+  }
+  function playerIframes() {
+    return [...document.querySelectorAll('iframe')]
+      .filter((f) => /^https?:/.test(f.src || '') && area(f) > 200 * 120)
+      .sort((a, b) => area(b) - area(a))
+      .map((f) => f.src);
+  }
+  const drm = (v) => !!(v && (v.mediaKeys || v.__vgEncrypted));
+  document.addEventListener('encrypted', (e) => { if (e.target) e.target.__vgEncrypted = true; }, true);
+
+  // ---------------------------------------------------------------- getting it to play
+  const consentRe = /^(accept( all)?( cookies)?|agree|i agree|allow( all)?|ok(ay)?|got it|continue|yes,? i('| a)m (over )?18|i('| a)m (over )?18|enter)$/i;
+  function dismissBanners() {
+    let n = 0;
+    document.querySelectorAll('button, [role=button], a').forEach((b) => {
+      const t = (b.innerText || b.getAttribute('aria-label') || '').trim();
+      if (t.length < 40 && consentRe.test(t) && area(b) > 0) {
+        const box = b.closest('[id*=cookie i],[class*=cookie i],[id*=consent i],[class*=consent i],[class*=gdpr i],[id*=gdpr i],[class*=age i],[id*=age i],[role=dialog],[class*=modal i]');
+        if (box) { b.click(); n++; }
+      }
+    });
+    return n;
+  }
+  function ancestorOf(a, b) { for (let n = b; n; n = n.parentNode || n.host) if (n === a) return true; return false; }
+  function stripOverlays(v) {
+    // Anything stacked over the middle of the player that isn't the player itself or its own controls:
+    // invisible full-size links, transparent click-catchers, ad iframes. Make clicks pass through them.
+    if (!v) return 0;
+    const r = v.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) return 0;
+    let n = 0;
+    const pts = [[0.5, 0.5], [0.3, 0.3], [0.7, 0.7], [0.5, 0.8]];
+    for (const [fx, fy] of pts) {
+      const x = r.left + r.width * fx, y = r.top + r.height * fy;
+      for (const el of document.elementsFromPoint(x, y)) {
+        if (el === v || ancestorOf(el, v)) break;  // reached the player: everything below is fine
+        const cs = getComputedStyle(el);
+        const er = el.getBoundingClientRect();
+        const big = er.width * er.height >= r.width * r.height * 0.4;
+        const see = parseFloat(cs.opacity) < 0.15 || (cs.backgroundColor === 'rgba(0, 0, 0, 0)' && !el.innerText?.trim() && !el.querySelector('img,svg,video,canvas'));
+        const trap = el.tagName === 'IFRAME' || el.tagName === 'A' || (big && see) || (cs.position === 'fixed' && big);
+        const control = /play|control|button|vjs|jw-|plyr|ytp|overlay-play/i.test((el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className) + ' ' + (el.getAttribute('aria-label') || ''));
+        if (trap && !(control && el.tagName !== 'A' && el.tagName !== 'IFRAME')) {
+          el.style.setProperty('pointer-events', 'none', 'important');
+          if (el.tagName === 'IFRAME' || el.tagName === 'A') el.style.setProperty('display', 'none', 'important');
+          n++;
+        }
+      }
+    }
+    if (n) log('info', 'disabled', n, 'overlay(s) over the player');
+    return n;
+  }
+  const PLAY_SEL = ['.vjs-big-play-button', '.jw-icon-display', '.jw-display-icon-container', '.plyr__control--overlaid',
+    '.ytp-large-play-button', '.fp-play', '.mejs__overlay-play', '[data-plyr=play]', 'button[aria-label*="play" i]',
+    '[role=button][aria-label*="play" i]', 'button[title*="play" i]', '[class*="play-button" i]', '[class*="playbutton" i]',
+    '[class*="big-play" i]', '[id*="play" i][role=button]', 'button[class*="play" i]'].join(',');
+  function clickPlay(v) {
+    let n = 0;
+    document.querySelectorAll(PLAY_SEL).forEach((b) => {
+      if (area(b) > 0 && !/pause/i.test(b.getAttribute('aria-label') || '')) { try { b.click(); n++; } catch (e) { /* ignore */ } }
+    });
+    if (v) {
+      // A real-looking click in the middle of the player, aimed at whatever is now on top there.
+      const r = v.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const target = document.elementFromPoint(x, y) || v;
+      if (target.tagName !== 'A' && target.tagName !== 'IFRAME') {
+        for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+          target.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y }));
+        }
+        n++;
+      }
+    }
+    return n;
+  }
+  function kick(round) {
+    // Called about once a second by recorder.py until the video plays. Escalates gently.
+    if (round % 3 === 0) dismissBanners();
+    const vs = allVideos();
+    const v = main();
+    let tried = 0;
+    for (const x of vs) {
+      if (x.paused && !x.ended) { try { x.play().catch(() => {}); tried++; } catch (e) { /* ignore */ } }
+    }
+    if (round >= 2 && (!v || !playing(v))) {
+      stripOverlays(v || document.querySelector('[class*=player i],[id*=player i]'));
+      if (round % 2 === 0) clickPlay(v);
+    }
+    return status();
+  }
+  function status() {
+    const v = main();
+    return {
+      url: location.href, title: document.title, videos: allVideos().length, iframes: playerIframes(),
+      candidates: candidates(), playing: !!(v && playing(v)), drm: drm(v), blocked: blocked.length,
+      duration: v ? (isFinite(v.duration) ? v.duration : (v.duration === Infinity ? -1 : 0)) : 0,
+      time: v ? v.currentTime : 0, width: v ? v.videoWidth : 0, height: v ? v.videoHeight : 0,
+      ua: navigator.userAgent,
+    };
+  }
+  function guardOnly() {
+    // Visible "click play" mode: no automatic clicking, just keep the traps out of the user's way.
+    const v = main();
+    stripOverlays(v || document.querySelector('[class*=player i],[id*=player i]'));
+    return status();
+  }
+
+  // ---------------------------------------------------------------- recording
+  let rec = null;
+  async function record() {
+    const v = main();
+    if (!v) return { ok: false, error: 'no-video' };
+    if (drm(v)) return { ok: false, error: 'drm' };
+    let stream;
+    try { stream = v.captureStream ? v.captureStream() : v.mozCaptureStream(); } catch (e) {
+      log('warning', 'captureStream failed:', e.name, e.message);
+      return { ok: false, error: e.name === 'SecurityError' || /cross-origin/i.test(e.message) ? 'cross-origin' : 'capture: ' + e.message };
+    }
+    const types = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4',
+      'video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+    const mime = types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+    if (!mime) return { ok: false, error: 'MediaRecorder not available' };
+    const h = v.videoHeight || 720;
+    const vbps = h >= 2000 ? 25e6 : h >= 1400 ? 14e6 : h >= 1000 ? 8e6 : h >= 700 ? 5e6 : 3e6;
+    const duration = isFinite(v.duration) ? v.duration : 0;
+    const startSrc = v.currentSrc;
+    const s = { seq: 0, chain: Promise.resolve(), state: 'starting', stalledAt: 0, lastT: -1, lastMove: Date.now(),
+      nudges: 0, bytes: 0, recorded: 0, segStart: 0, done: false, stopping: false, error: null };
+    rec = { v, s, mime };
+    log('info', 'recording', v.videoWidth + 'x' + v.videoHeight, 'duration', duration.toFixed(1), 'as', mime, (vbps / 1e6) + 'Mbps');
+
+    // Start from the beginning, with some video buffered, so the file starts clean.
+    v.loop = false;
+    try { v.pause(); } catch (e) { /* ignore */ }
+    if (duration && v.currentTime > 0.5) {
+      await new Promise((res) => { v.addEventListener('seeked', res, { once: true }); v.currentTime = 0; setTimeout(res, 8000); });
+    }
+    const ahead = () => { for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 0.1) return v.buffered.end(i) - v.currentTime; return 0; };
+    for (let i = 0; i < 40 && ahead() < Math.min(8, duration || 8) && v.readyState < 4; i++) await new Promise((r) => setTimeout(r, 250));
+
+    const mr = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: vbps, audioBitsPerSecond: 192000 });
+    rec.mr = mr;
+    mr.ondataavailable = (e) => {
+      if (!e.data || !e.data.size) return;
+      const seq = s.seq++;
+      s.bytes += e.data.size;
+      s.chain = s.chain.then(async () => {
+        const buf = new Uint8Array(await e.data.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+        await send('rec_chunk', seq, btoa(bin));
+      });
+    };
+    mr.onerror = (e) => { s.error = 'recorder error: ' + (e.error && e.error.message); log('error', s.error); finish(); };
+    mr.onstop = async () => {
+      await s.chain;
+      send('rec_done', { mime, bytes: s.bytes, chunks: s.seq, duration, recorded: s.recorded, error: s.error, partial: !!s.error });
+    };
+
+    const pauseRec = (why) => {
+      if (mr.state === 'recording') { mr.pause(); s.recorded += (Date.now() - s.segStart) / 1000; log('info', 'recording paused:', why, 'at', v.currentTime.toFixed(1)); }
+      s.state = why;
+    };
+    const resumeRec = () => {
+      if (s.stopping) return;
+      if (mr.state === 'paused') { mr.resume(); s.segStart = Date.now(); log('info', 'recording resumed at', v.currentTime.toFixed(1)); }
+      else if (mr.state === 'inactive') { mr.start(1000); s.segStart = Date.now(); log('info', 'recording started'); }
+      s.state = 'recording'; s.stalledAt = 0;
+    };
+    function finish(err) {
+      if (s.stopping) return;
+      s.stopping = true;
+      if (err) s.error = err;
+      if (mr.state === 'recording') s.recorded += (Date.now() - s.segStart) / 1000;
+      clearInterval(s.timer);
+      try { if (mr.state !== 'inactive') mr.stop(); else mr.onstop(); } catch (e) { log('error', 'stop failed', e.message); }
+    }
+    rec.finish = finish;
+
+    v.addEventListener('playing', () => { if (!s.stopping) resumeRec(); });
+    v.addEventListener('waiting', () => { if (!s.stopping && !v.ended) { pauseRec('buffering'); s.stalledAt = s.stalledAt || Date.now(); } });
+    v.addEventListener('pause', () => { if (!s.stopping && !v.ended && s.state === 'recording') { pauseRec('paused'); s.stalledAt = Date.now(); } });
+    v.addEventListener('ended', () => { log('info', 'video ended'); finish(); });
+    v.addEventListener('error', () => { log('error', 'video element error', v.error && v.error.message); });
+
+    s.timer = setInterval(() => {
+      if (s.stopping) return;
+      const t = v.currentTime;
+      const moved = Math.abs(t - s.lastT) > 0.01;
+      if (moved) { s.lastT = t; s.lastMove = Date.now(); }
+      // A stall the page didn't announce: time stopped moving while "playing".
+      if (!moved && s.state === 'recording' && Date.now() - s.lastMove > 1200) { pauseRec('buffering'); s.stalledAt = Date.now(); }
+      if (moved && s.state !== 'recording' && !v.paused) resumeRec();
+      if (v.currentSrc !== startSrc && v.currentSrc) log('warning', 'video source changed mid-recording (ad?)', v.currentSrc.slice(0, 200));
+      if (drm(v)) { finish('drm'); return; }
+      if (s.stalledAt) {
+        const stuck = (Date.now() - s.stalledAt) / 1000;
+        if (v.paused && stuck > 1.5) { v.play().catch(() => {}); }
+        if (stuck > 10 && s.nudges < 1) { s.nudges++; log('info', 'nudging stalled video (pause/play)'); v.pause(); setTimeout(() => v.play().catch(() => {}), 200); }
+        else if (stuck > 25 && s.nudges < 2) { s.nudges++; log('info', 'nudging stalled video (small seek)'); v.currentTime = Math.max(0, t - 0.05); v.play().catch(() => {}); }
+        else if (stuck > 120) { log('error', 'stalled for 2 minutes: stopping with what was recorded'); finish('stalled'); return; }
+      }
+      if (duration && t >= duration - 0.05 && !v.loop) { finish(); return; }
+      send('rec_state', { state: s.state, time: t, duration, bytes: s.bytes, recorded: s.recorded + (mr.state === 'recording' ? (Date.now() - s.segStart) / 1000 : 0) });
+    }, 500);
+
+    try { await v.play(); } catch (e) { log('warning', 'play() refused:', e.message); }
+    if (!v.paused && mr.state === 'inactive') resumeRec();
+    return { ok: true, mime };
+  }
+  function stop(keep) {
+    if (!rec || !rec.finish) return false;
+    rec.finish(keep ? 'stopped' : 'cancelled');
+    try { rec.v.pause(); } catch (e) { /* ignore */ }
+    return true;
+  }
+
+  window.__vg = { kick, status, guardOnly, record, stop, candidates };
+  log('debug', 'recorder injected into', location.href);
+})();

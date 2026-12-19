@@ -1,0 +1,328 @@
+"""Video Grabber's activity log: everything the app does, every error and every crash, in plain text.
+
+One file per hour in %LOCALAPPDATA%\\Video Grabber\\logs. Anything older than 24 hours is deleted on start-up
+and again each hour, so the folder never grows. Export zips the lot (plus system info and settings)
+into one file you can send for debugging.
+"""
+import faulthandler
+import functools
+import inspect
+import json
+import logging
+import os
+import platform
+import shutil
+import sys
+import threading
+import time
+import traceback
+import zipfile
+from pathlib import Path
+
+KEEP_SECONDS = 24 * 3600
+BUILD = os.environ.get('VG_BUILD', '')  # filled in from build.txt when present
+_started = False
+_crash_file = None
+
+
+def log_dir() -> Path:
+    base = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), '.cache')
+    p = Path(base) / 'Video Grabber' / 'logs'
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def get(name: str) -> logging.Logger:
+    return logging.getLogger('vg.' + name)
+
+
+def purge(now: float | None = None) -> int:
+    """Deletes log files last written more than 24 hours ago. Returns how many went."""
+    now = now or time.time()
+    gone = 0
+    for f in log_dir().iterdir():
+        try:
+            if f.is_file() and now - f.stat().st_mtime > KEEP_SECONDS:
+                if f.name == 'crash.log':  # held open by faulthandler: empty it instead
+                    if f.stat().st_size and _crash_file and not _crash_file.closed:
+                        _crash_file.seek(0)
+                        _crash_file.truncate()
+                        _crash_file.flush()
+                        gone += 1
+                    continue
+                f.unlink()
+                gone += 1
+        except OSError:
+            pass
+    return gone
+
+
+class HourlyFile(logging.Handler):
+    """Writes to logs/YYYY-MM-DD_HH.log, starting a new file each hour and purging old ones when it does."""
+
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self._key = None
+        self._f = None
+
+    def _open(self, key):
+        if self._f:
+            self._f.close()
+        self._key = key
+        self._f = open(log_dir() / f'{key}.log', 'a', encoding='utf-8', errors='replace')
+        purge()
+
+    def emit(self, record):
+        try:
+            msg = self.format(record)
+            key = time.strftime('%Y-%m-%d_%H', time.localtime(record.created))
+            with self.lock:
+                if key != self._key or self._f is None:
+                    self._open(key)
+                self._f.write(msg + '\n')
+                self._f.flush()
+        except Exception:
+            self.handleError(record)
+
+    def close(self):
+        with self.lock:
+            if self._f:
+                self._f.close()
+                self._f = None
+        super().close()
+
+
+class _Fmt(logging.Formatter):
+    def formatTime(self, record, datefmt=None):
+        t = time.localtime(record.created)
+        return time.strftime('%Y-%m-%d %H:%M:%S', t) + f'.{int(record.msecs):03d}'
+
+
+FORMAT = '%(asctime)s %(levelname)-7s [%(threadName)s] %(name)s: %(message)s'
+
+
+def setup(build: str = ''):
+    """Starts logging for the whole app. Safe to call twice."""
+    global _started, _crash_file, BUILD
+    if _started:
+        return
+    _started = True
+    BUILD = build or BUILD
+    h = HourlyFile()
+    h.setFormatter(_Fmt(FORMAT))
+    root = logging.getLogger()
+    root.setLevel(logging.DEBUG)
+    root.addHandler(h)
+    for noisy in ('urllib3', 'PIL', 'asyncio', 'websockets'):
+        logging.getLogger(noisy).setLevel(logging.INFO)
+    logging.captureWarnings(True)
+
+    # Crashes Python can't catch (a native crash in WebView2 or .NET) still get a stack dump here.
+    try:
+        _crash_file = open(log_dir() / 'crash.log', 'a', encoding='utf-8')
+        _crash_file.write(f'\n==== started {time.strftime("%Y-%m-%d %H:%M:%S")} pid {os.getpid()} ====\n')
+        _crash_file.flush()
+        faulthandler.enable(_crash_file, all_threads=True)
+    except Exception:
+        logging.getLogger('vg.log').exception('faulthandler unavailable')
+
+    def excepthook(t, v, tb):
+        logging.getLogger('vg.crash').critical('Uncaught exception\n%s', ''.join(traceback.format_exception(t, v, tb)))
+    sys.excepthook = excepthook
+
+    def thread_hook(args):
+        if args.exc_type is SystemExit:
+            return
+        logging.getLogger('vg.crash').critical(
+            'Uncaught exception in thread %s\n%s', getattr(args.thread, 'name', '?'),
+            ''.join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)))
+    threading.excepthook = thread_hook
+
+    get('app').info('==== Video Grabber starting ====')
+    for line in system_info().splitlines():
+        get('sys').info(line)
+
+
+def _first_line(cmd) -> str:
+    try:
+        import subprocess
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
+                           creationflags=0x08000000 if os.name == 'nt' else 0)
+        return ((r.stdout or r.stderr or '').strip().splitlines() or ['?'])[0][:200]
+    except Exception as e:
+        return f'unavailable ({e})'
+
+
+def webview2_version() -> str:
+    if os.name != 'nt':
+        return 'n/a'
+    try:
+        import winreg
+        key = r'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+        for hive, k in ((winreg.HKEY_LOCAL_MACHINE, key), (winreg.HKEY_CURRENT_USER, key.replace('WOW6432Node\\', ''))):
+            try:
+                with winreg.OpenKey(hive, k) as h:
+                    return winreg.QueryValueEx(h, 'pv')[0]
+            except OSError:
+                continue
+    except Exception:
+        pass
+    return 'not found'
+
+
+def system_info() -> str:
+    import core
+    lines = [
+        f'App build: {BUILD or "dev"}',
+        f'Frozen exe: {bool(getattr(sys, "frozen", False))}',
+        f'Windows: {platform.platform()} ({platform.machine()})',
+        f'Python: {sys.version.split()[0]}',
+    ]
+    try:
+        import yt_dlp.version
+        lines.append(f'yt-dlp: {yt_dlp.version.__version__}')
+    except Exception as e:
+        lines.append(f'yt-dlp: failed to import ({e})')
+    try:
+        import webview
+        lines.append(f'pywebview: {getattr(webview, "__version__", "?")}')
+    except Exception:
+        pass
+    lines.append(f'WebView2 runtime: {webview2_version()}')
+    lines.append(f'ffmpeg: {_first_line([core.tool("ffmpeg"), "-version"])}')
+    lines.append(f'deno: {_first_line([core.tool("deno"), "--version"])}')
+    lines.append(f'App folder: {core.resource_dir()}')
+    lines.append(f'Data folder: {core.data_dir()}')
+    lines.append(f'Log folder: {log_dir()}')
+    try:
+        lib = json.loads((core.data_dir() / 'library.json').read_text(encoding='utf-8'))
+        folder = lib.get('settings', {}).get('folder') or core.default_folder()
+        free = shutil.disk_usage(folder).free
+        lines.append(f'Download folder: {folder} ({free / 2**30:.1f} GB free)')
+        lines.append(f'Library: {len(lib.get("entries", []))} videos')
+    except Exception:
+        pass
+    return '\n'.join(lines)
+
+
+def recent(max_lines: int = 600) -> str:
+    """The newest lines across the log files, oldest first."""
+    files = sorted(f for f in log_dir().glob('*.log') if f.name != 'crash.log')
+    out: list[str] = []
+    for f in reversed(files):
+        try:
+            lines = f.read_text(encoding='utf-8', errors='replace').splitlines()
+        except OSError:
+            continue
+        out = lines + out
+        if len(out) >= max_lines:
+            break
+    return '\n'.join(out[-max_lines:])
+
+
+def export(dest: str, settings: dict | None = None) -> str:
+    """Zips every log, the crash dump, system info and the app settings into dest."""
+    get('log').info('Exporting logs to %s', dest)
+    for h in logging.getLogger().handlers:
+        h.flush()
+    with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(log_dir().iterdir()):
+            if f.is_file():
+                try:
+                    z.writestr('logs/' + f.name, f.read_bytes())
+                except OSError:
+                    pass
+        z.writestr('system-info.txt', system_info())
+        if settings is not None:
+            z.writestr('settings.json', json.dumps(settings, indent=1))
+    return dest
+
+
+def clear():
+    """Empties the log folder (the current hour's file starts again from blank)."""
+    root = logging.getLogger()
+    for h in root.handlers:
+        if isinstance(h, HourlyFile):
+            with h.lock:
+                if h._f:
+                    h._f.close()
+                    h._f = None
+                h._key = None
+    for f in log_dir().iterdir():
+        try:
+            if f.name == 'crash.log' and _crash_file and not _crash_file.closed:
+                _crash_file.seek(0)
+                _crash_file.truncate()
+            elif f.is_file():
+                f.unlink()
+        except OSError:
+            pass
+    get('log').info('Log cleared by the user')
+
+
+# ---------------------------------------------------------------- call tracing
+def short(v, n=160):
+    try:
+        s = v if isinstance(v, str) else json.dumps(v, default=str)
+    except Exception:
+        s = repr(v)
+    return s if len(s) <= n else s[:n] + f'…(+{len(s) - n})'
+
+
+def traced(cls, quiet=()):
+    """Logs every public method call on cls: arguments, how long it took, and any exception.
+
+    pywebview reads parameter names with inspect.getfullargspec, which honours __signature__, so the
+    wrappers keep the originals' signatures and the window still sees the same API.
+    """
+    lg = get('api')
+    for name, fn in list(vars(cls).items()):
+        if name.startswith('_') or not inspect.isfunction(fn):
+            continue
+
+        def make(fn, name):
+            @functools.wraps(fn)
+            def wrapper(self, *args, **kw):
+                t = time.perf_counter()
+                if name not in quiet:
+                    lg.debug('→ %s(%s)', name, ', '.join(short(a) for a in args))
+                try:
+                    r = fn(self, *args, **kw)
+                except Exception:
+                    lg.error('✗ %s failed after %.0f ms\n%s', name, (time.perf_counter() - t) * 1000, traceback.format_exc())
+                    raise
+                if name not in quiet:
+                    lg.debug('← %s %.0f ms: %s', name, (time.perf_counter() - t) * 1000, short(r, 200))
+                return r
+            wrapper.__signature__ = inspect.signature(fn)
+            return wrapper
+        setattr(cls, name, make(fn, name))
+    return cls
+
+
+class YtdlpLog:
+    """yt-dlp's logger: keeps everything (verbose), but only one progress line every few seconds."""
+
+    def __init__(self, job_id: str, errors: list):
+        self.lg = get('ytdlp')
+        self.job = job_id[:8]
+        self.errors = errors
+        self._last_progress = 0.0
+
+    def debug(self, msg):
+        if msg.startswith('[download]') and '%' in msg:
+            now = time.monotonic()
+            if now - self._last_progress < 5 and '100%' not in msg:
+                return
+            self._last_progress = now
+        self.lg.debug('[%s] %s', self.job, msg)
+
+    def info(self, msg):
+        self.lg.info('[%s] %s', self.job, msg)
+
+    def warning(self, msg):
+        self.lg.warning('[%s] %s', self.job, msg)
+
+    def error(self, msg):
+        self.errors.append(msg)
+        self.lg.error('[%s] %s', self.job, msg)

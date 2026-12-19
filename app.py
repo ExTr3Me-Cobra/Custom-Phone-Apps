@@ -12,6 +12,7 @@ import sys
 import threading
 from pathlib import Path
 
+import applog
 import core
 
 URL_RE = re.compile(r'https?://\S+', re.I)
@@ -25,6 +26,7 @@ class Api:
         self._dl = core.Downloader(self._lib, self._emit)
         self._window = None
         self._lock = threading.Lock()
+        self._js_lg = applog.get('ui')
 
     # ------------------------------------------------------------ plumbing
     def _emit(self, event):
@@ -249,6 +251,36 @@ class Api:
         import webbrowser
         webbrowser.open(self._entry(entry_id)['url'])
 
+    # ------------------------------------------------------------ activity log
+    def log_js(self, level, msg):
+        """Errors and warnings from the window's own code."""
+        lvl = {'error': 40, 'warning': 30, 'warn': 30, 'info': 20}.get(level, 10)
+        self._js_lg.log(lvl, '%s', applog.short(msg, 4000))
+
+    def recent_log(self):
+        return {'text': applog.recent(), 'folder': str(applog.log_dir())}
+
+    def export_log(self):
+        import time
+        import webview
+        name = time.strftime('VideoGrabber-log-%Y%m%d-%H%M.zip')
+        dest = self._dialog(webview.FileDialog.SAVE, directory=os.path.join(os.path.expanduser('~'), 'Desktop'),
+                            save_filename=name, file_types=('Zip file (*.zip)',))
+        if not dest:
+            return {'ok': False}
+        if not dest.lower().endswith('.zip'):
+            dest += '.zip'
+        applog.export(dest, self._lib.settings)
+        self._explorer(['/select,', dest])
+        return {'ok': True, 'path': dest}
+
+    def open_log_folder(self):
+        os.startfile(str(applog.log_dir()))
+
+    def clear_log(self):
+        applog.clear()
+        return True
+
 
 def dark_title_bar(window, dark=True):
     """Windows 10/11: make the title bar dark (or light, for the Light theme) to match."""
@@ -264,10 +296,22 @@ def dark_title_bar(window, dark=True):
 
 def selftest(out_file, download):
     """Run by the build against the finished exe (no window): checks the bundle has everything."""
+    import tempfile
     import time
     import traceback
+    import zipfile
     report = {'ok': False}
     try:
+        applog.setup(build_number())
+        applog.get('selftest').info('self-test log line')
+        z = os.path.join(tempfile.gettempdir(), 'vg-selftest-log.zip')
+        applog.export(z, {'folder': 'x'})
+        with zipfile.ZipFile(z) as zf:
+            names = zf.namelist()
+        assert 'system-info.txt' in names and any(n.startswith('logs/') for n in names), names
+        report['log_export'] = names
+        assert (core.resource_dir() / 'ui' / 'recorder.js').is_file(), 'recorder.js missing'
+        import recorder  # noqa: F401
         import yt_dlp
         from yt_dlp.extractor import gen_extractor_classes
         from yt_dlp.extractor.youtube.jsc._builtin import vendor
@@ -306,24 +350,45 @@ def selftest(out_file, download):
     return 0 if report['ok'] else 1
 
 
+def build_number() -> str:
+    try:
+        return (core.resource_dir() / 'build.txt').read_text(encoding='utf-8').strip()
+    except OSError:
+        return 'dev'
+
+
 def main():
     if '--selftest' in sys.argv:
         i = sys.argv.index('--selftest')
         dl = sys.argv[i + 2] if len(sys.argv) > i + 2 else None
         sys.exit(selftest(sys.argv[i + 1], dl))
+    applog.setup(build_number())
+    lg = applog.get('app')
     import webview
+    import recorder
+    recorder.install()  # browser flags for recording, and no pop-ups from recorded pages
+    applog.traced(Api, quiet=('log_js', 'recent_log', 'state'))
     if os.name == 'nt':
         try:  # its own taskbar icon instead of Python's
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('VideoGrabber.App')
         except Exception:
             pass
     api = Api()
+    core.Downloader.browser = recorder.BrowserGrabber()
     ui = core.resource_dir() / 'ui' / 'index.html'
     theme = api._lib.settings.get('theme')
     window = webview.create_window(core.APP, str(ui), js_api=api, width=1060, height=740, min_size=(680, 480),
                                    background_color=core.THEME_BACKGROUNDS.get(theme, '#111318'), text_select=False)
     api._window = window
     window.events.shown += lambda: dark_title_bar(window, api._lib.settings.get('theme') != 'light')
+
+    def on_main_closed():  # a hidden recorder window must not keep the app running
+        lg.info('main window closed: exiting')
+        import logging
+        logging.shutdown()
+        os._exit(0)
+    window.events.closed += on_main_closed
+    lg.info('starting the window')
     webview.start(debug='--debug' in sys.argv, private_mode=False,
                   storage_path=str(core.data_dir() / 'webview'))
 

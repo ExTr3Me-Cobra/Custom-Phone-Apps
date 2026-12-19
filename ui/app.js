@@ -5,6 +5,17 @@ const $ = (id) => document.getElementById(id);
 const api = () => window.pywebview.api;
 const state = { library: [], jobs: new Map(), filter: '' };
 
+// Errors in this window go to the activity log too.
+function logJs(level, msg) {
+  try { const a = window.pywebview && window.pywebview.api; if (a && a.log_js) a.log_js(level, String(msg)).catch(() => {}); } catch (_) { /* ignore */ }
+}
+window.addEventListener('error', (ev) => logJs('error', `${ev.message} at ${ev.filename}:${ev.lineno}:${ev.colno}\n${ev.error && ev.error.stack || ''}`));
+window.addEventListener('unhandledrejection', (ev) => logJs('error', 'Unhandled promise rejection: ' + (ev.reason && ev.reason.stack || ev.reason)));
+for (const lvl of ['error', 'warn']) {
+  const orig = console[lvl].bind(console);
+  console[lvl] = (...a) => { orig(...a); logJs(lvl, a.map((x) => (x && x.stack) || (typeof x === 'object' ? JSON.stringify(x) : String(x))).join(' ')); };
+}
+
 // ------------------------------------------------------------ helpers
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -66,6 +77,7 @@ async function call(name, ...args) {
   try {
     return await api()[name](...args);
   } catch (e) {
+    logJs('warning', `api ${name} failed: ${e && e.message || e}`);
     toast(String(e && e.message || e).replace(/^.*?Error:\s*/, ''), true);
     return null;
   }
@@ -449,9 +461,37 @@ try { applyTheme(localStorage.getItem('theme') || 'midnight'); } catch (_) { app
 function setFolder(f) { $('openFolder').textContent = f; $('openFolder').title = 'Open ' + f; }
 $('filter').addEventListener('input', () => { state.filter = $('filter').value.trim().toLowerCase(); renderLibrary(); });
 
+// ------------------------------------------------------------ activity log
+async function loadLog() {
+  const r = await call('recent_log');
+  const pre = $('logText');
+  pre.textContent = '';
+  const frag = document.createDocumentFragment();
+  for (const line of ((r && r.text) || '(empty)').split('\n')) {
+    const cls = / (ERROR|CRITICAL) /.test(line) ? 'e' : / WARNING /.test(line) ? 'w' : '';
+    const s = el('span', cls);
+    s.textContent = line + '\n';
+    frag.appendChild(s);
+  }
+  pre.appendChild(frag);
+  pre.scrollTop = pre.scrollHeight;
+}
+function closeLog() { $('logModal').hidden = true; }
+$('logBtn').addEventListener('click', () => { $('logModal').hidden = false; loadLog(); });
+$('logClose').onclick = closeLog;
+$('logRefresh').onclick = loadLog;
+$('logFolder').onclick = () => call('open_log_folder');
+$('logClear').onclick = async () => { await call('clear_log'); loadLog(); toast('Log cleared'); };
+$('logExport').onclick = async () => {
+  const r = await call('export_log');
+  if (r && r.ok) toast('Saved ' + String(r.path || 'the log').split(/[\\/]/).pop());
+};
+$('logModal').addEventListener('mousedown', (ev) => { if (ev.target === $('logModal')) closeLog(); });
+
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
-    if (!$('modal').hidden) closeDialog();
+    if (!$('logModal').hidden) closeLog();
+    else if (!$('modal').hidden) closeDialog();
     else if (!$('menu').hidden) closeMenu();
   }
   // Ctrl+V anywhere outside a text box pastes the link and starts it

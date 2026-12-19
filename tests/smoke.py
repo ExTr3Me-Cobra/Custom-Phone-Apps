@@ -33,6 +33,30 @@ streams = core.probe(str(mp4))['streams']
 assert sum(1 for s in streams if s.get('disposition', {}).get('attached_pic')) == 1, streams
 print('cover embedded OK')
 
+# a browser recording (MediaRecorder WebM) becomes a normal MP4 / MP3 in the library
+import applog  # noqa: E402
+applog.setup('smoke')
+rec = tmp / 'recording.part'
+subprocess.run([ff, '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=30:duration=3', '-f', 'lavfi',
+                '-i', 'sine=duration=3', '-c:v', 'libvpx', '-c:a', 'libopus', '-shortest', '-f', 'webm', str(rec)], check=True)
+rlib = core.Library()
+rlib.settings['folder'] = str(tmp / 'rec')
+rd = core.Downloader(rlib, lambda e: None)
+for q, ext in (('best', '.mp4'), ('audio', '.mp3')):
+    job = {'id': q * 8, 'url': 'https://example.com/watch', 'quality': q, 'title': '', 'status': 'downloading',
+           'percent': 0, 'detail': '', 'error': None, 'done_count': 0, '_title': 'Test: a "recording"?', '_site': 'example.com'}
+    rd._finish_recording(job, {'path': str(rec), 'mime': 'video/webm;codecs=vp8,opus', 'duration': 3})
+    e = rlib.entries[0]
+    assert e['path'].endswith(ext) and Path(e['path']).is_file(), e
+    assert abs(float(core.probe(e['path'])['format']['duration']) - 3) < 0.5
+    print('recording saved as', Path(e['path']).name, e['size'], 'bytes')
+zip_path = tmp / 'log.zip'
+applog.export(str(zip_path), rlib.settings)
+import zipfile  # noqa: E402
+names = zipfile.ZipFile(zip_path).namelist()
+assert 'system-info.txt' in names and any(n.startswith('logs/') for n in names), names
+print('log export OK:', names)
+
 if '--download' in sys.argv:
     lib = core.Library()
     lib.settings['folder'] = str(tmp / 'out')

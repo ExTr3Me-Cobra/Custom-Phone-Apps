@@ -13,6 +13,12 @@ A simple Windows app for downloading videos, built on [yt-dlp](https://github.co
   - **Remove from library**, or **Delete file** (it goes to the Recycle Bin).
 - If you move or rename a file outside the app, its card turns grey. Use **Locate…** to point it at the file again.
 - **Change** next to "Saving to" picks where new downloads go.
+- **Sites yt-dlp doesn't support**: the app opens the page in a hidden, muted browser window and gets the video itself. You just see the progress bar.
+  - It starts the video by calling the player directly, so invisible "click-trap" layers over the play button never get a click. Those layers are also switched off. Pop-ups and new tabs are blocked. If the page redirects to another site, the app goes back to the real page and tries again (up to 8 times).
+  - If the page loads a real video file or stream, that is downloaded at full speed. Otherwise the video is **recorded as it plays**, which takes as long as the video. When the video buffers, the recording pauses and picks up again, so the file has no frozen stretches.
+  - If nothing starts the video, the window appears once and asks you to press play. It hides again as soon as the video plays.
+  - Copy-protected (DRM) video is detected and never recorded.
+- **Activity log** (the page button at the top right): a detailed log of everything the app does, including errors and crashes. Entries older than 24 hours delete themselves. Press **Export…** to save it all as one zip to send when something goes wrong. The log is stored in `%LOCALAPPDATA%\Video Grabber\logs`.
 
 Get it from the newest `video-grabber-N` release: download `VideoGrabber.zip`, unzip it anywhere, and run `Video Grabber.exe`. It needs Microsoft Edge WebView2, which Windows 10 and 11 already include.
 
@@ -22,6 +28,8 @@ Get it from the newest `video-grabber-N` release: download `VideoGrabber.zip`, u
 |---|---|
 | `app.py` | The window (pywebview) and the actions the buttons call |
 | `core.py` | Downloading, the library, thumbnails |
+| `recorder.py`, `ui/recorder.js` | The hidden browser window for unsupported sites: starting playback, defeating click-traps, recording |
+| `applog.py` | The activity log, crash dumps and log export |
 | `ui/` | The screen itself: HTML, CSS and JavaScript |
 | `yt_dlp/` | The full yt-dlp source (2026.12.12). It's part of this repo so it can be changed here |
 | `tests/smoke.py` | Checks run on Windows before every build |
