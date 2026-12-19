@@ -225,10 +225,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   first review_clear. Token audit: 395M tokens, 98% context re-reads (mean 199k per turn, 1,944 turns), 49 compactions, 216 status checks, 74 images
   in the main context. Proposal (owner decides): move old "Known state" entries of this file to docs/project-notes.md (this file is ~112k
   characters, re-read every turn).
-- **Waiting on the owner:** review page: 110 Unconfirmed (85 hand recrops of the owner's Reds: UPS sticker 69, USPS 13, UPS label 2, exam 1; + 25 hand
-  recrops of eye-rejected positions: exam 18, usps 7). After the marks: review_done.py -> Baby Training -> PC training -> keep-or-drop card ->
-  review_clear.py. Owner runs Reinstall-Runner.bat some time (runner window live views, heartbeat frame). Open question: old reader for UPS stickers
-  only? Owner: US Eastern time.
+- **Owner's review of the 110 (Dec 19 evening, marks snapshot marks12, review_done.py = TRAINING MAY START):** 107 green; the owner left 3 UPS
+  sticker Character Crops of 1ZW0810WYW01084262 (positions 0, 5, 13: blurred, doubled image) to Claude's judgement -> left out (Super Red, written
+  to the page's marks by Claude on the owner's word; never_crop.txt). **Gap found: no tool puts a green hand recrop into training / the damaged
+  exam** (replacements only become cropper test cases; 194 green positions so far, Dec 18 ones included, are in no folder). **Asked the owner
+  whether they should go in; NO TRAINING until answered** (it changes the training data). Then: Baby Training -> PC training -> keep-or-drop card
+  -> review_clear.py. Owner runs Reinstall-Runner.bat some time. Open question: old reader for UPS stickers only? Owner: US Eastern time.
 - **Numbers now (Dec 19):** Report Card All On 172 right of 176 (88 exam scans per seed), rank 0.977, ~5 s/scan, no confident-wrong
   (card-20261219-155148, 084da47, build 567). UPS card: right 44 of 50, no confident-wrong. Damaged exam 288 digits (+18 Unconfirmed); Digit Reader
   retrain of Dec 18 shipped (damaged exam 230 / 233 then). photos.list 304 lines (line 132 / card id 0121 = photos/20261218-2201/20261218-181435.jpg;
