@@ -1,0 +1,38 @@
+name: Build Video Grabber
+on: { push: { branches: [claude/video-grabber-app] }, workflow_dispatch: {} }
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Install
+        run: |
+          pip install pywebview==6.2.1 pillow==13.0.0 send2trash==2.2.0 pyinstaller==6.22.3
+          pip install brotli certifi mutagen pycryptodomex requests urllib3 websockets yt-dlp-ejs==0.9.0
+      - name: Get FFmpeg and Deno (bundled next to the app)
+        run: |
+          New-Item -ItemType Directory -Force bin, dl | Out-Null
+          Invoke-WebRequest https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile dl/ffmpeg.zip
+          Expand-Archive dl/ffmpeg.zip dl/ffmpeg
+          Get-ChildItem dl/ffmpeg -Recurse -Include ffmpeg.exe, ffprobe.exe | Copy-Item -Destination bin
+          Get-ChildItem dl/ffmpeg -Recurse -Include LICENSE.txt | Select-Object -First 1 | Copy-Item -Destination bin/FFMPEG-LICENSE.txt
+          Invoke-WebRequest https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip -OutFile dl/deno.zip
+          Expand-Archive dl/deno.zip bin
+          Get-ChildItem bin
+      - name: Smoke test
+        run: python tests/smoke.py --download
+      - name: Build the app
+        run: |
+          python make_icon.py
+          pyinstaller --noconfirm --windowed --name "Video Grabber" --icon icon.ico `
+            --add-data "ui;ui" --add-data "bin;bin" --add-data "yt_dlp/LICENSE.txt;." `
+            --additional-hooks-dir yt_dlp/__pyinstaller `
+            --collect-submodules yt_dlp --collect-data yt_dlp --collect-data yt_dlp_ejs `
+            --hidden-import send2trash app.py
+          Compress-Archive -Path "dist/Video Grabber" -DestinationPath VideoGrabber.zip
+      - name: Publish
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: gh release create "video-grabber-${{ github.run_number }}" VideoGrabber.zip --target "${{ github.sha }}" --title "Video Grabber (build ${{ github.run_number }})" --notes "Download VideoGrabber.zip, unzip it anywhere, and run 'Video Grabber.exe'."

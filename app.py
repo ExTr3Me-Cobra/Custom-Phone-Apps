@@ -1,0 +1,267 @@
+"""Video Grabber: a simple Windows video downloader built on yt-dlp.
+
+The window is HTML (ui/) shown by pywebview in Edge WebView2; this file is the bridge between it and core.py.
+"""
+import ctypes
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import core
+
+URL_RE = re.compile(r'https?://\S+', re.I)
+
+
+class Api:
+    """Everything the window can ask for. Names starting with _ are not visible to the window."""
+
+    def __init__(self):
+        self._lib = core.Library()
+        self._dl = core.Downloader(self._lib, self._emit)
+        self._window = None
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------ plumbing
+    def _emit(self, event):
+        w = self._window
+        if w:
+            try:
+                w.evaluate_js(f'window.onBackend && window.onBackend({json.dumps(event)})')
+            except Exception:
+                pass
+
+    def _dialog(self, kind, **kw):
+        import webview
+        r = self._window.create_file_dialog(kind, **kw)
+        if not r:
+            return None
+        return r[0] if isinstance(r, (list, tuple)) else r
+
+    def _entry(self, entry_id):
+        e = self._lib.get(entry_id)
+        if not e:
+            raise ValueError('That video is no longer in the library.')
+        return e
+
+    def _ok(self, entry):
+        return {'ok': True, 'entry': self._lib.view(entry)}
+
+    # ------------------------------------------------------------ start-up
+    def state(self):
+        return {'library': [self._lib.view(e) for e in self._lib.entries],
+                'jobs': self._dl.list(), 'folder': self._lib.settings['folder']}
+
+    # ------------------------------------------------------------ downloading
+    def download(self, text):
+        urls = URL_RE.findall(text or '')
+        if not urls and (text or '').strip():
+            urls = [text.strip()]
+        for u in urls:
+            self._dl.add(u.rstrip('.,);]>"\''))
+        return len(urls)
+
+    def cancel(self, job_id):
+        self._dl.cancel(job_id)
+
+    def retry(self, job_id):
+        self._dl.retry(job_id)
+
+    def clipboard(self):
+        """Text on the Windows clipboard (the Paste button)."""
+        if os.name != 'nt':
+            return ''
+        u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
+        u32.GetClipboardData.restype = ctypes.c_void_p
+        k32.GlobalLock.restype = ctypes.c_void_p
+        k32.GlobalLock.argtypes = [ctypes.c_void_p]
+        k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        if not u32.OpenClipboard(None):
+            return ''
+        try:
+            h = u32.GetClipboardData(13)  # CF_UNICODETEXT
+            if not h:
+                return ''
+            p = k32.GlobalLock(h)
+            try:
+                return ctypes.wstring_at(p) if p else ''
+            finally:
+                k32.GlobalUnlock(h)
+        finally:
+            u32.CloseClipboard()
+
+    def choose_folder(self):
+        import webview
+        d = self._dialog(webview.FileDialog.FOLDER, directory=self._lib.settings['folder'])
+        if d:
+            self._lib.settings['folder'] = d
+            self._lib.save()
+        return self._lib.settings['folder']
+
+    def open_download_folder(self):
+        self._explorer([self._lib.settings['folder']])
+
+    # ------------------------------------------------------------ library actions
+    def play(self, entry_id):
+        e = self._entry(entry_id)
+        if not os.path.isfile(e['path']):
+            return {'ok': False, 'error': 'The file isn\'t there any more. Use Locate file to find it.'}
+        os.startfile(e['path'])  # noqa: only on Windows
+        return {'ok': True}
+
+    def show(self, entry_id):
+        e = self._entry(entry_id)
+        if os.path.isfile(e['path']):
+            self._explorer(['/select,', e['path']])
+        elif os.path.isdir(os.path.dirname(e['path'])):
+            self._explorer([os.path.dirname(e['path'])])
+        return {'ok': True}
+
+    @staticmethod
+    def _explorer(args):
+        if os.name == 'nt':
+            subprocess.Popen(['explorer', *args])
+
+    def move(self, entry_id):
+        """Moves the file to a folder picked in a Windows folder window."""
+        import webview
+        e = self._entry(entry_id)
+        if not os.path.isfile(e['path']):
+            return {'ok': False, 'error': 'The file isn\'t there any more. Use Locate file to find it.'}
+        d = self._dialog(webview.FileDialog.FOLDER, directory=os.path.dirname(e['path']))
+        if not d:
+            return {'ok': False}
+        target = Path(d) / Path(e['path']).name
+        if os.path.normcase(str(target)) == os.path.normcase(e['path']):
+            return {'ok': False}
+        if target.exists():
+            return {'ok': False, 'error': f'There\'s already a file called "{target.name}" in that folder.'}
+        try:
+            shutil.move(e['path'], target)
+        except PermissionError:
+            return {'ok': False, 'error': 'The file is open in another program. Close it and try again.'}
+        except OSError as ex:
+            return {'ok': False, 'error': f'Couldn\'t move it: {ex.strerror or ex}'}
+        e['path'] = str(target)
+        self._lib.save()
+        return self._ok(e)
+
+    def rename(self, entry_id, title):
+        """Renames the video: its title here and its file name in Windows."""
+        e = self._entry(entry_id)
+        title = (title or '').strip()
+        name = core.clean_name(title)
+        if not name:
+            return {'ok': False, 'error': 'Type a name.'}
+        p = Path(e['path'])
+        if p.is_file():
+            target = p.with_name(name + p.suffix)
+            if os.path.normcase(str(target)) != os.path.normcase(str(p)):
+                if target.exists():
+                    return {'ok': False, 'error': f'There\'s already a file called "{target.name}" in that folder.'}
+                try:
+                    p.rename(target)
+                except PermissionError:
+                    return {'ok': False, 'error': 'The file is open in another program. Close it and try again.'}
+                except OSError as ex:
+                    return {'ok': False, 'error': f'Couldn\'t rename it: {ex.strerror or ex}'}
+            elif str(target) != str(p):  # only the letter case changed
+                p.rename(target)
+            e['path'] = str(target)
+        e['title'] = title
+        self._lib.save()
+        return self._ok(e)
+
+    def set_thumbnail(self, entry_id):
+        """Picks a picture and makes it the video's thumbnail, here and in Windows Explorer."""
+        import webview
+        e = self._entry(entry_id)
+        f = self._dialog(webview.FileDialog.OPEN, allow_multiple=False,
+                         file_types=('Pictures (' + ';'.join(core.IMAGE_EXTS) + ')', 'All files (*.*)'))
+        if not f:
+            return {'ok': False}
+        try:
+            data = Path(f).read_bytes()
+        except OSError as ex:
+            return {'ok': False, 'error': f'Couldn\'t open that picture: {ex.strerror or ex}'}
+        saved = core.save_thumb(data, e['id'])
+        if not saved:
+            return {'ok': False, 'error': 'That file isn\'t a picture this app can read.'}
+        note = None
+        if os.path.isfile(e['path']):
+            note = core.embed_cover(e['path'], str(saved[1]))
+        res = self._ok(e)
+        if note:
+            res['note'] = note
+        return res
+
+    def locate(self, entry_id):
+        """For a file that was moved or renamed outside the app: point the library at it."""
+        import webview
+        e = self._entry(entry_id)
+        start = os.path.dirname(e['path'])
+        f = self._dialog(webview.FileDialog.OPEN, allow_multiple=False,
+                         directory=start if os.path.isdir(start) else self._lib.settings['folder'],
+                         file_types=('Videos and audio (*.mp4;*.mkv;*.webm;*.mov;*.m4v;*.avi;*.flv;*.ogv;*.ts;*.wmv;'
+                                     '*.mp3;*.m4a;*.mka;*.opus;*.ogg;*.flac;*.wav;*.aac)', 'All files (*.*)'))
+        if not f:
+            return {'ok': False}
+        e['path'] = str(Path(f))
+        self._lib.save()
+        return self._ok(e)
+
+    def remove(self, entry_id, delete_file):
+        """Takes it out of the library; with delete_file, also sends the file to the Recycle Bin."""
+        e = self._entry(entry_id)
+        if delete_file and os.path.isfile(e['path']):
+            try:
+                from send2trash import send2trash
+                send2trash(e['path'])
+            except Exception as ex:
+                return {'ok': False, 'error': f'Couldn\'t delete the file: {ex}'}
+        with self._lib.lock:
+            self._lib.entries = [x for x in self._lib.entries if x['id'] != entry_id]
+            self._lib.drop_thumbs(entry_id)
+            self._lib.save()
+        return {'ok': True}
+
+    def open_link(self, entry_id):
+        import webbrowser
+        webbrowser.open(self._entry(entry_id)['url'])
+
+
+def dark_title_bar(window):
+    """Windows 10/11: make the title bar dark to match."""
+    try:
+        hwnd = window.native.Handle.ToInt64()
+        val = ctypes.c_int(1)
+        for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (new, old)
+            if ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)) == 0:
+                break
+    except Exception:
+        pass
+
+
+def main():
+    import webview
+    if os.name == 'nt':
+        try:  # its own taskbar icon instead of Python's
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('VideoGrabber.App')
+        except Exception:
+            pass
+    api = Api()
+    ui = core.resource_dir() / 'ui' / 'index.html'
+    window = webview.create_window(core.APP, str(ui), js_api=api, width=1060, height=740, min_size=(680, 480),
+                                   background_color='#111318', text_select=False)
+    api._window = window
+    window.events.shown += lambda: dark_title_bar(window)
+    webview.start(debug='--debug' in sys.argv, private_mode=False,
+                  storage_path=str(core.data_dir() / 'webview'))
+
+
+if __name__ == '__main__':
+    main()

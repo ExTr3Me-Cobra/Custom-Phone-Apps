@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+bin/
+dl/
+build/
+dist/
+*.spec
+icon.ico
+icon.png
+VideoGrabber.zip
