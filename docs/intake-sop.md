@@ -33,6 +33,12 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       The UPS Character Crops in chars/ also go to `training/ups_crops/` after the eye review (step 4 rules).
       `training/ups_crops/labels.csv` has a `source` column (owner, Dec 17): `sticker` for crops from sticker samples, `label` for crops from the
       1Z line printed on a label (export `ups_crops/`, report photos). Different fonts: never mix them unlabelled.
+      **Both kinds go on the owner's review page in this step, every export (owner, Dec 19: missed on export 20261218-2201):**
+      stickers: eye pass of each sample's chars/ sheet, then `python3 -I tools/add_ups_crops.py --stickers <private stickers/<export>> --rejects <file>
+      --review <scratch review/> --boxes-out <file>` (page kind `stk`); labels: when the export has no `ups_crops/`, add every proven dual-label
+      photo to the private `ups.list`, cut with gradle `UpsCropsFromPhotoTest` (PHOTOS, OUT; writes boxes.txt + frame pictures), eye pass, then
+      `tools/add_ups_crops.py --labels <OUT> --rejects <file> --review <scratch review/>` (page kind `ups`); then `tools/review_numbers.py --boxes`,
+      yellow-box eye pass, `tools/review_page.py --no-cut` = READY, republish. `--dry-run` first.
 - [ ] DataMatrix crops from `scan_crops/` (kind datamatrix_*) -> `datamatrix/<truth>_<n>.png`.
 - [ ] Never put full photos in the public repo.
 

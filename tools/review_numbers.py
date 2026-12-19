@@ -377,7 +377,7 @@ def box_problems(t, bx):
         w = b[2] - b[0]
         if not (-0.01 <= b[0] < b[2] <= 1.01 and -0.01 <= b[1] < b[3] <= 1.01):
             out.append('%s position %d: box outside the picture' % (t, p + 1))
-        if med > 0 and not (0.2 if p < len(t) and t[p] in '1I' else 0.45) * med <= w <= 1.8 * med:
+        if med > 0 and not (0.2 if p < len(t) and t[p] in '1I' else 0.45) * med <= w <= (2.4 if p < len(t) and t[p] in 'WM' else 1.8) * med:   # W and M are printed about twice as wide (UPS numbers)
             out.append('%s position %d: box %.1f x the usual width' % (t, p + 1, w / med))
         if i + 1 < len(ps):
             n = bx[str(ps[i + 1])]

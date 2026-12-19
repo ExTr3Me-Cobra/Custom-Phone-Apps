@@ -64,4 +64,26 @@ class UpsSplitTest {
         // 6 -> 0 is no lookalike swap: many single-digit changes pass the check digit, so none is guessed.
         assertTrue(UpsNumber.find(page("5405"), "t", allowCorrection = true).isEmpty())
     }
+
+    private fun placed(t: String, l: Int, top: Int, r: Int, b: Int) = UpsNumber.Companion.Placed(t, l.toFloat(), top.toFloat(), r.toFloat(), b.toFloat())
+
+    @Test fun checkDigitFillOnAFoldedFlap() {
+        // Owner's torn ULD sticker (Dec 18): the flap hides the last character; ups.com knows 1ZJ46891YW24363757.
+        assertEquals("1ZJ46891YW24363757", UpsNumber.withCheckDigit("1ZJ46891YW2436375"))
+        val lines = listOf(placed("ULD + D001", 150, 985, 690, 1075), placed("1ZJ46891YW2436", 140, 1090, 500, 1125), placed("375", 565, 1085, 665, 1130))
+        assertEquals(listOf("1ZJ46891YW24363757"), UpsNumber.findShort(lines))
+        // Every known whole number: its first 17 characters give its own check digit.
+        for (t in listOf("1Z201266YW26981154", "1ZHF9577YW10020357", "1ZR1D066YW14461800")) assertEquals(t, UpsNumber.withCheckDigit(t.take(17)))
+    }
+
+    @Test fun checkDigitFillLeavesOtherPrintAlone() {
+        // A whole split number (group of 4) is not short; a group of 2 is not "exactly the last one missing".
+        assertTrue(UpsNumber.findShort(listOf(placed("1Z201266YW2698", 100, 300, 520, 330), placed("1154", 560, 290, 700, 340))).isEmpty())
+        assertTrue(UpsNumber.findShort(listOf(placed("1Z201266YW2698", 100, 300, 520, 330), placed("11", 560, 290, 640, 340))).isEmpty())
+        // The nearest line to the right decides: a 3-character group further right behind a longer one is not taken.
+        assertTrue(UpsNumber.findShort(listOf(placed("1Z201266YW2698", 100, 300, 520, 330), placed("11540", 560, 290, 700, 340), placed("375", 720, 290, 800, 340))).isEmpty())
+        // Letters among the package digits (not lookalikes) and digits-only "12..." lines are refused.
+        assertTrue(UpsNumber.findShort(listOf(placed("1Z201266YW2698", 100, 300, 520, 330), placed("1K4", 560, 290, 660, 340))).isEmpty())
+        assertTrue(UpsNumber.findShort(listOf(placed("12345678901234", 100, 300, 520, 330), placed("115", 560, 290, 660, 340))).isEmpty())
+    }
 }

@@ -377,7 +377,7 @@ private fun UpsNumberCard(
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.heightIn(min = 8.dp))
                 Text(
-                    "${(u.confidence * 100).toInt()}% sure  ·  " + (if (valid) "check digit valid" else "check digit WRONG"),
+                    "${(u.confidence * 100).toInt()}% sure  ·  " + (if (u.source.contains("filled in")) "last character filled in from the check digit" else if (valid) "check digit valid" else "check digit WRONG"),
                     style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                     color = if (valid) light else MaterialTheme.colorScheme.error,
                 )

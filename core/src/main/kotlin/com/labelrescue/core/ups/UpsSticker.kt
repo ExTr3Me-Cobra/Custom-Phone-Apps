@@ -45,7 +45,7 @@ object UpsSticker {
             }
         }
         val (best, n) = votes.entries.maxWithOrNull(compareBy<Map.Entry<String, Int>> { it.value }.thenBy { it.key in exact })?.toPair()
-            ?: return Detail(rankedFallback(seen, reads), base, seen)
+            ?: return Detail(checkDigitFill(seen, reads) ?: rankedFallback(seen, reads), base, seen)
         val corrected = best !in exact
         val confidence = when {
             n >= 3 && !corrected -> 0.99
@@ -55,6 +55,25 @@ object UpsSticker {
             else -> 0.80
         }
         return Detail(Result(UpsNumber(best, "UPS sticker ($n of $reads reads agree)", corrected, confidence), n, reads), base, seen)
+    }
+
+    /** Check Digit Fill on (LR_NO_CHECK_FILL=1 = off). */
+    val CHECK_FILL = System.getenv("LR_NO_CHECK_FILL") != "1"
+
+    /**
+     * No variant read a whole valid number: Check Digit Fill ([UpsNumber.findShort]) on every variant, one vote per variant.
+     * Never sure (the 17 characters have no check of their own): at least two variants must agree, then 60%; ups.com decides.
+     */
+    private fun checkDigitFill(seen: List<VariantRead>, reads: Int): Result? {
+        if (!CHECK_FILL) return null
+        val votes = LinkedHashMap<String, Int>()
+        for (v in seen) {
+            val placed = v.page.lines.mapNotNull { l -> l.box?.let { UpsNumber.Companion.Placed(l.text, it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat()) } }
+            for (t in UpsNumber.findShort(placed)) votes.merge(t, 1, Int::plus)
+        }
+        val (best, n) = votes.entries.maxByOrNull { it.value }?.toPair() ?: return null
+        if (n < 2) return null          // one read alone is not enough: nothing else checks these 17 characters
+        return Result(UpsNumber(best, "UPS sticker, last character hidden: check digit filled in ($n of $reads reads agree)", true, 0.60), n, reads)
     }
 
     /** No variant read a valid number: UPS Ranked Reading over every variant's raw 1Z reads (never sure). */

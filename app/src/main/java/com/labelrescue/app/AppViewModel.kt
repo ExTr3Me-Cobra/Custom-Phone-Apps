@@ -100,8 +100,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // UPS Character Crops: every 1Z number proven by a barcode or MaxiCode on this label.
             if (st.saveTrainingCrops) runCatching {
                 out.ups.filter { it.tracking.startsWith("1Z") && (it.source.contains("barcode", true) || it.source.contains("MaxiCode", true)) }
-                    .distinctBy { it.tracking }.forEach { crops.saveUps(it.tracking, out, frames) }
-            }
+                    .distinctBy { it.tracking }.forEach {
+                        val n = crops.saveUps(it.tracking, out, frames)
+                        s.log?.line("UPS Character Crops for ${it.tracking}: $n saved (${out.upsLines.size} printed 1Z lines read, ${frames.size} photos)")
+                    }
+                if (out.ups.any { it.tracking.startsWith("1Z") } && out.ups.none { it.source.contains("barcode", true) || it.source.contains("MaxiCode", true) })
+                    s.log?.line("UPS Character Crops: none saved, no 1Z of this scan is proven by a barcode (${out.ups.joinToString { it.source }})")
+            }.onFailure { s.log?.line("UPS Character Crops: failed (${it.javaClass.simpleName})") }
         }
     }
 
@@ -1492,7 +1497,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val n = com.labelrescue.core.ups.UpsNumber(c.tracking, "UPS sticker (live, ${c.frames} frames${if (c.fused) " fused" else " agree"})", false, c.confidence)
         _stickerUps.value = n
         currentLog?.line("UPS sticker live: ${n.tracking}, ${c.frames} frames, fused=${c.fused}")
-        _message.value = "UPS sticker read: ${n.grouped} (${(n.confidence * 100).toInt()}% sure)."
+        _message.value = "UPS sticker read: ${n.grouped} (${(n.confidence * 100).toInt()}% sure)." + (if (n.source.contains("filled in")) " Last character was hidden: filled in from the check digit, ups.com confirms." else "")
     }
 
     // ---- Developer Mode: every sticker read keeps a UPS sticker sample (owner, Dec 17) ----
@@ -1589,7 +1594,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _stickerUps.value = r.number
                 holdStickerShot(runCatching { load() }.getOrNull(), r.number.tracking, "photo, ${r.agreeing} of ${r.reads} reads agree")
                 currentLog?.line("UPS sticker: ${r.number.tracking}, ${r.agreeing} of ${r.reads} reads agree, ${(r.number.confidence * 100).toInt()}%")
-                _message.value = "UPS sticker read: ${r.number.grouped} (${(r.number.confidence * 100).toInt()}% sure)."
+                _message.value = "UPS sticker read: ${r.number.grouped} (${(r.number.confidence * 100).toInt()}% sure)." + (if (r.number.source.contains("filled in")) " Last character was hidden: filled in from the check digit, ups.com confirms." else "")
             }
             runCatching { java.io.File(java.io.File(getApplication<Application>().cacheDir, "sticker"), "sticker.jpg").delete() }
         }
