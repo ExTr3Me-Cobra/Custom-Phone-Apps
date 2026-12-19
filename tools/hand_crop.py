@@ -86,6 +86,12 @@ def main():
     kinds = {}
     for e in json.load(open(os.path.join(a.review, 'crops.json'))):
         kinds.setdefault((str(e['t']), e['p']), e['k'])       # a replacement keeps the kind of the entry it replaces
+    rp = os.path.join(a.review, 'retired.json')
+    for e in (json.load(open(rp)) if os.path.exists(rp) else []):
+        kinds.setdefault((str(e['t']), e['p']), e['k'])       # a position that left the page keeps the kind it had there
+    # a source key that already carries a mark on the page is never used again: the new entry would show that old mark, not Unconfirmed
+    marked = {(f[:-5], k) for f in os.listdir(a.marks) if f.endswith('.json') for k in json.load(open(os.path.join(a.marks, f))).get('m', {})}
+    have = {tuple(r) for r in csv.reader(open(os.path.join(ROOT, 'training', 'hand_boxes.csv')))} if os.path.exists(os.path.join(ROOT, 'training', 'hand_boxes.csv')) else set()
     exam = {row['tracking'] for row in csv.DictReader(open(os.path.join(ROOT, 'training', 'real_damaged_test', 'labels.csv')))}
     cp = os.path.join(a.review, 'crops.json')
     data = json.load(open(cp))
@@ -102,11 +108,13 @@ def main():
             f = os.path.join(out, '%s_hand_%d_%s.png' % (t, p, t[p]))
             if not os.path.exists(f):
                 sys.exit('no crop written for %s position %d' % (t, p))
-            src = next(s for s in ('rc%d' % i for i in range(1, 10)) if (t, p, s) not in used)
+            src = next(s for s in ('rc%d' % i for i in range(1, 10)) if (t, p, s) not in used and (t, '%d_%s' % (p, s)) not in marked)
             used.add((t, p, src))
             data.append({'f': 'hand_%s_%s_%d_%s.png' % (src, t, p, t[p]), 'd': t[p], 't': t, 'p': p, 's': src, 'k': kinds.get((t, p), 'exam' if t in exam else 'usps'),
                          'hand': 1, 'i': base64.b64encode(open(f, 'rb').read()).decode()})
-            w.writerow((t, p, os.path.basename(ph)) + tuple((b.split(',') + ['0'])[:5]))
+            row = (t, str(p), os.path.basename(ph)) + tuple((b.split(',') + ['0'])[:5])
+            if row not in have:                                # a re-cut from a saved box adds no second row
+                w.writerow(row)
             n += 1
     json.dump(data, open(cp, 'w'), separators=(',', ':'))
     prune(a.review, a.marks)
