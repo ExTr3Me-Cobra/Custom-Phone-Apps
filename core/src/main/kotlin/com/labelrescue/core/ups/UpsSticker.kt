@@ -45,7 +45,7 @@ object UpsSticker {
             }
         }
         val (best, n) = votes.entries.maxWithOrNull(compareBy<Map.Entry<String, Int>> { it.value }.thenBy { it.key in exact })?.toPair()
-            ?: return Detail(checkDigitFill(seen, reads) ?: rankedFallback(seen, reads), base, seen)
+            ?: return Detail(checkDigitFill(seen, reads) ?: droppedCharacterFill(seen, reads) ?: rankedFallback(seen, reads), base, seen)
         val corrected = best !in exact
         val confidence = when {
             n >= 3 && !corrected -> 0.99
@@ -74,6 +74,30 @@ object UpsSticker {
         val (best, n) = votes.entries.maxByOrNull { it.value }?.toPair() ?: return null
         if (n < 2) return null          // one read alone is not enough: nothing else checks these 17 characters
         return Result(UpsNumber(best, "UPS sticker, last character hidden: check digit filled in ($n of $reads reads agree)", true, 0.60), n, reads)
+    }
+
+    /** Dropped Character Fill: OFF (LR_DROP_FILL=1 = on). Dec 19 sticker test, 45 photos: on = off (36 right, 3 wrong, 6 none), it never fired. */
+    @JvmStatic var DROP_FILL = System.getenv("LR_DROP_FILL") != null
+
+    /**
+     * No variant read a whole valid number, but some read 17 characters ("1Z" + 15) on one line or over the sticker's two
+     * groups: the reader lost one character. [UpsNumber.dropFill] puts it back when exactly one way gives a known shipper
+     * number and a holding check digit. One vote per variant, two variants must agree, 55%; ups.com decides.
+     */
+    private fun droppedCharacterFill(seen: List<VariantRead>, reads: Int): Result? {
+        if (!DROP_FILL) return null
+        val shippers = UpsPatterns.KNOWN_SHIPPERS + com.labelrescue.core.usps.GroundSaver.SHIPPERS.keys
+        val votes = LinkedHashMap<String, Int>()
+        for (v in seen) {
+            val lines = v.page.lines.map { l -> l.text.uppercase().filter { !it.isWhitespace() } }.filter { it.isNotEmpty() }
+            val raws = (lines + lines.zipWithNext { a, b -> a + b }).filter { it.length == 17 && it.startsWith("1Z") }.distinct()
+            val fills = raws.map { UpsNumber.dropFill(it, shippers) }.filter { it.size == 1 }.map { it[0] }.distinct()
+            for (t in fills) votes.merge(t, 1, Int::plus)
+        }
+        val top = votes.entries.sortedByDescending { it.value }
+        val best = top.firstOrNull() ?: return null
+        if (best.value < 2 || (top.size > 1 && top[1].value == best.value)) return null
+        return Result(UpsNumber(best.key, "UPS sticker, one character lost by the reader: filled in from the shipper list and the check digit (${best.value} of $reads reads agree)", true, 0.55), best.value, reads)
     }
 
     /** No variant read a valid number: UPS Ranked Reading over every variant's raw 1Z reads (never sure). */

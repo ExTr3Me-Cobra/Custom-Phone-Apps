@@ -124,6 +124,24 @@ data class UpsNumber(
             return t17 + ('0' + (10 - sum % 10) % 10)
         }
 
+        /**
+         * Dropped Character Fill: [raw17] = "1Z" + 15 characters where the reader lost ONE character somewhere in the middle.
+         * Every way to put one character back that gives a known shipper number ([shippers]), 7 package digits and a holding
+         * check digit. The check digit alone leaves about 4 choices per place; the shipper list is what makes it one answer.
+         */
+        fun dropFill(raw17: String, shippers: Set<String>): List<String> {
+            val r = raw17.uppercase().filter { !it.isWhitespace() }
+            if (r.length != 17 || !r.startsWith("1Z") || r.any { it !in '0'..'9' && it !in 'A'..'Z' }) return emptyList()
+            val out = LinkedHashSet<String>()
+            for (at in 2..16) for (c in "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+                val t0 = r.substring(0, at) + c + r.substring(at)
+                val t = t0.substring(0, 10) + t0.substring(10).map { TO_DIGIT[it] ?: it }.joinToString("")
+                if (t.substring(2, 8) !in shippers || t.substring(10).any { it !in '0'..'9' } || !isValid(t)) continue
+                out += t
+            }
+            return out.toList()
+        }
+
         private val SHORT_TAIL = Regex("^(?:\\s*[A-Z0-9]){3}\\s*$")
         private val TO_DIGIT = mapOf('O' to '0', 'D' to '0', 'Q' to '0', 'I' to '1', 'L' to '1', 'S' to '5', 'B' to '8', 'Z' to '2', 'G' to '6')
 
