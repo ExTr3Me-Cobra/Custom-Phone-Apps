@@ -137,12 +137,12 @@ def missing_bytes(names) -> int:
     return total
 
 
-def fetch(origin: str, dest: Path, size: int, sha256: str, report, cancelled, what: str):
+def fetch(origin: str, dest: Path, size: int, sha256: str, report, cancelled, what: str, mirror: bool = True):
     """Downloads url to dest, resuming a partial file, and checks it. report(bytes done, bytes total, speed)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + '.part')
     last_error = None
-    mine = mirror_url(dest.name, sha256)       # the owner's own copy first, then where the file came from
+    mine = mirror_url(dest.name, sha256) if mirror else None   # the owner's own copy first, then where the file came from
     for attempt in range(8):
         url = mine if mine and attempt < 2 else origin
         if cancelled():
@@ -275,6 +275,89 @@ def _unpack_whisper(zip_path: Path, dest: Path):
 
 # ---------------------------------------------------------------- the GPU pack (Python + PyTorch)
 
+def pack_manifest_name(index: str) -> str:
+    return f'gpu-pack-{PACK}-{index}.json'
+
+
+def join_parts(parts: list, dest: Path, sha256: str):
+    """Puts a file that was stored in pieces back together (a release file can't be over 2 GB) and checks it."""
+    h = hashlib.sha256()
+    tmp = dest.with_name(dest.name + '.joining')
+    with open(tmp, 'wb') as out:
+        for part in parts:
+            with open(part, 'rb') as f:
+                for block in iter(lambda: f.read(1 << 20), b''):
+                    out.write(block)
+                    h.update(block)
+    if h.hexdigest() != sha256:
+        tmp.unlink()
+        raise PackError(f'{dest.name} didn\'t match its checksum after its pieces were joined')
+    os.replace(tmp, dest)
+    for part in parts:
+        Path(part).unlink(missing_ok=True)
+
+
+def _torch_from_mirror(d: Path, index: str, uv: str, py: str, step, report, cancelled):
+    """Installs the GPU pack from the copy kept in the app's own repository: Python itself and every
+    library as files, listed (with checksums) in a manifest there. Nothing else on the internet is asked."""
+    if os.environ.get('BASILISK_NO_MIRROR'):
+        raise PackError('the mirror is switched off')
+    req = urllib.request.Request(MIRROR + pack_manifest_name(index), headers={'User-Agent': 'Basilisk7'})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        doc = json.loads(r.read(4 << 20).decode('utf-8'))
+    files = doc['files']
+    if doc.get('pack') != PACK or doc.get('index') != index or not files:
+        raise PackError('the list of files there is for a different pack')
+    total, done = sum(f['size'] for f in files), 0
+    dl = d / 'files'
+    dl.mkdir(parents=True, exist_ok=True)
+    for f in files:
+        name = os.path.basename(f['name'])
+        dest = dl / name
+        if not (dest.is_file() and dest.stat().st_size == f['size']):
+            parts, before = [], done
+            for i, part in enumerate(f['parts']):
+                pfile = dl / (f'{name}.{i + 1}' if len(f['parts']) > 1 else f'{name}.whole')
+                if not (pfile.is_file() and pfile.stat().st_size == part['size']):
+                    def rep(got, _size, speed, before=before):
+                        rate = f' at {core.human_size(speed)} a second' if speed > 0 else ''
+                        report(80.0 * (before + got) / total, 'One-time download of the GPU pack: '
+                               f'{core.human_size(before + got)} of {core.human_size(total)}{rate}.')
+                    fetch(MIRROR + part['asset'], pfile, part['size'], part['sha256'], rep, cancelled, 'the GPU pack', mirror=False)
+                before += part['size']
+                parts.append(pfile)
+            join_parts(parts, dest, f['sha256'])
+        done += f['size']
+    report(80.0, 'One-time setup of the GPU pack: unpacking its own copy of Python.')
+    home = d / 'py'
+    shutil.rmtree(home, ignore_errors=True)
+    zname = next(os.path.basename(f['name']) for f in files if f.get('kind') == 'python')
+    with zipfile.ZipFile(dl / zname) as z:
+        for info in z.infolist():
+            target = (home / info.filename).resolve()
+            if home.resolve() not in target.parents and target != home.resolve():
+                raise PackError('the Python archive has a file outside its folder')
+        z.extractall(home)
+    exe = next((p for p in [home / 'python.exe', *home.glob('*/python.exe')] if p.is_file()), None)
+    if not exe:
+        raise PackError('Python wasn\'t in its archive')
+    wheels = dl / 'wheels'
+    shutil.rmtree(wheels, ignore_errors=True)
+    wheels.mkdir()
+    for f in files:
+        if f.get('kind') == 'wheel':
+            os.replace(dl / os.path.basename(f['name']), wheels / os.path.basename(f['name']))
+    try:
+        step([uv, 'venv', '--offline', '--python', str(exe), str(d / 'env')], 80, 81, 'One-time setup of the GPU pack: setting up Python')
+        step([uv, 'pip', 'install', '--python', py, '--offline', '--no-index', '--find-links', str(wheels), *doc['install']],
+             81, 97, 'One-time setup of the GPU pack: unpacking PyTorch and the other libraries', d / 'env', TORCH_SIZE.get(index, TORCH_SIZE['cu118']))
+    except BaseException:
+        for w in wheels.iterdir():          # keep what was downloaded, so a second try doesn't fetch it again
+            os.replace(w, dl / w.name)
+        raise
+    shutil.rmtree(dl, ignore_errors=True)   # 3 GB of installers that have done their job
+
+
 def torch_index() -> str:
     """cu118: PyTorch for NVIDIA cards (works with drivers from 2022 on). The build machine uses 'cpu'."""
     return os.environ.get('BASILISK_PACK_INDEX') or 'cu118'
@@ -359,12 +442,23 @@ def ensure_torch(report, cancelled):
         state['pct'] = hi
 
     py = python()
-    step([uv, 'venv', '--python', '3.11', str(d / 'env')], 0, 4,
-         'One-time setup of the GPU pack: fetching its own copy of Python', pythons, 45_000_000)
-    step([uv, 'pip', 'install', '--python', py, f'torch=={TORCH}', f'torchvision=={TORCHVISION}', '--index-url', f'https://download.pytorch.org/whl/{index}'],
-         4, 90, 'One-time setup of the GPU pack: downloading and unpacking PyTorch', cache, expect)
-    step([uv, 'pip', 'install', '--python', py, *TORCH_EXTRAS], 90, 97,
-         'One-time setup of the GPU pack: adding the audio and maths libraries', cache, 400_000_000)
+    source = 'mirror'
+    try:
+        _torch_from_mirror(d, index, uv, py, step, report, cancelled)
+    except core.Cancelled:
+        raise
+    except Exception as e:  # noqa: BLE001 - the owner's copy is the first choice, never the only one
+        lg.warning('gpu pack: the copy in the app\'s own repository couldn\'t be used (%s): using the publishers\' servers',
+                   e, exc_info=not isinstance(e, (PackError, OSError)))
+        source = 'publishers'
+        shutil.rmtree(d / 'env', ignore_errors=True)
+        state['pct'] = 0.0
+        step([uv, 'venv', '--python', '3.11', str(d / 'env')], 0, 4,
+             'One-time setup of the GPU pack: fetching its own copy of Python', pythons, 45_000_000)
+        step([uv, 'pip', 'install', '--python', py, f'torch=={TORCH}', f'torchvision=={TORCHVISION}', '--index-url', f'https://download.pytorch.org/whl/{index}'],
+             4, 90, 'One-time setup of the GPU pack: downloading and unpacking PyTorch', cache, expect)
+        step([uv, 'pip', 'install', '--python', py, *TORCH_EXTRAS], 90, 97,
+             'One-time setup of the GPU pack: adding the audio and maths libraries', cache, 400_000_000)
     report(97.0, 'One-time setup of the GPU pack: checking that it works.')
     r = subprocess.run([py, '-I', '-c', 'import torch, torchvision, spandrel, einops, librosa, beartype, rotary_embedding_torch;'
                                         'print(torch.__version__, torch.cuda.is_available(),'
@@ -376,7 +470,7 @@ def ensure_torch(report, cancelled):
         raise PackError('The GPU pack was installed but doesn\'t start (' + r.stderr.strip()[-300:] + ').')
     lg.info('gpu pack ready: %s', r.stdout.strip())
     shutil.rmtree(cache, ignore_errors=True)       # the unpacked copies are in env now
-    (d / 'ok.json').write_text(json.dumps({'torch': TORCH, 'index': index, 'pack': PACK, 'check': r.stdout.strip()}), 'utf-8')
+    (d / 'ok.json').write_text(json.dumps({'torch': TORCH, 'index': index, 'pack': PACK, 'source': source, 'check': r.stdout.strip()}), 'utf-8')
     report(100.0, 'The GPU pack is ready.')
 
 

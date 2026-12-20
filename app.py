@@ -585,6 +585,7 @@ def selftest_ai(report, folder):
         packs.ensure(name, lambda pct, text: said.append((round(pct, 1), text)), never)
         assert packs.have(name), name
     pcts = [p for p, _ in said]
+    report['gpu_pack_source'] = json.loads((packs.torch_dir() / 'ok.json').read_text('utf-8')).get('source')
     report['gpu_pack'] = {'seconds': round(time.time() - t), 'python': packs.python(), 'updates': len(said),
                           'said': [said[len(said) // 3][1], said[-1][1]]}
     assert os.path.isfile(packs.python()), packs.python()

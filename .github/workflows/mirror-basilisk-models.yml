@@ -3,7 +3,7 @@ name: Mirror Basilisk 7 model files
 on:
   push:
     branches: [claude/video-grabber-app]
-    paths: [packs.py, tools/mirror_models.py, .github/workflows/mirror-basilisk-models.yml]
+    paths: [packs.py, tools/mirror_models.py, tools/mirror_pack.py, .github/workflows/mirror-basilisk-models.yml]
 permissions: { contents: write }
 jobs:
   mirror:
@@ -16,3 +16,18 @@ jobs:
       - name: Copy the files that aren't there yet
         env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
         run: python tools/mirror_models.py
+  # the GPU pack: Python itself and every library (PyTorch is stored in pieces: a release file can't be over 2 GB)
+  pack:
+    needs: mirror
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy: { matrix: { index: [cpu, cu118] }, max-parallel: 1 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Copy the pack, after installing it here with the internet switched off
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}', PYTHONUTF8: '1' }
+        run: |
+          python -m pip install --upgrade pip wheel uv
+          python tools/mirror_pack.py ${{ matrix.index }}
