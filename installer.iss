@@ -52,3 +52,16 @@ Name: "{autodesktop}\{#App}"; Filename: "{app}\{#App}.exe"; AppUserModelID: "Cob
 
 [Run]
 Filename: "{app}\{#App}.exe"; Description: "Open {#App}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+
+[Registry]
+; (only so that uninstalling removes the note below)
+Root: HKCU; Subkey: "Software\Cobra\Basilisk 7"; Flags: dontcreatekey uninsdeletekey
+
+[Code]
+// Leaves a note saying where this installer file is, so the app can remove it the next time it opens.
+// (An installer can't delete itself while it runs.) Not for silent installs.
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and not WizardSilent then
+    RegWriteStringValue(HKEY_CURRENT_USER, 'Software\Cobra\Basilisk 7', 'Installer', ExpandConstant('{srcexe}'));
+end;

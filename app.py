@@ -793,6 +793,45 @@ def build_number() -> str:
         return 'dev'
 
 
+def remove_installer():
+    """Deletes the installer file this copy of the app was installed from (the installer leaves a note of
+    where it is). Only a file with the installer's own name is ever touched. The installer is often still
+    closing when the app opens, so this keeps trying for two minutes in the background."""
+    if os.name != 'nt':
+        return
+    import winreg
+    key = r'Software\Cobra\Basilisk 7'
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+            path = winreg.QueryValueEx(k, 'Installer')[0]
+    except OSError:
+        return
+
+    def work():
+        import time
+        lg, why = applog.get('app'), ''
+        name = os.path.basename(path).lower()
+        if name.startswith('basilisk7-setup') and name.endswith('.exe'):
+            for _ in range(40):
+                try:
+                    if os.path.isfile(path):
+                        os.remove(path)
+                        lg.info('removed the installer this was installed from: %s', path)
+                    why = ''
+                    break
+                except OSError as e:
+                    why = str(e)
+                    time.sleep(3)
+            if why:
+                lg.info('could not remove the installer (%s): %s', why, path)
+        try:  # the note is used once, whatever happened
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_SET_VALUE) as k:
+                winreg.DeleteValue(k, 'Installer')
+        except OSError:
+            pass
+    threading.Thread(target=work, name='remove-installer', daemon=True).start()
+
+
 _ONE_COPY = None
 
 
@@ -835,6 +874,7 @@ def main():
     core.migrate_old_name()
     applog.setup(build_number(), background=True)
     lg = applog.get('app')
+    remove_installer()
     import webview
     import recorder
     recorder.install()  # browser flags for recording, and no pop-ups from recorded pages
