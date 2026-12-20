@@ -22,7 +22,11 @@ def main():
     ap.add_argument('--review', required=True)
     ap.add_argument('--photos', default='/home/user/labelrescue-photos')
     ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--marks-age-ok', action='store_true', help='the download is older than an hour and the owner has not marked since')
     a = ap.parse_args()
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import marks_age
+    marks_age.check(a.marks, a.marks_age_ok)
     cmd = [sys.executable, '-I', os.path.join(ROOT, 'tools', 'review_marks.py'), '--marks', a.marks, '--review', a.review]
     r = subprocess.run(cmd + (['--dry-run'] if a.dry_run else []))
     if r.returncode:

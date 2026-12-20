@@ -22,7 +22,7 @@ await p.goto('http://x.test/index.html');await p.waitForTimeout(5000);const o={}
 for(const k of ['usps','ups','stk','exam']){await p.selectOption('#filter',k);await p.waitForTimeout(1200);o[k]=await p.locator('.t').count()}
 // the yellow box must follow every Digit Crop opened, also when the next one is on the same number line (Dec 18: it stayed on the first digit)
 o.box=await p.evaluate(()=>{const T=window.__lrTest,byFile=T.byFile,ovShow=T.ovShow,st=T.st;let bad=0,seen=0,first='';for(const k of ['usps','ups','stk','exam']){const f=document.querySelector('#filter');f.value=k;f.dispatchEvent(new Event('change'));
-const visible=T.visible,nums=T.nums,dbox=T.dbox;for(let i=0;i<visible.length;i++){ovShow(i);const c=byFile.get(visible[i]);if(!nums||!nums[c.t])continue;const b=(dbox[c.t]||{})[c.p],y=st.querySelectorAll('.nlb');seen++;
+const visible=T.visible,nums=T.nums,dbox=T.dbox;for(let i=0;i<visible.length;i++){ovShow(i);const c=byFile.get(visible[i]);const nk=nums&&nums[c.t+'|'+c.k]?c.t+'|'+c.k:c.t;if(!nums||!nums[nk])continue;const b=(dbox[nk]||{})[c.p],y=st.querySelectorAll('.nlb');seen++;
 const ok=b?(y.length===1&&Math.abs(parseFloat(y[0].style.left)-b[0]*100)<0.01&&Math.abs(parseFloat(y[0].style.top)-b[1]*100)<0.01):y.length===0;if(!ok){bad++;if(!first)first=c.t+' digit '+(c.p+1)}}}
 return {seen,bad,first}});
 console.log(JSON.stringify(o));await b.close()})();

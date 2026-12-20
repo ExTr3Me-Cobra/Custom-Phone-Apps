@@ -38,6 +38,7 @@ def main():
     ap.add_argument('--boxes')
     ap.add_argument('--review', required=True)
     ap.add_argument('--keep', default='')
+    ap.add_argument('--kind', default='', help="with --boxes: store under '<number>|<kind>' (a 1Z that is on the page as sticker AND label needs one picture per kind; review page audit)")
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--sheets')
     ap.add_argument('--eye-ok')
@@ -82,11 +83,12 @@ def main():
                 cut = cut.resize((1800, max(1, cut.height * 1800 // cut.width)))
             buf = io.BytesIO()
             cut.save(buf, 'JPEG', quality=85)
-            nums[t] = base64.b64encode(buf.getvalue()).decode()
+            K = t + '|' + a.kind if a.kind else t
+            nums[K] = base64.b64encode(buf.getvalue()).decode()
             W, H = R - L, B - T
-            boxes[t] = {str(p): [round((bb[0] - L) / W, 4), round((bb[1] - T) / H, 4), round((bb[2] - L) / W, 4), round((bb[3] - T) / H, 4), int(e)]
+            boxes[K] = {str(p): [round((bb[0] - L) / W, 4), round((bb[1] - T) / H, 4), round((bb[2] - L) / W, 4), round((bb[3] - T) / H, 4), int(e)]
                         for p, (bb, e) in sorted(d.items())}
-            snap(boxes[t], cut, t)            # the cutter's boxes moved onto each digit's ink (Dec 17)
+            snap(boxes[K], cut, t)            # the cutter's boxes moved onto each digit's ink (Dec 17)
             n += 1
         json.dump(nums, open(np_, 'w'), separators=(',', ':'))
         json.dump(boxes, open(bp, 'w'), separators=(',', ':'))
@@ -111,7 +113,8 @@ def main():
         z, top = (max(1, min(4, 1800 // max(1, im.width))), 46) if a.sheet_coords else (1, 0)   # as read off a --sheets picture
         y0, y1 = ((float(v) - top) / z / im.height for v in ys.split(','))
         groups = [tuple(float(v) / z / im.width for v in g.split('-')) for g in xs.split(',')]
-        sizes = [2, 3, 3, 2, 4, 4] if t.startswith('1Z') else [4] * (len(t) // 4) + ([len(t) % 4] if len(t) % 4 else [])
+        tn = plain(t)
+        sizes = [2, 3, 3, 2, 4, 4] if tn.startswith('1Z') else [4] * (len(tn) // 4) + ([len(tn) % 4] if len(tn) % 4 else [])
         if len(groups) != len(sizes):
             sys.exit('%s: %d groups given, the number prints as %d groups' % (t, len(groups), len(sizes)))
         bx, p = {}, 0
@@ -122,7 +125,7 @@ def main():
         boxes[t] = bx
         changed = True
     if a.snap:
-        n = sum(snap(boxes[t], pic_gray(nums[t]), t) for t in sorted(boxes) if t in nums and boxes[t])
+        n = sum(snap(boxes[t], pic_gray(nums[t]), plain(t)) for t in sorted(boxes) if t in nums and boxes[t])
         print('snap: %d boxes moved onto their ink' % n)
         changed = True
     if changed:
@@ -138,19 +141,24 @@ def main():
             if t in boxes and t in nums:
                 eye[t] = box_hash(boxes[t], nums[t])
         json.dump(eye, open(ep, 'w'), separators=(',', ':'))
-    used = {str(c['t']) for c in crops}
+    def kk(c):   # a crop's picture / box key: '<number>|<kind>' when that kind has its own picture
+        k = '%s|%s' % (c['t'], c.get('k', ''))
+        return k if k in nums else str(c['t'])
+    used = {kk(c) for c in crops}
+    shared = sorted({str(c['t']) for c in crops if c.get('k') in ('ups', 'stk') and kk(c) == str(c['t'])
+                     and any(str(o['t']) == str(c['t']) and o.get('k') in ('ups', 'stk') and o.get('k') != c.get('k') and kk(o) == str(o['t']) for o in crops)})
     noeye = sorted(t for t in boxes if t in used and t in nums and boxes[t] and eye.get(t) != box_hash(boxes[t], nums[t]))
     if a.sheets:
         os.makedirs(a.sheets, exist_ok=True)
         for t in noeye:
-            sheet(t, nums[t], boxes[t]).save(os.path.join(a.sheets, t + '.png'))
+            sheet(plain(t), nums[t], boxes[t]).save(os.path.join(a.sheets, t + '.png'))
         print('%d sheets written to %s' % (len(noeye), a.sheets))
-    geo = [g for t in sorted(boxes) if t in used for g in box_problems(t, boxes[t])]
+    geo = [g for t in sorted(boxes) if t in used for g in box_problems(plain(t), boxes[t])]
     print('yellow boxes: %d tracking numbers without an eye OK, %d geometry problems' % (len(noeye), len(geo)))
     for g in geo[:60]:
         print('  ' + g)
-    nopic = sorted({str(c['t']) for c in crops if str(c['t']) not in nums})
-    nobox = [c for c in crops if str(c['p']) not in boxes.get(str(c['t']), {})]
+    nopic = sorted({str(c['t']) for c in crops if kk(c) not in nums})
+    nobox = [c for c in crops if str(c['p']) not in boxes.get(kk(c), {})]
     print('check: %d crops, %d tracking numbers without a number line picture, %d crops without a yellow box (%d tracking numbers)' % (
         len(crops), len(nopic), len(nobox), len({str(c['t']) for c in nobox})))
     for t in nopic[:30]:
@@ -159,8 +167,14 @@ def main():
     print('digit count / position check: %d problems' % len(bad))
     for b in bad[:40]:
         print('  ' + b)
-    if a.check and (nopic or bad or noeye or geo):
+    for t in shared:
+        print('  sticker and label Character Crops share ONE number line picture: %s (cut the sticker one again with --kind stk)' % t)
+    if a.check and (nopic or bad or noeye or geo or shared):
         sys.exit(1)
+
+
+def plain(k):
+    return k.split('|')[0]
 
 
 def usps_ok(t):

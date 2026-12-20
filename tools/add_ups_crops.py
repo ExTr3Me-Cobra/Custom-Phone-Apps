@@ -146,7 +146,7 @@ def main():
             pic, q, size, bx = sticker_boxes(os.path.join(a.stickers, d), t)
             for f in sorted(os.listdir(c)):
                 fm = re.fullmatch(r'(\d\d)_([0-9A-Z])\.png', f)
-                if not fm or (d, fm.group(1)) in rej or (t, str(int(fm.group(1)))) in never:
+                if not fm or (d, fm.group(1)) in rej or (t, str(int(fm.group(1)))) in never or (t, str(int(fm.group(1))), 'stk') in never:
                     continue
                 pos = int(fm.group(1))
                 assert t[pos] == fm.group(2), '%s/%s: character %d of %s is %s' % (d, f, pos, t, t[pos])
@@ -179,7 +179,7 @@ def main():
                 if '%s: already has label Character Crops' % t not in skipped:
                     skipped.append('%s: already has label Character Crops' % t)
                 continue
-            if (t, '%02d' % pos) in rej or (t, '*') in rej or (t, str(pos)) in never:
+            if (t, '%02d' % pos) in rej or (t, '*') in rej or (t, str(pos)) in never or (t, str(pos), 'ups') in never:
                 continue
             assert t[pos] == ch
             new.append((os.path.join(a.labels, f), f, ch, t, pos, 'label', 'ups', 'ups'))

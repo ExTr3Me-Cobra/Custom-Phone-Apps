@@ -37,7 +37,7 @@ def main():
     todo, bad, have = [], [], 0
     for e in json.load(open(os.path.join(a.review, 'crops.json'))):
         s, t, p, k, d = str(e['s']), str(e['t']), str(e['p']), e.get('k'), str(e['d'])
-        if not re.fullmatch(r'(rc|up)\d+', s) or marks.get(t, {}).get('%s_%s' % (p, s)) != 'g' or (t, p) in never:
+        if not re.fullmatch(r'(rc|up)\d+', s) or marks.get(t, {}).get('%s_%s' % (p, s)) != 'g' or (t, p) in never or (t, p, k) in never:
             continue
         if k == 'usps':
             if 'exam' in side.get(t, ()):

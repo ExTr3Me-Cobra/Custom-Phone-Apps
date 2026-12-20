@@ -5,7 +5,7 @@
 
 Red (recrop) and Super Red (x = remove entirely) marks: the Digit Crop file and its labels.csv row are removed from training/real_crops
 (page sources real / add / new) or training/real_damaged_test (source exam). Green marks change nothing.
-Super Red positions are also written to training/never_crop.txt (tracking,position): tools/add_crops.py never adds them again and
+Super Red positions are also written to training/never_crop.txt (tracking,position[,kind ups / stk]): tools/add_crops.py never adds them again and
 no replacement is cut. Red positions get a new Digit Crop cut from the photos (CropsFromPhotoTest) for the owner to judge.
 Run before every retrain; a retrain needs every new Digit Crop judged by the owner first.
 """
@@ -45,8 +45,8 @@ def main():
             pos, src = k.split('_', 1)
             if v == 'r' and (fn[:-5], pos) in replaced:
                 continue
-            if v == 'x' and not k.endswith('!'):
-                never.add((fn[:-5], pos))
+            if v == 'x' and not k.endswith('!'):   # a UPS source names its kind (sticker / label of one 1Z are separate pictures)
+                never.add((fn[:-5], pos, {'sticker': 'stk', 'label': 'ups'}[UPS_SOURCE[src]]) if src in UPS_SOURCE else (fn[:-5], pos))
             if v in ('r', 'x') and src in FOLDER:
                 red.setdefault(FOLDER[src], set()).add((fn[:-5], pos))
                 if src in UPS_SOURCE:
@@ -85,7 +85,7 @@ def main():
             if v in ('r', 'x'):
                 out.setdefault({'usps': 'real_crops', 'exam': 'real_damaged_test', 'ups': 'ups_crops', 'stk': 'ups_crops'}[e['k']], set()).add(e['f'])
                 if v == 'x':
-                    never.add((str(e['t']), str(e['p'])))
+                    never.add((str(e['t']), str(e['p']), e['k']) if e['k'] in ('ups', 'stk') else (str(e['t']), str(e['p'])))
         for folder, files in sorted(out.items()):
             path = os.path.join(ROOT, 'training', folder)
             rows = list(csv.reader(open(os.path.join(path, 'labels.csv'))))
@@ -101,9 +101,10 @@ def main():
 
     nc = os.path.join(ROOT, 'training', 'never_crop.txt')
     old = {tuple(l.strip().split(',')) for l in open(nc)} if os.path.exists(nc) else set()
+    never = {k for k in never if k[:2] not in old}   # a line without a kind (older ones) already covers every kind
     print('never_crop.txt: %d Super Red positions (%d new)' % (len(old | never), len(never - old)))
     if not a.dry_run and never - old:
-        open(nc, 'w').write(''.join('%s,%s\n' % k for k in sorted(old | never)))
+        open(nc, 'w').write(''.join(','.join(k) + '\n' for k in sorted(old | never)))
 
     approve(a)
 

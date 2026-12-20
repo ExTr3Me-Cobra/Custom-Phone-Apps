@@ -69,5 +69,38 @@ const srv=http.createServer((q,r)=>{const f=path.join(dir,decodeURIComponent(q.u
     check('Clear on an archive entry stores green, not an empty mark',(await pg.evaluate(a=>window.__store['marks/'+a.t].m[a.k],e))==='g');
     await pg.close();
   }
+  // 6. the other controls (review page audit, Dec 20): X key, Clear key, Select Mode, Deselect, typed correction, phone width
+  {
+    const pg=await open({});await pg.waitForFunction(()=>window.__lrTest.loaded);
+    const g=async()=>pg.evaluate(()=>{const T=window.__lrTest;const u=T.visible[0];const c=T.byFile.get(u);return {u,t:String(c.t),k:c.p+'_'+c.s,arch:!!c.a}});
+    const val=async e=>pg.evaluate(a=>((window.__store['marks/'+a.t]||{}).m||{})[a.k],e);
+    let e=await g();await pg.evaluate(u=>{const T=window.__lrTest;T.sel.clear();T.sel.add(u)},e.u);await pg.keyboard.press('x');await pg.waitForTimeout(300);
+    check('X key marks Super Red',(await val(e))==='x');
+    const sx='x';
+    await pg.selectOption('#state',sx);await pg.waitForTimeout(200);
+    check('Super Red list shows the marked one',await pg.evaluate(u=>window.__lrTest.visible.includes(u),e.u),'state '+sx);
+    await pg.evaluate(u=>{const T=window.__lrTest;T.sel.clear();T.sel.add(u)},e.u);await pg.keyboard.press('c');await pg.waitForTimeout(300);
+    check('C key clears the mark',(await val(e))===(e.arch?'g':undefined));
+    await pg.selectOption('#state',e.arch?'cm':'un');await pg.waitForTimeout(200);
+    await pg.click('#bm');const tiles=await pg.$$('.tiles .t');await tiles[0].click();await tiles[1].click();
+    check('Select Mode: two taps select two',await pg.evaluate(()=>window.__lrTest.sel.size===2));
+    await pg.click('#bn');check('Deselect empties the selection',await pg.evaluate(()=>window.__lrTest.sel.size===0));await pg.click('#bm');
+    e=await g();await pg.evaluate(()=>window.__lrTest.ovShow(0));await pg.fill('#fixv','b');await pg.click('#fixs');await pg.waitForTimeout(300);
+    check('typed correction: a letter on a USPS digit is refused',(await pg.evaluate(a=>((window.__store['marks/'+a.t]||{}).m||{})[a.k+'!'],e))===undefined);
+    await pg.fill('#fixv','7');await pg.click('#fixs');await pg.waitForTimeout(300);
+    check('typed correction is stored',(await pg.evaluate(a=>((window.__store['marks/'+a.t]||{}).m||{})[a.k+'!'],e))==='7');
+    await pg.close();
+    const ctx=await b.newContext({viewport:{width:390,height:800},hasTouch:true,isMobile:true});const ph=await ctx.newPage();
+    await ph.addInitScript(()=>{const store={};window.__store=store;const subs=[];const snapOf=()=>({docs:Object.keys(store).filter(k=>k.startsWith('marks/')).map(k=>({id:k.slice(6),data:()=>store[k]})),metadata:{fromCache:false}});
+      const db={doc:p=>({get:async()=>({exists:p in store,data:()=>store[p]}),set:async v=>{store[p]=JSON.parse(JSON.stringify(v));setTimeout(()=>subs.forEach(f=>f(snapOf())),0)}}),
+        collection:n=>({onSnapshot:f=>{if(n==='marks'){subs.push(f);setTimeout(()=>f(snapOf()),0)}else setTimeout(()=>f({docs:[],metadata:{fromCache:false}}),0);return()=>{}}})};window.claude={use:async()=>db}});
+    await ph.goto('http://127.0.0.1:'+port+'/index.html');await ph.waitForFunction(()=>window.__lrTest&&window.__lrTest.loaded&&(window.__lrTest.visible.length>0||window.__lrTest.archN>0),null,{timeout:60000});
+    if(!(await ph.evaluate(()=>window.__lrTest.visible.length))){await ph.selectOption('#state','cm');await ph.waitForFunction(()=>window.__lrTest.visible.length>0)}
+    const pe=await ph.evaluate(()=>{const T=window.__lrTest;const u=T.visible[0];const c=T.byFile.get(u);return {u,t:String(c.t),k:c.p+'_'+c.s}});
+    await ph.tap('#bm');await (await ph.$('.tiles .t')).tap();await ph.tap('#bx');await ph.waitForTimeout(400);
+    check('phone width: tap + Super Red button stores the mark',(await ph.evaluate(a=>((window.__store['marks/'+a.t]||{}).m||{})[a.k],pe))==='x');
+    check('phone width: no sideways scroll',await ph.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
+    await ctx.close();
+  }
   console.log(out.join('\n'));console.log(bad?'PAGE TEST: '+bad+' FAILED':'PAGE TEST: all passed');await b.close();srv.close();process.exit(bad?1:0)
 })();

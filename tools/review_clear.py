@@ -19,7 +19,11 @@ def main():
     ap.add_argument('--marks', required=True)
     ap.add_argument('--review', required=True)
     ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--marks-age-ok', action='store_true', help='the download is older than an hour and the owner has not marked since')
     a = ap.parse_args()
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import marks_age
+    marks_age.check(a.marks, a.marks_age_ok)
     if subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'training', 'review_guard.py')], capture_output=True).returncode:
         sys.exit('Review Guard fails: nothing is cleared')
     marks = {f[:-5]: json.load(open(os.path.join(a.marks, f))).get('m', {}) for f in os.listdir(a.marks) if f.endswith('.json')}
@@ -53,7 +57,7 @@ def main():
         p = os.path.join(a.review, name)
         if os.path.exists(p):
             d = json.load(open(p))
-            json.dump({k: v for k, v in d.items() if k in left}, open(p, 'w'), separators=(',', ':'))
+            json.dump({k: v for k, v in d.items() if k.split('|')[0] in left}, open(p, 'w'), separators=(',', ':'))
     # nothing is wiped (owner, Dec 19): what left the page is in the archive (Current Model / Current Test / Confirmed)
     if subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'review_archive.py'), '--review', a.review, '--marks', a.marks]).returncode:
         sys.exit('review_archive.py failed: do not publish')
