@@ -225,7 +225,14 @@ function shortUrl(u) {
 function showPick(res) {
   pick.res = res;
   pick.sel = null;
-  pick.wantBoost = !!(res.prefs && res.prefs.boost);
+  const pf = res.prefs || {};
+  pick.wantBoost = !!pf.boost;
+  // what you ticked last time, remembered even when a video can't use it
+  pick.want = { engine: pf.engine === 'fortuna' ? 'fortuna' : 'rife', upscale: !!pf.upscale, upscaler: pf.upscaler || 'cugan', upscale_to: pf.upscale_to === 1440 ? 1440 : 2160,
+    whisper: !!pf.whisper, whisper_mode: pf.whisper_mode || 'same', vocals: !!pf.vocals };
+  $('pickUpKind').value = pick.want.upscaler;
+  $('pickUpTo').value = String(pick.want.upscale_to);
+  $('pickWhisperMode').value = pick.want.whisper_mode;
   $('pickLoading').hidden = true;
   $('pickBody').hidden = false;
   const th = $('pickThumb');
@@ -258,7 +265,7 @@ function showPick(res) {
       l.append(cb, el('span', 'oname', s.name));
       $('pickSubs').appendChild(l);
     }
-    $('pickBoostRow').hidden = false;
+    $('pickToolsWrap').hidden = false;
     $('pickOk').lastChild.textContent = 'Download';
     $('pickOk').hidden = false;
     pickSelect(res.options.some((o) => o.id === res.default) ? res.default : res.options[0].id, true);
@@ -269,7 +276,7 @@ function showPick(res) {
       + 'Subtitles the player offers are saved with it when the page hands them over.';
     msg.hidden = false;
     opts.appendChild(optRow({ id: 'record', kind: 'record', label: 'Not Basilisk 7 compatible. Screen cap fallback', fps_text: '', boost: true }));
-    $('pickBoostRow').hidden = false;
+    $('pickToolsWrap').hidden = false;
     $('pickOk').lastChild.textContent = 'Record';
     $('pickOk').hidden = false;
     pickSelect('record', true);
@@ -279,7 +286,7 @@ function showPick(res) {
     msg.textContent = res.error || 'Something went wrong.';
     msg.className = 'pickmsg bad';
     msg.hidden = false;
-    $('pickBoostRow').hidden = true;
+    $('pickToolsWrap').hidden = true;
     $('pickOk').hidden = true;
     $('pickRecord').hidden = !res.can_record;
     (res.can_record ? $('pickRecord') : $('pickCancel')).focus();
@@ -313,32 +320,76 @@ function pickSelect(id, focus = false) {
     cb.parentElement.classList.toggle('on', cb.checked);
     if (cb.checked && focus) { cb.focus(); cb.parentElement.scrollIntoView({ block: 'nearest' }); }
   }
+  pickTools();
   const o = pickCurrent(), r = pick.res;
-  // the booster only makes sense for video that isn't smooth already
-  let why = '';
-  if (r.booster) why = r.booster;
-  else if (o.kind === 'audio') why = 'Not for audio';
-  else if (!o.boost) why = `Already ${o.fps_text || 'smooth'}`;
-  const b = $('pickBoost');
-  b.disabled = !!why;
-  b.checked = !why && pick.wantBoost;
-  $('pickBoostRow').classList.toggle('off', !!why);
-  $('pickBoostRow').classList.toggle('on', b.checked);
-  $('pickBoostNote').textContent = why || (o.kind === 'record'
-    ? 'Makes it 60 fps after recording, if it turns out slower'
-    : o.fps ? `Turns ${o.fps} fps into 60 fps after the download` : 'Makes it 60 fps if it turns out slower');
   $('pickSubsWrap').hidden = !(r.kind === 'video' && o.kind === 'video' && (r.subs || []).length);
+}
+// The extras under the sizes. Each row is greyed out, with the reason, when the chosen size can't use it.
+function setTool(row, box, note, why, on, text) {
+  const b = $(box);
+  b.disabled = !!why;
+  b.checked = !why && on;
+  $(row).classList.toggle('off', !!why);
+  $(row).classList.toggle('on', b.checked);
+  $(note).textContent = why || text;
+  for (const sel of $(row).querySelectorAll('select')) sel.disabled = !!why;
+}
+function firstUse(bytes, otherwise) {
+  return bytes > 0 ? `First use downloads ${size(bytes)}, once` : otherwise;
+}
+function pickTools() {
+  const o = pickCurrent(), r = pick.res, w = pick.want;
+  if (!o || !r || !w) return;
+  const t = r.tools || {}, first = t.first || {};
+  const audio = o.kind === 'audio' ? 'Not for audio' : '';
+  const smooth = !o.boost ? `Already ${o.fps_text || 'smooth'}` : '';
+  const after = o.kind === 'record' ? 'recording' : 'the download';
+  setTool('pickBoostRow', 'pickBoost', 'pickBoostNote', r.booster || audio || smooth, pick.wantBoost && w.engine === 'rife',
+    o.kind === 'record' || !o.fps ? 'Makes it 60 fps if it turns out slower' : `Turns ${o.fps} fps into 60 fps after ${after}`);
+  setTool('pickFortunaRow', 'pickFortuna', 'pickFortunaNote', audio || smooth, pick.wantBoost && w.engine === 'fortuna',
+    firstUse(first.fortuna, 'Cleaner than RIFE on anime, and slower'));
+  // 1440p and 4K are both on offer for anything smaller; a size that's already there can't be picked
+  const big = (h) => (h === 2160 ? '4K' : h + 'p');
+  for (const op of $('pickUpTo').options) op.disabled = !!o.height && o.height >= +op.value;
+  let to = w.upscale_to;
+  if (o.height && o.height >= to) to = o.height < 2160 ? 2160 : to;
+  $('pickUpTo').value = String(to);
+  const reach = o.height ? Math.min(to, o.height * 4) : to;
+  setTool('pickUpRow', 'pickUp', 'pickUpNote', t.upscaler || audio || (o.height >= 2160 ? 'Already 4K' : ''), w.upscale,
+    o.height ? `Redraws ${o.height}p as ${big(reach)} (slow)` : `Redraws it as ${big(to)} (slow)`);
+  setTool('pickWhisperRow', 'pickWhisper', 'pickWhisperNote', t.whisper || audio, w.whisper,
+    firstUse(first['whisper_' + w.whisper_mode], w.whisper_mode === 'english' ? 'Translates what is said' : 'Writes down what is said'));
+  setTool('pickVocalsRow', 'pickVocals', 'pickVocalsNote', '', w.vocals,
+    firstUse(first.vocals, 'Also saves vocals and instrumental MP3s'));
 }
 $('pickBoost').addEventListener('change', () => {
   pick.wantBoost = $('pickBoost').checked;
-  $('pickBoostRow').classList.toggle('on', pick.wantBoost);
+  if (pick.wantBoost) pick.want.engine = 'rife';   // one booster at a time
+  pickTools();
 });
+$('pickFortuna').addEventListener('change', () => {
+  pick.wantBoost = $('pickFortuna').checked;
+  if (pick.wantBoost) pick.want.engine = 'fortuna';
+  pickTools();
+});
+$('pickUp').addEventListener('change', () => { pick.want.upscale = $('pickUp').checked; pickTools(); });
+$('pickUpTo').addEventListener('change', () => { pick.want.upscale_to = +$('pickUpTo').value; pick.want.upscale = true; pickTools(); });
+$('pickUpKind').addEventListener('change', () => { pick.want.upscaler = $('pickUpKind').value; pick.want.upscale = true; pickTools(); });
+$('pickWhisper').addEventListener('change', () => { pick.want.whisper = $('pickWhisper').checked; pickTools(); });
+$('pickWhisperMode').addEventListener('change', () => { pick.want.whisper_mode = $('pickWhisperMode').value; pick.want.whisper = true; pickTools(); });
+$('pickVocals').addEventListener('change', () => { pick.want.vocals = $('pickVocals').checked; pickTools(); });
 async function pickSubmit() {
   const o = pickCurrent(), r = pick.res;
   if (!o || !r || pick.sending || $('pickOk').hidden) return;
-  const boost = $('pickBoost').checked && !$('pickBoost').disabled;
-  const choice = o.kind === 'record' ? { kind: 'record', boost, want_boost: pick.wantBoost, label: 'Screen capture' } : {
-    kind: o.kind, height: o.height, fps: o.fps, two: o.two, boost, want_boost: pick.wantBoost,
+  const ticked = (id) => $(id).checked && !$(id).disabled;
+  const extras = {
+    boost: ticked('pickBoost') || ticked('pickFortuna'), engine: ticked('pickFortuna') ? 'fortuna' : 'rife',
+    upscale: ticked('pickUp') ? $('pickUpKind').value : null, upscale_to: +$('pickUpTo').value,
+    whisper: ticked('pickWhisper') ? $('pickWhisperMode').value : null,
+    vocals: ticked('pickVocals'), want_boost: pick.wantBoost, want: { ...pick.want },
+  };
+  const choice = o.kind === 'record' ? { kind: 'record', ...extras, label: 'Screen capture' } : {
+    kind: o.kind, height: o.height, fps: o.fps, two: o.two, ...extras,
     offered_subs: !$('pickSubsWrap').hidden,
     label: [o.label, o.fps_text].filter(Boolean).join(' '),
     subs: $('pickSubsWrap').hidden ? [] : [...$('pickSubs').querySelectorAll('input:checked')]
@@ -357,8 +408,8 @@ $('pickBox').addEventListener('submit', (ev) => { ev.preventDefault(); pickSubmi
 $('pickCancel').onclick = () => { if (!pick.sending) nextPick(); };  // skips this link; closes when it was the last
 $('pickRecord').onclick = () => { if (pick.res) showPick({ ...pick.res, kind: 'record', reason: pick.res.error }); };
 $('pickBox').addEventListener('keydown', (ev) => {
-  if (ev.key === 'Enter' && ev.target.tagName !== 'BUTTON') { ev.preventDefault(); pickSubmit(); return; }
-  if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !$('pickSubs').contains(ev.target)) {
+  if (ev.key === 'Enter' && ev.target.tagName !== 'BUTTON' && ev.target.tagName !== 'SELECT') { ev.preventDefault(); pickSubmit(); return; }
+  if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !$('pickSubs').contains(ev.target) && !$('pickTools').contains(ev.target)) {
     const ids = pickOptions().map((o) => o.id);
     const i = ids.indexOf(pick.sel);
     if (i < 0 || ids.length < 2) return;
@@ -738,6 +789,28 @@ window.onBackend = (ev) => {
   else if (ev.type === 'added') upsert(ev.entry, true);
 };
 
+// ------------------------------------------------------------ usage rings (top right)
+// This app's share of the whole PC: processor, memory, graphics card. Asked for once a second while the window shows.
+const RING = 2 * Math.PI * 18;
+function setRing(key, value, what) {
+  const r = $('ring-' + key);
+  const known = typeof value === 'number' && isFinite(value);
+  const pct = known ? Math.max(0, Math.min(100, value)) : 0;
+  r.querySelector('.rv').style.strokeDasharray = `${(RING * pct / 100).toFixed(2)} ${RING.toFixed(2)}`;
+  r.querySelector('.rp').textContent = known ? (pct >= 9.95 || pct === 0 ? Math.round(pct) : pct.toFixed(1)) + '%' : '–';
+  r.classList.toggle('hot', known && pct >= 85);
+  r.title = known ? `Basilisk 7 is using ${pct.toFixed(1)}% of this PC's ${what}` : `This PC doesn't report ${what} use per app`;
+}
+async function pollUsage() {
+  try {
+    if (!document.hidden && api().usage) {
+      const u = await api().usage();
+      if (u) { setRing('cpu', u.cpu, 'processor'); setRing('ram', u.ram, 'memory'); setRing('gpu', u.gpu, 'graphics card'); }
+    }
+  } catch (_) { /* the next reading will do */ }
+  setTimeout(pollUsage, 1000);
+}
+
 async function start() {
   const s = await call('state');
   if (!s) return;
@@ -748,6 +821,7 @@ async function start() {
   renderLibrary();
   for (const j of s.jobs) { state.jobs.set(j.id, j); renderJob(j); }
   $('url').focus();
+  pollUsage();
 }
 if (window.pywebview && window.pywebview.api && window.pywebview.api.state) start();
 else window.addEventListener('pywebviewready', start, { once: true });

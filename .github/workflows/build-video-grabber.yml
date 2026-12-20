@@ -6,7 +6,7 @@ permissions: { contents: write }
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,7 +23,7 @@ jobs:
           Write-Host "This is build $($max + 1)"
       - name: Install
         run: |
-          pip install pywebview==6.2.1 pillow==13.0.0 send2trash==2.2.0 pyinstaller==6.22.3 numpy==2.2.6
+          pip install pywebview==6.2.1 pillow==13.0.0 send2trash==2.2.0 pyinstaller==6.22.3 numpy==2.2.6 psutil==7.2.1
           if ($LASTEXITCODE) { throw "pip failed" }
           pip install brotli certifi mutagen pycryptodomex requests urllib3 websockets yt-dlp-ejs==0.9.0 curl_cffi==0.17.1
           if ($LASTEXITCODE) { throw "pip failed" }
@@ -71,6 +71,56 @@ jobs:
           Get-ChildItem dl/vk -Recurse -Include LICENSE.txt | Select-Object -First 1 | Copy-Item -Destination licenses/Vulkan-Loader-LICENSE.txt
           Copy-Item THIRD-PARTY.md licenses/
           Get-ChildItem rife -Recurse -File | ForEach-Object { "{0,12:N0}  {1}" -f $_.Length, $_.FullName.Substring($PWD.Path.Length + 1) }
+      - name: Get the Anime Upscaler, Whisper and the GPU pack's installer
+        run: |
+          function Check($file, $sha) {
+            $got = (Get-FileHash $file -Algorithm SHA256).Hash
+            if ($got -ne $sha) { throw "$file is not the expected file ($got)" }
+          }
+          New-Item -ItemType Directory -Force upscale, whisper | Out-Null
+          # Real-CUGAN and Real-ESRGAN: the compiled engine and the 2x, 3x and 4x anime models of each, out of the published Python packages
+          Invoke-WebRequest https://files.pythonhosted.org/packages/1a/60/5309933d6e6d30ad9d065081e7652b7b58842bf8d91a894e7534d60d5e72/realcugan_ncnn_py-2.0.0-cp311-none-win_amd64.whl -OutFile dl/cugan.zip
+          Check dl/cugan.zip 538CB74C8D2FCDC014F234AAB693AFCF0AA2EAB3EFD85DFB71BE273F1E2654D6
+          Expand-Archive dl/cugan.zip dl/cugan
+          Copy-Item dl/cugan/realcugan_ncnn_py/realcugan_ncnn_vulkan_wrapper.cp311-win_amd64.pyd upscale/
+          Copy-Item dl/cugan/realcugan_ncnn_py/models/models-se/up?x-conservative.* upscale/
+          Get-ChildItem dl/cugan/realcugan_ncnn_py-2.0.0.dist-info/licenses -Recurse -File | Select-Object -First 1 | Copy-Item -Destination licenses/RealCUGAN-ncnn-py-LICENSE.txt
+          Invoke-WebRequest https://files.pythonhosted.org/packages/5c/f7/51a7fd21a015256d59bb2928640513870a817d800fe6757464b168c79350/realesrgan_ncnn_py-2.0.0-cp311-none-win_amd64.whl -OutFile dl/esrgan.zip
+          Check dl/esrgan.zip 412AE180178933875B4FBCAE040E0E1CAE98BE176D553B40F9A3C09419550DFF
+          Expand-Archive dl/esrgan.zip dl/esrgan
+          Copy-Item dl/esrgan/realesrgan_ncnn_py/realesrgan_ncnn_vulkan_wrapper.cp311-win_amd64.pyd upscale/
+          Copy-Item dl/esrgan/realesrgan_ncnn_py/models/realesr-animevideov3-x?.* upscale/
+          Get-ChildItem dl/esrgan/realesrgan_ncnn_py-2.0.0.dist-info/licenses -Recurse -File | Select-Object -First 1 | Copy-Item -Destination licenses/RealESRGAN-ncnn-py-LICENSE.txt
+          Check upscale/up2x-conservative.bin 91C72C136E7FF8556323D4449C5CEEFF22D9829BF8463A01137CADB8D59B84A0
+          Check upscale/realesr-animevideov3-x2.bin 548A36F9C3F4AB8DA56CD3B13BADF23968BEE207B396DAD14D04B830E5F2AB2D
+          Invoke-WebRequest https://raw.githubusercontent.com/bilibili/ailab/main/Real-CUGAN/LICENSE -OutFile licenses/Real-CUGAN-LICENSE.txt
+          Invoke-WebRequest https://raw.githubusercontent.com/xinntao/Real-ESRGAN/master/LICENSE -OutFile licenses/Real-ESRGAN-LICENSE.txt
+          # the C++ runtime these engines were built against, for a PC that doesn't have it yet
+          foreach ($f in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            if ((Test-Path "$env:WINDIR\System32\$f") -and -not (Test-Path "rife/$f")) { Copy-Item "$env:WINDIR\System32\$f" rife/ }
+          }
+          # whisper.cpp for the processor (the NVIDIA build is fetched on first use, on PCs that have such a card)
+          Invoke-WebRequest https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip -OutFile dl/whisper.zip
+          Check dl/whisper.zip ECCA07B277D943E9B9F4712856A144B857271A6B333104E511E1988E80DB582B
+          Expand-Archive dl/whisper.zip dl/whisper
+          Get-ChildItem dl/whisper -Recurse -File | Where-Object { $_.Name -eq 'whisper-cli.exe' -or ($_.Extension -eq '.dll' -and $_.Name -match '^(whisper|ggml)') } | Copy-Item -Destination whisper
+          if (-not (Test-Path whisper/whisper-cli.exe)) { throw "whisper-cli.exe wasn't in the download" }
+          Invoke-WebRequest https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin -OutFile whisper/ggml-silero-v6.2.0.bin
+          Check whisper/ggml-silero-v6.2.0.bin 2AA269B785EEB53A82983A20501DDF7C1D9C48E33AB63A41391AC6C9F7FB6987
+          Invoke-WebRequest https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.6/LICENSE -OutFile licenses/whisper.cpp-LICENSE.txt
+          Invoke-WebRequest https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.6/samples/jfk.wav -OutFile dl/speech.wav
+          # uv installs the GPU pack (its own Python with PyTorch) the first time Fortuna or Split vocals is used
+          Invoke-WebRequest https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-pc-windows-msvc.zip -OutFile dl/uv.zip
+          Expand-Archive dl/uv.zip dl/uv
+          Get-ChildItem dl/uv -Recurse -Filter uv.exe | Select-Object -First 1 | Copy-Item -Destination bin
+          $sig = Get-AuthenticodeSignature bin/uv.exe
+          Write-Host "uv.exe: $($sig.Status), $($sig.SignerCertificate.Subject)"
+          & bin/uv.exe --version
+          if ($LASTEXITCODE) { throw "uv doesn't run" }
+          Invoke-WebRequest https://raw.githubusercontent.com/astral-sh/uv/0.14.0/LICENSE-MIT -OutFile licenses/uv-LICENSE.txt
+          Copy-Item aitools/fortuna/LICENSE-GMFSS_Fortuna.txt, aitools/roformer/LICENSE-Music-Source-Separation-Training.txt licenses/
+          Copy-Item THIRD-PARTY.md licenses/ -Force
+          Get-ChildItem upscale, whisper -File | ForEach-Object { "{0,12:N0}  {1}" -f $_.Length, $_.FullName.Substring($PWD.Path.Length + 1) }
       - name: Smoke test
         run: python tests/smoke.py --download
       - name: Build the app
@@ -81,11 +131,13 @@ jobs:
           Set-Content build.txt $n
           pyinstaller --noconfirm --windowed --noupx --name "Basilisk 7" --icon icon.ico --version-file version.txt `
             --add-data "icon.ico;." --add-data "ui;ui" --add-data "bin;bin" --add-data "rife;rife" --add-data "licenses;licenses" `
+            --add-data "upscale;upscale" --add-data "whisper;whisper" --add-data "aitools;aitools" `
             --add-data "yt_dlp/LICENSE.txt;." --add-data "build.txt;." `
             --additional-hooks-dir yt_dlp/__pyinstaller `
             --add-data "yt_dlp/extractor/youtube/jsc/_builtin/vendor/*.js;yt_dlp/extractor/youtube/jsc/_builtin/vendor" `
             --collect-submodules yt_dlp --collect-data yt_dlp_ejs `
-            --hidden-import send2trash --hidden-import recorder --hidden-import applog --hidden-import boost --hidden-import numpy app.py
+            --hidden-import send2trash --hidden-import recorder --hidden-import applog --hidden-import boost --hidden-import numpy `
+            --hidden-import packs --hidden-import whisper --hidden-import usage --hidden-import psutil app.py
           if ($LASTEXITCODE) { throw "PyInstaller failed" }
       - name: Build the installer
         run: |
@@ -109,6 +161,9 @@ jobs:
           if (-not (Test-Path "$app\Basilisk 7.exe")) { throw "The app isn't in Program Files after installing" }
           (Get-Item "$app\Basilisk 7.exe").VersionInfo | Format-List ProductName, FileDescription, CompanyName, FileVersion
           $env:APPDATA = "$PWD\st\appdata"; $env:LOCALAPPDATA = "$PWD\st\local"
+          # the AI tools are tested for real too, on the processor: PyTorch's processor build, the smallest Whisper model
+          $env:BASILISK_TEST_AI = "1"; $env:BASILISK_PACK_INDEX = "cpu"; $env:BASILISK_WHISPER_MODEL = "tiny"
+          $env:BASILISK_NO_NVIDIA = "1"; $env:BASILISK_TEST_SPEECH = "$PWD\dl\speech.wav"
           $p = Start-Process -Wait -PassThru "$app\Basilisk 7.exe" -ArgumentList '--selftest', "$PWD\st\report.json", "$PWD\st\out"
           Get-Content st/report.json
           if ($p.ExitCode -ne 0) { throw "The installed app failed its self-test" }
@@ -126,6 +181,10 @@ jobs:
           Get-ChildItem st/local -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object {
             Write-Host "===== $($_.FullName)"; Get-Content $_.FullName -Tail 250
           }
+          Get-ChildItem st/out -Recurse -Include *.log -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host "===== $($_.FullName)"; Get-Content $_.FullName -Tail 60
+          }
+          if (Test-Path st/local/"Basilisk 7"/packs/gpu/install.log) { Get-Content st/local/"Basilisk 7"/packs/gpu/install.log -Tail 80 }
           if (Test-Path st/install.log) { Get-Content st/install.log -Tail 60 }
       - name: Publish
         if: ${{ !contains(github.event.head_commit.message, '[no release]') }}

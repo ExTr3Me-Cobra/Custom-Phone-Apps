@@ -98,7 +98,7 @@ assert got == [('4K (2160p)', 60, False, True, True), ('1080p', 60, False, False
 assert all(o['size'] for o in opts), opts
 c = core.clean_choice({'kind': 'video', 'height': '1080', 'fps': 30, 'boost': 1, 'subs': [{'code': 'en'}, 'junk'], 'x': 1})
 assert c == {'kind': 'video', 'height': 1080, 'fps': 30, 'boost': True, 'subs': [{'code': 'en', 'auto': False}],
-             'two': False, 'label': ''}, c
+             'engine': 'rife', 'upscale': None, 'upscale_to': 2160, 'whisper': None, 'vocals': False, 'two': False, 'label': ''}, c
 assert core.clean_choice(None)['kind'] == 'video' and core.clean_choice({'kind': 'audio', 'boost': True})['boost'] is False
 fo = core.format_options(c)
 assert fo['format_sort'][0] == 'hdr:sdr' and '[height=1080]' in fo['format'], fo
@@ -253,6 +253,126 @@ except core.Cancelled:
 assert cf.is_file() and blib.entries[0]['title'] == 'Cancel me' and abs(boost.video_info(str(cf))['fps'] - 24) < 0.01
 assert not list((tmp / 'boosted').glob('*b7-*')), list((tmp / 'boosted').iterdir())
 print('booster: WebM to MKV and cancel-keeps-the-file OK')
+
+# the Anime Upscaler on its own, and together with a booster, in one pass (stand-in engines)
+up = boost.run(str(twos), str(tmp / 'twos2x.mp4'), tmp / 'upwork', lambda *a: None, lambda: False, 'smoke', interp=None, upscale='cugan', target=360)
+vi = boost.video_info(str(tmp / 'twos2x.mp4'))
+assert up and (vi['width'], vi['height']) == (640, 360) and abs(vi['fps'] - 24) < 0.01 and abs(vi['duration'] - 4) < 0.1, (up, vi)
+assert up['frames_out'] == 96 and up['drawn'] == 0 and up['enlarged'] < 60, up     # held drawings are enlarged once
+said = []
+both = boost.run(str(twos), str(tmp / 'twos2x60.mp4'), tmp / 'upwork', lambda pct, text: said.append(text), lambda: False, 'smoke',
+                 interp='rife', upscale='esrgan', target=500)
+vi = boost.video_info(str(tmp / 'twos2x60.mp4'))
+assert both and (vi['width'], vi['height']) == (888, 500) and abs(vi['fps'] - 60) < 0.01, (both, vi)   # 3x, then fitted
+assert both['frames_out'] == 240 and both['enlarged'] < 240, both
+assert any('Boosting 24 to 60 fps with RIFE and enlarging to 500p with Real-ESRGAN: frame' in x for x in said), said[-2:]
+assert boost.plan({'fps': 60, 'height': 2160}, 'rife', 'cugan') == (None, None)
+assert boost.plan({'fps': 60, 'height': 1080}, None, 'cugan', 1440) == (None, 'cugan') and boost.plan({'fps': 60, 'height': 1440}, None, 'cugan', 1440) == (None, None)
+assert boost.upscale_size(1920, 1080, 1440) == (2, 2560, 1440) and boost.upscale_size(1280, 720, 2160) == (3, 3840, 2160)
+assert boost.upscale_size(1920, 1080, 2160) == (2, 3840, 2160) and boost.upscale_size(854, 480, 2160) == (4, 3416, 1920)
+assert boost.plan({'fps': 24, 'height': 1080}, 'fortuna', 'cugan') == ('fortuna', 'cugan')
+print('Anime Upscaler pipeline OK:', {k: up[k] for k in ('frames_out', 'enlarged', 'repeats')}, '|', said[-2])
+
+# a site that lists each size twice, once without its frame rate, gets one row per size
+dup = core.describe_formats({'duration': 100, 'formats': [
+    {'format_id': 'hls-1080', 'height': 1080, 'width': 1920, 'fps': 30, 'vcodec': 'avc1', 'acodec': 'mp4a', 'tbr': 3000, 'ext': 'mp4'},
+    {'format_id': '1080p', 'height': 1080, 'width': 1920, 'vcodec': 'avc1', 'acodec': 'mp4a', 'tbr': 3100, 'ext': 'mp4'},
+    {'format_id': 'hls-720', 'height': 720, 'width': 1280, 'fps': 30, 'vcodec': 'avc1', 'acodec': 'mp4a', 'tbr': 1500, 'ext': 'mp4'},
+    {'format_id': '720p', 'height': 720, 'width': 1280, 'vcodec': 'avc1', 'acodec': 'mp4a', 'ext': 'mp4'},
+    {'format_id': '240p', 'height': 240, 'width': 426, 'vcodec': 'avc1', 'acodec': 'mp4a', 'ext': 'mp4'}]})
+assert [(o['label'], o['fps_text']) for o in dup] == [('1080p', '30 fps'), ('720p', '30 fps'), ('240p', ''), ('Audio only (MP3)', '')], dup
+assert all(o['size'] for o in dup[:2]), dup
+
+# the picker's choice is cleaned: unknown engines and tools on audio are dropped
+c = core.clean_choice({'kind': 'video', 'boost': True, 'engine': 'fortuna', 'upscale': 'cugan', 'upscale_to': '1440', 'whisper': 'english', 'vocals': 1})
+assert c['upscale_to'] == 1440 and core.clean_choice({'upscale_to': 99})['upscale_to'] == 2160
+assert (c['engine'], c['upscale'], c['whisper'], c['vocals']) == ('fortuna', 'cugan', 'english', True), c
+c = core.clean_choice({'kind': 'audio', 'boost': True, 'engine': 'x', 'upscale': 'zzz', 'whisper': 'same', 'vocals': True})
+assert (c['boost'], c['engine'], c['upscale'], c['whisper'], c['vocals']) == (False, 'rife', None, None, True), c
+
+# a whole job with every extra ticked: one-time downloads, Fortuna, upscaler, Whisper, split vocals.
+# The engines are stand-ins here (the real ones run in app.py --selftest); this checks the plumbing,
+# the step order, the file names and that failures fall back instead of losing the video.
+import packs  # noqa: E402
+import whisper  # noqa: E402
+ready = set()
+packs.have = lambda n: n in ready
+packs.missing_bytes = lambda names: sum(100 for n in names if n not in ready)
+def fake_ensure(n, report, cancelled):
+    report(50.0, f'One-time download of {n}: half way.')
+    if n == 'whisper-cuda':
+        raise packs.PackError('no NVIDIA engine here')
+    ready.add(n)
+packs.ensure = fake_ensure
+whisper.needed = lambda mode: ['whisper-large', 'whisper-cuda']
+def fake_whisper(src, mode, wtmp, report, cancelled):
+    wtmp.mkdir(parents=True, exist_ok=True)
+    (wtmp / 'subs.srt').write_text('1\n00:00:00,500 --> 00:00:02,000\nHello there.\n', 'utf-8')
+    report(60.0, 'Whisper subtitles: translating the speech into English on the processor.')
+    return {'file': str(wtmp / 'subs.srt'), 'lang': 'en', 'name': 'English (Whisper translation)', 'device': 'test', 'cues': 1}
+whisper.make = fake_whisper
+def fake_tool(script, cfg, ttmp, on_progress, cancelled, idle=900):
+    assert script == 'vocals.py' and Path(cfg['src']).is_file(), cfg
+    ttmp.mkdir(parents=True, exist_ok=True)
+    for k, freq in (('vocals', 440), ('instrumental', 220)):
+        subprocess.run([ff, '-v', 'error', '-y', '-f', 'lavfi', '-i', f'sine=frequency={freq}:duration=4', '-ac', '2', cfg[k]], check=True)
+    on_progress({'stage': 'split', 'done': 1, 'total': 2, 'device': 'test'})
+    return {'ok': True, 'device': 'test', 'seconds': 4.0}
+packs.run_tool = fake_tool
+alib = core.Library()
+alib.settings['folder'] = str(tmp / 'ai')
+(tmp / 'ai').mkdir()
+aevents = []
+ad = core.Downloader(alib, aevents.append, 'smoke')
+af = tmp / 'ai' / 'Everything.mp4'
+shutil.copy(twos, af)
+job = ad.add('https://example.com/a', {'kind': 'video', 'boost': True, 'engine': 'fortuna', 'upscale': 'cugan',
+                                      'whisper': 'english', 'vocals': True})
+ad.q.get()
+job.update(_title='Everything')
+job['choice'] = dict(job['choice'])
+ad._plan(job, ['setup'])
+ad._setup(job)
+assert ready == {'torch', 'fortuna', 'vocals', 'whisper-large'}, ready
+assert job['choice']['whisper'] == 'english' and not job.get('_notes'), job      # the NVIDIA engine failing isn't fatal
+ad._plan(job, ['download', 'finish', *ad._extras(job['choice'])])
+ad._step(job, 'download', 'Downloading.', 100.0)
+packs.python = lambda: sys.executable
+ad._record(job, {'filepath': str(af), 'title': 'Everything', 'duration': 4}, None)
+names = sorted(x.name for x in (tmp / 'ai').iterdir())
+assert names == ['Everything (instrumental).mp3', 'Everything (vocals).mp3', 'Everything.mp4'], names
+vi = boost.video_info(str(af))
+assert (vi['width'], vi['height']) == (1280, 720) and abs(vi['fps'] - 60) < 0.01, vi   # 180p can only reach 4x
+streams = full_probe(str(af))['streams']
+subs = [x for x in streams if x['codec_type'] == 'subtitle']
+assert len(subs) == 1 and subs[0]['tags']['language'] == 'eng', subs
+titles = sorted(e['title'] for e in alib.entries if e['title'].startswith('Everything'))
+assert titles == ['Everything', 'Everything (instrumental)', 'Everything (vocals)'], titles
+# (the stand-in Fortuna server can't start under this Python, so the job fell back to RIFE and said so)
+assert any('RIFE was used instead' in n for n in job.get('_notes', [])), job.get('_notes')
+seen = [j['job']['step'] for j in aevents if j['type'] == 'job' and j['job']['status'] == 'downloading']
+assert seen == sorted(seen) and max(seen) == 6 and aevents[-1]['type'] == 'added', (seen[-5:], job['_plan'])
+check_progress(aevents, 'all extras')
+print('all extras together OK:', names, '| steps', job['_plan'], '| notes', job.get('_notes'))
+
+# a recording keeps the original and its copy is named for what was done
+rf = tmp / 'ai' / 'rec.mp4'
+shutil.copy(twos, rf)
+job = ad.add('https://example.com/r', {'kind': 'record', 'boost': True, 'upscale': 'esrgan'})
+ad.q.get()
+job.update(_title='Rec', _recorded=True)
+ad._plan(job, ['open', 'record', 'save', 'finish', *ad._extras(job['choice'])])
+ad._record(job, {'filepath': str(rf), 'title': 'Rec', 'duration': 4}, None)
+assert (tmp / 'ai' / 'rec (720p 60fps).mp4').is_file() and abs(boost.video_info(str(rf))['fps'] - 24) < 0.01
+assert {e['title'] for e in alib.entries} >= {'Rec', 'Rec (720p 60fps)'}, [e['title'] for e in alib.entries]
+print('recording + upscaler copy naming OK')
+
+# the usage meter never raises and gives sane numbers
+import usage  # noqa: E402
+m = usage.Meter()
+m.read(); time.sleep(0.6); u = m.read()
+assert set(u) == {'cpu', 'ram', 'gpu'} and (u['cpu'] is None or 0 <= u['cpu'] <= 100), u
+print('usage meter:', u)
 del os.environ['BASILISK_RIFE_FAKE']
 
 zip_path = tmp / 'log.zip'

@@ -1,4 +1,8 @@
-"""RIFE FPS Booster: turns 24/25/30 fps video into smooth 60 fps by drawing the in-between frames.
+"""FPS Boosters and the Anime Upscaler.
+
+RIFE FPS Booster / Fortuna FPS Booster (Anime): turn 24/25/30 fps video into smooth 60 fps by drawing
+the in-between frames. Anime Upscaler: redraws every frame at twice the size (Real-CUGAN or Real-ESRGAN).
+Any one booster and the upscaler can run together, in a single pass over the video.
 
 How it works:
   * ffmpeg decodes the video and pipes raw frames straight into memory; the new frames go straight
@@ -11,12 +15,16 @@ How it works:
     --boost-worker). If a graphics driver crashes or hangs, only the helper dies: the app carries on
     and the original file is untouched.
 
-The interpolation model is RIFE v4.25 run by ncnn on the graphics card through Vulkan (MIT licences,
-see README). The original file is only replaced after the new one has been checked.
+RIFE v4.25, Real-CUGAN and Real-ESRGAN run through ncnn on the graphics card (Vulkan). Fortuna runs in
+PyTorch from the GPU pack (see packs.py), in its own process that this helper feeds frames to. When
+boosting and upscaling together, in-between frames are drawn at the original size and then enlarged,
+and a drawing that is held for several frames is only enlarged once.
+The original file is only replaced after the new one has been checked.
 """
 import json
 import os
 import queue
+import struct
 import subprocess
 import sys
 import threading
@@ -135,6 +143,73 @@ def available() -> str | None:
     return None
 
 
+def upscale_dir() -> Path:
+    return core.resource_dir() / 'upscale'
+
+
+UPSCALERS = {'cugan': ('Real-CUGAN', 'up{}x-conservative'), 'esrgan': ('Real-ESRGAN', 'realesr-animevideov3-x{}')}
+
+
+def upscaler_available() -> str | None:
+    if os.environ.get('BASILISK_RIFE_FAKE'):
+        return None
+    d = upscale_dir()
+    if not all((d / (model.format(f) + '.bin')).is_file() for _name, model in UPSCALERS.values() for f in (2, 3, 4)):
+        return 'The Anime Upscaler\'s files are missing from this copy of the app.'
+    return None
+
+
+def size_name(height: int) -> str:
+    return '4K' if height == 2160 else f'{height}p'
+
+
+def upscale_size(w: int, h: int, target: int) -> tuple:
+    """How a w x h video gets to `target` lines: (model factor 2-4, final width, final height). The model
+    redraws it 2, 3 or 4 times bigger, whichever first reaches the target, and anything over is scaled
+    back down (which sharpens it further). A very small video stops at 4 times its size."""
+    factor = next((f for f in (2, 3, 4) if h * f >= target), 4)
+    oh = min(target, h * factor) // 2 * 2
+    ow = round(w * oh / h / 2) * 2
+    return factor, ow, oh
+
+
+def _native(module: str, folder: Path, what: str):
+    """Imports one of the compiled ncnn modules, falling back to the bundled Vulkan loader on a PC whose
+    graphics driver didn't install one. Returns (module, handles to keep alive)."""
+    import importlib
+    for d in (folder, rife_dir()):
+        if str(d) not in sys.path:
+            sys.path.insert(0, str(d))
+    handles = []
+    if os.name == 'nt':
+        handles += [os.add_dll_directory(str(folder)), os.add_dll_directory(str(rife_dir()))]
+    try:
+        return importlib.import_module(module), handles
+    except (ImportError, OSError) as first:
+        vk = rife_dir() / 'vk'
+        if os.name != 'nt' or not (vk / 'vulkan-1.dll').is_file():
+            raise Unavailable(f'{what} couldn\'t start ({first}).') from None
+        handles.append(os.add_dll_directory(str(vk)))
+        import ctypes
+        ctypes.WinDLL(str(vk / 'vulkan-1.dll'))
+        try:
+            return importlib.import_module(module), handles
+        except (ImportError, OSError) as second:
+            raise Unavailable(f'{what} couldn\'t start ({second}).') from None
+
+
+def _pick_gpu(gpus: int, allow_cpu: bool, what: str) -> int:
+    forced = os.environ.get('BASILISK_RIFE_GPU')
+    if forced not in (None, ''):
+        return int(forced)
+    if gpus > 0:
+        return 0  # ncnn lists dedicated cards before built-in graphics
+    if allow_cpu:
+        return -1
+    raise Unavailable(f'{what} needs a graphics card with Vulkan support, and none was found. '
+                      'Updating the graphics driver usually fixes this.')
+
+
 class FakeEngine:
     """A plain cross-fade. Only for testing the pipeline on machines without the real engine."""
     name = 'test (cross-fade)'
@@ -158,41 +233,11 @@ class RifeEngine:
 
     def __init__(self, w, h, allow_cpu=False):
         d = rife_dir()
-        if str(d) not in sys.path:
-            sys.path.insert(0, str(d))
-        handles = []
-        if os.name == 'nt':
-            handles.append(os.add_dll_directory(str(d)))
-        try:
-            try:
-                import rife_ncnn_vulkan_wrapper as wrapped
-            except (ImportError, OSError) as first:
-                # No Vulkan runtime installed (no graphics driver that brings one): use the bundled loader.
-                vk = d / 'vk'
-                if os.name != 'nt' or not (vk / 'vulkan-1.dll').is_file():
-                    raise Unavailable(f'The FPS Booster couldn\'t start ({first}).') from None
-                handles.append(os.add_dll_directory(str(vk)))
-                import ctypes
-                ctypes.WinDLL(str(vk / 'vulkan-1.dll'))
-                try:
-                    import rife_ncnn_vulkan_wrapper as wrapped
-                except (ImportError, OSError) as second:
-                    raise Unavailable(f'The FPS Booster couldn\'t start ({second}).') from None
-        finally:
-            self._dll_handles = handles
+        wrapped, self._dll_handles = _native('rife_ncnn_vulkan_wrapper', d, 'The FPS Booster')
         self.w, self.h = w, h
         self.wrapped = wrapped
         gpus = int(wrapped.get_gpu_count())
-        forced = os.environ.get('BASILISK_RIFE_GPU')
-        if forced not in (None, ''):
-            gpuid = int(forced)
-        elif gpus > 0:
-            gpuid = 0  # ncnn lists dedicated cards before built-in graphics
-        elif allow_cpu:
-            gpuid = -1
-        else:
-            raise Unavailable('The FPS Booster needs a graphics card with Vulkan support, and none was found. '
-                              'Updating the graphics driver usually fixes this.')
+        gpuid = _pick_gpu(gpus, allow_cpu, 'The FPS Booster')
         self.gpuid, self.gpus = gpuid, gpus
         self.name = f'RIFE {MODEL[6:]} on ' + ('the processor' if gpuid < 0 else f'graphics card {gpuid}')
         uhd = w * h > 2560 * 1440
@@ -224,10 +269,154 @@ class RifeEngine:
         return bytes(self.out)
 
 
-def make_engine(w, h, allow_cpu=False):
+class FortunaEngine:
+    """GMFSS Fortuna, running in the GPU pack's Python (aitools/fortuna_server.py). Frames go to it and
+    come back over pipes; everything that depends only on a pair of drawings is worked out once."""
+
+    def __init__(self, w, h, cfg, tmp: Path):
+        f = cfg['fortuna']
+        self.size = w * h * 3
+        self.log = open(tmp / 'fortuna.log', 'wb')
+        cmd = [f['python'], '-I', f['script'], f['weights'], str(w), str(h)] + (['cpu'] if f.get('cpu') else [])
+        env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONIOENCODING': 'utf-8'}
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
+                                     creationflags=core.NO_WINDOW, env=env)
+        self.tmp = tmp
+        line = self.proc.stdout.readline()
+        try:
+            hello = json.loads(line.decode('utf-8'))
+        except ValueError:
+            hello = {'ok': False, 'error': self._last_words() or 'it stopped before it was ready'}
+        if not hello.get('ok'):
+            self.close()
+            raise Unavailable(f'The Fortuna FPS Booster couldn\'t start ({hello.get("error")}).')
+        self.name = f'GMFSS Fortuna on {hello.get("device") or "the graphics card"}'
+        self.pair = (None, None)
+
+    def _last_words(self) -> str:
+        try:
+            self.log.flush()
+            lines = (self.tmp / 'fortuna.log').read_text('utf-8', 'replace').strip().splitlines()
+            return lines[-1][:300] if lines else ''
+        except OSError:
+            return ''
+
+    def _answer(self, n: int) -> bytes:
+        out = self.proc.stdout
+        head = out.read(1)
+        if head == b'K':
+            data = out.read(n) if n else b''
+            if len(data) == n:
+                return data
+        elif head == b'E':
+            size = struct.unpack('<I', out.read(4))[0]
+            raise BoostError('Fortuna couldn\'t draw a frame: ' + out.read(size).decode('utf-8', 'replace'))
+        raise BoostError('Fortuna stopped unexpectedly' + (f' ({self._last_words()})' if self._last_words() else '')
+                         + '. The graphics card may be out of memory.')
+
+    def frame(self, raw: bytearray):
+        return raw
+
+    def interp(self, a, b, t: float) -> bytes:
+        try:
+            if self.pair[0] is not a or self.pair[1] is not b:
+                self.proc.stdin.write(b'P')
+                self.proc.stdin.write(a)
+                self.proc.stdin.write(b)
+                self.proc.stdin.flush()
+                self._answer(0)
+                self.pair = (a, b)
+            self.proc.stdin.write(b'T' + struct.pack('<d', float(t)))
+            self.proc.stdin.flush()
+            return self._answer(self.size)
+        except OSError:
+            raise BoostError('Fortuna stopped unexpectedly' + (f' ({self._last_words()})' if self._last_words() else '')
+                             + '.') from None
+
+    def close(self):
+        try:
+            self.proc.stdin.write(b'Q')
+            self.proc.stdin.flush()
+            self.proc.wait(timeout=10)
+        except Exception:  # noqa: BLE001
+            try:
+                self.proc.kill()
+            except OSError:
+                pass
+        self.log.close()
+
+
+def make_engine(kind, w, h, cfg, tmp: Path):
+    if kind == 'fortuna' and cfg.get('fortuna'):
+        return FortunaEngine(w, h, cfg, tmp)
     if os.environ.get('BASILISK_RIFE_FAKE'):
         return FakeEngine(w, h)
-    return RifeEngine(w, h, allow_cpu)
+    return RifeEngine(w, h, cfg.get('allow_cpu', False))
+
+
+class FakeUpscaler:
+    """Plain pixel doubling. Only for testing the pipeline on machines without the real engine."""
+    name = 'test (pixel doubling)'
+
+    def __init__(self, w, h, factor=2):
+        import numpy as np
+        self.np, self.shape, self.factor = np, (h, w, 3), factor
+
+    def process(self, raw) -> bytes:
+        a = self.np.frombuffer(raw, self.np.uint8).reshape(self.shape)
+        return a.repeat(self.factor, axis=0).repeat(self.factor, axis=1).tobytes()
+
+
+class Upscaler:
+    """Real-CUGAN or Real-ESRGAN (anime video model) at 2x, 3x or 4x through ncnn/Vulkan, using the compiled modules
+    from the realcugan-ncnn-py / realesrgan-ncnn-py packages. Only the low-level modules are loaded: the
+    packages' own Python wrappers need OpenCV, which isn't bundled."""
+
+    def __init__(self, kind, w, h, factor=2, allow_cpu=False):
+        d = upscale_dir()
+        label, model = UPSCALERS[kind]
+        model = model.format(factor)
+        what = 'The Anime Upscaler'
+        size = w * h * 3
+        if kind == 'cugan':
+            m, self._dll_handles = _native('realcugan_ncnn_vulkan_wrapper', d, what)
+            gpuid = _pick_gpu(int(m.get_gpu_count()), allow_cpu, what)
+            threads = max(1, (os.cpu_count() or 2) - 1) if gpuid < 0 else 1
+            self.obj = m.RealCUGANWrapped(gpuid, False, threads)
+            # conservative model, the padding each size of model needs, most careful tile blending, automatic tiles
+            self.obj.set_parameters(-1, factor, {2: 18, 3: 14, 4: 19}[factor], 3, 0 if gpuid >= 0 else 200)
+            image = m.RealCUGANImage
+            self._go = self.obj.process if gpuid >= 0 else self.obj.process_cpu
+        else:
+            m, self._dll_handles = _native('realesrgan_ncnn_vulkan_wrapper', d, what)
+            gpuid = _pick_gpu(int(m.get_gpu_count()), allow_cpu, what)
+            self.obj = m.RealESRGANWrapped(gpuid, False)
+            self.obj.set_parameters(0 if gpuid >= 0 else 200, factor)
+            image = m.RealESRGANImage
+            self._go = self.obj.process
+        rc = self.obj.load(str(d / f'{model}.param'), str(d / f'{model}.bin'))
+        if rc not in (0, None):
+            raise Unavailable(f'The Anime Upscaler\'s model didn\'t load (code {rc}).')
+        self.inp = image(bytes(size), w, h, 3)
+        self.out = image(bytes(size * factor * factor), w * factor, h * factor, 3)
+        self.size = size * factor * factor
+        self.name = f'{label} on ' + ('the processor' if gpuid < 0 else f'graphics card {gpuid}')
+
+    def process(self, raw) -> bytes:
+        self.inp.set_data(raw if isinstance(raw, bytes) else bytes(raw))
+        rc = self._go(self.inp, self.out)
+        if rc not in (0, None):
+            raise BoostError(f'The graphics card couldn\'t enlarge a frame (code {rc}). It may be out of memory.')
+        data = self.out.get_data()
+        if len(data) != self.size:
+            raise BoostError('The Anime Upscaler returned a frame of the wrong size.')
+        return data
+
+
+def make_upscaler(kind, w, h, factor, allow_cpu=False):
+    if os.environ.get('BASILISK_RIFE_FAKE'):
+        return FakeUpscaler(w, h, factor)
+    return Upscaler(kind, w, h, factor, allow_cpu)
 
 
 # ---------------------------------------------------------------- the helper process
@@ -290,8 +479,14 @@ def _work(cfg) -> dict:
     src, dst = cfg['src'], cfg['dst']
     w, h = cfg['width'], cfg['height']
     fin, fout = Fraction(cfg['fps_in']), Fraction(cfg['fps_out'])
+    interp, up = cfg.get('interp', 'rife'), cfg.get('upscale')
+    if not interp:
+        fout = fin
     step = fin / fout                       # source frames per output frame
     size = w * h * 3
+    factor = int(cfg.get('factor') or 2)
+    bw, bh = (w * factor, h * factor) if up else (w, h)      # what the upscaler hands over
+    ow, oh = (cfg['out_width'], cfg['out_height']) if up else (w, h)
     est_in = max(1, round(cfg['duration'] * float(fin)))
     est_out = max(1, round(est_in / step))
     progress = Path(cfg['progress'])
@@ -300,8 +495,10 @@ def _work(cfg) -> dict:
     sws = 'flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp'
     tmp = Path(cfg['tmp'])
 
-    engine = make_engine(w, h, allow_cpu=cfg.get('allow_cpu', False))
-    lg.info('boosting %s: %dx%d %s -> %s fps with %s', src, w, h, fps_text(fin), fps_text(fout), engine.name)
+    engine = make_engine(interp, w, h, cfg, tmp) if interp else None
+    upscaler = make_upscaler(up, w, h, factor, cfg.get('allow_cpu', False)) if up else None
+    names = ' + '.join(x.name for x in (engine, upscaler) if x)
+    lg.info('working on %s: %dx%d -> %dx%d, %s -> %s fps with %s', src, w, h, ow, oh, fps_text(fin), fps_text(fout), names)
     diff = _Diff(w, h)
 
     dec_cmd = [ff, '-v', 'error', '-nostdin', '-i', src, '-map', '0:v:0', '-an', '-sn',
@@ -313,10 +510,11 @@ def _work(cfg) -> dict:
         colour += ['-color_primaries', cfg['primaries']]
     if cfg.get('transfer'):
         colour += ['-color_trc', cfg['transfer']]
-    vf = f'scale=out_color_matrix={matrix}:out_range={rng}:{sws},format=yuv420p'
+    fit = f'scale={ow}:{oh}:flags=lanczos+accurate_rnd,' if (bw, bh) != (ow, oh) else ''
+    vf = f'{fit}scale=out_color_matrix={matrix}:out_range={rng}:{sws},format=yuv420p'
     if cfg.get('sar'):
         vf += f',setsar={cfg["sar"].replace(":", "/")}'
-    enc_cmd = [ff, '-v', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}',
+    enc_cmd = [ff, '-v', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{bw}x{bh}',
                '-framerate', f'{fout.numerator}/{fout.denominator}', '-i', 'pipe:0', '-i', src,
                '-map', '0:v:0', '-map', '1:a?', '-map', '1:s?', '-vf', vf,
                '-c:v', 'libx264', '-preset', cfg.get('preset', 'fast'), '-crf', str(cfg.get('crf', 16)),
@@ -330,7 +528,8 @@ def _work(cfg) -> dict:
     enc = subprocess.Popen(enc_cmd, stdin=subprocess.PIPE, stderr=enc_err, stdout=subprocess.DEVNULL,
                            bufsize=0, creationflags=core.NO_WINDOW)
     try:  # so the app can stop these two if this helper is ever killed outright
-        (tmp / 'children.json').write_text(json.dumps([dec.pid, enc.pid]), 'utf-8')
+        pids = [dec.pid, enc.pid] + ([engine.proc.pid] if isinstance(engine, FortunaEngine) else [])
+        (tmp / 'children.json').write_text(json.dumps(pids), 'utf-8')
     except OSError:
         pass
     frames_in: queue.Queue = queue.Queue(maxsize=6)
@@ -371,7 +570,8 @@ def _work(cfg) -> dict:
     for t in threads:
         t.start()
 
-    st = {'written': 0, 'read': 0, 'drawn': 0, 'repeats': 0, 'cuts': 0, 'held': 0}
+    st = {'written': 0, 'read': 0, 'drawn': 0, 'repeats': 0, 'cuts': 0, 'held': 0, 'enlarged': 0}
+    kept = [None, None]                     # the last original frame that was enlarged, and its big version
     started = last_report = time.monotonic()
 
     def report(force=False):
@@ -381,7 +581,7 @@ def _work(cfg) -> dict:
             return
         last_report = now
         rate = st['written'] / max(0.001, now - started)
-        doc = {**st, 'total': max(est_out, st['written']), 'rate': round(rate, 1), 'engine': engine.name}
+        doc = {**st, 'total': max(est_out, st['written']), 'rate': round(rate, 1), 'engine': names}
         try:
             t = progress.with_suffix('.new')
             t.write_text(json.dumps(doc), 'utf-8')
@@ -389,9 +589,18 @@ def _work(cfg) -> dict:
         except OSError:
             pass  # the app is reading it this instant: the next update will land
 
-    def emit(data):
+    def emit(data, original=False):
         if failure:
             raise failure[0]
+        if upscaler:
+            if original and kept[0] is data:
+                data = kept[1]                  # the same drawing again: it's already been enlarged
+            else:
+                big = upscaler.process(data)
+                st['enlarged'] += 1
+                if original:
+                    kept[0], kept[1] = data, big
+                data = big
         frames_out.put(data)
         st['written'] += 1
         report()
@@ -400,7 +609,8 @@ def _work(cfg) -> dict:
         first = frames_in.get()
         if first is None:
             raise BoostError('The video couldn\'t be read.')
-        a, a_small, t_a = engine.frame(first), diff.small(first), 0
+        wrap = engine.frame if engine else (lambda r: r)
+        a, a_small, t_a = wrap(first), diff.small(first), 0
         a_raw = first
         st['read'] = 1
         j = 0                                   # next output frame; it shows source time j * step
@@ -419,14 +629,14 @@ def _work(cfg) -> dict:
             cut = mean > CUT_MEAN and share > CUT_BLOCKS
             if cut:
                 st['cuts'] += 1
-            b = engine.frame(raw)
+            b = wrap(raw)
             # A drawing held for a long time is a pause: hold it, then move only across the last frame.
             start = t_a if i - t_a <= MAX_GAP else i - 1
             span = i - start
             while j * step < i:
                 T = j * step
-                if cut or T <= start:
-                    emit(a_raw)
+                if cut or T <= start or engine is None:
+                    emit(a_raw, True)
                     if T > t_a:
                         st['held'] += 1
                 else:
@@ -439,7 +649,7 @@ def _work(cfg) -> dict:
             raise failure[0]
         total_in = i + 1
         while j * step < total_in:              # the last drawing stays up to the end
-            emit(a_raw)
+            emit(a_raw, True)
             j += 1
     except BaseException:
         for p in (dec, enc):
@@ -451,6 +661,8 @@ def _work(cfg) -> dict:
         raise
     finally:
         report(force=True)
+        if isinstance(engine, FortunaEngine):
+            engine.close()
 
     frames_out.put(None)
     threads[1].join()
@@ -468,8 +680,8 @@ def _work(cfg) -> dict:
         raise failure[0]
     took = time.monotonic() - started
     stats = {**st, 'frames_in': total_in, 'frames_out': st['written'], 'seconds': round(took, 1),
-             'engine': engine.name, 'fps_in': str(fin), 'fps_out': str(fout)}
-    lg.info('boost done in %.1fs: %s', took, stats)
+             'engine': names, 'fps_in': str(fin), 'fps_out': str(fout), 'width': ow, 'height': oh}
+    lg.info('done in %.1fs: %s', took, stats)
     return stats
 
 
@@ -519,24 +731,43 @@ def _kill_children(tmp: Path):
 
 # ---------------------------------------------------------------- called by the app
 
-def run(src: str, dst: str, tmp: Path, report, cancelled, build='') -> dict | None:
-    """Makes a 60 fps copy of src at dst. Returns its stats, or None if src is already smooth.
+def plan(info: dict, interp, upscale, target: int = 2160) -> tuple:
+    """What will actually be done to a video with these measurements: (booster or None, upscaler or None).
+    A video that's already smooth isn't boosted; one that's already as big as asked for isn't enlarged."""
+    if interp and not needs_boost(info.get('fps')):
+        interp = None
+    if upscale and (info.get('height') or 0) >= target * 0.95:
+        upscale = None
+    return interp or None, upscale or None
+
+
+def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife', upscale=None,
+        fortuna: dict | None = None, target: int = 2160) -> dict | None:
+    """Makes a boosted and/or enlarged copy of src at dst. Returns its stats, or None if there was nothing
+    to do (already smooth, already big). interp is 'rife', 'fortuna' or None; upscale is 'cugan', 'esrgan'
+    or None, enlarging to `target` lines (1440, 2160); fortuna says where the GPU pack's Python, script
+    and weights are.
     report(percent, sentence) is called a few times a second; cancelled() is polled.
     Raises Unavailable, BoostError or core.Cancelled. dst is only left behind when it's good."""
-    reason = available()
-    if reason:
-        raise Unavailable(reason)
     info = video_info(src)
     if not info['fps'] or not info['width'] or not info['height']:
         raise BoostError('The video\'s frame rate couldn\'t be measured.')
-    if not needs_boost(info['fps']):
-        lg.info('%s is already %s fps: nothing to boost', src, fps_text(info['fps']))
+    interp, upscale = plan(info, interp, upscale, target)
+    if not interp and not upscale:
+        lg.info('%s is already %s fps at %dx%d: nothing to do', src, fps_text(info['fps']), info['width'], info['height'])
         return None
+    reason = (available() if interp == 'rife' else None) or (upscaler_available() if upscale else None)
+    if interp == 'fortuna' and not fortuna:
+        reason = 'The GPU pack isn\'t installed.'
+    if reason:
+        raise Unavailable(reason)
     fin = snap(info['fps'])
-    fout = target_for(fin)
+    fout = target_for(fin) if interp else fin
     w, h = info['width'] // 2 * 2, info['height'] // 2 * 2
     tmp.mkdir(parents=True, exist_ok=True)
+    factor, ow, oh = upscale_size(w, h, target) if upscale else (1, w, h)
     cfg = {'src': src, 'dst': dst, 'width': w, 'height': h, 'fps_in': str(fin), 'fps_out': str(fout),
+           'interp': interp, 'upscale': upscale, 'factor': factor, 'out_width': ow, 'out_height': oh, 'fortuna': fortuna if interp == 'fortuna' else None,
            'duration': info['duration'], 'matrix': _matrix(info), 'range': 'pc' if info['range'] == 'pc' else 'tv',
            'primaries': info['primaries'] if info['primaries'] not in ('', 'unknown') else '',
            'transfer': info['transfer'] if info['transfer'] not in ('', 'unknown') else '',
@@ -549,9 +780,16 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='') -> dict | No
     cfg_path.write_text(json.dumps(cfg), 'utf-8')
     cmd = [sys.executable] if getattr(sys, 'frozen', False) else [sys.executable, str(core.resource_dir() / 'app.py')]
     cmd += ['--boost-worker', str(cfg_path)]
-    label = f'{fps_text(fin)} to {fps_text(fout)} fps'
-    lg.info('starting the booster helper for %s (%dx%d, %s, %.1fs)', src, w, h, label, info['duration'])
-    report(0.0, f'Starting the FPS Booster to take this video from {label}.')
+    parts = []
+    if interp:
+        parts.append(f'boosting {fps_text(fin)} to {fps_text(fout)} fps with {"Fortuna" if interp == "fortuna" else "RIFE"}')
+    if upscale:
+        parts.append(f'enlarging to {size_name(oh)} with {UPSCALERS[upscale][0]}')
+    doing = ' and '.join(parts)
+    doing = doing[0].upper() + doing[1:]
+    label = ' and '.join(([f'{fps_text(fin)} to {fps_text(fout)} fps'] if interp else []) + ([f'{h}p to {size_name(oh)}'] if upscale else []))
+    lg.info('starting the helper for %s (%dx%d, %s, %.1fs)', src, w, h, doing, info['duration'])
+    report(0.0, 'Starting the graphics card: ' + doing[0].lower() + doing[1:] + '.')
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             creationflags=core.NO_WINDOW)
     last, last_change = None, time.monotonic()
@@ -568,11 +806,11 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='') -> dict | No
                 total = max(1, doc['total'])
                 pct = min(99.9, 100.0 * doc['written'] / total)
                 rate = doc.get('rate') or 0
-                left = f', {core.human_time((total - doc["written"]) / rate)} left' if rate > 0.5 and doc['written'] > 30 else ''
-                report(pct, f'Boosting {label} with RIFE: frame {doc["written"]:,} of {total:,} '
-                            f'at {rate:.0f} frames a second{left}.')
+                left = f', {core.human_time((total - doc["written"]) / rate)} left' if rate > 0.05 and doc['written'] > 30 else ''
+                speed = f'{rate:.0f}' if rate >= 10 else f'{rate:.1f}'
+                report(pct, f'{doing}: frame {doc["written"]:,} of {total:,} at {speed} frames a second{left}.')
             elif time.monotonic() - last_change > 300:
-                raise BoostError('The FPS Booster stopped responding (the graphics driver may have hung).')
+                raise BoostError('The graphics card stopped responding (its driver may have hung).')
             time.sleep(0.2)
     except BaseException:
         _kill(proc)
@@ -582,25 +820,26 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='') -> dict | No
     try:
         res = json.loads(Path(cfg['result']).read_text('utf-8'))
     except (OSError, ValueError):
-        res = {'ok': False, 'error': f'The FPS Booster helper stopped unexpectedly (code {proc.returncode}). '
+        res = {'ok': False, 'error': f'The helper stopped unexpectedly (code {proc.returncode}). '
                                      'The graphics driver may have crashed.'}
     if not res.get('ok'):
         _kill_children(tmp)
         remove(dst)
         if res.get('unavailable'):
-            raise Unavailable(res.get('error') or 'The FPS Booster can\'t run on this PC.')
-        raise BoostError(res.get('error') or 'The FPS Booster failed.')
-    # Trust nothing: the new file must be the same length and really be smooth before it's used.
+            raise Unavailable(res.get('error') or 'This can\'t run on this PC.')
+        raise BoostError(res.get('error') or 'The video couldn\'t be processed.')
+    # Trust nothing: the new file must be the same length, and really be smooth / bigger, before it's used.
     try:
         out = video_info(dst)
     except BoostError:
         out = None
-    if not out or not out['fps'] or float(out['fps']) < ALREADY_SMOOTH \
+    if not out or not out['fps'] or (interp and float(out['fps']) < ALREADY_SMOOTH) \
+            or (upscale and (out['width'], out['height']) != (ow, oh)) \
             or abs(out['duration'] - info['duration']) > max(0.75, info['duration'] * 0.01):
         remove(dst)
-        raise BoostError('The boosted video didn\'t pass its check, so the original was kept.')
-    report(100.0, f'Finished boosting to {fps_text(fout)} fps.')
-    res.update(label=label, fps=fps_text(fout))
+        raise BoostError('The new video didn\'t pass its check, so the original was kept.')
+    report(100.0, 'Finished ' + doing[0].lower() + doing[1:] + '.')
+    res.update(label=label, fps=fps_text(fout), interp=interp, upscale=upscale)
     return res
 
 

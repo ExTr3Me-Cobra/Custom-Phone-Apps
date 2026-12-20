@@ -9,6 +9,12 @@ A simple Windows app for downloading videos, built on [yt-dlp](https://github.co
   - **Subtitles**: tick the languages you want. They're added to the file as tracks you switch on and off in your player, not burned into the picture.
   - **One video per link.** A playlist or channel link is refused; a link to a video inside a playlist downloads just that video.
 - **RIFE FPS Booster** (a tick box in the picker): turns 24, 25 or 30 fps video into smooth 60 fps by drawing the in-between frames on your graphics card. It can be ticked with any choice that isn't 60 fps already.
+- **Fortuna FPS Booster (Anime)**: the same job with GMFSS Fortuna, which keeps line art cleaner than RIFE and is slower. One booster at a time. It runs in the GPU pack (below) on an NVIDIA card; if it can't run, RIFE does the job and the card says so.
+- **Anime Upscaler**: redraws the video as 1440p or 4K with Real-CUGAN or Real-ESRGAN's anime video model. Scene cuts and held drawings are detected, so a drawing shown for several frames is only redrawn once. It can run together with a booster in a single pass. Slow: expect a few frames a second at 4K.
+- **Whisper subtitles**: writes subtitles from what is said, for videos whose site has none. *Same language* writes it down; *In English* translates it (Japanese speech, English subtitles). They go into the file as a track you can switch on and off.
+- **Split vocals (RoFormer)**: also saves `name (vocals).mp3` and `name (instrumental).mp3` beside the download.
+- **One-time downloads**: the models for Fortuna, Whisper and Split vocals are too big for the installer. The first time one is ticked, the job starts with a "one-time download" step (the picker says how big). The GPU pack (its own Python with PyTorch, about 3 GB to download) serves Fortuna and Split vocals. Everything lands in `%LOCALAPPDATA%\Basilisk 7\packs` and stays there through updates; delete that folder to get the space back.
+- **Three rings, top right**: how much of the PC's processor, memory and graphics card Basilisk 7 and its helpers are using right now.
   - It finds repeated frames (animation is usually drawn "on twos") and fills those gaps too, and it never blends across a scene cut.
   - A download is replaced by its smooth version. A screen recording is kept, and the smooth version is saved beside it with "(60fps)" in its name.
   - It needs a graphics card with Vulkan (any NVIDIA, AMD or Intel card from the last several years). Frames go straight from memory to the card and back, so no frame pictures are written to disk. If anything goes wrong, the original video is kept as it was and the card on screen says why.
@@ -47,7 +53,11 @@ C:\Program Files\Basilisk 7\
 |---|---|
 | `app.py` | The window (pywebview) and the actions the buttons call |
 | `core.py` | Looking at a link for the picker, downloading, progress, tags, the library, thumbnails |
-| `boost.py` | The RIFE FPS Booster: reads frames, skips repeats and cuts, has RIFE draw the new ones, writes the 60 fps file. Runs as a separate helper process so a graphics-driver crash can't take the app down |
+| `packs.py` | The one-time downloads: the GPU pack and the model files, with resume and checksum checks |
+| `whisper.py` | Whisper subtitles through whisper.cpp |
+| `usage.py` | The numbers behind the three rings |
+| `aitools/` | Scripts that run inside the GPU pack: the Fortuna engine and the vocal splitter, with the network code they use |
+| `boost.py` | The boosters and the upscaler: reads frames, skips repeats and cuts, has RIFE draw the new ones, writes the 60 fps file. Runs as a separate helper process so a graphics-driver crash can't take the app down |
 | `recorder.py`, `ui/recorder.js` | The hidden browser window for unsupported sites: starting playback, defeating click-traps, recording |
 | `applog.py` | The activity log, crash dumps and log export |
 | `ui/` | The screen itself: HTML, CSS and JavaScript |

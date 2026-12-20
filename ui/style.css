@@ -214,7 +214,7 @@ main::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 5px; b
 .box .primary.danger:hover { background: #e25d5d; }
 
 /* the picker: what a link offers */
-.pickbox { width: min(580px, 100%); display: flex; flex-direction: column; max-height: calc(100vh - 40px); }
+.pickbox { width: min(660px, 100%); display: flex; flex-direction: column; max-height: calc(100vh - 40px); }
 .pickload { display: flex; align-items: center; gap: 16px; padding: 6px 2px; }
 .pickload p { margin: 0; }
 .spin { width: 30px; height: 30px; flex: none; border-radius: 50%; border: 3px solid var(--btn); border-top-color: var(--accent); animation: spin .8s linear infinite; }
@@ -245,13 +245,18 @@ main::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 5px; b
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 .box .opt input[type=checkbox]:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
-.boostrow { margin-top: 10px; border-color: var(--line); }
-.boostrow .ic { color: var(--accent-hi); width: 17px; height: 17px; }
-.boostrow.off { cursor: default; opacity: .55; }
-.boostrow.off:hover { background: none; }
-.boostrow.off input { cursor: default; }
-#pickSubsWrap h4 { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
-#pickSubsWrap h4 span { color: var(--faint); font-weight: 400; margin-left: 6px; }
+.tools .opt { min-height: 34px; border-color: var(--line); }
+.tool .ic { color: var(--accent-hi); width: 17px; height: 17px; flex: none; }
+.tool.off { cursor: default; opacity: .55; }
+.tool.off:hover { background: none; }
+.tool.off input { cursor: default; }
+.tool select { background: var(--field, var(--panel)); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12.5px; }
+.tool .oname { white-space: nowrap; flex: none; }
+.tool select { flex: none; }
+.tool .onote { min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pickBody { overflow-y: auto; min-height: 0; }
+#pickToolsWrap h4, #pickSubsWrap h4 { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
+#pickToolsWrap h4 span, #pickSubsWrap h4 span { color: var(--faint); font-weight: 400; margin-left: 6px; }
 .opts.subs { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); max-height: 156px; overflow-y: auto; }
 .opts.subs .opt { min-height: 32px; }
 .opts.subs .oname { font-weight: 500; }
@@ -288,3 +293,15 @@ main::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 5px; b
   .filter { width: 160px; }
   .where { display: none; }
 }
+
+/* usage rings: this app's share of the PC */
+.rings { position: absolute; top: 12px; right: 20px; display: flex; gap: 12px; z-index: 2; }
+.ring { position: relative; width: 46px; display: grid; justify-items: center; cursor: default; }
+.ring svg { width: 46px; height: 46px; display: block; }
+.ring circle { fill: none; stroke-width: 4; }
+.ring .rt { stroke: var(--line); }
+.ring .rv { stroke: var(--accent-hi); stroke-linecap: round; stroke-dasharray: 0 114; transition: stroke-dasharray .6s ease; }
+.ring.hot .rv { stroke: var(--bad, #e5534b); }
+.ring .rp { position: absolute; top: 0; height: 46px; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ring .rl { font-size: 10px; font-weight: 600; letter-spacing: .06em; color: var(--dim); margin-top: 2px; }
+@media (max-width: 720px) { .rings { gap: 6px; right: 10px; } .ring, .ring svg { width: 38px; } .ring svg { height: 38px; } .ring .rp { height: 38px; font-size: 9.5px; } }

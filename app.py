@@ -27,6 +27,8 @@ class Api:
         self._window = None
         self._lock = threading.Lock()
         self._js_lg = applog.get('ui')
+        import usage
+        self._meter = usage.Meter()
 
     # ------------------------------------------------------------ plumbing
     def _emit(self, event):
@@ -84,10 +86,28 @@ class Api:
         """What the picker shows for a link: every size and frame rate the site has, subtitle languages,
         or the news that only the screen-capture fallback can get it. Nothing is downloaded yet."""
         import boost
+        import packs
+        import whisper
         res = self._dl.inspector.look(str(url or '').strip())
         res['booster'] = boost.available()  # None when the FPS Booster can be used
-        res['prefs'] = {'boost': bool(self._lib.settings.get('boost')), 'subs': self._lib.settings.get('subs') or []}
+        # the other tools: why each can't be used (None when it can), and what its first use has to download
+        res['tools'] = {'upscaler': boost.upscaler_available(), 'whisper': whisper.available(),
+                        'first': {'fortuna': packs.missing_bytes(['torch', 'fortuna']),
+                                  'vocals': packs.missing_bytes(['torch', 'vocals']),
+                                  'whisper_same': packs.missing_bytes(whisper.needed('same')),
+                                  'whisper_english': packs.missing_bytes(whisper.needed('english'))}}
+        t = self._lib.settings.get('tools') or {}
+        res['prefs'] = {'boost': bool(self._lib.settings.get('boost')), 'subs': self._lib.settings.get('subs') or [],
+                        'engine': 'fortuna' if t.get('engine') == 'fortuna' else 'rife',
+                        'upscale': bool(t.get('upscale')), 'upscaler': 'esrgan' if t.get('upscaler') == 'esrgan' else 'cugan',
+                        'upscale_to': 1440 if t.get('upscale_to') == 1440 else 2160,
+                        'whisper': bool(t.get('whisper')), 'whisper_mode': 'english' if t.get('whisper_mode') == 'english' else 'same',
+                        'vocals': bool(t.get('vocals'))}
         return res
+
+    def usage(self):
+        """What the three rings show: this app's share of the PC's processor, memory and graphics card."""
+        return self._meter.read()
 
     def download(self, url, choice=None, title=None, thumb=None):
         """Starts a download with the picker's choice (see core.clean_choice)."""
@@ -100,6 +120,14 @@ class Api:
         # (a 60 fps video greys out the booster; a video without subtitles has none to tick).
         if 'want_boost' in raw:
             self._lib.settings['boost'] = bool(raw['want_boost'])
+        if isinstance(raw.get('want'), dict):
+            w = raw['want']
+            self._lib.settings['tools'] = {'engine': 'fortuna' if w.get('engine') == 'fortuna' else 'rife',
+                                           'upscale': bool(w.get('upscale')), 'upscaler': 'esrgan' if w.get('upscaler') == 'esrgan' else 'cugan',
+                                           'upscale_to': 1440 if w.get('upscale_to') == 1440 else 2160,
+                                           'whisper': bool(w.get('whisper')),
+                                           'whisper_mode': 'english' if w.get('whisper_mode') == 'english' else 'same',
+                                           'vocals': bool(w.get('vocals'))}
         if c['kind'] == 'video' and raw.get('offered_subs'):
             self._lib.settings['subs'] = [x['code'] for x in c['subs']]
         self._lib.save()
@@ -390,6 +418,21 @@ def selftest(out_file, download):
         import boost  # noqa: F401
         report['booster_files'] = boost.available() or 'present'
         import webview  # noqa: F401
+        import packs
+        import psutil  # noqa: F401
+        import usage
+        import whisper
+        report['upscaler_files'] = boost.upscaler_available() or 'present'
+        report['whisper_files'] = whisper.available() or 'present'
+        assert os.path.isfile(core.tool('uv')) and str(core.resource_dir()) in core.tool('uv'), 'uv not bundled'
+        for f in ('vocals.py', 'fortuna_server.py', 'common.py', 'fortuna/gmfss.py', 'fortuna/model/gmflow/gmflow.py',
+                  'roformer/models/bs_roformer/mel_band_roformer.py'):
+            assert (core.resource_dir() / 'aitools' / f).is_file(), f'aitools/{f} missing'
+        meter = usage.Meter()
+        meter.read()
+        time.sleep(1.0)
+        report['usage'] = meter.read()
+        assert report['usage']['cpu'] is not None and report['usage']['ram'] > 0, report['usage']
         if download:
             lib = core.Library()
             lib.settings['folder'] = download
@@ -437,11 +480,107 @@ def selftest(out_file, download):
             assert float(out['fps']) == 60 and abs(out['duration'] - 2) < 0.1, out
             report['booster'] = {k: stats[k] for k in ('engine', 'frames_in', 'frames_out', 'drawn', 'repeats', 'cuts', 'seconds')}
             report['booster_said'] = said[-2:] if said else []
+            if os.environ.get('BASILISK_TEST_AI'):
+                selftest_ai(report, download)
         report['ok'] = True
     except Exception:
         report['error'] = traceback.format_exc()
     Path(out_file).write_text(json.dumps(report, indent=1), encoding='utf-8')
     return 0 if report['ok'] else 1
+
+
+def selftest_ai(report, folder):
+    """The real AI engines, each on a few seconds of material (on the processor: build machines have no
+    graphics card): both upscalers, Whisper, the GPU pack install, Fortuna and the vocal splitter."""
+    import time
+    import boost
+    import packs
+    import whisper
+    ff = core.tool('ffmpeg')
+    quiet = lambda *a: None  # noqa: E731
+    never = lambda: False  # noqa: E731
+
+    # both upscalers: six drawings, each held for two frames
+    small = os.path.join(folder, 'up-in.mp4')
+    r = core.run([ff, '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=128x72:rate=6:duration=1', '-f', 'lavfi',
+                  '-i', 'sine=duration=1', '-vf', 'fps=12', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', small], 120)
+    assert r.returncode == 0, r.stderr
+    assert boost.upscaler_available() is None, boost.upscaler_available()
+    for kind in ('cugan', 'esrgan'):
+        out = os.path.join(folder, f'up-{kind}.mp4')
+        # Real-CUGAN at exactly 2x; Real-ESRGAN with its 3x model, fitted back down to the size asked for
+        target, dims = (144, (256, 144)) if kind == 'cugan' else (200, (356, 200))
+        stats = boost.run(small, out, Path(folder) / 'up-tmp', quiet, never, build_number(), interp=None, upscale=kind, target=target)
+        vi = boost.video_info(out)
+        assert stats and (vi['width'], vi['height']) == dims and stats['frames_out'] == 12 and stats['enlarged'] <= 7, (stats, vi)
+        # the enlarged picture must still be the same picture (a blank or scrambled frame would be far off)
+        r = core.run([ff, '-v', 'error', '-i', out, '-i', small, '-filter_complex',
+                      f'[1:v]scale={dims[0]}:{dims[1]}:flags=bicubic[b];[0:v][b]psnr=stats_file=-', '-f', 'null', '-'], 120)
+        psnr = [float(x.split('psnr_avg:')[1].split()[0]) for x in (r.stdout or '').splitlines() if 'psnr_avg:' in x]
+        assert psnr and min(psnr) > 18, (kind, psnr, r.stderr)
+        report[f'upscaler_{kind}'] = {'engine': stats['engine'], 'enlarged': stats['enlarged'], 'seconds': stats['seconds'],
+                                      'psnr_vs_bicubic': round(min(psnr), 1)}
+
+    # Whisper on a famous eleven seconds of speech, with the smallest model
+    speech = os.environ.get('BASILISK_TEST_SPEECH')
+    if speech:
+        said = []
+        packs.ensure(whisper.model_pack('same'), lambda pct, text: said.append(text), never)
+        res = whisper.make(speech, 'same', Path(folder) / 'whisper-tmp', lambda pct, text: said.append(text), never)
+        text = Path(res['file']).read_text('utf-8').lower() if res else ''
+        assert res and 'country' in text, (res, text)
+        report['whisper'] = {'device': res['device'], 'lines': res['cues'], 'spoken': res['spoken'], 'said': said[-1],
+                             'download_said': said[0]}
+
+    # the GPU pack: its own Python with PyTorch (the processor build here), then the model files
+    t = time.time()
+    said = []
+    for name in ('torch', 'fortuna', 'vocals'):
+        packs.ensure(name, lambda pct, text: said.append((round(pct, 1), text)), never)
+        assert packs.have(name), name
+    pcts = [p for p, _ in said]
+    report['gpu_pack'] = {'seconds': round(time.time() - t), 'python': packs.python(), 'updates': len(said),
+                          'said': [said[len(said) // 3][1], said[-1][1]]}
+    assert os.path.isfile(packs.python()), packs.python()
+    assert all(0 <= p <= 100 for p in pcts), pcts
+
+    # Fortuna: drawings held for two frames with a hard cut, as for RIFE above
+    clip = os.path.join(folder, 'fortuna-in.mp4')
+    r = core.run([ff, '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=256x144:rate=12:duration=0.5',
+                  '-f', 'lavfi', '-i', 'smptebars=size=256x144:rate=12:duration=0.5', '-f', 'lavfi', '-i', 'sine=duration=1',
+                  '-filter_complex', '[0:v][1:v]concat=n=2:v=1,fps=24[v]', '-map', '[v]', '-map', '2:a',
+                  '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', clip], 120)
+    assert r.returncode == 0, r.stderr
+    fortuna = {'python': packs.python(), 'script': packs.tool_script('fortuna_server.py'),
+               'weights': str(packs.folder('fortuna')), 'cpu': True}
+    out = os.path.join(folder, 'fortuna-out.mp4')
+    stats = boost.run(clip, out, Path(folder) / 'fortuna-tmp', quiet, never, build_number(), interp='fortuna', fortuna=fortuna)
+    vi = boost.video_info(out)
+    assert stats and stats['frames_out'] == 60 and stats['drawn'] > 10 and stats['cuts'] == 1 and float(vi['fps']) == 60, (stats, vi)
+    # every drawn frame must sit between its neighbours: compare the result with the original, frame for frame
+    r = core.run([ff, '-v', 'error', '-i', out, '-i', clip, '-filter_complex',
+                  '[1:v]fps=60[b];[0:v][b]psnr=stats_file=-', '-f', 'null', '-'], 120)
+    psnr = [float(x.split('psnr_avg:')[1].split()[0]) for x in (r.stdout or '').splitlines() if 'psnr_avg:' in x]
+    assert psnr and sorted(psnr)[len(psnr) // 10] > 14, (sorted(psnr)[:8], r.stderr)
+    report['fortuna'] = {k: stats[k] for k in ('engine', 'frames_in', 'frames_out', 'drawn', 'repeats', 'cuts', 'seconds')}
+    report['fortuna']['psnr_low'] = round(sorted(psnr)[len(psnr) // 10], 1)
+
+    # Split vocals: a 10-second tone. The two parts must add back up to the original.
+    song = os.path.join(folder, 'song.mp3')
+    r = core.run([ff, '-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=10', '-ac', '2', '-c:a', 'libmp3lame', '-q:a', '2', song], 120)
+    assert r.returncode == 0, r.stderr
+    tmp = Path(folder) / 'split-tmp'
+    seen = []
+    res = packs.run_tool('vocals.py', {'src': song, 'weights': str(packs.path('vocals')), 'vocals': str(tmp / 'v.wav'),
+                                       'instrumental': str(tmp / 'i.wav'), 'cpu': True}, tmp, seen.append, never, idle=1800)
+    r = core.run([ff, '-v', 'error', '-i', str(tmp / 'v.wav'), '-i', str(tmp / 'i.wav'), '-i', song, '-filter_complex',
+                  '[0:a][1:a]amix=inputs=2:normalize=0[sum];[2:a]aresample=44100,aeval=exprs=-val(0)|-val(1)[neg];'
+                  '[sum][neg]amix=inputs=2:normalize=0,astats=metadata=0:measure_overall=RMS_level:measure_perchannel=none',
+                  '-f', 'null', '-'], 120)
+    levels = [float(x.rsplit(':', 1)[1]) for x in (r.stderr or '').splitlines() if 'RMS level dB' in x and 'inf' not in x]
+    assert os.path.getsize(tmp / 'v.wav') > 1_000_000 and (not levels or levels[-1] < -40), (levels, r.stderr[-400:])
+    report['vocals'] = {'device': res.get('device'), 'seconds': res.get('seconds'), 'parts': seen[-2].get('total') if len(seen) > 1 else None,
+                        'residual_db': levels[-1] if levels else 'silent'}
 
 
 def build_number() -> str:

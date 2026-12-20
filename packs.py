@@ -1,0 +1,388 @@
+"""One-time downloads for the AI tools that are too big to ship inside the installer.
+
+Everything lands in %LOCALAPPDATA%\\Basilisk 7\\packs (not Program Files: no administrator rights needed,
+and updating the app keeps it). Nothing is fetched until a feature that needs it is first used:
+
+  * the GPU pack: its own copy of Python with PyTorch (about 4.5 GB unpacked), installed by the bundled
+    `uv` tool. Fortuna and Split vocals run in it.
+  * model files (Fortuna, the vocal splitter, Whisper), each checked against a known SHA-256.
+  * the NVIDIA build of whisper.cpp, only on a PC with an NVIDIA card.
+
+Downloads resume where they stopped, report exact progress, and a file is only used once its checksum
+matches.
+"""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+import applog
+import core
+
+lg = applog.get('packs')
+
+FORTUNA_REPO = 'https://raw.githubusercontent.com/HolyWu/vs-gmfss_fortuna/f4f990a456678942beb7bcbca3fd5645d139ebe4/vsgmfss_fortuna/models/'
+WHISPER_REPO = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/'
+WHISPER_BIN = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/'
+
+# name: folder, [(file, url, bytes, sha256)]
+FILES = {
+    'fortuna': ('fortuna', [
+        ('flownet.pkl', FORTUNA_REPO + 'flownet.pkl', 18916681, '31fa34960d6326f231c35db9070728419dbad78b463567601dfb6b34049789ef'),
+        ('rife.pkl', FORTUNA_REPO + 'rife.pkl', 21261539, 'a222360fa1b3e794d2d5236a3b8513f4c9c09960b0742733546888930f383e56'),
+        ('feat_union.pkl', FORTUNA_REPO + 'feat_union.pkl', 3259059, '3de9e046c68b8cdedaba7490c7b33d50bca69f4b2e8932b23b28836f5c2d81f9'),
+        ('fusionnet_union.pkl', FORTUNA_REPO + 'fusionnet_union.pkl', 31423429, '6098e143f239aedcac854267df251ff6945a10d8ca14e0b1ac9afe5f51c36474'),
+        ('metric_union.pkl', FORTUNA_REPO + 'metric_union.pkl', 484523, 'b4fe92d9fb0d18cca98989f28733a45b9fbf0c3a23e1a9d8a19f4df42680e519'),
+    ]),
+    'vocals': ('vocals', [
+        ('MelBandRoformer.ckpt', 'https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt',
+         913106900, '87201f4d31afb5bc79993230fc49446918425574db48c01c405e44f365c7559e'),
+    ]),
+    # Whisper large-v3 (the only size that translates well) and large-v3-turbo (faster, same language only)
+    'whisper-large': ('whisper', [('ggml-large-v3-q5_0.bin', WHISPER_REPO + 'ggml-large-v3-q5_0.bin', 1081140203,
+                                   'd75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1')]),
+    'whisper-turbo': ('whisper', [('ggml-large-v3-turbo-q5_0.bin', WHISPER_REPO + 'ggml-large-v3-turbo-q5_0.bin', 574041195,
+                                   '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2')]),
+    'whisper-tiny': ('whisper', [('ggml-tiny-q5_1.bin', WHISPER_REPO + 'ggml-tiny-q5_1.bin', 32152673,
+                                  '818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7')]),
+    'whisper-cuda': ('whisper-cuda', [('whisper-cuda.zip', WHISPER_BIN + 'whisper-bin-win-cuda-12.4.0-x64.zip', 735571214,
+                                       '34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039')]),
+}
+NAMES = {'fortuna': 'the Fortuna model', 'vocals': 'the vocal-splitting model', 'whisper-large': 'the Whisper model',
+         'whisper-turbo': 'the Whisper model', 'whisper-tiny': 'the Whisper model',
+         'whisper-cuda': 'Whisper\'s NVIDIA engine', 'torch': 'the GPU pack'}
+
+TORCH = '2.7.1'
+TORCH_EXTRAS = ['einops==0.8.2', 'rotary-embedding-torch==0.6.5', 'beartype==0.23.1', 'librosa==1.1.0', 'packaging']
+TORCH_SIZE = {'cu118': 4_700_000_000, 'cpu': 1_000_000_000}    # roughly what lands on disk, for the progress bar
+
+
+class PackError(Exception):
+    pass
+
+
+def root() -> Path:
+    base = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), '.cache')
+    p = Path(base) / core.APP / 'packs'
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def folder(name: str) -> Path:
+    return root() / FILES[name][0]
+
+
+def path(name: str, file: str | None = None) -> Path:
+    d, files = FILES[name]
+    return root() / d / (file or files[0][0])
+
+
+# ---------------------------------------------------------------- model files
+
+def _marker(p: Path) -> Path:
+    return p.with_name(p.name + '.ok')
+
+
+def have(name: str) -> bool:
+    if name == 'torch':
+        return torch_ready()
+    if name == 'whisper-cuda':
+        return (folder(name) / 'whisper-cli.exe').is_file() and _marker(folder(name) / 'whisper-cli.exe').is_file()
+    return all(_marker(path(name, f)).is_file() and path(name, f).is_file() for f, *_ in FILES[name][1])
+
+
+def missing_bytes(names) -> int:
+    """How much would have to be downloaded before these can be used."""
+    total = 0
+    for name in names:
+        if have(name):
+            continue
+        if name == 'torch':
+            total += 2_900_000_000 if torch_index() == 'cu118' else 300_000_000
+        else:
+            total += sum(size for *_x, size, _sha in FILES[name][1])
+    return total
+
+
+def fetch(url: str, dest: Path, size: int, sha256: str, report, cancelled, what: str):
+    """Downloads url to dest, resuming a partial file, and checks it. report(bytes done, bytes total, speed)."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + '.part')
+    last_error = None
+    for attempt in range(6):
+        if cancelled():
+            raise core.Cancelled()
+        done = part.stat().st_size if part.exists() else 0
+        if done > size:
+            part.unlink()
+            done = 0
+        try:
+            if done < size:
+                req = urllib.request.Request(url, headers={'User-Agent': 'Basilisk7', **({'Range': f'bytes={done}-'} if done else {})})
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    if done and r.status != 206:      # the server ignored the resume request: start over
+                        done = 0
+                    started, got = time.monotonic(), 0
+                    with open(part, 'ab' if done else 'wb') as f:
+                        while True:
+                            if cancelled():
+                                raise core.Cancelled()
+                            block = r.read(1 << 18)
+                            if not block:
+                                break
+                            f.write(block)
+                            done += len(block)
+                            got += len(block)
+                            report(done, size, got / max(0.5, time.monotonic() - started))
+            if done != size:
+                raise PackError(f'the download stopped at {done:,} of {size:,} bytes')
+            report(size, size, 0)
+            h = hashlib.sha256()
+            with open(part, 'rb') as f:
+                for block in iter(lambda: f.read(1 << 20), b''):
+                    h.update(block)
+            if h.hexdigest() != sha256:
+                part.unlink()
+                raise PackError('the downloaded file didn\'t match its checksum')
+            os.replace(part, dest)
+            return
+        except core.Cancelled:
+            raise
+        except (OSError, urllib.error.URLError, PackError) as e:
+            last_error = e
+            lg.warning('download of %s failed (try %d): %s', url, attempt + 1, e)
+            time.sleep(min(20, 2 * (attempt + 1)))
+    raise PackError(f'{what[0].upper() + what[1:]} couldn\'t be downloaded ({last_error}). Check the internet connection and try again.')
+
+
+def ensure(name: str, report, cancelled):
+    """Makes sure a set of files is on disk. report(percent, sentence)."""
+    if name == 'torch':
+        return ensure_torch(report, cancelled)
+    if have(name):
+        return
+    what = NAMES[name]
+    files = FILES[name][1]
+    total = sum(size for *_x, size, _sha in files)
+    free = shutil.disk_usage(str(root())).free
+    if free < total * (2.2 if name == 'whisper-cuda' else 1.1) + 500_000_000:
+        raise PackError(f'There isn\'t enough free disk space to download {what} ({core.human_size(total)}).')
+    before = 0
+    for file, url, size, sha in files:
+        dest = path(name, file)
+        if not (dest.is_file() and _marker(dest).is_file()):
+            def rep(done, _size, speed, before=before):
+                at = before + done
+                rate = f' at {core.human_size(speed)} a second' if speed > 0 else ''
+                report(min(99.9, 100.0 * at / total),
+                       f'One-time download of {what}: {core.human_size(at)} of {core.human_size(total)}{rate}.')
+            lg.info('downloading %s', url)
+            fetch(url, dest, size, sha, rep, cancelled, what)
+            if name != 'whisper-cuda':
+                _marker(dest).write_text('ok', 'utf-8')
+        before += size
+    if name == 'whisper-cuda':
+        report(99.9, 'Unpacking Whisper\'s NVIDIA engine.')
+        _unpack_whisper(path(name), folder(name))
+    report(100.0, f'{what[0].upper() + what[1:]} is ready.')
+
+
+def _unpack_whisper(zip_path: Path, dest: Path):
+    """Keeps only what whisper-cli needs out of the release zip (it also carries tests and other tools)."""
+    skip = ('sdl2', 'llama', 'parakeet', 'test', 'bench', 'main.exe', 'stream', 'command', 'talk', 'server', 'lsp', 'quantize', 'vad-speech')
+    with zipfile.ZipFile(zip_path) as z:
+        for info in z.infolist():
+            name = Path(info.filename).name
+            low = name.lower()
+            if info.is_dir() or not low.endswith(('.dll', '.exe')) or (any(k in low for k in skip) and low != 'whisper-cli.exe'):
+                continue
+            with z.open(info) as src, open(dest / name, 'wb') as out:
+                shutil.copyfileobj(src, out, 1 << 20)
+    if not (dest / 'whisper-cli.exe').is_file():
+        raise PackError('Whisper\'s NVIDIA engine wasn\'t in the download.')
+    _marker(dest / 'whisper-cli.exe').write_text('ok', 'utf-8')
+    try:
+        zip_path.unlink()
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------- the GPU pack (Python + PyTorch)
+
+def torch_index() -> str:
+    """cu118: PyTorch for NVIDIA cards (works with drivers from 2022 on). The build machine uses 'cpu'."""
+    return os.environ.get('BASILISK_PACK_INDEX') or 'cu118'
+
+
+def torch_dir() -> Path:
+    return root() / 'gpu'
+
+
+def python() -> str:
+    d = torch_dir() / 'env'
+    return str(d / 'Scripts' / 'python.exe' if os.name == 'nt' else d / 'bin' / 'python')
+
+
+def torch_ready() -> bool:
+    try:
+        doc = json.loads((torch_dir() / 'ok.json').read_text('utf-8'))
+    except (OSError, ValueError):
+        return False
+    return doc.get('torch') == TORCH and doc.get('index') == torch_index() and os.path.isfile(python())
+
+
+def _tree_size(p: Path) -> int:
+    total = 0
+    for base, _dirs, files in os.walk(p):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(base, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def ensure_torch(report, cancelled):
+    if torch_ready():
+        return
+    uv = core.tool('uv')
+    if not os.path.isfile(uv) and not shutil.which('uv'):
+        raise PackError('The installer for the GPU pack is missing from this copy of the app.')
+    d = torch_dir()
+    index = torch_index()
+    expect = TORCH_SIZE.get(index, TORCH_SIZE['cu118'])
+    if shutil.disk_usage(str(root())).free < expect * 1.3:
+        raise PackError(f'The GPU pack needs about {core.human_size(int(expect * 1.3))} of free disk space.')
+    shutil.rmtree(d / 'env', ignore_errors=True)
+    d.mkdir(parents=True, exist_ok=True)
+    cache, pythons = d / 'cache', d / 'python'
+    env = {**os.environ, 'UV_CACHE_DIR': str(cache), 'UV_PYTHON_INSTALL_DIR': str(pythons), 'UV_NO_PROGRESS': '1',
+           'UV_PYTHON_PREFERENCE': 'only-managed', 'UV_LINK_MODE': 'hardlink', 'UV_HTTP_TIMEOUT': '120',
+           'UV_NO_CONFIG': '1', 'PYTHONDONTWRITEBYTECODE': '1'}
+    for k in ('VIRTUAL_ENV', 'PYTHONHOME', 'PYTHONPATH', 'UV_INDEX_URL', 'UV_EXTRA_INDEX_URL', 'PIP_INDEX_URL'):
+        env.pop(k, None)
+    log = d / 'install.log'
+    state = {'pct': 0.0}
+
+    def step(cmd, lo, hi, sentence, measure=None, expected=1):
+        lg.info('gpu pack: %s', ' '.join(cmd))
+        with open(log, 'ab') as out:
+            out.write(('\n$ ' + ' '.join(cmd) + '\n').encode())
+            out.flush()
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, creationflags=core.NO_WINDOW)
+            base = _tree_size(measure) if measure else 0
+            try:
+                while proc.poll() is None:
+                    if cancelled():
+                        raise core.Cancelled()
+                    if measure:
+                        got = max(0, _tree_size(measure) - base)
+                        state['pct'] = max(state['pct'], lo + (hi - lo) * min(0.99, got / expected))
+                        report(state['pct'], f'{sentence}: {core.human_size(got)} of about {core.human_size(expected)}.')
+                    else:
+                        report(state['pct'], sentence + '.')
+                    time.sleep(1.0)
+            except BaseException:
+                _kill_tree(proc)
+                raise
+        if proc.returncode != 0:
+            tail = log.read_text('utf-8', 'replace').strip().splitlines()[-6:]
+            lg.error('gpu pack step failed: %s', tail)
+            raise PackError('The GPU pack couldn\'t be installed (' + ' '.join(tail)[-300:] + ').')
+        state['pct'] = hi
+
+    py = python()
+    step([uv, 'venv', '--python', '3.11', str(d / 'env')], 0, 4,
+         'One-time setup of the GPU pack: fetching its own copy of Python', pythons, 45_000_000)
+    step([uv, 'pip', 'install', '--python', py, f'torch=={TORCH}', '--index-url', f'https://download.pytorch.org/whl/{index}'],
+         4, 90, 'One-time setup of the GPU pack: downloading and unpacking PyTorch', cache, expect)
+    step([uv, 'pip', 'install', '--python', py, *TORCH_EXTRAS], 90, 97,
+         'One-time setup of the GPU pack: adding the audio and maths libraries', cache, 400_000_000)
+    report(97.0, 'One-time setup of the GPU pack: checking that it works.')
+    r = subprocess.run([py, '-I', '-c', 'import torch, einops, librosa, beartype, rotary_embedding_torch;'
+                                        'print(torch.__version__, torch.cuda.is_available(),'
+                                        ' torch.cuda.get_device_name(0) if torch.cuda.is_available() else "no NVIDIA card")'],
+                       capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=600,
+                       creationflags=core.NO_WINDOW, env=env)
+    if r.returncode != 0:
+        lg.error('gpu pack check failed: %s', r.stderr[-1500:])
+        raise PackError('The GPU pack was installed but doesn\'t start (' + r.stderr.strip()[-300:] + ').')
+    lg.info('gpu pack ready: %s', r.stdout.strip())
+    shutil.rmtree(cache, ignore_errors=True)       # the unpacked copies are in env now
+    (d / 'ok.json').write_text(json.dumps({'torch': TORCH, 'index': index, 'check': r.stdout.strip()}), 'utf-8')
+    report(100.0, 'The GPU pack is ready.')
+
+
+def _kill_tree(proc):
+    try:
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(proc.pid)], capture_output=True,
+                           creationflags=core.NO_WINDOW, timeout=30)
+        else:
+            proc.kill()
+        proc.wait(timeout=30)
+    except Exception:  # noqa: BLE001
+        lg.debug('could not stop a helper cleanly', exc_info=True)
+
+
+def has_nvidia() -> bool:
+    if os.environ.get('BASILISK_NO_NVIDIA'):
+        return False
+    sysdir = Path(os.environ.get('SystemRoot') or r'C:\Windows') / 'System32'
+    return os.name == 'nt' and any((sysdir / f).is_file() for f in ('nvcuda64.dll', 'nvcuda.dll', 'nvml.dll'))
+
+
+# ---------------------------------------------------------------- running a helper in the pack
+
+def tool_script(name: str) -> str:
+    return str(core.resource_dir() / 'aitools' / name)
+
+
+def run_tool(script: str, cfg: dict, tmp: Path, on_progress, cancelled, idle: float = 900) -> dict:
+    """Runs aitools/<script> under the pack's Python with cfg (it adds progress/result/tmp paths).
+    on_progress(doc) gets each progress update. Returns the result document; raises PackError on failure."""
+    tmp.mkdir(parents=True, exist_ok=True)
+    cfg = {**cfg, 'progress': str(tmp / 'progress.json'), 'result': str(tmp / 'result.json'), 'tmp': str(tmp),
+           'ffmpeg': core.tool('ffmpeg')}
+    for stale in ('progress.json', 'result.json'):
+        (tmp / stale).unlink(missing_ok=True)
+    cfg_path = tmp / 'job.json'
+    cfg_path.write_text(json.dumps(cfg), 'utf-8')
+    env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONIOENCODING': 'utf-8'}
+    log_path = tmp / 'tool.log'
+    with open(log_path, 'wb') as log:
+        proc = subprocess.Popen([python(), '-I', tool_script(script), str(cfg_path)], stdin=subprocess.DEVNULL,
+                                stdout=log, stderr=log, env=env, creationflags=core.NO_WINDOW)
+        last, changed = None, time.monotonic()
+        try:
+            while proc.poll() is None:
+                if cancelled():
+                    raise core.Cancelled()
+                try:
+                    doc = json.loads((tmp / 'progress.json').read_text('utf-8'))
+                except (OSError, ValueError):
+                    doc = None
+                if doc and doc != last:
+                    last, changed = doc, time.monotonic()
+                    on_progress(doc)
+                elif time.monotonic() - changed > idle:
+                    raise PackError('It stopped responding.')
+                time.sleep(0.2)
+        except BaseException:
+            _kill_tree(proc)
+            raise
+    try:
+        res = json.loads((tmp / 'result.json').read_text('utf-8'))
+    except (OSError, ValueError):
+        tail = log_path.read_text('utf-8', 'replace').strip().splitlines()[-1:]
+        res = {'ok': False, 'error': f'it stopped unexpectedly (code {proc.returncode}) {" ".join(tail)[-300:]}'}
+    if not res.get('ok'):
+        lg.error('%s failed: %s\n%s', script, res.get('error'), log_path.read_text('utf-8', 'replace')[-3000:])
+        raise PackError(res.get('error') or 'it failed')
+    return res

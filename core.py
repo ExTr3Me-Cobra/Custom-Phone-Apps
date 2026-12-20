@@ -616,6 +616,14 @@ def describe_formats(info: dict) -> list[dict]:
     for f in video:
         fps = f.get('fps')
         groups.setdefault((f.get('height') or 0, round(fps) if fps else None), []).append(f)
+    # Some sites list every size twice, once without saying its frame rate (the same video by another
+    # route). Those aren't a separate choice: they join the row that does say, or go when there are several.
+    for height in {h for h, fps in groups if fps is None}:
+        known = [k for k in groups if k[0] == height and k[1] is not None]
+        if known:
+            unknown = groups.pop((height, None))
+            if len(known) == 1:
+                groups[known[0]] += unknown
     options = []
     for (height, fps), fs in groups.items():
         sdr = [f for f in fs if str(f.get('dynamic_range') or 'SDR').upper() == 'SDR']
@@ -700,8 +708,14 @@ def clean_choice(choice) -> dict:
             return int(v) if v else None
         except (TypeError, ValueError):
             return None
+    video = kind != 'audio'
     return {'kind': kind, 'height': num(c.get('height')), 'fps': num(c.get('fps')),
-            'boost': bool(c.get('boost')) and kind != 'audio', 'subs': subs[:20] if kind == 'video' else [],
+            'boost': bool(c.get('boost')) and video, 'subs': subs[:20] if kind == 'video' else [],
+            'engine': 'fortuna' if c.get('engine') == 'fortuna' else 'rife',
+            'upscale': c.get('upscale') if video and c.get('upscale') in ('cugan', 'esrgan') else None,
+            'upscale_to': 1440 if num(c.get('upscale_to')) == 1440 else 2160,
+            'whisper': c.get('whisper') if video and c.get('whisper') in ('same', 'english') else None,
+            'vocals': bool(c.get('vocals')),
             'two': bool(c.get('two')), 'label': str(c.get('label') or '')[:60]}
 
 
@@ -784,7 +798,7 @@ class Inspector:
 
 # ---------------------------------------------------------------- downloads
 
-STEP_ORDER = ('open', 'download', 'record', 'save', 'process', 'convert', 'boost', 'finish')
+STEP_ORDER = ('setup', 'open', 'download', 'record', 'save', 'process', 'convert', 'boost', 'subs', 'finish', 'split')
 PP_SENTENCES = {
     'Merger': 'Joining the video and audio tracks into one MP4 file.',
     'EmbedSubtitle': 'Adding the subtitles to the file as a track you can switch on and off.',
@@ -822,6 +836,7 @@ class Downloader:
                'thumb_url': thumb, 'status': 'queued', 'percent': 0.0, 'busy': False, 'step': 0, 'steps': 0,
                'detail': 'Waiting for the download ahead of it to finish.', 'error': None, 'retry': True,
                'done_count': 0}
+        job['_asked'] = dict(job['choice'])   # a retry asks for the same again, whatever had to be dropped this time
         with self.lock:
             self.jobs[job['id']] = job
             self.order.append(job['id'])
@@ -841,7 +856,7 @@ class Downloader:
         job = self.jobs.get(job_id)
         if job and job['status'] == 'error':
             self._finish(job)
-            self.add(job['url'], job.get('choice'), job.get('_title') or job.get('title'), job.get('thumb_url'))
+            self.add(job['url'], job.get('_asked') or job.get('choice'), job.get('_title') or job.get('title'), job.get('thumb_url'))
 
     def list(self):
         with self.lock:
@@ -866,9 +881,63 @@ class Downloader:
                 self.order.remove(job['id'])
         self.emit({'type': 'job_done', 'id': job['id']})
 
-    def _plan(self, job, steps):
-        job['_plan'] = [s for s in STEP_ORDER if s in steps]
-        job['_seen'] = []
+    def _plan(self, job, steps, seen=()):
+        had = [s for s in ('setup',) if s in job.get('_seen', [])]
+        job['_plan'] = [s for s in STEP_ORDER if s in steps or s in had]
+        job['_seen'] = had + list(seen)
+
+    @staticmethod
+    def _extras(choice) -> list:
+        """The steps a choice adds after the video has landed."""
+        return ([] if not (choice['boost'] or choice['upscale']) else ['boost']) + (['subs'] if choice['whisper'] else []) \
+            + (['split'] if choice['vocals'] else [])
+
+    def _setup(self, job):
+        """One-time downloads for the AI tools this job asked for (see packs.py). A tool whose download
+        fails is left out of this job, with a note: the download itself still goes ahead."""
+        import packs
+        import whisper
+        c = job['choice']
+        wants = []
+        if c['boost'] and c['engine'] == 'fortuna':
+            wants.append(('fortuna', ['torch', 'fortuna']))
+        if c['whisper']:
+            wants.append(('whisper', whisper.needed(c['whisper'])))
+        if c['vocals']:
+            wants.append(('vocals', ['torch', 'vocals']))
+        todo = []
+        for _feature, names in wants:
+            todo += [n for n in names if n not in todo and not packs.have(n)]
+        if not todo:
+            self._skip(job, 'setup')
+            return
+        weights = {n: max(1, packs.missing_bytes([n])) for n in todo}
+        total, done, failed = sum(weights.values()), 0, {}
+        self._step(job, 'setup', 'Getting ready for a one-time download.', None)
+        for n in todo:
+            def report(pct, sentence, n=n, done=done):
+                self._step(job, 'setup', sentence, 100.0 * (done + weights[n] * pct / 100.0) / total, force=False)
+            try:
+                packs.ensure(n, report, lambda: bool(job.get('cancel')))
+            except Cancelled:
+                raise
+            except Exception as e:  # noqa: BLE001
+                lg.warning('[%s] one-time download of %s failed: %s', job['id'][:8], n, e, exc_info=not isinstance(e, packs.PackError))
+                failed[n] = str(e).rstrip('.') or type(e).__name__
+            done += weights[n]
+        for feature, names in wants:
+            why = next((failed[n] for n in names if n in failed and n != 'whisper-cuda'), None)
+            if not why:
+                continue   # (Whisper's NVIDIA engine failing only means Whisper runs on the processor)
+            if feature == 'fortuna':
+                c['engine'] = 'rife'
+                self._note(job, f'the Fortuna FPS Booster couldn\'t be set up, so RIFE was used instead ({why})')
+            elif feature == 'whisper':
+                c['whisper'] = None
+                self._note(job, f'Whisper subtitles couldn\'t be set up ({why})')
+            else:
+                c['vocals'] = False
+                self._note(job, f'Split vocals couldn\'t be set up ({why})')
 
     def _step(self, job, key, sentence, pct: float | None = 0.0, force=True):
         """Moves the card to a step. pct=None means "can't be measured": the bar shows activity instead."""
@@ -905,14 +974,17 @@ class Downloader:
             choice = job['choice']
             started = time.monotonic()
             lg.info('[%s] job start: %s (%s)', tag, job['url'], choice)
-            extra = ['boost'] if choice['boost'] else []
             try:
+                job['choice'] = choice = dict(choice)
+                self._plan(job, ['setup'])
+                self._setup(job)
+                extra = self._extras(choice)
                 if choice['kind'] == 'record':
                     self._plan(job, ['open', 'record', 'save', 'finish', *extra])
                     self._via_browser(job, tmp)
                 else:
                     if choice['kind'] == 'audio':
-                        self._plan(job, ['download', 'convert', 'finish'])
+                        self._plan(job, ['download', 'convert', 'finish', *extra])
                     else:
                         self._plan(job, ['download', 'finish', *extra, *(['process'] if choice['two'] or choice['subs'] else [])])
                     try:
@@ -1150,8 +1222,7 @@ class Downloader:
                 return
             # 2) Record it as it plays.
             job['_rec_step'] = 'record'
-            self._plan(job, ['open', 'record', 'save', 'finish', *(['boost'] if job['choice']['boost'] else [])])
-            job['_seen'] = ['open']
+            self._plan(job, ['open', 'record', 'save', 'finish', *self._extras(job['choice'])], seen=['open'])
             self._step(job, 'record', 'Getting the video ready to record from its start.', None)
             result = session.record()
             try:
@@ -1192,9 +1263,8 @@ class Downloader:
             if job.get('cancel'):
                 raise Cancelled()
             lg.info('[%s] trying the direct link %d: %s', tag, i + 1, link[:300])
-            self._plan(job, ['open', 'download', 'process', 'finish', *(['boost'] if choice['boost'] else []),
-                             *(['convert'] if choice['kind'] == 'audio' else [])])
-            job['_seen'] = ['open']
+            self._plan(job, ['open', 'download', 'process', 'finish', *self._extras(choice),
+                             *(['convert'] if choice['kind'] == 'audio' else [])], seen=['open'])
             try:
                 self._download(job, tmp / f'link{i}', url=link, choice=choice, extra={
                     'http_headers': headers, 'match_filter': same_video,
@@ -1283,82 +1353,133 @@ class Downloader:
             job['thumb_url'] = info['thumbnail']
 
     def _record(self, job, info, ydl):
-        """A file has landed in the download folder: boost it if asked, tag it, add it to the library.
-        From here on the video is yours: cancelling stops the booster but keeps the file."""
+        """A file has landed in the download folder: boost / enlarge it if asked, write subtitles, tag it,
+        add it to the library, split its vocals. From here on the video is yours: cancelling stops
+        whatever is running but keeps the file."""
         path = info.get('filepath') or info.get('_filename')
         if not path or not os.path.exists(path):
             return
         path = os.path.abspath(path)
-        copy = None
-        if job['choice'].get('boost') and Path(path).suffix.lower() in VIDEO_EXTS:
+        c = job['choice']
+        tag = job['id'][:8]
+        is_video = Path(path).suffix.lower() in VIDEO_EXTS
+        copy, suffix = None, ''
+        if (c.get('boost') or c.get('upscale')) and is_video:
             try:
-                path, copy = self._boost(job, path, keep=bool(job.get('_recorded')))
+                path, copy, suffix = self._enhance(job, path, keep=bool(job.get('_recorded')))
             except Cancelled:
-                lg.info('[%s] cancelled during the FPS Booster: keeping the video as downloaded', job['id'][:8])
+                lg.info('[%s] cancelled while boosting: keeping the video as downloaded', tag)
         else:
             self._skip(job, 'boost')
-        # with a (60fps) copy there are two files to finish: the bar fills once across both
-        self._to_library(job, info, path, ydl, span=(0.0, 50.0) if copy else (0.0, 100.0))
+        if c.get('whisper') and is_video and not job.get('cancel'):
+            try:
+                self._whisper(job, path)
+            except Cancelled:
+                lg.info('[%s] cancelled during Whisper: keeping the video without those subtitles', tag)
+        else:
+            self._skip(job, 'subs')
+        # with a boosted copy there are two files to finish: the bar fills once across both
+        cover = self._to_library(job, info, path, ydl, span=(0.0, 50.0) if copy else (0.0, 100.0))
         if copy:
-            self._to_library(job, info, copy, ydl, suffix=' (60fps)', span=(50.0, 100.0))
+            self._to_library(job, info, copy, ydl, suffix=suffix, span=(50.0, 100.0))
+        if c.get('vocals') and not job.get('cancel'):
+            try:
+                self._split(job, info, path, cover)
+            except Cancelled:
+                lg.info('[%s] cancelled while splitting the vocals', tag)
+            except Exception as e:  # noqa: BLE001 - the download itself is fine
+                lg.warning('[%s] Split vocals failed: %s', tag, e, exc_info=True)
+                self._note(job, f'the vocals couldn\'t be split ({str(e).rstrip(".") or type(e).__name__})')
+        else:
+            self._skip(job, 'split')
         if job.get('cancel'):
             raise Cancelled()
 
-    def _boost(self, job, path: str, keep: bool) -> tuple[str, str | None]:
-        """Runs the FPS Booster on a finished video. A download is replaced by its smooth version; a
-        recording is kept and gets a "(60fps)" copy beside it. Returns (the video's path, the copy or None).
+    def _enhance(self, job, path: str, keep: bool) -> tuple[str, str | None, str]:
+        """Runs the FPS Booster and/or the Anime Upscaler on a finished video. A download is replaced by
+        the new version; a recording is kept and gets a copy beside it, named for what was done
+        ("(60fps)", "(2x)", "(2x 60fps)"). Returns (the video's path, the copy or None, the copy's suffix).
         Problems never lose the file."""
         import boost
+        import packs
+        c = job['choice']
         tag = job['id'][:8]
         p = Path(path)
         try:
-            fps = boost.video_info(path)['fps']
+            info = boost.video_info(path)
         except Exception as e:  # noqa: BLE001
-            lg.warning('[%s] could not measure the frame rate: %s', tag, e)
+            lg.warning('[%s] could not measure the video: %s', tag, e)
             self._skip(job, 'boost')
-            self._note(job, 'the FPS Booster couldn\'t read the video\'s frame rate')
-            return path, None
-        lg.info('[%s] measured %s frames a second', tag, boost.fps_text(fps) if fps else '?')
-        if not boost.needs_boost(fps):
-            lg.info('[%s] already smooth: the FPS Booster has nothing to add', tag)
+            self._note(job, 'the video\'s frame rate and size couldn\'t be read, so it wasn\'t boosted')
+            return path, None, ''
+        fps = info['fps']
+        lg.info('[%s] measured %s frames a second at %dx%d', tag, boost.fps_text(fps) if fps else '?', info['width'], info['height'])
+        target = c.get('upscale_to') or 2160
+        interp, upscale = boost.plan(info, (c['engine'] if c.get('boost') else None), c.get('upscale'), target)
+        if c.get('upscale') and not upscale:
+            self._note(job, f'the video is already {info["height"]}p, so it wasn\'t enlarged to {boost.size_name(target)}')
+        if not interp and not upscale:
+            lg.info('[%s] nothing to boost or enlarge', tag)
             self._skip(job, 'boost')
-            return path, None
-        # The smooth video is H.264, which WebM and a few other kinds of file can't hold: those become MKV.
+            return path, None, ''
+        fortuna = None
+        if interp == 'fortuna':
+            if packs.have('torch') and packs.have('fortuna'):
+                fortuna = {'python': packs.python(), 'script': packs.tool_script('fortuna_server.py'),
+                           'weights': str(packs.folder('fortuna')), 'cpu': bool(os.environ.get('BASILISK_RIFE_CPU'))}
+            else:
+                interp = 'rife'
+        big = boost.size_name(boost.upscale_size(info['width'], info['height'], target)[2]) if upscale else ''
+        suffix = ' (' + ' '.join(([big] if upscale else []) + (['60fps'] if interp else [])) + ')'
+        # The new video is H.264, which WebM and a few other kinds of file can't hold: those become MKV.
         ext = p.suffix if p.suffix.lower() in ('.mp4', '.m4v', '.mov', '.mkv') else '.mkv'
         final = p.with_suffix(ext)
         if keep:
-            out = p.with_name(f'{p.stem} (60fps){ext}')
+            out = p.with_name(f'{p.stem}{suffix}{ext}')
             n = 2
             while out.exists():
-                out = p.with_name(f'{p.stem} (60fps) ({n}){ext}')
+                out = p.with_name(f'{p.stem}{suffix} ({n}){ext}')
                 n += 1
         else:
             out = p.with_name(f'{p.stem}.b7-boost{ext}')
         try:
             free = shutil.disk_usage(str(p.parent)).free
-            if free < p.stat().st_size * 6:  # the smooth copy has 2-2.5x the frames
+            if free < p.stat().st_size * (6 if not upscale else 20):  # 2-2.5x the frames, a much bigger picture
                 self._skip(job, 'boost')
-                self._note(job, 'there wasn\'t enough free disk space to run the FPS Booster')
-                return path, None
+                self._note(job, 'there wasn\'t enough free disk space to boost or enlarge the video')
+                return path, None, ''
         except OSError:
             pass
-        self._step(job, 'boost', 'Starting the FPS Booster.', None)
+        self._step(job, 'boost', 'Starting the graphics card.', None)
+
+        def go(interp):
+            return boost.run(path, str(out), temp_dir() / job['id'] / 'boost',
+                             lambda pct, s: self._step(job, 'boost', s, pct, force=False),
+                             lambda: bool(job.get('cancel')), build=self.build, interp=interp, upscale=upscale,
+                             fortuna=fortuna, target=target)
         try:
-            stats = boost.run(path, str(out), temp_dir() / job['id'] / 'boost',
-                              lambda pct, s: self._step(job, 'boost', s, pct, force=False),
-                              lambda: bool(job.get('cancel')), build=self.build)
+            try:
+                stats = go(interp)
+            except boost.BoostError as e:
+                if interp != 'fortuna' or job.get('cancel'):
+                    raise
+                # Fortuna needs a lot of graphics memory: RIFE still gets the job done
+                lg.warning('[%s] Fortuna failed (%s): using RIFE instead', tag, e)
+                self._note(job, f'the Fortuna FPS Booster couldn\'t run, so RIFE was used instead ({str(e).rstrip(".")})')
+                boost.remove(out)
+                stats = go('rife')
         except Cancelled:
             boost.remove(out)
             raise
         except Exception as e:  # noqa: BLE001 - the download itself is fine: keep it and say what happened
             boost.remove(out)
-            lg.warning('[%s] FPS Booster failed: %s', tag, e, exc_info=not isinstance(e, boost.BoostError))
-            self._note(job, f'the FPS Booster couldn\'t run ({str(e).rstrip(".") or type(e).__name__})')
-            return path, None
+            lg.warning('[%s] boosting failed: %s', tag, e, exc_info=not isinstance(e, boost.BoostError))
+            self._note(job, f'the video couldn\'t be boosted ({str(e).rstrip(".") or type(e).__name__})')
+            return path, None, ''
         if stats is None:
-            return path, None
+            return path, None, ''
         if keep:
-            return path, str(out)
+            return path, str(out), suffix
         for attempt in range(8):  # Windows may still be letting go of the new file
             try:
                 os.replace(out, final)
@@ -1367,20 +1488,82 @@ class Downloader:
                 err = e
                 time.sleep(0.5)
         else:
-            keepname = p.with_name(f'{p.stem} (60fps){ext}')
+            keepname = p.with_name(f'{p.stem}{suffix}{ext}')
             lg.warning('[%s] could not replace the original (%s): keeping both', tag, err)
             try:
                 os.replace(out, keepname)
-                return path, str(keepname)
+                return path, str(keepname), suffix
             except OSError:
                 boost.remove(out)
                 self._note(job, 'the boosted video couldn\'t be saved because the file was in use')
-                return path, None
+                return path, None, ''
         if final != p:
             boost.remove(p)
-        return str(final), None
+        return str(final), None, ''
 
-    def _to_library(self, job, info, path: str, ydl, suffix: str = '', span=(0.0, 100.0)):
+    def _whisper(self, job, path: str):
+        """Writes subtitles from the speech and queues them to go into the file as a switchable track."""
+        import whisper
+        tag = job['id'][:8]
+        self._step(job, 'subs', 'Whisper subtitles: getting ready.', None)
+        try:
+            res = whisper.make(path, job['choice']['whisper'], temp_dir() / job['id'] / 'whisper',
+                               lambda pct, s: self._step(job, 'subs', s, pct, force=False), lambda: bool(job.get('cancel')))
+        except Cancelled:
+            raise
+        except Exception as e:  # noqa: BLE001
+            lg.warning('[%s] Whisper failed: %s', tag, e, exc_info=not isinstance(e, whisper.WhisperError))
+            self._note(job, f'Whisper couldn\'t write subtitles ({str(e).rstrip(".") or type(e).__name__})')
+            return
+        if not res:
+            self._note(job, 'Whisper found nothing spoken in the video, so no subtitles were added')
+            return
+        lg.info('[%s] Whisper wrote %d lines on %s', tag, res['cues'], res['device'])
+        job['_subs'] = [*(job.get('_subs') or []), (res['file'], res['lang'], res['name'])]
+
+    def _split(self, job, info, path: str, cover: str | None):
+        """Split vocals: saves "name (vocals).mp3" and "name (instrumental).mp3" beside the download."""
+        import packs
+        tag = job['id'][:8]
+        tmp = temp_dir() / job['id'] / 'split'
+        tmp.mkdir(parents=True, exist_ok=True)
+        self._step(job, 'split', 'Split vocals: loading the model.', None)
+
+        def progress(doc):
+            if doc.get('stage') == 'split' and doc.get('total'):
+                self._step(job, 'split', f'Split vocals: separating part {doc["done"]:,} of {doc["total"]:,} '
+                                         f'on {doc.get("device") or "the graphics card"}.',
+                           88.0 * doc['done'] / doc['total'], force=False)
+        res = packs.run_tool('vocals.py', {'src': path, 'weights': str(packs.path('vocals')), 'vocals': str(tmp / 'vocals.wav'),
+                                           'instrumental': str(tmp / 'instrumental.wav'),
+                                           'cpu': bool(os.environ.get('BASILISK_RIFE_CPU'))},
+                             tmp, progress, lambda: bool(job.get('cancel')))
+        lg.info('[%s] vocals split on %s (%.0fs of sound)', tag, res.get('device'), res.get('seconds') or 0)
+        p = Path(path)
+        made = []
+        for k, part in enumerate(('vocals', 'instrumental')):
+            out = p.with_name(f'{p.stem} ({part}).mp3')
+            n = 2
+            while out.exists():
+                out = p.with_name(f'{p.stem} ({part}) ({n}).mp3')
+                n += 1
+            sentence = f'Split vocals: saving the {part} as an MP3 file.'
+            lo = 88.0 + 5.0 * k
+            try:
+                ffmpeg_run(['-i', str(tmp / f'{part}.wav'), '-c:a', 'libmp3lame', '-q:a', '0', '-map_metadata', '-1',
+                            '-fflags', '+bitexact', str(out)], res.get('seconds'),
+                           lambda pc: self._step(job, 'split', sentence, lo + 5.0 * pc / 100.0, force=False),
+                           lambda: bool(job.get('cancel')))
+            except BaseException:
+                out.unlink(missing_ok=True)
+                raise
+            made.append((part, out))
+        for k, (part, out) in enumerate(made):
+            self._to_library(job, info, str(out), None, suffix=f' ({part})', span=(98.0 + k, 99.0 + k), step='split', cover=cover)
+
+    def _to_library(self, job, info, path: str, ydl, suffix: str = '', span=(0.0, 100.0), step='finish',
+                    cover: str | None = None) -> str | None:
+        """Tags a finished file and adds it to the library. Returns the cover picture it used (a file)."""
         tag = job['id'][:8]
         title = (job.get('_title') or info.get('title') or Path(path).stem) + suffix
         entry = {
@@ -1396,23 +1579,28 @@ class Downloader:
         }
         lo, hi = span
         if lo <= 0:
-            self._step(job, 'finish', 'Fetching the thumbnail picture.', None)
+            self._step(job, step, 'Fetching the thumbnail picture.', None)
         img = None
-        if info.get('thumbnail') and ydl is not None:
+        if cover:
+            try:
+                img = Path(cover).read_bytes()
+            except OSError:
+                img = None
+        if not img and info.get('thumbnail') and ydl is not None:
             try:
                 img = ydl.urlopen(info['thumbnail']).read()
             except Exception:
                 img = None
         saved = save_thumb(img, entry['id']) if img else None
-        if not saved:
+        if not saved and Path(path).suffix.lower() in VIDEO_EXTS:
             frame = frame_from_video(path, info.get('duration'))
             saved = save_thumb(frame, entry['id']) if frame else None
-        sentence = 'Writing the title, details and thumbnail into the file.'
-        if suffix:
-            sentence = 'Writing the title, details and thumbnail into the 60 fps copy.'
-        self._step(job, 'finish', sentence, lo)
-        reason = tidy(path, clean_tags(info, title), str(saved[1]) if saved else None, job.get('_subs') or (),
-                      lambda p: self._step(job, 'finish', sentence, lo + (hi - lo) * p / 100.0, force=False), lambda: False)
+        what = f'the {suffix.strip(" ()")} copy' if suffix else 'the file'
+        sentence = f'Writing the title, details and thumbnail into {what}.'
+        self._step(job, step, sentence, lo)
+        is_video = Path(path).suffix.lower() in VIDEO_EXTS
+        reason = tidy(path, clean_tags(info, title), str(saved[1]) if saved else None, (job.get('_subs') or ()) if is_video else (),
+                      lambda p: self._step(job, step, sentence, lo + (hi - lo) * p / 100.0, force=False), lambda: False)
         if reason:
             lg.warning('[%s] the file was left as downloaded (tags not written): %s', tag, reason)
         entry['size'] = os.path.getsize(path)
@@ -1420,6 +1608,7 @@ class Downloader:
         lg.info('[%s] saved to library: %s (%s)', tag, entry['path'], human_size(entry['size']))
         job['done_count'] += 1
         self.emit({'type': 'added', 'entry': self.lib.view(entry)})
+        return str(saved[1]) if saved else None
 
 
 class _Watch:
