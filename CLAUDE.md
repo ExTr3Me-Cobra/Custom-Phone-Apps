@@ -108,8 +108,8 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   **Nothing is wiped any more (owner, Dec 19 night):** the status menu also has **Current Model** (what the shipped Digit Reader was trained on)
   and **Current Test** (the damaged exam); green ones stay under Confirmed until a training ships, then move there (`tools/review_archive.py` builds
   `archive.json` from the folders: entries `a` = m / t / w (w = approved, in no shipped model yet, e.g. every UPS Character Crop: shown under
-  Confirmed); review_clear.py and review_page.py run it; publish archive.json with the page). Those two lists are locked (Unlock To Mark); a Red /
-  Super Red there goes through review_done.py like any other. Held-out photo-exam packages (`e`: 1) show under Current Model AND Current Test (USPS kind). Lists show everything at once (owner trial; `LIM` in the page, 600 = pages). On phones the menu scrolls away. Page version 67.
+  Confirmed); review_clear.py and review_page.py run it; publish archive.json with the page). Those two lists are locked (Unlock To Mark; since page version 68 a mark on a locked list shows a bottom bar "Unlock And Mark Red / Super Red" + Cancel: the owner had not found the Unlock button, Dec 20); a Red /
+  Super Red there goes through review_done.py like any other. Held-out photo-exam packages (`e`: 1) show under Current Model AND Current Test (USPS kind). Lists show everything at once (owner trial; `LIM` in the page, 600 = pages). On phones the menu scrolls away. Page version 68.
   **Page filters are fixed and permanent (owner, Dec 17; never add one; the two above were added by the owner):** kind = USPS Digit Crops (`k: usps`) / UPS Digit Crops (`ups`) / UPS Sticker
   Crops (`stk`) / Damaged Exam Digit Crops (`exam`); status = Unconfirmed (no mark) / Confirmed (green = good) / Red (`r` = bad Crop: cut it again from the photos and put the
   replacement on the page) / Super Red (`x` = remove from everything, no replacement; review_marks.py writes training/never_crop.txt, add_crops.py obeys it).

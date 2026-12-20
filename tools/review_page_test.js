@@ -56,7 +56,7 @@ const srv=http.createServer((q,r)=>{const f=path.join(dir,decodeURIComponent(q.u
       while(await pg.locator('#more').count()){await pg.click('#more');n=await pg.locator('.t').count()}return n};
     check('Current Model shows the archive\'s model entries',await shown('usps','cm')===cnt('usps','m'),cnt('usps','m')+' USPS');
     check('Current Test shows the archive\'s test entries',await shown('exam','ct')===cnt('exam','t'),cnt('exam','t')+' exam');
-    check('Current Test shows the held-out test packages (USPS)',await shown('usps','ct')===arch.filter(e=>e.e===1).length,arch.filter(e=>e.e===1).length+' USPS');
+    check('Current Test shows the held-out test packages (USPS)',await shown('usps','ct')===arch.filter(e=>e.k==='usps'&&(e.e===1||e.a==='t')).length,arch.filter(e=>e.k==='usps'&&(e.e===1||e.a==='t')).length+' USPS');
     check('no archive entry is Unconfirmed',await shown('usps','un')===JSON.parse(fs.readFileSync(path.join(dir,'crops.json'))).filter(e=>e.k==='usps').length);
     await pg.selectOption('#filter','usps');await pg.selectOption('#state','cm');
     const e=await pg.evaluate(()=>{const T=window.__lrTest;const u=T.visible[0];const c=T.byFile.get(u);return {u,t:String(c.t),k:c.p+'_'+c.s}});
@@ -68,6 +68,13 @@ const srv=http.createServer((q,r)=>{const f=path.join(dir,decodeURIComponent(q.u
     check('Clear on an archive entry stores green, not an empty mark',(await pg.evaluate(a=>window.__store['marks/'+a.t].m[a.k],e))==='g');
     await pg.selectOption('#state','cm');
     check('changing a filter locks again',await pg.evaluate(()=>window.__lrTest.unlocked===false));
+    // locked list, real taps: Super Red shows the bar; its button unlocks and stores the mark; Cancel stores nothing
+    const e2=await pg.evaluate(()=>{const T=window.__lrTest;const u=T.visible[0];const c=T.byFile.get(u);return {u,t:String(c.t),k:c.p+'_'+c.s}});
+    await pg.evaluate(u=>{const T=window.__lrTest;T.sel.clear();T.sel.add(u)},e2.u);await pg.click('#bx');await pg.click('#lockno');await pg.waitForTimeout(200);
+    check('locked bar: Cancel stores nothing',(await pg.evaluate(a=>((window.__store['marks/'+a.t]||{m:{}}).m||{})[a.k],e2))!=='x'&&!(await pg.$('#lockbar')));
+    await pg.click('#bx');check('locked bar names the mark',(await pg.textContent('#lockyes'))==='Unlock And Mark Super Red');
+    await pg.click('#lockyes');await pg.waitForTimeout(300);
+    check('locked bar: Unlock And Mark stores Super Red',(await pg.evaluate(a=>(window.__store['marks/'+a.t]||{m:{}}).m[a.k],e2))==='x');
     await pg.close();
   }
   console.log(out.join('\n'));console.log(bad?'PAGE TEST: '+bad+' FAILED':'PAGE TEST: all passed');await b.close();srv.close();process.exit(bad?1:0)
