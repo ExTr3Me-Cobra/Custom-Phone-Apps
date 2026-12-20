@@ -228,7 +228,7 @@ function showPick(res) {
   const pf = res.prefs || {};
   pick.wantBoost = !!pf.boost;
   // what you ticked last time, remembered even when a video can't use it
-  pick.want = { engine: pf.engine === 'fortuna' ? 'fortuna' : 'rife', upscale: !!pf.upscale, upscaler: pf.upscaler || 'cugan', upscale_to: pf.upscale_to === 1440 ? 1440 : 2160,
+  pick.want = { engine: pf.engine === 'fortuna' ? 'fortuna' : 'rife', upscale: !!pf.upscale, upscaler: pf.upscaler === 'general' ? 'general' : 'cugan', upscale_to: pf.upscale_to === 1440 ? 1440 : 2160,
     whisper: !!pf.whisper, whisper_mode: pf.whisper_mode || 'same', vocals: !!pf.vocals };
   $('pickUpKind').value = pick.want.upscaler;
   $('pickUpTo').value = String(pick.want.upscale_to);
