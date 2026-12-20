@@ -761,7 +761,9 @@ def selftest_browser(out_file, folder):
                 report['requests'] = hits[:40]
                 assert len(api._lib.entries) > before, ('nothing was saved', report.get('job_error'))
                 path = api._lib.entries[0]['path']  # the newest is first
-                info = core.probe(path)
+                info = json.loads(core.run([core.tool('ffprobe'), '-v', 'error', '-show_entries',
+                                            'format=duration:stream=codec_type,codec_name,height:stream_disposition=attached_pic',
+                                            '-of', 'json', path], 60).stdout)
                 dur = float(info['format']['duration'])
                 video = next(x for x in info['streams'] if x['codec_type'] == 'video' and not (x.get('disposition') or {}).get('attached_pic'))
                 report['saved'] = {'file': os.path.basename(path), 'seconds': round(dur, 2), 'height': video.get('height'),
