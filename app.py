@@ -23,7 +23,7 @@ class Api:
 
     def __init__(self):
         self._lib = core.Library()
-        self._dl = core.Downloader(self._lib, self._emit)
+        self._dl = core.Downloader(self._lib, self._emit, build_number())
         self._window = None
         self._lock = threading.Lock()
         self._js_lg = applog.get('ui')
@@ -57,14 +57,7 @@ class Api:
     def state(self):
         return {'library': [self._lib.view(e) for e in self._lib.entries],
                 'jobs': self._dl.list(), 'folder': self._lib.settings['folder'],
-                'quality': self._lib.settings['quality'], 'qualities': core.QUALITIES,
-                'theme': self._lib.settings['theme']}
-
-    def set_quality(self, quality):
-        if quality in core.QUALITIES:
-            self._lib.settings['quality'] = quality
-            self._lib.save()
-        return self._lib.settings['quality']
+                'theme': self._lib.settings['theme'], 'build': build_number()}
 
     def set_theme(self, theme):
         if theme in core.THEMES:
@@ -75,13 +68,39 @@ class Api:
         return self._lib.settings['theme']
 
     # ------------------------------------------------------------ downloading
-    def download(self, text, quality=None):
+    def links(self, text):
+        """The links in some pasted text, in order, without repeats."""
         urls = URL_RE.findall(text or '')
         if not urls and (text or '').strip():
             urls = [text.strip()]
+        out = []
         for u in urls:
-            self._dl.add(u.rstrip('.,);]>"\''), quality)
-        return len(urls)
+            u = u.rstrip('.,);]>"\'')
+            if u and u not in out:
+                out.append(u)
+        return out[:25]
+
+    def inspect(self, url):
+        """What the picker shows for a link: every size and frame rate the site has, subtitle languages,
+        or the news that only the screen-capture fallback can get it. Nothing is downloaded yet."""
+        import boost
+        res = self._dl.inspector.look(str(url or '').strip())
+        res['booster'] = boost.available()  # None when the FPS Booster can be used
+        res['prefs'] = {'boost': bool(self._lib.settings.get('boost')), 'subs': self._lib.settings.get('subs') or []}
+        return res
+
+    def download(self, url, choice=None, title=None, thumb=None):
+        """Starts a download with the picker's choice (see core.clean_choice)."""
+        url = str(url or '').strip()
+        if not url:
+            return None
+        c = core.clean_choice(choice)
+        if c['kind'] != 'audio':  # remembered for next time's pre-ticked boxes
+            self._lib.settings['boost'] = c['boost']
+        if c['kind'] == 'video':
+            self._lib.settings['subs'] = [x['code'] for x in c['subs']]
+        self._lib.save()
+        return self._dl.add(url, c, title or None, thumb or None)['id']
 
     def cancel(self, job_id):
         self._dl.cancel(job_id)
@@ -364,21 +383,57 @@ def selftest(out_file, download):
             report[name] = (r.stdout or '').splitlines()[0]
         assert (core.resource_dir() / 'ui' / 'index.html').is_file(), 'ui missing'
         import send2trash  # noqa: F401
+        import numpy  # noqa: F401
+        import boost  # noqa: F401
+        report['booster_files'] = boost.available() or 'present'
         import webview  # noqa: F401
         if download:
             lib = core.Library()
             lib.settings['folder'] = download
             events = []
-            d = core.Downloader(lib, events.append)
-            d.add('https://archive.org/details/Popeye_forPresident')
+            d = core.Downloader(lib, events.append, build_number())
+            url = 'https://archive.org/details/Popeye_forPresident'
+            look = d.inspector.look(url)
+            assert look['kind'] == 'video' and look['options'], look
+            report['picker'] = [f"{o['label']} {o['fps_text']}".strip() for o in look['options']]
+            pick = [o for o in look['options'] if o['kind'] == 'video'][-1]  # the smallest: quick to fetch
+            d.add(url, {**pick, 'boost': False}, look['title'], look.get('thumb'))
             t = time.time()
             while d.list() and time.time() - t < 300:
                 time.sleep(1)
             errs = [e['job']['error'] for e in events if e['type'] == 'job' and e['job'].get('error')]
             assert not errs, errs
             assert lib.entries and os.path.isfile(lib.entries[0]['path']), 'nothing downloaded'
-            report['downloaded'] = [lib.entries[0]['title'], os.path.getsize(lib.entries[0]['path'])]
+            got = lib.entries[0]['path']
+            report['downloaded'] = [lib.entries[0]['title'], os.path.getsize(got)]
             report['thumbnail'] = bool(lib.thumb_uri(lib.entries[0]['id']))
+            steps = sorted({(e['job']['step'], e['job']['steps']) for e in events if e['type'] == 'job' and e['job']['step']})
+            report['steps'] = steps
+            r = core.run([core.tool('ffprobe'), '-v', 'error', '-show_entries', 'format_tags', '-of', 'json', got], 60)
+            tags = {k.lower(): v for k, v in (json.loads(r.stdout or '{}').get('format', {}).get('tags') or {}).items()}
+            report['tags'] = sorted(tags)
+            assert tags.get('title') and 'encoder' not in tags, f'tags not clean: {tags}'
+            r = core.run([core.tool('ffmpeg'), '-v', 'error', '-i', got, '-t', '5', '-f', 'null', '-'], 300)
+            assert r.returncode == 0 and not (r.stderr or '').strip(), f'tagged file does not play: {r.stderr}'
+
+            # The FPS Booster with the real RIFE engine, on a short clip (on the processor here: build
+            # machines have no graphics card). Drawings held for two frames, with a hard cut in the middle.
+            import boost
+            assert boost.available() is None, boost.available()
+            clip = os.path.join(download, 'boost-in.mp4')
+            r = core.run([core.tool('ffmpeg'), '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=12:duration=1',
+                          '-f', 'lavfi', '-i', 'smptebars=size=320x180:rate=12:duration=1', '-f', 'lavfi', '-i', 'sine=duration=2',
+                          '-filter_complex', '[0:v][1:v]concat=n=2:v=1,fps=24[v]', '-map', '[v]', '-map', '2:a',
+                          '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', clip], 120)
+            assert r.returncode == 0, r.stderr
+            said = []
+            stats = boost.run(clip, os.path.join(download, 'boost-out.mp4'), Path(download) / 'boost-tmp',
+                              lambda pct, text: said.append(text), lambda: False, build_number())
+            assert stats and stats['frames_out'] == 120 and stats['drawn'] > 20 and stats['cuts'] == 1, stats
+            out = boost.video_info(os.path.join(download, 'boost-out.mp4'))
+            assert float(out['fps']) == 60 and abs(out['duration'] - 2) < 0.1, out
+            report['booster'] = {k: stats[k] for k in ('engine', 'frames_in', 'frames_out', 'drawn', 'repeats', 'cuts', 'seconds')}
+            report['booster_said'] = said[-2:] if said else []
         report['ok'] = True
     except Exception:
         report['error'] = traceback.format_exc()
@@ -394,6 +449,9 @@ def build_number() -> str:
 
 
 def main():
+    if '--boost-worker' in sys.argv:  # the FPS Booster's helper process (see boost.py): no window
+        import boost
+        sys.exit(boost.worker_main(sys.argv[sys.argv.index('--boost-worker') + 1]))
     if '--selftest' in sys.argv:
         i = sys.argv.index('--selftest')
         dl = sys.argv[i + 2] if len(sys.argv) > i + 2 else None

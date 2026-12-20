@@ -1,7 +1,7 @@
 """Build check, run on Windows by the workflow before packaging.
 Checks the bundled tools start, yt-dlp loads, and a thumbnail can be put into an MP4 so Explorer shows it.
 With --download it also downloads a short public-domain film end to end."""
-import json, os, subprocess, sys, tempfile, time
+import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,20 +36,175 @@ print('cover embedded OK')
 # a browser recording (MediaRecorder WebM) becomes a normal MP4 / MP3 in the library
 import applog  # noqa: E402
 applog.setup('smoke')
+import boost  # noqa: E402
+
+
+def full_probe(path):
+    r = subprocess.run([core.tool('ffprobe'), '-v', 'error', '-show_format', '-show_streams', '-of', 'json', path],
+                       capture_output=True, text=True, encoding='utf-8')
+    return json.loads(r.stdout)
+
+
+def tags_of(path):
+    return {k.lower(): v for k, v in (full_probe(path)['format'].get('tags') or {}).items()
+            if k not in ('major_brand', 'minor_version', 'compatible_brands')}
+
+
+def wait(d, events, limit=600):
+    t = time.time()
+    while d.list() and time.time() - t < limit:
+        if any(j['status'] == 'error' for j in d.list()):
+            break
+        time.sleep(0.2)
+    errs = [e['job']['error'] for e in events if e['type'] == 'job' and e['job']['error']]
+    assert not errs, errs
+    assert not d.list(), 'still running: ' + json.dumps(d.list())
+
+
+def check_progress(events, label):
+    """Bars only ever fill within a step, steps only go forwards, and every update has its sentence."""
+    lasts, lsteps = {}, {}
+    steps = set()
+    for e in events:
+        if e['type'] != 'job' or e['job']['status'] != 'downloading':
+            continue
+        j = e['job']
+        last, last_steps = lasts.get(j['id'], (0, -1.0)), lsteps.get(j['id'])
+        assert j['detail'].endswith('.') and len(j['detail']) < 200, j['detail']
+        assert 1 <= j['step'] <= j['steps'], j
+        assert 0 <= j['percent'] <= 100, j
+        cur = (j['step'], j['percent'])
+        if not j['busy']:
+            assert cur[0] > last[0] or cur[0] == last[0] and cur[1] >= last[1] - 0.05 or j['steps'] != last_steps, (label, last, cur, j['detail'])
+            lasts[j['id']] = cur
+        lsteps[j['id']] = j['steps']
+        steps.add(j['detail'].split(':')[0][:40])
+    print(label, 'progress OK,', sum(1 for e in events if e['type'] == 'job'), 'updates:', sorted(steps))
+
+
+# the picker's choices and the format rules
+info = {'duration': 100, 'formats': [
+    {'format_id': 'a', 'vcodec': 'none', 'acodec': 'mp4a', 'abr': 128, 'tbr': 128, 'ext': 'm4a'},
+    {'format_id': '1', 'vcodec': 'avc1', 'acodec': 'none', 'height': 1080, 'width': 1920, 'fps': 30, 'tbr': 4000, 'ext': 'mp4'},
+    {'format_id': '2', 'vcodec': 'vp9', 'acodec': 'none', 'height': 1080, 'width': 1920, 'fps': 59.94, 'tbr': 6000, 'ext': 'webm'},
+    {'format_id': '3', 'vcodec': 'vp9.2', 'acodec': 'none', 'height': 2160, 'width': 3840, 'fps': 60, 'tbr': 20000, 'ext': 'webm', 'dynamic_range': 'HDR10'},
+    {'format_id': '4', 'vcodec': 'avc1', 'acodec': 'mp4a', 'height': 360, 'width': 640, 'fps': 24, 'tbr': 700, 'ext': 'mp4'},
+    {'format_id': 'sb', 'vcodec': 'none', 'acodec': 'none', 'ext': 'mhtml'},
+]}
+opts = core.describe_formats(info)
+got = [(o['label'], o['fps'], o['boost'], o['hdr'], o['two']) for o in opts]
+assert got == [('4K (2160p)', 60, False, True, True), ('1080p', 60, False, False, True), ('1080p', 30, True, False, True),
+               ('360p', 24, True, False, False), ('Audio only (MP3)', None, False, False, False)], got
+assert all(o['size'] for o in opts), opts
+c = core.clean_choice({'kind': 'video', 'height': '1080', 'fps': 30, 'boost': 1, 'subs': [{'code': 'en'}, 'junk'], 'x': 1})
+assert c == {'kind': 'video', 'height': 1080, 'fps': 30, 'boost': True, 'subs': [{'code': 'en', 'auto': False}],
+             'two': False, 'label': ''}, c
+assert core.clean_choice(None)['kind'] == 'video' and core.clean_choice({'kind': 'audio', 'boost': True})['boost'] is False
+fo = core.format_options(c)
+assert fo['format_sort'][0] == 'hdr:sdr' and '[height=1080]' in fo['format'], fo
+ydl = yt_dlp.YoutubeDL({'quiet': True, **fo})
+sel = ydl.build_format_selector(fo['format'])
+print('picker choices OK:', [f'{o["label"]} {o["fps_text"]}'.strip() for o in opts], '| format:', fo['format'])
+
+# one video only: a playlist or channel is refused, a page that merely wraps one video is fine
+class FakeYdl:
+    def extract_info(self, url, download=False, ie_key=None):
+        return {'id': 'x', 'title': 'from ' + url, 'formats': [{}]}
+
+
+two = [{'_type': 'url', 'url': 'https://example.com/1'}, {'_type': 'url', 'url': 'https://example.com/2'}]
+try:
+    core.Inspector._single(FakeYdl(), {'_type': 'playlist', 'extractor_key': 'YoutubeTab', 'entries': iter(two)})
+    raise AssertionError('a playlist was accepted')
+except core.PlaylistLink:
+    pass
+one = core.Inspector._single(FakeYdl(), {'_type': 'playlist', 'extractor_key': 'Generic', 'entries': iter(two)})
+assert one['title'] == 'from https://example.com/1', one
+one = core.Inspector._single(FakeYdl(), {'_type': 'playlist', 'extractor_key': 'YoutubeTab', 'entries': iter(two[:1])})
+assert one['title'] == 'from https://example.com/1', one
+for raw, want in (('ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies', 'proof that a person'),
+                  ('ERROR: [vimeo] 1: This video is private. Use --cookies to log in', 'signed in'),
+                  ('ERROR: Unsupported URL: https://example.com', 'isn\'t supported')):
+    nice = core.nice_error(raw)
+    assert want in nice and '--cookies' not in nice and 'github' not in nice, nice
+print('playlist refusal and error wording OK')
+
 rec = tmp / 'recording.part'
 subprocess.run([ff, '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=30:duration=3', '-f', 'lavfi',
                 '-i', 'sine=duration=3', '-c:v', 'libvpx', '-c:a', 'libopus', '-shortest', '-f', 'webm', str(rec)], check=True)
+vtt = tmp / 'en.vtt'
+vtt.write_text('WEBVTT\n\n00:00.500 --> 00:02.000\nHello there\n', 'utf-8')
 rlib = core.Library()
 rlib.settings['folder'] = str(tmp / 'rec')
-rd = core.Downloader(rlib, lambda e: None)
-for q, ext in (('best', '.mp4'), ('audio', '.mp3')):
-    job = {'id': q * 8, 'url': 'https://example.com/watch', 'quality': q, 'title': '', 'status': 'downloading',
-           'percent': 0, 'detail': '', 'error': None, 'done_count': 0, '_title': 'Test: a "recording"?', '_site': 'example.com'}
+revents = []
+rd = core.Downloader(rlib, revents.append, 'smoke')
+for kind, ext in (('record', '.mp4'), ('audio', '.mp3')):
+    job = rd.add('https://example.com/watch', {'kind': kind})
+    rd.q.get()  # this test drives the job by hand
+    job.update(_title='Test: a "recording"?', _site='example.com', _subs=[(str(vtt), 'en', 'English')] if kind == 'record' else [])
+    rd._plan(job, ['open', 'record', 'save', 'finish'])
     rd._finish_recording(job, {'path': str(rec), 'mime': 'video/webm;codecs=vp8,opus', 'duration': 3})
     e = rlib.entries[0]
     assert e['path'].endswith(ext) and Path(e['path']).is_file(), e
     assert abs(float(core.probe(e['path'])['format']['duration']) - 3) < 0.5
-    print('recording saved as', Path(e['path']).name, e['size'], 'bytes')
+    t = tags_of(e['path'])
+    assert t.get('title') == 'Test: a "recording"?' and 'encoder' not in t, t
+    streams = full_probe(e['path'])['streams']
+    if kind == 'record':
+        subs = [s for s in streams if s['codec_type'] == 'subtitle']
+        assert len(subs) == 1 and subs[0]['tags']['language'] == 'eng', streams
+        assert any(s.get('disposition', {}).get('attached_pic') for s in streams), 'no cover picture'
+        blob = Path(e['path']).read_bytes()
+        assert b'x264 - core' not in blob and b'Lavf' not in blob, 'encoder fingerprints left in the file'
+    print('recording saved as', Path(e['path']).name, e['size'], 'bytes, tags', sorted(t))
+check_progress(revents, 'recording')
+
+# the FPS Booster's whole pipeline; the stand-in engine here, the real RIFE engine in app.py --selftest
+os.environ['BASILISK_RIFE_FAKE'] = '1'
+twos = tmp / 'twos.mp4'
+subprocess.run([ff, '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=12:duration=2', '-f', 'lavfi',
+                '-i', 'smptebars=size=320x180:rate=12:duration=2', '-f', 'lavfi', '-i', 'sine=duration=4',
+                '-filter_complex', '[0:v][1:v]concat=n=2:v=1[c];[c]fps=24[v]', '-map', '[v]', '-map', '2:a',
+                '-c:v', 'libx264', '-crf', '12', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', str(twos)], check=True)
+said = []
+stats = boost.run(str(twos), str(tmp / 'twos60.mp4'), tmp / 'boostwork', lambda pct, text: said.append((pct, text)), lambda: False, 'smoke')
+vi = boost.video_info(str(tmp / 'twos60.mp4'))
+assert stats and stats['frames_out'] == 240 and stats['cuts'] == 1 and stats['repeats'] > 30, stats
+assert abs(vi['fps'] - 60) < 0.01 and abs(vi['duration'] - 4) < 0.1, vi
+assert any(s['codec_type'] == 'audio' for s in core.probe(str(tmp / 'twos60.mp4'))['streams'])
+pcts = [p for p, _ in said if p is not None]
+assert pcts == sorted(pcts) and pcts[-1] <= 100, pcts
+assert boost.run(str(tmp / 'twos60.mp4'), str(tmp / 'again.mp4'), tmp / 'boostwork', lambda *a: None, lambda: False) is None
+print('FPS Booster pipeline OK:', {k: stats[k] for k in ('frames_in', 'frames_out', 'drawn', 'repeats', 'cuts')}, '|', said[-1][1])
+
+# a download replaced by its boosted version; a recording keeps the original and gains a (60fps) copy
+blib = core.Library()
+blib.settings['folder'] = str(tmp / 'boosted')
+(tmp / 'boosted').mkdir()
+bevents = []
+bd = core.Downloader(blib, bevents.append, 'smoke')
+for recorded in (False, True):
+    f = tmp / 'boosted' / ('rec.mp4' if recorded else 'dl.mp4')
+    shutil.copy(twos, f)
+    job = bd.add('https://example.com/b', {'kind': 'record' if recorded else 'video', 'boost': True})
+    bd.q.get()
+    job.update(_title='Boost me', _recorded=recorded)
+    bd._plan(job, ['download', 'boost', 'finish'])
+    bd._record(job, {'filepath': str(f), 'title': 'Boost me', 'duration': 4}, None)
+    assert not job.get('_notes'), job.get('_notes')
+    names = sorted(p.name for p in (tmp / 'boosted').iterdir())
+    if recorded:
+        assert names == ['dl.mp4', 'rec (60fps).mp4', 'rec.mp4'], names
+        assert abs(boost.video_info(str(f))['fps'] - 24) < 0.01
+        assert abs(boost.video_info(str(f.with_name('rec (60fps).mp4')))['fps'] - 60) < 0.01
+        assert blib.entries[0]['title'] == 'Boost me (60fps)', blib.entries[0]
+    else:
+        assert names == ['dl.mp4'], names
+        assert abs(boost.video_info(str(f))['fps'] - 60) < 0.01
+        assert tags_of(str(f)).get('title') == 'Boost me'
+check_progress(bevents, 'booster')
+del os.environ['BASILISK_RIFE_FAKE']
+
 zip_path = tmp / 'log.zip'
 applog.export(str(zip_path), rlib.settings)
 import zipfile  # noqa: E402
@@ -58,17 +213,32 @@ assert 'system-info.txt' in names and any(n.startswith('logs/') for n in names),
 print('log export OK:', names)
 
 if '--download' in sys.argv:
+    URL = 'https://archive.org/details/Popeye_forPresident'
     lib = core.Library()
     lib.settings['folder'] = str(tmp / 'out')
     events = []
-    d = core.Downloader(lib, events.append)
-    d.add('https://archive.org/details/Popeye_forPresident')
-    t = time.time()
-    while d.list() and time.time() - t < 300:
-        time.sleep(1)
-    errs = [e['job']['error'] for e in events if e['type'] == 'job' and e['job']['error']]
-    assert not errs, errs
+    d = core.Downloader(lib, events.append, 'smoke')
+    look = d.inspector.look(URL)
+    assert look['kind'] == 'video' and look['options'] and look['options'][-1]['kind'] == 'audio', look
+    print('picker saw:', look['title'], [f'{o["label"]} {o["fps_text"]}'.strip() for o in look['options']])
+    small = [o for o in look['options'] if o['kind'] == 'video'][-1]
+    d.add(URL, {**small, 'boost': False}, look['title'], look.get('thumb'))
+    wait(d, events)
     assert lib.entries and Path(lib.entries[0]['path']).is_file(), 'nothing downloaded'
-    print('downloaded', lib.entries[0]['title'], Path(lib.entries[0]['path']).stat().st_size, 'bytes,',
-          sum(1 for e in events if e['type'] == 'job' and e['job']['status'] == 'downloading'), 'progress updates')
+    e = lib.entries[0]
+    t = tags_of(e['path'])
+    assert t.get('title') and 'encoder' not in t and not any('http' in str(v) for v in t.values()), t
+    assert e['path'].endswith('.mp4'), e
+    check_progress(events, 'download')
+    print('downloaded', e['title'], Path(e['path']).stat().st_size, 'bytes, tags', sorted(t))
+    # the same link again without the picker's cached details, as audio
+    events.clear()
+    d.add(URL, {'kind': 'audio'})
+    wait(d, events)
+    e = lib.entries[0]
+    assert e['path'].endswith('.mp3') and Path(e['path']).is_file(), e
+    t = tags_of(e['path'])
+    assert t.get('title') and 'encoder' not in t, t
+    check_progress(events, 'audio')
+    print('downloaded', Path(e['path']).name, Path(e['path']).stat().st_size, 'bytes, tags', sorted(t))
 print('SMOKE TEST PASSED')

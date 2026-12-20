@@ -5,6 +5,7 @@ Nothing here touches the window, so it can be tested on its own. yt-dlp is the c
 """
 import base64
 import io
+import itertools
 import json
 import os
 import queue
@@ -45,27 +46,9 @@ VIDEO_EXTS = {'.mp4', '.m4v', '.mov', '.mkv', '.webm', '.avi', '.flv', '.ogv', '
 AUDIO_EXTS = {'.mp3', '.m4a', '.mka', '.opus', '.ogg', '.flac', '.wav', '.aac'}
 IMAGE_EXTS = ('*.jpg', '*.jpeg', '*.png', '*.webp', '*.bmp', '*.gif')
 
-# Download choices shown in the quality picker (key -> label).
-QUALITIES = {'best': 'Best quality', '2160': '4K', '1440': '1440p', '1080': '1080p', '720': '720p', '480': '480p', 'audio': 'Audio only (MP3)'}
 THEMES = ('midnight', 'dark', 'forest', 'violet', 'light')
 # Window colour shown before the page paints (must match --bg in ui/style.css).
 THEME_BACKGROUNDS = {'midnight': '#111318', 'dark': '#0e0e0e', 'forest': '#1b2a1b', 'violet': '#15121d', 'light': '#f3f5f7'}
-
-
-def format_options(quality: str) -> dict:
-    """yt-dlp options for one of the QUALITIES."""
-    if quality == 'audio':
-        return {
-            'format': 'bestaudio/best',
-            'postprocessors': [{'key': 'FFmpegExtractAudio', 'preferredcodec': 'mp3', 'preferredquality': '0'}],
-        }
-    # Highest resolution up to the cap first; at the same resolution, the most compatible codecs
-    # (H.264 + AAC in MP4 plays and shows a thumbnail everywhere in Windows).
-    res = 'res' if quality == 'best' else f'res:{int(quality)}'
-    # Windows can't play Ogg video out of the box, so only take it when there's nothing else.
-    return {'format': 'bv*[ext!=ogv]+ba/b[ext!=ogv]/bv*+ba/b',
-            'format_sort': [res, 'vcodec:h264', 'acodec:aac'], 'merge_output_format': 'mp4'}
-
 
 
 def resource_dir() -> Path:
@@ -227,8 +210,7 @@ class Library:
         self.settings: dict = data.get('settings', {})
         if not self.settings.get('folder') or not Path(self.settings['folder']).is_dir():
             self.settings['folder'] = default_folder()
-        if self.settings.get('quality') not in QUALITIES:
-            self.settings['quality'] = 'best'
+        self.settings.pop('quality', None)  # replaced by the picker in build 8
         if self.settings.get('theme') not in THEMES:
             self.settings['theme'] = 'midnight'
 
@@ -281,42 +263,562 @@ class Library:
                 'size': p.stat().st_size if exists else e.get('size'), 'thumb': self.thumb_uri(e['id'])}
 
 
-# ---------------------------------------------------------------- downloads
+# ---------------------------------------------------------------- ffmpeg with real progress
 
 lg = applog.get('core')
-
-# yt-dlp errors that mean "this page isn't something yt-dlp understands": try the hidden browser instead.
-BROWSER_FALLBACK = re.compile(r'Unsupported URL|No video formats found|Unable to extract|HTTP Error 40[13]|'
-                              r'Cloudflare|captcha|not a video|no suitable|Unable to download webpage', re.I)
 
 
 class Cancelled(Exception):
     pass
 
 
+def ffmpeg_run(args, duration=None, on_progress=None, cancelled=None, idle_timeout=900):
+    """Runs ffmpeg and reports how far it is through `duration` seconds of output (0-100), from ffmpeg's
+    own progress feed rather than a guess. Raises RuntimeError with ffmpeg's last words if it fails."""
+    import tempfile
+    cmd = [tool('ffmpeg'), '-hide_banner', '-nostdin', '-y', '-v', 'error', '-progress', 'pipe:1', '-nostats', *args]
+    lg.debug('ffmpeg %s', ' '.join(str(a) for a in args))
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, stdin=subprocess.DEVNULL, text=True,
+                                encoding='utf-8', errors='replace', creationflags=NO_WINDOW)
+        lines: queue.Queue = queue.Queue()
+
+        def pump():
+            try:
+                for line in proc.stdout:
+                    lines.put(line)
+            finally:
+                lines.put(None)
+        threading.Thread(target=pump, daemon=True).start()
+        last = time.monotonic()
+        try:
+            while True:
+                if cancelled and cancelled():
+                    raise Cancelled()
+                try:
+                    line = lines.get(timeout=0.25)
+                except queue.Empty:
+                    if time.monotonic() - last > idle_timeout:
+                        raise RuntimeError('ffmpeg stopped responding') from None
+                    continue
+                if line is None:
+                    break
+                last = time.monotonic()
+                if on_progress and duration and line.startswith(('out_time_us=', 'out_time_ms=')):
+                    v = line.split('=', 1)[1].strip()
+                    if v.lstrip('-').isdigit():
+                        on_progress(max(0.0, min(99.9, int(v) / 1e6 / duration * 100)))
+        except BaseException:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            proc.wait()
+            raise
+        rc = proc.wait()
+        err.seek(0)
+        text = err.read().decode('utf-8', 'replace').strip()
+    if rc != 0:
+        raise RuntimeError(text.splitlines()[-1] if text else f'ffmpeg failed (code {rc})')
+    if on_progress:
+        on_progress(100.0)
+
+
+# ---------------------------------------------------------------- clean tags
+
+_URL = re.compile(r'(https?://|www\.)\S+', re.I)
+
+
+def clean_tags(info: dict, title: str | None = None) -> dict:
+    """Tidy, complete tags from what the site says about the video or song. No link back to the page."""
+    music = bool(info.get('track') or info.get('album'))
+    artists = info.get('artists') or info.get('creators')
+    artist = info.get('artist') or (', '.join(map(str, artists)) if isinstance(artists, (list, tuple)) and artists else None) \
+        or info.get('creator') or info.get('uploader') or info.get('channel')
+    date = info.get('release_date') or info.get('upload_date')
+    if date and re.fullmatch(r'\d{8}', str(date)):
+        date = f'{date[:4]}-{date[4:6]}-{date[6:]}'
+    elif info.get('release_year'):
+        date = str(info['release_year'])
+    genres = info.get('genres') or info.get('categories')
+    desc = info.get('description') or ''
+    if desc:
+        desc = _URL.sub('', str(desc))
+        desc = re.sub(r'[ \t]+', ' ', desc)
+        desc = re.sub(r'\n\s*\n+', '\n', desc).strip()[:800]
+    tags = {
+        'title': (info.get('track') if music and info.get('track') else None) or title or info.get('title'),
+        'artist': artist,
+        'album': info.get('album'),
+        'album_artist': info.get('album_artist') or (artist if info.get('album') else None),
+        'date': date,
+        'genre': info.get('genre') or (genres[0] if isinstance(genres, (list, tuple)) and genres else None),
+        'track': info.get('track_number'),
+        'description': desc or None,
+    }
+    return {k: re.sub(r'[\x00-\x08\x0b-\x1f]', '', str(v)).strip() for k, v in tags.items() if v not in (None, '')}
+
+
+def tidy(path: str, tags: dict | None, cover: str | None = None, subs=(), on_progress=None, cancelled=None) -> str | None:
+    """One pass over a finished file: writes clean tags, removes the traces tools leave behind (ffmpeg's
+    name and version), puts the thumbnail in as the cover, adds any subtitle files as switchable tracks,
+    and moves the index to the front so it starts playing instantly.
+
+    Only labels change: picture and sound are copied bit for bit. The new file is checked before it
+    replaces the old one, so a failure leaves the file exactly as it was. Returns None, or why it didn't."""
+    reason = None
+    for use_subs in ([list(subs), []] if subs else [[]]):
+        try:
+            reason = _tidy_once(Path(path), tags, cover, use_subs, on_progress, cancelled)
+        except Cancelled:
+            raise
+        except PermissionError:
+            reason = 'the file is open in another program'
+        except Exception as e:  # noqa: BLE001 - never let tagging break a good download
+            reason = str(e) or type(e).__name__
+        if reason is None:
+            return None
+        lg.warning('tidy %s failed%s: %s', path, ' (with subtitles)' if use_subs else '', reason)
+    return reason
+
+
+def lang3(code) -> str:
+    """A subtitle language as MP4 files store it: the three-letter code ("en-US" -> "eng")."""
+    from yt_dlp.utils import ISO639Utils
+    base = re.split(r'[-_]', str(code or '').strip().lower())[0]
+    if len(base) == 3 and base.isalpha():
+        return base
+    return ISO639Utils.short2long(base) or 'und'
+
+
+def _tidy_once(p: Path, tags, cover, subs, on_progress, cancelled) -> str | None:
+    ext = p.suffix.lower()
+    subs = [(f, lang3(lang), name) for f, lang, name in subs]
+    info = probe(str(p))
+    streams = info.get('streams') or []
+    if not streams:
+        return 'the file couldn\'t be read'
+    try:
+        dur = float(info.get('format', {}).get('duration') or 0)
+    except (TypeError, ValueError):
+        dur = 0.0
+    pics = [s['index'] for s in streams if (s.get('disposition') or {}).get('attached_pic')]
+    videos = [s for s in streams if s.get('codec_type') == 'video' and s['index'] not in pics]
+    audios = [s for s in streams if s.get('codec_type') == 'audio']
+    old_subs = [s for s in streams if s.get('codec_type') == 'subtitle']
+    tmp = p.with_name(p.stem + '.b7-tmp' + p.suffix)
+    args = ['-i', str(p)]
+    out = []
+    if ext in ('.mp4', '.m4v', '.mov', '.m4a'):
+        if ext == '.m4a':
+            subs = []
+        for f, _lang, _name in subs:
+            args += ['-i', str(f)]
+        if cover:
+            args += ['-i', cover]
+        args += ['-map', '0', '-map', '-0:d?', '-map', '-0:t?']
+        for i in pics:
+            args += ['-map', f'-0:{i}']
+        for k in range(len(subs)):
+            args += ['-map', f'{1 + k}:0']
+        if cover:
+            args += ['-map', f'{1 + len(subs)}:0']
+        args += ['-c', 'copy']
+        if old_subs or subs:
+            args += ['-c:s', 'mov_text']
+        for k, (_f, lang, name) in enumerate(subs):
+            n = len(old_subs) + k
+            args += [f'-metadata:s:s:{n}', f'language={lang or "und"}']
+            if name:
+                args += [f'-metadata:s:s:{n}', f'handler_name={name}', f'-metadata:s:s:{n}', f'title={name}']
+        if cover:
+            args += [f'-disposition:v:{len(videos)}', 'attached_pic']
+        out = ['-movflags', '+faststart']
+    elif ext in ('.mkv', '.mka'):
+        for f, _lang, _name in subs:
+            args += ['-i', str(f)]
+        args += ['-map', '0', '-map', '-0:t?']
+        for i in pics:
+            args += ['-map', f'-0:{i}']
+        for k in range(len(subs)):
+            args += ['-map', f'{1 + k}:0']
+        args += ['-c', 'copy']
+        for k, (_f, lang, name) in enumerate(subs):
+            n = len(old_subs) + k
+            args += [f'-c:s:{n}', 'srt', f'-metadata:s:s:{n}', f'language={lang or "und"}']
+            if name:
+                args += [f'-metadata:s:s:{n}', f'title={name}']
+        if cover:
+            args += ['-attach', cover, '-metadata:s:t:0', 'mimetype=image/jpeg', '-metadata:s:t:0', 'filename=cover.jpg']
+    elif ext == '.mp3':
+        if cover:
+            args += ['-i', cover]
+        args += ['-map', '0:a']
+        if cover:
+            args += ['-map', '1:0']
+        args += ['-c', 'copy', '-id3v2_version', '3']
+        if cover:
+            args += ['-metadata:s:v', 'title=Album cover', '-metadata:s:v', 'comment=Cover (front)', '-disposition:v', 'attached_pic']
+    else:
+        args += ['-map', '0', '-c', 'copy']
+    if tags is None:
+        args += ['-map_metadata', '0']
+    else:
+        args += ['-map_metadata', '-1']
+        # wiping the tags also wipes each track's language and name: put those back
+        r = run([tool('ffprobe'), '-v', 'error', '-show_entries', 'stream=index,codec_type:stream_tags=language,title',
+                 '-of', 'json', str(p)], 60)
+        try:
+            tagged = {x['index']: x.get('tags') or {} for x in json.loads(r.stdout or '{}').get('streams') or []}
+        except (ValueError, KeyError, TypeError):
+            tagged = {}
+        counts = {'a': 0, 's': 0}
+        for st in streams:
+            kind = {'audio': 'a', 'subtitle': 's'}.get(st.get('codec_type'))
+            if not kind or ext == '.mp3':
+                continue
+            n, counts[kind] = counts[kind], counts[kind] + 1
+            t = {k.lower(): v for k, v in tagged.get(st['index'], {}).items()}
+            if t.get('language') and t['language'] != 'und':
+                args += [f'-metadata:s:{kind}:{n}', f'language={t["language"]}']
+            if t.get('title'):
+                args += [f'-metadata:s:{kind}:{n}', f'title={t["title"]}']
+                if kind == 's' and ext != '.mkv':
+                    args += [f'-metadata:s:{kind}:{n}', f'handler_name={t["title"]}']
+        for k, v in tags.items():
+            args += ['-metadata', f'{k}={v}']
+    args += out + ['-fflags', '+bitexact', str(tmp)]
+    try:
+        ffmpeg_run(args, dur, on_progress, cancelled)
+        check = probe(str(tmp))
+        got = check.get('streams') or []
+        got_pics = sum(1 for s in got if (s.get('disposition') or {}).get('attached_pic'))
+        got_v = sum(1 for s in got if s.get('codec_type') == 'video') - got_pics
+        got_a = sum(1 for s in got if s.get('codec_type') == 'audio')
+        try:
+            got_dur = float(check.get('format', {}).get('duration') or 0)
+        except (TypeError, ValueError):
+            got_dur = 0.0
+        if got_v < len(videos) or got_a < len(audios) or tmp.stat().st_size < 1024:
+            return 'the rewritten file was missing a track'
+        if dur and abs(got_dur - dur) > max(1.0, dur * 0.01):
+            return f'the rewritten file was {got_dur:.1f}s long, not {dur:.1f}s'
+        st = p.stat()
+        os.replace(tmp, p)
+        os.utime(p, (st.st_atime, st.st_mtime))
+        return None
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------- looking at a link (for the picker)
+
+# yt-dlp errors that mean "this page isn't something yt-dlp understands": the screen-capture fallback can try.
+BROWSER_FALLBACK = re.compile(r'Unsupported URL|No video formats found|Unable to extract|HTTP Error 40[13]|'
+                              r'Cloudflare|captcha|not a video|no suitable|Unable to download webpage', re.I)
+# Errors where opening the page in a browser wouldn't help either.
+NO_RECORD = re.compile(r'HTTP Error 404|is not a valid URL|getaddrinfo|Name or service not known|No address associated|'
+                       r'timed out|Temporary failure in name resolution|private video|has been removed|DRM', re.I)
+PLAYLIST_KINDS = re.compile(r'playlist|tab|channel|user|album|series|season|collection|search|feed|show|podcast', re.I)
+PLAYLIST_MSG = ('That link is a whole playlist or channel. Basilisk 7 downloads one video at a time: '
+                'open the video you want and paste its link.')
+INFO_TTL = 30 * 60
+LANGS = {'en': 'English', 'ja': 'Japanese', 'es': 'Spanish', 'fr': 'French', 'de': 'German', 'it': 'Italian',
+         'pt': 'Portuguese', 'ru': 'Russian', 'ko': 'Korean', 'zh': 'Chinese', 'ar': 'Arabic', 'hi': 'Hindi',
+         'nl': 'Dutch', 'pl': 'Polish', 'tr': 'Turkish', 'sv': 'Swedish', 'no': 'Norwegian', 'da': 'Danish',
+         'fi': 'Finnish', 'el': 'Greek', 'he': 'Hebrew', 'iw': 'Hebrew', 'id': 'Indonesian', 'th': 'Thai',
+         'vi': 'Vietnamese', 'uk': 'Ukrainian', 'cs': 'Czech', 'hu': 'Hungarian', 'ro': 'Romanian', 'ms': 'Malay',
+         'fil': 'Filipino', 'bn': 'Bengali', 'ta': 'Tamil', 'fa': 'Persian', 'bg': 'Bulgarian', 'hr': 'Croatian',
+         'sk': 'Slovak', 'sr': 'Serbian', 'ca': 'Catalan', 'la': 'Latin', 'und': 'Unknown language'}
+
+
+class PlaylistLink(Exception):
+    pass
+
+
+def lang_name(code: str) -> str:
+    base = re.split(r'[-_]', code or '')[0].lower()
+    name = LANGS.get((code or '').lower()) or LANGS.get(base)
+    if not name:
+        return code or 'Unknown language'
+    region = (code or '')[len(base) + 1:]
+    return f'{name} ({region})' if region and region.lower() != 'orig' else name
+
+
+def nice_error(msg: str) -> str:
+    msg = re.sub(r'\x1b\[[0-9;]*m', '', msg or '')
+    msg = re.sub(r'^(ERROR:\s*)+', '', msg.strip())
+    msg = re.sub(r'^\[[\w:+-]+\]\s*(\S+:\s*)?', '', msg) if msg.startswith('[') else msg
+    if 'Unsupported URL' in msg:
+        return 'This site isn\'t supported, or the link doesn\'t point to a video.'
+    if 'is not a valid URL' in msg:
+        return 'That doesn\'t look like a link.'
+    if re.search(r'not a bot|captcha|too many requests|HTTP Error 429', msg, re.I):
+        return ('The site wants proof that a person is watching before it shows this video, which usually '
+                'passes after a few minutes. Try again shortly.')
+    if re.search(r'Sign in|logged-in|login|cookies|members[- ]only|private video', msg, re.I):
+        first = re.split(r'\.\s|Use --cookies', msg)[0].strip().rstrip('.')
+        return 'This video needs you to be signed in to the site, and Basilisk 7 can\'t sign in' + (
+            f' (the site said: {first[:160]}).' if first and 'cookies' not in first.lower() else '.')
+    if 'HTTP Error 404' in msg:
+        return 'The video wasn\'t found (it may be private or deleted).'
+    if re.search(r'getaddrinfo|Name or service not known|Temporary failure in name resolution|No address associated', msg):
+        return 'The site couldn\'t be reached. Check the link and your internet connection.'
+    return msg[:400] or 'Something went wrong.'
+
+
+def ydl_base(logger) -> dict:
+    """yt-dlp settings shared by looking at a link and downloading it. One video only, never a playlist."""
+    return {
+        'noplaylist': True, 'playlist_items': '1',
+        'quiet': True, 'noprogress': True, 'verbose': True, 'logger': logger,
+        'ffmpeg_location': tool('ffmpeg'),
+        'js_runtimes': {'deno': {'path': tool('deno')}},
+        'windowsfilenames': True,
+        'socket_timeout': 30, 'retries': 10, 'fragment_retries': 10, 'file_access_retries': 5,
+        'concurrent_fragment_downloads': 8,  # streams that come in pieces download several pieces at once
+    }
+
+
+def res_label(f: dict) -> tuple[int, str]:
+    """(number to sort by, label): the short side for upright phone video, so 1080x1920 says 1080p."""
+    h, w = f.get('height') or 0, f.get('width') or 0
+    p = min(h, w) if h and w and h > w else h
+    if not p:
+        return 0, 'Original quality'
+    if p >= 4320:
+        return p, f'8K ({p}p)'
+    if p >= 2160:
+        return p, f'4K ({p}p)'
+    return p, f'{p}p'
+
+
+def _size_of(f: dict, duration) -> int | None:
+    s = f.get('filesize') or f.get('filesize_approx')
+    if not s and f.get('tbr') and duration:
+        s = float(f['tbr']) * 125 * float(duration)
+    return int(s) if s else None
+
+
+def describe_formats(info: dict) -> list[dict]:
+    """The picker's choices: one per resolution and frame rate, best first, then audio only."""
+    duration = info.get('duration')
+    formats = [f for f in info.get('formats') or [] if f.get('ext') != 'mhtml']
+    if not formats and info.get('url'):
+        formats = [info]
+    audio = [f for f in formats if f.get('vcodec') == 'none' and f.get('acodec') != 'none']
+    video = [f for f in formats if f.get('vcodec') != 'none' and f not in audio
+             and '.' + str(f.get('ext') or '') not in AUDIO_EXTS]
+    best_audio = max(audio, key=lambda f: f.get('abr') or f.get('tbr') or 0, default=None)
+    audio_size = _size_of(best_audio, duration) if best_audio else None
+    groups: dict[tuple, list] = {}
+    for f in video:
+        fps = f.get('fps')
+        groups.setdefault((f.get('height') or 0, round(fps) if fps else None), []).append(f)
+    options = []
+    for (height, fps), fs in groups.items():
+        sdr = [f for f in fs if str(f.get('dynamic_range') or 'SDR').upper() == 'SDR']
+        pool = sdr or fs
+        h264 = [f for f in pool if str(f.get('vcodec') or '').startswith(('avc', 'h264'))]
+        pick = max(h264 or pool, key=lambda f: f.get('tbr') or f.get('vbr') or f.get('filesize') or 0)
+        size = _size_of(pick, duration)
+        two = pick.get('acodec') == 'none'
+        if size and two and audio_size:
+            size += audio_size
+        order, label = res_label(pick)
+        options.append({'id': f'v{height}-{fps or 0}', 'kind': 'video', 'height': height or None, 'fps': fps,
+                        'label': label, 'fps_text': f'{fps} fps' if fps else '', 'size': size, 'hdr': not sdr,
+                        'boost': fps is None or fps < 50, 'two': two, '_order': (order, fps or 0, pick.get('tbr') or 0)})
+    options.sort(key=lambda o: o['_order'], reverse=True)
+    seen, out = set(), []
+    for o in options:
+        key = (o['label'], o['fps'])
+        if key in seen:
+            continue
+        seen.add(key)
+        o.pop('_order')
+        out.append(o)
+    if formats or audio:
+        out.append({'id': 'audio', 'kind': 'audio', 'height': None, 'fps': None, 'label': 'Audio only (MP3)',
+                    'fps_text': '', 'size': audio_size, 'hdr': False, 'boost': False, 'two': False})
+    return out
+
+
+def describe_subs(info: dict) -> list[dict]:
+    out = []
+    for code, fmts in (info.get('subtitles') or {}).items():
+        if code == 'live_chat' or not fmts:
+            continue
+        name = next((f.get('name') for f in fmts if isinstance(f, dict) and f.get('name')), None) or lang_name(code)
+        out.append({'code': code, 'name': str(name), 'auto': False})
+    autos = info.get('automatic_captions') or {}
+    pick = [c for c in autos if c.endswith('-orig')]
+    if not pick and info.get('language') in autos:
+        pick = [info['language']]
+    have = {re.split(r'[-_]', o['code'])[0] for o in out} | {re.split(r'[-_]', c)[0] for c in pick}
+    if 'en' in autos and 'en' not in have:
+        pick.append('en')
+    for code in pick:
+        if autos.get(code):
+            out.append({'code': code, 'name': lang_name(code) + ' (auto-generated)', 'auto': True})
+    out.sort(key=lambda o: (o['auto'], not o['code'].lower().startswith('en'), o['name'].lower()))
+    return out
+
+
+def format_options(choice: dict) -> dict:
+    """yt-dlp's format settings for a picker choice. Exactly that resolution and frame rate when the site
+    still has it, otherwise the nearest below. At the same size it avoids HDR (washed out on normal
+    screens) and prefers H.264 + AAC, which play and show thumbnails everywhere in Windows."""
+    if choice.get('kind') == 'audio':
+        return {'format': 'bestaudio/best'}
+    h, fps = choice.get('height'), choice.get('fps')
+    ok = '[ext!=ogv]'  # Windows can't play Ogg video out of the box
+    alts = []
+    if h:
+        if fps:
+            f = f'[height={int(h)}][fps>{int(fps) - 2}][fps<{int(fps) + 2}]'
+            alts += [f'bv*{f}{ok}+ba', f'b{f}{ok}']
+        alts += [f'bv*[height={int(h)}]{ok}+ba', f'b[height={int(h)}]{ok}',
+                 f'bv*[height<={int(h)}]{ok}+ba', f'b[height<={int(h)}]{ok}']
+    alts += [f'bv*{ok}+ba', f'b{ok}', 'bv*+ba', 'b']
+    return {'format': '/'.join(alts), 'format_sort': ['hdr:sdr', 'res', 'fps', 'vcodec:h264', 'acodec:aac'],
+            'merge_output_format': 'mp4'}
+
+
+def clean_choice(choice) -> dict:
+    """A picker choice as the window sent it, with nothing unexpected in it."""
+    c = choice if isinstance(choice, dict) else {}
+    kind = c.get('kind') if c.get('kind') in ('video', 'audio', 'record') else 'video'
+    subs = []
+    for s in c.get('subs') or []:
+        if isinstance(s, dict) and isinstance(s.get('code'), str) and s['code']:
+            subs.append({'code': s['code'][:40], 'auto': bool(s.get('auto'))})
+
+    def num(v):
+        try:
+            return int(v) if v else None
+        except (TypeError, ValueError):
+            return None
+    return {'kind': kind, 'height': num(c.get('height')), 'fps': num(c.get('fps')),
+            'boost': bool(c.get('boost')) and kind != 'audio', 'subs': subs[:20] if kind == 'video' else [],
+            'two': bool(c.get('two')), 'label': str(c.get('label') or '')[:60]}
+
+
+class Inspector:
+    """Looks at a link without downloading it, so the picker can offer what the site really has.
+    What it learns is kept for half an hour and reused by the download, which then starts sooner."""
+
+    def __init__(self):
+        self.cache: dict[str, tuple[float, dict]] = {}
+        self.lock = threading.Lock()
+
+    def take(self, url: str) -> dict | None:
+        with self.lock:
+            hit = self.cache.pop(url, None)
+        return hit[1] if hit and time.time() - hit[0] < INFO_TTL else None
+
+    def look(self, url: str) -> dict:
+        import yt_dlp
+        errors: list[str] = []
+        tag = 'look' + uuid.uuid4().hex[:4]
+        opts = {**ydl_base(applog.YtdlpLog(tag, errors)), 'extract_flat': 'in_playlist', 'format': 'bv*+ba/b/b*'}
+        started = time.monotonic()
+        lg.info('[%s] looking at %s', tag, url)
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+                for _ in range(3):
+                    if not info or info.get('_type', 'video') not in ('playlist', 'multi_video', 'url', 'url_transparent'):
+                        break
+                    info = self._single(ydl, info)
+                if not info:
+                    raise RuntimeError('No video formats found')
+                clean = ydl.sanitize_info(info)
+        except PlaylistLink:
+            lg.info('[%s] a playlist link: refused', tag)
+            return {'kind': 'error', 'url': url, 'error': PLAYLIST_MSG, 'can_record': False}
+        except Exception as e:  # noqa: BLE001 - whatever went wrong, the picker shows it
+            msg = errors[-1] if errors else str(e)
+            lg.info('[%s] yt-dlp can\'t read this link after %.1fs: %s', tag, time.monotonic() - started, applog.short(msg, 300))
+            if BROWSER_FALLBACK.search(msg):
+                return {'kind': 'record', 'url': url, 'reason': nice_error(msg)}
+            return {'kind': 'error', 'url': url, 'error': nice_error(msg), 'can_record': not NO_RECORD.search(msg)}
+        options = describe_formats(clean)
+        if not options:
+            return {'kind': 'record', 'url': url, 'reason': 'No video was found by the downloader.'}
+        with self.lock:
+            self.cache[url] = (time.time(), clean)
+            for k in [k for k, (t, _) in self.cache.items() if time.time() - t > INFO_TTL]:
+                del self.cache[k]
+        lg.info('[%s] %s: %d choices, %d subtitle languages, %.1fs', tag, clean.get('extractor_key'),
+                len(options), len(describe_subs(clean)), time.monotonic() - started)
+        return {'kind': 'video', 'url': url, 'title': clean.get('title') or url,
+                'uploader': clean.get('uploader') or clean.get('channel') or '',
+                'site': clean.get('extractor_key') or '', 'duration': clean.get('duration'),
+                'thumb': clean.get('thumbnail'), 'live': bool(clean.get('is_live')),
+                'options': options, 'subs': describe_subs(clean), 'default': options[0]['id']}
+
+    @staticmethod
+    def _single(ydl, info):
+        """A page that turned out to be a list: its one video, or the first on an ordinary page.
+        Real playlists and channels are refused."""
+        if info.get('_type') in ('url', 'url_transparent'):
+            return ydl.extract_info(info['url'], download=False, ie_key=info.get('ie_key'))
+        entries = [e for e in itertools.islice(info.get('entries') or [], 2) if e]
+        if not entries:
+            raise RuntimeError('No video formats found')
+        kind = f'{info.get("extractor_key") or ""} {info.get("extractor") or ""}'
+        if len(entries) > 1 and PLAYLIST_KINDS.search(kind):
+            raise PlaylistLink()
+        e = entries[0]
+        if e.get('formats') or e.get('_type', 'video') == 'video' and e.get('url') and e.get('ext'):
+            return e
+        target = e.get('url') or e.get('webpage_url')
+        if not target:
+            raise RuntimeError('No video formats found')
+        return ydl.extract_info(target, download=False, ie_key=e.get('ie_key'))
+
+
+# ---------------------------------------------------------------- downloads
+
+STEP_ORDER = ('open', 'download', 'record', 'save', 'process', 'convert', 'boost', 'finish')
+PP_SENTENCES = {
+    'Merger': 'Joining the video and audio tracks into one MP4 file.',
+    'EmbedSubtitle': 'Adding the subtitles to the file as a track you can switch on and off.',
+    'VideoRemuxer': 'Repacking the video as an MP4 file without changing its quality.',
+    'VideoConvertor': 'Converting the video to MP4.',
+}
+
+
 class Downloader:
     """Downloads one link at a time, in order, on a background thread.
     emit(event) is called with {'type': 'job', 'job': {...}}, {'type': 'job_done', 'id': ...}
-    and {'type': 'added', 'entry': {...}}."""
+    and {'type': 'added', 'entry': {...}}.
+
+    Every job is a short list of steps (download, join, boost, finish...). The card shows which step
+    it's on, a bar for that step filled from real measurements, and one sentence saying what's happening."""
 
     browser = None  # set by app.py: a recorder.BrowserGrabber for links yt-dlp can't handle
 
-    def __init__(self, library: Library, emit):
+    def __init__(self, library: Library, emit, build: str = ''):
         self.lib = library
         self.emit = emit
+        self.build = build
+        self.inspector = Inspector()
         self.jobs: dict[str, dict] = {}
         self.order: list[str] = []
         self.q: queue.Queue = queue.Queue()
         self.lock = threading.Lock()
-        threading.Thread(target=self._worker, daemon=True).start()
+        threading.Thread(target=self._worker, daemon=True, name='downloads').start()
         # Leftovers from a run that was closed mid-download.
         shutil.rmtree(temp_dir(), ignore_errors=True)
 
     # ---- called from the window
-    def add(self, url: str, quality: str | None = None) -> dict:
-        quality = quality if quality in QUALITIES else self.lib.settings.get('quality', 'best')
-        job = {'id': uuid.uuid4().hex, 'url': url, 'quality': quality, 'title': url, 'thumb_url': None, 'status': 'queued',
-               'percent': 0.0, 'detail': 'Waiting…', 'error': None, 'done_count': 0}
+    def add(self, url: str, choice=None, title: str | None = None, thumb: str | None = None) -> dict:
+        job = {'id': uuid.uuid4().hex, 'url': url, 'choice': clean_choice(choice), 'title': title or url,
+               'thumb_url': thumb, 'status': 'queued', 'percent': 0.0, 'busy': False, 'step': 0, 'steps': 0,
+               'detail': 'Waiting for the download ahead of it to finish.', 'error': None, 'retry': True,
+               'done_count': 0}
         with self.lock:
             self.jobs[job['id']] = job
             self.order.append(job['id'])
@@ -336,7 +838,7 @@ class Downloader:
         job = self.jobs.get(job_id)
         if job and job['status'] == 'error':
             self._finish(job)
-            self.add(job['url'], job.get('quality'))
+            self.add(job['url'], job.get('choice'), job.get('_title'), job.get('thumb_url'))
 
     def list(self):
         with self.lock:
@@ -349,7 +851,7 @@ class Downloader:
 
     def _send(self, job, force=True):
         now = time.monotonic()
-        if not force and now - job.get('_last', 0) < 0.15:
+        if not force and now - job.get('_last', 0) < 0.1:
             return
         job['_last'] = now
         self.emit({'type': 'job', 'job': self._public(job)})
@@ -361,6 +863,35 @@ class Downloader:
                 self.order.remove(job['id'])
         self.emit({'type': 'job_done', 'id': job['id']})
 
+    def _plan(self, job, steps):
+        job['_plan'] = [s for s in STEP_ORDER if s in steps]
+        job['_seen'] = []
+
+    def _step(self, job, key, sentence, pct: float | None = 0.0, force=True):
+        """Moves the card to a step. pct=None means "can't be measured": the bar shows activity instead."""
+        plan, seen = job.setdefault('_plan', []), job.setdefault('_seen', [])
+        if key not in plan:
+            plan.append(key)
+            plan.sort(key=STEP_ORDER.index)
+        if key not in seen:
+            # steps that were planned but turned out not to be needed drop out of the count
+            plan[:] = [s for s in plan if s in seen or STEP_ORDER.index(s) >= STEP_ORDER.index(key)]
+            seen.append(key)
+            force = True
+            lg.debug('[%s] step %d of %d (%s): %s', job['id'][:8], plan.index(key) + 1, len(plan), key, sentence)
+        job.update(status='downloading', step=plan.index(key) + 1, steps=len(plan), busy=pct is None,
+                   percent=0.0 if pct is None else round(max(0.0, min(100.0, pct)), 1), detail=sentence, error=None)
+        self._send(job, force)
+
+    def _skip(self, job, key):
+        plan = job.get('_plan') or []
+        if key in plan and key not in job.get('_seen', []):
+            plan.remove(key)
+
+    @staticmethod
+    def _note(job, text):
+        job.setdefault('_notes', []).append(text)
+
     def _worker(self):
         while True:
             job = self.jobs.get(self.q.get())
@@ -368,18 +899,35 @@ class Downloader:
                 continue
             tmp = temp_dir() / job['id']
             tag = job['id'][:8]
+            choice = job['choice']
             started = time.monotonic()
-            lg.info('[%s] job start: %s (quality %s)', tag, job['url'], job.get('quality'))
+            lg.info('[%s] job start: %s (%s)', tag, job['url'], choice)
+            extra = ['boost'] if choice['boost'] else []
             try:
-                try:
-                    self._download(job, tmp)
-                except Exception as e:
-                    if job.get('cancel') or isinstance(e, Cancelled) or job['done_count'] or not self.browser \
-                            or not BROWSER_FALLBACK.search(str(e)):
-                        raise
-                    lg.warning('[%s] yt-dlp can\'t handle this page (%s): trying the hidden browser', tag, applog.short(e, 300))
+                if choice['kind'] == 'record':
+                    self._plan(job, ['open', 'record', 'save', 'finish', *extra])
                     self._via_browser(job, tmp)
-                if job['status'] != 'error':  # a playlist with some failures keeps its card up until ✕
+                else:
+                    if choice['kind'] == 'audio':
+                        self._plan(job, ['download', 'convert', 'finish'])
+                    else:
+                        self._plan(job, ['download', 'finish', *extra, *(['process'] if choice['two'] or choice['subs'] else [])])
+                    try:
+                        self._download(job, tmp)
+                    except Exception as e:
+                        if job.get('cancel') or isinstance(e, Cancelled) or job['done_count'] or not self.browser \
+                                or not BROWSER_FALLBACK.search(str(e)):
+                            raise
+                        lg.warning('[%s] yt-dlp can\'t handle this page (%s): trying the hidden browser', tag, applog.short(e, 300))
+                        self._plan(job, ['open', 'record', 'save', 'finish', *extra])
+                        self._via_browser(job, tmp)
+                if job.get('cancel'):
+                    raise Cancelled()
+                if job.get('_notes') and job['status'] != 'error':
+                    job.update(status='error', retry=False, detail='', busy=False,
+                               error='Saved to your library, but ' + '; and '.join(job['_notes']))
+                    self._send(job)
+                if job['status'] != 'error':
                     self._finish(job)
                 lg.info('[%s] job finished in %.1fs: %s saved, status %s', tag, time.monotonic() - started,
                         job['done_count'], job['status'])
@@ -392,32 +940,25 @@ class Downloader:
                     self._finish(job)
                 else:
                     lg.error('[%s] job failed: %s', tag, e, exc_info=True)
-                    job.update(status='error', error=self._nice_error(str(e)), detail='')
+                    job.update(status='error', retry=True, error=nice_error(str(e)), detail='', busy=False)
                     self._send(job)
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
 
-    @staticmethod
-    def _nice_error(msg: str) -> str:
-        msg = re.sub(r'\x1b\[[0-9;]*m', '', msg)
-        msg = re.sub(r'^(ERROR:\s*)+', '', msg.strip())
-        if 'Unsupported URL' in msg:
-            return 'This site isn\'t supported, or the link doesn\'t point to a video.'
-        if 'is not a valid URL' in msg:
-            return 'That doesn\'t look like a link.'
-        if re.search(r'Sign in|logged-in|login|cookies', msg, re.I):
-            return 'This video needs you to be signed in to the site. ' + msg
-        if 'HTTP Error 404' in msg:
-            return 'The video wasn\'t found (it may be private or deleted).'
-        return msg[:400]
+    _nice_error = staticmethod(nice_error)
 
-    def _download(self, job, tmp: Path, url: str | None = None, extra: dict | None = None):
+    def _download(self, job, tmp: Path, url: str | None = None, extra: dict | None = None, choice: dict | None = None):
         import yt_dlp
         from yt_dlp.postprocessor.common import PostProcessor
-        from yt_dlp.utils import DownloadCancelled
+        from yt_dlp.utils import DownloadCancelled, DownloadError
 
         downloader = self
+        choice = choice or job['choice']
+        audio_only = choice['kind'] == 'audio'
         errors: list[str] = []
+        seen = {'done': {}}
+        tmp.mkdir(parents=True, exist_ok=True)
+        cancelled = lambda: bool(job.get('cancel'))  # noqa: E731
 
         def check():
             if job.get('cancel'):
@@ -427,98 +968,188 @@ class Downloader:
             check()
             info = d.get('info_dict') or {}
             self._describe(job, info)
-            if d['status'] == 'downloading':
-                done = d.get('downloaded_bytes') or 0
-                total = d.get('total_bytes') or d.get('total_bytes_estimate')
-                if not total and d.get('fragment_count'):
-                    pct = 100.0 * (d.get('fragment_index') or 0) / d['fragment_count']
-                else:
-                    pct = 100.0 * done / total if total else 0.0
-                parts = []
-                if job.get('_two'):  # best video and best audio come down separately, then get joined
-                    parts.append('Audio' if info.get('vcodec') == 'none' else 'Video')
-                if d.get('speed'):
-                    parts.append(f'{human_size(d["speed"])}/s')
-                if d.get('eta') is not None:
-                    parts.append(f'{human_time(d["eta"])} left')
-                if total:
-                    parts.append(f'{human_size(done)} of {human_size(total)}')
-                job.update(status='downloading', percent=round(min(pct, 100.0), 1), detail=' · '.join(parts))
-                self._send(job, force=False)
+            fid = str(info.get('format_id') or 'x')
+            done = d.get('downloaded_bytes') or 0
+            if d['status'] == 'finished':
+                seen['done'][fid] = done or d.get('total_bytes') or seen['done'].get(fid, 0)
+                return
+            if d['status'] != 'downloading':
+                return
+            total = d.get('total_bytes') or d.get('total_bytes_estimate')
+            if not total and d.get('fragment_count') and d.get('fragment_index'):
+                total = done * d['fragment_count'] / d['fragment_index']
+            parts = info.get('requested_formats') or [info]
+            grand, known = 0.0, True
+            for f in parts:
+                k = str(f.get('format_id') or 'x')
+                size = total if k == fid else seen['done'].get(k) or _size_of(f, info.get('duration'))
+                if not size:
+                    known = False
+                grand += size or 0
+            before = sum(v for k, v in seen['done'].items() if k != fid)
+            if known and grand:
+                pct, so_far, whole = 100.0 * (before + done) / grand, before + done, grand
+            elif total:
+                pct, so_far, whole = 100.0 * done / total, done, total
+            else:
+                pct, so_far, whole = None, done, None
+            if len(parts) > 1:
+                what = 'audio track' if info.get('vcodec') == 'none' else 'video track'
+            else:
+                what = 'audio' if audio_only or info.get('vcodec') == 'none' else 'video'
+            if 'video' in what and info.get('height'):
+                fps = info.get('fps')
+                what += f' ({res_label(info)[1]}{f", {round(fps)} fps" if fps else ""})'
+            speed = d.get('speed')
+            if whole:
+                s = f'Downloading the {what}: {human_size(so_far)} of {human_size(whole)}'
+            else:
+                s = f'Downloading the {what}: {human_size(so_far)} so far'
+            if speed:
+                s += f' at {human_size(speed)}/s'
+                if whole and whole > so_far:
+                    s += f', {human_time((whole - so_far) / speed)} left'
+            self._step(job, 'download', s + '.', pct, force=False)
+
+        watch = _Watch(self, job, tmp)
 
         def on_pp(d):
             check()
-            if d['status'] == 'started' and d.get('postprocessor') not in ('MoveFiles', 'Record', 'Hook'):
-                detail = 'Converting to MP3…' if d.get('postprocessor') == 'ExtractAudio' else 'Finishing up…'
-                job.update(status='processing', percent=100.0, detail=detail)
-                self._send(job)
+            pp = d.get('postprocessor')
+            if pp in ('MoveFiles', 'Record', 'Hook', 'Mp3'):
+                return
+            if d['status'] == 'started':
+                sentence = PP_SENTENCES.get(pp) or 'Repairing the downloaded stream so it plays everywhere.'
+                info = d.get('info_dict') or {}
+                srcs = info.get('__files_to_merge') or [info.get('filepath')]
+                expected = sum(os.path.getsize(f) for f in srcs if f and os.path.exists(f))
+                watch.start(sentence, expected)
+            else:
+                watch.stop(done=True)
 
         class RecordPP(PostProcessor):
             def run(self, info):
-                downloader._record(job, info, self._downloader)
+                try:
+                    downloader._record(job, info, self._downloader)
+                except Cancelled:
+                    raise DownloadCancelled() from None
                 return [], info
+
+        class Mp3PP(PostProcessor):
+            """Audio only: converts to MP3 with ffmpeg's own progress feed, so the bar is exact."""
+
+            def run(self, info):
+                src = info.get('filepath')
+                if not src or src.lower().endswith('.mp3'):
+                    return [], info
+                dst = os.path.splitext(src)[0] + '.mp3'
+                dur = info.get('duration')
+                if not dur:
+                    try:
+                        dur = float(probe(src).get('format', {}).get('duration') or 0)
+                    except (TypeError, ValueError):
+                        dur = 0
+                sentence = 'Converting the audio to MP3 at the highest quality setting.'
+                downloader._step(job, 'convert', sentence, 0.0 if dur else None)
+                try:
+                    ffmpeg_run(['-i', src, '-vn', '-c:a', 'libmp3lame', '-q:a', '0', '-map_metadata', '-1',
+                                '-fflags', '+bitexact', dst], dur,
+                               lambda p: downloader._step(job, 'convert', sentence, p, force=False), cancelled)
+                except Cancelled:
+                    raise DownloadCancelled() from None
+                info['filepath'], info['ext'] = dst, 'mp3'
+                return [src], info
 
         def describe_selected(info):
             self._describe(job, info)
             self._send(job)
 
         opts = {
+            **ydl_base(applog.YtdlpLog(job['id'], errors)),
             'paths': {'home': self.lib.settings['folder'], 'temp': str(tmp)},
             'outtmpl': {'default': '%(title).150B.%(ext)s'},
-            'windowsfilenames': True,
-            'noplaylist': True,
-            'ignoreerrors': 'only_download',
-            'quiet': True, 'noprogress': True, 'verbose': True,
-            'logger': applog.YtdlpLog(job['id'], errors),
+            'overwrites': True,  # picking another size for a video you already have replaces it
             'progress_hooks': [on_progress],
             'postprocessor_hooks': [on_pp],
-            'ffmpeg_location': tool('ffmpeg'),
-            'js_runtimes': {'deno': {'path': tool('deno')}},
         }
-        opts.update(format_options(job.get('quality', 'best')))
+        opts.update(format_options(choice))
+        if choice.get('subs') and not audio_only:
+            opts.update(writesubtitles=any(not s['auto'] for s in choice['subs']),
+                        writeautomaticsub=any(s['auto'] for s in choice['subs']),
+                        subtitleslangs=[re.escape(s['code']) for s in choice['subs']],
+                        subtitlesformat='srt/vtt/ass/best',
+                        postprocessors=[{'key': 'FFmpegEmbedSubtitle', 'already_have_subtitle': False}])
         opts.update(extra or {})
-        job.update(status='downloading', detail='Getting video info…')
-        self._send(job)
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.add_post_processor(RecordPP(), when='after_move')
-            ydl.add_post_processor(_Hook(describe_selected), when='pre_process')
-            ydl.extract_info(url or job['url'], download=True)
+        self._step(job, 'download', 'Getting the video\'s details from the site.', None)
+        cached = self.inspector.take(job['url']) if url is None else None
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.add_post_processor(RecordPP(), when='after_move')
+                if audio_only:
+                    ydl.add_post_processor(Mp3PP(), when='post_process')
+                ydl.add_post_processor(_hook_pp(describe_selected), when='pre_process')
+                if cached:
+                    # What the picker already learned about the link: no second trip to the site.
+                    # If its addresses have gone stale, yt-dlp fetches the page again by itself.
+                    f = tmp / 'info.json'
+                    f.write_text(json.dumps(cached), 'utf-8')
+                    ydl.download_with_info_file(str(f))
+                else:
+                    ydl.extract_info(url or job['url'], download=True)
+        except DownloadCancelled:
+            raise Cancelled() from None
+        except DownloadError as e:
+            if job.get('cancel'):
+                raise Cancelled() from None
+            if not job['done_count']:
+                raise RuntimeError(errors[-1] if errors else str(e)) from None
+            lg.warning('[%s] error after the file was saved: %s', job['id'][:8], applog.short(e, 300))
+        finally:
+            watch.stop()
         if job.get('cancel'):
             raise Cancelled()
-        if errors and not job['done_count']:
-            raise RuntimeError(errors[-1])
-        if errors:
-            job.update(status='error', detail='',
-                       error=f'{job["done_count"]} downloaded, {len(errors)} failed: {self._nice_error(errors[-1])}')
-            self._send(job)
+        if not job['done_count']:
+            raise RuntimeError(errors[-1] if errors else 'Nothing was downloaded.')
 
     # ---- pages yt-dlp can't read: play them in a hidden browser window (see recorder.py)
     def _via_browser(self, job, tmp: Path):
         import recorder
         tag = job['id'][:8]
         host = (urlparse(job['url']).hostname or '').removeprefix('www.')
-        job.update(status='downloading', percent=0.0, error=None, detail='Opening the page in the background…', _site=host)
-        self._send(job)
+        job['_site'] = host
+        job['_rec_step'] = 'open'
+        self._step(job, 'open', 'Opening the page in a hidden browser window.', None)
 
         def report(pct, detail):
-            if pct is not None:
-                job['percent'] = round(pct, 1)
-            job.update(status='downloading', detail=detail)
-            self._send(job, force=False)
+            self._step(job, job['_rec_step'], detail, pct, force=False)
 
         session = self.browser.open(job['url'], job, tmp / 'browser', report, lambda: bool(job.get('cancel')))
+        subs = []
         try:
             links, st = session.sniff()
             title = re.sub(r'\s+', ' ', st.get('title') or '').strip() or host or 'Recording'
             job.update(title=title, _title=title)
             self._send(job)
+            try:
+                subs = session.subtitles()
+            except Exception:
+                lg.debug('[%s] no subtitles collected', tag, exc_info=True)
+            job['_subs'] = subs
             # 1) A direct link the page loaded: yt-dlp downloads it at full speed and quality.
             if self._try_links(job, tmp, links, st, session.page):
                 return
             # 2) Record it as it plays.
-            job.update(status='downloading', percent=0.0, detail='Starting the recording…')
-            self._send(job)
+            job['_rec_step'] = 'record'
+            self._plan(job, ['open', 'record', 'save', 'finish', *(['boost'] if job['choice']['boost'] else [])])
+            job['_seen'] = ['open']
+            self._step(job, 'record', 'Getting the video ready to record from its start.', None)
             result = session.record()
+            try:
+                later = session.subtitles()
+                if len(later) >= len(subs):
+                    job['_subs'] = later
+            except Exception:
+                lg.debug('[%s] no subtitles collected after recording', tag, exc_info=True)
         except recorder.RecorderError as e:
             lg.warning('[%s] browser grab failed: %s', tag, e)
             raise RuntimeError(str(e)) from None
@@ -526,9 +1157,7 @@ class Downloader:
             session.close()
         self._finish_recording(job, result)
         if result.get('partial') and result.get('error'):
-            job.update(status='error', detail='', error='Saved what was recorded, but: ' + recorder.FRIENDLY.get(
-                result['error'], result['error']))
-            self._send(job)
+            self._note(job, 'the recording stopped early: ' + recorder.FRIENDLY.get(result['error'], result['error']))
 
     def _try_links(self, job, tmp, links, st, page) -> bool:
         tag = job['id'][:8]
@@ -546,31 +1175,41 @@ class Downloader:
         headers = {'Referer': page}
         if st.get('ua'):
             headers['User-Agent'] = st['ua']
+        choice = {**job['choice'], 'kind': 'audio' if job['choice']['kind'] == 'audio' else 'video',
+                  'height': None, 'fps': None, 'subs': []}
+        plan_before, seen_before = list(job.get('_plan') or []), list(job.get('_seen') or [])
         for i, link in enumerate(links[:4]):
             if job.get('cancel'):
                 raise Cancelled()
             lg.info('[%s] trying the direct link %d: %s', tag, i + 1, link[:300])
+            self._plan(job, ['open', 'download', 'process', 'finish', *(['boost'] if choice['boost'] else []),
+                             *(['convert'] if choice['kind'] == 'audio' else [])])
+            job['_seen'] = ['open']
             try:
-                self._download(job, tmp / f'link{i}', url=link, extra={
+                self._download(job, tmp / f'link{i}', url=link, choice=choice, extra={
                     'http_headers': headers, 'match_filter': same_video,
+                    'writesubtitles': True, 'allsubtitles': True, 'subtitlesformat': 'srt/vtt/ass/best',
+                    'postprocessors': [] if choice['kind'] == 'audio' else
+                    [{'key': 'FFmpegEmbedSubtitle', 'already_have_subtitle': False}],
                     'outtmpl': {'default': clean_name(job['_title'])[:150] + '.%(ext)s'}})
             except Cancelled:
                 raise
             except Exception as e:
                 if job.get('cancel'):
-                    raise Cancelled()
+                    raise Cancelled() from None
                 lg.info('[%s] direct link %d didn\'t work: %s', tag, i + 1, applog.short(e, 300))
                 continue
             if job['done_count']:
                 lg.info('[%s] got it from the direct link, no recording needed', tag)
                 return True
+        job['_plan'], job['_seen'] = plan_before, seen_before
         return False
 
     def _finish_recording(self, job, result: dict):
         """Turns the browser's recording (WebM/MP4 straight from MediaRecorder) into a normal MP4 or MP3."""
         tag = job['id'][:8]
         src = result['path']
-        audio = job.get('quality') == 'audio'
+        audio = job['choice']['kind'] == 'audio'
         folder = Path(self.lib.settings['folder'])
         folder.mkdir(parents=True, exist_ok=True)
         base = clean_name(job.get('_title') or 'Recording') or 'Recording'
@@ -580,28 +1219,41 @@ class Downloader:
         while out.exists():
             out = folder / f'{base} ({n}){ext}'
             n += 1
-        job.update(status='processing', percent=100.0, detail='Converting to MP3…' if audio else 'Saving the video…')
-        self._send(job)
-        ff = [tool('ffmpeg'), '-y', '-v', 'error', '-fflags', '+genpts', '-i', src]
+        sentence = 'Converting the recording to MP3.' if audio else 'Saving the recording as an MP4 file.'
         mime = (result.get('mime') or '').lower()
         r = run([tool('ffprobe'), '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name',
                  '-of', 'csv=p=0', src], 120)
         vcodec = (r.stdout or '').strip().lower()
-        lg.info('[%s] recording is %s (%s), %s', tag, vcodec or '?', mime, human_size(os.path.getsize(src)))
+        try:
+            dur = float(probe(src).get('format', {}).get('duration') or 0) or float(result.get('duration') or 0)
+        except (TypeError, ValueError):
+            dur = 0.0
+        if dur < 0:
+            dur = 0.0
+        lg.info('[%s] recording is %s (%s), %s, %.1fs', tag, vcodec or '?', mime, human_size(os.path.getsize(src)), dur)
+        self._step(job, 'save', sentence, 0.0 if dur else None)
+        base_in = ['-fflags', '+genpts', '-i', src]
+        clean = ['-map_metadata', '-1', '-fflags', '+bitexact']
         attempts = []
         if audio:
-            attempts.append(ff + ['-vn', '-c:a', 'libmp3lame', '-q:a', '0', str(out)])
+            attempts.append(base_in + ['-vn', '-c:a', 'libmp3lame', '-q:a', '0', *clean, str(out)])
         else:
-            if vcodec == 'h264':
-                attempts.append(ff + ['-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', str(out)])
-            attempts.append(ff + ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
-                                  '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', str(out)])
-        for cmd in attempts:
-            lg.info('[%s] ffmpeg %s', tag, ' '.join(cmd[4:]))
-            r = run(cmd, 6 * 3600)
-            if r.returncode == 0 and out.exists() and out.stat().st_size > 1024:
-                break
-            lg.warning('[%s] ffmpeg failed (%s): %s', tag, r.returncode, (r.stderr or '')[-1500:])
+            if vcodec == 'h264':  # already the right kind of video: keep it exactly as recorded
+                attempts.append(base_in + ['-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', *clean, str(out)])
+            attempts.append(base_in + ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
+                                       '-bsf:v', 'filter_units=remove_types=6',
+                                       '-c:a', 'aac', '-b:a', '192k', *clean, str(out)])
+        for args in attempts:
+            try:
+                ffmpeg_run(args, dur, lambda p: self._step(job, 'save', sentence, p, force=False),
+                           lambda: bool(job.get('cancel')), idle_timeout=1800)
+                if out.exists() and out.stat().st_size > 1024:
+                    break
+            except Cancelled:
+                out.unlink(missing_ok=True)
+                raise
+            except Exception as e:
+                lg.warning('[%s] ffmpeg failed: %s', tag, applog.short(e, 1500))
             out.unlink(missing_ok=True)
         else:
             raise RuntimeError('The recording couldn\'t be saved as ' + ext[1:].upper() + '.')
@@ -609,8 +1261,9 @@ class Downloader:
             dur = float(probe(str(out)).get('format', {}).get('duration') or 0) or result.get('duration')
         except (TypeError, ValueError):
             dur = result.get('duration')
+        job['_recorded'] = True
         self._record(job, {'filepath': str(out), 'title': job.get('_title'), 'webpage_url': job['url'],
-                           'duration': round(dur) if dur else None}, None)
+                           'duration': round(dur) if dur and dur > 0 else None}, None)
 
     def _describe(self, job, info):
         title = job.get('_title') or info.get('title') or info.get('fulltitle')
@@ -618,30 +1271,103 @@ class Downloader:
             job['title'] = title
         if info.get('thumbnail'):
             job['thumb_url'] = info['thumbnail']
-        if info.get('playlist_count') or info.get('n_entries'):
-            job['index'] = info.get('playlist_index')
-            job['count'] = info.get('n_entries') or info.get('playlist_count')
-        job['_two'] = len(info.get('requested_formats') or []) > 1 or job.get('_two', False)
 
     def _record(self, job, info, ydl):
+        """A file has landed in the download folder: boost it if asked, tag it, add it to the library."""
         path = info.get('filepath') or info.get('_filename')
         if not path or not os.path.exists(path):
             return
+        path = os.path.abspath(path)
+        copy = None
+        if job['choice'].get('boost') and Path(path).suffix.lower() in VIDEO_EXTS:
+            copy = self._boost(job, path, keep=bool(job.get('_recorded')))
+        else:
+            self._skip(job, 'boost')
+        self._to_library(job, info, path, ydl)
+        if copy:
+            self._to_library(job, info, copy, ydl, suffix=' (60fps)')
+
+    def _boost(self, job, path: str, keep: bool) -> str | None:
+        """Runs the FPS Booster on a finished video. A download is replaced by its smooth version; a
+        recording is kept and gets a "(60fps)" copy beside it (returned). Problems never lose the file."""
+        import boost
+        tag = job['id'][:8]
+        p = Path(path)
+        try:
+            fps = boost.video_info(path)['fps']
+        except Exception as e:  # noqa: BLE001
+            lg.warning('[%s] could not measure the frame rate: %s', tag, e)
+            self._skip(job, 'boost')
+            self._note(job, 'the FPS Booster couldn\'t read the video\'s frame rate')
+            return None
+        lg.info('[%s] measured %s frames a second', tag, boost.fps_text(fps) if fps else '?')
+        if not boost.needs_boost(fps):
+            lg.info('[%s] already smooth: the FPS Booster has nothing to add', tag)
+            self._skip(job, 'boost')
+            return None
+        if keep:
+            out = p.with_name(f'{p.stem} (60fps){p.suffix}')
+            n = 2
+            while out.exists():
+                out = p.with_name(f'{p.stem} (60fps) ({n}){p.suffix}')
+                n += 1
+        else:
+            out = p.with_name(f'{p.stem}.b7-boost{p.suffix}')
+        try:
+            free = shutil.disk_usage(str(p.parent)).free
+            if free < p.stat().st_size * 6:  # the smooth copy has 2-2.5x the frames
+                self._skip(job, 'boost')
+                self._note(job, 'there wasn\'t enough free disk space to run the FPS Booster')
+                return None
+        except OSError:
+            pass
+        self._step(job, 'boost', 'Starting the FPS Booster.', None)
+        try:
+            stats = boost.run(path, str(out), temp_dir() / job['id'] / 'boost',
+                              lambda pct, s: self._step(job, 'boost', s, pct, force=False),
+                              lambda: bool(job.get('cancel')), build=self.build)
+        except Cancelled:
+            out.unlink(missing_ok=True)
+            raise
+        except Exception as e:  # noqa: BLE001 - the download itself is fine: keep it and say what happened
+            out.unlink(missing_ok=True)
+            lg.warning('[%s] FPS Booster failed: %s', tag, e, exc_info=not isinstance(e, boost.BoostError))
+            self._note(job, f'the FPS Booster couldn\'t run ({str(e).rstrip(".") or type(e).__name__})')
+            return None
+        if stats is None:
+            return None
+        if keep:
+            return str(out)
+        try:
+            os.replace(out, p)
+        except OSError as e:
+            keepname = p.with_name(f'{p.stem} (60fps){p.suffix}')
+            lg.warning('[%s] could not replace the original (%s): keeping both', tag, e)
+            try:
+                os.replace(out, keepname)
+                return str(keepname)
+            except OSError:
+                out.unlink(missing_ok=True)
+                self._note(job, 'the boosted video couldn\'t be saved because the file was in use')
+        return None
+
+    def _to_library(self, job, info, path: str, ydl, suffix: str = ''):
+        tag = job['id'][:8]
+        title = (job.get('_title') or info.get('title') or Path(path).stem) + suffix
         entry = {
             'id': uuid.uuid4().hex,
-            'title': job.get('_title') or info.get('title') or Path(path).stem,
+            'title': title,
             'url': job['url'] if job.get('_title') else (info.get('webpage_url') or job['url']),
-            'path': os.path.abspath(path),
+            'path': path,
             'site': job.get('_site') or info.get('extractor_key') or '',
             'uploader': info.get('uploader') or info.get('channel') or '',
             'duration': info.get('duration'),
             'added': time.strftime('%Y-%m-%d %H:%M'),
             'size': os.path.getsize(path),
         }
-        job.update(status='processing', percent=100.0, detail='Adding thumbnail…')
-        self._send(job)
+        self._step(job, 'finish', 'Fetching the thumbnail picture.', None)
         img = None
-        if info.get('thumbnail'):
+        if info.get('thumbnail') and ydl is not None:
             try:
                 img = ydl.urlopen(info['thumbnail']).read()
             except Exception:
@@ -650,26 +1376,70 @@ class Downloader:
         if not saved:
             frame = frame_from_video(path, info.get('duration'))
             saved = save_thumb(frame, entry['id']) if frame else None
-        if saved:
-            embed_cover(path, str(saved[1]))
-            entry['size'] = os.path.getsize(path)
+        if job.get('cancel'):
+            raise Cancelled()
+        sentence = 'Writing the title, details and thumbnail into the file.'
+        self._step(job, 'finish', sentence, 0.0)
+        reason = tidy(path, clean_tags(info, title), str(saved[1]) if saved else None, job.get('_subs') or (),
+                      lambda p: self._step(job, 'finish', sentence, p, force=False), lambda: bool(job.get('cancel')))
+        if reason:
+            lg.warning('[%s] the file was left as downloaded (tags not written): %s', tag, reason)
+        entry['size'] = os.path.getsize(path)
         self.lib.add(entry)
-        lg.info('[%s] saved to library: %s (%s)', job['id'][:8], entry['path'], human_size(entry['size']))
+        lg.info('[%s] saved to library: %s (%s)', tag, entry['path'], human_size(entry['size']))
         job['done_count'] += 1
         self.emit({'type': 'added', 'entry': self.lib.view(entry)})
 
 
-class _Hook:
+class _Watch:
+    """Progress for yt-dlp's own ffmpeg steps (joining tracks, adding subtitles), which don't report any:
+    the new file's size is compared with the size it will end up, a few times a second."""
+
+    def __init__(self, downloader, job, tmp: Path):
+        self.d, self.job, self.tmp = downloader, job, tmp
+        self.thread = None
+        self.stopper = threading.Event()
+        self.sentence = ''
+
+    def start(self, sentence: str, expected: int):
+        self.stop()
+        self.sentence = sentence
+        self.stopper = threading.Event()
+        self.d._step(self.job, 'process', sentence, 0.0 if expected else None)
+        if not expected:
+            return
+        stopper = self.stopper
+
+        def loop():
+            while not stopper.wait(0.2):
+                try:
+                    size = max((f.stat().st_size for f in self.tmp.rglob('*.temp.*')), default=0)
+                except OSError:
+                    continue
+                if not stopper.is_set():
+                    self.d._step(self.job, 'process', sentence, min(99.0, 100.0 * size / expected), force=False)
+        self.thread = threading.Thread(target=loop, daemon=True, name='pp-watch')
+        self.thread.start()
+
+    def stop(self, done=False):
+        self.stopper.set()
+        t, self.thread = self.thread, None
+        if t:
+            t.join(timeout=2)
+        if done and self.sentence:
+            self.d._step(self.job, 'process', self.sentence, 100.0)
+        self.sentence = ''
+
+
+def _hook_pp(fn):
     """A tiny pre-process post-processor that reports the chosen video's title and thumbnail early."""
+    from yt_dlp.postprocessor.common import PostProcessor
 
-    def __new__(cls, fn):
-        from yt_dlp.postprocessor.common import PostProcessor
-
-        class HookPP(PostProcessor):
-            def run(self, info):
-                fn(info)
-                return [], info
-        return HookPP()
+    class HookPP(PostProcessor):
+        def run(self, info):
+            fn(info)
+            return [], info
+    return HookPP()
 
 
 def human_size(n) -> str:

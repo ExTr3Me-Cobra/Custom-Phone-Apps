@@ -76,6 +76,57 @@
       .sort((a, b) => area(b) - area(a))
       .map((f) => f.src);
   }
+  // ---------------------------------------------------------------- subtitles
+  // Players load captions as WebVTT/SRT files or put them in the video's text tracks. Both are collected
+  // so the saved file can carry them as tracks you can switch on and off.
+  const SUB_RE = /\.(vtt|srt)(\?|#|$)/i;
+  const langOf = (s) => { const m = /(?:^|[\/_.\-=])([a-z]{2,3}(?:-[A-Za-z]{2,4})?)(?:[_.\-](?:sub|cc|caption)s?)?\.(?:vtt|srt)/i.exec(s || ''); return m ? m[1].toLowerCase() : ''; };
+  function wakeTracks() {
+    for (const v of allVideos()) {
+      for (const t of v.textTracks || []) {
+        if ((t.kind === 'subtitles' || t.kind === 'captions') && t.mode === 'disabled') { try { t.mode = 'hidden'; } catch (e) { /* ignore */ } }
+      }
+    }
+  }
+  const stamp = (x) => {
+    const ms = Math.max(0, Math.round(x * 1000));
+    const p = (n, l = 2) => String(n).padStart(l, '0');
+    return p(Math.floor(ms / 3600000)) + ':' + p(Math.floor(ms / 60000) % 60) + ':' + p(Math.floor(ms / 1000) % 60) + '.' + p(ms % 1000, 3);
+  };
+  function subtitles() {
+    wakeTracks();
+    const out = [];
+    const v = main();
+    const seen = new Set();
+    if (v) {
+      for (const t of v.textTracks || []) {
+        if (t.kind !== 'subtitles' && t.kind !== 'captions') continue;
+        const cues = t.cues ? [...t.cues] : [];
+        if (!cues.length) continue;
+        let vtt = 'WEBVTT\n\n';
+        for (const c of cues) {
+          const text = (c.text || '').replace(/\r/g, '').trim();
+          if (text && c.endTime > c.startTime) vtt += stamp(c.startTime) + ' --> ' + stamp(c.endTime) + '\n' + text + '\n\n';
+        }
+        if (vtt.length > 12) { out.push({ lang: t.language || '', label: t.label || '', vtt: vtt.slice(0, 4000000) }); seen.add((t.language || '') + '|' + (t.label || '')); }
+      }
+    }
+    const urls = new Map();
+    for (const el of document.querySelectorAll('track[src]')) {
+      if (el.kind && el.kind !== 'subtitles' && el.kind !== 'captions') continue;
+      if (seen.has((el.srclang || '') + '|' + (el.label || ''))) continue;
+      try { urls.set(new URL(el.getAttribute('src'), location.href).href, { lang: el.srclang || '', label: el.label || '' }); } catch (e) { /* bad src */ }
+    }
+    try {
+      for (const e of performance.getEntriesByType('resource')) {
+        if (SUB_RE.test(e.name) && !urls.has(e.name)) urls.set(e.name, { lang: langOf(e.name), label: '' });
+      }
+    } catch (e) { /* ignore */ }
+    // If the tracks already gave cues, files fetched by the page are most likely the same ones.
+    if (!out.length) for (const [url, m] of urls) if (/^https?:/.test(url)) out.push({ lang: m.lang, label: m.label, url });
+    return out.slice(0, 12);
+  }
+
   const drm = (v) => !!(v && (v.mediaKeys || v.__vgEncrypted));
   document.addEventListener('encrypted', (e) => { if (e.target) e.target.__vgEncrypted = true; }, true);
 
@@ -147,6 +198,7 @@
   function kick(round) {
     // Called about once a second by recorder.py until the video plays. Escalates gently.
     if (round % 3 === 0) dismissBanners();
+    wakeTracks();
     const vs = allVideos();
     const v = main();
     let tried = 0;
@@ -166,6 +218,7 @@
       candidates: candidates(), playing: !!(v && playing(v)), drm: drm(v), blocked: blocked.length,
       duration: v ? (isFinite(v.duration) ? v.duration : (v.duration === Infinity ? -1 : 0)) : 0,
       time: v ? v.currentTime : 0, width: v ? v.videoWidth : 0, height: v ? v.videoHeight : 0,
+      referrer: location.href,
       ua: navigator.userAgent,
     };
   }
@@ -286,6 +339,6 @@
     return true;
   }
 
-  window.__vg = { kick, status, guardOnly, record, stop, candidates };
+  window.__vg = { kick, status, guardOnly, record, stop, candidates, subtitles };
   log('debug', 'recorder injected into', location.href);
 })();

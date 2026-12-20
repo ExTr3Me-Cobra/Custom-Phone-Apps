@@ -98,7 +98,9 @@ function renderJob(job) {
     card.append(th, body, acts);
     $('jobs').appendChild(card);
   }
-  const st = job.status === 'downloading' && !job.percent ? 'starting' : job.status;
+  // error + retry:false means it was saved, with something worth knowing about
+  const st = job.status === 'error' ? (job.retry === false ? 'note' : 'error')
+    : job.status === 'queued' ? 'queued' : job.busy ? 'busy' : 'running';
   card.className = 'card job ' + st;
   card.querySelector('.title').textContent = job.title || job.url;
   card.querySelector('.title').title = job.url;
@@ -112,19 +114,31 @@ function renderJob(job) {
     img.src = job.thumb_url;
   }
 
-  card.querySelector('.bar').hidden = job.status === 'error';
-  card.querySelector('.bar > i').style.width = (job.percent || 0).toFixed(1) + '%';
+  const pct = Math.max(0, Math.min(100, Number(job.percent) || 0));
+  const bar = card.querySelector('.bar');
+  const fill = bar.firstElementChild;
+  bar.hidden = st === 'error' || st === 'note';
+  // a new step starts from empty at once instead of sliding backwards
+  fill.style.transition = pct < (Number(fill.dataset.pct) || 0) ? 'none' : '';
+  fill.dataset.pct = pct;
+  fill.style.width = (st === 'running' ? pct.toFixed(1) : 0) + '%';
+  bar.setAttribute('role', 'progressbar');
+  if (st === 'running') bar.setAttribute('aria-valuenow', pct.toFixed(1)); else bar.removeAttribute('aria-valuenow');
+
   const meta = card.querySelector('.meta');
   meta.replaceChildren();
-  if (job.status === 'error') {
+  if (st === 'error' || st === 'note') {
     meta.textContent = job.error || 'Something went wrong.';
   } else {
-    meta.append(el('span', '', job.detail || ''));
-    if (job.status === 'downloading' && job.percent) meta.append(el('b', '', Math.floor(job.percent) + '%'));
+    meta.append(el('span', 'say', job.detail || ''));
+    const bits = [];
+    if (job.steps > 1 && job.step) bits.push(`Step ${job.step} of ${job.steps}`);
+    if (st === 'running') bits.push(pct.toFixed(1) + '%');
+    if (bits.length) meta.append(el('b', '', bits.join('  ·  ')));
   }
 
   const acts = card.querySelector('.acts');
-  const want = job.status === 'error' ? 'error' : 'run';
+  const want = st === 'error' || st === 'note' ? st : 'run';
   if (acts.dataset.kind !== want) {
     acts.dataset.kind = want;
     acts.replaceChildren();
@@ -133,10 +147,9 @@ function renderJob(job) {
       r.type = 'button';
       r.append(icon('retry'), 'Retry');
       r.onclick = () => call('retry', job.id);
-      acts.append(r, iconButton('x', 'Dismiss', () => call('cancel', job.id)));
-    } else {
-      acts.append(iconButton('x', 'Cancel download', () => call('cancel', job.id)));
+      acts.append(r);
     }
+    acts.append(iconButton('x', want === 'run' ? 'Cancel download' : 'Dismiss', () => call('cancel', job.id)));
   }
 }
 function removeJob(id) {
@@ -145,15 +158,210 @@ function removeJob(id) {
   if (c) c.remove();
 }
 
+// ------------------------------------------------------------ the picker
+// Every pasted link opens this first: what the site has, with the best choice already ticked.
+const pick = { queue: [], total: 0, index: 0, token: 0, url: '', res: null, sel: null, wantBoost: false, sending: false };
+
 async function grab(text) {
   text = (text || '').trim();
   if (!text) { $('url').focus(); return; }
-  const n = await call('download', text, $('quality').value);
-  if (n) {
-    $('url').value = '';
-    if (n > 1) toast(`Added ${n} links`);
+  const urls = await call('links', text);
+  if (!urls) return;
+  if (!urls.length) { toast('That doesn\'t look like a link.', true); return; }
+  $('url').value = '';
+  const open = !$('picker').hidden;
+  let added = 0;
+  for (const u of urls) {
+    if (u === pick.url && open || pick.queue.includes(u)) continue;
+    pick.queue.push(u);
+    added++;
   }
+  if (open) { pick.total += added; pickCount(); return; }
+  pick.total = pick.queue.length;
+  pick.index = 0;
+  nextPick();
 }
+function pickCount() {
+  $('pickCount').textContent = pick.total > 1 ? `Link ${pick.index} of ${pick.total}` : '';
+  $('pickCancel').textContent = pick.res && pick.res.kind === 'error' ? (pick.queue.length ? 'Next link' : 'Close')
+    : pick.queue.length ? 'Skip' : 'Cancel';
+}
+function closePicker() {
+  pick.token++;
+  pick.queue.length = 0;
+  pick.url = '';
+  pick.res = null;
+  $('picker').hidden = true;
+  $('url').focus();
+}
+async function nextPick() {
+  const url = pick.queue.shift();
+  if (!url) { closePicker(); return; }
+  pick.index++;
+  pick.url = url;
+  pick.res = null;
+  pick.sending = false;
+  const token = ++pick.token;
+  $('pickLoading').hidden = false;
+  $('pickBody').hidden = true;
+  $('pickOk').hidden = true;
+  $('pickRecord').hidden = true;
+  $('pickLoadText').textContent = 'Asking the site which sizes and frame rates it has for ' + shortUrl(url) + '.';
+  pickCount();
+  $('picker').hidden = false;
+  $('pickCancel').focus();
+  let res = null;
+  try { res = await api().inspect(url); } catch (e) { logJs('warning', 'inspect failed: ' + (e && e.message || e)); }
+  if (token !== pick.token) return;  // cancelled, or on to another link, while it was checking
+  showPick(res && res.kind ? res : {
+    kind: 'error', url, can_record: true,
+    error: 'The app couldn\'t check this link. The activity log has the details.',
+  });
+}
+function shortUrl(u) {
+  try { const x = new URL(u); return x.hostname.replace(/^www\./, '') + (x.pathname.length > 1 ? '/…' : ''); } catch (_) { return 'this link'; }
+}
+function showPick(res) {
+  pick.res = res;
+  pick.sel = null;
+  pick.wantBoost = !!(res.prefs && res.prefs.boost);
+  $('pickLoading').hidden = true;
+  $('pickBody').hidden = false;
+  const th = $('pickThumb');
+  th.replaceChildren(icon(res.kind === 'video' ? 'film' : 'screen', ''));
+  const msg = $('pickMsg'), opts = $('pickOptions');
+  opts.replaceChildren();
+  $('pickSubs').replaceChildren();
+  $('pickSubsWrap').hidden = true;
+  msg.hidden = true;
+  msg.className = 'pickmsg';
+
+  if (res.kind === 'video') {
+    if (res.thumb) {
+      const img = new Image();
+      img.onload = () => { if (pick.res === res) th.replaceChildren(img); };
+      img.referrerPolicy = 'no-referrer';
+      img.src = res.thumb;
+    }
+    $('pickTitle').textContent = res.title || res.url;
+    $('pickMeta').textContent = [res.uploader, res.site, res.live ? 'Live' : clock(res.duration)].filter(Boolean).join('  ·  ');
+    for (const o of res.options) opts.appendChild(optRow(o));
+    const want = new Set((res.prefs && res.prefs.subs) || []);
+    for (const s of res.subs || []) {
+      const l = el('label', 'opt');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.dataset.code = s.code;
+      cb.dataset.auto = s.auto ? '1' : '';
+      cb.checked = want.has(s.code);
+      l.append(cb, el('span', 'oname', s.name));
+      $('pickSubs').appendChild(l);
+    }
+    $('pickBoostRow').hidden = false;
+    $('pickOk').lastChild.textContent = 'Download';
+    $('pickOk').hidden = false;
+    pickSelect(res.options.some((o) => o.id === res.default) ? res.default : res.options[0].id, true);
+  } else if (res.kind === 'record') {
+    $('pickTitle').textContent = shortUrl(res.url);
+    $('pickMeta').textContent = res.url;
+    msg.textContent = 'The downloader can\'t take this one, so the app plays it in a hidden window and records it in real time. '
+      + 'Subtitles the player offers are saved with it when the page hands them over.';
+    msg.hidden = false;
+    opts.appendChild(optRow({ id: 'record', kind: 'record', label: 'Not Basilisk 7 compatible. Screen cap fallback', fps_text: '', boost: true }));
+    $('pickBoostRow').hidden = false;
+    $('pickOk').lastChild.textContent = 'Record';
+    $('pickOk').hidden = false;
+    pickSelect('record', true);
+  } else {
+    $('pickTitle').textContent = 'This link can\'t be downloaded';
+    $('pickMeta').textContent = res.url || pick.url;
+    msg.textContent = res.error || 'Something went wrong.';
+    msg.className = 'pickmsg bad';
+    msg.hidden = false;
+    $('pickBoostRow').hidden = true;
+    $('pickOk').hidden = true;
+    $('pickRecord').hidden = !res.can_record;
+    (res.can_record ? $('pickRecord') : $('pickCancel')).focus();
+  }
+  $('pickOk').disabled = false;
+  pickCount();
+}
+function optRow(o) {
+  const l = el('label', 'opt');
+  const cb = el('input');
+  cb.type = 'checkbox';
+  cb.dataset.id = o.id;
+  cb.addEventListener('change', () => pickSelect(o.id));
+  l.append(cb, el('span', 'oname', o.label));
+  if (o.fps_text) l.append(el('span', 'ofps', o.fps_text));
+  if (o.hdr) l.append(el('span', 'otag', 'HDR'));
+  l.append(el('span', 'osize', o.size ? '≈ ' + size(o.size) : ''));
+  return l;
+}
+function pickOptions() {
+  const r = pick.res;
+  if (!r) return [];
+  return r.kind === 'video' ? r.options : r.kind === 'record' ? [{ id: 'record', kind: 'record', boost: true }] : [];
+}
+function pickCurrent() { return pickOptions().find((o) => o.id === pick.sel) || null; }
+// One size at a time: ticking a box unticks the rest, and the ticked one can't be unticked.
+function pickSelect(id, focus = false) {
+  pick.sel = id;
+  for (const cb of $('pickOptions').querySelectorAll('input')) {
+    cb.checked = cb.dataset.id === id;
+    cb.parentElement.classList.toggle('on', cb.checked);
+    if (cb.checked && focus) { cb.focus(); cb.parentElement.scrollIntoView({ block: 'nearest' }); }
+  }
+  const o = pickCurrent(), r = pick.res;
+  // the booster only makes sense for video that isn't smooth already
+  let why = '';
+  if (r.booster) why = r.booster;
+  else if (o.kind === 'audio') why = 'Not for audio';
+  else if (!o.boost) why = `Already ${o.fps_text || 'smooth'}`;
+  const b = $('pickBoost');
+  b.disabled = !!why;
+  b.checked = !why && pick.wantBoost;
+  $('pickBoostRow').classList.toggle('off', !!why);
+  $('pickBoostRow').classList.toggle('on', b.checked);
+  $('pickBoostNote').textContent = why || (o.kind === 'record'
+    ? 'Makes it 60 fps after recording, if it turns out slower'
+    : o.fps ? `Turns ${o.fps} fps into 60 fps after the download` : 'Makes it 60 fps if it turns out slower');
+  $('pickSubsWrap').hidden = !(r.kind === 'video' && o.kind === 'video' && (r.subs || []).length);
+}
+$('pickBoost').addEventListener('change', () => {
+  pick.wantBoost = $('pickBoost').checked;
+  $('pickBoostRow').classList.toggle('on', pick.wantBoost);
+});
+async function pickSubmit() {
+  const o = pickCurrent(), r = pick.res;
+  if (!o || !r || pick.sending || $('pickOk').hidden) return;
+  const boost = $('pickBoost').checked && !$('pickBoost').disabled;
+  const choice = o.kind === 'record' ? { kind: 'record', boost, label: 'Screen capture' } : {
+    kind: o.kind, height: o.height, fps: o.fps, two: o.two, boost,
+    label: [o.label, o.fps_text].filter(Boolean).join(' '),
+    subs: $('pickSubsWrap').hidden ? [] : [...$('pickSubs').querySelectorAll('input:checked')]
+      .map((c) => ({ code: c.dataset.code, auto: !!c.dataset.auto })),
+  };
+  pick.sending = true;
+  $('pickOk').disabled = true;
+  const id = await call('download', pick.url, choice, r.kind === 'video' ? r.title : null, r.kind === 'video' ? r.thumb : null);
+  pick.sending = false;
+  $('pickOk').disabled = false;
+  if (id) nextPick();
+}
+$('pickBox').addEventListener('submit', (ev) => { ev.preventDefault(); pickSubmit(); });
+$('pickCancel').onclick = () => nextPick();  // skips this link; closes when it was the last
+$('pickRecord').onclick = () => { if (pick.res) showPick({ ...pick.res, kind: 'record', reason: pick.res.error }); };
+$('pickBox').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && ev.target.tagName !== 'BUTTON') { ev.preventDefault(); pickSubmit(); return; }
+  if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !$('pickSubs').contains(ev.target)) {
+    const ids = pickOptions().map((o) => o.id);
+    const i = ids.indexOf(pick.sel);
+    if (i < 0 || ids.length < 2) return;
+    ev.preventDefault();
+    pickSelect(ids[Math.max(0, Math.min(ids.length - 1, i + (ev.key === 'ArrowDown' ? 1 : -1)))], true);
+  }
+});
 
 // ------------------------------------------------------------ library
 function matches(e) {
@@ -367,7 +575,6 @@ $('paste').onclick = async () => {
 };
 $('changeFolder').onclick = async () => { const f = await call('choose_folder'); if (f) setFolder(f); };
 $('openFolder').onclick = () => call('open_download_folder');
-$('quality').addEventListener('change', () => call('set_quality', $('quality').value));
 
 // ------------------------------------------------------------ themes
 const THEMES = [
@@ -492,10 +699,11 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
     if (!$('logModal').hidden) closeLog();
     else if (!$('modal').hidden) closeDialog();
+    else if (!$('picker').hidden) closePicker();
     else if (!$('menu').hidden) closeMenu();
   }
   // Ctrl+V anywhere outside a text box pastes the link and starts it
-  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'v' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && $('modal').hidden) {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'v' && !/^(text|search)$/.test(document.activeElement.type || '') && $('modal').hidden && $('logModal').hidden) {
     ev.preventDefault();
     $('paste').click();
   }
@@ -531,7 +739,7 @@ async function start() {
   if (!s) return;
   setFolder(s.folder);
   if (s.theme && s.theme !== document.documentElement.dataset.theme) applyTheme(s.theme);
-  if (s.quality) $('quality').value = s.quality;
+  if (s.build) $('logTitle').textContent = 'Activity log  ·  build ' + s.build;
   state.library = s.library;
   renderLibrary();
   for (const j of s.jobs) { state.jobs.set(j.id, j); renderJob(j); }

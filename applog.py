@@ -101,8 +101,9 @@ class _Fmt(logging.Formatter):
 FORMAT = '%(asctime)s %(levelname)-7s [%(threadName)s] %(name)s: %(message)s'
 
 
-def setup(build: str = ''):
-    """Starts logging for the whole app. Safe to call twice."""
+def setup(build: str = '', worker: bool = False):
+    """Starts logging for the whole app. Safe to call twice.
+    worker=True is for the FPS Booster's helper process: same log files, no start-up banner."""
     global _started, _crash_file, BUILD
     if _started:
         return
@@ -119,7 +120,7 @@ def setup(build: str = ''):
 
     # Crashes Python can't catch (a native crash in WebView2 or .NET) still get a stack dump here.
     try:
-        _crash_file = open(log_dir() / 'crash.log', 'a', encoding='utf-8')
+        _crash_file = open(log_dir() / ('crash-booster.log' if worker else 'crash.log'), 'a', encoding='utf-8')
         _crash_file.write(f'\n==== started {time.strftime("%Y-%m-%d %H:%M:%S")} pid {os.getpid()} ====\n')
         _crash_file.flush()
         faulthandler.enable(_crash_file, all_threads=True)
@@ -128,6 +129,8 @@ def setup(build: str = ''):
 
     def excepthook(t, v, tb):
         logging.getLogger('vg.crash').critical('Uncaught exception\n%s', ''.join(traceback.format_exception(t, v, tb)))
+        if sys.stderr:  # there's a console when the build's checks run
+            sys.__excepthook__(t, v, tb)
     sys.excepthook = excepthook
 
     def thread_hook(args):
@@ -138,6 +141,9 @@ def setup(build: str = ''):
             ''.join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)))
     threading.excepthook = thread_hook
 
+    if worker:
+        get('boost').info('booster helper started (pid %s)', os.getpid())
+        return
     get('app').info('==== Basilisk 7 starting ====')
     for line in system_info().splitlines():
         get('sys').info(line)
@@ -207,7 +213,7 @@ def system_info() -> str:
 
 def recent(max_lines: int = 600) -> str:
     """The newest lines across the log files, oldest first."""
-    files = sorted(f for f in log_dir().glob('*.log') if f.name != 'crash.log')
+    files = sorted(f for f in log_dir().glob('*.log') if not f.name.startswith('crash'))
     out: list[str] = []
     for f in reversed(files):
         try:

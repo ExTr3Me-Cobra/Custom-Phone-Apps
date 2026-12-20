@@ -270,7 +270,8 @@ class Session:
         played_at = None
         went_iframe = False
         while time.monotonic() - start < SNIFF_SECONDS:
-            self.report(None, 'Looking for the video on the page…' if rnd < 3 else 'Trying to start the video…')
+            self.report(None, 'Looking for the video on the page.' if rnd < 3 else
+                        'Trying to start the video without clicking on any ad traps.')
             st = self.js(f'window.__vg && window.__vg.kick({rnd})') or {}
             if not st:
                 self.sleep(1)
@@ -321,7 +322,7 @@ class Session:
             self._on_ui(lambda: w.native.Activate())
         except Exception:
             pass
-        self.report(None, 'Press play in the window that just opened…')
+        self.report(None, 'Waiting for you to press play in the window that just opened.')
         start = time.monotonic()
         ok = False
         while time.monotonic() - start < CLICK_WAIT_SECONDS:
@@ -376,14 +377,17 @@ class Session:
                 t, d = st.get('time') or 0, st.get('duration') or dur
                 d = d if d and d > 0 else 0  # -1 means a live stream
                 pct = min(99.9, 100.0 * t / d) if d else None
+                size = core.human_size(st.get('bytes'))
                 if st.get('state') == 'buffering':
-                    detail = f'Buffering… recording paused at {core.human_time(t)}'
+                    detail = f'The video is buffering, so the recording is paused at {core.human_time(t)} until it plays again.'
                 elif st.get('state') == 'paused':
-                    detail = f'Video paused at {core.human_time(t)}: restarting it…'
+                    detail = f'The page paused the video at {core.human_time(t)}: starting it again.'
                 elif d:
-                    detail = f'Recording · {core.human_time(t)} of {core.human_time(d)} · {core.human_size(st.get("bytes"))}'
+                    left = core.human_time(max(0, d - t))
+                    detail = (f'Recording the page as it plays: {core.human_time(t)} of {core.human_time(d)} '
+                              f'({size}), {left} left.')
                 else:
-                    detail = f'Recording live · {core.human_time(st.get("recorded"))} · {core.human_size(st.get("bytes"))}'
+                    detail = f'Recording a live stream: {core.human_time(st.get("recorded"))} so far ({size}).'
                 self.report(pct, detail)
             elif time.monotonic() - last_change > 150:
                 lg.error('[%s] no news from the page for 150s', self.tag)
@@ -407,6 +411,61 @@ class Session:
         return {'path': str(self.part), 'mime': info.get('mime') or (self.started or {}).get('mime') or '',
                 'title': self.status.get('title') or '', 'duration': info.get('duration') or dur,
                 'partial': bool(info.get('error')), 'error': info.get('error'), 'page': self.page}
+
+
+    # ------------------------------------------------------------ subtitles
+    def subtitles(self) -> list[tuple[str, str, str]]:
+        """Subtitle tracks the page's player has: [(file, language code, name)]. Text the player already
+        holds is written out; subtitle files it fetched are downloaded (they're small)."""
+        items = self.js('window.__vg && window.__vg.subtitles()') or []
+        out, seen = [], set()
+        folder = self.tmp / 'subs'
+        folder.mkdir(parents=True, exist_ok=True)
+        for n, it in enumerate(items if isinstance(items, list) else []):
+            if not isinstance(it, dict):
+                continue
+            text = it.get('vtt')
+            if not text and it.get('url'):
+                text = self._fetch_text(str(it['url']))
+            text = _as_vtt(text)
+            if not text or hash(text) in seen:
+                continue
+            seen.add(hash(text))
+            lang = str(it.get('lang') or '')[:12].lower() or 'und'
+            f = folder / f'sub{n}.vtt'
+            f.write_text(text, encoding='utf-8')
+            out.append((str(f), lang, str(it.get('label') or '')[:60]))
+        if out:
+            lg.info('[%s] collected %d subtitle track(s): %s', self.tag, len(out), ', '.join(o[1] for o in out))
+        return out
+
+    def _fetch_text(self, url: str) -> str | None:
+        import urllib.request
+        if not url.startswith(('http://', 'https://')):
+            return None
+        try:
+            req = urllib.request.Request(url, headers={'Referer': self.page, 'User-Agent': (self.status or {}).get('ua') or 'Mozilla/5.0'})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                data = r.read(4_000_000)
+            return data.decode('utf-8-sig', 'replace')
+        except Exception as e:
+            lg.debug('[%s] subtitle file %s not fetched: %s', self.tag, url[:200], e)
+            return None
+
+
+def _as_vtt(text) -> str | None:
+    """WebVTT text from a WebVTT or SRT file; None if it's neither (an error page, a playlist...)."""
+    import re
+    if not isinstance(text, str):
+        return None
+    text = text.replace('\r\n', '\n').replace('\r', '\n').lstrip('\ufeff \n')
+    if not re.search(r'\d{1,2}:\d{2}[.,]\d{3}\s*-->\s*(\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{3}', text):
+        return None
+    if text.startswith('WEBVTT'):
+        return text
+    # SRT: commas in the times become dots
+    text = re.sub(r'(\d{2}:\d{2}:\d{2}),(\d{3})', r'\1.\2', text)
+    return 'WEBVTT\n\n' + text
 
 
 def _set_noactivate(form, on: bool):
