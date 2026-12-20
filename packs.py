@@ -59,7 +59,8 @@ NAMES = {'fortuna': 'the Fortuna model', 'vocals': 'the vocal-splitting model', 
          'whisper-cuda': 'Whisper\'s NVIDIA engine', 'torch': 'the GPU pack'}
 
 TORCH = '2.7.1'
-TORCH_EXTRAS = ['einops==0.8.2', 'rotary-embedding-torch==0.6.5', 'beartype==0.23.1', 'librosa==1.1.0', 'packaging']
+# (the newest versions that support the pack's Python 3.11 are picked when it's installed)
+TORCH_EXTRAS = ['einops>=0.8', 'rotary-embedding-torch==0.6.5', 'beartype>=0.18', 'librosa>=0.10', 'packaging']
 TORCH_SIZE = {'cu118': 4_700_000_000, 'cpu': 1_000_000_000}    # roughly what lands on disk, for the progress bar
 
 

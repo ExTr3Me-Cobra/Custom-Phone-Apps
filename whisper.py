@@ -153,5 +153,5 @@ def make(src: str, mode: str, tmp: Path, report, cancelled) -> dict | None:
         return None
     out_lang = 'en' if mode == 'english' else (lang or 'und')
     name = 'English (Whisper translation)' if mode == 'english' else f'{core.lang_name(out_lang)} (Whisper)'
-    report(100.0, f'Whisper subtitles: {n:,} lines written.')
+    report(100.0, f'Whisper subtitles: {n:,} line{"" if n == 1 else "s"} written.')
     return {'file': str(srt), 'lang': out_lang, 'name': name, 'device': device, 'cues': n, 'spoken': lang}
