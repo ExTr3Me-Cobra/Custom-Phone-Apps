@@ -212,7 +212,17 @@ async function nextPick() {
   $('picker').hidden = false;
   $('pickCancel').focus();
   let res = null;
-  try { res = await api().inspect(url); } catch (e) { logJs('warning', 'inspect failed: ' + (e && e.message || e)); }
+  // a check that hasn't answered in 90 seconds isn't going to: stop waiting and offer the fallback
+  const slow = setTimeout(() => {
+    if (token === pick.token) $('pickLoadText').textContent = 'Still asking ' + shortUrl(url) + '. This is taking longer than usual.';
+  }, 20000);
+  const gaveUp = new Promise((done) => setTimeout(() => done({
+    kind: 'error', url, can_record: true,
+    error: 'The site didn\'t answer the check within 90 seconds. You can try again, or record it as it plays.',
+  }), 90000));
+  try { res = await Promise.race([api().inspect(url), gaveUp]); } catch (e) { logJs('warning', 'inspect failed: ' + (e && e.message || e)); }
+  clearTimeout(slow);
+  if (res && res.kind === 'error' && /within 90 seconds/.test(res.error || '')) logJs('warning', 'the link check gave no answer in 90 seconds: ' + shortUrl(url));
   if (token !== pick.token) return;  // cancelled, or on to another link, while it was checking
   showPick(res && res.kind ? res : {
     kind: 'error', url, can_record: true,
