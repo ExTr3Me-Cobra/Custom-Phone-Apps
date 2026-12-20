@@ -822,7 +822,7 @@ public class LRPaint {
     double slw = Math.Min(36.0, (sw - 10 * groups) / Math.Max(1, sn)), slh = Math.Min(48.0, slw * 1.45);
     double totW = slw * sn + 10 * groups; sx0 += (sw - totW) / 2;
     string cap = (te >= 0 && Eq(res, "ups")) ? "UPS STICKER NUMBER" : te >= 0 ? "DIGITS GATHERED" : showUps ? "UPS STICKER: WHAT THE READS AGREE ON" : "DIGITS: WAITING FOR THE SCAN TO FINISH";
-    Txt(g, cap, AF(11.5, "Segoe UI Semibold"), SB(Dim), sx0, sy0 - 20, totW, 16);
+    Txt(g, cap, AF(11.5, "Segoe UI Semibold"), SB(Dim), x + 20, sy0 - 20, sw, 16, sfC);
     var slots = new List<double>(); Font cf = AF(Math.Max(10.0, slh * 0.62), "Consolas");
     for (int k = 0; k < sn; k++) {
       double qx = sx0 + k * slw + 10 * Math.Floor(k / 4.0);
@@ -1035,6 +1035,9 @@ public class LRPaint {
     LastFrame = now;
     double t = (now - now.Date).TotalSeconds;
     g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; g.Clear(Bg);
+    // Scale to fit (owner, Dec 20): the layout is drawn for 1256x820; a smaller window shrinks it whole instead of cutting it off.
+    double fitS = Math.Min(1.0, Math.Min(w / 1232.0, h / 796.0));
+    if (fitS < 0.999) { g.ScaleTransform((float)fitS, (float)fitS); w = (int)Math.Ceiling(w / fitS); h = (int)Math.Ceiling(h / fitS); }
     Color ac = Acc;
     using (var gp = new GraphicsPath()) {
       gp.AddEllipse((float)(-w * 0.35), (float)(-h * 0.7), (float)(w * 1.1), (float)(h * 1.15));

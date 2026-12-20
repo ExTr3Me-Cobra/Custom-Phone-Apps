@@ -71,15 +71,31 @@ internal object ScanWatch {
 
     fun limit(default: Long) = override ?: default
 
+    // Runner window (owner, Dec 20): a pass whose test writes no live view of its own (UPS Report Card, the UPS twin a
+    // Report Card filter also starts) showed the step "Building and starting" and the previous test's tiles all through.
+    // Each begin() now writes a fresh view (title, scans written, progress); it keeps it current until the test writes
+    // its own. Changes only when a scan is written, so the runner's stall watch still sees a stuck job.
+    @Volatile private var liveMark = -1L
+    @Synchronized private fun ownLive() {
+        val f = com.labelrescue.mltools.LiveFeed
+        if (!f.on || (liveMark >= 0 && f.updates != liveMark)) return
+        val n = done.coerceAtLeast(0); val tot = total
+        f.update(title, if (tot > 0) "Scanning: $n of $tot written" else "Scanning", if (tot > 0) n.toDouble() / tot else null,
+            listOf(Triple("Scans written", if (tot > 0) "$n of $tot" else "$n", "#e6edf3"),
+                Triple("Cut off (too slow)", "${synchronized(hung) { hung.size }}", "#f87171")), emptyList())
+        liveMark = f.updates
+    }
+
     /** Starts a job's status (call once per pass; a second begin keeps the HUNG list). */
     @Synchronized fun begin(title: String, total: Int, keepHung: Boolean = false) {
         this.title = title; this.total = total; done = 0; ended.set(0)
         if (!keepHung) hung.clear()
+        liveMark = -1; ownLive()
         if (out == null || ticker != null) return
         startFreezeRecorder(out)
         Theatre.start { running.toList() }
         ticker = Thread {
-            try { while (true) { writeStatus("running"); Thread.sleep(5_000) } } catch (_: InterruptedException) { }
+            try { while (true) { writeStatus("running"); ownLive(); Thread.sleep(5_000) } } catch (_: InterruptedException) { }
         }.apply { isDaemon = true; name = "scan-watch"; start() }
     }
 

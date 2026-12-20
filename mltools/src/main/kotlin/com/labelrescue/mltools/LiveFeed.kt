@@ -78,8 +78,13 @@ object LiveFeed {
     /** This stage's stall limit for the runner's watch (seconds, 120..1800; it can only shorten the job kind's limit). */
     fun stallLimit(seconds: Int) { if (on) write("stall.txt", "$seconds\n".toByteArray(Charsets.US_ASCII)) }
 
+    /** Counts update() calls, so ScanWatch can tell whether the running test writes its own view (owner, Dec 20). */
+    @Volatile var updates = 0L
+        private set
+
     fun update(title: String, step: String, progress: Double?, stats: List<Triple<String, String, String>>, panels: List<Pair<String, String>>) {
         if (!on) return
+        updates++
         fun clean(s: String) = s.replace('\n', ' ').filter { it.code in 32..126 }.take(200)
         val sb = StringBuilder("title=${clean(title)}\nstep=${clean(step)}\n")
         progress?.let { sb.append("progress=${"%.3f".format(java.util.Locale.US, it.coerceIn(0.0, 1.0))}\n") }
