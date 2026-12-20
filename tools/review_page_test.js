@@ -69,6 +69,27 @@ const srv=http.createServer((q,r)=>{const f=path.join(dir,decodeURIComponent(q.u
     check('Clear on an archive entry stores green, not an empty mark',(await pg.evaluate(a=>window.__store['marks/'+a.t].m[a.k],e))==='g');
     await pg.close();
   }
+  // 7. a mark never moves the list (owner, Dec 20: marking Red in Current Model jumped the page): the marked tile stays in place, coloured,
+  //    until a filter changes; a change from elsewhere keeps the place too. Every status list that has entries.
+  for(const st of ['cm','ct','un','ok']){
+    const pg=await open({});await pg.waitForFunction(()=>window.__lrTest.loaded);
+    let kind=null;for(const k of ['usps','exam','ups','stk']){await pg.selectOption('#filter',k);await pg.selectOption('#state',st);await pg.waitForTimeout(100);if((await pg.locator('.t').count())>=40){kind=k;break}}
+    if(!kind){await pg.close();continue}
+    const n0=await pg.locator('.t').count();
+    const tgt=await pg.evaluate(()=>{const ts=[...document.querySelectorAll('#list .t')];const el=ts[Math.floor(ts.length/2)];el.scrollIntoView({block:'center'});return el.dataset.f});
+    await pg.waitForTimeout(100);
+    const top0=await pg.evaluate(u=>document.querySelector('.t[data-f="'+CSS.escape(u)+'"]').getBoundingClientRect().top,tgt);
+    for(const key of ['r','x','g']){
+      await pg.evaluate(u=>{const T=window.__lrTest;T.sel.clear();T.sel.add(u)},tgt);await pg.keyboard.press(key);await pg.waitForTimeout(250);
+      const r=await pg.evaluate(u=>{const el=document.querySelector('.t[data-f="'+CSS.escape(u)+'"]');return el?{top:el.getBoundingClientRect().top,n:document.querySelectorAll('.t').length}:null},tgt);
+      check('mark '+key.toUpperCase()+' in '+kind+'/'+st+': list does not move',!!r&&Math.abs(r.top-top0)<2&&r.n===n0,r?'moved '+Math.round(r.top-top0)+' px, '+(r.n-n0)+' tiles':'tile gone');
+    }
+    await pg.evaluate(()=>{const s=window.__store;const k=Object.keys(s).find(k=>k.startsWith('marks/'));const T=window.__lrTest;const c=T.crops.find(c=>!c.a&&!('marks/'+c.t in s))||T.crops[0];s['marks/'+c.t]={m:{[c.p+'_'+c.s]:'g'}};window.__fire()});
+    await pg.waitForTimeout(250);
+    const r2=await pg.evaluate(u=>{const el=document.querySelector('.t[data-f="'+CSS.escape(u)+'"]');return el?el.getBoundingClientRect().top:null},tgt);
+    check('mark from elsewhere in '+kind+'/'+st+': place kept',r2!==null&&Math.abs(r2-top0)<2,r2===null?'tile gone':'moved '+Math.round(r2-top0)+' px');
+    await pg.close();
+  }
   // 6. the other controls (review page audit, Dec 20): X key, Clear key, Select Mode, Deselect, typed correction, phone width
   {
     const pg=await open({});await pg.waitForFunction(()=>window.__lrTest.loaded);
