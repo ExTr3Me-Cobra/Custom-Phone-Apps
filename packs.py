@@ -51,16 +51,25 @@ FILES = {
                                    '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2')]),
     'whisper-tiny': ('whisper', [('ggml-tiny-q5_1.bin', WHISPER_REPO + 'ggml-tiny-q5_1.bin', 32152673,
                                   '818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7')]),
+    # the AI upscalers: tiny models, run through spandrel in the GPU pack (both licensed CC BY-NC-SA 4.0)
+    'up-live': ('upscale', [('2xLiveActionV1_SPAN.pth', 'https://raw.githubusercontent.com/jcj83429/upscaling/f73a3a02874360ec6ced18f8bdd8e43b5d7bba57/2xLiveActionV1_SPAN/2xLiveActionV1_SPAN_490000.pth',
+                             8947821, '8b166c75831ea7f694d9058ee9c8df8148af8cc1d2b57e69e6581b15cab572f7')]),
+    'up-anime': ('upscale', [('AnimeJaNai_HD_V3.zip', 'https://github.com/the-database/mpv-upscale-2x_animejanai/releases/download/3.0.0/2x_AnimeJaNai_HD_V3_ModelsOnly.zip',
+                              24674026, '50eefb2b657a19934f33ca002ab8f701b5c960566bd54b23f658bdeb19d7788f')]),
     'whisper-cuda': ('whisper-cuda', [('whisper-cuda.zip', WHISPER_BIN + 'whisper-bin-win-cuda-12.4.0-x64.zip', 735571214,
                                        '34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039')]),
 }
-NAMES = {'fortuna': 'the Fortuna model', 'vocals': 'the vocal-splitting model', 'whisper-large': 'the Whisper model',
+# downloads that are zips: the files kept out of each (everything else in the zip is dropped)
+UNPACK = {'up-anime': ['2x_AnimeJaNai_HD_V3_Compact.pth', '2x_AnimeJaNai_SD_V1beta34_Compact.pth']}
+NAMES = {'up-live': 'the live-action upscaler model', 'up-anime': 'the anime upscaler model', 'fortuna': 'the Fortuna model', 'vocals': 'the vocal-splitting model', 'whisper-large': 'the Whisper model',
          'whisper-turbo': 'the Whisper model', 'whisper-tiny': 'the Whisper model',
          'whisper-cuda': 'Whisper\'s NVIDIA engine', 'torch': 'the GPU pack'}
 
 TORCH = '2.7.1'
 # (the newest versions that support the pack's Python 3.11 are picked when it's installed)
-TORCH_EXTRAS = ['einops>=0.8', 'rotary-embedding-torch==0.6.5', 'beartype>=0.18', 'librosa>=0.10', 'packaging']
+TORCHVISION = '0.22.1'
+PACK = 2                    # goes up when the list of libraries changes, so an older pack is brought up to date
+TORCH_EXTRAS = ['spandrel==0.4.2', 'einops>=0.8', 'rotary-embedding-torch==0.6.5', 'beartype>=0.18', 'librosa>=0.10', 'packaging']
 TORCH_SIZE = {'cu118': 4_700_000_000, 'cpu': 1_000_000_000}    # roughly what lands on disk, for the progress bar
 
 
@@ -95,6 +104,8 @@ def have(name: str) -> bool:
         return torch_ready()
     if name == 'whisper-cuda':
         return (folder(name) / 'whisper-cli.exe').is_file() and _marker(folder(name) / 'whisper-cli.exe').is_file()
+    if name in UNPACK:
+        return all((folder(name) / f).is_file() and _marker(folder(name) / f).is_file() for f in UNPACK[name])
     return all(_marker(path(name, f)).is_file() and path(name, f).is_file() for f, *_ in FILES[name][1])
 
 
@@ -185,12 +196,22 @@ def ensure(name: str, report, cancelled):
                        f'One-time download of {what}: {core.human_size(at)} of {core.human_size(total)}{rate}.')
             lg.info('downloading %s', url)
             fetch(url, dest, size, sha, rep, cancelled, what)
-            if name != 'whisper-cuda':
+            if name != 'whisper-cuda' and name not in UNPACK:
                 _marker(dest).write_text('ok', 'utf-8')
         before += size
     if name == 'whisper-cuda':
         report(99.9, 'Unpacking Whisper\'s NVIDIA engine.')
         _unpack_whisper(path(name), folder(name))
+    if name in UNPACK:
+        with zipfile.ZipFile(path(name)) as z:
+            members = {Path(i.filename).name: i for i in z.infolist() if not i.is_dir()}
+            for f in UNPACK[name]:
+                if f not in members:
+                    raise PackError(f'{what[0].upper() + what[1:]} wasn\'t in the download.')
+                with z.open(members[f]) as src, open(folder(name) / f, 'wb') as out:
+                    shutil.copyfileobj(src, out, 1 << 20)
+                _marker(folder(name) / f).write_text('ok', 'utf-8')
+        path(name).unlink(missing_ok=True)
     report(100.0, f'{what[0].upper() + what[1:]} is ready.')
 
 
@@ -235,7 +256,8 @@ def torch_ready() -> bool:
         doc = json.loads((torch_dir() / 'ok.json').read_text('utf-8'))
     except (OSError, ValueError):
         return False
-    return doc.get('torch') == TORCH and doc.get('index') == torch_index() and os.path.isfile(python())
+    return doc.get('torch') == TORCH and doc.get('index') == torch_index() and doc.get('pack') == PACK \
+        and os.path.isfile(python())
 
 
 def _tree_size(p: Path) -> int:
@@ -301,12 +323,12 @@ def ensure_torch(report, cancelled):
     py = python()
     step([uv, 'venv', '--python', '3.11', str(d / 'env')], 0, 4,
          'One-time setup of the GPU pack: fetching its own copy of Python', pythons, 45_000_000)
-    step([uv, 'pip', 'install', '--python', py, f'torch=={TORCH}', '--index-url', f'https://download.pytorch.org/whl/{index}'],
+    step([uv, 'pip', 'install', '--python', py, f'torch=={TORCH}', f'torchvision=={TORCHVISION}', '--index-url', f'https://download.pytorch.org/whl/{index}'],
          4, 90, 'One-time setup of the GPU pack: downloading and unpacking PyTorch', cache, expect)
     step([uv, 'pip', 'install', '--python', py, *TORCH_EXTRAS], 90, 97,
          'One-time setup of the GPU pack: adding the audio and maths libraries', cache, 400_000_000)
     report(97.0, 'One-time setup of the GPU pack: checking that it works.')
-    r = subprocess.run([py, '-I', '-c', 'import torch, einops, librosa, beartype, rotary_embedding_torch;'
+    r = subprocess.run([py, '-I', '-c', 'import torch, torchvision, spandrel, einops, librosa, beartype, rotary_embedding_torch;'
                                         'print(torch.__version__, torch.cuda.is_available(),'
                                         ' torch.cuda.get_device_name(0) if torch.cuda.is_available() else "no NVIDIA card")'],
                        capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=600,
@@ -316,7 +338,7 @@ def ensure_torch(report, cancelled):
         raise PackError('The GPU pack was installed but doesn\'t start (' + r.stderr.strip()[-300:] + ').')
     lg.info('gpu pack ready: %s', r.stdout.strip())
     shutil.rmtree(cache, ignore_errors=True)       # the unpacked copies are in env now
-    (d / 'ok.json').write_text(json.dumps({'torch': TORCH, 'index': index, 'check': r.stdout.strip()}), 'utf-8')
+    (d / 'ok.json').write_text(json.dumps({'torch': TORCH, 'index': index, 'pack': PACK, 'check': r.stdout.strip()}), 'utf-8')
     report(100.0, 'The GPU pack is ready.')
 
 
@@ -337,6 +359,14 @@ def has_nvidia() -> bool:
         return False
     sysdir = Path(os.environ.get('SystemRoot') or r'C:\Windows') / 'System32'
     return os.name == 'nt' and any((sysdir / f).is_file() for f in ('nvcuda64.dll', 'nvcuda.dll', 'nvml.dll'))
+
+
+def upscale_model(kind: str, height: int) -> str:
+    """The model file for an upscaler. Anime below 720p gets AnimeJaNai's own model for SD sources (the HD
+    one expects a clean HD picture and would sharpen an SD picture's flaws)."""
+    if kind == 'anime':
+        return str(folder('up-anime') / UNPACK['up-anime'][1 if 0 < (height or 0) < 720 else 0])
+    return str(folder('up-live') / FILES['up-live'][1][0][0])
 
 
 # ---------------------------------------------------------------- running a helper in the pack

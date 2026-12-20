@@ -228,10 +228,9 @@ function showPick(res) {
   const pf = res.prefs || {};
   pick.wantBoost = !!pf.boost;
   // what you ticked last time, remembered even when a video can't use it
-  pick.want = { engine: pf.engine === 'fortuna' ? 'fortuna' : 'rife', upscale: !!pf.upscale, upscaler: pf.upscaler === 'general' ? 'general' : 'cugan', upscale_to: pf.upscale_to === 1440 ? 1440 : 2160,
-    whisper: !!pf.whisper, whisper_mode: pf.whisper_mode || 'same', vocals: !!pf.vocals };
-  $('pickUpKind').value = pick.want.upscaler;
-  $('pickUpTo').value = String(pick.want.upscale_to);
+  pick.want = { anime: !!pf.anime, whisper: !!pf.whisper, whisper_mode: pf.whisper_mode || 'same', vocals: !!pf.vocals };
+  $('pickAnime').checked = pick.want.anime;
+  $('pickAnimeRow').hidden = res.kind === 'error';
   $('pickWhisperMode').value = pick.want.whisper_mode;
   $('pickLoading').hidden = true;
   $('pickBody').hidden = false;
@@ -253,7 +252,7 @@ function showPick(res) {
     }
     $('pickTitle').textContent = res.title || res.url;
     $('pickMeta').textContent = [res.uploader, res.site, res.live ? 'Live' : clock(res.duration)].filter(Boolean).join('  ·  ');
-    for (const o of res.options) opts.appendChild(optRow(o));
+    for (const o of pickOptions()) opts.appendChild(optRow(o));
     const want = new Set((res.prefs && res.prefs.subs) || []);
     for (const s of res.subs || []) {
       const l = el('label', 'opt');
@@ -275,7 +274,7 @@ function showPick(res) {
     msg.textContent = 'The downloader can\'t take this one, so the app plays it in a hidden window and records it in real time. '
       + 'Subtitles the player offers are saved with it when the page hands them over.';
     msg.hidden = false;
-    opts.appendChild(optRow({ id: 'record', kind: 'record', label: 'Not Basilisk 7 compatible. Screen cap fallback', fps_text: '', boost: true }));
+    for (const o of pickOptions()) opts.appendChild(optRow(o));
     $('pickToolsWrap').hidden = false;
     $('pickOk').lastChild.textContent = 'Record';
     $('pickOk').hidden = false;
@@ -295,24 +294,44 @@ function showPick(res) {
   pickCount();
 }
 function optRow(o) {
-  const l = el('label', 'opt');
+  const l = el('label', 'opt' + (o.upscale_to ? ' up' : ''));
   const cb = el('input');
   cb.type = 'checkbox';
   cb.dataset.id = o.id;
-  cb.addEventListener('change', () => pickSelect(o.id));
-  l.append(cb, el('span', 'oname', o.label));
+  cb.addEventListener('change', () => pickSelect(cb.checked ? o.id : null));
+  const name = el('span', 'oname', o.label);
+  if (o.upscale_to) name.dataset.up = String(o.upscale_to);
+  l.append(cb, name);
   if (o.fps_text) l.append(el('span', 'ofps', o.fps_text));
   if (o.hdr) l.append(el('span', 'otag', 'HDR'));
-  l.append(el('span', 'osize', o.size ? '≈ ' + size(o.size) : ''));
+  const note = el('span', 'osize', o.upscale_to ? '' : (o.size ? '≈ ' + size(o.size) : ''));
+  if (o.upscale_to) note.dataset.from = o.from || '';
+  l.append(note);
   return l;
 }
+const bigName = (h) => (h === 2160 ? '4K' : h + 'p');
+function upModel() {
+  const names = (pick.res && pick.res.tools && pick.res.tools.upscalers) || {};
+  return pick.want && pick.want.anime ? (names.anime || 'AnimeJaNai HD V3') : (names.live || '2xLiveActionV1');
+}
+// The sizes on offer. The AI-upscaled ones sit above the site's own, named for the model that draws them:
+// the best size the site has is downloaded, then redrawn bigger on this PC.
 function pickOptions() {
   const r = pick.res;
   if (!r) return [];
-  return r.kind === 'video' ? r.options : r.kind === 'record' ? [{ id: 'record', kind: 'record', boost: true }] : [];
+  if (r.kind === 'record') {
+    const rec = { id: 'record', kind: 'record', label: 'Not Basilisk 7 compatible. Screen cap fallback', fps_text: '', boost: true };
+    return [rec, ...[2160, 1440, 1080].map((to) => ({ ...rec, id: 'up-' + to, upscale_to: to, label: `${bigName(to)} (${upModel()})`, from: 'the recording' }))];
+  }
+  if (r.kind !== 'video') return [];
+  const vids = r.options.filter((o) => o.kind === 'video' && o.height);
+  const base = vids.reduce((best, o) => (!best || o.height > best.height ? o : best), null);
+  const ups = !base ? [] : [2160, 1440, 1080].filter((to) => base.height < to * 0.95 && base.height * 4 >= to * 0.95)
+    .map((to) => ({ ...base, id: 'up-' + to, upscale_to: to, label: `${bigName(to)} (${upModel()})`, from: base.height + 'p', size: 0, hdr: false }));
+  return [...ups, ...r.options];
 }
 function pickCurrent() { return pickOptions().find((o) => o.id === pick.sel) || null; }
-// One size at a time: ticking a box unticks the rest, and the ticked one can't be unticked.
+// One size at a time: ticking a box unticks the rest. Unticking it leaves nothing chosen until another is ticked.
 function pickSelect(id, focus = false) {
   pick.sel = id;
   for (const cb of $('pickOptions').querySelectorAll('input')) {
@@ -322,7 +341,8 @@ function pickSelect(id, focus = false) {
   }
   pickTools();
   const o = pickCurrent(), r = pick.res;
-  $('pickSubsWrap').hidden = !(r.kind === 'video' && o.kind === 'video' && (r.subs || []).length);
+  $('pickOk').disabled = !o;
+  $('pickSubsWrap').hidden = !(o && r.kind === 'video' && o.kind === 'video' && (r.subs || []).length);
 }
 // The extras under the sizes. Each row is greyed out, with the reason, when the chosen size can't use it.
 function setTool(row, box, note, why, on, text) {
@@ -339,42 +359,32 @@ function firstUse(bytes, otherwise) {
 }
 function pickTools() {
   const o = pickCurrent(), r = pick.res, w = pick.want;
-  if (!o || !r || !w) return;
+  if (!r || !w) return;
   const t = r.tools || {}, first = t.first || {};
-  const audio = o.kind === 'audio' ? 'Not for audio' : '';
-  const smooth = !o.boost ? `Already ${o.fps_text || 'smooth'}` : '';
-  const after = o.kind === 'record' ? 'recording' : 'the download';
-  setTool('pickBoostRow', 'pickBoost', 'pickBoostNote', r.booster || audio || smooth, pick.wantBoost && w.engine === 'rife',
-    o.kind === 'record' || !o.fps ? 'Makes it 60 fps if it turns out slower' : `Turns ${o.fps} fps into 60 fps after ${after}`);
-  setTool('pickFortunaRow', 'pickFortuna', 'pickFortunaNote', audio || smooth, pick.wantBoost && w.engine === 'fortuna',
-    firstUse(first.fortuna, 'Cleaner than RIFE on anime, and slower'));
-  // 1440p and 4K are both on offer for anything smaller; a size that's already there can't be picked
-  const big = (h) => (h === 2160 ? '4K' : h + 'p');
-  for (const op of $('pickUpTo').options) op.disabled = !!o.height && o.height >= +op.value;
-  let to = w.upscale_to;
-  if (o.height && o.height >= to) to = o.height < 2160 ? 2160 : to;
-  $('pickUpTo').value = String(to);
-  const reach = o.height ? Math.min(to, o.height * 4) : to;
-  setTool('pickUpRow', 'pickUp', 'pickUpNote', t.upscaler || audio || (o.height >= 2160 ? 'Already 4K' : ''), w.upscale,
-    o.height ? `Redraws ${o.height}p as ${big(reach)} (slow)` : `Redraws it as ${big(to)} (slow)`);
+  const none = !o ? 'Pick a size first' : '';
+  const audio = none || (o.kind === 'audio' ? 'Not for audio' : '');
+  const smooth = o && !o.boost ? `Already ${o.fps_text || 'smooth'}` : '';
+  const after = o && o.kind === 'record' ? 'recording' : 'the download';
+  // the Anime box swaps both models: the one named on the upscaled sizes, and the FPS booster's
+  const model = upModel(), need = first[w.anime ? 'up_anime' : 'up_live'];
+  for (const name of $('pickOptions').querySelectorAll('.oname[data-up]')) name.textContent = `${bigName(+name.dataset.up)} (${model})`;
+  for (const note of $('pickOptions').querySelectorAll('.osize[data-from]')) {
+    note.textContent = `AI upscaled from ${note.dataset.from}` + (need > 0 ? ` · first use downloads ${size(need)}` : '');
+  }
+  $('pickAnimeNote').textContent = w.anime ? `Using the anime models: ${model} and the Fortuna FPS Booster`
+    : 'Tick for anime: swaps in the upscaler and FPS booster made for it';
+  $('pickAnimeRow').classList.toggle('on', w.anime);
+  $('pickBoostName').textContent = w.anime ? 'Fortuna FPS Booster (Anime)' : 'RIFE FPS Booster';
+  const how = !o || o.kind === 'record' || !o.fps ? 'Makes it 60 fps if it turns out slower' : `Turns ${o.fps} fps into 60 fps after ${after}`;
+  setTool('pickBoostRow', 'pickBoost', 'pickBoostNote', (w.anime ? '' : r.booster) || audio || smooth, pick.wantBoost,
+    w.anime ? firstUse(first.fortuna, how + (o && o.upscale_to ? ', before upscaling' : '')) : how + (o && o.upscale_to ? ', before upscaling' : ''));
   setTool('pickWhisperRow', 'pickWhisper', 'pickWhisperNote', t.whisper || audio, w.whisper,
     firstUse(first['whisper_' + w.whisper_mode], w.whisper_mode === 'english' ? 'Translates what is said' : 'Writes down what is said'));
-  setTool('pickVocalsRow', 'pickVocals', 'pickVocalsNote', '', w.vocals,
+  setTool('pickVocalsRow', 'pickVocals', 'pickVocalsNote', none, w.vocals,
     firstUse(first.vocals, 'Also saves vocals and instrumental MP3s'));
 }
-$('pickBoost').addEventListener('change', () => {
-  pick.wantBoost = $('pickBoost').checked;
-  if (pick.wantBoost) pick.want.engine = 'rife';   // one booster at a time
-  pickTools();
-});
-$('pickFortuna').addEventListener('change', () => {
-  pick.wantBoost = $('pickFortuna').checked;
-  if (pick.wantBoost) pick.want.engine = 'fortuna';
-  pickTools();
-});
-$('pickUp').addEventListener('change', () => { pick.want.upscale = $('pickUp').checked; pickTools(); });
-$('pickUpTo').addEventListener('change', () => { pick.want.upscale_to = +$('pickUpTo').value; pick.want.upscale = true; pickTools(); });
-$('pickUpKind').addEventListener('change', () => { pick.want.upscaler = $('pickUpKind').value; pick.want.upscale = true; pickTools(); });
+$('pickBoost').addEventListener('change', () => { pick.wantBoost = $('pickBoost').checked; pickTools(); });
+$('pickAnime').addEventListener('change', () => { pick.want.anime = $('pickAnime').checked; pickTools(); });
 $('pickWhisper').addEventListener('change', () => { pick.want.whisper = $('pickWhisper').checked; pickTools(); });
 $('pickWhisperMode').addEventListener('change', () => { pick.want.whisper_mode = $('pickWhisperMode').value; pick.want.whisper = true; pickTools(); });
 $('pickVocals').addEventListener('change', () => { pick.want.vocals = $('pickVocals').checked; pickTools(); });
@@ -383,8 +393,8 @@ async function pickSubmit() {
   if (!o || !r || pick.sending || $('pickOk').hidden) return;
   const ticked = (id) => $(id).checked && !$(id).disabled;
   const extras = {
-    boost: ticked('pickBoost') || ticked('pickFortuna'), engine: ticked('pickFortuna') ? 'fortuna' : 'rife',
-    upscale: ticked('pickUp') ? $('pickUpKind').value : null, upscale_to: +$('pickUpTo').value,
+    boost: ticked('pickBoost'), engine: pick.want.anime ? 'fortuna' : 'rife',
+    upscale: o.upscale_to ? (pick.want.anime ? 'anime' : 'live') : null, upscale_to: o.upscale_to || 0,
     whisper: ticked('pickWhisper') ? $('pickWhisperMode').value : null,
     vocals: ticked('pickVocals'), want_boost: pick.wantBoost, want: { ...pick.want },
   };
@@ -628,6 +638,18 @@ $('paste').onclick = async () => {
   $('url').value = text;
   grab(text);
 };
+// right-clicking the link box pastes what's on the clipboard into it
+$('url').addEventListener('contextmenu', async (ev) => {
+  ev.preventDefault();
+  let text = await call('clipboard');
+  if (!text) { try { text = await navigator.clipboard.readText(); } catch (_) { text = ''; } }
+  text = (text || '').trim();
+  if (!text) { toast('The clipboard is empty.'); return; }
+  const box = $('url');
+  box.value = text;
+  box.focus();
+  box.setSelectionRange(text.length, text.length);
+});
 $('changeFolder').onclick = async () => { const f = await call('choose_folder'); if (f) setFolder(f); };
 $('openFolder').onclick = () => call('open_download_folder');
 

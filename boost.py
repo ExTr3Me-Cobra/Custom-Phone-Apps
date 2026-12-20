@@ -1,7 +1,7 @@
 """FPS Boosters and the AI Upscaler.
 
 RIFE FPS Booster / Fortuna FPS Booster (Anime): turn 24/25/30 fps video into smooth 60 fps by drawing
-the in-between frames. AI Upscaler: redraws every frame at twice the size (Real-CUGAN or Real-ESRGAN).
+the in-between frames. AI upscaling: redraws every frame bigger (2xLiveActionV1 or AnimeJaNai HD V3).
 Any one booster and the upscaler can run together, in a single pass over the video.
 
 How it works:
@@ -15,8 +15,8 @@ How it works:
     --boost-worker). If a graphics driver crashes or hangs, only the helper dies: the app carries on
     and the original file is untouched.
 
-RIFE v4.25, Real-CUGAN and Real-ESRGAN run through ncnn on the graphics card (Vulkan). Fortuna runs in
-PyTorch from the GPU pack (see packs.py), in its own process that this helper feeds frames to. When
+RIFE v4.25 runs through ncnn on the graphics card (Vulkan). Fortuna and the upscaler models run in
+PyTorch from the GPU pack (see packs.py), each in its own process that this helper feeds frames to. When
 boosting and upscaling together, in-between frames are drawn at the original size and then enlarged,
 and a drawing that is held for several frames is only enlarged once.
 The original file is only replaced after the new one has been checked.
@@ -143,32 +143,19 @@ def available() -> str | None:
     return None
 
 
-def upscale_dir() -> Path:
-    return core.resource_dir() / 'upscale'
-
-
-UPSCALERS = {'cugan': ('Real-CUGAN', 'up{}x-conservative'), 'esrgan': ('Real-ESRGAN', 'realesr-animevideov3-x{}'),
-             'general': ('Real-ESRGAN (general)', 'realesrgan-x4plus')}    # the general model only comes in 4x
-
-
-def upscaler_available() -> str | None:
-    if os.environ.get('BASILISK_RIFE_FAKE'):
-        return None
-    d = upscale_dir()
-    if not all((d / (model.format(f) + '.bin')).is_file() for _name, model in UPSCALERS.values() for f in (2, 3, 4)):
-        return 'The AI Upscaler\'s files are missing from this copy of the app.'
-    return None
+# the two upscaler models, both 2x: one trained on compressed live-action video, one on HD anime
+UPSCALERS = {'live': '2xLiveActionV1', 'anime': 'AnimeJaNai HD V3'}
 
 
 def size_name(height: int) -> str:
     return '4K' if height == 2160 else f'{height}p'
 
 
-def upscale_size(w: int, h: int, target: int, kind: str = 'cugan') -> tuple:
-    """How a w x h video gets to `target` lines: (model factor 2-4, final width, final height). The model
-    redraws it 2, 3 or 4 times bigger, whichever first reaches the target, and anything over is scaled
-    back down (which sharpens it further). A very small video stops at 4 times its size."""
-    factor = 4 if kind == 'general' else next((f for f in (2, 3, 4) if h * f >= target), 4)
+def upscale_size(w: int, h: int, target: int) -> tuple:
+    """How a w x h video gets to `target` lines: (factor 2 or 4, final width, final height). The model
+    doubles the picture; when that doesn't reach the target it doubles it again, and anything over is
+    scaled back down (which sharpens it further). A very small video stops at 4 times its size."""
+    factor = 2 if h * 2 >= target else 4
     oh = min(target, h * factor) // 2 * 2
     ow = round(w * oh / h / 2) * 2
     return factor, ow, oh
@@ -270,19 +257,17 @@ class RifeEngine:
         return bytes(self.out)
 
 
-class FortunaEngine:
-    """GMFSS Fortuna, running in the GPU pack's Python (aitools/fortuna_server.py). Frames go to it and
-    come back over pipes; everything that depends only on a pair of drawings is worked out once."""
+class _PackEngine:
+    """A helper script running in the GPU pack's Python (see packs.py). Frames go to it and come back
+    over pipes, as raw bytes."""
+    title = 'The helper'
 
-    def __init__(self, w, h, cfg, tmp: Path):
-        f = cfg['fortuna']
-        self.size = w * h * 3
-        self.log = open(tmp / 'fortuna.log', 'wb')
-        cmd = [f['python'], '-I', f['script'], f['weights'], str(w), str(h)] + (['cpu'] if f.get('cpu') else [])
+    def __init__(self, args: list, tmp: Path, log_name: str):
+        self.tmp, self.log_name = tmp, log_name
+        self.log = open(tmp / log_name, 'wb')
         env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', 'PYTHONIOENCODING': 'utf-8'}
-        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
+        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
                                      creationflags=core.NO_WINDOW, env=env)
-        self.tmp = tmp
         line = self.proc.stdout.readline()
         try:
             hello = json.loads(line.decode('utf-8'))
@@ -290,17 +275,29 @@ class FortunaEngine:
             hello = {'ok': False, 'error': self._last_words() or 'it stopped before it was ready'}
         if not hello.get('ok'):
             self.close()
-            raise Unavailable(f'The Fortuna FPS Booster couldn\'t start ({hello.get("error")}).')
-        self.name = f'GMFSS Fortuna on {hello.get("device") or "the graphics card"}'
-        self.pair = (None, None)
+            raise Unavailable(f'{self.title} couldn\'t start ({hello.get("error")}).')
+        self.hello = hello
 
     def _last_words(self) -> str:
         try:
             self.log.flush()
-            lines = (self.tmp / 'fortuna.log').read_text('utf-8', 'replace').strip().splitlines()
+            lines = (self.tmp / self.log_name).read_text('utf-8', 'replace').strip().splitlines()
             return lines[-1][:300] if lines else ''
-        except OSError:
+        except (OSError, ValueError):
             return ''
+
+    def _died(self) -> BoostError:
+        said = self._last_words()
+        return BoostError(f'{self.title} stopped unexpectedly' + (f' ({said})' if said else '')
+                          + '. The graphics card may be out of memory.')
+
+    def _send(self, *parts):
+        try:
+            for part in parts:
+                self.proc.stdin.write(part)
+            self.proc.stdin.flush()
+        except OSError:
+            raise self._died() from None
 
     def _answer(self, n: int) -> bytes:
         out = self.proc.stdout
@@ -311,28 +308,8 @@ class FortunaEngine:
                 return data
         elif head == b'E':
             size = struct.unpack('<I', out.read(4))[0]
-            raise BoostError('Fortuna couldn\'t draw a frame: ' + out.read(size).decode('utf-8', 'replace'))
-        raise BoostError('Fortuna stopped unexpectedly' + (f' ({self._last_words()})' if self._last_words() else '')
-                         + '. The graphics card may be out of memory.')
-
-    def frame(self, raw: bytearray):
-        return raw
-
-    def interp(self, a, b, t: float) -> bytes:
-        try:
-            if self.pair[0] is not a or self.pair[1] is not b:
-                self.proc.stdin.write(b'P')
-                self.proc.stdin.write(a)
-                self.proc.stdin.write(b)
-                self.proc.stdin.flush()
-                self._answer(0)
-                self.pair = (a, b)
-            self.proc.stdin.write(b'T' + struct.pack('<d', float(t)))
-            self.proc.stdin.flush()
-            return self._answer(self.size)
-        except OSError:
-            raise BoostError('Fortuna stopped unexpectedly' + (f' ({self._last_words()})' if self._last_words() else '')
-                             + '.') from None
+            raise BoostError(f'{self.title} couldn\'t draw a frame: ' + out.read(size).decode('utf-8', 'replace'))
+        raise self._died()
 
     def close(self):
         try:
@@ -345,6 +322,31 @@ class FortunaEngine:
             except OSError:
                 pass
         self.log.close()
+
+
+class FortunaEngine(_PackEngine):
+    """GMFSS Fortuna (aitools/fortuna_server.py). Everything that depends only on a pair of drawings is
+    worked out once, however many in-between frames are then asked for."""
+    title = 'The Fortuna FPS Booster'
+
+    def __init__(self, w, h, cfg, tmp: Path):
+        f = cfg['fortuna']
+        self.size = w * h * 3
+        super().__init__([f['python'], '-I', f['script'], f['weights'], str(w), str(h)] + (['cpu'] if f.get('cpu') else []),
+                         tmp, 'fortuna.log')
+        self.name = f'GMFSS Fortuna on {self.hello.get("device") or "the graphics card"}'
+        self.pair = (None, None)
+
+    def frame(self, raw: bytearray):
+        return raw
+
+    def interp(self, a, b, t: float) -> bytes:
+        if self.pair[0] is not a or self.pair[1] is not b:
+            self._send(b'P', a, b)
+            self._answer(0)
+            self.pair = (a, b)
+        self._send(b'T' + struct.pack('<d', float(t)))
+        return self._answer(self.size)
 
 
 def make_engine(kind, w, h, cfg, tmp: Path):
@@ -368,56 +370,26 @@ class FakeUpscaler:
         return a.repeat(self.factor, axis=0).repeat(self.factor, axis=1).tobytes()
 
 
-class Upscaler:
-    """Real-CUGAN or Real-ESRGAN (anime video model) at 2x, 3x or 4x through ncnn/Vulkan, using the compiled modules
-    from the realcugan-ncnn-py / realesrgan-ncnn-py packages. Only the low-level modules are loaded: the
-    packages' own Python wrappers need OpenCV, which isn't bundled."""
+class Upscaler(_PackEngine):
+    """The AI upscaler (aitools/upscale_server.py): a 2x model run once (2x) or twice (4x) per frame."""
+    title = 'The AI upscaler'
 
-    def __init__(self, kind, w, h, factor=2, allow_cpu=False):
-        d = upscale_dir()
-        label, model = UPSCALERS[kind]
-        model = model.format(factor)
-        what = 'The AI Upscaler'
-        size = w * h * 3
-        if kind == 'cugan':
-            m, self._dll_handles = _native('realcugan_ncnn_vulkan_wrapper', d, what)
-            gpuid = _pick_gpu(int(m.get_gpu_count()), allow_cpu, what)
-            threads = max(1, (os.cpu_count() or 2) - 1) if gpuid < 0 else 1
-            self.obj = m.RealCUGANWrapped(gpuid, False, threads)
-            # conservative model, the padding each size of model needs, most careful tile blending, automatic tiles
-            self.obj.set_parameters(-1, factor, {2: 18, 3: 14, 4: 19}[factor], 3, 0 if gpuid >= 0 else 200)
-            image = m.RealCUGANImage
-            self._go = self.obj.process if gpuid >= 0 else self.obj.process_cpu
-        else:
-            m, self._dll_handles = _native('realesrgan_ncnn_vulkan_wrapper', d, what)
-            gpuid = _pick_gpu(int(m.get_gpu_count()), allow_cpu, what)
-            self.obj = m.RealESRGANWrapped(gpuid, False)
-            self.obj.set_parameters(0 if gpuid >= 0 else 200, factor)
-            image = m.RealESRGANImage
-            self._go = self.obj.process
-        rc = self.obj.load(str(d / f'{model}.param'), str(d / f'{model}.bin'))
-        if rc not in (0, None):
-            raise Unavailable(f'The AI Upscaler\'s model didn\'t load (code {rc}).')
-        self.inp = image(bytes(size), w, h, 3)
-        self.out = image(bytes(size * factor * factor), w * factor, h * factor, 3)
-        self.size = size * factor * factor
-        self.name = f'{label} on ' + ('the processor' if gpuid < 0 else f'graphics card {gpuid}')
+    def __init__(self, kind, w, h, factor, cfg, tmp: Path):
+        u = cfg['upscaler']
+        self.size = w * h * 3 * factor * factor
+        super().__init__([u['python'], '-I', u['script'], u['model'], str(w), str(h), '2' if factor == 4 else '1']
+                         + (['cpu'] if u.get('cpu') else []), tmp, 'upscaler.log')
+        self.name = f'{UPSCALERS[kind]} on {self.hello.get("device") or "the graphics card"}'
 
     def process(self, raw) -> bytes:
-        self.inp.set_data(raw if isinstance(raw, bytes) else bytes(raw))
-        rc = self._go(self.inp, self.out)
-        if rc not in (0, None):
-            raise BoostError(f'The graphics card couldn\'t enlarge a frame (code {rc}). It may be out of memory.')
-        data = self.out.get_data()
-        if len(data) != self.size:
-            raise BoostError('The AI Upscaler returned a frame of the wrong size.')
-        return data
+        self._send(b'U', raw)
+        return self._answer(self.size)
 
 
-def make_upscaler(kind, w, h, factor, allow_cpu=False):
+def make_upscaler(kind, w, h, factor, cfg, tmp: Path):
     if os.environ.get('BASILISK_RIFE_FAKE'):
         return FakeUpscaler(w, h, factor)
-    return Upscaler(kind, w, h, factor, allow_cpu)
+    return Upscaler(kind, w, h, factor, cfg, tmp)
 
 
 # ---------------------------------------------------------------- the helper process
@@ -495,9 +467,12 @@ def _work(cfg) -> dict:
     matrix, rng = cfg['matrix'], cfg['range']
     sws = 'flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp'
     tmp = Path(cfg['tmp'])
+    # The picture is written on its own first (beside the result, so it's on the same drive). Feeding the
+    # encoder the original's sound at the same time made it stall on long videos.
+    picture = str(Path(dst).with_name(Path(dst).stem + '.b7-picture.mkv'))
 
     engine = make_engine(interp, w, h, cfg, tmp) if interp else None
-    upscaler = make_upscaler(up, w, h, factor, cfg.get('allow_cpu', False)) if up else None
+    upscaler = make_upscaler(up, w, h, factor, cfg, tmp) if up else None
     names = ' + '.join(x.name for x in (engine, upscaler) if x)
     lg.info('working on %s: %dx%d -> %dx%d, %s -> %s fps with %s', src, w, h, ow, oh, fps_text(fin), fps_text(fout), names)
     diff = _Diff(w, h)
@@ -516,11 +491,12 @@ def _work(cfg) -> dict:
     if cfg.get('sar'):
         vf += f',setsar={cfg["sar"].replace(":", "/")}'
     enc_cmd = [ff, '-v', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{bw}x{bh}',
-               '-framerate', f'{fout.numerator}/{fout.denominator}', '-i', 'pipe:0', '-i', src,
-               '-map', '0:v:0', '-map', '1:a?', '-map', '1:s?', '-vf', vf,
+               '-framerate', f'{fout.numerator}/{fout.denominator}', '-i', 'pipe:0', '-an', '-vf', vf,
                '-c:v', 'libx264', '-preset', cfg.get('preset', 'fast'), '-crf', str(cfg.get('crf', 16)),
-               '-bsf:v', 'filter_units=remove_types=6', *colour,
-               '-c:a', 'copy', '-c:s', 'copy', '-map_metadata', '1', '-fflags', '+bitexact', dst]
+               '-bsf:v', 'filter_units=remove_types=6', *colour, '-fflags', '+bitexact', picture]
+    # the new picture is joined with the original's sound, subtitles and tags in a second, quick step
+    mux_cmd = [ff, '-v', 'error', '-nostdin', '-y', '-i', picture, '-i', src, '-map', '0:v:0', '-map', '1:a?', '-map', '1:s?',
+               '-c', 'copy', '-map_metadata', '1', '-fflags', '+bitexact', dst]
     lg.debug('decode: %s', ' '.join(dec_cmd))
     lg.debug('encode: %s', ' '.join(enc_cmd))
     dec_err, enc_err = open(tmp / 'decode.log', 'wb'), open(tmp / 'encode.log', 'wb')
@@ -529,7 +505,7 @@ def _work(cfg) -> dict:
     enc = subprocess.Popen(enc_cmd, stdin=subprocess.PIPE, stderr=enc_err, stdout=subprocess.DEVNULL,
                            bufsize=0, creationflags=core.NO_WINDOW)
     try:  # so the app can stop these two if this helper is ever killed outright
-        pids = [dec.pid, enc.pid] + ([engine.proc.pid] if isinstance(engine, FortunaEngine) else [])
+        pids = [dec.pid, enc.pid] + [x.proc.pid for x in (engine, upscaler) if isinstance(x, _PackEngine)]
         (tmp / 'children.json').write_text(json.dumps(pids), 'utf-8')
     except OSError:
         pass
@@ -592,6 +568,7 @@ def _work(cfg) -> dict:
 
     def emit(data, original=False):
         if failure:
+            _why_ffmpeg_died(enc, dec, tmp)      # ffmpeg's own words say why far better than "broken pipe"
             raise failure[0]
         if upscaler:
             if original and kept[0] is data:
@@ -659,11 +636,20 @@ def _work(cfg) -> dict:
             except OSError:
                 pass
         frames_out.put(None)
+        for name in ('encode.log', 'decode.log'):   # whatever ffmpeg said goes into the app's log
+            try:
+                said = (tmp / name).read_text('utf-8', 'replace').strip()
+                if said:
+                    lg.error('%s: %s', name, said[-1500:])
+            except OSError:
+                pass
+        remove(picture)
         raise
     finally:
         report(force=True)
-        if isinstance(engine, FortunaEngine):
-            engine.close()
+        for x in (engine, upscaler):
+            if isinstance(x, _PackEngine):
+                x.close()
 
     frames_out.put(None)
     threads[1].join()
@@ -676,7 +662,12 @@ def _work(cfg) -> dict:
     enc_err.close()
     if rc_enc != 0 or rc_dec != 0:
         tail = (tmp / ('encode.log' if rc_enc else 'decode.log')).read_text('utf-8', 'replace')[-600:].strip()
+        remove(picture)
         raise BoostError(f'ffmpeg stopped while {"saving" if rc_enc else "reading"} the video: {tail or "no details"}')
+    r = core.run(mux_cmd, 3600)
+    remove(picture)
+    if r.returncode != 0:
+        raise BoostError(f'ffmpeg couldn\'t join the new picture with the sound: {(r.stderr or "").strip()[-400:] or "no details"}')
     if failure:
         raise failure[0]
     took = time.monotonic() - started
@@ -743,11 +734,11 @@ def plan(info: dict, interp, upscale, target: int = 2160) -> tuple:
 
 
 def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife', upscale=None,
-        fortuna: dict | None = None, target: int = 2160) -> dict | None:
+        fortuna: dict | None = None, target: int = 2160, upscaler: dict | None = None) -> dict | None:
     """Makes a boosted and/or enlarged copy of src at dst. Returns its stats, or None if there was nothing
-    to do (already smooth, already big). interp is 'rife', 'fortuna' or None; upscale is 'cugan', 'esrgan', 'general'
-    or None, enlarging to `target` lines (1440, 2160); fortuna says where the GPU pack's Python, script
-    and weights are.
+    to do (already smooth, already big). interp is 'rife', 'fortuna' or None; upscale is 'live', 'anime'
+    or None, enlarging to `target` lines (1080, 1440, 2160); fortuna and upscaler say where the GPU
+    pack's Python, script and model files are.
     report(percent, sentence) is called a few times a second; cancelled() is polled.
     Raises Unavailable, BoostError or core.Cancelled. dst is only left behind when it's good."""
     info = video_info(src)
@@ -757,8 +748,8 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife
     if not interp and not upscale:
         lg.info('%s is already %s fps at %dx%d: nothing to do', src, fps_text(info['fps']), info['width'], info['height'])
         return None
-    reason = (available() if interp == 'rife' else None) or (upscaler_available() if upscale else None)
-    if interp == 'fortuna' and not fortuna:
+    reason = available() if interp == 'rife' else None
+    if (interp == 'fortuna' and not fortuna) or (upscale and not upscaler and not os.environ.get('BASILISK_RIFE_FAKE')):
         reason = 'The GPU pack isn\'t installed.'
     if reason:
         raise Unavailable(reason)
@@ -766,9 +757,9 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife
     fout = target_for(fin) if interp else fin
     w, h = info['width'] // 2 * 2, info['height'] // 2 * 2
     tmp.mkdir(parents=True, exist_ok=True)
-    factor, ow, oh = upscale_size(w, h, target, upscale) if upscale else (1, w, h)
+    factor, ow, oh = upscale_size(w, h, target) if upscale else (1, w, h)
     cfg = {'src': src, 'dst': dst, 'width': w, 'height': h, 'fps_in': str(fin), 'fps_out': str(fout),
-           'interp': interp, 'upscale': upscale, 'factor': factor, 'out_width': ow, 'out_height': oh, 'fortuna': fortuna if interp == 'fortuna' else None,
+           'interp': interp, 'upscale': upscale, 'factor': factor, 'out_width': ow, 'out_height': oh, 'upscaler': upscaler if upscale else None, 'fortuna': fortuna if interp == 'fortuna' else None,
            'duration': info['duration'], 'matrix': _matrix(info), 'range': 'pc' if info['range'] == 'pc' else 'tv',
            'primaries': info['primaries'] if info['primaries'] not in ('', 'unknown') else '',
            'transfer': info['transfer'] if info['transfer'] not in ('', 'unknown') else '',
@@ -785,7 +776,7 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife
     if interp:
         parts.append(f'boosting {fps_text(fin)} to {fps_text(fout)} fps with {"Fortuna" if interp == "fortuna" else "RIFE"}')
     if upscale:
-        parts.append(f'enlarging to {size_name(oh)} with {UPSCALERS[upscale][0]}')
+        parts.append(f'upscaling to {size_name(oh)} with {UPSCALERS[upscale]}')
     doing = ' and '.join(parts)
     doing = doing[0].upper() + doing[1:]
     label = ' and '.join(([f'{fps_text(fin)} to {fps_text(fout)} fps'] if interp else []) + ([f'{h}p to {size_name(oh)}'] if upscale else []))
@@ -817,6 +808,7 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife
         _kill(proc)
         _kill_children(tmp)
         remove(dst)
+        remove(Path(dst).with_name(Path(dst).stem + '.b7-picture.mkv'))
         raise
     try:
         res = json.loads(Path(cfg['result']).read_text('utf-8'))

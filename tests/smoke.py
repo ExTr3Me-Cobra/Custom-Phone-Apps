@@ -254,24 +254,28 @@ assert cf.is_file() and blib.entries[0]['title'] == 'Cancel me' and abs(boost.vi
 assert not list((tmp / 'boosted').glob('*b7-*')), list((tmp / 'boosted').iterdir())
 print('booster: WebM to MKV and cancel-keeps-the-file OK')
 
+import packs  # noqa: E402
+import whisper  # noqa: E402
+packs_name = packs.upscale_model
 # the Anime Upscaler on its own, and together with a booster, in one pass (stand-in engines)
-up = boost.run(str(twos), str(tmp / 'twos2x.mp4'), tmp / 'upwork', lambda *a: None, lambda: False, 'smoke', interp=None, upscale='cugan', target=360)
+up = boost.run(str(twos), str(tmp / 'twos2x.mp4'), tmp / 'upwork', lambda *a: None, lambda: False, 'smoke', interp=None, upscale='anime', target=360)
 vi = boost.video_info(str(tmp / 'twos2x.mp4'))
 assert up and (vi['width'], vi['height']) == (640, 360) and abs(vi['fps'] - 24) < 0.01 and abs(vi['duration'] - 4) < 0.1, (up, vi)
 assert up['frames_out'] == 96 and up['drawn'] == 0 and up['enlarged'] < 60, up     # held drawings are enlarged once
 said = []
 both = boost.run(str(twos), str(tmp / 'twos2x60.mp4'), tmp / 'upwork', lambda pct, text: said.append(text), lambda: False, 'smoke',
-                 interp='rife', upscale='esrgan', target=500)
+                 interp='rife', upscale='live', target=500)
 vi = boost.video_info(str(tmp / 'twos2x60.mp4'))
-assert both and (vi['width'], vi['height']) == (888, 500) and abs(vi['fps'] - 60) < 0.01, (both, vi)   # 3x, then fitted
+assert both and (vi['width'], vi['height']) == (888, 500) and abs(vi['fps'] - 60) < 0.01, (both, vi)   # two passes (4x), then fitted
 assert both['frames_out'] == 240 and both['enlarged'] < 240, both
-assert any('Boosting 24 to 60 fps with RIFE and enlarging to 500p with Real-ESRGAN: frame' in x for x in said), said[-2:]
-assert boost.plan({'fps': 60, 'height': 2160}, 'rife', 'cugan') == (None, None)
-assert boost.plan({'fps': 60, 'height': 1080}, None, 'cugan', 1440) == (None, 'cugan') and boost.plan({'fps': 60, 'height': 1440}, None, 'cugan', 1440) == (None, None)
-assert boost.upscale_size(1920, 1080, 1440, 'general') == (4, 2560, 1440) and core.clean_choice({'upscale': 'general'})['upscale'] == 'general'
-assert boost.upscale_size(1920, 1080, 1440) == (2, 2560, 1440) and boost.upscale_size(1280, 720, 2160) == (3, 3840, 2160)
+assert any('Boosting 24 to 60 fps with RIFE and upscaling to 500p with 2xLiveActionV1: frame' in x for x in said), said[-2:]
+assert boost.plan({'fps': 60, 'height': 2160}, 'rife', 'anime') == (None, None)
+assert boost.plan({'fps': 60, 'height': 1080}, None, 'live', 1440) == (None, 'live') and boost.plan({'fps': 60, 'height': 1440}, None, 'live', 1440) == (None, None)
+assert core.clean_choice({'upscale': 'live', 'upscale_to': 1080})['upscale_to'] == 1080 and core.clean_choice({'upscale': 'cugan'})['upscale'] is None
+assert boost.upscale_size(1920, 1080, 1440) == (2, 2560, 1440) and boost.upscale_size(1280, 720, 2160) == (4, 3840, 2160)
 assert boost.upscale_size(1920, 1080, 2160) == (2, 3840, 2160) and boost.upscale_size(854, 480, 2160) == (4, 3416, 1920)
-assert boost.plan({'fps': 24, 'height': 1080}, 'fortuna', 'cugan') == ('fortuna', 'cugan')
+assert boost.plan({'fps': 24, 'height': 1080}, 'fortuna', 'anime') == ('fortuna', 'anime')
+assert boost.upscale_size(1280, 720, 1080) == (2, 1920, 1080) and packs_name('anime', 480).endswith('SD_V1beta34_Compact.pth') and packs_name('anime', 1080).endswith('HD_V3_Compact.pth') and packs_name('live', 1080).endswith('2xLiveActionV1_SPAN.pth')
 print('Anime Upscaler pipeline OK:', {k: up[k] for k in ('frames_out', 'enlarged', 'repeats')}, '|', said[-2])
 
 # a site that lists each size twice, once without its frame rate, gets one row per size
@@ -285,17 +289,15 @@ assert [(o['label'], o['fps_text']) for o in dup] == [('1080p', '30 fps'), ('720
 assert all(o['size'] for o in dup[:2]), dup
 
 # the picker's choice is cleaned: unknown engines and tools on audio are dropped
-c = core.clean_choice({'kind': 'video', 'boost': True, 'engine': 'fortuna', 'upscale': 'cugan', 'upscale_to': '1440', 'whisper': 'english', 'vocals': 1})
+c = core.clean_choice({'kind': 'video', 'boost': True, 'engine': 'fortuna', 'upscale': 'anime', 'upscale_to': '1440', 'whisper': 'english', 'vocals': 1})
 assert c['upscale_to'] == 1440 and core.clean_choice({'upscale_to': 99})['upscale_to'] == 2160
-assert (c['engine'], c['upscale'], c['whisper'], c['vocals']) == ('fortuna', 'cugan', 'english', True), c
+assert (c['engine'], c['upscale'], c['whisper'], c['vocals']) == ('fortuna', 'anime', 'english', True), c
 c = core.clean_choice({'kind': 'audio', 'boost': True, 'engine': 'x', 'upscale': 'zzz', 'whisper': 'same', 'vocals': True})
 assert (c['boost'], c['engine'], c['upscale'], c['whisper'], c['vocals']) == (False, 'rife', None, None, True), c
 
 # a whole job with every extra ticked: one-time downloads, Fortuna, upscaler, Whisper, split vocals.
 # The engines are stand-ins here (the real ones run in app.py --selftest); this checks the plumbing,
 # the step order, the file names and that failures fall back instead of losing the video.
-import packs  # noqa: E402
-import whisper  # noqa: E402
 ready = set()
 packs.have = lambda n: n in ready
 packs.missing_bytes = lambda names: sum(100 for n in names if n not in ready)
@@ -327,14 +329,14 @@ aevents = []
 ad = core.Downloader(alib, aevents.append, 'smoke')
 af = tmp / 'ai' / 'Everything.mp4'
 shutil.copy(twos, af)
-job = ad.add('https://example.com/a', {'kind': 'video', 'boost': True, 'engine': 'fortuna', 'upscale': 'cugan',
+job = ad.add('https://example.com/a', {'kind': 'video', 'boost': True, 'engine': 'fortuna', 'upscale': 'anime',
                                       'whisper': 'english', 'vocals': True})
 ad.q.get()
 job.update(_title='Everything')
 job['choice'] = dict(job['choice'])
 ad._plan(job, ['setup'])
 ad._setup(job)
-assert ready == {'torch', 'fortuna', 'vocals', 'whisper-large'}, ready
+assert ready == {'torch', 'fortuna', 'vocals', 'whisper-large', 'up-anime'}, ready
 assert job['choice']['whisper'] == 'english' and not job.get('_notes'), job      # the NVIDIA engine failing isn't fatal
 ad._plan(job, ['download', 'finish', *ad._extras(job['choice'])])
 ad._step(job, 'download', 'Downloading.', 100.0)
@@ -359,7 +361,7 @@ print('all extras together OK:', names, '| steps', job['_plan'], '| notes', job.
 # a recording keeps the original and its copy is named for what was done
 rf = tmp / 'ai' / 'rec.mp4'
 shutil.copy(twos, rf)
-job = ad.add('https://example.com/r', {'kind': 'record', 'boost': True, 'upscale': 'esrgan'})
+job = ad.add('https://example.com/r', {'kind': 'record', 'boost': True, 'upscale': 'live'})
 ad.q.get()
 job.update(_title='Rec', _recorded=True)
 ad._plan(job, ['open', 'record', 'save', 'finish', *ad._extras(job['choice'])])

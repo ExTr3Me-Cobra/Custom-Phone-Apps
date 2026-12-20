@@ -91,16 +91,17 @@ class Api:
         res = self._dl.inspector.look(str(url or '').strip())
         res['booster'] = boost.available()  # None when the FPS Booster can be used
         # the other tools: why each can't be used (None when it can), and what its first use has to download
-        res['tools'] = {'upscaler': boost.upscaler_available(), 'whisper': whisper.available(),
+        res['tools'] = {'whisper': whisper.available(), 'upscalers': boost.UPSCALERS,
                         'first': {'fortuna': packs.missing_bytes(['torch', 'fortuna']),
+                                  'up_live': packs.missing_bytes(['torch', 'up-live']),
+                                  'up_anime': packs.missing_bytes(['torch', 'up-anime']),
                                   'vocals': packs.missing_bytes(['torch', 'vocals']),
                                   'whisper_same': packs.missing_bytes(whisper.needed('same')),
                                   'whisper_english': packs.missing_bytes(whisper.needed('english'))}}
         t = self._lib.settings.get('tools') or {}
         res['prefs'] = {'boost': bool(self._lib.settings.get('boost')), 'subs': self._lib.settings.get('subs') or [],
-                        'engine': 'fortuna' if t.get('engine') == 'fortuna' else 'rife',
-                        'upscale': bool(t.get('upscale')), 'upscaler': t.get('upscaler') if t.get('upscaler') in ('esrgan', 'general') else 'cugan',
-                        'upscale_to': 1440 if t.get('upscale_to') == 1440 else 2160,
+                        'anime': bool(t.get('anime')),
+                        'upscale_to': t.get('upscale_to') if t.get('upscale_to') in (1080, 1440, 2160) else 0,
                         'whisper': bool(t.get('whisper')), 'whisper_mode': 'english' if t.get('whisper_mode') == 'english' else 'same',
                         'vocals': bool(t.get('vocals'))}
         return res
@@ -122,9 +123,8 @@ class Api:
             self._lib.settings['boost'] = bool(raw['want_boost'])
         if isinstance(raw.get('want'), dict):
             w = raw['want']
-            self._lib.settings['tools'] = {'engine': 'fortuna' if w.get('engine') == 'fortuna' else 'rife',
-                                           'upscale': bool(w.get('upscale')), 'upscaler': w.get('upscaler') if w.get('upscaler') in ('esrgan', 'general') else 'cugan',
-                                           'upscale_to': 1440 if w.get('upscale_to') == 1440 else 2160,
+            self._lib.settings['tools'] = {'anime': bool(w.get('anime')),
+                                           'upscale_to': w.get('upscale_to') if w.get('upscale_to') in (1080, 1440, 2160) else 0,
                                            'whisper': bool(w.get('whisper')),
                                            'whisper_mode': 'english' if w.get('whisper_mode') == 'english' else 'same',
                                            'vocals': bool(w.get('vocals'))}
@@ -422,7 +422,6 @@ def selftest(out_file, download):
         import psutil  # noqa: F401
         import usage
         import whisper
-        report['upscaler_files'] = boost.upscaler_available() or 'present'
         report['whisper_files'] = whisper.available() or 'present'
         assert os.path.isfile(core.tool('uv')) and str(core.resource_dir()) in core.tool('uv'), 'uv not bundled'
         for f in ('vocals.py', 'fortuna_server.py', 'common.py', 'fortuna/gmfss.py', 'fortuna/model/gmflow/gmflow.py',
@@ -491,7 +490,7 @@ def selftest(out_file, download):
 
 def selftest_ai(report, folder):
     """The real AI engines, each on a few seconds of material (on the processor: build machines have no
-    graphics card): both upscalers, Whisper, the GPU pack install, Fortuna and the vocal splitter."""
+    graphics card): Whisper, the GPU pack install, both upscalers, Fortuna and the vocal splitter."""
     import time
     import boost
     import packs
@@ -499,28 +498,6 @@ def selftest_ai(report, folder):
     ff = core.tool('ffmpeg')
     quiet = lambda *a: None  # noqa: E731
     never = lambda: False  # noqa: E731
-
-    # both upscalers: six drawings, each held for two frames
-    small = os.path.join(folder, 'up-in.mp4')
-    r = core.run([ff, '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=128x72:rate=6:duration=1', '-f', 'lavfi',
-                  '-i', 'sine=duration=1', '-vf', 'fps=12', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', small], 120)
-    assert r.returncode == 0, r.stderr
-    assert boost.upscaler_available() is None, boost.upscaler_available()
-    for kind in ('cugan', 'esrgan', 'general'):
-        out = os.path.join(folder, f'up-{kind}.mp4')
-        # Real-CUGAN at exactly 2x; Real-ESRGAN with its 3x model, fitted back down to the size asked for
-        # (and the general model, which only comes in 4x, fitted down the same way)
-        target, dims = (144, (256, 144)) if kind == 'cugan' else (200, (356, 200))
-        stats = boost.run(small, out, Path(folder) / 'up-tmp', quiet, never, build_number(), interp=None, upscale=kind, target=target)
-        vi = boost.video_info(out)
-        assert stats and (vi['width'], vi['height']) == dims and stats['frames_out'] == 12 and stats['enlarged'] <= 7, (stats, vi)
-        # the enlarged picture must still be the same picture (a blank or scrambled frame would be far off)
-        r = core.run([ff, '-v', 'error', '-i', out, '-i', small, '-filter_complex',
-                      f'[1:v]scale={dims[0]}:{dims[1]}:flags=bicubic[b];[0:v][b]psnr=stats_file=-', '-f', 'null', '-'], 120)
-        psnr = [float(x.split('psnr_avg:')[1].split()[0]) for x in (r.stdout or '').splitlines() if 'psnr_avg:' in x]
-        assert psnr and min(psnr) > 18, (kind, psnr, r.stderr)
-        report[f'upscaler_{kind}'] = {'engine': stats['engine'], 'enlarged': stats['enlarged'], 'seconds': stats['seconds'],
-                                      'psnr_vs_bicubic': round(min(psnr), 1)}
 
     # Whisper on a famous eleven seconds of speech, with the smallest model
     speech = os.environ.get('BASILISK_TEST_SPEECH')
@@ -536,7 +513,7 @@ def selftest_ai(report, folder):
     # the GPU pack: its own Python with PyTorch (the processor build here), then the model files
     t = time.time()
     said = []
-    for name in ('torch', 'fortuna', 'vocals'):
+    for name in ('torch', 'fortuna', 'vocals', 'up-live', 'up-anime'):
         packs.ensure(name, lambda pct, text: said.append((round(pct, 1), text)), never)
         assert packs.have(name), name
     pcts = [p for p, _ in said]
@@ -546,6 +523,32 @@ def selftest_ai(report, folder):
     assert all(0 <= p <= 100 for p in pcts), pcts
 
     # Fortuna: drawings held for two frames with a hard cut, as for RIFE above
+    # the upscalers: six drawings, each held for two frames. One pass (2x), then two passes fitted down.
+    small = os.path.join(folder, 'up-in.mp4')
+    r = core.run([ff, '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=128x72:rate=6:duration=1', '-f', 'lavfi',
+                  '-i', 'sine=duration=1', '-vf', 'fps=12', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', small], 120)
+    assert r.returncode == 0, r.stderr
+    for kind, height, target, dims in (('live', 72, 144, (256, 144)), ('anime', 1080, 200, (356, 200)), ('anime', 72, 144, (256, 144))):
+        name = f'{kind}_{"hd" if height >= 720 else "sd"}' if kind == 'anime' else kind
+        out = os.path.join(folder, f'up-{name}.mp4')
+        model = packs.upscale_model(kind, height)
+        assert os.path.isfile(model), model
+        upscaler = {'python': packs.python(), 'script': packs.tool_script('upscale_server.py'), 'model': model, 'cpu': True}
+        stats = boost.run(small, out, Path(folder) / 'up-tmp', quiet, never, build_number(), interp=None, upscale=kind,
+                          target=target, upscaler=upscaler)
+        vi = boost.video_info(out)
+        assert stats and (vi['width'], vi['height']) == dims and stats['frames_out'] == 12 and stats['enlarged'] <= 7, (stats, vi)
+        # the enlarged picture must still be the same picture (a blank or scrambled frame would be far off)
+        r = core.run([ff, '-v', 'error', '-i', out, '-i', small, '-filter_complex',
+                      f'[1:v]scale={dims[0]}:{dims[1]}:flags=bicubic[b];[0:v][b]psnr=stats_file=-', '-f', 'null', '-'], 120)
+        psnr = [float(x.split('psnr_avg:')[1].split()[0]) for x in (r.stdout or '').splitlines() if 'psnr_avg:' in x]
+        assert psnr and min(psnr) > 18, (name, psnr, r.stderr)
+        # the sound must have come along in the second step
+        r = core.run([core.tool('ffprobe'), '-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', out], 60)
+        assert (r.stdout or '').strip(), ('no sound', name)
+        report[f'upscaler_{name}'] = {'engine': stats['engine'], 'model': os.path.basename(model), 'enlarged': stats['enlarged'],
+                                      'seconds': stats['seconds'], 'psnr_vs_bicubic': round(min(psnr), 1)}
+
     clip = os.path.join(folder, 'fortuna-in.mp4')
     r = core.run([ff, '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=256x144:rate=12:duration=0.5',
                   '-f', 'lavfi', '-i', 'smptebars=size=256x144:rate=12:duration=0.5', '-f', 'lavfi', '-i', 'sine=duration=1',

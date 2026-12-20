@@ -712,8 +712,8 @@ def clean_choice(choice) -> dict:
     return {'kind': kind, 'height': num(c.get('height')), 'fps': num(c.get('fps')),
             'boost': bool(c.get('boost')) and video, 'subs': subs[:20] if kind == 'video' else [],
             'engine': 'fortuna' if c.get('engine') == 'fortuna' else 'rife',
-            'upscale': c.get('upscale') if video and c.get('upscale') in ('cugan', 'esrgan', 'general') else None,
-            'upscale_to': 1440 if num(c.get('upscale_to')) == 1440 else 2160,
+            'upscale': c.get('upscale') if video and c.get('upscale') in ('live', 'anime') else None,
+            'upscale_to': num(c.get('upscale_to')) if num(c.get('upscale_to')) in (1080, 1440) else 2160,
             'whisper': c.get('whisper') if video and c.get('whisper') in ('same', 'english') else None,
             'vocals': bool(c.get('vocals')),
             'two': bool(c.get('two')), 'label': str(c.get('label') or '')[:60]}
@@ -901,6 +901,8 @@ class Downloader:
         wants = []
         if c['boost'] and c['engine'] == 'fortuna':
             wants.append(('fortuna', ['torch', 'fortuna']))
+        if c['upscale']:
+            wants.append(('upscale', ['torch', 'up-' + c['upscale']]))
         if c['whisper']:
             wants.append(('whisper', whisper.needed(c['whisper'])))
         if c['vocals']:
@@ -932,6 +934,9 @@ class Downloader:
             if feature == 'fortuna':
                 c['engine'] = 'rife'
                 self._note(job, f'the Fortuna FPS Booster couldn\'t be set up, so RIFE was used instead ({why})')
+            elif feature == 'upscale':
+                c['upscale'] = None
+                self._note(job, f'the AI upscaler couldn\'t be set up, so the video keeps its own size ({why})')
             elif feature == 'whisper':
                 c['whisper'] = None
                 self._note(job, f'Whisper subtitles couldn\'t be set up ({why})')
@@ -1417,7 +1422,7 @@ class Downloader:
         target = c.get('upscale_to') or 2160
         interp, upscale = boost.plan(info, (c['engine'] if c.get('boost') else None), c.get('upscale'), target)
         if c.get('upscale') and not upscale:
-            self._note(job, f'the video is already {info["height"]}p, so it wasn\'t enlarged to {boost.size_name(target)}')
+            self._note(job, f'the video is already {info["height"]}p, so it wasn\'t upscaled to {boost.size_name(target)}')
         if not interp and not upscale:
             lg.info('[%s] nothing to boost or enlarge', tag)
             self._skip(job, 'boost')
@@ -1429,7 +1434,18 @@ class Downloader:
                            'weights': str(packs.folder('fortuna')), 'cpu': bool(os.environ.get('BASILISK_RIFE_CPU'))}
             else:
                 interp = 'rife'
-        big = boost.size_name(boost.upscale_size(info['width'], info['height'], target, upscale)[2]) if upscale else ''
+        upscaler = None
+        if upscale and not os.environ.get('BASILISK_RIFE_FAKE'):
+            if packs.have('torch') and packs.have('up-' + upscale):
+                upscaler = {'python': packs.python(), 'script': packs.tool_script('upscale_server.py'),
+                            'model': packs.upscale_model(upscale, info['height']), 'cpu': bool(os.environ.get('BASILISK_RIFE_CPU'))}
+            else:
+                upscale = None
+                self._note(job, 'the AI upscaler isn\'t set up, so the video keeps its own size')
+                if not interp:
+                    self._skip(job, 'boost')
+                    return path, None, ''
+        big = boost.size_name(boost.upscale_size(info['width'], info['height'], target)[2]) if upscale else ''
         suffix = ' (' + ' '.join(([big] if upscale else []) + (['60fps'] if interp else [])) + ')'
         # The new video is H.264, which WebM and a few other kinds of file can't hold: those become MKV.
         ext = p.suffix if p.suffix.lower() in ('.mp4', '.m4v', '.mov', '.mkv') else '.mkv'
@@ -1444,7 +1460,7 @@ class Downloader:
             out = p.with_name(f'{p.stem}.b7-boost{ext}')
         try:
             free = shutil.disk_usage(str(p.parent)).free
-            if free < p.stat().st_size * (6 if not upscale else 20):  # 2-2.5x the frames, a much bigger picture
+            if free < p.stat().st_size * (8 if not upscale else 26):  # 2-2.5x the frames, a much bigger picture
                 self._skip(job, 'boost')
                 self._note(job, 'there wasn\'t enough free disk space to boost or enlarge the video')
                 return path, None, ''
@@ -1452,11 +1468,11 @@ class Downloader:
             pass
         self._step(job, 'boost', 'Starting the graphics card.', None)
 
-        def go(interp):
+        def go(interp, upscale=upscale):
             return boost.run(path, str(out), temp_dir() / job['id'] / 'boost',
                              lambda pct, s: self._step(job, 'boost', s, pct, force=False),
                              lambda: bool(job.get('cancel')), build=self.build, interp=interp, upscale=upscale,
-                             fortuna=fortuna, target=target)
+                             fortuna=fortuna, target=target, upscaler=upscaler)
         try:
             try:
                 stats = go(interp)
