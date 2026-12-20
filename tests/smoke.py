@@ -148,7 +148,7 @@ r = subprocess.run([core.tool('ffprobe'), '-v', 'error', '-show_chapters', '-sho
 doc = json.loads(r.stdout)
 assert [c['tags']['title'] for c in doc['chapters']] == ['Intro', 'Part Two'], doc['chapters']
 assert any(x.get('disposition', {}).get('attached_pic') for x in doc['streams']), 'the cover was dropped'
-assert [x['tags'].get('language') for x in doc['streams'] if x['codec_type'] == 'audio'] == ['fra'], \
+assert [x['tags'].get('language') for x in doc['streams'] if x['codec_type'] == 'audio'] in (['fra'], ['fre']), \
     (before, [(x['codec_type'], x.get('tags')) for x in doc['streams']])
 assert 'comment' not in {k.lower() for k in doc['format']['tags']} and doc['format']['tags']['title'] == 'Chapters'
 print('tags: chapters, languages and cover kept; link removed')
