@@ -1,0 +1,18 @@
+name: Mirror Basilisk 7 model files
+# Keeps a copy of every one-time download the app uses in this repository's 'basilisk-models' release.
+on:
+  push:
+    branches: [claude/video-grabber-app]
+    paths: [packs.py, tools/mirror_models.py, .github/workflows/mirror-basilisk-models.yml]
+permissions: { contents: write }
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Copy the files that aren't there yet
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: python tools/mirror_models.py

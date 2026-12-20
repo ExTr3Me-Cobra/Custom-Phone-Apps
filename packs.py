@@ -32,6 +32,20 @@ FORTUNA_REPO = 'https://raw.githubusercontent.com/HolyWu/vs-gmfss_fortuna/f4f990
 WHISPER_REPO = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/'
 WHISPER_BIN = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/'
 
+# Every file below is also kept in a release of the app's own repository (the "mirror workflow" copies
+# them there and checks each against its checksum). The app asks there first, so a download doesn't
+# depend on the original site staying up; the checksum is checked wherever the file came from.
+MIRROR = 'https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/basilisk-models/'
+
+
+def mirror_name(file: str, sha256: str) -> str:
+    return f'{sha256[:16]}-{file}'
+
+
+def mirror_url(file: str, sha256: str) -> str | None:
+    return None if os.environ.get('BASILISK_NO_MIRROR') else MIRROR + mirror_name(file, sha256)
+
+
 # name: folder, [(file, url, bytes, sha256)]
 FILES = {
     'fortuna': ('fortuna', [
@@ -123,12 +137,14 @@ def missing_bytes(names) -> int:
     return total
 
 
-def fetch(url: str, dest: Path, size: int, sha256: str, report, cancelled, what: str):
+def fetch(origin: str, dest: Path, size: int, sha256: str, report, cancelled, what: str):
     """Downloads url to dest, resuming a partial file, and checks it. report(bytes done, bytes total, speed)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + '.part')
     last_error = None
-    for attempt in range(6):
+    mine = mirror_url(dest.name, sha256)       # the owner's own copy first, then where the file came from
+    for attempt in range(8):
+        url = mine if mine and attempt < 2 else origin
         if cancelled():
             raise core.Cancelled()
         done = part.stat().st_size if part.exists() else 0
@@ -168,8 +184,11 @@ def fetch(url: str, dest: Path, size: int, sha256: str, report, cancelled, what:
         except core.Cancelled:
             raise
         except (OSError, urllib.error.URLError, PackError) as e:
-            last_error = e
             lg.warning('download of %s failed (try %d): %s', url, attempt + 1, e)
+            if url == mine and isinstance(e, urllib.error.HTTPError) and e.code in (403, 404, 410):
+                mine = None                    # not in the owner's copy (yet): straight to the original
+                continue
+            last_error = e
             time.sleep(min(20, 2 * (attempt + 1)))
     raise PackError(f'{what[0].upper() + what[1:]} couldn\'t be downloaded ({last_error}). Check the internet connection and try again.')
 
