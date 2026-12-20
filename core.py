@@ -89,6 +89,35 @@ def run(cmd, timeout=600):
                           timeout=timeout, creationflags=NO_WINDOW)
 
 
+_TOOLS_OK: set = set()
+_TOOLS_LOCK = threading.Lock()
+
+
+def tools_blocked() -> str | None:
+    """None when the app's own helper programs answer. Otherwise what to tell the user: an antivirus that is
+    still inspecting (or has blocked) one of them makes every check and download hang without a word."""
+    with _TOOLS_LOCK:
+        for name, flag in (('ffmpeg', '-version'), ('ffprobe', '-version'), ('deno', '--version')):
+            if name in _TOOLS_OK:
+                continue
+            started = time.monotonic()
+            try:
+                r = run([tool(name), flag], 25)
+                if r.returncode != 0:
+                    raise OSError(f'exit code {r.returncode}')
+            except Exception as e:  # noqa: BLE001
+                why = 'gave no answer in 25 seconds' if isinstance(e, subprocess.TimeoutExpired) else str(e)
+                lg.warning('%s.exe can\'t be run: %s', name, why)
+                return (f'{name}.exe, one of the app\'s own helper programs, can\'t be run ({why}). An antivirus is '
+                        f'probably inspecting or blocking it. Add this folder to its exceptions, then try again: '
+                        f'{Path(tool(name)).parent}')
+            took = time.monotonic() - started
+            if took > 3:
+                lg.warning('%s.exe took %.1fs to answer: something on this PC is inspecting it', name, took)
+            _TOOLS_OK.add(name)
+    return None
+
+
 def clean_name(name: str) -> str:
     """A title that's safe as a Windows file name."""
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', name).strip().rstrip('.')
@@ -758,6 +787,9 @@ class Inspector:
         opts = {**ydl_base(applog.YtdlpLog(tag, errors)), 'extract_flat': 'in_playlist', 'format': 'bv*+ba/b/b*'}
         started = time.monotonic()
         lg.info('[%s] looking at %s', tag, url)
+        blocked = tools_blocked()
+        if blocked:
+            return {'kind': 'error', 'url': url, 'error': blocked, 'can_record': False}
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=False)

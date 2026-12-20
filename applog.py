@@ -121,7 +121,7 @@ class _Fmt(logging.Formatter):
 FORMAT = '%(asctime)s %(levelname)-7s [%(threadName)s] %(name)s: %(message)s'
 
 
-def setup(build: str = '', worker: bool = False):
+def setup(build: str = '', worker: bool = False, background: bool = False):
     """Starts logging for the whole app. Safe to call twice.
     worker=True is for the FPS Booster's helper process: same log files, no start-up banner."""
     global _started, _crash_file, BUILD
@@ -165,8 +165,14 @@ def setup(build: str = '', worker: bool = False):
         get('boost').info('booster helper started (pid %s)', os.getpid())
         return
     get('app').info('==== Basilisk 7 starting ====')
-    for line in system_info().splitlines():
-        get('sys').info(line)
+
+    def report():
+        for line in system_info().splitlines():
+            get('sys').info(line)
+    if background:  # asking each tool for its version can take seconds when an antivirus inspects it: not worth a late window
+        threading.Thread(target=report, name='system-info', daemon=True).start()
+    else:
+        report()
 
 
 def _first_line(cmd) -> str:

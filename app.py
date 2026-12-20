@@ -793,6 +793,32 @@ def build_number() -> str:
         return 'dev'
 
 
+_ONE_COPY = None
+
+
+def already_running() -> bool:
+    """True when the app is already open (its window is brought to the front instead). Two copies would
+    fight over the same browser data and library."""
+    global _ONE_COPY
+    if os.name != 'nt':
+        return False
+    try:
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        k.CreateMutexW.restype = ctypes.c_void_p
+        _ONE_COPY = k.CreateMutexW(None, False, 'Local\\Cobra.Basilisk7.one-copy')
+        if ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+            return False
+        u = ctypes.windll.user32
+        u.FindWindowW.restype = ctypes.c_void_p
+        hwnd = u.FindWindowW(None, core.APP)
+        if hwnd:
+            u.ShowWindow(ctypes.c_void_p(hwnd), 9)  # restore if minimised
+            u.SetForegroundWindow(ctypes.c_void_p(hwnd))
+        return True
+    except Exception:
+        return False
+
+
 def main():
     if '--boost-worker' in sys.argv:  # the FPS Booster's helper process (see boost.py): no window
         import boost
@@ -804,8 +830,10 @@ def main():
     if '--selftest-browser' in sys.argv:
         i = sys.argv.index('--selftest-browser')
         selftest_browser(sys.argv[i + 1], sys.argv[i + 2])
+    if already_running():
+        sys.exit(0)
     core.migrate_old_name()
-    applog.setup(build_number())
+    applog.setup(build_number(), background=True)
     lg = applog.get('app')
     import webview
     import recorder
