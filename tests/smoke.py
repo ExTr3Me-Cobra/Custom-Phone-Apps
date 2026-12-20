@@ -141,13 +141,15 @@ meta.write_text(';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\nti
                 '[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Part Two\n', 'utf-8')
 subprocess.run([ff, '-v', 'error', '-i', str(mp4), '-i', str(meta), '-map', '0', '-map_metadata', '1', '-c', 'copy',
                 '-metadata:s:a:0', 'language=fra', '-metadata', 'comment=https://example.com/x', str(chap)], check=True)
+before = [(x['codec_type'], x.get('tags')) for x in full_probe(str(chap))['streams']]
 assert core.tidy(str(chap), {'title': 'Chapters'}) is None
 r = subprocess.run([core.tool('ffprobe'), '-v', 'error', '-show_chapters', '-show_streams', '-show_format', '-of', 'json', str(chap)],
                    capture_output=True, text=True, encoding='utf-8')
 doc = json.loads(r.stdout)
 assert [c['tags']['title'] for c in doc['chapters']] == ['Intro', 'Part Two'], doc['chapters']
 assert any(x.get('disposition', {}).get('attached_pic') for x in doc['streams']), 'the cover was dropped'
-assert [x['tags'].get('language') for x in doc['streams'] if x['codec_type'] == 'audio'] == ['fra']
+assert [x['tags'].get('language') for x in doc['streams'] if x['codec_type'] == 'audio'] == ['fra'], \
+    (before, [(x['codec_type'], x.get('tags')) for x in doc['streams']])
 assert 'comment' not in {k.lower() for k in doc['format']['tags']} and doc['format']['tags']['title'] == 'Chapters'
 print('tags: chapters, languages and cover kept; link removed')
 
