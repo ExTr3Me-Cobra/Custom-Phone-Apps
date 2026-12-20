@@ -197,6 +197,25 @@ def embed_cover(path: str, jpg: str) -> str | None:
 
 # ---------------------------------------------------------------- library
 
+# The only things copied from the hidden window's own requests onto a download. Cookies, logins and
+# every other header stay in the window.
+SAFE_HEADERS = ('Referer', 'Origin')
+
+
+def referer_for(target: str, referer: str) -> str:
+    """The "which page asked" line to send to `target`: the page's address without anything after the "?"
+    for the page's own site, and nothing but the site's name for any other site (what a browser does)."""
+    try:
+        r, t = urlparse(referer), urlparse(target)
+        if r.scheme not in ('http', 'https') or not r.netloc:
+            return ''
+        if r.hostname != t.hostname:
+            return f'{r.scheme}://{r.netloc}/'
+        return f'{r.scheme}://{r.netloc}{r.path or "/"}'
+    except Exception:
+        return ''
+
+
 class Library:
     def __init__(self):
         self.file = data_dir() / 'library.json'
@@ -1259,7 +1278,7 @@ class Downloader:
                 return f'{d:.0f}s long, the page\'s video is {dur:.0f}s'
             return None
 
-        headers = {'Referer': page}
+        headers = {}
         if st.get('ua'):
             headers['User-Agent'] = st['ua']
         choice = {**job['choice'], 'kind': 'audio' if job['choice']['kind'] == 'audio' else 'video',
@@ -1269,12 +1288,15 @@ class Downloader:
             if job.get('cancel'):
                 raise Cancelled()
             lg.info('[%s] trying the direct link %d: %s', tag, i + 1, link[:300])
+            # only what the player itself sent for this link (never cookies or logins), and never the
+            # page's full address to another site
+            sent = {k: v for k, v in ((link_headers or {}).get(link) or {}).items() if k in SAFE_HEADERS}
+            sent['Referer'] = referer_for(link, sent.get('Referer') or page)
             self._plan(job, ['open', 'download', 'process', 'finish', *self._extras(choice),
                              *(['convert'] if choice['kind'] == 'audio' else [])], seen=['open'])
             try:
                 self._download(job, tmp / f'link{i}', url=link, choice=choice, extra={
-                    # a link fetched inside an embedded player is asked for the way that player asked for it
-                    'http_headers': {**headers, **((link_headers or {}).get(link) or {})}, 'match_filter': same_video,
+                    'http_headers': {**headers, **sent}, 'match_filter': same_video,
                     'writesubtitles': True, 'allsubtitles': True, 'subtitlesformat': 'srt/vtt/ass/best',
                     'postprocessors': [] if choice['kind'] == 'audio' else
                     [{'key': 'FFmpegEmbedSubtitle', 'already_have_subtitle': False}],

@@ -9,6 +9,7 @@ import functools
 import inspect
 import json
 import logging
+import re
 import os
 import platform
 import shutil
@@ -92,7 +93,26 @@ class HourlyFile(logging.Handler):
         super().close()
 
 
+# Nothing that works like a password may end up in the log (it gets exported and sent to people):
+# login headers and cookies are blanked, and so is any long or secret-looking value in a link.
+_SECRET_HEADER = re.compile(r"""(['"]?\b(?:cookie|set-cookie|authorization|proxy-authorization|x-api-key|x-auth-token|x-csrf-token)\b['"]?\s*[:=]\s*)(['"]?)[^'"\r\n,}]+""", re.I)
+_QUERY = re.compile(r'(?<=[?&])([^=&\s\'"<>#]{1,60})=([^&\s\'"<>#]+)')
+_SECRET_NAME = re.compile(r'tok|sig|key|auth|hash|hmac|md5|sha|secret|pass|session|sess|sid|policy|expire|^(exp|ip|verify|wmsauth\w*)$', re.I)
+
+
+def scrub(text: str) -> str:
+    """The same text with secrets blanked. Short plain values (a video's id) are left readable."""
+    if '=' in text or ':' in text:
+        text = _SECRET_HEADER.sub(lambda m: f'{m.group(1)}{m.group(2)}[hidden]', text)
+        text = _QUERY.sub(lambda m: f'{m.group(1)}=[hidden]' if (_SECRET_NAME.search(m.group(1)) and m.group(1).lower() != 'viewkey')
+                          or len(m.group(2)) > 24 or (len(m.group(1)) <= 2 and len(m.group(2)) >= 8 and m.group(1) != 'v') else m.group(0), text)
+    return text
+
+
 class _Fmt(logging.Formatter):
+    def format(self, record):
+        return scrub(super().format(record))
+
     def formatTime(self, record, datefmt=None):
         t = time.localtime(record.created)
         return time.strftime('%Y-%m-%d %H:%M:%S', t) + f'.{int(record.msecs):03d}'

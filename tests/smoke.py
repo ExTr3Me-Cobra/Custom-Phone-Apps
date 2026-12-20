@@ -443,4 +443,17 @@ if '--download' in sys.argv:
     assert t.get('title') and 'encoder' not in t, t
     check_progress(events, 'audio')
     print('downloaded', Path(e['path']).name, Path(e['path']).stat().st_size, 'bytes, tags', sorted(t))
+# nothing secret reaches the log, and a download never carries a page's full address to another site
+import applog as _al
+import core as _core
+_line = _al.scrub("params {'http_headers': {'Referer': 'https://p.example/embed?e=1', 'Cookie': 'sid=abc123; x=1', "
+                  "'Authorization': 'Bearer aaa.bbb'}} https://cdn.example/v/master.m3u8?token=abcDEF123&expires=1700000000&id=42")
+assert 'abc123' not in _line and 'aaa.bbb' not in _line and 'abcDEF123' not in _line and '1700000000' not in _line, _line
+assert 'id=42' in _line and 'master.m3u8' in _line, _line
+assert _al.scrub('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30').endswith('v=dQw4w9WgXcQ&t=30')
+assert _core.SAFE_HEADERS == ('Referer', 'Origin')
+assert _core.referer_for('https://cdn.example/a.m3u8', 'https://site.example/watch/1?session=abc') == 'https://site.example/'
+assert _core.referer_for('https://site.example/a.m3u8', 'https://site.example/watch/1?session=abc') == 'https://site.example/watch/1'
+assert _core.referer_for('https://x.example/a', 'about:blank') == ''
+print('log scrubbing and header trimming OK')
 print('SMOKE TEST PASSED')

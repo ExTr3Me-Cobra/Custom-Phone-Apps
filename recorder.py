@@ -183,6 +183,13 @@ class Session:
 
     def close(self):
         w, self.window = self.window, None
+        self.net.clear()  # what the player asked for is forgotten with the job
+        if w and not self.closed:
+            try:  # the cookies the page left in the hidden window go too: nothing of a site is kept between jobs
+                from System import Action
+                w.native.Invoke(Action(lambda: w.native.browser.webview.CoreWebView2.CookieManager.DeleteAllCookies()))
+            except Exception:
+                lg.debug('could not clear the window\'s cookies', exc_info=True)
         if w and not self.closed:
             try:
                 w.destroy()
@@ -233,7 +240,10 @@ class Session:
             self.reloaded = True
             lg.debug('[%s] loading the page again with every frame watched', self.tag)
             try:
-                w.load_url(self.page)
+                # (pywebview's own load_url does nothing when the address is the one already showing)
+                w.events.loaded.clear()
+                w.events.before_load.clear()
+                self._on_ui(lambda: w.native.browser.webview.CoreWebView2.Navigate(self.page))
                 return
             except Exception:
                 lg.debug('[%s] reload failed: carrying on with this load', self.tag, exc_info=True)
@@ -279,9 +289,11 @@ class Session:
             if not kind:
                 return
             headers = {}
-            for name in ('Referer', 'Origin'):
+            for name in core.SAFE_HEADERS:  # never cookies or logins
                 if req.Headers.Contains(name):
                     headers[name] = str(req.Headers.GetHeader(name))
+            if headers.get('Referer'):
+                headers['Referer'] = core.referer_for(url, headers['Referer'])
             self.net[url] = (kind, headers)
             lg.info('[%s] the window fetched a %s: %s (asked for from %s)', self.tag,
                     {'hls': 'playlist', 'dash': 'playlist', 'file': 'video file'}[kind], url[:300], headers.get('Referer', '?')[:200])
@@ -537,7 +549,7 @@ class Session:
         if not url.startswith(('http://', 'https://')):
             return None
         try:
-            req = urllib.request.Request(url, headers={'Referer': self.page, 'User-Agent': (self.status or {}).get('ua') or 'Mozilla/5.0'})
+            req = urllib.request.Request(url, headers={'Referer': core.referer_for(url, self.page), 'User-Agent': (self.status or {}).get('ua') or 'Mozilla/5.0'})
             with urllib.request.urlopen(req, timeout=15) as r:
                 data = r.read(4_000_000)
             return data.decode('utf-8-sig', 'replace')
