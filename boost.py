@@ -677,7 +677,8 @@ def _work(cfg) -> dict:
     took = time.monotonic() - started
     stats = {**st, 'frames_in': total_in, 'frames_out': st['written'], 'seconds': round(took, 1),
              'engine': names, 'fps_in': str(fin), 'fps_out': str(fout), 'width': ow, 'height': oh,
-             'pieces': len(saver.parts), 'encoder_restarts': saver.restarts}
+             'pieces': len(saver.parts), 'encoder_restarts': saver.restarts,
+             'encoder_on_efficiency_cores': saver.pinned}
     lg.info('done in %.1fs: %s', took, stats)
     return stats
 
@@ -721,6 +722,14 @@ class _Saver:
         self.frames, self.parts, self.restarts = [], [], 0
         self.proc, self.broken, self.stopped = None, False, False
         self.kill_at = int(os.environ.get('BASILISK_TEST_KILL_ENCODER') or -1)   # (tests: kill the encoder once, in this piece)
+        # Some processors with two kinds of cores crash programs on their fast cores. After the encoder has
+        # crashed once, it is kept on the efficiency cores for the rest of the video.
+        self.calm, self.pinned = 0, False
+        try:  # it crashed on this PC before: start on the efficiency cores straight away
+            if (core.data_dir() / 'encoder-efficiency-cores').is_file():
+                self.calm = core.efficiency_cores()
+        except OSError:
+            pass
 
     def _start(self):
         self.log = open(self.tmp / 'encode.log', 'wb')
@@ -728,6 +737,8 @@ class _Saver:
         self.proc = subprocess.Popen(self.cmd + [str(self.path)], stdin=subprocess.PIPE, stderr=self.log,
                                      stdout=subprocess.DEVNULL, bufsize=0, creationflags=core.NO_WINDOW)
         self.broken = False
+        if self.calm and core.pin(self.proc, self.calm):
+            self.pinned = True
         if self.on_start:
             self.on_start(self.proc.pid)
 
@@ -755,6 +766,14 @@ class _Saver:
             said = ''
         self.last = f'{exit_text(code)}: {said or "it said nothing"}'
         lg.warning('the encoder stopped while saving piece %d (%s)', len(self.parts), self.last)
+        if not self.calm:
+            self.calm = core.efficiency_cores()
+            if self.calm:
+                lg.warning('from here the encoder runs on the efficiency cores only (mask %#x)', self.calm)
+                try:
+                    (core.data_dir() / 'encoder-efficiency-cores').write_text('the encoder crashed on the fast cores\n')
+                except OSError:
+                    pass
         return False
 
     def write(self, frame):

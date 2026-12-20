@@ -89,6 +89,53 @@ def run(cmd, timeout=600):
                           timeout=timeout, creationflags=NO_WINDOW)
 
 
+def efficiency_cores() -> int:
+    """On a processor with two kinds of cores (Intel's P and E cores): the set of the slower, efficiency
+    cores, as an affinity mask. 0 on any other processor."""
+    if os.name != 'nt':
+        return 0
+    try:
+        import ctypes
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        need = ctypes.c_ulong(0)
+        k.GetSystemCpuSetInformation(None, 0, ctypes.byref(need), None, 0)
+        buf = ctypes.create_string_buffer(need.value)
+        if not k.GetSystemCpuSetInformation(buf, need.value, ctypes.byref(need), None, 0):
+            return 0
+        data, pos, cores = buf.raw[:need.value], 0, []
+        while pos + 20 <= len(data):
+            size = int.from_bytes(data[pos:pos + 4], 'little')
+            if size < 20:
+                break
+            group = int.from_bytes(data[pos + 12:pos + 14], 'little')
+            if group == 0:
+                cores.append((data[pos + 14], data[pos + 18]))  # (logical processor, efficiency class)
+            pos += size
+        classes = {c for _i, c in cores}
+        if len(classes) < 2:
+            return 0
+        low = min(classes)
+        mask = 0
+        for i, c in cores:
+            if c == low and i < 64:
+                mask |= 1 << i
+        return mask
+    except Exception:
+        lg.debug('could not read the kinds of processor cores', exc_info=True)
+        return 0
+
+
+def pin(proc, mask: int) -> bool:
+    """Keeps a started program on the given processor cores."""
+    try:
+        import ctypes
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        k.SetProcessAffinityMask.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+        return bool(k.SetProcessAffinityMask(int(proc._handle), mask))
+    except Exception:
+        return False
+
+
 _TOOLS_OK: set = set()
 _TOOLS_LOCK = threading.Lock()
 
