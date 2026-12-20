@@ -41,15 +41,65 @@ def prune(review, marks_dir):
     return len(data) - len(keep)
 
 
+def taken(a):
+    kinds = {}
+    for e in json.load(open(os.path.join(a.review, 'crops.json'))):
+        kinds.setdefault((str(e['t']), e['p']), e['k'])
+    for e in retired_store.load(a.review):
+        kinds.setdefault((str(e['t']), e['p']), e['k'])
+    marked = {(f[:-5], k) for f in os.listdir(a.marks) if f.endswith('.json') for k in json.load(open(os.path.join(a.marks, f))).get('m', {})}
+    return kinds, marked
+
+
+def append_fixed(a):
+    """Old Digit Crops whose label has no archived photo cannot be cut again: the owner's choice (Dec 20) is to clean them by hand and
+    review them again. Each goes on the page as an Unconfirmed replacement; add_replacements.py puts a green one back where the Red was."""
+    from PIL import Image
+    kinds, marked = taken(a)
+    reds = {(t, int(k.split('_')[0])) for t, k in marked
+            if json.load(open(os.path.join(a.marks, t + '.json')))['m'][k] in ('r',)}
+    exam = {row['tracking'] for row in csv.DictReader(open(os.path.join(ROOT, 'training', 'real_damaged_test', 'labels.csv')))}
+    cp = os.path.join(a.review, 'crops.json')
+    data = json.load(open(cp))
+    used = {(str(e['t']), e['p'], e['s']) for e in data}
+    n = 0
+    for f in sorted(os.listdir(a.fixed)):
+        if not f.endswith('.png'):
+            continue
+        t, p, d = f[:-4].split('_')
+        p = int(p)
+        if not (0 <= p < len(t) and t[p] == d):
+            sys.exit('%s: digit %s is not the true digit at position %d' % (f, d, p))
+        if (t, p) not in reds:
+            sys.exit('%s: position not marked Red on the page' % f)
+        im = Image.open(os.path.join(a.fixed, f))
+        if im.size != (32, 32) or im.mode != 'L':
+            sys.exit('%s: not a 32x32 grey Digit Crop' % f)
+        src = next(s for s in ('rc%d' % i for i in range(1, 10)) if (t, p, s) not in used and (t, '%d_%s' % (p, s)) not in marked)
+        used.add((t, p, src))
+        data.append({'f': 'fix_%s_%s_%d_%s.png' % (src, t, p, d), 'd': d, 't': t, 'p': p, 's': src,
+                     'k': kinds.get((t, p), 'exam' if t in exam else 'usps'), 'fix': 1,
+                     'i': base64.b64encode(open(os.path.join(a.fixed, f), 'rb').read()).decode()})
+        n += 1
+    json.dump(data, open(cp, 'w'), separators=(',', ':'))
+    prune(a.review, a.marks)
+    print('%d cleaned Digit Crops appended to %s (Unconfirmed); run tools/review_numbers.py --check, then publish' % (n, cp))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cases')
     ap.add_argument('--review', required=True)
     ap.add_argument('--marks', required=True, help='the page marks as downloaded (ArtifactData list marks, out_dir)')
     ap.add_argument('--prune-only', action='store_true')
+    ap.add_argument('--fixed', help='folder of <tracking>_<position>_<digit>.png: Red Digit Crops WITHOUT an archived photo, cleaned by hand '
+                    '(stray bars / neighbour slivers painted with the paper tone, owner Dec 20); appended like a hand recrop (fix: 1), no box row')
     a = ap.parse_args()
     if a.prune_only:
         prune(a.review, a.marks)
+        return
+    if a.fixed:
+        append_fixed(a)
         return
     if not a.cases:
         sys.exit('--cases is needed')

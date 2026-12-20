@@ -48,6 +48,8 @@ def main():
     ap.add_argument('--snap', action='store_true')
     ap.add_argument('--hand-line', action='append', default=[])
     ap.add_argument('--sheet-coords', action='store_true')
+    ap.add_argument('--mosaic', default='', help='t1,t2,...: tracking numbers WITHOUT an archived photo: the number line picture is laid out '
+                    'from their Digit Crops (training folders + page entries, a page replacement first), grey where none is left; no yellow box')
     ap.add_argument('--truth', nargs='*', default=['/home/user/labelrescue-photos/photos.list', '/home/user/labelrescue-photos/ups.list'],
                     help='files of path|true number lines')
     a = ap.parse_args()
@@ -94,6 +96,8 @@ def main():
         json.dump(boxes, open(bp, 'w'), separators=(',', ':'))
         print('%d number line pictures written (%d in numbers.json, %d with boxes)' % (n, len(nums), len(boxes)))
     crops = json.load(open(os.path.join(a.review, 'crops.json')))
+    if a.mosaic:
+        mosaic(a, nums, boxes, crops, np_, bp)
     ep = os.path.join(a.review, 'boxes_eye.json')
     eye = json.load(open(ep)) if os.path.exists(ep) else {}
     changed = False
@@ -171,6 +175,39 @@ def main():
         print('  sticker and label Character Crops share ONE number line picture: %s (cut the sticker one again with --kind stk)' % t)
     if a.check and (nopic or bad or noeye or geo or shared):
         sys.exit(1)
+
+
+def mosaic(a, nums, boxes, crops, np_, bp):
+    from PIL import Image
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    listed = set()
+    for f in a.truth:
+        if os.path.exists(f):
+            listed |= {l.strip().split('|')[-1] for l in open(f) if '|' in l}
+    for t in filter(None, a.mosaic.split(',')):
+        if t in listed:
+            sys.exit('--mosaic %s: this number has an archived photo; cut its picture from the photo (--boxes)' % t)
+        tiles = {}
+        for c in crops:                                    # page entries; a replacement (rc*) wins over the entry it replaces
+            if str(c['t']) == t and (c['p'] not in tiles or str(c['s']).startswith('rc')):
+                tiles[c['p']] = Image.open(io.BytesIO(base64.b64decode(c['i']))).convert('L')
+        for folder in ('real_crops', 'real_damaged_test'):
+            d = os.path.join(root, 'training', folder)
+            for f in os.listdir(d):
+                q = f[:-4].split('_')
+                if q[0] == t and len(q) == 3 and f.endswith('.png') and int(q[1]) not in tiles:
+                    tiles[int(q[1])] = Image.open(os.path.join(d, f)).convert('L')
+        z = 3
+        im = Image.new('L', (len(t) * 32 * z, 32 * z), 128)
+        for p, tile in tiles.items():
+            im.paste(tile.resize((32 * z, 32 * z), Image.NEAREST), (p * 32 * z, 0))
+        buf = io.BytesIO()
+        im.save(buf, 'JPEG', quality=90)
+        nums[t] = base64.b64encode(buf.getvalue()).decode()
+        boxes.pop(t, None)
+        print('%s: picture laid out from %d of %d Digit Crops (no photo)' % (t, len(tiles), len(t)))
+    json.dump(nums, open(np_, 'w'), separators=(',', ':'))
+    json.dump(boxes, open(bp, 'w'), separators=(',', ':'))
 
 
 def plain(k):
