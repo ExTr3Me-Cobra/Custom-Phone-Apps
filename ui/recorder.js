@@ -1,4 +1,4 @@
-/* Video Grabber page recorder. Injected by recorder.py into the hidden window that opens a page
+/* Basilisk 7 page recorder. Injected by recorder.py into the hidden window that opens a page
    yt-dlp can't handle. It finds the video, gets it playing (getting past invisible click-traps and
    pop-ups), and records it in real time with MediaRecorder, pausing the recording while the video
    buffers so the saved file has no frozen stretches. Protected (DRM) video is detected and refused. */

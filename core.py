@@ -1,4 +1,4 @@
-"""Video Grabber's engine: the library, the download queue and the file actions.
+"""Basilisk 7's engine: the library, the download queue and the file actions.
 
 Nothing here touches the window, so it can be tested on its own. yt-dlp is the copy in ./yt_dlp
 (its full source, kept in this branch so it can be edited).
@@ -20,7 +20,24 @@ from urllib.parse import urlparse
 
 import applog
 
-APP = 'Video Grabber'
+APP = 'Basilisk 7'
+OLD_APP = 'Video Grabber'  # the name before build 8: its library, settings and logs are moved over once
+
+
+def migrate_old_name():
+    """Move %APPDATA%\\Video Grabber and %LOCALAPPDATA%\\Video Grabber to the Basilisk 7 names (once)."""
+    for var in ('APPDATA', 'LOCALAPPDATA'):
+        base = os.environ.get(var)
+        if not base:
+            continue
+        old, new = Path(base) / OLD_APP, Path(base) / APP
+        if old.is_dir() and not new.exists():
+            try:
+                old.rename(new)
+            except OSError:
+                pass  # in use or no permission: start fresh rather than fail to open
+
+
 sys.path.insert(0, str(Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))))  # use ./yt_dlp
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0  # keeps ffmpeg from flashing a console window
 

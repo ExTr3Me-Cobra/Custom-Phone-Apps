@@ -1,24 +1,45 @@
-"""Draws the app icon (icon.ico) at build time: a blue rounded square with a white download arrow."""
-from PIL import Image, ImageDraw
+"""Builds icon.ico from the Basilisk 7 artwork in assets/.
 
-S = 1024
+Every size Windows asks for is drawn on its own, so nothing gets stretched: 16-32 px (title bar,
+taskbar, small lists) use a tighter crop so the eye fills the tile; 40-256 px (desktop, Explorer,
+Alt+Tab) use the full art. Each entry is stored as PNG, which Windows 10 and 11 read at every size.
+"""
+import io
+import struct
+
+from PIL import Image, ImageFilter
+
+SMALL = (16, 20, 24, 30, 32)
+LARGE = (36, 40, 48, 60, 64, 72, 80, 96, 128, 256)
 
 
-def draw(size):
-    im = Image.new('RGBA', (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle((40, 40, S - 40, S - 40), radius=220, fill=(59, 130, 246))
-    d.rounded_rectangle((40, 40, S - 40, S // 2), radius=220, fill=(80, 148, 250))
-    d.rectangle((40, S // 2 - 230, S - 40, S // 2), fill=(80, 148, 250))
-    d.rectangle((40, S // 2, S - 40, S // 2 + 1), fill=(59, 130, 246))
-    w = 96
-    d.rounded_rectangle((S // 2 - w // 2, 230, S // 2 + w // 2, 610), radius=w // 2, fill='white')
-    d.polygon([(S // 2 - 230, 480), (S // 2 + 230, 480), (S // 2, 720)], fill='white')
-    d.rounded_rectangle((260, 770, S - 260, 770 + w), radius=w // 2, fill='white')
-    return im.resize((size, size), Image.LANCZOS)
+def frame(src, size):
+    im = src.resize((size, size), Image.LANCZOS)
+    if size <= 32:  # small sizes go soft when shrunk this far; bring the edges back
+        im = im.filter(ImageFilter.UnsharpMask(radius=0.6, percent=60, threshold=1))
+    return im
+
+
+def write_ico(path, frames):
+    blobs = []
+    for im in frames:
+        b = io.BytesIO()
+        im.save(b, 'PNG', optimize=True)
+        blobs.append(b.getvalue())
+    head = struct.pack('<HHH', 0, 1, len(frames))
+    offset = 6 + 16 * len(frames)
+    entries = b''
+    for im, data in zip(frames, blobs):
+        w = im.width if im.width < 256 else 0
+        entries += struct.pack('<BBBBHHII', w, w, 0, 0, 1, 32, len(data), offset)
+        offset += len(data)
+    with open(path, 'wb') as f:
+        f.write(head + entries + b''.join(blobs))
 
 
 if __name__ == '__main__':
-    big = draw(256)
-    big.save('icon.ico', sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    small = Image.open('assets/icon-small-512.png').convert('RGBA')
+    big = Image.open('assets/icon-512.png').convert('RGBA')
+    frames = [frame(small, s) for s in SMALL] + [frame(big, s) for s in LARGE]
+    write_ico('icon.ico', frames)
     big.save('icon.png')

@@ -75,6 +75,10 @@ input { font: inherit; color: inherit; }
 /* ---------- top bar */
 .top { background: var(--panel); border-bottom: 1px solid var(--line); padding: 16px 20px 10px; }
 .grab { display: flex; gap: 10px; }
+.brand { margin: 0 0 12px; display: flex; justify-content: center; line-height: 0; }
+.brand img { height: 76px; width: auto; max-width: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .35)); }
+@media (max-height: 600px) { .brand img { height: 52px; } }
 .url {
   flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0;
   background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); padding: 0 6px 0 12px;

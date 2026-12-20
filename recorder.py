@@ -147,7 +147,7 @@ class Session:
         self.tmp.mkdir(parents=True, exist_ok=True)
         lg.info('[%s] opening %s in the hidden recorder window', self.tag, self.url)
         self.window = webview.create_window(
-            'Video Grabber – recording', self.url, js_api=_PageApi(self), width=1280, height=760,
+            'Basilisk 7 – recording', self.url, js_api=_PageApi(self), width=1280, height=760,
             x=OFFSCREEN[0], y=OFFSCREEN[1], focus=False, background_color='#000000')
         self.window._vg_recorder = True
         self.window.events.loaded += self._on_loaded
@@ -309,7 +309,7 @@ class Session:
             x, y = max(0, (scr.width - 1280) // 2), max(0, (scr.height - 760) // 2)
         except Exception:
             x, y = 100, 80
-        w.set_title('Press play on the video – Video Grabber (this window hides itself once it plays)')
+        w.set_title('Press play on the video – Basilisk 7 (this window hides itself once it plays)')
         try:
             w.focus = True  # let it take clicks and keyboard (sign-ins) while it's on screen
             self._on_ui(lambda: _set_noactivate(w.native, False))
@@ -340,7 +340,7 @@ class Session:
         except Exception:
             pass
         w.move(*OFFSCREEN)
-        w.set_title('Video Grabber – recording')
+        w.set_title('Basilisk 7 – recording')
         if not ok:
             raise RecorderError('no-play')
         lg.info('[%s] the user started the video', self.tag)

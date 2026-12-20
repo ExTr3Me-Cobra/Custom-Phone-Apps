@@ -1,6 +1,6 @@
-"""Video Grabber's activity log: everything the app does, every error and every crash, in plain text.
+"""Basilisk 7's activity log: everything the app does, every error and every crash, in plain text.
 
-One file per hour in %LOCALAPPDATA%\\Video Grabber\\logs. Anything older than 24 hours is deleted on start-up
+One file per hour in %LOCALAPPDATA%\\Basilisk 7\\logs. Anything older than 24 hours is deleted on start-up
 and again each hour, so the folder never grows. Export zips the lot (plus system info and settings)
 into one file you can send for debugging.
 """
@@ -27,7 +27,7 @@ _crash_file = None
 
 def log_dir() -> Path:
     base = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), '.cache')
-    p = Path(base) / 'Video Grabber' / 'logs'
+    p = Path(base) / 'Basilisk 7' / 'logs'
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -138,7 +138,7 @@ def setup(build: str = ''):
             ''.join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)))
     threading.excepthook = thread_hook
 
-    get('app').info('==== Video Grabber starting ====')
+    get('app').info('==== Basilisk 7 starting ====')
     for line in system_info().splitlines():
         get('sys').info(line)
 

@@ -1,5 +1,5 @@
 'use strict';
-/* Video Grabber window. Talks to app.py through window.pywebview.api; app.py sends events to window.onBackend. */
+/* Basilisk 7 window. Talks to app.py through window.pywebview.api; app.py sends events to window.onBackend. */
 
 const $ = (id) => document.getElementById(id);
 const api = () => window.pywebview.api;

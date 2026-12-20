@@ -1,4 +1,6 @@
-# Video Grabber
+# Basilisk 7
+
+![Basilisk 7](ui/logo.png)
 
 A simple Windows app for downloading videos, built on [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
@@ -18,9 +20,9 @@ A simple Windows app for downloading videos, built on [yt-dlp](https://github.co
   - If the page loads a real video file or stream, that is downloaded at full speed. Otherwise the video is **recorded as it plays**, which takes as long as the video. When the video buffers, the recording pauses and picks up again, so the file has no frozen stretches.
   - If nothing starts the video, the window appears once and asks you to press play. It hides again as soon as the video plays.
   - Copy-protected (DRM) video is detected and never recorded.
-- **Activity log** (the page button at the top right): a detailed log of everything the app does, including errors and crashes. Entries older than 24 hours delete themselves. Press **Export…** to save it all as one zip to send when something goes wrong. The log is stored in `%LOCALAPPDATA%\Video Grabber\logs`.
+- **Activity log** (the page button at the top right): a detailed log of everything the app does, including errors and crashes. Entries older than 24 hours delete themselves. Press **Export…** to save it all as one zip to send when something goes wrong. The log is stored in `%LOCALAPPDATA%\Basilisk 7\logs`.
 
-Get it from the newest `video-grabber-N` release: download `VideoGrabber.zip`, unzip it anywhere, and run `Video Grabber.exe`. It needs Microsoft Edge WebView2, which Windows 10 and 11 already include.
+Get it from the newest `video-grabber-N` release: download `Basilisk7.zip`, unzip it anywhere, and run `Basilisk 7.exe`. (Up to build 7 the app was called Video Grabber; on first start Basilisk 7 moves its library, settings and log over.) It needs Microsoft Edge WebView2, which Windows 10 and 11 already include.
 
 ## How it's put together
 
@@ -32,11 +34,12 @@ Get it from the newest `video-grabber-N` release: download `VideoGrabber.zip`, u
 | `applog.py` | The activity log, crash dumps and log export |
 | `ui/` | The screen itself: HTML, CSS and JavaScript |
 | `yt_dlp/` | The full yt-dlp source (2026.12.12). It's part of this repo so it can be changed here |
+| `assets/`, `make_icon.py` | The app icon artwork; the build turns it into `icon.ico` with a separately drawn picture for every size Windows uses |
 | `tests/smoke.py` | Checks run on Windows before every build |
 
 The build also bundles `ffmpeg.exe`/`ffprobe.exe` (to merge video and audio and to add thumbnails) and `deno.exe` (which YouTube now needs). They are downloaded during the build, not stored here.
 
-Your library is saved in `%APPDATA%\Video Grabber\library.json`.
+Your library is saved in `%APPDATA%\Basilisk 7\library.json`.
 
 ## Updating yt-dlp
 

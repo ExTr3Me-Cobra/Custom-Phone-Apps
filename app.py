@@ -1,4 +1,4 @@
-"""Video Grabber: a simple Windows video downloader built on yt-dlp.
+"""Basilisk 7: a simple Windows video downloader built on yt-dlp.
 
 The window is HTML (ui/) shown by pywebview in Edge WebView2; this file is the bridge between it and core.py.
 """
@@ -263,7 +263,7 @@ class Api:
     def export_log(self):
         import time
         import webview
-        name = time.strftime('VideoGrabber-log-%Y%m%d-%H%M.zip')
+        name = time.strftime('Basilisk7-log-%Y%m%d-%H%M.zip')
         dest = self._dialog(webview.FileDialog.SAVE, directory=os.path.join(os.path.expanduser('~'), 'Desktop'),
                             save_filename=name, file_types=('Zip file (*.zip)',))
         if not dest:
@@ -294,6 +294,34 @@ def dark_title_bar(window, dark=True):
         pass
 
 
+def set_window_icon(window, ico):
+    """Give the title bar, taskbar and Alt+Tab the icon size drawn for this screen's scaling.
+
+    Without this Windows shrinks a single 32 px picture for everything, which looks soft on
+    scaled displays. icon.ico holds a hand-made picture for every size, so each slot gets its own.
+    """
+    if os.name != 'nt' or not ico.is_file():
+        return
+    try:
+        u = ctypes.windll.user32
+        hwnd = window.native.Handle.ToInt64()
+        try:
+            dpi = u.GetDpiForWindow(ctypes.c_void_p(hwnd)) or 96
+            metric = lambda m: u.GetSystemMetricsForDpi(m, dpi)  # noqa: E731
+        except AttributeError:
+            metric = u.GetSystemMetrics
+        u.LoadImageW.restype = ctypes.c_void_p
+        u.SendMessageW.argtypes = (ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p)
+        WM_SETICON, IMAGE_ICON, LR_LOADFROMFILE = 0x80, 1, 0x10
+        for which, w_metric in ((0, 49), (1, 11)):  # ICON_SMALL: SM_CXSMICON, ICON_BIG: SM_CXICON
+            size = metric(w_metric)
+            h = u.LoadImageW(None, str(ico), IMAGE_ICON, size, size, LR_LOADFROMFILE)
+            if h:
+                u.SendMessageW(ctypes.c_void_p(hwnd), WM_SETICON, ctypes.c_void_p(which), ctypes.c_void_p(h))
+    except Exception:
+        applog.get('app').debug('could not set the window icon', exc_info=True)
+
+
 def selftest(out_file, download):
     """Run by the build against the finished exe (no window): checks the bundle has everything."""
     import tempfile
@@ -311,6 +339,11 @@ def selftest(out_file, download):
         assert 'system-info.txt' in names and any(n.startswith('logs/') for n in names), names
         report['log_export'] = names
         assert (core.resource_dir() / 'ui' / 'recorder.js').is_file(), 'recorder.js missing'
+        assert (core.resource_dir() / 'ui' / 'logo.png').is_file(), 'logo missing'
+        from PIL import Image
+        with Image.open(core.resource_dir() / 'icon.ico') as ico:
+            report['icon_sizes'] = sorted(w for w, _ in ico.info['sizes'])
+        assert {16, 20, 24, 32, 48, 256} <= set(report['icon_sizes']), 'icon sizes missing'
         import recorder  # noqa: F401
         import yt_dlp
         from yt_dlp.extractor import gen_extractor_classes
@@ -365,6 +398,7 @@ def main():
         i = sys.argv.index('--selftest')
         dl = sys.argv[i + 2] if len(sys.argv) > i + 2 else None
         sys.exit(selftest(sys.argv[i + 1], dl))
+    core.migrate_old_name()
     applog.setup(build_number())
     lg = applog.get('app')
     import webview
@@ -373,7 +407,7 @@ def main():
     applog.traced(Api, quiet=('log_js', 'recent_log', 'state'))
     if os.name == 'nt':
         try:  # its own taskbar icon instead of Python's
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('VideoGrabber.App')
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Cobra.Basilisk7')
         except Exception:
             pass
     api = Api()
@@ -383,7 +417,12 @@ def main():
     window = webview.create_window(core.APP, str(ui), js_api=api, width=1060, height=740, min_size=(680, 480),
                                    background_color=core.THEME_BACKGROUNDS.get(theme, '#111318'), text_select=False)
     api._window = window
-    window.events.shown += lambda: dark_title_bar(window, api._lib.settings.get('theme') != 'light')
+    icon = core.resource_dir() / 'icon.ico'
+
+    def on_shown():
+        dark_title_bar(window, api._lib.settings.get('theme') != 'light')
+        set_window_icon(window, icon)
+    window.events.shown += on_shown
 
     def on_main_closed():  # a hidden recorder window must not keep the app running
         lg.info('main window closed: exiting')
@@ -392,7 +431,7 @@ def main():
         os._exit(0)
     window.events.closed += on_main_closed
     lg.info('starting the window')
-    webview.start(debug='--debug' in sys.argv, private_mode=False,
+    webview.start(debug='--debug' in sys.argv, private_mode=False, icon=str(icon) if icon.is_file() else None,
                   storage_path=str(core.data_dir() / 'webview'))
 
 
