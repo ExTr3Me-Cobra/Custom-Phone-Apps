@@ -1297,9 +1297,10 @@ class Downloader:
                 lg.info('[%s] cancelled during the FPS Booster: keeping the video as downloaded', job['id'][:8])
         else:
             self._skip(job, 'boost')
-        self._to_library(job, info, path, ydl)
+        # with a (60fps) copy there are two files to finish: the bar fills once across both
+        self._to_library(job, info, path, ydl, span=(0.0, 50.0) if copy else (0.0, 100.0))
         if copy:
-            self._to_library(job, info, copy, ydl, suffix=' (60fps)')
+            self._to_library(job, info, copy, ydl, suffix=' (60fps)', span=(50.0, 100.0))
         if job.get('cancel'):
             raise Cancelled()
 
@@ -1379,7 +1380,7 @@ class Downloader:
             boost.remove(p)
         return str(final), None
 
-    def _to_library(self, job, info, path: str, ydl, suffix: str = ''):
+    def _to_library(self, job, info, path: str, ydl, suffix: str = '', span=(0.0, 100.0)):
         tag = job['id'][:8]
         title = (job.get('_title') or info.get('title') or Path(path).stem) + suffix
         entry = {
@@ -1393,7 +1394,9 @@ class Downloader:
             'added': time.strftime('%Y-%m-%d %H:%M'),
             'size': os.path.getsize(path),
         }
-        self._step(job, 'finish', 'Fetching the thumbnail picture.', None)
+        lo, hi = span
+        if lo <= 0:
+            self._step(job, 'finish', 'Fetching the thumbnail picture.', None)
         img = None
         if info.get('thumbnail') and ydl is not None:
             try:
@@ -1405,9 +1408,11 @@ class Downloader:
             frame = frame_from_video(path, info.get('duration'))
             saved = save_thumb(frame, entry['id']) if frame else None
         sentence = 'Writing the title, details and thumbnail into the file.'
-        self._step(job, 'finish', sentence, 0.0)
+        if suffix:
+            sentence = 'Writing the title, details and thumbnail into the 60 fps copy.'
+        self._step(job, 'finish', sentence, lo)
         reason = tidy(path, clean_tags(info, title), str(saved[1]) if saved else None, job.get('_subs') or (),
-                      lambda p: self._step(job, 'finish', sentence, p, force=False), lambda: False)
+                      lambda p: self._step(job, 'finish', sentence, lo + (hi - lo) * p / 100.0, force=False), lambda: False)
         if reason:
             lg.warning('[%s] the file was left as downloaded (tags not written): %s', tag, reason)
         entry['size'] = os.path.getsize(path)
