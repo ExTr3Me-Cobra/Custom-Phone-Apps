@@ -146,6 +146,91 @@ def half_copies(xr, yr, wr, seed, sides="TBLR"):
     return out[keep], np.tile(yr, len(sides))[keep], (np.tile(wr, len(sides)) * 0.5)[keep]
 
 
+CLUTTER_KINDS = ("bar", "speck", "crease", "grain", "edge")
+
+
+def clutter_copies(xr, yr, wr, seed, kinds=CLUTTER_KINDS, gap=2, return_kind=False):
+    """Real crops with a busy background, never on the digit itself (owner's idea, Dec 20): the Red Digit Crops show bars of
+    the barcode / box lines at the top or bottom, specks, creases, paper grain and pieces of the printed line above / below.
+    Each copy gets 1-2 of: bar (a 1-4 px line along one edge, part or full width), speck (3-12 dots of 1-2 px), crease (one thin
+    faint straight line at any angle), grain (noise + soft mottling on the paper), edge (the top or bottom 2-5 ink rows of
+    another real crop, like the line above / below). Bars, specks, creases and line pieces stay outside the digit's box + 3 px (a crease that would
+    cross it is not drawn); grain stays `gap` px from the ink; the digit's own pixels stay exactly as they were. One copy per crop at half weight. Junk filter (docs/intake-sop.md, junk test): a copy is
+    left out when nothing visible could be added (digit fills the crop), when its digit pixels changed, or when the added ink
+    (> 0.35) is more than 60% of the digit's own ink (clutter louder than the digit)."""
+    rng = np.random.default_rng(seed)
+    x = xr[..., 0] if xr.ndim == 4 else xr
+    n = len(x)
+    ink = x > 0.35
+    yy, xx = np.mgrid[0:32, 0:32]
+    out = x.copy(); keep = np.zeros(n, bool); used = []
+    for i in range(n):
+        m = ink[i]
+        if m.sum() < 12:
+            used.append(""); continue
+        near = m.copy()
+        for _ in range(gap):                                  # dilate the digit's ink by `gap` px (8-neighbour)
+            p = np.pad(near, 1)
+            near = p[1:-1, 1:-1] | p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:] | p[:-2, :-2] | p[:-2, 2:] | p[2:, :-2] | p[2:, 2:]
+        free = ~near
+        if free.sum() < 60:
+            used.append(""); continue
+        paper = float(np.median(x[i][~m]))
+        inkv = float(np.percentile(x[i][m], 80))
+        layer = np.zeros((32, 32), np.float32)                # added darkness, 0..1 of (ink - paper)
+        grain = np.zeros((32, 32), np.float32)                # paper grain: may come up to `gap` px of the ink
+        rr, cc = np.flatnonzero(m.any(axis=1)), np.flatnonzero(m.any(axis=0))
+        box = np.zeros((32, 32), bool)                        # junk pass, Dec 20: lines / dots next to a stroke read as
+        box[max(0, rr[0] - 3):rr[-1] + 4, max(0, cc[0] - 3):cc[-1] + 4] = True   # crossbars, i-dots, 7-tops -> only outside
+        outside = ~box                                        # the digit's box + 3 px
+        pick = list(rng.choice(kinds, size=min(len(kinds), int(rng.integers(1, 3))), replace=False))
+        for k in pick:
+            if k == "bar":
+                t = int(rng.integers(1, 5)); top = rng.random() < 0.5
+                r0 = int(rng.integers(0, 3)) if top else 32 - t - int(rng.integers(0, 3))
+                c0 = int(rng.integers(0, 12)) if rng.random() < 0.5 else 0
+                c1 = 32 - (int(rng.integers(0, 12)) if rng.random() < 0.5 else 0)
+                layer[r0:r0 + t, c0:c1] = np.maximum(layer[r0:r0 + t, c0:c1], rng.uniform(0.6, 1.0))
+            elif k == "speck":
+                for _ in range(int(rng.integers(3, 13))):
+                    r, c, s = int(rng.integers(0, 32)), int(rng.integers(0, 32)), int(rng.integers(1, 3))
+                    layer[r:r + s, c:c + s] = np.maximum(layer[r:r + s, c:c + s], rng.uniform(0.4, 1.0))
+            elif k == "crease":
+                for _ in range(8):                            # a line that would cross the digit's box is not drawn
+                    a = rng.uniform(0, np.pi); cx, cy = rng.uniform(0, 32, 2)
+                    line = np.clip(1.0 - np.abs((xx - cx) * np.sin(a) - (yy - cy) * np.cos(a)), 0, 1)
+                    if not (line[box] > 0).any():
+                        layer = np.maximum(layer, line * rng.uniform(0.25, 0.6)); break
+            elif k == "grain":
+                g = rng.normal(0, rng.uniform(0.04, 0.12), (32, 32))
+                lo = rng.normal(0, 1, (5, 5))                 # soft mottling: coarse noise blown up
+                lo = np.kron(lo, np.ones((7, 7)))[:32, :32] * rng.uniform(0.03, 0.08)
+                grain = np.maximum(grain, np.clip(g + lo, 0, None))
+            elif k == "edge":
+                j = int(rng.integers(n)); rows = np.flatnonzero(ink[j].any(axis=1))
+                if len(rows) < 8: continue
+                h = int(rng.integers(2, 6)); top = rng.random() < 0.5
+                src = x[j][rows[-h:]] if top else x[j][rows[:h]]          # the bottom of a line above / top of a line below
+                src = np.clip((src - float(np.median(x[j][~ink[j]]))) / max(1e-3, float(np.percentile(x[j][ink[j]], 80))), 0, 1)
+                dx = int(rng.integers(-3, 4)); src = np.roll(src, dx, axis=1)
+                if top: layer[:h] = np.maximum(layer[:h], src)
+                else: layer[32 - h:] = np.maximum(layer[32 - h:], src)
+        layer = np.maximum(np.where(outside, layer, 0.0), np.where(free, grain, 0.0))
+        o = x[i] + layer * (inkv - paper)
+        o = np.where(free, np.clip(o, 0, 1), x[i])
+        added = int(((o > 0.35) & ~m).sum())
+        if float(np.abs(o - x[i]).max()) < 0.05:          # nothing visible was added
+            used.append(""); continue
+        if not np.array_equal(o[near], x[i][near]) or added > 0.6 * m.sum():
+            used.append(""); continue
+        out[i] = o; keep[i] = True; used.append("+".join(pick))
+    out = out.astype(np.float32)
+    if xr.ndim == 4: out = out[..., None]
+    print(f"clutter copies: {int(keep.sum())} made, {int((~keep).sum())} left out by the junk filter", flush=True)
+    res = (out[keep], yr[keep], wr[keep] * 0.5)
+    return res + ([u for u, k in zip(used, keep) if k],) if return_kind else res
+
+
 UPS = {}
 
 
@@ -191,6 +276,9 @@ def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed
         xr, yr, wr = np.concatenate([xr, xa]), np.concatenate([yr, ya]), np.concatenate([wr, wa])
     if recipe in ("half", "halfh", "halfv"):   # OLD + half-wiped copies: both cuts / only across / only down
         xa, ya, wa = half_copies(xr, yr, wr, seed, {"half": "TBLR", "halfh": "TB", "halfv": "LR"}[recipe])
+        xr, yr, wr = np.concatenate([xr, xa]), np.concatenate([yr, ya]), np.concatenate([wr, wa])
+    if recipe == "clutter":   # OLD + busy-background copies (nothing on the digit itself)
+        xa, ya, wa = clutter_copies(xr, yr, wr, seed)
         xr, yr, wr = np.concatenate([xr, xa]), np.concatenate([yr, ya]), np.concatenate([wr, wa])
     if recipe == "ups" and UPS.get("x") is not None:   # OLD + the owner-checked UPS digit crops (this fold's stickers held out)
         keep = UPS.get("train")
@@ -409,12 +497,12 @@ def main():
     exam_guard.check()  # owner: exam Digit Crops are never trained on
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True); ap.add_argument("--fold", type=int, default=-1)
-    ap.add_argument("--final", choices=["old", "new", "scan", "sliver", "real", "fonts", "ups", "half", "halfh", "halfv"], help="train the shipped model with this recipe instead of a fold")
+    ap.add_argument("--final", choices=["old", "new", "scan", "sliver", "real", "fonts", "ups", "half", "halfh", "halfv", "clutter"], help="train the shipped model with this recipe instead of a fold")
     ap.add_argument("--models-out", default="models")
     ap.add_argument("--folds", type=int, default=5); ap.add_argument("--out", default="build/cv")
     ap.add_argument("--extra", default="training/real_crops"); ap.add_argument("--damaged", default="training/real_damaged_test")
     ap.add_argument("--epochs", type=int, default=12)
-    ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan/sliver/real/fonts/ups/half/halfh/halfv")
+    ap.add_argument("--runs", default="old1,old2,new1", help="runs: <recipe><seed>, recipes old/new/scan/sliver/real/fonts/ups/half/halfh/halfv/clutter")
     ap.add_argument("--ups", default="training/ups_crops", help="UPS digit crops added by recipe ups")
     ap.add_argument("--data-fonts", default="build/datasets_fonts", help="Synthetic Digits in real-label fonts only (recipe fonts)")
     ap.add_argument("--exclude-exam", action="store_true", help="no effect any more: photo-exam packages are always left out (Dec 19)")
