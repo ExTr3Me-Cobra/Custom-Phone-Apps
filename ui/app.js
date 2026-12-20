@@ -382,6 +382,9 @@ function pickTools() {
     firstUse(first['whisper_' + w.whisper_mode], w.whisper_mode === 'english' ? 'Translates what is said' : 'Writes down what is said'));
   setTool('pickVocalsRow', 'pickVocals', 'pickVocalsNote', none, w.vocals,
     firstUse(first.vocals, 'Also saves vocals and instrumental MP3s'));
+  // with audio only ticked, everything that only applies to video is taken away, not just greyed out
+  const isAudio = !!o && o.kind === 'audio';
+  for (const id of ['pickAnimeRow', 'pickBoostRow', 'pickWhisperRow']) $(id).hidden = isAudio || (id === 'pickAnimeRow' && r.kind === 'error');
 }
 $('pickBoost').addEventListener('change', () => { pick.wantBoost = $('pickBoost').checked; pickTools(); });
 $('pickAnime').addEventListener('change', () => { pick.want.anime = $('pickAnime').checked; pickTools(); });
