@@ -14,6 +14,7 @@ How it works (see ui/recorder.js for the in-page half):
 Protected (DRM) video is detected and refused: it is never recorded.
 """
 import base64
+import re
 import threading
 import time
 from pathlib import Path
@@ -50,6 +51,27 @@ FRIENDLY = {
     'closed': 'The recording window was closed.',
     'load': 'The page didn\'t load.',
 }
+
+
+SEGMENT = re.compile(r'(seg|chunk|frag|init)[-_]?\d|\.m4s|\.ts(\?|$)|range=|bytes=', re.I)
+FILE_EXT = re.compile(r'\.(mp4|m4v|webm|mov|flv|mkv)(\?|#|$)', re.I)
+
+
+def media_kind(url: str, content_type: str = '') -> str | None:
+    """What a response the page fetched is, going by its address and its declared type: 'hls' or 'dash'
+    (a playlist that lists the video's pieces), 'file' (a whole video file), or None (anything else,
+    including the individual pieces of a stream)."""
+    low, kind = url.lower().split('#')[0], (content_type or '').lower()
+    path = low.split('?')[0]
+    if 'mpegurl' in kind or path.endswith('.m3u8'):
+        return 'hls'
+    if 'dash+xml' in kind or path.endswith('.mpd'):
+        return 'dash'
+    if 'mp2t' in kind or SEGMENT.search(low):
+        return None
+    if FILE_EXT.search(low) or kind.startswith('video/'):
+        return 'file'
+    return None
 
 
 class RecorderError(Exception):
@@ -140,6 +162,10 @@ class Session:
         self.chunk_lock = threading.Lock()
         self.script = (core.resource_dir() / 'ui' / 'recorder.js').read_text(encoding='utf-8')
         self.muted = False
+        # what the whole window fetched, embedded frames included: address -> (kind, headers to ask for it with)
+        self.net: dict[str, tuple[str, dict]] = {}
+        self.watching = False
+        self.reloaded = False
 
     # ------------------------------------------------------------ window
     def open(self):
@@ -201,6 +227,16 @@ class Session:
             self.finished.set()
             return
         self._mute()
+        if self._watch() and not self.reloaded and not self.recording:
+            # Loaded once more now that the whole window is being watched, so nothing a player in an
+            # embedded frame fetches is missed and the helper script is in every frame from the start.
+            self.reloaded = True
+            lg.debug('[%s] loading the page again with every frame watched', self.tag)
+            try:
+                w.load_url(self.page)
+                return
+            except Exception:
+                lg.debug('[%s] reload failed: carrying on with this load', self.tag, exc_info=True)
         try:
             w.evaluate_js(self.script)
         except Exception:
@@ -211,6 +247,54 @@ class Session:
         from System import Action
         form = self.window.native
         form.Invoke(Action(fn))
+
+    def _watch(self) -> bool:
+        """Starts watching everything the window fetches (in every frame) and puts the helper script into
+        every frame. True the first time it's switched on. If the browser can't do it, the recorder works
+        as it did before: by looking at the top page only."""
+        if self.watching:
+            return False
+        self.watching = True
+        done = []
+        try:
+            def attach():
+                core2 = self.window.native.browser.webview.CoreWebView2
+                core2.WebResourceResponseReceived += self._on_response
+                core2.AddScriptToExecuteOnDocumentCreatedAsync(self.script)
+                done.append(True)
+            self._on_ui(attach)
+        except Exception as e:
+            lg.warning('[%s] could not watch what the window fetches (%s): only the top page is looked at', self.tag, e)
+        return bool(done)
+
+    def _on_response(self, sender, args):
+        """One response the window received, in any frame. Keeps the ones that are a video or a playlist."""
+        try:
+            req, resp = args.Request, args.Response
+            url = str(req.Uri)
+            if not url.startswith(('http://', 'https://')) or url in self.net or int(resp.StatusCode) not in (200, 206):
+                return
+            ctype = str(resp.Headers.GetHeader('Content-Type')) if resp.Headers.Contains('Content-Type') else ''
+            kind = media_kind(url, ctype)
+            if not kind:
+                return
+            headers = {}
+            for name in ('Referer', 'Origin'):
+                if req.Headers.Contains(name):
+                    headers[name] = str(req.Headers.GetHeader(name))
+            self.net[url] = (kind, headers)
+            lg.info('[%s] the window fetched a %s: %s (asked for from %s)', self.tag,
+                    {'hls': 'playlist', 'dash': 'playlist', 'file': 'video file'}[kind], url[:300], headers.get('Referer', '?')[:200])
+        except Exception:
+            lg.debug('[%s] could not read a response', self.tag, exc_info=True)
+
+    @property
+    def link_headers(self) -> dict:
+        return {u: h for u, (_k, h) in list(self.net.items())}
+
+    @property
+    def link_kinds(self) -> dict:
+        return {u: k for u, (k, _h) in list(self.net.items())}
 
     def _mute(self):
         """Mutes the hidden window's speakers. Recording isn't affected: it captures before the speakers."""
@@ -269,6 +353,7 @@ class Session:
         rnd = 0
         played_at = None
         went_iframe = False
+        seen_at = None
         while time.monotonic() - start < SNIFF_SECONDS:
             self.report(None, 'Looking for the video on the page.' if rnd < 3 else
                         'Trying to start the video without clicking on any ad traps.')
@@ -283,7 +368,15 @@ class Session:
                 if u not in found:
                     found.append(u)
                     lg.info('[%s] found media link: %s', self.tag, u[:300])
-            if not st.get('videos') and st.get('iframes') and rnd >= 3 and not went_iframe:
+            for u in list(self.net):
+                if u not in found:
+                    found.append(u)
+            if self.net and not st.get('videos'):
+                # the player is in an embedded frame and its video's address is known: nothing more to wait for
+                seen_at = seen_at or time.monotonic()
+                if time.monotonic() - seen_at > 3:
+                    break
+            if not st.get('videos') and st.get('iframes') and rnd >= (8 if self.watching else 3) and not went_iframe and not self.net:
                 went_iframe = True
                 self.go(st['iframes'][0])
                 rnd = 0

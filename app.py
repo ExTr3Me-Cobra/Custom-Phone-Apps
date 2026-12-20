@@ -656,6 +656,135 @@ def selftest_ai(report, folder):
                         'residual_db': levels[-1] if levels else 'silent'}
 
 
+def selftest_browser(out_file, folder):
+    """The hidden-window path, for real, against a made-up page served from this PC: a page whose player
+    sits in a frame from another address, behind an invisible click-trap, and loads its video as a
+    playlist with no file ending that is only handed over when asked for the way the player asks.
+    The app has to find that playlist, download it at full speed and save it to the library."""
+    import http.server
+    import time
+    import webview
+    import recorder
+    folder = Path(folder)
+    (folder / 'hls').mkdir(parents=True, exist_ok=True)
+    (folder / 'lib').mkdir(exist_ok=True)
+    report = {'ok': False}
+
+    def finish(code):
+        try:
+            Path(out_file).write_text(json.dumps(report, indent=1, default=str), 'utf-8')
+        finally:
+            os._exit(code)
+    threading.Timer(300, lambda: (report.update(error='timed out'), finish(3))).start()
+    try:
+        ff = core.tool('ffmpeg')
+        r = core.run([ff, '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=8', '-f', 'lavfi',
+                      '-i', 'sine=frequency=440:duration=8', '-c:v', 'libx264', '-g', '30', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+                      '-f', 'hls', '-hls_time', '2', '-hls_playlist_type', 'vod',
+                      '-hls_segment_filename', str(folder / 'hls' / 'part%d.ts'), str(folder / 'hls' / 'index.m3u8')], 180)
+        assert r.returncode == 0, r.stderr
+        media = re.sub(r'part(\d+)\.ts', r'p\1', (folder / 'hls' / 'index.m3u8').read_text('utf-8'))
+        master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360\nmedia\n'
+        hits = []
+
+        class Quiet(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def send(self, code, ctype, body: bytes):
+                self.send_response(code)
+                self.send_header('Content-Type', ctype)
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(body)
+
+        class Player(Quiet):
+            def do_GET(self):
+                path = self.path.split('?')[0]
+                if path == '/embed':
+                    return self.send(200, 'text/html', EMBED.encode())
+                ok = (self.headers.get('Referer') or '').startswith(f'http://127.0.0.1:{player.server_address[1]}/embed')
+                hits.append((path, ok, (self.headers.get('User-Agent') or '')[:40]))
+                if not path.startswith('/play/') or not ok:
+                    return self.send(403, 'text/plain', b'no')
+                name = path[6:]
+                if name == 'master':
+                    return self.send(200, 'application/vnd.apple.mpegurl', master.encode())
+                if name == 'media':
+                    return self.send(200, 'application/vnd.apple.mpegurl', media.encode())
+                part = folder / 'hls' / f'part{name[1:]}.ts'
+                if name.startswith('p') and part.is_file():
+                    return self.send(200, 'video/mp2t', part.read_bytes())
+                self.send(404, 'text/plain', b'gone')
+
+        class Site(Quiet):
+            def do_GET(self):
+                self.send(200, 'text/html', PAGE.encode())
+        player = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Player)
+        site = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Site)
+        EMBED = ('<!doctype html><title>player</title><body style="margin:0;background:#000">'
+                 '<div id="player" style="position:relative;width:800px;height:450px">'
+                 '<a href="http://ads.invalid/" target="_blank" style="position:absolute;inset:0;opacity:0;z-index:5"></a>'
+                 '<button class="big-play-button" style="position:absolute;left:350px;top:200px" onclick="go()">Play</button>'
+                 '<video id="v" width="800" height="450"></video></div>'
+                 '<script>async function go(){ if (window.s) return; window.s = 1;'
+                 ' const t = await (await fetch("/play/master")).text(); document.title = "loaded " + t.length; }</script>')
+        PAGE = ('<!doctype html><title>A test video</title><body><h1>A test video</h1>'
+                f'<iframe src="http://127.0.0.1:{player.server_address[1]}/embed" width="800" height="450" frameborder="0"></iframe>')
+        for srv in (player, site):
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f'http://localhost:{site.server_address[1]}/watch/test'
+
+        applog.setup(build_number())
+        recorder.install()
+        api = Api()
+        api._lib.settings['folder'] = str(folder / 'lib')
+        core.Downloader.browser = recorder.BrowserGrabber()
+        webview.create_window('Basilisk 7 self-test', html='<p>self-test</p>', hidden=True)
+
+        def run():
+            try:
+                t = time.time()
+                before = len(api._lib.entries)
+                api._dl.add(url, {'kind': 'record'})
+                while time.time() - t < 240:
+                    time.sleep(1)
+                    jobs = api._dl.list()
+                    if len(api._lib.entries) > before and not jobs:
+                        break
+                    bad = [j for j in jobs if j.get('status') == 'error']
+                    if bad:
+                        report['job_error'] = bad[0].get('error')
+                        break
+                report['seconds'] = round(time.time() - t, 1)
+                report['requests'] = hits[:40]
+                entries = api._lib.entries[before:]
+                assert entries, ('nothing was saved', report.get('job_error'))
+                path = entries[0]['path']
+                info = core.probe(path)
+                dur = float(info['format']['duration'])
+                video = next(x for x in info['streams'] if x['codec_type'] == 'video')
+                report['saved'] = {'file': os.path.basename(path), 'seconds': round(dur, 2), 'height': video.get('height'),
+                                   'codec': video.get('codec_name')}
+                # the pieces were only handed over to a request that named the player's page: the downloader got them
+                report['pieces_downloaded'] = sum(1 for p, ok, _ua in hits if ok and p.startswith('/play/p'))
+                assert report['pieces_downloaded'] >= 4 and 7 < dur < 9 and video.get('height') == 360, report
+                report['ok'] = True
+                finish(0)
+            except BaseException as e:  # noqa: BLE001
+                import traceback
+                report['error'] = traceback.format_exc()[-3000:] or repr(e)
+                finish(1)
+        webview.start(run, private_mode=False, storage_path=str(folder / 'webview'))
+        report.setdefault('error', 'the window closed before the test finished')
+        finish(2)
+    except BaseException as e:  # noqa: BLE001
+        import traceback
+        report['error'] = traceback.format_exc()[-3000:] or repr(e)
+        finish(1)
+
+
 def build_number() -> str:
     try:
         return (core.resource_dir() / 'build.txt').read_text(encoding='utf-8').strip()
@@ -671,6 +800,9 @@ def main():
         i = sys.argv.index('--selftest')
         dl = sys.argv[i + 2] if len(sys.argv) > i + 2 else None
         sys.exit(selftest(sys.argv[i + 1], dl))
+    if '--selftest-browser' in sys.argv:
+        i = sys.argv.index('--selftest-browser')
+        selftest_browser(sys.argv[i + 1], sys.argv[i + 2])
     core.migrate_old_name()
     applog.setup(build_number())
     lg = applog.get('app')

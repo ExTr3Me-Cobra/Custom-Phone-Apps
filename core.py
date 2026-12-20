@@ -1223,7 +1223,7 @@ class Downloader:
                 lg.debug('[%s] no subtitles collected', tag, exc_info=True)
             job['_subs'] = subs
             # 1) A direct link the page loaded: yt-dlp downloads it at full speed and quality.
-            if self._try_links(job, tmp, links, st, session.page):
+            if self._try_links(job, tmp, links, st, session.page, getattr(session, 'link_headers', None), getattr(session, 'link_kinds', None)):
                 return
             # 2) Record it as it plays.
             job['_rec_step'] = 'record'
@@ -1245,11 +1245,12 @@ class Downloader:
         if result.get('partial') and result.get('error'):
             self._note(job, 'the recording stopped early: ' + recorder.FRIENDLY.get(result['error'], result['error']))
 
-    def _try_links(self, job, tmp, links, st, page) -> bool:
+    def _try_links(self, job, tmp, links, st, page, link_headers=None, link_kinds=None) -> bool:
         tag = job['id'][:8]
         rank = {'.m3u8': 0, '.mpd': 1}
         links = [u for u in links if u.startswith(('http://', 'https://'))]
-        links.sort(key=lambda u: next((v for k, v in rank.items() if k in u.lower()), 2))
+        kinds = {'hls': 0, 'dash': 1}
+        links.sort(key=lambda u: kinds.get((link_kinds or {}).get(u), next((v for k, v in rank.items() if k in u.lower()), 2)))
         dur = st.get('duration') or 0
 
         def same_video(info, *, incomplete=False):  # skips ads and previews: their length doesn't match
@@ -1272,7 +1273,8 @@ class Downloader:
                              *(['convert'] if choice['kind'] == 'audio' else [])], seen=['open'])
             try:
                 self._download(job, tmp / f'link{i}', url=link, choice=choice, extra={
-                    'http_headers': headers, 'match_filter': same_video,
+                    # a link fetched inside an embedded player is asked for the way that player asked for it
+                    'http_headers': {**headers, **((link_headers or {}).get(link) or {})}, 'match_filter': same_video,
                     'writesubtitles': True, 'allsubtitles': True, 'subtitlesformat': 'srt/vtt/ass/best',
                     'postprocessors': [] if choice['kind'] == 'audio' else
                     [{'key': 'FFmpegEmbedSubtitle', 'already_have_subtitle': False}],

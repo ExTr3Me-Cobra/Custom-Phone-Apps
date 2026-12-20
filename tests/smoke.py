@@ -391,6 +391,14 @@ assert (tmp / 'ai' / 'rec (720p 60fps).mp4').is_file() and abs(boost.video_info(
 assert {e['title'] for e in alib.entries} >= {'Rec', 'Rec (720p 60fps)'}, [e['title'] for e in alib.entries]
 print('recording + upscaler copy naming OK')
 
+# what the hidden window's fetches are taken for
+import recorder  # noqa: E402
+for u, c, k in (('https://a/x.m3u8?t=1', '', 'hls'), ('https://a/play/abc', 'application/vnd.apple.mpegurl', 'hls'),
+                ('https://a/m', 'application/dash+xml', 'dash'), ('https://a/seg-12.ts', 'video/mp2t', None),
+                ('https://a/v.mp4', 'video/mp4', 'file'), ('https://a/stream', 'video/webm', 'file'),
+                ('https://a/chunk_3.m4s', 'video/mp4', None), ('https://a/x.js', 'text/javascript', None)):
+    assert recorder.media_kind(u, c) == k, (u, c, recorder.media_kind(u, c))
+
 # the usage meter never raises and gives sane numbers
 import usage  # noqa: E402
 m = usage.Meter()

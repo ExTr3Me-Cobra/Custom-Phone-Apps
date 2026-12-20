@@ -128,6 +128,7 @@
   }
 
   const drm = (v) => !!(v && (v.mediaKeys || v.__vgEncrypted));
+  let frameDrm = false;                     // a player in an embedded frame said its video is protected
   document.addEventListener('encrypted', (e) => { if (e.target) e.target.__vgEncrypted = true; }, true);
 
   // ---------------------------------------------------------------- getting it to play
@@ -215,7 +216,7 @@
     const v = main();
     return {
       url: location.href, title: document.title, videos: allVideos().length, iframes: playerIframes(),
-      candidates: candidates(), playing: !!(v && playing(v)), drm: drm(v), blocked: blocked.length,
+      candidates: candidates(), playing: !!(v && playing(v)), drm: drm(v) || frameDrm, blocked: blocked.length,
       duration: v ? (isFinite(v.duration) ? v.duration : (v.duration === Infinity ? -1 : 0)) : 0,
       time: v ? v.currentTime : 0, width: v ? v.videoWidth : 0, height: v ? v.videoHeight : 0,
       referrer: location.href,
@@ -340,5 +341,21 @@
   }
 
   window.__vg = { kick, status, guardOnly, record, stop, candidates, subtitles };
+
+  // ---------------------------------------------------------------- embedded frames
+  // Many pages keep their player in a frame from another address. This script runs in those frames too.
+  // Nobody can call kick() in there, so a frame big enough to be a player works on starting its own video;
+  // the links it then loads are seen by recorder.py, which watches what the whole window fetches.
+  window.addEventListener('message', (e) => { if (e.data && e.data.__vg === 'drm') frameDrm = true; });
+  let inFrame = false;
+  try { inFrame = window.top !== window; } catch (e) { inFrame = true; }
+  if (inFrame) {
+    document.addEventListener('encrypted', () => { try { window.top.postMessage({ __vg: 'drm' }, '*'); } catch (e) { /* ignore */ } }, true);
+    let round = 0;
+    const timer = setInterval(() => {
+      if (window.innerWidth * window.innerHeight >= 200 * 120) { try { kick(round); } catch (e) { /* ignore */ } }
+      if (++round > 25) clearInterval(timer);
+    }, 1000);
+  }
   log('debug', 'recorder injected into', location.href);
 })();

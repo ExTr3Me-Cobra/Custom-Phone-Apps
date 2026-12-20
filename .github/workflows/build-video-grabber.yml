@@ -151,6 +151,10 @@ jobs:
           $p = Start-Process -Wait -PassThru "$app\Basilisk 7.exe" -ArgumentList '--selftest', "$PWD\st\report.json", "$PWD\st\out"
           Get-Content st/report.json
           if ($p.ExitCode -ne 0) { throw "The installed app failed its self-test" }
+          # the hidden browser window, for real: a made-up page served from this machine whose player sits in an embedded frame
+          $p = Start-Process -Wait -PassThru "$app\Basilisk 7.exe" -ArgumentList '--selftest-browser', "$PWD\st\browser.json", "$PWD\st\browser"
+          if (Test-Path st/browser.json) { Get-Content st/browser.json }
+          if ($p.ExitCode -ne 0) { throw "The hidden browser window failed its test (code $($p.ExitCode))" }
           # installing over the top (an update) must work too
           $p = Start-Process -Wait -PassThru .\Basilisk7-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-'
           if ($p.ExitCode -ne 0 -or -not (Test-Path "$app\Basilisk 7.exe")) { throw "Installing over an existing copy failed" }
