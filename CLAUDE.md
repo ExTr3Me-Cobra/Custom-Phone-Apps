@@ -21,7 +21,7 @@ and read the part named; don't work from memory.
 | A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
 | Changing a generator or filter of training data | junk test (`docs/intake-sop.md`, end): automatic ink filter + one helper sheet per damage kind, no readability gate, no owner review |
 | Changing a test, running a Report Card | `docs/training-and-tests.md` |
-| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 67 = counts up to card 20261219-232217 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
+| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 70 = counts up to card 20261219-235635 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
 | Any push that starts a job; choosing where a job runs | `docs/job-routing.md` (check the PC queue first) |
 | Submitting, waiting on, stopping PC jobs; runner trouble | `docs/pc-runner-sop.md`: **Runner Job Standard** (route, ping, pushed commit, Baby run first, one waiter; `pcjob.py submit` refuses what breaks it) |
 | A build finishes | signature check, direct link in a code block, push notification ("Owner's standing rules") |
@@ -108,8 +108,8 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   **Nothing is wiped any more (owner, Dec 19 night):** the status menu also has **Current Model** (what the shipped Digit Reader was trained on)
   and **Current Test** (the damaged exam); green ones stay under Confirmed until a training ships, then move there (`tools/review_archive.py` builds
   `archive.json` from the folders: entries `a` = m / t / w (w = approved, in no shipped model yet, e.g. every UPS Character Crop: shown under
-  Confirmed); review_clear.py and review_page.py run it; publish archive.json with the page). Those two lists are locked (Unlock To Mark; since page version 68 a mark on a locked list shows a bottom bar "Unlock And Mark Red / Super Red" + Cancel: the owner had not found the Unlock button, Dec 20); a Red /
-  Super Red there goes through review_done.py like any other. Held-out photo-exam packages (`e`: 1) show under Current Model AND Current Test (USPS kind). Lists show everything at once (owner trial; `LIM` in the page, 600 = pages). On phones the menu scrolls away. Page version 68.
+  Confirmed); review_clear.py and review_page.py run it; publish archive.json with the page). **No lock on those two lists (owner, Dec 20: "get rid of the safety entirely"; they mark like Unconfirmed);** a Red /
+  Super Red there goes through review_done.py like any other. Held-out photo-exam packages (`e`: 1) show under Current Model AND Current Test (USPS kind). Lists show everything at once (owner trial; `LIM` in the page, 600 = pages). On phones the menu scrolls away. Page version 70.
   **Page filters are fixed and permanent (owner, Dec 17; never add one; the two above were added by the owner):** kind = USPS Digit Crops (`k: usps`) / UPS Digit Crops (`ups`) / UPS Sticker
   Crops (`stk`) / Damaged Exam Digit Crops (`exam`); status = Unconfirmed (no mark) / Confirmed (green = good) / Red (`r` = bad Crop: cut it again from the photos and put the
   replacement on the page) / Super Red (`x` = remove from everything, no replacement; review_marks.py writes training/never_crop.txt, add_crops.py obeys it).
@@ -282,6 +282,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   future for now). Stale lines in intake-sop.md / training-and-tests.md / job-routing.md fixed (retrain route = PC Training chain, exact cutter
   filter, hand recrop for eye-rejects, after-export jobs as checklist items, card size).
 - **First one-model training NOT kept (Dec 19 night):** PC job 20261219-212848-6d4500 (recipe old, 12 epochs, 2,567 Digit Crops, test packages left out, 8.5 min): damaged exam 317 of 323 (gate passed), benchmark 78 of 96. Card card-20261219-214031 (43d6638, build 574): 171 right of 176 against 172: broke 0069/s1 again (digits 21-22 "65" read "03", true number second, 87%), nothing fixed, no confident-wrong, 5% faster -> CHANGE LOSES -> models/ back to the Dec 18 pair (build 575). Candidate files: labelrescue-results/files/20261219-212848-6d4500. Same loss as job 069b5a: 0069/s1 hangs on two weak digits; 0031/s1 and 0069/s2 stay right but drop to 52% / 70%. Open for the owner: accept one lost label for the clean split, or keep the Dec 18 pair until a retrain passes. Review page not cleared.
+- **One-model Digit Reader SHIPPED (Dec 20, build 580):** PC job 20261219-234355-5cca40 (recipe old, 12 epochs, 2,567 Digit Crops, test packages
+  left out, seed kept by made-up-digit validation loss): damaged exam 316 of 323 (gate passed). Card card-20261219-235635 (dc3420f): 172 of 176 as
+  before, nothing fixed or broke, no confident-wrong, same time (4.8 s) -> tie, kept for the clean split (the owner's switch: model tested = model
+  shipped). Review page emptied (tools/review_clear.py, marks15): Current Model 2,567, Current Test 1,267 USPS + 323 damaged exam, Confirmed 785 UPS
+  Character Crops; 0 Unconfirmed. An emptied page: review_page.py / review_page_test.js now test on the Current Model list.
+  **UPS readers (owner asked Dec 20): not now** (about 20 Character Crops per character, no UPS hold-out); with the next export: UPS hold-out
+  first, then a recipe check shared reader vs own UPS reader vs sticker-only.
 - **One Digit Reader, test packages never train (owner, Dec 19 night):** the shipped model no longer trains on the held-out photo-exam
   packages; the model tested = the model shipped (`EXCLUDE_EXAM = True` in training/cv_digits.py, same in train_digits.py; one training
   instead of two in train_all.sh; `training/model_split_check.py` in train_all.sh + prepush). Takes effect with the next training that

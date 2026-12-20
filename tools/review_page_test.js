@@ -16,7 +16,10 @@ const srv=http.createServer((q,r)=>{const f=path.join(dir,decodeURIComponent(q.u
         collection:n=>({onSnapshot:(f,e)=>{if(n==='marks'){subs.push(f);setTimeout(()=>f(snapOf()),window.__delay)}else setTimeout(()=>f({docs:[],metadata:{fromCache:false}}),0);return()=>{}}})};
       window.claude={use:async()=>db};
     },opts);
-    await pg.goto('http://127.0.0.1:'+port+'/index.html');await pg.waitForFunction(()=>window.__lrTest&&window.__lrTest.visible.length>0,null,{timeout:60000});return pg}
+    await pg.goto('http://127.0.0.1:'+port+'/index.html');await pg.waitForFunction(()=>window.__lrTest&&(window.__lrTest.visible.length>0||window.__lrTest.archN>0),null,{timeout:60000});
+    // an emptied page (after a shipped training) has no Unconfirmed entry: test on the Current Model list instead
+    if(!(await pg.evaluate(()=>window.__lrTest.visible.length))){await pg.selectOption('#state','cm');await pg.waitForFunction(()=>window.__lrTest.visible.length>0,null,{timeout:60000})}
+    return pg}
   // pick the first visible entry
   const first=async pg=>pg.evaluate(()=>{const T=window.__lrTest;const u=T.visible[0];const c=T.byFile.get(u);return {u,t:String(c.t),k:c.p+'_'+c.s}});
   // 1. a mark before the saved marks arrived changes nothing
@@ -60,21 +63,10 @@ const srv=http.createServer((q,r)=>{const f=path.join(dir,decodeURIComponent(q.u
     check('no archive entry is Unconfirmed',await shown('usps','un')===JSON.parse(fs.readFileSync(path.join(dir,'crops.json'))).filter(e=>e.k==='usps').length);
     await pg.selectOption('#filter','usps');await pg.selectOption('#state','cm');
     const e=await pg.evaluate(()=>{const T=window.__lrTest;const u=T.visible[0];const c=T.byFile.get(u);return {u,t:String(c.t),k:c.p+'_'+c.s}});
-    await pg.evaluate(u=>{const T=window.__lrTest;T.sel.add(u);T.apply('r')},e.u);await pg.waitForTimeout(300);
-    check('locked: a mark on a Current Model entry is refused',await pg.evaluate(()=>Object.keys(window.__store).length===0&&window.__lrTest.pending.size===0));
-    await pg.click('#bu');await pg.evaluate(u=>{const T=window.__lrTest;T.sel.clear();T.sel.add(u);T.apply('r')},e.u);await pg.waitForTimeout(300);
-    check('unlocked: Red is stored',(await pg.evaluate(a=>(window.__store['marks/'+a.t]||{m:{}}).m[a.k],e))==='r');
+    await pg.evaluate(u=>{const T=window.__lrTest;T.sel.clear();T.sel.add(u)},e.u);await pg.click('#br');await pg.waitForTimeout(300);
+    check('Current Model: Red is stored at once (no lock)',(await pg.evaluate(a=>(window.__store['marks/'+a.t]||{m:{}}).m[a.k],e))==='r'&&!(await pg.$('#bu')));
     await pg.selectOption('#state','red');await pg.evaluate(u=>{const T=window.__lrTest;T.sel.clear();T.sel.add(u);T.apply(null)},e.u);await pg.waitForTimeout(300);
     check('Clear on an archive entry stores green, not an empty mark',(await pg.evaluate(a=>window.__store['marks/'+a.t].m[a.k],e))==='g');
-    await pg.selectOption('#state','cm');
-    check('changing a filter locks again',await pg.evaluate(()=>window.__lrTest.unlocked===false));
-    // locked list, real taps: Super Red shows the bar; its button unlocks and stores the mark; Cancel stores nothing
-    const e2=await pg.evaluate(()=>{const T=window.__lrTest;const u=T.visible[0];const c=T.byFile.get(u);return {u,t:String(c.t),k:c.p+'_'+c.s}});
-    await pg.evaluate(u=>{const T=window.__lrTest;T.sel.clear();T.sel.add(u)},e2.u);await pg.click('#bx');await pg.click('#lockno');await pg.waitForTimeout(200);
-    check('locked bar: Cancel stores nothing',(await pg.evaluate(a=>((window.__store['marks/'+a.t]||{m:{}}).m||{})[a.k],e2))!=='x'&&!(await pg.$('#lockbar')));
-    await pg.click('#bx');check('locked bar names the mark',(await pg.textContent('#lockyes'))==='Unlock And Mark Super Red');
-    await pg.click('#lockyes');await pg.waitForTimeout(300);
-    check('locked bar: Unlock And Mark stores Super Red',(await pg.evaluate(a=>(window.__store['marks/'+a.t]||{m:{}}).m[a.k],e2))==='x');
     await pg.close();
   }
   console.log(out.join('\n'));console.log(bad?'PAGE TEST: '+bad+' FAILED':'PAGE TEST: all passed');await b.close();srv.close();process.exit(bad?1:0)

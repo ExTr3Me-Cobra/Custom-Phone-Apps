@@ -80,7 +80,7 @@ def main():
             if seen.get(k) != kinds.get(k, 0):
                 bad.append('browser: filter %s shows %s, crops.json has %d (no marks load in the test, so all count as Unconfirmed)' % (k, seen.get(k), kinds.get(k, 0)))
         box = seen.pop('box', None)
-        if not box or box['bad'] or not box['seen']:
+        if not box or box['bad'] or (not box['seen'] and sum(kinds.values())):   # an emptied page (after a shipped training) has no box to show
             bad.append('browser: the yellow box shown does not match boxes.json for the opened Digit Crop (%s)' % box)
         print('browser test: %s' % seen)
         print('browser test, yellow box follows the opened Digit Crop: %s' % box)
