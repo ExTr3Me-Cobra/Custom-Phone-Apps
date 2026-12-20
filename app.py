@@ -317,6 +317,9 @@ def selftest(out_file, download):
         from yt_dlp.extractor.youtube.jsc._builtin import vendor
         import yt_dlp_ejs.yt.solver  # noqa: F401
         report['yt_dlp'] = yt_dlp.version.__version__
+        with yt_dlp.YoutubeDL({'quiet': True}) as ydl:
+            report['impersonate'] = [str(t) for t, _ in ydl._get_available_impersonate_targets()][:3]
+        assert report['impersonate'], 'curl_cffi (browser impersonation) missing'
         report['extractors'] = sum(1 for _ in gen_extractor_classes())
         assert report['extractors'] > 1000, 'extractors missing'
         for f in ('yt.solver.core.js', 'yt.solver.deno.lib.js'):

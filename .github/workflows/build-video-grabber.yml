@@ -11,7 +11,7 @@ jobs:
       - name: Install
         run: |
           pip install pywebview==6.2.1 pillow==13.0.0 send2trash==2.2.0 pyinstaller==6.22.3
-          pip install brotli certifi mutagen pycryptodomex requests urllib3 websockets yt-dlp-ejs==0.9.0
+          pip install brotli certifi mutagen pycryptodomex requests urllib3 websockets yt-dlp-ejs==0.9.0 curl_cffi==0.17.1
       - name: Get FFmpeg and Deno (bundled next to the app)
         run: |
           New-Item -ItemType Directory -Force bin, dl | Out-Null

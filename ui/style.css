@@ -199,7 +199,8 @@ main::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 5px; b
 .menu hr { border: 0; border-top: 1px solid var(--menu-line); margin: 5px 4px; }
 
 /* modal */
-.modal { position: fixed; inset: 0; z-index: 30; background: rgba(5,6,9,.6); display: grid; place-items: center; padding: 20px; }
+.modal { position: fixed; inset: 0; z-index: 30; background: rgba(5,6,9,.6); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.modal > .box { min-width: 0; max-width: 100%; max-height: 100%; }
 .box { width: min(460px, 100%); background: var(--menu); border: 1px solid var(--menu-line); border-radius: 14px; padding: 20px; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
 .box h3 { margin: 0 0 6px; font-size: 16px; }
 .box p { margin: 0 0 12px; color: var(--dim); word-break: break-word; }
@@ -213,9 +214,9 @@ main::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 5px; b
 .box .primary.danger:hover { background: #e25d5d; }
 
 /* activity log */
-.logbox { width: min(980px, 100%); height: min(680px, calc(100vh - 40px)); display: flex; flex-direction: column; }
+.logbox { width: min(980px, 100%); min-width: 0; height: min(680px, calc(100vh - 40px)); display: flex; flex-direction: column; }
 .logtext {
-  flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
+  flex: 1; min-height: 0; min-width: 0; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--bg); font: 11.5px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre; user-select: text; color: var(--dim);
 }
 .logtext .e { color: var(--bad); }

@@ -217,7 +217,10 @@ def recent(max_lines: int = 600) -> str:
         out = lines + out
         if len(out) >= max_lines:
             break
-    return '\n'.join(out[-max_lines:])
+    cut = []
+    for line in out[-max_lines:]:  # a few yt-dlp lines are huge (page dumps): the viewer shows the start, Export has it all
+        cut.append(line if len(line) <= 1500 else f'{line[:1500]} … [{len(line) - 1500:,} more characters, see Export]')
+    return '\n'.join(cut)
 
 
 def export(dest: str, settings: dict | None = None) -> str:
@@ -324,5 +327,10 @@ class YtdlpLog:
         self.lg.warning('[%s] %s', self.job, msg)
 
     def error(self, msg):
+        # In verbose mode yt-dlp sends the Python traceback through error() right after the real message.
+        # Log it, but don't let it replace the message the user sees.
+        if msg.lstrip().startswith(('Traceback', 'File "')) or '\n  File "' in msg:
+            self.lg.debug('[%s] traceback:\n%s', self.job, msg)
+            return
         self.errors.append(msg)
         self.lg.error('[%s] %s', self.job, msg)
