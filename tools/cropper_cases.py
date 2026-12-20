@@ -72,6 +72,26 @@ def main():
         res[g] += 1
         rows.append('%s|%s|%s|%s|%s' % (g, r['photo'], r['tracking'], r['position'], '' if t is None else t[1]))
     open(os.path.join(a.out, 'cases.txt'), 'w').write('\n'.join(rows) + '\n')
+    # The cut itself (digit_cuts.txt, Dec 20): how far its left / right side lies from the hand box's, as a share of the hand box's width.
+    cp = os.path.join(os.path.dirname(boxes), 'digit_cuts.txt')
+    if os.path.exists(cp):
+        cuts = {}
+        for l in open(cp):
+            f = l.strip().split('|')
+            cuts[(os.path.basename(f[0]), f[1], f[2])] = [int(v) for v in f[3].split(',')]
+        errs, lines = [], []
+        for r in usps:
+            c = cuts.get((r['photo'], r['tracking'], r['position']))
+            if c is None:
+                continue
+            w = max(1, int(r['right']) - int(r['left']))
+            el, er = (c[0] - int(r['left'])) / w, (c[2] - int(r['right'])) / w
+            errs.append(max(abs(el), abs(er)))
+            lines.append('%s|%s|%s|%+.2f|%+.2f' % (r['photo'], r['tracking'], r['position'], el, er))
+        open(os.path.join(a.out, 'cut_sides.txt'), 'w').write('\n'.join(lines) + '\n')
+        if errs:
+            print('cut sides against the hand boxes (%d cases): worse side off by more than 15%% of the digit width: %d, more than 25%%: %d, mean %.0f%%'
+                  % (len(errs), sum(e > 0.15 for e in errs), sum(e > 0.25 for e in errs), 100 * sum(errs) / len(errs)))
     n = sum(res.values())
     print('Cropper test cases (hand boxes): %d USPS cases on %d photos; RIGHT %d, OFF %d, MISSING %d%s' % (
         n, len(want) - len(nolist), res['RIGHT'], res['OFF'], res['MISSING'], ' [' + ' '.join(a.env) + ']' if a.env else ''))

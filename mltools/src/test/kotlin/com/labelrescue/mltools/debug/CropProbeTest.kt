@@ -29,7 +29,7 @@ class CropProbeTest {
             val v = b.trim().split(",").map { (it.trim().toInt() * k).toInt() }
             val box = IntRect(v[0], v[1], v[2], v[3])
             val g = CharCrop.glyphAt(img, box)
-            sb.append("$i box $box glyph $g all ${CharCrop.glyphs(img, box)}\n")
+            sb.append("$i box $box glyph $g cut ${CharCrop.cut(img, box, g).found} all ${CharCrop.glyphs(img, box)}\n")
             val c = CharCrop.extract(img, box)
             val o = BufferedImage(CharCrop.SIZE, CharCrop.SIZE, BufferedImage.TYPE_BYTE_GRAY)
             for (j in c.indices) o.raster.setSample(j % CharCrop.SIZE, j / CharCrop.SIZE, 0, 255 - (c[j] * 255).toInt().coerceIn(0, 255))

@@ -86,6 +86,11 @@ class CropsFromPhotoTest {
                 val k = frames.last().width.toDouble() / frames[loc.frame].width
                 val r = raw(com.labelrescue.core.image.IntRect((loc.box.left * k).toInt(), (loc.box.top * k).toInt(), (loc.box.right * k).toInt(), (loc.box.bottom * k).toInt()))
                 boxes.append("$path|$truth|$pos|${r.left},${r.top},${r.right},${r.bottom}|${if (loc.estimated) "est" else "seen"}\n")
+                // What the Digit Crop is really cut around (the glyph found in the box, else the box): tools/cropper_cases.py grades its sides.
+                val fr = frames[loc.frame]
+                val (cb, cg) = CharCrop.cut(fr, loc.box, CharCrop.glyphAt(fr, loc.box))
+                val c = raw((cg ?: cb).let { com.labelrescue.core.image.IntRect((it.left * k).toInt(), (it.top * k).toInt(), (it.right * k).toInt(), (it.bottom * k).toInt()) })
+                File(outDir, "digit_cuts.txt").appendText("$path|$truth|$pos|${c.left},${c.top},${c.right},${c.bottom}|${if (cg == null) "box" else "glyph"}\n")
             }
             // Number-line box (for the review page's Number Scan Crop): union of the located digits, in full-photo pixels.
             val locs = out.locations.values.filter { !it.estimated }

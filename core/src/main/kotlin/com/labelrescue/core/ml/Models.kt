@@ -52,6 +52,7 @@ object CharCrop {
     /** Box-Led Cut (Dec 19; LR_NO_BOX_LED=1 off). */
     @JvmStatic var BOX_LED = System.getenv("LR_NO_BOX_LED") == null
     /** How far (share of the box width) a fused piece must reach past the box before Box-Led Cut takes the box's sides. */
+    @JvmStatic var SPLIT_SIDE = System.getenv("LR_NO_SPLIT_SIDE") == null
     @JvmStatic var BOX_LED_PAST = System.getenv("LR_BOX_LED_PAST")?.toDoubleOrNull() ?: 0.15
 
     fun refine(img: GrayImage, box: IntRect): IntRect = glyphAt(img, box) ?: box
@@ -213,6 +214,15 @@ object CharCrop {
 
     /** As [extract], with the glyph already found ([found] null: none, crop the box as it is). */
     fun extract(img: GrayImage, box0: IntRect, found1: IntRect?): FloatArray {
+        val c = cut(img, box0, found1)
+        return render(img, c.box, c.found, c.fusedL, c.fusedR)
+    }
+
+    /** [box] sizes the Digit Crop, [found] is the glyph it is cut around (null: the box); a fused side was set where two touching digits meet. */
+    data class Cut(val box: IntRect, val found: IntRect?, val fusedL: Boolean = false, val fusedR: Boolean = false)
+
+    /** The box the Digit Crop is sized by and the glyph it is cut around (null = none found: the box itself is cut). */
+    fun cut(img: GrayImage, box0: IntRect, found1: IntRect?): Cut {
         // No glyph in a box much taller than the digits: look again inside the digits' ink band.
         val band = if (found1 == null) inkBand(img, box0) else null
         val box = band ?: box0
@@ -225,14 +235,38 @@ object CharCrop {
         // all on their digits, the saved Digit Crops held slices of two). Such a piece touches its neighbour piece with no gap;
         // when it also reaches more than 15% of the box's width past one of the box's sides, its sides are the box's. A glyph
         // standing alone (clear paper on both sides) is never touched.
+        var fl = false; var fr = false
         val found = if (!BOX_LED || wide == null || found0 == null) wide else {
             val m = (BOX_LED_PAST * box.width).roundToInt()
             val past = wide.left < box.left - m || wide.right > box.right + m
-            val piece = past && glyphs(img, box).any { it.left == found0.right || it.right == found0.left }
-            val l = if (piece) maxOf(wide.left, box.left) else wide.left
-            val r = if (piece) minOf(wide.right, box.right) else wide.right
-            if (r - l >= 3) IntRect(l, wide.top, r, wide.bottom) else wide
+            val gs = glyphs(img, box)
+            val splitL = gs.any { it.right == found0.left }; val splitR = gs.any { it.left == found0.right }
+            val piece = past && (splitL || splitR)
+            // Split Side Cut (Dec 20; LR_NO_SPLIT_SIDE=1 off): a side where the piece was cut from its neighbour is no edge of ink,
+            // only the equal split's guess, and can run through the digit (171815: 10-15 px inside on 5 of 22 digits). That side
+            // is set from the box, also when the guess lies inside the box: the column with the least ink within 15% of the
+            // box's width of the box's side (fused digits still touch least where they meet).
+            val l = if (SPLIT_SIDE && splitL) valley(img, box, box.left) else if (piece) maxOf(wide.left, box.left) else wide.left
+            val r = if (SPLIT_SIDE && splitR) valley(img, box, box.right) else if (piece) minOf(wide.right, box.right) else wide.right
+            if (r - l >= 3) { fl = SPLIT_SIDE && splitL; fr = SPLIT_SIDE && splitR; IntRect(l, wide.top, r, wide.bottom) } else wide
         }
+        return Cut(box, found, fl, fr)
+    }
+
+    /** The column with the least ink within 15% of the box's width around [x] (the nearer one when two tie). */
+    private fun valley(img: GrayImage, box: IntRect, x: Int): Int {
+        val m = (0.15 * box.width).roundToInt()
+        var best = x; var bestInk = Long.MAX_VALUE
+        for (d in 0..m) for (xx in if (d == 0) listOf(x) else listOf(x - d, x + d)) {
+            if (xx < 0 || xx >= img.width) continue
+            var ink = 0L
+            for (y in max(0, box.top) until min(img.height, box.bottom)) ink += 255 - img[xx, y]
+            if (ink < bestInk) { bestInk = ink; best = xx }
+        }
+        return best
+    }
+
+    private fun render(img: GrayImage, box: IntRect, found: IntRect?, fusedL: Boolean, fusedR: Boolean): FloatArray {
         val g = found ?: box
         // The square follows the glyph's height (the box's if the glyph came out short, like a dash).
         // A box much taller than the digits (its text line took in a ruled line) sizes by the ink band.
@@ -252,7 +286,8 @@ object CharCrop {
         // Blank what's left of the neighbors: columns beyond the glyph (plus a little margin).
         if (found != null) {
             val pad = 0.06 * sizing.height
-            val keepL = ((g.left - pad - r.left) / sx).toInt(); val keepR = ((g.right + pad - r.left) / sx).roundToInt()
+            // no margin on a fused side: right beyond it is the neighbour digit's ink
+            val keepL = ((g.left - (if (fusedL) 0.0 else pad) - r.left) / sx).toInt(); val keepR = ((g.right + (if (fusedR) 0.0 else pad) - r.left) / sx).roundToInt()
             for (y in 0 until SIZE) for (xx in 0 until SIZE) if (xx < keepL || xx >= keepR) out[y * SIZE + xx] = 0f
         }
         return out
