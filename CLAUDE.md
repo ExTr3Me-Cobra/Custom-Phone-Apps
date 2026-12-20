@@ -110,7 +110,7 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
   and **Current Test** (the damaged exam); green ones stay under Confirmed until a training ships, then move there (`tools/review_archive.py` builds
   `archive.json` from the folders: entries `a` = m / t / w (w = approved, in no shipped model yet, e.g. every UPS Character Crop: shown under
   Confirmed); review_clear.py and review_page.py run it; publish archive.json with the page). **No lock on those two lists (owner, Dec 20: "get rid of the safety entirely"; they mark like Unconfirmed);** a Red /
-  Super Red there goes through review_done.py like any other. Held-out photo-exam packages (`e`: 1) show under Current Model AND Current Test (USPS kind). Lists show everything at once (owner trial; `LIM` in the page, 600 = pages). On phones the menu scrolls away. Page version 72.
+  Super Red there goes through review_done.py like any other. Held-out photo-exam packages (`e`: 1) show under Current Model AND Current Test (USPS kind). Lists show everything at once (owner trial; `LIM` in the page, 600 = pages). On phones the menu scrolls away. A tile marked in any list stays in place (no jump) until a filter changes (page version 73).
   **Page filters are fixed and permanent (owner, Dec 17; never add one; the two above were added by the owner):** kind = USPS Digit Crops (`k: usps`) / UPS Digit Crops (`ups`) / UPS Sticker
   Crops (`stk`) / Damaged Exam Digit Crops (`exam`); status = Unconfirmed (no mark) / Confirmed (green = good) / Red (`r` = bad Crop: cut it again from the photos and put the
   replacement on the page) / Super Red (`x` = remove from everything, no replacement; review_marks.py writes training/never_crop.txt, add_crops.py obeys it).
@@ -264,10 +264,9 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   docs/pc-runner-sop.md; `pcjob.py submit` now refuses: no `--kind`, a commit not on the branch, photo repo not committed / pushed, a training
   without Review Guard + exam guard, a full `train` without a passed Baby Training on the same training/*.py + *.sh; git calls have a time limit;
   box filter is the exact class name from the next rootfs build (today `*Name*` also starts UpsReportCard twins, which skip themselves without UPS
-  photos). (1) SOP review: Training chain written (docs/training-and-tests.md); still to fix from the review: stale / contradicting lines in
-  intake-sop.md (retrain route, bare cutter filter at :76 / :101, region samples, card size), typed corrections: tools/typed_corrections.py (done Dec 19 night),
-  retired.json now has its durable copy in training/owner_review/retired.json (tools/retired_store.py; hand_cases.txt is rebuilt by review_done.py, placed boxes live in training/hand_boxes.csv), after-export jobs (Sureness refit, Ground Saver table, rerun) are not checklist items in the 10
-  steps, runner update chain written (docs/pc-runner-sop.md), duplicated passages. (5) review page audit: fixed in page version 59: marks before the saved marks loaded
+  photos). (1) SOP review: Training chain written (docs/training-and-tests.md); the review's leftovers are all done (stale lines in
+  intake-sop.md: retrain route, cutter filter, region samples, card size: fixed Dec 19 night), typed corrections: tools/typed_corrections.py (done Dec 19 night),
+  retired.json now has its durable copy in training/owner_review/retired.json (tools/retired_store.py; hand_cases.txt is rebuilt by review_done.py, placed boxes live in training/hand_boxes.csv), after-export jobs (Sureness refit, Ground Saver table, rerun) are checklist items now, runner update chain written (docs/pc-runner-sop.md). (5) review page audit: fixed in page version 59: marks before the saved marks loaded
   are refused, a mark changes only its own keys (document read fresh first), failed saves retry with a red NOT SAVED line, Ctrl / Alt keys never
   mark, unknown mark values = Unconfirmed, unsaved Repeat Failures notes are never overwritten and save on leaving; scripts: review_clear.py guard,
   review_done.py keeps placed hand boxes, adders refuse a mark key that already has a mark. Still open from the audit: number line pictures keyed by
@@ -329,11 +328,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   never delete a line: card ids follow list order, and card ids are NOT line numbers: take photo + truth from the card CSV). PostageCues 217 packages.
   Text Reader = PP-OCRv6 Tiny (LR_PPOCR5=1 = old). Repeat Failures left: 0069 (right in the last three cards), 0126, 0212 (USPS half behind a UPS
   stop), UPS 0039 / 0130 / 0186.
-- **Work open (no owner input needed):** Digit Locator on fused heavy print (171815: 7 positions a few pixels off); cropper misses 155635 (first 8
-  digits torn off), 175717 (positions 24-26); cropper test cases from the green replacements, then `upN` re-cuts (redo with the right cutter filter);
-  UPS work (UPS Character Locator, 1Z cutter, sticker cropper / boxes, UPS Barcode Repair rebuild stays OFF); 0254 ideas B / C; Sticker Hand-Over to
-  the front of the scan for photos with no USPS sign; MaxiCode reader (needs our own finder); ML Kit barcode reader in its own process if a
-  libbarhopper crash shows on build 562+; Developer Mode saved no `ups_crops/` in export 2201 (cause not found).
+- **Work open (no owner input needed):** Digit Locator on fused heavy print (171815: 7 positions a few pixels off); cropper miss 175717 (positions
+  24-26); `upN` re-cuts of the former Red positions once the cropper cuts them right (cropper_cases.py); UPS work (waits for the next export: UPS
+  Character Locator, 1Z cutter, sticker cropper / boxes, UPS Barcode Repair rebuild stays OFF, MaxiCode reader with our own finder); ML Kit barcode
+  reader in its own process if a libbarhopper crash shows on build 562+.
 - **Rules learned the hard way (keep):** Baby Training (`pcjob submit --kind train --recipe old --scale 0.05 --epochs 1`) must pass before any full PC
   training; its models are never committed. `--rerun` on every gradle test whose only change is an LR_ switch or env input. Cutter filter
   `'*.CropsFromPhotoTest'`. A check of the review page means the page in a browser, not its data files. Tables of prior knowledge from TRAINING

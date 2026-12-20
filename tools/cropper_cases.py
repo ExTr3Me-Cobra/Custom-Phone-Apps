@@ -28,8 +28,10 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     cases = [r for r in csv.DictReader(open(os.path.join(ROOT, 'training', 'hand_boxes.csv')))]
     usps = [r for r in cases if not r['tracking'].startswith('1Z')]
-    turned = [r for r in usps if r['turns'] != '0']
-    usps = [r for r in usps if r['turns'] == '0']
+    # Turned frames (photo saved sideways, Dec 20): hand boxes and tool boxes are both in the photo's raw pixels, the photo goes
+    # goes in with its turns field (the photo as the owner saw it, like the hand box sheet), and an odd turn grades along y (the
+    # line runs down the raw photo).
+    turns = {(r['photo'], r['tracking']): r['turns'] for r in usps}
     paths = {}
     for l in open(os.path.join(a.photos, 'photos.list')):
         f = l.strip().split('|')
@@ -41,7 +43,7 @@ def main():
     with open(lst, 'w') as o:
         for w in want:
             if w in paths:
-                o.write('%s|%s\n' % (os.path.join(a.photos, paths[w]), w[1]))
+                o.write('%s|%s%s\n' % (os.path.join(a.photos, paths[w]), w[1], '' if turns[w] == '0' else '|' + turns[w]))
     boxes = a.boxes
     if not boxes:
         env = dict(os.environ, PHOTOS=lst, OUT=os.path.join(a.out, 'cut'), FORCE='1')
@@ -67,10 +69,11 @@ def main():
             g = 'MISSING'
         else:
             b = t[0]; cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
-            wr = (b[2] - b[0]) / max(1, h[2] - h[0])
+            ax = 1 if int(r['turns']) % 2 else 0
+            wr = (b[2 + ax] - b[ax]) / max(1, h[2 + ax] - h[ax])
             g = 'RIGHT' if h[0] <= cx <= h[2] and h[1] <= cy <= h[3] and 0.6 <= wr <= 1.6 else 'OFF'
         res[g] += 1
-        rows.append('%s|%s|%s|%s|%s' % (g, r['photo'], r['tracking'], r['position'], '' if t is None else t[1]))
+        rows.append('%s|%s|%s|%s|%s%s' % (g, r['photo'], r['tracking'], r['position'], '' if t is None else t[1], '|turned' if r['turns'] != '0' else ''))
     open(os.path.join(a.out, 'cases.txt'), 'w').write('\n'.join(rows) + '\n')
     # The cut itself (digit_cuts.txt, Dec 20): how far its left / right side lies from the hand box's, as a share of the hand box's width.
     cp = os.path.join(os.path.dirname(boxes), 'digit_cuts.txt')
@@ -84,8 +87,10 @@ def main():
             c = cuts.get((r['photo'], r['tracking'], r['position']))
             if c is None:
                 continue
-            w = max(1, int(r['right']) - int(r['left']))
-            el, er = (c[0] - int(r['left'])) / w, (c[2] - int(r['right'])) / w
+            hb = [int(r[k]) for k in ('left', 'top', 'right', 'bottom')]
+            ax = 1 if int(r['turns']) % 2 else 0
+            w = max(1, hb[2 + ax] - hb[ax])
+            el, er = (c[ax] - hb[ax]) / w, (c[2 + ax] - hb[2 + ax]) / w
             errs.append(max(abs(el), abs(er)))
             lines.append('%s|%s|%s|%+.2f|%+.2f' % (r['photo'], r['tracking'], r['position'], el, er))
         open(os.path.join(a.out, 'cut_sides.txt'), 'w').write('\n'.join(lines) + '\n')
@@ -93,9 +98,9 @@ def main():
             print('cut sides against the hand boxes (%d cases): worse side off by more than 15%% of the digit width: %d, more than 25%%: %d, mean %.0f%%'
                   % (len(errs), sum(e > 0.15 for e in errs), sum(e > 0.25 for e in errs), 100 * sum(errs) / len(errs)))
     n = sum(res.values())
-    print('Cropper test cases (hand boxes): %d USPS cases on %d photos; RIGHT %d, OFF %d, MISSING %d%s' % (
-        n, len(want) - len(nolist), res['RIGHT'], res['OFF'], res['MISSING'], ' [' + ' '.join(a.env) + ']' if a.env else ''))
-    print('not graded: %d on a turned frame, %d UPS (1Z) cases, %d photos not in photos.list' % (len(turned), len(cases) - len(usps) - len(turned), len(nolist)))
+    print('Cropper test cases (hand boxes): %d USPS cases on %d photos (%d on a turned frame); RIGHT %d, OFF %d, MISSING %d%s' % (
+        n, len(want) - len(nolist), sum(r['turns'] != '0' for r in usps), res['RIGHT'], res['OFF'], res['MISSING'], ' [' + ' '.join(a.env) + ']' if a.env else ''))
+    print('not graded: %d UPS (1Z) cases, %d photos not in photos.list' % (len(cases) - len(usps), len(nolist)))
     print('per case: %s' % os.path.join(a.out, 'cases.txt'))
 
 

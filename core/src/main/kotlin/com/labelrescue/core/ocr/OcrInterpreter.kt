@@ -181,6 +181,7 @@ object OcrInterpreter {
         }.keys
         val cs = all.filter { it.element in numericElements && (DigitConfusion.digitFor(it.c) != null || it.placeholder) }
         if (cs.size < 14) return null
+        if (ref != null && TORN_LINE && cs.size < ref.format.length - 4) return tornLine(cs, ref, toFrame, frame, variant, source)
 
         var best: Alignment? = null
         for (f in TRACKING_FORMATS) {
@@ -232,6 +233,58 @@ object OcrInterpreter {
     }
 
     private fun groupIndex(f: TrackingFormat, i: Int) = i / 4
+
+    /**
+     * Torn Line Read (label 20261202-155635, Dec 20): the label's first 8 digits are torn off, the
+     * Text Reader reads the other 18 cleanly, but a line that short was dropped when re-aligned
+     * against the 26-digit number, so the scan had no printed reads, no Digit Locator and no
+     * digit boxes (the shown Digit Crops were barcode slots). With a reference (re-alignment
+     * only), the line is placed like [partialReads]: every 6-digit window that appears exactly once
+     * in the reference's leading digits (the barcode's are often only 25-40% sure) votes for an
+     * offset; one clear winner with at least 3 windows places the characters
+     * inside its windows and between two of them (same offset on both sides = nothing dropped or
+     * added there), each with the Text Reader's own distribution and box. Positions not covered
+     * stay unknown, with no box (they are torn off, not smudged). LR_NO_TORN_LINE=1 = off.
+     */
+    @JvmStatic var TORN_LINE = System.getenv("LR_NO_TORN_LINE") == null
+
+    private fun tornLine(cs: List<Ch>, ref: Reference, toFrame: Affine, frame: Int, variant: String, source: Source): Observation? {
+        val f = ref.format; val win = 6
+        val known = String(CharArray(f.length) { i -> ref.slots.getOrNull(i)?.takeIf { it.alphabet == SlotDist.DIGITS && it.bestP >= 0.2 }?.best ?: '?' })
+        val s = String(CharArray(cs.size) { j -> cs[j].digit?.takeIf { it.second >= 0.9 }?.first?.let { '0' + it } ?: '#' })
+        val votes = HashMap<Int, MutableList<Int>>()
+        for (w in 0..s.length - win) {
+            val sub = s.substring(w, w + win)
+            if ('#' in sub) continue
+            val k = known.indexOf(sub)
+            if (k < 0 || known.indexOf(sub, k + 1) >= 0) continue
+            votes.getOrPut(k - w) { ArrayList() } += w
+        }
+        if (votes.isEmpty()) return null
+        val top = votes.values.maxOf { it.size }
+        val winners = votes.filterValues { it.size == top }
+        if (winners.size != 1 || top < 3) return null
+        val (d, starts) = winners.entries.single()
+        // Second-best offset with as many windows would mean a repeated stretch: not placed.
+        if (votes.size > 1 && votes.filterKeys { it != d }.values.maxOf { it.size } * 2 > top) return null
+        val first = starts.min(); val last = starts.max() + win - 1
+        val slots = MutableList<SlotDist?>(f.length) { null }
+        val boxes = MutableList<IntRect?>(f.length) { null }
+        val quality = MutableList(f.length) { 0.0 }
+        var confSum = 0.0; var n = 0
+        for (j in first..last) {
+            val pos = j + d
+            if (pos !in 0 until f.length) continue
+            val ch = cs[j]
+            val dist = if (ch.placeholder) null else ch.dist
+            slots[pos] = dist
+            boxes[pos] = ch.box?.let { toFrame.mapRect(it) }
+            quality[pos] = if (ch.box != null) 1.0 else 0.0
+            confSum += dist?.bestP ?: 0.0; n++
+        }
+        if (n < 12) return null
+        return Observation(source, f, slots, (confSum / f.length).coerceIn(0.05, 1.0), frame, "$variant/torn", boxes, quality)
+    }
 
     /**
      * Ordered Line Read (scan 20261216-120303, Dec 16): a whole clean line, exactly the number's

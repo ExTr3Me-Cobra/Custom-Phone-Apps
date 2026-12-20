@@ -504,4 +504,5 @@ class SameAnswerTest {
 }
 class ReportCardOffSurenessRefit2Test { @Test fun off() = ReportCard.run("sureness-refit2-off", "Sureness Double-Check Model with the Dec 17 weights (Dec 19 refit off)") { com.labelrescue.core.fusion.Sureness.useDec17() } }
 class ReportCardOffSplitSideCutTest { @Test fun off() = ReportCard.run("split-side-cut-off", "Split Side Cut off (where heavy print fuses two digits, a Digit Crop's side is the equal split's guess, not the least-ink column at the box's side)") { com.labelrescue.core.ml.CharCrop.SPLIT_SIDE = false } }
+class ReportCardOffTornLineTest { @Test fun off() = ReportCard.run("torn-line-off", "Torn Line Read off (a number line read much shorter than the format, e.g. torn off at the front, is not placed by its 6-digit windows against the barcode's digits)") { com.labelrescue.core.ocr.OcrInterpreter.TORN_LINE = false } }
 class ReportCardOffBoxLedCutTest { @Test fun off() = ReportCard.run("box-led-cut-off", "Box-Led Cut off (a Digit Crop's sides follow the ink found, also when heavy print fuses neighbouring digits)") { com.labelrescue.core.ml.CharCrop.BOX_LED = false } }

@@ -59,7 +59,7 @@ unchanged: no full photos in the public repo, no loss of accuracy, crops studied
 **2. Archive becomes a prerequisite, not just a safety copy.**
 - The runner reads photos only from the private photos repo. So archive the export and push it, and
   make `photos.list` right (each scan's own REAL NUMBER), before submitting any job.
-- A wrong number in photos.list now quietly mislabels region samples and timing tests. Check the
+- A wrong number in photos.list now quietly mislabels Report Card, Layout Tool and timing tests. Check the
   lines added against the report before pushing.
 
 **3. Records: add timing evidence from the PC.**
