@@ -204,6 +204,15 @@ if ($lv -and $way.Count -eq 2 -and -not ($way | Where-Object { ($_.Attributes -b
     else { [IO.File]::Delete($lv.FullName) }
     if (Test-Path -LiteralPath "$State\status\live") { Fail "$State\status\live could not be removed. Restart the PC and run the install line again." }
 }
+# The window pictures folder is writable by the owner (its PNGs belong to the owner's account), so it is
+# removed whole the same way and made again below (Dec 20: a leftover picture stopped a reinstall).
+$sh = Get-Item -LiteralPath "$State\shots" -Force -ErrorAction SilentlyContinue
+if ($sh -and $way.Count -ge 1 -and -not ($way[0].Attributes -band [IO.FileAttributes]::ReparsePoint) -and $way[0].PSIsContainer) {
+    if ($sh.Attributes -band [IO.FileAttributes]::ReparsePoint) { if ($sh.PSIsContainer) { [IO.Directory]::Delete($sh.FullName) } else { [IO.File]::Delete($sh.FullName) } }
+    elseif ($sh.PSIsContainer) { & cmd.exe /d /c rmdir /s /q "$($sh.FullName)" 2>$null | Out-Null }
+    else { [IO.File]::Delete($sh.FullName) }
+    if (Test-Path -LiteralPath "$State\shots") { Fail "$State\shots could not be removed. Restart the PC and run the install line again." }
+}
 if (Test-Path $State) { Say "Checking $State"; Check-Tree $State $okState } else { Locked-Dir $State }
 if (Test-Path $Flags) { Check-Tree $Flags @($AdminSid, $SystemSid) } else { Locked-Dir $Flags }
 
