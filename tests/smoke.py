@@ -120,6 +120,11 @@ except core.PlaylistLink:
     pass
 one = core.Inspector._single(FakeYdl(), {'_type': 'playlist', 'extractor_key': 'Generic', 'entries': iter(two)})
 assert one['title'] == 'from https://example.com/1', one
+try:  # only the first entry is ever fetched, so the list's own count has to give it away
+    core.Inspector._single(FakeYdl(), {'_type': 'playlist', 'extractor_key': 'YoutubeTab', 'entries': iter(two[:1]), 'playlist_count': 40})
+    raise AssertionError('a playlist was accepted')
+except core.PlaylistLink:
+    pass
 one = core.Inspector._single(FakeYdl(), {'_type': 'playlist', 'extractor_key': 'YoutubeTab', 'entries': iter(two[:1])})
 assert one['title'] == 'from https://example.com/1', one
 for raw, want in (('ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies', 'proof that a person'),
@@ -128,6 +133,23 @@ for raw, want in (('ERROR: [youtube] abc: Sign in to confirm you’re not a bot.
     nice = core.nice_error(raw)
     assert want in nice and '--cookies' not in nice and 'github' not in nice, nice
 print('playlist refusal and error wording OK')
+
+# cleaning the tags keeps chapter names, track languages and (with no new picture) the cover already there
+chap = tmp / 'chapters.mp4'
+meta = tmp / 'meta.txt'
+meta.write_text(';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=Intro\n'
+                '[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Part Two\n', 'utf-8')
+subprocess.run([ff, '-v', 'error', '-i', str(mp4), '-i', str(meta), '-map', '0', '-map_metadata', '1', '-c', 'copy',
+                '-metadata:s:a:0', 'language=fra', '-metadata', 'comment=https://example.com/x', str(chap)], check=True)
+assert core.tidy(str(chap), {'title': 'Chapters'}) is None
+r = subprocess.run([core.tool('ffprobe'), '-v', 'error', '-show_chapters', '-show_streams', '-show_format', '-of', 'json', str(chap)],
+                   capture_output=True, text=True, encoding='utf-8')
+doc = json.loads(r.stdout)
+assert [c['tags']['title'] for c in doc['chapters']] == ['Intro', 'Part Two'], doc['chapters']
+assert any(x.get('disposition', {}).get('attached_pic') for x in doc['streams']), 'the cover was dropped'
+assert [x['tags'].get('language') for x in doc['streams'] if x['codec_type'] == 'audio'] == ['fra']
+assert 'comment' not in {k.lower() for k in doc['format']['tags']} and doc['format']['tags']['title'] == 'Chapters'
+print('tags: chapters, languages and cover kept; link removed')
 
 rec = tmp / 'recording.part'
 subprocess.run([ff, '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=30:duration=3', '-f', 'lavfi',
@@ -203,6 +225,32 @@ for recorded in (False, True):
         assert abs(boost.video_info(str(f))['fps'] - 60) < 0.01
         assert tags_of(str(f)).get('title') == 'Boost me'
 check_progress(bevents, 'booster')
+# a WebM can't hold the smooth H.264 video: its boosted version becomes an MKV and the WebM goes
+wf = tmp / 'boosted' / 'clip.webm'
+subprocess.run([ff, '-v', 'error', '-i', str(twos), '-c:v', 'libvpx', '-b:v', '1M', '-c:a', 'libopus', str(wf)], check=True)
+job = bd.add('https://example.com/w', {'kind': 'video', 'boost': True})
+bd.q.get()
+job.update(_title='Web M')
+bd._plan(job, ['download', 'boost', 'finish'])
+bd._record(job, {'filepath': str(wf), 'title': 'Web M', 'duration': 4}, None)
+assert not job.get('_notes'), job.get('_notes')
+assert not wf.exists() and blib.entries[0]['path'].endswith('clip.mkv'), blib.entries[0]
+assert abs(boost.video_info(blib.entries[0]['path'])['fps'] - 60) < 0.01
+# cancelling during the booster keeps the finished download, un-boosted, in the library
+cf = tmp / 'boosted' / 'cancel.mp4'
+shutil.copy(twos, cf)
+job = bd.add('https://example.com/c', {'kind': 'video', 'boost': True})
+bd.q.get()
+job.update(_title='Cancel me', cancel=True)
+bd._plan(job, ['download', 'boost', 'finish'])
+try:
+    bd._record(job, {'filepath': str(cf), 'title': 'Cancel me', 'duration': 4}, None)
+    raise AssertionError('the cancel was lost')
+except core.Cancelled:
+    pass
+assert cf.is_file() and blib.entries[0]['title'] == 'Cancel me' and abs(boost.video_info(str(cf))['fps'] - 24) < 0.01
+assert not list((tmp / 'boosted').glob('*b7-*')), list((tmp / 'boosted').iterdir())
+print('booster: WebM to MKV and cancel-keeps-the-file OK')
 del os.environ['BASILISK_RIFE_FAKE']
 
 zip_path = tmp / 'log.zip'

@@ -89,11 +89,14 @@ jobs:
           if ($LASTEXITCODE) { throw "PyInstaller failed" }
       - name: Build the installer
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
+          function Find-Iscc { Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName }
+          $iscc = Find-Iscc
+          if (-not $iscc) {
             choco install innosetup -y --no-progress
             if ($LASTEXITCODE) { throw "Couldn't install Inno Setup" }
+            $iscc = Find-Iscc
           }
+          if (-not $iscc) { throw "Inno Setup's compiler wasn't found" }
           & $iscc /Q "/DBuild=${{ steps.num.outputs.n }}" installer.iss
           if ($LASTEXITCODE) { throw "The installer didn't build" }
           Get-Item Basilisk7-Setup.exe | ForEach-Object { "{0:N1} MB  {1}" -f ($_.Length / 1MB), $_.Name }

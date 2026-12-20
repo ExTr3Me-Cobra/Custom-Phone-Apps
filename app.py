@@ -95,9 +95,12 @@ class Api:
         if not url:
             return None
         c = core.clean_choice(choice)
-        if c['kind'] != 'audio':  # remembered for next time's pre-ticked boxes
-            self._lib.settings['boost'] = c['boost']
-        if c['kind'] == 'video':
+        raw = choice if isinstance(choice, dict) else {}
+        # Remembered for next time's pre-ticked boxes: what you wanted, even when this video couldn't use it
+        # (a 60 fps video greys out the booster; a video without subtitles has none to tick).
+        if 'want_boost' in raw:
+            self._lib.settings['boost'] = bool(raw['want_boost'])
+        if c['kind'] == 'video' and raw.get('offered_subs'):
             self._lib.settings['subs'] = [x['code'] for x in c['subs']]
         self._lib.save()
         return self._dl.add(url, c, title or None, thumb or None)['id']

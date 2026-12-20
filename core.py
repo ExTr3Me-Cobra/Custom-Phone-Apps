@@ -417,7 +417,7 @@ def _tidy_once(p: Path, tags, cover, subs, on_progress, cancelled) -> str | None
         if cover:
             args += ['-i', cover]
         args += ['-map', '0', '-map', '-0:d?', '-map', '-0:t?']
-        for i in pics:
+        for i in pics if cover else ():  # the old cover only goes when there's a new one
             args += ['-map', f'-0:{i}']
         for k in range(len(subs)):
             args += ['-map', f'{1 + k}:0']
@@ -437,8 +437,8 @@ def _tidy_once(p: Path, tags, cover, subs, on_progress, cancelled) -> str | None
     elif ext in ('.mkv', '.mka'):
         for f, _lang, _name in subs:
             args += ['-i', str(f)]
-        args += ['-map', '0', '-map', '-0:t?']
-        for i in pics:
+        args += ['-map', '0'] + (['-map', '-0:t?'] if cover else [])
+        for i in pics if cover else ():
             args += ['-map', f'-0:{i}']
         for k in range(len(subs)):
             args += ['-map', f'{1 + k}:0']
@@ -453,7 +453,7 @@ def _tidy_once(p: Path, tags, cover, subs, on_progress, cancelled) -> str | None
     elif ext == '.mp3':
         if cover:
             args += ['-i', cover]
-        args += ['-map', '0:a']
+        args += ['-map', '0:a'] if cover else ['-map', '0']
         if cover:
             args += ['-map', '1:0']
         args += ['-c', 'copy', '-id3v2_version', '3']
@@ -464,7 +464,8 @@ def _tidy_once(p: Path, tags, cover, subs, on_progress, cancelled) -> str | None
     if tags is None:
         args += ['-map_metadata', '0']
     else:
-        args += ['-map_metadata', '-1']
+        # only the file's own tags are wiped: chapter names and each track's language stay
+        args += ['-map_metadata:g', '-1', '-metadata:s', 'encoder=']
         # wiping the tags also wipes each track's language and name: put those back
         r = run([tool('ffprobe'), '-v', 'error', '-show_entries', 'stream=index,codec_type:stream_tags=language,title',
                  '-of', 'json', str(p)], 60)
@@ -768,7 +769,9 @@ class Inspector:
         if not entries:
             raise RuntimeError('No video formats found')
         kind = f'{info.get("extractor_key") or ""} {info.get("extractor") or ""}'
-        if len(entries) > 1 and PLAYLIST_KINDS.search(kind):
+        # (only the first entry is ever asked for, so the list's own count says how long it really is)
+        many = len(entries) > 1 or (info.get('playlist_count') or 0) > 1
+        if many and PLAYLIST_KINDS.search(kind):
             raise PlaylistLink()
         e = entries[0]
         if e.get('formats') or e.get('_type', 'video') == 'video' and e.get('url') and e.get('ext'):
@@ -838,7 +841,7 @@ class Downloader:
         job = self.jobs.get(job_id)
         if job and job['status'] == 'error':
             self._finish(job)
-            self.add(job['url'], job.get('choice'), job.get('_title'), job.get('thumb_url'))
+            self.add(job['url'], job.get('choice'), job.get('_title') or job.get('title'), job.get('thumb_url'))
 
     def list(self):
         with self.lock:
@@ -1101,6 +1104,13 @@ class Downloader:
         except DownloadError as e:
             if job.get('cancel'):
                 raise Cancelled() from None
+            said = errors[-1] if errors else str(e)
+            if not job['done_count'] and choice.get('subs') and re.search(r'subtitle', said, re.I):
+                # the site refused the subtitles (common with auto-captions): the video matters more
+                lg.warning('[%s] subtitles failed (%s): downloading without them', job['id'][:8], applog.short(said, 300))
+                watch.stop()
+                self._note(job, 'the site wouldn\'t hand over the subtitles, so it has none')
+                return self._download(job, tmp, url, extra, {**choice, 'subs': []})
             if not job['done_count']:
                 raise RuntimeError(errors[-1] if errors else str(e)) from None
             lg.warning('[%s] error after the file was saved: %s', job['id'][:8], applog.short(e, 300))
@@ -1273,23 +1283,30 @@ class Downloader:
             job['thumb_url'] = info['thumbnail']
 
     def _record(self, job, info, ydl):
-        """A file has landed in the download folder: boost it if asked, tag it, add it to the library."""
+        """A file has landed in the download folder: boost it if asked, tag it, add it to the library.
+        From here on the video is yours: cancelling stops the booster but keeps the file."""
         path = info.get('filepath') or info.get('_filename')
         if not path or not os.path.exists(path):
             return
         path = os.path.abspath(path)
         copy = None
         if job['choice'].get('boost') and Path(path).suffix.lower() in VIDEO_EXTS:
-            copy = self._boost(job, path, keep=bool(job.get('_recorded')))
+            try:
+                path, copy = self._boost(job, path, keep=bool(job.get('_recorded')))
+            except Cancelled:
+                lg.info('[%s] cancelled during the FPS Booster: keeping the video as downloaded', job['id'][:8])
         else:
             self._skip(job, 'boost')
         self._to_library(job, info, path, ydl)
         if copy:
             self._to_library(job, info, copy, ydl, suffix=' (60fps)')
+        if job.get('cancel'):
+            raise Cancelled()
 
-    def _boost(self, job, path: str, keep: bool) -> str | None:
+    def _boost(self, job, path: str, keep: bool) -> tuple[str, str | None]:
         """Runs the FPS Booster on a finished video. A download is replaced by its smooth version; a
-        recording is kept and gets a "(60fps)" copy beside it (returned). Problems never lose the file."""
+        recording is kept and gets a "(60fps)" copy beside it. Returns (the video's path, the copy or None).
+        Problems never lose the file."""
         import boost
         tag = job['id'][:8]
         p = Path(path)
@@ -1299,26 +1316,29 @@ class Downloader:
             lg.warning('[%s] could not measure the frame rate: %s', tag, e)
             self._skip(job, 'boost')
             self._note(job, 'the FPS Booster couldn\'t read the video\'s frame rate')
-            return None
+            return path, None
         lg.info('[%s] measured %s frames a second', tag, boost.fps_text(fps) if fps else '?')
         if not boost.needs_boost(fps):
             lg.info('[%s] already smooth: the FPS Booster has nothing to add', tag)
             self._skip(job, 'boost')
-            return None
+            return path, None
+        # The smooth video is H.264, which WebM and a few other kinds of file can't hold: those become MKV.
+        ext = p.suffix if p.suffix.lower() in ('.mp4', '.m4v', '.mov', '.mkv') else '.mkv'
+        final = p.with_suffix(ext)
         if keep:
-            out = p.with_name(f'{p.stem} (60fps){p.suffix}')
+            out = p.with_name(f'{p.stem} (60fps){ext}')
             n = 2
             while out.exists():
-                out = p.with_name(f'{p.stem} (60fps) ({n}){p.suffix}')
+                out = p.with_name(f'{p.stem} (60fps) ({n}){ext}')
                 n += 1
         else:
-            out = p.with_name(f'{p.stem}.b7-boost{p.suffix}')
+            out = p.with_name(f'{p.stem}.b7-boost{ext}')
         try:
             free = shutil.disk_usage(str(p.parent)).free
             if free < p.stat().st_size * 6:  # the smooth copy has 2-2.5x the frames
                 self._skip(job, 'boost')
                 self._note(job, 'there wasn\'t enough free disk space to run the FPS Booster')
-                return None
+                return path, None
         except OSError:
             pass
         self._step(job, 'boost', 'Starting the FPS Booster.', None)
@@ -1327,29 +1347,37 @@ class Downloader:
                               lambda pct, s: self._step(job, 'boost', s, pct, force=False),
                               lambda: bool(job.get('cancel')), build=self.build)
         except Cancelled:
-            out.unlink(missing_ok=True)
+            boost.remove(out)
             raise
         except Exception as e:  # noqa: BLE001 - the download itself is fine: keep it and say what happened
-            out.unlink(missing_ok=True)
+            boost.remove(out)
             lg.warning('[%s] FPS Booster failed: %s', tag, e, exc_info=not isinstance(e, boost.BoostError))
             self._note(job, f'the FPS Booster couldn\'t run ({str(e).rstrip(".") or type(e).__name__})')
-            return None
+            return path, None
         if stats is None:
-            return None
+            return path, None
         if keep:
-            return str(out)
-        try:
-            os.replace(out, p)
-        except OSError as e:
-            keepname = p.with_name(f'{p.stem} (60fps){p.suffix}')
-            lg.warning('[%s] could not replace the original (%s): keeping both', tag, e)
+            return path, str(out)
+        for attempt in range(8):  # Windows may still be letting go of the new file
+            try:
+                os.replace(out, final)
+                break
+            except OSError as e:
+                err = e
+                time.sleep(0.5)
+        else:
+            keepname = p.with_name(f'{p.stem} (60fps){ext}')
+            lg.warning('[%s] could not replace the original (%s): keeping both', tag, err)
             try:
                 os.replace(out, keepname)
-                return str(keepname)
+                return path, str(keepname)
             except OSError:
-                out.unlink(missing_ok=True)
+                boost.remove(out)
                 self._note(job, 'the boosted video couldn\'t be saved because the file was in use')
-        return None
+                return path, None
+        if final != p:
+            boost.remove(p)
+        return str(final), None
 
     def _to_library(self, job, info, path: str, ydl, suffix: str = ''):
         tag = job['id'][:8]
@@ -1376,12 +1404,10 @@ class Downloader:
         if not saved:
             frame = frame_from_video(path, info.get('duration'))
             saved = save_thumb(frame, entry['id']) if frame else None
-        if job.get('cancel'):
-            raise Cancelled()
         sentence = 'Writing the title, details and thumbnail into the file.'
         self._step(job, 'finish', sentence, 0.0)
         reason = tidy(path, clean_tags(info, title), str(saved[1]) if saved else None, job.get('_subs') or (),
-                      lambda p: self._step(job, 'finish', sentence, p, force=False), lambda: bool(job.get('cancel')))
+                      lambda p: self._step(job, 'finish', sentence, p, force=False), lambda: False)
         if reason:
             lg.warning('[%s] the file was left as downloaded (tags not written): %s', tag, reason)
         entry['size'] = os.path.getsize(path)

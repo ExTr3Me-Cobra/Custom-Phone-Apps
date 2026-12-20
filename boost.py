@@ -329,6 +329,10 @@ def _work(cfg) -> dict:
                            bufsize=0, creationflags=core.NO_WINDOW)
     enc = subprocess.Popen(enc_cmd, stdin=subprocess.PIPE, stderr=enc_err, stdout=subprocess.DEVNULL,
                            bufsize=0, creationflags=core.NO_WINDOW)
+    try:  # so the app can stop these two if this helper is ever killed outright
+        (tmp / 'children.json').write_text(json.dumps([dec.pid, enc.pid]), 'utf-8')
+    except OSError:
+        pass
     frames_in: queue.Queue = queue.Queue(maxsize=6)
     frames_out: queue.Queue = queue.Queue(maxsize=8)
     failure: list[BaseException] = []
@@ -431,6 +435,7 @@ def _work(cfg) -> dict:
                 j += 1
             a, a_small, t_a, a_raw = b, small, i, raw
         if failure:
+            _why_ffmpeg_died(enc, dec, tmp)
             raise failure[0]
         total_in = i + 1
         while j * step < total_in:              # the last drawing stays up to the end
@@ -456,16 +461,60 @@ def _work(cfg) -> dict:
     rc_enc, rc_dec = enc.wait(), dec.wait()
     dec_err.close()
     enc_err.close()
-    if failure:
-        raise failure[0]
     if rc_enc != 0 or rc_dec != 0:
         tail = (tmp / ('encode.log' if rc_enc else 'decode.log')).read_text('utf-8', 'replace')[-600:].strip()
         raise BoostError(f'ffmpeg stopped while {"saving" if rc_enc else "reading"} the video: {tail or "no details"}')
+    if failure:
+        raise failure[0]
     took = time.monotonic() - started
     stats = {**st, 'frames_in': total_in, 'frames_out': st['written'], 'seconds': round(took, 1),
              'engine': engine.name, 'fps_in': str(fin), 'fps_out': str(fout)}
     lg.info('boost done in %.1fs: %s', took, stats)
     return stats
+
+
+def _why_ffmpeg_died(enc, dec, tmp: Path):
+    """When a pipe breaks, ffmpeg's own last words say why far better than "broken pipe"."""
+    time.sleep(0.3)
+    for proc, name, doing in ((enc, 'encode.log', 'saving'), (dec, 'decode.log', 'reading')):
+        if proc.poll() not in (None, 0):
+            try:
+                tail = (tmp / name).read_text('utf-8', 'replace')[-600:].strip()
+            except OSError:
+                tail = ''
+            raise BoostError(f'ffmpeg stopped while {doing} the video: {tail or "no details"}')
+
+
+def remove(path, wait: float = 6.0):
+    """Deletes a file that another program may still be letting go of (Windows refuses until it has).
+    Never raises: a leftover is better than turning a good download into a failed one."""
+    end = time.monotonic() + wait
+    while True:
+        try:
+            Path(path).unlink(missing_ok=True)
+            return True
+        except OSError:
+            if time.monotonic() > end:
+                lg.warning('could not delete %s', path)
+                return False
+            time.sleep(0.25)
+
+
+def _kill_children(tmp: Path):
+    """Stops the two ffmpegs of a helper that died without cleaning up (a graphics driver crash)."""
+    try:
+        pids = json.loads((Path(tmp) / 'children.json').read_text('utf-8'))
+    except (OSError, ValueError):
+        return
+    for pid in pids:
+        try:
+            if os.name == 'nt':
+                subprocess.run(['taskkill', '/F', '/PID', str(int(pid))], capture_output=True,
+                               creationflags=core.NO_WINDOW, timeout=20)
+            else:
+                os.kill(int(pid), 9)
+        except Exception:  # noqa: BLE001 - already gone
+            pass
 
 
 # ---------------------------------------------------------------- called by the app
@@ -494,6 +543,8 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='') -> dict | No
            'sar': info['sar'] if info['sar'] not in ('', '0:1', '1:1', 'N/A') else '',
            'progress': str(tmp / 'progress.json'), 'result': str(tmp / 'result.json'), 'tmp': str(tmp),
            'build': build, 'allow_cpu': bool(os.environ.get('BASILISK_RIFE_CPU')) or w * h <= 640 * 360}
+    for stale in ('progress.json', 'result.json', 'children.json'):  # never trust an earlier run's answers
+        remove(tmp / stale, 2)
     cfg_path = tmp / 'boost.json'
     cfg_path.write_text(json.dumps(cfg), 'utf-8')
     cmd = [sys.executable] if getattr(sys, 'frozen', False) else [sys.executable, str(core.resource_dir() / 'app.py')]
@@ -525,7 +576,8 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='') -> dict | No
             time.sleep(0.2)
     except BaseException:
         _kill(proc)
-        Path(dst).unlink(missing_ok=True)
+        _kill_children(tmp)
+        remove(dst)
         raise
     try:
         res = json.loads(Path(cfg['result']).read_text('utf-8'))
@@ -533,7 +585,8 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='') -> dict | No
         res = {'ok': False, 'error': f'The FPS Booster helper stopped unexpectedly (code {proc.returncode}). '
                                      'The graphics driver may have crashed.'}
     if not res.get('ok'):
-        Path(dst).unlink(missing_ok=True)
+        _kill_children(tmp)
+        remove(dst)
         if res.get('unavailable'):
             raise Unavailable(res.get('error') or 'The FPS Booster can\'t run on this PC.')
         raise BoostError(res.get('error') or 'The FPS Booster failed.')
@@ -544,7 +597,7 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='') -> dict | No
         out = None
     if not out or not out['fps'] or float(out['fps']) < ALREADY_SMOOTH \
             or abs(out['duration'] - info['duration']) > max(0.75, info['duration'] * 0.01):
-        Path(dst).unlink(missing_ok=True)
+        remove(dst)
         raise BoostError('The boosted video didn\'t pass its check, so the original was kept.')
     report(100.0, f'Finished boosting to {fps_text(fout)} fps.')
     res.update(label=label, fps=fps_text(fout))
@@ -559,5 +612,7 @@ def _kill(proc):
         else:
             proc.kill()
         proc.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        proc.kill()
     except Exception:
         lg.debug('could not stop the booster helper cleanly', exc_info=True)

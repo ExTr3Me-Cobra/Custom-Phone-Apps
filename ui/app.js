@@ -187,6 +187,7 @@ function pickCount() {
     : pick.queue.length ? 'Skip' : 'Cancel';
 }
 function closePicker() {
+  if (pick.sending) return;
   pick.token++;
   pick.queue.length = 0;
   pick.url = '';
@@ -336,21 +337,24 @@ async function pickSubmit() {
   const o = pickCurrent(), r = pick.res;
   if (!o || !r || pick.sending || $('pickOk').hidden) return;
   const boost = $('pickBoost').checked && !$('pickBoost').disabled;
-  const choice = o.kind === 'record' ? { kind: 'record', boost, label: 'Screen capture' } : {
-    kind: o.kind, height: o.height, fps: o.fps, two: o.two, boost,
+  const choice = o.kind === 'record' ? { kind: 'record', boost, want_boost: pick.wantBoost, label: 'Screen capture' } : {
+    kind: o.kind, height: o.height, fps: o.fps, two: o.two, boost, want_boost: pick.wantBoost,
+    offered_subs: !$('pickSubsWrap').hidden,
     label: [o.label, o.fps_text].filter(Boolean).join(' '),
     subs: $('pickSubsWrap').hidden ? [] : [...$('pickSubs').querySelectorAll('input:checked')]
       .map((c) => ({ code: c.dataset.code, auto: !!c.dataset.auto })),
   };
   pick.sending = true;
   $('pickOk').disabled = true;
+  const token = pick.token;
   const id = await call('download', pick.url, choice, r.kind === 'video' ? r.title : null, r.kind === 'video' ? r.thumb : null);
+  if (token !== pick.token) return;  // skipped or closed while it was being added
   pick.sending = false;
   $('pickOk').disabled = false;
   if (id) nextPick();
 }
 $('pickBox').addEventListener('submit', (ev) => { ev.preventDefault(); pickSubmit(); });
-$('pickCancel').onclick = () => nextPick();  // skips this link; closes when it was the last
+$('pickCancel').onclick = () => { if (!pick.sending) nextPick(); };  // skips this link; closes when it was the last
 $('pickRecord').onclick = () => { if (pick.res) showPick({ ...pick.res, kind: 'record', reason: pick.res.error }); };
 $('pickBox').addEventListener('keydown', (ev) => {
   if (ev.key === 'Enter' && ev.target.tagName !== 'BUTTON') { ev.preventDefault(); pickSubmit(); return; }
