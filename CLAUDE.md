@@ -332,7 +332,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   24-26); `upN` re-cuts of the former Red positions once the cropper cuts them right (cropper_cases.py); UPS work (waits for the next export: UPS
   Character Locator, 1Z cutter, sticker cropper / boxes, UPS Barcode Repair rebuild stays OFF, MaxiCode reader with our own finder); ML Kit barcode
   reader in its own process if a libbarhopper crash shows on build 562+.
-- **Rules learned the hard way (keep):** Baby Training (`pcjob submit --kind train --recipe old --scale 0.05 --epochs 1`) must pass before any full PC
+- **Rules learned the hard way (keep):** Big photo jobs (Layout Tool, many-photo cutter runs) go to the PC, new tools are pushed switched OFF until their check passes (docs/job-routing.md rule 10, owner Dec 20). Baby Training (`pcjob submit --kind train --recipe old --scale 0.05 --epochs 1`) must pass before any full PC
   training; its models are never committed. `--rerun` on every gradle test whose only change is an LR_ switch or env input. Cutter filter
   `'*.CropsFromPhotoTest'`. A check of the review page means the page in a browser, not its data files. Tables of prior knowledge from TRAINING
   packages only. PowerShell: never name a `$script:X` like a loop variable. Box scripts are dash (`kill -X --` refused). Stop a running PC job only

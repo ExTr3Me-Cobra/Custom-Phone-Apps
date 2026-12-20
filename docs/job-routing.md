@@ -53,6 +53,14 @@ Every result, wherever it ran, goes to the private results repo AND the PC's res
    (Quick Phone Simulation, real-regions) would silently start a second box: queue those first or in
    their own batch on purpose. digits-cv (12) and train (12) always get a box each.
 9. Daily cap: 50 PC jobs.
+10. **Big photo jobs go to the PC, not the container (owner, Dec 20).** Layout Tool runs over the photo list, cutter runs
+   (CropsFromPhotoTest) over many photos, Scan Order Lab and the like: `pcjob.py submit --kind photo-test` (if a test can't be
+   sent that way yet, add it to pcjob / the runner through the Runner update chain, docs/pc-runner-sop.md; until then ask the owner
+   before running it in the container). Reason: a long gradle run in the container blocks `tools/prepush.sh` (never two gradle runs
+   at once), so every push waits for it (Dec 20: an icon push waited an hour behind a Layout check). The runner only runs pushed
+   commits, so **a new tool or behaviour change is pushed switched OFF** (its LR_ switch defaults to the old behaviour) until its
+   check passes; then it is turned on by its own commit and goes through the Report Card as usual. The container keeps only what
+   rule 5 allows (single scans, analysis, short provisional jobs while the PC is off / busy).
 
 ## Best breakdown per scenario (PC idle, cold box)
 
