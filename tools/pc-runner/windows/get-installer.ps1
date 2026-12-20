@@ -9,17 +9,18 @@ $env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"   
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw "Run PowerShell as administrator."
 }
-$Commit = "eab0a6dfd2215a9612c7eb1e9f04a554cfcca4cc"
+$Commit = "e2163b1976ad8a5d610e053ab305380ffeb2da1c"
 $Files = [ordered]@{
-    "Install-Runner.ps1" = "ed51d356db2a8125b3bce7e0a7f3b9ed4508c255f64452aac7ae7c26d5671524"
-    "Helper.ps1"         = "b1bac2ec02d36eb3fa34ece8d0e7df22d5947b308d550ce9b6b0703c3db3aa9f"
+    "Install-Runner.ps1" = "231a2a25e95ee5d7bca8c678ad5389834babcb8ebd8667f67e8d11f4f37fc482"
+    "Helper.ps1"         = "dd166f58308495eb1e0ee20af3b482c71efd60f7392ed78f33249dd3dfe6edc2"
     "BoxRun.ps1"         = "16d5df1ced6a05f57aaf26ccf7b614716838a6c158d9d0edc6a97f29cb70a6ae"
     "BoxReset.ps1"       = "c2322b88b21c00b337f62f2aaa1fd30601cc077d98308e480445ceffc1e10f92"
     "Audit.ps1"          = "e9875ece17d673c0a19248e24281fe9d6ed910d68a4bcb7d56c03cb117790748"
     "Recover.ps1"        = "3c3524931e98d2159e052d826e799149a05ff45bb6f69d5d4997f52072b1231a"
     "Update-Wsl.ps1"     = "5ed7a7db87e9f4a5f082006bfba397870d605c0f4fee687ead823a433358b63d"
     "askpass.sh"         = "f499ab7b949ec416b7fb09a1b4741aaab0160f4366c2d2337292049da8b26073"
-    "Dashboard.ps1"      = "66622298df59504ae63218754154cc3f2df1cce43d4ba14dd86ad17702502c42"
+    "Dashboard.ps1"      = "e03d93330c5b240532c4f246ec25236e5b18824c33afd77275f7247a17ff057a"
+    "LabelRescue.ico"    = "e7832a235a7c091df4b5434e61b557fbecd2745f22c101bc9cb52c1df16f1239"
 }
 if ($Commit -notmatch '^[0-9a-f]{40}$') { throw "This installer hasn't been reviewed yet (no pinned commit)." }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12

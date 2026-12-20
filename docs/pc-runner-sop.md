@@ -138,5 +138,10 @@ does nothing until this chain is done, in this order:
 4. Tell the owner: run `Reinstall-Runner.bat` once (asks for admin, Key A, Key B). Until then the old runner keeps working; never make a
    cloud-side change that needs the new runner before the owner has reinstalled (or keep an exception path, as `recipe_exception.txt` was).
 5. After the reinstall: `pcjob.py ping`, then one Baby job of each changed kind; watch the first real jobs.
+### Window pictures and layout (Dec 20)
+- `pcjob.py shot --arm N --out <dir>`: arms the window's picture taking for N minutes (0-240) and publishes what it took since the last shot job (at most 60 files / 25 MB per job; the rest next time). Pictures land only in the private results repo; never copy them to the public repo or an artifact unless the label areas are covered.
+- `pcjob.py submit --kind layout --layout "scene|id:x,y,w,h;-id;"`: one line per scene in `C:\LabelRescueRunner\status\layout.txt` (the Helper keeps the other scenes' lines); `scene|` resets that scene. The window reads it on its next refresh.
+- Both are quick jobs (answered beside ping, no box).
+
 Pending in the scripts but not pinned yet (rides with the next runner update, nothing waits on it): Helper.ps1 accepts the recipe names
 half / halfh / halfv (the half-cut recipe lost its recipe decision, Dec 19).
