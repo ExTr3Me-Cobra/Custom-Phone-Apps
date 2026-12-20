@@ -40,6 +40,7 @@ def apply(per, fixes):
             sys.exit('fixes: unknown photo ' + name)
         d = per[key]
         ys = None
+        named = []
         for tok in rest.split():
             if tok == 'ok':
                 continue
@@ -48,6 +49,7 @@ def apply(per, fixes):
                 ys = [int(x) for x in v.split('-')]
                 continue
             p = int(a)
+            named.append(p)
             if not 0 <= p < len(d['truth']):
                 sys.exit('fixes: %s position %d outside the number' % (name, p))
             changed.add(key)
@@ -61,8 +63,8 @@ def apply(per, fixes):
             d['b'][p] = [x0, old[1] if old else 0, x1, old[3] if old else 0]
         if ys:
             changed.add(key)
-            for p, b in d['b'].items():
-                if b:
+            for p, b in d['b'].items():      # y: the positions named on this line; a line with only y: = every box
+                if b and (not named or p in named):
                     b[1], b[3] = ys
     return changed
 
