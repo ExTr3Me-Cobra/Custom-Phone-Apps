@@ -1,7 +1,7 @@
-"""FPS Boosters and the Anime Upscaler.
+"""FPS Boosters and the AI Upscaler.
 
 RIFE FPS Booster / Fortuna FPS Booster (Anime): turn 24/25/30 fps video into smooth 60 fps by drawing
-the in-between frames. Anime Upscaler: redraws every frame at twice the size (Real-CUGAN or Real-ESRGAN).
+the in-between frames. AI Upscaler: redraws every frame at twice the size (Real-CUGAN or Real-ESRGAN).
 Any one booster and the upscaler can run together, in a single pass over the video.
 
 How it works:
@@ -147,7 +147,8 @@ def upscale_dir() -> Path:
     return core.resource_dir() / 'upscale'
 
 
-UPSCALERS = {'cugan': ('Real-CUGAN', 'up{}x-conservative'), 'esrgan': ('Real-ESRGAN', 'realesr-animevideov3-x{}')}
+UPSCALERS = {'cugan': ('Real-CUGAN', 'up{}x-conservative'), 'esrgan': ('Real-ESRGAN', 'realesr-animevideov3-x{}'),
+             'general': ('Real-ESRGAN (general)', 'realesrgan-x4plus')}    # the general model only comes in 4x
 
 
 def upscaler_available() -> str | None:
@@ -155,7 +156,7 @@ def upscaler_available() -> str | None:
         return None
     d = upscale_dir()
     if not all((d / (model.format(f) + '.bin')).is_file() for _name, model in UPSCALERS.values() for f in (2, 3, 4)):
-        return 'The Anime Upscaler\'s files are missing from this copy of the app.'
+        return 'The AI Upscaler\'s files are missing from this copy of the app.'
     return None
 
 
@@ -163,11 +164,11 @@ def size_name(height: int) -> str:
     return '4K' if height == 2160 else f'{height}p'
 
 
-def upscale_size(w: int, h: int, target: int) -> tuple:
+def upscale_size(w: int, h: int, target: int, kind: str = 'cugan') -> tuple:
     """How a w x h video gets to `target` lines: (model factor 2-4, final width, final height). The model
     redraws it 2, 3 or 4 times bigger, whichever first reaches the target, and anything over is scaled
     back down (which sharpens it further). A very small video stops at 4 times its size."""
-    factor = next((f for f in (2, 3, 4) if h * f >= target), 4)
+    factor = 4 if kind == 'general' else next((f for f in (2, 3, 4) if h * f >= target), 4)
     oh = min(target, h * factor) // 2 * 2
     ow = round(w * oh / h / 2) * 2
     return factor, ow, oh
@@ -376,7 +377,7 @@ class Upscaler:
         d = upscale_dir()
         label, model = UPSCALERS[kind]
         model = model.format(factor)
-        what = 'The Anime Upscaler'
+        what = 'The AI Upscaler'
         size = w * h * 3
         if kind == 'cugan':
             m, self._dll_handles = _native('realcugan_ncnn_vulkan_wrapper', d, what)
@@ -396,7 +397,7 @@ class Upscaler:
             self._go = self.obj.process
         rc = self.obj.load(str(d / f'{model}.param'), str(d / f'{model}.bin'))
         if rc not in (0, None):
-            raise Unavailable(f'The Anime Upscaler\'s model didn\'t load (code {rc}).')
+            raise Unavailable(f'The AI Upscaler\'s model didn\'t load (code {rc}).')
         self.inp = image(bytes(size), w, h, 3)
         self.out = image(bytes(size * factor * factor), w * factor, h * factor, 3)
         self.size = size * factor * factor
@@ -409,7 +410,7 @@ class Upscaler:
             raise BoostError(f'The graphics card couldn\'t enlarge a frame (code {rc}). It may be out of memory.')
         data = self.out.get_data()
         if len(data) != self.size:
-            raise BoostError('The Anime Upscaler returned a frame of the wrong size.')
+            raise BoostError('The AI Upscaler returned a frame of the wrong size.')
         return data
 
 
@@ -744,7 +745,7 @@ def plan(info: dict, interp, upscale, target: int = 2160) -> tuple:
 def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife', upscale=None,
         fortuna: dict | None = None, target: int = 2160) -> dict | None:
     """Makes a boosted and/or enlarged copy of src at dst. Returns its stats, or None if there was nothing
-    to do (already smooth, already big). interp is 'rife', 'fortuna' or None; upscale is 'cugan', 'esrgan'
+    to do (already smooth, already big). interp is 'rife', 'fortuna' or None; upscale is 'cugan', 'esrgan', 'general'
     or None, enlarging to `target` lines (1440, 2160); fortuna says where the GPU pack's Python, script
     and weights are.
     report(percent, sentence) is called a few times a second; cancelled() is polled.
@@ -765,7 +766,7 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife
     fout = target_for(fin) if interp else fin
     w, h = info['width'] // 2 * 2, info['height'] // 2 * 2
     tmp.mkdir(parents=True, exist_ok=True)
-    factor, ow, oh = upscale_size(w, h, target) if upscale else (1, w, h)
+    factor, ow, oh = upscale_size(w, h, target, upscale) if upscale else (1, w, h)
     cfg = {'src': src, 'dst': dst, 'width': w, 'height': h, 'fps_in': str(fin), 'fps_out': str(fout),
            'interp': interp, 'upscale': upscale, 'factor': factor, 'out_width': ow, 'out_height': oh, 'fortuna': fortuna if interp == 'fortuna' else None,
            'duration': info['duration'], 'matrix': _matrix(info), 'range': 'pc' if info['range'] == 'pc' else 'tv',

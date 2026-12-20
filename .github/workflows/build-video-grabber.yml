@@ -71,7 +71,7 @@ jobs:
           Get-ChildItem dl/vk -Recurse -Include LICENSE.txt | Select-Object -First 1 | Copy-Item -Destination licenses/Vulkan-Loader-LICENSE.txt
           Copy-Item THIRD-PARTY.md licenses/
           Get-ChildItem rife -Recurse -File | ForEach-Object { "{0,12:N0}  {1}" -f $_.Length, $_.FullName.Substring($PWD.Path.Length + 1) }
-      - name: Get the Anime Upscaler, Whisper and the GPU pack's installer
+      - name: Get the AI Upscaler, Whisper and the GPU pack's installer
         run: |
           function Check($file, $sha) {
             $got = (Get-FileHash $file -Algorithm SHA256).Hash
@@ -90,6 +90,7 @@ jobs:
           Expand-Archive dl/esrgan.zip dl/esrgan
           Copy-Item dl/esrgan/realesrgan_ncnn_py/realesrgan_ncnn_vulkan_wrapper.cp311-win_amd64.pyd upscale/
           Copy-Item dl/esrgan/realesrgan_ncnn_py/models/realesr-animevideov3-x?.* upscale/
+          Copy-Item dl/esrgan/realesrgan_ncnn_py/models/realesrgan-x4plus.* upscale/
           Get-ChildItem dl/esrgan/realesrgan_ncnn_py-2.0.0.dist-info/licenses -Recurse -File | Select-Object -First 1 | Copy-Item -Destination licenses/RealESRGAN-ncnn-py-LICENSE.txt
           Check upscale/up2x-conservative.bin 91C72C136E7FF8556323D4449C5CEEFF22D9829BF8463A01137CADB8D59B84A0
           Check upscale/realesr-animevideov3-x2.bin 548A36F9C3F4AB8DA56CD3B13BADF23968BEE207B396DAD14D04B830E5F2AB2D

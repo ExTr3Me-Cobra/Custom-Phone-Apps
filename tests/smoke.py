@@ -268,6 +268,7 @@ assert both['frames_out'] == 240 and both['enlarged'] < 240, both
 assert any('Boosting 24 to 60 fps with RIFE and enlarging to 500p with Real-ESRGAN: frame' in x for x in said), said[-2:]
 assert boost.plan({'fps': 60, 'height': 2160}, 'rife', 'cugan') == (None, None)
 assert boost.plan({'fps': 60, 'height': 1080}, None, 'cugan', 1440) == (None, 'cugan') and boost.plan({'fps': 60, 'height': 1440}, None, 'cugan', 1440) == (None, None)
+assert boost.upscale_size(1920, 1080, 1440, 'general') == (4, 2560, 1440) and core.clean_choice({'upscale': 'general'})['upscale'] == 'general'
 assert boost.upscale_size(1920, 1080, 1440) == (2, 2560, 1440) and boost.upscale_size(1280, 720, 2160) == (3, 3840, 2160)
 assert boost.upscale_size(1920, 1080, 2160) == (2, 3840, 2160) and boost.upscale_size(854, 480, 2160) == (4, 3416, 1920)
 assert boost.plan({'fps': 24, 'height': 1080}, 'fortuna', 'cugan') == ('fortuna', 'cugan')

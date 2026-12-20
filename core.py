@@ -712,7 +712,7 @@ def clean_choice(choice) -> dict:
     return {'kind': kind, 'height': num(c.get('height')), 'fps': num(c.get('fps')),
             'boost': bool(c.get('boost')) and video, 'subs': subs[:20] if kind == 'video' else [],
             'engine': 'fortuna' if c.get('engine') == 'fortuna' else 'rife',
-            'upscale': c.get('upscale') if video and c.get('upscale') in ('cugan', 'esrgan') else None,
+            'upscale': c.get('upscale') if video and c.get('upscale') in ('cugan', 'esrgan', 'general') else None,
             'upscale_to': 1440 if num(c.get('upscale_to')) == 1440 else 2160,
             'whisper': c.get('whisper') if video and c.get('whisper') in ('same', 'english') else None,
             'vocals': bool(c.get('vocals')),
@@ -1396,7 +1396,7 @@ class Downloader:
             raise Cancelled()
 
     def _enhance(self, job, path: str, keep: bool) -> tuple[str, str | None, str]:
-        """Runs the FPS Booster and/or the Anime Upscaler on a finished video. A download is replaced by
+        """Runs the FPS Booster and/or the AI Upscaler on a finished video. A download is replaced by
         the new version; a recording is kept and gets a copy beside it, named for what was done
         ("(60fps)", "(2x)", "(2x 60fps)"). Returns (the video's path, the copy or None, the copy's suffix).
         Problems never lose the file."""
@@ -1429,7 +1429,7 @@ class Downloader:
                            'weights': str(packs.folder('fortuna')), 'cpu': bool(os.environ.get('BASILISK_RIFE_CPU'))}
             else:
                 interp = 'rife'
-        big = boost.size_name(boost.upscale_size(info['width'], info['height'], target)[2]) if upscale else ''
+        big = boost.size_name(boost.upscale_size(info['width'], info['height'], target, upscale)[2]) if upscale else ''
         suffix = ' (' + ' '.join(([big] if upscale else []) + (['60fps'] if interp else [])) + ')'
         # The new video is H.264, which WebM and a few other kinds of file can't hold: those become MKV.
         ext = p.suffix if p.suffix.lower() in ('.mp4', '.m4v', '.mov', '.mkv') else '.mkv'

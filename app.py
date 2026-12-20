@@ -99,7 +99,7 @@ class Api:
         t = self._lib.settings.get('tools') or {}
         res['prefs'] = {'boost': bool(self._lib.settings.get('boost')), 'subs': self._lib.settings.get('subs') or [],
                         'engine': 'fortuna' if t.get('engine') == 'fortuna' else 'rife',
-                        'upscale': bool(t.get('upscale')), 'upscaler': 'esrgan' if t.get('upscaler') == 'esrgan' else 'cugan',
+                        'upscale': bool(t.get('upscale')), 'upscaler': t.get('upscaler') if t.get('upscaler') in ('esrgan', 'general') else 'cugan',
                         'upscale_to': 1440 if t.get('upscale_to') == 1440 else 2160,
                         'whisper': bool(t.get('whisper')), 'whisper_mode': 'english' if t.get('whisper_mode') == 'english' else 'same',
                         'vocals': bool(t.get('vocals'))}
@@ -123,7 +123,7 @@ class Api:
         if isinstance(raw.get('want'), dict):
             w = raw['want']
             self._lib.settings['tools'] = {'engine': 'fortuna' if w.get('engine') == 'fortuna' else 'rife',
-                                           'upscale': bool(w.get('upscale')), 'upscaler': 'esrgan' if w.get('upscaler') == 'esrgan' else 'cugan',
+                                           'upscale': bool(w.get('upscale')), 'upscaler': w.get('upscaler') if w.get('upscaler') in ('esrgan', 'general') else 'cugan',
                                            'upscale_to': 1440 if w.get('upscale_to') == 1440 else 2160,
                                            'whisper': bool(w.get('whisper')),
                                            'whisper_mode': 'english' if w.get('whisper_mode') == 'english' else 'same',
@@ -506,9 +506,10 @@ def selftest_ai(report, folder):
                   '-i', 'sine=duration=1', '-vf', 'fps=12', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', small], 120)
     assert r.returncode == 0, r.stderr
     assert boost.upscaler_available() is None, boost.upscaler_available()
-    for kind in ('cugan', 'esrgan'):
+    for kind in ('cugan', 'esrgan', 'general'):
         out = os.path.join(folder, f'up-{kind}.mp4')
         # Real-CUGAN at exactly 2x; Real-ESRGAN with its 3x model, fitted back down to the size asked for
+        # (and the general model, which only comes in 4x, fitted down the same way)
         target, dims = (144, (256, 144)) if kind == 'cugan' else (200, (356, 200))
         stats = boost.run(small, out, Path(folder) / 'up-tmp', quiet, never, build_number(), interp=None, upscale=kind, target=target)
         vi = boost.video_info(out)

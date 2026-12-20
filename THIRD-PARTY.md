@@ -13,8 +13,8 @@ this folder or beside the files they cover.
 | rife-ncnn-vulkan-python | Lets the app hand frames to RIFE directly | MIT | https://github.com/TNTwise/rife-ncnn-vulkan-python |
 | ncnn | The neural-network engine underneath | BSD 3-Clause | https://github.com/Tencent/ncnn |
 | Vulkan loader | Talks to the graphics driver | Apache 2.0 | https://github.com/KhronosGroup/Vulkan-Loader |
-| Real-CUGAN (anime models) | The Anime Upscaler | MIT | https://github.com/bilibili/ailab |
-| Real-ESRGAN (anime video model) | The Anime Upscaler, second choice of model | BSD 3-Clause | https://github.com/xinntao/Real-ESRGAN |
+| Real-CUGAN (anime models) | The AI Upscaler | MIT | https://github.com/bilibili/ailab |
+| Real-ESRGAN (anime video model and general x4plus model) | The AI Upscaler, second and third choice of model | BSD 3-Clause | https://github.com/xinntao/Real-ESRGAN |
 | realcugan-ncnn-py, realesrgan-ncnn-py | Run the upscalers on the graphics card | BSD 3-Clause / MIT | https://github.com/Final2x |
 | whisper.cpp | Whisper subtitles | MIT | https://github.com/ggml-org/whisper.cpp |
 | Silero VAD | Finds where speech is, for Whisper | MIT | https://github.com/snakers4/silero-vad |
