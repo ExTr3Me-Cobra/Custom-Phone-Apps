@@ -759,12 +759,11 @@ def selftest_browser(out_file, folder):
                         break
                 report['seconds'] = round(time.time() - t, 1)
                 report['requests'] = hits[:40]
-                entries = api._lib.entries[before:]
-                assert entries, ('nothing was saved', report.get('job_error'))
-                path = entries[0]['path']
+                assert len(api._lib.entries) > before, ('nothing was saved', report.get('job_error'))
+                path = api._lib.entries[0]['path']  # the newest is first
                 info = core.probe(path)
                 dur = float(info['format']['duration'])
-                video = next(x for x in info['streams'] if x['codec_type'] == 'video')
+                video = next(x for x in info['streams'] if x['codec_type'] == 'video' and not (x.get('disposition') or {}).get('attached_pic'))
                 report['saved'] = {'file': os.path.basename(path), 'seconds': round(dur, 2), 'height': video.get('height'),
                                    'codec': video.get('codec_name')}
                 # the pieces were only handed over to a request that named the player's page: the downloader got them
