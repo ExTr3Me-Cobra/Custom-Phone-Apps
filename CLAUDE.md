@@ -55,6 +55,7 @@ script, don't work around it.
 | Re-cutting Digit Crops from archived photos (reference for hand recrops, upgraded-tool proof) | gradle `--tests '*.CropsFromPhotoTest'` (PHOTOS, OUT; FORCE=1 for labels that don't decode; never `*CropsFromPhotoTest*`: that also starts the UPS cutter) | cuts every located digit, named by the true number |
 | Before any push that starts a job / choosing where a job runs | `tools/route.py` | PC queue + runner last seen |
 | PC jobs | `tools/pc-runner/cloud/pcjob.py submit / wait / status / queue / stop / ping / restart` | `queue` exits 1 when empty (normal); `wait` exits 4 on a failed job |
+| Hand truth boxes for the Layout Tool (damaged labels) | `tools/hand_truth_sheets.py --boxes <digit_boxes.txt> --out <new scratch folder>` then `--fixes f --sheets-again`, `--passed f --write` | sheets with a ruler for the helper agents, applies their fix lines, second-pass sheets, appends passed photos to training/layout_hand_truth.txt |
 | Report Card | `tools/report_card_run.py --tests AllOn,<changed> [--dry-run]`, verdicts by `tools/report_card.py` | pre-flight, submit, one waiter, keep-or-drop verdicts |
 | A build was pushed | `tools/wait_release.sh <sha> 2400` | waits for the release, downloads the APK, checks the signature |
 | Sureness refit after a full export | `training/fit_sureness.py <sureness-data.csv>` | new weights + calibration |
@@ -304,6 +305,24 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   Reinstall-Runner.bat); until then `training/recipe_exception.txt` (`sliver=half`: a PC job sent with recipe sliver trains half; owner's
   exception, delete the file after the reinstall). Chain when decided: digits-cv (`--runs old1,old2,sliver1 --challenger sliver1`) -> Baby ->
   full training -> card. Scratch: half/res/*.json, eye/.
+- **Dec 20, "work on those 5" (builds 581, 582):** (1) **Split Side Cut ON** (`LR_NO_SPLIT_SIDE=1` off; card test OffSplitSideCut): on fused heavy
+  print a side of the found glyph that is only an equal-split boundary becomes the least-ink column within 15% of the box width around the box's
+  side, no margin there. Photo 20261218-171815: every cut side within 3 px of the hand truth (before up to 15 px off). Cropper cases
+  (tools/cropper_cases.py now grades cut sides from CropsFromPhotoTest's digit_cuts.txt): worse side off > 25% of the digit width 13 -> 9 of 61,
+  none worse by eye (42 changed cuts); the rest are box faults (093624, 181410, 154924 position 0). Card card-20261220-003552 (602c6af): 172 of
+  176 both ways, no confident-wrong, same time -> ON by its own-job score. (2) **Hand truth for damaged labels:** `tools/hand_truth_sheets.py`
+  (sheets with ruler -> two helper agents -> fixes -> second helper pass -> Claude opens every changed sheet + ~10%): 36 damaged photos of exam
+  packages added to training/layout_hand_truth.txt (46 photos now; 20261201-181508 left out: tops / bottoms on a slanted line not settled).
+  Layout Tool `ONLY=damaged`: **exam packages 846 of 850 digits hit (99.5%), 0 off, 4 missing** (2 = position 23, a very faint 1, on 0069's label
+  154846 / 172055); training packages 111 of 140 (155635: 18 off by a shift, known miss); 9 damaged labels still "no layout". The Layout Tool can
+  now judge damaged labels of exam packages. (3) Review page audit leftovers done (page 71: one number line picture per kind, never_crop.txt kind
+  column, tools/marks_age.py refuses a marks download older than 60 min, wider browser test). (4) To-do (2) answered to the owner (Dec 20).
+  (5) **Sticker First ON** (`LR_NO_STICKER_FIRST=1` off; card tests OffStickerFirst, UpsReportCardOffStickerFirst; animation "Reading the UPS
+  sticker"): first look shows a sticker print, no USPS sign, no barcode, no 1Z -> the UPS Sticker reader runs at once on the first two frames.
+  Torn-sticker photo of Dec 18: 1Z read in 4.5 s (before ~31 s, at the end of the scan). Cards card-20261220-005657 (67f637b) and UPS pair
+  (jobs 20261220-010715-d78e61 / -010718-18dc15: 57 of 64 both): no difference -> ON on that one photo's evidence; **check in the next export:
+  "sticker first" lines and that no USPS label is taken for a sticker.** 0254 ideas B / C not built (0254 is cured, no failing label to prove
+  them). MaxiCode reader waits with the UPS work. Repeat Failures page version 72.
 - **Numbers now (Dec 19):** Report Card All On 172 right of 176 (88 exam scans per seed), rank 0.977, ~5 s/scan, no confident-wrong
   (card-20261219-155148, 084da47, build 567). UPS card: right 44 of 50, no confident-wrong. Damaged exam 323 digits; Digit Reader
   retrain of Dec 18 shipped (damaged exam 230 / 233 then). photos.list 304 lines (line 132 / card id 0121 = photos/20261218-2201/20261218-181435.jpg;
@@ -321,7 +340,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   packages only. PowerShell: never name a `$script:X` like a loop variable. Box scripts are dash (`kill -X --` refused). Stop a running PC job only
   when really needed. One scan like the card: `ONE_PHOTO=<file> ONE_TRUTH=<n> SEED=1|2 [UPS_HIDDEN=1] ./gradlew :mltools:test --tests '*OneScanTest*'
   --rerun -q` -> mltools/build/one-scan.txt. Google sign-in fails in the app's own browser (email code works; never change the browser's identity).
-- **On:** Box-Led Cut, Sureness Refit 2, Upright Bars, Sticker Hand-Over, ML Kit Barcode Crash Guard, Ground Saver Fixed Digits, Ground Saver Known Starts, Shipper Match, ZIP Hint, Check Digit Fill, Two Against One, FNC1 Anchor, USPS Barcode Area Only, Bar Gain Anchors, Ground Saver Keeps 26, Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Split Side Cut, Sticker First, Box-Led Cut, Sureness Refit 2, Upright Bars, Sticker Hand-Over, ML Kit Barcode Crash Guard, Ground Saver Fixed Digits, Ground Saver Known Starts, Shipper Match, ZIP Hint, Check Digit Fill, Two Against One, FNC1 Anchor, USPS Barcode Area Only, Bar Gain Anchors, Ground Saver Keeps 26, Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner
