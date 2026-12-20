@@ -94,6 +94,7 @@ internal enum class LiveStep(val title: String, val seg: Int) {
     NUMBER("Reading the printed number", 1),
     STEP2("Checking the barcodes", 2),
     STRAIGHTEN("Reading the straightened label", 1),
+    STICKER("Reading the UPS sticker", 1),
     SETTLED("Answer settled", 3),
     FINISH("Finishing", 3),
     WORKING("Working", -1);
@@ -103,6 +104,8 @@ internal enum class LiveStep(val title: String, val seg: Int) {
             phase == null -> WORKING
             // Sideways Label Check: before every other step, the photos are turned upright.
             "upright" in phase -> TURN
+            // Sticker First / Sticker Hand-Over: the UPS Sticker reader looks for the sticker's printed line on the photo.
+            "sticker" in phase -> STICKER
             "Step 2" in phase -> STEP2
             // Scan Planner: the 2D code read first, or the Barcode Peek on the sharpest photos: the same close-up scene.
             "2D code" in phase || "sharpest photos" in phase -> STEP2
@@ -337,7 +340,7 @@ private fun Stage(step: LiveStep, image: ImageBitmap?, d: LiveDigits?, crops: Li
             val w = img.width * s; val h = img.height * s
             val r = Rect(Offset((size.width - w) / 2, (size.height - h) / 2), Size(w, h))
             drawImage(img, IntOffset.Zero, IntSize(img.width, img.height), IntOffset(r.left.roundToInt(), r.top.roundToInt()), IntSize(w.roundToInt(), h.roundToInt()),
-                alpha = when (step) { LiveStep.BARCODE, LiveStep.NUMBER -> 0.92f; LiveStep.STEP2 -> 0.45f; else -> 0.28f })
+                alpha = when (step) { LiveStep.BARCODE, LiveStep.NUMBER, LiveStep.STICKER -> 0.92f; LiveStep.STEP2 -> 0.45f; else -> 0.28f })
             r
         } ?: Rect(Offset(size.width * 0.1f, size.height * 0.1f), Size(size.width * 0.8f, size.height * 0.8f))
         fun map(r: android.graphics.RectF) = Rect(photoRect.left + r.left * photoRect.width, photoRect.top + r.top * photoRect.height,
@@ -352,6 +355,7 @@ private fun Stage(step: LiveStep, image: ImageBitmap?, d: LiveDigits?, crops: Li
             }
             LiveStep.STEP2 -> if (step2 != null) cleanedArea(step2, twoD, t) else barcodes(photoRect, d, progress, t)
             LiveStep.STRAIGHTEN -> straighten(photoRect, t)
+            LiveStep.STICKER -> lineHunt(photoRect, t)
             LiveStep.TURN -> turnUpright(photoRect, t)
             LiveStep.SETTLED -> settled(t)
             LiveStep.FINISH -> leaders(d, t)

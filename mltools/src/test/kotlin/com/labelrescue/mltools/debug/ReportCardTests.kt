@@ -384,6 +384,7 @@ class ReportCardOffZipHintTest {
 class ReportCardOffUprightBarsTest {
     @Test fun off() = ReportCard.run("upright-bars-off", "Upright Bars off (barcode readings measured backwards on an upright label are kept)") { RecoveryPipeline.UPRIGHT_BARS = false }
 }
+class ReportCardOffStickerFirstTest { @Test fun off() = ReportCard.run("sticker-first-off", "Sticker First off (a photo that shows only a UPS sticker gets the UPS Sticker reader after the whole label scan, not at its start)") { RecoveryPipeline.STICKER_FIRST = false } }
 class ReportCardOffStickerHandOverTest {
     @Test fun off() = ReportCard.run("sticker-hand-over-off", "Sticker Hand-Over off (a UPS sticker's print seen by the label scan is not passed to the UPS Sticker reader)") { RecoveryPipeline.STICKER_HANDOVER = false }
 }

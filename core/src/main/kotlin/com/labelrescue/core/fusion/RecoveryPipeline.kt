@@ -109,6 +109,8 @@ class RecoveryPipeline(
     /** The not-UPS sign that ruled UPS out for this scan (PostageCues.notUps), or null. */
     @Volatile private var upsRuledOut: String? = null
     @Volatile private var stickerTried = false
+    /** Label text of the Quick Read's photos (Sticker First looks at it). */
+    @Volatile private var firstLookText = ""
     /** Upright Bars: a photo of this scan had its USPS barcode area placed by the label's own text = the label is upright on every photo of the scan. */
     @Volatile private var uprightSeen = false
     @Volatile private var upsBarcode: String? = null
@@ -447,6 +449,13 @@ class RecoveryPipeline(
         @JvmStatic var UPRIGHT_BARS = System.getenv("LR_NO_UPRIGHT_BARS") == null
         /** Sticker Hand-Over (Dec 19; LR_NO_STICKER_HANDOVER=1 off; card test OffStickerHandOver). */
         @JvmStatic var STICKER_HANDOVER = System.getenv("LR_NO_STICKER_HANDOVER") == null
+        /**
+         * Sticker First (Dec 20; LR_NO_STICKER_FIRST=1 off; card test OffStickerFirst): the first look's text shows a sticker's
+         * print and nothing of USPS (no USPS word, no long digit run, no barcode read) -> the Sticker Hand-Over runs right
+         * there instead of after the whole label scan; 3+ agreeing reads end a User Mode scan.
+         */
+        @JvmStatic var STICKER_FIRST = System.getenv("LR_NO_STICKER_FIRST") == null
+        private val USPS_SIGN = Regex("(?i)USPS|U\\.S\\. ?POSTAGE|PRIORITY MAIL|GROUND ADVANTAGE|(?:[0-9] ?){18,}")
         private val STICKER_PRINT = Regex("(?i)(?<![0-9A-Z])1Z[0-9A-Z]{12}(?![0-9A-Z])")
         const val LINE_STOP_READS = 3
         private val LINE_FIRST = listOf("gray", "clahe", "upscale2x", "upscale3x")
@@ -629,9 +638,10 @@ class RecoveryPipeline(
         val t0 = System.currentTimeMillis()
         readCache.clear(); measureStats.clear(); measureDups.set(0); rescueSpent.set(0); measureSeen.clear(); upsRaw.clear(); synchronized(upsLoose) { upsLoose.clear() }; upsSignLive = false; upsBarcode = null; upsLiveAt.set(0); upsReads.clear(); stopOnUps = opt.stopOnUps; leaderHook = opt.onLeader; upsLeaderSent.set(false); DigitLocator.resetTimes(); decodeVotes.clear(); pendingFound.clear(); stageMs.clear(); textSoFar = null; twoDTried.clear(); twoDSkipped.clear(); twoDDead.clear()
         return (try { runAll(frames, opt, progress, cancelled) } catch (e: UpsStopException) {
-            log?.line("UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
+            val sticker = e.ups.source.contains("sticker", true)
+            log?.line(if (sticker) "UPS number ${e.ups.tracking} read off the sticker: done (user mode)" else "UPS number ${e.ups.tracking} read cleanly by barcode ${UPS_STOP_READS}+ times: done (user mode)")
             RecoveryOutput(null, emptyList(), emptyMap(), null, null, null, "", null, emptyMap(),
-                PipelineStats(frames = frames.size, millis = System.currentTimeMillis() - t0), listOf("UPS number read by barcode."), log,
+                PipelineStats(frames = frames.size, millis = System.currentTimeMillis() - t0), listOf(if (sticker) "UPS number read off the sticker." else "UPS number read by barcode."), log,
             ).also { o -> o.ups = upsFound.values.sortedWith(compareBy<UpsNumber> { it.corrected }.thenByDescending { it.confidence }) }
         }).also { o -> o.stageMs = stageMs.mapValues { it.value.get() } }
     }
@@ -652,7 +662,7 @@ class RecoveryPipeline(
         var stats = PipelineStats(frames = frames.size)
         val notes = ArrayList<String>()
         fun check() { if (cancelled()) throw CancelledException() }
-        upsFound.clear(); upsEvidence.clear(); upsRuledOut = null; stickerTried = false; uprightSeen = false; zipReads.clear(); hiddenShippers.clear()
+        upsFound.clear(); upsEvidence.clear(); upsRuledOut = null; stickerTried = false; firstLookText = ""; uprightSeen = false; zipReads.clear(); hiddenShippers.clear()
         // Not a UPS label (owner, Dec 17): a sign no UPS label has ever carried (PostageCues.notUps: Vinted, EasyPost, IMI...)
         // drops every guessed UPS number, unless the label shows a real UPS sign (a UPS barcode or MaxiCode read, a printed
         // 1Z read as it stands, a UPS service word, the 9261 29 start): then UPS wins and the clash is logged.
@@ -821,6 +831,18 @@ class RecoveryPipeline(
                     if (!opt.upsToo || opt.learnFromIntact || text == null || upsFound.isNotEmpty()) return taken(f, "", order[0])
                     held = f
                     log?.line("scan planner: Developer Mode, no 1Z read yet: the sharpest photos' printed text is read before the scan ends")
+                }
+            }
+            val stickerText = text
+            if (STICKER_HANDOVER && STICKER_FIRST && !stickerTried && stickerText != null && pendingFound.isEmpty() && decodeVotes.isEmpty() && upsFound.values.none { !it.corrected }
+                && STICKER_PRINT.containsMatchIn(firstLookText) && !USPS_SIGN.containsMatchIn(firstLookText)) {
+                stickerTried = true
+                progress("Reading the UPS sticker", 8)
+                val r = timed("UPS sticker hand-over") { runCatching { frames.take(2).firstNotNullOfOrNull { com.labelrescue.core.ups.UpsSticker.read(stickerText, it) } }.getOrNull() }
+                log?.line("sticker first: the first look shows a UPS sticker's print and no USPS sign -> UPS Sticker reader: " + (r?.let { "${it.number.tracking} (${it.agreeing} of ${it.reads} reads; ${it.number.source})" } ?: "nothing read"))
+                if (r != null) {
+                    upsFound.entries.removeAll { it.value.corrected }; upsFound[r.number.tracking] = r.number
+                    if (stopOnUps && r.agreeing >= 3) { log?.line("sticker first: ${r.agreeing} reads agree: done"); throw UpsStopException(r.number) }
                 }
             }
             if (plan) {
@@ -1317,6 +1339,7 @@ class RecoveryPipeline(
         } finally {
             pool.shutdownNow()
         }
+        firstLookText = results.joinToString("\n") { it.labelText }
         val complete = results.flatMap { it.observations }.filter { it.source == Source.OCR && it.slots.all { s -> s != null && s.bestP >= 0.5 } }
         val byNumber = complete.groupBy { o -> o.format to o.slots.joinToString("") { it!!.best.toString() } }
         val (key, agreeing) = byNumber.maxByOrNull { it.value.size } ?: run { log?.line("quick read: no complete number read (${System.currentTimeMillis() - t} ms)"); return null }
