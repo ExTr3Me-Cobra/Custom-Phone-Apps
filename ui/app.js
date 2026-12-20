@@ -777,7 +777,8 @@ $('logModal').addEventListener('mousedown', (ev) => { if (ev.target === $('logMo
 
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
-    if (!$('logModal').hidden) closeLog();
+    if (!$('models').hidden) { if (!models.running) $('modelsLater').click(); }
+    else if (!$('logModal').hidden) closeLog();
     else if (!$('modal').hidden) closeDialog();
     else if (!$('picker').hidden) closePicker();
     else if (!$('menu').hidden) closeMenu();
@@ -812,7 +813,63 @@ window.onBackend = (ev) => {
   if (ev.type === 'job') { state.jobs.set(ev.job.id, ev.job); renderJob(ev.job); }
   else if (ev.type === 'job_done') removeJob(ev.id);
   else if (ev.type === 'added') upsert(ev.entry, true);
+  else if (ev.type === 'models') modelsProgress(ev);
+  else if (ev.type === 'models_done') modelsDone(ev);
 };
+
+// ------------------------------------------------------------ the AI models popup
+// Shown at start-up while any of the one-time downloads is missing: one button fetches them all.
+const models = { running: false };
+function modelsShow(m) {
+  $('modelsList').replaceChildren(...m.missing.map((x) => {
+    const li = el('li');
+    li.append(el('span', '', x.name), el('span', 'msize', size(x.bytes)));
+    return li;
+  }));
+  const tight = m.free && m.free < m.total * 2.5;
+  $('modelsText').textContent = `The upscalers, the Fortuna booster, Whisper and Split vocals need these files. Get them all now (${size(m.total)} in total) `
+    + 'and nothing has to be downloaded later. They are kept through app updates.';
+  $('modelsError').textContent = tight ? `The drive has ${size(m.free)} free, which may not be enough once they are unpacked.` : '';
+  $('modelsNever').checked = !!m.never;
+  modelsMode(m.running);
+  $('models').hidden = false;
+  $('modelsGo').focus();
+}
+function modelsMode(running) {
+  models.running = running;
+  $('modelsProgress').hidden = !running;
+  $('modelsList').hidden = running;
+  $('modelsNeverRow').hidden = running;
+  $('modelsGo').hidden = running;
+  $('modelsLater').textContent = running ? 'Stop' : 'Not now';
+  if (running && !$('modelsNow').textContent) $('modelsNow').textContent = 'Starting.';
+}
+function modelsProgress(ev) {
+  if (!models.running) modelsMode(true);
+  $('modelsBar').style.width = Math.max(0, Math.min(100, ev.percent)).toFixed(1) + '%';
+  $('modelsNow').textContent = `${ev.item} of ${ev.items} · ${ev.text}`;
+}
+async function modelsDone(ev) {
+  modelsMode(false);
+  $('modelsNow').textContent = '';
+  $('modelsBar').style.width = '0';
+  const m = await call('models');
+  if (ev.stopped) { $('models').hidden = true; toast('Stopped. What was downloaded is kept, and the rest carries on from there next time.'); return; }
+  if (!ev.failed.length && m && !m.missing.length) { $('models').hidden = true; toast('All the AI models are downloaded.'); return; }
+  if (m && m.missing.length) modelsShow(m);
+  $('modelsError').textContent = ev.failed.map((f) => `${f.name} couldn't be downloaded (${f.why}).`).join(' ') || $('modelsError').textContent;
+  $('modelsGo').lastChild.textContent = 'Try again';
+}
+$('modelsGo').onclick = async () => { $('modelsError').textContent = ''; modelsMode(true); await call('models_download'); };
+$('modelsLater').onclick = async () => {
+  if (models.running) { $('modelsLater').textContent = 'Stopping…'; await call('models_cancel'); return; }
+  await call('models_never', $('modelsNever').checked);
+  $('models').hidden = true;
+};
+async function modelsCheck() {
+  const m = await call('models');
+  if (m && m.missing.length && (!m.never || m.running)) modelsShow(m);
+}
 
 // ------------------------------------------------------------ usage rings (top right)
 // This app's share of the whole PC: processor, memory, graphics card. Asked for once a second while the window shows.
@@ -847,6 +904,7 @@ async function start() {
   for (const j of s.jobs) { state.jobs.set(j.id, j); renderJob(j); }
   $('url').focus();
   pollUsage();
+  modelsCheck();
 }
 if (window.pywebview && window.pywebview.api && window.pywebview.api.state) start();
 else window.addEventListener('pywebviewready', start, { once: true });

@@ -16,6 +16,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -173,8 +174,26 @@ def fetch(url: str, dest: Path, size: int, sha256: str, report, cancelled, what:
     raise PackError(f'{what[0].upper() + what[1:]} couldn\'t be downloaded ({last_error}). Check the internet connection and try again.')
 
 
+_one_at_a_time = threading.RLock()
+
+
 def ensure(name: str, report, cancelled):
-    """Makes sure a set of files is on disk. report(percent, sentence)."""
+    """Makes sure a set of files is on disk. report(percent, sentence). One download at a time: a job that
+    needs a file the start-up download is already fetching waits for it instead of fetching it twice."""
+    with _one_at_a_time:
+        return _ensure(name, report, cancelled)
+
+
+def everything() -> list:
+    """Every one-time download this PC can use, in the order they're fetched."""
+    import whisper
+    names = ['torch', 'up-live', 'up-anime', 'fortuna', 'vocals']
+    for mode in ('same', 'english'):
+        names += [n for n in whisper.needed(mode) if n not in names]
+    return names
+
+
+def _ensure(name: str, report, cancelled):
     if name == 'torch':
         return ensure_torch(report, cancelled)
     if have(name):

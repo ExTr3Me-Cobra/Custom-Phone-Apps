@@ -358,6 +358,7 @@ assert seen == sorted(seen) and max(seen) == 6 and aevents[-1]['type'] == 'added
 check_progress(aevents, 'all extras')
 print('all extras together OK:', names, '| steps', job['_plan'], '| notes', job.get('_notes'))
 
+assert packs.everything() == ['torch', 'up-live', 'up-anime', 'fortuna', 'vocals', 'whisper-large', 'whisper-cuda'], packs.everything()
 # a recording keeps the original and its copy is named for what was done
 rf = tmp / 'ai' / 'rec.mp4'
 shutil.copy(twos, rf)

@@ -26,6 +26,7 @@ class Api:
         self._dl = core.Downloader(self._lib, self._emit, build_number())
         self._window = None
         self._lock = threading.Lock()
+        self._models = None
         self._js_lg = applog.get('ui')
         import usage
         self._meter = usage.Meter()
@@ -60,6 +61,73 @@ class Api:
         return {'library': [self._lib.view(e) for e in self._lib.entries],
                 'jobs': self._dl.list(), 'folder': self._lib.settings['folder'],
                 'theme': self._lib.settings['theme'], 'build': build_number()}
+
+    # ------------------------------------------------------------ the AI models (one-time downloads)
+    def models(self):
+        """What the start-up popup shows: which one-time downloads aren't on this PC yet, and how big they are."""
+        import packs
+        names = {'torch': 'GPU pack (runs the AI tools on the graphics card)', 'up-live': 'Upscaler: 2xLiveActionV1',
+                 'up-anime': 'Upscaler: AnimeJaNai HD V3', 'fortuna': 'Fortuna FPS Booster (Anime)',
+                 'vocals': 'Split vocals (RoFormer)', 'whisper-large': 'Whisper subtitles: translation model',
+                 'whisper-turbo': 'Whisper subtitles: same-language model', 'whisper-tiny': 'Whisper subtitles: test model',
+                 'whisper-cuda': 'Whisper subtitles: NVIDIA engine'}
+        try:
+            missing = [{'key': n, 'name': names.get(n, n), 'bytes': packs.missing_bytes([n])} for n in packs.everything() if not packs.have(n)]
+            free = shutil.disk_usage(str(packs.root())).free
+        except Exception as e:  # noqa: BLE001 - the popup is a convenience: never let it break start-up
+            applog.get('app').warning('could not check the AI models: %s', e)
+            missing, free = [], 0
+        return {'missing': missing, 'total': sum(m['bytes'] for m in missing), 'free': free, 'folder': str(packs.root()),
+                'running': bool(self._models and self._models.get('running')),
+                'never': bool(self._lib.settings.get('models_never'))}
+
+    def models_never(self, never):
+        self._lib.settings['models_never'] = bool(never)
+        self._lib.save()
+        return True
+
+    def models_cancel(self):
+        if self._models:
+            self._models['cancel'] = True
+        return True
+
+    def models_download(self):
+        """Fetches every missing one-time download, one after another. Progress goes to the window as
+        'models' events. One that fails is skipped (and named at the end); the rest still download."""
+        import packs
+        with self._lock:
+            if self._models and self._models.get('running'):
+                return True
+            run = self._models = {'running': True, 'cancel': False}
+        lg = applog.get('app')
+
+        def work():
+            failed, stopped = [], False
+            try:
+                todo = [m for m in self.models()['missing']]
+                total, done = max(1, sum(m['bytes'] for m in todo)), 0
+                for i, m in enumerate(todo):
+                    def report(pct, sentence, m=m, done=done, i=i):
+                        self._emit({'type': 'models', 'percent': 100.0 * (done + m['bytes'] * pct / 100.0) / total,
+                                    'text': sentence, 'item': i + 1, 'items': len(todo), 'name': m['name']})
+                    report(0.0, f'Starting on {m["name"]}.')
+                    try:
+                        packs.ensure(m['key'], report, lambda: run['cancel'])
+                    except core.Cancelled:
+                        stopped = True
+                        break
+                    except Exception as e:  # noqa: BLE001
+                        lg.warning('one-time download of %s failed: %s', m['key'], e, exc_info=not isinstance(e, packs.PackError))
+                        failed.append({'name': m['name'], 'why': str(e).rstrip('.') or type(e).__name__})
+                    done += m['bytes']
+            except Exception as e:  # noqa: BLE001
+                lg.exception('the AI model download stopped')
+                failed.append({'name': 'The download', 'why': str(e) or type(e).__name__})
+            finally:
+                run['running'] = False
+                self._emit({'type': 'models_done', 'failed': failed, 'stopped': stopped})
+        threading.Thread(target=work, name='models', daemon=True).start()
+        return True
 
     def set_theme(self, theme):
         if theme in core.THEMES:

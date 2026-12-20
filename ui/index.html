@@ -156,6 +156,25 @@
   </form>
 </div>
 
+<div id="models" class="modal" hidden>
+  <div class="box modelbox" role="dialog" aria-labelledby="modelsTitle">
+    <h3 id="modelsTitle">Download the AI models</h3>
+    <p id="modelsText"></p>
+    <ul id="modelsList" class="modellist"></ul>
+    <div id="modelsProgress" hidden>
+      <div class="bar big"><i id="modelsBar"></i></div>
+      <p id="modelsNow" class="modelnow"></p>
+    </div>
+    <p id="modelsError" class="err"></p>
+    <div class="row">
+      <label id="modelsNeverRow" class="never"><input type="checkbox" id="modelsNever"> Don't show this again</label>
+      <span class="grow"></span>
+      <button type="button" id="modelsLater" class="ghost">Not now</button>
+      <button type="button" id="modelsGo" class="primary big"><svg class="ic"><use href="#i-down"/></svg>Download everything</button>
+    </div>
+  </div>
+</div>
+
 <div id="logModal" class="modal" hidden>
   <div class="box logbox" role="dialog" aria-labelledby="logTitle">
     <h3 id="logTitle">Activity log</h3>
