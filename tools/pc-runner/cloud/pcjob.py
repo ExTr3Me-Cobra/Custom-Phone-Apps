@@ -7,6 +7,8 @@
   python3 -I pcjob.py wait JOB_ID [--out DIR]   # polls the results repo, checks the runner's signature
   python3 -I pcjob.py status [--watch SEC]      # what the PC is doing now (signed status branch, about once a minute while a job runs)
   python3 -I pcjob.py restart [--deep]         # runner v12: restart WSL (--deep: end every WSL process + VM) + clean-up + audit; then wait ID
+  python3 -I pcjob.py shot [--arm MIN] [--out DIR]   # runner window pictures: arms the window's own capture for MIN minutes (0 = stop) and fetches the PNGs saved so far (private: may show real labels)
+  python3 -I pcjob.py layout --layout "scene|id:x,y,w,h;-id;"   # the layout editor's blocks for one scene (window applies it)
   python3 -I pcjob.py ping [--timeout 300]      # is the runner awake? (answered between batches, no box; runners before this update answer "FAILED bad kind" and count it toward the day limit)
 
 Jobs go to the private labelrescue-jobs repo (clone at /home/user/labelrescue-jobs); results come
@@ -21,7 +23,7 @@ JOBS = os.environ.get("LR_JOBS", "/home/user/labelrescue-jobs")
 RESULTS = os.environ.get("LR_RESULTS", "/home/user/labelrescue-results")
 APP = os.environ.get("LR_APP", "/home/user/Custom-Phone-Apps")
 SIGNERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "allowed_signers")
-KINDS = ["core-test", "phone-like", "bench", "real-regions", "photo-test", "digits-cv", "train", "train-regions-real", "ping"]
+KINDS = ["core-test", "phone-like", "bench", "real-regions", "photo-test", "digits-cv", "train", "train-regions-real", "ping", "shot", "layout"]
 TESTS = {"digits", "crops", "words", "datamatrix", "barcode", "modes"}
 PHOTO_TEST = r"[A-Z][A-Za-z0-9]{1,48}Test"   # any test class (runner v10); older runners: StageTimingTest, FrameValueTest, RealCropsTest
 RUN = re.compile(r"(old|new|scan|sliver|half|halfh|halfv)[1-9]")
@@ -46,6 +48,11 @@ def submit(a):
     jid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
     job = {"id": jid, "kind": a.kind, "commit": commit, "tests": tests, "n": a.n, "real_every": a.real_every,
            "recipe": a.recipe, "epochs": a.epochs, "runs": a.runs, "challenger": a.challenger, "scale": a.scale}
+    if a.kind == "shot":
+        job["arm"] = a.arm
+    if a.kind == "layout":
+        assert re.fullmatch(r"[a-z_]{1,30}\|(-?[a-z0-9_]{1,30}(:-?[0-9]{1,4},-?[0-9]{1,4},[0-9]{1,4},[0-9]{1,4})?;){0,80}", a.layout or ""), "layout: scene|id:x,y,w,h;-id;..."
+        job["layout"] = a.layout
     if a.kind == "train" and a.teach != "digits":
         job["teach"] = a.teach   # runner update after v10 (older runners refuse the key)
     if a.kind == "photo-test":
@@ -75,7 +82,7 @@ def preflight(a, commit):
     subprocess.run(["git", "fetch", "-q", "origin", "claude/label-rescue-app"], cwd=APP)
     if subprocess.run(["git", "cat-file", "-e", commit + "^{commit}"], cwd=APP, capture_output=True).returncode:
         sys.exit(f"preflight: commit {commit[:9]} not on origin (push it first)")
-    if a.kind == "ping":
+    if a.kind in ("ping", "shot", "layout"):   # answered by the Helper itself, no box
         return
     git("fetch", "-q", "origin", "main", cwd=RESULTS)
     age_h = (time.time() - int(git("log", "-1", "--format=%ct", "origin/main", cwd=RESULTS))) / 3600
@@ -188,6 +195,16 @@ def ping(a):
         sys.exit(1)
 
 
+def shot(a):
+    """Runner window pictures (owner, Dec 20): arms the dashboard's capture for --arm minutes and returns
+    every PNG it saved since the last collect (at most 60 / 25 MB per answer; LEFT n = ask again)."""
+    assert 0 <= a.arm <= 240
+    sub_a = argparse.Namespace(kind="shot", tests="", n=1.0, real_every=3, commit=None, recipe="none", epochs=12,
+                               runs="old1,old2,new1", challenger="new1", scale=1.0, teach="digits", test="", arm=a.arm, layout="")
+    jid = submit(sub_a)
+    wait(argparse.Namespace(job=jid, timeout=a.timeout, out=a.out))
+
+
 def signed_commit(path):
     """The last commit touching path; it must carry the runner's SSH signature."""
     if not os.path.exists(SIGNERS):
@@ -202,7 +219,7 @@ def signed_commit(path):
 
 
 MINUTES = {"photo-test": 8, "core-test": 2, "digits-cv": 40, "train": 55, "train-regions-real": 55, "bench": 9,
-           "phone-like": 9, "real-regions": 9, "ping": 1}   # typical job times (CLAUDE.md), for the queue estimate
+           "phone-like": 9, "real-regions": 9, "ping": 1, "shot": 1, "layout": 1}   # typical job times (CLAUDE.md), for the queue estimate
 
 
 def queued_jobs():
@@ -417,6 +434,8 @@ s.add_argument("--epochs", type=int, default=12); s.add_argument("--runs", defau
 s.add_argument("--challenger", default="new1"); s.add_argument("--scale", type=float, default=1.0)
 s.add_argument("--teach", default="digits", help="Model Training: models to teach (digits,regions,restore,regions-real)")
 s.add_argument("--test", default="")
+s.add_argument("--arm", type=int, default=0, help="shot: minutes the window saves pictures of itself (0..240)")
+s.add_argument("--layout", default="", help="layout: scene|id:x,y,w,h;-id;...")
 s.add_argument("--no-preflight", action="store_true", help="skip the pre-submit checks (audit R2)")
 st = sub.add_parser("stop"); st.add_argument("job")
 rs = sub.add_parser("restart"); rs.add_argument("--deep", action="store_true")
@@ -424,6 +443,7 @@ w = sub.add_parser("wait"); w.add_argument("job"); w.add_argument("--timeout", t
 w.add_argument("--out")
 p = sub.add_parser("ping"); p.add_argument("--timeout", type=int, default=300)
 sub.add_parser("queue")
+sh = sub.add_parser("shot"); sh.add_argument("--arm", type=int, default=0); sh.add_argument("--out"); sh.add_argument("--timeout", type=int, default=600)
 ss = sub.add_parser("status"); ss.add_argument("--watch", type=int, default=0, help="seconds between checks (min 30); 0 = once")
 a = ap.parse_args()
-{"submit": submit, "wait": wait, "stop": stop, "ping": ping, "status": status, "restart": restart, "queue": queue}[a.cmd](a)
+{"submit": submit, "wait": wait, "stop": stop, "ping": ping, "status": status, "restart": restart, "queue": queue, "shot": shot}[a.cmd](a)

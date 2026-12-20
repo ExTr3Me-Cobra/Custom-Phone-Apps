@@ -34,6 +34,7 @@ function Log($m) { "$([DateTime]::Now.ToString('s')) $($m -replace '[^\x20-\x7E]
 # Status for the owner's dashboard window ($State\status, readable by the owner, written only here).
 # Plain "KEY value" lines; the dashboard only shows them. Never breaks the runner if it fails.
 $StatusDir = "$State\status"
+$LayoutRx = '^[a-z_]{1,30}\|(-?[a-z0-9_]{1,30}(:-?[0-9]{1,4},-?[0-9]{1,4},[0-9]{1,4},[0-9]{1,4})?;){0,80}\z'
 $script:Job = $null; $script:JobStart = $null; $script:Stage = "Waiting for jobs"; $script:StageStart = [DateTime]::Now; $script:Today = 0; $script:Summary = ""
 $script:BoxStatus = ""; $script:BoxStatusAt = $null   # read by every status publish (the first one runs before any job)
 function Status([string]$stage) {
@@ -131,6 +132,11 @@ $Kinds = @{
     "train-regions-real" = @{ private = "regions"; files = $ModelFiles;                                       hours = 8 }
     # "Are you awake?": answered by the helper itself between batches, never runs a box (owner, Dec 13).
     "ping"               = @{ private = "none";    files = '^\z';                                             hours = 0 }
+    # Window pictures (owner, Dec 20): arms the dashboard's own capture and returns the PNGs it saved in
+    # $State\shots (the owner's window; answered between batches like ping, never runs a box).
+    "shot"               = @{ private = "none";    files = '^shot-[0-9]{8}-[0-9]{6}-[0-9]{3}-[a-z_]{1,30}\.png\z';  hours = 0 }
+    # Layout editor (owner, Dec 20): one scene's block positions for the window; answered like ping.
+    "layout"             = @{ private = "none";    files = '^\z';                                             hours = 0 }
 }
 $Tests = @("digits", "crops", "words", "datamatrix", "barcode", "modes")
 # photo-test: any test class name from the commit (DESIGN.md v10: the sealed box is the protection,
@@ -141,7 +147,7 @@ function Read-Job($bytes) {
     if ($bytes.Length -gt 4096) { throw "job too big" }
     $text = [Text.Encoding]::ASCII.GetString($bytes)
     $keys = [regex]::Matches($text, '"([^"]*)"\s*:') | ForEach-Object { $_.Groups[1].Value }
-    $allowed = "id", "kind", "commit", "tests", "n", "real_every", "recipe", "epochs", "runs", "challenger", "scale", "test", "teach"
+    $allowed = "id", "kind", "commit", "tests", "n", "real_every", "recipe", "epochs", "runs", "challenger", "scale", "test", "teach", "arm", "layout"
     if (($keys | Group-Object | Where-Object Count -gt 1) -or ($keys | Where-Object { $_ -cnotin $allowed })) { throw "bad keys" }
     $j = $text | ConvertFrom-Json
     function V($k, $default) { if ($j.PSObject.Properties.Name -contains $k) { $j.$k } else { $default } }
@@ -160,8 +166,13 @@ function Read-Job($bytes) {
     if ($kind -ne "photo-test") { $test = "" }
     # Model Training picks the models to teach (owner, Dec 6); regions-real = the Layout Guess Model on real photos.
     $teach = [string](V "teach" "digits"); if ($teach -cnotmatch '^(digits|regions|restore|regions-real)(,(digits|regions|restore|regions-real)){0,3}\z') { throw "bad teach" }
+    # shot: minutes the window keeps saving pictures of itself (0 = stop); layout: "scene|id:x,y,w,h;-id;..."
+    $arm = [int](V "arm" 0); if ($arm -lt 0 -or $arm -gt 240) { throw "bad arm" }
+    $lay = [string](V "layout" "")
+    if ($lay -and $lay -cnotmatch $LayoutRx) { throw "bad layout" }
+    if ($kind -eq "layout" -and -not $lay) { throw "bad layout" }
     [pscustomobject]@{ id = $id; kind = $kind; commit = $commit; tests = $t; n = $n; re = $re; recipe = $recipe
-                       epochs = $ep; runs = $runs; challenger = $ch; scale = $sc; test = $test; teach = $teach }
+                       epochs = $ep; runs = $runs; challenger = $ch; scale = $sc; test = $test; teach = $teach; arm = $arm; layout = $lay }
 }
 
 # --- Tar writer (ustar; names are ours) and reader (returned files) ---
@@ -637,6 +648,72 @@ function Publish([string]$id, [string]$head, $files, [string]$boxText = "") {
     Push-Result $id $body $files
 }
 
+# --- Window pictures and layouts (owner, Dec 20) ---
+# The dashboard (the owner's own process) saves PNGs of its window in $State\shots while shotarm.txt says so.
+# That folder is writable by the owner, so every file is checked here before it leaves the PC: plain file
+# (no link), exact name, <= 3 MB, a real PNG (signature, chunk lengths and CRCs through IEND, nothing after).
+$ShotDir = "$State\shots"
+Add-Type -Namespace LR -Name Crc -MemberDefinition @'
+public static uint Of(byte[] b, int off, int len) {
+    uint c = 0xFFFFFFFF;
+    for (int i = off; i < off + len; i++) { c ^= b[i]; for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? (c >> 1) ^ 0xEDB88320 : c >> 1; }
+    return c ^ 0xFFFFFFFF;
+}
+'@
+function Test-Png([byte[]]$b) {
+    $sig = 137, 80, 78, 71, 13, 10, 26, 10
+    if ($b.Length -lt 57) { return $false }
+    for ($i = 0; $i -lt 8; $i++) { if ($b[$i] -ne $sig[$i]) { return $false } }
+    $p = 8; $first = $true
+    while ($p + 12 -le $b.Length) {
+        $len = ([long]$b[$p] -shl 24) -bor ([long]$b[$p + 1] -shl 16) -bor ([long]$b[$p + 2] -shl 8) -bor [long]$b[$p + 3]
+        if ($len -gt $b.Length - $p - 12) { return $false }
+        $type = [Text.Encoding]::ASCII.GetString($b, $p + 4, 4)
+        if ($type -cnotmatch '^[A-Za-z]{4}\z' -or ($first -and $type -cne "IHDR")) { return $false }
+        $crc = ([uint32]$b[$p + 8 + $len] -shl 24) -bor ([uint32]$b[$p + 9 + $len] -shl 16) -bor ([uint32]$b[$p + 10 + $len] -shl 8) -bor [uint32]$b[$p + 11 + $len]
+        if ([LR.Crc]::Of($b, $p + 4, [int]$len + 4) -ne $crc) { return $false }
+        $p += 12 + [int]$len; $first = $false
+        if ($type -ceq "IEND") { return ($p -eq $b.Length) }
+    }
+    $false
+}
+function Answer-Window($jf) {
+    $script:Job = @{ id = $jf.id; kind = $jf.kind }; $script:JobStart = [DateTime]::Now
+    try {
+        [void][IO.Directory]::CreateDirectory($StatusDir)
+        if ($jf.kind -eq "layout") {
+            # One line per scene: this job's line replaces that scene's line; "scene|" alone puts the scene back to today's geometry.
+            $sc = ($jf.layout -split '\|')[0]; $keep = @()
+            if (Test-Path -LiteralPath "$StatusDir\layout.txt") {
+                $keep = @(Get-Content -LiteralPath "$StatusDir\layout.txt" -TotalCount 64 | Where-Object { $_ -cmatch $LayoutRx -and ($_ -split '\|')[0] -cne $sc })
+            }
+            if ($jf.layout -cne "$sc|") { $keep += $jf.layout }
+            [IO.File]::WriteAllText("$StatusDir\layout.tmp", (($keep -join "`n") + "`n"), [Text.Encoding]::ASCII)
+            Move-Item -LiteralPath "$StatusDir\layout.tmp" "$StatusDir\layout.txt" -Force
+            Publish $jf.id "LAYOUT $(($jf.layout -split '\|')[0])`nOK written; the window applies it within 2 s`n" $null ""
+            return
+        }
+        $until = [DateTime]::UtcNow.AddMinutes($jf.arm)
+        [IO.File]::WriteAllText("$StatusDir\shotarm.tmp", "until $($until.ToString('o'))", [Text.Encoding]::ASCII)
+        Move-Item -LiteralPath "$StatusDir\shotarm.tmp" "$StatusDir\shotarm.txt" -Force
+        $files = [ordered]@{}; $total = 0; $left = 0; $bad = 0
+        if (Test-Path -LiteralPath $ShotDir) {
+            $d = Get-Item -LiteralPath $ShotDir -Force
+            if ($d.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "shots folder is a link" }
+            foreach ($f in @(Get-ChildItem -LiteralPath $ShotDir -File -Force | Sort-Object Name)) {
+                $ok = ($f.Name -cmatch $Kinds["shot"].files) -and -not ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $f.Length -le 3MB
+                if ($ok -and ($files.Count -ge 60 -or $total + $f.Length -gt 25MB)) { $left++; continue }
+                $b = $null; if ($ok) { try { $b = [IO.File]::ReadAllBytes($f.FullName) } catch { $ok = $false } }
+                if ($ok -and $b.Length -eq $f.Length -and (Test-Png $b)) { $files[$f.Name] = $b; $total += $b.Length }
+                else { $bad++; Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
+            }
+        }
+        $head = "SHOTS $($files.Count) LEFT $left DROPPED $bad`nARMED $(if ($jf.arm) { 'until ' + $until.ToString('o') } else { 'no' })`n"
+        Publish $jf.id $head $(if ($files.Count) { $files } else { $null }) ""
+        foreach ($nm in $files.Keys) { Remove-Item -LiteralPath (Join-Path $ShotDir $nm) -Force -ErrorAction SilentlyContinue }
+    } finally { $script:Job = $null }
+}
+
 # Pushes one result (its text body and files) as a signed commit; retried 4 times. A result already in the
 # repo is left alone (Dec 16, audit W15: a push that landed but reported a failure was retried as "already
 # exists" and the job looked lost). Nothing in the repo is ever replaced.
@@ -772,7 +849,7 @@ while ($true) {
         $names = Git-Run @("-C", $jr, "ls-tree", "--name-only", "HEAD", "jobs/")
         # Waiting jobs, small kinds first (owner, Dec 6), then by id (submit order).
         $taken = @{}; foreach ($l in Get-Content $done) { $taken[($l -split ' ')[1]] = 1 }
-        $waiting = @(); $pings = @()
+        $waiting = @(); $pings = @(); $quick = @()
         foreach ($f in $names) {
             if ($f -cnotmatch '^jobs/[a-z0-9-]{1,40}\.json\z') { continue }
             $id = [IO.Path]::GetFileNameWithoutExtension($f)
@@ -788,6 +865,7 @@ while ($true) {
                 $script:Job = $null; continue
             }
             if ($jf.kind -eq "ping") { $pings += $id; continue }
+            if ($jf.kind -eq "shot" -or $jf.kind -eq "layout") { $quick += $jf; continue }
             $w = if ($Size.ContainsKey($jf.kind)) { $Size[$jf.kind] } else { 9 }
             if ($jf.kind -eq "photo-test" -and $jf.scale -lt 1) { $w = 2 }
             $waiting += [pscustomobject]@{ W = $w; Id = $id; Job = $jf }
@@ -815,6 +893,11 @@ while ($true) {
                     $(if ($script:CleanFails -ge 2) { "BOX clean-up or safety audit failed $($script:CleanFails) times: jobs held, repairing by itself (failed repairs $($script:RepairFails))`n" } else { "" }) +
                     ((Runner-Lines | Where-Object { $_ -notlike "TODAY *" -and $_ -notlike "WAITING *" -and $_ -notlike "ENABLED *" -and $_ -notlike "AUDIT *" -and $_ -notlike "RECOVER *" }) -join "`n") + "`n"
             try { Publish $id $head $null ""; Log "ping $id answered" } catch { Log "ping ${id}: $($_.Exception.Message)" }
+        }
+        # Window pictures and layouts: each answered in submit order (never runs a box).
+        foreach ($jf in @($quick | Sort-Object id)) {
+            "$($jf.kind) $($jf.id)" | Add-Content $done
+            try { Answer-Window $jf; Log "$($jf.kind) $($jf.id) answered" } catch { Log "$($jf.kind) $($jf.id): $($_.Exception.Message)" }
         }
         # Claude's restart asks (cloud/pcjob.py restart: restart/<id> in the jobs repo, "wsl" or "deep"; same
         # trust as a job). Only the newest one under 2 h old runs; the others are just marked taken.

@@ -308,6 +308,12 @@ icacls $State /grant "*${ownerSid}:(RX)" | Out-Null      # this folder itself on
 # the box's step (selftest.txt) and the results; it can change none of them.
 icacls "$State\status" /grant "*${ownerSid}:(OI)(CI)RX" | Out-Null
 icacls "$Install\Dashboard.ps1" /grant "*${ownerSid}:(RX)" | Out-Null
+# Window pictures (owner, Dec 20): the dashboard saves PNGs of its own window here while the Helper's
+# shotarm.txt says so; the Helper checks each one (plain file, exact name, real PNG) before it publishes it
+# to the private results repo, then deletes it. Nothing else of the runner is writable by the owner.
+New-Item -ItemType Directory -Force "$State\shots" | Out-Null
+if ((Get-Item -LiteralPath "$State\shots" -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { Fail "$State\shots is a link. Delete it and run the install line again." }
+icacls "$State\shots" /grant "*${ownerSid}:(OI)(CI)M" | Out-Null
 icacls "$Install\LabelRescue.ico" /grant "*${ownerSid}:(R)" | Out-Null   # the shortcuts' and window's icon (the app's icon, owner Dec 20)
 # The live view (DESIGN.md v10): BoxRun (LRBox) writes the box's live files here during a job and
 # empties it after; the owner's dashboard only reads it (inherited from status).

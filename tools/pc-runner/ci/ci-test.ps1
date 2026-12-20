@@ -188,6 +188,27 @@ foreach ($round in 1, 2) {
     Write-Host "helper sync: $($sy -join ' | ')"
     Check "helper's git sync works (clone, then fetch)" (($sy -contains "SYNC $State\git\mirror") -and ($sy -contains "SYNC2 ok") -and (Test-Path "$State\git\mirror\HEAD")) ($sy -join ' | ')
     Check "runner's own jobs folder untouched" (Test-Path "$State\jobs\selftest.txt")
+    # Window pictures and layouts (Dec 20): the Helper's job reader takes the new keys, and only a real,
+    # whole PNG leaves the PC (the shots folder is writable by the owner's account).
+    $defs3 = ($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in "Read-Job", "Test-Png" }, $false) | ForEach-Object { $_.Extent.Text }) -join "`n"
+    $vars3 = ($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -match '^\$(NoDevice|ModelFiles|Kinds|Tests|PhotoTest|LayoutRx) = ' -or $_.Extent.Text -like 'Add-Type -Namespace LR -Name Crc*' } | ForEach-Object { $_.Extent.Text }) -join "`n"
+    $pngPs = Join-Path $env:RUNNER_TEMP "png-test.ps1"
+    Set-Content $pngPs ('$ErrorActionPreference = "Stop"; Set-StrictMode -Version 3; Add-Type -AssemblyName System.Drawing' + "`n" + $vars3 + "`n" + $defs3 + "`n" + @'
+$bmp = New-Object Drawing.Bitmap 40, 30; $ms = New-Object IO.MemoryStream; $bmp.Save($ms, [Drawing.Imaging.ImageFormat]::Png); $b = $ms.ToArray()
+"PNG $(Test-Png $b)"
+$t = [byte[]]$b.Clone(); $t[40] = $t[40] -bxor 1; "FLIP $(Test-Png $t)"
+"CUT $(Test-Png ([byte[]]$b[0..($b.Length - 5)]))"
+"TAIL $(Test-Png ([byte[]]($b + [byte[]](1, 2, 3))))"
+$c = "0123456789abcdef0123456789abcdef01234567"
+$j = Read-Job ([Text.Encoding]::ASCII.GetBytes('{"id":"a-1","kind":"shot","commit":"' + $c + '","arm":30}')); "ARM $($j.arm)"
+$j = Read-Job ([Text.Encoding]::ASCII.GetBytes('{"id":"a-2","kind":"layout","commit":"' + $c + '","layout":"theatre|title:10,20,300,40;-hint;"}')); "LAY $($j.layout)"
+try { [void](Read-Job ([Text.Encoding]::ASCII.GetBytes('{"id":"a-3","kind":"layout","commit":"' + $c + '","layout":"x|a:1,2,3,4;..\\"}'))); "BADLAY taken" } catch { "BADLAY refused" }
+"NAME $('shot-20261220-101010-123-theatre_scans.png' -cmatch $Kinds['shot'].files) $('shot-20261220-101010-123-x.png.exe' -cmatch $Kinds['shot'].files)"
+'@) -Encoding ASCII
+    $pn = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $pngPs 2>&1 | ForEach-Object { "$_" })
+    Write-Host "window pictures: $($pn -join ' | ')"
+    Check "shot PNG check: whole PNG passes, flipped / cut / padded refused" (($pn -contains "PNG True") -and ($pn -contains "FLIP False") -and ($pn -contains "CUT False") -and ($pn -contains "TAIL False")) ($pn -join ' | ')
+    Check "shot and layout jobs read; bad layout refused; shot names" (($pn -contains "ARM 30") -and ($pn -contains "LAY theatre|title:10,20,300,40;-hint;") -and ($pn -contains "BADLAY refused") -and ($pn -contains "NAME True False")) ($pn -join ' | ')
     # The live status publish (Dec 15: it threw under strict mode and failed every job): up to the push it must
     # work (signed with the installed key); the push itself fails (public repo, no key) and is only logged.
     # Written here, run by ci-helper.ps1 as LRHelper (only that account may sign with the key), checked below.
