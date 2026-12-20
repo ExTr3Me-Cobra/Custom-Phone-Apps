@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 $PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }
 $W = (Resolve-Path "$PSScriptRoot\..\windows").Path
 $Install = "C:\Program Files\LabelRescueRunner"; $State = "C:\LabelRescueRunner"; $Flags = "C:\ProgramData\LabelRescueRunner"
-$Files = "Install-Runner.ps1", "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Recover.ps1", "Update-Wsl.ps1", "askpass.sh", "Dashboard.ps1"
+$Files = "Install-Runner.ps1", "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Recover.ps1", "Update-Wsl.ps1", "askpass.sh", "Dashboard.ps1", "LabelRescue.ico"
 $DashStart = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label Rescue Runner.lnk"; $DashDesk = "$env:PUBLIC\Desktop\Label Rescue Runner.lnk"
 $DashBoot = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp\Label Rescue Runner.lnk"
 $script:failed = @()
@@ -203,6 +203,7 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
 '@) -Encoding ASCII
     Remove-Item "$State\git" -Recurse -Force -ErrorAction SilentlyContinue
     Check "dashboard shortcuts made" ((Test-Path $DashStart) -and (Test-Path $DashDesk) -and (Test-Path $DashBoot))
+    Check "shortcuts use the app's icon" (((New-Object -ComObject WScript.Shell).CreateShortcut($DashDesk).IconLocation -like "*LabelRescue.ico,0") -and (Test-Path "$Install\LabelRescue.ico"))
     Check "sign-in shortcut opens the window minimized" ((New-Object -ComObject WScript.Shell).CreateShortcut($DashBoot).Arguments -like "*Dashboard.ps1`" -Minimized")
     # The window's logic on a made-up running job (the real Helper isn't run in this test).
     [IO.File]::WriteAllLines("$State\status\status.txt", [string[]]@("STATE job", "STAGE In the box", "STAGESTART $((Get-Date).ToString('o'))",

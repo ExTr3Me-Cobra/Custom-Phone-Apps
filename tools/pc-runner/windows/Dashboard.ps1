@@ -135,6 +135,7 @@ $script:acc = C "#3b82f6"
 $font = New-Object Drawing.Font("Segoe UI", 10)
 $f = New-Object Windows.Forms.Form
 $f.Text = "Label Rescue Runner"; $f.Size = New-Object Drawing.Size(1280, 880); $f.MinimumSize = New-Object Drawing.Size(980, 680)
+try { $f.Icon = New-Object Drawing.Icon (Join-Path $PSScriptRoot "LabelRescue.ico") } catch { }   # the app's icon (owner, Dec 20); tray takes it too
 $f.StartPosition = "CenterScreen"; $f.Font = $font; $f.BackColor = $Bg; $f.ForeColor = $Fg
 $RightW = 360
 

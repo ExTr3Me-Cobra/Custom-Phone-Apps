@@ -295,7 +295,7 @@ New-Item -ItemType Directory -Force "$State\secrets", "$State\jobs", "$State\res
 foreach ($d in $Install, $State, $Flags) { icacls $d /setowner "*S-1-5-32-544" | Out-Null }
 icacls $Flags /setowner "*S-1-5-32-544" /T | Out-Null
 icacls "$State\secrets" /setowner "*S-1-5-32-544" /T | Out-Null
-foreach ($f in "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Recover.ps1", "Update-Wsl.ps1", "askpass.sh", "Dashboard.ps1") { if (-not (Test-Path "$Install\$f")) { Fail "$f missing from $Install" } }
+foreach ($f in "Helper.ps1", "BoxRun.ps1", "BoxReset.ps1", "Audit.ps1", "Recover.ps1", "Update-Wsl.ps1", "askpass.sh", "Dashboard.ps1", "LabelRescue.ico") { if (-not (Test-Path "$Install\$f")) { Fail "$f missing from $Install" } }
 icacls $Install /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
 icacls $State /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)M" | Out-Null
 icacls $Flags /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*${helperSid}:(OI)(CI)RX" "*${boxSid}:(OI)(CI)RX" | Out-Null
@@ -308,6 +308,7 @@ icacls $State /grant "*${ownerSid}:(RX)" | Out-Null      # this folder itself on
 # the box's step (selftest.txt) and the results; it can change none of them.
 icacls "$State\status" /grant "*${ownerSid}:(OI)(CI)RX" | Out-Null
 icacls "$Install\Dashboard.ps1" /grant "*${ownerSid}:(RX)" | Out-Null
+icacls "$Install\LabelRescue.ico" /grant "*${ownerSid}:(R)" | Out-Null   # the shortcuts' and window's icon (the app's icon, owner Dec 20)
 # The live view (DESIGN.md v10): BoxRun (LRBox) writes the box's live files here during a job and
 # empties it after; the owner's dashboard only reads it (inherited from status).
 # Made with its ACL in one step (LRBox modify, the owner read, admins/SYSTEM full), then checked:
@@ -348,7 +349,7 @@ foreach ($lnk in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Label R
     # window, Dec 6): conhost --headless starts PowerShell with no console window at all.
     $sc.TargetPath = "$env:SystemRoot\System32\conhost.exe"
     $sc.Arguments = "--headless `"$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$Install\Dashboard.ps1`"$(if ($lnk -eq $dashStartup) { ' -Minimized' })"
-    $sc.IconLocation = "$env:SystemRoot\System32\imageres.dll,144"; $sc.Description = "Label Rescue Runner (view only)"; $sc.WindowStyle = 7   # console starts minimized; the dashboard hides it
+    $sc.IconLocation = "$Install\LabelRescue.ico,0"; $sc.Description = "Label Rescue Runner (view only)"; $sc.WindowStyle = 7   # console starts minimized; the dashboard hides it
     $sc.Save()
 }
 
