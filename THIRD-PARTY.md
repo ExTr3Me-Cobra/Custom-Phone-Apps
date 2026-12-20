@@ -6,7 +6,7 @@ this folder or beside the files they cover.
 | Part | What it does here | Licence | Source |
 | --- | --- | --- | --- |
 | yt-dlp | Reads video pages and downloads from them | Unlicense | https://github.com/yt-dlp/yt-dlp |
-| FFmpeg (ffmpeg, ffprobe) | Joins, converts and tags video and audio | GPL v3 (see `bin/FFMPEG-LICENSE.txt`) | https://github.com/yt-dlp/FFmpeg-Builds |
+| FFmpeg (ffmpeg, ffprobe) | Joins, converts and tags video and audio | GPL v3 (see `bin/FFMPEG-LICENSE.txt`) | https://github.com/BtbN/FFmpeg-Builds |
 | Deno | Runs the small scripts some sites need | MIT | https://github.com/denoland/deno |
 | RIFE (model 4.25) | The FPS Booster: draws the in-between frames | MIT | https://github.com/hzwer/Practical-RIFE |
 | rife-ncnn-vulkan | Runs RIFE on the graphics card | MIT | https://github.com/TNTwise/rife-ncnn-vulkan |

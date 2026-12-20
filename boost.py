@@ -23,6 +23,7 @@ The original file is only replaced after the new one has been checked.
 """
 import json
 import os
+import shutil
 import queue
 import struct
 import subprocess
@@ -467,9 +468,11 @@ def _work(cfg) -> dict:
     matrix, rng = cfg['matrix'], cfg['range']
     sws = 'flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp'
     tmp = Path(cfg['tmp'])
-    # The picture is written on its own first (beside the result, so it's on the same drive). Feeding the
-    # encoder the original's sound at the same time made it stall on long videos.
-    picture = str(Path(dst).with_name(Path(dst).stem + '.b7-picture.mkv'))
+    # The picture is saved in short pieces (beside the result, so they're on the same drive), each by its
+    # own run of the encoder. If the encoder dies part-way, only the piece it was on is saved again.
+    parts_dir = parts_folder(dst)
+    shutil.rmtree(parts_dir, ignore_errors=True)
+    parts_dir.mkdir(parents=True, exist_ok=True)
 
     engine = make_engine(interp, w, h, cfg, tmp) if interp else None
     upscaler = make_upscaler(up, w, h, factor, cfg, tmp) if up else None
@@ -493,22 +496,25 @@ def _work(cfg) -> dict:
     enc_cmd = [ff, '-v', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{bw}x{bh}',
                '-framerate', f'{fout.numerator}/{fout.denominator}', '-i', 'pipe:0', '-an', '-vf', vf,
                '-c:v', 'libx264', '-preset', cfg.get('preset', 'fast'), '-crf', str(cfg.get('crf', 16)),
-               '-bsf:v', 'filter_units=remove_types=6', *colour, '-fflags', '+bitexact', picture]
-    # the new picture is joined with the original's sound, subtitles and tags in a second, quick step
-    mux_cmd = [ff, '-v', 'error', '-nostdin', '-y', '-i', picture, '-i', src, '-map', '0:v:0', '-map', '1:a?', '-map', '1:s?',
+               '-bsf:v', 'filter_units=remove_types=6', *colour, '-fflags', '+bitexact']
+    # the pieces are joined with the original's sound, subtitles and tags in a last, quick step
+    parts_list = tmp / 'parts.txt'
+    mux_cmd = [ff, '-v', 'error', '-nostdin', '-y', '-f', 'concat', '-safe', '0', '-i', str(parts_list), '-i', src,
+               '-map', '0:v:0', '-map', '1:a?', '-map', '1:s?',
                '-c', 'copy', '-map_metadata', '1', '-fflags', '+bitexact', dst]
     lg.debug('decode: %s', ' '.join(dec_cmd))
     lg.debug('encode: %s', ' '.join(enc_cmd))
-    dec_err, enc_err = open(tmp / 'decode.log', 'wb'), open(tmp / 'encode.log', 'wb')
+    dec_err = open(tmp / 'decode.log', 'wb')
     dec = subprocess.Popen(dec_cmd, stdout=subprocess.PIPE, stderr=dec_err, stdin=subprocess.DEVNULL,
                            bufsize=0, creationflags=core.NO_WINDOW)
-    enc = subprocess.Popen(enc_cmd, stdin=subprocess.PIPE, stderr=enc_err, stdout=subprocess.DEVNULL,
-                           bufsize=0, creationflags=core.NO_WINDOW)
-    try:  # so the app can stop these two if this helper is ever killed outright
-        pids = [dec.pid, enc.pid] + [x.proc.pid for x in (engine, upscaler) if isinstance(x, _PackEngine)]
-        (tmp / 'children.json').write_text(json.dumps(pids), 'utf-8')
-    except OSError:
-        pass
+    others = [dec.pid] + [x.proc.pid for x in (engine, upscaler) if isinstance(x, _PackEngine)]
+
+    def children(enc_pid):  # so the app can stop these if this helper is ever killed outright
+        try:
+            (tmp / 'children.json').write_text(json.dumps(others + [enc_pid]), 'utf-8')
+        except OSError:
+            pass
+    saver = _Saver(enc_cmd, parts_dir, bw * bh * 3, tmp, children)
     frames_in: queue.Queue = queue.Queue(maxsize=6)
     frames_out: queue.Queue = queue.Queue(maxsize=8)
     failure: list[BaseException] = []
@@ -536,8 +542,9 @@ def _work(cfg) -> dict:
             while True:
                 item = frames_out.get()
                 if item is None:
+                    saver.finish()
                     break
-                enc.stdin.write(item)
+                saver.write(item)
         except BaseException as e:  # noqa: BLE001
             failure.append(e)
             while frames_out.get() is not None:  # keep draining so the main thread never blocks
@@ -568,7 +575,7 @@ def _work(cfg) -> dict:
 
     def emit(data, original=False):
         if failure:
-            _why_ffmpeg_died(enc, dec, tmp)      # ffmpeg's own words say why far better than "broken pipe"
+            _why_ffmpeg_died(dec, tmp)           # ffmpeg's own words say why far better than "broken pipe"
             raise failure[0]
         if upscaler:
             if original and kept[0] is data:
@@ -623,27 +630,27 @@ def _work(cfg) -> dict:
                 j += 1
             a, a_small, t_a, a_raw = b, small, i, raw
         if failure:
-            _why_ffmpeg_died(enc, dec, tmp)
+            _why_ffmpeg_died(dec, tmp)
             raise failure[0]
         total_in = i + 1
         while j * step < total_in:              # the last drawing stays up to the end
             emit(a_raw, True)
             j += 1
     except BaseException:
-        for p in (dec, enc):
-            try:
-                p.kill()
-            except OSError:
-                pass
+        saver.abandon()
+        try:
+            dec.kill()
+        except OSError:
+            pass
         frames_out.put(None)
-        for name in ('encode.log', 'decode.log'):   # whatever ffmpeg said goes into the app's log
-            try:
-                said = (tmp / name).read_text('utf-8', 'replace').strip()
-                if said:
-                    lg.error('%s: %s', name, said[-1500:])
-            except OSError:
-                pass
-        remove(picture)
+        try:                                         # whatever ffmpeg said goes into the app's log
+            said = (tmp / 'decode.log').read_text('utf-8', 'replace').strip()
+            if said:
+                lg.error('decode.log: %s', said[-1500:])
+        except OSError:
+            pass
+        threads[1].join(timeout=30)
+        shutil.rmtree(parts_dir, ignore_errors=True)
         raise
     finally:
         report(force=True)
@@ -653,40 +660,146 @@ def _work(cfg) -> dict:
 
     frames_out.put(None)
     threads[1].join()
-    try:
-        enc.stdin.close()
-    except OSError:
-        pass
-    rc_enc, rc_dec = enc.wait(), dec.wait()
+    rc_dec = dec.wait()
     dec_err.close()
-    enc_err.close()
-    if rc_enc != 0 or rc_dec != 0:
-        tail = (tmp / ('encode.log' if rc_enc else 'decode.log')).read_text('utf-8', 'replace')[-600:].strip()
-        remove(picture)
-        raise BoostError(f'ffmpeg stopped while {"saving" if rc_enc else "reading"} the video: {tail or "no details"}')
-    r = core.run(mux_cmd, 3600)
-    remove(picture)
-    if r.returncode != 0:
-        raise BoostError(f'ffmpeg couldn\'t join the new picture with the sound: {(r.stderr or "").strip()[-400:] or "no details"}')
-    if failure:
-        raise failure[0]
+    try:
+        if failure:
+            raise failure[0]
+        if rc_dec != 0:
+            tail = (tmp / 'decode.log').read_text('utf-8', 'replace')[-600:].strip()
+            raise BoostError(f'ffmpeg stopped while reading the video ({exit_text(rc_dec)}): {tail or "it said nothing"}')
+        parts_list.write_text(''.join("file '" + str(part).replace('\\', '/').replace("'", "'\\''") + "'\n" for part in saver.parts), 'utf-8')
+        r = core.run(mux_cmd, 3600)
+        if r.returncode != 0:
+            raise BoostError(f'ffmpeg couldn\'t join the new picture with the sound: {(r.stderr or "").strip()[-400:] or "no details"}')
+    finally:
+        shutil.rmtree(parts_dir, ignore_errors=True)
     took = time.monotonic() - started
     stats = {**st, 'frames_in': total_in, 'frames_out': st['written'], 'seconds': round(took, 1),
-             'engine': names, 'fps_in': str(fin), 'fps_out': str(fout), 'width': ow, 'height': oh}
+             'engine': names, 'fps_in': str(fin), 'fps_out': str(fout), 'width': ow, 'height': oh,
+             'pieces': len(saver.parts), 'encoder_restarts': saver.restarts}
     lg.info('done in %.1fs: %s', took, stats)
     return stats
 
 
-def _why_ffmpeg_died(enc, dec, tmp: Path):
+def _why_ffmpeg_died(dec, tmp: Path):
     """When a pipe breaks, ffmpeg's own last words say why far better than "broken pipe"."""
     time.sleep(0.3)
-    for proc, name, doing in ((enc, 'encode.log', 'saving'), (dec, 'decode.log', 'reading')):
-        if proc.poll() not in (None, 0):
-            try:
-                tail = (tmp / name).read_text('utf-8', 'replace')[-600:].strip()
-            except OSError:
-                tail = ''
-            raise BoostError(f'ffmpeg stopped while {doing} the video: {tail or "no details"}')
+    if dec.poll() not in (None, 0):
+        try:
+            tail = (tmp / 'decode.log').read_text('utf-8', 'replace')[-600:].strip()
+        except OSError:
+            tail = ''
+        raise BoostError(f'ffmpeg stopped while reading the video ({exit_text(dec.poll())}): {tail or "it said nothing"}')
+
+
+def exit_text(code) -> str:
+    """A program's exit code the way Windows names crashes (0xC0000005 is an access violation)."""
+    if code is None:
+        return 'still running'
+    return f'exit code 0x{code & 0xFFFFFFFF:08X}' if code < 0 or code > 255 else f'exit code {code}'
+
+
+def parts_folder(dst) -> Path:
+    return Path(dst).with_name(Path(dst).stem + '.b7-parts')
+
+
+class _Saver:
+    """Saves the finished frames as a run of short video pieces, each written by its own encoder process.
+
+    The frames of the piece being written are kept in memory until that piece is safely on disk. If the
+    encoder dies (it crashed, or something on the PC stopped it), a new one is started and the piece is
+    written again, so a long job loses seconds instead of everything. What the encoder said and how it
+    ended go into the log every time."""
+    TRIES = 4
+    MEMORY = 1_200_000_000           # at most this much video is held for a piece
+
+    def __init__(self, cmd: list, folder: Path, frame_bytes: int, tmp: Path, on_start=None):
+        self.cmd, self.folder, self.tmp, self.on_start = cmd, folder, tmp, on_start
+        self.per_piece = max(24, min(600, self.MEMORY // max(1, frame_bytes)))
+        self.per_piece = int(os.environ.get('BASILISK_TEST_PIECE') or self.per_piece)        # (tests: short pieces)
+        self.frames, self.parts, self.restarts = [], [], 0
+        self.proc, self.broken, self.stopped = None, False, False
+        self.kill_at = int(os.environ.get('BASILISK_TEST_KILL_ENCODER') or -1)   # (tests: kill the encoder once, in this piece)
+
+    def _start(self):
+        self.log = open(self.tmp / 'encode.log', 'wb')
+        self.path = self.folder / f'{len(self.parts):06d}.mp4'    # (MP4 keeps exact frame times; MKV rounds them, which adds up)
+        self.proc = subprocess.Popen(self.cmd + [str(self.path)], stdin=subprocess.PIPE, stderr=self.log,
+                                     stdout=subprocess.DEVNULL, bufsize=0, creationflags=core.NO_WINDOW)
+        self.broken = False
+        if self.on_start:
+            self.on_start(self.proc.pid)
+
+    def _send(self, frame):
+        if self.broken:
+            return
+        try:
+            self.proc.stdin.write(frame)
+        except OSError:
+            self.broken = True            # the encoder is gone: this piece is written again when it's complete
+
+    def _end(self) -> bool:
+        """Closes the encoder off. True if the piece is safely on disk."""
+        try:
+            self.proc.stdin.close()
+        except OSError:
+            pass
+        code = self.proc.wait()
+        self.log.close()
+        if code == 0 and not self.broken:
+            return True
+        try:
+            said = (self.tmp / 'encode.log').read_text('utf-8', 'replace').strip()[-800:]
+        except OSError:
+            said = ''
+        self.last = f'{exit_text(code)}: {said or "it said nothing"}'
+        lg.warning('the encoder stopped while saving piece %d (%s)', len(self.parts), self.last)
+        return False
+
+    def write(self, frame):
+        if self.stopped:
+            return
+        if self.proc is None:
+            self._start()
+        self.frames.append(frame)
+        self._send(frame)
+        if len(self.parts) == self.kill_at and len(self.frames) == self.per_piece // 2:
+            self.kill_at = -1
+            self.proc.kill()
+        if len(self.frames) >= self.per_piece:
+            self.finish()
+
+    def finish(self):
+        """Completes the piece in hand, writing it again from memory if the encoder died on it."""
+        if self.proc is None or self.stopped:
+            return
+        tries = 1
+        while not self._end():
+            if self.stopped:
+                return
+            if tries >= self.TRIES:
+                raise BoostError(f'ffmpeg kept stopping while saving the video, {self.TRIES} times on the same few seconds '
+                                 f'({self.last}). It is crashing or being stopped by something on this PC.')
+            tries += 1
+            self.restarts += 1
+            time.sleep(min(5.0, tries))
+            self._start()
+            for frame in self.frames:
+                self._send(frame)
+                if self.broken:
+                    break
+        self.parts.append(self.path)
+        self.frames = []
+        self.proc = None
+
+    def abandon(self):
+        self.stopped = True
+        try:
+            if self.proc:
+                self.proc.kill()
+        except OSError:
+            pass
 
 
 def remove(path, wait: float = 6.0):
@@ -808,7 +921,7 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife
         _kill(proc)
         _kill_children(tmp)
         remove(dst)
-        remove(Path(dst).with_name(Path(dst).stem + '.b7-picture.mkv'))
+        shutil.rmtree(parts_folder(dst), ignore_errors=True)
         raise
     try:
         res = json.loads(Path(cfg['result']).read_text('utf-8'))

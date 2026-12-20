@@ -30,7 +30,8 @@ jobs:
       - name: Get FFmpeg and Deno (bundled next to the app)
         run: |
           New-Item -ItemType Directory -Force bin, dl | Out-Null
-          Invoke-WebRequest https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile dl/ffmpeg.zip
+          # a release version of FFmpeg, not the nightly development build: the encoder has to run for hours without falling over
+          Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.0-latest-win64-gpl-8.0.zip -OutFile dl/ffmpeg.zip
           Expand-Archive dl/ffmpeg.zip dl/ffmpeg
           Get-ChildItem dl/ffmpeg -Recurse -Include ffmpeg.exe, ffprobe.exe | Copy-Item -Destination bin
           Get-ChildItem dl/ffmpeg -Recurse -Include LICENSE.txt | Select-Object -First 1 | Copy-Item -Destination bin/FFMPEG-LICENSE.txt

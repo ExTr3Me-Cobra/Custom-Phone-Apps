@@ -86,7 +86,7 @@ Changes made here so far:
 `THIRD-PARTY.md` lists everything the app bundles, with each licence and source. In short:
 
 - yt-dlp is released under the Unlicense (public domain); see `yt_dlp/LICENSE.txt`.
-- FFmpeg is GPL. It is included as separate programs, unchanged, from yt-dlp's FFmpeg builds; its licence ships as `FFMPEG-LICENSE.txt`.
+- FFmpeg is GPL. It is included as separate programs, unchanged, from BtbN's FFmpeg builds (the 8.0 release branch); its licence ships as `FFMPEG-LICENSE.txt`.
 - RIFE, rife-ncnn-vulkan and its Python binding are MIT; ncnn is BSD 3-Clause; the Vulkan loader is Apache 2.0.
 - Deno is MIT licensed. pywebview, NumPy and Pillow are BSD-style licences; Send2Trash is BSD.
 

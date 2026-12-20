@@ -257,6 +257,26 @@ print('booster: WebM to MKV and cancel-keeps-the-file OK')
 import packs  # noqa: E402
 import whisper  # noqa: E402
 packs_name = packs.upscale_model
+# the encoder dying half-way through a piece: it's restarted, that piece is saved again, nothing is lost
+os.environ.update(BASILISK_TEST_PIECE='50', BASILISK_TEST_KILL_ENCODER='2')
+plain = boost.run(str(twos), str(tmp / 'plain.mp4'), tmp / 'k0', lambda *a: None, lambda: False, 'smoke', interp='rife')
+os.environ.pop('BASILISK_TEST_KILL_ENCODER')
+os.environ.pop('BASILISK_TEST_PIECE')
+whole = boost.run(str(twos), str(tmp / 'whole.mp4'), tmp / 'k1', lambda *a: None, lambda: False, 'smoke', interp='rife')
+assert plain['encoder_restarts'] == 1 and plain['pieces'] == 5 and whole['pieces'] == 1 and whole['encoder_restarts'] == 0, (plain, whole)
+def stamps(f):
+    out = subprocess.run([core.tool('ffprobe'), '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time',
+                          '-of', 'csv=p=0', str(f)], capture_output=True, text=True, check=True).stdout.split()
+    return sorted(float(x) for x in out if x not in ('N/A', ''))
+ta, tb = stamps(tmp / 'plain.mp4'), stamps(tmp / 'whole.mp4')
+assert len(ta) == len(tb) == 240 and max(abs(x - y) for x, y in zip(ta, tb)) < 0.0005, (len(ta), len(tb), [(x, y) for x, y in zip(ta, tb) if abs(x - y) >= 0.0005][:5])
+r = subprocess.run([ff, '-v', 'error', '-i', str(tmp / 'plain.mp4'), '-i', str(tmp / 'whole.mp4'), '-filter_complex', 'psnr=stats_file=-', '-f', 'null', '-'],
+                   capture_output=True, text=True)
+worst = min(float(x.split('psnr_avg:')[1].split()[0].replace('inf', '99')) for x in r.stdout.splitlines() if 'psnr_avg:' in x)
+assert worst > 38 and r.stdout.count('psnr_avg:') == 240, (worst, r.stderr)
+assert not list(tmp.glob('*.b7-parts')), list(tmp.glob('*.b7-parts'))
+print('encoder killed mid-video: restarted, 5 pieces joined, same frames and timing as one piece (worst frame', worst, 'dB)')
+
 # the Anime Upscaler on its own, and together with a booster, in one pass (stand-in engines)
 up = boost.run(str(twos), str(tmp / 'twos2x.mp4'), tmp / 'upwork', lambda *a: None, lambda: False, 'smoke', interp=None, upscale='anime', target=360)
 vi = boost.video_info(str(tmp / 'twos2x.mp4'))
