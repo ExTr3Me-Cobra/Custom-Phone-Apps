@@ -1051,7 +1051,66 @@ public class LRPaint {
     double ms = drawSw.Elapsed.TotalMilliseconds;
     drawAvg = drawAvg <= 0 ? ms : drawAvg * 0.9 + ms * 0.1;
     if (dt > 0) { double f = 1.0 / dt; fpsAvg = fpsAvg <= 0 ? f : fpsAvg * 0.9 + f * 0.1; }
+    double gap = gapSw.IsRunning ? gapSw.Elapsed.TotalMilliseconds : 0; gapSw.Restart();
+    try { FrameLog(gap, ms); } catch { }
     if (ShowMeter) Txt(g, string.Format(CultureInfo.InvariantCulture, "{0:0} fps  |  draw {1:0.0} ms", fpsAvg, drawAvg), AF(13, "Consolas"), SB(Dim), 0, h - 22, w - 10, 20, sfR);
+  }
+  // Frame log (owner, Dec 21: see dropped frames and stutter, not only the averages above): one line per second of
+  // drawing into <FrameLogDir>\frames-<yyyyMMdd-HH>.txt: frames drawn, longest gap between two frames, gaps over
+  // 25 / 50 / 100 ms (at ~60 fps a frame is ~16 ms: over 25 = a dropped frame, over 50 = a visible stutter), draw time
+  // average / max, whole-PC CPU % and this window's own CPU %. Only numbers and the scene name; the Helper hands the
+  // files to the private results repo on a `shot` job. 48 files (hours) kept at most.
+  public string FrameLogDir = null;
+  public const string FrameHeader = "time|scene|frames|gap_max_ms|gaps_over_25|over_50|over_100|draw_avg_ms|draw_max_ms|cpu_pct|window_cpu_pct";
+  System.Diagnostics.Stopwatch gapSw = new System.Diagnostics.Stopwatch();
+  DateTime flSec = DateTime.MinValue, flFlush = DateTime.MinValue; string flHour = null;
+  int flN = 0, fl25 = 0, fl50 = 0, fl100 = 0; double flGapMax = 0, flDrawSum = 0, flDrawMax = 0;
+  StringBuilder flBuf = new StringBuilder();
+  long cpuIdle0 = -1, cpuTot0 = 0; double ownCpu0 = -1; DateTime cpuAt0 = DateTime.MinValue;
+  [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+  void FrameLog(double gap, double ms) {
+    if (FrameLogDir == null) return;
+    DateTime now = DateTime.Now; DateTime sec = new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond);
+    if (sec != flSec) { FrameLine(now); flSec = sec; flN = 0; fl25 = 0; fl50 = 0; fl100 = 0; flGapMax = 0; flDrawSum = 0; flDrawMax = 0; }
+    if (gap > 0 && gap < 2000) {   // a longer gap = the window was hidden / minimized, not a stutter
+      if (gap > flGapMax) flGapMax = gap;
+      if (gap > 25) fl25++; if (gap > 50) fl50++; if (gap > 100) fl100++;
+    }
+    flN++; flDrawSum += ms; if (ms > flDrawMax) flDrawMax = ms;
+    if (now >= flFlush) { FrameFlush(); flFlush = now.AddSeconds(10); }
+  }
+  void FrameLine(DateTime now) {
+    // CPU since the last line (whole PC from GetSystemTimes; kernel time includes idle time).
+    string cpu = "", own = "";
+    long idle, kern, user;
+    if (GetSystemTimes(out idle, out kern, out user)) {
+      long tot = kern + user;
+      if (cpuIdle0 >= 0 && tot > cpuTot0) cpu = (100.0 * (1.0 - (double)(idle - cpuIdle0) / (tot - cpuTot0))).ToString("0", CultureInfo.InvariantCulture);
+      cpuIdle0 = idle; cpuTot0 = tot;
+    }
+    double oc; using (var me = System.Diagnostics.Process.GetCurrentProcess()) oc = me.TotalProcessorTime.TotalSeconds;
+    if (ownCpu0 >= 0 && now > cpuAt0) own = (100.0 * (oc - ownCpu0) / ((now - cpuAt0).TotalSeconds * Environment.ProcessorCount)).ToString("0.0", CultureInfo.InvariantCulture);
+    ownCpu0 = oc; cpuAt0 = now;
+    if (flN == 0 || flSec == DateTime.MinValue) return;
+    string hour = flSec.ToString("yyyyMMdd-HH", CultureInfo.InvariantCulture);
+    if (flHour != null && hour != flHour) FrameFlush();
+    flHour = hour;
+    string sc = Regex.Replace((Scene ?? "x").Replace('+', '_').ToLowerInvariant(), "[^a-z_]", ""); if (sc.Length == 0) sc = "x"; if (sc.Length > 30) sc = sc.Substring(0, 30);
+    flBuf.Append(string.Format(CultureInfo.InvariantCulture, "{0}|{1}|{2}|{3:0.0}|{4}|{5}|{6}|{7:0.0}|{8:0.0}|{9}|{10}\n",
+      flSec.ToString("HH:mm:ss", CultureInfo.InvariantCulture), sc, flN, flGapMax, fl25, fl50, fl100, flDrawSum / flN, flDrawMax, cpu, own));
+  }
+  public void FrameFlush() {
+    if (FrameLogDir == null || flBuf.Length == 0 || flHour == null) return;
+    try {
+      string f = Path.Combine(FrameLogDir, "frames-" + flHour + ".txt");
+      bool fresh = !File.Exists(f);
+      File.AppendAllText(f, (fresh ? FrameHeader + "\n" : "") + flBuf.ToString(), Encoding.ASCII);
+      if (fresh) {
+        var all = new List<string>(Directory.GetFiles(FrameLogDir, "frames-*.txt")); all.Sort(StringComparer.Ordinal);
+        for (int i = 0; i < all.Count - 48; i++) File.Delete(all[i]);
+      }
+    } catch { }
+    flBuf.Length = 0;
   }
   void RenderFrame(Graphics g, int w, int h) {
     Housekeep();
@@ -1639,7 +1698,10 @@ $f.Add_FormClosing({
 # on a `shot` job, at most 4 h ahead), the window saves PNGs of itself in $State\shots: one every 20 s, plus a burst of
 # 8 at 120 ms every 2 min and when a scene first shows. LRHelper hands them to the private results repo on the next
 # `shot` job. At most 300 files / 150 MB are kept. status\layout.txt (layout jobs) moves or hides blocks per scene.
-$ShotDir = "$State\shots"; $script:armUntil = [DateTime]::MinValue; $script:layText = $null
+$ShotDir = "$State\shots"
+# Frame log next to the pictures (C# LRPaint.FrameLog), only into a real folder, never a link.
+try { $d = Get-Item -LiteralPath $ShotDir -Force -ErrorAction Stop; if ($d.PSIsContainer -and -not ($d.Attributes -band [IO.FileAttributes]::ReparsePoint) -and -not $Check) { $script:P.FrameLogDir = $ShotDir } } catch { }
+$script:armUntil = [DateTime]::MinValue; $script:layText = $null
 $script:shotNext = [DateTime]::MinValue; $script:burstNext = [DateTime]::MinValue; $script:burstLeft = 0; $script:seen = @{}
 function Read-Window {
     $u = [DateTime]::MinValue; $b = [LiveRead]::Read($Status, "shotarm.txt", 200)
@@ -1690,4 +1752,5 @@ $f.Add_Shown({ try { Apply-View } catch { }; foreach ($c in @($list, $log)) { tr
 # Application.Run, not ShowDialog: hiding a dialog would end it; this keeps it alive in the tray.
 if ($Minimized) { $f.WindowState = [Windows.Forms.FormWindowState]::Minimized }
 [Windows.Forms.Application]::Run($f)
+try { $script:P.FrameFlush() } catch { }
 $timer.Dispose(); $frameTimer.Dispose(); $shotTimer.Dispose(); $tray.Dispose()

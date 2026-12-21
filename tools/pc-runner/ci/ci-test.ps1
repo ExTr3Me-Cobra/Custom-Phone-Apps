@@ -190,7 +190,7 @@ foreach ($round in 1, 2) {
     Check "runner's own jobs folder untouched" (Test-Path "$State\jobs\selftest.txt")
     # Window pictures and layouts (Dec 20): the Helper's job reader takes the new keys, and only a real,
     # whole PNG leaves the PC (the shots folder is writable by the owner's account).
-    $defs3 = ($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in "Read-Job", "Test-Png" }, $false) | ForEach-Object { $_.Extent.Text }) -join "`n"
+    $defs3 = ($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in "Read-Job", "Test-Png", "Test-FrameLog" }, $false) | ForEach-Object { $_.Extent.Text }) -join "`n"
     $vars3 = ($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -match '^\$(NoDevice|ModelFiles|Kinds|Tests|PhotoTest|LayoutRx) = ' -or $_.Extent.Text -like 'Add-Type -Namespace LR -Name Crc*' } | ForEach-Object { $_.Extent.Text }) -join "`n"
     $pngPs = Join-Path $env:RUNNER_TEMP "png-test.ps1"
     Set-Content $pngPs ('$ErrorActionPreference = "Stop"; Set-StrictMode -Version 3; Add-Type -AssemblyName System.Drawing' + "`n" + $vars3 + "`n" + $defs3 + "`n" + @'
@@ -204,11 +204,14 @@ $j = Read-Job ([Text.Encoding]::ASCII.GetBytes('{"id":"a-1","kind":"shot","commi
 $j = Read-Job ([Text.Encoding]::ASCII.GetBytes('{"id":"a-2","kind":"layout","commit":"' + $c + '","layout":"theatre|title:10,20,300,40,30;-hint;"}')); "LAY $($j.layout)"
 try { [void](Read-Job ([Text.Encoding]::ASCII.GetBytes('{"id":"a-3","kind":"layout","commit":"' + $c + '","layout":"x|a:1,2,3,4;..\\"}'))); "BADLAY taken" } catch { "BADLAY refused" }
 "NAME $('shot-20261220-101010-123-theatre_scans.png' -cmatch $Kinds['shot'].files) $('shot-20261220-101010-123-x.png.exe' -cmatch $Kinds['shot'].files)"
+$hd = "time|scene|frames|gap_max_ms|gaps_over_25|over_50|over_100|draw_avg_ms|draw_max_ms|cpu_pct|window_cpu_pct"
+$good = "$hd`n14:02:05|theatre_scans|61|33.1|2|0|0|4.2|9.8|97|3.1`n14:02:06|idle|60|17.0|0|0|0|3.0|5.5||`n"
+"LOG $(Test-FrameLog ([Text.Encoding]::ASCII.GetBytes($good))) $(Test-FrameLog ([Text.Encoding]::ASCII.GetBytes($good + "9261 2900 John Smith`n"))) $(Test-FrameLog ([Text.Encoding]::ASCII.GetBytes("x$good"))) $('frames-20261221-14.txt' -cmatch $Kinds['shot'].files) $('frames-20261221-14.txt.exe' -cmatch $Kinds['shot'].files)"
 '@) -Encoding ASCII
     $pn = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $pngPs 2>&1 | ForEach-Object { "$_" })
     Write-Host "window pictures: $($pn -join ' | ')"
     Check "shot PNG check: whole PNG passes, flipped / cut / padded refused" (($pn -contains "PNG True") -and ($pn -contains "FLIP False") -and ($pn -contains "CUT False") -and ($pn -contains "TAIL False")) ($pn -join ' | ')
-    Check "shot and layout jobs read; bad layout refused; shot names" (($pn -contains "ARM 30") -and ($pn -contains "LAY theatre|title:10,20,300,40,30;-hint;") -and ($pn -contains "BADLAY refused") -and ($pn -contains "NAME True False")) ($pn -join ' | ')
+    Check "shot and layout jobs read; bad layout refused; shot names; frame log check" (($pn -contains "ARM 30") -and ($pn -contains "LAY theatre|title:10,20,300,40,30;-hint;") -and ($pn -contains "BADLAY refused") -and ($pn -contains "NAME True False") -and ($pn -contains "LOG True False False True False")) ($pn -join ' | ')
     # The live status publish (Dec 15: it threw under strict mode and failed every job): up to the push it must
     # work (signed with the installed key); the push itself fails (public repo, no key) and is only logged.
     # Written here, run by ci-helper.ps1 as LRHelper (only that account may sign with the key), checked below.

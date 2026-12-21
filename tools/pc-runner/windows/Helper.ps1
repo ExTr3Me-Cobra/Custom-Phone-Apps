@@ -134,7 +134,7 @@ $Kinds = @{
     "ping"               = @{ private = "none";    files = '^\z';                                             hours = 0 }
     # Window pictures (owner, Dec 20): arms the dashboard's own capture and returns the PNGs it saved in
     # $State\shots (the owner's window; answered between batches like ping, never runs a box).
-    "shot"               = @{ private = "none";    files = '^shot-[0-9]{8}-[0-9]{6}-[0-9]{3}-[a-z_]{1,30}\.png\z';  hours = 0 }
+    "shot"               = @{ private = "none";    files = '^(shot-[0-9]{8}-[0-9]{6}-[0-9]{3}-[a-z_]{1,30}\.png|frames-[0-9]{8}-[0-9]{2}\.txt)\z';  hours = 0 }
     # Layout editor (owner, Dec 20): one scene's block positions for the window; answered like ping.
     "layout"             = @{ private = "none";    files = '^\z';                                             hours = 0 }
 }
@@ -660,6 +660,17 @@ public static uint Of(byte[] b, int off, int len) {
     return c ^ 0xFFFFFFFF;
 }
 '@
+# The window's frame log (Dashboard LRPaint.FrameLog): only its header and lines of numbers / scene names leave the PC.
+function Test-FrameLog([byte[]]$b) {
+    if ($b.Length -lt 10) { return $false }
+    foreach ($x in $b) { if ($x -gt 126 -or ($x -lt 32 -and $x -ne 10)) { return $false } }
+    $ls = [Text.Encoding]::ASCII.GetString($b).TrimEnd("`n") -split "`n"
+    if ($ls[0] -cne "time|scene|frames|gap_max_ms|gaps_over_25|over_50|over_100|draw_avg_ms|draw_max_ms|cpu_pct|window_cpu_pct") { return $false }
+    for ($i = 1; $i -lt $ls.Count; $i++) {
+        if ($ls[$i] -cnotmatch '^[0-9]{2}:[0-9]{2}:[0-9]{2}\|[a-z_]{1,30}\|[0-9]{1,5}\|[0-9.]{1,9}\|[0-9]{1,5}\|[0-9]{1,5}\|[0-9]{1,5}\|[0-9.]{1,9}\|[0-9.]{1,9}\|-?[0-9]{0,3}\|[0-9.]{0,7}\z') { return $false }
+    }
+    return $true
+}
 function Test-Png([byte[]]$b) {
     $sig = 137, 80, 78, 71, 13, 10, 26, 10
     if ($b.Length -lt 57) { return $false }
@@ -696,7 +707,7 @@ function Answer-Window($jf) {
         $until = [DateTime]::UtcNow.AddMinutes($jf.arm)
         [IO.File]::WriteAllText("$StatusDir\shotarm.tmp", "until $($until.ToString('o'))", [Text.Encoding]::ASCII)
         Move-Item -LiteralPath "$StatusDir\shotarm.tmp" "$StatusDir\shotarm.txt" -Force
-        $files = [ordered]@{}; $total = 0; $left = 0; $bad = 0
+        $files = [ordered]@{}; $total = 0; $left = 0; $bad = 0; $keepNames = @()
         if (Test-Path -LiteralPath $ShotDir) {
             $d = Get-Item -LiteralPath $ShotDir -Force
             if ($d.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "shots folder is a link" }
@@ -704,13 +715,17 @@ function Answer-Window($jf) {
                 $ok = ($f.Name -cmatch $Kinds["shot"].files) -and -not ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $f.Length -le 3MB
                 if ($ok -and ($files.Count -ge 60 -or $total + $f.Length -gt 25MB)) { $left++; continue }
                 $b = $null; if ($ok) { try { $b = [IO.File]::ReadAllBytes($f.FullName) } catch { $ok = $false } }
-                if ($ok -and $b.Length -eq $f.Length -and (Test-Png $b)) { $files[$f.Name] = $b; $total += $b.Length }
+                $isLog = $f.Name.StartsWith("frames-", [StringComparison]::Ordinal)
+                # The window's frame log is still being written for the current hour: send a copy, delete it only when done.
+                if ($isLog -and $ok -and $f.Name -ceq "frames-$([DateTime]::Now.ToString('yyyyMMdd-HH', [Globalization.CultureInfo]::InvariantCulture)).txt") { $keepNames += $f.Name }
+                if ($ok -and $b.Length -eq $f.Length -and $(if ($isLog) { Test-FrameLog $b } else { Test-Png $b })) { $files[$f.Name] = $b; $total += $b.Length }
+                elseif ($keepNames -contains $f.Name) { }   # caught mid-write: next time
                 else { $bad++; Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
             }
         }
         $head = "SHOTS $($files.Count) LEFT $left DROPPED $bad`nARMED $(if ($jf.arm) { 'until ' + $until.ToString('o') } else { 'no' })`n"
         Publish $jf.id $head $(if ($files.Count) { $files } else { $null }) ""
-        foreach ($nm in $files.Keys) { Remove-Item -LiteralPath (Join-Path $ShotDir $nm) -Force -ErrorAction SilentlyContinue }
+        foreach ($nm in $files.Keys) { if ($keepNames -notcontains $nm) { Remove-Item -LiteralPath (Join-Path $ShotDir $nm) -Force -ErrorAction SilentlyContinue } }
     } finally { $script:Job = $null }
 }
 
