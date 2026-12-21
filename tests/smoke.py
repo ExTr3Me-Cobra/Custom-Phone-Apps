@@ -451,9 +451,79 @@ _line = _al.scrub("params {'http_headers': {'Referer': 'https://p.example/embed?
 assert 'abc123' not in _line and 'aaa.bbb' not in _line and 'abcDEF123' not in _line and '1700000000' not in _line, _line
 assert 'id=42' in _line and 'master.m3u8' in _line, _line
 assert _al.scrub('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30').endswith('v=dQw4w9WgXcQ&t=30')
-assert _core.SAFE_HEADERS == ('Referer', 'Origin')
+assert _core.SAFE_HEADERS == ('Referer', 'Origin', 'User-Agent', 'Cookie')
 assert _core.referer_for('https://cdn.example/a.m3u8', 'https://site.example/watch/1?session=abc') == 'https://site.example/'
 assert _core.referer_for('https://site.example/a.m3u8', 'https://site.example/watch/1?session=abc') == 'https://site.example/watch/1'
 assert _core.referer_for('https://x.example/a', 'about:blank') == ''
 print('log scrubbing and header trimming OK')
+# ---- working out which of the things a page fetched is the video (detect.py)
+import detect as _d
+for _u, _c, _dest, _rng, _len, _k in [
+    ('https://c.example/v/master.m3u8?t=1', 'text/html', 'empty', False, 500, 'hls'),
+    ('https://c.example/v/list', 'application/vnd.apple.mpegurl', 'empty', False, 500, 'hls'),
+    ('https://c.example/v/manifest', 'application/dash+xml', 'empty', False, 500, 'dash'),
+    ('https://c.example/v/list', 'text/plain', 'empty', False, 900, 'maybe'),
+    ('https://c.example/api/stream/9f2', 'application/octet-stream', 'empty', False, None, 'maybe'),
+    ('https://c.example/app.js', 'text/plain', 'script', False, 900, None),
+    ('https://c.example/pixel', 'image/gif', 'image', False, 43, None),
+    ('https://c.example/huge', 'application/octet-stream', 'empty', False, 90_000_000, None),
+    ('https://c.example/get/8823', 'video/mp4', 'video', True, 80_000_000, 'file'),
+    ('https://c.example/film.mp4', '', 'video', True, None, 'file'),
+    ('https://c.example/v/seg-12.m4s', 'video/mp4', 'empty', False, 400_000, 'piece'),
+    ('https://c.example/v/00012.ts', 'application/octet-stream', 'empty', False, 400_000, 'piece'),
+    ('https://c.example/v/init.mp4', 'video/mp4', 'empty', False, 900, 'init'),
+    ('https://c.example/v/blob-part', 'video/mp4', 'empty', True, 2_000_000, 'piece'),
+    ('https://c.example/subs/en.vtt', 'text/plain', 'empty', False, 900, 'sub'),
+]:
+    assert _d.classify(_u, _c, _dest, _rng, _len) == _k, (_u, _c, _d.classify(_u, _c, _dest, _rng, _len), _k)
+_master = ('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="en",URI="aud/list"\n'
+           '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="en",URI="sub/list"\n'
+           '#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=320x180,AUDIO="a"\nlow/list\n'
+           '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1280x720,AUDIO="a"\nhigh/list?x=1\n')
+_m = _d.read_playlist(_master, 'https://c.example/v/master')
+assert _m['master'] and [v['height'] for v in _m['variants']] == [180, 720] and _m['audio'] == 1 and _m['subs'] == 1, _m
+assert 'https://c.example/v/high/list?x=1' in _m['children'] and not _m['protected']
+_media = '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF:4,\na.ts\n#EXTINF:4,\nb.ts\n#EXT-X-ENDLIST\n'
+_x = _d.read_playlist(_media)
+assert not _x['master'] and _x['pieces'] == 2 and not _x['live'] and not _x['protected'], _x
+assert _d.read_playlist(_media.replace('AES-128', 'SAMPLE-AES'))['protected']
+assert _d.read_playlist('#EXTM3U\n#EXT-X-SESSION-KEY:METHOD=SAMPLE-AES,KEYFORMAT="com.apple.streamingkeydelivery"\n')['protected']
+_mpd = ('<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static"><Period>'
+        '<AdaptationSet contentType="video"><Representation id="0" height="360" bandwidth="1"/><Representation id="1" height="1080" bandwidth="2"/></AdaptationSet>'
+        '<AdaptationSet contentType="audio"><Representation id="2" bandwidth="3"/></AdaptationSet></Period></MPD>')
+_x = _d.read_playlist(_mpd)
+assert _x['kind'] == 'dash' and sorted(v['height'] for v in _x['variants']) == [360, 1080] and _x['audio'] == 1 and not _x['protected'], _x
+assert _d.read_playlist(_mpd.replace('<Representation id="0"', '<ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"/><Representation id="0"'))['protected']
+assert _d.read_playlist('<html><body>404</body></html>') is None and _d.read_playlist('{"a": 1}') is None
+# a whole page's worth of responses: redirect, a playlist declared as plain text, its per-quality lists, pieces, junk
+_n = _d.Net('test')
+_h = {'Referer': 'https://p.example/embed', 'User-Agent': 'UA', 'Cookie': 'sid=SECRETCOOKIE', 'Sec-Fetch-Dest': 'empty'}
+_n.add('https://p.example/go?token=SECRETTOKEN', 302, location='https://c.example/v/master?token=SECRETTOKEN', request=_h)
+_n.add('https://c.example/v/master?token=SECRETTOKEN', 200, ctype='text/plain', length=400, request=_h)
+_n.add('https://c.example/v/high/list?x=1', 200, ctype='application/vnd.apple.mpegurl', length=400, request=_h)
+_n.add('https://c.example/track?e=play', 200, ctype='text/plain', length=2, request=_h)
+_n.add('https://c.example/ad/clip.mp4', 200, ctype='video/mp4', length=900_000, request={**_h, 'Sec-Fetch-Dest': 'video'})
+for _i in range(5):
+    _n.add(f'https://c.example/v/high/seg-{_i}.ts', 200, ctype='video/mp2t', length=500_000, request=_h)
+_n.add('https://c.example/post', 200, method='POST', ctype='text/plain', request=_h)
+_texts = {'https://c.example/v/master?token=SECRETTOKEN': _master, 'https://c.example/v/high/list?x=1': _media, 'https://c.example/track?e=play': 'ok'}
+_asked = []
+_n.probe(lambda u, h, limit: (_asked.append((u, h, limit)), _texts[u])[1])
+_links = _n.links()
+assert [e.kind for e in _links] == ['hls', 'file'] and _links[0].url.endswith('/v/master?token=SECRETTOKEN'), [(e.kind, e.url) for e in _links]
+assert _links[0].came_from and _links[0].headers == {'Referer': 'https://p.example/embed', 'User-Agent': 'UA', 'Cookie': 'sid=SECRETCOOKIE'}
+assert all(h.get('Cookie') for _u2, h, _l in _asked) and max(l for _u2, _h2, l in _asked) <= 600_000
+_r = _n.report({'blob': True, 'mse': ['video/mp4']})
+assert _r['links'][0]['qualities'] == [180, 720] and _r['links'][0]['declared'] == 'text/plain' and _r['links'][0]['needs_cookies']
+assert _r['stream_pieces'] == {'c.example': 5} and _r['playlists_ruled_out'] == 1 and _r['blob_player'], _r
+assert 'SECRET' not in repr(_r) and 'SECRET' not in _n.explain(), 'a secret is in the report'
+_p = _d.Net('test')
+_p.add('https://c.example/v/master', 200, ctype='application/vnd.apple.mpegurl', request=_h)
+_p.probe(lambda u, h, limit: _media.replace('AES-128', 'SAMPLE-AES'))
+assert _p.protected and not _p.links() and 'copy-protected' in _p.explain()
+_q = _d.Net('test')
+for _i in range(3):
+    _q.add(f'https://c.example/v/chunk-{_i}.m4s', 200, ctype='video/mp4', request=_h)
+assert 'pieces' in _q.explain() and not _q.links()
+print('stream detection OK')
 print('SMOKE TEST PASSED')

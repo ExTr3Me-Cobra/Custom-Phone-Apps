@@ -275,7 +275,7 @@ def embed_cover(path: str, jpg: str) -> str | None:
 
 # The only things copied from the hidden window's own requests onto a download. Cookies, logins and
 # every other header stay in the window.
-SAFE_HEADERS = ('Referer', 'Origin')
+SAFE_HEADERS = ('Referer', 'Origin', 'User-Agent', 'Cookie')
 
 
 def referer_for(target: str, referer: str) -> str:
@@ -1321,8 +1321,20 @@ class Downloader:
                 lg.debug('[%s] no subtitles collected', tag, exc_info=True)
             job['_subs'] = subs
             # 1) A direct link the page loaded: yt-dlp downloads it at full speed and quality.
-            if self._try_links(job, tmp, links, st, session.page, getattr(session, 'link_headers', None), getattr(session, 'link_kinds', None)):
+            net = getattr(session, 'net', None)
+            tried = net.tried if net is not None else {}
+            if self._try_links(job, tmp, links, st, session.page, getattr(session, 'link_headers', None),
+                               getattr(session, 'link_kinds', None), tried):
                 return
+            if net is not None and any('HTTP 4' in v for v in tried.values()):
+                # refused: most often an address that only works for a short while. One fresh one is asked for.
+                links, st = session.refresh()
+                if links and self._try_links(job, tmp, links, st, session.page, session.link_headers,
+                                             session.link_kinds, tried):
+                    return
+            if net is not None:
+                job['_detect'] = net.report(st)
+                lg.info('[%s] no direct download: %s', tag, net.explain(st))
             # 2) Record it as it plays.
             job['_rec_step'] = 'record'
             self._plan(job, ['open', 'record', 'save', 'finish', *self._extras(job['choice'])], seen=['open'])
@@ -1336,19 +1348,30 @@ class Downloader:
                 lg.debug('[%s] no subtitles collected after recording', tag, exc_info=True)
         except recorder.RecorderError as e:
             lg.warning('[%s] browser grab failed: %s', tag, e)
-            raise RuntimeError(str(e)) from None
+            why = ''
+            net = getattr(session, 'net', None)
+            if net is not None and e.code != 'drm':
+                job['_detect'] = net.report(session.status)
+                why = ' ' + net.explain(session.status)
+                lg.info('[%s] what was found: %s', tag, job['_detect'])
+            raise RuntimeError(str(e) + why) from None
         finally:
+            try:  # what was found, for the log and the self-test (nothing secret is in it)
+                job['_detect'] = session.net.report(session.status)
+                lg.info('[%s] detection report: %s', tag, job['_detect'])
+            except Exception:
+                pass
             session.close()
         self._finish_recording(job, result)
         if result.get('partial') and result.get('error'):
             self._note(job, 'the recording stopped early: ' + recorder.FRIENDLY.get(result['error'], result['error']))
 
-    def _try_links(self, job, tmp, links, st, page, link_headers=None, link_kinds=None) -> bool:
+    def _try_links(self, job, tmp, links, st, page, link_headers=None, link_kinds=None, tried=None) -> bool:
+        """Hands the addresses found (already best first) to the downloader, one after another, each asked for
+        the way the page's player asked for it. tried: filled with how each attempt ended."""
         tag = job['id'][:8]
-        rank = {'.m3u8': 0, '.mpd': 1}
         links = [u for u in links if u.startswith(('http://', 'https://'))]
-        kinds = {'hls': 0, 'dash': 1}
-        links.sort(key=lambda u: kinds.get((link_kinds or {}).get(u), next((v for k, v in rank.items() if k in u.lower()), 2)))
+        tried = {} if tried is None else tried
         dur = st.get('duration') or 0
 
         def same_video(info, *, incomplete=False):  # skips ads and previews: their length doesn't match
@@ -1363,12 +1386,16 @@ class Downloader:
         choice = {**job['choice'], 'kind': 'audio' if job['choice']['kind'] == 'audio' else 'video',
                   'height': None, 'fps': None, 'subs': []}
         plan_before, seen_before = list(job.get('_plan') or []), list(job.get('_seen') or [])
-        for i, link in enumerate(links[:4]):
+        queue, no_subs, i = list(links[:4]), False, -1
+        while queue:
+            link = queue.pop(0)
+            i += 1
             if job.get('cancel'):
                 raise Cancelled()
             lg.info('[%s] trying the direct link %d: %s', tag, i + 1, link[:300])
-            # only what the player itself sent for this link (never cookies or logins), and never the
-            # page's full address to another site
+            # Only what the player itself sent for this link: which page asked, the browser's name, and the
+            # cookies the browser sent to that same site (the downloader keeps them to that site). Never a
+            # login header, and never the page's full address to another site.
             sent = {k: v for k, v in ((link_headers or {}).get(link) or {}).items() if k in SAFE_HEADERS}
             sent['Referer'] = referer_for(link, sent.get('Referer') or page)
             self._plan(job, ['open', 'download', 'process', 'finish', *self._extras(choice),
@@ -1376,8 +1403,8 @@ class Downloader:
             try:
                 self._download(job, tmp / f'link{i}', url=link, choice=choice, extra={
                     'http_headers': {**headers, **sent}, 'match_filter': same_video,
-                    'writesubtitles': True, 'allsubtitles': True, 'subtitlesformat': 'srt/vtt/ass/best',
-                    'postprocessors': [] if choice['kind'] == 'audio' else
+                    'writesubtitles': not no_subs, 'allsubtitles': not no_subs, 'subtitlesformat': 'srt/vtt/ass/best',
+                    'postprocessors': [] if choice['kind'] == 'audio' or no_subs else
                     [{'key': 'FFmpegEmbedSubtitle', 'already_have_subtitle': False}],
                     'outtmpl': {'default': clean_name(job['_title'])[:150] + '.%(ext)s'}})
             except Cancelled:
@@ -1385,8 +1412,20 @@ class Downloader:
             except Exception as e:
                 if job.get('cancel'):
                     raise Cancelled() from None
+                if 'Postprocessing' in str(e) and not no_subs:
+                    # the video came down but its subtitles couldn't be put in: once more without them
+                    lg.info('[%s] direct link %d: the subtitles couldn\'t be added (%s): trying without them', tag, i + 1, applog.short(e, 200))
+                    no_subs = True
+                    queue.insert(0, link)
+                    continue
                 lg.info('[%s] direct link %d didn\'t work: %s', tag, i + 1, applog.short(e, 300))
+                m = re.search(r'HTTP Error (\d{3})', str(e))
+                tried[link] = (f'was refused (HTTP {m.group(1)})' if m else
+                               'is not the page\'s video (wrong length)' if 'the page\'s video is' in str(e) else
+                               'could not be downloaded')
                 continue
+            tried[link] = 'downloaded' if job['done_count'] else 'gave nothing'
+            no_subs = False
             if job['done_count']:
                 lg.info('[%s] got it from the direct link, no recording needed', tag)
                 return True

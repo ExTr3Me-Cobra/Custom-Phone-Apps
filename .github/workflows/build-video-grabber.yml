@@ -167,7 +167,7 @@ jobs:
         run: |
           if (Test-Path st/report.json) { Get-Content st/report.json }
           Get-ChildItem st/local -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object {
-            Write-Host "===== $($_.FullName)"; Get-Content $_.FullName -Tail 250
+            Write-Host "===== $($_.FullName)"; Get-Content $_.FullName -Tail 1500
           }
           Get-ChildItem st/out -Recurse -Include *.log -ErrorAction SilentlyContinue | ForEach-Object {
             Write-Host "===== $($_.FullName)"; Get-Content $_.FullName -Tail 60

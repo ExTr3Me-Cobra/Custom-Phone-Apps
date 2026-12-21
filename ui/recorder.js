@@ -129,6 +129,21 @@
 
   const drm = (v) => !!(v && (v.mediaKeys || v.__vgEncrypted));
   let frameDrm = false;                     // a player in an embedded frame said its video is protected
+  const frames = {};                        // what each embedded frame (at any depth) says about itself
+  // A blob/MSE player builds its video inside the page from pieces. Noting which kinds of stream it sets
+  // up says that this is such a player; the pieces themselves are seen by recorder.py as they are fetched.
+  const mse = [];
+  for (const name of ['MediaSource', 'ManagedMediaSource']) {
+    try {
+      const proto = window[name] && window[name].prototype;
+      if (proto && proto.addSourceBuffer && !proto.addSourceBuffer.__vg) {
+        const real = proto.addSourceBuffer;
+        proto.addSourceBuffer = function (type) { if (mse.length < 6 && !mse.includes(String(type))) mse.push(String(type)); return real.apply(this, arguments); };
+        proto.addSourceBuffer.__vg = true;
+      }
+    } catch (e) { /* ignore */ }
+  }
+  const usesBlob = (v) => !!(v && /^blob:/.test(v.currentSrc || v.src || ''));
   document.addEventListener('encrypted', (e) => { if (e.target) e.target.__vgEncrypted = true; }, true);
 
   // ---------------------------------------------------------------- getting it to play
@@ -221,6 +236,7 @@
       time: v ? v.currentTime : 0, width: v ? v.videoWidth : 0, height: v ? v.videoHeight : 0,
       referrer: location.href,
       ua: navigator.userAgent,
+      blob: usesBlob(v), mse: mse.slice(), frames,
     };
   }
   function guardOnly() {
@@ -346,15 +362,33 @@
   // Many pages keep their player in a frame from another address. This script runs in those frames too.
   // Nobody can call kick() in there, so a frame big enough to be a player works on starting its own video;
   // the links it then loads are seen by recorder.py, which watches what the whole window fetches.
-  window.addEventListener('message', (e) => { if (e.data && e.data.__vg === 'drm') frameDrm = true; });
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || typeof d !== 'object') return;
+    if (d.__vg === 'drm') frameDrm = true;
+    if (d.__vg === 'frame' && typeof d.href === 'string' && (frames[d.href] || Object.keys(frames).length < 30)) {
+      frames[d.href] = { depth: d.depth | 0, videos: d.videos | 0, playing: !!d.playing, blob: !!d.blob,
+        mse: Array.isArray(d.mse) ? d.mse.slice(0, 3).map((x) => String(x).slice(0, 80)) : [] };
+    }
+  });
   let inFrame = false;
   try { inFrame = window.top !== window; } catch (e) { inFrame = true; }
   if (inFrame) {
-    document.addEventListener('encrypted', () => { try { window.top.postMessage({ __vg: 'drm' }, '*'); } catch (e) { /* ignore */ } }, true);
+    const tell = (m) => { try { window.top.postMessage(m, '*'); } catch (e) { /* ignore */ } };
+    document.addEventListener('encrypted', () => tell({ __vg: 'drm' }), true);
+    let depth = 0;
+    try { for (let w = window; w !== w.parent && depth < 20; w = w.parent) depth++; } catch (e) { /* ignore */ }
     let round = 0;
-    const timer = setInterval(() => {
-      if (window.innerWidth * window.innerHeight >= 200 * 120) { try { kick(round); } catch (e) { /* ignore */ } }
-      if (++round > 25) clearInterval(timer);
+    // For as long as the frame lives: keeps the top page told what is in here, and, while nothing plays,
+    // works on starting a player big enough to be one. A player that loads late or is swapped for another
+    // (a server switch, a new source) is picked up the same way, whenever it appears.
+    setInterval(() => {
+      const v = main();
+      const on = !!(v && playing(v));
+      if (!on && round < 90 && window.innerWidth * window.innerHeight >= 200 * 120) { try { kick(round); } catch (e) { /* ignore */ } }
+      round = on ? 0 : round + 1;
+      if (drm(v)) tell({ __vg: 'drm' });
+      tell({ __vg: 'frame', href: location.origin + location.pathname, depth, videos: allVideos().length, playing: on, blob: usesBlob(v), mse: mse.slice(0, 3) });
     }, 1000);
   }
   log('debug', 'recorder injected into', location.href);

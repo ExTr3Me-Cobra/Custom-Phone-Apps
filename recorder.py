@@ -22,10 +22,12 @@ from urllib.parse import urlparse
 
 import applog
 import core
+import detect
 
 lg = applog.get('recorder')
 OFFSCREEN = (-20000, -20000)
-SNIFF_SECONDS = 20
+SNIFF_SECONDS = 20          # how long a page with no sign of a player is given
+SNIFF_MAX = 50              # how long one that is still setting a player up is given
 CLICK_WAIT_SECONDS = 180
 MAX_REDIRECTS = 8
 
@@ -53,25 +55,11 @@ FRIENDLY = {
 }
 
 
-SEGMENT = re.compile(r'(seg|chunk|frag|init)[-_]?\d|\.m4s|\.ts(\?|$)|range=|bytes=', re.I)
-FILE_EXT = re.compile(r'\.(mp4|m4v|webm|mov|flv|mkv)(\?|#|$)', re.I)
-
-
 def media_kind(url: str, content_type: str = '') -> str | None:
-    """What a response the page fetched is, going by its address and its declared type: 'hls' or 'dash'
-    (a playlist that lists the video's pieces), 'file' (a whole video file), or None (anything else,
-    including the individual pieces of a stream)."""
-    low, kind = url.lower().split('#')[0], (content_type or '').lower()
-    path = low.split('?')[0]
-    if 'mpegurl' in kind or path.endswith('.m3u8'):
-        return 'hls'
-    if 'dash+xml' in kind or path.endswith('.mpd'):
-        return 'dash'
-    if 'mp2t' in kind or SEGMENT.search(low):
-        return None
-    if FILE_EXT.search(low) or kind.startswith('video/'):
-        return 'file'
-    return None
+    """'hls', 'dash' or 'file' for a playlist or a whole video file; None for anything else (pieces of a
+    stream included). The full rules are in detect.classify."""
+    kind = detect.classify(url, content_type)
+    return kind if kind in ('hls', 'dash', 'file') else None
 
 
 class RecorderError(Exception):
@@ -163,7 +151,7 @@ class Session:
         self.script = (core.resource_dir() / 'ui' / 'recorder.js').read_text(encoding='utf-8')
         self.muted = False
         # what the whole window fetched, embedded frames included: address -> (kind, headers to ask for it with)
-        self.net: dict[str, tuple[str, dict]] = {}
+        self.net = detect.Net(self.tag)
         self.watching = False
         self.reloaded = False
 
@@ -183,7 +171,7 @@ class Session:
 
     def close(self):
         w, self.window = self.window, None
-        self.net.clear()  # what the player asked for is forgotten with the job
+        self.net.entries.clear()  # what the player asked for (cookies included) is forgotten with the job
         if w and not self.closed:
             try:  # the cookies the page left in the hidden window go too: nothing of a site is kept between jobs
                 from System import Action
@@ -278,35 +266,52 @@ class Session:
         return bool(done)
 
     def _on_response(self, sender, args):
-        """One response the window received, in any frame. Keeps the ones that are a video or a playlist."""
+        """One response the window received, in any frame at any depth. Runs for every response, so it only
+        reads the headers; detect.Net decides what the response is."""
         try:
             req, resp = args.Request, args.Response
-            url = str(req.Uri)
-            if not url.startswith(('http://', 'https://')) or url in self.net or int(resp.StatusCode) not in (200, 206):
-                return
-            ctype = str(resp.Headers.GetHeader('Content-Type')) if resp.Headers.Contains('Content-Type') else ''
-            kind = media_kind(url, ctype)
-            if not kind:
-                return
-            headers = {}
-            for name in core.SAFE_HEADERS:  # never cookies or logins
-                if req.Headers.Contains(name):
-                    headers[name] = str(req.Headers.GetHeader(name))
-            if headers.get('Referer'):
-                headers['Referer'] = core.referer_for(url, headers['Referer'])
-            self.net[url] = (kind, headers)
-            lg.info('[%s] the window fetched a %s: %s (asked for from %s)', self.tag,
-                    {'hls': 'playlist', 'dash': 'playlist', 'file': 'video file'}[kind], url[:300], headers.get('Referer', '?')[:200])
+            url, status = str(req.Uri), int(resp.StatusCode)
+            rh, sh = req.Headers, resp.Headers
+            request = {}
+            for name in ('Referer', 'Origin', 'User-Agent', 'Cookie', 'Sec-Fetch-Dest', 'Range'):
+                if rh.Contains(name):
+                    request[name] = str(rh.GetHeader(name))
+            if request.get('Referer'):
+                request['Referer'] = core.referer_for(url, request['Referer'])
+            ctype = str(sh.GetHeader('Content-Type')) if sh.Contains('Content-Type') else ''
+            length = None
+            if sh.Contains('Content-Length'):
+                try:
+                    length = int(str(sh.GetHeader('Content-Length')))
+                except ValueError:
+                    pass
+            location = str(sh.GetHeader('Location')) if 300 <= status < 400 and sh.Contains('Location') else ''
+            self.net.add(url, status, str(req.Method), ctype, length, request, location)
         except Exception:
             lg.debug('[%s] could not read a response', self.tag, exc_info=True)
 
     @property
     def link_headers(self) -> dict:
-        return {u: h for u, (_k, h) in list(self.net.items())}
+        return {e.url: dict(e.headers) for e in self.net.links()}
 
     @property
     def link_kinds(self) -> dict:
-        return {u: k for u, (k, _h) in list(self.net.items())}
+        return {e.url: e.kind for e in self.net.links()}
+
+    def _read_start(self, url: str, headers: dict, limit: int) -> str | None:
+        """The first `limit` bytes of a small answer the window already fetched, asked for the way the player
+        asked. Used to see whether an untyped answer is a playlist; never used on video."""
+        import urllib.request
+
+        class Careful(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+                new = super().redirect_request(req, fp, code, msg, hdrs, newurl)
+                if new is not None and urlparse(newurl).hostname != urlparse(url).hostname:
+                    new.headers.pop('Cookie', None)  # a cookie never follows a redirect to another site
+                return new
+        req = urllib.request.Request(url, headers={**headers, 'Range': f'bytes=0-{limit - 1}', 'Accept': '*/*'})
+        with urllib.request.build_opener(Careful).open(req, timeout=8) as r:
+            return r.read(limit).decode('utf-8', 'replace')
 
     def _mute(self):
         """Mutes the hidden window's speakers. Recording isn't affected: it captures before the speakers."""
@@ -357,17 +362,26 @@ class Session:
         self.wait(self.ready, 45)
 
     # ------------------------------------------------------------ step 1: get it playing, collect links
-    def sniff(self):
-        """Gets the video playing. Returns (direct links found, last status)."""
-        found: list[str] = []
+    def sniff(self, fresh: bool = False):
+        """Gets the video playing and works out where it comes from. Returns (direct links found, best
+        first; last status). It waits for as long as something is still happening (frames appearing, a player
+        setting itself up, pieces of a stream arriving) and stops as soon as the answer is known, instead of
+        waiting a fixed time. fresh=True: the page was just reloaded to get a new, unexpired address."""
         st = {}
         start = time.monotonic()
         rnd = 0
         played_at = None
         went_iframe = False
         seen_at = None
-        while time.monotonic() - start < SNIFF_SECONDS:
+        active_at = start
+        known = (0, 0, 0)
+        tried = set(self.net.tried)
+        while True:
+            now = time.monotonic()
+            if now - start > SNIFF_MAX or (now - active_at > SNIFF_SECONDS and now - start > SNIFF_SECONDS):
+                break
             self.report(None, 'Looking for the video on the page.' if rnd < 3 else
+                        'Waiting for the page\'s player to load its video.' if self.net.frames or self.net.streaming() else
                         'Trying to start the video without clicking on any ad traps.')
             st = self.js(f'window.__vg && window.__vg.kick({rnd})') or {}
             if not st:
@@ -376,33 +390,63 @@ class Session:
             self.status = st
             if st.get('drm'):
                 raise RecorderError('drm')
-            for u in st.get('candidates') or []:
-                if u not in found:
-                    found.append(u)
-                    lg.info('[%s] found media link: %s', self.tag, u[:300])
-            for u in list(self.net):
-                if u not in found:
-                    found.append(u)
-            if self.net and not st.get('videos'):
-                # the player is in an embedded frame and its video's address is known: nothing more to wait for
-                seen_at = seen_at or time.monotonic()
-                if time.monotonic() - seen_at > 3:
+            for href, f in (st.get('frames') or {}).items():
+                if isinstance(f, dict):
+                    self.net.frames[str(href)[:300]] = {k: f.get(k) for k in ('depth', 'videos', 'playing', 'blob', 'mse')}
+            for u in st.get('candidates') or []:   # what the top page itself names as its video
+                self.net.add(str(u), 200, request={'Referer': core.referer_for(str(u), self.page), 'Sec-Fetch-Dest': 'video'})
+            self.net.probe(self._read_start, budget=4.0)
+            links = [e for e in self.net.links() if e.url not in tried]
+            if self.net.protected and not links:
+                raise RecorderError('drm', self.net.protected)
+            # anything new (a frame, a player in one, a link, pieces arriving) keeps the wait going
+            mark = (len(self.net.frames) + sum(1 for f in self.net.frames.values() if f.get('videos')),
+                    len(self.net.links()), self.net.streaming())
+            if mark != known:
+                known, active_at = mark, now
+            in_frame = any(f.get('playing') for f in self.net.frames.values())
+            if links:
+                # the address is known. A moment more lets a master playlist's own lists arrive and be matched.
+                seen_at = seen_at or now
+                if fresh or now - seen_at > 2.5:
                     break
-            if not st.get('videos') and st.get('iframes') and rnd >= (8 if self.watching else 3) and not went_iframe and not self.net:
+            elif st.get('playing') or in_frame:
+                played_at = played_at or now
+                # playing, but from where? A blob/MSE player's playlist normally arrives before its pieces;
+                # give a late one a few seconds, then go with what there is (recording).
+                if st.get('playing') and now - played_at > (8 if self.net.streaming() or st.get('blob') else 2):
+                    break
+            if (not links and not st.get('videos') and st.get('iframes') and not went_iframe
+                    and rnd >= (8 if self.watching else 3) and (not in_frame or now - (played_at or now) > 6)):
+                # The player is in an embedded frame and gave no address to download from. Its video can only
+                # be recorded from its own page, so that page is opened in the window instead.
                 went_iframe = True
                 self.go(st['iframes'][0])
-                rnd = 0
+                rnd, played_at, active_at = 0, None, time.monotonic()
                 continue
-            if st.get('playing'):
-                played_at = played_at or time.monotonic()
-                if time.monotonic() - played_at > 2:
-                    break
             rnd += 1
-            self.sleep(1)
+            self.sleep(0.5 if fresh else 1)
+        found = [e.url for e in self.net.links() if e.url not in tried]
+        report = self.net.report(st)
+        self.job['_detect'] = report
         lg.info('[%s] sniff done after %.0fs: playing=%s videos=%s links=%d popups-blocked=%s redirects=%d',
                 self.tag, time.monotonic() - start, st.get('playing'), st.get('videos'), len(found),
                 st.get('blocked'), self.redirects)
+        lg.info('[%s] what was found: %s', self.tag, report)
         return found, st
+
+    def refresh(self):
+        """Loads the page again for a new address when the one found had run out. Returns sniff()'s answer,
+        which this time comes the moment a new address is seen."""
+        lg.info('[%s] the address had expired: loading the page again for a new one', self.tag)
+        self.report(None, 'The video\'s address had expired: asking the page for a new one.')
+        self.ready.clear()
+        w = self.window
+        w.events.loaded.clear()
+        w.events.before_load.clear()
+        self._on_ui(lambda: w.native.browser.webview.CoreWebView2.Navigate(self.page))
+        self.wait(self.ready, 45)
+        return self.sniff(fresh=True)
 
     # ------------------------------------------------------------ step 2: record in real time
     def ask_user_to_play(self):

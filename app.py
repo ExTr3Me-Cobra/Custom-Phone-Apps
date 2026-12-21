@@ -657,85 +657,27 @@ def selftest_ai(report, folder):
 
 
 def selftest_browser(out_file, folder):
-    """The hidden-window path, for real, against a made-up page served from this PC: a page whose player
-    sits in a frame from another address, behind an invisible click-trap, and loads its video as a
-    playlist with no file ending that is only handed over when asked for the way the player asks.
-    The app has to find that playlist, download it at full speed and save it to the library."""
-    import http.server
+    """The hidden-window path, for real, against made-up player pages served from this PC (selftest_pages.py):
+    players several frames deep, playlists with no file ending and the wrong declared type, a blob/MSE player,
+    a redirected file behind a cookie, an address that expires, and protected video that must be refused.
+    Each page is given to the app as a real job; what it saved and what it reported finding are checked."""
     import time
     import webview
     import recorder
+    import selftest_pages
     folder = Path(folder)
-    (folder / 'hls').mkdir(parents=True, exist_ok=True)
-    (folder / 'lib').mkdir(exist_ok=True)
-    report = {'ok': False}
+    (folder / 'lib').mkdir(parents=True, exist_ok=True)
+    report = {'ok': False, 'pages': {}}
 
     def finish(code):
         try:
             Path(out_file).write_text(json.dumps(report, indent=1, default=str), 'utf-8')
         finally:
             os._exit(code)
-    threading.Timer(300, lambda: (report.update(error='timed out'), finish(3))).start()
+    threading.Timer(840, lambda: (report.update(error='timed out'), finish(3))).start()
     try:
-        ff = core.tool('ffmpeg')
-        r = core.run([ff, '-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=8', '-f', 'lavfi',
-                      '-i', 'sine=frequency=440:duration=8', '-c:v', 'libx264', '-g', '30', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
-                      '-f', 'hls', '-hls_time', '2', '-hls_playlist_type', 'vod',
-                      '-hls_segment_filename', str(folder / 'hls' / 'part%d.ts'), str(folder / 'hls' / 'index.m3u8')], 180)
-        assert r.returncode == 0, r.stderr
-        media = re.sub(r'part(\d+)\.ts', r'p\1', (folder / 'hls' / 'index.m3u8').read_text('utf-8'))
-        master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360\nmedia\n'
-        hits = []
-
-        class Quiet(http.server.BaseHTTPRequestHandler):
-            def log_message(self, *a):
-                pass
-
-            def send(self, code, ctype, body: bytes):
-                self.send_response(code)
-                self.send_header('Content-Type', ctype)
-                self.send_header('Content-Length', str(len(body)))
-                self.send_header('Access-Control-Allow-Origin', '*')
-                self.end_headers()
-                self.wfile.write(body)
-
-        class Player(Quiet):
-            def do_GET(self):
-                path = self.path.split('?')[0]
-                if path == '/embed':
-                    return self.send(200, 'text/html', EMBED.encode())
-                ok = (self.headers.get('Referer') or '').startswith(f'http://127.0.0.1:{player.server_address[1]}/embed')
-                hits.append((path, ok, (self.headers.get('User-Agent') or '')[:40]))
-                if not path.startswith('/play/') or not ok:
-                    return self.send(403, 'text/plain', b'no')
-                name = path[6:]
-                if name == 'master':
-                    return self.send(200, 'application/vnd.apple.mpegurl', master.encode())
-                if name == 'media':
-                    return self.send(200, 'application/vnd.apple.mpegurl', media.encode())
-                part = folder / 'hls' / f'part{name[1:]}.ts'
-                if name.startswith('p') and part.is_file():
-                    return self.send(200, 'video/mp2t', part.read_bytes())
-                self.send(404, 'text/plain', b'gone')
-
-        class Site(Quiet):
-            def do_GET(self):
-                self.send(200, 'text/html', PAGE.encode())
-        player = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Player)
-        site = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Site)
-        EMBED = ('<!doctype html><title>player</title><body style="margin:0;background:#000">'
-                 '<div id="player" style="position:relative;width:800px;height:450px">'
-                 '<a href="http://ads.invalid/" target="_blank" style="position:absolute;inset:0;opacity:0;z-index:5"></a>'
-                 '<button class="big-play-button" style="position:absolute;left:350px;top:200px" onclick="go()">Play</button>'
-                 '<video id="v" width="800" height="450"></video></div>'
-                 '<script>async function go(){ if (window.s) return; window.s = 1;'
-                 ' const t = await (await fetch("/play/master")).text(); document.title = "loaded " + t.length; }</script>')
-        PAGE = ('<!doctype html><title>A test video</title><body><h1>A test video</h1>'
-                f'<iframe src="http://127.0.0.1:{player.server_address[1]}/embed" width="800" height="450" frameborder="0"></iframe>')
-        for srv in (player, site):
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
-        url = f'http://localhost:{site.server_address[1]}/watch/test'
-
+        selftest_pages.make_media(folder / 'media', core)
+        pages = selftest_pages.Pages(folder / 'media')
         applog.setup(build_number())
         recorder.install()
         api = Api()
@@ -743,46 +685,65 @@ def selftest_browser(out_file, folder):
         core.Downloader.browser = recorder.BrowserGrabber()
         webview.create_window('Basilisk 7 self-test', html='<p>self-test</p>', hidden=True)
 
-        def run():
-            try:
-                t = time.time()
-                before = len(api._lib.entries)
-                api._dl.add(url, {'kind': 'record'})
-                while time.time() - t < 240:
-                    time.sleep(1)
-                    jobs = api._dl.list()
-                    if len(api._lib.entries) > before and not jobs:
-                        break
-                    bad = [j for j in jobs if j.get('status') == 'error']
-                    if bad:
-                        report['job_error'] = bad[0].get('error')
-                        break
-                report['seconds'] = round(time.time() - t, 1)
-                report['requests'] = hits[:40]
-                assert len(api._lib.entries) > before, ('nothing was saved', report.get('job_error'))
+        def one(want):
+            out = report['pages'][want['name']] = {}
+            t = time.time()
+            before = len(api._lib.entries)
+            seen = len(pages.hits)
+            job = api._dl.add(pages.url(want['name']), {'kind': 'record'})
+            while time.time() - t < 200 and job.get('status') not in ('error', 'done', 'finished') and job['id'] in api._dl.jobs:
+                time.sleep(0.5)
+            time.sleep(0.5)
+            out['seconds'] = round(time.time() - t, 1)
+            out['status'], out['error'] = job.get('status'), job.get('error')
+            out['found'] = found = job.get('_detect') or {}
+            out['requests'] = [h for h in pages.hits[seen:]][:60]
+            saved = len(api._lib.entries) > before
+            if saved:
                 path = api._lib.entries[0]['path']  # the newest is first
                 info = json.loads(core.run([core.tool('ffprobe'), '-v', 'error', '-show_entries',
                                             'format=duration:stream=codec_type,codec_name,height:stream_disposition=attached_pic',
                                             '-of', 'json', path], 60).stdout)
-                dur = float(info['format']['duration'])
                 video = next(x for x in info['streams'] if x['codec_type'] == 'video' and not (x.get('disposition') or {}).get('attached_pic'))
-                report['saved'] = {'file': os.path.basename(path), 'seconds': round(dur, 2), 'height': video.get('height'),
-                                   'codec': video.get('codec_name')}
-                # the pieces were only handed over to a request that named the player's page: the downloader got them
-                report['pieces_downloaded'] = sum(1 for p, ok, _ua in hits if ok and p.startswith('/play/p'))
-                assert report['pieces_downloaded'] >= 4 and 7 < dur < 9 and video.get('height') == 360, report
+                out['saved'] = {'file': os.path.basename(path), 'seconds': round(float(info['format']['duration']), 2),
+                                'height': video.get('height'), 'sound': any(x['codec_type'] == 'audio' for x in info['streams']),
+                                'subtitles': sum(1 for x in info['streams'] if x['codec_type'] == 'subtitle')}
+            if want.get('refused'):
+                assert not saved and want['refused'] in (job.get('error') or ''), (want['name'], 'should have been refused', out)
+            elif want.get('saved'):
+                assert saved, (want['name'], 'nothing was saved', out)
+                sv = out['saved']
+                assert sv['height'] == want['saved'] and 7 < sv['seconds'] < 9 and sv['sound'], (want['name'], 'the wrong file', out)
+            if want.get('found'):
+                assert want['found'](found), (want['name'], 'not what should have been detected', out)
+            out['ok'] = True
+
+        def run():
+            try:
+                only = [n for n in (os.environ.get('BASILISK_TEST_PAGES') or '').split(',') if n]
+                for want in selftest_pages.expectations():
+                    if not only or want['name'] in only:
+                        one(want)
+                # the cookie one page needed was passed to the downloader, and is in no log
+                got = report['pages'].get('mp4')
+                if got:
+                    assert any(p == '/f/video' and ok and had for p, ok, had in pages.hits), 'the downloader never sent the cookie'
+                    secret = selftest_pages.COOKIE.split('=')[1]
+                    for f in applog.log_dir().glob('*.log'):
+                        assert secret not in f.read_text('utf-8', 'replace'), f'the cookie is in the log {f.name}'
+                    report['cookie_kept_out_of_logs'] = True
                 report['ok'] = True
                 finish(0)
             except BaseException as e:  # noqa: BLE001
                 import traceback
-                report['error'] = traceback.format_exc()[-3000:] or repr(e)
+                report['error'] = traceback.format_exc()[-4000:] or repr(e)
                 finish(1)
         webview.start(run, private_mode=False, storage_path=str(folder / 'webview'))
         report.setdefault('error', 'the window closed before the test finished')
         finish(2)
     except BaseException as e:  # noqa: BLE001
         import traceback
-        report['error'] = traceback.format_exc()[-3000:] or repr(e)
+        report['error'] = traceback.format_exc()[-4000:] or repr(e)
         finish(1)
 
 
