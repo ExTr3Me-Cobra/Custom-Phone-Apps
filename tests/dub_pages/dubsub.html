@@ -1,0 +1,12 @@
+<!doctype html><title>Synthetic show page</title>
+<style>.tab{padding:6px} .tab.active{font-weight:bold} iframe{width:640px;height:360px}</style>
+<h1>Example Series - Episode 1</h1>
+<div class="versions"><button class="tab active" data-v="sub">Sub</button><button class="tab" data-v="dub">Dub</button></div>
+<ul class="episodes"><li><a href="/ep2">Episode 2 (Dub)</a></li><li><a href="/ep3">Episode 3 (Sub)</a></li></ul>
+<iframe id="pl" src="/player.html?v=sub"></iframe>
+<script>
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === b));
+  document.getElementById('pl').src = '/player.html?v=' + b.dataset.v;
+});
+</script>

@@ -1,0 +1,11 @@
+<!doctype html><title>Synthetic servers page</title>
+<p>Pick a server:</p>
+<div class="servers">
+  <div class="type">SUB: <a href="#" class="srv on" data-src="/media/sub1.mp4">Alpha</a> <a href="#" class="srv" data-src="/media/sub2.mp4">Beta</a></div>
+  <div class="type">DUB: <span class="srv" data-type="dub" data-src="/media/dub1.mp4" role="button">Alpha</span> <span class="srv" data-type="dub" data-src="/media/dub2.mp4" role="button">Beta</span></div>
+</div>
+<a href="/other">Next Episode</a>
+<video id="v" width="640" height="360" src="/media/sub1.mp4" muted></video>
+<script>
+document.querySelectorAll('.srv').forEach(s => s.onclick = (e) => { e.preventDefault(); document.getElementById('v').src = s.dataset.src; window.picked = s.dataset.src; });
+</script>

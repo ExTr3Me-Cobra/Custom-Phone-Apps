@@ -1,0 +1,23 @@
+<!doctype html><title>player</title><body style="margin:0">
+<video id="v" width="600" height="320" muted></video>
+<div class="settings">
+  <div class="menu audio-menu" aria-label="Audio">
+    <button role="menuitemradio" aria-checked="true" data-lang="ja">Japanese</button>
+    <button role="menuitemradio" aria-checked="false" data-lang="en">English</button>
+  </div>
+  <div class="menu subtitle-menu" aria-label="Subtitles">
+    <button role="menuitemradio" aria-checked="false">English</button>
+    <button role="menuitemradio" aria-checked="true">Off</button>
+  </div>
+</div>
+<script>
+const p = new URLSearchParams(location.search);
+const hasAudioMenu = p.get('audio') === '1';
+if (!hasAudioMenu) document.querySelector('.audio-menu').remove();
+document.querySelectorAll('.audio-menu button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.audio-menu button').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+  window.audioPicked = b.dataset.lang;
+});
+document.querySelectorAll('.subtitle-menu button').forEach(b => b.onclick = () => { window.subtitleClicked = true; });
+document.getElementById('v').src = '/media/' + (p.get('v') || 'x') + '.mp4';
+</script>

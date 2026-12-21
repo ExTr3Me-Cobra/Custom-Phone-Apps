@@ -1,0 +1,4 @@
+<!doctype html><title>Synthetic select</title>
+<label>Version <select id="ver"><option value="s" selected>Subtitled</option><option value="d">English Dubbed</option></select></label>
+<video id="v" width="640" height="360" src="/media/s.mp4" muted></video>
+<script>document.getElementById('ver').onchange = (e) => { document.getElementById('v').src = '/media/' + e.target.value + '.mp4'; };</script>

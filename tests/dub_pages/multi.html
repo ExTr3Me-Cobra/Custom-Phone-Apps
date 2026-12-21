@@ -1,0 +1,12 @@
+<!doctype html><title>Synthetic multi page</title>
+<ul class="sources">
+  <li><button class="src" data-src="/media/s.mp4">Server 1 (Sub)</button></li>
+  <li><button class="src" data-src="/media/es.mp4">Spanish Dub</button></li>
+  <li><button class="src" data-src="/media/d1.mp4">Server 2 (Dub)</button></li>
+  <li><button class="src" data-src="/media/d2.mp4">English Dub</button></li>
+  <li><button class="src" data-src="/media/d3.mp4">Server 3 (Dub)</button></li>
+</ul>
+<video id="v" width="640" height="360" src="/media/s.mp4" muted></video>
+<script>
+document.querySelectorAll('.src').forEach(s => s.onclick = () => { document.getElementById('v').src = s.dataset.src; window.picked = s.textContent; });
+</script>

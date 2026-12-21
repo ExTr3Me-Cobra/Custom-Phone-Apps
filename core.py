@@ -770,24 +770,75 @@ def describe_subs(info: dict) -> list[dict]:
     return out
 
 
+EN_AUDIO = 'ba[language^=en]'   # an English audio track, where a stream offers several languages (a dub)
+
+
 def format_options(choice: dict) -> dict:
     """yt-dlp's format settings for a picker choice. Exactly that resolution and frame rate when the site
     still has it, otherwise the nearest below. At the same size it avoids HDR (washed out on normal
-    screens) and prefers H.264 + AAC, which play and show thumbnails everywhere in Windows."""
+    screens) and prefers H.264 + AAC, which play and show thumbnails everywhere in Windows. A stream that
+    offers its audio in several languages gets its English (dubbed) track; one without it, its own default."""
     if choice.get('kind') == 'audio':
-        return {'format': 'bestaudio/best'}
+        return {'format': f'{EN_AUDIO}/bestaudio/best'}
     h, fps = choice.get('height'), choice.get('fps')
     ok = '[ext!=ogv]'  # Windows can't play Ogg video out of the box
+
+    def va(v):    # video plus English audio where there is a separate English track, else plus the best audio
+        return [f'{v}+{EN_AUDIO}', f'{v}+ba']
     alts = []
     if h:
         if fps:
             f = f'[height={int(h)}][fps>{int(fps) - 2}][fps<{int(fps) + 2}]'
-            alts += [f'bv*{f}{ok}+ba', f'b{f}{ok}']
-        alts += [f'bv*[height={int(h)}]{ok}+ba', f'b[height={int(h)}]{ok}',
-                 f'bv*[height<={int(h)}]{ok}+ba', f'b[height<={int(h)}]{ok}']
-    alts += [f'bv*{ok}+ba', f'b{ok}', 'bv*+ba', 'b']
+            alts += [*va(f'bv*{f}{ok}'), f'b{f}{ok}']
+        alts += [*va(f'bv*[height={int(h)}]{ok}'), f'b[height={int(h)}]{ok}',
+                 *va(f'bv*[height<={int(h)}]{ok}'), f'b[height<={int(h)}]{ok}']
+    alts += [*va(f'bv*{ok}'), f'b{ok}', *va('bv*'), 'b']
     return {'format': '/'.join(alts), 'format_sort': ['hdr:sdr', 'res', 'fps', 'vcodec:h264', 'acodec:aac'],
             'merge_output_format': 'mp4'}
+
+
+def audio_language(info: dict) -> tuple[str, list[str]]:
+    """The language of the audio yt-dlp picked ('' when the stream doesn't say), and the languages its
+    audio is offered in."""
+    parts = info.get('requested_formats') or [info]
+    sound = [f for f in parts if f.get('vcodec') == 'none'] or [f for f in parts if f.get('acodec') != 'none']
+    picked = next((f['language'] for f in sound if f.get('language')), '')
+    offered = set()
+    for f in info.get('formats') or []:
+        code = f.get('language')
+        if code and code not in ('und', 'zxx', 'mul', 'mis') and f.get('acodec') != 'none':
+            offered.add(code)
+    return picked or '', sorted(offered)
+
+
+def describe_language(page: dict | None, audio: str = '', offered=()) -> str:
+    """The language version a job ended up with, in words for its card and library entry. page: what the
+    page said (recorder.page_language); audio / offered: audio_language(). '' when there was no choice."""
+    def en(code):
+        return bool(code) and code.lower().replace('_', '-').split('-')[0] in ('en', 'eng')
+    langs = {o.lower().replace('_', '-').split('-')[0] for o in offered}
+    several = len(langs) > 1
+    page = page or {}
+    state = page.get('state')
+    if state in ('selected', 'already') and not (audio and not en(audio) and several):
+        if page.get('kind') == 'track':
+            what = 'English audio track'
+        else:
+            what = 'English dub' if page.get('eng') or en(audio) else 'Dubbed version'
+        return what + (' (chosen on the page)' if state == 'selected' else ' (the page\'s default)')
+    if several:
+        if en(audio):
+            return f'English audio track (of {len(langs)} languages)'
+        return f'Default audio: {lang_name(audio) if audio else "language not given"} (no English track)'
+    if state in ('selected', 'already'):
+        return f'Dubbed version chosen on the page, but its audio is {lang_name(audio)}'
+    if state == 'failed':
+        return 'Default version (an English dub was offered, but choosing it didn\'t work)'
+    if page.get('dub') or page.get('sub') or page.get('other') or len(page.get('tracks') or []) > 1:
+        if page.get('other') and not page.get('dub'):
+            return 'Default version (dubs only in other languages)'
+        return 'Default version (no English dub offered)'
+    return ''
 
 
 def clean_choice(choice) -> dict:
@@ -1285,6 +1336,11 @@ class Downloader:
             self._describe(job, info)
             self._send(job)
 
+        def language_selected(info):
+            # after format selection: the audio yt-dlp actually picked is known only from here on
+            self._language(job, info)
+            self._send(job)
+
         job['_ylog'] = ylog = applog.YtdlpLog(job['id'], errors)
         opts = {
             **ydl_base(ylog),
@@ -1310,6 +1366,7 @@ class Downloader:
                 if audio_only:
                     ydl.add_post_processor(Mp3PP(), when='post_process')
                 ydl.add_post_processor(_hook_pp(describe_selected), when='pre_process')
+                ydl.add_post_processor(_hook_pp(language_selected), when='before_dl')
                 if cached:
                     # What the picker already learned about the link: no second trip to the site.
                     # If its addresses have gone stale, yt-dlp fetches the page again by itself.
@@ -1359,6 +1416,7 @@ class Downloader:
             links, st = session.sniff()
             title = re.sub(r'\s+', ' ', st.get('title') or '').strip() or host or 'Recording'
             job.update(title=title, _title=title)
+            self._language(job)
             self._send(job)
             try:
                 subs = session.subtitles()
@@ -1539,6 +1597,15 @@ class Downloader:
         job['_recorded'] = True
         self._record(job, {'filepath': str(out), 'title': job.get('_title'), 'webpage_url': job['url'],
                            'duration': round(dur) if dur and dur > 0 else None}, None)
+
+    def _language(self, job, info: dict | None = None):
+        """Records the language version the job got (job['language'], shown on its card and in the library)."""
+        audio, offered = audio_language(info) if info else ('', [])
+        text = describe_language(job.get('_page_lang'), audio, offered)
+        if text and text != job.get('language'):
+            lg.info('[%s] language version: %s (audio track: %s; offered: %s)', job['id'][:8], text,
+                    audio or '-', ','.join(offered) or '-')
+            job['language'] = text
 
     def _describe(self, job, info):
         title = job.get('_title') or info.get('title') or info.get('fulltitle')
@@ -1822,6 +1889,7 @@ class Downloader:
             'added': time.strftime('%Y-%m-%d %H:%M'),
             'size': os.path.getsize(path),
             'method': job.get('method') or '',
+            'language': job.get('language') or '',
         }
         if same:
             entry['added'] = same.get('added') or entry['added']
@@ -1911,7 +1979,7 @@ class _Watch:
 
 
 def _hook_pp(fn):
-    """A tiny pre-process post-processor that reports the chosen video's title and thumbnail early."""
+    """A tiny post-processor that hands the info to fn and changes nothing."""
     from yt_dlp.postprocessor.common import PostProcessor
 
     class HookPP(PostProcessor):

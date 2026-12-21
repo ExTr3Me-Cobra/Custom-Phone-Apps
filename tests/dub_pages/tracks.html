@@ -1,0 +1,8 @@
+<!doctype html><title>Synthetic audio tracks</title>
+<video id="v" width="640" height="360" src="/media/m.mp4" muted></video>
+<script>
+// a stand-in for the browser's own AudioTrackList: one stream, two languages, the original on
+const mk = (language, label, enabled) => ({ language, label, enabled });
+const list = [mk('ja', 'Japanese', true), mk('en', 'English', false)];
+Object.defineProperty(document.getElementById('v'), 'audioTracks', { get: () => list });
+</script>

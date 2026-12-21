@@ -270,6 +270,152 @@
     }
     return n;
   }
+  // ---------------------------------------------------------------- language version: prefer an English dub
+  // Pages that offer a video in more than one language show the choice in their own controls: tabs or
+  // buttons ("Sub" / "Dub"), a list of sources marked as dubbed, a drop-down, or an audio menu in the player.
+  // Before anything is fetched the dubbed English version is chosen the way a person would choose it, and
+  // the choice is then checked instead of assumed: the option shows as selected, the player switched to
+  // another source, or the English audio track is on. Only the page's own controls are used: nothing here
+  // goes around a sign-in, a paywall or copy protection. Option labels stay in the page; only counts and a
+  // plain description of what happened are reported.
+  const OTHER_LANG = /\b(spanish|espa[nñ]ol|latino|castellano|portugu[eê]se?|french|fran[cç]ais|german|deutsch|italian[oa]?|hindi|tamil|telugu|arabic|russian|turkish|polish|korean|chinese|mandarin|cantonese|thai|vietnamese|indonesian|tagalog|filipino|dutch|swedish|japanese)\b/i;
+  const DUB_W = /\bdub(bed|s)?\b/i;
+  const ENG_W = /\b(english|eng|en)\b/i;
+  const SUBV_W = /\b(sub(bed|s|titled)?|soft-?sub|hard-?sub|original|raw)\b/i;
+  const NOT_OPTION = /\b(episodes?|ep|chapters?|seasons?|parts?|movies?|trailers?|next|prev(ious)?|downloads?|share|report|comments?|log ?in|sign|subscribe|settings)\b/i;
+  const FILLER = /\b(english|eng|en|dub(bed|s)?|sub(bed|s|titled)?|soft-?sub|hard-?sub|raw|audio|version|server|source|mirror|hd|sd|fhd|track|language|lang|stream|player|default|original|watch|in|the|\d+p?)\b|[^a-z]+/gi;
+  const OPT_SEL = 'button,a,[role=tab],[role=button],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=option],[role=radio],li,label,option';
+  const ON_CLASS = /(^|[\s_-])(active|selected|current|checked|is-active|is-selected)($|[\s_-])/i;
+  const attrText = (n) => [n.id, typeof n.className === 'string' ? n.className : '', n.getAttribute('aria-label'),
+    n.getAttribute('data-type'), n.getAttribute('data-lang'), n.getAttribute('data-version'), n.getAttribute('data-audio')].filter(Boolean).join(' ');
+  function context(n) {
+    // what the surrounding menu is about: audio/language, or subtitles (an "English" there means captions)
+    let audio = false, subs = false;
+    for (let p = n, i = 0; p && p.nodeType === 1 && i < 6; p = p.parentElement, i++) {
+      const a = attrText(p);
+      if (/audio|dub|voice/i.test(a)) audio = true;
+      else if (/subtitle|caption|(^|[\s_-])cc($|[\s_-])|texttrack|text-track/i.test(a)) subs = true;
+    }
+    return { audio, subs: subs && !audio };
+  }
+  function optionText(n) {
+    if (n.tagName === 'OPTION') return (n.text || '').trim();
+    return (n.innerText || n.textContent || n.getAttribute('aria-label') || n.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+  }
+  function isOn(n) {
+    if (n.tagName === 'OPTION') return n.selected;
+    const c = n.closest('li,[role=tab],[role=option],[role=menuitemradio],[role=radio],label') || n;
+    for (const x of new Set([n, c])) {
+      for (const k of ['aria-selected', 'aria-pressed', 'aria-checked']) if (x.getAttribute(k) === 'true') return true;
+      const cur = x.getAttribute('aria-current');
+      if (cur && cur !== 'false') return true;
+      if (ON_CLASS.test(typeof x.className === 'string' ? x.className : '')) return true;
+      const inp = x.tagName === 'LABEL' ? (x.control || x.querySelector('input')) : (x.tagName === 'INPUT' ? x : null);
+      if (inp && inp.checked) return true;
+    }
+    return false;
+  }
+  function classify(n) {
+    const t = optionText(n);
+    if (!t || t.length > 40) return null;
+    const ctx = context(n);
+    if (ctx.subs) return null;
+    if (NOT_OPTION.test(t)) return null;
+    if (t.replace(FILLER, '').length > 14) return null;   // more than a short server name besides the language words
+    const data = attrText(n).toLowerCase();
+    if (DUB_W.test(t) || /(^|[\s_-])dub(bed)?($|[\s_-])/.test(data)) {
+      if (OTHER_LANG.test(t) && !ENG_W.test(t)) return 'otherdub';
+      return 'dub';
+    }
+    if (ctx.audio && (/^(english|eng|en)(\s*\(.*\))?$/i.test(t) || /\benglish\b/i.test(t))) return 'dub';
+    if (SUBV_W.test(t) || /(^|[\s_-])sub(bed|s)?($|[\s_-])/.test(data)) return 'sub';
+    if (ctx.audio && OTHER_LANG.test(t)) return 'otheraudio';
+    return null;
+  }
+  function scanOptions() {
+    const out = [];
+    document.querySelectorAll(OPT_SEL).forEach((n) => {
+      // a list item or label wrapping a real control is the control's business
+      if ((n.tagName === 'LI' || n.tagName === 'LABEL') && n.querySelector('button,a,[role],option,input')) return;
+      const kind = classify(n);
+      if (kind) out.push({ n, kind, eng: ENG_W.test(optionText(n)), on: isOn(n), seen: area(n) > 0 || n.tagName === 'OPTION' });
+    });
+    return out;
+  }
+  function audioTracks(v) {
+    const t = v && v.audioTracks;
+    if (!t || !(t.length > 0)) return [];
+    const out = [];
+    for (let i = 0; i < t.length; i++) out.push(t[i]);
+    return out;
+  }
+  const engTrack = (t) => /^en(g)?(\b|-|_|$)/i.test(t.language || '') || /\benglish\b/i.test(t.label || '');
+  function mediaKey() {
+    // what the player is playing from: changes when a different version or source is loaded
+    const v = main();
+    return [v ? (v.currentSrc || v.src || '') : '', ...[...document.querySelectorAll('iframe')].map((f) => f.src || '')].join('|')
+      + '#' + candidates().length;
+  }
+  function choose(o) {
+    const n = o.n;
+    if (n.tagName === 'OPTION') {
+      const s = n.closest('select');
+      if (!s) return;
+      s.value = n.value;
+      n.selected = true;
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+      s.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+      try { n.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })); } catch (e) { /* ignore */ }
+    }
+    n.click();
+  }
+  const L = { clicks: 0, at: 0, before: '', done: null };
+  function preferDub() {
+    if (L.done) return L.done;
+    const opts = scanOptions();
+    const dubs = opts.filter((o) => o.kind === 'dub');
+    const v = main();
+    const tracks = audioTracks(v);
+    const info = { dub: dubs.length, sub: opts.filter((o) => o.kind === 'sub').length,
+      other: opts.filter((o) => o.kind === 'otherdub' || o.kind === 'otheraudio').length,
+      tracks: tracks.map((t) => String(t.language || '?').slice(0, 12)).slice(0, 8), clicks: L.clicks };
+    const finish = (state, how, extra) => {
+      L.done = Object.assign({}, info, { state, how }, extra || {});
+      log('info', 'language version:', state, '-', how, '(dub options', info.dub + ', sub options', info.sub + ', audio tracks', info.tracks.length + ')');
+      return L.done;
+    };
+    // 1. an audio track list the browser exposes: switch the English one on, then check it is on
+    if (tracks.length > 1) {
+      const en = tracks.find(engTrack);
+      if (en) {
+        if (en.enabled) return finish(L.clicks ? 'selected' : 'already', 'English audio track is on', { kind: 'track' });
+        try { for (const t of tracks) t.enabled = (t === en); } catch (e) { /* read-only */ }
+        L.clicks++;
+        if (en.enabled) return finish('selected', 'switched the player to its English audio track', { kind: 'track' });
+      }
+    }
+    // 2. the page's own controls
+    const on = dubs.find((o) => o.on);
+    if (on) return finish(L.clicks ? 'selected' : 'already', L.clicks ? 'the dubbed option now shows as selected' : 'the dubbed version was already selected',
+      { kind: 'option', eng: on.eng });
+    if (L.clicks) {
+      if (mediaKey() !== L.before) return finish('selected', 'the player switched to another source after choosing the dubbed option', { kind: 'source' });
+      if (Date.now() - L.at < 5000) return Object.assign({}, info, { state: 'checking' });
+      if (L.clicks >= 2 || !dubs.length) return finish('failed', 'chose the dubbed option but nothing on the page changed');
+    }
+    if (!dubs.length) return Object.assign({}, info, { state: 'none' });
+    // prefer one that says English, then one on screen, otherwise the page's own order
+    const pick = dubs.slice().sort((a, b) => (b.eng - a.eng) || (b.seen - a.seen))[0];
+    L.before = mediaKey();
+    L.at = Date.now();
+    L.clicks++;
+    try { choose(pick); } catch (e) { log('debug', 'choosing the dubbed option failed:', e.message); }
+    log('info', 'choosing the dubbed version (attempt', L.clicks + ')');
+    return Object.assign({}, info, { state: 'clicking', clicks: L.clicks });
+  }
   function kick(round) {
     // Called about once a second by recorder.py until the video plays. Escalates gently.
     if (round % 3 === 0) dismissBanners();
@@ -284,7 +430,9 @@
       stripOverlays(v || document.querySelector('[class*=player i],[id*=player i]'));
       if (round % 2 === 0) clickPlay(v);
     }
-    return status();
+    const st = status();
+    if (!isFrame) st.lang = preferDub();
+    return st;
   }
   function status() {
     const v = main();
@@ -415,19 +563,23 @@
     return true;
   }
 
-  window.__vg = { kick, status, guardOnly, record, stop, candidates, subtitles };
+  window.__vg = { kick, status, guardOnly, record, stop, candidates, subtitles, preferDub };
 
   // ---------------------------------------------------------------- embedded frames
   // Many pages keep their player in a frame from another address. This script runs in those frames too.
   // Nobody can call kick() in there, so a frame big enough to be a player works on starting its own video;
   // the links it then loads are seen by recorder.py, which watches what the whole window fetches.
+  const cleanLang = (x) => ({ state: String(x.state || '').slice(0, 12), how: String(x.how || '').slice(0, 120),
+    kind: String(x.kind || '').slice(0, 12), dub: x.dub | 0, sub: x.sub | 0, other: x.other | 0, clicks: x.clicks | 0,
+    eng: !!x.eng, tracks: Array.isArray(x.tracks) ? x.tracks.slice(0, 8).map((t) => String(t).slice(0, 12)) : [] });
   window.addEventListener('message', (e) => {
     const d = e.data;
     if (!d || typeof d !== 'object') return;
     if (d.__vg === 'drm') frameDrm = true;
     if (d.__vg === 'frame' && typeof d.href === 'string' && (frames[d.href] || Object.keys(frames).length < 30)) {
       frames[d.href] = { depth: d.depth | 0, videos: d.videos | 0, playing: !!d.playing, blob: !!d.blob,
-        mse: Array.isArray(d.mse) ? d.mse.slice(0, 3).map((x) => String(x).slice(0, 80)) : [] };
+        mse: Array.isArray(d.mse) ? d.mse.slice(0, 3).map((x) => String(x).slice(0, 80)) : [],
+        lang: d.lang && typeof d.lang === 'object' ? cleanLang(d.lang) : null };
       for (const n of (Array.isArray(d.net) ? d.net.slice(0, 60) : [])) {
         if (n && typeof n.url === 'string' && /^https?:/.test(n.url) && netNew.length < 120) {
           netNew.push({ url: n.url.slice(0, 4000), type: String(n.type || '').slice(0, 80), len: n.len | 0,
@@ -453,7 +605,10 @@
       if (!on && round < 90 && window.innerWidth * window.innerHeight >= 200 * 120) { try { kick(round); } catch (e) { /* ignore */ } }
       round = on ? 0 : round + 1;
       if (drm(v)) tell({ __vg: 'drm' });
-      tell({ __vg: 'frame', href: location.origin + location.pathname, depth, videos: allVideos().length, playing: on, blob: usesBlob(v), mse: mse.slice(0, 3), net: netNew.splice(0) });
+      // a player's own language or audio menu lives in here: the same choice of an English dub is made here
+      let lang = null;
+      if (round < 120 && window.innerWidth * window.innerHeight >= 200 * 120) { try { lang = preferDub(); } catch (e) { /* ignore */ } }
+      tell({ __vg: 'frame', href: location.origin + location.pathname, depth, videos: allVideos().length, playing: on, blob: usesBlob(v), mse: mse.slice(0, 3), net: netNew.splice(0), lang });
     }, 1000);
   }
   log('debug', 'recorder injected into', location.href);

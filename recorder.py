@@ -28,6 +28,29 @@ lg = applog.get('recorder')
 OFFSCREEN = (-20000, -20000)
 SNIFF_SECONDS = 20          # how long a page with no sign of a player is given
 SNIFF_MAX = 50              # how long one that is still setting a player up is given
+DUB_WAIT = 12               # how long choosing a page's English dub, while still being checked, may hold up the start
+
+# How decided the page's language-version answer is (ui/recorder.js preferDub), most decided first.
+LANG_RANK = {'selected': 5, 'already': 4, 'failed': 3, 'checking': 2, 'clicking': 2, 'none': 1}
+
+
+def page_language(st: dict) -> dict | None:
+    """What the page (the top page or a player in any of its frames) said about its language versions: the
+    most decided answer, with the counts of dubbed and subtitled options seen anywhere. None: nothing said."""
+    found = []
+    if isinstance(st.get('lang'), dict):
+        found.append(st['lang'])
+    for f in (st.get('frames') or {}).values():
+        if isinstance(f, dict) and isinstance(f.get('lang'), dict):
+            found.append(f['lang'])
+    found = [x for x in found if x.get('state') in LANG_RANK]
+    if not found:
+        return None
+    out = dict(max(found, key=lambda x: LANG_RANK[x['state']]))
+    for k in ('dub', 'sub', 'other'):
+        out[k] = max(int(x.get(k) or 0) for x in found)
+    out['tracks'] = max((list(x.get('tracks') or []) for x in found), key=len)
+    return out
 CLICK_WAIT_SECONDS = 180
 MAX_REDIRECTS = 8
 
@@ -376,6 +399,9 @@ class Session:
         active_at = start
         known = (0, 0, 0)
         tried = set(self.net.tried)
+        lang = None
+        dub_at = None             # when the page's dubbed version was first chosen
+        before_dub: set = set()   # links already found then: they belong to the version shown before
         while True:
             now = time.monotonic()
             if now - start > SNIFF_MAX or (now - active_at > SNIFF_SECONDS and now - start > SNIFF_SECONDS):
@@ -402,6 +428,17 @@ class Session:
                                  hint=str(n.get('is') or ''), page=True)
             for u in st.get('candidates') or []:   # what the top page itself names as its video
                 self.net.add(str(u), 200, request={'Referer': core.referer_for(str(u), self.page), 'Sec-Fetch-Dest': 'video'})
+            # an English dub is chosen on the page before anything is fetched (ui/recorder.js preferDub)
+            said = page_language(st)
+            if said and not (lang and dub_at is not None and lang['state'] in ('clicking', 'checking')
+                             and LANG_RANK[said['state']] < LANG_RANK[lang['state']]):
+                lang = said               # (a page reloading after the choice says nothing decided for a moment)
+            if lang and lang['state'] in ('clicking', 'checking') and dub_at is None:
+                dub_at = now
+                before_dub = {e.url for e in self.net.links()}
+            if dub_at is not None and lang and lang['state'] == 'already':
+                lang = {**lang, 'state': 'selected', 'how': 'the page opened its dubbed version'}
+            dub_wait = bool(lang and lang['state'] in ('clicking', 'checking') and now - dub_at < DUB_WAIT)
             self.net.probe(self._read_start, budget=4.0)
             links = [e for e in self.net.links() if e.url not in tried]
             if self.net.protected and not links:
@@ -415,13 +452,13 @@ class Session:
             if links:
                 # the address is known. A moment more lets a master playlist's own lists arrive and be matched.
                 seen_at = seen_at or now
-                if fresh or now - seen_at > 2.5:
+                if (fresh or now - seen_at > 2.5) and not dub_wait:
                     break
             elif st.get('playing') or in_frame:
                 played_at = played_at or now
                 # playing, but from where? A blob/MSE player's playlist normally arrives before its pieces;
                 # give a late one a few seconds, then go with what there is (recording).
-                if st.get('playing') and now - played_at > (8 if self.net.streaming() or st.get('blob') else 2):
+                if st.get('playing') and now - played_at > (8 if self.net.streaming() or st.get('blob') else 2) and not dub_wait:
                     break
             framed = any(f.get('videos') for f in self.net.frames.values())
             quiet = now - active_at > (10 if framed else 6)   # nothing new for a while
@@ -437,6 +474,7 @@ class Session:
             rnd += 1
             self.sleep(0.5 if fresh else 1)
         found = [e.url for e in self.net.links() if e.url not in tried]
+        found = self._after_dub(lang, found, before_dub, st)
         report = self.net.report(st)
         self.job['_detect'] = report
         lg.info('[%s] sniff done after %.0fs: playing=%s videos=%s links=%d popups-blocked=%s redirects=%d',
@@ -444,6 +482,32 @@ class Session:
                 st.get('blocked'), self.redirects)
         lg.info('[%s] what was found: %s', self.tag, report)
         return found, st
+
+    def _after_dub(self, lang, found, before_dub, st):
+        """Notes the language version the page ended up on (job['_page_lang']) and, once a dubbed version
+        was chosen, sets aside links that belong to the version shown before it."""
+        if not lang:
+            return found
+        lang = dict(lang)
+        if lang['state'] in ('clicking', 'checking'):
+            lang.update(state='failed', how='chose the dubbed option but could not confirm the change in time')
+        if lang['state'] == 'selected' and before_dub:
+            newer = [u for u in found if u not in before_dub]
+            if newer:
+                lg.info('[%s] %d link(s) found before the dubbed version was chosen are set aside', self.tag,
+                        len(found) - len(newer))
+                found = newer
+            else:
+                lang['same_address'] = True   # the dubbed version plays from the same address (another audio track)
+        if lang['state'] in ('selected', 'already'):
+            url = str(st.get('url') or '')
+            if url and url != self.page and site_of(url) in self.allowed:
+                self.page = url               # a fresh address later comes from the dubbed version's page
+        lg.info('[%s] language version: %s (%s); options: %d dubbed, %d subtitled, %d other; audio tracks: %s',
+                self.tag, lang['state'], lang.get('how') or '-', lang.get('dub') or 0, lang.get('sub') or 0,
+                lang.get('other') or 0, ','.join(lang.get('tracks') or []) or '-')
+        self.job['_page_lang'] = lang
+        return found
 
     def refresh(self):
         """Loads the page again for a new address when the one found had run out. Returns sniff()'s answer,

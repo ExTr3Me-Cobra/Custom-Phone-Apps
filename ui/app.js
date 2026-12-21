@@ -128,13 +128,15 @@ function renderJob(job) {
   const meta = card.querySelector('.meta');
   meta.replaceChildren();
   // how the video is actually being fetched (it can change mid-job, e.g. capture -> direct link)
-  meta.title = job.method ? 'Method: ' + job.method : '';
+  // and which language version (an English dub, when the page or stream offered one)
+  meta.title = [job.method ? 'Method: ' + job.method : '', job.language ? 'Language: ' + job.language : ''].filter(Boolean).join('\n');
   if (st === 'error' || st === 'note') {
     meta.textContent = job.error || 'Something went wrong.';
   } else {
     meta.append(el('span', 'say', job.detail || ''));
     const bits = [];
     if (job.method && st !== 'queued') bits.push(job.method);
+    if (job.language && st !== 'queued') bits.push(shortLang(job.language));
     if (job.steps > 1 && job.step) bits.push(`Step ${job.step} of ${job.steps}`);
     if (st === 'running') bits.push(pct.toFixed(1) + '%');
     if (bits.length) meta.append(el('b', '', bits.join('  ·  ')));
@@ -459,6 +461,8 @@ function renderLibrary() {
   $('empty').hidden = n > 0;
   $('nomatch').hidden = !(n > 0 && shown.length === 0);
 }
+// "English dub (chosen on the page)" -> "English dub": the whole of it is in the tooltip
+const shortLang = (t) => String(t).replace(/\s*\(.*$/, '').replace(/^Default audio: .*/, 'Default audio');
 function libCard(e) {
   const card = el('div', 'card lib' + (e.exists ? '' : ' missing'));
   card.dataset.id = e.id;
@@ -472,10 +476,12 @@ function libCard(e) {
   const body = el('div', 'body');
   const t = el('div', 'title', e.title);
   t.title = e.title;
-  const bits = [e.uploader || e.site, size(e.size), niceDate(e.added)].filter(Boolean);
+  const bits = [e.uploader || e.site, e.language ? shortLang(e.language) : '', size(e.size), niceDate(e.added)].filter(Boolean);
   const where = el('div', 'where', e.exists ? e.folder : 'File not found — it was moved, renamed or deleted');
   where.title = e.exists ? e.folder + '\\' + e.name : '';
-  body.append(t, el('div', 'meta', bits.join('  ·  ')), where);
+  const m = el('div', 'meta', bits.join('  ·  '));
+  if (e.language) m.title = 'Language: ' + e.language;
+  body.append(t, m, where);
 
   const acts = el('div', 'acts');
   if (e.exists) {

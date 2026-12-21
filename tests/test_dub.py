@@ -1,0 +1,247 @@
+"""Checks for choosing an English dub, with synthetic data only (no network, no real site):
+- a made-up HLS stream whose audio comes in two languages (the original as default, plus an English dub
+  track) is served from this machine and downloaded the normal way: the English track must be the one kept;
+- the same stream with only the original language falls back to it without failing;
+- the recorder's wait: it holds on while the page switches to its dubbed version, then uses that version's link;
+- what the page's own controls said (see tests/dub_pages/run.js for those, in a real browser) turns into
+  the job's and the library's "language version", and links found before the dub was chosen are set aside.
+Run: python tests/test_dub.py"""
+import functools, http.server, os, re, subprocess, sys, tempfile, threading, types
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+tmp = Path(tempfile.mkdtemp())
+os.environ['APPDATA'] = str(tmp / 'appdata')
+os.environ['LOCALAPPDATA'] = str(tmp / 'local')
+import core  # noqa: E402
+import applog  # noqa: E402
+applog.setup('test')
+import recorder  # noqa: E402
+
+ff = core.tool('ffmpeg')
+SECS = 4
+
+
+# ------------------------------------------------------------------ a synthetic stream with two audio languages
+def hls(folder: Path, name: str, args: list[str]):
+    subprocess.run([ff, '-v', 'error', '-y', *args, '-f', 'hls', '-hls_time', '2', '-hls_playlist_type', 'vod',
+                    '-hls_segment_filename', str(folder / f'{name}_%02d.ts'), str(folder / f'{name}.m3u8')], check=True)
+
+
+site = tmp / 'site'
+site.mkdir()
+hls(site, 'video', ['-f', 'lavfi', '-i', f'testsrc2=s=320x180:r=25:d={SECS}', '-c:v', 'libx264', '-preset', 'ultrafast',
+                    '-pix_fmt', 'yuv420p', '-g', '50', '-an'])
+# the original language is loud, the English dub is quiet: the kept file's volume says which one it got
+hls(site, 'audio_orig', ['-f', 'lavfi', '-i', f'sine=f=440:d={SECS}', '-af', 'volume=1.0', '-c:a', 'aac', '-vn'])
+hls(site, 'audio_en', ['-f', 'lavfi', '-i', f'sine=f=880:d={SECS}', '-af', 'volume=0.02', '-c:a', 'aac', '-vn'])
+MEDIA = {
+    'ja': '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Original",LANGUAGE="ja",DEFAULT=YES,AUTOSELECT=YES,URI="audio_orig.m3u8"',
+    'en': '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",DEFAULT=NO,AUTOSELECT=YES,URI="audio_en.m3u8"',
+}
+VARIANT = '#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=320x180,CODECS="avc1.64000d,mp4a.40.2",AUDIO="aud"\nvideo.m3u8'
+(site / 'dual.m3u8').write_text('\n'.join(['#EXTM3U', MEDIA['ja'], MEDIA['en'], VARIANT, '']))
+(site / 'orig_only.m3u8').write_text('\n'.join(['#EXTM3U', MEDIA['ja'], VARIANT, '']))
+(site / 'en_first.m3u8').write_text('\n'.join(['#EXTM3U', MEDIA['en'].replace('DEFAULT=NO', 'DEFAULT=YES'),
+                                               MEDIA['ja'].replace('DEFAULT=YES', 'DEFAULT=NO'), VARIANT, '']))
+
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(site))
+handler.log_message = lambda *a: None
+http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASE = f'http://127.0.0.1:{srv.server_address[1]}/'
+
+
+def volume(path) -> float:
+    r = subprocess.run([ff, '-hide_banner', '-i', str(path), '-map', '0:a:0', '-af', 'volumedetect', '-f', 'null', '-'],
+                       capture_output=True, text=True)
+    return float(re.search(r'mean_volume: (-?[\d.]+) dB', r.stderr).group(1))
+
+
+def audio_streams(path) -> int:
+    r = subprocess.run([core.tool('ffprobe'), '-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index',
+                        '-of', 'csv=p=0', str(path)], capture_output=True, text=True)
+    return len(r.stdout.split())
+
+
+def download(name, page_lang=None, choice=None):
+    lib = core.Library()
+    lib.entries.clear()
+    lib.settings['folder'] = str(tmp / name)
+    (tmp / name).mkdir(parents=True, exist_ok=True)
+    events = []
+    d = core.Downloader(lib, events.append, 'test')
+    job = d.add(BASE + 'page/' + name, choice or {'kind': 'video'})
+    d.q.get()
+    job.update(_title='Sample ' + name)
+    job['choice'] = dict(job['choice'])
+    if page_lang:
+        job['_page_lang'] = page_lang
+    d._plan(job, ['download', 'finish'])
+    d._phase(job, 'acquisition')
+    d._method(job, 'download')
+    d._download(job, tmp / ('w_' + name), BASE + name + '.m3u8')
+    entries = [e for e in lib.entries if Path(e['path']).exists()]
+    assert len(entries) == 1, entries
+    return job, entries[0]
+
+
+ok = []
+# 1) alternate audio track: the English dub is not the stream's default, and is still the one kept
+job, entry = download('dual')
+vol = volume(entry['path'])
+assert vol < -25, f'kept the original-language audio (mean volume {vol} dB), not the English track'
+assert audio_streams(entry['path']) == 1
+assert job['language'] == 'English audio track (of 2 languages)', job.get('language')
+assert entry['language'] == job['language'], entry
+ok.append(f'alternate English audio track kept ({vol:.1f} dB), shown as "{job["language"]}"')
+
+# 2) only the original language: falls back to it, no failure
+job, entry = download('orig_only')
+vol = volume(entry['path'])
+assert vol > -25, vol
+assert job.get('language', '') == '' and entry['language'] == '', job.get('language')
+ok.append('original-only stream: default audio kept, nothing claimed')
+
+# 3) the page said a dub was chosen and the stream's audio is that English dub
+job, entry = download('en_first', page_lang={'state': 'selected', 'kind': 'option', 'eng': True, 'dub': 1, 'sub': 1})
+assert volume(entry['path']) < -25
+assert job['language'] == 'English dub (chosen on the page)', job['language']
+assert entry['language'] == job['language']
+ok.append('page dub choice + English stream audio: "%s"' % job['language'])
+
+# 4) the format settings themselves: English audio first, every former choice still there as a fallback
+fo = core.format_options({'kind': 'video', 'height': 1080, 'fps': 25})['format'].split('/')
+for i, alt in enumerate(fo):
+    if alt.endswith('+ba'):
+        assert fo[i - 1] == alt[:-2] + core.EN_AUDIO, (fo[i - 1], alt)
+assert fo[-1] == 'b' and core.format_options({'kind': 'audio'})['format'].startswith(core.EN_AUDIO)
+ok.append('format settings: English audio before every plain audio choice, defaults kept')
+
+# ------------------------------------------------------------------ what the page said, in words
+D = core.describe_language
+cases = [
+    # dub and sub both offered; the dub chosen on the page
+    ({'state': 'selected', 'kind': 'option', 'eng': False, 'dub': 1, 'sub': 1}, '', [], 'Dubbed version (chosen on the page)'),
+    ({'state': 'selected', 'kind': 'source', 'eng': True, 'dub': 2, 'sub': 2}, '', [], 'English dub (chosen on the page)'),
+    ({'state': 'already', 'kind': 'option', 'eng': True, 'dub': 1, 'sub': 1}, '', [], "English dub (the page's default)"),
+    # dub as an alternate audio track in the player
+    ({'state': 'selected', 'kind': 'track', 'dub': 0, 'tracks': ['ja', 'en']}, 'en', ['en', 'ja'], 'English audio track (chosen on the page)'),
+    # sub only
+    ({'state': 'none', 'dub': 0, 'sub': 1}, '', [], 'Default version (no English dub offered)'),
+    ({'state': 'none', 'dub': 0, 'sub': 1, 'other': 1}, '', [], 'Default version (dubs only in other languages)'),
+    # selection failing
+    ({'state': 'failed', 'dub': 1, 'sub': 1}, '', [], "Default version (an English dub was offered, but choosing it didn't work)"),
+    # an ordinary page with no language choice at all: nothing said
+    ({'state': 'none', 'dub': 0, 'sub': 0}, '', [], ''),
+    (None, '', [], ''),
+    # the page's dub choice is contradicted by the stream itself: said plainly
+    ({'state': 'selected', 'kind': 'option', 'eng': True, 'dub': 1}, 'ja', ['ja', 'en'], 'Default audio: Japanese (no English track)'),
+]
+for page, audio, offered, want in cases:
+    got = D(page, audio, offered)
+    assert got == want, (page, audio, offered, got, want)
+ok.append(f'{len(cases)} language descriptions')
+
+# ------------------------------------------------------------------ the browser side: merging and links
+pl = recorder.page_language({'lang': {'state': 'none', 'dub': 0, 'sub': 1},
+                             'frames': {'f1': {'lang': {'state': 'selected', 'kind': 'track', 'dub': 1, 'tracks': ['ja', 'en']}},
+                                        'f2': {'lang': None}, 'f3': {}}})
+assert pl['state'] == 'selected' and pl['kind'] == 'track' and pl['sub'] == 1 and pl['tracks'] == ['ja', 'en'], pl
+assert recorder.page_language({'frames': {}}) is None
+
+
+def fake_session():
+    return types.SimpleNamespace(tag='test', page='https://example.invalid/show/1', allowed={'example.invalid'}, job={})
+
+
+# dub chosen and the player switched source: links from the version shown before are set aside
+s = fake_session()
+got = recorder.Session._after_dub(s, {'state': 'selected', 'kind': 'source', 'dub': 2, 'sub': 2},
+                                  ['https://cdn.example.invalid/sub.m3u8', 'https://cdn.example.invalid/dub.m3u8'],
+                                  {'https://cdn.example.invalid/sub.m3u8'}, {'url': 'https://example.invalid/show/1'})
+assert got == ['https://cdn.example.invalid/dub.m3u8'] and s.job['_page_lang']['state'] == 'selected', (got, s.job)
+# dub chosen, the same address plays it (another audio track): nothing is set aside
+s = fake_session()
+got = recorder.Session._after_dub(s, {'state': 'selected', 'kind': 'option'}, ['https://cdn.example.invalid/a.m3u8'],
+                                  {'https://cdn.example.invalid/a.m3u8'}, {'url': 'https://example.invalid/show/1'})
+assert got == ['https://cdn.example.invalid/a.m3u8'] and s.job['_page_lang'].get('same_address')
+# the dubbed version is its own page on the same site: a fresh address later comes from that page
+s = fake_session()
+recorder.Session._after_dub(s, {'state': 'already', 'kind': 'option'}, [], set(), {'url': 'https://example.invalid/show/1-dub'})
+assert s.page == 'https://example.invalid/show/1-dub'
+# still unconfirmed when the wait ran out: reported as failed, the default version is used
+s = fake_session()
+got = recorder.Session._after_dub(s, {'state': 'checking', 'dub': 1}, ['https://cdn.example.invalid/a.m3u8'], set(), {})
+assert got == ['https://cdn.example.invalid/a.m3u8'] and s.job['_page_lang']['state'] == 'failed'
+# nothing said: links untouched, nothing recorded
+s = fake_session()
+assert recorder.Session._after_dub(s, None, ['x'], set(), {}) == ['x'] and '_page_lang' not in s.job
+ok.append('browser side: frame answers merged, stale links set aside, failures fall back')
+
+srv.shutdown()
+
+
+# ------------------------------------------------------------------ the browser side: Session.sniff's own wait
+# A scripted page (what ui/recorder.js answers each round) on a fake clock: no window, no network.
+def sniff_with(script):
+    clock = [0.0]
+    s = recorder.Session('https://example.invalid/show/1', {'id': 'testtest'}, tmp / 'rec', lambda *a: None, lambda: False)
+    rounds = []
+
+    def js(code):
+        st = script(clock[0])
+        rounds.append(clock[0])
+        return st
+    s.js = js
+    s.sleep = lambda secs: clock.__setitem__(0, clock[0] + secs)
+    s.net.probe = lambda *a, **k: None
+    real = recorder.time.monotonic
+    recorder.time.monotonic = lambda: clock[0]
+    try:
+        found, st = s.sniff()
+    finally:
+        recorder.time.monotonic = real
+    return s, found, clock[0]
+
+
+SUB, DUB = 'https://cdn.example.invalid/sub/master.m3u8', 'https://cdn.example.invalid/dub/master.m3u8'
+
+
+def page(t, lang, links):
+    return {'url': 'https://example.invalid/show/1', 'playing': True, 'videos': 1, 'candidates': links, 'lang': lang}
+
+
+# the sub version's link shows up first; the dub is chosen and its own link arrives 4 s later: that one is used
+s, found, took = sniff_with(lambda t: page(t, {'state': 'clicking', 'dub': 1, 'sub': 1} if t < 1 else
+                                           {'state': 'checking', 'dub': 1, 'sub': 1} if t < 4 else
+                                           {'state': 'selected', 'kind': 'source', 'dub': 1, 'sub': 1},
+                                           [SUB] if t < 4 else [SUB, DUB]))
+assert found == [DUB], found
+assert s.job['_page_lang']['state'] == 'selected', s.job
+ok.append(f'sniff: waited for the dubbed version ({took:.0f} s), its link used, the earlier one set aside')
+
+# choosing never confirms: after the wait the default version is used, reported as failed
+s, found, took = sniff_with(lambda t: page(t, {'state': 'clicking' if t < 1 else 'checking', 'dub': 1, 'sub': 1}, [SUB]))
+assert found == [SUB] and s.job['_page_lang']['state'] == 'failed', (found, s.job)
+assert recorder.DUB_WAIT <= took <= recorder.DUB_WAIT + 4, took
+ok.append(f'sniff: unconfirmed choice gives up after {took:.0f} s and keeps the default version')
+
+# the page reloads into its dubbed version and for a moment says nothing decided: no downgrade
+s, found, took = sniff_with(lambda t: page(t, {'state': 'clicking', 'dub': 1, 'sub': 1} if t < 1 else
+                                           {'state': 'none', 'dub': 0, 'sub': 0} if t < 3 else
+                                           {'state': 'already', 'dub': 1, 'sub': 1},
+                                           [] if t < 3 else [DUB]))
+assert found == [DUB] and s.job['_page_lang']['state'] == 'selected', (found, s.job)
+ok.append('sniff: a reload into the dubbed version counts as chosen')
+
+# no dub offered: no extra waiting at all
+s, found, took = sniff_with(lambda t: page(t, {'state': 'none', 'dub': 0, 'sub': 1}, [SUB]))
+assert found == [SUB] and took < 5 and s.job['_page_lang']['state'] == 'none', (found, took)
+ok.append(f'sniff: sub only, no extra wait ({took:.0f} s)')
+
+for line in ok:
+    print('ok  ', line)
+print('DUB TESTS PASSED')
