@@ -674,7 +674,7 @@ def selftest_browser(out_file, folder):
             Path(out_file).write_text(json.dumps(report, indent=1, default=str), 'utf-8')
         finally:
             os._exit(code)
-    threading.Timer(840, lambda: (report.update(error='timed out'), finish(3))).start()
+    threading.Timer(1500, lambda: (report.update(error='timed out'), finish(3))).start()
     try:
         selftest_pages.make_media(folder / 'media', core)
         pages = selftest_pages.Pages(folder / 'media')
@@ -691,8 +691,15 @@ def selftest_browser(out_file, folder):
             before = len(api._lib.entries)
             seen = len(pages.hits)
             job = api._dl.add(pages.url(want['name']), {'kind': 'record'})
-            while time.time() - t < 200 and job.get('status') not in ('error', 'done', 'finished') and job['id'] in api._dl.jobs:
+            while time.time() - t < 150 and job.get('status') not in ('error', 'done', 'finished') and job['id'] in api._dl.jobs:
                 time.sleep(0.5)
+            if job.get('status') not in ('error', 'done', 'finished') and job['id'] in api._dl.jobs:
+                out['gave_up_waiting'] = True
+                api.cancel(job['id'])
+                for _ in range(60):
+                    if job.get('status') in ('error', 'done', 'finished', 'cancelled') or job['id'] not in api._dl.jobs:
+                        break
+                    time.sleep(0.5)
             time.sleep(0.5)
             out['seconds'] = round(time.time() - t, 1)
             out['status'], out['error'] = job.get('status'), job.get('error')
@@ -719,11 +726,16 @@ def selftest_browser(out_file, folder):
             out['ok'] = True
 
         def run():
+            failed = []
             try:
                 only = [n for n in (os.environ.get('BASILISK_TEST_PAGES') or '').split(',') if n]
                 for want in selftest_pages.expectations():
                     if not only or want['name'] in only:
-                        one(want)
+                        try:
+                            one(want)
+                        except AssertionError as e:   # carry on: one run should show every page's result
+                            failed.append(str(e.args[0][:2]) if e.args else want['name'])
+                            report['pages'][want['name']]['ok'] = False
                 # the cookie one page needed was passed to the downloader, and is in no log
                 got = report['pages'].get('mp4')
                 if got:
@@ -732,11 +744,12 @@ def selftest_browser(out_file, folder):
                     for f in applog.log_dir().glob('*.log'):
                         assert secret not in f.read_text('utf-8', 'replace'), f'the cookie is in the log {f.name}'
                     report['cookie_kept_out_of_logs'] = True
+                assert not failed, failed
                 report['ok'] = True
                 finish(0)
             except BaseException as e:  # noqa: BLE001
                 import traceback
-                report['error'] = traceback.format_exc()[-4000:] or repr(e)
+                report['error'] = traceback.format_exc()[-1500:] or repr(e)
                 finish(1)
         webview.start(run, private_mode=False, storage_path=str(folder / 'webview'))
         report.setdefault('error', 'the window closed before the test finished')

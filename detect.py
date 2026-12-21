@@ -235,6 +235,9 @@ class Net:
         dest = (request.get('Sec-Fetch-Dest') or '').lower()
         ranged = status == 206 or bool(request.get('Range'))
         kind = classify(url, ctype, dest, ranged, length)
+        if self.total <= 200 and (kind or dest in ('', 'empty', 'video', 'audio')):
+            lg.debug('[%s] answer %d: %s "%s" asked-by=%s%s -> %s', self.tag, self.total, describe(url), _ctype(ctype),
+                     dest or '?', ' ranged' if ranged else '', kind)
         if not kind:
             return None
         now = time.monotonic()
@@ -291,6 +294,8 @@ class Net:
             info = read_playlist(text, e.url) if text else None
             if e.kind == 'maybe':
                 if not info:
+                    lg.debug('[%s] looked at %s: not a playlist%s', self.tag, describe(e.url),
+                             f' ({e.why})' if e.why else f' ({len(text or "")} characters read)')
                     e.kind = None
                     continue
                 e.kind = info['kind']

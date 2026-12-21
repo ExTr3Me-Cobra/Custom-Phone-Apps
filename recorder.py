@@ -416,8 +416,11 @@ class Session:
                 # give a late one a few seconds, then go with what there is (recording).
                 if st.get('playing') and now - played_at > (8 if self.net.streaming() or st.get('blob') else 2):
                     break
-            if (not links and not st.get('videos') and st.get('iframes') and not went_iframe
-                    and rnd >= (8 if self.watching else 3) and (not in_frame or now - (played_at or now) > 6)):
+            framed = any(f.get('videos') for f in self.net.frames.values())
+            quiet = now - active_at > (10 if framed else 6)   # nothing new for a while
+            if (not links and not st.get('videos') and st.get('iframes') and not went_iframe and not fresh
+                    and not self.net.streaming() and (quiet if self.watching else rnd >= 3)
+                    and (not in_frame or now - (played_at or now) > 6)):
                 # The player is in an embedded frame and gave no address to download from. Its video can only
                 # be recorded from its own page, so that page is opened in the window instead.
                 went_iframe = True
