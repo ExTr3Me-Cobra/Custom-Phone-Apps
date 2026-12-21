@@ -1192,30 +1192,87 @@ class Downloader:
 
         lg.info('[%s] the downloader can\'t read this page: looking for the video in the hidden browser', tag)
         say('The downloader can\'t read this page, so the hidden browser is looking for the video on it.')
+        def readable(links, st, headers, kinds, page, subs, session):
+            """The first found address the downloader can read, as the picker's answer; None if none can."""
+            for link in [u for u in links if u.startswith(('http://', 'https://'))][:3]:
+                if look.get('cancel'):
+                    return None
+                errors: list[str] = []
+                sent = {k: v for k, v in (headers.get(link) or {}).items() if k in SAFE_HEADERS}
+                sent['Referer'] = referer_for(link, sent.get('Referer') or page)
+                if st.get('ua'):
+                    sent.setdefault('User-Agent', st['ua'])
+                opts = {**ydl_base(applog.YtdlpLog(tag, errors)), 'http_headers': sent, 'format': 'bv*+ba/b/b*'}
+                try:
+                    with yt_dlp.YoutubeDL(opts) as ydl:
+                        clean = ydl.sanitize_info(ydl.extract_info(link, download=False))
+                except Exception as e:  # noqa: BLE001
+                    lg.info('[%s] the found link can\'t be read: %s', tag, applog.short(errors[-1] if errors else e, 300))
+                    self._mark_tried(session, link, 'could not be read')
+                    continue
+                d = clean.get('duration')
+                dur = st.get('duration') or 0
+                if dur > 0 and d and abs(d - dur) > max(5, dur * 0.1):
+                    lg.info('[%s] a found link is %.0fs long, the page\'s video is %.0fs: skipped', tag, d, dur)
+                    self._mark_tried(session, link, 'is not the page\'s video (wrong length)')
+                    continue
+                options = describe_formats(clean)
+                if not options:
+                    self._mark_tried(session, link, 'offered nothing to download')
+                    continue
+                title = re.sub(r'\s+', ' ', st.get('title') or '').strip() or (urlparse(url).hostname or '').removeprefix('www.') or url
+                find = {'at': time.time(), 'links': [link] + [u for u in links if u != link], 'headers': headers,
+                        'kinds': kinds, 'page': page, 'st': st, 'subs': subs, 'folder': str(folder), 'title': title,
+                        'page_lang': look.get('_page_lang'), 'server': look.get('_server')}
+                with self.lock:
+                    self._drop_found(url)
+                    self.found[url] = find
+                    for k in [k for k, f in self.found.items() if time.time() - f['at'] > INFO_TTL]:
+                        self._drop_found(k)
+                lang = describe_language(look.get('_page_lang'), '', [])
+                lg.info('[%s] the hidden browser found the video: %d choices, %d subtitle file(s)%s%s, %.1fs', tag,
+                        len(options), len(subs), f', {lang}' if lang else '',
+                        f', on the page\'s server {look["_server"] + 1}' if look.get('_server') is not None else '',
+                        time.monotonic() - started)
+                applog.note_name(title)
+                return {**res, 'kind': 'video', 'title': title, 'uploader': '', 'site': 'Found by the hidden browser',
+                        'duration': clean.get('duration') or dur or None, 'thumb': None, 'live': bool(clean.get('is_live')),
+                        'options': options, 'subs': [], 'default': options[0]['id'], 'found': True,
+                        'language': lang, 'sub_files': len(subs)}
+            return None
+
         session = None
         try:
             session = self.browser.open(url, look, folder / 'browser', report,
                                         lambda: bool(look.get('cancel')) or time.monotonic() - started > LOOK_MAX)
             links, st = session.sniff()
-            if not links:
+            while True:
+                if links:
+                    say('Found the video on the page. Asking it which sizes it has.')
+                    try:
+                        subs = session.subtitles()
+                    except Exception:
+                        lg.debug('[%s] no subtitles collected', tag, exc_info=True)
+                        subs = []
+                    out = readable(links, st, dict(session.link_headers), dict(session.link_kinds), session.page,
+                                   subs, session)
+                    if out:
+                        return out
+                    lg.info('[%s] none of the %d link(s) the hidden browser found could be read', tag, len(links))
+                    # the page's server may be the problem: its other servers are tried, with the page's own controls
+                    if look.get('cancel') or not self._next_server(session, 'its video\'s address could not be read'):
+                        break
+                    links, st = session.sniff()
+                    continue
                 lg.info('[%s] the hidden browser found no direct link (%.0fs)', tag, time.monotonic() - started)
-                return res
-            say('Found the video on the page. Asking it which sizes it has.')
-            try:
-                subs = session.subtitles()
-            except Exception:
-                lg.debug('[%s] no subtitles collected', tag, exc_info=True)
-                subs = []
-            headers, kinds, page = dict(session.link_headers), dict(session.link_kinds), session.page
+                break
         except recorder.RecorderError as e:
             lg.info('[%s] the hidden browser couldn\'t look: %s', tag, e)
-            return res
         except Exception as e:  # noqa: BLE001 - the picker still offers recording
             if look.get('cancel'):
                 lg.info('[%s] the look was stopped', tag)
             else:
                 lg.warning('[%s] the hidden browser\'s look failed: %s', tag, applog.short(e, 300), exc_info=True)
-            return res
         finally:
             if session is not None:
                 try:
@@ -1225,49 +1282,20 @@ class Downloader:
             with self.lock:
                 if self.looks.get(url) is look:
                     del self.looks[url]
-        dur = st.get('duration') or 0
-        for link in [u for u in links if u.startswith(('http://', 'https://'))][:3]:
-            if look.get('cancel'):
-                break
-            errors: list[str] = []
-            sent = {k: v for k, v in (headers.get(link) or {}).items() if k in SAFE_HEADERS}
-            sent['Referer'] = referer_for(link, sent.get('Referer') or page)
-            if st.get('ua'):
-                sent.setdefault('User-Agent', st['ua'])
-            opts = {**ydl_base(applog.YtdlpLog(tag, errors)), 'http_headers': sent, 'format': 'bv*+ba/b/b*'}
-            try:
-                with yt_dlp.YoutubeDL(opts) as ydl:
-                    clean = ydl.sanitize_info(ydl.extract_info(link, download=False))
-            except Exception as e:  # noqa: BLE001
-                lg.info('[%s] the found link can\'t be read: %s', tag, applog.short(errors[-1] if errors else e, 300))
-                continue
-            d = clean.get('duration')
-            if dur > 0 and d and abs(d - dur) > max(5, dur * 0.1):
-                lg.info('[%s] a found link is %.0fs long, the page\'s video is %.0fs: skipped', tag, d, dur)
-                continue
-            options = describe_formats(clean)
-            if not options:
-                continue
-            title = re.sub(r'\s+', ' ', st.get('title') or '').strip() or (urlparse(url).hostname or '').removeprefix('www.') or url
-            find = {'at': time.time(), 'links': [link] + [u for u in links if u != link], 'headers': headers,
-                    'kinds': kinds, 'page': page, 'st': st, 'subs': subs, 'folder': str(folder), 'title': title,
-                    'page_lang': look.get('_page_lang')}
-            with self.lock:
-                self._drop_found(url)
-                self.found[url] = find
-                for k in [k for k, f in self.found.items() if time.time() - f['at'] > INFO_TTL]:
-                    self._drop_found(k)
-            lang = describe_language(look.get('_page_lang'), '', [])
-            lg.info('[%s] the hidden browser found the video: %d choices, %d subtitle file(s)%s, %.1fs', tag, len(options),
-                    len(subs), f', {lang}' if lang else '', time.monotonic() - started)
-            applog.note_name(title)
-            return {**res, 'kind': 'video', 'title': title, 'uploader': '', 'site': 'Found by the hidden browser',
-                    'duration': clean.get('duration') or dur or None, 'thumb': None, 'live': bool(clean.get('is_live')),
-                    'options': options, 'subs': [], 'default': options[0]['id'], 'found': True,
-                    'language': lang, 'sub_files': len(subs)}
-        lg.info('[%s] none of the %d link(s) the hidden browser found could be read', tag, len(links))
         shutil.rmtree(folder, ignore_errors=True)
         return res
+
+    @staticmethod
+    def _mark_tried(session, link, how):
+        net = getattr(session, 'net', None)
+        if net is not None:
+            net.tried[link] = how
+
+    @staticmethod
+    def _next_server(session, why) -> bool:
+        """The page's next server (recorder.Session.next_server); False where there is none, or no way to ask."""
+        step = getattr(session, 'next_server', None)
+        return bool(step and step(why))
 
     def stop_look(self, url: str):
         with self.lock:
@@ -1296,6 +1324,8 @@ class Downloader:
         job.update(title=find['title'], _title=find['title'], _subs=list(find['subs']), _site=urlparse(job['url']).hostname or '')
         if find.get('page_lang'):
             job['_page_lang'] = find['page_lang']
+        if find.get('server') is not None:
+            job['_server'] = find['server']   # if the page is opened again, the server that worked is chosen
         self._language(job)
         self._send(job)
         lg.info('[%s] using the address the hidden browser found %.0fs ago', tag, time.time() - find['at'])
@@ -1692,6 +1722,12 @@ class Downloader:
                 if links and self._try_links(job, tmp, links, st, session.page, session.link_headers,
                                              session.link_kinds, tried):
                     return
+            # the page's server may be down or refusing: its other servers are tried, with the page's own controls
+            while links and self._next_server(session, 'its video\'s address could not be downloaded'):
+                links, st = session.sniff()
+                if links and self._try_links(job, tmp, links, st, session.page, session.link_headers,
+                                             session.link_kinds, tried):
+                    return
             if net is not None:
                 job['_detect'] = net.report(st)
                 lg.info('[%s] no direct download: %s', tag, net.explain(st))
@@ -1700,7 +1736,21 @@ class Downloader:
             self._method(job, 'record')
             self._plan(job, ['open', 'record', 'save', 'finish', *self._extras(job['choice'])], seen=['open'])
             self._step(job, 'record', 'Getting the video ready to record from its start.', None)
-            result = session.record()
+            while True:
+                try:
+                    result = session.record()
+                    break
+                except recorder.RecorderError as e:
+                    # it never played: the page's server may be down. Another one is tried before giving up.
+                    if e.code != 'no-play' or not self._next_server(session, 'the video would not play'):
+                        raise
+                    links, st = session.sniff()
+                    if links and self._try_links(job, tmp, links, st, session.page, session.link_headers,
+                                                 session.link_kinds, tried):
+                        return
+                    job['_rec_step'] = 'record'
+                    self._method(job, 'record')
+                    self._step(job, 'record', 'Getting the video ready to record from its start.', None)
             try:
                 later = session.subtitles()
                 if len(later) >= len(subs):

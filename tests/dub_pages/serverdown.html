@@ -1,0 +1,19 @@
+<!doctype html><title>Synthetic page with a server that is down</title>
+<style>.srv{display:inline-block;padding:8px 16px;border-radius:8px;background:#555;cursor:pointer;margin:4px}.srv.on{background:#3c6}</style>
+<!-- three servers for the same video; the page opens on the first, which is down (its address answers 404) -->
+<div class="row">
+  <div class="srv on" data-src="/media/down.mp4">Server 1</div>
+  <div class="srv" data-src="/media/down2.mp4">Server 2</div>
+  <div class="srv" data-src="/good/clip.webm">Server 3</div>
+</div>
+<div class="srv">Report a problem</div>
+<video id="v" width="640" height="360" src="/media/down.mp4" muted></video>
+<script>
+document.querySelectorAll('.srv[data-src]').forEach((s) => s.addEventListener('click', () => {
+  document.querySelectorAll('.srv').forEach((x) => x.classList.remove('on'));
+  s.classList.add('on');
+  document.getElementById('v').src = s.dataset.src;
+  window.picked = s.textContent;
+  window.switches = (window.switches || 0) + 1;
+}));
+</script>

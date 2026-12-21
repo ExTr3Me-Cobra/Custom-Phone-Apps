@@ -2,6 +2,8 @@
 // Every page here is made up and served from this folder; nothing is fetched from the internet.
 // Run: node tests/dub_pages/run.js   (prints DUB PAGE TESTS PASSED, exits 1 on any failure)
 const http = require('http');
+const os = require('os');
+const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
@@ -14,9 +16,32 @@ const server = http.createServer((req, res) => {
   served.push(u.pathname + u.search);
   const f = path.join(here, path.basename(u.pathname));
   if (u.pathname.startsWith('/media/')) { res.writeHead(404); return res.end(); }
+  if (u.pathname === '/good/clip.webm' && clip) { res.writeHead(200, { 'content-type': 'video/webm' }); return res.end(fs.readFileSync(clip)); }
   if (fs.existsSync(f) && f.endsWith('.html')) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(fs.readFileSync(f)); }
   res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>other page</title>');
 });
+
+// a short playable clip for the server that works (made here with ffmpeg; without it that part is skipped)
+let clip = null;
+try {
+  clip = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vg-')), 'clip.webm');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10:duration=3', '-c:v', 'libvpx', '-y', clip]);
+} catch (e) { clip = null; }
+
+// The server choice: the page is opened, the video given a moment to fail, then the page script is asked
+// for the next server the way recorder.py asks for it.
+async function serverVisit(browser, page, steps) {
+  const ctx = await browser.newContext();
+  await ctx.addInitScript(script);
+  const p = await ctx.newPage();
+  await p.goto(`http://127.0.0.1:${server.address().port}/` + page);
+  const out = {};
+  for (let r = 0; r < 4; r++) { await p.evaluate((x) => window.__vg.kick(x), r); await p.waitForTimeout(400); }
+  await steps(p, out);
+  await ctx.close();
+  return out;
+}
+const vg = (p, code) => p.evaluate(code);
 
 const FINAL = new Set(['selected', 'already', 'failed']);
 async function visit(browser, page, opts = {}) {
@@ -108,6 +133,52 @@ function check(name, ok, detail) {
     r = await visit(browser, 'grouped.html');
     check('grouped servers: first server under the dub heading chosen', r.lang.state === 'selected' && r.page.picked === '3', r);
     check('grouped servers: no navigation', r.page.url === '/grouped.html', r.page);
+
+    // 9. a server that is down: the failure is seen, and the page's other servers are chosen one after another
+    let o = await serverVisit(browser, 'serverdown.html', async (p, out) => {
+      out.before = await vg(p, () => window.__vg.status().error);
+      out.list = await vg(p, () => window.__vg.servers());
+      out.first = await vg(p, () => window.__vg.nextServer([]));
+      out.picked1 = await vg(p, () => window.picked);
+      out.second = await vg(p, () => window.__vg.nextServer([]));
+      out.picked2 = await vg(p, () => window.picked);
+      await p.waitForTimeout(1500);
+      out.after = await vg(p, () => window.__vg.status().error);
+      out.third = await vg(p, () => window.__vg.nextServer([]));
+      out.switches = await vg(p, () => window.switches);
+    });
+    check('server down: the video\'s failure is reported', o.before > 0, o);
+    check('server down: three servers counted, the first in use ("Report a problem" is not one)', o.list.count === 3 && o.list.on === 0, o.list);
+    check('server down: the next server chosen with the page\'s own control', o.first.state === 'clicked' && o.first.index === 1 && o.picked1 === 'Server 2', o);
+    check('server down: then the one after it', o.second.state === 'clicked' && o.second.index === 2 && o.picked2 === 'Server 3', o);
+    if (clip) check('server down: the working server\'s video loads without an error', o.after === 0, o);
+    else console.log('skip server down: no ffmpeg to make a playable clip');
+    check('server down: all tried, nothing more clicked', o.third.state === 'all-tried' && o.switches === 2, o);
+
+    // 9b. the page loaded again (it forgets its choice): servers tried before are skipped
+    o = await serverVisit(browser, 'serverdown.html', async (p, out) => {
+      out.r = await vg(p, () => window.__vg.nextServer([0, 1]));
+      out.picked = await vg(p, () => window.picked);
+      out.back = await vg(p, () => window.__vg.pickServer(1));
+      out.picked2 = await vg(p, () => window.picked);
+    });
+    check('reloaded page: servers tried before are skipped', o.r.state === 'clicked' && o.r.index === 2 && o.picked === 'Server 3', o);
+    check('reloaded page: a server that worked before can be chosen again', o.back.state === 'clicked' && o.picked2 === 'Server 2', o);
+
+    // 9c. servers grouped under SUB: / DUB: headings: the next one comes from the dubbed list only
+    o = await serverVisit(browser, 'grouped.html', async (p, out) => {
+      out.list = await vg(p, () => window.__vg.servers());
+      out.r = await vg(p, () => window.__vg.nextServer([]));
+      out.picked = await vg(p, () => window.picked);
+      out.r2 = await vg(p, () => window.__vg.nextServer([]));
+    });
+    check('grouped servers: two dubbed servers counted', o.list.count === 2, o);
+    check('grouped servers: next server is the second dubbed one, never a subtitled one', o.r.state === 'clicked' && o.picked === '4', o);
+    check('grouped servers: then all tried', o.r2.state === 'all-tried', o);
+
+    // 9d. one server only: nothing to switch to, nothing clicked
+    o = await serverVisit(browser, 'subonly.html', async (p, out) => { out.r = await vg(p, () => window.__vg.nextServer([])); });
+    check('no server list: nothing to switch to', o.r.state === 'none', o);
   } finally {
     await browser.close();
     server.close();

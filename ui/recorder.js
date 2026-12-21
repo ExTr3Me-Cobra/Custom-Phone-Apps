@@ -315,7 +315,8 @@
       for (const k of ['aria-selected', 'aria-pressed', 'aria-checked']) if (x.getAttribute(k) === 'true') return true;
       const cur = x.getAttribute('aria-current');
       if (cur && cur !== 'false') return true;
-      if (ON_CLASS.test(typeof x.className === 'string' ? x.className : '')) return true;
+      const cls = typeof x.className === 'string' ? x.className : '';
+      if (ON_CLASS.test(cls) || /(^|\s)on(\s|$)/i.test(cls)) return true;   // (a bare "on" class only)
       const inp = x.tagName === 'LABEL' ? (x.control || x.querySelector('input')) : (x.tagName === 'INPUT' ? x : null);
       if (inp && inp.checked) return true;
     }
@@ -484,6 +485,85 @@
     log('info', 'choosing the dubbed version (attempt', L.clicks + ')');
     return Object.assign({}, info, { state: 'clicking', clicks: L.clicks });
   }
+  // ---------------------------------------------------------------- servers: another one when this one is broken
+  // Pages often offer the same video from several servers ("Server 1", "Server 2", or a list of short names
+  // under a SUB: / DUB: heading). One of them can be down. recorder.py asks for the next one when the video
+  // won't play or its addresses won't download; the switch is made with the page's own controls, like a
+  // person would, and only within the chosen language version (the dubbed list when there is one). The
+  // labels stay in the page: only counts and positions are reported.
+  const SERVER_W = /^(server|srv|mirror|source|host|link|stream|player|option|backup|cdn)\s*[#:.-]?\s*\d{1,2}\b/i;
+  const SERVER_ANY = /\b(server|mirror|backup)\b/i;
+  function serverOptions() {
+    const out = [];
+    const seen = new Set();
+    const add = (n, plain) => {
+      if (seen.has(n)) return;
+      if ((n.tagName === 'LI' || n.tagName === 'LABEL') && n.querySelector('button,a,[role],option,input')) return;
+      if (n.tagName === 'OPTION' || n.tagName === 'SELECT') return;
+      const t = optionText(n);
+      if (!t || t.length > 30 || NOT_OPTION.test(t) || context(n).subs) return;
+      const kind = classify(n);
+      let version = kind === 'dub' || kind === 'sub' ? kind : null;
+      if (kind === 'otherdub' || kind === 'otheraudio') return;
+      let server = SERVER_W.test(t.replace(DUB_W, '').replace(SUBV_W, '').trim()) || (SERVER_ANY.test(t) && t.replace(FILLER, '').length <= 14);
+      if (!server && t.replace(FILLER, '').length) {
+        // a short name listed under a SUB: / DUB: heading is a server of that version (a bare "Dub" or
+        // "Sub" is the version switch itself, not a server)
+        const g = groupKind(n);
+        if (g) { server = true; version = version || g; }
+      }
+      if (!server) return;
+      if (!version) { const g = groupKind(n); if (g) version = g; }
+      seen.add(n);
+      out.push({ n, version, on: isOn(n, plain), seen: area(n) > 0, text: t.toLowerCase() });
+    };
+    document.querySelectorAll(OPT_SEL).forEach((n) => add(n, false));
+    for (const n of plainOptions()) add(n, true);
+    // one box inside another (a styled wrapper and its label): the inner one is enough
+    return out.filter((o) => !out.some((x) => x !== o && o.n.contains(x.n)));
+  }
+  function serverPool() {
+    let all = serverOptions();
+    if (all.some((o) => o.seen)) all = all.filter((o) => o.seen);   // a hidden list belongs to the other version
+    const dub = all.filter((o) => o.version === 'dub');
+    if (dub.length) return dub;
+    const plain = all.filter((o) => !o.version);
+    if (plain.length) return plain;
+    // only a subtitled list: used when the page offers no dubbed version at all
+    return scanOptions().some((o) => o.kind === 'dub') ? [] : all;
+  }
+  const S = { tried: new Set() };
+  const serverKey = (o) => (o.version || '') + '|' + o.text;
+  function servers() {
+    const pool = serverPool();
+    return { count: pool.length, on: pool.findIndex((o) => o.on), tried: S.tried.size };
+  }
+  function nextServer(skip) {
+    const pool = serverPool();
+    if (pool.length < 2) return { state: 'none', count: pool.length };
+    // positions already tried before the page was loaded again (a reload forgets them)
+    for (const i of skip || []) if (pool[i | 0]) S.tried.add(serverKey(pool[i | 0]));
+    // the one in use now counts as tried; with no sign of which it is, the page's first one is its default
+    const cur = pool.find((o) => o.on) || (S.tried.size ? null : pool[0]);
+    if (cur) S.tried.add(serverKey(cur));
+    const next = pool.find((o) => !S.tried.has(serverKey(o)));
+    if (!next) return { state: 'all-tried', count: pool.length };
+    S.tried.add(serverKey(next));
+    try { choose(next); } catch (e) { log('debug', 'choosing another server failed:', e.message); }
+    log('info', 'switched to server', (pool.indexOf(next) + 1) + ' of ' + pool.length);
+    return { state: 'clicked', index: pool.indexOf(next), count: pool.length };
+  }
+  function pickServer(i) {
+    // back to the server that worked before (a download that starts over opens the page again)
+    const pool = serverPool();
+    const o = pool[i | 0];
+    if (!o) return { state: 'none', count: pool.length };
+    S.tried.add(serverKey(o));
+    if (o.on || (i | 0) === 0 && !pool.some((x) => x.on)) return { state: 'already', index: i | 0, count: pool.length };
+    try { choose(o); } catch (e) { log('debug', 'choosing the server failed:', e.message); }
+    return { state: 'clicked', index: i | 0, count: pool.length };
+  }
+  const mediaError = (v) => (v && v.error ? (v.error.code | 0) || 1 : 0);
   function kick(round) {
     // Called about once a second by recorder.py until the video plays. Escalates gently.
     if (round % 3 === 0) dismissBanners();
@@ -509,6 +589,7 @@
       candidates: candidates(), playing: !!(v && playing(v)), drm: drm(v) || frameDrm, blocked: blocked.length,
       duration: v ? (isFinite(v.duration) ? v.duration : (v.duration === Infinity ? -1 : 0)) : 0,
       time: v ? v.currentTime : 0, width: v ? v.videoWidth : 0, height: v ? v.videoHeight : 0,
+      error: mediaError(v),
       referrer: location.href,
       ua: navigator.userAgent,
       blob: usesBlob(v), mse: mse.slice(), frames, net: isFrame ? [] : netNew.splice(0),
@@ -631,7 +712,7 @@
     return true;
   }
 
-  window.__vg = { kick, status, guardOnly, record, stop, candidates, subtitles, preferDub };
+  window.__vg = { kick, status, guardOnly, record, stop, candidates, subtitles, preferDub, servers, nextServer, pickServer };
 
   // ---------------------------------------------------------------- embedded frames
   // Many pages keep their player in a frame from another address. This script runs in those frames too.
@@ -645,7 +726,7 @@
     if (!d || typeof d !== 'object') return;
     if (d.__vg === 'drm') frameDrm = true;
     if (d.__vg === 'frame' && typeof d.href === 'string' && (frames[d.href] || Object.keys(frames).length < 30)) {
-      frames[d.href] = { depth: d.depth | 0, videos: d.videos | 0, playing: !!d.playing, blob: !!d.blob,
+      frames[d.href] = { depth: d.depth | 0, videos: d.videos | 0, playing: !!d.playing, blob: !!d.blob, error: d.error | 0,
         mse: Array.isArray(d.mse) ? d.mse.slice(0, 3).map((x) => String(x).slice(0, 80)) : [],
         lang: d.lang && typeof d.lang === 'object' ? cleanLang(d.lang) : null };
       for (const n of (Array.isArray(d.net) ? d.net.slice(0, 60) : [])) {
@@ -676,7 +757,7 @@
       // a player's own language or audio menu lives in here: the same choice of an English dub is made here
       let lang = null;
       if (round < 120 && window.innerWidth * window.innerHeight >= 200 * 120) { try { lang = preferDub(); } catch (e) { /* ignore */ } }
-      tell({ __vg: 'frame', href: location.origin + location.pathname, depth, videos: allVideos().length, playing: on, blob: usesBlob(v), mse: mse.slice(0, 3), net: netNew.splice(0), lang });
+      tell({ __vg: 'frame', href: location.origin + location.pathname, depth, videos: allVideos().length, playing: on, error: mediaError(v), blob: usesBlob(v), mse: mse.slice(0, 3), net: netNew.splice(0), lang });
     }, 1000);
   }
   log('debug', 'recorder injected into', location.href);

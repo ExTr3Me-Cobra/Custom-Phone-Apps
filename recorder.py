@@ -14,6 +14,7 @@ How it works (see ui/recorder.js for the in-page half):
 Protected (DRM) video is detected and refused: it is never recorded.
 """
 import base64
+import json
 import re
 import threading
 import time
@@ -29,6 +30,8 @@ OFFSCREEN = (-20000, -20000)
 SNIFF_SECONDS = 20          # how long a page with no sign of a player is given
 SNIFF_MAX = 50              # how long one that is still setting a player up is given
 DUB_WAIT = 12               # how long choosing a page's English dub, while still being checked, may hold up the start
+MAX_SERVERS = 4             # how many of a page's other servers are tried when the video won't load or download
+SERVER_GRACE = 4            # how long a newly chosen server is given before its errors count
 
 # How decided the page's language-version answer is (ui/recorder.js preferDub), most decided first.
 LANG_RANK = {'selected': 5, 'already': 4, 'failed': 3, 'checking': 2, 'clicking': 2, 'none': 1}
@@ -177,6 +180,14 @@ class Session:
         self.net = detect.Net(self.tag)
         self.watching = False
         self.reloaded = False
+        # the page's servers (ui/recorder.js nextServer): positions only, never their names
+        self.server = None                  # position of the server chosen here (None: the page's default)
+        self.servers_tried: list[int] = []  # positions given up on
+        self.switches = 0
+        self.stale: set[str] = set()        # addresses that came from a server given up on
+        self.blamed: set[str] = set()       # frames whose error was already acted on
+        self.prefer_server = job.get('_server')   # a server that worked in an earlier look at this page
+        self.switched_at = None
 
     # ------------------------------------------------------------ window
     def open(self):
@@ -385,6 +396,60 @@ class Session:
         self.window.load_url(url)
         self.wait(self.ready, 45)
 
+    # ------------------------------------------------------------ servers
+    def next_server(self, why: str) -> bool:
+        """Chooses the page's next server with its own controls, when the one in use won't play or its
+        addresses won't download. Addresses seen so far are set aside (they came from the server given up on).
+        False when the page has no other server, all were tried, or the limit is reached."""
+        if self.switches >= MAX_SERVERS:
+            lg.info('[%s] %s, and %d other servers were already tried', self.tag, why, self.switches)
+            return False
+        cur = self.server
+        r = self.js(f'window.__vg && window.__vg.nextServer({json.dumps(self.servers_tried)})') or {}
+        if r.get('state') != 'clicked':
+            lg.info('[%s] %s; no other server to try (%s, %s on the page)', self.tag, why, r.get('state') or 'no answer',
+                    r.get('count') or 0)
+            return False
+        i, n = int(r.get('index') or 0), int(r.get('count') or 0)
+        self.servers_tried.append(cur if cur is not None else 0)
+        self.switches += 1
+        self.server = i
+        self.job['_server'] = i
+        self.stale |= {e.url for e in self.net.links()} | set(self.net.tried)
+        self.blamed |= {h for h, f in self.net.frames.items() if f.get('error')}
+        self.switched_at = time.monotonic()
+        self.status = {}
+        lg.info('[%s] %s: switched to the page\'s server %d of %d', self.tag, why, i + 1, n)
+        self.report(None, f'That server didn\'t work ({why}), so the page\'s server {i + 1} of {n} is being tried.')
+        return True
+
+    def _pick_server(self, rnd: int) -> bool:
+        """Goes back to the server that worked in an earlier look at this page (it opens on its default).
+        The page is given a few rounds to show its server list."""
+        want = self.prefer_server
+        if want is None or want == self.server:
+            self.prefer_server = None
+            return False
+        r = self.js(f'window.__vg && window.__vg.pickServer({int(want)})') or {}
+        if r.get('state') == 'none' and rnd < 5:
+            return False
+        self.prefer_server = None
+        if r.get('state') == 'clicked':
+            lg.info('[%s] chose the page\'s server %d of %s again', self.tag, int(want) + 1, r.get('count'))
+            self.server = int(want)
+            self.stale |= {e.url for e in self.net.links()}
+            self.switched_at = time.monotonic()
+            return True
+        if r.get('state') == 'already':
+            self.server = int(want)
+        return False
+
+    def _broken(self, st: dict, now: float) -> bool:
+        """The video failed to load (the browser's own media error), on the page or in a player frame."""
+        if self.switched_at is not None and now - self.switched_at < SERVER_GRACE:
+            return False
+        return bool(st.get('error')) or any(f.get('error') for h, f in self.net.frames.items() if h not in self.blamed)
+
     # ------------------------------------------------------------ step 1: get it playing, collect links
     def sniff(self, fresh: bool = False):
         """Gets the video playing and works out where it comes from. Returns (direct links found, best
@@ -400,12 +465,22 @@ class Session:
         active_at = start
         known = (0, 0, 0)
         tried = set(self.net.tried)
+        gone = lambda: tried | self.stale          # noqa: E731 - addresses not to hand on
         lang = None
         dub_at = None             # when the page's dubbed version was first chosen
         before_dub: set = set()   # links already found then: they belong to the version shown before
         while True:
             now = time.monotonic()
             if now - start > SNIFF_MAX or (now - active_at > SNIFF_SECONDS and now - start > SNIFF_SECONDS):
+                # nothing to download and nothing playing: when the page shows no video at all, or the one it
+                # shows failed, its server is likely down; another one is tried before giving up
+                nothing = (not [e for e in self.net.links() if e.url not in gone()] and not st.get('playing')
+                           and not any(f.get('playing') for f in self.net.frames.values()))
+                no_video = not st.get('videos') and not any(f.get('videos') for f in self.net.frames.values())
+                if nothing and (no_video or self._broken(st, now)) and self.next_server('nothing played'):
+                    start = active_at = time.monotonic()
+                    rnd, played_at, seen_at = 0, None, None
+                    continue
                 break
             self.report(None, 'Looking for the video on the page.' if rnd < 3 else
                         'Waiting for the page\'s player to load its video.' if self.net.frames or self.net.streaming() else
@@ -419,7 +494,7 @@ class Session:
                 raise RecorderError('drm')
             for href, f in (st.get('frames') or {}).items():
                 if isinstance(f, dict):
-                    self.net.frames[str(href)[:300]] = {k: f.get(k) for k in ('depth', 'videos', 'playing', 'blob', 'mse')}
+                    self.net.frames[str(href)[:300]] = {k: f.get(k) for k in ('depth', 'videos', 'playing', 'blob', 'mse', 'error')}
             for n in st.get('net') or []:          # what the page's own scripts saw themselves fetch, in any frame
                 if isinstance(n, dict) and n.get('url'):
                     u = str(n['url'])
@@ -440,8 +515,15 @@ class Session:
             if dub_at is not None and lang and lang['state'] == 'already':
                 lang = {**lang, 'state': 'selected', 'how': 'the page opened its dubbed version'}
             dub_wait = bool(lang and lang['state'] in ('clicking', 'checking') and now - dub_at < DUB_WAIT)
+            dub_wait = dub_wait or self.prefer_server is not None   # (going back to the server that worked)
             self.net.probe(self._read_start, budget=4.0)
-            links = [e for e in self.net.links() if e.url not in tried]
+            settled = not lang or lang['state'] not in ('clicking', 'checking') or now - (dub_at or now) >= DUB_WAIT
+            if self.prefer_server is not None and settled and self._pick_server(rnd):
+                start = active_at = time.monotonic()
+                rnd, played_at, seen_at = 0, None, None
+                self.sleep(1)
+                continue
+            links = [e for e in self.net.links() if e.url not in gone()]
             if self.net.protected and not links:
                 raise RecorderError('drm', self.net.protected)
             # anything new (a frame, a player in one, a link, pieces arriving) keeps the wait going
@@ -450,6 +532,12 @@ class Session:
             if mark != known:
                 known, active_at = mark, now
             in_frame = any(f.get('playing') for f in self.net.frames.values())
+            if (not links and not st.get('playing') and not in_frame and not dub_wait and self._broken(st, now)
+                    and self.next_server('the video failed to load')):
+                start = active_at = time.monotonic()
+                rnd, played_at, seen_at = 0, None, None
+                self.sleep(1)
+                continue
             if links:
                 # the address is known. A moment more lets a master playlist's own lists arrive and be matched.
                 seen_at = seen_at or now
@@ -474,7 +562,7 @@ class Session:
                 continue
             rnd += 1
             self.sleep(0.5 if fresh else 1)
-        found = [e.url for e in self.net.links() if e.url not in tried]
+        found = [e.url for e in self.net.links() if e.url not in gone()]
         found = self._after_dub(lang, found, before_dub, st)
         report = self.net.report(st)
         self.job['_detect'] = report
@@ -521,6 +609,8 @@ class Session:
         w.events.before_load.clear()
         self._on_ui(lambda: w.native.browser.webview.CoreWebView2.Navigate(self.page))
         self.wait(self.ready, 45)
+        if self.server is not None:   # the page opens on its default server again
+            self.prefer_server, self.server = self.server, None
         return self.sniff(fresh=True)
 
     # ------------------------------------------------------------ step 2: record in real time
