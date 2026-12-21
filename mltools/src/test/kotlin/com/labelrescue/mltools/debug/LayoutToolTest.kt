@@ -51,10 +51,14 @@ class LayoutToolTest {
     @Test fun layout() {
         val list = System.getenv("PHOTOS"); val outDir = System.getenv("OUT")?.let { File(it) }
         assumeTrue(list != null && outDir != null)
-        outDir!!.mkdirs()
-        val root = File(System.getenv("ROOT") ?: File(list!!).parent)
+        run(list!!, outDir!!, System.getenv("ONLY"))
+    }
+
+    internal fun run(list: String, outDir: File, only: String?) {
+        outDir.mkdirs()
+        val root = File(System.getenv("ROOT") ?: File(list).parent)
         val maxN = System.getenv("MAXN")?.toIntOrNull() ?: Int.MAX_VALUE
-        val only = System.getenv("ONLY")
+        val noLayout = ArrayList<String>()
         val dict = com.labelrescue.mltools.PpocrModels.dict.readLines()
         val page = PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
         val net = RefNet.load(File(System.getenv("MODEL") ?: "../models/digit_classifier.lrw").readBytes()).runner()
@@ -147,7 +151,7 @@ class LayoutToolTest {
                 val groupOf = IntArray(n).also { g -> var i = 0; for ((gi, len) in groups.withIndex()) repeat(len) { if (i < n) g[i++] = gi } }
                 if (ok.size < 5 || ok.map { groupOf[it] }.distinct().size < 2) null else DigitGrid.fit(frame, n, boxes) { it in ok }
             }
-            if (truthBoxes == null || truthBoxes.size < n) { skipped.merge("no layout ($kind, $method)", 1, Int::plus); println("LayoutTool: ${f.name} no layout"); continue }
+            if (truthBoxes == null || truthBoxes.size < n) { skipped.merge("no layout ($kind, $method)", 1, Int::plus); println("LayoutTool: ${f.name} no layout"); noLayout += "${f.name} ($method, ${anchors} sure)"; continue }
             val pitch = med(truthBoxes.zipWithNext().map { (a, b) -> (b.left + b.right - a.left - a.right) / 2.0 }.filter { it > 0 })
                 .takeIf { it > 0 } ?: med(truthBoxes.map { it.width.toDouble() })
             val grade = CharArray(n) { i ->
@@ -202,6 +206,7 @@ class LayoutToolTest {
             sb.append("$nm: ${labels.size} labels, ${g.size} digits: hit ${g.count { it == 'H' }} (%.1f%%), off ${g.count { it == 'O' }}, missing ${g.count { it == 'M' }}\n".format(100.0 * g.count { it == 'H' } / max(1, g.size)))
         }
         sb.append("NOT GRADED (count as cropper failures when it is 'no digits located' / 'no layout'): ${skipped.entries.joinToString { "${it.key} ${it.value}" }.ifEmpty { "none" }}\n")
+        if (noLayout.isNotEmpty()) sb.append("no layout: ${noLayout.joinToString()}\n")
         out.append("# ").append(sb.toString().replace("\n", "\n# "))
         File(outDir, "layout.txt").writeText(out.toString()); File(outDir, "regions.txt").writeText(regions.toString())
         println(sb)
@@ -231,5 +236,19 @@ class LayoutToolTest {
             g.dispose()
             ImageIO.write(sheet, "png", File(outDir, "sheet_%03d.png".format(si + 1)))
         }
+    }
+}
+
+/**
+ * The Layout Tool on damaged labels as a PC photo job (`pcjob.py submit --kind photo-test --test LayoutToolDamagedTest`):
+ * ONLY=damaged, output in $LR_OUT/files (layout.txt, sheets: private results repo only). On the PC the photos are named by
+ * card id, so hand truth (keyed by photo name) is not used there: this run lists which damaged labels get no layout; the score
+ * itself stays the container run with hand truth.
+ */
+class LayoutToolDamagedTest {
+    @Test fun layout() {
+        val list = System.getenv("PHOTOS"); val out = System.getenv("LR_OUT")
+        assumeTrue(list != null && out != null)
+        LayoutToolTest().run(list!!, File(out!!, "files"), "damaged")
     }
 }
