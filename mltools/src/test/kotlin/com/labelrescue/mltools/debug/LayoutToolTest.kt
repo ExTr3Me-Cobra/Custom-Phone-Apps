@@ -4,8 +4,10 @@ import com.labelrescue.core.barcode.ZxingDecoder
 import com.labelrescue.core.fusion.DiagnosticLog
 import com.labelrescue.core.fusion.DigitGrid
 import com.labelrescue.core.fusion.RecoveryPipeline
+import com.labelrescue.core.fusion.Source
 import com.labelrescue.core.image.GrayImage
 import com.labelrescue.core.image.IntRect
+import com.labelrescue.core.image.LabelCorners
 import com.labelrescue.core.ml.CharCrop
 import com.labelrescue.core.ml.RefNet
 import com.labelrescue.core.ocr.PaddleLineRecognizer
@@ -115,7 +117,21 @@ class LayoutToolTest {
             appRun.exceptionOrNull()?.let { println("LayoutTool: ${f.name} app run failed: $it") }
             val app = appRun.getOrNull()
             if (System.getenv("LT_DEBUG") != null) println("LayoutTool: ${f.name} app fmt=${app?.format} notes=${app?.notes} locs=${app?.locations?.size} real=${app?.locations?.values?.count { !it.estimated && !it.blank }}\n" + appLog.text().lines().takeLast(System.getenv("LT_DEBUG")!!.toIntOrNull() ?: 40).joinToString("\n"))
-            val appLocs = app?.locations.orEmpty().filter { it.value.frame < frames.size }
+            // The Label Corner Finder's straightened label is an extra frame (f2): its boxes are mapped back onto the photo
+            // frame it was cut from (same warp the app made), else the grader would see no app boxes at all on such labels.
+            val warpRe = Regex("label warp: f(\\d+) straightened to (\\d+)x(\\d+), read as extra frame f(\\d+)")
+            val toSrc: Map<Int, Pair<Int, (IntRect) -> IntRect>> = appLog.text().lines().mapNotNull { warpRe.find(it) }.mapNotNull { m ->
+                val (src, w, h, xf) = m.destructured
+                val s = src.toInt(); if (s >= frames.size) return@mapNotNull null
+                val q = LabelCorners.find(frames[s]) ?: return@mapNotNull null
+                if (q.outW != w.toInt() || q.outH != h.toInt()) { println("LayoutTool: ${f.name} warp size differs, f$xf not mapped"); return@mapNotNull null }
+                xf.toInt() to Pair<Int, (IntRect) -> IntRect>(s) { r -> warpBoxToSource(q, r) }
+            }.toMap()
+            val appLocs = app?.locations.orEmpty().mapNotNull { (k, l) ->
+                if (l.frame < frames.size) k to l else toSrc[l.frame]?.let { (s, map) -> k to l.copy(frame = s, box = map(l.box)) }
+            }.filter { (_, l) -> l.source != Source.BARCODE && l.source != Source.BARCODE_PARTIAL }.toMap()
+            // Barcode bar positions (paired digits) are not printed-digit boxes: a label with only those has no layout.
+            if (appLocs.isEmpty() && !app?.locations.isNullOrEmpty()) println("LayoutTool: ${f.name} only barcode bar positions, no printed-digit boxes")
             // The frame the app cut most digits on (else learn mode's).
             val fi = appLocs.values.filter { !it.estimated && !it.blank }.groupingBy { it.frame }.eachCount().maxByOrNull { it.value }?.key
                 ?: learn?.locations?.values?.firstOrNull()?.frame ?: run { skipped.merge("no digits located", 1, Int::plus); null } ?: continue
@@ -159,6 +175,7 @@ class LayoutToolTest {
                 val a = appLocs[i]?.takeIf { it.frame == fi && !it.estimated && !it.blank }?.box ?: return@CharArray 'M'
                 val t = truthBoxes[i]
                 val dx = abs((a.left + a.right - t.left - t.right) / 2.0); val dy = abs((a.top + a.bottom - t.top - t.bottom) / 2.0)
+                if (System.getenv("LT_OFF") != null && i !in used && !(dx <= pitch / 2 && dy <= t.height / 2.0)) println("LayoutTool: ${f.name} off $i f$fi ${frame.width}x${frame.height} app ${a.left},${a.top},${a.right},${a.bottom} truth ${t.left},${t.top},${t.right},${t.bottom}")
                 if (i in used) 'a' else if (dx <= pitch / 2 && dy <= t.height / 2.0) 'H' else 'O'
             }
             val appBoxes = (0 until n).mapNotNull { i -> appLocs[i]?.takeIf { it.frame == fi && !it.estimated && !it.blank }?.let { i to it.box } }.toMap()
@@ -251,4 +268,20 @@ class LayoutToolDamagedTest {
         assumeTrue(list != null && out != null)
         LayoutToolTest().run(list!!, File(out!!, "files"), "damaged")
     }
+}
+
+/** A box on the straightened label (warp of quad q, LabelCorners.warp) as the bounding box of its corners on the photo. */
+private fun warpBoxToSource(q: LabelCorners.Quad, r: IntRect): IntRect {
+    val w = q.outW; val h = q.outH; val m = LabelCorners.homography(q, w, h)
+    fun hp(X: Double, Y: Double): LabelCorners.Pt { val d = m[6] * X + m[7] * Y + m[8]; return LabelCorners.Pt((m[0] * X + m[1] * Y + m[2]) / d, (m[3] * X + m[4] * Y + m[5]) / d) }
+    val cv = q.curves
+    fun off(c: LabelCorners.Curve?, p: LabelCorners.Pt) = c?.offset(p) ?: LabelCorners.Pt(0.0, 0.0)
+    fun map(X: Double, Y: Double): LabelCorners.Pt {
+        val b = hp(X, Y); if (cv == null) return b
+        val a = X / w; val c = Y / h
+        val t = off(cv[0], hp(X, 0.0)); val bo = off(cv[2], hp(X, h.toDouble())); val le = off(cv[3], hp(0.0, Y)); val ri = off(cv[1], hp(w.toDouble(), Y))
+        return LabelCorners.Pt(b.x + (1 - c) * t.x + c * bo.x + (1 - a) * le.x + a * ri.x, b.y + (1 - c) * t.y + c * bo.y + (1 - a) * le.y + a * ri.y)
+    }
+    val p = listOf(map(r.left.toDouble(), r.top.toDouble()), map(r.right.toDouble(), r.top.toDouble()), map(r.right.toDouble(), r.bottom.toDouble()), map(r.left.toDouble(), r.bottom.toDouble()))
+    return IntRect(p.minOf { it.x }.roundToInt(), p.minOf { it.y }.roundToInt(), p.maxOf { it.x }.roundToInt(), p.maxOf { it.y }.roundToInt())
 }
