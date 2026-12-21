@@ -865,6 +865,7 @@ class Inspector:
                 del self.cache[k]
         lg.info('[%s] %s: %d choices, %d subtitle languages, %.1fs', tag, clean.get('extractor_key'),
                 len(options), len(describe_subs(clean)), time.monotonic() - started)
+        applog.note_name(clean.get('title'))
         return {'kind': 'video', 'url': url, 'title': clean.get('title') or url,
                 'uploader': clean.get('uploader') or clean.get('channel') or '',
                 'site': clean.get('extractor_key') or '', 'duration': clean.get('duration'),
@@ -970,6 +971,7 @@ class Downloader:
         if not force and now - job.get('_last', 0) < 0.1:
             return
         job['_last'] = now
+        applog.note_name(job.get('title'), job.get('_title'))   # so an exported log can leave them out
         self.emit({'type': 'job', 'job': self._public(job)})
 
     def _finish(self, job):

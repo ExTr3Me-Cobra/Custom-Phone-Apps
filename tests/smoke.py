@@ -546,3 +546,15 @@ assert 'video.example' not in str(_h) and 'other.test' not in str(_h) and 'some-
 assert 'https://site-1/…/…/…?… (ok)' in _h['a'] and 'https://site-2/…/…/….m3u8,' in _h['a'] and 'then site-1 again' in _h['a'], _h
 assert 'https://site-1/…/…' in _h['b'] and 'http://127.0.0.1:5000/x' in _h['a'], _h
 print('export hides websites OK')
+
+# ...nor what the videos were called
+applog.note_name('My Show: Episode 1?', 'https://not.a/title')
+_h = applog.hide_names({'a': 'title My Show: Episode 1? saved C:\\Videos\\My Show Episode 1.mp4 and Other Clip (60fps).mp4'}, ['Other Clip'])
+assert 'My Show' not in _h['a'] and 'Other Clip' not in _h['a'] and _h['a'].count('video-') == 3 and '(60fps).mp4' in _h['a'], _h
+zp = tmp / 'log2.zip'
+applog.get('t').info('downloading My Show: Episode 1? from https://www.video.example/watch/x')
+applog.export(str(zp), {}, ['Other Clip'])
+_z = zipfile.ZipFile(zp)
+_all = ' '.join(_z.read(n).decode('utf-8', 'replace') for n in _z.namelist())
+assert 'My Show' not in _all and 'video.example' not in _all and applog.NAMES_FILE not in _z.namelist(), _z.namelist()
+print('export hides titles OK')

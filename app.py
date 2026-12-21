@@ -388,7 +388,8 @@ class Api:
             return {'ok': False}
         if not dest.lower().endswith('.zip'):
             dest += '.zip'
-        applog.export(dest, self._lib.settings)
+        names = [x for e in self._lib.entries for x in (e.get('title'), Path(str(e.get('path') or '')).stem)]
+        applog.export(dest, self._lib.settings, names)
         self._explorer(['/select,', dest])
         return {'ok': True, 'path': dest}
 

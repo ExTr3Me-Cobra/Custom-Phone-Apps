@@ -255,6 +255,50 @@ def recent(max_lines: int = 600) -> str:
     return '\n'.join(cut)
 
 
+_names: set = set()
+NAMES_FILE = 'names.private'
+
+
+def note_name(*names):
+    """Remembers a video's title or file name so an exported log can leave it out. Kept beside the logs
+    (never exported itself) and cleared with them."""
+    new = []
+    for n in names:
+        n = str(n or '').strip()
+        if len(n) >= 3 and not n.lower().startswith(('http://', 'https://')) and n not in _names:
+            _names.add(n)
+            new.append(n)
+    if new:
+        try:
+            with open(log_dir() / NAMES_FILE, 'a', encoding='utf-8') as f:
+                f.write(''.join(n.replace('\n', ' ') + '\n' for n in new))
+        except OSError:
+            pass
+
+
+def hide_names(texts: dict, names) -> dict:
+    """The same texts with each video title / file name replaced by "video-1", "video-2"..."""
+    known = set(_names)
+    try:
+        known |= {x.strip() for x in (log_dir() / NAMES_FILE).read_text('utf-8', 'replace').splitlines()}
+    except OSError:
+        pass
+    for n in names or ():
+        n = str(n or '').strip()
+        if not n.lower().startswith(('http://', 'https://')):
+            known.add(n)
+    forms = {}
+    for i, n in enumerate(sorted(x for x in known if len(x) >= 3), 1):
+        # as written, and as it ends up in a file name (characters Windows doesn't allow are dropped or swapped)
+        for form in {n, re.sub(r'[\\/:*?"<>|]', '', n).strip(), re.sub(r'[\\/:*?"<>|]', '_', n).strip(),
+                     re.sub(r'[\\/:*?"<>|]', ' ', n).strip(), re.sub(r'\s+', ' ', re.sub(r'[\\/:*?"<>|]', ' ', n)).strip()}:
+            if len(form) >= 3:
+                forms.setdefault(form, f'video-{i}')
+    for form in sorted(forms, key=len, reverse=True):
+        texts = {k: v.replace(form, forms[form]) for k, v in texts.items()}
+    return texts
+
+
 _URL = re.compile(r'https?://[^\s\'"<>()\[\]{},\\]+', re.I)
 
 
@@ -296,15 +340,16 @@ def hide_sites(texts: dict) -> dict:
     return out
 
 
-def export(dest: str, settings: dict | None = None) -> str:
+def export(dest: str, settings: dict | None = None, names=()) -> str:
     """Zips every log, the crash dump, system info and the app settings into dest, with web addresses made
-    anonymous (hide_sites). The logs on this PC are left as they are."""
+    anonymous (hide_sites) and video titles and file names replaced (hide_names; names: more of them, such as
+    the library's). The logs on this PC are left as they are."""
     get('log').info('Exporting logs to %s', dest)
     for h in logging.getLogger().handlers:
         h.flush()
     texts = {}
     for f in sorted(log_dir().iterdir()):
-        if f.is_file():
+        if f.is_file() and f.name != NAMES_FILE:
             try:
                 texts['logs/' + f.name] = f.read_text('utf-8', 'replace')
             except OSError:
@@ -313,7 +358,8 @@ def export(dest: str, settings: dict | None = None) -> str:
     if settings is not None:
         texts['settings.json'] = json.dumps(settings, indent=1)
     with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED) as z:
-        for name, text in hide_sites(texts).items():   # which websites were opened stays on this PC
+        # which websites were opened and what the videos were called stays on this PC
+        for name, text in hide_sites(hide_names(texts, names)).items():
             z.writestr(name, text)
     return dest
 
@@ -337,6 +383,7 @@ def clear():
                 f.unlink()
         except OSError:
             pass
+    _names.clear()
     get('log').info('Log cleared by the user')
 
 
