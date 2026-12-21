@@ -53,14 +53,16 @@ public static class LiveRead {
   }
   // pixels: binary P6/P5 data at pos, already checked to be exactly w*h*ch bytes.
   public static Bitmap Decode(byte[] b, int pos, int w, int h, int ch) {
-    var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
-    var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+    // 32bpp premultiplied: the format GDI+ draws fastest (24bpp photos cost ~18 ms a frame on the theatre view, Dec 21).
+    var bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+    var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
     var row = new byte[data.Stride];
     for (int y = 0; y < h; y++) {
       int o = pos + y * w * ch;
       for (int x = 0; x < w; x++) {
-        if (ch == 3) { row[3 * x] = b[o + 3 * x + 2]; row[3 * x + 1] = b[o + 3 * x + 1]; row[3 * x + 2] = b[o + 3 * x]; }
-        else { byte v = b[o + x]; row[3 * x] = v; row[3 * x + 1] = v; row[3 * x + 2] = v; }
+        if (ch == 3) { row[4 * x] = b[o + 3 * x + 2]; row[4 * x + 1] = b[o + 3 * x + 1]; row[4 * x + 2] = b[o + 3 * x]; }
+        else { byte v = b[o + x]; row[4 * x] = v; row[4 * x + 1] = v; row[4 * x + 2] = v; }
+        row[4 * x + 3] = 255;
       }
       Marshal.Copy(row, 0, new IntPtr(data.Scan0.ToInt64() + (long)y * data.Stride), data.Stride);
     }
@@ -593,7 +595,9 @@ public class LRPaint {
       double ago = Age("tile|" + tl.Label, now, tl.Value);
       Card(g, tx, ty, cw2, th);
       if (ago < 1.6) { using (var pen = new Pen(Fade(Acc, 1 - ago / 1.6), 2.5f)) using (var p = RoundPath(tx, ty, cw2, th, 14)) g.DrawPath(pen, p); }
-      Txt(g, tl.Label.ToUpper(), AF(12.5, "Segoe UI Semibold"), SB(Dim), tx + 16, ty + 14, cw2 - 28, 20);
+      string tlu = tl.Label.ToUpper(); double tpx = 12.5;   // shrink a long label to fit its tile before cutting it with "..." (Dec 21)
+      while (tpx > 9 && g.MeasureString(tlu, AF(tpx, "Segoe UI Semibold")).Width > cw2 - 28) tpx -= 0.5;
+      Txt(g, tlu, AF(tpx, "Segoe UI Semibold"), SB(Dim), tx + 16, ty + 14 + (12.5 - tpx) * 0.6, cw2 - 28, 20);
       string val = tl.Value;
       Match m = Regex.Match(val, @"^(-?\d{1,9})(\.\d{1,3})?(.*)$", IC);
       if (m.Success) {
@@ -1084,7 +1088,7 @@ public class LRPaint {
       double fw = Math.Max(bh, bw * v);
       using (var lg = new LinearGradientBrush(new RectangleF((float)bx, (float)by, (float)fw, (float)bh), Mix(ac, Bg, 0.45), ac, 0f)) FillRound(g, lg, bx, by, fw, bh, 15);
       Shimmer(g, bx, by, fw, bh, 15, 2.2, t, 0.28);
-      string pt = string.Format("{0}%", (int)Math.Floor(100 * (Math.Abs(goal - v) < 0.01 ? goal : v)));   // same number as the text line
+      string pt = string.Format("{0}%", (int)Math.Floor(100 * goal));   // the text line's number at once; only the fill glides (Dec 21: 97% beside "100% done")
       if (fw > 90) Txt(g, pt, AF(16, "Segoe UI Semibold"), SB(Color.White), bx, by + 4, fw - 14, 22, sfR);
       else Txt(g, pt, AF(16, "Segoe UI Semibold"), SB(Fg), bx + fw + 10, by + 4, 80, 22);
     }
