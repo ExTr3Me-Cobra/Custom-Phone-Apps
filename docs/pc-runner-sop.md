@@ -140,7 +140,7 @@ does nothing until this chain is done, in this order:
 5. After the reinstall: `pcjob.py ping`, then one Baby job of each changed kind; watch the first real jobs.
 ### Window pictures and layout (Dec 20)
 - `pcjob.py shot --arm N --out <dir>`: arms the window's picture taking for N minutes (0-240) and publishes what it took since the last shot job (at most 60 files / 25 MB per job; the rest next time). Pictures land only in the private results repo; never copy them to the public repo or an artifact unless the label areas are covered.
-- `pcjob.py submit --kind layout --layout "scene|id:x,y,w,h;-id;"`: one line per scene in `C:\LabelRescueRunner\status\layout.txt` (the Helper keeps the other scenes' lines); `scene|` resets that scene. The window reads it on its next refresh.
+- `pcjob.py submit --kind layout --layout "scene|id:x,y,w,h[,f];-id;"` (f = optional font size of a text block, 6-99, AF() scale; older runners refuse it as a bad layout; coordinates in the view's own drawing pixels): one line per scene in `C:\LabelRescueRunner\status\layout.txt` (the Helper keeps the other scenes' lines); `scene|` resets that scene. The window reads it on its next refresh.
 - Both are quick jobs (answered beside ping, no box).
 
 Pending in the scripts but not pinned yet (rides with the next runner update, nothing waits on it): Helper.ps1 accepts the recipe names

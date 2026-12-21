@@ -34,7 +34,7 @@ function Log($m) { "$([DateTime]::Now.ToString('s')) $($m -replace '[^\x20-\x7E]
 # Status for the owner's dashboard window ($State\status, readable by the owner, written only here).
 # Plain "KEY value" lines; the dashboard only shows them. Never breaks the runner if it fails.
 $StatusDir = "$State\status"
-$LayoutRx = '^[a-z_]{1,30}\|(-?[a-z0-9_]{1,30}(:-?[0-9]{1,4},-?[0-9]{1,4},[0-9]{1,4},[0-9]{1,4})?;){0,80}\z'
+$LayoutRx = '^[a-z_]{1,30}\|(-?[a-z0-9_]{1,30}(:-?[0-9]{1,4},-?[0-9]{1,4},[0-9]{1,4},[0-9]{1,4}(,[0-9]{1,2})?)?;){0,80}\z'
 $script:Job = $null; $script:JobStart = $null; $script:Stage = "Waiting for jobs"; $script:StageStart = [DateTime]::Now; $script:Today = 0; $script:Summary = ""
 $script:BoxStatus = ""; $script:BoxStatusAt = $null   # read by every status publish (the first one runs before any job)
 function Status([string]$stage) {

@@ -51,7 +51,7 @@ def submit(a):
     if a.kind == "shot":
         job["arm"] = a.arm
     if a.kind == "layout":
-        assert re.fullmatch(r"[a-z_]{1,30}\|(-?[a-z0-9_]{1,30}(:-?[0-9]{1,4},-?[0-9]{1,4},[0-9]{1,4},[0-9]{1,4})?;){0,80}", a.layout or ""), "layout: scene|id:x,y,w,h;-id;..."
+        assert re.fullmatch(r"[a-z_]{1,30}\|(-?[a-z0-9_]{1,30}(:-?[0-9]{1,4},-?[0-9]{1,4},[0-9]{1,4},[0-9]{1,4}(,[0-9]{1,2})?)?;){0,80}", a.layout or ""), "layout: scene|id:x,y,w,h;-id;..."
         job["layout"] = a.layout
     if a.kind == "train" and a.teach != "digits":
         job["teach"] = a.teach   # runner update after v10 (older runners refuse the key)

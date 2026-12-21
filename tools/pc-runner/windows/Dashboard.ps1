@@ -111,23 +111,26 @@ public class LRPaint {
   // Layout editor (owner, Dec 20): layout.txt, one line per scene "scene|id:x,y,w,h;-id;" in this view's pixels; '+' in a
   // scene name is written '_'. Ids: idle = light, title, stage, time; job = kind, title, stage, bar, clock, est, tiles,
   // strip, scans, curves, ticks, panels, theatre, stageview. A missing id keeps today's geometry; "-id" hides the block.
+  // Optional 5th number on a text block (owner, Dec 21): its font size, same scale as AF() (6-99), e.g. "title:26,42,900,50,30".
+  Dictionary<string, double> layFont = new Dictionary<string, double>(StringComparer.Ordinal);
   Dictionary<string, double[]> layBox = new Dictionary<string, double[]>(StringComparer.Ordinal);
   HashSet<string> layGone = new HashSet<string>(StringComparer.Ordinal);
   public string LayoutText = "";
   public void SetLayout(string text) {
-    var box = new Dictionary<string, double[]>(StringComparer.Ordinal); var gone = new HashSet<string>(StringComparer.Ordinal);
+    var box = new Dictionary<string, double[]>(StringComparer.Ordinal); var fnt = new Dictionary<string, double>(StringComparer.Ordinal); var gone = new HashSet<string>(StringComparer.Ordinal);
     foreach (var raw in (text ?? "").Split('\n')) {
       var m = Regex.Match(raw.Trim(), @"^([a-z_]{1,30})\|(.*)$"); if (!m.Success) continue;
       string sc = m.Groups[1].Value;
       foreach (var part in m.Groups[2].Value.Split(';')) {
         if (part.Length == 0) continue;
         if (part[0] == '-') { if (Regex.IsMatch(part, @"^-[a-z0-9_]{1,30}$")) gone.Add(sc + "/" + part.Substring(1)); continue; }
-        var q = Regex.Match(part, @"^([a-z0-9_]{1,30}):(-?\d{1,4}),(-?\d{1,4}),(\d{1,4}),(\d{1,4})$"); if (!q.Success) continue;
+        var q = Regex.Match(part, @"^([a-z0-9_]{1,30}):(-?\d{1,4}),(-?\d{1,4}),(\d{1,4}),(\d{1,4})(?:,(\d{1,2}))?$"); if (!q.Success) continue;
         var b = new double[4]; for (int i = 0; i < 4; i++) b[i] = int.Parse(q.Groups[i + 2].Value, CultureInfo.InvariantCulture);
         box[sc + "/" + q.Groups[1].Value] = b;
+        if (q.Groups[6].Success) { int fv = int.Parse(q.Groups[6].Value, CultureInfo.InvariantCulture); if (fv >= 6) fnt[sc + "/" + q.Groups[1].Value] = fv; }
       }
     }
-    layBox = box; layGone = gone; LayoutText = text ?? "";
+    layBox = box; layFont = fnt; layGone = gone; LayoutText = text ?? "";
   }
   string LayKey(string id) { return (Scene ?? "").Replace('+', '_') + "/" + id; }
   bool Moved(string id) { return layBox.ContainsKey(LayKey(id)); }
@@ -138,6 +141,7 @@ public class LRPaint {
     return true;
   }
   void LTxt(Graphics g, string id, string s, Font fnt, Brush brush, double x, double y, double bw, double th, StringFormat sf) {
+    double fp; if (layFont.TryGetValue(LayKey(id), out fp)) fnt = AF(fp, fnt.FontFamily.Name);
     if (Lay(id, ref x, ref y, ref bw, ref th)) Txt(g, s, fnt, brush, x, y, bw, th, sf);
   }
 
