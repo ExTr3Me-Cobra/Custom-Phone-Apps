@@ -313,7 +313,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   (sheets with ruler -> two helper agents -> fixes -> second helper pass -> Claude opens every changed sheet + ~10%): 36 damaged photos of exam
   packages added to training/layout_hand_truth.txt (46 photos now; 20261201-181508 left out: tops / bottoms on a slanted line not settled).
   Layout Tool `ONLY=damaged`: **exam packages 846 of 850 digits hit (99.5%), 0 off, 4 missing** (2 = position 23, a very faint 1, on 0069's label
-  154846 / 172055); training packages 111 of 140 (155635: 18 off by a shift, known miss); 9 damaged labels still "no layout". The Layout Tool can
+  154846 / 172055); training packages 111 of 140 (155635: 18 off by a shift, known miss); 9 damaged labels had "no layout": hand truth added Dec 21 (2 pairs of re-encoded duplicate photos, 1 byte-identical pair, 172521 partly faded under tape, 2 sideways UPS-GS labels). The Layout Tool can
   now judge damaged labels of exam packages. (3) Review page audit leftovers done (page 71: one number line picture per kind, never_crop.txt kind
   column, tools/marks_age.py refuses a marks download older than 60 min, wider browser test). (4) To-do (2) answered to the owner (Dec 20).
   (5) **Sticker First ON** (`LR_NO_STICKER_FIRST=1` off; card tests OffStickerFirst, UpsReportCardOffStickerFirst; animation "Reading the UPS
