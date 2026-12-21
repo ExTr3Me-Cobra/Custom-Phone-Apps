@@ -33,12 +33,14 @@ public static class LiveRead {
   [StructLayout(LayoutKind.Sequential)] struct BHFI { public uint Attr; public long C, A, W; public uint Vol, SizeHi, SizeLo, Links, IdxHi, IdxLo; }
   const uint READ = 0x80000000, SHARE = 7, OPEN = 3, NOLINK = 0x00200000, DIR = 0x02000000;
   static string Final(SafeFileHandle h) { var b = new StringBuilder(1024); uint n = GetFinalPathNameByHandleW(h, b, 1024, 0); return n == 0 || n >= 1024 ? null : b.ToString(); }
-  public static byte[] Read(string dir, string name, int max) {
+  public static byte[] Read(string dir, string name, int max) { return Read(dir, name, max, 0L); }
+  // since (FILETIME, UTC; 0 = any): a file last written before it is left out (a finished job's leftovers).
+  public static byte[] Read(string dir, string name, int max, long since) {
     using (var d = CreateFileW(dir, READ, SHARE, IntPtr.Zero, OPEN, NOLINK | DIR, IntPtr.Zero)) {
       BHFI di; if (d.IsInvalid || !GetFileInformationByHandle(d, out di) || (di.Attr & 0x400) != 0) return null;
       string fd = Final(d); if (fd == null) return null;
       using (var h = CreateFileW(Path.Combine(dir, name), READ, SHARE, IntPtr.Zero, OPEN, NOLINK, IntPtr.Zero)) {
-        BHFI fi; if (h.IsInvalid || !GetFileInformationByHandle(h, out fi) || (fi.Attr & 0x410) != 0) return null;
+        BHFI fi; if (h.IsInvalid || !GetFileInformationByHandle(h, out fi) || (fi.Attr & 0x410) != 0 || fi.W < since) return null;
         string ff = Final(h); if (ff == null || !string.Equals(ff, fd.TrimEnd('\\') + "\\" + name, StringComparison.OrdinalIgnoreCase)) return null;
         using (var fs = new FileStream(h, FileAccess.Read)) {
           var buf = new byte[max + 1]; int got = 0, k;
@@ -99,6 +101,8 @@ public class LRPaint {
   public int VmCpu = 0, VmMem = 0;
   public DateTime? FakeNow = null;
   public DateTime? LastFrame = null;
+  public DateTime? LiveSince = null;   // UTC: live files older than this belong to an earlier job
+  long SinceFt() { return LiveSince.HasValue ? LiveSince.Value.ToFileTimeUtc() : 0L; }
   public Hashtable LiveKv = new Hashtable(StringComparer.OrdinalIgnoreCase);
   // What the last Render drew: "idle", or the views drawn joined by '+' (theatre, scans, ticks, curves, panels, stageview).
   public string Scene = "idle";
@@ -193,7 +197,8 @@ public class LRPaint {
   Font AF(double px, string fam) {
     string k = fam + "|" + px.ToString("R", CultureInfo.InvariantCulture);
     Font f;
-    if (!fonts.TryGetValue(k, out f)) { f = new Font(fam, (float)px, FontStyle.Regular, GraphicsUnit.Pixel); fonts[k] = f; }
+    // Small text a size up (owner, Dec 21: the screen is small and far away): 12 px -> 15.6, 16 -> 18.9, 22 and up unchanged.
+    if (!fonts.TryGetValue(k, out f)) { double big = px * (1 + 0.3 * Clamp01((22 - px) / 10.0)); f = new Font(fam, (float)big, FontStyle.Regular, GraphicsUnit.Pixel); fonts[k] = f; }
     return f;
   }
   SolidBrush SB(Color c) {
@@ -221,7 +226,7 @@ public class LRPaint {
     if (rw < 1 || rh < 1) return;
     using (var p = RoundPath(x, y, rw, rh, r)) g.FillPath(brush, p);
   }
-  static StringFormat NewSf(StringAlignment al) { var s = new StringFormat(); s.Alignment = al; s.LineAlignment = StringAlignment.Near; s.Trimming = StringTrimming.EllipsisCharacter; s.FormatFlags = StringFormatFlags.NoWrap; return s; }
+  static StringFormat NewSf(StringAlignment al) { var s = new StringFormat(); s.Alignment = al; s.LineAlignment = StringAlignment.Near; s.Trimming = StringTrimming.EllipsisCharacter; s.FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip; return s; }
   void Txt(Graphics g, string s, Font fnt, Brush brush, double x, double y, double bw, double th) { Txt(g, s, fnt, brush, x, y, bw, th, sfL); }
   static void Txt(Graphics g, string s, Font fnt, Brush brush, double x, double y, double bw, double th, StringFormat sf) {
     if (bw < 4 || string.IsNullOrEmpty(s)) return;
@@ -285,11 +290,11 @@ public class LRPaint {
   // Small pictures the job writes (binary PPM, P6 colour or P5 grey, at most 1024x1024), cached by size + time.
   Bitmap ReadPpm(string name) {
     var fi = new FileInfo(Path.Combine(liveDir, name));
-    if (!fi.Exists) return null;
+    if (!fi.Exists || (LiveSince.HasValue && fi.LastWriteTimeUtc < LiveSince.Value)) return null;
     string key = fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
     KeyValuePair<string, Bitmap> hit;
     if (imgCache.TryGetValue(name, out hit) && hit.Key == key) return hit.Value;
-    byte[] b = LiveRead.Read(liveDir, name, 1048576);
+    byte[] b = LiveRead.Read(liveDir, name, 1048576, SinceFt());
     if (b == null) return null;
     var toks = new List<string>(); int pos = 0; int lim = Math.Min(b.Length, 64);
     while (toks.Count < 4 && pos < lim) {
@@ -313,7 +318,7 @@ public class LRPaint {
   // live.txt: key=value lines (key [a-z0-9_.], at most 40 characters; value cut at 200).
   public Hashtable ReadLive() {
     var kv = EmptyKv();
-    byte[] b = LiveRead.Read(liveDir, "live.txt", 65536);
+    byte[] b = LiveRead.Read(liveDir, "live.txt", 65536, SinceFt());
     if (b == null) return kv;
     foreach (string line in Regex.Split(Encoding.ASCII.GetString(b), "\r?\n")) {
       if (line.Length == 0) continue;
@@ -325,7 +330,7 @@ public class LRPaint {
   }
   List<string> ReadLiveText(string name, int max) {
     var l = new List<string>();
-    byte[] b = LiveRead.Read(liveDir, name, max);
+    byte[] b = LiveRead.Read(liveDir, name, max, SinceFt());
     if (b == null) return l;
     string s = Regex.Replace(Encoding.ASCII.GetString(b), "[^\\x20-\\x7E\\n]", "");
     foreach (string x in s.Split('\n')) { string y = x.TrimEnd(); if (y.Length > 0) l.Add(y); }
@@ -467,7 +472,7 @@ public class LRPaint {
     g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.NearestNeighbor;
     Hashtable kv = kvIn != null ? kvIn : LiveKv;
     bool feeds = kvIn == null && (scanInfo != null || tickInfo != null);
-    if (lvHf == null) { lvHf = new Font("Segoe UI Semibold", 8.5f); lvTf = new Font("Segoe UI", 10f); lvHb = new SolidBrush(C("#c5cfdc")); }
+    if (lvHf == null) { lvHf = new Font("Segoe UI Semibold", 10f); lvTf = new Font("Segoe UI", 11.5f); lvHb = new SolidBrush(C("#c5cfdc")); }
     Font hf = lvHf, tf = lvTf; Brush hb = lvHb, db = SB(Dim), cb = SB(CardC);
     using (var lp = new Pen(LineC)) {
       var panels = KeysNum(kv, @"^panel\.\d+$");
@@ -1028,7 +1033,19 @@ public class LRPaint {
   }
 
   // --- One frame of the Animated view ---
+  // Frame meter (owner, Dec 21: is the lag the frame rate or a busy CPU?): frames per second and draw time, bottom right.
+  double fpsAvg = 0, drawAvg = 0; System.Diagnostics.Stopwatch drawSw = new System.Diagnostics.Stopwatch();
+  public bool ShowMeter = true;
   public void Render(Graphics g, int w, int h) {
+    drawSw.Restart();
+    var st0 = g.Save();
+    try { RenderFrame(g, w, h); } finally { g.Restore(st0); }
+    double ms = drawSw.Elapsed.TotalMilliseconds;
+    drawAvg = drawAvg <= 0 ? ms : drawAvg * 0.9 + ms * 0.1;
+    if (dt > 0) { double f = 1.0 / dt; fpsAvg = fpsAvg <= 0 ? f : fpsAvg * 0.9 + f * 0.1; }
+    if (ShowMeter) Txt(g, string.Format(CultureInfo.InvariantCulture, "{0:0} fps  |  draw {1:0.0} ms", fpsAvg, drawAvg), AF(13, "Consolas"), SB(Dim), 0, h - 22, w - 10, 20, sfR);
+  }
+  void RenderFrame(Graphics g, int w, int h) {
     Housekeep();
     DateTime now = NowT();
     dt = LastFrame.HasValue ? Math.Max(0.0, Math.Min(0.25, (now - LastFrame.Value).TotalSeconds)) : 0.05;
@@ -1052,7 +1069,7 @@ public class LRPaint {
     double bx = pad, by = 136, bw = w - 2 * pad, bh = 30;
     bool barOn = Lay("bar", ref bx, ref by, ref bw, ref bh); bw = Math.Max(bw, 2 * bh);
     double goal = BarGoal;
-    if (BarTyp > 0 && JobT.HasValue) goal = Math.Min(0.95, (now - JobT.Value).TotalSeconds / BarTyp);
+    if (BarTyp > 0 && JobT.HasValue) goal = Math.Max(goal, Math.Min(0.95, (now - JobT.Value).TotalSeconds / BarTyp));
     if (!barOn) { }
     else if (FillRoundT(g, bx, by, bw, bh) && goal < 0) {
       double ph = (t * 0.45) % 2; double pos = ph < 1 ? ph : 2 - ph; pos = (1 - Math.Cos(pos * Math.PI)) / 2;
@@ -1067,7 +1084,7 @@ public class LRPaint {
       double fw = Math.Max(bh, bw * v);
       using (var lg = new LinearGradientBrush(new RectangleF((float)bx, (float)by, (float)fw, (float)bh), Mix(ac, Bg, 0.45), ac, 0f)) FillRound(g, lg, bx, by, fw, bh, 15);
       Shimmer(g, bx, by, fw, bh, 15, 2.2, t, 0.28);
-      string pt = string.Format("{0}%", (int)Math.Floor(100 * v));
+      string pt = string.Format("{0}%", (int)Math.Floor(100 * (Math.Abs(goal - v) < 0.01 ? goal : v)));   // same number as the text line
       if (fw > 90) Txt(g, pt, AF(16, "Segoe UI Semibold"), SB(Color.White), bx, by + 4, fw - 14, 22, sfR);
       else Txt(g, pt, AF(16, "Segoe UI Semibold"), SB(Fg), bx + fw + 10, by + 4, 80, 22);
     }
@@ -1148,10 +1165,10 @@ if (-not $Check) {
 
 $State  = "C:\LabelRescueRunner"
 $Status = "$State\status"
-$script:P = New-Object LRPaint("$Status\live"); $script:twJob = $null; $script:animErr = $null; $script:liveKv = $script:P.EmptyKv()
+$script:P = New-Object LRPaint("$Status\live"); $script:twJob = $null; $script:barJob = $null; $script:barHi = -1.0; $script:animErr = $null; $script:liveKv = $script:P.EmptyKv()
 # Plain names (owner, Dec 6: easy to understand, simple). The kind ids stay as they are underneath.
 # Names that say what the job does (owner, Dec 6). The kind ids stay as they are underneath.
-$Names = @{ "core-test" = "Code Check (for bugs)"; "phone-like" = "Quick Check: Scan 20 Sample Labels"; "bench" = "Report Card (checks if tools and models pass the class)";
+$Names = @{ "core-test" = "Code Check (for bugs)"; "phone-like" = "Quick Check: Scan The Sample Labels"; "bench" = "Report Card (checks if tools and models pass the class)";
             "real-regions" = "Mark Where The Barcode And Number Are On Your Photos"; "photo-test" = "Scan Your Photos";
             "digits-cv" = "Digit Reader Model Training Method Test"; "train" = "Model Training";
             "train-regions-real" = "Teach The Layout Guess Model" }
@@ -1192,6 +1209,7 @@ function KindName($k, $sig = "") {
     if ($k -eq "photo-test" -and $t) {
         # A test without a name on the list: its class name in words (owner, Dec 6: no run-together names).
         $words = ($t -replace 'Test$', '' -creplace '(?<=[a-z0-9])(?=[A-Z])', ' ').Trim()
+        $words = $words -creplace '\bUps\b', 'UPS' -creplace '\bUsps\b', 'USPS' -creplace '\bMi\b', 'MI'   # owner, Dec 20: "UPS" not "Ups"
         if ($words -cmatch '^Report Card (On|Off) (.+)$') { return "Report Card: $($Matches[2]) $($Matches[1])" }
         if ($words -cmatch '^Report Card (.+)$') { return "Report Card: $($Matches[1])" }
         return "Scan Your Photos: $words"
@@ -1218,11 +1236,11 @@ $light = New-Object Windows.Forms.Panel; $light.Size = New-Object Drawing.Size(3
 $light.Add_Paint({ param($s, $e) $e.Graphics.SmoothingMode = "AntiAlias"; $b = New-Object Drawing.SolidBrush $s.Tag; $e.Graphics.FillEllipse($b, 3, 3, 28, 28); $b.Dispose() })
 $light.Tag = [Drawing.Color]::Gray
 $light.GetType().GetProperty("DoubleBuffered", [Reflection.BindingFlags]"Instance, NonPublic").SetValue($light, $true, $null)   # no white flash on repaint
-$kindL = New-Object Windows.Forms.Label; $kindL.Location = New-Object Drawing.Point(62, 10); $kindL.AutoSize = $true; $kindL.Font = New-Object Drawing.Font("Segoe UI Semibold", 8.5)
+$kindL = New-Object Windows.Forms.Label; $kindL.Location = New-Object Drawing.Point(62, 10); $kindL.AutoSize = $true; $kindL.Font = New-Object Drawing.Font("Segoe UI Semibold", 10)
 $title = New-Object Windows.Forms.Label; $title.Location = New-Object Drawing.Point(60, 26); $title.AutoSize = $false; $title.AutoEllipsis = $true; $title.Font = New-Object Drawing.Font("Segoe UI Semibold", 17)
 # Title and step end before the right-hand column (owner, Dec 6: long names ran under the CPU rings); "..." when too long.
 $title.Size = New-Object Drawing.Size(($f.ClientSize.Width - $RightW - 100), 34); $title.Anchor = "Top, Left, Right"
-$stage = New-Object Windows.Forms.Label; $stage.Location = New-Object Drawing.Point(62, 60); $stage.AutoSize = $false; $stage.AutoEllipsis = $true; $stage.Size = New-Object Drawing.Size(($f.ClientSize.Width - $RightW - 102), 24); $stage.Anchor = "Top, Left, Right"; $stage.Font = New-Object Drawing.Font("Segoe UI", 10.5); $stage.ForeColor = $Dim
+$stage = New-Object Windows.Forms.Label; $stage.Location = New-Object Drawing.Point(62, 60); $stage.AutoSize = $false; $stage.AutoEllipsis = $true; $stage.Size = New-Object Drawing.Size(($f.ClientSize.Width - $RightW - 102), 24); $stage.Anchor = "Top, Left, Right"; $stage.Font = New-Object Drawing.Font("Segoe UI", 12); $stage.ForeColor = $Dim
 # Progress bar drawn by hand (Windows' own bar can't be coloured): Tag = 0..1, or -1 for "no estimate".
 $bar = New-Object Windows.Forms.Panel; $bar.Location = New-Object Drawing.Point(20, 92); $bar.Height = 10; $bar.Anchor = "Top, Left, Right"
 $bar.GetType().GetProperty("DoubleBuffered", [Reflection.BindingFlags]"Instance, NonPublic").SetValue($bar, $true, $null)
@@ -1246,22 +1264,22 @@ $rings = New-Object Windows.Forms.Panel; $rings.Location = New-Object Drawing.Po
 $rings.Add_Paint({ param($s, $e) try { Paint-Rings $e.Graphics $s.Width $s.Height } catch { } })
 $rings.GetType().GetProperty("DoubleBuffered", [Reflection.BindingFlags]"Instance, NonPublic").SetValue($rings, $true, $null)
 $checks = New-Object Windows.Forms.Label; $checks.Location = New-Object Drawing.Point($rx, 196); $checks.Size = New-Object Drawing.Size($RightW, 96); $checks.Anchor = "Top, Right"
-$checks.BackColor = $Card; $checks.Padding = New-Object Windows.Forms.Padding(12, 10, 8, 6); $checks.Font = New-Object Drawing.Font("Segoe UI", 10)
+$checks.BackColor = $Card; $checks.Padding = New-Object Windows.Forms.Padding(12, 10, 8, 6); $checks.Font = New-Object Drawing.Font("Segoe UI", 11)
 $hl = New-Object Windows.Forms.Label; $hl.Text = "JOB HISTORY"; $hl.Location = New-Object Drawing.Point($rx, 302); $hl.AutoSize = $true; $hl.Anchor = "Top, Right"
-$hl.Font = New-Object Drawing.Font("Segoe UI Semibold", 9); $hl.ForeColor = C "#c5cfdc"
+$hl.Font = New-Object Drawing.Font("Segoe UI Semibold", 10.5); $hl.ForeColor = C "#c5cfdc"
 $list = New-Object Windows.Forms.ListView; $list.View = "Details"; $list.FullRowSelect = $true; $list.HeaderStyle = "None"; $list.BorderStyle = "None"
 $list.BackColor = $Card; $list.ForeColor = $Fg; $list.Location = New-Object Drawing.Point($rx, 324); $list.Size = New-Object Drawing.Size($RightW, 220); $list.Anchor = "Top, Right"
 foreach ($c in @(@("Started", 96), @("Job", 120), @("Took", 54), @("Result", 300))) { [void]$list.Columns.Add($c[0], $c[1]) }
 $ll = New-Object Windows.Forms.Label; $ll.Text = "RUNNER LOG"; $ll.Location = New-Object Drawing.Point($rx, 554); $ll.AutoSize = $true; $ll.Anchor = "Top, Right"
-$ll.Font = New-Object Drawing.Font("Segoe UI Semibold", 9); $ll.ForeColor = C "#c5cfdc"
+$ll.Font = New-Object Drawing.Font("Segoe UI Semibold", 10.5); $ll.ForeColor = C "#c5cfdc"
 $log = New-Object Windows.Forms.TextBox; $log.Multiline = $true; $log.ReadOnly = $true; $log.ScrollBars = "Vertical"; $log.WordWrap = $false; $log.BorderStyle = "None"
-$log.Font = New-Object Drawing.Font("Consolas", 8.5); $log.BackColor = $Card; $log.ForeColor = C "#9aa6b6"
+$log.Font = New-Object Drawing.Font("Consolas", 10); $log.BackColor = $Card; $log.ForeColor = C "#9aa6b6"
 $log.Location = New-Object Drawing.Point($rx, 576); $log.Size = New-Object Drawing.Size($RightW, ($f.ClientSize.Height - 640)); $log.Anchor = "Top, Bottom, Right"
 $open = New-Object Windows.Forms.Button; $open.Text = "Open results folder"; $open.AutoSize = $true; $open.Anchor = "Bottom, Right"
 $open.FlatStyle = "Flat"; $open.BackColor = $Track; $open.ForeColor = $Fg; $open.FlatAppearance.BorderColor = $Line
 $open.Location = New-Object Drawing.Point($rx, ($f.ClientSize.Height - 50))
 $open.Add_Click({ if (Test-Path "$State\results") { Start-Process explorer.exe "`"$State\results`"" } })
-$note = New-Object Windows.Forms.Label; $note.AutoSize = $true; $note.Anchor = "Bottom, Right"; $note.ForeColor = $Dim; $note.Font = New-Object Drawing.Font("Segoe UI", 8)
+$note = New-Object Windows.Forms.Label; $note.AutoSize = $true; $note.Anchor = "Bottom, Right"; $note.ForeColor = $Dim; $note.Font = New-Object Drawing.Font("Segoe UI", 9.5)
 $note.Location = New-Object Drawing.Point(($rx + 150), ($f.ClientSize.Height - 44)); $note.Text = "View only."
 # Classic / Animated switch (owner, Dec 16). The choice is kept per Windows user, outside the runner's folders.
 $ViewFile = Join-Path $env:LOCALAPPDATA "LabelRescueRunner\view.txt"
@@ -1375,12 +1393,12 @@ function Push-Paint {
 }
 function Paint-Rings($g, $w, $h) {
     $g.SmoothingMode = "AntiAlias"; $g.Clear($Card)
-    $hf = New-Object Drawing.Font("Segoe UI Semibold", 8.5); $hb = New-Object Drawing.SolidBrush (C "#c5cfdc")
+    $hf = New-Object Drawing.Font("Segoe UI Semibold", 10); $hb = New-Object Drawing.SolidBrush (C "#c5cfdc")
     $g.DrawString("PC USE BY THE RUNNER (VMMEMWSL)", $hf, $hb, 12, 8)
     $items = @(@("CPU", $script:vm.Cpu, "of $($script:cores) threads", "#60a5fa"),
                @("Memory", $script:vm.Mem, ("{0:0.0} of {1:0} GB" -f $script:vm.MemGb, $script:ramGb), "#a78bfa"),
                @("GPU", 0, "off (safety)", "#4b5563"))
-    $vf = New-Object Drawing.Font("Segoe UI Semibold", 13); $lf = New-Object Drawing.Font("Segoe UI Semibold", 9.5); $sf = New-Object Drawing.Font("Segoe UI", 8)
+    $vf = New-Object Drawing.Font("Segoe UI Semibold", 14); $lf = New-Object Drawing.Font("Segoe UI Semibold", 11); $sf = New-Object Drawing.Font("Segoe UI", 10)
     $fb = New-Object Drawing.SolidBrush $Fg; $db = New-Object Drawing.SolidBrush $Dim
     $center = New-Object Drawing.StringFormat; $center.Alignment = "Center"; $center.LineAlignment = "Center"
     for ($i = 0; $i -lt 3; $i++) {
@@ -1410,6 +1428,8 @@ function Typical($hist, $kind, $sig) {
 $script:logText = $null; $script:histKey = $null
 function Refresh {
     $st = KeyValues "$Status\status.txt"
+    $js0 = if ($st["STATE"] -eq "job") { ParseTime $st["JOBSTART"] } else { $null }
+    $script:P.LiveSince = if ($js0) { $js0.ToUniversalTime().AddSeconds(-1) } else { $null }
     $script:liveKv = if ($st["STATE"] -eq "job") { $script:P.ReadLive() } else { $script:P.EmptyKv() }; $script:P.LiveKv = $script:liveKv
     $script:P.ViewSt = "other"; $script:P.ClearFeeds()
     if ($st["STATE"] -ne "job") { $kindL.Text = ""; $script:acc = C "#3b82f6" }
@@ -1459,21 +1479,30 @@ function Refresh {
         $stage.Text = $step
         $js = ParseTime $st["JOBSTART"]; $el = if ($js) { $now - $js } else { [TimeSpan]::Zero }
         $t2 = Typical $hist $st["KIND"] $st["SIG"]; $typ = $t2[0]
-        $lp = 0.0
-        if ($script:liveKv["progress"] -and [double]::TryParse($script:liveKv["progress"], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$lp)) {
+        $lp = 0.0; $raw = -1.0; $how = $null
+        $hasLp = $script:liveKv["progress"] -and [double]::TryParse($script:liveKv["progress"], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$lp)
+        if ($hasLp -and $lp -gt 0) { $raw = [Math]::Max(0.0, [Math]::Min(1.0, [double]$lp)) }
+        elseif ($typ -gt 0) { $raw = [Math]::Min(0.95, $el.TotalSeconds / $typ) }
+        elseif ($hasLp) { $raw = 0.0 }
+        # The bar never goes back within one job (a job's own count starting at 0 after a time guess, Dec 20).
+        if ($script:barJob -ne $jk) { $script:barJob = $jk; $script:barHi = -1.0 }
+        if ($raw -ge 0) { $script:barHi = [Math]::Max([double]$script:barHi, $raw); $bar.Tag = [double]$script:barHi } else { $bar.Tag = -1.0 }
+        $pct = [int][Math]::Floor(100 * [Math]::Max(0.0, [double]$bar.Tag))
+        if ($hasLp -and $lp -gt 0) {
             # The job's own count (labels, epochs): time left from its pace so far.
-            $bar.Tag = [Math]::Max(0.0, [Math]::Min(1.0, [double]$lp)); $time.Text = "Running for $(Span $el)  -  $([int](100 * $bar.Tag))% done (from the job itself)"
+            $time.Text = "Running for $(Span $el)  -  $pct% done (from the job itself)"
             if ($lp -ge 0.03 -and $lp -lt 1) { $time.Text += ", about $(Span ([TimeSpan]::FromSeconds($el.TotalSeconds * (1 - $lp) / $lp))) left at this pace" }
         } elseif ($typ -gt 0) {
-            $bar.Tag = [Math]::Min(0.95, $el.TotalSeconds / $typ)
             $left = [TimeSpan]::FromSeconds([Math]::Max(0.0, [double]$typ - $el.TotalSeconds))
             $how = if ($t2[1]) { "jobs like this usually take" } else { "this kind varies a lot; rough guess" }
-            $time.Text = "Running for $(Span $el)  -  $how $(Span ([TimeSpan]::FromSeconds($typ)))" + $(if ($left.TotalSeconds -gt 0) { ", about $(Span $left) left" } else { ", taking longer than usual" })
+            $time.Text = "Running for $(Span $el)  -  about $pct% done; $how $(Span ([TimeSpan]::FromSeconds($typ)))" + $(if ($left.TotalSeconds -gt 0) { ", about $(Span $left) left" } else { ", taking longer than usual" })
+        } elseif ($hasLp) {
+            $time.Text = "Running for $(Span $el)  -  starting"
         } else {
-            $bar.Tag = -1.0; $time.Text = "Running for $(Span $el)  -  first job of this kind: no time estimate yet"
+            $time.Text = "Running for $(Span $el)  -  first job of this kind: no time estimate yet"
         }
         $script:P.ViewSt = "job"; $script:P.JobT = $js; $script:P.BarGoal = [double]$bar.Tag
-        $script:P.BarTyp = if (-not $script:liveKv["progress"] -and $typ -gt 0) { [double]$typ } else { 0.0 }
+        $script:P.BarTyp = if (-not ($hasLp -and $lp -gt 0) -and $typ -gt 0) { [double]$typ } else { 0.0 }
         $script:P.EstText = $time.Text -replace '^Running for .*?  -  ', ''
     } elseif ($st["STAGE"] -like "Problem:*") {
         $light.Tag = (C "#f59e0b"); $title.Text = "Runner has a problem"
@@ -1644,9 +1673,11 @@ $shotTimer.Add_Tick({
 })
 $timer = New-Object Windows.Forms.Timer; $timer.Interval = 1500
 # Animated view: about 20 pictures a second, only while it is on screen.
-$frameTimer = New-Object Windows.Forms.Timer; $frameTimer.Interval = 50
+$frameTimer = New-Object Windows.Forms.Timer; $frameTimer.Interval = 15   # ~60 frames a second (owner, Dec 21; Windows timers tick at 15.6 ms)
 $frameTimer.Add_Tick({ if ($script:animOn -and $f.Visible -and $f.WindowState -ne [Windows.Forms.FormWindowState]::Minimized) { $live.Invalidate() } })
 $timer.Add_Tick({ try { Read-Window } catch { }; try { Refresh } catch { $stage.Text = "Couldn't read the status: $($_.Exception.Message)" } })
+# Window drawn ahead of busy jobs (owner, Dec 21: animations stutter while the CPU is pinned); the window itself uses little.
+if (-not $Check) { try { [Diagnostics.Process]::GetCurrentProcess().PriorityClass = [Diagnostics.ProcessPriorityClass]::AboveNormal } catch { } }
 $f.Add_Shown({ try { Apply-View } catch { }; foreach ($c in @($list, $log)) { try { [void][LR.Theme]::SetWindowTheme($c.Handle, "DarkMode_Explorer", $null) } catch { } }; try { Refresh } catch { }; $timer.Start(); $frameTimer.Start(); $shotTimer.Start() })
 # Application.Run, not ShowDialog: hiding a dialog would end it; this keeps it alive in the tray.
 if ($Minimized) { $f.WindowState = [Windows.Forms.FormWindowState]::Minimized }

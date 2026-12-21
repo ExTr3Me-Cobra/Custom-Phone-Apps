@@ -80,7 +80,7 @@ internal object ScanWatch {
         val f = com.labelrescue.mltools.LiveFeed
         if (!f.on || (liveMark >= 0 && f.updates != liveMark)) return
         val n = done.coerceAtLeast(0); val tot = total
-        f.update(title, if (tot > 0) "Scanning: $n of $tot written" else "Scanning", if (tot > 0) n.toDouble() / tot else null,
+        f.update(title, if (tot > 0) "Scanning: $n of $tot written" else "Scanning", if (tot > 0 && n > 0) n.toDouble() / tot else null,   // no 0 before the first scan: the bar keeps its time guess
             listOf(Triple("Scans written", if (tot > 0) "$n of $tot" else "$n", "#e6edf3"),
                 Triple("Cut off (too slow)", "${synchronized(hung) { hung.size }}", "#f87171")), emptyList())
         liveMark = f.updates

@@ -299,6 +299,7 @@ try {
             $files = Run-Wsl @("-d", $Box, "-u", "builder", "--cd", "/", "--exec", "/opt/lr/novsock", "/opt/lr/files.sh") -timeoutSec 600 -maxOut 268436480
             $bw.Write([int64]$text.Length); $bw.Write($text)
             $bw.Write([int64]$files.Length); $bw.Write($files); $bw.Flush()
+            Clear-Live   # owner, Dec 20: the next job's window showed this job's tiles until its bundle arrived
         }
     }
 } catch {
