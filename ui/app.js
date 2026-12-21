@@ -181,7 +181,7 @@ async function grab(text) {
     pick.queue.push(u);
     added++;
   }
-  if (open) { pick.total += added; pickCount(); return; }
+  if (open) { pick.total += added; pickCount(); prefetchAhead(); return; }
   pick.total = pick.queue.length;
   pick.index = 0;
   nextPick();
@@ -201,9 +201,17 @@ function closePicker() {
   $('picker').hidden = true;
   $('url').focus();
 }
+// The links waiting their turn are checked in the background while the current one is in the picker, so the
+// next one is usually ready at once. The backend runs only the quick check there, at most two at a time.
+function prefetchAhead() {
+  for (const u of pick.queue.slice(0, 2)) {
+    try { const r = api().prefetch(u); if (r && r.catch) r.catch(() => {}); } catch (_) { /* an older backend */ }
+  }
+}
 async function nextPick() {
   const url = pick.queue.shift();
   if (!url) { closePicker(); return; }
+  prefetchAhead();
   pick.index++;
   pick.url = url;
   pick.res = null;
@@ -256,7 +264,6 @@ function showPick(res) {
   // what you ticked last time, remembered even when a video can't use it
   pick.want = { anime: !!pf.anime, whisper: !!pf.whisper, whisper_mode: pf.whisper_mode || 'same', vocals: !!pf.vocals };
   $('pickAnime').checked = pick.want.anime;
-  $('pickAnimeRow').hidden = res.kind === 'error';
   $('pickWhisperMode').value = pick.want.whisper_mode;
   $('pickLoading').hidden = true;
   $('pickBody').hidden = false;
@@ -292,7 +299,6 @@ function showPick(res) {
       l.append(cb, el('span', 'oname', s.name));
       $('pickSubs').appendChild(l);
     }
-    $('pickToolsWrap').hidden = false;
     $('pickOk').lastChild.textContent = 'Download';
     $('pickOk').hidden = false;
     pickSelect(res.options.some((o) => o.id === res.default) ? res.default : res.options[0].id, true);
@@ -305,7 +311,6 @@ function showPick(res) {
       + 'Subtitles the player offers are saved with it when the page hands them over.';
     msg.hidden = false;
     for (const o of pickOptions()) opts.appendChild(optRow(o));
-    $('pickToolsWrap').hidden = false;
     $('pickOk').lastChild.textContent = 'Record';
     $('pickOk').hidden = false;
     pickSelect('record', true);
@@ -401,8 +406,6 @@ function pickTools() {
   for (const note of $('pickOptions').querySelectorAll('.osize[data-from]')) {
     note.textContent = `AI upscaled from ${note.dataset.from}` + (need > 0 ? ` · first use downloads ${size(need)}` : '');
   }
-  $('pickAnimeNote').textContent = w.anime ? `Using the anime models: ${model} and the Fortuna FPS Booster`
-    : 'Tick for anime: swaps in the upscaler and FPS booster made for it';
   $('pickAnimeRow').classList.toggle('on', w.anime);
   $('pickBoostName').textContent = w.anime ? 'Fortuna FPS Booster (Anime)' : 'RIFE FPS Booster';
   const how = !o || o.kind === 'record' || !o.fps ? 'Makes it 60 fps if it turns out slower' : `Turns ${o.fps} fps into 60 fps after ${after}`;
@@ -412,9 +415,35 @@ function pickTools() {
     firstUse(first['whisper_' + w.whisper_mode], w.whisper_mode === 'english' ? 'Translates what is said' : 'Writes down what is said'));
   setTool('pickVocalsRow', 'pickVocals', 'pickVocalsNote', none, w.vocals,
     firstUse(first.vocals, 'Also saves vocals and instrumental MP3s'));
-  // with audio only ticked, everything that only applies to video is taken away, not just greyed out
-  const isAudio = !!o && o.kind === 'audio';
-  for (const id of ['pickAnimeRow', 'pickBoostRow', 'pickWhisperRow']) $(id).hidden = isAudio || (id === 'pickAnimeRow' && r.kind === 'error');
+  // the note names only the models this choice uses
+  const canBoost = !!o && o.kind !== 'audio' && (o.kind === 'record' || !!o.boost);
+  const boostOn = canBoost && $('pickBoost').checked;
+  const animeUses = [o && o.upscale_to ? model : '', boostOn ? 'the Fortuna FPS Booster' : ''].filter(Boolean);
+  const animeFor = [o && o.upscale_to ? 'upscaler' : '', boostOn || (canBoost && !animeUses.length) ? 'FPS booster' : ''].filter(Boolean);
+  $('pickAnimeNote').textContent = w.anime && animeUses.length ? `Using the anime models: ${animeUses.join(' and ')}`
+    : `Tick for anime: swaps in the ${animeFor.join(' and ') || 'upscaler and FPS booster'} made for it`;
+  // What can't apply to the chosen size is taken away, not just greyed out. A row stays greyed, with the
+  // reason, only when the size could use it but this copy of the app can't run it.
+  const vis = toolsShown(o, r, w);
+  $('pickToolsWrap').hidden = !vis.extras;
+  $('pickBoostRow').hidden = !vis.boost;
+  $('pickAnimeRow').hidden = !vis.anime;
+  $('pickWhisperRow').hidden = !vis.whisper;
+  $('pickWhisperMode').hidden = !vis.whisperMode;
+  $('pickVocalsRow').hidden = !vis.extras;
+}
+// Which extras the chosen size can use. The Anime switch only changes the upscaler and the FPS booster, so it
+// shows when an upscaled size is chosen or the booster is on (or the booster can only run with it).
+function toolsShown(o, r, w) {
+  const video = !!o && o.kind !== 'audio';
+  const boost = video && (o.kind === 'record' || !!o.boost);
+  const boostOn = boost && !$('pickBoost').disabled && $('pickBoost').checked;
+  const whisper = video;
+  return {
+    extras: !!o, boost, whisper,
+    anime: video && (!!o.upscale_to || boostOn || (boost && !!r.booster)),
+    whisperMode: whisper && !$('pickWhisper').disabled && $('pickWhisper').checked,
+  };
 }
 $('pickBoost').addEventListener('change', () => { pick.wantBoost = $('pickBoost').checked; pickTools(); });
 $('pickAnime').addEventListener('change', () => { pick.want.anime = $('pickAnime').checked; pickTools(); });
@@ -462,15 +491,33 @@ $('pickBox').addEventListener('keydown', (ev) => {
 });
 
 // ------------------------------------------------------------ library
-function matches(e) {
-  if (!state.filter) return true;
-  const hay = [e.title, e.uploader, e.site, e.name, e.folder].join(' ').toLowerCase();
-  return state.filter.split(/\s+/).every((w) => hay.includes(w));
+// Built cards are kept by entry, so a filter keystroke or one changed entry doesn't rebuild (and re-decode the
+// thumbnails of) the whole library. A card is rebuilt only when its entry's content changed.
+const cards = new Map();   // id -> {key, card, hay}
+function cardFor(e) {
+  const key = JSON.stringify(e);
+  let c = cards.get(e.id);
+  if (!c || c.key !== key) {
+    c = { key, card: libCard(e), hay: [e.title, e.uploader, e.site, e.name, e.folder].join(' ').toLowerCase() };
+    cards.set(e.id, c);
+  }
+  return c;
 }
 function renderLibrary() {
   const box = $('library');
-  const shown = state.library.filter(matches);
-  box.replaceChildren(...shown.map(libCard));
+  const words = state.filter ? state.filter.split(/\s+/) : [];
+  const shown = [];
+  for (const e of state.library) {
+    const c = cardFor(e);
+    if (words.every((w) => c.hay.includes(w))) shown.push(c.card);
+  }
+  if (cards.size > state.library.length) {
+    const ids = new Set(state.library.map((e) => e.id));
+    for (const id of cards.keys()) if (!ids.has(id)) cards.delete(id);
+  }
+  // only touch the page where the list of cards actually changed
+  const now = box.children;
+  if (now.length !== shown.length || shown.some((c, i) => now[i] !== c)) box.replaceChildren(...shown);
   const n = state.library.length;
   $('count').textContent = n ? String(n) : '';
   $('empty').hidden = n > 0;
@@ -482,7 +529,7 @@ function libCard(e) {
   const card = el('div', 'card lib' + (e.exists ? '' : ' missing'));
   card.dataset.id = e.id;
   const th = el('div', 'thumb');
-  if (e.thumb) { const img = new Image(); img.src = e.thumb; img.alt = ''; th.appendChild(img); }
+  if (e.thumb) { const img = new Image(); img.loading = 'lazy'; img.decoding = 'async'; img.src = e.thumb; img.alt = ''; th.appendChild(img); }
   else th.appendChild(icon('film', ''));
   if (e.duration) th.appendChild(el('span', 'dur', clock(e.duration)));
   th.title = 'Play';
@@ -582,6 +629,7 @@ function placeMenu(m, anchor, x, y) {
 function closeMenu() {
   $('menu').hidden = true;
   document.querySelectorAll('.card.sel').forEach((c) => c.classList.remove('sel'));
+  for (const c of cards.values()) c.card.classList.remove('sel');   // also cards the filter has hidden
 }
 document.addEventListener('mousedown', (ev) => { if (!$('menu').hidden && !$('menu').contains(ev.target)) closeMenu(); });
 window.addEventListener('blur', closeMenu);
@@ -811,7 +859,12 @@ function petals(on) {
 try { applyTheme(localStorage.getItem('theme') || 'midnight'); } catch (_) { applyTheme('midnight'); }
 
 function setFolder(f) { $('openFolder').textContent = f; $('openFolder').title = 'Open ' + f; }
-$('filter').addEventListener('input', () => { state.filter = $('filter').value.trim().toLowerCase(); renderLibrary(); });
+// the filter waits for a short pause in typing, so a long library isn't searched once per letter
+let filterTimer = 0;
+$('filter').addEventListener('input', () => {
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(() => { state.filter = $('filter').value.trim().toLowerCase(); renderLibrary(); }, 120);
+});
 
 // ------------------------------------------------------------ activity log
 async function loadLog() {

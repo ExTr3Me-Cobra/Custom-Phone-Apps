@@ -116,11 +116,6 @@
         </div>
       </div>
       <p id="pickMsg" class="pickmsg" hidden></p>
-      <label id="pickAnimeRow" class="opt anime">
-        <input type="checkbox" id="pickAnime">
-        <span class="oname">Anime</span>
-        <span id="pickAnimeNote" class="onote"></span>
-      </label>
       <div id="pickOptions" class="opts" role="group" aria-label="Size and frame rate"></div>
       <div id="pickToolsWrap">
         <h4>Extras <span>run on this PC after the download</span></h4>
@@ -129,6 +124,11 @@
             <input type="checkbox" id="pickBoost">
             <span class="oname"><svg class="ic"><use href="#i-bolt"/></svg><span id="pickBoostName">RIFE FPS Booster</span></span>
             <span id="pickBoostNote" class="onote"></span>
+          </label>
+          <label id="pickAnimeRow" class="opt tool anime">
+            <input type="checkbox" id="pickAnime">
+            <span class="oname">Anime</span>
+            <span id="pickAnimeNote" class="onote"></span>
           </label>
           <label id="pickWhisperRow" class="opt tool">
             <input type="checkbox" id="pickWhisper">

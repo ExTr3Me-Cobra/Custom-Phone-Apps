@@ -184,6 +184,10 @@ class Api:
         """The answer to "a file with this name is already there": rename, replace or keep (both files)."""
         return self._dl.answer_name(str(job_id or ''), str(action or ''), str(name or ''))
 
+    def prefetch(self, url):
+        """A link waiting its turn in the picker: start the downloader's check on it now, in the background."""
+        return self._dl.inspector.prefetch(str(url or '').strip())
+
     def inspect_stop(self, url):
         """The picker was closed while the hidden browser was still looking at this link."""
         self._dl.stop_look(str(url or '').strip())

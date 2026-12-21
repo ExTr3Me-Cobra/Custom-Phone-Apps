@@ -4,6 +4,7 @@ Nothing here touches the window, so it can be tested on its own. yt-dlp is the c
 (its full source, kept in this branch so it can be edited).
 """
 import base64
+import concurrent.futures
 import io
 import itertools
 import json
@@ -871,9 +872,38 @@ class Inspector:
     """Looks at a link without downloading it, so the picker can offer what the site really has.
     What it learns is kept for half an hour and reused by the download, which then starts sooner."""
 
+    PREFETCH_AT_ONCE = 2
+
     def __init__(self):
         self.cache: dict[str, tuple[float, dict]] = {}
         self.lock = threading.Lock()
+        # Links waiting their turn in the picker are looked at ahead of time: url -> (started, Future)
+        self.ahead: dict[str, tuple[float, concurrent.futures.Future]] = {}
+        self.ahead_slots = threading.Semaphore(self.PREFETCH_AT_ONCE)
+
+    def prefetch(self, url: str) -> bool:
+        """Start looking at a link the picker will show next, in the background, so its sizes are ready when
+        its turn comes. Only the downloader's check runs here, never the hidden browser. False when it is
+        already known or being looked at."""
+        url = str(url or '').strip()
+        with self.lock:
+            for k in [k for k, (t, _) in self.ahead.items() if time.time() - t > INFO_TTL]:
+                del self.ahead[k]
+            if not url or url in self.ahead or url in self.cache:
+                return False
+            fut: concurrent.futures.Future = concurrent.futures.Future()
+            self.ahead[url] = (time.time(), fut)
+
+        def run():
+            with self.ahead_slots:
+                if not fut.set_running_or_notify_cancel():
+                    return
+                try:
+                    fut.set_result(self._look(url))
+                except Exception as e:  # noqa: BLE001 - the picker asks again when its turn comes
+                    fut.set_exception(e)
+        threading.Thread(target=run, name='prefetch', daemon=True).start()
+        return True
 
     def take(self, url: str) -> dict | None:
         with self.lock:
@@ -881,6 +911,23 @@ class Inspector:
         return hit[1] if hit and time.time() - hit[0] < INFO_TTL else None
 
     def look(self, url: str) -> dict:
+        """What the site has for this link. A look already started ahead of time is waited for, not repeated."""
+        with self.lock:
+            hit = self.ahead.pop(url, None)
+        if hit:
+            fut = hit[1]
+            if fut.cancel():
+                pass  # it hadn't started yet: look now instead of waiting for a free slot
+            else:
+                try:
+                    res = fut.result()
+                    lg.info('[look] used the check made ahead of time')
+                    return res
+                except Exception:  # noqa: BLE001 - look again below
+                    pass
+        return self._look(url)
+
+    def _look(self, url: str) -> dict:
         import yt_dlp
         errors: list[str] = []
         tag = 'look' + uuid.uuid4().hex[:4]
