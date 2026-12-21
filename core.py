@@ -652,7 +652,10 @@ def nice_error(msg: str) -> str:
         return 'This site isn\'t supported, or the link doesn\'t point to a video.'
     if 'is not a valid URL' in msg:
         return 'That doesn\'t look like a link.'
-    if re.search(r'not a bot|captcha|too many requests|HTTP Error 429', msg, re.I):
+    if re.search(r'HTTP Error 429|too many requests|rate[- ]?limit', msg, re.I):
+        return ('The site says it is getting too many requests, so Basilisk 7 is giving it a rest before asking '
+                'again. Try again in a few minutes.')
+    if re.search(r'not a bot|captcha', msg, re.I):
         return ('The site wants proof that a person is watching before it shows this video, which usually '
                 'passes after a few minutes. Try again shortly.')
     if re.search(r'Sign in|logged-in|login|cookies|members[- ]only|private video', msg, re.I):
@@ -666,6 +669,136 @@ def nice_error(msg: str) -> str:
     return msg[:400] or 'Something went wrong.'
 
 
+THROTTLED = re.compile(r'HTTP Error 429|too many requests|rate[- ]?limit', re.I)
+
+
+def _retry_after(e: BaseException | None) -> float | None:
+    """Seconds the site asked us to wait (its Retry-After header), dug out of the error chain when it is there."""
+    seen = set()
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        headers = getattr(getattr(e, 'response', None), 'headers', None)
+        value = headers.get('Retry-After') if headers is not None else None
+        if value:
+            value = str(value).strip()
+            if value.isdigit():
+                return float(value)
+            try:
+                from email.utils import parsedate_to_datetime
+                return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
+            except (TypeError, ValueError, IndexError, OverflowError):
+                return None
+        info = getattr(e, 'exc_info', None)
+        e = (getattr(e, 'cause', None) or e.__cause__ or e.__context__
+             or (info[1] if isinstance(info, tuple) and len(info) > 1 else None))
+    return None
+
+
+class Polite:
+    """Keeps Basilisk 7 a polite visitor, one site at a time (by host name, nothing site-specific):
+    - a short gap between one job and the next on the same site, so a long queue isn't fired off at once;
+    - when a site says "too many requests", every look, prefetch and download for it waits: as long as the
+      site asked, or 30 s, 1, 2, 5 and then 10 minutes as it keeps saying it;
+    - after that, the site's streams come in 2 pieces at a time instead of 8 for the next hour."""
+
+    GAP = 3.0
+    STEPS = (30, 60, 120, 300, 600)
+    MAX_WAIT = 15 * 60
+    SLOW_FOR = 60 * 60
+    PIECES, PIECES_SLOW = 8, 2
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.until: dict[str, float] = {}     # host -> time its cool-down ends
+        self.strikes: dict[str, int] = {}     # host -> times in a row it said slow down
+        self.slow: dict[str, float] = {}      # host -> time it last said slow down
+        self.last: dict[str, float] = {}      # host -> time the last job for it started
+
+    @staticmethod
+    def host(url: str) -> str:
+        return (urlparse(str(url or '')).hostname or '').lower().removeprefix('www.')
+
+    def cooling(self, url: str) -> float:
+        """Seconds left before this site may be asked again (0 when it may be asked now)."""
+        with self.lock:
+            return max(0.0, self.until.get(self.host(url), 0.0) - time.time())
+
+    def pieces(self, url: str) -> int:
+        with self.lock:
+            t = self.slow.get(self.host(url))
+        return self.PIECES_SLOW if t and time.time() - t < self.SLOW_FOR else self.PIECES
+
+    def throttled(self, url: str, retry_after: float | None = None) -> float:
+        """The site said slow down. Returns how long it is left alone."""
+        h = self.host(url)
+        if not h:
+            return 0.0
+        with self.lock:
+            n = self.strikes.get(h, 0)
+            wait = self.STEPS[min(n, len(self.STEPS) - 1)]
+            if retry_after is not None:
+                wait = max(wait if n else 0, retry_after)
+            wait = max(1.0, min(float(wait), self.MAX_WAIT))
+            self.strikes[h] = n + 1
+            self.until[h] = max(self.until.get(h, 0.0), time.time() + wait)
+            self.slow[h] = time.time()
+        lg.warning('[polite] the site said too many requests: leaving it alone for %ds', round(wait))
+        return wait
+
+    def note_error(self, url: str, msg: str, e: BaseException | None = None) -> bool:
+        """Call with any failure: a "too many requests" one starts the cool-down. True when it did."""
+        if not THROTTLED.search(str(msg or '')):
+            return False
+        self.throttled(url, _retry_after(e))
+        return True
+
+    def fine(self, url: str):
+        """It worked: the next "slow down" starts from the shortest wait again (pieces stay slow for the hour)."""
+        with self.lock:
+            self.strikes.pop(self.host(url), None)
+
+    def wait_turn(self, url: str, cancelled=lambda: False, tell=None, gap: bool = True) -> bool:
+        """Blocks until this site may be asked: its cool-down is over and, for jobs, the gap since the last
+        job for it has passed. tell(seconds) is called while waiting. False if cancelled while waiting."""
+        h = self.host(url)
+        if not h:
+            return True
+        told = 0.0
+        while True:
+            with self.lock:
+                now = time.time()
+                left = self.until.get(h, 0.0) - now
+                if gap:
+                    left = max(left, self.last.get(h, 0.0) + self.GAP - now)
+                if left <= 0:
+                    if gap:
+                        self.last[h] = now
+                    return True
+            if cancelled():
+                return False
+            if tell and left > self.GAP and now - told >= 1:
+                told = now
+                tell(left)
+            time.sleep(min(0.25, left))
+
+
+polite = Polite()
+
+
+def wait_words(s: float) -> str:
+    """30 seconds, 2 minutes: how long a wait is, in words."""
+    s = max(1, round(s))
+    if s < 90:
+        return f'{s} second{"s" if s != 1 else ""}'
+    m = round(s / 60)
+    return f'{m} minutes'
+
+
+def _backoff(n: int) -> float:
+    """yt-dlp's pause before its nth retry of a request: 0.5 s, 1 s, 1.5 s ... up to 5 s, never at once."""
+    return min(0.5 * (n + 1), 5.0)
+
+
 def ydl_base(logger) -> dict:
     """yt-dlp settings shared by looking at a link and downloading it. One video only, never a playlist."""
     return {
@@ -675,7 +808,9 @@ def ydl_base(logger) -> dict:
         'js_runtimes': {'deno': {'path': tool('deno')}},
         'windowsfilenames': True,
         'socket_timeout': 30, 'retries': 10, 'fragment_retries': 10, 'file_access_retries': 5,
-        'concurrent_fragment_downloads': 8,  # streams that come in pieces download several pieces at once
+        'concurrent_fragment_downloads': Polite.PIECES,  # streams in pieces: several pieces at once
+        # a failed request is tried again after a growing pause rather than straight away
+        'retry_sleep_functions': {'http': _backoff, 'fragment': _backoff, 'extractor': _backoff},
     }
 
 
@@ -873,6 +1008,7 @@ class Inspector:
     What it learns is kept for half an hour and reused by the download, which then starts sooner."""
 
     PREFETCH_AT_ONCE = 2
+    LOOK_WAIT = 20  # a look waits out a site's cool-down this short; a longer one is reported instead
 
     def __init__(self):
         self.cache: dict[str, tuple[float, dict]] = {}
@@ -889,8 +1025,8 @@ class Inspector:
         with self.lock:
             for k in [k for k, (t, _) in self.ahead.items() if time.time() - t > INFO_TTL]:
                 del self.ahead[k]
-            if not url or url in self.ahead or url in self.cache:
-                return False
+            if not url or url in self.ahead or url in self.cache or polite.cooling(url):
+                return False  # (a site that asked us to slow down isn't asked ahead of time)
             fut: concurrent.futures.Future = concurrent.futures.Future()
             self.ahead[url] = (time.time(), fut)
 
@@ -899,6 +1035,8 @@ class Inspector:
                 if not fut.set_running_or_notify_cancel():
                     return
                 try:
+                    if polite.cooling(url):
+                        raise RuntimeError('the site asked us to slow down')  # looked at when its turn comes
                     fut.set_result(self._look(url))
                 except Exception as e:  # noqa: BLE001 - the picker asks again when its turn comes
                     fut.set_exception(e)
@@ -937,6 +1075,13 @@ class Inspector:
         blocked = tools_blocked()
         if blocked:
             return {'kind': 'error', 'url': url, 'error': blocked, 'can_record': False}
+        left = polite.cooling(url)
+        if left > self.LOOK_WAIT:
+            lg.info('[%s] the site asked us to slow down: not asking for %ds more', tag, round(left))
+            return {'kind': 'error', 'url': url, 'can_record': False, 'error': (
+                'The site asked Basilisk 7 to slow down, so it is being left alone for '
+                f'{wait_words(left)}. Try this link again after that.')}
+        polite.wait_turn(url, gap=False)
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=False)
@@ -953,9 +1098,13 @@ class Inspector:
         except Exception as e:  # noqa: BLE001 - whatever went wrong, the picker shows it
             msg = errors[-1] if errors else str(e)
             lg.info('[%s] yt-dlp can\'t read this link after %.1fs: %s', tag, time.monotonic() - started, applog.short(msg, 300))
+            if polite.note_error(url, msg, e):
+                # not a page the hidden browser should open now: that would be asking the same site again
+                return {'kind': 'error', 'url': url, 'error': nice_error(msg), 'can_record': False}
             if BROWSER_FALLBACK.search(msg):
                 return {'kind': 'record', 'url': url, 'reason': nice_error(msg)}
             return {'kind': 'error', 'url': url, 'error': nice_error(msg), 'can_record': not NO_RECORD.search(msg)}
+        polite.fine(url)
         options = describe_formats(clean)
         if not options:
             return {'kind': 'record', 'url': url, 'reason': 'No video was found by the downloader.'}
@@ -1400,6 +1549,7 @@ class Downloader:
                 job.pop('times', None)
                 job.pop('method', None)
                 self._plan(job, ['setup'])
+                self._wait_turn(job)
                 self._setup(job)
                 extra = self._extras(choice)
                 self._phase(job, 'acquisition')
@@ -1427,7 +1577,7 @@ class Downloader:
                         if find:
                             raise
                         if job.get('cancel') or isinstance(e, Cancelled) or job['done_count'] or not self.browser \
-                                or not BROWSER_FALLBACK.search(str(e)):
+                                or not BROWSER_FALLBACK.search(str(e)) or THROTTLED.search(str(e)):
                             raise
                         lg.warning('[%s] yt-dlp can\'t handle this page (%s): trying the hidden browser', tag, applog.short(e, 300))
                         self._plan(job, ['open', 'record', 'save', 'finish', *extra])
@@ -1441,6 +1591,7 @@ class Downloader:
                                + (f' ({times_text(job.get("times"))})' if job.get('times') else ''))
                     self._send(job)
                 if job['status'] != 'error':
+                    polite.fine(job['url'])
                     self._finish(job)
                 lg.info('[%s] job finished in %.1fs: %s saved, status %s, method: %s, %s', tag, time.monotonic() - started,
                         job['done_count'], job['status'], job.get('method') or '?', times_text(job.get('times')))
@@ -1455,12 +1606,24 @@ class Downloader:
                     self._phase(job, None)
                     lg.error('[%s] job failed: %s (method: %s, %s)', tag, e, job.get('method') or '?', times_text(job.get('times')),
                              exc_info=True)
-                    job.update(status='error', retry=True, error=nice_error(str(e)), detail='', busy=False)
+                    error = nice_error(str(e))
+                    if polite.note_error(job['url'], str(e), e):
+                        error = ('The site asked Basilisk 7 to slow down (too many requests), so downloads from it '
+                                 f'wait {wait_words(polite.cooling(job["url"]))} first. Retry, or let the queue carry on.')
+                    job.update(status='error', retry=True, error=error, detail='', busy=False)
                     self._send(job)
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
 
     _nice_error = staticmethod(nice_error)
+
+    def _wait_turn(self, job):
+        """Waits while the site is cooling down after "too many requests", and leaves a short gap between jobs."""
+        def tell(left):
+            job.update(detail=f'The site asked to slow down: starting in {wait_words(left)}.', busy=True)
+            self._send(job, force=False)
+        if not polite.wait_turn(job['url'], lambda: bool(job.get('cancel')), tell):
+            raise Cancelled()
 
     # ---- a file of the same name is already in the folder: ask, never overwrite silently
     NAME_WAIT = 600  # seconds to wait for an answer before keeping both files
@@ -1680,6 +1843,7 @@ class Downloader:
             # its name as "already downloaded" (a video of the same title would be converted and then deleted)
             'outtmpl': {'default': '%(vg_name).150B.b7-audio.%(ext)s' if audio_only else '%(vg_name).150B.%(ext)s'},
             'overwrites': bool(job.get('_replace')),  # only when you said to replace the file already there
+            'concurrent_fragment_downloads': polite.pieces(job['url']),
             'progress_hooks': [on_progress],
             'postprocessor_hooks': [on_pp],
         }

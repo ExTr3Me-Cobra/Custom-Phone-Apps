@@ -1,12 +1,49 @@
 name: Build Basilisk 7
 # Every push builds the installer, installs it on the build machine, tests the installed app and publishes it.
+# The unit and page tests run at the same time on Linux; nothing is published unless both jobs pass.
 # Put [no release] in a commit message to build and test without publishing.
 on: { push: { branches: [claude/video-grabber-app] }, workflow_dispatch: {} }
 permissions: { contents: write }
+concurrency: { group: video-grabber, cancel-in-progress: false }
 jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install numpy==2.2.6 psutil==7.2.1 pillow==13.0.0 brotli certifi mutagen pycryptodomex requests urllib3 websockets curl_cffi==0.17.1
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Python tests
+        run: |
+          fail=0
+          for t in tests/test_*.py; do
+            echo "::group::$t"
+            timeout 900 python "$t" || { echo "::error::$t failed"; fail=1; }
+            echo "::endgroup::"
+          done
+          exit $fail
+      - name: Page tests (headless browser)
+        run: |
+          fail=0
+          for t in tests/dub_pages/run.js tests/picker/run.js tests/picker/library.js; do
+            echo "::group::$t"
+            timeout 600 node "$t" || { echo "::error::$t failed"; fail=1; }
+            echo "::endgroup::"
+          done
+          exit $fail
+
   build:
     runs-on: windows-latest
     timeout-minutes: 90
+    outputs: { n: '${{ steps.num.outputs.n }}' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -174,15 +211,27 @@ jobs:
           }
           if (Test-Path st/local/"Basilisk 7"/packs/gpu/install.log) { Get-Content st/local/"Basilisk 7"/packs/gpu/install.log -Tail 80 }
           if (Test-Path st/install.log) { Get-Content st/install.log -Tail 60 }
-      - name: Publish
-        if: ${{ !contains(github.event.head_commit.message, '[no release]') }}
-        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+      - name: Keep the installer for publishing
         run: |
-          $n = "${{ steps.num.outputs.n }}"
-          $files = @('Basilisk7-Setup.exe')
           if ("${{ contains(github.event.head_commit.message, '[zip]') }}" -eq 'true') {
             Compress-Archive -Path "dist/Basilisk 7" -DestinationPath Basilisk7.zip
-            $files += 'Basilisk7.zip'
           }
-          gh release create "video-grabber-$n" @files --target "${{ github.sha }}" --title "Basilisk 7 (build $n)" --notes "Download Basilisk7-Setup.exe and run it. It installs to C:\Program Files\Basilisk 7 and adds a Start menu shortcut. Installing a newer build over an older one keeps your library and settings."
-          if ($LASTEXITCODE) { throw "Publishing failed" }
+      - uses: actions/upload-artifact@v4
+        with: { name: installer, path: "Basilisk7-Setup.exe\nBasilisk7.zip", if-no-files-found: error, retention-days: 7 }
+
+  publish:
+    needs: [tests, build]
+    if: ${{ !contains(github.event.head_commit.message, '[no release]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: installer }
+      - name: Publish
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: |
+          n="${{ needs.build.outputs.n }}"
+          files=(Basilisk7-Setup.exe)
+          if [ -f Basilisk7.zip ]; then files+=(Basilisk7.zip); fi
+          gh release create "video-grabber-$n" "${files[@]}" --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "Basilisk 7 (build $n)" \
+            --notes "Download Basilisk7-Setup.exe and run it. It installs to C:\Program Files\Basilisk 7 and adds a Start menu shortcut. Installing a newer build over an older one keeps your library and settings."
