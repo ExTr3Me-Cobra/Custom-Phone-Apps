@@ -193,6 +193,7 @@ function pickCount() {
 }
 function closePicker() {
   if (pick.sending) return;
+  if (pick.url && !pick.res) { try { api().inspect_stop(pick.url); } catch (_) { /* ignore */ } }
   pick.token++;
   pick.queue.length = 0;
   pick.url = '';
@@ -219,13 +220,23 @@ async function nextPick() {
   let res = null;
   // a check that hasn't answered in 90 seconds isn't going to: stop waiting and offer the fallback
   const slow = setTimeout(() => {
-    if (token === pick.token) $('pickLoadText').textContent = 'Still asking ' + shortUrl(url) + '. This is taking longer than usual.';
+    if (token === pick.token && !pick.looking) $('pickLoadText').textContent = 'Still asking ' + shortUrl(url) + '. This is taking longer than usual.';
   }, 20000);
-  const gaveUp = new Promise((done) => setTimeout(() => done({
-    kind: 'error', url, can_record: true,
-    error: 'The site didn\'t answer the check within 90 seconds. You can try again, or record it as it plays.',
-  }), 90000));
+  // While the hidden browser is looking at the page (see onBackend 'inspect'), each step it reports moves the
+  // deadline on: it stops looking by itself after a few minutes at most.
+  pick.deadline = Date.now() + 90000;
+  pick.looking = false;
+  let tick = null;
+  const gaveUp = new Promise((done) => { tick = setInterval(() => {
+    if (Date.now() < pick.deadline) return;
+    clearInterval(tick);
+    done({
+      kind: 'error', url, can_record: true,
+      error: 'The site didn\'t answer the check within 90 seconds. You can try again, or record it as it plays.',
+    });
+  }, 1000); });
   try { res = await Promise.race([api().inspect(url), gaveUp]); } catch (e) { logJs('warning', 'inspect failed: ' + (e && e.message || e)); }
+  clearInterval(tick);
   clearTimeout(slow);
   if (res && res.kind === 'error' && /within 90 seconds/.test(res.error || '')) logJs('warning', 'the link check gave no answer in 90 seconds: ' + shortUrl(url));
   if (token !== pick.token) return;  // cancelled, or on to another link, while it was checking
@@ -266,7 +277,9 @@ function showPick(res) {
       img.src = res.thumb;
     }
     $('pickTitle').textContent = res.title || res.url;
-    $('pickMeta').textContent = [res.uploader, res.site, res.live ? 'Live' : clock(res.duration)].filter(Boolean).join('  ·  ');
+    $('pickMeta').textContent = [res.uploader, res.site, res.language, res.live ? 'Live' : clock(res.duration),
+      res.sub_files ? res.sub_files + (res.sub_files === 1 ? ' subtitle file' : ' subtitle files') + ' (added to the video)' : '']
+      .filter(Boolean).join('  ·  ');
     for (const o of pickOptions()) opts.appendChild(optRow(o));
     const want = new Set((res.prefs && res.prefs.subs) || []);
     for (const s of res.subs || []) {
@@ -286,7 +299,9 @@ function showPick(res) {
   } else if (res.kind === 'record') {
     $('pickTitle').textContent = shortUrl(res.url);
     $('pickMeta').textContent = res.url;
-    msg.textContent = 'The downloader can\'t take this one, so the app plays it in a hidden window and records it in real time. '
+    msg.textContent = (res.looked ? 'Neither the downloader nor the hidden browser found an address to download this one from, '
+      + 'so the app plays it in a hidden window and records it in real time. '
+      : 'The downloader can\'t take this one, so the app plays it in a hidden window and records it in real time. ')
       + 'Subtitles the player offers are saved with it when the page hands them over.';
     msg.hidden = false;
     for (const o of pickOptions()) opts.appendChild(optRow(o));
@@ -604,7 +619,14 @@ async function remove(e, deleteFile) {
 
 // ------------------------------------------------------------ dialogs
 let modalSubmit = null;
-function dialog({ title, text = '', value = null, ok, danger = false, submit }) {
+let modalCancelled = null;
+let modalAlt = null;
+function dialog({ title, text = '', value = null, ok, danger = false, submit, alt = null, cancel = 'Cancel', onCancel = null }) {
+  modalCancelled = onCancel;
+  modalAlt = alt && alt.run;
+  $('modalAlt').hidden = !alt;
+  $('modalAlt').textContent = alt ? alt.label : '';
+  $('modalCancel').textContent = cancel;
   $('modalTitle').textContent = title;
   $('modalText').textContent = text;
   $('modalText').hidden = !text;
@@ -618,9 +640,33 @@ function dialog({ title, text = '', value = null, ok, danger = false, submit }) 
   $('modal').hidden = false;
   if (value !== null) { $('modalInput').focus(); $('modalInput').select(); } else $('modalOk').focus();
 }
-function closeDialog() { $('modal').hidden = true; modalSubmit = null; }
-$('modalCancel').onclick = closeDialog;
-$('modal').addEventListener('mousedown', (ev) => { if (ev.target === $('modal')) closeDialog(); });
+function closeDialog() {
+  $('modal').hidden = true; modalSubmit = null; modalCancelled = null; modalAlt = null;
+  setTimeout(nextClash, 0);  // a name question that waited for this dialog
+}
+function cancelDialog() { const f = modalCancelled; modalCancelled = null; if (f) f(); closeDialog(); }
+$('modalCancel').onclick = cancelDialog;
+$('modalAlt').onclick = () => { const f = modalAlt; modalCancelled = null; if (f) f(); closeDialog(); };
+$('modal').addEventListener('mousedown', (ev) => { if (ev.target === $('modal')) cancelDialog(); });
+
+// A download is about to be saved under a name that a file in the folder already has: ask for another one.
+const clashes = [];
+function nextClash() {
+  if (!$('modal').hidden || !clashes.length) return;
+  const c = clashes.shift();
+  dialog({
+    title: 'A file with this name already exists',
+    text: `"${c.existing}" is already in your download folder. Type a new name for this download, or replace the old file.`,
+    value: c.suggest, ok: 'Save with this name', cancel: 'Keep both',
+    alt: { label: 'Replace it', run: () => call('answer_name', c.id, 'replace', '') },
+    onCancel: () => call('answer_name', c.id, 'keep', ''),
+    submit: async (v) => {
+      if (!v.trim()) return 'Type a name.';
+      await call('answer_name', c.id, 'rename', v.trim());
+      return null;
+    },
+  });
+}
 $('modalBox').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   if (!modalSubmit) return;
@@ -798,7 +844,7 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
     if (!$('models').hidden) { if (!models.running) $('modelsLater').click(); }
     else if (!$('logModal').hidden) closeLog();
-    else if (!$('modal').hidden) closeDialog();
+    else if (!$('modal').hidden) cancelDialog();
     else if (!$('picker').hidden) closePicker();
     else if (!$('menu').hidden) closeMenu();
   }
@@ -834,6 +880,15 @@ window.onBackend = (ev) => {
   else if (ev.type === 'added') upsert(ev.entry, true);
   else if (ev.type === 'models') modelsProgress(ev);
   else if (ev.type === 'models_done') modelsDone(ev);
+  else if (ev.type === 'name_clash') { clashes.push(ev); nextClash(); }
+  else if (ev.type === 'inspect') {
+    // the hidden browser is still looking at the link the picker waits for: show what it's doing
+    if (ev.url === pick.url && !pick.res) {
+      $('pickLoadText').textContent = ev.text;
+      pick.looking = true;
+      pick.deadline = Math.max(pick.deadline || 0, Date.now() + 120000);
+    }
+  }
 };
 
 // ------------------------------------------------------------ the AI models popup

@@ -1,0 +1,12 @@
+<!doctype html><title>Synthetic grouped servers page</title>
+<style>.item{display:inline-block;padding:6px;cursor:pointer}</style>
+<!-- servers listed under a heading that names the version; the server boxes themselves say nothing about it -->
+<div class="block"><div class="label">SUB:</div><div class="list"><div class="item on" data-id="1">Server 1</div><div class="item" data-id="2">Server 2</div></div></div>
+<div class="block"><div class="label">DUB:</div><div class="list"><div class="item" data-id="3">Server 1</div><div class="item" data-id="4">Server 2</div></div></div>
+<div class="item">Next Episode</div>
+<video id="v" width="640" height="360" src="/media/s1.mp4" muted></video>
+<script>
+document.querySelectorAll('.item[data-id]').forEach((s) => s.addEventListener('click', () => {
+  document.getElementById('v').src = '/media/s' + s.dataset.id + '.mp4'; window.picked = s.dataset.id;
+}));
+</script>

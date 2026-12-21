@@ -156,7 +156,12 @@ class Api:
         import boost
         import packs
         import whisper
-        res = self._dl.inspector.look(str(url or '').strip())
+        url = str(url or '').strip()
+        res = self._dl.inspector.look(url)
+        if res.get('kind') == 'record':
+            # The downloader can't read the page: the hidden browser looks for the video on it now, in the
+            # background, the way a recording would start. The picker's waiting text follows along.
+            res = self._dl.browser_look(url, res, lambda text: self._emit({'type': 'inspect', 'url': url, 'text': text}))
         res['booster'] = boost.available()  # None when the FPS Booster can be used
         # the other tools: why each can't be used (None when it can), and what its first use has to download
         res['tools'] = {'whisper': whisper.available(), 'upscalers': boost.UPSCALERS,
@@ -173,6 +178,15 @@ class Api:
                         'whisper': bool(t.get('whisper')), 'whisper_mode': 'english' if t.get('whisper_mode') == 'english' else 'same',
                         'vocals': bool(t.get('vocals'))}
         return res
+
+    def answer_name(self, job_id, action, name=''):
+        """The answer to "a file with this name is already there": rename, replace or keep (both files)."""
+        return self._dl.answer_name(str(job_id or ''), str(action or ''), str(name or ''))
+
+    def inspect_stop(self, url):
+        """The picker was closed while the hidden browser was still looking at this link."""
+        self._dl.stop_look(str(url or '').strip())
+        return True
 
     def usage(self):
         """What the three rings show: this app's share of the PC's processor, memory and graphics card."""

@@ -302,10 +302,16 @@
     if (n.tagName === 'OPTION') return (n.text || '').trim();
     return (n.innerText || n.textContent || n.getAttribute('aria-label') || n.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
   }
-  function isOn(n) {
+  function isOn(n, plain) {
     if (n.tagName === 'OPTION') return n.selected;
     const c = n.closest('li,[role=tab],[role=option],[role=menuitemradio],[role=radio],label') || n;
-    for (const x of new Set([n, c])) {
+    const look = new Set([n, c]);
+    if (plain) {
+      // a plain box: its parents that hold nothing but the same label (the styled wrapper) count too
+      const t = (n.textContent || '').trim();
+      for (let p = n.parentElement, i = 0; p && i < 3 && (p.textContent || '').trim() === t; p = p.parentElement, i++) look.add(p);
+    }
+    for (const x of look) {
       for (const k of ['aria-selected', 'aria-pressed', 'aria-checked']) if (x.getAttribute(k) === 'true') return true;
       const cur = x.getAttribute('aria-current');
       if (cur && cur !== 'false') return true;
@@ -332,14 +338,76 @@
     if (ctx.audio && OTHER_LANG.test(t)) return 'otheraudio';
     return null;
   }
+  // Many pages build their choices from plain boxes (a div or span with a click handler) instead of buttons,
+  // links or tabs: a "Soft Sub" / "Dub" toggle, a row of "Server 1" / "Server 2" boxes. Those are found by
+  // how they behave: the page shows a pointer over them, or gives them a click handler or a keyboard stop.
+  const PLAIN_SEL = 'div,span,p,b,strong,em,small,i';
+  function clickable(n) {
+    if (n.hasAttribute('onclick') || n.hasAttribute('tabindex')) return true;
+    try { return getComputedStyle(n).cursor === 'pointer'; } catch (e) { return false; }
+  }
+  function plainOptions() {
+    // the innermost box that holds the whole label: clicking it reaches the page's handler on its parent too
+    const out = [];
+    let looked = 0;
+    for (const n of document.querySelectorAll(PLAIN_SEL)) {
+      if (++looked > 4000) break;
+      if (n.childElementCount > 6 || n.closest(OPT_SEL)) continue;
+      const t = (n.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!t || t.length > 40 || n.querySelector(OPT_SEL)) continue;
+      if (!clickable(n)) continue;
+      let inner = false;
+      for (const c of n.querySelectorAll(PLAIN_SEL)) {
+        if ((c.textContent || '').replace(/\s+/g, ' ').trim() === t) { inner = true; break; }
+      }
+      if (!inner) out.push(n);
+    }
+    return out;
+  }
+  const GROUP_DUB = /^(english\s+)?dub(bed)?(\s+version)?\s*:?$/i;
+  const GROUP_SUB = /^((soft|hard)[\s-]?)?sub(bed|s|titled)?(\s+version)?\s*:?$|^raw\s*:?$/i;
+  function headingKind(text) {
+    const t = (text || '').replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 20) return null;
+    return GROUP_DUB.test(t) ? 'dub' : GROUP_SUB.test(t) ? 'sub' : null;
+  }
+  function groupKind(n) {
+    // a server box that says nothing about the version, listed under a heading ("DUB:") or inside a block
+    // the page marks as the dubbed (or subtitled) list
+    const t = optionText(n);
+    if (!t || t.length > 24 || NOT_OPTION.test(t)) return null;
+    let p = n;
+    for (let i = 0; i < 4 && p.parentElement && p.parentElement !== document.body; i++) {
+      const child = p;
+      p = p.parentElement;
+      const a = [p.id, typeof p.className === 'string' ? p.className : '', p.getAttribute('data-type'),
+        p.getAttribute('data-version'), p.getAttribute('data-lang')].filter(Boolean).join(' ').toLowerCase();
+      if (/sub-?menu|sub-?nav/.test(a)) return null;
+      if (/(^|[\s_-])dub(bed|s)?($|[\s_-])/.test(a)) return 'dub';
+      if (/(^|[\s_-])(sub(bed|s)?|soft-?sub|hard-?sub)($|[\s_-])/.test(a)) return 'sub';
+      // the heading: text written straight into the block ("SUB: Alpha Beta"), or an earlier element in it
+      let own = '';
+      for (const c of p.childNodes) if (c.nodeType === 3) own += c.textContent;
+      let k = headingKind(own);
+      for (let s = child.previousElementSibling, j = 0; !k && s && j < 3; s = s.previousElementSibling, j++) {
+        if (s.matches(OPT_SEL) || s.querySelector(OPT_SEL)) continue;
+        k = headingKind(s.textContent);
+      }
+      if (k) return k;
+    }
+    return null;
+  }
   function scanOptions() {
     const out = [];
-    document.querySelectorAll(OPT_SEL).forEach((n) => {
+    const add = (n, plain) => {
       // a list item or label wrapping a real control is the control's business
       if ((n.tagName === 'LI' || n.tagName === 'LABEL') && n.querySelector('button,a,[role],option,input')) return;
-      const kind = classify(n);
-      if (kind) out.push({ n, kind, eng: ENG_W.test(optionText(n)), on: isOn(n), seen: area(n) > 0 || n.tagName === 'OPTION' });
-    });
+      let kind = classify(n);
+      if (!kind && !context(n).subs) kind = groupKind(n);
+      if (kind) out.push({ n, kind, eng: ENG_W.test(optionText(n)), on: isOn(n, plain), seen: area(n) > 0 || n.tagName === 'OPTION' });
+    };
+    document.querySelectorAll(OPT_SEL).forEach((n) => add(n, false));
+    for (const n of plainOptions()) add(n, true);
     return out;
   }
   function audioTracks(v) {

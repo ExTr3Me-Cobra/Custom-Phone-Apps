@@ -95,6 +95,19 @@ function check(name, ok, detail) {
     check('already dubbed: nothing clicked', r.lang.state === 'already' && !r.page.clicked, r);
     r = await visit(browser, 'select.html');
     check('drop-down: English Dubbed chosen', r.lang.state === 'selected' && /\/d\.mp4$/.test(r.page.src), r);
+
+    // 7. a toggle made of plain clickable boxes (no button, link or role; selection shown only by colour),
+    //    switching the player frame's version while the page's own address stays the same
+    r = await visit(browser, 'toggle.html');
+    check('plain toggle: Dub found and Soft Sub counted', r.lang.dub === 1 && r.lang.sub === 1, r.lang);
+    check('plain toggle: Dub chosen once and confirmed by the player change', r.lang.state === 'selected' && r.page.dubClicks === 1, r);
+    check('plain toggle: player frame now plays the dubbed version', r.frames.some((f) => /t=dub/.test(f.url)), r.frames);
+    check('plain toggle: page address unchanged', r.page.url === '/toggle.html', r.page);
+
+    // 8. servers listed under a "SUB:" / "DUB:" heading; the server boxes say nothing about the version
+    r = await visit(browser, 'grouped.html');
+    check('grouped servers: first server under the dub heading chosen', r.lang.state === 'selected' && r.page.picked === '3', r);
+    check('grouped servers: no navigation', r.page.url === '/grouped.html', r.page);
   } finally {
     await browser.close();
     server.close();

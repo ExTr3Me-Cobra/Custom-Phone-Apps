@@ -44,6 +44,7 @@ NO_WINDOW = 0x08000000 if os.name == 'nt' else 0  # keeps ffmpeg from flashing a
 
 VIDEO_EXTS = {'.mp4', '.m4v', '.mov', '.mkv', '.webm', '.avi', '.flv', '.ogv', '.ts', '.wmv'}
 AUDIO_EXTS = {'.mp3', '.m4a', '.mka', '.opus', '.ogg', '.flac', '.wav', '.aac'}
+MEDIA_EXTS = VIDEO_EXTS | AUDIO_EXTS
 IMAGE_EXTS = ('*.jpg', '*.jpeg', '*.png', '*.webp', '*.bmp', '*.gif')
 
 THEMES = ('midnight', 'dark', 'forest', 'violet', 'light')
@@ -620,6 +621,7 @@ PLAYLIST_KINDS = re.compile(r'playlist|tab|channel|user|album|series|season|coll
 PLAYLIST_MSG = ('That link is a whole playlist or channel. Basilisk 7 downloads one video at a time: '
                 'open the video you want and paste its link.')
 INFO_TTL = 30 * 60
+LOOK_MAX = 150  # the longest the hidden browser may look at a page while the picker waits (seconds)
 LANGS = {'en': 'English', 'ja': 'Japanese', 'es': 'Spanish', 'fr': 'French', 'de': 'German', 'it': 'Italian',
          'pt': 'Portuguese', 'ru': 'Russian', 'ko': 'Korean', 'zh': 'Chinese', 'ar': 'Arabic', 'hi': 'Hindi',
          'nl': 'Dutch', 'pl': 'Polish', 'tr': 'Turkish', 'sv': 'Swedish', 'no': 'Norwegian', 'da': 'Danish',
@@ -982,6 +984,9 @@ class Downloader:
         self.emit = emit
         self.build = build
         self.inspector = Inspector()
+        self.found: dict[str, dict] = {}       # link -> what the hidden browser found while the picker was open
+        self.looks: dict[str, dict] = {}       # link -> a hidden-browser look still running (so it can be stopped)
+        self.asks: dict[str, dict] = {}        # job id -> a "that name is taken" question waiting for an answer
         self.jobs: dict[str, dict] = {}
         self.order: list[str] = []
         self.q: queue.Queue = queue.Queue()
@@ -1153,6 +1158,156 @@ class Downloader:
             took[t['name']] = round(took.get(t['name'], 0) + now - t['at'], 1)
         t.update(name=name, at=now)
 
+    # ---- the hidden browser's look, while the picker waits
+    def browser_look(self, url: str, res: dict, progress=None) -> dict:
+        """The downloader couldn't read this page (res is its "record" answer). The page is opened in the hidden
+        browser, the way a download would, to find the video's own address there (choosing the dubbed version
+        if the page offers one). When one is found and the downloader can read it, the picker gets its normal
+        list of sizes; what was found is kept so the download can start from it. Otherwise res is returned."""
+        if not self.browser or res.get('kind') != 'record':
+            return res
+        res = {**res, 'looked': True}
+        import yt_dlp
+        import recorder
+        look = {'id': 'look' + uuid.uuid4().hex, 'url': url, 'choice': clean_choice(None), 'cancel': False,
+                'done_count': 0}
+        tag = look['id'][:8]
+        started = time.monotonic()
+        with self.lock:
+            old = self.looks.get(url)
+            if old:
+                old['cancel'] = True
+            self.looks[url] = look
+        folder = temp_dir() / look['id']
+
+        def say(text):
+            if progress:
+                try:
+                    progress(text)
+                except Exception:
+                    pass
+
+        def report(_pct, detail):
+            say(detail)
+
+        lg.info('[%s] the downloader can\'t read this page: looking for the video in the hidden browser', tag)
+        say('The downloader can\'t read this page, so the hidden browser is looking for the video on it.')
+        session = None
+        try:
+            session = self.browser.open(url, look, folder / 'browser', report,
+                                        lambda: bool(look.get('cancel')) or time.monotonic() - started > LOOK_MAX)
+            links, st = session.sniff()
+            if not links:
+                lg.info('[%s] the hidden browser found no direct link (%.0fs)', tag, time.monotonic() - started)
+                return res
+            say('Found the video on the page. Asking it which sizes it has.')
+            try:
+                subs = session.subtitles()
+            except Exception:
+                lg.debug('[%s] no subtitles collected', tag, exc_info=True)
+                subs = []
+            headers, kinds, page = dict(session.link_headers), dict(session.link_kinds), session.page
+        except recorder.RecorderError as e:
+            lg.info('[%s] the hidden browser couldn\'t look: %s', tag, e)
+            return res
+        except Exception as e:  # noqa: BLE001 - the picker still offers recording
+            if look.get('cancel'):
+                lg.info('[%s] the look was stopped', tag)
+            else:
+                lg.warning('[%s] the hidden browser\'s look failed: %s', tag, applog.short(e, 300), exc_info=True)
+            return res
+        finally:
+            if session is not None:
+                try:
+                    session.close()
+                except Exception:
+                    pass
+            with self.lock:
+                if self.looks.get(url) is look:
+                    del self.looks[url]
+        dur = st.get('duration') or 0
+        for link in [u for u in links if u.startswith(('http://', 'https://'))][:3]:
+            if look.get('cancel'):
+                break
+            errors: list[str] = []
+            sent = {k: v for k, v in (headers.get(link) or {}).items() if k in SAFE_HEADERS}
+            sent['Referer'] = referer_for(link, sent.get('Referer') or page)
+            if st.get('ua'):
+                sent.setdefault('User-Agent', st['ua'])
+            opts = {**ydl_base(applog.YtdlpLog(tag, errors)), 'http_headers': sent, 'format': 'bv*+ba/b/b*'}
+            try:
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    clean = ydl.sanitize_info(ydl.extract_info(link, download=False))
+            except Exception as e:  # noqa: BLE001
+                lg.info('[%s] the found link can\'t be read: %s', tag, applog.short(errors[-1] if errors else e, 300))
+                continue
+            d = clean.get('duration')
+            if dur > 0 and d and abs(d - dur) > max(5, dur * 0.1):
+                lg.info('[%s] a found link is %.0fs long, the page\'s video is %.0fs: skipped', tag, d, dur)
+                continue
+            options = describe_formats(clean)
+            if not options:
+                continue
+            title = re.sub(r'\s+', ' ', st.get('title') or '').strip() or (urlparse(url).hostname or '').removeprefix('www.') or url
+            find = {'at': time.time(), 'links': [link] + [u for u in links if u != link], 'headers': headers,
+                    'kinds': kinds, 'page': page, 'st': st, 'subs': subs, 'folder': str(folder), 'title': title,
+                    'page_lang': look.get('_page_lang')}
+            with self.lock:
+                self._drop_found(url)
+                self.found[url] = find
+                for k in [k for k, f in self.found.items() if time.time() - f['at'] > INFO_TTL]:
+                    self._drop_found(k)
+            lang = describe_language(look.get('_page_lang'), '', [])
+            lg.info('[%s] the hidden browser found the video: %d choices, %d subtitle file(s)%s, %.1fs', tag, len(options),
+                    len(subs), f', {lang}' if lang else '', time.monotonic() - started)
+            applog.note_name(title)
+            return {**res, 'kind': 'video', 'title': title, 'uploader': '', 'site': 'Found by the hidden browser',
+                    'duration': clean.get('duration') or dur or None, 'thumb': None, 'live': bool(clean.get('is_live')),
+                    'options': options, 'subs': [], 'default': options[0]['id'], 'found': True,
+                    'language': lang, 'sub_files': len(subs)}
+        lg.info('[%s] none of the %d link(s) the hidden browser found could be read', tag, len(links))
+        shutil.rmtree(folder, ignore_errors=True)
+        return res
+
+    def stop_look(self, url: str):
+        with self.lock:
+            look = self.looks.get(url)
+        if look:
+            look['cancel'] = True
+
+    def _drop_found(self, url):
+        f = self.found.pop(url, None)
+        if f:
+            shutil.rmtree(f['folder'], ignore_errors=True)
+
+    def _take_found(self, url):
+        with self.lock:
+            f = self.found.pop(url, None)
+        if f and time.time() - f['at'] < INFO_TTL:
+            return f
+        if f:
+            shutil.rmtree(f['folder'], ignore_errors=True)
+        return None
+
+    def _via_found(self, job, tmp: Path, find: dict) -> bool:
+        """The download of a video the hidden browser found while the picker was open: straight from that
+        address, at the size picked. False if the address no longer works (the page is then opened again)."""
+        tag = job['id'][:8]
+        job.update(title=find['title'], _title=find['title'], _subs=list(find['subs']), _site=urlparse(job['url']).hostname or '')
+        if find.get('page_lang'):
+            job['_page_lang'] = find['page_lang']
+        self._language(job)
+        self._send(job)
+        lg.info('[%s] using the address the hidden browser found %.0fs ago', tag, time.time() - find['at'])
+        try:
+            if self._try_links(job, tmp, find['links'], find['st'], find['page'], find['headers'], find['kinds'], {},
+                               keep_choice=True):
+                return True
+        finally:
+            shutil.rmtree(find['folder'], ignore_errors=True)
+        lg.info('[%s] the found address no longer works: opening the page again', tag)
+        return False
+
     def _worker(self):
         while True:
             job = self.jobs.get(self.q.get())
@@ -1180,9 +1335,20 @@ class Downloader:
                     else:
                         self._plan(job, ['download', 'finish', *extra, *(['process'] if choice['two'] or choice['subs'] else [])])
                     self._method(job, 'download')
+                    find = self._take_found(job['url'])
                     try:
-                        self._download(job, tmp)
+                        if find:
+                            self._plan(job, ['open', 'download', 'finish', *extra, *(['process'] if choice['subs'] else [])])
+                            if not self._via_found(job, tmp, find):
+                                if not self.browser:
+                                    raise RuntimeError('The address the hidden browser found no longer works.')
+                                self._plan(job, ['open', 'record', 'save', 'finish', *extra])
+                                self._via_browser(job, tmp)
+                        else:
+                            self._download(job, tmp)
                     except Exception as e:
+                        if find:
+                            raise
                         if job.get('cancel') or isinstance(e, Cancelled) or job['done_count'] or not self.browser \
                                 or not BROWSER_FALLBACK.search(str(e)):
                             raise
@@ -1218,6 +1384,69 @@ class Downloader:
                 shutil.rmtree(tmp, ignore_errors=True)
 
     _nice_error = staticmethod(nice_error)
+
+    # ---- a file of the same name is already in the folder: ask, never overwrite silently
+    NAME_WAIT = 600  # seconds to wait for an answer before keeping both files
+
+    def taken(self, folder: Path, stem: str) -> Path | None:
+        """The media file in folder that already uses this name (any extension), if there is one."""
+        try:
+            for f in Path(folder).iterdir():
+                if f.is_file() and f.stem.lower() == stem.lower() and f.suffix.lower() in MEDIA_EXTS:
+                    return f
+        except OSError:
+            pass
+        return None
+
+    def free_name(self, folder: Path, stem: str) -> str:
+        n = 2
+        while self.taken(folder, f'{stem} ({n})'):
+            n += 1
+        return f'{stem} ({n})'
+
+    def ask_name(self, job, folder: Path, stem: str) -> tuple[str, bool]:
+        """Returns (name to save under, replace the file already there?). Asks the window when the name is
+        taken. Closing the question, cancelling it or no answer keeps both files (the new one gets " (2)")."""
+        folder = Path(folder)
+        stem = clean_name(stem)[:150] or 'Video'
+        replace = False
+        while self.taken(folder, stem):
+            suggest = self.free_name(folder, stem)
+            ask = {'event': threading.Event(), 'answer': None}
+            self.asks[job['id']] = ask
+            lg.info('[%s] a file with this name is already in the folder: asking for another name', job['id'][:8])
+            self.emit({'type': 'name_clash', 'id': job['id'], 'name': stem, 'suggest': suggest,
+                       'existing': self.taken(folder, stem).name})
+            job.update(detail='A file with this name is already there: waiting for you to pick a name.', busy=True)
+            self._send(job)
+            end = time.time() + self.NAME_WAIT
+            try:
+                while not ask['event'].wait(0.5):
+                    if job.get('cancel'):
+                        raise Cancelled()
+                    if time.time() > end:
+                        break
+            finally:
+                self.asks.pop(job['id'], None)
+            action, name = ask['answer'] or ('keep', '')
+            if action == 'replace':
+                lg.info('[%s] name taken: replacing the file already there', job['id'][:8])
+                replace = True
+                break
+            if action == 'rename' and clean_name(name or '').strip():
+                stem = clean_name(name)[:150]
+                continue  # checked again: the new name may be taken too
+            lg.info('[%s] name taken: keeping both files', job['id'][:8])
+            stem = suggest
+        return stem, replace
+
+    def answer_name(self, job_id: str, action: str, name: str = '') -> bool:
+        ask = self.asks.get(job_id)
+        if not ask:
+            return False
+        ask['answer'] = (action if action in ('rename', 'replace', 'keep') else 'keep', str(name or ''))
+        ask['event'].set()
+        return True
 
     def _download(self, job, tmp: Path, url: str | None = None, extra: dict | None = None, choice: dict | None = None):
         import yt_dlp
@@ -1341,12 +1570,23 @@ class Downloader:
             self._language(job, info)
             self._send(job)
 
+        def pick_name(info):
+            # runs after the format is chosen and before the file name is made: ask if the name is taken
+            if job.get('_name'):
+                stem = job['_name']
+            else:
+                stem = job.get('_title') or info.get('title') or 'Video'
+                stem, job['_replace'] = downloader.ask_name(job, Path(downloader.lib.settings['folder']), stem)
+                job['_name'] = stem
+            info['vg_name'] = stem
+            ydl.params['overwrites'] = bool(job.get('_replace'))
+
         job['_ylog'] = ylog = applog.YtdlpLog(job['id'], errors)
         opts = {
             **ydl_base(ylog),
             'paths': {'home': self.lib.settings['folder'], 'temp': str(tmp)},
-            'outtmpl': {'default': '%(title).150B.%(ext)s'},
-            'overwrites': True,  # picking another size for a video you already have replaces it
+            'outtmpl': {'default': '%(vg_name).150B.%(ext)s'},
+            'overwrites': bool(job.get('_replace')),  # only when you said to replace the file already there
             'progress_hooks': [on_progress],
             'postprocessor_hooks': [on_pp],
         }
@@ -1367,6 +1607,7 @@ class Downloader:
                     ydl.add_post_processor(Mp3PP(), when='post_process')
                 ydl.add_post_processor(_hook_pp(describe_selected), when='pre_process')
                 ydl.add_post_processor(_hook_pp(language_selected), when='before_dl')
+                ydl.add_post_processor(_hook_pp(pick_name), when='video')
                 if cached:
                     # What the picker already learned about the link: no second trip to the site.
                     # If its addresses have gone stale, yt-dlp fetches the page again by itself.
@@ -1470,7 +1711,8 @@ class Downloader:
         if result.get('partial') and result.get('error'):
             self._note(job, 'the recording stopped early: ' + recorder.FRIENDLY.get(result['error'], result['error']))
 
-    def _try_links(self, job, tmp, links, st, page, link_headers=None, link_kinds=None, tried=None) -> bool:
+    def _try_links(self, job, tmp, links, st, page, link_headers=None, link_kinds=None, tried=None,
+                   keep_choice=False) -> bool:
         """Hands the addresses found (already best first) to the downloader, one after another, each asked for
         the way the page's player asked for it. tried: filled with how each attempt ended."""
         tag = job['id'][:8]
@@ -1487,8 +1729,9 @@ class Downloader:
         headers = {}
         if st.get('ua'):
             headers['User-Agent'] = st['ua']
-        choice = {**job['choice'], 'kind': 'audio' if job['choice']['kind'] == 'audio' else 'video',
-                  'height': None, 'fps': None, 'subs': []}
+        choice = {**job['choice'], 'kind': 'audio' if job['choice']['kind'] == 'audio' else 'video', 'subs': []}
+        if not keep_choice:  # (a size picked from the picker's list is kept; a recording's choice has none)
+            choice.update(height=None, fps=None)
         plan_before, seen_before = list(job.get('_plan') or []), list(job.get('_seen') or [])
         queue, no_subs, i = list(links[:4]), False, -1
         while queue:
@@ -1510,8 +1753,7 @@ class Downloader:
                     'http_headers': {**headers, **sent}, 'match_filter': same_video,
                     'writesubtitles': not no_subs, 'allsubtitles': not no_subs, 'subtitlesformat': 'srt/vtt/ass/best',
                     'postprocessors': [] if choice['kind'] == 'audio' or no_subs else
-                    [{'key': 'FFmpegEmbedSubtitle', 'already_have_subtitle': False}],
-                    'outtmpl': {'default': clean_name(job['_title'])[:150] + '.%(ext)s'}})
+                    [{'key': 'FFmpegEmbedSubtitle', 'already_have_subtitle': False}]})
             except Cancelled:
                 raise
             except Exception as e:
@@ -1547,11 +1789,12 @@ class Downloader:
         folder.mkdir(parents=True, exist_ok=True)
         base = clean_name(job.get('_title') or 'Recording') or 'Recording'
         ext = '.mp3' if audio else '.mp4'
+        if not job.get('_name'):
+            job['_name'], job['_replace'] = self.ask_name(job, folder, base)
+        base = job['_name']
         out = folder / (base + ext)
-        n = 2
-        while out.exists():
-            out = folder / f'{base} ({n}){ext}'
-            n += 1
+        if out.exists() and job.get('_replace'):
+            out.unlink()
         sentence = 'Converting the recording to MP3.' if audio else 'Saving the recording as an MP4 file.'
         mime = (result.get('mime') or '').lower()
         r = run([tool('ffprobe'), '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name',

@@ -212,6 +212,7 @@ class Net:
         self.pieces: dict[str, int] = {}        # site -> pieces of a stream fetched from it
         self.inits = 0
         self.subs: list[str] = []
+        self.sub_headers: dict[str, dict] = {}  # what the player sent for each subtitle file (Referer...)
         self.frames: dict[str, dict] = {}       # filled by recorder.py from what each frame reports
         self.total = 0
         self.last_media = 0.0                   # when a playlist, file or piece was last seen
@@ -270,6 +271,7 @@ class Net:
             if kind == 'sub':
                 if url not in self.subs and len(self.subs) < 40:
                     self.subs.append(url)
+                    self.sub_headers[url] = {k: request[k] for k in REPLAY if (request or {}).get(k)}
                 return kind
             if url in self.entries or len(self.entries) >= MAX_ENTRIES:
                 return None

@@ -1,0 +1,21 @@
+<!doctype html><title>Synthetic toggle page</title>
+<style>
+.tg{display:inline-flex;gap:8px;align-items:center;cursor:pointer;color:#888;margin:8px}
+.srv{display:inline-block;padding:8px 16px;border-radius:8px;background:#555;cursor:pointer;margin:4px}
+</style>
+<!-- the language choice: plain clickable boxes, selection shown only by colour; no button, link or role -->
+<div class="row">
+  <div class="tg" id="soft" style="color:#fff"><svg width="16" height="16"><rect width="16" height="16"/></svg><span>Soft Sub</span></div>
+  <div class="tg" id="dubtg"><svg width="16" height="16"><circle cx="8" cy="8" r="8"/></svg><span>Dub</span></div>
+</div>
+<div class="row"><div class="srv" style="background:#3c6">Server 1</div><div class="srv">Server 2</div></div>
+<iframe id="pl" width="640" height="360" src="/player.html?t=sub"></iframe>
+<script>
+document.getElementById('dubtg').addEventListener('click', () => {
+  window.dubClicks = (window.dubClicks || 0) + 1;
+  document.getElementById('dubtg').style.color = '#fff';
+  document.getElementById('soft').style.color = '#888';
+  document.getElementById('pl').src = '/player.html?t=dub';   // the page's own address stays the same
+});
+document.getElementById('soft').addEventListener('click', () => { document.getElementById('pl').src = '/player.html?t=sub'; });
+</script>

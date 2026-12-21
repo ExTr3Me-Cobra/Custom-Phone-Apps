@@ -194,6 +194,7 @@ class Session:
 
     def close(self):
         w, self.window = self.window, None
+        self.net.sub_headers.clear()
         self.net.entries.clear()  # what the player asked for (cookies included) is forgotten with the job
         if w and not self.closed:
             try:  # the cookies the page left in the hidden window go too: nothing of a site is kept between jobs
@@ -653,27 +654,81 @@ class Session:
             text = _as_vtt(text)
             if not text or hash(text) in seen:
                 continue
+            if _is_thumbnail_track(text):
+                continue
             seen.add(hash(text))
-            lang = str(it.get('lang') or '')[:12].lower() or 'und'
-            f = folder / f'sub{n}.vtt'
+            lang = str(it.get('lang') or '')[:12].lower() or sub_lang(str(it.get('url') or ''), str(it.get('label') or ''))
+            f = folder / f'sub{len(out)}.vtt'
             f.write_text(text, encoding='utf-8')
             out.append((str(f), lang, str(it.get('label') or '')[:60]))
+        # Subtitle files seen on the network, from any frame: a player inside a frame from another site
+        # fetches them where the page's own script can't see its tracks.
+        for url in list(getattr(self.net, 'subs', []) or [])[:40]:
+            if len(out) >= 12:
+                break
+            text = _as_vtt(self._fetch_text(url, self.net.sub_headers.get(url)))
+            if not text or hash(text) in seen or _is_thumbnail_track(text):
+                continue
+            seen.add(hash(text))
+            lang = sub_lang(url)
+            f = folder / f'sub{len(out)}.vtt'
+            f.write_text(text, encoding='utf-8')
+            out.append((str(f), lang, ''))
         if out:
             lg.info('[%s] collected %d subtitle track(s): %s', self.tag, len(out), ', '.join(o[1] for o in out))
         return out
 
-    def _fetch_text(self, url: str) -> str | None:
+    def _fetch_text(self, url: str, sent: dict | None = None) -> str | None:
         import urllib.request
         if not url.startswith(('http://', 'https://')):
             return None
         try:
-            req = urllib.request.Request(url, headers={'Referer': core.referer_for(url, self.page), 'User-Agent': (self.status or {}).get('ua') or 'Mozilla/5.0'})
+            headers = {'Referer': core.referer_for(url, self.page), 'User-Agent': (self.status or {}).get('ua') or 'Mozilla/5.0'}
+            headers.update({k: v for k, v in (sent or {}).items() if v})  # what the player itself sent wins
+            req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=15) as r:
                 data = r.read(4_000_000)
             return data.decode('utf-8-sig', 'replace')
         except Exception as e:
             lg.debug('[%s] subtitle file %s not fetched: %s', self.tag, url[:200], e)
             return None
+
+
+_LANG_WORDS = {'english': 'en', 'spanish': 'es', 'espanol': 'es', 'french': 'fr', 'francais': 'fr', 'german': 'de',
+               'deutsch': 'de', 'italian': 'it', 'portuguese': 'pt', 'russian': 'ru', 'japanese': 'ja', 'korean': 'ko',
+               'chinese': 'zh', 'arabic': 'ar', 'turkish': 'tr', 'indonesian': 'id', 'vietnamese': 'vi', 'thai': 'th',
+               'polish': 'pl', 'dutch': 'nl', 'hindi': 'hi'}
+_LANG_CODES = {'en', 'eng', 'es', 'spa', 'fr', 'fre', 'fra', 'de', 'ger', 'deu', 'it', 'ita', 'pt', 'por', 'ru', 'rus',
+               'ja', 'jpn', 'ko', 'kor', 'zh', 'chi', 'zho', 'ar', 'ara', 'tr', 'tur', 'id', 'ind', 'vi', 'vie', 'th',
+               'tha', 'pl', 'pol', 'nl', 'dut', 'nld', 'hi', 'hin'}
+
+
+def sub_lang(url: str, label: str = '') -> str:
+    """A subtitle file's language, guessed from its name or label ("en", "english"); "und" if unknown."""
+    import re
+    from urllib.parse import unquote, urlsplit
+    text = (label + ' ' + unquote(urlsplit(url).path if '://' in url else url)).lower()
+    for word, code in _LANG_WORDS.items():
+        if re.search(r'(?<![a-z])' + word + r'(?![a-z])', text):
+            return code
+    for tok in reversed(re.split(r'[^a-z]+', re.sub(r'\.(vtt|srt)$', '', text))):
+        if tok in _LANG_CODES:
+            return tok
+    m = re.search(r'(?<![a-z])([a-z]{2})-[a-z]{2}(?![a-z])', text)
+    if m and m.group(1) in _LANG_CODES:
+        return m.group(1)
+    return 'und'
+
+
+def _is_thumbnail_track(vtt: str) -> bool:
+    """True for a preview-thumbnail track: WebVTT whose cues name images, not words to show."""
+    import re
+    cues = [ln.strip() for ln in vtt.split('\n') if ln.strip() and '-->' not in ln and not ln.startswith('WEBVTT')
+            and not ln.strip().isdigit()]
+    if not cues:
+        return True
+    pics = sum(1 for c in cues if re.search(r'#xywh=|\.(jpe?g|png|webp|gif)(\?|#|$)', c, re.I))
+    return pics >= max(1, len(cues) // 2)
 
 
 def _as_vtt(text) -> str | None:
