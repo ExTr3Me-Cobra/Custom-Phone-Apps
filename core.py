@@ -228,6 +228,28 @@ def probe(path: str) -> dict:
         return {}
 
 
+def media_size(path: str) -> dict:
+    """A video's picture size and frame rate, as the library shows them: {'width', 'height', 'fps'}, each
+    None when it can't be read. Empty for a sound file."""
+    if Path(path).suffix.lower() not in VIDEO_EXTS:
+        return {}
+    try:
+        import boost
+        i = boost.video_info(path)
+    except Exception:  # noqa: BLE001 - only a label: a file that can't be measured just shows no size
+        return {'width': None, 'height': None, 'fps': None}
+    return {'width': i['width'] or None, 'height': i['height'] or None,
+            'fps': round(float(i['fps']), 3) if i.get('fps') else None}
+
+
+NUMBERED = re.compile(r'\s\((\d{1,3})\)$')   # "Name (2)": a copy's number (not a year like "(1999)")
+
+
+def unnumbered(name: str) -> str:
+    """The name without a copy's " (2)", so a copy of a copy is " (3)", not " (2) (2)"."""
+    return NUMBERED.sub('', str(name or '')).strip() or str(name or '').strip()
+
+
 def embed_cover(path: str, jpg: str) -> str | None:
     """Puts the picture into the file as its cover (what Windows Explorer shows as its thumbnail).
     Returns None on success, or a short reason it couldn't."""
@@ -333,6 +355,26 @@ class Library:
             self.entries.insert(0, entry)
             self.save()
             return entry
+
+    def measure_all(self, on_entry=None):
+        """Entries saved before the library showed sizes and frame rates get them, measured from the files.
+        A file that isn't there is left for later; one that can't be read gets None, so it isn't tried again."""
+        with self.lock:
+            todo = [dict(e) for e in self.entries if 'height' not in e and Path(e['path']).suffix.lower() in VIDEO_EXTS]
+        for e in todo:
+            if not Path(e['path']).is_file():
+                continue
+            size = media_size(e['path'])
+            with self.lock:
+                cur = next((x for x in self.entries if x['id'] == e['id']), None)
+                if not cur or 'height' in cur:
+                    continue
+                cur.update(size)
+                self.save()
+                view = self.view(cur)
+            if on_entry:
+                on_entry(view)
+        return len(todo)
 
     def drop_thumbs(self, entry_id):
         for n in (f'{entry_id}.jpg', f'{entry_id}.full.jpg'):
@@ -1192,7 +1234,7 @@ class Downloader:
         shutil.rmtree(temp_dir(), ignore_errors=True)
 
     # ---- called from the window
-    def add(self, url: str, choice=None, title: str | None = None, thumb: str | None = None) -> dict:
+    def add(self, url: str, choice=None, title: str | None = None, thumb: str | None = None, start=True) -> dict:
         job = {'id': uuid.uuid4().hex, 'url': url, 'choice': clean_choice(choice), 'title': title or url,
                'thumb_url': thumb, 'status': 'queued', 'percent': 0.0, 'busy': False, 'step': 0, 'steps': 0,
                'detail': 'Waiting for the download ahead of it to finish.', 'error': None, 'retry': True,
@@ -1201,6 +1243,21 @@ class Downloader:
         with self.lock:
             self.jobs[job['id']] = job
             self.order.append(job['id'])
+        if start:
+            self._send(job)
+            self.q.put(job['id'])
+        return job
+
+    def edit(self, entry: dict, choice=None) -> dict:
+        """Makes a new copy of a video already in the library, with the picker's choice: a bigger picture,
+        a higher frame rate, just the sound, subtitles... The original is never changed: the copy is saved
+        beside it as "Title (2)" (or (3), (4)... whichever is free) and gets its own library entry."""
+        job = self.add(entry.get('url') or '', choice, entry.get('title'), None, start=False)
+        job['_edit'] = {'entry': entry['id'], 'path': entry['path'], 'title': entry.get('title') or Path(entry['path']).stem,
+                        'site': entry.get('site') or '', 'uploader': entry.get('uploader') or '',
+                        'language': entry.get('language') or '', 'method': entry.get('method') or '',
+                        'duration': entry.get('duration')}
+        job['detail'] = 'Waiting for the job ahead of it to finish.'
         self._send(job)
         self.q.put(job['id'])
         return job
@@ -1217,6 +1274,11 @@ class Downloader:
         job = self.jobs.get(job_id)
         if job and job['status'] == 'error':
             self._finish(job)
+            if job.get('_edit'):
+                entry = self.lib.get(job['_edit']['entry']) or {**job['_edit'], 'id': job['_edit']['entry'],
+                                                                 'url': job['url']}
+                self.edit(entry, job.get('_asked') or job.get('choice'))
+                return
             self.add(job['url'], job.get('_asked') or job.get('choice'), job.get('_title') or job.get('title'), job.get('thumb_url'))
 
     def list(self):
@@ -1549,11 +1611,15 @@ class Downloader:
                 job.pop('times', None)
                 job.pop('method', None)
                 self._plan(job, ['setup'])
-                self._wait_turn(job)
+                if not job.get('_edit'):   # an edit works on a file on this PC: the site isn't asked for anything
+                    self._wait_turn(job)
                 self._setup(job)
                 extra = self._extras(choice)
                 self._phase(job, 'acquisition')
-                if choice['kind'] == 'record':
+                if job.get('_edit'):
+                    self._plan(job, ['convert' if choice['kind'] == 'audio' else 'save', 'finish', *extra])
+                    self._edit_copy(job)
+                elif choice['kind'] == 'record':
                     self._plan(job, ['open', 'record', 'save', 'finish', *extra])
                     self._via_browser(job, tmp)
                 else:
@@ -1591,7 +1657,8 @@ class Downloader:
                                + (f' ({times_text(job.get("times"))})' if job.get('times') else ''))
                     self._send(job)
                 if job['status'] != 'error':
-                    polite.fine(job['url'])
+                    if not job.get('_edit'):
+                        polite.fine(job['url'])
                     self._finish(job)
                 lg.info('[%s] job finished in %.1fs: %s saved, status %s, method: %s, %s', tag, time.monotonic() - started,
                         job['done_count'], job['status'], job.get('method') or '?', times_text(job.get('times')))
@@ -2118,6 +2185,73 @@ class Downloader:
         self._record(job, {'filepath': str(out), 'title': job.get('_title'), 'webpage_url': job['url'],
                            'duration': round(dur) if dur and dur > 0 else None}, None)
 
+    def _edit_copy(self, job):
+        """An edit: copies the library's video to "Title (n)" beside it (or takes its sound as an MP3), then
+        hands the copy to the usual finishing steps, which boost / enlarge it in place, add subtitles and put
+        it in the library. The original file is only read."""
+        ed = job['_edit']
+        tag = job['id'][:8]
+        src = Path(ed['path'])
+        if not src.is_file():
+            raise RuntimeError('The video isn\'t where the library says it is: it was moved, renamed or deleted.')
+        audio = job['choice']['kind'] == 'audio'
+        folder = src.parent
+        base = clean_name(unnumbered(src.stem))[:150] or 'Video'
+        title = unnumbered(ed['title']) or base
+        if not job.get('_name'):
+            job['_name'] = self.free_name(folder, base, audio)   # always a new file: "(2)", "(3)"...
+        name = job['_name']
+        n = NUMBERED.search(name)
+        job['_title'] = f'{title} ({n.group(1)})' if n else name
+        job['title'] = job['_title']
+        job['_site'] = ed['site']
+        job['language'] = ed['language']
+        job['method'] = 'edit'
+        for k in ('full', ''):  # the original's picture, so the copy looks like it in the library
+            f = data_dir() / 'thumbs' / f'{ed["entry"]}{"." + k if k else ""}.jpg'
+            if f.is_file():
+                job['_cover'] = str(f)
+                break
+        ext = '.mp3' if audio else src.suffix
+        out = folder / (name + ext)
+        try:
+            dur = float(probe(str(src)).get('format', {}).get('duration') or 0) or float(ed.get('duration') or 0)
+        except (TypeError, ValueError):
+            dur = 0.0
+        lg.info('[%s] edit: copying %s (%s) for %s', tag, src.suffix, human_size(src.stat().st_size), job['choice']['label'] or job['choice']['kind'])
+        try:
+            if audio:
+                sentence = 'Taking the sound out of the video as an MP3 file.'
+                self._step(job, 'convert', sentence, 0.0 if dur else None)
+                ffmpeg_run(['-i', str(src), '-vn', '-c:a', 'libmp3lame', '-q:a', '0', '-map_metadata', '-1',
+                            '-fflags', '+bitexact', str(out)], dur or None,
+                           lambda p: self._step(job, 'convert', sentence, p, force=False), lambda: bool(job.get('cancel')))
+            else:
+                sentence = 'Making a copy of the video to work on. The original stays as it is.'
+                self._step(job, 'save', sentence, 0.0)
+                total = max(1, src.stat().st_size)
+                done = 0
+                with open(src, 'rb') as fi, open(out, 'xb') as fo:
+                    while True:
+                        if job.get('cancel'):
+                            raise Cancelled()
+                        b = fi.read(8 << 20)
+                        if not b:
+                            break
+                        fo.write(b)
+                        done += len(b)
+                        self._step(job, 'save', sentence, 100.0 * done / total, force=False)
+                shutil.copystat(src, out)
+        except BaseException:
+            out.unlink(missing_ok=True)
+            raise
+        if not out.is_file() or out.stat().st_size < 1024:
+            out.unlink(missing_ok=True)
+            raise RuntimeError('The copy couldn\'t be made.')
+        job['_recorded'] = False   # the copy is ours to change: boosting replaces it rather than adding another
+        self._record(job, {'filepath': str(out), 'title': job['_title'], 'webpage_url': job['url'] or None,
+                           'uploader': ed['uploader'], 'duration': round(dur) if dur > 0 else ed.get('duration')}, None)
+
     def _language(self, job, info: dict | None = None):
         """Records the language version the job got (job['language'], shown on its card and in the library)."""
         audio, offered = audio_language(info) if info else ('', [])
@@ -2410,6 +2544,7 @@ class Downloader:
             'size': os.path.getsize(path),
             'method': job.get('method') or '',
             'language': job.get('language') or '',
+            **media_size(path),
         }
         if same:
             entry['added'] = same.get('added') or entry['added']
@@ -2418,6 +2553,7 @@ class Downloader:
             self._step(job, step, 'Fetching the thumbnail picture.', None)
         if same and same.get('_cover'):
             cover = cover or same['_cover']
+        cover = cover or job.get('_cover')  # an edited copy keeps the original's picture
         img = None
         if cover:
             try:

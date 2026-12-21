@@ -59,6 +59,11 @@ class Api:
 
     # ------------------------------------------------------------ start-up
     def state(self):
+        if not getattr(self, '_measured', False):
+            # older entries get their picture size and frame rate, measured in the background
+            self._measured = True
+            threading.Thread(target=lambda: self._lib.measure_all(lambda v: self._emit({'type': 'updated', 'entry': v})),
+                             name='measure', daemon=True).start()
         return {'library': [self._lib.view(e) for e in self._lib.entries],
                 'jobs': self._dl.list(), 'folder': self._lib.settings['folder'],
                 'theme': self._lib.settings['theme'], 'build': build_number()}
@@ -154,15 +159,19 @@ class Api:
     def inspect(self, url):
         """What the picker shows for a link: every size and frame rate the site has, subtitle languages,
         or the news that only the screen-capture fallback can get it. Nothing is downloaded yet."""
-        import boost
-        import packs
-        import whisper
         url = str(url or '').strip()
         res = self._dl.inspector.look(url)
         if res.get('kind') == 'record':
             # The downloader can't read the page: the hidden browser looks for the video on it now, in the
             # background, the way a recording would start. The picker's waiting text follows along.
             res = self._dl.browser_look(url, res, lambda text: self._emit({'type': 'inspect', 'url': url, 'text': text}))
+        return self._picker_extras(res)
+
+    def _picker_extras(self, res):
+        """What every picker needs besides the sizes: which tools can run, and the boxes ticked last time."""
+        import boost
+        import packs
+        import whisper
         res['booster'] = boost.available()  # None when the FPS Booster can be used
         # the other tools: why each can't be used (None when it can), and what its first use has to download
         res['tools'] = {'whisper': whisper.available(), 'upscalers': boost.UPSCALERS,
@@ -206,6 +215,56 @@ class Api:
         raw = choice if isinstance(choice, dict) else {}
         # Remembered for next time's pre-ticked boxes: what you wanted, even when this video couldn't use it
         # (a 60 fps video greys out the booster; a video without subtitles has none to tick).
+        self._remember(raw, c)
+        return self._dl.add(url, c, title or None, thumb or None)['id']
+
+    def edit_info(self, entry_id):
+        """The picker for a video already in the library (Edit): the size it is now, the bigger sizes the
+        upscaler can make, the frame-rate booster, just the sound... The result is always a new copy."""
+        import boost
+        e = self._lib.get(str(entry_id or ''))
+        if not e:
+            return {'kind': 'error', 'url': '', 'error': 'That video is no longer in the library.'}
+        p = Path(e['path'])
+        if not p.is_file():
+            return {'kind': 'error', 'url': '', 'error': 'The file isn\'t there any more: it was moved, renamed or deleted.'}
+        if p.suffix.lower() not in core.VIDEO_EXTS:
+            return {'kind': 'error', 'url': '', 'error': 'Only videos can be edited.'}
+        try:
+            info = boost.video_info(str(p))
+        except Exception as ex:  # noqa: BLE001
+            return {'kind': 'error', 'url': '', 'error': f'The video couldn\'t be read ({str(ex).rstrip(".")}).'}
+        w, h, fps = info['width'], info['height'], info['fps']
+        fps_r = round(float(fps), 3) if fps else None
+        if e.get('width') != (w or None) or e.get('height') != (h or None) or e.get('fps') != fps_r:
+            with self._lib.lock:
+                e.update(width=w or None, height=h or None, fps=fps_r)
+                self._lib.save()
+            self._emit({'type': 'updated', 'entry': self._lib.view(e)})
+        ftxt = f'{boost.fps_text(fps)} fps' if fps else ''
+        short = min(w, h) if w and h else h
+        opts = [{'id': 'same', 'kind': 'video', 'height': h or None, 'fps': round(float(fps)) if fps else None,
+                 'label': f'{"4K" if short == 2160 else str(short) + "p"} as it is' if short else 'Size as it is',
+                 'fps_text': ftxt, 'size': 0, 'hdr': False, 'boost': not fps or boost.needs_boost(fps), 'two': False},
+                {'id': 'audio', 'kind': 'audio', 'height': None, 'fps': None, 'label': 'Audio only (MP3)',
+                 'fps_text': '', 'size': 0, 'hdr': False, 'boost': False, 'two': False}]
+        view = self._lib.view(e)
+        res = {'kind': 'video', 'edit': e['id'], 'url': e.get('url') or '', 'title': e.get('title') or p.stem,
+               'thumb': view.get('thumb'), 'site': 'On this PC', 'uploader': '', 'language': e.get('language') or '',
+               'duration': info.get('duration') or e.get('duration'), 'live': False, 'subs': [],
+               'width': w, 'height': h, 'fps': fps_r, 'options': opts, 'default': 'same'}
+        return self._picker_extras(res)
+
+    def edit(self, entry_id, choice=None):
+        """Starts an Edit: a new copy of a library video, made with the picker's choice."""
+        e = self._lib.get(str(entry_id or ''))
+        if not e:
+            return None
+        c = core.clean_choice(choice)
+        self._remember(choice if isinstance(choice, dict) else {}, c)
+        return self._dl.edit(dict(e), c)['id']
+
+    def _remember(self, raw, c):
         if 'want_boost' in raw:
             self._lib.settings['boost'] = bool(raw['want_boost'])
         if isinstance(raw.get('want'), dict):
@@ -218,7 +277,6 @@ class Api:
         if c['kind'] == 'video' and raw.get('offered_subs'):
             self._lib.settings['subs'] = [x['code'] for x in c['subs']]
         self._lib.save()
-        return self._dl.add(url, c, title or None, thumb or None)['id']
 
     def cancel(self, job_id):
         self._dl.cancel(job_id)

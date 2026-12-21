@@ -165,7 +165,7 @@ function removeJob(id) {
 
 // ------------------------------------------------------------ the picker
 // Every pasted link opens this first: what the site has, with the best choice already ticked.
-const pick = { queue: [], total: 0, index: 0, token: 0, url: '', res: null, sel: null, wantBoost: false, sending: false };
+const pick = { queue: [], total: 0, index: 0, token: 0, url: '', res: null, sel: null, wantBoost: false, sending: false, edit: null };
 
 async function grab(text) {
   text = (text || '').trim();
@@ -198,6 +198,7 @@ function closePicker() {
   pick.queue.length = 0;
   pick.url = '';
   pick.res = null;
+  pick.edit = null;
   $('picker').hidden = true;
   $('url').focus();
 }
@@ -214,6 +215,7 @@ async function nextPick() {
   prefetchAhead();
   pick.index++;
   pick.url = url;
+  pick.edit = null;
   pick.res = null;
   pick.sending = false;
   const token = ++pick.token;
@@ -284,7 +286,9 @@ function showPick(res) {
       img.src = res.thumb;
     }
     $('pickTitle').textContent = res.title || res.url;
-    $('pickMeta').textContent = [res.uploader, res.site, res.language, res.live ? 'Live' : clock(res.duration),
+    $('pickMeta').textContent = res.edit ? ['On this PC', sizeText(res), res.fps ? fpsText(res.fps) + ' fps' : '', clock(res.duration),
+      'Saved as a new copy: the original stays as it is'].filter(Boolean).join('  ·  ')
+      : [res.uploader, res.site, res.language, res.live ? 'Live' : clock(res.duration),
       res.sub_files ? res.sub_files + (res.sub_files === 1 ? ' subtitle file' : ' subtitle files') + ' (added to the video)' : '']
       .filter(Boolean).join('  ·  ');
     for (const o of pickOptions()) opts.appendChild(optRow(o));
@@ -299,7 +303,7 @@ function showPick(res) {
       l.append(cb, el('span', 'oname', s.name));
       $('pickSubs').appendChild(l);
     }
-    $('pickOk').lastChild.textContent = 'Download';
+    $('pickOk').lastChild.textContent = res.edit ? 'Save copy' : 'Download';
     $('pickOk').hidden = false;
     pickSelect(res.options.some((o) => o.id === res.default) ? res.default : res.options[0].id, true);
   } else if (res.kind === 'record') {
@@ -399,7 +403,7 @@ function pickTools() {
   const none = !o ? 'Pick a size first' : '';
   const audio = none || (o.kind === 'audio' ? 'Not for audio' : '');
   const smooth = o && !o.boost ? `Already ${o.fps_text || 'smooth'}` : '';
-  const after = o && o.kind === 'record' ? 'recording' : 'the download';
+  const after = o && o.kind === 'record' ? 'recording' : r.edit ? 'copying' : 'the download';
   // the Anime box swaps both models: the one named on the upscaled sizes, and the FPS booster's
   const model = upModel(), need = first[w.anime ? 'up_anime' : 'up_live'];
   for (const name of $('pickOptions').querySelectorAll('.oname[data-up]')) name.textContent = `${bigName(+name.dataset.up)} (${model})`;
@@ -470,13 +474,39 @@ async function pickSubmit() {
   pick.sending = true;
   $('pickOk').disabled = true;
   const token = pick.token;
-  const id = await call('download', pick.url, choice, r.kind === 'video' ? r.title : null, r.kind === 'video' ? r.thumb : null);
+  const id = r.edit ? await call('edit', r.edit, choice)
+    : await call('download', pick.url, choice, r.kind === 'video' ? r.title : null, r.kind === 'video' ? r.thumb : null);
   if (token !== pick.token) return;  // skipped or closed while it was being added
   pick.sending = false;
   $('pickOk').disabled = false;
   if (id) nextPick();
 }
 $('pickBox').addEventListener('submit', (ev) => { ev.preventDefault(); pickSubmit(); });
+// Edit: the same picker, for a video already on this PC. What it makes is always a new copy, "Title (2)".
+async function openEdit(e) {
+  if (!$('picker').hidden) { toast('Finish with the links in the picker first.', true); return; }
+  pick.queue.length = 0;
+  pick.total = 1;
+  pick.index = 1;
+  pick.url = '';
+  pick.res = null;
+  pick.sending = false;
+  pick.edit = e.id;
+  const token = ++pick.token;
+  $('pickLoading').hidden = false;
+  $('pickBody').hidden = true;
+  $('pickOk').hidden = true;
+  $('pickRecord').hidden = true;
+  $('pickLoadText').textContent = 'Measuring the video\'s size and frame rate.';
+  pickCount();
+  $('picker').hidden = false;
+  $('pickCancel').focus();
+  let res = null;
+  try { res = await api().edit_info(e.id); } catch (err) { logJs('warning', 'edit_info failed: ' + (err && err.message || err)); }
+  if (token !== pick.token) return;
+  pick.edit = res && res.edit ? res.edit : null;
+  showPick(res && res.kind ? res : { kind: 'error', url: '', error: 'The video couldn\'t be read. The activity log has the details.' });
+}
 $('pickCancel').onclick = () => { if (!pick.sending) nextPick(); };  // skips this link; closes when it was the last
 $('pickRecord').onclick = () => { if (pick.res) showPick({ ...pick.res, kind: 'record', reason: pick.res.error }); };
 $('pickBox').addEventListener('keydown', (ev) => {
@@ -523,6 +553,19 @@ function renderLibrary() {
   $('empty').hidden = n > 0;
   $('nomatch').hidden = !(n > 0 && shown.length === 0);
 }
+// "1080p", "4K", from the picture's short side (a phone's upright 1080 x 1920 video is 1080p too)
+function sizeText(e) {
+  const w = +e.width || 0, h = +e.height || 0;
+  const s = w && h ? Math.min(w, h) : h;
+  if (!s) return '';
+  return s >= 2100 && s <= 2200 ? '4K' : s >= 4300 ? '8K' : s + 'p';
+}
+// 24 -> "24", 23.976 -> "23.98", like the picker
+function fpsText(f) {
+  f = +f;
+  return Math.abs(f - Math.round(f)) < 0.005 ? String(Math.round(f)) : f.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+}
+const VIDEO_FILE = /\.(mp4|m4v|mov|mkv|webm|avi|flv|ogv|ts|wmv)$/i;
 // "English dub (chosen on the page)" -> "English dub": the whole of it is in the tooltip
 const shortLang = (t) => String(t).replace(/\s*\(.*$/, '').replace(/^Default audio: .*/, 'Default audio');
 function libCard(e) {
@@ -538,11 +581,14 @@ function libCard(e) {
   const body = el('div', 'body');
   const t = el('div', 'title', e.title);
   t.title = e.title;
-  const bits = [e.uploader || e.site, e.language ? shortLang(e.language) : '', size(e.size), niceDate(e.added)].filter(Boolean);
+  // a video shows its picture size and frame rate; a sound file has neither, so shows neither
+  const bits = [e.uploader || e.site, sizeText(e), e.fps ? fpsText(e.fps) + ' fps' : '', e.language ? shortLang(e.language) : '',
+    size(e.size), niceDate(e.added)].filter(Boolean);
   const where = el('div', 'where', e.exists ? e.folder : 'File not found — it was moved, renamed or deleted');
   where.title = e.exists ? e.folder + '\\' + e.name : '';
   const m = el('div', 'meta', bits.join('  ·  '));
-  if (e.language) m.title = 'Language: ' + e.language;
+  m.title = [e.width && e.height ? `Picture: ${e.width} × ${e.height}` : '', e.fps ? `Frame rate: ${fpsText(e.fps)} fps` : '',
+    e.language ? 'Language: ' + e.language : ''].filter(Boolean).join('\n');
   body.append(t, m, where);
 
   const acts = el('div', 'acts');
@@ -596,6 +642,7 @@ function openMenu(e, anchor, x, y) {
   if (e.exists) {
     item('play', 'Play', () => play(e));
     item('folder', 'Show in folder', () => call('show', e.id));
+    if (VIDEO_FILE.test(e.name || e.path || '')) item('grow', 'Edit (save a copy)…', () => openEdit(e));
     m.appendChild(el('hr'));
     item('edit', 'Rename…', () => renameDialog(e));
     item('image', 'Change thumbnail…', () => changeThumb(e));
@@ -931,6 +978,7 @@ window.onBackend = (ev) => {
   if (ev.type === 'job') { state.jobs.set(ev.job.id, ev.job); renderJob(ev.job); }
   else if (ev.type === 'job_done') removeJob(ev.id);
   else if (ev.type === 'added') upsert(ev.entry, true);
+  else if (ev.type === 'updated') { if (find(ev.entry.id)) upsert(ev.entry, false); }
   else if (ev.type === 'models') modelsProgress(ev);
   else if (ev.type === 'models_done') modelsDone(ev);
   else if (ev.type === 'name_clash') { clashes.push(ev); nextClash(); }
