@@ -379,9 +379,8 @@ class Api:
         return {'text': applog.recent(), 'folder': str(applog.log_dir())}
 
     def export_log(self):
-        import time
         import webview
-        name = time.strftime('Basilisk7-log-%Y%m%d-%H%M.zip')
+        name = 'Basilisk7-diagnostics.zip'
         dest = self._dialog(webview.FileDialog.SAVE, directory=os.path.join(os.path.expanduser('~'), 'Desktop'),
                             save_filename=name, file_types=('Zip file (*.zip)',))
         if not dest:

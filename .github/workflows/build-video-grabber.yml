@@ -121,7 +121,7 @@ jobs:
             --add-data "yt_dlp/extractor/youtube/jsc/_builtin/vendor/*.js;yt_dlp/extractor/youtube/jsc/_builtin/vendor" `
             --collect-submodules yt_dlp --collect-data yt_dlp_ejs `
             --hidden-import send2trash --hidden-import recorder --hidden-import applog --hidden-import boost --hidden-import numpy `
-            --hidden-import packs --hidden-import whisper --hidden-import usage --hidden-import psutil app.py
+            --hidden-import packs --hidden-import whisper --hidden-import usage --hidden-import psutil --hidden-import anonymize app.py
           if ($LASTEXITCODE) { throw "PyInstaller failed" }
       - name: Build the installer
         run: |

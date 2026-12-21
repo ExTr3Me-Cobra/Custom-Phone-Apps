@@ -341,26 +341,60 @@ def hide_sites(texts: dict) -> dict:
 
 
 def export(dest: str, settings: dict | None = None, names=()) -> str:
-    """Zips every log, the crash dump, system info and the app settings into dest, with web addresses made
-    anonymous (hide_sites) and video titles and file names replaced (hide_names; names: more of them, such as
-    the library's). The logs on this PC are left as they are."""
-    get('log').info('Exporting logs to %s', dest)
+    """Zips every log, the crash dumps, system info and the app settings into dest, made anonymous by
+    anonymize.Anonymizer (names: video titles and file names to hide besides those in NAMES_FILE, such as the
+    library's). Only the copies in the zip are changed: the logs on this PC are left as they are. A file that
+    can't be made anonymous is left out and listed in ANONYMIZED.txt; nothing is written unless it went through
+    the anonymizer."""
+    import anonymize
+    get('log').info('Exporting diagnostics')
     for h in logging.getLogger().handlers:
         h.flush()
-    texts = {}
+    known = set(_names)
+    try:
+        known |= {x.strip() for x in (log_dir() / NAMES_FILE).read_text('utf-8', 'replace').splitlines()}
+    except OSError:
+        pass
+    known |= {str(n).strip() for n in names or () if n}
+    files = {}
     for f in sorted(log_dir().iterdir()):
         if f.is_file() and f.name != NAMES_FILE:
             try:
-                texts['logs/' + f.name] = f.read_text('utf-8', 'replace')
-            except OSError:
-                pass
+                files[f.name] = f.read_text('utf-8', 'replace')
+            except OSError as e:
+                files[f.name] = None
+                get('log').warning('Could not read a log file for the export: %s', type(e).__name__)
+    entries = {f: 'logs/' + n for f, n in anonymize.entry_names(list(files)).items()}
+    texts = {entries[f]: t for f, t in files.items() if t is not None}
     texts['system-info.txt'] = system_info()
+    app_dir = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent
+    an = anonymize.Anonymizer(sorted(n for n in known if len(n) >= 3), app_dir=app_dir)
+    an.discover({**texts, 'settings.json': json.dumps(settings or {}, ensure_ascii=False)})
+    out = {}
+    for f, t in files.items():
+        if t is None:
+            an.files_left_out.append((entries[f], 'it could not be read'))
+    for name, text in texts.items():
+        try:
+            out[name] = an.clean(text)
+        except Exception as e:      # never write a text the anonymizer didn't finish
+            an.files_left_out.append((name, f'it could not be made anonymous ({type(e).__name__})'))
     if settings is not None:
-        texts['settings.json'] = json.dumps(settings, indent=1)
+        try:
+            out['settings.json'] = json.dumps(an.clean_obj(settings), indent=1, ensure_ascii=False)
+        except Exception as e:
+            an.files_left_out.append(('settings.json', f'it could not be made anonymous ({type(e).__name__})'))
+    order = ['ANONYMIZED.txt', 'system-info.txt', 'settings.json'] + sorted(n for n in out if n.startswith('logs/'))
+    out['ANONYMIZED.txt'] = an.report([n for n in order if n in out or n == 'ANONYMIZED.txt'])
     with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED) as z:
-        # which websites were opened and what the videos were called stays on this PC
-        for name, text in hide_sites(hide_names(texts, names)).items():
-            z.writestr(name, text)
+        for name in order:
+            if name in out:
+                info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                z.writestr(info, out[name])
+    get('log').info('Diagnostics exported: %d files, %d left out, %d lines left out', len(out),
+                    len(an.files_left_out), sum(an.left_out.values()))
     return dest
 
 
