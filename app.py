@@ -24,6 +24,7 @@ class Api:
     def __init__(self):
         self._lib = core.Library()
         self._dl = core.Downloader(self._lib, self._emit, build_number())
+        self._dl.can_ask = lambda: self._window is not None  # a name question needs the window to answer it
         self._window = None
         self._lock = threading.Lock()
         self._models = None

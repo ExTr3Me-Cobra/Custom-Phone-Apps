@@ -4,6 +4,8 @@
 - a typed name that is also taken: asked again;
 - "keep both" (cancel, or no answer in time): saved as "name (2)";
 - "replace": the old file is replaced, as asked;
+- an MP3 of a title that has an MP4: no question (another kind of file);
+- no window to answer: keeps both at once;
 - a screen recording saved under a taken name: asked the same way.
 Everything is served from this machine. Run: python tests/test_rename.py"""
 import functools, hashlib, http.server, os, subprocess, sys, tempfile, threading, time
@@ -58,6 +60,7 @@ def window(ev):
 
 
 d = core.Downloader(lib, window, 'test')
+d.can_ask = lambda: True
 
 
 def run_job(url=LINK):
@@ -71,7 +74,7 @@ def run_job(url=LINK):
 
 
 def files():
-    return sorted(p.name for p in folder.iterdir() if p.suffix.lower() in core.MEDIA_EXTS)
+    return sorted(p.name for p in folder.iterdir() if p.suffix.lower() in core.VIDEO_EXTS | core.AUDIO_EXTS)
 
 
 def digest(p):
@@ -129,7 +132,29 @@ assert len(files()) == count and digest(original) != before, files()
 assert len([e for e in lib.entries if Path(e['path']).name == name]) == 1, [e['path'] for e in lib.entries]
 ok.append('"replace": the old file was replaced and the library lists it once')
 
-# 7) a screen recording saved under a taken name
+# 7) the same title as MP3: a different kind of file, so no question
+n_asked = len(asked)
+video_before = digest(original)
+job = d.add(LINK, {'kind': 'audio'})
+end = time.time() + 120
+while job['id'] in d.jobs and time.time() < end:
+    time.sleep(0.2)
+assert job['status'] != 'error', job.get('error')
+assert len(asked) == n_asked and f'{stem}.mp3' in files(), (asked[n_asked:], files())
+assert original.exists() and digest(original) == video_before, 'the MP4 of the same title was changed or deleted'
+assert not [p for p in folder.iterdir() if 'b7-audio' in p.name], list(folder.iterdir())
+ok.append(f'same title as MP3: saved as "{stem}.mp3" without a question; the MP4 of that title untouched')
+
+# 8) no window to answer (the app running without one): keeps both at once, no waiting
+d.can_ask = lambda: False
+started = time.time()
+run_job()
+assert len(asked) == n_asked and f'{stem} (4){ext}' in files() and time.time() - started < 60, files()
+assert digest(original) == video_before, 'the old file was changed'
+d.can_ask = lambda: True
+ok.append(f'no window: saved as "{stem} (4){ext}" at once, nothing overwritten')
+
+# 9) a screen recording saved under a taken name
 rec = tmp / 'rec.webm'
 subprocess.run([ff, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=2', '-f', 'lavfi', '-i', 'sine=d=2',
                 '-c:v', 'libvpx', '-b:v', '300k', '-c:a', 'libopus', '-shortest', str(rec)], check=True)

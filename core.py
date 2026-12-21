@@ -44,7 +44,6 @@ NO_WINDOW = 0x08000000 if os.name == 'nt' else 0  # keeps ffmpeg from flashing a
 
 VIDEO_EXTS = {'.mp4', '.m4v', '.mov', '.mkv', '.webm', '.avi', '.flv', '.ogv', '.ts', '.wmv'}
 AUDIO_EXTS = {'.mp3', '.m4a', '.mka', '.opus', '.ogg', '.flac', '.wav', '.aac'}
-MEDIA_EXTS = VIDEO_EXTS | AUDIO_EXTS
 IMAGE_EXTS = ('*.jpg', '*.jpeg', '*.png', '*.webp', '*.bmp', '*.gif')
 
 THEMES = ('midnight', 'dark', 'forest', 'violet', 'light')
@@ -987,6 +986,7 @@ class Downloader:
         self.found: dict[str, dict] = {}       # link -> what the hidden browser found while the picker was open
         self.looks: dict[str, dict] = {}       # link -> a hidden-browser look still running (so it can be stopped)
         self.asks: dict[str, dict] = {}        # job id -> a "that name is taken" question waiting for an answer
+        self.can_ask = None                    # set by the window: True while someone can answer a question
         self.jobs: dict[str, dict] = {}
         self.order: list[str] = []
         self.q: queue.Queue = queue.Queue()
@@ -1388,19 +1388,21 @@ class Downloader:
     # ---- a file of the same name is already in the folder: ask, never overwrite silently
     NAME_WAIT = 600  # seconds to wait for an answer before keeping both files
 
-    def taken(self, folder: Path, stem: str) -> Path | None:
-        """The media file in folder that already uses this name (any extension), if there is one."""
+    def taken(self, folder: Path, stem: str, audio: bool = False) -> Path | None:
+        """The file in folder that already uses this name for the same kind of file (a video for a video, any
+        extension; an audio file for an audio file), if there is one. An MP3 and an MP4 of one title can share it."""
+        kinds = AUDIO_EXTS if audio else VIDEO_EXTS
         try:
             for f in Path(folder).iterdir():
-                if f.is_file() and f.stem.lower() == stem.lower() and f.suffix.lower() in MEDIA_EXTS:
+                if f.is_file() and f.stem.lower() == stem.lower() and f.suffix.lower() in kinds:
                     return f
         except OSError:
             pass
         return None
 
-    def free_name(self, folder: Path, stem: str) -> str:
+    def free_name(self, folder: Path, stem: str, audio: bool = False) -> str:
         n = 2
-        while self.taken(folder, f'{stem} ({n})'):
+        while self.taken(folder, f'{stem} ({n})', audio):
             n += 1
         return f'{stem} ({n})'
 
@@ -1409,14 +1411,19 @@ class Downloader:
         taken. Closing the question, cancelling it or no answer keeps both files (the new one gets " (2)")."""
         folder = Path(folder)
         stem = clean_name(stem)[:150] or 'Video'
+        audio = job['choice']['kind'] == 'audio'
         replace = False
-        while self.taken(folder, stem):
-            suggest = self.free_name(folder, stem)
+        while self.taken(folder, stem, audio):
+            suggest = self.free_name(folder, stem, audio)
+            if not (self.can_ask and self.can_ask()):
+                lg.info('[%s] name taken and no window to ask: keeping both files', job['id'][:8])
+                stem = suggest
+                break
             ask = {'event': threading.Event(), 'answer': None}
             self.asks[job['id']] = ask
             lg.info('[%s] a file with this name is already in the folder: asking for another name', job['id'][:8])
             self.emit({'type': 'name_clash', 'id': job['id'], 'name': stem, 'suggest': suggest,
-                       'existing': self.taken(folder, stem).name})
+                       'existing': self.taken(folder, stem, audio).name})
             job.update(detail='A file with this name is already there: waiting for you to pick a name.', busy=True)
             self._send(job)
             end = time.time() + self.NAME_WAIT
@@ -1541,9 +1548,16 @@ class Downloader:
 
             def run(self, info):
                 src = info.get('filepath')
-                if not src or src.lower().endswith('.mp3'):
+                if not src:
                     return [], info
-                dst = os.path.splitext(src)[0] + '.mp3'
+                # the download has a private name (see AUDIO_TMPL) so it never meets a video already in the folder
+                dst = re.sub(r'\.b7-audio\.[^.\\/]+$', '', src)
+                dst = (dst if dst != src else os.path.splitext(src)[0]) + '.mp3'
+                if src.lower().endswith('.mp3'):
+                    if src != dst:
+                        os.replace(src, dst)
+                        info['filepath'] = dst
+                    return [], info
                 dur = info.get('duration')
                 if not dur:
                     try:
@@ -1585,7 +1599,9 @@ class Downloader:
         opts = {
             **ydl_base(ylog),
             'paths': {'home': self.lib.settings['folder'], 'temp': str(tmp)},
-            'outtmpl': {'default': '%(vg_name).150B.%(ext)s'},
+            # audio only: the stream is saved under a private name first, since yt-dlp counts a file already at
+            # its name as "already downloaded" (a video of the same title would be converted and then deleted)
+            'outtmpl': {'default': '%(vg_name).150B.b7-audio.%(ext)s' if audio_only else '%(vg_name).150B.%(ext)s'},
             'overwrites': bool(job.get('_replace')),  # only when you said to replace the file already there
             'progress_hooks': [on_progress],
             'postprocessor_hooks': [on_pp],
