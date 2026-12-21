@@ -255,21 +255,66 @@ def recent(max_lines: int = 600) -> str:
     return '\n'.join(cut)
 
 
+_URL = re.compile(r'https?://[^\s\'"<>()\[\]{},\\]+', re.I)
+
+
+def hide_sites(texts: dict) -> dict:
+    """The same texts with every web address made anonymous: the site becomes "site-1", "site-2"... (the same
+    site gets the same number throughout) and the path keeps only its depth and file ending, so a log still
+    shows what kind of thing was fetched from where, without saying which website it was."""
+    sites: dict = {}
+
+    def name(host: str) -> str:
+        host = host.lower().removeprefix('www.')
+        return sites.setdefault(host, f'site-{len(sites) + 1}')
+
+    def swap(m):
+        url = m.group(0)
+        tail = ''
+        while url and url[-1] in '.;:!?\'':
+            url, tail = url[:-1], url[-1] + tail
+        try:
+            from urllib.parse import urlparse
+            u = urlparse(url)
+            host = u.hostname or ''
+        except ValueError:
+            return 'https://site-?/' + tail
+        if host in ('localhost', '127.0.0.1', '') or host.endswith('.invalid'):
+            return m.group(0)
+        parts = [x for x in u.path.split('/') if x]
+        ext = re.search(r'\.[A-Za-z0-9]{1,5}$', parts[-1]) if parts else None
+        path = '/'.join('…' for _ in parts) + (ext.group(0) if ext else '')
+        return f'{u.scheme}://{name(host)}/{path}' + ('?…' if u.query else '') + tail
+
+    out = {k: _URL.sub(swap, v) for k, v in texts.items()}
+    # the same sites written without "https://", and other parts of them ("ads." + a site already seen)
+    parents = {'.'.join(h.split('.')[-2:]) for h in sites if '.' in h and not h.replace('.', '').isdigit()}
+    if parents:
+        bare = re.compile(r'(?<![\w.-])(?:[\w-]+\.)*(?:' + '|'.join(re.escape(x) for x in sorted(parents, key=len, reverse=True))
+                          + r')(?![\w-])', re.I)
+        out = {k: bare.sub(lambda m: name(m.group(0)), v) for k, v in out.items()}
+    return out
+
+
 def export(dest: str, settings: dict | None = None) -> str:
-    """Zips every log, the crash dump, system info and the app settings into dest."""
+    """Zips every log, the crash dump, system info and the app settings into dest, with web addresses made
+    anonymous (hide_sites). The logs on this PC are left as they are."""
     get('log').info('Exporting logs to %s', dest)
     for h in logging.getLogger().handlers:
         h.flush()
+    texts = {}
+    for f in sorted(log_dir().iterdir()):
+        if f.is_file():
+            try:
+                texts['logs/' + f.name] = f.read_text('utf-8', 'replace')
+            except OSError:
+                pass
+    texts['system-info.txt'] = system_info()
+    if settings is not None:
+        texts['settings.json'] = json.dumps(settings, indent=1)
     with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(log_dir().iterdir()):
-            if f.is_file():
-                try:
-                    z.writestr('logs/' + f.name, f.read_bytes())
-                except OSError:
-                    pass
-        z.writestr('system-info.txt', system_info())
-        if settings is not None:
-            z.writestr('settings.json', json.dumps(settings, indent=1))
+        for name, text in hide_sites(texts).items():   # which websites were opened stays on this PC
+            z.writestr(name, text)
     return dest
 
 

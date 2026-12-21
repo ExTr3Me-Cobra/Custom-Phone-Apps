@@ -537,3 +537,12 @@ _n.add('https://cdn.example/s/1.m4s', 200, 'GET', 'video/mp4', 9000, {'Sec-Fetch
 _n.add('https://cdn.example/s/1.m4s', 200, 'GET', 'video/mp4', 9000, {'Sec-Fetch-Dest': 'empty'})
 assert [e.kind for e in _n.links()] == ['hls'] and sum(_n.pieces.values()) == 1 and _n.total == 2, (_n.links(), _n.pieces, _n.total)
 print('page-noted answers OK')
+
+# the exported log doesn't say which websites were opened
+_h = applog.hide_sites({'a': "job start: https://www.video.example/watch/some-show/ep-1?x=1 (ok). page went to another site (ads.other.test)\n"
+                             "fetched https://cdn.other.test/hls/abc/master.m3u8, then video.example again; http://127.0.0.1:5000/x stays",
+                        'b': 'saw https://video.example/embed/9'})
+assert 'video.example' not in str(_h) and 'other.test' not in str(_h) and 'some-show' not in str(_h), _h
+assert 'https://site-1/…/…/…?… (ok)' in _h['a'] and 'https://site-2/…/…/….m3u8,' in _h['a'] and 'then site-1 again' in _h['a'], _h
+assert 'https://site-1/…/…' in _h['b'] and 'http://127.0.0.1:5000/x' in _h['a'], _h
+print('export hides websites OK')
