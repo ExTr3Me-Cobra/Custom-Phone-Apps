@@ -42,6 +42,7 @@ MODEL = 'rife-v4.25'
 STANDARD = [Fraction(12), Fraction(15), Fraction(20), Fraction(24000, 1001), Fraction(24), Fraction(25),
             Fraction(30000, 1001), Fraction(30), Fraction(48), Fraction(50), Fraction(60000, 1001), Fraction(60)]
 ALREADY_SMOOTH = 50          # at or above this many frames a second there's nothing to add
+DECODER_RESTARTS = 20        # how often a crashed decoder is started again before the job gives up
 MAX_GAP = 4                  # a drawing held longer than this many frames is a real pause, not animation
 DUP_BLOCK = 1.5              # a frame is a repeat if no block of the picture changed by more than this (0-255)
 CUT_MEAN, CUT_BLOCKS = 30.0, 0.8
@@ -480,10 +481,17 @@ def _work(cfg) -> dict:
     lg.info('working on %s: %dx%d -> %dx%d, %s -> %s fps with %s', src, w, h, ow, oh, fps_text(fin), fps_text(fout), names)
     diff = _Diff(w, h)
 
-    dec_cmd = [ff, '-v', 'error', '-nostdin', '-i', src, '-map', '0:v:0', '-an', '-sn',
-               '-vf', f'fps=fps={fin.numerator}/{fin.denominator}:start_time=0,crop={w}:{h}:0:0,'
-                      f'scale=in_color_matrix={matrix}:in_range={rng}:{sws},format=rgb24',
-               '-f', 'rawvideo', 'pipe:1']
+    vf_dec = (f'fps=fps={fin.numerator}/{fin.denominator}:start_time=0,crop={w}:{h}:0:0,'
+              f'scale=in_color_matrix={matrix}:in_range={rng}:{sws},format=rgb24')
+
+    def dec_cmd_at(first: int, careful: bool) -> list:
+        """The decoder, starting at source frame `first`. After a crash it seeks there and decodes on one
+        thread, which is slower but far more forgiving of damaged pictures."""
+        seek = ['-ss', f'{float(Fraction(first) / fin):.6f}'] if first else []
+        more = ['-threads', '1', '-err_detect', 'ignore_err'] if careful else []
+        return [ff, '-v', 'error', '-nostdin', *more, *seek, '-i', src, '-map', '0:v:0', '-an', '-sn',
+                '-vf', vf_dec, '-f', 'rawvideo', 'pipe:1']
+    dec_cmd = dec_cmd_at(0, False)
     colour = ['-colorspace', matrix, '-color_range', rng]
     if cfg.get('primaries'):
         colour += ['-color_primaries', cfg['primaries']]
@@ -505,13 +513,34 @@ def _work(cfg) -> dict:
     lg.debug('decode: %s', ' '.join(dec_cmd))
     lg.debug('encode: %s', ' '.join(enc_cmd))
     dec_err = open(tmp / 'decode.log', 'wb')
-    dec = subprocess.Popen(dec_cmd, stdout=subprocess.PIPE, stderr=dec_err, stdin=subprocess.DEVNULL,
-                           bufsize=0, creationflags=core.NO_WINDOW)
+
+    def start_decoder(cmd):
+        pipe = _big_pipe(size + (1 << 20))
+        if not pipe:
+            return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=dec_err, stdin=subprocess.DEVNULL,
+                                    bufsize=0, creationflags=core.NO_WINDOW)
+        out, w = pipe
+        try:
+            proc = subprocess.Popen(cmd, stdout=w, stderr=dec_err, stdin=subprocess.DEVNULL,
+                                    creationflags=core.NO_WINDOW)
+        except BaseException:
+            out.close()
+            raise
+        finally:
+            os.close(w)                 # only ffmpeg writes; the end of the video then reads as the end
+        proc.stdout = out
+        return proc
+    dec = start_decoder(dec_cmd)
+    dec_box = [dec]                     # the decoder running now: it's started again if it crashes
     others = [dec.pid] + [x.proc.pid for x in (engine, upscaler) if isinstance(x, _PackEngine)]
 
-    def children(enc_pid):  # so the app can stop these if this helper is ever killed outright
+    enc_now = [0]
+
+    def children(enc_pid=None):  # so the app can stop these if this helper is ever killed outright
+        if enc_pid is not None:
+            enc_now[0] = enc_pid
         try:
-            (tmp / 'children.json').write_text(json.dumps(others + [enc_pid]), 'utf-8')
+            (tmp / 'children.json').write_text(json.dumps(others + [enc_now[0]]), 'utf-8')
         except OSError:
             pass
     saver = _Saver(enc_cmd, parts_dir, bw * bh * 3, tmp, children)
@@ -519,22 +548,64 @@ def _work(cfg) -> dict:
     frames_out: queue.Queue = queue.Queue(maxsize=8)
     failure: list[BaseException] = []
 
+    # Test hook: stop the decoder outright after these many frames, as a crash would.
+    kill_at = sorted(int(x) for x in os.environ.get('BASILISK_TEST_KILL_DECODER', '').split(',') if x.strip())
+    dec_st = {'restarts': 0, 'patched': 0, 'crashes': []}
+    clock = {'decode_wait': 0.0, 'compare': 0.0, 'interp': 0.0, 'enlarge': 0.0, 'encode_wait': 0.0,
+             'decoder_read': 0.0}
+
     def reader():
+        """Reads frames, one after another. If ffmpeg crashes part-way (damaged video can do that), it's
+        started again just past the last good frame instead of throwing away the work so far. If it
+        crashes again at the same place, the damaged second is bridged by holding the last good frame."""
+        k, last, stuck_at = 0, None, -1
         try:
             while True:
-                buf = bytearray(size)
-                view, got = memoryview(buf), 0
-                while got < size:
-                    n = dec.stdout.readinto(view[got:])
-                    if not n:
+                proc = dec_box[0]
+                got_any = False
+                while True:
+                    if kill_at and k >= kill_at[0] and proc.returncode is None and proc.poll() is None:
+                        kill_at.pop(0)          # test hook: at most once per decoder
+                        proc.kill()
+                        proc.wait()
+                    buf = bytearray(size)
+                    view, got = memoryview(buf), 0
+                    t0 = time.monotonic()
+                    while got < size:
+                        n = proc.stdout.readinto(view[got:])
+                        if not n:
+                            break
+                        got += n
+                    clock['decoder_read'] += time.monotonic() - t0
+                    if got < size:
                         break
-                    got += n
-                if got < size:
-                    break
-                frames_in.put(buf)
+                    frames_in.put(buf)
+                    last, k, got_any = buf, k + 1, True
+                rc = proc.wait()
+                proc.stdout.close()
+                if rc == 0:
+                    break                                   # the end of the video
+                if k == 0 or dec_st['restarts'] >= DECODER_RESTARTS:
+                    _why_ffmpeg_died(proc, tmp)
+                    raise BoostError(f'ffmpeg stopped while reading the video ({exit_text(rc)})')
+                dec_st['crashes'].append({'frame': k, 'code': exit_text(rc)})
+                if not got_any and stuck_at == k:
+                    # it crashed at the same frame again: hold the last good one for a second and go on past
+                    gap = max(1, round(float(fin)))
+                    for _ in range(gap):
+                        frames_in.put(last)
+                    k += gap
+                    dec_st['patched'] += gap
+                stuck_at = k
+                dec_st['restarts'] += 1
+                lg.warning('the decoder stopped at frame %d (%s); starting it again from there', k, exit_text(rc))
+                dec_box[0] = start_decoder(dec_cmd_at(k, True))
+                others[0] = dec_box[0].pid
+                children()
         except BaseException as e:  # noqa: BLE001 - reported on the main thread
             failure.append(e)
         finally:
+            dec_st['frames'] = k
             frames_in.put(None)
 
     def writer():
@@ -575,18 +646,21 @@ def _work(cfg) -> dict:
 
     def emit(data, original=False):
         if failure:
-            _why_ffmpeg_died(dec, tmp)           # ffmpeg's own words say why far better than "broken pipe"
-            raise failure[0]
+            raise failure[0]                    # the reader already put ffmpeg's own words in it
         if upscaler:
             if original and kept[0] is data:
                 data = kept[1]                  # the same drawing again: it's already been enlarged
             else:
+                t0 = time.monotonic()
                 big = upscaler.process(data)
+                clock['enlarge'] += time.monotonic() - t0
                 st['enlarged'] += 1
                 if original:
                     kept[0], kept[1] = data, big
                 data = big
-        frames_out.put(data)
+        t0 = time.monotonic()
+        frames_out.put(data)                    # waits here only when the encoder can't keep up
+        clock['encode_wait'] += time.monotonic() - t0
         st['written'] += 1
         report()
 
@@ -601,13 +675,17 @@ def _work(cfg) -> dict:
         j = 0                                   # next output frame; it shows source time j * step
         i = 0
         while True:
-            raw = frames_in.get()
+            t0 = time.monotonic()
+            raw = frames_in.get()               # waits here only when the decoder can't keep up
+            clock['decode_wait'] += time.monotonic() - t0
             if raw is None:
                 break
             i += 1
             st['read'] += 1
+            t0 = time.monotonic()
             small = diff.small(raw)
             biggest, mean, share = diff.compare(a_small, small)
+            clock['compare'] += time.monotonic() - t0
             if biggest < DUP_BLOCK:
                 st['repeats'] += 1
                 continue                         # the same drawing again: wait for the next real one
@@ -625,12 +703,14 @@ def _work(cfg) -> dict:
                     if T > t_a:
                         st['held'] += 1
                 else:
-                    emit(engine.interp(a, b, float((T - start) / span)))
+                    t0 = time.monotonic()
+                    made = engine.interp(a, b, float((T - start) / span))
+                    clock['interp'] += time.monotonic() - t0
+                    emit(made)
                     st['drawn'] += 1
                 j += 1
             a, a_small, t_a, a_raw = b, small, i, raw
         if failure:
-            _why_ffmpeg_died(dec, tmp)
             raise failure[0]
         total_in = i + 1
         while j * step < total_in:              # the last drawing stays up to the end
@@ -639,7 +719,7 @@ def _work(cfg) -> dict:
     except BaseException:
         saver.abandon()
         try:
-            dec.kill()
+            dec_box[0].kill()
         except OSError:
             pass
         frames_out.put(None)
@@ -660,14 +740,11 @@ def _work(cfg) -> dict:
 
     frames_out.put(None)
     threads[1].join()
-    rc_dec = dec.wait()
+    threads[0].join()
     dec_err.close()
     try:
         if failure:
             raise failure[0]
-        if rc_dec != 0:
-            tail = (tmp / 'decode.log').read_text('utf-8', 'replace')[-600:].strip()
-            raise BoostError(f'ffmpeg stopped while reading the video ({exit_text(rc_dec)}): {tail or "it said nothing"}')
         parts_list.write_text(''.join("file '" + str(part).replace('\\', '/').replace("'", "'\\''") + "'\n" for part in saver.parts), 'utf-8')
         r = core.run(mux_cmd, 3600)
         if r.returncode != 0:
@@ -678,9 +755,54 @@ def _work(cfg) -> dict:
     stats = {**st, 'frames_in': total_in, 'frames_out': st['written'], 'seconds': round(took, 1),
              'engine': names, 'fps_in': str(fin), 'fps_out': str(fout), 'width': ow, 'height': oh,
              'pieces': len(saver.parts), 'encoder_restarts': saver.restarts,
-             'encoder_on_efficiency_cores': saver.pinned}
+             'encoder_on_efficiency_cores': saver.pinned,
+             'decoder_restarts': dec_st['restarts'], 'frames_bridged': dec_st['patched'],
+             'decoder_crashes': dec_st['crashes'][:DECODER_RESTARTS],
+             'time': {k: round(v, 1) for k, v in clock.items()}}
     lg.info('done in %.1fs: %s', took, stats)
+    lg.info('where the time went: %s', time_text(clock, took))
+    if dec_st['restarts']:
+        lg.warning('the decoder crashed %d time(s) on damaged video and was started again; %d frame(s) were held '
+                   'over damaged parts', dec_st['restarts'], dec_st['patched'])
     return stats
+
+
+def time_text(clock: dict, took: float) -> str:
+    """Where a boost spent its time, for the log. The main loop either waits for the decoder, compares
+    frames, draws new ones, enlarges them or waits for the encoder; whatever is left is Python overhead."""
+    took = max(took, 0.001)
+    parts = [f"{name.replace('_', ' ')} {clock[name]:.1f}s ({100 * clock[name] / took:.0f}%)"
+             for name in ('interp', 'enlarge', 'decode_wait', 'encode_wait', 'compare') if clock.get(name)]
+    busy = sum(clock.get(n, 0) for n in ('interp', 'enlarge', 'decode_wait', 'encode_wait', 'compare'))
+    parts.append(f'other {max(0.0, took - busy):.1f}s')
+    parts.append(f"(decoder thread reading {clock.get('decoder_read', 0):.1f}s)")
+    return ', '.join(parts)
+
+
+def _big_pipe(nbytes: int):
+    """A pipe for the decoder's frames that holds at least a whole frame, as (reading file, writing fd),
+    or None to use an ordinary one. An ordinary Windows pipe holds about 4 KB, so a 1080p frame takes
+    some 1,500 reads, and each read needs Python's lock back. The RIFE module keeps that lock for the
+    whole of each GPU call, so the frame reader got a turn only between calls and the GPU sat waiting
+    for pictures. With a big pipe, a frame arrives in a few reads."""
+    try:
+        if os.name == 'nt':
+            import _winapi
+            import msvcrt
+            r, w = _winapi.CreatePipe(None, nbytes)
+            return (os.fdopen(msvcrt.open_osfhandle(r, os.O_RDONLY), 'rb', buffering=0),
+                    msvcrt.open_osfhandle(w, 0))
+        r, w = os.pipe()
+        try:
+            import fcntl
+            limit = int(Path('/proc/sys/fs/pipe-max-size').read_text())
+            fcntl.fcntl(w, getattr(fcntl, 'F_SETPIPE_SZ', 1031), min(nbytes, limit))
+        except (OSError, ValueError, ImportError):
+            pass                        # an ordinary pipe still works, just with more reads
+        return os.fdopen(r, 'rb', buffering=0), w
+    except Exception as e:  # noqa: BLE001 - never worth failing a boost over
+        lg.warning('could not make a large pipe for the decoder (%s); using an ordinary one', e)
+        return None
 
 
 def _why_ffmpeg_died(dec, tmp: Path):

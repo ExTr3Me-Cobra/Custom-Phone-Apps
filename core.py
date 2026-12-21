@@ -323,8 +323,9 @@ class Library:
         """Adds a finished download; the same file downloaded again replaces its old entry."""
         with self.lock:
             norm = os.path.normcase(os.path.abspath(entry['path']))
-            old = next((e for e in self.entries if os.path.normcase(os.path.abspath(e['path'])) == norm), None)
-            if old:
+            # an entry with the same id is the same video, updated (after boosting, say)
+            for old in [e for e in self.entries
+                        if e['id'] == entry['id'] or os.path.normcase(os.path.abspath(e['path'])) == norm]:
                 self.entries.remove(old)
                 if old['id'] != entry['id']:
                     self.drop_thumbs(old['id'])
@@ -897,6 +898,15 @@ class Inspector:
 
 # ---------------------------------------------------------------- downloads
 
+# How a job got its video, as the card and the log say it.
+METHODS = {
+    'download': 'Download',
+    'browser-search': 'Hidden browser: looking for a direct link',
+    'browser-link': 'Direct link found by the hidden browser (no screen capture needed)',
+    'record': 'Screen capture',
+}
+PHASES = ('acquisition', 'validation', 'processing', 'finalization')
+
 STEP_ORDER = ('setup', 'open', 'download', 'record', 'save', 'process', 'convert', 'boost', 'subs', 'finish', 'split')
 PP_SENTENCES = {
     'Merger': 'Joining the video and audio tracks into one MP4 file.',
@@ -1069,6 +1079,29 @@ class Downloader:
     def _note(job, text):
         job.setdefault('_notes', []).append(text)
 
+    def _method(self, job, key):
+        """How the video is actually being got. A job asked for as a screen capture often ends up a plain
+        download (the hidden browser found the video's own address), and the card and log say so."""
+        text = METHODS[key]
+        if job.get('method') != text:
+            if job.get('method'):
+                lg.info('[%s] acquisition method: %s (was: %s)', job['id'][:8], text, job['method'])
+            else:
+                lg.info('[%s] acquisition method: %s', job['id'][:8], text)
+            job['method'] = text
+            self._send(job)
+
+    @staticmethod
+    def _phase(job, name):
+        """Starts timing a phase of the job (acquisition, validation, processing, finalization); the one
+        running before it stops. The times are shown on the card and logged when the job ends."""
+        now = time.monotonic()
+        t = job.setdefault('_phase', {})
+        if t.get('name'):
+            took = job.setdefault('times', {})
+            took[t['name']] = round(took.get(t['name'], 0) + now - t['at'], 1)
+        t.update(name=name, at=now)
+
     def _worker(self):
         while True:
             job = self.jobs.get(self.q.get())
@@ -1081,9 +1114,12 @@ class Downloader:
             lg.info('[%s] job start: %s (%s)', tag, job['url'], choice)
             try:
                 job['choice'] = choice = dict(choice)
+                job.pop('times', None)
+                job.pop('method', None)
                 self._plan(job, ['setup'])
                 self._setup(job)
                 extra = self._extras(choice)
+                self._phase(job, 'acquisition')
                 if choice['kind'] == 'record':
                     self._plan(job, ['open', 'record', 'save', 'finish', *extra])
                     self._via_browser(job, tmp)
@@ -1092,6 +1128,7 @@ class Downloader:
                         self._plan(job, ['download', 'convert', 'finish', *extra])
                     else:
                         self._plan(job, ['download', 'finish', *extra, *(['process'] if choice['two'] or choice['subs'] else [])])
+                    self._method(job, 'download')
                     try:
                         self._download(job, tmp)
                     except Exception as e:
@@ -1103,14 +1140,16 @@ class Downloader:
                         self._via_browser(job, tmp)
                 if job.get('cancel'):
                     raise Cancelled()
+                self._phase(job, None)
                 if job.get('_notes') and job['status'] != 'error':
                     job.update(status='error', retry=False, detail='', busy=False,
-                               error='Saved to your library, but ' + '; and '.join(job['_notes']))
+                               error='Saved to your library, but ' + '; and '.join(job['_notes']) + '.'
+                               + (f' ({times_text(job.get("times"))})' if job.get('times') else ''))
                     self._send(job)
                 if job['status'] != 'error':
                     self._finish(job)
-                lg.info('[%s] job finished in %.1fs: %s saved, status %s', tag, time.monotonic() - started,
-                        job['done_count'], job['status'])
+                lg.info('[%s] job finished in %.1fs: %s saved, status %s, method: %s, %s', tag, time.monotonic() - started,
+                        job['done_count'], job['status'], job.get('method') or '?', times_text(job.get('times')))
             except Cancelled:
                 lg.info('[%s] job cancelled', tag)
                 self._finish(job)
@@ -1119,7 +1158,9 @@ class Downloader:
                     lg.info('[%s] job cancelled (%s)', tag, applog.short(e))
                     self._finish(job)
                 else:
-                    lg.error('[%s] job failed: %s', tag, e, exc_info=True)
+                    self._phase(job, None)
+                    lg.error('[%s] job failed: %s (method: %s, %s)', tag, e, job.get('method') or '?', times_text(job.get('times')),
+                             exc_info=True)
                     job.update(status='error', retry=True, error=nice_error(str(e)), detail='', busy=False)
                     self._send(job)
             finally:
@@ -1244,8 +1285,9 @@ class Downloader:
             self._describe(job, info)
             self._send(job)
 
+        job['_ylog'] = ylog = applog.YtdlpLog(job['id'], errors)
         opts = {
-            **ydl_base(applog.YtdlpLog(job['id'], errors)),
+            **ydl_base(ylog),
             'paths': {'home': self.lib.settings['folder'], 'temp': str(tmp)},
             'outtmpl': {'default': '%(title).150B.%(ext)s'},
             'overwrites': True,  # picking another size for a video you already have replaces it
@@ -1305,6 +1347,7 @@ class Downloader:
         host = (urlparse(job['url']).hostname or '').removeprefix('www.')
         job['_site'] = host
         job['_rec_step'] = 'open'
+        self._method(job, 'browser-search')
         self._step(job, 'open', 'Opening the page in a hidden browser window.', None)
 
         def report(pct, detail):
@@ -1339,6 +1382,7 @@ class Downloader:
                 lg.info('[%s] no direct download: %s', tag, net.explain(st))
             # 2) Record it as it plays.
             job['_rec_step'] = 'record'
+            self._method(job, 'record')
             self._plan(job, ['open', 'record', 'save', 'finish', *self._extras(job['choice'])], seen=['open'])
             self._step(job, 'record', 'Getting the video ready to record from its start.', None)
             result = session.record()
@@ -1402,6 +1446,7 @@ class Downloader:
             sent['Referer'] = referer_for(link, sent.get('Referer') or page)
             self._plan(job, ['open', 'download', 'process', 'finish', *self._extras(choice),
                              *(['convert'] if choice['kind'] == 'audio' else [])], seen=['open'])
+            self._method(job, 'browser-link')
             try:
                 self._download(job, tmp / f'link{i}', url=link, choice=choice, extra={
                     'http_headers': {**headers, **sent}, 'match_filter': same_video,
@@ -1432,6 +1477,7 @@ class Downloader:
                 lg.info('[%s] got it from the direct link, no recording needed', tag)
                 return True
         job['_plan'], job['_seen'] = plan_before, seen_before
+        self._method(job, 'browser-search')
         return False
 
     def _finish_recording(self, job, result: dict):
@@ -1502,9 +1548,10 @@ class Downloader:
             job['thumb_url'] = info['thumbnail']
 
     def _record(self, job, info, ydl):
-        """A file has landed in the download folder: boost / enlarge it if asked, write subtitles, tag it,
-        add it to the library, split its vocals. From here on the video is yours: cancelling stops
-        whatever is running but keeps the file."""
+        """A file has landed in the download folder: check it, boost / enlarge it if asked, write subtitles,
+        tag it, add it to the library, split its vocals. From here on the video is yours: cancelling stops
+        whatever is running but keeps the file. When slow optional work follows (boosting, Whisper), the file
+        goes into the library first, as it is: a failure or a crash in that work never costs the video."""
         path = info.get('filepath') or info.get('_filename')
         if not path or not os.path.exists(path):
             return
@@ -1512,12 +1559,25 @@ class Downloader:
         c = job['choice']
         tag = job['id'][:8]
         is_video = Path(path).suffix.lower() in VIDEO_EXTS
+        self._phase(job, 'validation')
+        self._validate(job, info, path, is_video)
+        self._phase(job, 'processing')
+        slow = is_video and bool(c.get('boost') or c.get('upscale') or c.get('whisper'))
+        early = None
+        if slow:
+            try:
+                early = self._to_library(job, info, path, ydl, early=True)
+            except Exception:  # noqa: BLE001 - the full save at the end tries again
+                lg.warning('[%s] could not add the video to the library before processing it', tag, exc_info=True)
         copy, suffix = None, ''
         if (c.get('boost') or c.get('upscale')) and is_video:
             try:
                 path, copy, suffix = self._enhance(job, path, keep=bool(job.get('_recorded')))
             except Cancelled:
                 lg.info('[%s] cancelled while boosting: keeping the video as downloaded', tag)
+            except Exception as e:  # noqa: BLE001 - optional: never costs the video itself
+                lg.warning('[%s] boosting failed unexpectedly: %s', tag, e, exc_info=True)
+                self._note(job, f'the video couldn\'t be boosted ({str(e).rstrip(".") or type(e).__name__})')
         else:
             self._skip(job, 'boost')
         if c.get('whisper') and is_video and not job.get('cancel'):
@@ -1527,11 +1587,13 @@ class Downloader:
                 lg.info('[%s] cancelled during Whisper: keeping the video without those subtitles', tag)
         else:
             self._skip(job, 'subs')
+        self._phase(job, 'finalization')
         # with a boosted copy there are two files to finish: the bar fills once across both
-        cover = self._to_library(job, info, path, ydl, span=(0.0, 50.0) if copy else (0.0, 100.0))
+        cover = self._to_library(job, info, path, ydl, span=(0.0, 50.0) if copy else (0.0, 100.0), same=early)
         if copy:
             self._to_library(job, info, copy, ydl, suffix=suffix, span=(50.0, 100.0))
         if c.get('vocals') and not job.get('cancel'):
+            self._phase(job, 'processing')
             try:
                 self._split(job, info, path, cover)
             except Cancelled:
@@ -1543,6 +1605,27 @@ class Downloader:
             self._skip(job, 'split')
         if job.get('cancel'):
             raise Cancelled()
+
+    def _validate(self, job, info, path: str, is_video: bool):
+        """A quick look at what arrived, before any slow work: whether the site left pieces of the stream
+        out, and whether the file is as long as it should be. Problems are noted, never fatal."""
+        tag = job['id'][:8]
+        ylog = job.get('_ylog')
+        skipped = ylog.skipped if ylog is not None and not job.get('_recorded') else 0
+        try:
+            fmt = probe(path).get('format') or {}
+            have = float(fmt.get('duration') or 0)
+        except Exception:  # noqa: BLE001
+            have = 0.0
+        want = float(info.get('duration') or 0)
+        lg.info('[%s] validation: %s, %.1fs long (expected %s), %d stream piece(s) missing', tag,
+                human_size(os.path.getsize(path)), have, f'{want:.1f}s' if want else 'unknown', skipped)
+        job['_skipped'] = skipped
+        if skipped:
+            self._note(job, f'the site never sent {skipped} piece{"s" if skipped != 1 else ""} of the video, '
+                            'so it may jump or show damaged pictures there')
+        elif want > 0 and have > 0 and have < want * 0.97 - 2:
+            self._note(job, f'the saved video is {human_time(have)} long, shorter than the {human_time(want)} expected')
 
     def _enhance(self, job, path: str, keep: bool) -> tuple[str, str | None, str]:
         """Runs the FPS Booster and/or the AI Upscaler on a finished video. A download is replaced by
@@ -1722,12 +1805,14 @@ class Downloader:
             self._to_library(job, info, str(out), None, suffix=f' ({part})', span=(98.0 + k, 99.0 + k), step='split', cover=cover)
 
     def _to_library(self, job, info, path: str, ydl, suffix: str = '', span=(0.0, 100.0), step='finish',
-                    cover: str | None = None) -> str | None:
-        """Tags a finished file and adds it to the library. Returns the cover picture it used (a file)."""
+                    cover: str | None = None, early=False, same: dict | None = None):
+        """Tags a finished file and adds it to the library. Returns the cover picture it used (a file).
+        early: adds the file as it is (no tags written into it), before slow optional work; returns the entry,
+        which the full save at the end passes back as `same` to update in place."""
         tag = job['id'][:8]
         title = (job.get('_title') or info.get('title') or Path(path).stem) + suffix
         entry = {
-            'id': uuid.uuid4().hex,
+            'id': same['id'] if same else uuid.uuid4().hex,
             'title': title,
             'url': job['url'] if job.get('_title') else (info.get('webpage_url') or job['url']),
             'path': path,
@@ -1736,10 +1821,15 @@ class Downloader:
             'duration': info.get('duration'),
             'added': time.strftime('%Y-%m-%d %H:%M'),
             'size': os.path.getsize(path),
+            'method': job.get('method') or '',
         }
+        if same:
+            entry['added'] = same.get('added') or entry['added']
         lo, hi = span
-        if lo <= 0:
+        if lo <= 0 and not early:
             self._step(job, step, 'Fetching the thumbnail picture.', None)
+        if same and same.get('_cover'):
+            cover = cover or same['_cover']
         img = None
         if cover:
             try:
@@ -1755,6 +1845,12 @@ class Downloader:
         if not saved and Path(path).suffix.lower() in VIDEO_EXTS:
             frame = frame_from_video(path, info.get('duration'))
             saved = save_thumb(frame, entry['id']) if frame else None
+        if early:
+            self.lib.add(entry)
+            lg.info('[%s] saved to library before processing: %s (%s)', tag, entry['path'], human_size(entry['size']))
+            job['done_count'] += 1
+            self.emit({'type': 'added', 'entry': self.lib.view(entry)})
+            return {**entry, '_cover': str(saved[1]) if saved else None}
         what = f'the {suffix.strip(" ()")} copy' if suffix else 'the file'
         sentence = f'Writing the title, details and thumbnail into {what}.'
         self._step(job, step, sentence, lo)
@@ -1764,9 +1860,12 @@ class Downloader:
         if reason:
             lg.warning('[%s] the file was left as downloaded (tags not written): %s', tag, reason)
         entry['size'] = os.path.getsize(path)
+        if same and os.path.normcase(same['path']) != os.path.normcase(path) and not os.path.exists(same['path']):
+            lg.info('[%s] the library entry now points at the processed file', tag)
         self.lib.add(entry)
         lg.info('[%s] saved to library: %s (%s)', tag, entry['path'], human_size(entry['size']))
-        job['done_count'] += 1
+        if not same:
+            job['done_count'] += 1
         self.emit({'type': 'added', 'entry': self.lib.view(entry)})
         return str(saved[1]) if saved else None
 
@@ -1829,6 +1928,12 @@ def human_size(n) -> str:
             return f'{n:.0f} {unit}' if unit in ('B', 'KB') else f'{n:.1f} {unit}'
         n /= 1024
     return f'{n:.1f} TB'
+
+
+def times_text(times) -> str:
+    """'acquisition 0:04, validation 0:01, processing 1:08:12, finalization 0:09'"""
+    times = times or {}
+    return ', '.join(f'{k} {human_time(times[k])}' for k in PHASES if k in times) or 'no times'
 
 
 def human_time(s) -> str:

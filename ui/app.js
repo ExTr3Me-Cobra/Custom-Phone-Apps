@@ -127,11 +127,14 @@ function renderJob(job) {
 
   const meta = card.querySelector('.meta');
   meta.replaceChildren();
+  // how the video is actually being fetched (it can change mid-job, e.g. capture -> direct link)
+  meta.title = job.method ? 'Method: ' + job.method : '';
   if (st === 'error' || st === 'note') {
     meta.textContent = job.error || 'Something went wrong.';
   } else {
     meta.append(el('span', 'say', job.detail || ''));
     const bits = [];
+    if (job.method && st !== 'queued') bits.push(job.method);
     if (job.steps > 1 && job.step) bits.push(`Step ${job.step} of ${job.steps}`);
     if (st === 'running') bits.push(pct.toFixed(1) + '%');
     if (bits.length) meta.append(el('b', '', bits.join('  ·  ')));

@@ -435,8 +435,14 @@ class YtdlpLog:
         self.job = job_id[:8]
         self.errors = errors
         self._last_progress = 0.0
+        self.skipped = 0        # pieces of a stream the site never handed over (yt-dlp leaves them out)
+
+    def _count(self, msg):
+        if 'Skipping fragment' in msg:
+            self.skipped += 1
 
     def debug(self, msg):
+        self._count(msg)
         if msg.startswith('[download]') and '%' in msg:
             now = time.monotonic()
             if now - self._last_progress < 5 and '100%' not in msg:
@@ -445,9 +451,11 @@ class YtdlpLog:
         self.lg.debug('[%s] %s', self.job, msg)
 
     def info(self, msg):
+        self._count(msg)
         self.lg.info('[%s] %s', self.job, msg)
 
     def warning(self, msg):
+        self._count(msg)
         self.lg.warning('[%s] %s', self.job, msg)
 
     def error(self, msg):
