@@ -562,12 +562,17 @@ def _work(cfg) -> dict:
         try:
             while True:
                 proc = dec_box[0]
-                got_any = False
+                got_any = faked = False
                 while True:
-                    if kill_at and k >= kill_at[0] and proc.returncode is None and proc.poll() is None:
-                        kill_at.pop(0)          # test hook: at most once per decoder
-                        proc.kill()
+                    if kill_at and k >= kill_at[0]:
+                        # test hook, at most once per decoder: a crash at exactly this frame, whatever the timing
+                        # (frames still in the pipe are dropped; a decoder that already ended counts as crashed)
+                        kill_at.pop(0)
+                        if proc.poll() is None:
+                            proc.kill()
                         proc.wait()
+                        faked = True
+                        break
                     buf = bytearray(size)
                     view, got = memoryview(buf), 0
                     t0 = time.monotonic()
@@ -581,7 +586,7 @@ def _work(cfg) -> dict:
                         break
                     frames_in.put(buf)
                     last, k, got_any = buf, k + 1, True
-                rc = proc.wait()
+                rc = proc.wait() or (-9 if faked else 0)
                 proc.stdout.close()
                 if rc == 0:
                     break                                   # the end of the video
@@ -592,6 +597,11 @@ def _work(cfg) -> dict:
                 if not got_any and stuck_at == k:
                     # it crashed at the same frame again: hold the last good one for a second and go on past
                     gap = max(1, round(float(fin)))
+                    if k + gap >= est_in:
+                        # the damage runs to the end: bridging would carry on past it and make the new video
+                        # longer than the original, so give up here instead
+                        _why_ffmpeg_died(proc, tmp)
+                        raise BoostError(f'ffmpeg stopped while reading the video ({exit_text(rc)})')
                     for _ in range(gap):
                         frames_in.put(last)
                     k += gap
