@@ -393,6 +393,13 @@ class Session:
             for href, f in (st.get('frames') or {}).items():
                 if isinstance(f, dict):
                     self.net.frames[str(href)[:300]] = {k: f.get(k) for k in ('depth', 'videos', 'playing', 'blob', 'mse')}
+            for n in st.get('net') or []:          # what the page's own scripts saw themselves fetch, in any frame
+                if isinstance(n, dict) and n.get('url'):
+                    u = str(n['url'])
+                    self.net.add(u, 200, 'GET', str(n.get('type') or ''), int(n.get('len') or 0) or None,
+                                 {'Referer': core.referer_for(u, str(n.get('frame') or self.page)),
+                                  'User-Agent': str(st.get('ua') or ''), 'Sec-Fetch-Dest': 'empty'},
+                                 hint=str(n.get('is') or ''), page=True)
             for u in st.get('candidates') or []:   # what the top page itself names as its video
                 self.net.add(str(u), 200, request={'Referer': core.referer_for(str(u), self.page), 'Sec-Fetch-Dest': 'video'})
             self.net.probe(self._read_start, budget=4.0)

@@ -41,11 +41,11 @@ def make_media(folder: Path, core) -> None:
     for d in ('a', 'n', 'd', 'f'):
         (folder / d).mkdir(parents=True, exist_ok=True)
     # a: one ordinary stream, picture and sound together
-    run(*video, *sound, *x264, '-c:a', 'aac', *hls, '-hls_segment_filename', str(folder / 'a' / 'p%d.ts'), str(folder / 'a' / 'media.m3u8'))
+    run(*video, *sound, *x264, '-c:a', 'aac', *hls, '-hls_segment_filename', (folder / 'a' / 'p%d.ts').as_posix(), (folder / 'a' / 'media.m3u8').as_posix())
     # n: two qualities without sound, the sound on its own, subtitles
-    run(*video, *x264, '-an', *hls, '-hls_segment_filename', str(folder / 'n' / 'v360_%d.ts'), str(folder / 'n' / 'v360.m3u8'))
-    run(*video, '-vf', 'scale=320:180', *x264, '-an', *hls, '-hls_segment_filename', str(folder / 'n' / 'v180_%d.ts'), str(folder / 'n' / 'v180.m3u8'))
-    run(*sound, '-vn', '-c:a', 'aac', *hls, '-hls_segment_filename', str(folder / 'n' / 'aud_%d.ts'), str(folder / 'n' / 'aud.m3u8'))
+    run(*video, *x264, '-an', *hls, '-hls_segment_filename', (folder / 'n' / 'v360_%d.ts').as_posix(), (folder / 'n' / 'v360.m3u8').as_posix())
+    run(*video, '-vf', 'scale=320:180', *x264, '-an', *hls, '-hls_segment_filename', (folder / 'n' / 'v180_%d.ts').as_posix(), (folder / 'n' / 'v180.m3u8').as_posix())
+    run(*sound, '-vn', '-c:a', 'aac', *hls, '-hls_segment_filename', (folder / 'n' / 'aud_%d.ts').as_posix(), (folder / 'n' / 'aud.m3u8').as_posix())
     (folder / 'n' / 'sub.vtt').write_text('WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n\n00:00:01.000 --> 00:00:04.000\nA test subtitle\n\n'
                                           '00:00:05.000 --> 00:00:07.000\nAnd another\n', 'utf-8')
     (folder / 'n' / 'sub.m3u8').write_text('#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:8\n#EXT-X-PLAYLIST-TYPE:VOD\n'
@@ -53,9 +53,9 @@ def make_media(folder: Path, core) -> None:
     # d: DASH (picture is stream 0, sound is stream 1)
     run(*video, *sound, *x264, '-c:a', 'aac', '-f', 'dash', '-seg_duration', '2', '-use_template', '1', '-use_timeline', '0',
         '-init_seg_name', 'init-$RepresentationID$.m4s', '-media_seg_name', 'chunk-$RepresentationID$-$Number%05d$.m4s',
-        str(folder / 'd' / 'list.mpd'))
+        (folder / 'd' / 'list.mpd').as_posix())
     # f: a plain file
-    run(*video, *sound, *x264, '-c:a', 'aac', '-movflags', '+faststart', str(folder / 'f' / 'video.mp4'))
+    run(*video, *sound, *x264, '-c:a', 'aac', '-movflags', '+faststart', (folder / 'f' / 'video.mp4').as_posix())
 
 
 MSE_PLAYER = '''
@@ -86,6 +86,7 @@ class Pages:
         self.folder = folder
         self.hits: list[tuple] = []     # (path, was it handed over, had the cookie)
         self.tokens = 0
+        self.strict_to = None
         self.used: set[str] = set()
         self.servers = [http.server.ThreadingHTTPServer(('127.0.0.1', 0), self._handler()) for _ in range(2)]
         for s in self.servers:
@@ -235,13 +236,16 @@ class Pages:
                         return self.send(206, 'video/mp4', data[start:end + 1],
                                          {'Content-Range': f'bytes {start}-{end}/{len(data)}', 'Accept-Ranges': 'bytes'})
                     return self.send(200, 'video/mp4', data, {'Accept-Ranges': 'bytes'})
-                # ---- expired: the first address works once (for the page itself), later ones always
+                # ---- expired: an address works once (for the page itself); those handed out after the first refusal, always
                 if path.startswith('/x/'):
                     name = path[3:]
                     if name == 'master':
                         token = query.partition('t=')[2]
-                        ok = token != '1' or token not in me.used
+                        strict = me.strict_to is None or int(token or 0) <= me.strict_to
+                        ok = not strict or token not in me.used
                         me.used.add(token)
+                        if not ok and me.strict_to is None:
+                            me.strict_to = me.tokens     # addresses handed out from now on don't run out
                         self.note(path + '?t=' + token, ok)
                         if not ok:
                             return self.send(403, 'text/plain', b'expired')

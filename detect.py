@@ -206,6 +206,7 @@ class Net:
     def __init__(self, tag: str = ''):
         self.tag = tag
         self.lock = threading.Lock()
+        self.piece_urls = set()
         self.entries: dict[str, Entry] = {}
         self.redirects: dict[str, str] = {}     # address -> where it sent the browser
         self.pieces: dict[str, int] = {}        # site -> pieces of a stream fetched from it
@@ -220,9 +221,11 @@ class Net:
 
     # ---- collecting
     def add(self, url: str, status: int, method: str = 'GET', ctype: str = '', length: int | None = None,
-            request: dict | None = None, location: str = ''):
+            request: dict | None = None, location: str = '', hint: str = '', page: bool = False):
+        """page: noted by the page's own scripts rather than by the window (the same answer may arrive both ways).
+        hint: 'hls' or 'dash' when the page saw the answer's text start like that playlist."""
         request = request or {}
-        self.total += 1
+        self.total += not page
         if not url.startswith(('http://', 'https://')):
             return None
         if 300 <= status < 400 and location:
@@ -231,11 +234,23 @@ class Net:
                     self.redirects[url] = urljoin(url, location)
             return None
         if status not in (200, 206) or method.upper() != 'GET':
+            if self.total <= 200 and status >= 400:
+                lg.debug('[%s] answer %d: %s was refused (HTTP %d)', self.tag, self.total, describe(url), status)
             return None
         dest = (request.get('Sec-Fetch-Dest') or '').lower()
         ranged = status == 206 or bool(request.get('Range'))
-        kind = classify(url, ctype, dest, ranged, length)
-        if self.total <= 200 and (kind or dest in ('', 'empty', 'video', 'audio')):
+        kind = hint if hint in ('hls', 'dash') else classify(url, ctype, dest, ranged, length)
+        if hint or page:
+            with self.lock:
+                old = self.entries.get(url)
+                if old is not None:
+                    if old.kind in ('maybe', None) and hint:
+                        old.kind = hint
+                    return None
+            if kind:
+                lg.debug('[%s] the page itself fetched %s "%s"%s -> %s', self.tag, describe(url), _ctype(ctype),
+                         f' (its text is a {hint.upper()} playlist)' if hint else '', kind)
+        elif self.total <= 200 and (kind or dest in ('', 'empty', 'video', 'audio')):
             lg.debug('[%s] answer %d: %s "%s" asked-by=%s%s -> %s', self.tag, self.total, describe(url), _ctype(ctype),
                      dest or '?', ' ranged' if ranged else '', kind)
         if not kind:
@@ -243,6 +258,10 @@ class Net:
         now = time.monotonic()
         with self.lock:
             if kind in ('piece', 'init'):
+                if url in self.piece_urls:
+                    return kind
+                if len(self.piece_urls) < 3000:
+                    self.piece_urls.add(url)
                 site = urlparse(url).netloc
                 self.pieces[site] = self.pieces.get(site, 0) + 1
                 self.inits += kind == 'init'

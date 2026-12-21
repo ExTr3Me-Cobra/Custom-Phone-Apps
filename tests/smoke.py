@@ -527,3 +527,13 @@ for _i in range(3):
 assert 'pieces' in _q.explain() and not _q.links()
 print('stream detection OK')
 print('SMOKE TEST PASSED')
+
+# what the page's own scripts noted (the window's record can miss answers fetched deep inside frames)
+import detect as _d
+_n = _d.Net('t')
+_n.add('https://cdn.example/x/9f3a', 200, 'GET', 'text/plain', 300, {'Referer': 'https://player.example/e/1'}, hint='hls', page=True)
+_n.add('https://cdn.example/x/9f3a', 200, 'GET', 'text/plain', 300, {'Referer': 'https://player.example/e/1', 'Sec-Fetch-Dest': 'empty'})
+_n.add('https://cdn.example/s/1.m4s', 200, 'GET', 'video/mp4', 9000, {'Sec-Fetch-Dest': 'empty'}, page=True)
+_n.add('https://cdn.example/s/1.m4s', 200, 'GET', 'video/mp4', 9000, {'Sec-Fetch-Dest': 'empty'})
+assert [e.kind for e in _n.links()] == ['hls'] and sum(_n.pieces.values()) == 1 and _n.total == 2, (_n.links(), _n.pieces, _n.total)
+print('page-noted answers OK')

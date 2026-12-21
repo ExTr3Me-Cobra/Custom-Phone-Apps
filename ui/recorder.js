@@ -143,6 +143,65 @@
       }
     } catch (e) { /* ignore */ }
   }
+  // What this frame's scripts fetch, noted from inside the page as well: the window's own record of answers
+  // can miss ones fetched deep inside nested frames. Only the address, the declared type and whether the
+  // text starts like a playlist are kept; the text itself goes nowhere.
+  const isFrame = (() => { try { return window.top !== window; } catch (e) { return true; } })();
+  const netSeen = new Set();
+  const netNew = [];
+  function noteNet(url, status, type, len, head) {
+    try {
+      const u = new URL(String(url), location.href);
+      if (!/^https?:$/.test(u.protocol) || status !== 200 || netSeen.has(u.href) || netSeen.size > 400) return;
+      const is = /^\uFEFF?\s*#EXTM3U/.test(head) ? 'hls' : /<MPD[\s>]/.test(head) ? 'dash' : '';
+      if (!is && !/mpegurl|dash\+xml|^video\/|^audio\/|application\/mp4/.test(type)
+          && !/\.(m3u8?|mpd|mp4|m4[svaf]|ts|webm|mov|cmf[va])$/i.test(u.pathname)) return;
+      netSeen.add(u.href);
+      if (netNew.length < 60) netNew.push({ url: u.href.slice(0, 4000), type: String(type).slice(0, 80), len: len | 0, is, frame: location.href.slice(0, 2000) });
+    } catch (e) { /* ignore */ }
+  }
+  try {
+    const realFetch = window.fetch;
+    if (realFetch && !realFetch.__vg) {
+      const peek = (r) => {
+        const type = (r.headers.get('content-type') || '').toLowerCase();
+        const len = +r.headers.get('content-length') || 0;
+        const texty = !type || /^text\/|json|xml|mpegurl|octet-stream|binary/.test(type);
+        if (r.status !== 200 || !texty || len > 2e6 || r.bodyUsed || !r.body) return noteNet(r.url, r.status, type, len, '');
+        const reader = r.clone().body.getReader();
+        reader.read().then((x) => {
+          let head = '';
+          try { head = new TextDecoder().decode((x.value || new Uint8Array()).subarray(0, 1200)); } catch (e) { /* ignore */ }
+          reader.cancel().catch(() => {});
+          noteNet(r.url, r.status, type, len, head);
+        }, () => {});
+      };
+      const f = function () {
+        const p = realFetch.apply(this, arguments);
+        try { p.then((r) => { try { peek(r); } catch (e) { /* ignore */ } }, () => {}); } catch (e) { /* ignore */ }
+        return p;
+      };
+      f.__vg = true;
+      window.fetch = f;
+    }
+    const xp = window.XMLHttpRequest && XMLHttpRequest.prototype;
+    if (xp && xp.open && !xp.open.__vg) {
+      const realOpen = xp.open;
+      xp.open = function () {
+        try {
+          this.addEventListener('load', function () {
+            try {
+              const text = this.responseType === '' || this.responseType === 'text';
+              noteNet(this.responseURL, this.status, (this.getResponseHeader('content-type') || '').toLowerCase(),
+                +this.getResponseHeader('content-length') || 0, text ? String(this.responseText || '').slice(0, 1200) : '');
+            } catch (e) { /* ignore */ }
+          });
+        } catch (e) { /* ignore */ }
+        return realOpen.apply(this, arguments);
+      };
+      xp.open.__vg = true;
+    }
+  } catch (e) { /* ignore */ }
   const usesBlob = (v) => !!(v && /^blob:/.test(v.currentSrc || v.src || ''));
   document.addEventListener('encrypted', (e) => { if (e.target) e.target.__vgEncrypted = true; }, true);
 
@@ -236,7 +295,7 @@
       time: v ? v.currentTime : 0, width: v ? v.videoWidth : 0, height: v ? v.videoHeight : 0,
       referrer: location.href,
       ua: navigator.userAgent,
-      blob: usesBlob(v), mse: mse.slice(), frames,
+      blob: usesBlob(v), mse: mse.slice(), frames, net: isFrame ? [] : netNew.splice(0),
     };
   }
   function guardOnly() {
@@ -369,6 +428,12 @@
     if (d.__vg === 'frame' && typeof d.href === 'string' && (frames[d.href] || Object.keys(frames).length < 30)) {
       frames[d.href] = { depth: d.depth | 0, videos: d.videos | 0, playing: !!d.playing, blob: !!d.blob,
         mse: Array.isArray(d.mse) ? d.mse.slice(0, 3).map((x) => String(x).slice(0, 80)) : [] };
+      for (const n of (Array.isArray(d.net) ? d.net.slice(0, 60) : [])) {
+        if (n && typeof n.url === 'string' && /^https?:/.test(n.url) && netNew.length < 120) {
+          netNew.push({ url: n.url.slice(0, 4000), type: String(n.type || '').slice(0, 80), len: n.len | 0,
+            is: n.is === 'hls' || n.is === 'dash' ? n.is : '', frame: String(n.frame || d.href).slice(0, 2000) });
+        }
+      }
     }
   });
   let inFrame = false;
@@ -388,7 +453,7 @@
       if (!on && round < 90 && window.innerWidth * window.innerHeight >= 200 * 120) { try { kick(round); } catch (e) { /* ignore */ } }
       round = on ? 0 : round + 1;
       if (drm(v)) tell({ __vg: 'drm' });
-      tell({ __vg: 'frame', href: location.origin + location.pathname, depth, videos: allVideos().length, playing: on, blob: usesBlob(v), mse: mse.slice(0, 3) });
+      tell({ __vg: 'frame', href: location.origin + location.pathname, depth, videos: allVideos().length, playing: on, blob: usesBlob(v), mse: mse.slice(0, 3), net: netNew.splice(0) });
     }, 1000);
   }
   log('debug', 'recorder injected into', location.href);
