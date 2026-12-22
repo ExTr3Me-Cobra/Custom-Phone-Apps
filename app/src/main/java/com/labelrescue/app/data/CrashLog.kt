@@ -39,6 +39,7 @@ object CrashLog {
         dir = d
         app = ctx.applicationContext
         ScanHistory.markLeftovers(ctx)
+        runCatching { saveExitTraces(ctx, d) }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching {
@@ -157,6 +158,43 @@ object CrashLog {
         return if (sb.length > limit) sb.substring(0, limit) + "\n[cut at $limit characters]" else sb.toString()
     }
 
+    /**
+     * Android's own record of every freeze (ANR) and native crash, saved whole into crash_logs/ at app start
+     * (Dec 22: a freeze's record in the bug report was only its first 12,000 characters, all of it system queue
+     * lines, none of the app's threads; and only the newest 5 stops were looked at). One file per record
+     * (freeze-<time>.txt = every thread's stack, native-crash-<time>.txt = the decoded crash record); a record
+     * already saved or already exported is not saved again.
+     */
+    private fun saveExitTraces(ctx: Context, d: File) {
+        if (Build.VERSION.SDK_INT < 30) return
+        val am = ctx.getSystemService(ActivityManager::class.java) ?: return
+        val prefs = ctx.getSharedPreferences("crash_log", Context.MODE_PRIVATE)
+        val done = prefs.getStringSet("exit_saved", emptySet()).orEmpty().toMutableSet()
+        val fmt = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
+        var changed = false
+        for (x in runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 0) }.getOrNull().orEmpty()) {
+            val kind = when (x.reason) { ApplicationExitInfo.REASON_ANR -> "freeze"; ApplicationExitInfo.REASON_CRASH_NATIVE -> "native-crash"; else -> continue }
+            val key = "$kind-${x.timestamp}"
+            if (key in done) continue
+            val body = runCatching {
+                if (x.reason == ApplicationExitInfo.REASON_ANR) x.traceInputStream?.bufferedReader()?.use { r -> CharArray(3_000_000).let { buf -> var n = 0; while (n < buf.size) { val k = r.read(buf, n, buf.size - n); if (k < 0) break; n += k }; String(buf, 0, n) } }
+                else x.traceInputStream?.use { it.readBytes() }?.let { b -> runCatching { com.labelrescue.core.diag.Tombstone.decode(b) }.getOrElse { "(couldn't decode the crash record: ${it.message})" } }
+            }.getOrNull() ?: continue
+            File(d, "$kind-${fmt.format(Date(x.timestamp))}.txt").writeText(
+                "${if (kind == "freeze") "FREEZE (ANR)" else "NATIVE CRASH"} ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(x.timestamp))} · process ${x.processName}\n" +
+                    "${x.description ?: ""}\n${header(ctx)}\n\n" + (if (kind == "freeze") "=== The app's main thread ===\n${mainThread(body)}\n\n=== Whole record ===\n" else "") + body + "\n")
+            done += key; changed = true
+        }
+        if (changed) prefs.edit().putStringSet("exit_saved", done.toList().takeLast(64).toSet()).apply()
+    }
+
+    /** The main thread's block of an ANR record (from its `"main"` line to the next blank line); empty when not found. */
+    internal fun mainThread(trace: String): String {
+        val i = trace.indexOf("\n\"main\" ").takeIf { it >= 0 } ?: return "(not in the record)"
+        val end = trace.indexOf("\n\n", i + 1).let { if (it < 0) trace.length else it }
+        return trace.substring(i + 1, end).take(8_000)
+    }
+
     private fun exitReasons(ctx: Context): String {
         if (Build.VERSION.SDK_INT < 30) return "(needs Android 11+)\n"
         val am = ctx.getSystemService(ActivityManager::class.java) ?: return "(unavailable)\n"
@@ -183,7 +221,7 @@ object CrashLog {
                 ApplicationExitInfo.REASON_CRASH_NATIVE -> if (detailed) "" else runCatching { x.traceInputStream?.use { it.readBytes() } }.getOrNull()?.let { b ->
                     runCatching { com.labelrescue.core.diag.Tombstone.decode(b) }.getOrElse { "(couldn't decode the crash record: ${it.message})" }.take(15_000)
                 }?.let { detailed = true; "\n  crash record (process ${x.processName}):\n$it" } ?: ""
-                ApplicationExitInfo.REASON_ANR -> if (detailed) "" else runCatching { detailed = true; x.traceInputStream?.bufferedReader()?.use { it.readText().take(12_000) } }.getOrNull()?.let { "\n  trace:\n$it" } ?: ""
+                ApplicationExitInfo.REASON_ANR -> if (detailed) "" else runCatching { detailed = true; x.traceInputStream?.bufferedReader()?.use { it.readText().take(3_000_000) } }.getOrNull()?.let { "\n  main thread at the freeze (whole record: crash_logs/freeze-*.txt):\n${mainThread(it)}" } ?: ""
                 else -> ""
             }
             "${fmt.format(Date(x.timestamp))}: $reason · ${x.description ?: ""} · status ${x.status} · memory ${x.pss / 1024} MB$trace"
