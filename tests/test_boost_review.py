@@ -47,9 +47,19 @@ def watch():
 
 
 threading.Thread(target=watch, daemon=True).start()
+# The join can finish between two of the app's 0.2 s looks at the progress on a fast machine. Hold it for a
+# second (an ffmpeg on PATH that waits before a concat join) so check 3 sees the stage every time.
+slow = tmp / 'slow-bin'
+slow.mkdir()
+(slow / 'ffmpeg').write_text('#!/bin/sh\ncase " $* " in *" concat "*) touch "%s"; sleep 1;; esac\nexec "%s" "$@"\n'
+                            % (slow / 'joined', ff))
+(slow / 'ffmpeg').chmod(0o755)
+old_path = os.environ['PATH']
+os.environ['PATH'] = str(slow) + os.pathsep + old_path
 st = boost.run(str(still), str(tmp / 'still_out.mp4'), work, lambda pct, text: (seen.append(round(pct, 1)), texts.append(text)),
                lambda: False, 'test', interp='rife')
 stop_watch.set()
+os.environ['PATH'] = old_path
 assert abs(boost.video_info(str(tmp / 'still_out.mp4'))['fps'] - 60) < 0.01, st
 assert st['repeats'] > 2800, st
 during = [d for d in docs if d.get('written') == 0 and d.get('due')]
@@ -65,6 +75,7 @@ assert not {'stage', 'beat', 'due'} & set(st), st
 print('clean run: no stale program list: OK')
 
 # 3) The app side shows the join stage and doesn't take it for a hang.
+assert (slow / 'joined').exists(), 'the slowed join was not used'
 assert any('joining the new picture with the sound' in t for t in texts), texts[-5:]
 print('the join is shown as its own stage: OK')
 
