@@ -1029,7 +1029,9 @@ class RecoveryPipeline(
                 // A barcode read once, which the printed number (read before any barcode work) confirms: done.
                 confirmedByText(afterText.out)?.let { throw FoundException(it, afterText.out?.labelText.orEmpty(), order[0]) }
                 var cp = auditCp ?: checkpoint(results.size, results, work)
-                if (textLater.isNotEmpty() && !(cp.top != null && cp.top == afterText.top && cp.confidence >= STOP_CONFIDENCE)) {
+                val dispute = cp.top?.let { t -> cp.out?.let { o -> Sureness.barcodeDispute(o, t) } }
+                if (textLater.isNotEmpty() && !(cp.top != null && cp.top == afterText.top && cp.confidence >= STOP_CONFIDENCE && dispute == null)) {
+                    if (dispute != null) log?.line("barcode dispute: the barcode stands for $dispute, the print for ${cp.top}: both pass the check digit")
                     log?.line("adaptive burst: barcode audit gives ${cp.top} ${(cp.confidence * 100).toInt()}%, not settled: reading the other ${textLater.size} frames")
                     readText(textLater); textLater = emptyList()
                     afterText = checkpoint(results.size, results, work)

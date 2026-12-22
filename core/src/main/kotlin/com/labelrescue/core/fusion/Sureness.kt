@@ -64,6 +64,31 @@ object Sureness {
 
     private val TEXT = setOf(Source.OCR, Source.OCR2)
 
+    /**
+     * Barcode Dispute (Dec 22; LR_BC_DISPUTE=1 on, off until its Report Card): the printed digits are read by the Text Reader
+     * and the Digit Reader from the same ink, so on a damaged digit they can agree and both be wrong; the barcode is a second,
+     * separate print of the number. When the damaged-barcode reading is sure ([DISPUTE_P]) of other digits at some positions
+     * and the number with those digits put in passes the check digit, there are two valid numbers on the label: the answer
+     * may not be shown above [DISPUTE_CAP] and the scan is not settled. Label 20261130-172055: print reads ...033140, the
+     * barcode ...653140 (a 6 without its top, a 5 without its bar); whether the scan came out right hung on which way the
+     * Digit Reader leaned on the half 6. On 454 right scans of data job 20261222-010357-aac73a it fires on none.
+     */
+    @JvmField var BC_DISPUTE = System.getenv("LR_BC_DISPUTE") != null
+    const val DISPUTE_P = 0.6
+    const val DISPUTE_CAP = 0.75
+
+    /** The other valid number the barcode stands for, or null when it does not dispute [number]. */
+    @JvmStatic fun barcodeDispute(out: RecoveryOutput, number: String): String? {
+        if (!BC_DISPUTE || number.isEmpty() || !number.all { it.isDigit() }) return null
+        val bc = out.perSource[Source.BARCODE_PARTIAL] ?: return null
+        val alt = StringBuilder(number); var n = 0
+        for (i in number.indices) {
+            val d = bc.getOrNull(i) ?: continue
+            if (d.best != number[i] && d.bestP >= DISPUTE_P) { alt[i] = d.best; n++ }
+        }
+        return if (n > 0 && com.labelrescue.core.usps.CheckDigits.isValidMod10(alt)) alt.toString() else null
+    }
+
     fun features(out: RecoveryOutput, r: RankResult): DoubleArray? {
         val best = r.best ?: return null
         val n = best.number
@@ -107,10 +132,11 @@ object Sureness {
      */
     fun check(out: RecoveryOutput, r: RankResult): Double? {
         val best = r.best ?: return null
-        if (W.size != NAMES.size + 1) return best.confidence
-        val f = features(out, r) ?: return best.confidence
+        val cap = if (barcodeDispute(out, best.number) != null) DISPUTE_CAP else 1.0
+        if (W.size != NAMES.size + 1) return min(cap, best.confidence)
+        val f = features(out, r) ?: return min(cap, best.confidence)
         var z = W[0]; for (i in f.indices) z += W[i + 1] * f[i]
-        return min(best.confidence, 1.0 / (1.0 + exp(-z)))
+        return min(cap, min(best.confidence, 1.0 / (1.0 + exp(-z))))
     }
 
     /**
