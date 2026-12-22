@@ -4,7 +4,7 @@ name: Build Basilisk 7
 # Put [no release] in a commit message to build and test without publishing.
 on: { push: { branches: [claude/basilisk-7-app] }, workflow_dispatch: {} }
 permissions: { contents: write }
-concurrency: { group: video-grabber, cancel-in-progress: false }
+concurrency: { group: basilisk-7, cancel-in-progress: false }
 jobs:
   tests:
     runs-on: ubuntu-latest
@@ -51,11 +51,13 @@ jobs:
       - name: Build number (one more than the last published build)
         id: num
         run: |
+          # (builds 1 to 26 were published as video-grabber-N, before the branch was renamed; this name starts again at 1)
           $max = 0
-          foreach ($t in (git ls-remote --tags origin "refs/tags/video-grabber-*")) {
-            if ($t -match 'refs/tags/video-grabber-(\d+)$') { $max = [Math]::Max($max, [int]$Matches[1]) }
+          $tags = git ls-remote --tags origin "refs/tags/basilisk-7-*"
+          if ($LASTEXITCODE) { throw "Couldn't read the published builds" }
+          foreach ($t in $tags) {
+            if ($t -match 'refs/tags/basilisk-7-(\d+)$') { $max = [Math]::Max($max, [int]$Matches[1]) }
           }
-          if ($max -lt 1) { throw "Couldn't read the published builds" }
           "n=$($max + 1)" >> $env:GITHUB_OUTPUT
           Write-Host "This is build $($max + 1)"
       - name: Install
@@ -232,6 +234,6 @@ jobs:
           n="${{ needs.build.outputs.n }}"
           files=(Basilisk7-Setup.exe)
           if [ -f Basilisk7.zip ]; then files+=(Basilisk7.zip); fi
-          gh release create "video-grabber-$n" "${files[@]}" --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+          gh release create "basilisk-7-$n" "${files[@]}" --repo "${{ github.repository }}" --target "${{ github.sha }}" \
             --title "Basilisk 7 (build $n)" \
             --notes "Download Basilisk7-Setup.exe and run it. It installs to C:\Program Files\Basilisk 7 and adds a Start menu shortcut. Installing a newer build over an older one keeps your library and settings."

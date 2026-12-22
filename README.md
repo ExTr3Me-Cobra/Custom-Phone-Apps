@@ -38,7 +38,7 @@ A simple Windows app for downloading videos, built on [yt-dlp](https://github.co
 
 ## Installing
 
-Get `Basilisk7-Setup.exe` from the newest `video-grabber-N` release and run it. It installs to `C:\Program Files\Basilisk 7`, adds a Start menu shortcut (and a desktop one if you tick it), and can be removed from Windows' "Installed apps" like anything else. Running a newer installer updates the app in place; your library and settings are kept.
+Get `Basilisk7-Setup.exe` from the newest `basilisk-7-N` release and run it. It installs to `C:\Program Files\Basilisk 7`, adds a Start menu shortcut (and a desktop one if you tick it), and can be removed from Windows' "Installed apps" like anything else. Running a newer installer updates the app in place; your library and settings are kept.
 
 It needs Microsoft Edge WebView2, which Windows 10 and 11 already include. (Up to build 7 the app was called Video Grabber; on first start Basilisk 7 moves its library, settings and log over.)
 

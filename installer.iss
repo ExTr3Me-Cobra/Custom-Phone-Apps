@@ -8,14 +8,14 @@
 ; The AppId must never change: it is how an update finds the copy already installed.
 AppId={{6C0B7A57-B451-4715-8B7C-0C0B7A5EED07}
 AppName={#App}
-AppVersion=1.0.{#Build}
+AppVersion=2.0.{#Build}
 AppVerName={#App} (build {#Build})
 AppPublisher=Cobra
-VersionInfoVersion=1.0.{#Build}.0
+VersionInfoVersion=2.0.{#Build}.0
 VersionInfoCompany=Cobra
 VersionInfoDescription={#App} Setup
 VersionInfoProductName={#App}
-VersionInfoProductVersion=1.0.{#Build}.0
+VersionInfoProductVersion=2.0.{#Build}.0
 DefaultDirName={autopf}\{#App}
 DisableDirPage=yes
 DisableProgramGroupPage=yes
