@@ -168,10 +168,23 @@ def tools_blocked() -> str | None:
 
 def clean_name(name: str) -> str:
     """A title that's safe as a Windows file name."""
-    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', name).strip().rstrip('.')
-    if name.upper() in {'CON', 'PRN', 'AUX', 'NUL', *(f'COM{i}' for i in range(1, 10)), *(f'LPT{i}' for i in range(1, 10))}:
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', name).strip().rstrip('. ')
+    if name.split('.')[0].strip().upper() in RESERVED:   # Windows treats "CON.txt" as the device too
         name = '_' + name
-    return name[:180]
+    return name[:180].rstrip('. ')
+
+
+RESERVED = {'CON', 'PRN', 'AUX', 'NUL', *(f'COM{i}' for i in range(1, 10)), *(f'LPT{i}' for i in range(1, 10))}
+NAME_BYTES = 140   # a file name's stem, in UTF-8 bytes, leaving room for " (n)" under yt-dlp's 150-byte cut
+
+
+def fit_name(stem: str, limit: int = NAME_BYTES) -> str:
+    """The stem cut to limit UTF-8 bytes on a character boundary, so " (2)" added after it is never cut off
+    again (yt-dlp cuts names by bytes: a title in Japanese is a third as many characters)."""
+    b = stem.encode('utf-8')
+    if len(b) <= limit:
+        return stem
+    return b[:limit].decode('utf-8', 'ignore').rstrip('. ')
 
 
 # ---------------------------------------------------------------- thumbnails
@@ -233,11 +246,14 @@ def media_size(path: str) -> dict:
     None when it can't be read. Empty for a sound file."""
     if Path(path).suffix.lower() not in VIDEO_EXTS:
         return {}
+    import boost
     try:
-        import boost
         i = boost.video_info(path)
-    except Exception:  # noqa: BLE001 - only a label: a file that can't be measured just shows no size
+    except boost.BoostError:   # ffprobe ran and found no picture: nothing to show, and nothing to try again
         return {'width': None, 'height': None, 'fps': None}
+    except Exception:  # noqa: BLE001 - ffprobe couldn't run (blocked, timed out): measured another time
+        lg.info('could not measure a library file just now', exc_info=True)
+        return {}
     return {'width': i['width'] or None, 'height': i['height'] or None,
             'fps': round(float(i['fps']), 3) if i.get('fps') else None}
 
@@ -320,10 +336,8 @@ class Library:
         self.file = data_dir() / 'library.json'
         self.lock = threading.RLock()
         self._thumb_cache = {}
-        try:
-            data = json.loads(self.file.read_text('utf-8'))
-        except (OSError, ValueError):
-            data = {}
+        self._backed = False
+        data = self._load()
         self.entries: list[dict] = data.get('entries', [])
         self.settings: dict = data.get('settings', {})
         if not self.settings.get('folder') or not Path(self.settings['folder']).is_dir():
@@ -332,11 +346,56 @@ class Library:
         if self.settings.get('theme') not in THEMES:
             self.settings['theme'] = 'midnight'
 
+    def _load(self) -> dict:
+        """The saved library. One that can't be read now (held open by a virus scanner or a sync tool) is
+        tried again for a few seconds; one that is damaged is kept aside as library.json.bad, and the last
+        good copy (library.json.bak) is used, so a bad start never saves an empty library over yours."""
+        for n in range(10):
+            try:
+                text = self.file.read_text('utf-8')
+                break
+            except FileNotFoundError:
+                text = None
+                break
+            except OSError:
+                if n == 9:
+                    raise   # better no app than an empty library saved over the real one
+                time.sleep(0.5)
+        for src, text in ((self.file, text), (self.file.with_suffix('.json.bak'), None)):
+            try:
+                if text is None:
+                    text = src.read_text('utf-8') if src.is_file() else None
+                if text is None:
+                    continue
+                data = json.loads(text)
+                if isinstance(data, dict):
+                    return data
+                raise ValueError('not a library')
+            except (OSError, ValueError):
+                applog.get('core').warning('%s is damaged: keeping it aside', src.name, exc_info=True)
+                if src == self.file:
+                    self._backed = True   # the damaged file must never be saved over the last good copy
+                    try:
+                        shutil.copyfile(src, src.with_suffix('.json.bad'))
+                    except OSError:
+                        pass
+        return {}
+
     def save(self):
         with self.lock:
             tmp = self.file.with_suffix('.tmp')
             tmp.write_text(json.dumps({'entries': self.entries, 'settings': self.settings}, indent=1), 'utf-8')
-            os.replace(tmp, self.file)
+            for n in range(20):   # a virus scanner or a sync tool can hold the file for a moment
+                try:
+                    if n == 0 and self.file.is_file() and not self._backed:
+                        shutil.copyfile(self.file, self.file.with_suffix('.json.bak'))   # once a run: the last good copy
+                        self._backed = True
+                    os.replace(tmp, self.file)
+                    return
+                except PermissionError:
+                    if n == 19:
+                        raise
+                    time.sleep(0.25)
 
     def get(self, entry_id):
         with self.lock:
@@ -361,19 +420,27 @@ class Library:
         A file that isn't there is left for later; one that can't be read gets None, so it isn't tried again."""
         with self.lock:
             todo = [dict(e) for e in self.entries if 'height' not in e and Path(e['path']).suffix.lower() in VIDEO_EXTS]
+        dirty, last = False, time.monotonic()
         for e in todo:
             if not Path(e['path']).is_file():
                 continue
             size = media_size(e['path'])
+            if not size:
+                continue   # ffprobe couldn't run just now: tried again next time
             with self.lock:
                 cur = next((x for x in self.entries if x['id'] == e['id']), None)
                 if not cur or 'height' in cur:
                     continue
                 cur.update(size)
-                self.save()
+                dirty = True
+                if time.monotonic() - last > 5:   # saved now and then, not once per file
+                    self.save()
+                    dirty, last = False, time.monotonic()
                 view = self.view(cur)
             if on_entry:
                 on_entry(view)
+        if dirty:
+            self.save()
         return len(todo)
 
     def drop_thumbs(self, entry_id):
@@ -1229,9 +1296,36 @@ class Downloader:
         self.order: list[str] = []
         self.q: queue.Queue = queue.Queue()
         self.lock = threading.Lock()
-        threading.Thread(target=self._worker, daemon=True, name='downloads').start()
         # Leftovers from a run that was closed mid-download.
         shutil.rmtree(temp_dir(), ignore_errors=True)
+        self.sweep(self.lib.settings.get('folder'))
+        threading.Thread(target=self._worker, daemon=True, name='downloads').start()
+
+    LEFTOVER = re.compile(r'\.(b7-tmp|vg-tmp|b7-boost|b7-audio|b7-old)(\.[^.]+)$', re.I)
+
+    def sweep(self, folder) -> int:
+        """Half-written files a crash or a power cut left in the download folder (they are written beside the
+        video, and can be gigabytes). A file set aside to be replaced goes back if its new copy never landed."""
+        n = 0
+        try:
+            files = [f for f in Path(folder).iterdir() if self.LEFTOVER.search(f.name) and f.is_file()]
+        except (OSError, TypeError):
+            return 0
+        for f in files:
+            m = self.LEFTOVER.search(f.name)
+            try:
+                if m.group(1).lower() == 'b7-old':
+                    old = f.with_name(f.name[:m.start()] + m.group(2))
+                    if not old.exists():
+                        os.replace(f, old)
+                        continue
+                f.unlink()
+                n += 1
+            except OSError:
+                pass
+        if n:
+            lg.info('removed %d half-written file(s) left in the download folder by an earlier run', n)
+        return n
 
     # ---- called from the window
     def add(self, url: str, choice=None, title: str | None = None, thumb: str | None = None, start=True) -> dict:
@@ -1271,15 +1365,18 @@ class Downloader:
             self._finish(job)
 
     def retry(self, job_id):
-        job = self.jobs.get(job_id)
-        if job and job['status'] == 'error':
-            self._finish(job)
-            if job.get('_edit'):
-                entry = self.lib.get(job['_edit']['entry']) or {**job['_edit'], 'id': job['_edit']['entry'],
-                                                                 'url': job['url']}
-                self.edit(entry, job.get('_asked') or job.get('choice'))
+        with self.lock:   # a double click retries once
+            job = self.jobs.get(job_id)
+            if not job or job['status'] != 'error' or job.get('_retried'):
                 return
-            self.add(job['url'], job.get('_asked') or job.get('choice'), job.get('_title') or job.get('title'), job.get('thumb_url'))
+            job['_retried'] = True
+        self._finish(job)
+        if job.get('_edit'):
+            entry = self.lib.get(job['_edit']['entry']) or {**job['_edit'], 'id': job['_edit']['entry'],
+                                                             'url': job['url']}
+            self.edit(entry, job.get('_asked') or job.get('choice'))
+            return
+        self.add(job['url'], job.get('_asked') or job.get('choice'), job.get('_title') or job.get('title'), job.get('thumb_url'))
 
     def list(self):
         with self.lock:
@@ -1291,6 +1388,8 @@ class Downloader:
         return {k: v for k, v in job.items() if not k.startswith('_') and k != 'cancel'}
 
     def _send(self, job, force=True):
+        if job['id'] not in self.jobs:   # cancelled (its card is gone): a late update mustn't bring it back
+            return
         now = time.monotonic()
         if not force and now - job.get('_last', 0) < 0.1:
             return
@@ -1680,6 +1779,7 @@ class Downloader:
                     job.update(status='error', retry=True, error=error, detail='', busy=False)
                     self._send(job)
             finally:
+                self._settle_aside(job)
                 shutil.rmtree(tmp, ignore_errors=True)
 
     _nice_error = staticmethod(nice_error)
@@ -1708,6 +1808,7 @@ class Downloader:
         return None
 
     def free_name(self, folder: Path, stem: str, audio: bool = False) -> str:
+        stem = fit_name(stem)
         n = 2
         while self.taken(folder, f'{stem} ({n})', audio):
             n += 1
@@ -1717,7 +1818,7 @@ class Downloader:
         """Returns (name to save under, replace the file already there?). Asks the window when the name is
         taken. Closing the question, cancelling it or no answer keeps both files (the new one gets " (2)")."""
         folder = Path(folder)
-        stem = clean_name(stem)[:150] or 'Video'
+        stem = fit_name(clean_name(stem)) or 'Video'
         audio = job['choice']['kind'] == 'audio'
         replace = False
         while self.taken(folder, stem, audio):
@@ -1745,14 +1846,50 @@ class Downloader:
             action, name = ask['answer'] or ('keep', '')
             if action == 'replace':
                 lg.info('[%s] name taken: replacing the file already there', job['id'][:8])
+                self._set_aside(job, self.taken(folder, stem, audio))
                 replace = True
-                break
-            if action == 'rename' and clean_name(name or '').strip():
-                stem = clean_name(name)[:150]
+                continue   # the name is free now (checked again in case another file of that kind has it too)
+            if action == 'rename' and fit_name(clean_name(name or '')).strip():
+                stem = fit_name(clean_name(name))
                 continue  # checked again: the new name may be taken too
             lg.info('[%s] name taken: keeping both files', job['id'][:8])
             stem = suggest
         return stem, replace
+
+    ASIDE = '.b7-old'
+
+    def _set_aside(self, job, old: Path | None):
+        """Replace: the file already there is renamed out of the way, and deleted only once the new one has
+        landed (see _settle_aside). A failed or cancelled download puts it back, so it is never lost."""
+        if not old:
+            return
+        aside = old.with_name(old.stem + self.ASIDE + old.suffix)
+        aside.unlink(missing_ok=True)
+        os.replace(old, aside)
+        job.setdefault('_aside', []).append((str(old), str(aside)))
+
+    def _settle_aside(self, job):
+        for old, aside in job.pop('_aside', []):
+            try:
+                if job.get('done_count'):
+                    Path(aside).unlink(missing_ok=True)
+                    lg.info('[%s] the replaced file is deleted', job['id'][:8])
+                    if not Path(old).exists():   # the new file has another extension: the old entry goes too
+                        norm = os.path.normcase(os.path.abspath(old))
+                        with self.lib.lock:
+                            gone = [e for e in self.lib.entries if os.path.normcase(os.path.abspath(e['path'])) == norm]
+                            for e in gone:
+                                self.lib.entries.remove(e)
+                                self.lib.drop_thumbs(e['id'])
+                            if gone:
+                                self.lib.save()
+                        for e in gone:
+                            self.emit({'type': 'removed', 'id': e['id']})
+                elif Path(aside).exists() and not Path(old).exists():
+                    os.replace(aside, old)
+                    lg.info('[%s] nothing new was saved: the file it was to replace is put back', job['id'][:8])
+            except OSError:
+                lg.warning('[%s] could not tidy the replaced file', job['id'][:8], exc_info=True)
 
     def answer_name(self, job_id: str, action: str, name: str = '') -> bool:
         ask = self.asks.get(job_id)
@@ -2196,7 +2333,7 @@ class Downloader:
             raise RuntimeError('The video isn\'t where the library says it is: it was moved, renamed or deleted.')
         audio = job['choice']['kind'] == 'audio'
         folder = src.parent
-        base = clean_name(unnumbered(src.stem))[:150] or 'Video'
+        base = fit_name(clean_name(unnumbered(src.stem))) or 'Video'
         title = unnumbered(ed['title']) or base
         if not job.get('_name'):
             job['_name'] = self.free_name(folder, base, audio)   # always a new file: "(2)", "(3)"...
