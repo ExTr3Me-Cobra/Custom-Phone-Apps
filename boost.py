@@ -425,6 +425,11 @@ class _Diff:
         return float(blocks.max()), float(d.mean()), float((blocks > 12).mean())
 
 
+KNOWN_MATRIX = ('bt709', 'fcc', 'bt470bg', 'smpte170m', 'smpte240m', 'ycgco', 'bt2020nc', 'bt2020c')
+KNOWN_PRIMARIES = ('bt709', 'bt470m', 'bt470bg', 'smpte170m', 'smpte240m', 'film', 'bt2020', 'smpte428',
+                   'smpte431', 'smpte432', 'jedec-p22')
+KNOWN_TRANSFERS = ('bt709', 'bt470m', 'bt470bg', 'smpte170m', 'smpte240m', 'linear', 'iec61966-2-4', 'bt1361e',
+                   'iec61966-2-1', 'bt2020-10', 'bt2020-12', 'smpte2084', 'smpte428', 'arib-std-b67')
 HDR_TRANSFERS = ('smpte2084', 'arib-std-b67')     # HDR10 / HLG
 
 
@@ -546,6 +551,14 @@ def _work(cfg) -> dict:
         colour += ['-color_trc', cfg['transfer']]
     fit = f'scale={ow}:{oh}:flags=lanczos+accurate_rnd,' if (bw, bh) != (ow, oh) else ''
     vf = f'{fit}scale=out_color_matrix={matrix}:out_range={rng}:{sws},format={"yuv420p10le" if ten else "yuv420p"}'
+    # ffmpeg 7.1 and later take a video's colour tags from its frames rather than from -color_trc and the like,
+    # so they're set on the frames too (only names ffmpeg knows: an odd one would stop the whole boost)
+    tags = [f'colorspace={matrix}' if matrix in KNOWN_MATRIX else '', f'range={rng}']
+    if cfg.get('primaries') in KNOWN_PRIMARIES:
+        tags.append(f'color_primaries={cfg["primaries"]}')
+    if cfg.get('transfer') in KNOWN_TRANSFERS:
+        tags.append(f'color_trc={cfg["transfer"]}')
+    vf += ',setparams=' + ':'.join(t for t in tags if t)
     if cfg.get('sar'):
         vf += f',setsar={cfg["sar"].replace(":", "/")}'
     if hevc:   # HDR (and HEVC 10-bit) is saved as HEVC, which is what plays HDR on TVs, PCs and phones
