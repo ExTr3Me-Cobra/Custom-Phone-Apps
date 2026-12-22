@@ -521,6 +521,8 @@ def _work(cfg) -> dict:
     progress = Path(cfg['progress'])
     ff = core.tool('ffmpeg')
     matrix, rng = cfg['matrix'], cfg['range']
+    # the scale filter's own names for these (some ffmpeg builds take only these: 'bt2020nc' stops them)
+    sws_matrix = {'bt2020nc': 'bt2020', 'bt2020c': 'bt2020', 'bt470bg': 'bt470'}.get(matrix, matrix)
     sws = 'flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp'
     tmp = Path(cfg['tmp'])
     # The picture is saved in short pieces (beside the result, so they're on the same drive), each by its
@@ -534,7 +536,7 @@ def _work(cfg) -> dict:
     diff = _Diff(w, h)
 
     vf_dec = (f'fps=fps={fin.numerator}/{fin.denominator}:start_time=0,crop={w}:{h}:0:0,'
-              f'scale=in_color_matrix={matrix}:in_range={rng}:{sws},format={"rgb48le" if deep else "rgb24"}')
+              f'scale=in_color_matrix={sws_matrix}:in_range={rng}:{sws},format={"rgb48le" if deep else "rgb24"}')
 
     def dec_cmd_at(first: int, careful: bool) -> list:
         """The decoder, starting at source frame `first`. After a crash it seeks there and decodes on one
@@ -550,7 +552,7 @@ def _work(cfg) -> dict:
     if cfg.get('transfer'):
         colour += ['-color_trc', cfg['transfer']]
     fit = f'scale={ow}:{oh}:flags=lanczos+accurate_rnd,' if (bw, bh) != (ow, oh) else ''
-    vf = f'{fit}scale=out_color_matrix={matrix}:out_range={rng}:{sws},format={"yuv420p10le" if ten else "yuv420p"}'
+    vf = f'{fit}scale=out_color_matrix={sws_matrix}:out_range={rng}:{sws},format={"yuv420p10le" if ten else "yuv420p"}'
     # ffmpeg 7.1 and later take a video's colour tags from its frames rather than from -color_trc and the like,
     # so they're set on the frames too (only names ffmpeg knows: an odd one would stop the whole boost)
     tags = [f'colorspace={matrix}' if matrix in KNOWN_MATRIX else '', f'range={rng}']
