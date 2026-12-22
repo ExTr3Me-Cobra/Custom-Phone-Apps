@@ -332,6 +332,8 @@ class Api:
             self._explorer(['/select,', e['path']])
         elif os.path.isdir(os.path.dirname(e['path'])):
             self._explorer([os.path.dirname(e['path'])])
+        else:
+            return {'ok': False, 'error': 'Neither the file nor its folder is there any more. Use Locate file to find it.'}
         return {'ok': True}
 
     @staticmethod
@@ -383,7 +385,12 @@ class Api:
                 except OSError as ex:
                     return {'ok': False, 'error': f'Couldn\'t rename it: {ex.strerror or ex}'}
             elif str(target) != str(p):  # only the letter case changed
-                p.rename(target)
+                try:
+                    p.rename(target)
+                except PermissionError:
+                    return {'ok': False, 'error': 'The file is open in another program. Close it and try again.'}
+                except OSError as ex:
+                    return {'ok': False, 'error': f'Couldn\'t rename it: {ex.strerror or ex}'}
             e['path'] = str(target)
         e['title'] = title
         self._lib.save()
@@ -929,7 +936,7 @@ def main():
     import webview
     import recorder
     recorder.install()  # browser flags for recording, and no pop-ups from recorded pages
-    applog.traced(Api, quiet=('log_js', 'recent_log', 'state'))
+    applog.traced(Api, quiet=('log_js', 'recent_log', 'state', 'usage'))   # usage is asked every few seconds
     if os.name == 'nt':
         try:  # its own taskbar icon instead of Python's
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Cobra.Basilisk7')

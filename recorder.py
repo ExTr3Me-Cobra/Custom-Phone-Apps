@@ -78,7 +78,26 @@ FRIENDLY = {
     'navigated': 'The page reloaded itself in the middle of recording.',
     'closed': 'The recording window was closed.',
     'load': 'The page didn\'t load.',
+    'lost': 'Part of the recording never arrived from the page, so it ends at that point.',
 }
+PAGE_LOG_LIMIT = 40  # page messages written per 10 seconds
+MAX_PENDING = 64   # pieces held while waiting for a missing one, before it's taken as lost
+
+
+def careful_opener():
+    """A urllib opener whose redirects to another host carry no cookie or login: what the page's player
+    sent is meant for the host it asked, not for wherever that host points."""
+    import urllib.request
+
+    class Careful(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+            new = super().redirect_request(req, fp, code, msg, hdrs, newurl)
+            if new is not None and urlparse(newurl).hostname != urlparse(req.full_url).hostname:
+                for h in ('Cookie', 'Authorization'):
+                    new.headers.pop(h, None)
+                    new.unredirected_hdrs.pop(h, None)
+            return new
+    return urllib.request.build_opener(Careful)
 
 
 def media_kind(url: str, content_type: str = '') -> str | None:
@@ -131,7 +150,21 @@ class _PageApi:
         self._s = session
 
     def rec_log(self, level, msg):
-        getattr(lg, level if level in ('debug', 'info', 'warning', 'error') else 'info')('[page %s] %s', self._s.tag, msg)
+        # The page's own scripts can reach this, so what it writes is kept short, on one line, and rate-limited:
+        # a page that logs in a loop can't fill the log or slow the app.
+        s = self._s
+        now = time.monotonic()
+        if now - s.log_window >= 10:
+            if s.log_dropped:
+                lg.info('[page %s] (%d more page messages left out)', s.tag, s.log_dropped)
+            s.log_window, s.log_count, s.log_dropped = now, 0, 0
+        s.log_count += 1
+        if s.log_count > PAGE_LOG_LIMIT:
+            s.log_dropped += 1
+            return
+        text = re.sub(r'[\x00-\x1f\x7f]+', ' ', str(msg))[:1000]
+        lvl = level if level in ('debug', 'info', 'warning', 'error') else 'info'
+        getattr(lg, lvl)('[page %s] %s', s.tag, text)
 
     def rec_chunk(self, seq, data):
         self._s.chunk(int(seq), data)
@@ -163,6 +196,7 @@ class Session:
         self.closed = False
         self.allowed: set[str] = set()
         self.redirects = 0
+        self.foreign = False
         self.loads = 0
         self.recording = False
         self.state = None
@@ -173,6 +207,8 @@ class Session:
         self.part = tmp / 'recording.part'
         self.next_seq = 0
         self.pending: dict[int, bytes] = {}
+        self.lost = False                   # a piece of the recording never arrived
+        self.log_window, self.log_count, self.log_dropped = 0.0, 0, 0
         self.chunk_lock = threading.Lock()
         self.script = (core.resource_dir() / 'ui' / 'recorder.js').read_text(encoding='utf-8')
         self.muted = False
@@ -202,6 +238,8 @@ class Session:
         self.window.events.closed += self._on_closed
         if not self.wait(self.ready, 60):
             raise RecorderError('load', 'timed out')
+        if self.foreign:
+            raise RecorderError('load', 'it kept sending the window to other sites')
 
     def close(self):
         w, self.window = self.window, None
@@ -251,6 +289,10 @@ class Session:
             if self.redirects <= MAX_REDIRECTS:
                 w.load_url(self.page)
                 return
+            # it keeps going elsewhere: give up rather than look for (or record) a video on another site
+            self.foreign = True
+            self.ready.set()
+            return
         elif self.recording:
             lg.warning('[%s] page reloaded during recording', self.tag)
             self.done = {'error': 'navigated', 'partial': True}
@@ -337,15 +379,8 @@ class Session:
         """The first `limit` bytes of a small answer the window already fetched, asked for the way the player
         asked. Used to see whether an untyped answer is a playlist; never used on video."""
         import urllib.request
-
-        class Careful(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self, req, fp, code, msg, hdrs, newurl):
-                new = super().redirect_request(req, fp, code, msg, hdrs, newurl)
-                if new is not None and urlparse(newurl).hostname != urlparse(url).hostname:
-                    new.headers.pop('Cookie', None)  # a cookie never follows a redirect to another site
-                return new
         req = urllib.request.Request(url, headers={**headers, 'Range': f'bytes=0-{limit - 1}', 'Accept': '*/*'})
-        with urllib.request.build_opener(Careful).open(req, timeout=8) as r:
+        with careful_opener().open(req, timeout=8) as r:
             return r.read(limit).decode('utf-8', 'replace')
 
     def _mute(self):
@@ -663,11 +698,19 @@ class Session:
     def chunk(self, seq, data):
         raw = base64.b64decode(data)
         with self.chunk_lock:
+            if self.lost or seq < self.next_seq:
+                return
             self.pending[seq] = raw
             with open(self.part, 'ab') as f:
                 while self.next_seq in self.pending:
                     f.write(self.pending.pop(self.next_seq))
                     self.next_seq += 1
+            if len(self.pending) > MAX_PENDING:
+                # a piece is missing and the rest pile up in memory: the file can't go on past the gap
+                lg.warning('[%s] recording piece %d never arrived: the recording ends there', self.tag, self.next_seq)
+                self.lost = True
+                self.pending.clear()
+                self.finished.set()
 
     def record(self):
         if not self.status.get('playing'):
@@ -678,7 +721,7 @@ class Session:
         dur = self.status.get('duration') or 0
         last_change = time.monotonic()
         last_seen = None
-        while not self.finished.is_set():
+        while not self.finished.is_set() and not self.lost:
             if self.cancelled():
                 self.js('window.__vg && window.__vg.stop(false)')
                 raise core.Cancelled()
@@ -710,12 +753,22 @@ class Session:
                 break
             self.finished.wait(0.5)
         self.recording = False
+        if self.lost and not self.done:
+            self.js('window.__vg && window.__vg.stop(false)')   # the page stops recording what can't be kept
         # wait for the last chunks to land
-        info = self.done or {'error': 'closed', 'partial': True}
+        info = self.done or {'error': 'lost' if self.lost else 'closed', 'partial': True}
         want = info.get('chunks')
         end = time.monotonic() + 30
-        while want is not None and self.next_seq < want and time.monotonic() < end:
+        while want is not None and self.next_seq < want and time.monotonic() < end and not self.lost:
             time.sleep(0.2)
+        with self.chunk_lock:
+            if self.lost or (want is not None and self.next_seq < want):
+                # what's after the gap can't be joined on: the file ends at it, and says so
+                lg.warning('[%s] recording incomplete: %d of %s pieces', self.tag, self.next_seq, want)
+                self.lost = True
+                self.pending.clear()
+                if info.get('error') != 'drm':
+                    info = {**info, 'error': info.get('error') or 'lost', 'partial': True}
         if info.get('error') == 'drm':
             self.part.unlink(missing_ok=True)
             raise RecorderError('drm')
@@ -776,7 +829,7 @@ class Session:
             headers = {'Referer': core.referer_for(url, self.page), 'User-Agent': (self.status or {}).get('ua') or 'Mozilla/5.0'}
             headers.update({k: v for k, v in (sent or {}).items() if v})  # what the player itself sent wins
             req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=15) as r:
+            with careful_opener().open(req, timeout=15) as r:
                 data = r.read(4_000_000)
             return data.decode('utf-8-sig', 'replace')
         except Exception as e:
@@ -849,5 +902,9 @@ class BrowserGrabber:
 
     def open(self, url, job, tmp, report, cancelled) -> Session:
         s = Session(url, job, tmp, report, cancelled)
-        s.open()
+        try:
+            s.open()
+        except BaseException:
+            s.close()   # a page that didn't load, or a cancel while it loaded: its hidden window goes too
+            raise
         return s

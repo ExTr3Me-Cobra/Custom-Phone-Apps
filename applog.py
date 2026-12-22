@@ -37,6 +37,27 @@ def get(name: str) -> logging.Logger:
     return logging.getLogger('vg.' + name)
 
 
+def open_crash_file(path: Path, now: float | None = None):
+    """Opens the crash file for this run. The start line written in it keeps the file's old modified time,
+    so it still ages out with the other logs: only a real crash makes it new. One that's already old is
+    emptied first."""
+    now = now or time.time()
+    try:
+        old = path.stat().st_mtime
+    except OSError:
+        old = None
+    stale = old is not None and now - old > KEEP_SECONDS
+    f = open(path, 'w' if stale else 'a', encoding='utf-8')
+    f.write(f'\n==== started {time.strftime("%Y-%m-%d %H:%M:%S")} pid {os.getpid()} ====\n')
+    f.flush()
+    if old is not None and not stale:
+        try:
+            os.utime(path, (old, old))
+        except OSError:
+            pass
+    return f
+
+
 def purge(now: float | None = None) -> int:
     """Deletes log files last written more than 24 hours ago. Returns how many went."""
     now = now or time.time()
@@ -140,9 +161,7 @@ def setup(build: str = '', worker: bool = False, background: bool = False):
 
     # Crashes Python can't catch (a native crash in WebView2 or .NET) still get a stack dump here.
     try:
-        _crash_file = open(log_dir() / ('crash-booster.log' if worker else 'crash.log'), 'a', encoding='utf-8')
-        _crash_file.write(f'\n==== started {time.strftime("%Y-%m-%d %H:%M:%S")} pid {os.getpid()} ====\n')
-        _crash_file.flush()
+        _crash_file = open_crash_file(log_dir() / ('crash-booster.log' if worker else 'crash.log'))
         faulthandler.enable(_crash_file, all_threads=True)
     except Exception:
         logging.getLogger('vg.log').exception('faulthandler unavailable')

@@ -159,6 +159,8 @@ function renderJob(job) {
 }
 function removeJob(id) {
   state.jobs.delete(id);
+  for (let i = clashes.length - 1; i >= 0; i--) if (clashes[i].id === id) clashes.splice(i, 1);
+  if (openClash === id && !$('modal').hidden) closeDialog();
   const c = document.querySelector(`.job[data-id="${id}"]`);
   if (c) c.remove();
 }
@@ -193,7 +195,7 @@ function pickCount() {
 }
 function closePicker() {
   if (pick.sending) return;
-  if (pick.url && !pick.res) { try { api().inspect_stop(pick.url); } catch (_) { /* ignore */ } }
+  stopLook();
   pick.token++;
   pick.queue.length = 0;
   pick.url = '';
@@ -209,7 +211,11 @@ function prefetchAhead() {
     try { const r = api().prefetch(u); if (r && r.catch) r.catch(() => {}); } catch (_) { /* an older backend */ }
   }
 }
+function stopLook() {
+  if (pick.url && !pick.res) { try { const r = api().inspect_stop(pick.url); if (r && r.catch) r.catch(() => {}); } catch (_) { /* ignore */ } }
+}
 async function nextPick() {
+  stopLook();   // a link skipped while it was still being checked
   const url = pick.queue.shift();
   if (!url) { closePicker(); return; }
   prefetchAhead();
@@ -240,6 +246,7 @@ async function nextPick() {
   const gaveUp = new Promise((done) => { tick = setInterval(() => {
     if (Date.now() < pick.deadline) return;
     clearInterval(tick);
+    if (token === pick.token) stopLook();   // given up on: the hidden browser stops looking too
     done({
       kind: 'error', url, can_record: true,
       error: 'The site didn\'t answer the check within 90 seconds. You can try again, or record it as it plays.',
@@ -404,6 +411,7 @@ function pickTools() {
   const audio = none || (o.kind === 'audio' ? 'Not for audio' : '');
   const smooth = o && !o.boost ? `Already ${o.fps_text || 'smooth'}` : '';
   const after = o && o.kind === 'record' ? 'recording' : r.edit ? 'copying' : 'the download';
+  $('pickToolsWhen').textContent = r.edit ? 'run on this PC while it makes the copy' : `run on this PC after ${o && o.kind === 'record' ? 'the recording' : 'the download'}`;
   // the Anime box swaps both models: the one named on the upscaled sizes, and the FPS booster's
   const model = upModel(), need = first[w.anime ? 'up_anime' : 'up_live'];
   for (const name of $('pickOptions').querySelectorAll('.oname[data-up]')) name.textContent = `${bigName(+name.dataset.up)} (${model})`;
@@ -525,7 +533,8 @@ $('pickBox').addEventListener('keydown', (ev) => {
 // thumbnails of) the whole library. A card is rebuilt only when its entry's content changed.
 const cards = new Map();   // id -> {key, card, hay}
 function cardFor(e) {
-  const key = JSON.stringify(e);
+  // the key leaves out the thumbnail itself (a long picture string): its entry id and length tell a change apart
+  const key = JSON.stringify({ ...e, thumb: e.thumb ? e.thumb.length + ':' + e.thumb.slice(-64) : '' });
   let c = cards.get(e.id);
   if (!c || c.key !== key) {
     c = { key, card: libCard(e), hay: [e.title, e.uploader, e.site, e.name, e.folder].join(' ').toLowerCase() };
@@ -594,7 +603,7 @@ function libCard(e) {
   const acts = el('div', 'acts');
   if (e.exists) {
     acts.append(iconButton('play', 'Play', () => play(e), 'play'),
-                iconButton('folder', 'Show in folder', () => call('show', e.id)));
+                iconButton('folder', 'Show in folder', () => showIn(e)));
   } else {
     const b = el('button', 'btn-s');
     b.type = 'button';
@@ -612,12 +621,16 @@ function upsert(entry, top = false) {
   const i = state.library.findIndex((x) => x.id === entry.id);
   if (i >= 0) state.library.splice(i, 1);
   // a re-download of the same file replaces the old entry
-  state.library = state.library.filter((x) => x.path !== entry.path);
+  if (top) state.library = state.library.filter((x) => x.path !== entry.path);
   if (top || i < 0) state.library.unshift(entry); else state.library.splice(i, 0, entry);
   renderLibrary();
 }
 function find(id) { return state.library.find((x) => x.id === id); }
 
+async function showIn(e) {
+  const r = await call('show', e.id);
+  if (r && r.error) toast(r.error, true);
+}
 async function play(e) {
   const r = await call('play', e.id);
   if (r && r.error) toast(r.error, true);
@@ -641,7 +654,7 @@ function openMenu(e, anchor, x, y) {
   };
   if (e.exists) {
     item('play', 'Play', () => play(e));
-    item('folder', 'Show in folder', () => call('show', e.id));
+    item('folder', 'Show in folder', () => showIn(e));
     if (VIDEO_FILE.test(e.name || e.path || '')) item('grow', 'Edit (save a copy)…', () => openEdit(e));
     m.appendChild(el('hr'));
     item('edit', 'Rename…', () => renameDialog(e));
@@ -673,12 +686,17 @@ function placeMenu(m, anchor, x, y) {
   m.style.left = left + 'px';
   m.style.top = top + 'px';
 }
+let menuOpener = null;
 function closeMenu() {
   $('menu').hidden = true;
+  menuOpener = null;
   document.querySelectorAll('.card.sel').forEach((c) => c.classList.remove('sel'));
   for (const c of cards.values()) c.card.classList.remove('sel');   // also cards the filter has hidden
 }
-document.addEventListener('mousedown', (ev) => { if (!$('menu').hidden && !$('menu').contains(ev.target)) closeMenu(); });
+document.addEventListener('mousedown', (ev) => {
+  // a click on the button that opened the menu is left to that button, which closes it
+  if (!$('menu').hidden && !$('menu').contains(ev.target) && !(menuOpener && menuOpener.contains(ev.target))) closeMenu();
+});
 window.addEventListener('blur', closeMenu);
 window.addEventListener('resize', closeMenu);
 $('menu').addEventListener('keydown', (ev) => {
@@ -716,7 +734,9 @@ async function remove(e, deleteFile) {
 let modalSubmit = null;
 let modalCancelled = null;
 let modalAlt = null;
+let modalOpener = null;
 function dialog({ title, text = '', value = null, ok, danger = false, submit, alt = null, cancel = 'Cancel', onCancel = null }) {
+  if ($('modal').hidden) modalOpener = document.activeElement;
   modalCancelled = onCancel;
   modalAlt = alt && alt.run;
   $('modalAlt').hidden = !alt;
@@ -736,7 +756,9 @@ function dialog({ title, text = '', value = null, ok, danger = false, submit, al
   if (value !== null) { $('modalInput').focus(); $('modalInput').select(); } else $('modalOk').focus();
 }
 function closeDialog() {
-  $('modal').hidden = true; modalSubmit = null; modalCancelled = null; modalAlt = null;
+  $('modal').hidden = true; modalSubmit = null; modalCancelled = null; modalAlt = null; openClash = null;
+  const back = modalOpener; modalOpener = null;
+  if (back && back.isConnected && !back.closest('[hidden]')) back.focus();   // back where you were
   setTimeout(nextClash, 0);  // a name question that waited for this dialog
 }
 function cancelDialog() { const f = modalCancelled; modalCancelled = null; if (f) f(); closeDialog(); }
@@ -746,18 +768,24 @@ $('modal').addEventListener('mousedown', (ev) => { if (ev.target === $('modal'))
 
 // A download is about to be saved under a name that a file in the folder already has: ask for another one.
 const clashes = [];
+let openClash = null;   // the job whose name question is open
+async function answerName(id, action, name) {
+  const r = await call('answer_name', id, action, name);
+  if (r === false) toast('That download has already finished or stopped, so the answer wasn\'t needed.', true);
+}
 function nextClash() {
   if (!$('modal').hidden || !clashes.length) return;
   const c = clashes.shift();
+  openClash = c.id;
   dialog({
     title: 'A file with this name already exists',
     text: `"${c.existing}" is already in your download folder. Type a new name for this download, or replace the old file.`,
     value: c.suggest, ok: 'Save with this name', cancel: 'Keep both',
-    alt: { label: 'Replace it', run: () => call('answer_name', c.id, 'replace', '') },
-    onCancel: () => call('answer_name', c.id, 'keep', ''),
+    alt: { label: 'Replace it', run: () => answerName(c.id, 'replace', '') },
+    onCancel: () => answerName(c.id, 'keep', ''),
     submit: async (v) => {
       if (!v.trim()) return 'Type a name.';
-      await call('answer_name', c.id, 'rename', v.trim());
+      await answerName(c.id, 'rename', v.trim());
       return null;
     },
   });
@@ -849,6 +877,7 @@ $('themeBtn').addEventListener('click', (ev) => {
     m.appendChild(b);
   }
   placeMenu(m, $('themeBtn'));
+  menuOpener = $('themeBtn');
   m.querySelector('[aria-checked="true"]').focus();
 });
 
@@ -949,13 +978,30 @@ document.addEventListener('keydown', (ev) => {
     else if (!$('menu').hidden) closeMenu();
   }
   // Ctrl+V anywhere outside a text box pastes the link and starts it
-  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'v' && !/^(text|search)$/.test(document.activeElement.type || '') && $('modal').hidden && $('logModal').hidden) {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'v' && !/^(text|search)$/.test(document.activeElement.type || '') && $('modal').hidden && $('logModal').hidden && $('models').hidden) {
     ev.preventDefault();
     $('paste').click();
   }
-  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'f' && $('modal').hidden) {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'f' && !coveredUp()) {
     ev.preventDefault();
     $('filter').focus();
+  }
+});
+
+// true while a dialog or popup covers the window (its shortcuts are for the page behind)
+function coveredUp() { return ['modal', 'picker', 'logModal', 'models'].some((id) => !$(id).hidden); }
+// Tab stays inside the dialog on top, so the keyboard can't reach the page behind it.
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Tab') return;
+  const top = ['modal', 'models', 'logModal', 'picker'].map($).find((m) => !m.hidden);
+  if (!top) return;
+  const can = [...top.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')]
+    .filter((x) => !x.disabled && x.offsetParent !== null);
+  if (!can.length) return;
+  const i = can.indexOf(document.activeElement);
+  if (i < 0 || (ev.shiftKey && i === 0) || (!ev.shiftKey && i === can.length - 1)) {
+    ev.preventDefault();
+    can[ev.shiftKey ? can.length - 1 : 0].focus();
   }
 });
 
@@ -964,7 +1010,10 @@ let dragDepth = 0;
 const isLink = (ev) => [...ev.dataTransfer.types].some((t) => t === 'text/uri-list' || t === 'text/plain');
 document.addEventListener('dragenter', (ev) => { if (isLink(ev)) { dragDepth++; $('drop').hidden = false; } });
 document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('drop').hidden = true; } });
-document.addEventListener('dragover', (ev) => { if (isLink(ev)) ev.preventDefault(); });
+document.addEventListener('dragover', (ev) => {
+  ev.preventDefault();   // always: otherwise a dropped file opens in the window in place of the app
+  if (!isLink(ev)) ev.dataTransfer.dropEffect = 'none';
+});
 document.addEventListener('drop', (ev) => {
   ev.preventDefault();
   dragDepth = 0;
@@ -981,6 +1030,7 @@ window.onBackend = (ev) => {
   else if (ev.type === 'updated') { if (find(ev.entry.id)) upsert(ev.entry, false); }
   else if (ev.type === 'models') modelsProgress(ev);
   else if (ev.type === 'models_done') modelsDone(ev);
+  else if (ev.type === 'removed') { state.library = state.library.filter((x) => x.id !== ev.id); renderLibrary(); }
   else if (ev.type === 'name_clash') { clashes.push(ev); nextClash(); }
   else if (ev.type === 'inspect') {
     // the hidden browser is still looking at the link the picker waits for: show what it's doing

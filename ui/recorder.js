@@ -688,7 +688,7 @@
       // A stall the page didn't announce: time stopped moving while "playing".
       if (!moved && s.state === 'recording' && Date.now() - s.lastMove > 1200) { pauseRec('buffering'); s.stalledAt = Date.now(); }
       if (moved && s.state !== 'recording' && !v.paused) resumeRec();
-      if (v.currentSrc !== startSrc && v.currentSrc) log('warning', 'video source changed mid-recording (ad?)', v.currentSrc.slice(0, 200));
+      if (v.currentSrc && v.currentSrc !== (s.seenSrc || startSrc)) { s.seenSrc = v.currentSrc; log('warning', 'video source changed mid-recording (ad?)', v.currentSrc.slice(0, 200)); }
       if (drm(v)) { finish('drm'); return; }
       if (s.stalledAt) {
         const stuck = (Date.now() - s.stalledAt) / 1000;

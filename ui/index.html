@@ -85,7 +85,7 @@
 <div id="menu" class="menu" role="menu" hidden></div>
 
 <div id="modal" class="modal" hidden>
-  <form id="modalBox" class="box" autocomplete="off">
+  <form id="modalBox" class="box" autocomplete="off" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <h3 id="modalTitle"></h3>
     <p id="modalText"></p>
     <input id="modalInput" type="text" spellcheck="false">
@@ -118,7 +118,7 @@
       <p id="pickMsg" class="pickmsg" hidden></p>
       <div id="pickOptions" class="opts" role="group" aria-label="Size and frame rate"></div>
       <div id="pickToolsWrap">
-        <h4>Extras <span>run on this PC after the download</span></h4>
+        <h4>Extras <span id="pickToolsWhen">run on this PC after the download</span></h4>
         <div id="pickTools" class="opts tools">
           <label id="pickBoostRow" class="opt tool">
             <input type="checkbox" id="pickBoost">
@@ -192,7 +192,7 @@
   </div>
 </div>
 
-<div id="toast" class="toast" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <div id="drop" class="drop" hidden><div><svg><use href="#i-down"/></svg>Drop the link to download it</div></div>
 
 <script src="app.js"></script>

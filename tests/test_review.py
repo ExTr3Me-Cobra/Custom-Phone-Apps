@@ -203,6 +203,47 @@ d._send(gone)
 assert not [e for e in events if e.get('type') == 'job'], events
 ok.append('a late update of a job that was cancelled does not bring its card back')
 
+# ------------------------------------------------------------------ the window's side: show and rename
+sys.modules.setdefault('webview', type(sys)('webview'))
+import app  # noqa: E402
+api = app.Api.__new__(app.Api)
+api._lib, api._dl, api._window = lib, d, None
+opened = []
+api._explorer = staticmethod(lambda args: opened.append(args))
+fold = tmp / 'shown'
+fold.mkdir()
+vid = fold / 'Synthetic show.mp4'
+vid.write_bytes(b'x' * 10)
+lib.add({'id': 'show-1', 'title': 'Synthetic show', 'path': str(vid), 'kind': 'video'})
+assert api.show('show-1') == {'ok': True} and opened[-1] == ['/select,', str(vid)]
+vid.unlink()
+assert api.show('show-1') == {'ok': True} and opened[-1] == [str(fold)]
+lib.get('show-1')['path'] = str(tmp / 'no-folder' / 'gone.mp4')
+r = api.show('show-1')
+assert r['ok'] is False and 'folder' in r['error'], r
+ok.append('Show in folder says so when neither the file nor its folder is there')
+
+vid.write_bytes(b'x' * 10)
+lib.get('show-1')['path'] = str(vid)
+real_rename = Path.rename
+
+
+def busy(self, target):
+    raise PermissionError(13, 'in use')
+
+
+Path.rename = busy
+try:
+    r = api.rename('show-1', 'synthetic SHOW')   # only the letter case changes
+finally:
+    Path.rename = real_rename
+assert r == {'ok': False, 'error': 'The file is open in another program. Close it and try again.'}, r
+assert lib.get('show-1')['title'] == 'Synthetic show', 'nothing changes when the rename fails'
+r = api.rename('show-1', 'synthetic SHOW')
+assert r.get('ok', True) is not False and lib.get('show-1')['title'] == 'synthetic SHOW', r
+assert lib.get('show-1')['path'].endswith('synthetic SHOW.mp4')
+ok.append('a rename that only changes letter case reports a file in use instead of failing silently')
+
 for line in ok:
     print('ok  ', line)
 print('REVIEW TESTS PASSED')
