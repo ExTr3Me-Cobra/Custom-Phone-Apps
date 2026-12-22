@@ -65,7 +65,7 @@ object Sureness {
     private val TEXT = setOf(Source.OCR, Source.OCR2)
 
     /**
-     * Barcode Dispute (Dec 22; LR_BC_DISPUTE=1 on, off until its Report Card): the printed digits are read by the Text Reader
+     * Barcode Dispute (Dec 22; ON, LR_NO_BC_DISPUTE=1 off; card test OffBarcodeDispute): the printed digits are read by the Text Reader
      * and the Digit Reader from the same ink, so on a damaged digit they can agree and both be wrong; the barcode is a second,
      * separate print of the number. When the damaged-barcode reading is sure ([DISPUTE_P]) of other digits at some positions
      * and the number with those digits put in passes the check digit, there are two valid numbers on the label: the answer
@@ -73,7 +73,7 @@ object Sureness {
      * barcode ...653140 (a 6 without its top, a 5 without its bar); whether the scan came out right hung on which way the
      * Digit Reader leaned on the half 6. On 454 right scans of data job 20261222-010357-aac73a it fires on none.
      */
-    @JvmField var BC_DISPUTE = System.getenv("LR_BC_DISPUTE") != null
+    @JvmField var BC_DISPUTE = System.getenv("LR_NO_BC_DISPUTE") == null
     const val DISPUTE_P = 0.6
     const val DISPUTE_CAP = 0.75
 
