@@ -1,0 +1,14 @@
+<!doctype html><title>synthetic player, ad then the show again from its start</title>
+<video id="v" width="320" height="180" muted playsinline src="/main.webm"></video>
+<script>
+// Like swap.html, but after the ad the player puts the show back without going to where it was.
+const v = document.getElementById('v');
+const MAIN = new URL('/main.webm', location.href).href, AD = new URL('/ad.webm', location.href).href;
+let adDone = false;
+v.addEventListener('timeupdate', () => {
+  if (!adDone && v.currentSrc === MAIN && v.currentTime >= 2) { adDone = true; v.src = AD; v.play().catch(() => {}); }
+});
+v.addEventListener('ended', (e) => {
+  if (v.currentSrc === AD) { e.stopImmediatePropagation(); v.src = MAIN; v.play().catch(() => {}); }
+}, true);
+</script>

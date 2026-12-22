@@ -1,0 +1,16 @@
+<!doctype html><title>synthetic player, ad swapped into the same video</title>
+<video id="v" width="320" height="180" muted playsinline src="/main.webm"></video>
+<script>
+// After 2 s of the show the player swaps its one video to a 3 s ad, then back to where the show was.
+const v = document.getElementById('v');
+const MAIN = new URL('/main.webm', location.href).href, AD = new URL('/ad.webm', location.href).href;
+let resumeAt = 0, adDone = false;
+v.addEventListener('timeupdate', () => {
+  if (!adDone && v.currentSrc === MAIN && v.currentTime >= 2) {
+    adDone = true; resumeAt = v.currentTime; v.src = AD; v.play().catch(() => {});
+  }
+});
+v.addEventListener('ended', (e) => {
+  if (v.currentSrc === AD) { e.stopImmediatePropagation(); v.src = MAIN; v.currentTime = resumeAt; v.play().catch(() => {}); }
+}, true);
+</script>

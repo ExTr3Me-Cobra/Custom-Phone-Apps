@@ -1,0 +1,16 @@
+<!doctype html><title>synthetic player, ad in a second video on top</title>
+<div style="position:relative;width:320px;height:180px">
+<video id="v" width="320" height="180" muted playsinline src="/main.webm"></video>
+<video id="ad" width="320" height="180" muted playsinline style="position:absolute;left:0;top:0;display:none"></video>
+</div>
+<script>
+// After 2 s the show pauses and a 3 s ad plays in another video on top; then the show goes on.
+const v = document.getElementById('v'), ad = document.getElementById('ad');
+let adDone = false;
+v.addEventListener('timeupdate', () => {
+  if (!adDone && v.currentTime >= 2) {
+    adDone = true; v.pause(); ad.src = '/ad.webm'; ad.style.display = ''; ad.play().catch(() => {});
+    ad.onended = () => { ad.style.display = 'none'; v.play().catch(() => {}); };
+  }
+});
+</script>

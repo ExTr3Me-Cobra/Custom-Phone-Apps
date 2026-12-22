@@ -79,7 +79,9 @@ FRIENDLY = {
     'closed': 'The recording window was closed.',
     'load': 'The page didn\'t load.',
     'lost': 'Part of the recording never arrived from the page, so it ends at that point.',
+    'pieces': 'The recording was made in parts around ad breaks and they would not join, so only the longest part was kept.',
 }
+MAX_PIECES = 500     # most pieces a recording comes in (one more each ad break left out)
 PAGE_LOG_LIMIT = 40  # page messages written per 10 seconds
 MAX_PENDING = 64   # pieces held while waiting for a missing one, before it's taken as lost
 
@@ -166,8 +168,8 @@ class _PageApi:
         lvl = level if level in ('debug', 'info', 'warning', 'error') else 'info'
         getattr(lg, lvl)('[page %s] %s', s.tag, text)
 
-    def rec_chunk(self, seq, data):
-        self._s.chunk(int(seq), data)
+    def rec_chunk(self, seq, data, piece=0):
+        self._s.chunk(int(seq), data, int(piece or 0))
 
     def rec_state(self, st):
         self._s.state = st
@@ -206,7 +208,8 @@ class Session:
         self.status = {}
         self.part = tmp / 'recording.part'
         self.next_seq = 0
-        self.pending: dict[int, bytes] = {}
+        self.pending: dict[int, tuple[int, bytes]] = {}
+        self.pieces: list[int] = []         # the pieces the recording came in (more than one: ad breaks left out)
         self.lost = False                   # a piece of the recording never arrived
         self.log_window, self.log_count, self.log_dropped = 0.0, 0, 0
         self.chunk_lock = threading.Lock()
@@ -695,16 +698,25 @@ class Session:
             raise RecorderError('no-play')
         lg.info('[%s] the user started the video', self.tag)
 
-    def chunk(self, seq, data):
+    def piece_path(self, piece: int) -> Path:
+        return self.part if piece == 0 else self.part.with_name(f'recording.{piece}.part')
+
+    def chunk(self, seq, data, piece=0):
         raw = base64.b64decode(data)
         with self.chunk_lock:
-            if self.lost or seq < self.next_seq:
+            if self.lost or seq < self.next_seq or not 0 <= piece <= MAX_PIECES:
                 return
-            self.pending[seq] = raw
-            with open(self.part, 'ab') as f:
-                while self.next_seq in self.pending:
-                    f.write(self.pending.pop(self.next_seq))
-                    self.next_seq += 1
+            self.pending[seq] = (piece, raw)
+            while self.next_seq in self.pending:
+                n, b = self.pending.pop(self.next_seq)
+                if not self.pieces or self.pieces[-1] != n:
+                    if n in self.pieces:        # a piece can't be reopened once the next one started
+                        self.next_seq += 1
+                        continue
+                    self.pieces.append(n)
+                with open(self.piece_path(n), 'ab') as f:
+                    f.write(b)
+                self.next_seq += 1
             if len(self.pending) > MAX_PENDING:
                 # a piece is missing and the rest pile up in memory: the file can't go on past the gap
                 lg.warning('[%s] recording piece %d never arrived: the recording ends there', self.tag, self.next_seq)
@@ -737,6 +749,9 @@ class Session:
                 size = core.human_size(st.get('bytes'))
                 if st.get('state') == 'buffering':
                     detail = f'The video is buffering, so the recording is paused at {core.human_time(t)} until it plays again.'
+                elif st.get('state') == 'ad':
+                    detail = ('The player is showing something else (an ad break?). It is left out of the recording, '
+                              'which goes on when the video is back.')
                 elif st.get('state') == 'paused':
                     detail = f'The page paused the video at {core.human_time(t)}: starting it again.'
                 elif d:
@@ -770,15 +785,65 @@ class Session:
                 if info.get('error') != 'drm':
                     info = {**info, 'error': info.get('error') or 'lost', 'partial': True}
         if info.get('error') == 'drm':
-            self.part.unlink(missing_ok=True)
+            for n in self.pieces or [0]:
+                self.piece_path(n).unlink(missing_ok=True)
             raise RecorderError('drm')
+        if len(self.pieces) > 1 or (self.pieces and self.pieces[0] != 0):
+            info = dict(info)
+            self._join_pieces(info)
         if not self.part.exists() or self.part.stat().st_size < 1024:
             raise RecorderError(info.get('error') or 'no-video')
         lg.info('[%s] recording saved: %s bytes, %s chunks', self.tag, self.part.stat().st_size, self.next_seq)
         return {'path': str(self.part), 'mime': info.get('mime') or (self.started or {}).get('mime') or '',
                 'title': self.status.get('title') or '', 'duration': info.get('duration') or dur,
-                'partial': bool(info.get('error')), 'error': info.get('error'), 'page': self.page}
+                'partial': bool(info.get('error')), 'error': info.get('error'), 'page': self.page,
+                'left_out': int(info.get('left_out') or 0), 'left_out_seconds': int(info.get('left_out_seconds') or 0)}
 
+
+    def _join_pieces(self, info):
+        """The pieces either side of the ad breaks, made into one recording (copied, not encoded again).
+        Each piece starts its clock at nought, so each is given the length its last frame says it has."""
+        parts = [self.piece_path(n) for n in self.pieces]
+        parts = [f for f in parts if f.exists() and f.stat().st_size >= 1024]
+        lg.info('[%s] joining %d pieces of the recording (%s ad break(s) left out, %ss)', self.tag, len(parts),
+                info.get('left_out'), info.get('left_out_seconds'))
+        if len(parts) < 2:
+            if parts and parts[0] != self.part:
+                parts[0].replace(self.part)
+            return
+        ext = '.webm' if 'webm' in (info.get('mime') or '') else '.mp4'
+        listing = self.part.with_name('pieces.txt')
+        lines = []
+        for f in parts:
+            rows = core.run([core.tool('ffprobe'), '-v', 'error', '-show_entries', 'packet=pts_time,duration_time',
+                             '-of', 'csv=p=0', str(f)], 120).stdout.split()
+            last = 0.0
+            for row in rows:
+                try:
+                    t, d = (row.split(',') + ['0'])[:2]
+                    last = max(last, float(t) + (float(d) if d not in ('', 'N/A') else 0))
+                except ValueError:
+                    continue
+            lines.append(f"file '{f.as_posix()}'")
+            if last > 0:
+                lines.append(f'duration {last:.3f}')
+        listing.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        out = self.part.with_name('joined' + ext)
+        r = core.run([core.tool('ffmpeg'), '-v', 'error', '-nostdin', '-y', '-f', 'concat', '-safe', '0', '-i', str(listing),
+                      '-map', '0', '-c', 'copy', str(out)], 1800)
+        if r.returncode != 0 or not out.exists() or out.stat().st_size < 1024:
+            # the pieces didn't join: the longest one is kept, and the job says the recording is in part
+            lg.warning('[%s] the pieces would not join: %s', self.tag, (r.stderr or '')[-400:])
+            best = max(parts, key=lambda f: f.stat().st_size)
+            if best != self.part:
+                best.replace(self.part)
+            info['error'] = info.get('error') or 'pieces'
+        else:
+            out.replace(self.part)
+        for f in parts:
+            if f != self.part:
+                f.unlink(missing_ok=True)
+        listing.unlink(missing_ok=True)
 
     # ------------------------------------------------------------ subtitles
     def subtitles(self) -> list[tuple[str, str, str]]:

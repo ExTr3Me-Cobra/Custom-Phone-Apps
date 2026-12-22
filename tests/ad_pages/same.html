@@ -1,0 +1,13 @@
+<!doctype html><title>synthetic player that reloads the same address part-way</title>
+<video id="v" width="320" height="180" muted playsinline src="/main.webm"></video>
+<script>
+// After 2 s the player loads its video again from the very same address and goes on from where it was.
+const v = document.getElementById('v');
+let done = false;
+v.addEventListener('timeupdate', () => {
+  if (!done && v.currentTime >= 2) {
+    done = true; const at = v.currentTime; v.src = v.currentSrc;
+    v.addEventListener('loadedmetadata', () => { v.currentTime = at; v.play().catch(() => {}); }, { once: true });
+  }
+});
+</script>

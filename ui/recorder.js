@@ -608,8 +608,9 @@
     const v = main();
     if (!v) return { ok: false, error: 'no-video' };
     if (drm(v)) return { ok: false, error: 'drm' };
+    const capture = () => (v.captureStream ? v.captureStream() : v.mozCaptureStream());
     let stream;
-    try { stream = v.captureStream ? v.captureStream() : v.mozCaptureStream(); } catch (e) {
+    try { stream = capture(); } catch (e) {
       log('warning', 'captureStream failed:', e.name, e.message);
       return { ok: false, error: e.name === 'SecurityError' || /cross-origin/i.test(e.message) ? 'cross-origin' : 'capture: ' + e.message };
     }
@@ -620,9 +621,14 @@
     const h = v.videoHeight || 720;
     const vbps = h >= 2000 ? 25e6 : h >= 1400 ? 14e6 : h >= 1000 ? 8e6 : h >= 700 ? 5e6 : 3e6;
     const duration = isFinite(v.duration) ? v.duration : 0;
-    const startSrc = v.currentSrc;
+    // The video the recording is of. A player that swaps its video for another one part-way (an ad break,
+    // most often) gets that stretch left out: the recording closes the piece it was making, waits for the
+    // show to come back, and goes on in a new piece; recorder.py joins the pieces. A new source as long as
+    // the show is taken to be the show itself (a player that reloads its video) and recording goes on with it.
+    let showSrc = v.currentSrc;
     const s = { seq: 0, chain: Promise.resolve(), state: 'starting', stalledAt: 0, lastT: -1, lastMove: Date.now(),
-      nudges: 0, bytes: 0, recorded: 0, segStart: 0, done: false, stopping: false, error: null };
+      nudges: 0, bytes: 0, recorded: 0, segStart: 0, done: false, stopping: false, error: null,
+      piece: 0, away: 0, left: 0, skipped: 0, leftAt: 0, wentBack: false };
     rec = { v, s, mime };
     log('info', 'recording', v.videoWidth + 'x' + v.videoHeight, 'duration', duration.toFixed(1), 'as', mime, (vbps / 1e6) + 'Mbps');
 
@@ -635,31 +641,99 @@
     const ahead = () => { for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 0.1) return v.buffered.end(i) - v.currentTime; return 0; };
     for (let i = 0; i < 40 && ahead() < Math.min(8, duration || 8) && v.readyState < 4; i++) await new Promise((r) => setTimeout(r, 250));
 
-    const mr = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: vbps, audioBitsPerSecond: 192000 });
-    rec.mr = mr;
-    mr.ondataavailable = (e) => {
-      if (!e.data || !e.data.size) return;
-      const seq = s.seq++;
-      s.bytes += e.data.size;
-      s.chain = s.chain.then(async () => {
-        const buf = new Uint8Array(await e.data.arrayBuffer());
-        let bin = '';
-        for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
-        await send('rec_chunk', seq, btoa(bin));
-      });
-    };
-    mr.onerror = (e) => { s.error = 'recorder error: ' + (e.error && e.error.message); log('error', s.error); finish(); };
-    mr.onstop = async () => {
+    let mr = null;
+    const done = async () => {
       await s.chain;
-      send('rec_done', { mime, bytes: s.bytes, chunks: s.seq, duration, recorded: s.recorded, error: s.error, partial: !!s.error });
+      send('rec_done', { mime, bytes: s.bytes, chunks: s.seq, duration, recorded: s.recorded, error: s.error, partial: !!s.error,
+        pieces: s.piece + 1, left_out: s.left, left_out_seconds: Math.round(s.skipped) });
     };
+    const newRecorder = () => {
+      const m = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: vbps, audioBitsPerSecond: 192000 });
+      const piece = s.piece;
+      m.ondataavailable = (e) => {
+        if (!e.data || !e.data.size) return;
+        const seq = s.seq++;
+        s.bytes += e.data.size;
+        s.chain = s.chain.then(async () => {
+          const buf = new Uint8Array(await e.data.arrayBuffer());
+          let bin = '';
+          for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+          await send('rec_chunk', seq, btoa(bin), piece);
+        });
+      };
+      m.onerror = (e) => {
+        if (m !== mr) return;          // a piece already closed for an ad break: what it had is kept
+        if (!s.stopping && /track/i.test((e.error && e.error.message) || '')) {
+          // the player loaded its video again in the same place: a new piece starts once it plays
+          log('info', 'the player reloaded its video: going on in a new piece');
+          awayFrom(true); return;
+        }
+        s.error = 'recorder error: ' + (e.error && e.error.message); log('error', s.error); finish();
+      };
+      m.onstop = () => { if (m === mr && s.stopping) done(); };
+      rec.mr = mr = m;
+      return m;
+    };
+    newRecorder();
+
+    // A different video playing in the player: the piece so far is closed before the new video's tracks
+    // arrive (the recorder can't go on across them), and nothing is recorded until the show is back.
+    const awayFrom = (reload) => {
+      if (s.away || s.stopping) return;
+      s.away = Date.now(); if (!reload) s.left++; s.leftAt = s.lastT > 0 ? s.lastT : v.currentTime; s.wentBack = false;
+      if (mr.state === 'recording') s.recorded += (Date.now() - s.segStart) / 1000;
+      s.state = 'ad';
+      if (!reload) log('warning', 'the player is loading a different video (an ad break?): leaving it out of the recording');
+      const old = mr;
+      if (old.state !== 'inactive') { try { old.stop(); } catch (e) { /* ignore */ } }
+      mr = null; rec.mr = null;
+    };
+    const backTo = () => {
+      if (!s.away || s.stopping || v.seeking) return;
+      // a player that comes back to the show earlier than where it left (from the start, say) is taken
+      // to where it was, so nothing is recorded twice
+      if (!s.wentBack && s.leftAt > 1.5 && v.currentTime < s.leftAt - 1.5 && (!duration || s.leftAt < duration)) {
+        s.wentBack = true;
+        log('info', 'the show came back at', v.currentTime.toFixed(1), 'but had got to', s.leftAt.toFixed(1) + ': going on from there');
+        v.currentTime = s.leftAt;
+        return;
+      }
+      s.skipped += (Date.now() - s.away) / 1000;
+      log('info', 'the show is back at', v.currentTime.toFixed(1), 'after', ((Date.now() - s.away) / 1000).toFixed(1) + 's: recording goes on');
+      s.away = 0; s.piece++;
+      try { stream = capture(); } catch (e) { finish('capture: ' + e.message); return; }
+      newRecorder();
+      s.state = 'starting';
+      if (!v.paused) resumeRec();
+    };
+    const isShow = () => {
+      const src = v.currentSrc;
+      if (!src || src === showSrc) return true;
+      // the player loaded the show again under a new address (a reload, another server): same length
+      if (duration && isFinite(v.duration) && Math.abs(v.duration - duration) <= Math.max(1.5, duration * 0.02)) {
+        log('info', 'the player loaded the show again from another source: recording goes on with it');
+        showSrc = src;
+        if (s.away) s.left = Math.max(0, s.left - 1);    // not a break after all
+        return true;
+      }
+      return false;
+    };
+    const checkSource = () => {
+      if (s.stopping) return;
+      if (!isShow()) awayFrom();
+      else if (s.away && v.readyState >= 2) backTo();
+    };
+    v.addEventListener('emptied', () => { if (!s.stopping && v.currentSrc !== showSrc) awayFrom(); });
+    v.addEventListener('loadstart', () => { if (!s.stopping && !s.away && v.currentSrc && v.currentSrc !== showSrc) awayFrom(); });
+    v.addEventListener('loadedmetadata', checkSource);
 
     const pauseRec = (why) => {
+      if (!mr) return;
       if (mr.state === 'recording') { mr.pause(); s.recorded += (Date.now() - s.segStart) / 1000; log('info', 'recording paused:', why, 'at', v.currentTime.toFixed(1)); }
       s.state = why;
     };
     const resumeRec = () => {
-      if (s.stopping) return;
+      if (s.stopping || s.away || !mr) return;
       if (mr.state === 'paused') { mr.resume(); s.segStart = Date.now(); log('info', 'recording resumed at', v.currentTime.toFixed(1)); }
       else if (mr.state === 'inactive') { mr.start(1000); s.segStart = Date.now(); log('info', 'recording started'); }
       s.state = 'recording'; s.stalledAt = 0;
@@ -668,27 +742,33 @@
       if (s.stopping) return;
       s.stopping = true;
       if (err) s.error = err;
-      if (mr.state === 'recording') s.recorded += (Date.now() - s.segStart) / 1000;
+      if (mr && mr.state === 'recording') s.recorded += (Date.now() - s.segStart) / 1000;
       clearInterval(s.timer);
-      try { if (mr.state !== 'inactive') mr.stop(); else mr.onstop(); } catch (e) { log('error', 'stop failed', e.message); }
+      try { if (mr && mr.state !== 'inactive') mr.stop(); else done(); } catch (e) { log('error', 'stop failed', e.message); done(); }
     }
     rec.finish = finish;
 
-    v.addEventListener('playing', () => { if (!s.stopping) resumeRec(); });
-    v.addEventListener('waiting', () => { if (!s.stopping && !v.ended) { pauseRec('buffering'); s.stalledAt = s.stalledAt || Date.now(); } });
-    v.addEventListener('pause', () => { if (!s.stopping && !v.ended && s.state === 'recording') { pauseRec('paused'); s.stalledAt = Date.now(); } });
-    v.addEventListener('ended', () => { log('info', 'video ended'); finish(); });
+    v.addEventListener('playing', () => { checkSource(); if (!s.stopping) resumeRec(); });
+    v.addEventListener('waiting', () => { if (!s.stopping && !s.away && !v.ended) { pauseRec('buffering'); s.stalledAt = s.stalledAt || Date.now(); } });
+    v.addEventListener('pause', () => { if (!s.stopping && !s.away && !v.ended && s.state === 'recording') { pauseRec('paused'); s.stalledAt = Date.now(); } });
+    v.addEventListener('ended', () => { if (s.away || !isShow()) return; log('info', 'video ended'); finish(); });
     v.addEventListener('error', () => { log('error', 'video element error', v.error && v.error.message); });
 
     s.timer = setInterval(() => {
       if (s.stopping) return;
+      checkSource();
+      if (s.away) {
+        const gone = (Date.now() - s.away) / 1000;
+        if (gone > 600) { log('error', 'the show did not come back for 10 minutes: stopping with what was recorded'); finish('stalled'); return; }
+        send('rec_state', { state: 'ad', time: v.currentTime, duration, bytes: s.bytes, recorded: s.recorded, away: Math.round(gone) });
+        return;
+      }
       const t = v.currentTime;
       const moved = Math.abs(t - s.lastT) > 0.01;
       if (moved) { s.lastT = t; s.lastMove = Date.now(); }
       // A stall the page didn't announce: time stopped moving while "playing".
       if (!moved && s.state === 'recording' && Date.now() - s.lastMove > 1200) { pauseRec('buffering'); s.stalledAt = Date.now(); }
       if (moved && s.state !== 'recording' && !v.paused) resumeRec();
-      if (v.currentSrc && v.currentSrc !== (s.seenSrc || startSrc)) { s.seenSrc = v.currentSrc; log('warning', 'video source changed mid-recording (ad?)', v.currentSrc.slice(0, 200)); }
       if (drm(v)) { finish('drm'); return; }
       if (s.stalledAt) {
         const stuck = (Date.now() - s.stalledAt) / 1000;
@@ -702,7 +782,7 @@
     }, 500);
 
     try { await v.play(); } catch (e) { log('warning', 'play() refused:', e.message); }
-    if (!v.paused && mr.state === 'inactive') resumeRec();
+    if (!v.paused && mr && mr.state === 'inactive') resumeRec();
     return { ok: true, mime };
   }
   function stop(keep) {

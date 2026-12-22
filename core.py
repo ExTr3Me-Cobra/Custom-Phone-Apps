@@ -2210,6 +2210,10 @@ class Downloader:
         self._finish_recording(job, result)
         if result.get('partial') and result.get('error'):
             self._note(job, 'the recording stopped early: ' + recorder.FRIENDLY.get(result['error'], result['error']))
+        if result.get('left_out'):
+            n = result['left_out']
+            self._note(job, f'{n} break{"s" if n > 1 else ""} where the player showed a different video (ads, most '
+                            f'likely, {human_time(result.get("left_out_seconds"))} in all) left out of the recording')
 
     def _try_links(self, job, tmp, links, st, page, link_headers=None, link_kinds=None, tried=None,
                    keep_choice=False) -> bool:

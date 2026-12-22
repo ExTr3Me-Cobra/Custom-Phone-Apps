@@ -1,0 +1,14 @@
+<!doctype html><title>synthetic player that loads the show again part-way</title>
+<video id="v" width="320" height="180" muted playsinline src="/main.webm"></video>
+<script>
+// After 2 s the player loads the same show again under another address (as on a server switch)
+// and goes on from where it was. Nothing should be left out and nothing recorded twice.
+const v = document.getElementById('v');
+let done = false;
+v.addEventListener('timeupdate', () => {
+  if (!done && v.currentTime >= 2) {
+    done = true; const at = v.currentTime; v.src = '/main.webm?again=1';
+    v.addEventListener('loadedmetadata', () => { v.currentTime = at; v.play().catch(() => {}); }, { once: true });
+  }
+});
+</script>
