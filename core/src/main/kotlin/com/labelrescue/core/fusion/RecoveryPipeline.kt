@@ -437,8 +437,8 @@ class RecoveryPipeline(
          *  scan settled on the first 22 digits (the text reader had dropped repeated digits, so the 26-digit reading scored badly). */
         @JvmStatic var GS_KEEP_26 = System.getenv("LR_NO_GS_KEEP26") == null
         /** 1Z Means 26: a printed 1Z number read on the label counts like the words SurePost / Ground Saver for the USPS number's
-         *  length (26 digits) when neither those words nor a UPS area were found. OFF until its Report Card (LR_1Z_26=1 = on). */
-        @JvmStatic var ONE_Z_26 = System.getenv("LR_1Z_26") != null
+         *  length (26 digits) when neither those words nor a UPS area were found. LR_NO_1Z_26=1 = off. */
+        @JvmStatic var ONE_Z_26 = System.getenv("LR_NO_1Z_26") == null
         /** ZIP Hint: a ZIP known from a "420 ZIP" barcode read (strong) or the printed address (mild) steers the ZIP symbols of the damaged USPS barcode. LR_NO_ZIP_HINT=1 = off. */
         @JvmStatic var ZIP_HINT = System.getenv("LR_NO_ZIP_HINT") == null
         private val ZIP_ONLY = Regex("420(\\d{5}|\\d{9})")
