@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Medusa AI Studio's own colours, the same as on the PC. -->
+    <color name="bg">#282C34</color>
+    <color name="panel">#111111</color>
+    <color name="ink">#9CDEF2</color>
+    <color name="ink_dim">#999CDEF2</color>
+    <color name="line">#355A66</color>
+    <color name="accent">#E06C75</color>
+    <color name="on_accent">#111111</color>
+    <color name="logo">#FAFAFA</color>
+    <color name="ic_background">#0B0B0C</color>
+</resources>

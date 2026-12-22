@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Medusa AI Studio</string>
+    <string name="settings_title">Phone app settings</string>
+    <string name="channel_replies">Replies from Demi</string>
+    <string name="channel_replies_about">Tells you when Demi finishes a reply while the app is in the background.</string>
+</resources>
