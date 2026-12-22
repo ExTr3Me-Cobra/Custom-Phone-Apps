@@ -40,6 +40,16 @@ tasks.register<JavaExec>("datasets") {
     )
 }
 
+/** ./gradlew :mltools:locatorReal -Pcache=<Layout Tool OUT>/cache -Pout=<datasets dir>/locator_real_1.lrd [-Pper=40] : real practice strips for the Digit Locator. */
+tasks.register<JavaExec>("locatorReal") {
+    group = "ml"
+    description = "Real practice strips for the Digit Locator Model from a Layout Tool cache (training packages only)."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.labelrescue.mltools.LocatorRealKt")
+    jvmArgs("-Xmx3g", "-Djava.awt.headless=true")
+    args((project.findProperty("cache") as String?) ?: "", (project.findProperty("out") as String?) ?: "", (project.findProperty("per") as String?) ?: "40")
+}
+
 /** ./gradlew :mltools:benchmark  — compares recovery with/without each model and writes models/manifest.json. */
 // Test memory: 2 GB, or more on a big machine where labels run side by side (CaseParallel):
 // about 1 GB per label at once, at most a third of the machine's memory.

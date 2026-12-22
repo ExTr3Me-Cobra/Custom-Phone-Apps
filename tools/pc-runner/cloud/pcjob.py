@@ -125,7 +125,8 @@ def preflight(a, commit):
                 sys.exit(f"preflight: {a.test} needs PP-OCRv6 {size}, not in models/ at {commit[:9]} (the box is offline)")
         if a.test.startswith("Ups") and not os.path.exists(os.path.join(PHOTOS, "ups.list")):
             sys.exit("preflight: UPS job but no ups.list in the private photo repo")
-    if a.kind in ("bench", "photo-test", "phone-like", "real-regions"):
+    locator = a.kind == "train" and "locator" in a.teach.split(",")
+    if a.kind in ("bench", "photo-test", "phone-like", "real-regions") or locator:
         if not os.path.exists(os.path.join(PHOTOS, "photos.list")):
             sys.exit("preflight: no photos.list in the private photo repo (attach it first)")
         # the PC clones the photo repo: what is only in this container's copy does not reach the job
@@ -145,16 +146,16 @@ def preflight(a, commit):
             if r.returncode:
                 sys.exit(f"preflight: training/{g} fails; no training ({(r.stdout + r.stderr).strip().splitlines()[-1][:200]})")
     if a.kind == "train" and a.scale >= 1:
-        baby = baby_passed(commit)
+        baby = baby_passed(commit, a.teach)
         if not baby:
-            sys.exit("preflight: no Baby Training passed on this training code (pcjob submit --kind train --recipe old --scale 0.05 --epochs 1, wait for EXIT 0, then the full training)")
+            sys.exit("preflight: no Baby Training of the same models (--teach) passed on this training code (pcjob submit --kind train --recipe old --scale 0.05 --epochs 1 [--teach ...], wait for EXIT 0, then the full training)")
         print(f"preflight: Baby Training {baby} passed on the same training code", file=sys.stderr)
 
 
-TRAIN_CODE = ["training/*.py", "training/*.sh", "training/recipe_exception.txt"]   # the box scripts are baked into the runner, not taken from the commit
+TRAIN_CODE = ["training/*.py", "training/*.sh", "training/recipe_exception.txt", "mltools/src/main/kotlin/com/labelrescue/mltools/LocatorReal.kt", "mltools/src/main/kotlin/com/labelrescue/mltools/LocatorData.kt"]   # the box scripts are baked into the runner, not taken from the commit
 
 
-def baby_passed(commit):
+def baby_passed(commit, teach="digits"):
     """The newest finished small-scale train job whose training code (scripts + box) is the same as [commit]'s; None if there is none."""
     git("fetch", "-q", "origin", "main", cwd=RESULTS)
     subprocess.run(["git", "pull", "-q", "--ff-only"], cwd=JOBS, capture_output=True, timeout=600)
@@ -171,6 +172,8 @@ def baby_passed(commit):
             continue
         job = json.loads(git("show", f"{added}:jobs/{jid}.json", cwd=JOBS))
         if float(job.get("scale", 1)) > 0.1:
+            continue
+        if set(job.get("teach", "digits").split(",")) != set(teach.split(",")):   # a Baby of the same models (Dec 22)
             continue
         if subprocess.run(["git", "diff", "--quiet", mc.group(1), commit, "--", *TRAIN_CODE], cwd=APP).returncode == 0:
             return jid
@@ -432,7 +435,7 @@ s.add_argument("--real-every", type=int, default=3); s.add_argument("--commit")
 s.add_argument("--recipe", default="none", choices=["none", "old", "new", "scan", "sliver", "half", "halfh", "halfv"])   # half* only once the PC runs the helper of Dec 19 (Reinstall-Runner.bat); before: training/recipe_exception.txt
 s.add_argument("--epochs", type=int, default=12); s.add_argument("--runs", default="old1,old2,new1")
 s.add_argument("--challenger", default="new1"); s.add_argument("--scale", type=float, default=1.0)
-s.add_argument("--teach", default="digits", help="Model Training: models to teach (digits,regions,restore,regions-real)")
+s.add_argument("--teach", default="digits", help="Model Training: models to teach (digits,regions,restore,regions-real,locator; locator = Digit Locator, needs the runner update of Dec 22)")
 s.add_argument("--test", default="")
 s.add_argument("--arm", type=int, default=0, help="shot: minutes the window saves pictures of itself (0..240)")
 s.add_argument("--layout", default="", help="layout: scene|id:x,y,w,h;-id;...")

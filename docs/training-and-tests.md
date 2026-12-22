@@ -87,6 +87,25 @@
 10. `tools/review_clear.py` with fresh marks; republish the page.
 A failed or hung training job: read the result's traceback / stall-diag.txt, fix, back to step 5.
 
+## Digit Locator training (Dec 22; `pcjob.py submit --kind train --recipe none --teach locator`, needs the runner update of Dec 22)
+One PC job (training/train_all.sh, TEACH locator), no Digit Crops involved (the Review Guard still runs first):
+1. Made-up strips (`:mltools:datasets -Pwhich=locator`).
+2. Layout Tool on every archived photo with the SHIPPED Digit Locator = the "before" score, and its cache of true boxes. Hand truth
+   (training/layout_hand_truth.txt) replaces computed boxes; on the PC the photos are named by card id, so the hand truth finds its
+   photo by content (training/layout_hand_truth_sha.txt; **run `python3 -I tools/hand_truth_sha.py` after every change to the hand
+   truth or bad-truth file**, `--check` proves it is current).
+3. Real strips (`:mltools:locatorReal`, LocatorReal.kt): intact labels + damaged labels whose every box is hand truth, **training
+   packages only** (ExamSplit, final-exam packages included in "exam").
+4. `training/train_locator.py` (12 epochs).
+5. Layout Tool again with the new model = "after"; `training/locator_gate.py`: the "exam packages (unseen)" line must hit at least
+   as many digits with no more "off" boxes, else the job fails and returns no model. The comparison is in the result text
+   (locator-score).
+6. Models back like any training (`pcjob.py wait`, EXIT 0 only) -> models/digit_locator.lrw + .tflite -> build -> keep-or-drop
+   Report Card (AllOn against the last card) + `tools/cropper_cases.py` before / after -> report fixed / broke / time.
+Baby first: same command with `--scale 0.05 --epochs 1`. **How a hand recrop teaches it:** a label's whole number line must be in
+training/layout_hand_truth.txt (tools/hand_truth_sheets.py: helper passes + Claude's eye), single positions of
+training/hand_boxes.csv alone teach nothing (the other digits of the strip would count as "no digit").
+
 ## Training on real data
 - Digit model: real crops + synthetic digits minus near-destroyed ones (train_digits.py). Scan-line
   copies of real crops exist (`scan_lines`, SCAN_COPIES) but are off: two retrains with them read fewer

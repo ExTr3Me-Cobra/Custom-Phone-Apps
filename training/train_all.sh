@@ -7,6 +7,9 @@
 # whose data or method changed (comma list of digits, regions, restore; default digits). The others
 # keep their committed files. TEACH_REGIONS_REAL=<folder of real region samples> also teaches the
 # Layout Guess Model on the owner's real photos (was the separate train-regions-real job).
+# TEACH locator (Dec 22) = the Digit Locator: made-up strips + real strips from the owner's photos (LOCATOR_PHOTOS = a photos list;
+# Layout Tool true boxes, hand truth included, training packages only), then the Layout Tool's score with the shipped model
+# against the new one (training/locator_gate.py: exam packages no worse, or no model is returned).
 set -euo pipefail
 # The PC runner window's stage strip (Dec 18): the job's steps and the one running now go to live/stages.txt.
 # Only in the runner's box (LR_OUT set); display only: a failed write never stops the training.
@@ -15,7 +18,8 @@ STAGES="Review Guard|Practice Data"
 case "$_T" in *,digits,*) [ "${DIGIT_RECIPE:-}" = fonts ] && STAGES="$STAGES|Font Practice Data"; STAGES="$STAGES|Digit Reader Training" ;; esac
 case "$_T" in *,restore,*) STAGES="$STAGES|Smudge Cleaner Training" ;; *) [ "${TRAIN_RESTORE:-0}" = "1" ] && STAGES="$STAGES|Smudge Cleaner Training" ;; esac
 case "$_T" in *,regions,*) STAGES="$STAGES|Layout Guess Model Training" ;; esac
-STAGES="$STAGES|Benchmark"
+case "$_T" in *,locator,*) STAGES="$STAGES|Digit Locator Practice Data|Digit Locator True Boxes|Digit Locator Training|Digit Locator Check" ;; esac
+case "$_T" in *,digits,*|*,regions,*|*,restore,*) STAGES="$STAGES|Benchmark" ;; esac
 live_stage() {
   [ -n "${LR_OUT:-}" ] || return 0
   local i=1 n; local -a s; IFS='|' read -ra s <<<"$STAGES"
@@ -36,7 +40,7 @@ TEACH=",${TEACH:-digits},"
 teach() { case "$TEACH" in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 live_stage "Practice Data"
 if teach regions || teach restore; then $GRADLE :mltools:datasets -Pout="$PWD/$DATA" -Pscale="$SCALE"
-else $GRADLE :mltools:datasets -Pout="$PWD/$DATA" -Pscale="$SCALE" -Pwhich=digits; fi
+elif teach digits; then $GRADLE :mltools:datasets -Pout="$PWD/$DATA" -Pscale="$SCALE" -Pwhich=digits; fi
 EP_SCALE=$("$PY" -c "print(1 if float('$SCALE') >= 0.5 else 0)")
 EPOCHS_ARGS=()
 if [ "$EP_SCALE" = "0" ]; then EPOCHS_ARGS=(--epochs 3); fi
@@ -71,9 +75,30 @@ if [ "${TRAIN_RESTORE:-0}" = "1" ] || teach restore; then live_stage "Smudge Cle
 REAL_ARGS=()
 if [ -n "${TEACH_REGIONS_REAL:-}" ]; then REAL_ARGS=(--real "$TEACH_REGIONS_REAL"); fi
 if teach regions; then live_stage "Layout Guess Model Training"; "$PY" training/train_regions.py --data "$DATA" --out "$OUT" "${EPOCHS_ARGS[@]}" "${REAL_ARGS[@]}"; fi
+# Digit Locator (TEACH locator, Dec 22). A Baby run (scale under 0.5) takes 24 photos and 1 epoch and only reports its gate.
+if teach locator; then
+  # In the runner's box the photos list lies beside the source folder (run-job.sh writes it when the runner sent photos).
+  LOCATOR_PHOTOS="${LOCATOR_PHOTOS:-$PWD/../photos.rel}"
+  if [ ! -f "$LOCATOR_PHOTOS" ]; then echo "Digit Locator: no photos list (LOCATOR_PHOTOS); the runner sends it from the update of Dec 22"; exit 1; fi
+  LOC="$PWD/build/locator"; rm -rf "$LOC"; mkdir -p "$LOC"
+  LMAX=999999; LEP=12; if [ "$EP_SCALE" = "0" ]; then LMAX=24; LEP=1; fi
+  live_stage "Digit Locator Practice Data"
+  $GRADLE :mltools:datasets -Pout="$PWD/$DATA" -Pscale="$SCALE" -Pwhich=locator
+  live_stage "Digit Locator True Boxes"
+  MAXN="$LMAX" PHOTOS="$LOCATOR_PHOTOS" OUT="$LOC/before" $GRADLE :mltools:test --rerun --tests '*.LayoutToolTest'
+  rm -f "$DATA"/locator_real*.lrd
+  $GRADLE :mltools:locatorReal -Pcache="$LOC/before/cache" -Pout="$PWD/$DATA/locator_real_1.lrd"
+  live_stage "Digit Locator Training"
+  "$PY" training/train_locator.py "$DATA" "$LOC/model" "$LEP"
+  live_stage "Digit Locator Check"
+  MAXN="$LMAX" PHOTOS="$LOCATOR_PHOTOS" OUT="$LOC/after" LOCATOR="$LOC/model/digit_locator.lrw" $GRADLE :mltools:test --rerun --tests '*.LayoutToolTest'
+  if "$PY" training/locator_gate.py "$LOC/before/layout.txt" "$LOC/after/layout.txt" "${LR_OUT:-$LOC}/locator-score.txt"; then
+    cp "$LOC/model/digit_locator.lrw" "$LOC/model/digit_locator.tflite" "$OUT/"
+  elif [ "$EP_SCALE" = "0" ]; then echo "Digit Locator: Baby run, gate only reported"
+  else echo "Digit Locator: gate failed, no model returned"; exit 1; fi
+fi
 # Benchmark only the models taught this time; the others keep their committed result (~40 min saved).
 ONLY=""; teach digits && ONLY="$ONLY,digit_classifier"; { teach restore || [ "${TRAIN_RESTORE:-0}" = "1" ]; } && ONLY="$ONLY,restore"; teach regions && ONLY="$ONLY,region_detector"
-live_stage "Benchmark"
-BENCH_ONLY="${ONLY#,}" $GRADLE :mltools:benchmark -Pcases="${CASES:-96}"
+if [ -n "$ONLY" ]; then live_stage "Benchmark"; BENCH_ONLY="${ONLY#,}" $GRADLE :mltools:benchmark -Pcases="${CASES:-96}"; fi
 "$PY" training/model_split_check.py "$OUT"
 cat "$OUT/manifest.json"

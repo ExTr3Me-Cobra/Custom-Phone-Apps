@@ -91,9 +91,17 @@ class LayoutToolTest {
         // not graded): they replace the computed ones.
         val handTruth = File("../training/layout_hand_truth.txt").takeIf { it.exists() }?.readLines()?.filter { it.isNotBlank() && !it.startsWith("#") }?.associate { l ->
             l.substringBefore("|").trim() to l.substringAfter("|").trim().split(";").map { b -> b.trim().takeIf { it != "-" }?.split(",")?.map { it.trim().toInt() }?.let { IntRect(it[0], it[1], it[2], it[3]) } } }.orEmpty()
+        // On the PC the photos are named by card id, so the hand truth's photo names don't match there: training/layout_hand_truth_sha.txt
+        // (name | sha256 of the photo file, written by tools/hand_truth_sha.py) finds a photo's own name by its content (Dec 22).
+        val shaName = File("../training/layout_hand_truth_sha.txt").takeIf { it.exists() }?.readLines()?.filter { "|" in it && !it.startsWith("#") }
+            ?.associate { it.substringAfter("|").trim() to it.substringBefore("|").trim() }.orEmpty()
+        fun ownName(f: File): String = if (shaName.isEmpty() || f.name in handTruth || f.name in badTruth) f.name else runCatching {
+            shaName[java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }] }.getOrNull() ?: f.name
+        var handUsed = 0
         for ((path, truth) in rows) {
             if (done.size >= maxN) break
-            if (File(path).name in badTruth) { skipped.merge("true boxes wrong by eye", 1, Int::plus); continue }
+            val own = ownName(File(path).let { if (it.isAbsolute) it else File(root, path) })
+            if (own in badTruth) { skipped.merge("true boxes wrong by eye", 1, Int::plus); continue }
             if (File(path).name in cached) { skipped.merge("already in this OUT folder's cache (totals below leave them out: use a new OUT for a full score)", 1, Int::plus); continue }
             val f = File(path).let { if (it.isAbsolute) it else File(root, path) }
             val img = runCatching { load(f) }.getOrNull() ?: run { skipped.merge("missing/unreadable", 1, Int::plus); null } ?: continue
@@ -143,7 +151,8 @@ class LayoutToolTest {
             val lf = learn?.locations?.values?.filter { !it.estimated }?.groupingBy { it.frame }?.eachCount()?.maxByOrNull { it.value }?.key
             val ks = if (lf != null) frame.width.toDouble() / frames[lf].width else 1.0
             fun scaled(r: IntRect) = IntRect((r.left * ks).roundToInt(), (r.top * ks).roundToInt(), (r.right * ks).roundToInt(), (r.bottom * ks).roundToInt())
-            val hand = handTruth[f.name]?.takeIf { it.size == n && it.count { b -> b != null } >= 2 }
+            val hand = handTruth[own]?.takeIf { it.size == n && it.count { b -> b != null } >= 2 }
+            if (hand != null) handUsed++
             val truthBoxes: List<IntRect>? = if (hand != null) {
                 method = "hand"
                 val kf = frame.width.toDouble() / img.width
@@ -224,6 +233,7 @@ class LayoutToolTest {
         }
         sb.append("NOT GRADED (count as cropper failures when it is 'no digits located' / 'no layout'): ${skipped.entries.joinToString { "${it.key} ${it.value}" }.ifEmpty { "none" }}\n")
         if (noLayout.isNotEmpty()) sb.append("no layout: ${noLayout.joinToString()}\n")
+        sb.append("hand truth used on $handUsed labels (of ${handTruth.size} in training/layout_hand_truth.txt)\n")
         out.append("# ").append(sb.toString().replace("\n", "\n# "))
         File(outDir, "layout.txt").writeText(out.toString()); File(outDir, "regions.txt").writeText(regions.toString())
         println(sb)

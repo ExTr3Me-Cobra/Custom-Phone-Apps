@@ -27,6 +27,7 @@ WSL state, 6 training hangs or tracebacks, 4 test JVM crashes, the rest network 
    | bench | `--n 0.05` | 2 min |
    | core-test | is its own Baby | 1.5 min |
    | digits-cv / train-regions-real | none yet: run the `train` Baby (same scripts) | 4 min |
+   | train `--teach locator` (Digit Locator; runner update of Dec 22) | `--teach locator --scale 0.05 --epochs 1` (HARD: the Baby must be of the same `--teach`; 24 photos, 1 epoch, its gate is only reported) | ~10 min |
 7. **Submit** the real job(s), all of one keep-or-drop set at one commit.
 8. **Exactly one waiter per job / card**, in the background, never sleep-polling: `pcjob.py wait <id>` (exit 4 = not finished) or
    `report_card_run.py` (stall exit after 25 min without a result).

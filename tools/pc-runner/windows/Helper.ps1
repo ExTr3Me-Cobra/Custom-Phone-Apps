@@ -165,7 +165,7 @@ function Read-Job($bytes) {
     $test = [string](V "test" ""); if ($kind -eq "photo-test" -and $test -cnotmatch $PhotoTest) { throw "bad test" }
     if ($kind -ne "photo-test") { $test = "" }
     # Model Training picks the models to teach (owner, Dec 6); regions-real = the Layout Guess Model on real photos.
-    $teach = [string](V "teach" "digits"); if ($teach -cnotmatch '^(digits|regions|restore|regions-real)(,(digits|regions|restore|regions-real)){0,3}\z') { throw "bad teach" }
+    $teach = [string](V "teach" "digits"); if ($teach -cnotmatch '^(digits|regions|restore|regions-real|locator)(,(digits|regions|restore|regions-real|locator)){0,4}\z') { throw "bad teach" }
     # shot: minutes the window keeps saving pictures of itself (0 = stop); layout: "scene|id:x,y,w,h;-id;..."
     $arm = [int](V "arm" 0); if ($arm -lt 0 -or $arm -gt 240) { throw "bad arm" }
     $lay = [string](V "layout" "")
@@ -329,6 +329,12 @@ function Pack-Job($job, [byte[]]$src) {
     $kind = $Kinds[$job.kind]
     # Model Training that teaches the Layout Guess Model on real photos gets the real region samples.
     if ($job.kind -eq "train" -and ($job.teach -split ',') -ccontains "regions-real") { $kind = @{ private = "regions"; files = $kind.files; hours = $kind.hours } }
+    # Model Training that teaches the Digit Locator gets the owner's photos (Dec 22): its real practice strips and its before / after
+    # score come from them. Not together with regions-real (one kind of private data per job).
+    if ($job.kind -eq "train" -and ($job.teach -split ',') -ccontains "locator") {
+        if (($job.teach -split ',') -ccontains "regions-real") { throw "locator and regions-real cannot be taught in one job" }
+        $kind = @{ private = "photos"; files = $kind.files; hours = $kind.hours }
+    }
     # Sized up front (growing a large MemoryStream briefly needs twice its size): the code plus room
     # for the private data (the owner's photos are well under 256 MB in all).
     $ms = New-Object IO.MemoryStream ([int]($src.Length + $(if ($kind.private -eq "none") { 16MB } else { 256MB })))
