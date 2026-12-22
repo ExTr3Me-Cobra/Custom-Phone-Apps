@@ -55,8 +55,8 @@ object CharCrop {
     @JvmStatic var SPLIT_SIDE = System.getenv("LR_NO_SPLIT_SIDE") == null
     /** Ruled Line Blank (Dec 22; LR_NO_RULE_BLANK=1 off). */
     @JvmStatic var RULE_BLANK = System.getenv("LR_NO_RULE_BLANK") == null
-    /** Box-Led Top And Bottom (Dec 22; LR_BOX_TB=1 on, off until its Report Card). */
-    @JvmStatic var BOX_TB = System.getenv("LR_BOX_TB") != null
+    /** Box-Led Top And Bottom (Dec 22; LR_NO_BOX_TB=1 off). */
+    @JvmStatic var BOX_TB = System.getenv("LR_NO_BOX_TB") == null
     @JvmStatic var BOX_LED_PAST = System.getenv("LR_BOX_LED_PAST")?.toDoubleOrNull() ?: 0.15
 
     fun refine(img: GrayImage, box: IntRect): IntRect = glyphAt(img, box) ?: box

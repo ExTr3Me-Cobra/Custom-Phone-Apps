@@ -115,6 +115,36 @@ def log_lines(ex):
                     pass
 
 
+def battery_check(ex, p):
+    """Battery recorder (owner, Dec 22: "works better at high battery, crashes more when low"): the battery readings in
+    crash records against those in the scans' own start / end lines."""
+    groups = {'crash records': [], 'scans': []}
+    for root, _, files in os.walk(ex):
+        if 'training_crops' in root: continue
+        for n in files:
+            if not n.endswith('.txt') or n == 'intake.txt': continue
+            crash = 'crash' in root.lower() or 'crash' in n.lower() or 'hang' in n.lower()
+            try:
+                with open(os.path.join(root, n), encoding='utf-8', errors='replace') as fh:
+                    for line in fh:
+                        for m in re.finditer(r'battery (-?\d+)% (charging|not charging)(?:, (-?\d+(?:\.\d+)?) C)?(?:, (\d+) mV)?, power saver (ON|off)', line):
+                            groups['crash records' if crash else 'scans'].append(
+                                (int(m.group(1)), m.group(2) == 'charging', float(m.group(3)) if m.group(3) else None, m.group(5) == 'ON'))
+            except OSError:
+                pass
+    if not any(groups.values()):
+        p('  battery recorder: no battery readings (app older than build 587?)')
+        return
+    for k, v in groups.items():
+        if not v:
+            p('  battery, %s: none' % k); continue
+        lv = sorted(x[0] for x in v); tp = sorted(x[2] for x in v if x[2] is not None)
+        p('  battery, %s: %d readings, level lowest %d%% / median %d%% / highest %d%%, under 30%%: %d, power saver ON: %d, charging: %d%s' % (
+            k, len(v), lv[0], lv[len(lv) // 2], lv[-1], sum(x < 30 for x in lv), sum(x[3] for x in v), sum(x[1] for x in v),
+            ', warmest %.1f C' % tp[-1] if tp else ''))
+    p('  battery: compare the two lines by eye (few crashes = no proof either way; say so to the owner)')
+
+
 def next_export_checklist(ex, scans, per, p):
     """Audit S2: the "check in the next export" items in one block, with the numbers a script can find."""
     stages, phase1, heat = {}, {}, []
@@ -155,6 +185,7 @@ def next_export_checklist(ex, scans, per, p):
     n = sum(len(v) for v in per.values())
     p('  Digit Crops: %d from %d packages (trim: fewer than half of last export\'s count is a warning)' % (n, len(per)))
     p('  heat lines: ' + (' | '.join(heat) if heat else 'none found'))
+    battery_check(ex, p)
     if tm_run:
         p('  text model times (audit A5): waited %.1f s vs ran %.1f s in total (%d lines)' % (sum(tm_wait), sum(tm_run), len(tm_run)))
     else:
