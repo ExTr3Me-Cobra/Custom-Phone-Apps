@@ -9,7 +9,8 @@ import java.io.File
 import javax.imageio.ImageIO
 
 /**
- * Why does the Digit Reader misread this saved Digit Crop? WHY = file names in training/real_damaged_test (comma list).
+ * Why does the Digit Reader misread this saved Digit Crop? WHY = file names in training/real_damaged_test (comma list;
+ * WHY_DIR = another folder of Digit Crops named ..._<digit>.png, MODEL = another Digit Reader .lrw).
  * Prints the Digit Crop as text, the model's reading as cut / closer / shifted / five looks, and the nearest real
  * training Digit Crops (pixel distance): any digit, and of the true digit only.
  */
@@ -22,7 +23,7 @@ class DigitWhyTest {
     @Test fun why() {
         val files = System.getenv("WHY")?.split(","); assumeTrue(files != null)
         val net = RefNet.load(File(System.getenv("MODEL") ?: "../models/digit_classifier.lrw").readBytes()).runner()
-        val dir = File("../training/real_damaged_test"); val tr = File("../training/real_crops")
+        val dir = File(System.getenv("WHY_DIR") ?: "../training/real_damaged_test"); val tr = File("../training/real_crops")
         val train = File(tr, "labels.csv").readLines().drop(1).map { it.split(",") }.map { Triple(it[0], it[1].toInt(), load(File(tr, it[0]))) }
         for (f in files!!) {
             val x = load(File(dir, f)); val truth = f.substringAfterLast("_").substringBefore(".").toInt()

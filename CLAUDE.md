@@ -283,6 +283,16 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   labels (exam label left out); the training step itself runs only on the PC (no TensorFlow here): **after the reinstall: ping, Baby
   locator job, then the full one + card + cropper_cases.py.** To teach it a hand recrop, the label's whole number line must go into
   training/layout_hand_truth.txt (hand_truth_sheets.py); the labels of export 1911 (174643 wrinkled, 181410) are not in yet.
+- **Why every retrain loses on 0069 (Dec 22 night, investigated; owner put everything needing the new runner ON HOLD: he cannot reinstall
+  for a long time):** photo exp9/20261130-172055, digits 21-22: the 6 has no top (a "U"), the 5 no top bar (a "3"); by eye the ink reads
+  "03". Text Reader: 03 on every frame (stage 1: 033140 at 99%). Damaged barcode: 65 (layout 420+ZIP5+26, #21=6 at 60%). Digit Reader on
+  the "U": shipped model 6:0.45 / 0:0.43 (a coin flip that happens to side with the barcode -> "barcode audit gives 653140, not
+  settled" -> reads on -> right at 77%); retrained model 0:0.89 -> nothing objects -> stops at 033140 95%. So the retrains are not
+  worse; the card hangs on one lucky digit. Reproduced in the container (OneScanTest reads models/digit_classifier_exam.lrw for exam
+  photos: copy BOTH .lrw files to try a candidate). **Not to do (told the owner): ignore the confident-wrong, or train on this package's
+  Digit Crops** (test package; would teach "U = 6"). **Fix to build (switch, OFF until its card): the stated sureness / the stop must
+  give way when barcode pieces contradict the printed digits at the same positions**; then re-card the candidate model (files
+  20261222-152351-c80bc0) with it on. DigitWhyTest takes WHY_DIR (any folder of Digit Crops).
 - **Sticker camera waits for the photo (owner, Dec 22):** a 1Z confirmed on the live preview no longer closes the camera (no photo was ever
   taken or exported): it is held in the background (CameraScreen upsHeld; usable only if a frame read it within 2 s of the press: exactly, or
   for a fused answer a raw read at most 2 characters away) and handed over with the photo once Take sticker photo is pressed
