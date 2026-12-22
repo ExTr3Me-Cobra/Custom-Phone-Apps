@@ -73,6 +73,8 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
       (OFF-BY-ONE runs, MISMATCH, BLANK, DUP); a helper agent reviews the sheets first (CLAUDE.md, "Image first pass by helper agents").
 - [ ] After the eye review: `python3 -I tools/crop_sheets.py <export>/training_crops <sheets> --export <name> --rejects <file>`
       logs the Digit Cropper Score (% of Digit Crops neither tool-flagged nor eye-rejected) in training/cropper_score.csv; report the trend.
+- [ ] **Every RULED-LINE flag of `tools/crop_sheets.py` is opened by Claude (Dec 22):** a dark bar along the top or bottom of a Digit Crop is a
+      ruled line in the cut = reject (export 20261221-1911: 49 such Digit Crops passed the eye pass and the owner marked them Red).
 - [ ] One sheet per label (digits in position order, true digit and position under each), sharp
       pixels (nearest-neighbour), and look at every crop. Reject: neighbour digit, two/three digits,
       barcode slices, cut-off/offset, wrong digit, destroyed beyond reading, ruled lines from old app

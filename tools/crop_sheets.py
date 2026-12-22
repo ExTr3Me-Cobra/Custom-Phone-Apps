@@ -10,6 +10,8 @@ position under each. Flags printed (and in <out>/flags.txt), checked by eye befo
               repo's real Digit Crops (other packages only).
   MISMATCH    a single crop that matches another digit much better than its own (mis-cut or mis-filed?).
   BLANK/DUP   nearly empty crop, or identical to its neighbour.
+  RULED-LINE  a dark row nearly all the way across within the top or bottom 5 rows: a ruled line under / over the
+              number line got into the cut (export 20261221-1911: 49 such Digit Crops passed the eye pass, owner marked them Red).
   NO-READER   no reader agreed with the digit (kept by the app only on a barcode-proven number): open each one.
 Flags only point the eye; a crop is never rejected on a flag alone.
 """
@@ -45,6 +47,27 @@ def templates(repo, skip):
         m = sums[k] / cnt[k]
         t[k] = m / (np.linalg.norm(m) or 1)
     return t
+
+
+def ruled(raw):
+    """True when one of the top / bottom 5 rows is dark across 70% of the inked columns' span (dark = nearer the darkest than the lightest pixel)."""
+    g = np.asarray(raw, dtype=float)
+    if g.ndim != 2 or g.shape[0] < 12: return False
+    lo, hi = g.min(), g.max()
+    if hi - lo < 60: return False
+    dark = g < (lo + hi) / 2
+    cols = np.where(dark.any(axis=0))[0]
+    if len(cols) < 6: return False
+    span = dark[:, cols[0]:cols[-1] + 1]
+    h = g.shape[0]
+    full = [span[y].mean() >= 0.7 and span[y].sum() >= 0.4 * g.shape[1] for y in range(h)]
+    blank = [span[y].sum() == 0 for y in range(h)]
+    # a digit's own bar (the top of a 7 / 5, the foot of a 2) hangs on to the digit; a ruled line has clear paper between
+    for y in range(h - 5, h):
+        if full[y] and any(blank[k] for k in range(max(0, y - 6), y)): return True
+    for y in range(5):
+        if full[y] and any(blank[k] for k in range(y + 1, min(h, y + 7))): return True
+    return False
 
 
 def main():
@@ -92,6 +115,8 @@ def main():
                     side.setdefault(i, s)
             if np.abs(vecs[i]).sum() < 1e-3:
                 flags.append('BLANK     %s' % n); bad.add(n)
+            elif ruled(raws[i]):
+                flags.append('RULED-LINE %s (a dark row nearly all the way across in the top / bottom rows: a ruled line in the cut)' % n); bad.add(n)
             elif i and items[i - 1][0] == pos - 1 and raws[i].shape == raws[i - 1].shape \
                     and np.abs(raws[i] - raws[i - 1]).mean() < 2:
                 flags.append('DUP       %s (same as previous)' % n); bad.add(n)
