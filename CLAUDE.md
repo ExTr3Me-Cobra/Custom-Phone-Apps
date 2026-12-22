@@ -309,6 +309,37 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   and 10 : 10 (exam) = no difference; half1 behind both (damaged 11 : 19 against old; it reads 6 as 8 more: 8 against 1). Wrong at
   >= 90% on exam-package Digit Crops (3 runs): old 3, half 6, half1 8. **0069's half 6 flips with the seed inside one recipe** (old: 6 /
   0 / 6, half: 6 / 6 / 0, half1: 0 / 0 / 0; its 5 is read 0 by all nine) = seed luck, not data. Verdict: recipe stays old.
+- **Dec 22 late (builds 599-603):** **Digit Reader Team (three seeds averaged in the app): built, NOT KEPT.** Code stays (works with one
+  model): models/digit_classifier_b / _c are used when present (Models.DIGIT_TEAM; five looks dealt round the members = same cost;
+  `LR_NO_DIGIT_TEAM=1` first member only, `LR_DIGIT_TEAM_FULL=1` every member every look; card tests OffDigitReaderTeam, OnDigitTeamFull;
+  `TEAM=1 [TEAM_DIR=] [WHY_DIR=] ./gradlew :mltools:test --tests '*.DigitTeamTest' --rerun -q`). cv_digits.py keeps every seed and gates
+  the team (may trail the current model on the damaged exam by the run's own seed spread, capped at 1%; no more wrong at >= 90%).
+  PC job 20261222-214945-ad142b: damaged exam 508 of 512, wrong at >= 90%: 2. Card card-20261222-220954 (7021077) against the shipped
+  model on the same photos (job 20261222-223439-33637b, 065eabb; the card is now 103 scans per seed = 206, export 1655's exam photos
+  joined): 201 right against 202, broke 0069/s1 (true number second, 75%), no confident-wrong, same time -> CHANGE LOSES -> models/ back
+  to the Dec 20 model (build 603). Team against its first member: one more right; every member every look: tie, +4% time. Distilling the
+  team into one model was tried in the container first: students flip on 0069's half 6 like single seeds. **Fourth retrain lost on 0069
+  alone; no further retrain attempt without new data or a fix for that label's evidence.** New baseline: 202 of 206, rank 0.981, 5.1 s.
+  **Export 20261222-1655 (full intake, steps 1-4 done; app was on build 598):** 18 scans + 12 sticker samples, no wrong top answer;
+  archived (photos.list 365 lines, ups.list +7); final exam +4 packages. **643 Unconfirmed on the review page (384 usps + 22 hand
+  recrops, 106 stk, 109 ups): NO TRAINING until marked; the Digit Crop commit stays LOCAL as the LAST commit (tag local-crops-1222b).**
+  Digit Cropper Score 94.4% (24 bad of 430: 15 on ...077098, a thin grey ruled line under the digits; RULED-LINE flag and Ruled Line
+  Blank both missed it). Sticker cutter slipped along the row on 5 stickers (87 of 216 Character Crops left out). Open from this intake:
+  step 5 (label signs, shipper table, Ground Saver table), 161316 = plain UPS Ground label (20 s, junk 1% answer: should say UPS only
+  fast), 1ZXX0097YW31803191 got 0 Character Crops, sticker sample 155205 had no reader boxes, intake.py writes sticker photo.jpg paths
+  (file is reader_input.jpg), rerun on shipped code, Sureness refit, steps 9-10.
+  **Freeze (owner, export 1655 + bug report 20261222-1722):** ANR at 16:02; the saved record shows all 304 threads in do_signal_stop
+  (the process was halted from outside; no stack could be taken), camera open, a Training Pass running behind it. Cause not proven
+  (guess: a native crash whose dump got stuck). Build 600: CrashLog.saveExitTraces keeps Android's whole ANR / native-crash record
+  (crash_logs/freeze-*.txt, native-crash-*.txt). Build 602: **Training Pass waits while the camera is open** (CameraHold, at most
+  120 s in one go) and **Halt Watcher** (data/WatchService, process :watch: app in state T for 6 s -> crash_logs/halted-<time>.txt with
+  the app's last heartbeat (crash_logs/heartbeat.txt: native calls in flight, events, memory), then closes the app). Next export:
+  look for halted-*.txt. **Owner's plan (Dec 22): export trim** = final test of each tool whose data would stop being collected
+  (Barcode Repair Model on 287 damaged barcode examples, Smudge Cleaner Model + Layout Guess Model on the scan crops, Burst Merger on
+  655 burst files), then per verdict turn that collection off (Developer Mode setting) and purge that data from the private repo
+  ONLY after asking the owner again; also a picture-based damaged-digit check for TrainingCrops.save. **UPS sticker + label merge
+  (owner approved, not started):** when the sticker read is unsure, merge per character with the label scan's 1Z (only if clearly read
+  characters differ in <= 2 places; UPS check digit must pass; on-screen note; behind a switch; UPS card; animations).
 - **Sticker camera waits for the photo (owner, Dec 22):** a 1Z confirmed on the live preview no longer closes the camera (no photo was ever
   taken or exported): it is held in the background (CameraScreen upsHeld; usable only if a frame read it within 2 s of the press: exactly, or
   for a fused answer a raw read at most 2 characters away) and handed over with the photo once Take sticker photo is pressed
