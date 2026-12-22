@@ -2,7 +2,7 @@ name: Encoder check (Basilisk 7)
 # Runs the booster's encoder the way the app does, at full HD, to see whether it falls over on a clean machine.
 on:
   push:
-    branches: [claude/video-grabber-app]
+    branches: [claude/basilisk-7-app]
     paths: ['.github/workflows/encoder-check.yml']
 jobs:
   check:

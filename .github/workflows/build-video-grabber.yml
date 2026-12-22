@@ -2,7 +2,7 @@ name: Build Basilisk 7
 # Every push builds the installer, installs it on the build machine, tests the installed app and publishes it.
 # The unit and page tests run at the same time on Linux; nothing is published unless both jobs pass.
 # Put [no release] in a commit message to build and test without publishing.
-on: { push: { branches: [claude/video-grabber-app] }, workflow_dispatch: {} }
+on: { push: { branches: [claude/basilisk-7-app] }, workflow_dispatch: {} }
 permissions: { contents: write }
 concurrency: { group: video-grabber, cancel-in-progress: false }
 jobs:

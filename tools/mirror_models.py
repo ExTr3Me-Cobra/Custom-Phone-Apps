@@ -17,7 +17,7 @@ import packs  # noqa: E402
 
 TAG = 'basilisk-models'
 NOTES = ('Model files Basilisk 7 downloads on first use, copied here unchanged from their publishers. '
-         'Licences and sources are listed in THIRD-PARTY.md on the claude/video-grabber-app branch. '
+         'Licences and sources are listed in THIRD-PARTY.md on the claude/basilisk-7-app branch. '
          'The upscaler models (2xLiveActionV1, AnimeJaNai) are CC BY-NC-SA 4.0: non-commercial use only.')
 
 

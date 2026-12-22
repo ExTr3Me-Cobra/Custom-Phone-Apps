@@ -2,7 +2,7 @@ name: Mirror Basilisk 7 model files
 # Keeps a copy of every one-time download the app uses in this repository's 'basilisk-models' release.
 on:
   push:
-    branches: [claude/video-grabber-app]
+    branches: [claude/basilisk-7-app]
     paths: [packs.py, tools/mirror_models.py, tools/mirror_pack.py, .github/workflows/mirror-basilisk-models.yml]
 permissions: { contents: write }
 jobs:
