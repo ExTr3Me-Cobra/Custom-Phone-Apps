@@ -1,6 +1,6 @@
 # Medusa AI Studio - one-line installer / updater.
 # Run in PowerShell:
-#   [Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/ccr-824a8abd-sztynb/downloads/get.ps1 | iex
+#   [Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/claude/medusa-ai-studio-app/downloads/get.ps1 | iex
 # It downloads the latest ZIP (no browser, so Windows does not mark it as blocked), checks its
 # SHA-256 against the published value, extracts it to a temporary folder and runs INSTALL.bat.
 # The installer then deletes the temporary files itself. ASCII only on purpose.
@@ -8,7 +8,7 @@
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
     try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
-    $base = 'https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/ccr-824a8abd-sztynb/downloads'
+    $base = 'https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/claude/medusa-ai-studio-app/downloads'
     try {
         Write-Host 'Checking for the latest Medusa AI Studio...' -ForegroundColor Cyan
         $latest = (Invoke-RestMethod -UseBasicParsing -Uri "$base/LATEST.txt" -Headers @{ 'Cache-Control' = 'no-cache' }).Trim() -split '\s+'

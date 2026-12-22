@@ -22,7 +22,7 @@ INSTALL (one time)
 ------------------
 EASIEST: open PowerShell (Start menu, type PowerShell), paste this line and press Enter:
 
-  [Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/ccr-824a8abd-sztynb/downloads/get.ps1 | iex
+  [Net.ServicePointManager]::SecurityProtocol='Tls12'; irm https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/claude/medusa-ai-studio-app/downloads/get.ps1 | iex
 
 It downloads the newest version, checks it is intact, and runs the installer. No ZIP to
 extract and no "blocked file" step. Use the same line again later to update.
