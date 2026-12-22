@@ -1,0 +1,81 @@
+name: Build Medusa AI Studio for Android
+
+on:
+  push:
+    paths:
+      - 'MedusaAndroid/**'
+      - '.github/workflows/build-medusa-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One build at a time, so every build signs with the same saved key.
+concurrency:
+  group: medusa-android-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: MedusaAndroid
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Every build must be signed with the same key, or Android refuses to install it as an
+      # update ("App not installed"). The key is made once and kept in the build cache.
+      - name: Reuse the same signing key
+        uses: actions/cache@v4
+        with:
+          path: MedusaAndroid/signing/medusa.keystore
+          key: medusa-android-signing-key-v1
+
+      # The permanent key: the repository secret MEDUSA_KEYSTORE, if one is set. It replaces any cached key.
+      - name: Signing key from the secret
+        env:
+          KEYSTORE_B64: ${{ secrets.MEDUSA_KEYSTORE }}
+        run: |
+          mkdir -p signing
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > signing/medusa.keystore; echo "Using the MEDUSA_KEYSTORE secret."; fi
+
+      - name: Make the signing key (first build only)
+        run: |
+          mkdir -p signing
+          if [ ! -f signing/medusa.keystore ]; then
+            keytool -genkeypair -v -keystore signing/medusa.keystore -alias medusa \
+              -keyalg RSA -keysize 2048 -validity 36500 \
+              -storepass android -keypass android -dname "CN=Medusa AI Studio"
+          fi
+          keytool -list -v -keystore signing/medusa.keystore -storepass android | grep SHA256
+
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --stacktrace -PsignKeystore=$PWD/signing/medusa.keystore
+          cp app/build/outputs/apk/release/app-release.apk MedusaAIStudio.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MedusaAIStudio-apk
+          path: MedusaAndroid/MedusaAIStudio.apk
+
+      - name: Publish download on the Releases page
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: medusa-android-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Medusa AI Studio for Android (build ${{ github.run_number }})
+          body: |
+            On your phone, tap **MedusaAIStudio.apk** below to download it, then open it to install.
+            It needs Medusa AI Studio 3.8 or newer on your PC, with Phone access turned on.
+          files: MedusaAndroid/MedusaAIStudio.apk
+          make_latest: true
