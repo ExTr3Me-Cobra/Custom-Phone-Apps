@@ -297,6 +297,14 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   answers, 186 of 190, 5.4 s -> tie, ON by its own-job result. **Open for the owner: with the confident-wrong gone the candidate
   model would still lose 0069/s1 (wrong at 75%); owner leans to accept that and ship a retrain: needs his yes, then re-card the
   candidate (commit its models, card against card-20261222-172059).** DigitWhyTest takes WHY_DIR (any folder of Digit Crops).
+- **Half-digit comparison in the container (Dec 22 night; owner's ask; scratch script, nothing in the repo changed; TensorFlow in a
+  scratch venv: `pip install tensorflow-cpu==2.21.0`, ~4.5 min per training):** recipes old / half / half1 (owner's idea: half, but a 1
+  without a flat base line gets no top-wiped copy: 293 of 303 real 1s), seeds 1-3, trained like the shipped model (12 epochs, 2,639
+  Digit Crops). Damaged exam (512): old 503 / 504 / 500, half 501 / 504 / 503, half1 498 / 498 / 503; exam-package Digit Crops (1,487):
+  old 1,483 / 1,486 / 1,480, half 1,479 / 1,486 / 1,484, half1 1,484 / 1,476 / 1,484. Same-seed pairs: old vs half 12 : 13 (damaged)
+  and 10 : 10 (exam) = no difference; half1 behind both (damaged 11 : 19 against old; it reads 6 as 8 more: 8 against 1). Wrong at
+  >= 90% on exam-package Digit Crops (3 runs): old 3, half 6, half1 8. **0069's half 6 flips with the seed inside one recipe** (old: 6 /
+  0 / 6, half: 6 / 6 / 0, half1: 0 / 0 / 0; its 5 is read 0 by all nine) = seed luck, not data. Verdict: recipe stays old.
 - **Sticker camera waits for the photo (owner, Dec 22):** a 1Z confirmed on the live preview no longer closes the camera (no photo was ever
   taken or exported): it is held in the background (CameraScreen upsHeld; usable only if a frame read it within 2 s of the press: exactly, or
   for a fused answer a raw read at most 2 characters away) and handed over with the photo once Take sticker photo is pressed
