@@ -53,6 +53,8 @@ object CharCrop {
     @JvmStatic var BOX_LED = System.getenv("LR_NO_BOX_LED") == null
     /** How far (share of the box width) a fused piece must reach past the box before Box-Led Cut takes the box's sides. */
     @JvmStatic var SPLIT_SIDE = System.getenv("LR_NO_SPLIT_SIDE") == null
+    /** Ruled Line Blank (Dec 22; LR_RULE_BLANK=1 on; off until its check passes). */
+    @JvmStatic var RULE_BLANK = System.getenv("LR_RULE_BLANK") != null
     @JvmStatic var BOX_LED_PAST = System.getenv("LR_BOX_LED_PAST")?.toDoubleOrNull() ?: 0.15
 
     fun refine(img: GrayImage, box: IntRect): IntRect = glyphAt(img, box) ?: box
@@ -283,6 +285,26 @@ object CharCrop {
         val lo = sorted[(out.size * 0.05).toInt()]; val hi = sorted[(out.size * 0.98).toInt()]
         val span = max(0.15f, hi - lo)
         for (i in out.indices) out[i] = ((out[i] - lo) / span).coerceIn(0f, 1f)
+        // Ruled Line Blank (owner, Dec 22; LR_RULE_BLANK=1 on): the square is a quarter taller than the digit, and a heavy
+        // ruled line close under (or over) the number line fell into that margin: the Digit Crop showed the digit with a black
+        // bar under it (export 20261221-1911: 49 Digit Crops on 4 labels marked Red for it; the boxes were right). In the
+        // margin beyond the glyph, a row inked nearly all the way across is a ruled line: it and everything beyond it is
+        // blanked, and so is the ink hanging on to it in the rows before it (a line that slopes across the Digit Crop, and the
+        // line's soft edge: one row into the glyph's own rows at most).
+        if (RULE_BLANK && found != null) {
+            val top = ((sizing.top - r.top) / sy).toInt().coerceIn(0, SIZE); val bot = Math.ceil((sizing.bottom - r.top) / sy).toInt().coerceIn(0, SIZE)
+            fun full(y: Int): Boolean { var c = 0; for (x in 0 until SIZE) if (out[y * SIZE + x] > 0.5f) c++; return c >= 0.7 * SIZE }
+            val below = (bot until SIZE).firstOrNull { full(it) }
+            if (below != null) {
+                for (x in 0 until SIZE) { var y = below - 1; while (y >= bot - 1 && y >= 0 && out[y * SIZE + x] > 0.2f) { out[y * SIZE + x] = 0f; y-- } }
+                for (y in below until SIZE) for (x in 0 until SIZE) out[y * SIZE + x] = 0f
+            }
+            val above = (top - 1 downTo 0).firstOrNull { full(it) }
+            if (above != null) {
+                for (x in 0 until SIZE) { var y = above + 1; while (y <= top && y < SIZE && out[y * SIZE + x] > 0.2f) { out[y * SIZE + x] = 0f; y++ } }
+                for (y in 0..above) for (x in 0 until SIZE) out[y * SIZE + x] = 0f
+            }
+        }
         // Blank what's left of the neighbors: columns beyond the glyph (plus a little margin).
         if (found != null) {
             val pad = 0.06 * sizing.height
