@@ -280,14 +280,17 @@ object OnDeviceModels {
     private fun build(ctx: Context, only: Set<String>? = null): Models {
         val on = only ?: enabled(ctx)
         val parts = ArrayList<String>()
-        fun runner(name: String): LiteRtRunner? = if (name !in on) null else try {
-            LiteRtRunner(ctx, "models/$name.tflite").also { parts += "$name (${if (it.usesGpu) "GPU" else "CPU"})" }
+        fun runner(name: String, asset: String = name): LiteRtRunner? = if (name !in on) null else try {
+            LiteRtRunner(ctx, "models/$asset.tflite").also { parts += "$asset (${if (it.usesGpu) "GPU" else "CPU"})" }
         } catch (e: Throwable) {
-            Log.w("LabelRescueModels", "Couldn't load $name: ${e.message}")
+            Log.w("LabelRescueModels", "Couldn't load $asset: ${e.message}")
             null
         }
         val models = Models(
-            digits = runner(Models.DIGITS)?.let { DigitModel(it) },
+            // Digit Reader Team: the same recipe's other seeds, when packed (models/digit_classifier_b / _c.tflite)
+            digits = runner(Models.DIGITS)?.let { first ->
+                DigitModel(listOf<com.labelrescue.core.ml.NetRunner>(first) + Models.DIGIT_TEAM.filter { t -> runCatching { ctx.assets.open("models/$t.tflite").close() }.isSuccess }.mapNotNull { t -> runner(Models.DIGITS, t) })
+            },
             restore = runner(Models.RESTORE)?.let { RestoreModel(it) },
             regions = runner(Models.REGIONS)?.let { RegionModel(it) },
         )

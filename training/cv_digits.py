@@ -319,6 +319,12 @@ def train(recipe, seed, xs, ys, ws, xr, yr, wr, real_val, syn_val, epochs, fixed
 # fold of the recipe decision. The model that is tested is the model that ships (it is also written as
 # digit_classifier_exam.lrw, the file the photo tests read). Before: the shipped model trained on them, a twin without them was tested.
 EXCLUDE_EXAM = True
+TEAM_NAMES = ("digit_classifier_b", "digit_classifier_c")   # Digit Reader Team: the other seeds beside digit_classifier
+
+
+def team_probs(paths, x):
+    """The team's reading: the mean of its members' probabilities (as the app averages them)."""
+    return sum(common.tflite_run(q, x) for q in paths) / len(paths)
 
 
 def load_syn(data):
@@ -397,7 +403,7 @@ def final(a):
     # made-up-digit validation loss: a training-side measure (test audit, Dec 19). Until then the damaged exam picked the
     # seed, was the gate and the reported score at once, so the reported number was a best-of-3. The exam is now only
     # the gate (strict, unchanged) and an honest score of the one kept model; every seed's exam read is still printed.
-    best = None
+    best = None; seeds_done = []
     n_seeds = max(1, a.final_seeds)
     # Seeds side by side (efficiency audit Dec 18): on a big machine every seed trains in its own process at the same
     # time (they share only the read-only data), hands back its weights and its exam reads, and this process judges
@@ -454,7 +460,13 @@ def final(a):
         print(f"final seed {seed}: damaged exam {ex:.3f}, synthetic val loss {vl:.4f}")
         if best is None or vl < best[2]:
             best = (m_s, ex, vl, seed)
-    m, exam, _, seed = best
+        seeds_done.append((m_s, ex, vl, seed))
+    # Digit Reader Team (Dec 22): every seed ships (the app averages their readings), first member = the seed kept as
+    # before (lowest made-up-digit validation loss), the others as digit_classifier_b / _c in the same order. One seed
+    # alone reads a half-erased digit one way or the other by luck; the average says "unsure" there.
+    seeds_done.sort(key=lambda t: t[2])
+    team = seeds_done[:1 + len(TEAM_NAMES)]
+    m, exam, _, seed = team[0]
     out = a.models_out
     # Gate (as train_digits.py): never ship a model that reads fewer damaged-exam digits than the current one.
     # Dec 11: run 381 shipped 116/131 against the current 123/131 because this path had no gate.
@@ -466,18 +478,34 @@ def final(a):
                       panels=[("kept.ppm", f"seed {seed} (kept): its damaged exam reads (red = wrong, read/true)")],
                       stats=[("Kept seed", f"{seed}", "#e6edf3"), ("Damaged exam (kept seed)", f"{100 * exam:.1f}%", "#22c55e")])
     common.export_tflite(m, cand, (32, 32, 1))
-    new_d = td.tflite_accuracy(cand, xd, yd)
-    old_d = td.tflite_accuracy(tfl, xd, yd)
+    cands = [cand]
+    for (mt, _, _, _), nm in zip(team[1:], TEAM_NAMES):
+        cands.append(os.path.join("build/candidates", nm + ".candidate.tflite")); common.export_tflite(mt, cands[-1], (32, 32, 1))
+    olds = [tfl] + [q for q in (os.path.join(out, nm + ".tflite") for nm in TEAM_NAMES) if os.path.exists(q)]
+    pn = team_probs(cands, xd); po = team_probs(olds, xd) if os.path.exists(tfl) else None
+    new_d = float((pn.argmax(1) == yd).mean()); old_d = None if po is None else float((po.argmax(1) == yd).mean())
+    new_cw = int(((pn.argmax(1) != yd) & (pn.max(1) >= 0.9)).sum()); old_cw = None if po is None else int(((po.argmax(1) != yd) & (po.max(1) >= 0.9)).sum())
+    # Gate (owner, Dec 22: "do what you think is best" on the outside review's finding). Before: fewer damaged-exam digits
+    # than the current model by even one = no model, though two equally good trainings differ by ~4 digits by seed alone
+    # (an equal model failed about half the time, and every lucky winner raised the bar). Now: the new team may be behind
+    # by at most this run's own seed spread (best minus worst single seed, at most 1% of the exam), and it may not make
+    # more wrong reads at >= 90% than the current one. The Report Card stays the judge of what ships.
+    singles = [int(round(t[1] * len(yd))) for t in seeds_done]
+    spread = min(max(singles) - min(singles), max(1, len(yd) // 100)) if len(singles) > 1 else 0
+    behind = 0 if old_d is None else int(round((old_d - new_d) * len(yd)))
+    gate_ok = old_d is None or (behind <= spread and new_cw <= old_cw)
+    print(f"gate: team of {len(cands)}: {int(round(new_d * len(yd)))} of {len(yd)} right, wrong at >= 90%: {new_cw}; current ({len(olds)} model(s)): "
+          f"{'none' if old_d is None else int(round(old_d * len(yd)))} right, wrong at >= 90%: {old_cw}; single seeds {singles}, spread allowed {spread}", flush=True)
     if livefeed.on():
-        keep = old_d is None or new_d >= old_d or a.force
+        keep = gate_ok or a.force
         livefeed.show(title=f"Model Training: {which}, recipe {a.final}",
                       step="Gate: the new model ships" if keep else "Gate: the current model reads more damaged digits, it stays",
                       stats=[("New model (phone file)", f"{100 * new_d:.1f}%", "#22c55e" if keep else "#ef4444"),
                              ("Current model", "none" if old_d is None else f"{100 * old_d:.1f}%", "#60a5fa"),
                              ("Verdict", "ship" if keep else "keep current", "#22c55e" if keep else "#f59e0b")])
     print(f"damaged exam: new model {new_d:.3f} (seed {seed}), current model {old_d if old_d is None else round(old_d, 3)}")
-    if old_d is not None and new_d < old_d and not a.force:
-        print("New model reads fewer real damaged digits; keeping the current model (candidate in build/candidates, --force to override).")
+    if not gate_ok and not a.force:
+        print("New model fails the gate (behind the current one by more than the seed spread, or more wrong reads at >= 90%); keeping the current model (candidate in build/candidates, --force to override).")
         return
     common.save_keras(m, out, "digit_classifier")
     size = common.export_tflite(m, tfl, (32, 32, 1))
@@ -485,10 +513,17 @@ def final(a):
     # the photo tests read this file: the same model, byte for byte (training/model_split_check.py proves it)
     common.export_lrw(m, os.path.join(out, "digit_classifier_exam.lrw"), meta={"classes": 10})
     common.write_testvec(os.path.join(out, "digit_classifier.testvec.json"), tfl, xv[:3])
+    for nm in TEAM_NAMES:   # a smaller team than before leaves no stale member behind
+        for ext in (".tflite", ".lrw", ".testvec.json"):
+            if os.path.exists(os.path.join(out, nm + ext)): os.remove(os.path.join(out, nm + ext))
+    for (mt, _, _, _), nm in zip(team[1:], TEAM_NAMES):
+        common.export_tflite(mt, os.path.join(out, nm + ".tflite"), (32, 32, 1))
+        common.export_lrw(mt, os.path.join(out, nm + ".lrw"), meta={"classes": 10})
+        common.write_testvec(os.path.join(out, nm + ".testvec.json"), os.path.join(out, nm + ".tflite"), xv[:3])
     # predict, not evaluate: a seed trained side by side is loaded from its weights file and is not compiled (Baby Training, Dec 19)
     acc = float((m.predict(xv, verbose=0).argmax(1) == np.asarray(yv).reshape(-1)).mean())
-    common.save_metrics(out, "digit_classifier", {"recipe": recipe_alias().get(a.final, a.final), "epochs": a.epochs, "seed": seed, "real_crops": int(len(ye)), "exam_packages_excluded": True,
-                        "damaged_exam_acc": round(exam, 4), "val_accuracy": round(float(acc), 4), "tflite_bytes": size,
+    common.save_metrics(out, "digit_classifier", {"recipe": recipe_alias().get(a.final, a.final), "epochs": a.epochs, "seed": seed, "team_seeds": [int(t[3]) for t in team], "real_crops": int(len(ye)), "exam_packages_excluded": True,
+                        "damaged_exam_acc": round(new_d, 4), "damaged_exam_wrong_at_90": new_cw, "damaged_exam_single_seeds": singles, "val_accuracy": round(float(acc), 4), "tflite_bytes": size,
                         "params": int(m.count_params())})
     print(f"final digit model ({recipe_alias().get(a.final, a.final)}, {a.epochs} epochs, {len(ye)} real crops, no photo-exam packages): damaged exam {exam:.3f}, synthetic val {acc:.4f}")
 

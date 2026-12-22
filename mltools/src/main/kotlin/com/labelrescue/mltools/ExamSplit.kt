@@ -43,4 +43,8 @@ object ExamSplit {
         val exam = java.io.File(models, "digit_classifier_exam.lrw")
         return if ((set == "exam" || set == "final") && exam.exists()) exam else java.io.File(models, "digit_classifier.lrw")
     }
+
+    /** [digitModelFile] plus the Digit Reader Team's other members (digit_classifier_b / _c.lrw) when they are there. */
+    fun digitModelFiles(models: java.io.File): List<java.io.File> =
+        listOf(digitModelFile(models)) + com.labelrescue.core.ml.Models.DIGIT_TEAM.map { java.io.File(models, "$it.lrw") }.filter { it.exists() }
 }

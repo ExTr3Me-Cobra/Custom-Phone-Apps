@@ -209,7 +209,7 @@ class ToolBenchTest {
         PaddlePage(OrtDetNet(com.labelrescue.mltools.PpocrModels.det().readBytes()), PaddleLineRecognizer(OrtSequenceNet(com.labelrescue.mltools.PpocrModels.rec().readBytes()), dict))
     }
     private val net by lazy { RefNet.load(com.labelrescue.mltools.ExamSplit.digitModelFile(File("../models")).readBytes()).runner() }
-    private val digits by lazy { DigitModel(net) }
+    private val digits by lazy { DigitModel(listOf(net) + com.labelrescue.mltools.ExamSplit.digitModelFiles(File("../models")).drop(1).map { RefNet.load(it.readBytes()).runner() }) }
     private fun haveOcr() = com.labelrescue.mltools.PpocrModels.det().exists() && com.labelrescue.mltools.PpocrModels.rec().exists()
 
     /** Per-damage-type tally: hits of n, and the sum of a score. */

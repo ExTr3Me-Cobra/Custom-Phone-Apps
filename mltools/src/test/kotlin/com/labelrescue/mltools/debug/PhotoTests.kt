@@ -81,8 +81,8 @@ internal object PhotoKit {
         if (System.getenv("LR_NO_LOCATOR") == null && f.exists()) com.labelrescue.core.fusion.DigitLocator.NET =
             com.labelrescue.core.fusion.DigitLocator.fixedWidth(RefNet.load(f.readBytes()).runner(), com.labelrescue.core.fusion.DigitLocator.MAX_W)
     }
-    fun digits() = locator.let { _ -> DigitModel(RefNet.load(com.labelrescue.mltools.ExamSplit.digitModelFile(File("../models")).readBytes()).runner()) }
-    fun setNote() = "photos: ${com.labelrescue.mltools.ExamSplit.set} set; digit model ${com.labelrescue.mltools.ExamSplit.digitModelFile(File("../models")).name}"
+    fun digits() = locator.let { _ -> DigitModel(com.labelrescue.mltools.ExamSplit.digitModelFiles(File("../models")).map { RefNet.load(it.readBytes()).runner() }) }
+    fun setNote() = "photos: ${com.labelrescue.mltools.ExamSplit.set} set; digit model ${com.labelrescue.mltools.ExamSplit.digitModelFiles(File("../models")).joinToString(" + ") { it.name }}"
     fun modelsPresent() = com.labelrescue.mltools.PpocrModels.det().exists() && com.labelrescue.mltools.PpocrModels.rec().exists()
 
     /** The app's User Mode settings (AppViewModel), optionally without the one-minute answer. */

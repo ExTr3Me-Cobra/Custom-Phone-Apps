@@ -16,7 +16,7 @@ class ModelsTest {
 
     /** The JVM reference implementation must give the same outputs as LiteRT for the same weights. */
     @Test fun refNetMatchesLiteRt() {
-        val names = listOf("digit_classifier", "restore", "region_detector").filter { File(models, "$it.testvec.json").exists() }
+        val names = listOf("digit_classifier", "digit_classifier_b", "digit_classifier_c", "restore", "region_detector").filter { File(models, "$it.testvec.json").exists() }
         assumeTrue("no trained models yet", names.isNotEmpty())
         for (name in names) {
             val net = RefNet.load(File(models, "$name.lrw").readBytes())

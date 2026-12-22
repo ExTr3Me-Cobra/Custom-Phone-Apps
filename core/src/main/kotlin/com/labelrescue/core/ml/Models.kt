@@ -22,6 +22,8 @@ data class Models(
     companion object {
         val NONE = Models()
         const val DIGITS = "digit_classifier"
+        /** Digit Reader Team: the other seeds of [DIGITS], used when their files are there. */
+        val DIGIT_TEAM = listOf("digit_classifier_b", "digit_classifier_c")
         const val RESTORE = "restore"
         const val REGIONS = "region_detector"
     }
@@ -344,8 +346,26 @@ object CharCrop {
 }
 
 /** Damaged-digit classifier: crop → probabilities for 0..9. */
-class DigitModel(private val net: NetRunner) {
+class DigitModel(private val nets: List<NetRunner>) {
+    constructor(net: NetRunner) : this(listOf(net))
+    /** The models that read: the whole team, or only its first member when [TEAM] is off. */
+    private val team: List<NetRunner> get() = if (TEAM) nets else nets.take(1)
+    val teamSize: Int get() = team.size
     companion object {
+        /**
+         * Digit Reader Team (Dec 22; LR_NO_DIGIT_TEAM=1 = first member only; card test OffDigitReaderTeam): the same
+         * recipe trained with several seeds (models/digit_classifier.tflite, _b, _c), their readings averaged. One model
+         * reads a half-erased digit as "6" or as "0" by the luck of its seed (label 20261130-172055: three retrains in a
+         * row lost the Report Card on that one digit); the average says "unsure" there. Container check, recipe old,
+         * 3 seeds: damaged exam 505 of 512 (singles 503 / 504 / 500), wrong at >= 90%: 1 (3 / 1 / 6); photo-exam
+         * packages' Digit Crops 1,486 of 1,487 (1,483 / 1,486 / 1,480), wrong at >= 90%: 0 (1 / 1 / 1).
+         */
+        @JvmStatic var TEAM = System.getenv("LR_NO_DIGIT_TEAM") == null
+        /**
+         * With [LOOKS]: the five looks are dealt round the team (look j by member j mod team size), so a team costs
+         * the five passes one model costs today. LR_DIGIT_TEAM_FULL=1: every member takes every look (team size x 5).
+         */
+        @JvmStatic var TEAM_SPREAD = System.getenv("LR_DIGIT_TEAM_FULL") == null
         /** Cut 1 px closer on every side before reading (owner, Dec 7; saved Digit Crops: exam 613 -> 619 right, 0 broke). */
         @JvmStatic var CLOSER = System.getenv("LR_NO_CLOSER") == null
         /**
@@ -369,16 +389,23 @@ class DigitModel(private val net: NetRunner) {
     /** As [classify], with the glyph to read already chosen (null: the box as it is). */
     fun classify(img: GrayImage, box: IntRect, glyph: IntRect?): DoubleArray {
         val a = CharCrop.extract(img, box, glyph)
-        if (!LOOKS) {
-            val p = net.run(if (CLOSER) CharCrop.closer(a) else a, CharCrop.SIZE, CharCrop.SIZE)
-            return DoubleArray(10) { p[it].toDouble() }
-        }
-        val sum = DoubleArray(10)
-        for (sh in SHIFTS) {
-            val b = if (sh[0] == 0 && sh[1] == 0) a else shifted(a, sh[0], sh[1])
+        return classify(a)
+    }
+
+    /** A cut Digit Crop ([CharCrop.SIZE] squared, ink = 1) -> probabilities for 0..9. */
+    fun classify(a: FloatArray): DoubleArray {
+        val t = team
+        val sum = DoubleArray(10); var n = 0
+        fun add(net: NetRunner, b: FloatArray) {
             val p = net.run(if (CLOSER) CharCrop.closer(b) else b, CharCrop.SIZE, CharCrop.SIZE)
-            for (d in 0..9) sum[d] += p[d] / SHIFTS.size
+            for (d in 0..9) sum[d] += p[d]; n++
         }
+        if (!LOOKS) for (net in t) add(net, a)
+        else for ((j, sh) in SHIFTS.withIndex()) {
+            val b = if (sh[0] == 0 && sh[1] == 0) a else shifted(a, sh[0], sh[1])
+            if (t.size > 1 && TEAM_SPREAD) add(t[j % t.size], b) else for (net in t) add(net, b)
+        }
+        for (d in 0..9) sum[d] /= n
         return sum
     }
 }

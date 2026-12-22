@@ -511,3 +511,6 @@ class ReportCardOffBoxTbTest { @Test fun off() = ReportCard.run("box-tb-off", "B
 class ReportCardOff1ZMeans26Test { @Test fun off() = ReportCard.run("1z-means-26-off", "1Z Means 26 off (a printed 1Z number read on the label no longer counts like the words SurePost / Ground Saver for the USPS number's length)") { com.labelrescue.core.fusion.RecoveryPipeline.ONE_Z_26 = false } }
 class ReportCardOffBoxLedCutTest { @Test fun off() = ReportCard.run("box-led-cut-off", "Box-Led Cut off (a Digit Crop's sides follow the ink found, also when heavy print fuses neighbouring digits)") { com.labelrescue.core.ml.CharCrop.BOX_LED = false } }
 class ReportCardOffBarcodeDisputeTest { @Test fun off() = ReportCard.run("barcode-dispute-off", "Barcode Dispute off (print and barcode standing for two valid numbers no longer holds the answer under 75%)") { com.labelrescue.core.fusion.Sureness.BC_DISPUTE = false } }
+class ReportCardOffDigitReaderTeamTest { @Test fun off() = ReportCard.run("digit-reader-team-off", "Digit Reader Team off (only the first of the Digit Reader's seeds reads)") { com.labelrescue.core.ml.DigitModel.TEAM = false } }
+class ReportCardOnDigitTeamFullTest { @Test fun on() = ReportCard.run("digit-team-full", "Digit Reader Team: every member takes all five looks (15 passes instead of 5)") { com.labelrescue.core.ml.DigitModel.TEAM_SPREAD = false } }
+
