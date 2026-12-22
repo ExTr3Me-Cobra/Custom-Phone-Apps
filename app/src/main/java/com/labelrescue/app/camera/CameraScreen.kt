@@ -95,6 +95,8 @@ private const val READY_HOLD_MS = 2000L
 private const val SAME_LABEL_CHECK_MS = 1500L
 /** A live-found number not read again for this long is cleared (the label left the view). */
 private const val LIVE_FOUND_KEEP_MS = 4000L
+/** Sticker mode: how long a 1Z confirmed on the preview stays usable after the last frame that read it (shorter: a wrong sticker's number must not ride along with the photo). */
+private const val UPS_HELD_KEEP_MS = 2000L
 
 /**
  * Live camera with four corner marks for the label's corners. A burst is allowed once the label
@@ -120,7 +122,11 @@ fun CameraScreen(
     liveFinish: Boolean = false,
     /**
      * Sticker mode: the 1Z number confirmed on the live preview (UpsLiveConfirm: two frames read it
-     * exactly, or 3+ frames fused), so no photo is needed. Null: photo only.
+     * exactly, or 3+ frames fused). It is only held in the background (owner, Dec 22: the camera used to close the
+     * moment it was confirmed, so no photo was ever taken or exported): the screen stays as it is until the user
+     * takes the sticker photo; then this is called right before [onBurstDone], if the preview still read that
+     * number within [UPS_HELD_KEEP_MS] of the press (a sticker that left the view is forgotten: the photo decides).
+     * Null: photo only.
      */
     onUpsLive: ((com.labelrescue.core.ups.UpsLiveConfirm.Confirmed) -> Unit)? = null,
     /** Sticker Collect mode: the still's original JPEG bytes and the camera's rotation, before decoding. */
@@ -183,6 +189,11 @@ fun CameraScreen(
     var checkOutcome by remember { mutableStateOf<Pair<String, GrayImage?>?>(null) }
     var textLines by remember { mutableStateOf<List<LiveLine>>(emptyList()) }
     val upsConfirm = remember { com.labelrescue.core.ups.UpsLiveConfirm() }
+    /** Sticker mode: the 1Z confirmed on the live preview and when the preview last confirmed it; held until the photo is taken. */
+    var upsHeld by remember { mutableStateOf<com.labelrescue.core.ups.UpsLiveConfirm.Confirmed?>(null) }
+    var upsHeldAt by remember { mutableLongStateOf(0L) }
+    /** The held 1Z as it stood when Take sticker photo was pressed (null: none, or stale). */
+    var upsAtPress by remember { mutableStateOf<com.labelrescue.core.ups.UpsLiveConfirm.Confirmed?>(null) }
     /** The 1Z number the live reader leads with (sticker mode), shown on screen. */
     var upsLeader by remember { mutableStateOf<String?>(null) }
     val guide = remember { CaptureGuide(sticker = sticker) }
@@ -201,8 +212,12 @@ fun CameraScreen(
     fun finishIfDone() {
         if (framesLeft.get() <= 0 && stillsLeft.get() <= 0 && burstRunning) {
             burstRunning = false
+            val live = upsAtPress; upsAtPress = null
+            // The photo is taken: now the live-confirmed 1Z (if any) is handed over, then the photo.
+            // No photo came back but the preview had confirmed the number: the number alone, as before.
+            if (live != null && onUpsLive != null && liveDone.compareAndSet(false, true)) { onUpsLive.invoke(live); onBurstDone() }
             // Nothing captured: give the button back instead of opening an empty scan.
-            if (collected > 0) onBurstDone()
+            else if (collected > 0) onBurstDone()
             else android.widget.Toast.makeText(ctx, "No pictures were captured. Please try again.", android.widget.Toast.LENGTH_LONG).show()
         }
     }
@@ -262,6 +277,7 @@ fun CameraScreen(
                         }
                     } else if (tick % 3 == 0 && checking.compareAndSet(false, true)) {
                         // Live alignment + focus check on a downscaled frame.
+                        val grabbedAt = SystemClock.elapsedRealtime()
                         val g = Images.fromYuv(image)
                         val s = guide.evaluate(g)
                         mainExecutor.execute { status = s; checking.set(false) }
@@ -278,7 +294,13 @@ fun CameraScreen(
                                 }
                                 mainExecutor.execute {
                                     textLines = read.lines; upsLeader = leader; textBusy.set(false)
-                                    if (confirmed != null && onUpsLive != null && !burstRunning && liveDone.compareAndSet(false, true)) onUpsLive.invoke(confirmed)
+                                    // Held in the background; the screen changes only once the photo is taken.
+                                    // It counts as "still in view" only when this very frame read it (exactly, or, for a fused answer, a raw
+                                    // 1Z read at most 2 characters away): UpsLiveConfirm's window alone would keep an old sticker's number
+                                    // alive for a few frames. The time is the frame's own, not the time its text read finished.
+                                    if (confirmed != null && onUpsLive != null && !burstRunning && !liveDone.get() &&
+                                        (confirmed.tracking in read.ups || (confirmed.fused && read.upsRaw.any { r ->
+                                            r.length == confirmed.tracking.length && r.indices.count { r[it] != confirmed.tracking[it] } <= 2 }))) { upsHeld = confirmed; upsHeldAt = grabbedAt }
                                 }
                             }
                         }
@@ -381,6 +403,7 @@ fun CameraScreen(
         collected = 0
         burstId.incrementAndGet()
         midStillTaken.set(false)
+        upsAtPress = upsHeld?.takeIf { sticker && SystemClock.elapsedRealtime() - upsHeldAt <= UPS_HELD_KEEP_MS }
         burstRunning = true
         framesLeft.set(if (sticker) 0 else BURST_FRAMES)
         stillsLeft.set(if (sticker) 1 else STILLS)
@@ -418,6 +441,8 @@ fun CameraScreen(
     // A found number the preview stopped reading (the label left the view) is cleared.
     LaunchedEffect(nowTick) {
         if (liveFound != null && !checkingSame && nowTick - liveSeenAt > LIVE_FOUND_KEEP_MS) dropLiveRead()
+        // Same for a held sticker number: after the keep time without a new confirmation it is forgotten.
+        if (upsHeld != null && !burstRunning && nowTick - upsHeldAt > UPS_HELD_KEEP_MS) upsHeld = null
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -479,7 +504,7 @@ fun CameraScreen(
                 Spacer(Modifier.width(12.dp))
                 Button(
                     onClick = { takePhoto() },
-                    enabled = !burstRunning && !checkingSame && (canBurst || liveFound != null),
+                    enabled = !burstRunning && !checkingSame && (canBurst || liveFound != null || upsHeld != null),
                     modifier = Modifier.weight(1f).heightIn(min = 64.dp),
                     colors = if (liveFound != null) androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32), contentColor = Color.White)
                         else androidx.compose.material3.ButtonDefaults.buttonColors(),
@@ -490,7 +515,7 @@ fun CameraScreen(
                             burstRunning -> "Capturing $collected…"
                             checkingSame -> "Checking…"
                             liveFound != null -> "Take photo"
-                            sticker && canBurst -> "Take sticker photo"
+                            sticker && (canBurst || upsHeld != null) -> "Take sticker photo"
                             sticker -> "Line up the sticker"
                             canBurst -> "Burst capture"
                             else -> "Line up the label"
@@ -524,7 +549,8 @@ fun CameraScreen(
         if (!burstRunning) return@LaunchedEffect
         burstId.incrementAndGet()
         framesLeft.set(0); stillsLeft.set(0)
-        if (collected > 0) finishIfDone() else burstRunning = false
+        // A sticker photo the camera never returned, with a 1Z held from the preview: finish with the number alone.
+        if (collected > 0 || upsAtPress != null) finishIfDone() else burstRunning = false
     }
 }
 

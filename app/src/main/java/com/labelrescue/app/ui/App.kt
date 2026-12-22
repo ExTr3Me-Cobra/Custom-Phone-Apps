@@ -261,10 +261,14 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                 }, liveFinish = !dev)
                 Screen.STICKER -> {
                     var shot by remember { mutableStateOf<com.labelrescue.core.image.GrayImage?>(null) }
+                    // The 1Z the preview confirmed arrives only once the photo is taken (CameraScreen.onUpsLive), right before onBurstDone.
+                    var live by remember { mutableStateOf<com.labelrescue.core.ups.UpsLiveConfirm.Confirmed?>(null) }
                     CameraScreen(onFrame = { shot = it }, onBurstDone = {
-                        shot?.let(vm::readUpsStickerImage) ?: vm.showMessage("No sticker photo was taken.")
+                        val l = live
+                        if (l != null) vm.useLiveUpsSticker(l, shot)
+                        else shot?.let(vm::readUpsStickerImage) ?: vm.showMessage("No sticker photo was taken.")
                         screen = Screen.RESULTS
-                    }, sticker = true, onUpsLive = { vm.useLiveUpsSticker(it); screen = Screen.RESULTS },
+                    }, sticker = true, onUpsLive = { live = it },
                         onLiveRead = if (dev) { f, lines, exact, raw, leader, conf, guide -> vm.onStickerLive(f, lines, exact, raw, leader, conf, guide) } else null)
                 }
                 Screen.STICKER_COLLECT -> StickerCollectScreen(vm.stickerCollect, onDone = { screen = Screen.SETTINGS; vm.loadSettings() })
@@ -407,6 +411,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         onStickerNo = vm::stickerAnswered,
                         onStickerPhoto = {
                             vm.stickerAnswered()
+                            vm.clearStickerLive()
                             screen = Screen.STICKER
                         },
                     )

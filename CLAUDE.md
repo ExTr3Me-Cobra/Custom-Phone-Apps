@@ -21,7 +21,7 @@ and read the part named; don't work from memory.
 | A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
 | Changing a generator or filter of training data | junk test (`docs/intake-sop.md`, end): automatic ink filter + one helper sheet per damage kind, no readability gate, no owner review |
 | Changing a test, running a Report Card | `docs/training-and-tests.md` |
-| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 79 = counts up to card 20261222-004526 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
+| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 80 = counts up to card 20261222-004526 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
 | Any push that starts a job; choosing where a job runs | `docs/job-routing.md` (check the PC queue first) |
 | Submitting, waiting on, stopping PC jobs; runner trouble | `docs/pc-runner-sop.md`: **Runner Job Standard** (route, ping, pushed commit, Baby run first, one waiter; `pcjob.py submit` refuses what breaks it) |
 | A build finishes | signature check, direct link in a code block, push notification ("Owner's standing rules") |
@@ -224,6 +224,13 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   downscaled sheet (shifted cuts; always measure on a 10x zoom of the photo); the Digit Crop commit must stay the LAST local commit (code commits
   go under it: detach at the pushed head, commit, push, cherry-pick the crops commit back; tag local-crops-1221). Token audit: 144M tokens, 97%
   context re-reads (164k per turn, 849 turns).
+- **Sticker camera waits for the photo (owner, Dec 22):** a 1Z confirmed on the live preview no longer closes the camera (no photo was ever
+  taken or exported): it is held in the background (CameraScreen upsHeld; usable only if a frame read it within 2 s of the press: exactly, or
+  for a fused answer a raw read at most 2 characters away) and handed over with the photo once Take sticker photo is pressed
+  (vm.useLiveUpsSticker(live, photo)); a photo the camera never returns = the number alone. Reviewed by a fresh agent (2 real findings fixed:
+  another sticker's raw reads kept a fused hold alive; hold time stamped late). Not done (owner to decide): reading the photo as well and
+  comparing it with the live number. Review page version 80: yellow boxes by hand on the 3 sticker pictures of export 1911 (the tool's sticker
+  boxes sat on the wrong characters and had been dropped); 34 entries still without a box (USPS: 14 no-photo fixes, 18 on 2 labels; 2 UPS).
 - **Owner's to-do list (Dec 19; not started unless noted):** (1) review every SOP and say what should be added; (2) answer the owner: how much
   tool work does Claude still do by hand, and what is not good enough yet for the tools / models to do it all (list per tool); (3) **review the whole
   Developer Mode: it must collect every kind of data our tools and models need from every label and sticker (USPS Digit Crops, UPS label Character

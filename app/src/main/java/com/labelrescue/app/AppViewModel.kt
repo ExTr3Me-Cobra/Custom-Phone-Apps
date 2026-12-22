@@ -1522,6 +1522,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun startStickerOnly(): Boolean {
         if (_running.value) { showMessage("A scan is still running. Wait for it to finish first."); return false }
         keepStickerShot(null, "")
+        clearStickerLive()
         // A fresh state: the last scan's own (and its background Training Pass, if any) is left as it is.
         cur = ScanState()
         photo.clear(); currentLog = null; _noResult.value = null
@@ -1542,9 +1543,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The sticker photo from the in-app sticker camera (already turned upright, maybe upside down). */
     fun readUpsStickerImage(img: GrayImage) = readSticker { img }
 
-    /** The sticker's 1Z number confirmed on the live preview (no photo was needed). */
-    fun useLiveUpsSticker(c: com.labelrescue.core.ups.UpsLiveConfirm.Confirmed) {
-        holdStickerShot(null, c.tracking, "live preview, ${c.frames} frames${if (c.fused) " fused" else " agree"}")
+    /** The sticker's 1Z number confirmed on the live preview; [photo] = the sticker photo taken after it (kept with the sample; null = the camera gave none). */
+    fun useLiveUpsSticker(c: com.labelrescue.core.ups.UpsLiveConfirm.Confirmed, photo: GrayImage? = null) {
+        holdStickerShot(photo, c.tracking, "live preview, ${c.frames} frames${if (c.fused) " fused" else " agree"}${if (photo != null) ", photo taken" else ", no photo"}")
         val n = com.labelrescue.core.ups.UpsNumber(c.tracking, "UPS sticker (live, ${c.frames} frames${if (c.fused) " fused" else " agree"})", false, c.confidence)
         _stickerUps.value = n
         currentLog?.line("UPS sticker live: ${n.tracking}, ${c.frames} frames, fused=${c.fused}")
@@ -1569,11 +1570,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val line = "exact=${exact.joinToString("/")} raw=${raw.joinToString("/")} leader=${leader ?: "-"}" +
             (confirmed?.let { " CONFIRMED ${it.tracking} frames=${it.frames} fused=${it.fused}" } ?: "") + " guide=[$guide] lines=" + lines.joinToString(" | ")
         synchronized(stickerLive) {
+            if (stickerLiveLog.length > 200_000) stickerLiveLog.delete(0, stickerLiveLog.length - 100_000)   // the camera can stay open a long time now
             stickerLiveLog.append(line).append('\n')
             stickerLive.addLast(frame to line)
             while (stickerLive.size > com.labelrescue.app.StickerCollect.LIVE_KEEP) stickerLive.removeFirst()
         }
     }
+
+    /** Opening the sticker camera: preview frames of an earlier visit that ended without a photo must not end up in this sticker's sample. */
+    fun clearStickerLive() { synchronized(stickerLive) { stickerLive.clear(); stickerLiveLog.setLength(0) } }
 
     private fun holdStickerShot(photo: GrayImage?, read: String, how: String) {
         if (!_devMode.value) return
