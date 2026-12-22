@@ -1545,10 +1545,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The sticker's 1Z number confirmed on the live preview; [photo] = the sticker photo taken after it (kept with the sample; null = the camera gave none). */
     fun useLiveUpsSticker(c: com.labelrescue.core.ups.UpsLiveConfirm.Confirmed, photo: GrayImage? = null) {
-        holdStickerShot(photo, c.tracking, "live preview, ${c.frames} frames${if (c.fused) " fused" else " agree"}${if (photo != null) ", photo taken" else ", no photo"}")
+        // The photo is read as well (owner, Dec 22: the preview may have read one package and the photo shows another):
+        // a photo that reads a clearly different 1Z (more than 2 characters apart) wins, since the photo is what was aimed at.
+        if (photo != null) { readSticker(live = c) { photo }; return }
+        applyLiveUpsSticker(c, null, "")
+    }
+
+    private fun applyLiveUpsSticker(c: com.labelrescue.core.ups.UpsLiveConfirm.Confirmed, photo: GrayImage?, photoNote: String) {
+        holdStickerShot(photo, c.tracking, "live preview, ${c.frames} frames${if (c.fused) " fused" else " agree"}${if (photo != null) ", photo taken ($photoNote)" else ", no photo"}")
         val n = com.labelrescue.core.ups.UpsNumber(c.tracking, "UPS sticker (live, ${c.frames} frames${if (c.fused) " fused" else " agree"})", false, c.confidence)
         _stickerUps.value = n
-        currentLog?.line("UPS sticker live: ${n.tracking}, ${c.frames} frames, fused=${c.fused}")
+        currentLog?.line("UPS sticker live: ${n.tracking}, ${c.frames} frames, fused=${c.fused}" + (if (photo != null) "; photo: $photoNote" else "; no photo"))
         _message.value = "UPS sticker read: ${n.grouped} (${(n.confidence * 100).toInt()}% sure)." + (if (n.source.contains("filled in")) " Last character was hidden: filled in from the check digit, ups.com confirms." else "")
     }
 
@@ -1629,7 +1636,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun readSticker(load: () -> GrayImage?) {
+    private fun readSticker(live: com.labelrescue.core.ups.UpsLiveConfirm.Confirmed? = null, load: () -> GrayImage?) {
         viewModelScope.launch {
             _stickerBusy.value = true
             val r = withContext(Dispatchers.Default) {
@@ -1643,6 +1650,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }.getOrNull()
             }
             _stickerBusy.value = false
+            if (live != null) {
+                val p = r?.number?.tracking
+                val apart = if (p == null) -1 else if (p.length != live.tracking.length) 99 else p.indices.count { p[it] != live.tracking[it] }
+                if (apart <= 2) {
+                    applyLiveUpsSticker(live, runCatching { load() }.getOrNull(),
+                        if (p == null) "photo not read" else if (apart == 0) "photo reads the same" else "photo reads $p, $apart character(s) apart: same sticker")
+                    return@launch
+                }
+                currentLog?.line("UPS sticker: the live preview had ${live.tracking}, the photo reads $p ($apart characters apart): another sticker, the photo's number is used")
+            }
             if (r == null) {
                 // Developer Mode: the photo of a sticker that could not be read is the sample we most need (owner, Dec 19): kept at once, without truth.
                 if (_devMode.value) { holdStickerShot(runCatching { load() }.getOrNull(), "", "photo, not read"); keepStickerShot(null, "") }

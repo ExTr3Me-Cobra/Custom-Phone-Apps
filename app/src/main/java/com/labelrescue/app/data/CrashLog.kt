@@ -24,6 +24,7 @@ import java.util.Locale
  */
 object CrashLog {
     @Volatile private var dir: File? = null
+    @Volatile private var app: Context? = null
     /** The scan running now (null between scans). */
     @Volatile var current: DiagnosticLog? = null
     /** User Mode: the in-progress copy hides names and addresses, like the problem-scan logs (audit A16). */
@@ -36,6 +37,7 @@ object CrashLog {
     fun install(ctx: Context) {
         val d = File(ctx.filesDir, "crash_logs").apply { mkdirs() }
         dir = d
+        app = ctx.applicationContext
         ScanHistory.markLeftovers(ctx)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -119,7 +121,8 @@ object CrashLog {
     /** Java heap and native memory (LiteRT, ML Kit and image buffers live in native memory). */
     fun memory(): String {
         val rt = Runtime.getRuntime()
-        return "memory: Java ${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} of ${rt.maxMemory() / 1_048_576} MB, native ${android.os.Debug.getNativeHeapAllocatedSize() / 1_048_576} MB"
+        return "memory: Java ${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} of ${rt.maxMemory() / 1_048_576} MB, native ${android.os.Debug.getNativeHeapAllocatedSize() / 1_048_576} MB" +
+            (app?.let { ", " + com.labelrescue.app.pipeline.DeviceState.battery(it) } ?: "")
     }
 
     /** The scan finished normally: its in-progress log is no longer a crash clue. */
