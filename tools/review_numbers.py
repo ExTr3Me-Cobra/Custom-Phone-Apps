@@ -386,6 +386,9 @@ def snap_x(bx, im, want, tn=''):
         if b - a < 0.22 * m:
             continue
         k = max(1, round((b - a) / (1.08 * m))) if b - a > 1.5 * m else 1
+        # A W or M is one wide character, not two glued ones (export 20261221-1911: every 1Z label's W box held half the W).
+        if k == 2 and b - a < 2.1 * m and any(int(q) < len(tn) and tn[int(q)] in 'WM' and a <= (bx[q][0] + bx[q][2]) / 2 * W <= b for q in ps):
+            k = 1
         parts += [(a + (b - a) * i / k, a + (b - a) * (i + 1) / k) for i in range(k)]
     n = 0
     if len(parts) == want:

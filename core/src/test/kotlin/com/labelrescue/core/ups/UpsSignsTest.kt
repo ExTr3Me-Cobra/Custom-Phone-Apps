@@ -40,4 +40,10 @@ class UpsSignsTest {
         assertTrue(UpsSigns.mailInnovationsOnly("UPSMI\nUSPS PARCEL SELECT\nU.S. POSTAGE PAID\nWASHINGTON DC\nPERMIT NO. 3024\nUSPS TRACKING # USPS Ship"))
         assertFalse(UpsSigns.mailInnovationsOnly(null))
     }
+    @Test fun printedOneZNeedsMostOfTheNumber() {
+        // export 20261221-1911, photo 182842: the 1Z line was read, the service words were not
+        assertTrue(UpsSigns.printedOneZ("1z 1y2f47 yw05125494 usps delmeat"))
+        assertFalse(UpsSigns.printedOneZ("usps tracking # 1z 1y2f4"))
+        assertFalse(UpsSigns.printedOneZ("usps ground advantage 9400 1362 0800 0434 3631 96"))
+    }
 }

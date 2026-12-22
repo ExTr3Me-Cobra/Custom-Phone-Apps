@@ -16,6 +16,16 @@ object UpsSigns {
 
     fun present(labelText: String): Boolean = which(labelText) != null
 
+    /** "1Z" then at least 10 more letters/digits: most of a printed UPS number. */
+    private val LONG_1Z = Regex("(?<![a-z0-9])[1l]z(?:\\s?[a-z0-9]){10,}")
+
+    /**
+     * A printed 1Z number on a label that also carries a USPS number = UPS SurePost / Ground Saver, whose USPS number
+     * has been 26 digits on every label in the owner's photos (export 20261221-1911, photo 182842: the service words
+     * were never read, the 1Z line was, and the scan settled on 22 digits of a 26-digit number at 93%).
+     */
+    fun printedOneZ(labelText: String): Boolean = LONG_1Z.containsMatchIn(labelText.lowercase())
+
     /**
      * The USPS number itself as a dual-label sign (owner, Dec 16): every UPS SurePost / Ground Saver label in the
      * owner's photos carries a 26-digit USPS number starting 9261 29 (training/postage_eye_notes.txt), so that start

@@ -7,11 +7,15 @@
 A UPS Ground Saver USPS number is 9261 29 + shipper block: digits 1-17 are the same for every package of one shipper
 (Mailer ID + three more digits), and one UPS shipper number (1Z characters 3-8) always goes with one such start.
 """
-import collections, sys, zlib
+import collections, os, sys, zlib
+
+# Final-exam packages are held out of every table (training/final_exam.txt), like exam packages.
+_F = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'training', 'final_exam.txt')
+FINAL = {l.strip() for l in open(_F) if l.strip() and not l.startswith('#')} if os.path.exists(_F) else set()
 
 
 def exam(t):
-    return zlib.crc32(('exam:' + t).encode()) % 100 < 28
+    return t in FINAL or zlib.crc32(('exam:' + t).encode()) % 100 < 28
 
 
 def main():

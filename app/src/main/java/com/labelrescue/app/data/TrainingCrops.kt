@@ -43,8 +43,10 @@ class TrainingCrops(ctx: Context) {
     val upsDir = File(ctx.filesDir, "ups_crops").apply { mkdirs() }
 
     /** Saves one UPS Character Crop per character of [number] from the text reader's 1Z lines; returns how many. */
-    fun saveUps(number: String, out: RecoveryOutput, frames: List<GrayImage>): Int {
-        val r = com.labelrescue.core.ups.UpsCharacterCropper.fromLines(frames, out.upsLines, number) ?: return 0
+    fun saveUps(number: String, out: RecoveryOutput, frames: List<GrayImage>): Int = saveUps(number, out.upsLines, frames)
+
+    fun saveUps(number: String, lines: List<com.labelrescue.core.ups.UpsLine>, frames: List<GrayImage>): Int {
+        val r = com.labelrescue.core.ups.UpsCharacterCropper.fromLines(frames, lines, number) ?: return 0
         r.crops.forEachIndexed { pos, crop ->
             val px = IntArray(crop.size) { i -> val v = 255 - (crop[i] * 255).roundToInt().coerceIn(0, 255); (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
             val bmp = Bitmap.createBitmap(px, CharCrop.SIZE, CharCrop.SIZE, Bitmap.Config.ARGB_8888)

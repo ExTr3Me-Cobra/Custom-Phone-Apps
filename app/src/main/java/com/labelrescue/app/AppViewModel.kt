@@ -110,10 +110,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!_devMode.value || s.discarded) return
         runCatching {
             val proven = out.ups.filter { it.tracking.startsWith("1Z") && (it.source.contains("barcode", true) || it.source.contains("MaxiCode", true)) }.map { it.tracking }
+            // A clean barcode read or a UPS stop ends before any text is read (export 20261221-1911: 16 of 17 proven 1Z
+            // numbers gave "0 printed 1Z lines read"): then the text reader looks at the first two photos for this alone.
+            var extra: Pair<List<com.labelrescue.core.image.GrayImage>, List<com.labelrescue.core.ups.UpsLine>>? = null
             (proven + listOfNotNull(owner)).distinct().forEach { t ->
-                val n = crops.saveUps(t, out, s.frames)
+                if (t in s.savedUps) return@forEach
+                var n = crops.saveUps(t, out, s.frames); var late = false
+                if (n == 0 && out.upsLines.isEmpty()) {
+                    val e = extra ?: run {
+                        val small = s.frames.take(2).map { it.limited(1440) }
+                        val reader = com.labelrescue.app.pipeline.TextReader.single(getApplication())
+                        val lines = try {
+                            small.flatMapIndexed { fi, f ->
+                                reader.recognize(f).lines.filter { it.text.replace(" ", "").contains("1Z", ignoreCase = true) }.map { l ->
+                                    com.labelrescue.core.ups.UpsLine(fi, l.elements.flatMap { it.symbols }
+                                        .filter { it.text.length == 1 && it.text[0].isLetterOrDigit() && it.box != null }
+                                        .map { it.text[0].uppercaseChar() to it.box!! })
+                                }
+                            }.filter { it.chars.size >= 18 }.take(8)
+                        } finally { (reader as? AutoCloseable)?.close() }
+                        (small to lines).also { extra = it }
+                    }
+                    n = crops.saveUps(t, e.second, e.first); late = true
+                }
                 if (n > 0) s.savedUps += t
-                s.log?.line("UPS Character Crops for $t: $n saved (${out.upsLines.size} printed 1Z lines read, ${s.frames.size} photos" + (if (t == owner && t !in proven) ", number confirmed by the owner" else "") + ")")
+                s.log?.line("UPS Character Crops for $t: $n saved (${if (late) "${extra?.second?.size ?: 0} printed 1Z lines read afterwards on 2 photos" else "${out.upsLines.size} printed 1Z lines read"}, ${s.frames.size} photos" + (if (t == owner && t !in proven) ", number confirmed by the owner" else "") + ")")
             }
             if (owner == null && proven.isEmpty() && out.ups.any { it.tracking.startsWith("1Z") })
                 s.log?.line("UPS Character Crops: none saved, no 1Z of this scan is proven by a barcode (${out.ups.joinToString { it.source }})")
@@ -309,7 +330,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         saveScanHistory(s)
         if (!_devMode.value || s.discarded) return // user mode keeps no training data (scan history above is the crash/hang log)
         val id = s.id ?: return
-        val out = s.out ?: return
+        // A scan that ended with no USPS answer (UPS stop, nothing found) whose number the owner then confirmed or pasted is
+        // reported from the Training Pass's output (export 20261221-1911: scan 182534 had Digit Crops but no report entry or photo).
+        val out = s.out ?: s.trainOutput?.takeIf { s.noResult && (s.confirmed ?: s.pasted) != null } ?: return
         val frames = s.frames
         val scanDevice = s.device; val scanTime = s.time; val lastRanked = s.lastRanked; val scanConfirmed = s.confirmed
         val scanPasted = s.pasted; val scanUps = s.ups; val scanUpsFrom = s.upsFrom
@@ -1128,7 +1151,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (noAnswer && full?.format != null) s.out = full
         (full ?: first)?.let { saveLearned(s, it) }
         if (s.resumed) resumedSaves(s)
-        if (noAnswer && s.out != null) writeReport(s) else saveScanHistory(s)
+        if ((noAnswer && s.out != null) || (s.noResult && s.out == null && full != null && (s.confirmed ?: s.pasted) != null)) writeReport(s) else saveScanHistory(s)
     }
 
     /** A resumed pass makes the saves that a confirm or website number was waiting for when the app closed. */

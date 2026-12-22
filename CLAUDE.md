@@ -60,7 +60,7 @@ script, don't work around it.
 | A build was pushed | `tools/wait_release.sh <sha> 2400` | waits for the release, downloads the APK, checks the signature |
 | Sureness refit after a full export | `training/fit_sureness.py <sureness-data.csv>` | new weights + calibration |
 | Intake step 10 | `tools/token_audit.py <session.jsonl>` | where the context went |
-| After every full export (Ground Saver tables) | `tools/ground_saver_table.py` | prints GroundSaver.kt's known starts + shipper table from the private repo, training packages only |
+| After every full export (Ground Saver tables) | `tools/ground_saver_table.py <private repo>` | prints GroundSaver.kt's known starts + shipper table from the private repo, training packages only |
 | Label signs | `training/postage_cues.py <truth json> ...` | how often the reader finds each sign (the rule itself is decided by eye) |
 
 ## What this is
@@ -202,6 +202,22 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
 
 
 ## Known state / pending (short; every older entry word for word: `docs/project-notes.md`, "Known state snapshot (CLAUDE.md, Dec 19 afternoon ...)": grep there by tool name, card id, export id or photo id before working on any of it)
+- **Export 20261221-1911 (full intake, Dec 21-22; phone was on build 576: tell the owner to update):** 28 scans, no wrong top answer on the
+  phone. Archived (photos.list 335 lines, ups.list +12). Final exam: 7 of 28 new packages (training/final_exam.txt). **788 Unconfirmed on the
+  review page (391 usps, 189 exam incl. 9 hand recrops, 168 ups, 40 stk): NO TRAINING until the owner marks them; the Digit Crop commit stays
+  LOCAL (not pushed) until then (Review Guard), like export 2201.** Digit Cropper Score 97.4%. Left out: 26 Digit Crops of
+  92612909815791581383744970 (no photo was saved), the export's own ups_crops/ (no boxes), every Character Crop of a final-exam package, eye
+  rejects on final-exam packages. Scan 143137 (final-exam package; Training Pass 230 s after a native crash) only described, never debugged.
+  **App fixes:** a no-result scan whose number the owner pasted / confirmed now gets its report + photo (writeReport; scan 182534); a proven 1Z
+  with 0 UPS Character Crops gets its printed lines read afterwards on 2 frames (saveUpsCrops; 1 of 17 proven 1Z had any). **Three libbarhopper
+  crashes on build 576** (ML Kit barcode reader; crash guard worked): own-process reader still open work. **Rerun on current code: photo 182842
+  (training package, printer void) gave 22 of its 26 digits at 93% = confident-wrong** (service words never read, only the 1Z line): new switch
+  **1Z Means 26** (`LR_1Z_26=1` on; OFF until its card; card test On1ZMeans26; UpsSigns.printedOneZ: a printed 1Z of >= 12 characters counts
+  like the words SurePost / Ground Saver for the format vote): that photo right at 100% with it. PostageCues counts + GroundSaver tables
+  refreshed (training packages only; tools/ground_saver_table.py now also leaves out final-exam packages: it did not before). Review tools:
+  review_numbers.py keeps a W / M as one wide character (every 1Z label's W box held half the W); the page keeps a tile in place when a mark
+  arrives from another device. Container had no Android SDK: installed to /opt/android-sdk (sdkmanager platforms;android-36, build-tools;36.0.0),
+  local.properties sdk.dir.
 - **Owner's to-do list (Dec 19; not started unless noted):** (1) review every SOP and say what should be added; (2) answer the owner: how much
   tool work does Claude still do by hand, and what is not good enough yet for the tools / models to do it all (list per tool); (3) **review the whole
   Developer Mode: it must collect every kind of data our tools and models need from every label and sticker (USPS Digit Crops, UPS label Character
