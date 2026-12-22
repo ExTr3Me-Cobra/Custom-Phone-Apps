@@ -448,6 +448,13 @@ def worker_main(cfg_path: str) -> int:
         lg.exception('booster failed')
         result.write_text(json.dumps({'ok': False, 'error': str(e) or type(e).__name__}), 'utf-8')
         return 1
+    finally:
+        # Its programs were stopped above: the list of them goes, so the app never stops a later program
+        # that happens to be given the same number. It stays only if this helper itself is killed.
+        try:
+            (Path(cfg['tmp']) / 'children.json').unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _work(cfg) -> dict:
@@ -509,6 +516,7 @@ def _work(cfg) -> dict:
     parts_list = tmp / 'parts.txt'
     mux_cmd = [ff, '-v', 'error', '-nostdin', '-y', '-f', 'concat', '-safe', '0', '-i', str(parts_list), '-i', src,
                '-map', '0:v:0', '-map', '1:a?', '-map', '1:s?',
+               *(['-map', '1:t?'] if Path(dst).suffix.lower() == '.mkv' else []),   # fonts the subtitles use
                '-c', 'copy', '-map_metadata', '1', '-fflags', '+bitexact', dst]
     lg.debug('decode: %s', ' '.join(dec_cmd))
     lg.debug('encode: %s', ' '.join(enc_cmd))
@@ -698,6 +706,8 @@ def _work(cfg) -> dict:
             clock['compare'] += time.monotonic() - t0
             if biggest < DUP_BLOCK:
                 st['repeats'] += 1
+                st['due'] = int(i / step)        # a long still picture is progress too: the bar and the watchdog see it
+                report()
                 continue                         # the same drawing again: wait for the next real one
             cut = mean > CUT_MEAN and share > CUT_BLOCKS
             if cut:
@@ -756,12 +766,32 @@ def _work(cfg) -> dict:
         if failure:
             raise failure[0]
         parts_list.write_text(''.join("file '" + str(part).replace('\\', '/').replace("'", "'\\''") + "'\n" for part in saver.parts), 'utf-8')
-        r = core.run(mux_cmd, 3600)
+        # The join can take minutes on a long video or a slow drive and writes no frames: say so, and keep
+        # saying it, so the app's watchdog doesn't take the quiet for a hung graphics card.
+        joined = threading.Event()
+
+        def beat():
+            n = 0
+            while True:
+                st['stage'], st['beat'] = 'joining', n
+                report(force=True)
+                n += 1
+                if joined.wait(5):
+                    return
+        beater = threading.Thread(target=beat, daemon=True)
+        beater.start()
+        try:
+            r = core.run(mux_cmd, 3600)
+        finally:
+            joined.set()
+            beater.join()
         if r.returncode != 0:
             raise BoostError(f'ffmpeg couldn\'t join the new picture with the sound: {(r.stderr or "").strip()[-400:] or "no details"}')
     finally:
         shutil.rmtree(parts_dir, ignore_errors=True)
     took = time.monotonic() - started
+    for k in ('stage', 'beat', 'due'):
+        st.pop(k, None)
     stats = {**st, 'frames_in': total_in, 'frames_out': st['written'], 'seconds': round(took, 1),
              'engine': names, 'fps_in': str(fin), 'fps_out': str(fout), 'width': ow, 'height': oh,
              'pieces': len(saver.parts), 'encoder_restarts': saver.restarts,
@@ -833,6 +863,20 @@ def exit_text(code) -> str:
     return f'exit code 0x{code & 0xFFFFFFFF:08X}' if code < 0 or code > 255 else f'exit code {code}'
 
 
+def crashed(code) -> bool:
+    """True for an exit that's a crash (Windows: an exception code such as 0xC0000005; elsewhere a signal
+    other than a plain kill), not an error the program reported itself or a stop from outside."""
+    if code is None:
+        return False
+    if os.name == 'nt':
+        return (code & 0xFFFFFFFF) >= 0xC0000000
+    return code < 0 and -code not in (9, 15)
+
+
+CALM_MARK = 'encoder-efficiency-cores'
+CALM_DAYS = 30
+
+
 def parts_folder(dst) -> Path:
     return Path(dst).with_name(Path(dst).stem + '.b7-parts')
 
@@ -857,9 +901,13 @@ class _Saver:
         # Some processors with two kinds of cores crash programs on their fast cores. After the encoder has
         # crashed once, it is kept on the efficiency cores for the rest of the video.
         self.calm, self.pinned = 0, False
-        try:  # it crashed on this PC before: start on the efficiency cores straight away
-            if (core.data_dir() / 'encoder-efficiency-cores').is_file():
-                self.calm = core.efficiency_cores()
+        try:  # it crashed on this PC recently: start on the efficiency cores straight away
+            mark = core.data_dir() / CALM_MARK
+            if mark.is_file():
+                if time.time() - mark.stat().st_mtime > CALM_DAYS * 86400:
+                    mark.unlink()     # a driver or firmware update may have fixed it: the fast cores get another try
+                else:
+                    self.calm = core.efficiency_cores()
         except OSError:
             pass
 
@@ -898,12 +946,14 @@ class _Saver:
             said = ''
         self.last = f'{exit_text(code)}: {said or "it said nothing"}'
         lg.warning('the encoder stopped while saving piece %d (%s)', len(self.parts), self.last)
+        if self.stopped or not crashed(code):
+            return False      # stopped on purpose, or an ordinary error (a full disk, say): not the cores' fault
         if not self.calm:
             self.calm = core.efficiency_cores()
             if self.calm:
                 lg.warning('from here the encoder runs on the efficiency cores only (mask %#x)', self.calm)
                 try:
-                    (core.data_dir() / 'encoder-efficiency-cores').write_text('the encoder crashed on the fast cores\n')
+                    (core.data_dir() / CALM_MARK).write_text('the encoder crashed on the fast cores\n')
                 except OSError:
                     pass
         return False
@@ -1059,12 +1109,17 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife
                 doc = None
             if doc and doc != last:
                 last, last_change = doc, time.monotonic()
+                if doc.get('stage') == 'joining':
+                    report(99.9, f'{doing}: joining the new picture with the sound.')
+                    time.sleep(0.2)
+                    continue
                 total = max(1, doc['total'])
-                pct = min(99.9, 100.0 * doc['written'] / total)
+                done = min(total, max(doc['written'], doc.get('due') or 0))   # (a held still picture counts as done)
+                pct = min(99.9, 100.0 * done / total)
                 rate = doc.get('rate') or 0
-                left = f', {core.human_time((total - doc["written"]) / rate)} left' if rate > 0.05 and doc['written'] > 30 else ''
+                left = f', {core.human_time((total - done) / rate)} left' if rate > 0.05 and doc['written'] > 30 else ''
                 speed = f'{rate:.0f}' if rate >= 10 else f'{rate:.1f}'
-                report(pct, f'{doing}: frame {doc["written"]:,} of {total:,} at {speed} frames a second{left}.')
+                report(pct, f'{doing}: frame {done:,} of {total:,} at {speed} frames a second{left}.')
             elif time.monotonic() - last_change > 300:
                 raise BoostError('The graphics card stopped responding (its driver may have hung).')
             time.sleep(0.2)
@@ -1082,6 +1137,7 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife
     if not res.get('ok'):
         _kill_children(tmp)
         remove(dst)
+        shutil.rmtree(parts_folder(dst), ignore_errors=True)   # (the helper may have died before it could)
         if res.get('unavailable'):
             raise Unavailable(res.get('error') or 'This can\'t run on this PC.')
         raise BoostError(res.get('error') or 'The video couldn\'t be processed.')

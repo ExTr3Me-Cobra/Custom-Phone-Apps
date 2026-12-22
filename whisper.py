@@ -111,8 +111,16 @@ def make(src: str, mode: str, tmp: Path, report, cancelled) -> dict | None:
         raise WhisperError('The Whisper model isn\'t downloaded.')
     wav = tmp / 'speech.wav'
     report(0.0, 'Whisper subtitles: pulling the sound out of the video.')
-    r = core.run([core.tool('ffmpeg'), '-v', 'error', '-nostdin', '-y', '-i', src, '-vn', '-map', '0:a:0',
-                  '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', str(wav)], 1800)
+    try:
+        r = core.run([core.tool('ffmpeg'), '-v', 'error', '-nostdin', '-y', '-i', src, '-vn', '-map', '0:a:0',
+                      '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', str(wav)], 1800)
+    except subprocess.TimeoutExpired:
+        raise WhisperError('Pulling the sound out of the video took more than half an hour, so it was stopped.') from None
+    said = (r.stderr or '').strip()
+    if r.returncode != 0 and 'matches no streams' not in said:
+        lg.error('whisper: ffmpeg couldn\'t read the sound: %s', said[-1500:])
+        last = said.splitlines()[-1].split(': ', 1)[-1].strip()[:200] if said else ''   # (the last line, without the file's path)
+        raise WhisperError(f'The sound couldn\'t be read from this video ({last or f"ffmpeg exit code {r.returncode}"}).')
     if r.returncode != 0 or not wav.is_file() or wav.stat().st_size < 16000:
         raise WhisperError('This video has no sound to write subtitles from.')
     base = tmp / 'subs'

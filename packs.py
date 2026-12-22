@@ -199,8 +199,17 @@ _one_at_a_time = threading.RLock()
 def ensure(name: str, report, cancelled):
     """Makes sure a set of files is on disk. report(percent, sentence). One download at a time: a job that
     needs a file the start-up download is already fetching waits for it instead of fetching it twice."""
-    with _one_at_a_time:
+    waited = False
+    while not _one_at_a_time.acquire(timeout=0.5):   # (in steps, so a Cancel while waiting is heard)
+        if cancelled():
+            raise core.Cancelled()
+        if not waited:
+            report(0.0, 'Waiting for another one-time download to finish.')
+            waited = True
+    try:
         return _ensure(name, report, cancelled)
+    finally:
+        _one_at_a_time.release()
 
 
 def everything() -> list:
@@ -282,6 +291,15 @@ def pack_manifest_name(index: str) -> str:
 def join_parts(parts: list, dest: Path, sha256: str):
     """Puts a file that was stored in pieces back together (a release file can't be over 2 GB) and checks it."""
     h = hashlib.sha256()
+    if len(parts) == 1:                 # one piece is the whole file: check it and rename it, no second copy
+        with open(parts[0], 'rb') as f:
+            for block in iter(lambda: f.read(1 << 20), b''):
+                h.update(block)
+        if h.hexdigest() != sha256:
+            Path(parts[0]).unlink(missing_ok=True)
+            raise PackError(f'{dest.name} didn\'t match its checksum')
+        os.replace(parts[0], dest)
+        return
     tmp = dest.with_name(dest.name + '.joining')
     with open(tmp, 'wb') as out:
         for part in parts:
@@ -401,8 +419,12 @@ def ensure_torch(report, cancelled):
     d = torch_dir()
     index = torch_index()
     expect = TORCH_SIZE.get(index, TORCH_SIZE['cu118'])
-    if shutil.disk_usage(str(root())).free < expect * 1.3:
-        raise PackError(f'The GPU pack needs about {core.human_size(int(expect * 1.3))} of free disk space.')
+    # Room for the installers and what they unpack to, side by side (the installers go once it's done),
+    # less whatever an earlier try already downloaded.
+    need = int(expect * 1.9) - (_tree_size(d / 'files') if (d / 'files').is_dir() else 0)
+    if shutil.disk_usage(str(root())).free < need:
+        raise PackError(f'The GPU pack needs about {core.human_size(need)} of free disk space to set itself up '
+                        f'(about {core.human_size(expect)} once it\'s done).')
     shutil.rmtree(d / 'env', ignore_errors=True)
     d.mkdir(parents=True, exist_ok=True)
     cache, pythons = d / 'cache', d / 'python'
@@ -421,16 +443,18 @@ def ensure_torch(report, cancelled):
             out.flush()
             proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, creationflags=core.NO_WINDOW)
             base = _tree_size(measure) if measure else 0
+            ticks = 0
             try:
                 while proc.poll() is None:
                     if cancelled():
                         raise core.Cancelled()
-                    if measure:
+                    if measure and ticks % 4 == 0:   # (adding up thousands of files every second costs a core)
                         got = max(0, _tree_size(measure) - base)
                         state['pct'] = max(state['pct'], lo + (hi - lo) * min(0.99, got / expected))
                         report(state['pct'], f'{sentence}: {core.human_size(got)} of about {core.human_size(expected)}.')
-                    else:
+                    elif not measure:
                         report(state['pct'], sentence + '.')
+                    ticks += 1
                     time.sleep(1.0)
             except BaseException:
                 _kill_tree(proc)
@@ -470,6 +494,10 @@ def ensure_torch(report, cancelled):
         raise PackError('The GPU pack was installed but doesn\'t start (' + r.stderr.strip()[-300:] + ').')
     lg.info('gpu pack ready: %s', r.stdout.strip())
     shutil.rmtree(cache, ignore_errors=True)       # the unpacked copies are in env now
+    # Whatever the other way left behind: the mirror's Python and installers, or a fetched Python
+    # from an earlier try at the publishers' servers.
+    for stale in (('py', 'files') if source == 'publishers' else ('python',)):
+        shutil.rmtree(d / stale, ignore_errors=True)
     (d / 'ok.json').write_text(json.dumps({'torch': TORCH, 'index': index, 'pack': PACK, 'source': source, 'check': r.stdout.strip()}), 'utf-8')
     report(100.0, 'The GPU pack is ready.')
 
