@@ -218,7 +218,12 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   refreshed (training packages only; tools/ground_saver_table.py now also leaves out final-exam packages: it did not before). Review tools:
   review_numbers.py keeps a W / M as one wide character (every 1Z label's W box held half the W); the page keeps a tile in place when a mark
   arrives from another device. Container had no Android SDK: installed to /opt/android-sdk (sdkmanager platforms;android-36, build-tools;36.0.0),
-  local.properties sdk.dir.
+  local.properties sdk.dir. **After-export jobs:** rerun done (above); Sureness refit on data job 20261222-010357-aac73a (471 scans, 110
+  packages, training-only fit, lambda 3): shipped weights already give 0 wrong at >= 90% and 34 right answers under 90%, new weights 37 ->
+  NOT adopted. Builds 584 (intake fixes), 585 (1Z Means 26 on). **Intake review (step 10):** re-do: the 20-23 hand boxes were first read off a
+  downscaled sheet (shifted cuts; always measure on a 10x zoom of the photo); the Digit Crop commit must stay the LAST local commit (code commits
+  go under it: detach at the pushed head, commit, push, cherry-pick the crops commit back; tag local-crops-1221). Token audit: 144M tokens, 97%
+  context re-reads (164k per turn, 849 turns).
 - **Owner's to-do list (Dec 19; not started unless noted):** (1) review every SOP and say what should be added; (2) answer the owner: how much
   tool work does Claude still do by hand, and what is not good enough yet for the tools / models to do it all (list per tool); (3) **review the whole
   Developer Mode: it must collect every kind of data our tools and models need from every label and sticker (USPS Digit Crops, UPS label Character
