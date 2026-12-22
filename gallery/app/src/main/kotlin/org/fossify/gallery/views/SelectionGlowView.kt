@@ -74,7 +74,8 @@ class SelectionGlowView(context: Context) : View(context) {
         getLocationOnScreen(onScreen)
         val screen = resources.displayMetrics
         val travel = screen.widthPixels + screen.heightPixels + 2 * bandWidth
-        val phase = (SystemClock.uptimeMillis() % PERIOD_MS).toFloat() / SWEEP_MS
+        val sinceSweep = SystemClock.uptimeMillis() % PERIOD_MS
+        val phase = sinceSweep.toFloat() / SWEEP_MS
         if (phase < 1f) {
             val bandAt = -bandWidth + phase * travel - (onScreen[0] + onScreen[1])
             shaderMatrix.setRotate(45f)
@@ -84,7 +85,11 @@ class SelectionGlowView(context: Context) : View(context) {
         }
         canvas.restore()
         canvas.drawRoundRect(rect, radius, radius, outline)
-        if (isAttachedToWindow && visibility == VISIBLE) postInvalidateOnAnimation()
+        if (isAttachedToWindow && visibility == VISIBLE) {
+            // Every frame while the shine sweeps; between sweeps nothing moves, so the next
+            // redraw waits for the next sweep (instead of redrawing every frame for nothing).
+            if (phase < 1f) postInvalidateOnAnimation() else postInvalidateDelayed(PERIOD_MS - sinceSweep)
+        }
     }
 
     companion object {

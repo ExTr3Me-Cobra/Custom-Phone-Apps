@@ -60,6 +60,9 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
     private var lastShownId = -1L
     private val check = Runnable { checkForScreenshot() }
 
+    /** Called for each new screenshot (the service looks for Samsung's own toolbar then). */
+    var onScreenshot: (() -> Unit)? = null
+
     private val observer = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) {
             // The setup's check starts the moment the screenshot appears, not once it's saved.
@@ -102,6 +105,7 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
         if (shot.id == lastShownId) return
         lastShownId = shot.id
         ViperLog.i("SCREENSHOT", "New screenshot: ${shot.path ?: shot.uri}")
+        onScreenshot?.invoke()
         service.getSharedPreferences("Prefs", Context.MODE_PRIVATE).edit().putLong(LAST_SEEN, System.currentTimeMillis()).apply()
         if (samsungPhone) show(shot)
         else if (openPending || card != null) {

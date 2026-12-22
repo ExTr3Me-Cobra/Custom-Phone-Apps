@@ -240,7 +240,7 @@ suspend fun saveEditedCopy(
         encode?.invoke(rendered, isPng) ?: java.io.ByteArrayOutputStream().let { out ->
             rendered.compress(if (isPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
             if (isPng) EncodedPhoto(out.toByteArray(), "png", "image/png") else EncodedPhoto(out.toByteArray(), "jpg", "image/jpeg")
-        }
+        }.also { rendered.recycle() }
     }
     val extension = encoded.extension
     val mime = encoded.mimeType

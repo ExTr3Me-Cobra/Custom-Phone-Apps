@@ -95,6 +95,12 @@ class EditorActivity : ComposeActivity() {
 
     private val aiRunner by lazy { AiRunner(aiRepository) }
 
+    /**
+     * Where this editor keeps its steps' full-size results. Its own folder, so two editors open
+     * at once (one from the gallery, one from the screenshot toolbar) don't delete each other's.
+     */
+    private val stepFolder by lazy { File(File(cacheDir, "vv_ai"), "editor_${System.nanoTime()}") }
+
 
     /** Set while asking whether to download the Object eraser's LaMa model. */
     private var pendingLamaDownload by mutableStateOf(false)
@@ -116,16 +122,22 @@ class EditorActivity : ComposeActivity() {
         super.onCreate(savedInstanceState)
         ViperLog.i("SAMSUNG", "Photo editors on this phone: ${SamsungHandoff.describeEditors(this)}")
         ViperLog.i("SAMSUNG", "Samsung apps: ${SamsungHandoff.describeSamsungApps(this)}")
-        // Upscale 4×, Colorize and Dehaze were removed: free the space their models took if they
-        // were downloaded.
-        for (name in listOf(
-            "4xPurePhoto-span.onnx", "4xNomosWebPhoto_RealPLKSR.onnx",
-            "ddcolor_paper_tiny.ort", "ddcolor_modelscope.onnx", "dehazeformer_t.onnx"
-        )) {
-            java.io.File(java.io.File(filesDir, "ai_models"), name).delete()
-        }
+        openEditors.add(stepFolder.name)
         lifecycleScope.launch {
             hasOriginal = withContext(Dispatchers.IO) {
+                // Steps left behind by an editor that was closed from outside (they're deleted
+                // when it closes normally): anything that isn't an open editor's.
+                runCatching {
+                    stepFolder.parentFile?.listFiles()?.forEach { if (it.name !in openEditors) it.deleteRecursively() }
+                }
+                // Upscale 4×, Colorize and Dehaze were removed: free the space their models took
+                // if they were downloaded.
+                for (name in listOf(
+                    "4xPurePhoto-span.onnx", "4xNomosWebPhoto_RealPLKSR.onnx",
+                    "ddcolor_paper_tiny.ort", "ddcolor_modelscope.onnx", "dehazeformer_t.onnx"
+                )) {
+                    File(File(filesDir, "ai_models"), name).delete()
+                }
                 Originals.prune(this@EditorActivity)
                 Originals.backup(this@EditorActivity, data, realPath) != null
             }
@@ -636,12 +648,50 @@ class EditorActivity : ComposeActivity() {
 
     /** Keeps a pixel step's full-size result on disk, plus a screen-sized copy for the preview. */
     private suspend fun storeResult(output: Bitmap): AiResult = withContext(Dispatchers.IO) {
-        val folder = File(cacheDir, "vv_ai").apply { mkdirs() }
+        val folder = stepFolder.apply { mkdirs() }
         val file = File(folder, "step_${System.nanoTime()}.png")
-        file.outputStream().use { output.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        ViperLog.step("EDITOR", "keeping the step (${ViperLog.describe(output)})") {
+            if (!writeStepFast(output, file)) {
+                file.outputStream().use { output.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
         val metrics = resources.displayMetrics
         val side = min(2048, max(metrics.widthPixels, metrics.heightPixels))
         AiResult(file, output.scaledToFit(side))
+    }
+
+    /**
+     * Writes a step's photo as a PNG with light compression: still exact, a little bigger on
+     * disk (it's a temporary file), and several times quicker than Android's own PNG writer,
+     * which is what "Finishing…" mostly waited for. False if it couldn't (Android's is used then).
+     */
+    private fun writeStepFast(output: Bitmap, file: File): Boolean {
+        if (output.config != Bitmap.Config.ARGB_8888 || output.isRecycled) return false
+        // Only plain sRGB photos: a wide-colour one keeps its colour profile through Android's writer.
+        if (output.colorSpace?.isSrgb == false) return false
+        val rgba = org.opencv.core.Mat()
+        val bgr = org.opencv.core.Mat()
+        return runCatching {
+            check(org.opencv.android.OpenCVLoader.initLocal()) { "OpenCV isn't available" }
+            val alpha = output.hasAlpha()
+            org.opencv.android.Utils.bitmapToMat(output, rgba, alpha)
+            org.opencv.imgproc.Imgproc.cvtColor(
+                rgba, bgr,
+                if (alpha) org.opencv.imgproc.Imgproc.COLOR_RGBA2BGRA else org.opencv.imgproc.Imgproc.COLOR_RGBA2BGR
+            )
+            rgba.release()
+            val written = org.opencv.imgcodecs.Imgcodecs.imwrite(
+                file.absolutePath, bgr,
+                org.opencv.core.MatOfInt(org.opencv.imgcodecs.Imgcodecs.IMWRITE_PNG_COMPRESSION, 1)
+            )
+            written && file.length() > 0
+        }.onFailure { ViperLog.error("EDITOR", "quick step file failed; using Android's", it) }
+            .getOrDefault(false)
+            .also {
+                rgba.release()
+                bgr.release()
+                if (!it) file.delete()
+            }
     }
 
     /** Opens the Object eraser's painting mode, downloading the LaMa model first if needed (after asking). */
@@ -1088,8 +1138,13 @@ class EditorActivity : ComposeActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // This editor's steps go with it (its undo history doesn't outlive it either).
+        if (::source.isInitialized) {
+            openEditors.remove(stepFolder.name)
+            val folder = stepFolder
+            Thread { folder.deleteRecursively() }.start()
+        }
         if (isFinishing) {
-            File(cacheDir, "vv_ai").deleteRecursively()
             controller.cutOut?.close()
             controller.draw?.close()
             controller.markup?.close()
@@ -1100,6 +1155,9 @@ class EditorActivity : ComposeActivity() {
     }
 
     companion object {
+        /** The step folders of the editors open right now (see [stepFolder]). */
+        private val openEditors: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
         /** Absolute file path of the photo, so the edited copy can be saved in the same folder. */
         const val EXTRA_REAL_PATH = "com.vipervision.editor.REAL_PATH"
 

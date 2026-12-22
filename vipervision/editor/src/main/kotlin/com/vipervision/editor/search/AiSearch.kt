@@ -144,6 +144,17 @@ object AiSearch {
             // side by side, the first to finish closed PaddleOCR while the other was still
             // reading a photo with it, a native crash.)
             indexing.withLock {
+                // Nothing new since last time (most app starts): done, without a notification
+                // or loading any model.
+                val upToDate = runCatching {
+                    val index = SearchIndex.get(context)
+                    val known = index.known()
+                    val photos = allPhotos(context)
+                    status(context).edit().putInt(KEY_TOTAL, photos.size).apply()
+                    photos.size == known.size && photos.all { (id, modified) -> known[id] == modified } &&
+                        (!PaddleOCR.isModelDownloaded(PaddleOCR.Model.English) || index.needingText(1).isEmpty())
+                }.getOrDefault(false)
+                if (upToDate) return@withLock Result.success()
                 status(context).edit().putBoolean(KEY_RUNNING, true).apply()
                 try {
                     runCatching { setForeground(foreground(context, "Getting photos ready for AI search")) }
@@ -172,7 +183,9 @@ object AiSearch {
             ViperLog.i("SEARCH", "Indexing ${todo.size} of ${photos.size} photos")
             var done = 0
             for ((id, modified) in todo) {
-                if (isStopped) return
+                // Like reading text below: waits for a charger once the battery is low (the
+                // 6-hourly run carries on from here).
+                if (isStopped || batteryTooLow(context)) break
                 val bitmap = load(context, id, PICTURE_SIZE) ?: continue
                 runCatching { index.putEmbedding(id, modified, Siglip.embedImage(context, bitmap)) }
                     .onFailure { ViperLog.error("SEARCH", "couldn't index photo $id", it) }

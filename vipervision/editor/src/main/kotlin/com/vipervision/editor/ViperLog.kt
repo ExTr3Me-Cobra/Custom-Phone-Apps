@@ -118,7 +118,7 @@ object ViperLog {
     /** Everything to paste: phone, app, why recent runs ended, the log, and the app's own system log. */
     fun report(): String = buildString {
         val context = appContext
-        appendLine("=== Viper Vision diagnostic report (${time.format(Date())}) ===")
+        appendLine("=== Viper Vision diagnostic report (${synchronized(this@ViperLog) { time.format(Date()) }}) ===")
         if (context != null) {
             appendLine(versionOf(context))
             appendLine(deviceSummary(context))
@@ -157,11 +157,12 @@ object ViperLog {
     }
 
     private fun line(tag: String, message: String) {
-        val text = "${time.format(Date())} [$tag] $message\n"
         android.util.Log.i("ViperVision", "[$tag] $message")
         synchronized(this) {
             val target = file ?: return
             runCatching {
+                // Inside the lock: the date formatter can't be used by two threads at once.
+                val text = "${time.format(Date())} [$tag] $message\n"
                 if (target.length() > MAX_FILE) {
                     val old = File(target.parentFile, "log.1.txt")
                     old.delete()
@@ -181,7 +182,7 @@ object ViperLog {
         exits.filter { it.timestamp > lastSeen }.sortedBy { it.timestamp }.forEach { exit ->
             line(
                 "EXIT",
-                "Previous run (pid ${exit.pid}, ${time.format(Date(exit.timestamp))}) ended: ${reasonName(exit.reason)}" +
+                "Previous run (pid ${exit.pid}, ${synchronized(this) { time.format(Date(exit.timestamp)) }}) ended: ${reasonName(exit.reason)}" +
                         (exit.description?.let { " — $it" } ?: "") +
                         ". It was using ${exit.pss / 1024} MB (PSS), ${exit.rss / 1024} MB (RSS)" +
                         ", importance ${exit.importance}"

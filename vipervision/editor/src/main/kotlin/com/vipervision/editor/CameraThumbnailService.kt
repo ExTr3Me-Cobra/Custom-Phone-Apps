@@ -48,7 +48,55 @@ class CameraThumbnailService : AccessibilityService() {
     private var button: View? = null
     private var shownAt: Rect? = null
     private var cameraOnScreen = false
-    private val refresh = Runnable { update() }
+    private val refresh = Runnable {
+        update()
+        tuneEvents()
+    }
+
+    // ── How much the service listens to ─────────────────────────────────────────────────────
+    // Every app reports each change of its screen to a service that asks for them, all day.
+    // Those reports (and taps) only matter while a camera, Samsung's editor or a screenshot is
+    // being handled; the rest of the time only "another screen opened" is asked for, which is
+    // what notices those starting.
+
+    /** Whether every kind of event is being received (as the service starts, from its XML). */
+    private var detailed = true
+
+    /** Every kind of event is wanted until then. */
+    private var detailUntil = 0L
+    private var relaxPending = false
+    private val relax = Runnable {
+        relaxPending = false
+        tuneEvents()
+    }
+
+    /** Asks for every kind of event for at least [ms] more. */
+    private fun keepDetail(ms: Long) {
+        detailUntil = maxOf(detailUntil, System.currentTimeMillis() + ms)
+        tuneEvents()
+    }
+
+    /** Switches between every kind of event and only screens opening, as needed right now. */
+    private fun tuneEvents() {
+        val now = System.currentTimeMillis()
+        if (cameraOnScreen || button != null || openPending || bridgeActive || coverUntilViewer ||
+            returnButton != null || SamsungHandoff.active != null
+        ) {
+            detailUntil = maxOf(detailUntil, now + DETAIL_LINGER_MS)
+        }
+        val want = now < detailUntil
+        if (want && !relaxPending) {
+            relaxPending = true
+            handler.postDelayed(relax, detailUntil - now + 50)
+        }
+        if (want == detailed) return
+        val info = runCatching { serviceInfo }.getOrNull() ?: return
+        info.eventTypes = if (want) ALL_EVENTS else QUIET_EVENTS
+        runCatching { serviceInfo = info }.onSuccess {
+            detailed = want
+            ViperLog.i("ACCESSIBILITY", if (want) "Listening closely (camera, Samsung's editor or a screenshot)" else "Listening lightly (nothing of ours on screen)")
+        }
+    }
 
     /** Viper Vision's screenshot toolbar (see ScreenshotToolbar), shown after each screenshot. */
     private val screenshots = ScreenshotToolbar(this)
@@ -77,7 +125,14 @@ class CameraThumbnailService : AccessibilityService() {
         // For the gallery's setup: the service is really running (not just switched on).
         getSharedPreferences("Prefs", MODE_PRIVATE).edit().putInt(RUNNING_PID, android.os.Process.myPid()).apply()
         ViperLog.i("ACCESSIBILITY", "Viper Vision's accessibility service is running")
+        // A new screenshot: Samsung's own toolbar, if it's still on, shows with it.
+        screenshots.onScreenshot = {
+            keepDetail(DETAIL_LINGER_MS)
+            handler.postDelayed({ noticedSamsungToolbar() }, 300)
+            handler.postDelayed({ noticedSamsungToolbar() }, 1500)
+        }
         screenshots.start()
+        keepDetail(DETAIL_LINGER_MS)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -88,6 +143,16 @@ class CameraThumbnailService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        handleEvent(event)
+        // A camera, Samsung's editor or Samsung's screenshot window: listen closely for a while.
+        val pkg = event.packageName?.toString()
+        if (pkg != null && (isCamera(pkg) || pkg in SamsungHandoff.PACKAGES || pkg == SAMSUNG_CAPTURE_PACKAGE)) {
+            detailUntil = maxOf(detailUntil, System.currentTimeMillis() + DETAIL_LINGER_MS)
+        }
+        tuneEvents()
+    }
+
+    private fun handleEvent(event: AccessibilityEvent) {
         lastEventAt = System.currentTimeMillis()
         // Windows opening or closing (e.g. Back from Viper Vision's viewer to the camera): look
         // again at what's in front.
@@ -842,6 +907,7 @@ class CameraThumbnailService : AccessibilityService() {
         screenshots.stop()
         handler.removeCallbacks(refresh)
         handler.removeCallbacks(handoffRefresh)
+        handler.removeCallbacks(relax)
         hide()
         hideReturnButton()
         super.onDestroy()
@@ -1122,6 +1188,15 @@ class CameraThumbnailService : AccessibilityService() {
     }
 
     companion object {
+        /** Screens opening and windows changing: enough to notice a camera or Samsung's editor starting. */
+        private const val QUIET_EVENTS = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+
+        /** Also every change inside a screen, and taps (the same as the service's XML). */
+        private const val ALL_EVENTS = QUIET_EVENTS or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_CLICKED
+
+        /** How long to keep listening closely after the last sign of a camera, Samsung's editor or a screenshot. */
+        private const val DETAIL_LINGER_MS = 10_000L
+
         @Volatile var connectedAt = 0L
         @Volatile var lastEventAt = 0L
         /** Read by the gallery's setup (MainActivity.showViperSetup). */
