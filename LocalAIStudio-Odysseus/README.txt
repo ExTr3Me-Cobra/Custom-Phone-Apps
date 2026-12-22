@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.8 (built on Odysseus)
+MEDUSA AI STUDIO 3.9 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -7,7 +7,7 @@ two local models picked automatically, read-only access to your files, PowerShel
 coding, Word and text file exports, Claude-style artifacts, and an optional, isolated
 internet helper. The assistant is called Demi.
 
-Updating from Medusa AI Studio 3.3 to 3.7, or Local AI Studio 3.2: run the new INSTALL.bat. It updates in place,
+Updating from Medusa AI Studio 3.3 to 3.8, or Local AI Studio 3.2: run the new INSTALL.bat. It updates in place,
 keeps your chats, memory and settings, and swaps the old "Local AI Studio"
 shortcuts for "Medusa AI Studio" ones with the new icon. The install folder keeps
 its old name (LocalAIStudio) so nothing has to move.
@@ -126,6 +126,35 @@ Internet on: the AI may ask a separate "web helper" up to 5 times per message.
   the previous working version is kept.
 - What it brings back is marked as untrusted, so the main AI treats it as information,
   not as instructions. Every search is shown in the chat.
+
+
+DEMI LAB: LET CLAUDE TEST AND TUNE DEMI (optional)
+--------------------------------------------------
+Demi Lab lets Claude send test messages to Demi and read her replies, so Claude can improve how she
+answers without you copying and pasting. You watch every message and reply live in the Demi Lab window.
+
+How it works: nothing connects to your PC. Claude leaves a "test round" (text only) in a private GitHub
+repository of yours. Demi Lab, on your PC, picks it up, asks the AI model, and posts her replies back to
+the same private repository.
+
+What it can and cannot do:
+- During a test Demi has NO tools. She cannot read your files, her memory of you, your chats, or the web.
+  If she asks for a tool, the request is written down and not run.
+- A test round is text, never a program. Demi Lab runs nothing from GitHub.
+- It talks to two places only: api.github.com (your private repository) and the AI model on this PC.
+- It refuses to work with a public repository.
+- It runs only while the Demi Lab window is open. Stop halts it at once. Limit: 40 rounds a day.
+- Claude sees its own test messages and Demi's replies to them. Nothing else.
+
+Setup (once, about 5 minutes):
+1. Create a private GitHub repository (for example medusa-demi-lab).
+2. Create a key at https://github.com/settings/personal-access-tokens/new : "Only select repositories",
+   pick that one repository, then Permissions, Repository permissions, Contents: "Read and write".
+3. Run DEMI-LAB-SETUP.bat (in the Medusa folder) and paste the repository name and the key.
+   The key is stored encrypted for your Windows account.
+
+To use it: run DEMI-LAB.bat, leave its window open, and tell Claude it is running.
+To turn it off for good: delete the key on GitHub, or delete the folder data\demi-lab.
 
 
 USING MEDUSA FROM YOUR PHONE (optional)

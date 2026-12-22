@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demi Lab</title>
+<link rel="icon" href="/logo.svg">
+<style>
+@font-face { font-family: "Source Serif 4"; font-style: normal; font-weight: 200 900; src: url("/SourceSerif4-normal-latin.woff2") format("woff2"); }
+@font-face { font-family: "Source Serif 4"; font-style: italic; font-weight: 200 900; src: url("/SourceSerif4-italic-latin.woff2") format("woff2"); }
+:root {
+  --bg: #282C34; --panel: #21252B; --deep: #1B1E23; --ink: #D7DAE0; --soft: #9AA2B1; --line: #3A404B;
+  --blue: #9CDEF2; --red: #E06C75; --green: #98C379; --amber: #E5C07B; --claude: #D97757;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden; }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+/* top bar */
+header { display: flex; align-items: center; gap: 14px; padding: 10px 16px; background: var(--deep); border-bottom: 1px solid var(--line); }
+header img { width: 34px; height: 34px; border-radius: 8px; }
+.brand { font-size: 17px; font-weight: 600; letter-spacing: .2px; }
+.brand small { display: block; font-size: 11.5px; font-weight: 400; color: var(--soft); }
+.status { display: flex; align-items: center; gap: 9px; margin-left: 8px; padding: 6px 12px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); min-width: 0; }
+.status b { font-weight: 600; white-space: nowrap; }
+.status span.t { color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--soft); flex: none; }
+.dot.running { background: var(--green); animation: pulse 1.2s ease-in-out infinite; }
+.dot.idle { background: var(--blue); }
+.dot.paused { background: var(--amber); }
+.dot.error { background: var(--red); }
+@keyframes pulse { 50% { opacity: .35; transform: scale(.8); } }
+.grow { flex: 1; }
+.rings { display: flex; gap: 10px; }
+.ring { position: relative; width: 46px; height: 46px; }
+.ring svg { width: 46px; height: 46px; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 4.5; }
+.ring .track { stroke: var(--line); }
+.ring .val { stroke: var(--blue); stroke-linecap: round; transition: stroke-dashoffset .6s ease, stroke .6s; }
+.ring .lab { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; line-height: 1.05; }
+.ring .lab small { font-size: 8.5px; font-weight: 500; color: var(--soft); letter-spacing: .5px; }
+#stop { padding: 8px 18px; border-radius: 8px; border: 1px solid var(--red); background: transparent; color: var(--red); font-weight: 600; }
+#stop:hover { background: var(--red); color: #1B1E23; }
+#stop.resume { border-color: var(--green); color: var(--green); }
+#stop.resume:hover { background: var(--green); color: #1B1E23; }
+
+/* layout */
+main { flex: 1; display: flex; min-height: 0; }
+aside { width: 310px; flex: none; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 14px; }
+h2 { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--soft); margin: 18px 0 8px; font-weight: 600; }
+h2:first-child { margin-top: 0; }
+.note { background: var(--deep); border: 1px solid var(--line); border-left: 3px solid var(--claude); border-radius: 6px; padding: 9px 11px; white-space: pre-wrap; }
+.change { display: flex; gap: 7px; padding: 5px 0; font-size: 13px; border-bottom: 1px dashed var(--line); }
+.change:last-child { border-bottom: 0; }
+.change i { font-style: normal; font-weight: 700; flex: none; width: 12px; }
+.change.added i { color: var(--green); } .change.removed i { color: var(--red); }
+.change.removed span { color: var(--soft); text-decoration: line-through; text-decoration-color: #6b7280; }
+.muted { color: var(--soft); font-size: 13px; }
+.tests button, .rounds button { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 6px 8px; }
+.tests button:hover, .rounds button:hover { background: var(--deep); }
+.tests button.sel, .rounds button.sel { background: var(--deep); border-color: var(--line); }
+.tick { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--line); flex: none; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
+.tick.done { background: var(--green); border-color: var(--green); color: #1B1E23; }
+.tick.running { border-color: var(--green); animation: pulse 1.2s ease-in-out infinite; background: rgba(152,195,121,.25); }
+.tick.failed, .tick.stopped { background: var(--red); border-color: var(--red); color: #1B1E23; }
+.tests .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rounds .name { flex: 1; min-width: 0; }
+.rounds .name small { display: block; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* conversation */
+section { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bar { display: flex; align-items: center; gap: 12px; padding: 10px 22px; border-bottom: 1px solid var(--line); }
+.bar .title { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .sub { color: var(--soft); white-space: nowrap; }
+#follow { margin-left: auto; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--blue); background: transparent; color: var(--blue); display: none; white-space: nowrap; }
+#chat { flex: 1; overflow-y: auto; padding: 22px max(22px, calc((100% - 860px) / 2)); }
+.msg { margin-bottom: 20px; }
+.who { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: .4px; margin-bottom: 6px; color: var(--soft); }
+.who .av { width: 22px; height: 22px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #1B1E23; background: var(--claude); }
+.who img.av { background: none; }
+.claude .body { background: var(--deep); border: 1px solid var(--line); border-left: 3px solid var(--claude); border-radius: 8px; padding: 11px 14px; white-space: pre-wrap; font-size: 14.5px; }
+.demi .body { font-family: "Source Serif 4", Georgia, serif; font-size: 16.5px; line-height: 1.6; padding: 2px 2px 2px 14px; border-left: 3px solid var(--blue); min-height: 26px; }
+.demi .body p { margin: 0 0 .75em; } .demi .body p:last-child { margin-bottom: 0; }
+.demi .body h3 { font-size: 1.1em; margin: .9em 0 .4em; } .demi .body ul, .demi .body ol { margin: 0 0 .75em; padding-left: 1.4em; }
+.demi .body code { font: 13px Consolas, monospace; background: var(--deep); padding: 1px 5px; border-radius: 4px; }
+.demi .body pre { background: var(--deep); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow-x: auto; }
+.demi .body pre code { background: none; padding: 0; }
+.demi .body table { border-collapse: collapse; margin: 0 0 .75em; font-size: .92em; } .demi .body td, .demi .body th { border: 1px solid var(--line); padding: 4px 9px; text-align: left; }
+.cursor::after { content: ""; display: inline-block; width: 8px; height: 1.05em; margin-left: 2px; vertical-align: -3px; background: var(--blue); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+details.think { margin: 0 0 8px 14px; color: var(--soft); font-size: 13px; }
+details.think summary { cursor: pointer; }
+details.think div { white-space: pre-wrap; margin-top: 6px; padding: 8px 10px; background: var(--deep); border-radius: 6px; max-height: 260px; overflow-y: auto; }
+.meta { margin: 8px 0 0 14px; display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--soft); }
+.chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; }
+.chip.tool { border-color: var(--amber); color: var(--amber); }
+.chip.bad { border-color: var(--red); color: var(--red); }
+.empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--soft); gap: 10px; }
+.empty img { width: 84px; height: 84px; border-radius: 18px; opacity: .9; }
+.empty b { color: var(--ink); font-size: 18px; font-weight: 600; }
+.empty p { max-width: 460px; margin: 0; }
+footer { padding: 7px 16px; background: var(--deep); border-top: 1px solid var(--line); color: var(--soft); font-size: 12px; display: flex; gap: 18px; }
+footer .err { color: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <img src="/logo.svg" alt="">
+  <div class="brand">Demi Lab<small>Claude tests Demi. You watch.</small></div>
+  <div class="status"><span class="dot" id="dot"></span><b id="st">Starting</b><span class="t" id="detail"></span></div>
+  <div class="grow"></div>
+  <div class="rings" id="rings"></div>
+  <button id="stop" title="Halts testing at once. Nothing runs until you press Resume.">Stop</button>
+</header>
+<main>
+  <aside>
+    <div id="round"></div>
+    <h2>Earlier rounds</h2>
+    <div class="rounds" id="rounds"><div class="muted">None yet.</div></div>
+  </aside>
+  <section>
+    <div class="bar"><span class="title" id="title">Demi Lab</span><span class="sub" id="sub"></span><button id="follow">Back to live</button></div>
+    <div id="chat"></div>
+  </section>
+</main>
+<footer><span id="f1"></span><span id="f2"></span><span id="f3"></span><span class="err" id="ferr"></span></footer>
+
+<script>
+"use strict";
+const KEY = "__KEY__";
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const api = (path, method) => fetch(path, { method: method || "GET", headers: { "X-Lab-Key": KEY } }).then(r => r.ok ? r.json() : Promise.reject(r.status));
+
+let state = null, history = [], shown = null;      // shown: null = live round, otherwise an earlier round's view
+let pickedTest = null;                             // null = follow the running test
+let openThink = new Set(), lastSig = "", lastHist = 0;
+
+/* ---- a small, safe Markdown renderer (text is escaped first; no HTML passes through) ---- */
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function inline(s) {
+  s = esc(s);
+  s = s.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[\s(])\*([^*\s][^*\n]*?)\*(?=[\s).,;:!?]|$)/g, "$1<em>$2</em>");
+  return s;
+}
+function md(text) {
+  const out = [], lines = text.replace(/\r/g, "").split("\n");
+  let i = 0, para = [];
+  const flush = () => { if (para.length) { out.push("<p>" + para.map(inline).join("<br>") + "</p>"); para = []; } };
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      flush(); const buf = []; i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
+      i++; out.push("<pre><code>" + esc(buf.join("\n")) + "</code></pre>"); continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+      flush(); const cells = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => inline(c.trim()));
+      let t = "<table><tr>" + cells(line).map(c => "<th>" + c + "</th>").join("") + "</tr>"; i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) t += "<tr>" + cells(lines[i++]).map(c => "<td>" + c + "</td>").join("") + "</tr>";
+      out.push(t + "</table>"); continue;
+    }
+    const h = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (h) { flush(); out.push("<h3>" + inline(h[2]) + "</h3>"); i++; continue; }
+    const li = /^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/.exec(line);
+    if (li) {
+      flush(); const tag = li[2] ? "ol" : "ul"; let items = "";
+      while (i < lines.length) {
+        const m = /^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/.exec(lines[i]);
+        if (!m) break; items += "<li>" + inline(m[3]) + "</li>"; i++;
+      }
+      out.push("<" + tag + ">" + items + "</" + tag + ">"); continue;
+    }
+    if (!line.trim()) { flush(); i++; continue; }
+    para.push(line); i++;
+  }
+  flush();
+  return out.join("");
+}
+
+/* ---- rings ---- */
+function ring(name, value) {
+  const c = 2 * Math.PI * 18, v = value == null ? 0 : Math.max(0, Math.min(100, value));
+  const colour = v >= 90 ? "var(--red)" : v >= 70 ? "var(--amber)" : "var(--blue)";
+  return `<div class="ring" title="${name}"><svg viewBox="0 0 46 46"><circle class="track" cx="23" cy="23" r="18"/>` +
+    `<circle class="val" cx="23" cy="23" r="18" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - v / 100)}" style="stroke:${colour}"/></svg>` +
+    `<div class="lab">${value == null ? "–" : v + "%"}<small>${name}</small></div></div>`;
+}
+
+/* ---- left column ---- */
+function tickFor(st) { const t = el("span", "tick " + st); t.textContent = st === "done" ? "✓" : (st === "failed" || st === "stopped") ? "!" : ""; return t; }
+function drawRound(view, live) {
+  const box = $("round"); box.textContent = "";
+  if (!view) { box.append(el("h2", null, "This round"), el("div", "muted", "No test round yet. When Claude sends one, it shows here.")); return; }
+  box.append(el("h2", null, live ? "This round" : "Round " + view.id));
+  if (view.note) { box.append(el("div", "note", view.note)); }
+  box.append(el("h2", null, "What Claude changed in Demi's instructions"));
+  if (view.first_job) box.append(el("div", "muted", "First round: Demi's current instructions, unchanged."));
+  else if (!view.changes || !view.changes.length) box.append(el("div", "muted", "Nothing. Same instructions as the round before."));
+  else for (const c of view.changes) {
+    const row = el("div", "change " + c.kind); row.append(el("i", null, c.kind === "added" ? "+" : "−"), el("span", null, c.text)); box.append(row);
+  }
+  box.append(el("h2", null, "Tests"));
+  const list = el("div", "tests");
+  view.tests.forEach((t, i) => {
+    const b = el("button", i === curIndex(view, live) ? "sel" : "");
+    b.append(tickFor(t.state), el("span", "name", t.title));
+    b.onclick = () => { pickedTest = i; lastSig = ""; draw(); };
+    list.append(b);
+  });
+  box.append(list);
+}
+function curIndex(view, live) {
+  if (pickedTest != null && pickedTest < view.tests.length) return pickedTest;
+  if (live && view.current >= 0) return view.current;
+  return Math.max(0, view.tests.findIndex(t => t.turns.length));
+}
+function drawRounds() {
+  const box = $("rounds"); box.textContent = "";
+  if (!history.length) { box.append(el("div", "muted", "None yet.")); return; }
+  for (const h of history) {
+    const b = el("button", shown && shown.id === h.id ? "sel" : "");
+    const name = el("span", "name"); name.append(document.createTextNode(h.id), el("small", null, h.refused ? "Refused: " + h.refused : (h.note || h.tests + " tests")));
+    b.append(tickFor(h.refused ? "failed" : "done"), name);
+    b.onclick = () => api("/history/" + h.id).then(v => { shown = v; pickedTest = null; lastSig = ""; draw(); });
+    box.append(b);
+  }
+}
+
+/* ---- conversation ---- */
+function drawChat(view, live) {
+  const chat = $("chat"), stick = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
+  chat.textContent = "";
+  if (!view || !view.tests.length) {
+    const e = el("div", "empty"); const img = el("img"); img.src = "/logo.svg";
+    e.append(img, el("b", null, view && view.refused ? "This round was refused" : "Waiting for Claude"),
+      el("p", null, view && view.refused ? view.refused : "Leave this window open. When Claude sends a test round, each message to Demi and her reply appear here as she writes it."));
+    chat.append(e); $("title").textContent = "Demi Lab"; $("sub").textContent = ""; return;
+  }
+  const i = curIndex(view, live), t = view.tests[i];
+  $("title").textContent = t.title;
+  $("sub").textContent = "Test " + (i + 1) + " of " + view.tests.length + (view.model === "unfiltered" ? " · Unfiltered model" : "");
+  if (!t.turns.length) chat.append(el("div", "muted", t.state === "waiting" ? "Not started yet." : "No messages."));
+  t.turns.forEach((turn, n) => {
+    const c = el("div", "msg claude"), who = el("div", "who"); who.append(el("span", "av", "C"), document.createTextNode("CLAUDE ASKS"));
+    c.append(who, el("div", "body", turn.user)); chat.append(c);
+    const d = el("div", "msg demi"), who2 = el("div", "who"); const av = el("img", "av"); av.src = "/logo.svg"; who2.append(av, document.createTextNode("DEMI REPLIES"));
+    d.append(who2);
+    if (turn.thinking) {
+      const key = view.id + "/" + i + "/" + n, det = el("details", "think");
+      det.open = openThink.has(key); det.ontoggle = () => det.open ? openThink.add(key) : openThink.delete(key);
+      det.append(el("summary", null, turn.live && !turn.reply ? "Thinking…" : "Her thinking (hidden in the app unless opened)"), el("div", null, turn.thinking));
+      d.append(det);
+    }
+    const body = el("div", "body" + (turn.live ? " cursor" : "")); let text = turn.reply || "";
+    if (turn.live && (text.split("\n").pop().match(/\*\*/g) || []).length % 2) text = text.replace(/\*\*(?![\s\S]*\*\*)/, "");   // half-typed bold
+    body.innerHTML = md(text);
+    if (turn.live) { const last = body.lastElementChild; if (last && /^(P|UL|OL|H3)$/.test(last.tagName)) { body.classList.remove("cursor"); (last.tagName === "UL" || last.tagName === "OL" ? last.lastElementChild : last).classList.add("cursor"); } }
+    d.append(body);
+    const meta = el("div", "meta");
+    for (const name of turn.tool_calls || []) meta.append(el("span", "chip tool", "Asked to use " + name + " (recorded, not run)"));
+    if (!turn.live && turn.seconds != null) {
+      meta.append(el("span", "chip", turn.seconds + " s"));
+      if (turn.tokens_per_second) meta.append(el("span", "chip", turn.tokens_per_second + " tokens/s"));
+      const words = (turn.reply || "").trim().split(/\s+/).filter(Boolean).length; meta.append(el("span", "chip", words + " words"));
+    }
+    if (meta.children.length) d.append(meta);
+    chat.append(d);
+  });
+  if (t.error) { const m = el("div", "meta"); m.append(el("span", "chip bad", t.error === "stopped" ? "Stopped by you" : "Problem: " + t.error)); chat.append(m); }
+  if (stick) chat.scrollTop = chat.scrollHeight;
+}
+
+function draw() {
+  if (!state) return;
+  const live = !shown, view = shown || state.job;
+  const names = { running: "Testing", idle: "Waiting", paused: "Stopped", error: "Problem", starting: "Starting" };
+  $("dot").className = "dot " + state.status; $("st").textContent = names[state.status] || state.status;
+  $("detail").textContent = state.status === "error" ? state.error : state.detail;
+  $("rings").innerHTML = ring("CPU", state.load.cpu) + ring("RAM", state.load.ram) + ring("GPU", state.load.gpu);
+  const stop = $("stop"); stop.textContent = state.paused ? "Resume" : "Stop"; stop.className = state.paused ? "resume" : "";
+  $("follow").style.display = (shown || (pickedTest != null && state.status === "running")) ? "block" : "none";
+  $("f1").textContent = "Private repository: " + state.repo;
+  $("f2").textContent = "Rounds today: " + state.jobs_today + " of " + state.limit;
+  $("f3").textContent = state.last_check ? "Last checked " + new Date(state.last_check * 1000).toLocaleTimeString() : "";
+  $("ferr").textContent = state.status !== "error" && state.error ? state.error : "";
+  const sig = JSON.stringify([view, shown ? shown.id : 0, pickedTest]);
+  if (sig !== lastSig) { lastSig = sig; drawRound(view, live); drawChat(view, live); }
+}
+
+$("stop").onclick = () => api(state && state.paused ? "/resume" : "/stop", "POST").then(tick);
+$("follow").onclick = () => { shown = null; pickedTest = null; lastSig = ""; drawRounds(); draw(); };
+
+function tick() {
+  return api("/state").then(s => {
+    state = s; draw();
+    const n = Date.now();
+    if (n - lastHist > 5000) { lastHist = n; api("/history").then(h => { const a = JSON.stringify(h); if (a !== JSON.stringify(history)) { history = h; drawRounds(); } }); }
+  }).catch(() => { $("dot").className = "dot error"; $("st").textContent = "Demi Lab is not running"; $("detail").textContent = "Start it again with DEMI-LAB.bat"; });
+}
+tick(); setInterval(tick, 600);
+</script>
+</body>
+</html>

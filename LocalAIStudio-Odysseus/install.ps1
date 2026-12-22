@@ -1,4 +1,4 @@
-# Medusa AI Studio 3.8 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.9 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -110,7 +110,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        MEDUSA AI STUDIO 3.8 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.9 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -118,7 +118,7 @@ Write-Host 'Your chats, files and memory never leave this PC.'
 if ($env:OS -ne 'Windows_NT') { Fail 'This installer is for Windows 10/11.' }
 
 $required = @('install.ps1', 'verify_tree.py', 'START.ps1', 'STOP.ps1', 'README.txt', 'search\setup.sh', 'search\run.sh', 'overlay\app.py', 'overlay\localstudio\__init__.py',
-              'overlay\routes\chat_routes.py', 'overlay\routes\chat_helpers.py', 'overlay\static\index.html', 'overlay\static\js\markdown.js', 'overlay\localstudio\static\brand\medusa.ico')
+              'overlay\routes\chat_routes.py', 'overlay\routes\chat_helpers.py', 'overlay\static\index.html', 'overlay\static\js\markdown.js', 'overlay\localstudio\static\brand\medusa.ico', 'lab\demi_lab.py', 'lab\live.html')
 foreach ($f in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $SourceDir $f))) { Fail "The package is missing $f. Right-click the ZIP, choose 'Extract All', and run INSTALL.bat from the extracted folder." }
 }
@@ -196,13 +196,13 @@ Write-Host 'Adding the Medusa AI Studio changes (two models, safe internet helpe
 Copy-Item -Path (Join-Path $SourceDir 'overlay\*') -Destination $AppDir -Recurse -Force
 
 # Keep the installer, launcher and docs next to the app so START, STOP and repairs work later.
-foreach ($f in @('INSTALL.bat', 'install.ps1', 'verify_tree.py', 'START.bat', 'START.ps1', 'STOP.bat', 'STOP.ps1', 'PHONE-ACCESS.bat', 'PHONE-ACCESS.ps1', 'README.txt', 'LICENSE-Odysseus-AGPL.txt', 'upstream-changes.patch')) {
+foreach ($f in @('INSTALL.bat', 'install.ps1', 'verify_tree.py', 'START.bat', 'START.ps1', 'STOP.bat', 'STOP.ps1', 'PHONE-ACCESS.bat', 'PHONE-ACCESS.ps1', 'DEMI-LAB.bat', 'DEMI-LAB.ps1', 'DEMI-LAB-SETUP.bat', 'DEMI-LAB-SETUP.ps1', 'README.txt', 'LICENSE-Odysseus-AGPL.txt', 'upstream-changes.patch')) {
     $s = Join-Path $SourceDir $f
     $d = Join-Path $InstallDir $f
     if ((Test-Path -LiteralPath $s) -and ((Resolve-Path -LiteralPath $s).Path -ne $d)) { Copy-Item -LiteralPath $s -Destination $d -Force }
 }
 if ($SourceDir.TrimEnd('\') -ne $InstallDir.TrimEnd('\')) {
-    foreach ($sub in 'overlay', 'search') {
+    foreach ($sub in 'overlay', 'search', 'lab') {
         $dst = Join-Path $InstallDir $sub
         if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Recurse -Force }
         Copy-Item -LiteralPath (Join-Path $SourceDir $sub) -Destination $dst -Recurse -Force
@@ -405,7 +405,7 @@ if ($haveUnf) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.8'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.9'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell

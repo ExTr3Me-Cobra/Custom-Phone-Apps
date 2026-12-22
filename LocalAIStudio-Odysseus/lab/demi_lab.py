@@ -1,0 +1,704 @@
+"""Demi Lab: lets Claude test and tune Demi while you watch.
+
+How it works (nothing connects *to* this PC):
+  1. Claude puts a test job (text only) in your private GitHub repository.
+  2. This helper picks it up, sends each test message to the local AI model with the
+     candidate instructions, and shows the conversation live in a window.
+  3. It posts Demi's replies back to the same private repository for Claude to read.
+
+Safety rules built in:
+  * It talks to exactly two places: api.github.com (your private repository) and the
+    AI model on this PC (127.0.0.1). Nothing else.
+  * A job is data, never code. Tools Demi asks for are recorded, never run: during a
+    test she cannot read your files, her memory of you, your chats, or the web.
+  * It runs only while the Demi Lab window's helper is running. Stop halts it at once.
+"""
+from __future__ import annotations
+
+import base64
+import ctypes
+import datetime as dt
+import difflib
+import hmac
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+VERSION = "1.0"
+HERE = Path(__file__).resolve().parent
+
+# ------------------------------------------------------------------ limits
+MAX_JOB_BYTES = 600_000
+MAX_TESTS = 40
+MAX_TURNS = 6
+MAX_TURN_CHARS = 8_000
+MAX_SYSTEM_CHARS = 60_000
+MAX_TOOLS = 64
+MAX_REPLY_CHARS = 60_000
+TURN_TIMEOUT = 600          # seconds for one reply
+JOBS_PER_DAY = 40
+POLL_SECONDS = 30
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{4,48}$")
+ALLOWED_PARAMS = {"temperature": (0.0, 2.0), "top_p": (0.0, 1.0), "top_k": (1, 200),
+                  "presence_penalty": (-2.0, 2.0), "frequency_penalty": (-2.0, 2.0),
+                  "max_tokens": (16, 8192)}
+
+MODEL_MAIN = os.environ.get("LS_MODEL_MAIN", "qwen3.6:35b-a3b")
+UNFILTERED_MATCH = "qwen3.6-abliterated"
+
+
+class Refused(Exception):
+    """A job this helper will not run."""
+
+
+# ------------------------------------------------------------------ config
+
+def _loopback(url: str) -> bool:
+    return urllib.parse.urlsplit(url).hostname in ("127.0.0.1", "localhost")
+
+
+class Config:
+    def __init__(self) -> None:
+        self.token = os.environ.pop("DEMI_LAB_TOKEN", "").strip()
+        self.repo = os.environ.get("DEMI_LAB_REPO", "").strip()
+        self.ollama = os.environ.get("DEMI_LAB_OLLAMA", "http://127.0.0.1:11434").rstrip("/")
+        self.api = os.environ.get("DEMI_LAB_API", "https://api.github.com").rstrip("/")
+        self.data = Path(os.environ.get("DEMI_LAB_DATA") or (HERE.parent / "data" / "demi-lab"))
+        self.port = int(os.environ.get("DEMI_LAB_PORT", "7431"))
+        self.poll = max(2, int(os.environ.get("DEMI_LAB_POLL", str(POLL_SECONDS))))
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,60}/[A-Za-z0-9_.-]{1,100}", self.repo):
+            raise SystemExit("DEMI_LAB_REPO must look like owner/name")
+        if not self.token:
+            raise SystemExit("No GitHub key given (DEMI_LAB_TOKEN)")
+        # The model is always on this PC. GitHub is the only outside host (a loopback
+        # address is accepted for the self-test only).
+        if not _loopback(self.ollama):
+            raise SystemExit("The AI model address must be on this PC (127.0.0.1)")
+        if self.api != "https://api.github.com" and not _loopback(self.api):
+            raise SystemExit("Only api.github.com is allowed")
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.data / "history").mkdir(exist_ok=True)
+
+
+# ------------------------------------------------------------------ GitHub (private repository)
+
+class GitHub:
+    def __init__(self, cfg: Config) -> None:
+        self.cfg = cfg
+        self.opener = urllib.request.build_opener()
+
+    def _call(self, method: str, path: str, body: dict | None = None, raw: bool = False):
+        url = f"{self.cfg.api}/repos/{self.cfg.repo}/contents/{path}"
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(url, data=data, method=method, headers={
+            "Authorization": f"Bearer {self.cfg.token}",
+            "Accept": "application/vnd.github.raw+json" if raw else "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "demi-lab",
+            "Content-Type": "application/json",
+        })
+        with self.opener.open(req, timeout=30) as r:
+            payload = r.read(MAX_JOB_BYTES * 4)
+        return payload if raw else (json.loads(payload) if payload else {})
+
+    def is_private(self) -> bool:
+        req = urllib.request.Request(f"{self.cfg.api}/repos/{self.cfg.repo}", headers={
+            "Authorization": f"Bearer {self.cfg.token}", "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "demi-lab"})
+        with self.opener.open(req, timeout=30) as r:
+            return json.loads(r.read(200_000)).get("private") is True
+
+    def list(self, folder: str) -> list[dict]:
+        try:
+            out = self._call("GET", folder)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return []
+            raise
+        return [x for x in out if isinstance(x, dict) and x.get("type") == "file"] if isinstance(out, list) else []
+
+    def read(self, path: str) -> bytes:
+        return self._call("GET", path, raw=True)
+
+    def write(self, path: str, content: bytes, message: str) -> None:
+        sha = None
+        try:
+            sha = self._call("GET", path).get("sha")
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+        body = {"message": message, "content": base64.b64encode(content).decode()}
+        if sha:
+            body["sha"] = sha
+        self._call("PUT", path, body)
+
+
+# ------------------------------------------------------------------ job checks
+
+def check_job(raw: bytes, expect_id: str) -> dict:
+    if len(raw) > MAX_JOB_BYTES:
+        raise Refused("the job file is too large")
+    try:
+        job = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise Refused("the job file is not valid JSON")
+    if not isinstance(job, dict) or job.get("v") != 1:
+        raise Refused("unknown job format")
+    if job.get("id") != expect_id or not ID_RE.match(expect_id):
+        raise Refused("the job id does not match its file name")
+    if job.get("model", "main") not in ("main", "unfiltered"):
+        raise Refused("unknown model choice")
+    system = job.get("system")
+    if not isinstance(system, str) or not system.strip() or len(system) > MAX_SYSTEM_CHARS:
+        raise Refused("missing or oversized instructions")
+    tools = job.get("tools", [])
+    if not isinstance(tools, list) or len(tools) > MAX_TOOLS:
+        raise Refused("bad tool list")
+    for t in tools:
+        fn = t.get("function") if isinstance(t, dict) else None
+        if not isinstance(fn, dict) or not isinstance(fn.get("name"), str):
+            raise Refused("bad tool entry")
+    params = job.get("params", {})
+    if not isinstance(params, dict):
+        raise Refused("bad settings")
+    clean = {}
+    for k, v in params.items():
+        if k == "think":
+            clean[k] = bool(v)
+        elif k in ALLOWED_PARAMS and isinstance(v, (int, float)) and not isinstance(v, bool):
+            lo, hi = ALLOWED_PARAMS[k]
+            if not lo <= v <= hi:
+                raise Refused(f"setting {k} is out of range")
+            clean[k] = v
+        else:
+            raise Refused(f"setting {k!r} is not allowed")
+    tests = job.get("tests")
+    if not isinstance(tests, list) or not 1 <= len(tests) <= MAX_TESTS:
+        raise Refused("a job needs 1 to 40 tests")
+    seen = set()
+    for t in tests:
+        if not isinstance(t, dict) or not isinstance(t.get("id"), str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,24}", t["id"]):
+            raise Refused("bad test id")
+        if t["id"] in seen:
+            raise Refused("duplicate test id")
+        seen.add(t["id"])
+        turns = t.get("turns")
+        if not isinstance(turns, list) or not 1 <= len(turns) <= MAX_TURNS:
+            raise Refused("a test needs 1 to 6 messages")
+        for turn in turns:
+            if not isinstance(turn, str) or not turn.strip() or len(turn) > MAX_TURN_CHARS:
+                raise Refused("empty or oversized test message")
+        t["title"] = str(t.get("title") or t["id"])[:80]
+    return {"v": 1, "id": expect_id, "note": str(job.get("note") or "")[:600],
+            "model": job.get("model", "main"), "system": system, "tools": tools,
+            "params": clean, "tests": [{"id": t["id"], "title": t["title"], "turns": t["turns"]} for t in tests]}
+
+
+def context_block(now: dt.datetime | None = None) -> str:
+    """The date/time note Medusa puts in front of each user message."""
+    now = now or dt.datetime.now().astimezone()
+    tomorrow = now + dt.timedelta(days=1)
+    off = now.utcoffset() or dt.timedelta(0)
+    sign = "+" if off >= dt.timedelta(0) else "-"
+    mins = abs(int(off.total_seconds())) // 60
+    utc = now.astimezone(dt.timezone.utc)
+    clock = now.strftime("%I:%M %p").lstrip("0")
+    return ("[Context — current date/time, refreshed each turn; not part of your instructions]\n"
+            "## Current date and time\n"
+            f"Today is {now.strftime('%A, %B')} {now.day}, {now.year} ({now.strftime('%Y-%m-%d')}). "
+            f"User local time is {clock} (UTC{sign}{mins // 60:02d}:{mins % 60:02d}); "
+            f"current UTC time is {utc.strftime('%H:%M')}.\n"
+            f"Tomorrow is {tomorrow.strftime('%A, %B')} {tomorrow.day}, {tomorrow.year} "
+            f"({tomorrow.strftime('%Y-%m-%d')}) in the user's local timezone.\n"
+            "Use this for any 'today', 'tomorrow', 'tonight', 'this week', or other relative-date reasoning. "
+            "Do not ask for an exact date just because the user used a relative date.\n"
+            "When scheduling calendar events with manage_calendar, pass local ISO datetimes resolved against "
+            "this user-local date/time.\n"
+            "When scheduling a task with manage_tasks, scheduled_time is in UTC: convert the user's stated "
+            "local time using the UTC offset above.\n\n\n\n")
+
+
+def what_changed(old: str, new: str) -> list[dict]:
+    """Sentence-level differences between two versions of Demi's instructions."""
+    def split(text: str) -> list[str]:
+        return [s.strip() for s in re.split(r"(?<=[.!?:])\s+|\n+", text or "") if s.strip()]
+    a, b = split(old), split(new)
+    out: list[dict] = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(a=a, b=b, autojunk=False).get_opcodes():
+        if tag in ("delete", "replace"):
+            out += [{"kind": "removed", "text": s[:500]} for s in a[i1:i2]]
+        if tag in ("insert", "replace"):
+            out += [{"kind": "added", "text": s[:500]} for s in b[j1:j2]]
+    return out[:80]
+
+
+# ------------------------------------------------------------------ PC load (the rings)
+
+class Load:
+    def __init__(self) -> None:
+        self.cpu = self.ram = self.gpu = None
+        self.gpu_name = ""
+        self._prev = None
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _cpu_times(self):
+        if os.name == "nt":
+            idle, kern, user = ctypes.c_ulonglong(), ctypes.c_ulonglong(), ctypes.c_ulonglong()
+            ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user))
+            return idle.value, kern.value + user.value
+        parts = [int(x) for x in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:8]]
+        return parts[3] + parts[4], sum(parts)
+
+    def _ram(self):
+        if os.name == "nt":
+            class MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + \
+                           [(n, ctypes.c_ulonglong) for n in ("a", "b", "c", "d", "e", "f", "g")]
+            ms = MS()
+            ms.dwLength = ctypes.sizeof(MS)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms))
+            return float(ms.dwMemoryLoad)
+        info = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines() if ":" in line)
+        total, avail = int(info["MemTotal"].split()[0]), int(info["MemAvailable"].split()[0])
+        return 100.0 * (total - avail) / total
+
+    def _gpu(self):
+        try:
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            out = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total,name",
+                                  "--format=csv,noheader,nounits"], capture_output=True, text=True,
+                                 timeout=4, creationflags=flags).stdout.strip().splitlines()[0]
+            util, used, total, name = [x.strip() for x in out.split(",", 3)]
+            self.gpu_name = name
+            # While Demi writes, memory in use is the better "how busy" signal than the brief utilisation spikes.
+            return max(float(util), 100.0 * float(used) / max(1.0, float(total)))
+        except Exception:
+            return None
+
+    def _loop(self) -> None:
+        n = 0
+        while True:
+            try:
+                idle, total = self._cpu_times()
+                if self._prev:
+                    di, dtot = idle - self._prev[0], total - self._prev[1]
+                    if dtot > 0:
+                        self.cpu = max(0.0, min(100.0, 100.0 * (1 - di / dtot)))
+                self._prev = (idle, total)
+                self.ram = self._ram()
+                if n % 2 == 0:
+                    self.gpu = self._gpu()
+            except Exception:
+                pass
+            n += 1
+            time.sleep(1)
+
+    def snapshot(self) -> dict:
+        r = lambda v: None if v is None else round(v)
+        return {"cpu": r(self.cpu), "ram": r(self.ram), "gpu": r(self.gpu), "gpu_name": self.gpu_name}
+
+
+# ------------------------------------------------------------------ the runner
+
+class Runner:
+    def __init__(self, cfg: Config) -> None:
+        self.cfg = cfg
+        self.gh = GitHub(cfg)
+        self.lock = threading.Lock()
+        self.stop_flag = threading.Event()     # Stop pressed: halt now, stay paused
+        self.quit_flag = threading.Event()
+        self.load = Load()
+        self.state: dict = {"status": "starting", "detail": "", "job": None, "paused": False,
+                            "last_check": None, "jobs_today": 0, "error": ""}
+        self.done: set[str] = set()
+        self._load_done()
+
+    # ---- small local records
+    def _done_path(self) -> Path:
+        return self.cfg.data / "done.json"
+
+    def _load_done(self) -> None:
+        try:
+            rec = json.loads(self._done_path().read_text(encoding="utf-8"))
+            self.done = set(rec.get("ids", []))
+            self.day_counts = dict(rec.get("days", {}))
+        except (OSError, ValueError):
+            self.done, self.day_counts = set(), {}
+
+    def _mark_done(self, job_id: str) -> None:
+        today = dt.date.today().isoformat()
+        self.done.add(job_id)
+        self.day_counts = {today: self.day_counts.get(today, 0) + 1}
+        tmp = self._done_path().with_suffix(".tmp")
+        tmp.write_text(json.dumps({"ids": sorted(self.done)[-2000:], "days": self.day_counts}), encoding="utf-8")
+        os.replace(tmp, self._done_path())
+
+    def jobs_today(self) -> int:
+        return self.day_counts.get(dt.date.today().isoformat(), 0)
+
+    def set(self, **kw) -> None:
+        with self.lock:
+            self.state.update(kw)
+
+    # ---- model
+    def _model_name(self, choice: str) -> str:
+        if choice == "main":
+            return MODEL_MAIN
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(self.cfg.ollama + "/api/tags", timeout=10) as r:
+            names = [m.get("name") or "" for m in json.loads(r.read() or b"{}").get("models", [])]
+        found = next((n for n in names if UNFILTERED_MATCH in n.lower()), None)
+        if not found:
+            raise Refused("the unfiltered model is not installed on this PC")
+        return found
+
+    def _ask(self, model: str, job: dict, messages: list[dict], live: dict) -> dict:
+        """One reply from the local model, streamed into the live view."""
+        body = {"model": model, "messages": messages, "stream": True,
+                "stream_options": {"include_usage": True}, **job["params"]}
+        if job["tools"]:
+            body["tools"] = job["tools"]      # offered so she behaves as in the app; never run
+        req = urllib.request.Request(self.cfg.ollama + "/v1/chat/completions", data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        started = time.time()
+        first = None
+        reply, thinking, calls, finish, usage = "", "", {}, "", {}
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=TURN_TIMEOUT) as r:
+            for line in r:
+                if self.stop_flag.is_set():
+                    raise InterruptedError
+                if time.time() - started > TURN_TIMEOUT:
+                    finish = "timeout"
+                    break
+                line = line.strip()
+                if not line.startswith(b"data:"):
+                    continue
+                data = line[5:].strip()
+                if data == b"[DONE]":
+                    break
+                try:
+                    ev = json.loads(data)
+                except ValueError:
+                    continue
+                usage = ev.get("usage") or usage
+                for ch in ev.get("choices") or []:
+                    d = ch.get("delta") or {}
+                    think = d.get("reasoning_content") or d.get("reasoning") or ""
+                    text = d.get("content") or ""
+                    if (think or text) and first is None:
+                        first = time.time()
+                    thinking += think
+                    reply += text
+                    for tc in d.get("tool_calls") or []:
+                        slot = calls.setdefault(tc.get("index", 0), {"name": "", "arguments": ""})
+                        fn = tc.get("function") or {}
+                        slot["name"] += fn.get("name") or ""
+                        args = fn.get("arguments")
+                        slot["arguments"] += args if isinstance(args, str) else (json.dumps(args) if args else "")
+                    finish = ch.get("finish_reason") or finish
+                    if len(reply) + len(thinking) > MAX_REPLY_CHARS:
+                        finish = "too_long"
+                with self.lock:
+                    live["reply"], live["thinking"] = reply, thinking
+                    live["tool_calls"] = [c["name"] for c in calls.values()]
+                if finish == "too_long":
+                    break
+        secs = time.time() - started
+        out_tokens = (usage or {}).get("completion_tokens")
+        gen_secs = max(0.001, time.time() - (first or started))
+        return {"reply": reply, "thinking": thinking,
+                "tool_calls": [{"name": c["name"], "arguments": c["arguments"][:2000]} for c in calls.values()],
+                "finish": finish or "stop", "seconds": round(secs, 1),
+                "first_word_seconds": round((first or time.time()) - started, 1),
+                "tokens": out_tokens, "tokens_per_second": round(out_tokens / gen_secs, 1) if out_tokens else None}
+
+    # ---- one job
+    def run_job(self, job: dict) -> None:
+        prev_system = ""
+        try:
+            prev_system = (self.cfg.data / "last_system.txt").read_text(encoding="utf-8")
+        except OSError:
+            pass
+        changes = what_changed(prev_system, job["system"]) if prev_system else []
+        tests_view = [{"id": t["id"], "title": t["title"], "state": "waiting", "turns": []} for t in job["tests"]]
+        view = {"id": job["id"], "note": job["note"], "model": job["model"], "model_name": "",
+                "changes": changes, "first_job": not prev_system, "tests": tests_view, "current": -1,
+                "started": time.time()}
+        result = {"v": 1, "id": job["id"], "helper": VERSION, "model": job["model"], "model_name": "",
+                  "started": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+                  "done": False, "stopped": False, "tests": []}
+        self.set(status="running", detail="Loading the AI model", job=view, error="")
+        try:
+            model = self._model_name(job["model"])
+        except Refused as e:
+            self._finish(job, result, view, refused=str(e))
+            return
+        result["model_name"] = view["model_name"] = model
+        for i, test in enumerate(job["tests"]):
+            if self.stop_flag.is_set():
+                break
+            with self.lock:
+                view["current"] = i
+                tests_view[i]["state"] = "running"
+                self.state["detail"] = f"Test {i + 1} of {len(job['tests'])}: {test['title']}"
+            messages = [{"role": "system", "content": job["system"]}]
+            rec = {"id": test["id"], "title": test["title"], "turns": [], "error": ""}
+            for turn in test["turns"]:
+                live = {"user": turn, "reply": "", "thinking": "", "tool_calls": [], "live": True}
+                with self.lock:
+                    tests_view[i]["turns"].append(live)
+                messages.append({"role": "user", "content": context_block() + turn})
+                try:
+                    got = self._ask(model, job, messages, live)
+                except InterruptedError:
+                    rec["error"] = "stopped"
+                    break
+                except Exception as e:
+                    rec["error"] = f"{type(e).__name__}: {e}"[:300]
+                    break
+                finally:
+                    with self.lock:
+                        live["live"] = False
+                rec["turns"].append({"user": turn, **got})
+                with self.lock:
+                    live.update(reply=got["reply"], thinking=got["thinking"], seconds=got["seconds"],
+                                tokens_per_second=got["tokens_per_second"],
+                                tool_calls=[c["name"] for c in got["tool_calls"]])
+                if got["tool_calls"] or got["finish"] in ("timeout", "too_long"):
+                    break        # tools are never run here, so the conversation cannot go on
+                messages.append({"role": "assistant", "content": got["reply"]})
+            result["tests"].append(rec)
+            with self.lock:
+                tests_view[i]["state"] = "stopped" if rec["error"] == "stopped" else ("failed" if rec["error"] else "done")
+                tests_view[i]["error"] = rec["error"]
+            if rec["error"] == "stopped":
+                break
+            self._post(job["id"], result)      # partial results after every test
+        self._finish(job, result, view)
+
+    def _post(self, job_id: str, result: dict) -> bool:
+        try:
+            self.gh.write(f"results/{job_id}.json", json.dumps(result, indent=1, ensure_ascii=False).encode("utf-8"),
+                          f"Demi Lab results {job_id}")
+            return True
+        except Exception as e:
+            self.set(error=f"Could not post results: {type(e).__name__}"[:200])
+            return False
+
+    def _finish(self, job: dict, result: dict, view: dict, refused: str = "") -> None:
+        result["stopped"] = self.stop_flag.is_set()
+        result["done"] = True
+        result["refused"] = refused
+        result["finished"] = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+        posted = self._post(job["id"], result)
+        with self.lock:
+            view["finished"] = time.time()
+            view["refused"] = refused
+        hist = {"view": view, "note": job["note"], "posted": posted}
+        (self.cfg.data / "history" / f"{job['id']}.json").write_text(
+            json.dumps(hist, ensure_ascii=False), encoding="utf-8")
+        if not refused:
+            (self.cfg.data / "last_system.txt").write_text(job["system"], encoding="utf-8")
+        self._mark_done(job["id"])
+
+    # ---- the loop
+    def _next_job(self) -> tuple[str, bytes] | None:
+        jobs = sorted(f["name"] for f in self.gh.list("jobs") if f.get("name", "").endswith(".json"))
+        finished = {f["name"][:-5] for f in self.gh.list("results") if f.get("name", "").endswith(".json")}
+        for name in jobs:
+            job_id = name[:-5]
+            if job_id in self.done or not ID_RE.match(job_id):
+                continue
+            if job_id in finished:
+                # Results already exist (for example from before a reinstall): never run a job twice.
+                try:
+                    if json.loads(self.gh.read(f"results/{name}")).get("done"):
+                        self.done.add(job_id)
+                        continue
+                except Exception:
+                    pass
+            return job_id, self.gh.read(f"jobs/{name}")
+        return None
+
+    def loop(self) -> None:
+        while not self.quit_flag.is_set():
+            if self.stop_flag.is_set():
+                self.set(status="paused", paused=True, detail="Stopped. Press Resume to let testing continue.")
+                self.quit_flag.wait(1)
+                continue
+            try:
+                self.set(paused=False, jobs_today=self.jobs_today())
+                # Demi's replies only ever go to a private repository. Checked before every round.
+                if not self.gh.is_private():
+                    self.set(status="error", error="The repository is public. Demi Lab only works with a private one, "
+                                                   "so nothing was run or posted.")
+                    self.quit_flag.wait(60)
+                    continue
+                if self.jobs_today() >= JOBS_PER_DAY:
+                    self.set(status="idle", detail=f"Daily limit reached ({JOBS_PER_DAY} test rounds). Continues tomorrow.")
+                    self.quit_flag.wait(60)
+                    continue
+                nxt = self._next_job()
+                self.set(last_check=time.time(), error="")
+                if not nxt:
+                    self.set(status="idle", detail="Waiting for Claude's next test round")
+                    self.quit_flag.wait(self.cfg.poll)
+                    continue
+                job_id, raw = nxt
+                try:
+                    job = check_job(raw, job_id)
+                except Refused as e:
+                    self._finish({"id": job_id, "note": "", "system": ""},
+                                 {"v": 1, "id": job_id, "helper": VERSION, "tests": []},
+                                 {"id": job_id, "note": "", "tests": [], "changes": [], "current": -1,
+                                  "started": time.time()}, refused=str(e))
+                    continue
+                self.run_job(job)
+                self.set(status="idle", detail="Round finished. Waiting for Claude's next test round",
+                         jobs_today=self.jobs_today())
+            except urllib.error.HTTPError as e:
+                hint = {401: "GitHub refused the key. Run DEMI-LAB-SETUP.bat again with a new key.",
+                        403: "GitHub refused the request (key permissions or rate limit).",
+                        404: "GitHub cannot find the repository. Check its name and the key's access."}.get(e.code, f"GitHub error {e.code}")
+                self.set(status="error", error=hint)
+                self.quit_flag.wait(60)
+            except Exception as e:
+                self.set(status="error", error=f"{type(e).__name__}: {e}"[:200])
+                self.quit_flag.wait(30)
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            snap = json.loads(json.dumps(self.state))
+        snap["load"] = self.load.snapshot()
+        snap["repo"] = self.cfg.repo
+        snap["version"] = VERSION
+        snap["limit"] = JOBS_PER_DAY
+        return snap
+
+    def history(self) -> list[dict]:
+        out = []
+        for p in sorted((self.cfg.data / "history").glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True)[:60]:
+            try:
+                v = json.loads(p.read_text(encoding="utf-8"))["view"]
+                out.append({"id": v["id"], "note": v.get("note", ""), "tests": len(v.get("tests", [])),
+                            "finished": v.get("finished"), "refused": v.get("refused", "")})
+            except Exception:
+                continue
+        return out
+
+    def history_item(self, job_id: str) -> dict | None:
+        if not ID_RE.match(job_id):
+            return None
+        p = self.cfg.data / "history" / f"{job_id}.json"
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))["view"]
+        except Exception:
+            return None
+
+
+# ------------------------------------------------------------------ the live view window
+
+def make_server(runner: Runner, port: int) -> ThreadingHTTPServer:
+    key = secrets.token_urlsafe(24)       # only the page this helper serves can use the buttons
+    page = (HERE / "live.html").read_text(encoding="utf-8").replace("__KEY__", key)
+    static = {"/logo.svg": ("image/svg+xml", HERE / "logo.svg")}
+    fonts = next((d for d in (HERE.parent / "app" / "localstudio" / "static" / "fonts",
+                              HERE.parent / "overlay" / "localstudio" / "static" / "fonts") if d.is_dir()), HERE)
+    for name in ("SourceSerif4-normal-latin.woff2", "SourceSerif4-italic-latin.woff2"):
+        static["/" + name] = ("font/woff2", fonts / name)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _ok_host(self) -> bool:
+            host = (self.headers.get("Host") or "").split(":")[0].lower()
+            return host in ("127.0.0.1", "localhost")
+
+        def _send(self, code: int, body: bytes, ctype: str) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                             "img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, obj, code: int = 200) -> None:
+            self._send(code, json.dumps(obj).encode(), "application/json")
+
+        def _authed(self) -> bool:
+            return hmac.compare_digest(self.headers.get("X-Lab-Key", ""), key)
+
+        def do_GET(self):
+            if not self._ok_host():
+                return self._send(403, b"", "text/plain")
+            path = urllib.parse.urlsplit(self.path).path
+            if path == "/":
+                return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+            if path in static:
+                ctype, f = static[path]
+                try:
+                    return self._send(200, f.read_bytes(), ctype)
+                except OSError:
+                    return self._send(404, b"", "text/plain")
+            if not self._authed():
+                return self._send(403, b"", "text/plain")
+            if path == "/state":
+                return self._json(runner.snapshot())
+            if path == "/history":
+                return self._json(runner.history())
+            if path.startswith("/history/"):
+                item = runner.history_item(path[len("/history/"):])
+                return self._json(item, 200 if item else 404)
+            self._send(404, b"", "text/plain")
+
+        def do_POST(self):
+            if not self._ok_host() or not self._authed():
+                return self._send(403, b"", "text/plain")
+            if self.path == "/stop":
+                runner.stop_flag.set()
+                return self._json({"ok": True})
+            if self.path == "/resume":
+                runner.stop_flag.clear()
+                return self._json({"ok": True})
+            self._send(404, b"", "text/plain")
+
+    last = None
+    for p in range(port, port + 20):
+        try:
+            return ThreadingHTTPServer(("127.0.0.1", p), Handler)
+        except OSError as e:
+            last = e
+    raise SystemExit(f"No free port for the Demi Lab window: {last}")
+
+
+def main() -> None:
+    cfg = Config()
+    runner = Runner(cfg)
+    server = make_server(runner, cfg.port)
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    (cfg.data / "window.url").write_text(url, encoding="utf-8")
+    print(f"Demi Lab {VERSION} running. Window: {url}", flush=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        runner.loop()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
