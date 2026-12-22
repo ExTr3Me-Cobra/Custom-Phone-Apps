@@ -219,6 +219,9 @@ class VideoEditorActivity : ComponentActivity() {
         if (state.exportProgress != null) return
         player.pause()
         state.exportProgress = 0f
+        // The screen stays on while saving: when it turns off, Android slows the work right down
+        // (or stops it), and a long save never finished.
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val output = File(cacheDir, "vv_video").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
             .let { File(it, "export_${System.currentTimeMillis()}.mp4") }
         runCatching {
@@ -239,6 +242,7 @@ class VideoEditorActivity : ComponentActivity() {
         }
         output.delete()
         state.exportProgress = null
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     /**
@@ -316,6 +320,7 @@ class VideoEditorActivity : ComponentActivity() {
             else SpeedSound(soundMode, speed, from, from + ((to - from) / speed).toLong())
         )
         val effects = if (video.isEmpty() && audio.isEmpty()) Effects.EMPTY else Effects(audio, video)
+        val untouched = video.isEmpty() && audio.isEmpty() && speed == 1f && !removeAudio
         val builder = EditedMediaItem.Builder(item).setEffects(effects).setRemoveAudio(removeAudio)
         if (state.speed != 1f) {
             builder.setSpeed(object : androidx.media3.common.audio.SpeedProvider {
@@ -336,8 +341,14 @@ class VideoEditorActivity : ComponentActivity() {
 
         suspendCancellableCoroutine { continuation ->
             val transformer = Transformer.Builder(this)
+                // Only trimmed (no dials, crop, turn, speed or sound change): the part after the
+                // trim's first key frame is copied as it is instead of being compressed again,
+                // which is far quicker, cooler and loses no quality. Media3 checks the pieces
+                // fit together and goes back to the normal export when they don't.
+                .experimentalSetTrimOptimizationEnabled(untouched)
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        ViperLog.i("VIDEO", "Export done (quick trim: ${if (untouched) "result ${exportResult.optimizationResult}" else "not tried"})")
                         continuation.resume(Unit)
                     }
 

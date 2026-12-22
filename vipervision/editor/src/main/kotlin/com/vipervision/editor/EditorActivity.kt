@@ -175,6 +175,14 @@ class EditorActivity : ComposeActivity() {
                         .onFailure { ViperLog.error("EDITOR", "opening the photo failed", it);  controller.error = "Couldn't open this photo." }
                 }
 
+                // The screen stays on while an AI tool, a download or a save is working (with it
+                // off, Android slows the work right down).
+                val busy = controller.isBusy
+                LaunchedEffect(busy) {
+                    val keepOn = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    if (busy) window.addFlags(keepOn) else window.clearFlags(keepOn)
+                }
+
                 // Re-read which models are downloaded whenever that list changes.
                 val downloaded by aiRunner.downloadedModels.collectAsState()
                 val lamaReady by LaMaProcessor.isDownloaded.collectAsState()
