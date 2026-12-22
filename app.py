@@ -248,9 +248,8 @@ class Api:
                  'fps_text': ftxt, 'size': 0, 'hdr': False, 'boost': not fps or boost.needs_boost(fps), 'two': False},
                 {'id': 'audio', 'kind': 'audio', 'height': None, 'fps': None, 'label': 'Audio only (MP3)',
                  'fps_text': '', 'size': 0, 'hdr': False, 'boost': False, 'two': False}]
-        view = self._lib.view(e)
         res = {'kind': 'video', 'edit': e['id'], 'url': e.get('url') or '', 'title': e.get('title') or p.stem,
-               'thumb': view.get('thumb'), 'site': 'On this PC', 'uploader': '', 'language': e.get('language') or '',
+               'thumb': self._lib.thumb_uri(e['id']), 'site': 'On this PC', 'uploader': '', 'language': e.get('language') or '',
                'duration': info.get('duration') or e.get('duration'), 'live': False, 'subs': [],
                'width': w, 'height': h, 'fps': fps_r, 'options': opts, 'default': 'same'}
         return self._picker_extras(res)
@@ -325,6 +324,10 @@ class Api:
             return {'ok': False, 'error': 'The file isn\'t there any more. Use Locate file to find it.'}
         os.startfile(e['path'])  # noqa: only on Windows
         return {'ok': True}
+
+    def thumbs(self, ids):
+        """The pictures of the library cards that came into sight: {id: picture}."""
+        return self._lib.thumbs(ids)
 
     def show(self, entry_id):
         e = self._entry(entry_id)
@@ -936,7 +939,7 @@ def main():
     import webview
     import recorder
     recorder.install()  # browser flags for recording, and no pop-ups from recorded pages
-    applog.traced(Api, quiet=('log_js', 'recent_log', 'state', 'usage'))   # usage is asked every few seconds
+    applog.traced(Api, quiet=('log_js', 'recent_log', 'state', 'usage', 'thumbs'))   # usage is asked every few seconds
     if os.name == 'nt':
         try:  # its own taskbar icon instead of Python's
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Cobra.Basilisk7')

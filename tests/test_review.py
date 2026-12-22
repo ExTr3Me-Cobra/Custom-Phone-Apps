@@ -244,6 +244,23 @@ assert r.get('ok', True) is not False and lib.get('show-1')['title'] == 'synthet
 assert lib.get('show-1')['path'].endswith('synthetic SHOW.mp4')
 ok.append('a rename that only changes letter case reports a file in use instead of failing silently')
 
+# the library list carries only a thumbnail's version; the picture comes when asked for
+from PIL import Image  # noqa: E402
+import io  # noqa: E402
+tl = core.Library()
+tv = tmp / 'thumbclip.mp4'
+tv.write_bytes(b'x')
+tl.entries.append({'id': 'tthumb1', 'path': str(tv), 'title': 'Synthetic'})
+assert tl.view(tl.entries[-1])['thumb_v'] is None and 'thumb' not in tl.view(tl.entries[-1])
+buf = io.BytesIO()
+Image.new('RGB', (64, 36), (10, 120, 200)).save(buf, 'PNG')
+core.save_thumb(buf.getvalue(), 'tthumb1')
+v1 = tl.view(tl.entries[-1])
+assert v1['thumb_v'] and 'thumb' not in v1 and len(json.dumps(v1)) < 1000, v1
+got = tl.thumbs(['tthumb1', 'nope', 5])
+assert list(got) == ['tthumb1'] and got['tthumb1'].startswith('data:image/jpeg;base64,'), got
+ok.append('library list: thumbnail version only, the picture on request')
+
 for line in ok:
     print('ok  ', line)
 print('REVIEW TESTS PASSED')

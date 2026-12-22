@@ -33,7 +33,7 @@ jobs:
       - name: Page tests (headless browser)
         run: |
           fail=0
-          for t in tests/dub_pages/run.js tests/picker/run.js tests/picker/library.js tests/picker/edit.js tests/picker/review.js; do
+          for t in tests/dub_pages/run.js tests/picker/run.js tests/picker/library.js tests/picker/edit.js tests/picker/review.js tests/picker/thumbs.js; do
             echo "::group::$t"
             timeout 600 node "$t" || { echo "::error::$t failed"; fail=1; }
             echo "::endgroup::"

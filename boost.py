@@ -23,6 +23,7 @@ The original file is only replaced after the new one has been checked.
 """
 import json
 import os
+import re
 import shutil
 import queue
 import struct
@@ -424,6 +425,40 @@ class _Diff:
         return float(blocks.max()), float(d.mean()), float((blocks > 12).mean())
 
 
+HDR_TRANSFERS = ('smpte2084', 'arib-std-b67')     # HDR10 / HLG
+
+
+def deep_source(pix_fmt: str) -> bool:
+    """True for a video stored with more than 8 bits a colour (10-bit, 12-bit...)."""
+    return bool(re.search(r'p0?1[0-6](le|be)?$', pix_fmt or ''))
+
+
+def _hdr_meta(src: str) -> str:
+    """The HDR10 mastering display and light level of a video, as the HEVC encoder takes them ('' if none).
+    They travel with the frames, not the stream, so the first frame is read."""
+    r = core.run([core.tool('ffprobe'), '-v', 'error', '-select_streams', 'v:0', '-read_intervals', '%+#1',
+                  '-show_frames', '-of', 'json', src], 60)
+    try:
+        frames = json.loads(r.stdout or '{}').get('frames') or []
+    except ValueError:
+        return ''
+    out = []
+    for sd in (frames[0].get('side_data_list') or []) if frames else []:
+        kind = sd.get('side_data_type') or ''
+        try:
+            if kind == 'Mastering display metadata' and sd.get('red_x'):
+                c = lambda k: round(Fraction(sd[k]) * 50000)            # noqa: E731 (units of 0.00002)
+                lum = lambda k: round(Fraction(sd[k]) * 10000)          # noqa: E731 (units of 0.0001 cd/m2)
+                out.append(f'master-display=G({c("green_x")},{c("green_y")})B({c("blue_x")},{c("blue_y")})'
+                           f'R({c("red_x")},{c("red_y")})WP({c("white_point_x")},{c("white_point_y")})'
+                           f'L({lum("max_luminance")},{lum("min_luminance")})')
+            elif kind == 'Content light level metadata':
+                out.append(f'max-cll={int(sd.get("max_content") or 0)},{int(sd.get("max_average") or 0)}')
+        except (KeyError, ValueError, ZeroDivisionError, TypeError):
+            continue
+    return ':'.join(out)
+
+
 def _matrix(info) -> str:
     m = info.get('matrix') or ''
     if m in ('bt709', 'smpte170m', 'bt470bg', 'bt2020nc', 'smpte240m', 'fcc'):
@@ -465,7 +500,14 @@ def _work(cfg) -> dict:
     if not interp:
         fout = fin
     step = fin / fout                       # source frames per output frame
-    size = w * h * 3
+    # A 10-bit (or HDR) video keeps its depth: frames are read at 16 bits a colour, the engines get an
+    # 8-bit copy (that's what they draw with), and what they draw gets the fine steps of the nearest real
+    # frame back, so smooth skies and shadows don't turn into bands. The upscalers work in 8 bits only.
+    deep = bool(cfg.get('deep')) and not up
+    ten = bool(cfg.get('deep')) or cfg.get('transfer') in HDR_TRANSFERS
+    hevc = ten and (cfg.get('transfer') in HDR_TRANSFERS or cfg.get('codec') == 'hevc')
+    size8 = w * h * 3
+    size = size8 * 2 if deep else size8
     factor = int(cfg.get('factor') or 2)
     bw, bh = (w * factor, h * factor) if up else (w, h)      # what the upscaler hands over
     ow, oh = (cfg['out_width'], cfg['out_height']) if up else (w, h)
@@ -479,8 +521,6 @@ def _work(cfg) -> dict:
     # The picture is saved in short pieces (beside the result, so they're on the same drive), each by its
     # own run of the encoder. If the encoder dies part-way, only the piece it was on is saved again.
     parts_dir = parts_folder(dst)
-    shutil.rmtree(parts_dir, ignore_errors=True)
-    parts_dir.mkdir(parents=True, exist_ok=True)
 
     engine = make_engine(interp, w, h, cfg, tmp) if interp else None
     upscaler = make_upscaler(up, w, h, factor, cfg, tmp) if up else None
@@ -489,7 +529,7 @@ def _work(cfg) -> dict:
     diff = _Diff(w, h)
 
     vf_dec = (f'fps=fps={fin.numerator}/{fin.denominator}:start_time=0,crop={w}:{h}:0:0,'
-              f'scale=in_color_matrix={matrix}:in_range={rng}:{sws},format=rgb24')
+              f'scale=in_color_matrix={matrix}:in_range={rng}:{sws},format={"rgb48le" if deep else "rgb24"}')
 
     def dec_cmd_at(first: int, careful: bool) -> list:
         """The decoder, starting at source frame `first`. After a crash it seeks there and decodes on one
@@ -505,18 +545,27 @@ def _work(cfg) -> dict:
     if cfg.get('transfer'):
         colour += ['-color_trc', cfg['transfer']]
     fit = f'scale={ow}:{oh}:flags=lanczos+accurate_rnd,' if (bw, bh) != (ow, oh) else ''
-    vf = f'{fit}scale=out_color_matrix={matrix}:out_range={rng}:{sws},format=yuv420p'
+    vf = f'{fit}scale=out_color_matrix={matrix}:out_range={rng}:{sws},format={"yuv420p10le" if ten else "yuv420p"}'
     if cfg.get('sar'):
         vf += f',setsar={cfg["sar"].replace(":", "/")}'
-    enc_cmd = [ff, '-v', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{bw}x{bh}',
-               '-framerate', f'{fout.numerator}/{fout.denominator}', '-i', 'pipe:0', '-an', '-vf', vf,
-               '-c:v', 'libx264', '-preset', cfg.get('preset', 'fast'), '-crf', str(cfg.get('crf', 16)),
-               '-bsf:v', 'filter_units=remove_types=6', *colour, '-fflags', '+bitexact']
+    if hevc:   # HDR (and HEVC 10-bit) is saved as HEVC, which is what plays HDR on TVs, PCs and phones
+        x265 = 'log-level=error:info=0'
+        if cfg.get('transfer') == 'smpte2084':
+            x265 += ':hdr10=1:repeat-headers=1' + (':' + cfg['hdr_meta'] if cfg.get('hdr_meta') else '')
+        codec = ['-c:v', 'libx265', '-preset', cfg.get('preset', 'fast'), '-crf', str(cfg.get('crf', 16) + 2),
+                 '-x265-params', x265]
+    else:      # (x264 writes its own name and settings into the video; the filter takes that out)
+        codec = ['-c:v', 'libx264', '-preset', cfg.get('preset', 'fast'), '-crf', str(cfg.get('crf', 16)),
+                 '-bsf:v', 'filter_units=remove_types=6']
+    enc_cmd = [ff, '-v', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb48le' if deep else 'rgb24',
+               '-s', f'{bw}x{bh}', '-framerate', f'{fout.numerator}/{fout.denominator}', '-i', 'pipe:0', '-an',
+               '-vf', vf, *codec, *colour, '-fflags', '+bitexact']
     # the pieces are joined with the original's sound, subtitles and tags in a last, quick step
     parts_list = tmp / 'parts.txt'
     mux_cmd = [ff, '-v', 'error', '-nostdin', '-y', '-f', 'concat', '-safe', '0', '-i', str(parts_list), '-i', src,
                '-map', '0:v:0', '-map', '1:a?', '-map', '1:s?',
                *(['-map', '1:t?'] if Path(dst).suffix.lower() == '.mkv' else []),   # fonts the subtitles use
+               *(['-tag:v', 'hvc1'] if hevc and Path(dst).suffix.lower() in ('.mp4', '.m4v', '.mov') else []),
                '-c', 'copy', '-map_metadata', '1', '-fflags', '+bitexact', dst]
     lg.debug('decode: %s', ' '.join(dec_cmd))
     lg.debug('encode: %s', ' '.join(enc_cmd))
@@ -551,7 +600,22 @@ def _work(cfg) -> dict:
             (tmp / 'children.json').write_text(json.dumps(others + [enc_now[0]]), 'utf-8')
         except OSError:
             pass
-    saver = _Saver(enc_cmd, parts_dir, bw * bh * 3, tmp, children)
+    saver = _Saver(enc_cmd, parts_dir, bw * bh * 3 * (2 if deep else 1), tmp, children)
+    # What the pieces depend on. When another engine takes over (Fortuna ran out of graphics memory, say),
+    # pieces saved with the same answers are kept and the new engine carries on after them.
+    try:
+        sst = Path(src).stat()
+        made_from = {'src': str(src), 'size': sst.st_size, 'mtime': sst.st_mtime_ns}
+    except OSError:
+        made_from = {'src': str(src)}
+    made_from.update(dst=str(dst), enc=enc_cmd, per_piece=saver.per_piece, fps_out=str(fout))
+    skip = saver.carry_on(made_from) if cfg.get('resume') else 0
+    if not skip:
+        shutil.rmtree(parts_dir, ignore_errors=True)
+        parts_dir.mkdir(parents=True, exist_ok=True)
+    saver.made_from = made_from
+    if skip:
+        lg.info('carrying on after %d frames (%d pieces) saved by the first engine', skip, len(saver.parts))
     frames_in: queue.Queue = queue.Queue(maxsize=6)
     frames_out: queue.Queue = queue.Queue(maxsize=8)
     failure: list[BaseException] = []
@@ -643,7 +707,7 @@ def _work(cfg) -> dict:
     for t in threads:
         t.start()
 
-    st = {'written': 0, 'read': 0, 'drawn': 0, 'repeats': 0, 'cuts': 0, 'held': 0, 'enlarged': 0}
+    st = {'written': 0, 'read': 0, 'drawn': 0, 'repeats': 0, 'cuts': 0, 'held': 0, 'enlarged': 0, 'reused': skip}
     kept = [None, None]                     # the last original frame that was enlarged, and its big version
     started = last_report = time.monotonic()
 
@@ -653,7 +717,7 @@ def _work(cfg) -> dict:
         if not force and now - last_report < 0.25:
             return
         last_report = now
-        rate = st['written'] / max(0.001, now - started)
+        rate = (st['written'] - skip) / max(0.001, now - started)
         doc = {**st, 'total': max(est_out, st['written']), 'rate': round(rate, 1), 'engine': names}
         try:
             t = progress.with_suffix('.new')
@@ -665,6 +729,10 @@ def _work(cfg) -> dict:
     def emit(data, original=False):
         if failure:
             raise failure[0]                    # the reader already put ffmpeg's own words in it
+        if st['written'] < skip:                # already saved by the engine that went first
+            st['written'] += 1
+            report()
+            return
         if upscaler:
             if original and kept[0] is data:
                 data = kept[1]                  # the same drawing again: it's already been enlarged
@@ -687,7 +755,22 @@ def _work(cfg) -> dict:
         if first is None:
             raise BoostError('The video couldn\'t be read.')
         wrap = engine.frame if engine else (lambda r: r)
-        a, a_small, t_a = wrap(first), diff.small(first), 0
+        if deep:
+            import numpy as np
+
+            def split(raw16):
+                """A 16-bit frame as (its 8-bit copy, the fine steps the copy lost)."""
+                x = np.frombuffer(raw16, '<u2')
+                x8 = (x >> 8).astype(np.uint8)
+                return bytearray(x8.tobytes()), (x.astype(np.int32) - x8.astype(np.int32) * 257).astype(np.int16)
+
+            def deepen(made8, fine):
+                x = np.frombuffer(made8, np.uint8).astype(np.int32) * 257 + fine
+                return np.clip(x, 0, 65535).astype('<u2').tobytes()
+            first8, a_fine = split(first)
+        else:
+            first8, a_fine = first, None
+        a, a_small, t_a = wrap(first8), diff.small(first8), 0
         a_raw = first
         st['read'] = 1
         j = 0                                   # next output frame; it shows source time j * step
@@ -701,7 +784,8 @@ def _work(cfg) -> dict:
             i += 1
             st['read'] += 1
             t0 = time.monotonic()
-            small = diff.small(raw)
+            raw8, fine = split(raw) if deep else (raw, None)
+            small = diff.small(raw8)
             biggest, mean, share = diff.compare(a_small, small)
             clock['compare'] += time.monotonic() - t0
             if biggest < DUP_BLOCK:
@@ -712,24 +796,29 @@ def _work(cfg) -> dict:
             cut = mean > CUT_MEAN and share > CUT_BLOCKS
             if cut:
                 st['cuts'] += 1
-            b = wrap(raw)
+            b = wrap(raw8)
             # A drawing held for a long time is a pause: hold it, then move only across the last frame.
             start = t_a if i - t_a <= MAX_GAP else i - 1
             span = i - start
             while j * step < i:
                 T = j * step
-                if cut or T <= start or engine is None:
+                if j < skip:
+                    emit(None)
+                elif cut or T <= start or engine is None:
                     emit(a_raw, True)
                     if T > t_a:
                         st['held'] += 1
                 else:
                     t0 = time.monotonic()
-                    made = engine.interp(a, b, float((T - start) / span))
+                    tt = float((T - start) / span)
+                    made = engine.interp(a, b, tt)
+                    if deep:      # the fine steps of the nearer real frame
+                        made = deepen(made, a_fine if tt < 0.5 else fine)
                     clock['interp'] += time.monotonic() - t0
                     emit(made)
                     st['drawn'] += 1
                 j += 1
-            a, a_small, t_a, a_raw = b, small, i, raw
+            a, a_small, t_a, a_raw, a_fine = b, small, i, raw, fine
         if failure:
             raise failure[0]
         total_in = i + 1
@@ -750,7 +839,8 @@ def _work(cfg) -> dict:
         except OSError:
             pass
         threads[1].join(timeout=30)
-        shutil.rmtree(parts_dir, ignore_errors=True)
+        if not cfg.get('keep_parts'):
+            shutil.rmtree(parts_dir, ignore_errors=True)
         raise
     finally:
         report(force=True)
@@ -795,6 +885,7 @@ def _work(cfg) -> dict:
     stats = {**st, 'frames_in': total_in, 'frames_out': st['written'], 'seconds': round(took, 1),
              'engine': names, 'fps_in': str(fin), 'fps_out': str(fout), 'width': ow, 'height': oh,
              'pieces': len(saver.parts), 'encoder_restarts': saver.restarts,
+             'bits': 10 if ten else 8, 'hdr': cfg.get('transfer') in HDR_TRANSFERS, 'codec': 'hevc' if hevc else 'h264',
              'encoder_on_efficiency_cores': saver.pinned,
              'decoder_restarts': dec_st['restarts'], 'frames_bridged': dec_st['patched'],
              'decoder_crashes': dec_st['crashes'][:DECODER_RESTARTS],
@@ -881,6 +972,10 @@ def parts_folder(dst) -> Path:
     return Path(dst).with_name(Path(dst).stem + '.b7-parts')
 
 
+def drop_parts(dst):
+    shutil.rmtree(parts_folder(dst), ignore_errors=True)
+
+
 class _Saver:
     """Saves the finished frames as a run of short video pieces, each written by its own encoder process.
 
@@ -908,6 +1003,34 @@ class _Saver:
                     mark.unlink()     # a driver or firmware update may have fixed it: the fast cores get another try
                 else:
                     self.calm = core.efficiency_cores()
+        except OSError:
+            pass
+
+    NOTE = 'saved.json'
+
+    def carry_on(self, made_from: dict) -> int:
+        """Takes over the pieces an earlier run saved, if they were made from the same video with the same
+        settings. Returns how many frames they hold (0: start from the beginning)."""
+        try:
+            note = json.loads((self.folder / self.NOTE).read_text('utf-8'))
+            n = int(note['pieces'])
+            parts = [self.folder / f'{k:06d}.mp4' for k in range(n)]
+            if note.get('made_from') != made_from or n <= 0 or not all(x.is_file() and x.stat().st_size for x in parts):
+                return 0
+        except (OSError, ValueError, KeyError, TypeError):
+            return 0
+        for extra in self.folder.glob('*.mp4'):       # a piece that was being written when the first engine stopped
+            if extra not in parts:
+                extra.unlink(missing_ok=True)
+        self.parts = parts
+        return n * self.per_piece
+
+    def _noted(self):
+        """Notes how many pieces are safely on disk, so another engine can carry on after them."""
+        try:
+            t = self.folder / (self.NOTE + '.new')
+            t.write_text(json.dumps({'pieces': len(self.parts), 'made_from': getattr(self, 'made_from', None)}), 'utf-8')
+            os.replace(t, self.folder / self.NOTE)
         except OSError:
             pass
 
@@ -993,6 +1116,7 @@ class _Saver:
         self.parts.append(self.path)
         self.frames = []
         self.proc = None
+        self._noted()
 
     def abandon(self):
         self.stopped = True
@@ -1048,11 +1172,14 @@ def plan(info: dict, interp, upscale, target: int = 2160) -> tuple:
 
 
 def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife', upscale=None,
-        fortuna: dict | None = None, target: int = 2160, upscaler: dict | None = None) -> dict | None:
+        fortuna: dict | None = None, target: int = 2160, upscaler: dict | None = None,
+        keep_parts: bool = False, resume: bool = False) -> dict | None:
     """Makes a boosted and/or enlarged copy of src at dst. Returns its stats, or None if there was nothing
     to do (already smooth, already big). interp is 'rife', 'fortuna' or None; upscale is 'live', 'anime'
     or None, enlarging to `target` lines (1080, 1440, 2160); fortuna and upscaler say where the GPU
     pack's Python, script and model files are.
+    keep_parts: if it fails, the pieces saved so far stay (drop_parts(dst) removes them); resume: carry on
+    after the pieces an earlier run kept, if they match this video and these settings.
     report(percent, sentence) is called a few times a second; cancelled() is polled.
     Raises Unavailable, BoostError or core.Cancelled. dst is only left behind when it's good."""
     info = video_info(src)
@@ -1079,6 +1206,9 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife
            'transfer': info['transfer'] if info['transfer'] not in ('', 'unknown') else '',
            'sar': info['sar'] if info['sar'] not in ('', '0:1', '1:1', 'N/A') else '',
            'progress': str(tmp / 'progress.json'), 'result': str(tmp / 'result.json'), 'tmp': str(tmp),
+           'keep_parts': keep_parts, 'resume': resume, 'codec': info['codec'],
+           'deep': deep_source(info['pix_fmt']),
+           'hdr_meta': _hdr_meta(src) if info['transfer'] == 'smpte2084' else '',
            'build': build, 'allow_cpu': bool(os.environ.get('BASILISK_RIFE_CPU')) or w * h <= 640 * 360}
     for stale in ('progress.json', 'result.json', 'children.json'):  # never trust an earlier run's answers
         remove(tmp / stale, 2)
@@ -1114,6 +1244,10 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife
                     time.sleep(0.2)
                     continue
                 total = max(1, doc['total'])
+                if doc.get('reused') and doc['written'] <= doc['reused']:
+                    report(min(99.9, 100.0 * doc['written'] / total), f'{doing}: going past the part already done.')
+                    time.sleep(0.2)
+                    continue
                 done = min(total, max(doc['written'], doc.get('due') or 0))   # (a held still picture counts as done)
                 pct = min(99.9, 100.0 * done / total)
                 rate = doc.get('rate') or 0
@@ -1127,7 +1261,8 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife
         _kill(proc)
         _kill_children(tmp)
         remove(dst)
-        shutil.rmtree(parts_folder(dst), ignore_errors=True)
+        if not keep_parts:
+            drop_parts(dst)
         raise
     try:
         res = json.loads(Path(cfg['result']).read_text('utf-8'))
@@ -1137,7 +1272,8 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife
     if not res.get('ok'):
         _kill_children(tmp)
         remove(dst)
-        shutil.rmtree(parts_folder(dst), ignore_errors=True)   # (the helper may have died before it could)
+        if not keep_parts:
+            drop_parts(dst)   # (the helper may have died before it could)
         if res.get('unavailable'):
             raise Unavailable(res.get('error') or 'This can\'t run on this PC.')
         raise BoostError(res.get('error') or 'The video couldn\'t be processed.')

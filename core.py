@@ -461,12 +461,31 @@ class Library:
         self._thumb_cache[entry_id] = (mt, uri)
         return uri
 
+    def thumb_version(self, entry_id) -> str | None:
+        """A short token that changes when the entry's thumbnail does (None: it has none)."""
+        try:
+            return str(int((data_dir() / 'thumbs' / f'{entry_id}.jpg').stat().st_mtime * 1000))
+        except OSError:
+            return None
+
+    def thumbs(self, ids) -> dict:
+        """The thumbnails of some entries, as pictures the window can show: {id: data uri}."""
+        out = {}
+        for i in list(ids or [])[:100]:
+            if isinstance(i, str):
+                uri = self.thumb_uri(i)
+                if uri:
+                    out[i] = uri
+        return out
+
     def view(self, e: dict) -> dict:
-        """An entry as the window shows it."""
+        """An entry as the window shows it. The thumbnail itself isn't in it, only its version: the window
+        asks for the pictures of the cards that scroll into sight (a big library would otherwise send
+        every picture each time the window opens)."""
         p = Path(e['path'])
         exists = p.is_file()
         return {**e, 'name': p.name, 'folder': str(p.parent), 'exists': exists,
-                'size': p.stat().st_size if exists else e.get('size'), 'thumb': self.thumb_uri(e['id'])}
+                'size': p.stat().st_size if exists else e.get('size'), 'thumb_v': self.thumb_version(e['id'])}
 
 
 # ---------------------------------------------------------------- ffmpeg with real progress
@@ -2553,27 +2572,33 @@ class Downloader:
             pass
         self._step(job, 'boost', 'Starting the graphics card.', None)
 
-        def go(interp, upscale=upscale):
+        def go(interp, upscale=upscale, resume=False):
             return boost.run(path, str(out), temp_dir() / job['id'] / 'boost',
                              lambda pct, s: self._step(job, 'boost', s, pct, force=False),
                              lambda: bool(job.get('cancel')), build=self.build, interp=interp, upscale=upscale,
-                             fortuna=fortuna, target=target, upscaler=upscaler)
+                             fortuna=fortuna, target=target, upscaler=upscaler,
+                             keep_parts=interp == 'fortuna', resume=resume)
         try:
             try:
                 stats = go(interp)
             except boost.BoostError as e:
                 if interp != 'fortuna' or job.get('cancel'):
                     raise
-                # Fortuna needs a lot of graphics memory: RIFE still gets the job done
+                # Fortuna needs a lot of graphics memory: RIFE still gets the job done, carrying on after
+                # the part Fortuna already finished instead of starting again
                 lg.warning('[%s] Fortuna failed (%s): using RIFE instead', tag, e)
-                self._note(job, f'the Fortuna FPS Booster couldn\'t run, so RIFE was used instead ({str(e).rstrip(".")})')
                 boost.remove(out)
-                stats = go('rife')
+                stats = go('rife', resume=True)
+                done = (stats or {}).get('reused') or 0
+                share = f', after the first {round(100 * done / max(1, stats["frames_out"]))}% made with Fortuna' if done else ''
+                self._note(job, f'the Fortuna FPS Booster couldn\'t run, so RIFE was used instead{share} ({str(e).rstrip(".")})')
         except Cancelled:
             boost.remove(out)
+            boost.drop_parts(out)
             raise
         except Exception as e:  # noqa: BLE001 - the download itself is fine: keep it and say what happened
             boost.remove(out)
+            boost.drop_parts(out)
             lg.warning('[%s] boosting failed: %s', tag, e, exc_info=not isinstance(e, boost.BoostError))
             self._note(job, f'the video couldn\'t be boosted ({str(e).rstrip(".") or type(e).__name__})')
             return path, None, ''

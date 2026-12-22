@@ -532,9 +532,53 @@ $('pickBox').addEventListener('keydown', (ev) => {
 // Built cards are kept by entry, so a filter keystroke or one changed entry doesn't rebuild (and re-decode the
 // thumbnails of) the whole library. A card is rebuilt only when its entry's content changed.
 const cards = new Map();   // id -> {key, card, hay}
+// Thumbnails come only for the cards in (or near) sight, a few at a time, and are kept by their version, so
+// a big library opens fast and scrolling back up doesn't fetch a picture again.
+const thumbPics = new Map();   // id -> {v, uri}
+const thumbWant = new Map();   // id -> the .thumb boxes waiting for that picture
+let thumbAsking = false;
+const thumbSeen = 'IntersectionObserver' in window
+  ? new IntersectionObserver((seen) => {
+    for (const s of seen) {
+      if (!s.isIntersecting) continue;
+      thumbSeen.unobserve(s.target);
+      wantThumb(s.target);
+    }
+  }, { rootMargin: '600px 0px' })
+  : null;
+function putThumb(th, uri) {
+  const img = new Image(); img.decoding = 'async'; img.src = uri; img.alt = '';
+  const ph = th.querySelector('.ph');
+  if (ph) ph.replaceWith(img); else th.prepend(img);
+}
+function wantThumb(th) {
+  const id = th.dataset.thumbId, v = th.dataset.thumbV;
+  const got = thumbPics.get(id);
+  if (got && got.v === v) { putThumb(th, got.uri); return; }
+  if (!thumbWant.has(id)) thumbWant.set(id, []);
+  thumbWant.get(id).push(th);
+  askThumbs();
+}
+async function askThumbs() {
+  if (thumbAsking || !thumbWant.size) return;
+  thumbAsking = true;
+  try {
+    while (thumbWant.size) {
+      const ids = [...thumbWant.keys()].slice(0, 24);
+      const got = (await call('thumbs', ids)) || {};
+      for (const id of ids) {
+        const boxes = thumbWant.get(id) || [];
+        thumbWant.delete(id);
+        if (!got[id]) continue;
+        const v = boxes.length ? boxes[0].dataset.thumbV : '';
+        thumbPics.set(id, { v, uri: got[id] });
+        for (const th of boxes) if (th.dataset.thumbV === v) putThumb(th, got[id]);
+      }
+    }
+  } finally { thumbAsking = false; }
+}
 function cardFor(e) {
-  // the key leaves out the thumbnail itself (a long picture string): its entry id and length tell a change apart
-  const key = JSON.stringify({ ...e, thumb: e.thumb ? e.thumb.length + ':' + e.thumb.slice(-64) : '' });
+  const key = JSON.stringify(e);
   let c = cards.get(e.id);
   if (!c || c.key !== key) {
     c = { key, card: libCard(e), hay: [e.title, e.uploader, e.site, e.name, e.folder].join(' ').toLowerCase() };
@@ -581,8 +625,14 @@ function libCard(e) {
   const card = el('div', 'card lib' + (e.exists ? '' : ' missing'));
   card.dataset.id = e.id;
   const th = el('div', 'thumb');
-  if (e.thumb) { const img = new Image(); img.loading = 'lazy'; img.decoding = 'async'; img.src = e.thumb; img.alt = ''; th.appendChild(img); }
-  else th.appendChild(icon('film', ''));
+  if (e.thumb_v) {
+    th.dataset.thumbId = e.id; th.dataset.thumbV = e.thumb_v;
+    th.appendChild(el('div', 'ph'));                    // the picture's place, until it's in sight and fetched
+    const got = thumbPics.get(e.id);
+    if (got && got.v === e.thumb_v) putThumb(th, got.uri);
+    else if (thumbSeen) thumbSeen.observe(th);
+    else wantThumb(th);
+  } else th.appendChild(icon('film', ''));
   if (e.duration) th.appendChild(el('span', 'dur', clock(e.duration)));
   th.title = 'Play';
   th.onclick = () => play(e);

@@ -131,6 +131,7 @@ main::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 5px; b
 }
 .thumb > svg { width: 34px; height: 34px; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb .ph { width: 100%; height: 100%; background: var(--line, rgba(127,127,127,.15)); }
 .thumb .dur {
   position: absolute; right: 5px; bottom: 5px; background: rgba(0,0,0,.78); color: #fff;
   font-size: 11.5px; font-weight: 600; padding: 1px 5px; border-radius: 4px;
