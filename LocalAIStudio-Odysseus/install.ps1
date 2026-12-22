@@ -1,4 +1,4 @@
-# Medusa AI Studio 3.7.1 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.8 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -110,7 +110,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        MEDUSA AI STUDIO 3.7.1 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.8 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -196,7 +196,7 @@ Write-Host 'Adding the Medusa AI Studio changes (two models, safe internet helpe
 Copy-Item -Path (Join-Path $SourceDir 'overlay\*') -Destination $AppDir -Recurse -Force
 
 # Keep the installer, launcher and docs next to the app so START, STOP and repairs work later.
-foreach ($f in @('INSTALL.bat', 'install.ps1', 'verify_tree.py', 'START.bat', 'START.ps1', 'STOP.bat', 'STOP.ps1', 'README.txt', 'LICENSE-Odysseus-AGPL.txt', 'upstream-changes.patch')) {
+foreach ($f in @('INSTALL.bat', 'install.ps1', 'verify_tree.py', 'START.bat', 'START.ps1', 'STOP.bat', 'STOP.ps1', 'PHONE-ACCESS.bat', 'PHONE-ACCESS.ps1', 'README.txt', 'LICENSE-Odysseus-AGPL.txt', 'upstream-changes.patch')) {
     $s = Join-Path $SourceDir $f
     $d = Join-Path $InstallDir $f
     if ((Test-Path -LiteralPath $s) -and ((Resolve-Path -LiteralPath $s).Path -ne $d)) { Copy-Item -LiteralPath $s -Destination $d -Force }
@@ -405,7 +405,7 @@ if ($haveUnf) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.7.1'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.8'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell

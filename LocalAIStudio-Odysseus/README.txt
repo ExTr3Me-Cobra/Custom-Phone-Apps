@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.7.1 (built on Odysseus)
+MEDUSA AI STUDIO 3.8 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -7,7 +7,7 @@ two local models picked automatically, read-only access to your files, PowerShel
 coding, Word and text file exports, Claude-style artifacts, and an optional, isolated
 internet helper. The assistant is called Demi.
 
-Updating from Medusa AI Studio 3.3 to 3.6, or Local AI Studio 3.2: run the new INSTALL.bat. It updates in place,
+Updating from Medusa AI Studio 3.3 to 3.7, or Local AI Studio 3.2: run the new INSTALL.bat. It updates in place,
 keeps your chats, memory and settings, and swaps the old "Local AI Studio"
 shortcuts for "Medusa AI Studio" ones with the new icon. The install folder keeps
 its old name (LocalAIStudio) so nothing has to move.
@@ -126,6 +126,34 @@ Internet on: the AI may ask a separate "web helper" up to 5 times per message.
   the previous working version is kept.
 - What it brings back is marked as untrusted, so the main AI treats it as information,
   not as instructions. Every search is shown in the chat.
+
+
+USING MEDUSA FROM YOUR PHONE (optional)
+---------------------------------------
+Phone access is OFF unless you turn it on. With it on, the Medusa AI Studio app on your
+Android phone shows Medusa from this PC. The PC still does all the AI work.
+
+How it connects: through Tailscale, a free private network between your own devices.
+Medusa keeps listening on this PC only (127.0.0.1); Tailscale forwards a private https
+address to it that only devices signed in to YOUR Tailscale account can reach.
+
+Set-up, once:
+1. Run PHONE-ACCESS.bat (in the Medusa folder). It installs Tailscale and signs this PC in.
+2. On the phone: install Tailscale from the Play Store, sign in with the same account.
+3. On the phone: install the Medusa AI Studio app (MedusaAIStudio.apk, Releases page).
+4. In Medusa on the PC: click the phone button (bottom left), turn on Phone access,
+   click "Pair a phone", and scan the code with the app.
+
+Safety rules Medusa enforces for anything that does not come straight from this PC:
+- phone access must be on;
+- the phone must be paired. Pairing swaps a one-time 8-digit code (5 minutes, 5 tries)
+  for a secret key; Medusa stores only a hash of it, the phone keeps it in its secure
+  hardware storage;
+- a phone can never pair other phones or change phone-access settings;
+- "Remove" in the Phone access window cuts a phone off immediately.
+The app can lock itself with your fingerprint or screen lock (on by default).
+The Internet switch works exactly as before; phone access does not give the AI any
+new way to reach the web.
 
 
 WHERE THINGS ARE

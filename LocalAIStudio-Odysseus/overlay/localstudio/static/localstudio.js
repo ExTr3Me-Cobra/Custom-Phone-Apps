@@ -7,6 +7,8 @@ import sessionModule from '/static/js/sessions.js';
 // Same URL (query string included) as chat.js uses, so this is the same module instance.
 import { COMMANDS, LEGACY_ALIASES } from '/static/js/slashCommands.js?v=20260921chatgptusage1';
 
+import { initPhone } from '/lo/static/phone.js';
+
 const HDR = { 'Content-Type': 'application/json', 'X-LocalStudio': '1' };
 const ICON = {
   globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
@@ -460,6 +462,7 @@ async function boot() {
     state = { ...state, ...s };
   } catch (_) {}
   watchBrand();
+  try { initPhone(); } catch (e) { console.warn('Medusa AI Studio: phone hooks failed', e); }
   new MutationObserver(onMutations).observe(document.body, { childList: true, subtree: true, characterData: true });
   onMutations();
   setInterval(() => refreshPersonaBtn(false), 1500);

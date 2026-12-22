@@ -1,0 +1,305 @@
+"""Phone access for Medusa AI Studio.
+
+The Medusa Android app on your own phone reaches this PC through Tailscale (a private
+network between your own devices). Medusa itself keeps listening on 127.0.0.1 only;
+Tailscale's "serve" feature forwards your private https address to it.
+
+Rules enforced here, for every request that did not come straight from this PC:
+  * phone access must be switched on (it is off by default);
+  * the phone must be paired: it sends a secret key it got once, in exchange for a
+    one-time code shown on this PC. Only a hash of each key is stored;
+  * phones can never pair other phones or change phone-access settings.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import threading
+import time
+
+from localstudio import state
+
+COOKIE = "ls_device"
+HEADER = "x-medusa-device"
+CODE_TTL = 300            # a pairing code works for 5 minutes
+CODE_TRIES = 5            # wrong guesses before the code is thrown away
+LOCK_AFTER = 10           # wrong guesses (within an hour) before pairing locks
+LOCK_SECONDS = 900
+MAX_DEVICES = 8
+
+_FORWARD_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip",
+                    "forwarded", "tailscale-user-login", "tailscale-user-name", "cf-connecting-ip")
+_LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]", "::1")
+# Open to a phone that is not paired yet: nothing else is.
+PAIR_PATH = "/lo/phone/pair"
+HELLO_PATH = "/lo/phone/hello"
+ADMIN_PREFIX = "/lo/api/phone"
+
+_lock = threading.Lock()
+_pending: dict | None = None       # {"code", "expires", "tries"}
+_fails: list[float] = []
+_locked_until = 0.0
+_seen_saved: dict[str, float] = {}
+
+
+# ------------------------------------------------------------------ stored settings
+
+def _cfg() -> dict:
+    """Caller holds state._lock."""
+    c = state._load().setdefault("phone", {})
+    c.setdefault("enabled", False)
+    c.setdefault("devices", {})
+    return c
+
+
+def enabled() -> bool:
+    with state._lock:
+        return bool(_cfg()["enabled"])
+
+
+def set_enabled(on: bool) -> None:
+    global _pending
+    with state._lock:
+        _cfg()["enabled"] = bool(on)
+        state._save()
+    if not on:
+        with _lock:
+            _pending = None
+
+
+def devices() -> list[dict]:
+    with state._lock:
+        return [{"id": k, "name": v.get("name", "Phone"), "created": v.get("created"),
+                 "last_seen": v.get("last_seen")} for k, v in _cfg()["devices"].items()]
+
+
+def forget(device_id: str) -> bool:
+    with state._lock:
+        gone = _cfg()["devices"].pop(str(device_id), None) is not None
+        if gone:
+            state._save()
+    return gone
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8", "replace")).hexdigest()
+
+
+# ------------------------------------------------------------------ who is asking
+
+def _host_name(value: str) -> str:
+    value = (value or "").strip().lower()
+    if value.startswith("["):
+        return value.split("]", 1)[0] + "]"
+    return value.rsplit(":", 1)[0] if ":" in value else value
+
+
+def is_remote(request) -> bool:
+    """True unless the request came straight from a browser on this PC."""
+    client = request.client.host if request.client else ""
+    if client not in ("127.0.0.1", "::1"):
+        return True
+    h = request.headers
+    if any(name in h for name in _FORWARD_HEADERS):
+        return True
+    return _host_name(h.get("host", "")) not in _LOCAL_HOSTS
+
+
+def _token_of(request) -> str:
+    return (request.headers.get(HEADER) or request.cookies.get(COOKIE) or "").strip()
+
+
+def _device_for(token: str) -> str | None:
+    if not token or len(token) > 200:
+        return None
+    digest = _hash(token)
+    found = None
+    with state._lock:
+        for dev_id, dev in _cfg()["devices"].items():
+            if hmac.compare_digest(str(dev.get("hash", "")), digest):
+                found = dev_id
+        if found:
+            now = time.time()
+            if now - _seen_saved.get(found, 0) > 600:   # remember "last used", at most every 10 min
+                _seen_saved[found] = now
+                _cfg()["devices"][found]["last_seen"] = int(now)
+                state._save()
+    return found
+
+
+def gate(request) -> tuple[int, str] | None:
+    """None lets the request through; otherwise (status, message) to refuse it."""
+    if not is_remote(request):
+        return None
+    if not enabled():
+        return 403, "Phone access is turned off on this PC."
+    path = request.url.path
+    if path == HELLO_PATH and request.method == "GET":
+        return None
+    if path == PAIR_PATH and request.method == "POST":
+        return None
+    if path.startswith(ADMIN_PREFIX):
+        return 403, "Phone access can only be managed on the PC itself."
+    if not _device_for(_token_of(request)):
+        return 401, "This device is not paired with Medusa AI Studio."
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        if origin and origin != "null":
+            if _host_name(re.sub(r"^[a-z]+://", "", origin.lower())) != _host_name(request.headers.get("host", "")):
+                return 403, "Request from another site refused."
+    return None
+
+
+# ------------------------------------------------------------------ pairing
+
+def new_code() -> dict:
+    """A fresh one-time code (shown on the PC, typed or scanned on the phone)."""
+    global _pending
+    code = "".join(secrets.choice("0123456789") for _ in range(8))
+    with _lock:
+        _pending = {"code": code, "expires": time.time() + CODE_TTL, "tries": 0}
+    return {"code": code, "expires_in": CODE_TTL}
+
+
+def pending() -> dict | None:
+    with _lock:
+        if _pending and _pending["expires"] > time.time():
+            return {"code": _pending["code"], "expires_in": int(_pending["expires"] - time.time())}
+    return None
+
+
+def pair(code: str, name: str) -> tuple[int, dict]:
+    """Exchange a one-time code for a device key. Returns (http status, body)."""
+    global _pending, _locked_until
+    now = time.time()
+    code = re.sub(r"\D", "", str(code or ""))[:16]
+    name = re.sub(r"[^\w .,'()+-]", "", str(name or "")).strip()[:40] or "Phone"
+    with _lock:
+        if now < _locked_until:
+            return 429, {"detail": "Too many wrong codes. Wait 15 minutes, then make a new code on the PC."}
+        p = _pending
+        if not p or p["expires"] <= now:
+            _pending = None
+            return 410, {"detail": "No pairing code is active. Make a new one in Medusa on the PC."}
+        if not hmac.compare_digest(p["code"], code):
+            p["tries"] += 1
+            _fails[:] = [t for t in _fails if now - t < 3600] + [now]
+            if p["tries"] >= CODE_TRIES:
+                _pending = None
+            if len(_fails) >= LOCK_AFTER:
+                _locked_until = now + LOCK_SECONDS
+                _pending = None
+            return 403, {"detail": "That code is not right."}
+        _pending = None        # one use only
+    token = secrets.token_urlsafe(32)
+    dev_id = secrets.token_hex(4)
+    with state._lock:
+        devs = _cfg()["devices"]
+        if len(devs) >= MAX_DEVICES:
+            return 409, {"detail": "Too many paired phones. Remove one in Medusa on the PC first."}
+        devs[dev_id] = {"name": name, "hash": _hash(token), "created": int(now), "last_seen": int(now)}
+        state._save()
+    return 200, {"token": token, "device_id": dev_id, "pc": pc_name()}
+
+
+def pc_name() -> str:
+    return (os.environ.get("COMPUTERNAME") or os.environ.get("HOSTNAME") or "PC")[:40]
+
+
+# ------------------------------------------------------------------ Tailscale
+
+def _ts_bin() -> str | None:
+    override = os.environ.get("LS_TAILSCALE_BIN")
+    if override:
+        return override if os.path.isfile(override) else None
+    found = shutil.which("tailscale")
+    if found:
+        return found
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+        if base:
+            p = os.path.join(base, "Tailscale", "tailscale.exe")
+            if os.path.isfile(p):
+                return p
+    return None
+
+
+def _ts(*args: str, timeout: float = 12) -> tuple[int, str]:
+    exe = _ts_bin()
+    if not exe:
+        return 127, "Tailscale is not installed"
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        r = subprocess.run([exe, *args], capture_output=True, text=True, timeout=timeout,
+                           creationflags=flags, stdin=subprocess.DEVNULL)
+        return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
+    except subprocess.TimeoutExpired as e:
+        out = e.stdout or b""
+        err = e.stderr or b""
+        text = (out.decode("utf-8", "replace") if isinstance(out, bytes) else out) + \
+               (err.decode("utf-8", "replace") if isinstance(err, bytes) else err)
+        return 124, text.strip()
+    except OSError as e:
+        return 126, str(e)
+
+
+def _port() -> str:
+    return re.sub(r"\D", "", os.environ.get("APP_PORT", "7000")) or "7000"
+
+
+def tailscale_status() -> dict:
+    """What the Phone access window needs to know about Tailscale on this PC."""
+    info = {"installed": bool(_ts_bin()), "running": False, "address": "", "serving": False, "note": ""}
+    if not info["installed"]:
+        info["note"] = "Tailscale is not installed on this PC yet."
+        return info
+    rc, out = _ts("status", "--json")
+    try:
+        st = json.loads(out)
+    except ValueError:
+        info["note"] = "Tailscale is installed but did not answer. Open Tailscale and sign in."
+        return info
+    info["running"] = st.get("BackendState") == "Running"
+    if not info["running"]:
+        info["note"] = "Tailscale is installed but not signed in. Open Tailscale and sign in."
+        return info
+    info["address"] = str((st.get("Self") or {}).get("DNSName") or "").rstrip(".")
+    rc, out = _ts("serve", "status", "--json")
+    target = f"http://127.0.0.1:{_port()}"
+    try:
+        web = (json.loads(out) or {}).get("Web") or {}
+        info["serving"] = any((h or {}).get("Proxy") == target
+                              for site in web.values() for h in ((site or {}).get("Handlers") or {}).values())
+    except (ValueError, AttributeError):
+        info["serving"] = False
+    return info
+
+
+def tailscale_serve(on: bool) -> dict:
+    """Start or stop forwarding the private https address to Medusa. Returns {"ok", "note", "link"}."""
+    if on:
+        rc, out = _ts("serve", "--bg", "--https=443", f"http://127.0.0.1:{_port()}", timeout=20)
+    else:
+        rc, out = _ts("serve", "--https=443", "off", timeout=20)
+    link = re.search(r"https://login\.tailscale\.com/\S+", out or "")
+    if link:
+        return {"ok": False, "link": link.group(0).rstrip(".,)"),
+                "note": "Tailscale needs one approval first: open the link, approve, then try again."}
+    if rc != 0 and on:
+        return {"ok": False, "link": "", "note": (out or "Tailscale could not start forwarding.")[:300]}
+    return {"ok": True, "link": "", "note": ""}
+
+
+def overview() -> dict:
+    ts = tailscale_status()
+    link = ""
+    p = pending()
+    if p and ts.get("address"):
+        link = f"medusa://pair?h={ts['address']}&c={p['code']}"
+    return {"enabled": enabled(), "devices": devices(), "tailscale": ts, "pending": p, "pair_link": link,
+            "pc": pc_name()}

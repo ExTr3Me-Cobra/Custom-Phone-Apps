@@ -504,7 +504,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..9722f83 100644
+index d9be926..0e4b099 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -614,6 +614,17 @@ index d9be926..9722f83 100644
        <div class="welcome-tip" id="welcome-tip" role="note"></div>
        <button type="button" class="incognito-btn" id="incognito-btn" title="Enable Nobody mode — no memory or skill injection, no history saved">
          <svg class="eye-open" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+@@ -1059,8 +1069,8 @@
+       var phone = [
+         'Tip: Long-press a chat for actions.',
+         'Tip: Nobody mode saves no history.',
+-        'Tip: Agent mode can use tools.',
+-        'Tip: Compare tests models side by side.',
++        'Tip: Demi can read files on your PC. Just ask.',
++        'Tip: Tap Offline to let Demi search the web.',
+         'Tip: Use + to attach files.',
+       ];
+       var tips = mobile ? phone : desktop;
 @@ -1089,7 +1099,7 @@
      <div class="chat-input-bar">
        <div class="chat-input-top">

@@ -208,7 +208,7 @@ async def _register_endpoint() -> None:
 def install(app) -> None:
     from fastapi import HTTPException, Request
     from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-    from localstudio import router as lrouter, state
+    from localstudio import phone, router as lrouter, state
 
     try:
         _seed_settings()
@@ -243,6 +243,11 @@ def install(app) -> None:
     @app.middleware("http")
     async def _localstudio_headers(request: Request, call_next):
         path = request.url.path
+        # Anything that did not come straight from this PC must be a paired phone.
+        refused = phone.gate(request)
+        if refused:
+            return JSONResponse({"detail": refused[1]}, status_code=refused[0],
+                                headers={"Cache-Control": "no-store"})
         if path.startswith(_NO_EXEC):
             return JSONResponse({"detail": "Running commands is disabled in Medusa AI Studio."}, status_code=403)
         if (path.startswith(_NO_WRITE) and request.method not in ("GET", "HEAD", "OPTIONS")
@@ -319,6 +324,51 @@ def install(app) -> None:
             loaded, ok = [], False
         return {"ollama": ok, "loaded": [state.MODEL_LABELS.get(m, m) for m in loaded],
                 "free_ram_gb": round(free / 1024 ** 3, 1) if free else None}
+
+    # ---- phone access (see localstudio/phone.py). /lo/api/phone/* is PC-only: the gate
+    # above refuses it for anything that is not a direct request from this PC.
+    @app.get("/lo/phone/hello")
+    async def lo_phone_hello():
+        return JSONResponse({"medusa": True, "pc": phone.pc_name()}, headers={"Cache-Control": "no-store"})
+
+    @app.post("/lo/phone/pair")
+    async def lo_phone_pair(request: Request):
+        if not phone.is_remote(request):
+            raise HTTPException(400, "Pair from the Medusa app on your phone.")
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(400, "Bad request")
+        status, out = await asyncio.to_thread(phone.pair, body.get("code"), body.get("name"))
+        return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
+
+    @app.get("/lo/api/phone")
+    async def lo_phone_overview():
+        return JSONResponse(await asyncio.to_thread(phone.overview), headers={"Cache-Control": "no-store"})
+
+    @app.post("/lo/api/phone/enable")
+    async def lo_phone_enable(request: Request):
+        _require_app_header(request)
+        on = bool((await request.json()).get("on"))
+        result = await asyncio.to_thread(phone.tailscale_serve, on)
+        if on and not result["ok"]:
+            return JSONResponse({**await asyncio.to_thread(phone.overview), "problem": result}, status_code=409)
+        phone.set_enabled(on)
+        return await asyncio.to_thread(phone.overview)
+
+    @app.post("/lo/api/phone/code")
+    async def lo_phone_code(request: Request):
+        _require_app_header(request)
+        if not phone.enabled():
+            raise HTTPException(409, "Turn on phone access first.")
+        phone.new_code()
+        return await asyncio.to_thread(phone.overview)
+
+    @app.post("/lo/api/phone/forget")
+    async def lo_phone_forget(request: Request):
+        _require_app_header(request)
+        phone.forget(str((await request.json()).get("id") or ""))
+        return await asyncio.to_thread(phone.overview)
 
     _TOKEN = re.compile(r"^[a-f0-9]{32}$")
 
