@@ -12,11 +12,11 @@ import com.labelrescue.core.image.IntRect
  * Upside-Down Label Check (owner, Dec 22: a label photographed upside down confused the whole scan): when the lines lie
  * flat, the widest ones are read as they are and turned half a turn; the photo is turned only when the half-turned
  * reading is clearly the better text. Digits alone can't tell (6 / 9, 0, 1, 8 read both ways), so letters count double.
- * LR_UPSIDE=1 = on (off until its check on real photos passes).
+ * LR_NO_UPSIDE=1 = off.
  */
 object SidewaysCheck {
     @JvmStatic var ON = System.getenv("LR_NO_SIDEWAYS") == null
-    @JvmStatic var UPSIDE = System.getenv("LR_UPSIDE") != null
+    @JvmStatic var UPSIDE = System.getenv("LR_NO_UPSIDE") == null
 
     /** [turns] = quarter turns clockwise to apply (0, 1 or 3; 2 = upside down); [tall] / [wide] = standing / lying line boxes. */
     data class Verdict(val turns: Int, val tall: Int, val wide: Int, val note: String, val ms: Long)

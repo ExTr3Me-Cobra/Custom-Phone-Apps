@@ -21,7 +21,7 @@ and read the part named; don't work from memory.
 | A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
 | Changing a generator or filter of training data | junk test (`docs/intake-sop.md`, end): automatic ink filter + one helper sheet per damage kind, no readability gate, no owner review |
 | Changing a test, running a Report Card | `docs/training-and-tests.md` |
-| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 80 = counts up to card 20261222-004526 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
+| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 81 = counts up to card 20261222-130831 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
 | Any push that starts a job; choosing where a job runs | `docs/job-routing.md` (check the PC queue first) |
 | Submitting, waiting on, stopping PC jobs; runner trouble | `docs/pc-runner-sop.md`: **Runner Job Standard** (route, ping, pushed commit, Baby run first, one waiter; `pcjob.py submit` refuses what breaks it) |
 | A build finishes | signature check, direct link in a code block, push notification ("Owner's standing rules") |
@@ -224,6 +224,31 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   downscaled sheet (shifted cuts; always measure on a 10x zoom of the photo); the Digit Crop commit must stay the LAST local commit (code commits
   go under it: detach at the pushed head, commit, push, cherry-pick the crops commit back; tag local-crops-1221). Token audit: 144M tokens, 97%
   context re-reads (164k per turn, 849 turns).
+- **Dec 22 afternoon (owner's review of export 1911 + four asks; builds 587, 588):** marks applied (review_done.py, marks1222b): Review Guard
+  passes, the Digit Crop commit is pushed (real_crops 4,091, damaged exam 489, ups_crops 979 approved). The owner marked 63 positions Red
+  (35 usps + 14 exam on 4 labels, 14 sticker on 3 stickers): **all one cause: the heavy ruled line right under the number line fell into the
+  Digit Crop's margin (black bar under the digit); every box was right.** **Ruled Line Blank ON** (`LR_NO_RULE_BLANK=1` off; card test
+  OffRuleBlank; CharCrop.render: in the margin beyond the glyph a row inked nearly all the way across, everything beyond it and the ink
+  hanging on to it are blanked): 40 training photos: 62 of 720 cuts change, 57 bars gone, none worse (tuned only on 174725 / 182601, not on
+  the two final-exam packages among the four). **Upside-Down Label Check ON** (`LR_NO_UPSIDE=1` off; card test OffUpsideDown; SidewaysCheck:
+  the 5 widest lying lines read as taken and half-turned, letters count double, turned when half-turned reads >= 1.2x better; the scan's
+  turn-upright scene covers it): PC job 20261222-124651-62f3d1 on the 95 exam photos: 89 of 89 upright photos put back when half-turned, no
+  as-taken upright photo turned (the 6 "turned" are the photos that really are sideways), 176 ms per check on the PC. Card
+  card-20261222-130831 (1b74eff): both 186 right of 190 as All On, rank 0.979, no confident-wrong, 5.3 s both -> ties, ON by their own-job
+  result. The owner's upside-down crash itself was never seen (no log yet): next export. **63 hand recrops on the review page (rc1,
+  Unconfirmed; cut with Ruled Line Blank on) + 9 older exam ones the owner has not marked = 72 Unconfirmed: NO TRAINING until marked**; then
+  review_done.py -> add_replacements.py -> review_done.py -> training chain. **Sticker photo is read too:** a live-confirmed 1Z and the photo's
+  own read are compared (vm.useLiveUpsSticker -> readSticker(live)): more than 2 characters apart = another sticker, the photo's number is
+  used; photo not read = the live number. **Battery recorder:** DeviceState.battery (level, charging, temperature, mV, power saver) in every
+  scan's "phone start / end" line and in every crash record (CrashLog.memory); next export: compare battery / power saver on crashed vs
+  clean scans. **tools/crop_sheets.py flag RULED-LINE** (dark row across with clear paper between it and the digit; 50 of the 57 bar cuts,
+  0 false on 720): Claude opens every one at intake (the eye pass of export 1911 let 49 through; its Digit Cropper Score 97.4% was wrong).
+  The three stickers of export 1911 have no photo.jpg (camera closed on the live read): their hand boxes are on reader_input.jpg.
+  **Digit Cropper plan (owner: overhaul / big update / model; Claude's verdict, not started):** the box finder (Digit Locator, a trained
+  model) is right on these labels and 99.5% on exam packages; the faults are in the hand-written cut after the box (ruled line, fused bold
+  print). So: no second model now; (1) make the cut box-led everywhere (the Digit Locator's box decides, ink only trims it), (2) retrain the
+  Digit Locator with every hand box (training/hand_boxes.csv + layout_hand_truth.txt) at each training so each hand recrop teaches it,
+  (3) cropper_cases.py must not get worse before any cutter change ships (today 117 of 127 boxes right; it does not grade top / bottom yet).
 - **Sticker camera waits for the photo (owner, Dec 22):** a 1Z confirmed on the live preview no longer closes the camera (no photo was ever
   taken or exported): it is held in the background (CameraScreen upsHeld; usable only if a frame read it within 2 s of the press: exactly, or
   for a fused answer a raw read at most 2 characters away) and handed over with the photo once Take sticker photo is pressed
@@ -368,7 +393,7 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   packages only. PowerShell: never name a `$script:X` like a loop variable. Box scripts are dash (`kill -X --` refused). Stop a running PC job only
   when really needed. One scan like the card: `ONE_PHOTO=<file> ONE_TRUTH=<n> SEED=1|2 [UPS_HIDDEN=1] ./gradlew :mltools:test --tests '*OneScanTest*'
   --rerun -q` -> mltools/build/one-scan.txt. Google sign-in fails in the app's own browser (email code works; never change the browser's identity).
-- **On:** 1Z Means 26, Torn Line Read (LR_NO_TORN_LINE=1 off; card test OffTornLine; card card-20261220-132819: 172 of 176 both ways, no confident-wrong, +2% time = tie, kept on by its own-job score: damaged labels' Layout Tool hits 957 / 990 -> 992 / 1,005), Split Side Cut, Sticker First, Box-Led Cut, Sureness Refit 2, Upright Bars, Sticker Hand-Over, ML Kit Barcode Crash Guard, Ground Saver Fixed Digits, Ground Saver Known Starts, Shipper Match, ZIP Hint, Check Digit Fill, Two Against One, FNC1 Anchor, USPS Barcode Area Only, Bar Gain Anchors, Ground Saver Keeps 26, Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Ruled Line Blank, Upside-Down Label Check, 1Z Means 26, Torn Line Read (LR_NO_TORN_LINE=1 off; card test OffTornLine; card card-20261220-132819: 172 of 176 both ways, no confident-wrong, +2% time = tie, kept on by its own-job score: damaged labels' Layout Tool hits 957 / 990 -> 992 / 1,005), Split Side Cut, Sticker First, Box-Led Cut, Sureness Refit 2, Upright Bars, Sticker Hand-Over, ML Kit Barcode Crash Guard, Ground Saver Fixed Digits, Ground Saver Known Starts, Shipper Match, ZIP Hint, Check Digit Fill, Two Against One, FNC1 Anchor, USPS Barcode Area Only, Bar Gain Anchors, Ground Saver Keeps 26, Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner

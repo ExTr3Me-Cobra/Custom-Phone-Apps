@@ -1413,7 +1413,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         s.barcodeCrop = com.labelrescue.core.ocr.SidewaysCheck.turn(s.barcodeCrop, v.turns)
                         s.numberCrop = com.labelrescue.core.ocr.SidewaysCheck.turn(s.numberCrop, v.turns)
                         if (gen == scanGen) _frames.value = turned
-                        log.line("sideways label: turned ${v.turns} quarter turn(s) clockwise (${v.note}; ${v.ms} ms)")
+                        log.line((if (v.turns == 2) "upside-down label: turned half a turn" else "sideways label: turned ${v.turns} quarter turn(s) clockwise") + " (${v.note}; ${v.ms} ms)")
                     }
                 }
             }

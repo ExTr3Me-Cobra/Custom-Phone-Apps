@@ -53,8 +53,8 @@ object CharCrop {
     @JvmStatic var BOX_LED = System.getenv("LR_NO_BOX_LED") == null
     /** How far (share of the box width) a fused piece must reach past the box before Box-Led Cut takes the box's sides. */
     @JvmStatic var SPLIT_SIDE = System.getenv("LR_NO_SPLIT_SIDE") == null
-    /** Ruled Line Blank (Dec 22; LR_RULE_BLANK=1 on; off until its check passes). */
-    @JvmStatic var RULE_BLANK = System.getenv("LR_RULE_BLANK") != null
+    /** Ruled Line Blank (Dec 22; LR_NO_RULE_BLANK=1 off). */
+    @JvmStatic var RULE_BLANK = System.getenv("LR_NO_RULE_BLANK") == null
     @JvmStatic var BOX_LED_PAST = System.getenv("LR_BOX_LED_PAST")?.toDoubleOrNull() ?: 0.15
 
     fun refine(img: GrayImage, box: IntRect): IntRect = glyphAt(img, box) ?: box
@@ -285,7 +285,7 @@ object CharCrop {
         val lo = sorted[(out.size * 0.05).toInt()]; val hi = sorted[(out.size * 0.98).toInt()]
         val span = max(0.15f, hi - lo)
         for (i in out.indices) out[i] = ((out[i] - lo) / span).coerceIn(0f, 1f)
-        // Ruled Line Blank (owner, Dec 22; LR_RULE_BLANK=1 on): the square is a quarter taller than the digit, and a heavy
+        // Ruled Line Blank (owner, Dec 22; LR_NO_RULE_BLANK=1 off): the square is a quarter taller than the digit, and a heavy
         // ruled line close under (or over) the number line fell into that margin: the Digit Crop showed the digit with a black
         // bar under it (export 20261221-1911: 49 Digit Crops on 4 labels marked Red for it; the boxes were right). In the
         // margin beyond the glyph, a row inked nearly all the way across is a ruled line: it and everything beyond it is
