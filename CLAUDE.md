@@ -21,7 +21,7 @@ and read the part named; don't work from memory.
 | A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
 | Changing a generator or filter of training data | junk test (`docs/intake-sop.md`, end): automatic ink filter + one helper sheet per damage kind, no readability gate, no owner review |
 | Changing a test, running a Report Card | `docs/training-and-tests.md` |
-| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 84 = counts up to card 20261222-172059 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
+| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 85 = counts up to card 20261222-195806 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
 | Any push that starts a job; choosing where a job runs | `docs/job-routing.md` (check the PC queue first) |
 | Submitting, waiting on, stopping PC jobs; runner trouble | `docs/pc-runner-sop.md`: **Runner Job Standard** (route, ping, pushed commit, Baby run first, one waiter; `pcjob.py submit` refuses what breaks it) |
 | A build finishes | signature check, direct link in a code block, push notification ("Owner's standing rules") |
@@ -294,9 +294,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   >= 0.6 sure of other digits and the number with them passes the check digit -> answer capped at 75%, scan not settled, log
   "barcode dispute:"). With the candidate model: 0069 seed 1 wrong at 95% -> wrong at 75% (true number second), seed 2 right 55%.
   Fires on 0 of 454 right scans (data job 20261222-010357-aac73a). Card card-20261222-172059 (644dc89, shipped model): identical
-  answers, 186 of 190, 5.4 s -> tie, ON by its own-job result. **Open for the owner: with the confident-wrong gone the candidate
-  model would still lose 0069/s1 (wrong at 75%); owner leans to accept that and ship a retrain: needs his yes, then re-card the
-  candidate (commit its models, card against card-20261222-172059).** DigitWhyTest takes WHY_DIR (any folder of Digit Crops).
+  answers, 186 of 190, 5.4 s -> tie, ON by its own-job result. **Candidate re-carded with it on (owner: "do what you think is best"): card-20261222-195806 (5c50803, build 597): 184 of 190
+  against 186, broke 0068/s1 + 0069/s1 (true number second, 63 / 75%), no confident-wrong, fixed 0, -2% time -> CHANGE LOSES (fewer
+  right), nothing gained -> NOT shipped, models/ back to the Dec 20 model (build 598). 3-read-as-8 misses on the damaged exam: 7
+  Digit Crops, 5 of one heavy-print label (...890633): bold 3s whose left side has filled in. Next idea under test: average of 3 seeds.** DigitWhyTest takes WHY_DIR (any folder of Digit Crops).
 - **Half-digit comparison in the container (Dec 22 night; owner's ask; scratch script, nothing in the repo changed; TensorFlow in a
   scratch venv: `pip install tensorflow-cpu==2.21.0`, ~4.5 min per training):** recipes old / half / half1 (owner's idea: half, but a 1
   without a flat base line gets no top-wiped copy: 293 of 303 real 1s), seeds 1-3, trained like the shipped model (12 epochs, 2,639

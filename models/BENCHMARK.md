@@ -5,7 +5,7 @@ Synthetic damaged labels (rendered, physically damaged, photographed twice), ZXi
 | Configuration | Top-1 | Top-3 | Fixed | Broke | Kept |
 |---|---|---|---|---|---|
 | No models | 69/96 | 69/96 | | | |
-| + digit_classifier | 78/96 | 81/96 | 9 | 0 | yes |
+| + digit_classifier | 77/96 | 80/96 | 8 | 0 | yes |
 | + restore | 69.0/96 | 74.0/96 | 1.0 | 0.0 | no |
 | + region_detector | 71.0/96 | 72.0/96 | 4.0 | 1.0 | yes |
 | Kept models together | 78/96 | 80/96 | | | |
