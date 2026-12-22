@@ -942,12 +942,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private var pausedSince = 0L
         @Volatile var pauses = 0
         @Synchronized fun pausedMs(): Long = pausedTotal + if (pausedSince > 0) System.currentTimeMillis() - pausedSince else 0L
-        /** Blocks the pass's thread while a newer scan's answer pass runs. */
+        /** Blocks the pass's thread while a newer scan's answer pass runs or the camera is open. */
         fun waitForAnswerPass(active: () -> Boolean) {
-            if (!anyAnswering()) return
+            if (!holdPass()) return
             synchronized(this) { if (pausedSince == 0L) { pausedSince = System.currentTimeMillis(); pauses++ } }
             try {
-                while (anyAnswering() && !s.discarded && active()) Thread.sleep(50)
+                while (holdPass() && !s.discarded && active()) Thread.sleep(50)
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
             } finally {
@@ -1142,7 +1142,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val first = item.first
         log.line("Training pass ${if (full != null) "done" else "stopped"} after %.1f s".format((System.currentTimeMillis() - t0) / 1000.0) +
-            (if (item.pauses > 0) " (paused ${item.pauses}x, %.1f s, while newer scans found their answers)".format(item.pausedMs() / 1000.0) else "") +
+            (if (item.pauses > 0) " (paused ${item.pauses}x, %.1f s, while newer scans found their answers or the camera was open)".format(item.pausedMs() / 1000.0) else "") +
             (full?.let { f -> "; its barcode read: ${f.fullDecode?.tracking ?: "-"}; Digit Crops ${f.locations.size} (answer pass ${first?.locations?.size ?: "-"})" } ?: ""))
         if (s.discarded) { saveScanHistory(s); return }
         if (full != null) s.trainOutput = full
@@ -1718,6 +1718,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         /** Live screens: any one's answer pass pauses the Training Passes. */
         val liveVms: MutableSet<AppViewModel> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         fun anyAnswering() = liveVms.any { it._running.value }
+        fun holdPass() = anyAnswering() || CameraHold.holds()
         @Volatile var startupChecked = false
         val PROCESS_START_MS = System.currentTimeMillis()
     }
@@ -1769,3 +1770,12 @@ private val UPS_TEST_NUMBERS = listOf(
 class LiveCrops(val crops: Map<Int, Bitmap> = emptyMap(), val boxes: Map<Int, android.graphics.RectF> = emptyMap())
 /** Step 2 in the live view: what the barcode readers are on, with that cleaned-up copy. */
 class LiveStep2(val view: com.labelrescue.core.fusion.Step2View, val image: Bitmap)
+
+/** The camera screen is open (owner's freeze, Dec 22: the app was halted from outside while the live camera read frames and a
+ *  Training Pass ran behind it): a Training Pass waits while it is, at most [MAX_MS] in one go, so a camera left open does
+ *  not hold the training data back for good. */
+object CameraHold {
+    @Volatile var openSince = 0L
+    const val MAX_MS = 120_000L
+    fun holds(): Boolean { val t = openSince; return t > 0 && System.currentTimeMillis() - t < MAX_MS }
+}

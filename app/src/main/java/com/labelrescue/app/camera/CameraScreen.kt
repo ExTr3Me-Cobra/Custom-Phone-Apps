@@ -174,6 +174,11 @@ fun CameraScreen(
     val barcodeExecutor = remember { Executors.newSingleThreadExecutor() }
     val barcodeBusy = remember { AtomicBoolean(false) }
     val liveDecoder = remember { com.labelrescue.app.pipeline.MlKitBarcode() }
+    // A background Training Pass waits while this screen is open (owner's freeze, Dec 22).
+    DisposableEffect(Unit) {
+        com.labelrescue.app.CameraHold.openSince = System.currentTimeMillis()
+        onDispose { com.labelrescue.app.CameraHold.openSince = 0L }
+    }
     val liveConfirm = remember { com.labelrescue.core.usps.LiveConfirm() }
     /** The latest preview frame that read each USPS number, for the scan to read again. */
     val liveFrames = remember { java.util.concurrent.ConcurrentHashMap<String, GrayImage>() }

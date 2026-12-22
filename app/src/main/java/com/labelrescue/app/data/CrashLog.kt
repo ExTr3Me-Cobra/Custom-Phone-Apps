@@ -40,6 +40,7 @@ object CrashLog {
         app = ctx.applicationContext
         ScanHistory.markLeftovers(ctx)
         runCatching { saveExitTraces(ctx, d) }
+        runCatching { startHaltWatcher(ctx.applicationContext, d) }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching {
@@ -53,6 +54,40 @@ object CrashLog {
             }
             previous?.uncaughtException(t, e)
         }
+    }
+
+    @Volatile private var watcherOn = false
+    private val watcherLink = object : android.content.ServiceConnection {
+        override fun onServiceConnected(n: android.content.ComponentName?, b: android.os.IBinder?) {}
+        override fun onServiceDisconnected(n: android.content.ComponentName?) {}
+    }
+
+    /** Halt Watcher (see [WatchService]) + the heartbeat it reads: what the app was doing, saved every 2 s while a native
+     *  call runs or the camera is open, else every 15 s. */
+    private fun startHaltWatcher(ctx: Context, d: File) {
+        if (watcherOn) return
+        watcherOn = true
+        ctx.bindService(
+            android.content.Intent(ctx, WatchService::class.java).putExtra(WatchService.KEY_PID, android.os.Process.myPid()).putExtra(WatchService.KEY_DIR, d.path),
+            watcherLink, Context.BIND_AUTO_CREATE,
+        )
+        Thread({
+            var last = 0L
+            while (true) {
+                runCatching {
+                    val native = NativeWatch.snapshot()
+                    val busy = "  running " in native || com.labelrescue.app.CameraHold.openSince > 0
+                    val now = System.currentTimeMillis()
+                    if (busy || now - last >= 15_000) {
+                        last = now
+                        val tmp = File(d, WatchService.HEARTBEAT + ".tmp")
+                        tmp.writeText("heartbeat $stamp · camera ${if (com.labelrescue.app.CameraHold.openSince > 0) "open" else "closed"}\n${memory()}\n$native\n\nRecent app events:\n${crumbsText()}\n")
+                        tmp.renameTo(File(d, WatchService.HEARTBEAT))
+                    }
+                }
+                try { Thread.sleep(2000) } catch (e: InterruptedException) { return@Thread }
+            }
+        }, "heartbeat").apply { isDaemon = true; start() }
     }
 
     /** An error the app caught and survived (the scan failed): recorded like a crash. */
@@ -145,6 +180,9 @@ object CrashLog {
         val crashes = d.listFiles { f -> f.name.startsWith("crash-") }?.sortedByDescending { it.name }.orEmpty()
         sb.append("=== Crashes in the app's code: ${crashes.size} ===\n")
         for (f in crashes.take(2)) sb.append("--- ${f.name}\n").append(f.readText().take(15_000)).append('\n')
+        val halts = d.listFiles { f -> f.name.startsWith("halted-") }?.sortedByDescending { it.name }.orEmpty()
+        sb.append("=== App halted from outside (Halt Watcher closed it): ${halts.size} ===\n")
+        for (f in halts.take(2)) sb.append("--- ${f.name}\n").append(f.readText().take(6_000)).append('\n')
         File(d, "scan_in_progress.txt").takeIf { it.exists() }?.let {
             sb.append("=== A scan that never finished (the app stopped during it) ===\n").append(shortScan(it.readText())).append('\n')
         }
