@@ -55,6 +55,8 @@ object CharCrop {
     @JvmStatic var SPLIT_SIDE = System.getenv("LR_NO_SPLIT_SIDE") == null
     /** Ruled Line Blank (Dec 22; LR_NO_RULE_BLANK=1 off). */
     @JvmStatic var RULE_BLANK = System.getenv("LR_NO_RULE_BLANK") == null
+    /** Box-Led Top And Bottom (Dec 22; LR_BOX_TB=1 on, off until its Report Card). */
+    @JvmStatic var BOX_TB = System.getenv("LR_BOX_TB") != null
     @JvmStatic var BOX_LED_PAST = System.getenv("LR_BOX_LED_PAST")?.toDoubleOrNull() ?: 0.15
 
     fun refine(img: GrayImage, box: IntRect): IntRect = glyphAt(img, box) ?: box
@@ -91,6 +93,24 @@ object CharCrop {
         // A ruled line touching the digits (above or below the number on many labels) is ink in
         // every column: its rows are left out, or the whole strip reads as one glyph twice too tall.
         val rule = BooleanArray(sh) { y -> var c = 0; for (x in 0 until sw) if (v[y * sw + x] < t) c++; c > 0.7 * sw }
+        // Box-Led Top And Bottom (Dec 22): on heavy bold print the feet of the digits ink a row nearly all the way across and
+        // were taken for a ruled line (photo 20261218-171815: Digit Crops lost their bottom third). A run of such rows inside
+        // the box with more ink right beyond it (the digits' rounded ends) is part of the digits; a ruled line has paper or the
+        // strip's end beyond it.
+        if (BOX_TB) {
+            val rowN = IntArray(sh) { y -> var c = 0; for (x in 0 until sw) if (v[y * sw + x] < t) c++; c }
+            val bt = box.top - y0; val bb = box.bottom - y0
+            var y = 0
+            while (y < sh) {
+                if (!rule[y]) { y++; continue }
+                var e = y; while (e + 1 < sh && rule[e + 1]) e++
+                val lower = (y + e) / 2 >= (bt + bb) / 2
+                val o = if (lower) e + 2 else y - 2
+                val inside = y >= bt && e < bb
+                if (inside && o in 0 until sh && rowN[o] >= 0.15 * sw) for (k in y..e) rule[k] = false
+                y = e + 1
+            }
+        }
         val colInk = IntArray(sw)
         for (y in 0 until sh) if (!rule[y]) for (x in 0 until sw) if (v[y * sw + x] < t) colInk[x]++
         val minInk = max(1, (0.06 * sh).roundToInt())
@@ -112,7 +132,7 @@ object CharCrop {
             for (p in 0 until pieces) {
                 val a0 = x + rw * p / pieces; val a1 = x + rw * (p + 1) / pieces
                 val rowInk = BooleanArray(sh) { y -> !rule[y] && (a0 until a1).any { xx -> v[y * sw + xx] < t } }
-                val (top, bottom) = mainBand(rowInk)
+                val (top, bottom) = mainBand(rowInk, box.top - y0, box.bottom - y0, h)
                 val gh = bottom - top + 1
                 // Too short for a character (an underline, a speck): skip.
                 if (bottom >= 0 && gh >= 0.45 * h) {
@@ -130,7 +150,7 @@ object CharCrop {
      * clear paper: a ruled line under or over the number that, on a tilted label, isn't straight
      * enough across the strip to be caught as a rule. (-1, -1 when nothing is inked.)
      */
-    private fun mainBand(ink: BooleanArray): Pair<Int, Int> {
+    private fun mainBand(ink: BooleanArray, boxTop: Int = 0, boxBottom: Int = ink.size, h: Int = 0): Pair<Int, Int> {
         val bands = ArrayList<IntArray>()
         for (y in ink.indices) if (ink[y]) { if (bands.isNotEmpty() && bands.last()[1] == y - 1) bands.last()[1] = y else bands += intArrayOf(y, y) }
         if (bands.isEmpty()) return ink.size to -1
@@ -140,7 +160,14 @@ object CharCrop {
         val keep = bands.filter { b ->
             val bh = b[1] - b[0] + 1
             val gap = if (b[0] > tall[1]) b[0] - tall[1] - 1 else if (b[1] < tall[0]) tall[0] - b[1] - 1 else 0
-            b === tall || bh >= 0.35 * th || gap < 0.25 * th
+            // Box-Led Top And Bottom (Dec 22): the Digit Locator's box leads top and bottom too. A band of ink parted from the digit by
+            // clear paper that lies outside the box (starting within 2% of the box's edge), or runs out of the strip from the
+            // box's last 8%, is the top of a heavy ruled bar on a tilted label (export 20261221-1911: Digit Crops reached down
+            // to the bar, the digit came out small), never a piece of a broken stroke.
+            val outside = BOX_TB && h > 0 && b !== tall && gap >= 1 && (
+                (b[0] > tall[1] && (b[0] >= boxBottom - 0.02 * h || (b[1] == ink.size - 1 && b[0] >= boxBottom - 0.08 * h))) ||
+                (b[1] < tall[0] && (b[1] < boxTop + 0.02 * h || (b[0] == 0 && b[1] < boxTop + 0.08 * h))))
+            !outside && (b === tall || bh >= 0.35 * th || gap < 0.25 * th)
         }
         // Only a band at the top or bottom edge can be dropped: keep everything between the kept extremes.
         return keep.minOf { it[0] } to keep.maxOf { it[1] }

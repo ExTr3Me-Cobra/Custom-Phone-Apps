@@ -27,6 +27,13 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     cases = [r for r in csv.DictReader(open(os.path.join(ROOT, 'training', 'hand_boxes.csv')))]
+    # Final-exam packages (training/final_exam.txt) are never tuned on: their hand boxes are left out of this score.
+    fe = set()
+    fp = os.path.join(ROOT, 'training', 'final_exam.txt')
+    if os.path.exists(fp):
+        fe = {l.split('|')[0].split()[0] for l in open(fp) if l.strip() and not l.startswith('#')}
+    nfe = sum(r['tracking'] in fe for r in cases)
+    cases = [r for r in cases if r['tracking'] not in fe]
     usps = [r for r in cases if not r['tracking'].startswith('1Z')]
     # Turned frames (photo saved sideways, Dec 20): hand boxes and tool boxes are both in the photo's raw pixels, the photo goes
     # goes in with its turns field (the photo as the owner saw it, like the hand box sheet), and an odd turn grades along y (the
@@ -82,7 +89,7 @@ def main():
         for l in open(cp):
             f = l.strip().split('|')
             cuts[(os.path.basename(f[0]), f[1], f[2])] = [int(v) for v in f[3].split(',')]
-        errs, lines = [], []
+        errs, verr, lines = [], [], []
         for r in usps:
             c = cuts.get((r['photo'], r['tracking'], r['position']))
             if c is None:
@@ -91,16 +98,21 @@ def main():
             ax = 1 if int(r['turns']) % 2 else 0
             w = max(1, hb[2 + ax] - hb[ax])
             el, er = (c[ax] - hb[ax]) / w, (c[2 + ax] - hb[2 + ax]) / w
-            errs.append(max(abs(el), abs(er)))
-            lines.append('%s|%s|%s|%+.2f|%+.2f' % (r['photo'], r['tracking'], r['position'], el, er))
+            # Top / bottom (Dec 22): as a share of the hand box's height, along the other axis.
+            hh = max(1, hb[3 - ax] - hb[1 - ax])
+            et, eb = (c[1 - ax] - hb[1 - ax]) / hh, (c[3 - ax] - hb[3 - ax]) / hh
+            errs.append(max(abs(el), abs(er))); verr.append(max(abs(et), abs(eb)))
+            lines.append('%s|%s|%s|%+.2f|%+.2f|%+.2f|%+.2f' % (r['photo'], r['tracking'], r['position'], el, er, et, eb))
         open(os.path.join(a.out, 'cut_sides.txt'), 'w').write('\n'.join(lines) + '\n')
         if errs:
             print('cut sides against the hand boxes (%d cases): worse side off by more than 15%% of the digit width: %d, more than 25%%: %d, mean %.0f%%'
                   % (len(errs), sum(e > 0.15 for e in errs), sum(e > 0.25 for e in errs), 100 * sum(errs) / len(errs)))
+            print('cut top / bottom against the hand boxes: worse end off by more than 15%% of the digit height: %d, more than 25%%: %d, mean %.0f%%'
+                  % (sum(e > 0.15 for e in verr), sum(e > 0.25 for e in verr), 100 * sum(verr) / len(verr)))
     n = sum(res.values())
     print('Cropper test cases (hand boxes): %d USPS cases on %d photos (%d on a turned frame); RIGHT %d, OFF %d, MISSING %d%s' % (
         n, len(want) - len(nolist), sum(r['turns'] != '0' for r in usps), res['RIGHT'], res['OFF'], res['MISSING'], ' [' + ' '.join(a.env) + ']' if a.env else ''))
-    print('not graded: %d UPS (1Z) cases, %d photos not in photos.list' % (len(cases) - len(usps), len(nolist)))
+    print('not graded: %d UPS (1Z) cases, %d photos not in photos.list, %d cases of final-exam packages left out' % (len(cases) - len(usps), len(nolist), nfe))
     print('per case: %s' % os.path.join(a.out, 'cases.txt'))
 
 
