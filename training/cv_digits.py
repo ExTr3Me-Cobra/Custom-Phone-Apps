@@ -525,7 +525,7 @@ def final(a):
     common.save_metrics(out, "digit_classifier", {"recipe": recipe_alias().get(a.final, a.final), "epochs": a.epochs, "seed": seed, "team_seeds": [int(t[3]) for t in team], "real_crops": int(len(ye)), "exam_packages_excluded": True,
                         "damaged_exam_acc": round(new_d, 4), "damaged_exam_wrong_at_90": new_cw, "damaged_exam_single_seeds": singles, "val_accuracy": round(float(acc), 4), "tflite_bytes": size,
                         "params": int(m.count_params())})
-    print(f"final digit model ({recipe_alias().get(a.final, a.final)}, {a.epochs} epochs, {len(ye)} real crops, no photo-exam packages): damaged exam {exam:.3f}, synthetic val {acc:.4f}")
+    print(f"final digit model ({recipe_alias().get(a.final, a.final)}, {a.epochs} epochs, {len(ye)} real crops, no photo-exam packages): damaged exam {new_d:.3f} (team of {len(cands)}), synthetic val {acc:.4f}")
 
 
 def main():
