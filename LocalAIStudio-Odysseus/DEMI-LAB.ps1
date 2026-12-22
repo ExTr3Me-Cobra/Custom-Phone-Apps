@@ -37,7 +37,7 @@ function Find-Edge {
 function Open-Window([string]$u) {
     $edge = Find-Edge
     if (-not $edge) { Start-Process $u; return $false }
-    $edgeArgs = @("--app=$u", "--user-data-dir=`"$profileDir`"", '--window-size=1400,900',
+    $edgeArgs = @("--app=$u", "--user-data-dir=`"$profileDir`"", '--start-maximized',
                   '--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=127.0.0.1;localhost',
                   '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-extensions',
                   '--disable-background-networking', '--disable-component-update', '--disable-background-mode')
