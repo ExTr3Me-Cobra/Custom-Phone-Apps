@@ -21,7 +21,7 @@ and read the part named; don't work from memory.
 | A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
 | Changing a generator or filter of training data | junk test (`docs/intake-sop.md`, end): automatic ink filter + one helper sheet per damage kind, no readability gate, no owner review |
 | Changing a test, running a Report Card | `docs/training-and-tests.md` |
-| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 82 = counts up to card 20261222-142821 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
+| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 83 = counts up to card 20261222-153445 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
 | Any push that starts a job; choosing where a job runs | `docs/job-routing.md` (check the PC queue first) |
 | Submitting, waiting on, stopping PC jobs; runner trouble | `docs/pc-runner-sop.md`: **Runner Job Standard** (route, ping, pushed commit, Baby run first, one waiter; `pcjob.py submit` refuses what breaks it) |
 | A build finishes | signature check, direct link in a code block, push notification ("Owner's standing rules") |
@@ -263,6 +263,26 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   before / after) = runner update, and no PC training before the owner's marks. **tools/intake.py** prints the battery recorder's readings:
   crash records against scans (level, under 30%, power saver, warmest). CLAUDE.md trimmed (old entries moved word for word to
   docs/project-notes.md, 67k -> 49k characters).
+- **Dec 22 evening (owner: "all the reviews are in" + "work on the new runner update"; builds 593 = retrained model, 594 = old model back):**
+  marks marks1222c: nothing Unconfirmed, 0 Reds; add_replacements.py: +35 training, +23 damaged exam (**512 digits**), +11 UPS Character
+  Crops; folders 4,126 / 512 / 990 approved. Baby 20261222-151329-9055cb, **full training 20261222-152351-c80bc0 (2,639 Digit Crops,
+  recipe old, seed 3, damaged exam 508 of 512, benchmark 78 -> 81 of 96): NOT KEPT.** Card card-20261222-153445 (d46622c) against
+  card-20261222-142821: 184 right of 190 against 186, broke 0068/s1 (behind its UPS stop) and 0069/s1, **new confident-wrong 0069/s1
+  (digits 21-22 "65" read "03" at 95%, true number second)**, 6% faster -> CHANGE LOSES (rule 1) -> models/ back to the Dec 20 model.
+  Third retrain in a row lost on that one label (same two digits as Dec 19). Candidate files: labelrescue-results/files/
+  20261222-152351-c80bc0. **Review page not cleared (no training shipped); every entry is marked.** Open for the owner: nothing; open
+  for Claude: why every retrain reads 0069's digits 21-22 as 03 (look at those two Digit Crops of 0069 by probe; training package
+  look-alikes?) before the next training.
+  **Runner update pinned (owner runs Reinstall-Runner.bat once):** runner files 1ffc3a1 (get-installer 293effe): Helper.ps1 accepts
+  `--teach locator` and sends the photos with it (also the recipe names half / halfh / halfv that were waiting). **Digit Locator training
+  = one PC job** (`pcjob.py submit --kind train --recipe none --teach locator`; Baby: `--scale 0.05 --epochs 1`, must be of the same
+  --teach): docs/training-and-tests.md "Digit Locator training" (made-up strips, Layout Tool before score + true boxes incl. hand truth,
+  real strips of training packages, train_locator.py, Layout Tool after, training/locator_gate.py: exam packages no worse or no model).
+  Hand truth finds its photo by content on the PC (training/layout_hand_truth_sha.txt; `tools/hand_truth_sha.py` after every change to
+  the hand truth, `--check`). Checked in the container: 7 card-id-named photos, hand truth used on 4, 200 real strips from 5 training
+  labels (exam label left out); the training step itself runs only on the PC (no TensorFlow here): **after the reinstall: ping, Baby
+  locator job, then the full one + card + cropper_cases.py.** To teach it a hand recrop, the label's whole number line must go into
+  training/layout_hand_truth.txt (hand_truth_sheets.py); the labels of export 1911 (174643 wrinkled, 181410) are not in yet.
 - **Sticker camera waits for the photo (owner, Dec 22):** a 1Z confirmed on the live preview no longer closes the camera (no photo was ever
   taken or exported): it is held in the background (CameraScreen upsHeld; usable only if a frame read it within 2 s of the press: exactly, or
   for a fused answer a raw read at most 2 characters away) and handed over with the photo once Take sticker photo is pressed

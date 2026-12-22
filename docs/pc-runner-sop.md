@@ -144,5 +144,5 @@ does nothing until this chain is done, in this order:
 - `pcjob.py submit --kind layout --layout "scene|id:x,y,w,h[,f];-id;"` (f = optional font size of a text block, 6-99, AF() scale; older runners refuse it as a bad layout; coordinates in the view's own drawing pixels): one line per scene in `C:\LabelRescueRunner\status\layout.txt` (the Helper keeps the other scenes' lines); `scene|` resets that scene. The window reads it on its next refresh.
 - Both are quick jobs (answered beside ping, no box).
 
-Pending in the scripts but not pinned yet (rides with the next runner update, nothing waits on it): Helper.ps1 accepts the recipe names
-half / halfh / halfv (the half-cut recipe lost its recipe decision, Dec 19).
+Pinned Dec 22 (runner files 1ffc3a1, get-installer 293effe; waits for the owner's Reinstall-Runner.bat): Helper.ps1 accepts `--teach locator`
+(Digit Locator training, gets the photos) and the recipe names half / halfh / halfv. Nothing pending beyond that.
