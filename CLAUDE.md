@@ -297,7 +297,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   answers, 186 of 190, 5.4 s -> tie, ON by its own-job result. **Candidate re-carded with it on (owner: "do what you think is best"): card-20261222-195806 (5c50803, build 597): 184 of 190
   against 186, broke 0068/s1 + 0069/s1 (true number second, 63 / 75%), no confident-wrong, fixed 0, -2% time -> CHANGE LOSES (fewer
   right), nothing gained -> NOT shipped, models/ back to the Dec 20 model (build 598). 3-read-as-8 misses on the damaged exam: 7
-  Digit Crops, 5 of one heavy-print label (...890633): bold 3s whose left side has filled in. Next idea under test: average of 3 seeds.** DigitWhyTest takes WHY_DIR (any folder of Digit Crops).
+  Digit Crops, 5 of one heavy-print label (...890633): bold 3s whose left side has filled in. **Average of 3 seeds (recipe old, container, Dec 22 night): damaged exam 505 of 512 (singles 503 / 504 / 500), wrong at >= 90%: 1
+  (singles 3 / 1 / 6); exam-package Digit Crops 1,486 of 1,487 (singles 1,483 / 1,486 / 1,480), wrong at >= 90%: 0 (1 / 1 / 1); right
+  answers under 90%: 22 and 14 (singles 12-14 and 1-7) = more honest doubt. 0069's half 6: average 6:0.59 / 0:0.37 (singles 6 / 0 / 6).
+  Open: build it (3 models = 3x Digit Reader time, or distilled into one), then PC training + card.** DigitWhyTest takes WHY_DIR (any folder of Digit Crops).
 - **Half-digit comparison in the container (Dec 22 night; owner's ask; scratch script, nothing in the repo changed; TensorFlow in a
   scratch venv: `pip install tensorflow-cpu==2.21.0`, ~4.5 min per training):** recipes old / half / half1 (owner's idea: half, but a 1
   without a flat base line gets no top-wiped copy: 293 of 303 real 1s), seeds 1-3, trained like the shipped model (12 epochs, 2,639
