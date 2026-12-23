@@ -408,6 +408,10 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   another sticker's raw reads kept a fused hold alive; hold time stamped late). Not done (owner to decide): reading the photo as well and
   comparing it with the live number. Review page version 80: yellow boxes by hand on the 3 sticker pictures of export 1911 (the tool's sticker
   boxes sat on the wrong characters and had been dropped); 34 entries still without a box (USPS: 14 no-photo fixes, 18 on 2 labels; 2 UPS).
+- **Fair-test audit after the runner queue (owner, Dec 23):** once every queued runner job has run, audit each job's test: did the tool /
+  model get a fair test? Examples from the owner: a Digit Cropper must not be graded on impossible digits; a UPS barcode reader must NOT
+  be given labels where another path to the answer bypasses the UPS barcode. Per job: what was fed in, what could not be solved by the
+  tool under test, what was solved by another path; fix the test, rerun, report old vs new.
 - **Owner's to-do list (Dec 19; not started unless noted):** (1) review every SOP and say what should be added; (2) answer the owner: how much
   tool work does Claude still do by hand, and what is not good enough yet for the tools / models to do it all (list per tool); (3) **review the whole
   Developer Mode: it must collect every kind of data our tools and models need from every label and sticker (USPS Digit Crops, UPS label Character
