@@ -10,6 +10,9 @@ $fail = New-Object System.Collections.Generic.List[string]
 # Fail closed: any error stops the remaining checks and is itself a failure.
 $ErrorActionPreference = "Stop"
 $PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }   # module commands (tasks, firewall) ignore the line above
+$sw = [Diagnostics.Stopwatch]::StartNew(); $times = New-Object System.Collections.Generic.List[string]; $lastMs = 0
+# Per-step timer (Dec 23: three installs waited minutes for this audit): step name + ms, kept beside the answer.
+function T($n) { $ms = $sw.ElapsedMilliseconds; $script:times.Add("$n $($ms - $script:lastMs)"); $script:lastMs = $ms }
 try {
 $boxSid = (Get-LocalUser LRBox).SID.Value
 $mode = (Get-Content "C:\LabelRescueRunner\jobs\audit_mode.txt" -ErrorAction SilentlyContinue | Select-Object -First 1)
@@ -34,6 +37,7 @@ if ($betweenJobs) {   # anything still running 30 s after the stop is a failure 
 }
 Get-BitsTransfer -AllUsers | Where-Object { $_.OwnerAccount -like "*\LRBox" } | ForEach-Object { $fail.Add("BITS job"); Remove-BitsTransfer $_ }
 
+T "processes"
 # .wslconfig: not a link, admin-owned, expected hash.
 $prof = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid).LocalPath
 $cfg = Join-Path $prof ".wslconfig"
@@ -42,6 +46,7 @@ if (-not $item -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
 elseif ((Get-FileHash $cfg -Algorithm SHA256).Hash -ne (Get-Content "$Flags\wslconfig.sha256").Trim()) { $fail.Add(".wslconfig changed") }
 $Admins = "S-1-5-32-544"     # by SID: group names differ by Windows language
 if ((Get-Acl $prof).GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $Admins) { $fail.Add("profile root not admin-owned") }
+T "wslconfig"
 # LRBox has Modify on its profile root (Windows needs it), never more: no deleting others' files,
 # changing permissions or taking ownership. Its .wslconfig: read-only to LRBox, nothing inherited.
 foreach ($ace in (Get-Acl $prof).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
@@ -56,24 +61,30 @@ foreach ($ace in @(if ($cfgAcl) { $cfgAcl.GetAccessRules($true, $true, [Security
     if ($s -notin $Admins, "S-1-5-18" -and $ace.AccessControlType -eq "Allow" -and
         ($ace.FileSystemRights -band ([Security.AccessControl.FileSystemRights]"Write, Delete, ChangePermissions, TakeOwnership"))) { $fail.Add(".wslconfig writable by $s") }
 }
+T "profile rights"
 # The profile root's entries (LRBox can add files there): never a mandatory-profile hive (NTUSER.MAN
 # would replace NTUSER.DAT at its next logon, out of this audit's sight), and nothing new since the
 # starting point (compared with the registry below).
 $rootNames = @(Get-ChildItem -LiteralPath $prof -Force | ForEach-Object { $_.Name } | Where-Object { $_ -notmatch '^ntuser\.(dat|ini$)' })   # NTUSER.DAT + logs; ntuser.ini Windows writes at unload
 foreach ($n in $rootNames) { if ($n -match '\.man$') { $fail.Add("mandatory profile file $n in LRBox profile") } }
+T "profile entries"
 # PowerShell user modules (the runner scripts pin PSModulePath, this catches the attempt).
 foreach ($p in "Documents\WindowsPowerShell", "Documents\PowerShell") { if (Test-Path (Join-Path $prof $p)) { $fail.Add("$p in LRBox profile") } }
+T "modules"
 # The AppData folders LRBox may write to must be real folders: a junction there would redirect the
 # installer's grants and this audit's hive loading elsewhere.
 foreach ($sub in "AppData", "AppData\Local", "AppData\Local\Temp", "AppData\Local\lr-box", "AppData\Local\Microsoft", "AppData\Local\Microsoft\Windows") {
     $i = Get-Item -LiteralPath (Join-Path $prof $sub) -Force -ErrorAction SilentlyContinue
     if ($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $fail.Add("$sub is a link") }
 }
+T "appdata"
 # No box left behind (BoxReset ran before either audit).
 if (Get-ChildItem (Join-Path $prof "AppData\Local\lr-box") -Filter *.vhdx -Force -ErrorAction SilentlyContinue) { $fail.Add("leftover box disk") }
+T "box left"
 # The box image must be the pinned one.
 if ((Get-FileHash "C:\Program Files\LabelRescueRunner\lr-rootfs.tar.gz" -Algorithm SHA256).Hash -ne (Get-Content "$Flags\rootfs.sha256").Trim()) { $fail.Add("box image changed") }
 
+T "box image"
 # Network seal.
 $hv = if (Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue) { Get-NetFirewallHyperVVMSetting -Name "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}" -ErrorAction SilentlyContinue }
 if (-not $hv -or $hv.DefaultOutboundAction -ne "Block" -or $hv.DefaultInboundAction -ne "Block") { $fail.Add("Hyper-V firewall") }
@@ -84,6 +95,7 @@ foreach ($n in "LabelRescue block LRBox Inbound", "LabelRescue block LRBox Outbo
 if ((Get-Service WebClient -ErrorAction SilentlyContinue).StartType -notin @($null, "Disabled")) { $fail.Add("WebClient enabled") }
 if (@(Get-NetFirewallProfile | Where-Object { $_.Enabled -eq "False" }).Count) { $fail.Add("Windows Firewall off") }
 
+T "network seal"
 # Scheduled tasks run as LRBox other than ours (COM, by principal SID).
 $svc = New-Object -ComObject Schedule.Service; $svc.Connect()
 function Walk($f) { foreach ($t in $f.GetTasks(1)) { $t }; foreach ($s in $f.GetFolders(0)) { Walk $s } }
@@ -91,6 +103,7 @@ foreach ($t in Walk $svc.GetFolder("\")) {
     $uid = ([xml]$t.Xml).Task.Principals.Principal.UserId
     if (($uid -eq $boxSid -or $uid -like "*LRBox") -and $t.Path -notin "\LabelRescue\BoxRun", "\LabelRescue\BoxReset") { $fail.Add("task $($t.Path)") }
 }
+T "tasks"
 # Tasks hidden on purpose: Windows' task store (TaskCache\Tree) has them but they can't be listed.
 # Each unlisted entry is opened directly: "file/path not found" is a stale entry Windows leaves behind
 # (a dozen on a fresh server); anything else (access denied, in any language) counts as hidden.
@@ -114,6 +127,7 @@ function Find-HiddenTasks($ts) {
 }
 foreach ($h in @(Find-HiddenTasks $svc)) { $fail.Add("task hidden from the audit: $($h.Path -replace '[^\x20-\x7E]', '?')") }
 
+T "hidden tasks"
 # LRBox's registry: no extra environment (COR_PROFILER, PSModulePath...), no .NET per-user
 # settings, no shims, no per-user COM classes, no registered WSL distros. Read live if loaded, else
 # offline from its hive files. Keys are opened and closed explicitly (an open handle would keep an
@@ -167,6 +181,7 @@ function Unload($name) {
     for ($i = 0; $i -lt 3; $i++) { [GC]::Collect(); [GC]::WaitForPendingFinalizers(); if ((Reg @("unload", "HKU\$name")) -eq 0) { return $true }; Start-Sleep 2 }
     $false
 }
+T "registry setup"
 # A temporary mount left by an earlier audit would lock LRBox's hive: unload it first.
 foreach ($n in "LRBoxAudit", "LRBoxAuditC") { if ($HKU.GetSubKeyNames() -contains $n -and -not (Unload $n)) { $fail.Add("old $n still loaded") } }
 if ($HKU.GetSubKeyNames() -contains $boxSid) {
@@ -186,6 +201,7 @@ if ($HKU.GetSubKeyNames() -contains $boxSid) {
     }
 }
 
+T "registry"
 # WSL version: a change is accepted only from a Microsoft-signed wsl.exe (Store/winget updates).
 $wslExe = "C:\Program Files\WSL\wsl.exe"
 # Bounded (review Dec 14): a broken WSL must fail the audit, not leave it without an answer.
@@ -202,6 +218,7 @@ if ($ver -ne (Get-Content "$Flags\wsl-version.txt" -ErrorAction SilentlyContinue
     if ($sig.Status -eq "Valid" -and $sig.SignerCertificate.Subject -match 'O=Microsoft Corporation') { $ver | Set-Content "$Flags\wsl-version.txt" }
     else { $fail.Add("WSL changed and isn't Microsoft-signed") }
 }
+T "wsl version"
 } catch { $fail.Add("audit error: $($_.Exception.Message)") }
 
 # The live-view folder LRBox writes during a job (DESIGN.md v10): empty outside a box (review Dec 14: its
@@ -212,3 +229,4 @@ foreach ($f in @(Get-ChildItem "C:\LabelRescueRunner\status\live" -Force -ErrorA
 }
 $status = if ($fail.Count -eq 0) { "PASS" } else { "FAIL " + (($fail | Select-Object -Unique | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "; ") }
 "$status`nNONCE $nonce`nTIME $([DateTime]::UtcNow.ToString('o'))" | Set-Content "$Flags\audit.txt" -Encoding ASCII
+try { ("TOTAL $($sw.ElapsedMilliseconds)", $times) | ForEach-Object { $_ } | Set-Content "$Flags\audit-times.txt" -Encoding ASCII } catch { }

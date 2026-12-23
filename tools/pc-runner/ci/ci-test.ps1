@@ -322,6 +322,8 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
     $bp = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq (Get-LocalUser LRBox).SID.Value).LocalPath
     Write-Host "LRBox profile root: $((& icacls.exe $bp 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) -join ' | ')"
     Check "audit: no unexpected failures" (-not $unexpected.Count) ($unexpected -join '; ')
+    $at = @(Get-Content "$Flags\audit-times.txt" -ErrorAction SilentlyContinue); Write-Host "audit steps: $($at -join '; ')"
+    Check "audit: step times recorded" ($at.Count -ge 2 -and $at[0] -match '^TOTAL \d+$')
     if ($hvCmd) {
         # As on the owner's PC: the setting wasn't there; the installer must make it, blocking both ways.
         $hv = Get-NetFirewallHyperVVMSetting -Name $HvId -ErrorAction SilentlyContinue

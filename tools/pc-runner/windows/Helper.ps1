@@ -909,6 +909,7 @@ while ($true) {
             $on = (Get-Content "$Flags\enabled.txt" -ErrorAction SilentlyContinue) -eq "enabled"
             $head = "PONG $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'))`nWAITING $($waiting.Count)`nTODAY $today of $DailyLimit`n" +
                     "ENABLED $(if ($on) { 'yes' } else { 'no' })`nAUDIT $(if ($a.Count) { $a[0] } else { 'none yet' })`n" +
+                    $(try { $at = @(Get-Content "$Flags\audit-times.txt" -ErrorAction Stop | Select-Object -First 20); if ($at.Count) { "AUDIT STEPS MS " + (($at | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join '; ') + "`n" } } catch { }) +
                     $(if ($script:RepairFails -ge 3) { "BOX deep WSL resets failed $($script:RepairFails) times: the owner must restart the PC`n" }) +
                     $(if ($script:WslHangs -ge 1) { "BOX WSL stopped answering $($script:WslHangs) times: jobs held, repairing by itself`n" }) +
                     $(if ($script:CleanFails -ge 2) { "BOX clean-up or safety audit failed $($script:CleanFails) times: jobs held, repairing by itself (failed repairs $($script:RepairFails))`n" } else { "" }) +

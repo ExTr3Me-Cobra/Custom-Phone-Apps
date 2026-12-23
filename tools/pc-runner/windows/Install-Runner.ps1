@@ -386,13 +386,30 @@ Sub-Progress "Checking the box image's fingerprint"
 if ((Get-FileHash $img -Algorithm SHA256).Hash -ne $RootfsSha.ToUpper()) { Remove-Item $img; Fail "box image hash mismatch" }
 Sub-Progress $null
 icacls $img /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${boxSid}:R" | Out-Null
+$oldRootfs = (Get-Content "$Flags\rootfs.sha256" -ErrorAction SilentlyContinue | Select-Object -First 1)
 $RootfsSha.ToUpper() | Set-Content "$Flags\rootfs.sha256"
 # Faster box start (DESIGN.md v10): the same image unpacked once into a box disk, here as
 # administrator (imported, never started), exported as a VHDX; BoxRun copies it for each box (hash
 # checked) instead of unpacking 1 GB every time. Without it BoxRun unpacks the image as before.
 $vhd = "$Install\lr-box.vhdx"
+# Quick update (owner, Dec 23: "trim the fat"): the box disk of the last install is kept when the box image is the same one and
+# the disk still has the fingerprint recorded then (both files and the record are writable by administrators only). Nothing
+# else is trusted from before: accounts, folders, tasks, seal and audit are done again as always.
+$keepVhd = $false
+if (-not $CiTest -and $oldRootfs -eq $RootfsSha.ToUpper() -and (Test-Path -LiteralPath $vhd) -and (Test-Path "$Flags\vhdx.sha256")) {
+    Sub-Progress "Checking the box disk of the last install"
+    $i = Get-Item -LiteralPath $vhd -Force
+    $keepVhd = (-not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) -and
+        ((Get-FileHash -LiteralPath $vhd -Algorithm SHA256).Hash -eq (Get-Content "$Flags\vhdx.sha256" | Select-Object -First 1))
+    Sub-Progress $null
+}
+if ($keepVhd) {
+    icacls $vhd /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "*${boxSid}:R" | Out-Null
+    Write-Host "Box image unchanged: the box disk of the last install is kept (fingerprint checked)."
+} else {
 Remove-Item -LiteralPath $vhd, "$Flags\vhdx.sha256" -Force -ErrorAction SilentlyContinue
-if (-not $CiTest) {
+}
+if (-not $CiTest -and -not $keepVhd) {
     $tn = "lr-template-install"; $td = Join-Path $env:TEMP "lr-template-install"
     [void](Native $Wsl @("--unregister", $tn))
     New-Item -ItemType Directory -Force $td | Out-Null
@@ -649,7 +666,9 @@ $second = $true; try { $p2 = New-Object System.IO.Pipes.NamedPipeServerStream("L
 $p1.Dispose()
 if ($second) { Fail "a second copy of a single-instance pipe could be created." }
 
-if ($CiTest) { Say "CI test: no box check" } else {
+if ($CiTest) { Say "CI test: no box check" }
+elseif ($keepVhd) { Say "Verification: the sealed box is checked by the first job (same box disk as the last install; every box runs the seal self-test before it gets a job)" }
+else {
 Say "Verification: the sealed box (a few minutes: import + seal self-test)"
 Set-Content "$State\jobs\selftest.txt" "" -Encoding ASCII
 Task-Start "BoxRun"     # with no job waiting, BoxRun only runs its self-test
@@ -678,6 +697,8 @@ for ($try = 1; $try -le 3; $try++) {
     if ((Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue) -contains "NONCE $nonce") { break }
     Write-Host "   audit answer $try did not carry this install's question (audit task: $((Get-ScheduledTask -TaskName 'Audit' -TaskPath '\LabelRescue\').State)); asking again"
 }
+$at = @(Get-Content "$Flags\audit-times.txt" -ErrorAction SilentlyContinue)
+if ($at.Count) { Write-Host ("   audit steps (ms): " + (($at | Select-Object -First 1), ($at | Select-Object -Skip 1 | Sort-Object { [int](($_ -split ' ')[-1]) } -Descending | Select-Object -First 4) | ForEach-Object { $_ }) -join "; ") }
 $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
 if ($CiTest) { Write-Host "CI test: audit said: $($a -join ' | ')" }
 elseif (-not ($a -contains "NONCE $nonce") -or $a[0] -ne "PASS") { Fail "the audit failed: $($a -join ' | '). The runner is off." }
