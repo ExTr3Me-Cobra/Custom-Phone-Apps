@@ -70,14 +70,42 @@ object HardLabels {
             val cy = a.map { it.box!!.centerY }.average(); val hh = a.map { it.box!!.height }.average()
             lines.filter { b -> abs(b.map { it.box!!.centerY }.average() - cy) < 0.5 * hh }.flatten().distinct().sortedBy { it.box!!.centerX }
         }
-        val best = (lines + rows).mapNotNull { ds ->
-            val s = ds.joinToString("") { it.text }
-            if (s.length != truth.length) return@mapNotNull null
-            val same = s.indices.count { s[it] == truth[it] }
-            if (same < truth.length - 3) null else ds to same
-        }.maxByOrNull { it.second }?.first ?: run { why = "number line not read whole"; return null }
         fun up(r: IntRect) = IntRect((r.left * f).toInt(), (r.top * f).toInt(), (r.right * f).roundToInt(), (r.bottom * f).roundToInt())
-        val digits = best.map { up(it.box!!) }
+        // The row that is the true number with the fewest reading slips (the reader drops, doubles or misreads a digit on
+        // about a third of the labels): truth laid along the row's digits, at most 5 slips; a dropped digit's box is set
+        // between its neighbours'. (Before Dec 23 the row had to have the number's exact length: 36 of 103 photos left out.)
+        var bestCost = 6; var got: List<IntRect>? = null
+        for (ds in (lines + rows).distinctBy { r -> r.joinToString("") { it.text } }) {
+            val t = ds.joinToString("") { it.text }; val n = truth.length; val m = t.length
+            if (m < n - 5) continue
+            // d[i][j] = slips to lay truth[0 until i] along t ending at j (free start and end in t)
+            val d = Array(n + 1) { IntArray(m + 1) }
+            for (i in 1..n) { d[i][0] = i; for (j in 1..m) d[i][j] = min(d[i - 1][j - 1] + (if (truth[i - 1] == t[j - 1]) 0 else 1), min(d[i - 1][j] + 1, d[i][j - 1] + 1)) }
+            var je = 0; for (j in 0..m) if (d[n][j] < d[n][je]) je = j
+            if (d[n][je] >= bestCost) continue
+            val at = arrayOfNulls<IntRect>(n); var i = n; var j = je
+            while (i > 0) {
+                if (j > 0 && d[i][j] == d[i - 1][j - 1] + (if (truth[i - 1] == t[j - 1]) 0 else 1)) { at[i - 1] = up(ds[j - 1].box!!); i--; j-- }
+                else if (d[i][j] == d[i - 1][j] + 1) i-- else j--
+            }
+            val known = at.indices.filter { at[it] != null }
+            if (known.size < n - 5) continue
+            val ww = known.map { at[it]!!.width }.sorted()[known.size / 2]
+            val steps = known.zipWithNext().filter { (a, b) -> b == a + 1 }.map { (a, b) -> at[b]!!.centerX - at[a]!!.centerX }.sorted()
+            val pitch = if (steps.isEmpty()) ww * 1.2 else steps[steps.size / 2]
+            for (k in at.indices) if (at[k] == null) {
+                val a = known.lastOrNull { it < k }; val b = known.firstOrNull { it > k }
+                val ref = at[a ?: b!!]!!
+                val cx = if (a != null && b != null) at[a]!!.centerX + (at[b]!!.centerX - at[a]!!.centerX) * (k - a) / (b - a) else ref.centerX + pitch * (k - (a ?: b!!))
+                val cy = if (a != null && b != null) at[a]!!.centerY + (at[b]!!.centerY - at[a]!!.centerY) * (k - a) / (b - a) else ref.centerY
+                at[k] = IntRect((cx - ww / 2.0).roundToInt(), (cy - ref.height / 2.0).roundToInt(), (cx + ww / 2.0).roundToInt(), (cy + ref.height / 2.0).roundToInt())
+            }
+            bestCost = d[n][je]; got = at.map { it!! }
+        }
+        val digits = got ?: run {
+            why = "number line not read whole"
+            if (System.getenv("FIND_ONLY") != null) why += " | rows: " + (lines + rows).map { ds -> ds.joinToString("") { it.text } }.filter { it.length >= 8 }.distinct().joinToString(" ")
+            return null }
         val line = digits.reduce { a, b -> a.union(b) }
         val h = line.height; val w = line.width
         // The barcode: rows above the line with many dark / light changes across the line's width.
@@ -452,6 +480,18 @@ class HardLabelSheetTest {
             val img = PhotoKit.load(ph.file)
             val f = HardLabels.find(img, ph.truth, page); if (f == null) { missed++; println("${ph.name}: ${HardLabels.why}"); continue }
             found++
+            if (System.getenv("FIND_ONLY") != null) {
+                // the found digit boxes and barcode on the number line, for an eye check of the finder
+                val z = f.line.union(f.barcode).let { IntRect(it.left - 40, it.top - 20, it.right + 40, it.bottom + 30) }.intersect(IntRect(0, 0, img.width, img.height))
+                val c = img.crop(z)
+                fun box(r: IntRect, v: Int) { for (x in r.left..r.right) for (y in listOf(r.top, r.bottom)) { val px = x - z.left; val py = y - z.top; if (px in 0 until c.width && py in 0 until c.height) c[px, py] = v }
+                    for (y in r.top..r.bottom) for (x in listOf(r.left, r.right)) { val px = x - z.left; val py = y - z.top; if (px in 0 until c.width && py in 0 until c.height) c[px, py] = v } }
+                f.digits.forEach { box(it, 0) }; box(f.barcode, 90)
+                val bi = java.awt.image.BufferedImage(c.width, c.height, java.awt.image.BufferedImage.TYPE_BYTE_GRAY)
+                for (y in 0 until c.height) for (x in 0 until c.width) { val v = c[x, y]; bi.setRGB(x, y, (0xFF shl 24) or (v shl 16) or (v shl 8) or v) }
+                javax.imageio.ImageIO.write(bi, "png", File(out, "${ph.name}.png"))
+                continue
+            }
             val a = f.line.union(f.barcode); val m = f.line.height
             val r = IntRect(a.left - 6 * m, a.top - 5 * m, a.right + 6 * m, a.bottom + 4 * m).intersect(IntRect(0, 0, img.width, img.height))
             for (k in HardLabels.KINDS) for (t in tiers.getValue(k)) {
@@ -479,13 +519,22 @@ class HardLabelSheetTest {
  * right, top 3, wrong at >= 90%, rank score; packages (two photos of one package are one unit). files/hard-exam.csv:
  * one row per copy with what it destroyed: compare two runs copy by copy with tools/hard_exam_compare.py.
  */
-class HardLabelExamTest {
-    @Test fun run() {
+class HardLabelExamTest { @Test fun run() = HardLabelExam.run(null) }
+/** Validity check of the exam itself (training/validity_models/README.md): the same copies read by an earlier Digit Reader. */
+class HardLabelExamDec06Test { @Test fun run() = HardLabelExam.run("dec06") }
+class HardLabelExamDec22Test { @Test fun run() = HardLabelExam.run("dec22") }
+
+internal object HardLabelExam {
+    fun run(model: String?) {
         assumeTrue("PaddleOCR models missing", PhotoKit.modelsPresent())
         val was = com.labelrescue.mltools.ExamSplit.forced; com.labelrescue.mltools.ExamSplit.forced = "exam"
         try {
             val photos = PhotoKit.photos(); assumeTrue(photos.isNotEmpty())
-            val page = PhotoKit.page(); val m = Models(digits = PhotoKit.digits())
+            val page = PhotoKit.page()
+            val shipped = PhotoKit.digits()     // also loads the Digit Locator
+            val m = Models(digits = if (model == null) shipped else
+                com.labelrescue.core.ml.DigitModel(listOf(com.labelrescue.core.ml.RefNet.load(File("../training/validity_models/$model.lrw").readBytes()).runner())))
+            val test = if (model == null) "hard-exam" else "hard-exam-$model"
             val rows = ArrayList<String>(); val left = ArrayList<String>()
             class Tally { var n = 0; var right = 0; var top3 = 0; var sureWrong = 0; var rr = 0.0; var decode = 0; var honest = 0 }
             val by = LinkedHashMap<String, Tally>()
@@ -505,7 +554,7 @@ class HardLabelExamTest {
                 fun line(name: String) = by[name]?.let { t -> "%-9s copies %3d  right %3d  top 3 %3d  wrong at >= 90%%: %d  rank score %.3f  ended on a whole barcode / 2D read: %3d  honest (right, or under 90%%): %3d".format(
                     name, t.n, t.right, t.top3, t.sureWrong, if (t.n == 0) 0.0 else t.rr / t.n, t.decode, t.honest) } ?: "%-9s copies   0".format(name)
                 val units = pk.values.filter { it[0] }
-                PhotoKit.write("hard-exam", "Made-Up Hard Label Exam: ${photos.size} exam-package photos, ${rows.size} damaged copies; left out ${left.size} photos\n" +
+                PhotoKit.write(test, "Made-Up Hard Label Exam${model?.let { " (Digit Reader $it)" } ?: ""}: ${photos.size} exam-package photos, ${rows.size} damaged copies; left out ${left.size} photos\n" +
                     "classes: R = recoverable (at most one digit gone), C = digits gone in print, a clean strip of bars left, X = information gone (honesty only)\n" +
                     listOf("ALL", "class R", "class C", "class X").joinToString("\n") { line(it) } + "\n" +
                     "R + C by package (two photos of one package = one unit): ${units.count { it[1] }} of ${units.size} packages with every copy right\n" +

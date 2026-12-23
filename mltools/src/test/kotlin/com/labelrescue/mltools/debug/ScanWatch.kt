@@ -145,6 +145,27 @@ internal object ScanWatch {
     }
 
     /** Runs one scan with the cut-off; null = cut off (HUNG). */
+    /**
+     * Scan logs for Claude (owner, Dec 23: "a detailed scan log just like Label Rescue"): files/scan-logs.txt of the job
+     * holds the whole log (label words masked) of every scan that is not right or was cut off, and for a right scan one
+     * line with how it ended plus its barcode / Data Matrix lines. At most 24 MB a job.
+     */
+    private var logBytes = 0L
+    private val KEY = Regex("decode|check digit fill|data matrix|datamatrix|barcode dispute|ups only|settled|stops? ", RegexOption.IGNORE_CASE)
+    @Synchronized private fun keepLog(s: Scan, res: RecoveryOutput?, cut: Boolean) {
+        val o = out ?: return; val truth = s.truth ?: return
+        if (res == null && !cut) return
+        val j = res?.let { PhotoKit.judge(it, truth) }
+        val head = "===== ${s.name} | truth $truth | " + (if (j == null) "CUT OFF after ${"%.0f".format(s.secs())} s" else
+            "${if (j.first == 1) "RIGHT" else "NOT RIGHT (true number at rank ${j.first})"} | top ${j.second} ${j.third}% | ${PhotoKit.how(res)}") + " | ${"%.1f".format(s.secs())} s\n"
+        val body = if (j != null && j.first == 1) s.log.text(true).lineSequence().filter { KEY.containsMatchIn(it) }.take(30).joinToString("\n") { "  $it" }
+            else s.log.text(true)
+        val t = head + body + "\n"
+        if (logBytes + t.length > 24L * 1024 * 1024) return
+        logBytes += t.length
+        File(o, "files").mkdirs(); File(o, "files/scan-logs.txt").appendText(t)
+    }
+
     fun <R> scan(name: String, log: DiagnosticLog, limitS: Long, frames: List<GrayImage>? = null, truth: String? = null, body: (scan: Scan) -> R): R? {
         val s = Scan(name, log, limitS, frames, truth); running += s
         var res: R? = null
@@ -157,6 +178,7 @@ internal object ScanWatch {
         } finally {
             running -= s; s.ended = true
             Theatre.ended(s, res as? RecoveryOutput)
+            runCatching { keepLog(s, res as? RecoveryOutput, res == null) }
             val e = ended.incrementAndGet()
             out?.let { o -> runCatching { File(o, ".cases").writeText("$e\n") } }
         }
