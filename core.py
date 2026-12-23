@@ -1771,7 +1771,9 @@ class Downloader:
                 if job.get('cancel'):
                     raise Cancelled()
                 self._phase(job, None)
+                outcome = 'error' if job['status'] == 'error' else 'ok'
                 if job.get('_notes') and job['status'] != 'error':
+                    outcome = 'ok, with a note'          # the card shows the note the way it shows an error
                     job.update(status='error', retry=False, detail='', busy=False,
                                error='Saved to your library, but ' + '; and '.join(job['_notes']) + '.'
                                + (f' ({times_text(job.get("times"))})' if job.get('times') else ''))
@@ -1781,7 +1783,7 @@ class Downloader:
                         polite.fine(job['url'])
                     self._finish(job)
                 lg.info('[%s] job finished in %.1fs: %s saved, status %s, method: %s, %s', tag, time.monotonic() - started,
-                        job['done_count'], 'error' if job['status'] == 'error' else 'ok', job.get('method') or '?',
+                        job['done_count'], outcome, job.get('method') or '?',
                         times_text(job.get('times')))
             except Cancelled:
                 lg.info('[%s] job cancelled', tag)

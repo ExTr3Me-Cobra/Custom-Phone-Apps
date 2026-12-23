@@ -1,8 +1,8 @@
 """GMFSS Fortuna (union), ready to use: load once, then ask for any in-between frame of a pair.
 
 The networks in model/ are from 98mxr/GMFSS_Fortuna (MIT; GMFlow inside it is Apache 2.0, the RIFE
-branch MIT), unchanged except that they no longer assume an NVIDIA card. This file (the wrapper and the
-forward-warp below) is written for Basilisk 7.
+branch MIT), unchanged except that they no longer assume an NVIDIA card and the local matching's mask fits
+in half precision. This file (the wrapper and the forward-warp below) is written for Basilisk 7.
 """
 import os
 

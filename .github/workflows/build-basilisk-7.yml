@@ -19,6 +19,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           pip install numpy==2.2.6 psutil==7.2.1 pillow==13.0.0 brotli certifi mutagen pycryptodomex requests urllib3 websockets curl_cffi==0.17.1
+          pip install torch --index-url https://download.pytorch.org/whl/cpu   # for the Fortuna half-precision test
           npm install --no-save --no-package-lock playwright@1.63.0
           npx playwright install --with-deps chromium
       - name: Python tests

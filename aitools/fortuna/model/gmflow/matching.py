@@ -70,7 +70,8 @@ def local_correlation_softmax(feature0, feature1, local_radius,
     corr = torch.matmul(feature0_view, window_feature).view(b, h * w, -1) / (c ** 0.5)  # [B, H*W, (2R+1)^2]
 
     # mask invalid locations
-    corr[~valid] = -1e9
+    # (the lowest value the tensor's type can hold: -1e9 doesn't fit in half precision, which the graphics card uses)
+    corr = corr.masked_fill(~valid, torch.finfo(corr.dtype).min)
 
     prob = F.softmax(corr, -1)  # [B, H*W, (2R+1)^2]
 
