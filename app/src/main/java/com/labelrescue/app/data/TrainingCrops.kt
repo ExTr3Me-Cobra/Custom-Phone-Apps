@@ -28,12 +28,43 @@ import kotlin.math.roundToInt
  * - the user can review and delete crops before exporting.
  */
 class TrainingCrops(ctx: Context) {
+    /**
+     * Digit Looks (Dec 23; the picture-based damaged-digit check): 8 looks of clean print per digit, built from the
+     * approved Digit Crops of training packages (training/digit_looks.py -> assets/digit_looks.bin, int8, mean removed).
+     * A Digit Crop whose best match among its digit's looks is under [ODD_LIMIT] is odd-looking: damaged, badly cut or
+     * very blurred. The readers alone miss these (they read most damaged digits at high percentages). Check of Dec 23:
+     * 0 of 2,710 training Digit Crops, 11 of 1,457 on photo-exam packages, 29 of 582 on the damaged exam.
+     */
+    private val looks: Array<Array<FloatArray>>? by lazy {
+        runCatching {
+            val b = ctx.applicationContext.assets.open("digit_looks.bin").use { it.readBytes() }
+            val n = CharCrop.SIZE * CharCrop.SIZE; val per = b.size / (10 * n)
+            Array(10) { d -> Array(per) { k ->
+                val v = FloatArray(n) { b[(d * per + k) * n + it].toFloat() }
+                val len = kotlin.math.sqrt(v.sumOf { (it * it).toDouble() }).toFloat().coerceAtLeast(1e-6f)
+                for (i in v.indices) v[i] /= len
+                v
+            } }
+        }.getOrNull()
+    }
+    /** How much [crop] looks like clean print of [digit] (cosine with its best look, 1 = the same picture); null if unknown. */
+    fun lookScore(crop: FloatArray, digit: Char): Float? {
+        val l = looks?.getOrNull(digit - '0') ?: return null
+        val mean = crop.average().toFloat()
+        var len = 0.0; for (v in crop) len += (v - mean) * (v - mean)
+        if (len <= 0.0) return 0f
+        val inv = (1.0 / kotlin.math.sqrt(len)).toFloat()
+        return l.maxOf { p -> var s = 0f; for (i in crop.indices) s += p[i] * (crop[i] - mean); s * inv }
+    }
+
     companion object {
         const val EASY_P = 0.99
         /** A reader below this on the true digit (or reading another digit) makes the position a troubled one. */
         const val TROUBLE_P = 0.90
         /** This many troubled positions = the number line looks damaged: all of its Digit Crops are kept. */
         const val DAMAGED_MIN = 3
+        /** A Digit Crop matching its digit's clean looks worse than this is odd-looking (training/digit_looks.py --check). */
+        const val ODD_LIMIT = 0.75f
     }
     val dir = File(ctx.filesDir, "training_crops").apply { mkdirs() }
     /** Every label crops were ever saved from (kept when the crops are cleared after an export). */
@@ -65,7 +96,8 @@ class TrainingCrops(ctx: Context) {
     data class Item(val file: File, val digit: Char, val trusted: Boolean, val agreedBy: String, val tracking: String)
 
     /** [easy]: clean digits left out because every reader was already sure of them (see [isEasy]). */
-    data class SaveResult(val saved: Int, val skipped: Int, val easy: Int = 0, val damagedLine: Boolean = false)
+    /** [odd]: positions whose Digit Crop looks unlike clean print of its digit (picture-based check, [lookScore]). */
+    data class SaveResult(val saved: Int, val skipped: Int, val easy: Int = 0, val damagedLine: Boolean = false, val odd: Int = 0)
 
     /**
      * An easy digit teaches the Digit Reader nothing new (owner, Dec 12: enough clean Digit Crops):
@@ -98,8 +130,13 @@ class TrainingCrops(ctx: Context) {
     fun save(tracking: String, out: RecoveryOutput, frames: List<GrayImage>, trusted: Boolean, keepEasy: Boolean = true, hardOnly: Boolean = false): SaveResult {
         migrate()
         var saved = 0; var skipped = 0; var easy = 0
+        // Troubled for a reader, or odd-looking as a picture (Dec 23: the readers are sure of most damaged digits).
+        var odd = 0
         val damagedLine = out.locations.count { (pos, loc) ->
-            loc.source == Source.OCR && !loc.estimated && !loc.blank && pos < tracking.length && isTroubled(out, pos, tracking[pos])
+            if (loc.source != Source.OCR || loc.estimated || loc.blank || pos >= tracking.length) return@count false
+            val looksOdd = frames.getOrNull(loc.frame)?.let { f -> runCatching { lookScore(CharCrop.extract(f, loc.box), tracking[pos]) }.getOrNull() }?.let { it < ODD_LIMIT } == true
+            if (looksOdd) odd++
+            looksOdd || isTroubled(out, pos, tracking[pos])
         } >= DAMAGED_MIN
         for ((pos, loc) in out.locations) {
             if (loc.source != Source.OCR || loc.estimated || loc.blank || pos >= tracking.length) continue
@@ -124,7 +161,7 @@ class TrainingCrops(ctx: Context) {
             saved++
         }
         if (saved > 0 && history.readLinesOrEmpty().none { it == tracking }) history.appendText(tracking + "\n")
-        return SaveResult(saved, skipped, easy, damagedLine)
+        return SaveResult(saved, skipped, easy, damagedLine, odd)
     }
 
     /** Marks every crop of [tracking] as trusted (e.g. USPS confirmed it after it was saved). */

@@ -602,7 +602,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _message.value = "Saved $tracking. Its Mailer ID and service code now help rank future labels." + (res?.let { r ->
                 " ${r.saved} digit crops kept for retraining" +
                     (if (r.skipped > 0) ", ${r.skipped} skipped (no reader agreed with the digit)" else "") +
-                    (if (r.easy > 0) ", ${r.easy} easy ones left out" else "") + (if (r.damagedLine) " (damaged number line, kept whole)" else "") + "."
+                    (if (r.easy > 0) ", ${r.easy} easy ones left out" else "") + (if (r.damagedLine) " (damaged number line, kept whole)" else "") + (if (r.odd > 0) " (${r.odd} odd-looking by picture)" else "") + "."
             } ?: "") + (burstNote?.let { " $it" } ?: "")
           } finally { savesPending.decrementAndGet() }
         }
@@ -1200,12 +1200,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Digits a reader was not sure of are real damage with a proven number: always kept (owner, Dec 19).
                 val res = withContext(Dispatchers.IO) { runCatching { crops.save(fd.tracking, out, frames, trusted = true, keepEasy = false, hardOnly = true) }.getOrNull() }
                 _message.value = if ((res?.saved ?: 0) > 0)
-                    "Learn mode: already have $same labels from this shipper; ${res?.saved} hard digit crops saved" + (if (res?.damagedLine == true) " (damaged number line, kept whole)" else "") + "." + layoutNote
+                    "Learn mode: already have $same labels from this shipper; ${res?.saved} hard digit crops saved" + (if (res?.damagedLine == true) " (damaged number line, kept whole)" else "") + (res?.odd?.takeIf { it > 0 }?.let { " ($it odd-looking by picture)" } ?: "") + "." + layoutNote
                 else "Learn mode: already have $same labels from this shipper, so this one isn't saved. Labels from other shippers help more." + layoutNote
             } else {
                 val res = withContext(Dispatchers.IO) { runCatching { crops.save(fd.tracking, out, frames, trusted = true, keepEasy = same == 0) }.getOrNull() }
                 _message.value = "Learn mode: ${res?.saved ?: 0} digit crops saved from this intact label" +
-                    (res?.skipped?.takeIf { it > 0 }?.let { " ($it skipped)" } ?: "") + (res?.easy?.takeIf { it > 0 }?.let { " ($it easy ones left out)" } ?: "") + (if (res?.damagedLine == true) " (damaged number line, kept whole)" else "") + " (${same + 1} of $LEARN_LABELS_PER_SHIPPER from this shipper)." + layoutNote
+                    (res?.skipped?.takeIf { it > 0 }?.let { " ($it skipped)" } ?: "") + (res?.easy?.takeIf { it > 0 }?.let { " ($it easy ones left out)" } ?: "") + (if (res?.damagedLine == true) " (damaged number line, kept whole)" else "") + (res?.odd?.takeIf { it > 0 }?.let { " ($it odd-looking by picture)" } ?: "") + " (${same + 1} of $LEARN_LABELS_PER_SHIPPER from this shipper)." + layoutNote
             }
         }
     }
