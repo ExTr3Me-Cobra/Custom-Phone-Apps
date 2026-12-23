@@ -1,6 +1,0 @@
-# Names the installed runner accepts, standing in for names it does not know yet (owner, Dec 23). Read by
-# tools/pc-runner/box/run-job.sh of the job's commit. Remove a line once the runner knows the real name
-# (Helper.ps1 of the pinned runner already lists ups / clutter: after the next Reinstall-Runner.bat).
-# "recipe <accepted name> = <real recipe>": a kind train job with that recipe trains the real one. While a line
-# stands, the accepted name itself cannot be trained.
-recipe sliver = ups

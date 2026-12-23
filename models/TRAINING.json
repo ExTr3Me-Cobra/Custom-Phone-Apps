@@ -1,14 +1,25 @@
 {
   "digit_classifier": {
-    "damaged_exam_acc": 0.9783,
+    "damaged_exam_acc": 0.988,
+    "damaged_exam_single_seeds": [
+      574,
+      570,
+      578
+    ],
+    "damaged_exam_wrong_at_90": 0,
     "epochs": 12,
     "exam_packages_excluded": true,
     "params": 167354,
-    "real_crops": 2567,
-    "recipe": "old",
-    "seed": 2,
-    "tflite_bytes": 674488,
-    "val_accuracy": 0.9865
+    "real_crops": 2743,
+    "recipe": "ups",
+    "seed": 1,
+    "team_seeds": [
+      1,
+      3,
+      2
+    ],
+    "tflite_bytes": 674332,
+    "val_accuracy": 0.9875
   },
   "region_detector": {
     "params": 92788,
