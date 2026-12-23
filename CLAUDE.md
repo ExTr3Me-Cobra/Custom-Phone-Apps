@@ -200,6 +200,16 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
    must keep the true number in its top 3.
 6. Report each decision to the owner: fixed / broke / time change.
 
+**Retrains of the Digit Reader are judged this way first (owner, Dec 23: the cards score so close to 100% that one coin-flip scan decided
+five retrains):** (a) **sureness, not only right / wrong:** on Digit Crops no model trained on (damaged exam + the photo-exam packages' Digit
+Crops; `TEAM=1 [TEAM_DIR=<candidate>] ./gradlew :mltools:test --tests '*.DigitTeamTest' --rerun -q`) compare right count, wrong at >= 90% and
+the mean log-probability of the true digit; (b) **three training seeds, not one:** the candidate is three trainings (the team's members alone
+give its seed spread); a difference inside that spread is a tie. A candidate that wins (a) by more than its spread, with no more wrong at
+>= 90%, goes to the Report Card; there rule 1 (no new confident-wrong) stays absolute, and a lost scan on which the candidate's own three
+seeds disagree counts as seed luck, not a loss (needs a card per member: switch not built yet). A tie in (a) = keep the shipped model, no card.
+(c) **Made-up Hard Label exam (owner asked to consider it, Dec 23; not built):** realistic damage modelled on the known damage kinds, put on
+clean exam-package photos; ranks below real hard labels, never the same damage copies in training.
+
 
 ## Known state / pending (short; every older entry word for word: `docs/project-notes.md`, "Known state snapshot (CLAUDE.md, Dec 19 afternoon ...)" and "... Dec 22 afternoon ...": grep there by tool name, card id, export id or photo id before working on any of it)
 - **Export 20261221-1911 (full intake, Dec 21-22; phone was on build 576: tell the owner to update):** 28 scans, no wrong top answer on the
@@ -351,6 +361,10 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   owner whether a retrain may count such a scan as a tie (rule change = owner only). Review page NOT cleared (no training shipped).
   The PC runner lost its connection to github.com for about an hour (job failed "git failed ... Could not connect"; the owner
   restarted it).
+- **Dec 23, first verdict by the new retrain rule:** candidate 20261223-001246-c543a4 against the shipped model (DigitTeamTest): damaged
+  exam (582) team 573 right, wrong at >= 90%: 1, mean log p -0.041 (members 571 / 573 / 570, -0.054 / -0.043 / -0.066) against shipped
+  571, 3, -0.058; photo-exam packages' Digit Crops (1,741) team 1,738, 0, -0.0057 (members 1,734 / 1,740 / 1,733) against shipped 1,740,
+  0, -0.0033. Both sets together 2,311 right each = tie inside the seed spread -> shipped model stays (build 606).
 - **Sticker camera waits for the photo (owner, Dec 22):** a 1Z confirmed on the live preview no longer closes the camera (no photo was ever
   taken or exported): it is held in the background (CameraScreen upsHeld; usable only if a frame read it within 2 s of the press: exactly, or
   for a fused answer a raw read at most 2 characters away) and handed over with the photo once Take sticker photo is pressed
