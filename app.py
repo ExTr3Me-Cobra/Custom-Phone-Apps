@@ -387,6 +387,7 @@ class Api:
                     return {'ok': False, 'error': 'The file is open in another program. Close it and try again.'}
                 except OSError as ex:
                     return {'ok': False, 'error': f'Couldn\'t rename it: {ex.strerror or ex}'}
+                self._rename_sidecars(p, target)
             elif str(target) != str(p):  # only the letter case changed
                 try:
                     p.rename(target)
@@ -394,6 +395,7 @@ class Api:
                     return {'ok': False, 'error': 'The file is open in another program. Close it and try again.'}
                 except OSError as ex:
                     return {'ok': False, 'error': f'Couldn\'t rename it: {ex.strerror or ex}'}
+                self._rename_sidecars(p, target)
             e['path'] = str(target)
         e['title'] = title
         self._lib.save()
@@ -437,13 +439,32 @@ class Api:
         self._lib.save()
         return self._ok(e)
 
+    @staticmethod
+    def _rename_sidecars(old: Path, new: Path):
+        """The subtitle files saved next to a video follow it when it's renamed."""
+        for f in core.sidecars(old):
+            to = new.with_name(new.stem + f.name[len(old.stem):])
+            if os.path.normcase(str(to)) == os.path.normcase(str(f)) and str(to) == str(f):
+                continue
+            try:
+                if not to.exists() or os.path.normcase(str(to)) == os.path.normcase(str(f)):
+                    f.rename(to)
+            except OSError as ex:
+                applog.get('app').warning('subtitle file %s not renamed: %s', f.name, ex)
+
     def remove(self, entry_id, delete_file):
         """Takes it out of the library; with delete_file, also sends the file to the Recycle Bin."""
         e = self._entry(entry_id)
         if delete_file and os.path.isfile(e['path']):
             try:
                 from send2trash import send2trash
+                side = core.sidecars(e['path'])
                 send2trash(e['path'])
+                for f in side:
+                    try:
+                        send2trash(str(f))
+                    except Exception as ex:  # noqa: BLE001 - the video itself is already gone
+                        applog.get('app').warning('subtitle file %s not deleted: %s', f.name, ex)
             except Exception as ex:
                 return {'ok': False, 'error': f'Couldn\'t delete the file: {ex}'}
         with self._lib.lock:

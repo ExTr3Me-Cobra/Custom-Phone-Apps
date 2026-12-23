@@ -607,6 +607,49 @@ def tidy(path: str, tags: dict | None, cover: str | None = None, subs=(), on_pro
     return reason
 
 
+def sidecars(video) -> list[Path]:
+    """The subtitle files saved next to a video: "Name.srt", "Name.eng.srt", "Name.eng.2.srt"."""
+    v = Path(video)
+    pat = re.compile(re.escape(v.stem) + r'(?:\.[a-z]{2,3}(?:\.\d+)?)?\.srt', re.I)
+    try:
+        return sorted(f for f in v.parent.iterdir() if pat.fullmatch(f.name) and f.is_file())
+    except OSError:
+        return []
+
+
+def write_sidecars(video, subs) -> list[Path]:
+    """Saves each subtitle as an .srt file next to the video, for players that don't read the tracks inside
+    the file. The English one (or else the first) is "Name.srt", which most players load by themselves;
+    the rest are "Name.<language>.srt". A file that's already there is left alone."""
+    v = Path(video)
+    subs = [(f, lang3(lang)) for f, lang, _name in subs if f and os.path.isfile(f)]
+    if not subs:
+        return []
+    main = next((i for i, (_f, lang) in enumerate(subs) if lang == 'eng'), 0)
+    written, seen = [], {}
+    for i, (f, lang) in enumerate(subs):
+        if i == main:
+            name = v.stem + '.srt'
+        else:
+            seen[lang] = seen.get(lang, 0) + 1
+            name = f'{v.stem}.{lang}' + (f'.{seen[lang]}' if seen[lang] > 1 else '') + '.srt'
+        dst = v.with_name(name)
+        if dst.exists():
+            continue
+        try:
+            r = run([tool('ffmpeg'), '-v', 'error', '-nostdin', '-y', '-i', str(f), '-c:s', 'srt', '-f', 'srt', str(dst)], 120)
+            if r.returncode or not dst.is_file() or not dst.stat().st_size:
+                raise RuntimeError((r.stderr or '').strip()[-200:] or 'no output')
+            written.append(dst)
+        except Exception as e:  # noqa: BLE001 - a missing side file never spoils the video
+            lg.warning('subtitle file %s not saved: %s', name, e)
+            try:
+                dst.unlink()
+            except OSError:
+                pass
+    return written
+
+
 def lang3(code) -> str:
     """A subtitle language as MP4 files store it: the three-letter code ("en-US" -> "eng")."""
     from yt_dlp.utils import ISO639Utils
@@ -2754,6 +2797,10 @@ class Downloader:
                       lambda p: self._step(job, step, sentence, lo + (hi - lo) * p / 100.0, force=False), lambda: False)
         if reason:
             lg.warning('[%s] the file was left as downloaded (tags not written): %s', tag, reason)
+        if is_video and job.get('_subs'):
+            side = write_sidecars(path, job['_subs'])
+            if side:
+                lg.info('[%s] %d subtitle file(s) saved next to the video', tag, len(side))
         entry['size'] = os.path.getsize(path)
         if same and os.path.normcase(same['path']) != os.path.normcase(path) and not os.path.exists(same['path']):
             lg.info('[%s] the library entry now points at the processed file', tag)
