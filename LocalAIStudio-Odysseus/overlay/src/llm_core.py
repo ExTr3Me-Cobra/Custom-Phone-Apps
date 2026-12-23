@@ -1573,6 +1573,21 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
     return _HARMONY_TOOL_ALIASES_REVERSE.get(name, name)
 
 
+def _apply_ollama_compat_thinking(payload: Dict, model: str, thinking_mode: Optional[str]) -> None:
+    """Medusa: keep thinking short on Ollama's /v1 address.
+
+    Ollama's /v1 ignores ``"think": false`` for Qwen, which left replies waiting 10 to 30 seconds
+    on thousands of characters of hidden thinking. It does obey ``reasoning_effort``: measured on
+    the user's PC, "low" gives a couple of hundred characters of thinking and the best answers,
+    "none" gives no thinking at all. Other model families keep the upstream setting, untested.
+    """
+    if "qwen" not in (model or "").lower():
+        payload["think"] = False
+        return
+    mode = _normalize_thinking_mode(thinking_mode)
+    payload["reasoning_effort"] = {"off": "none", "on": "medium"}.get(mode, "low")
+
+
 def _scrub_openai_chat_tool_reasoning(payload: Dict, target_url: str, model: str) -> None:
     if not payload.get("tools"):
         return
@@ -2932,7 +2947,7 @@ async def llm_call_async(
             and _supports_thinking(model)
             and not _is_odysseus_qwen_tool_router_model(model)
         ):
-            payload["think"] = False
+            _apply_ollama_compat_thinking(payload, model, thinking_mode)
         if provider == "mistral" and _supports_thinking(model):
             payload["reasoning_effort"] = _MISTRAL_REASONING_EFFORT
         _apply_local_cache_affinity(payload, url, session_id)
@@ -3210,7 +3225,7 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
             and _supports_thinking(model)
             and not _is_odysseus_qwen_tool_router_model(model)
         ):
-            payload["think"] = False
+            _apply_ollama_compat_thinking(payload, model, thinking_mode)
         _apply_local_cache_affinity(payload, url, session_id)
         model_customization.apply_sampling(payload, url, model)
         _apply_local_generation_stability(payload, target_url, model)

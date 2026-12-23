@@ -1,4 +1,4 @@
-# Medusa AI Studio 3.12 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.13 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -16,7 +16,7 @@ $PyDir       = Join-Path $InstallDir 'python'
 $TempDir     = Join-Path $env:TEMP 'LocalAIStudio-Setup'
 $SourceDir   = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Port        = 7420
-$PyVersion   = '3.12.10'
+$PyVersion   = '3.13.10'
 # Odysseus by pewdiepie-archdaemon (AGPL-3.0), pinned to one exact commit and checked file by file.
 $OdyCommit   = '57c3bcea9fab5a45b3b5a3f6b122cc7fa8471f16'
 $OdyTreeHash = 'ae118f1e659343383a17426d5543229b71d8c201a1e27220bfc6437ab4b14ca5'
@@ -110,7 +110,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        MEDUSA AI STUDIO 3.12 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.13 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -168,7 +168,7 @@ else {
         if ($cmd -and $cmd.Source -notlike '*WindowsApps*' -and (Test-Python $cmd.Source)) { $pythonExe = $cmd.Source }
     }
 }
-if (-not $pythonExe) { Fail 'Python could not be set up. Install Python 3.12 from https://www.python.org/downloads/windows/ and run INSTALL.bat again.' }
+if (-not $pythonExe) { Fail 'Python could not be set up. Install Python 3.13 from https://www.python.org/downloads/windows/ and run INSTALL.bat again.' }
 Write-Host "Python: $pythonExe" -ForegroundColor Green
 
 # ---------------------------------------------------------------------------------------
@@ -446,7 +446,7 @@ if ($haveUnf) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.12'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.13'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell

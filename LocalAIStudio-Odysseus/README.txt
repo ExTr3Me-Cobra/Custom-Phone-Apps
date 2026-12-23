@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.12 (built on Odysseus)
+MEDUSA AI STUDIO 3.13 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -30,7 +30,7 @@ extract and no "blocked file" step. Use the same line again later to update.
 Or by hand:
 1. Right-click the ZIP, choose "Extract All...", open the extracted folder.
 2. Double-click INSTALL.bat and wait. It downloads and sets up:
-     - a private copy of Python 3.12 (does not touch any other Python)
+     - a private copy of Python 3.13 (does not touch any other Python)
      - Ollama, the local AI engine (skipped if you already have it)
      - Odysseus, pinned to one exact version; every file is checked against the
        version this was built and tested with before anything is installed

@@ -175,6 +175,28 @@ def _patch_prefs() -> None:
         SkillsManager.get_relevant_skills = no_relevant
 
 
+def _enable_tool_calls(ep_id: str) -> None:
+    """Mark the local engine as able to take real tool calls.
+
+    Odysseus leaves tool schemas out for Ollama's /v1 address unless the endpoint says it supports
+    them. Without this Demi is told to use tools but is never handed any, so she writes the calls
+    as text in her reply and nothing runs. Registration does not update an endpoint that already
+    exists, so the flag is set here on every start.
+    """
+    try:
+        from core.database import ModelEndpoint, SessionLocal
+        db = SessionLocal()
+        try:
+            ep = db.query(ModelEndpoint).filter(ModelEndpoint.id == ep_id).first()
+            if ep is not None and ep.supports_tools is not True:
+                ep.supports_tools = True
+                db.commit()
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("Could not switch on tool calls for the local engine")
+
+
 async def _register_endpoint() -> None:
     """Tell Odysseus about the local Ollama server (idempotent: it dedupes)."""
     import httpx
@@ -191,11 +213,12 @@ async def _register_endpoint() -> None:
             async with httpx.AsyncClient(timeout=30, trust_env=False) as c:
                 r = await c.post(f"http://127.0.0.1:{port}/api/model-endpoints",
                                  headers={"X-LocalStudio-Internal": _INTERNAL},
-                                 data={"base_url": base, "name": "Local (Ollama)", "skip_probe": "true",
+                                 data={"base_url": base, "name": "Local (Ollama)", "skip_probe": "true", "supports_tools": "true",
                                        "pinned_models": json.dumps(pinned)})
             if r.status_code < 300:
                 ep_id = (r.json() or {}).get("id")
                 if ep_id:
+                    await asyncio.to_thread(_enable_tool_calls, ep_id)
                     state.set_endpoint(ep_id, base)
                     logger.info("Medusa AI Studio endpoint ready (%s)", ep_id)
                     return
