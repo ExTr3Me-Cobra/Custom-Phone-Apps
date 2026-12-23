@@ -1,7 +1,7 @@
 """Claude's side of Demi Lab: build a test round (job file) for the private repository.
 
   python3 labjob.py baseline <captured-requests.jsonl>      # refresh baseline.json from a real app request
-  python3 labjob.py make <id> <tests.json> [--note TEXT] [--system FILE] [--no-tools] [--unfiltered] [--app]
+  python3 labjob.py make <id> <tests.json> [--note TEXT] [--system FILE] [--no-tools] [--unfiltered] [--app [--files] [--params JSON]]
 
 --app sends the round through the running Medusa app (a test chat: tools not run, no memory).
 Without --system it uses the instructions built into the installed app.
@@ -35,6 +35,10 @@ def make(a) -> None:
     if a.app:        # through the real Medusa app: it supplies tools and settings itself
         job = {"v": 1, "id": a.id, "via": "app", "note": a.note, "model": job["model"],
                "system": Path(a.system).read_text(encoding="utf-8") if a.system else "", "tests": tests}
+        if a.files:  # she may read the made-up folder lab/files, nothing else
+            job["files"] = True
+        if a.params:
+            job["params"] = json.loads(a.params)
     sys.stdout.write(json.dumps(job, ensure_ascii=False))
 
 
@@ -42,6 +46,6 @@ ap = argparse.ArgumentParser()
 sub = ap.add_subparsers(dest="cmd", required=True)
 b = sub.add_parser("baseline"); b.add_argument("path")
 m = sub.add_parser("make"); m.add_argument("id"); m.add_argument("tests"); m.add_argument("--note", default="")
-m.add_argument("--system"); m.add_argument("--no-tools", action="store_true"); m.add_argument("--app", action="store_true"); m.add_argument("--unfiltered", action="store_true")
+m.add_argument("--system"); m.add_argument("--no-tools", action="store_true"); m.add_argument("--app", action="store_true"); m.add_argument("--files", action="store_true"); m.add_argument("--params"); m.add_argument("--unfiltered", action="store_true")
 args = ap.parse_args()
 baseline(args.path) if args.cmd == "baseline" else make(args)

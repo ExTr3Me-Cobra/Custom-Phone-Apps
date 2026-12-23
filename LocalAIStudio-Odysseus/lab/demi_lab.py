@@ -34,7 +34,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "2.1"
+VERSION = "2.2"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -164,6 +164,9 @@ def check_job(raw: bytes, expect_id: str) -> dict:
     via = job.get("via", "engine")
     if via not in ("engine", "app"):
         raise Refused("unknown test route")
+    files = job.get("files", False)
+    if files not in (True, False) or (files and via != "app"):
+        raise Refused("test files can only be used on the Medusa app route")
     system = job.get("system", "" if via == "app" else None)
     if not isinstance(system, str) or len(system) > MAX_SYSTEM_CHARS or (via == "engine" and not system.strip()):
         raise Refused("missing or oversized instructions")
@@ -210,7 +213,7 @@ def check_job(raw: bytes, expect_id: str) -> dict:
                 raise Refused("empty or oversized test message")
         t["title"] = str(t.get("title") or t["id"])[:80]
     return {"v": 1, "id": expect_id, "note": str(job.get("note") or "")[:600],
-            "model": job.get("model", "main"), "via": via, "system": system, "tools": tools,
+            "model": job.get("model", "main"), "via": via, "files": bool(files), "system": system, "tools": tools,
             "params": clean, "tests": [{"id": t["id"], "title": t["title"], "turns": t["turns"]} for t in tests]}
 
 
@@ -673,6 +676,8 @@ class Runner:
         form = {"message": turn, "session": sid, "mode": "agent", "attachments": "[]"}
         if job["system"].strip():
             form["lab_system"] = job["system"]
+        if job.get("files"):     # read-only file tools, inside the made-up test folder only
+            form["lab_files"] = "true"
         for k in ("thinking_mode", "reasoning_effort"):
             if k in job["params"]:
                 form[k] = job["params"][k]
@@ -723,6 +728,9 @@ class Runner:
                         reply += ev["delta"]
                 elif kind == "tool_start":
                     calls.append({"name": str(ev.get("tool") or ""), "arguments": str(ev.get("command") or "")[:2000]})
+                elif kind == "tool_output" and calls and job.get("files"):
+                    # Only ever made-up test files or a stand-in answer, so it is safe to report.
+                    calls[-1]["result"] = str(ev.get("output") or ev.get("error") or "")[:1500]
                 elif kind == "metrics" and isinstance(ev.get("data"), dict):
                     metrics = ev["data"]
                 elif kind == "final_response":
@@ -755,9 +763,10 @@ class Runner:
         view = {"id": job["id"], "note": job["note"], "model": job["model"], "model_name": "",
                 "changes": changes, "first_job": not prev_system and trial, "tests": tests_view, "current": -1,
                 "via": "app" if via_app else "engine", "builtin": via_app and not trial,
+                "files": bool(job.get("files")),
                 "started": time.time()}
         result = {"v": 1, "id": job["id"], "helper": VERSION, "model": job["model"], "model_name": "",
-                  "via": "app" if via_app else "engine",
+                  "via": "app" if via_app else "engine", "files": bool(job.get("files")),
                   "started": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
                   "done": False, "stopped": False, "tests": []}
         self.set(status="running", detail="Loading the AI model", job=view, error="")

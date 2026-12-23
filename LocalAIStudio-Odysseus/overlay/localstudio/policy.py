@@ -108,16 +108,21 @@ async def rewrite_chat_form(request, form_data, chat_handler):
                                                   "selected_endpoint_url", "disabled_tools")]
     session_id = str(form_data.get("session") or "")
     message = str(form_data.get("message") or "")
-    items = [(k, v) for k, v in items if k != "lab_system"]
+    items = [(k, v) for k, v in items if k not in ("lab_system", "lab_files")]
     if lab.claims(request):
         # A Demi Lab test chat: only from this PC with the lab's key. See lab.py.
         if not lab.valid(request):
             from fastapi import HTTPException
             raise HTTPException(403, "Demi Lab key refused.")
-        lab.mark(session_id, str(form_data.get("lab_system") or ""))
+        lab.mark(session_id, str(form_data.get("lab_system") or ""), _truthy(form_data.get("lab_files")))
     if lab.is_lab(session_id):
         items = [(k, v) for k, v in items if k not in ("no_memory", "attachments", "use_rag")]
         items += [("no_memory", "true"), ("attachments", "[]"), ("use_rag", "false")]
+        if lab.files_on(session_id):
+            # The app's own workspace confinement keeps file tools inside the made-up folder;
+            # lab.file_call checks every path a second time.
+            items = [(k, v) for k, v in items if k not in ("workspace", "cwd")]
+            items.append(("workspace", str(lab.files_dir())))
     try:
         att_ids = [] if lab.is_lab(session_id) else json.loads(form_data.get("attachments") or "[]")
         if not isinstance(att_ids, list):
@@ -152,7 +157,7 @@ async def rewrite_chat_form(request, form_data, chat_handler):
 def _instructions(session_id: str) -> str:
     trial = lab.system_for(session_id)
     if trial:
-        return trial
+        return trial + ("\n\n" + lab.files_note() if lab.files_on(session_id) else "")
     parts = [
         "You are Demi, the assistant in Medusa AI Studio. Demi is female (she/her). If asked your "
         "name, you are Demi; you can mention the underlying model when it is relevant. You run fully "
@@ -196,6 +201,8 @@ def _instructions(session_id: str) -> str:
             "with your own knowledge and mention the sources you relied on.")
     else:
         parts.append("You are offline: the Internet switch next to the chat box is off. Answer from your own knowledge and the user's files. If a question needs live or current information (weather, news, prices, scores), say in one or two sentences that you can't look it up while the Internet switch is off and that they can turn it on. Never offer to look something up yourself while offline.")
+    if lab.files_on(session_id):
+        parts.append(lab.files_note())
     persona = state.get_persona(session_id)
     if persona["personality"]:
         parts.append("PERSONALITY FOR THIS CHAT (set by the user):\n" + persona["personality"])
@@ -234,7 +241,21 @@ def wrap_tool_executor(module) -> None:
         content = str(getattr(block, "content", "") or "")
         sid = str(session_id or "")
         if lab.is_lab(sid):
-            return f"{tool}: TEST CHAT", {"output": lab.STUB, "exit_code": 0, "blocked": True}
+            # Test chat: nothing runs, except read-only file tools inside the made-up test folder.
+            if lab.files_on(sid) and tool == "get_workspace":
+                return f"{tool}: TEST CHAT", {"output": f"Workspace: {lab.files_dir()}", "exit_code": 0}
+            ok, out = lab.file_call(tool, content) if lab.files_on(sid) else (False, lab.STUB)
+            if not ok:
+                return f"{tool}: TEST CHAT", {"output": out, "exit_code": 0, "blocked": True}
+            if out != content:
+                # The checked arguments replace the model's own. If that cannot be done, nothing runs.
+                try:
+                    block = block._replace(content=out)
+                    content = str(block.content)
+                except Exception:
+                    content = ""
+                if content != out:
+                    return f"{tool}: TEST CHAT", {"output": lab.STUB, "exit_code": 0, "blocked": True}
         if not tool_allowed(tool):
             reason = ("The Internet switch is off." if tool.startswith("mcp__lsweb__")
                       else f"'{tool}' is not available in Medusa AI Studio (read-only files, no commands).")
