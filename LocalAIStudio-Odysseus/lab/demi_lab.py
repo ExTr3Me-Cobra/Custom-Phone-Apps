@@ -34,7 +34,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.0"
+VERSION = "1.1"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -363,17 +363,46 @@ class Runner:
 
     def _ask(self, model: str, job: dict, messages: list[dict], live: dict) -> dict:
         """One reply from the local model, streamed into the live view."""
-        body = {"model": model, "messages": messages, "stream": True,
-                "stream_options": {"include_usage": True}, **job["params"]}
-        if job["tools"]:
-            body["tools"] = job["tools"]      # offered so she behaves as in the app; never run
-        req = urllib.request.Request(self.cfg.ollama + "/v1/chat/completions", data=json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json"}, method="POST")
+        # If the AI engine rejects the request (HTTP 400), try again with less in it, and write down
+        # what it said and which form it accepted, so the cause is known instead of guessed.
+        params = dict(job["params"])
+        basic = {k: v for k, v in params.items() if k in ("temperature", "top_p", "max_tokens")}
+        variants = [("as sent by the app", params, True),
+                    ("without the thinking setting", {k: v for k, v in params.items() if k != "think"}, True),
+                    ("basic settings only", basic, True),
+                    ("basic settings, no tools", basic, False)]
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        r, problems, used = None, [], ""
+        for label, p, with_tools in variants:
+            if not with_tools and not job["tools"] and problems:
+                continue
+            body = {"model": model, "messages": messages, "stream": True,
+                    "stream_options": {"include_usage": True}, **p}
+            if job["tools"] and with_tools:
+                body["tools"] = job["tools"]      # offered so she behaves as in the app; never run
+            req = urllib.request.Request(self.cfg.ollama + "/v1/chat/completions", data=json.dumps(body).encode(),
+                                         headers={"Content-Type": "application/json"}, method="POST")
+            try:
+                r = opener.open(req, timeout=TURN_TIMEOUT)
+                used = label
+                break
+            except urllib.error.HTTPError as e:
+                detail = ""
+                try:
+                    detail = e.read(600).decode("utf-8", "replace").strip()
+                except Exception:
+                    pass
+                problems.append(f"{label}: HTTP {e.code} {detail}"[:400])
+                if e.code != 400:
+                    break
+        if r is None:
+            raise RuntimeError("The AI engine refused the request. " + " | ".join(problems))
+        with self.lock:
+            live["request_note"] = used if problems else ""
         started = time.time()
         first = None
         reply, thinking, calls, finish, usage = "", "", {}, "", {}
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(req, timeout=TURN_TIMEOUT) as r:
+        with r:
             for line in r:
                 if self.stop_flag.is_set():
                     raise InterruptedError
@@ -416,7 +445,7 @@ class Runner:
         secs = time.time() - started
         out_tokens = (usage or {}).get("completion_tokens")
         gen_secs = max(0.001, time.time() - (first or started))
-        return {"reply": reply, "thinking": thinking,
+        return {"request_form": used, "request_problems": problems, "reply": reply, "thinking": thinking,
                 "tool_calls": [{"name": c["name"], "arguments": c["arguments"][:2000]} for c in calls.values()],
                 "finish": finish or "stop", "seconds": round(secs, 1),
                 "first_word_seconds": round((first or time.time()) - started, 1),
@@ -464,7 +493,7 @@ class Runner:
                     rec["error"] = "stopped"
                     break
                 except Exception as e:
-                    rec["error"] = f"{type(e).__name__}: {e}"[:300]
+                    rec["error"] = f"{type(e).__name__}: {e}"[:1500]
                     break
                 finally:
                     with self.lock:
