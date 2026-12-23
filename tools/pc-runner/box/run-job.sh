@@ -56,6 +56,20 @@ stopped=0
 # $O (the tests rewrite their report after each label and draw the live view during scans). Armed
 # only after the first change there, so a slow first build never counts. Partial results as for a stop.
 stalled=0
+# Aliases (owner, Dec 23: "run the new tests under an alias that current runner will accept"). The installed helper checks a
+# job's names against its own list; this script comes from the job's commit and maps an accepted name to the real work:
+#  - kind train, recipe <name> listed in tools/pc-runner/aliases.txt ("recipe <accepted name> = <real recipe>"): the real recipe trains;
+#  - kind photo-test, test DigitLocatorTrainingTest: Model Training with TEACH locator (the photos come with every photo job);
+#    a Baby is --scale 0.05. Its model files come back as base64 text (a photo job returns only txt / csv / json / png).
+# The log, TRAINING.json and the result say the real name. Remove an alias once the runner knows the real name.
+ALIAS_NOTE=""
+if [ "$LR_KIND" = train ] && [ -f tools/pc-runner/aliases.txt ]; then
+  real=$(awk -v n="$LR_RECIPE" '$1=="recipe" && $2==n && $3=="=" {print $4; exit}' tools/pc-runner/aliases.txt)
+  case "$real" in ups|clutter) ALIAS_NOTE="ALIAS: recipe $LR_RECIPE means recipe $real (aliases.txt)"; LR_RECIPE="$real" ;; esac
+fi
+LOC_ALIAS=0
+if [ "$LR_KIND" = photo-test ] && [ "${LR_TEST:-}" = DigitLocatorTrainingTest ]; then LOC_ALIAS=1; ALIAS_NOTE="ALIAS: photo-test DigitLocatorTrainingTest means Model Training, teach locator"; fi
+[ -n "$ALIAS_NOTE" ] && echo "$ALIAS_NOTE" >>"$J/log.txt"
 case "$LR_KIND" in
   bench|phone-like|real-regions|photo-test)
     case "${LR_TEST:-}" in *Ups*|*UPS*) stall_max=600 ;; *) stall_max=300 ;; esac
@@ -65,6 +79,7 @@ case "$LR_KIND" in
   *) stall_max=1800 ;;   # digits-cv / train: a quiet epoch is long; a frozen JVM writes nothing for 30 min (audit B3)
 esac
 case "$LR_KIND" in bench|phone-like|real-regions|photo-test) stall_log=0 ;; *) stall_log=1 ;; esac
+if [ "$LOC_ALIAS" = 1 ]; then stall_max=1800; stall_log=1; fi   # a training: quiet epochs, judged by its log like kind train
 # Memory watch (Dec 15, owner: "make runner so good that we never have to restart it"). The WSL VM has no
 # swap (part of the seal: photos never touch the disk), so a job that outgrows memory does not fail
 # cleanly: Linux first starves everything of page cache, the whole VM freezes and WSL stops answering
@@ -259,7 +274,22 @@ case "$LR_KIND" in
   real-regions)
     PHOTOS="$J/photos.rel" OUT="$F" run $G :mltools:test --rerun --tests '*RealRegionsTest*' ;;
   photo-test)
-    LR_FILES_PNG=1 PHOTOS="$J/photos.rel" run $G :mltools:test --rerun --tests "*.${LR_TEST}" ;;   # exact class name: "*Name*" also started every class whose name contains it (Dec 19)
+    if [ "$LOC_ALIAS" = 1 ]; then
+      # Digit Locator training under the photo-test name (see "Aliases" above). Model files only from a finished run whose
+      # gate passed (train_all.sh copies them to models/ only then); a Baby returns its gate report only.
+      rm -f "$J/locator-new.lrw"; cp models/digit_locator.lrw "$J/locator-old.lrw" 2>/dev/null
+      TEACH=locator LOCATOR_PHOTOS="$J/photos.rel" PYTHON=python GRADLE="$G" run training/train_all.sh "$LR_SCALE"; rc=$?
+      if [ "$rc" = 0 ] && [ "$timedout" = 0 ] && ! cmp -s models/digit_locator.lrw "$J/locator-old.lrw"; then
+        base64 -w 76 models/digit_locator.lrw > "$F/digit_locator_lrw_b64.txt"
+        base64 -w 76 models/digit_locator.tflite > "$F/digit_locator_tflite_b64.txt"
+        sha256sum models/digit_locator.lrw models/digit_locator.tflite | sed 's|models/||' > "$F/digit_locator_sha256.txt"
+      fi
+      for f in build/locator/before/layout.txt build/locator/after/layout.txt; do
+        [ -f "$f" ] && cp "$f" "$F/locator-$(basename "$(dirname "$f")")-layout.txt"; done
+      [ "$rc" = 0 ]
+    else
+    LR_FILES_PNG=1 PHOTOS="$J/photos.rel" run $G :mltools:test --rerun --tests "*.${LR_TEST}"
+    fi ;;   # exact class name: "*Name*" also started every class whose name contains it (Dec 19)
   digits-cv)
     live_stages "Practice Data|Quiz Round 1|Quiz Round 2|Quiz Round 3|Quiz Round 4|Quiz Round 5|Decision" 1
     run $G :mltools:datasets -Pout="$J/datasets" -Pscale=1.0 -Pwhich=digits
