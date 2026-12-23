@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Report Card on/off verdicts (keep-or-drop rule, CLAUDE.md).
 
-usage: python3 -I tools/report_card.py [--unrecoverable <list>] <all-on csv> <tool csv> [<tool csv> ...]
+usage: python3 -I tools/report_card.py [--unrecoverable <list>] [--judging <Tool,Tool>] <all-on csv> <tool csv> [<tool csv> ...]
+--judging: tool names the change under test is (e.g. DigitReader for a retrain, whose csv is named like any other
+card): the list's lines for those tools apply whatever the csv is called.
 --unrecoverable: lines "<photo id> [tool ...]" (# comments; tools/unrecoverable.list): unreadable by eye for the
 named tools (matched against the csv name, e.g. Flattened), or for every tool when none is named;
 they count as "unrecoverable", not right/wrong, but are still checked for new confident-wrong answers.
@@ -148,11 +150,14 @@ def main():
                 w = l.split("#")[0].split()
                 if w: UNREC[w[0]] = set(w[1:])
         args = args[2:]
+    judging = ""
+    if args[:1] == ["--judging"]:   # fair-test audit, Dec 23: a retrain's csv is named all-on, so the list never matched it
+        judging, args = args[1], args[2:]
     if len(args) < 2:
         sys.exit(__doc__)
     base = load(args[0])
     for p in args[1:]:
-        UN.clear(); UN.update(unrec_for(p.rsplit("/", 1)[-1]))
+        UN.clear(); UN.update(unrec_for(p.rsplit("/", 1)[-1] + " " + judging))
         print(verdict(base, load(p), p.rsplit("/", 1)[-1].removesuffix(".csv")))
         print()
 

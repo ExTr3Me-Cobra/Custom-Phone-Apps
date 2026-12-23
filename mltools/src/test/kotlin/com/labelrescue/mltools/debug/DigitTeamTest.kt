@@ -39,13 +39,17 @@ class DigitTeamTest {
             out.appendLine("TEAM $name: ${rows.size} digits")
             val xs = rows.map { load(File(d, it[0])) }
             for ((vn, f) in variants) {
-                var right = 0; var sure = 0; var unsure = 0; var ll = 0.0; val t0 = System.nanoTime()
+                var right = 0; var sure = 0; var unsure = 0; var ll = 0.0; var ll3 = 0.0; val t0 = System.nanoTime()
+                // Fair-test audit (Dec 23): the plain mean is ruled by a few digits (one at 1e-6 costs 0.024 of a 582 mean)
+                // and a label's digits are not independent: also the mean clipped at 0.001, and labels with any wrong digit.
+                val badLabels = HashSet<String>(); val labels = HashSet<String>()
                 for ((r, x) in rows.zip(xs)) {
                     val p = f(x); val truth = r[1].toInt(); val best = p.indices.maxBy { p[it] }
                     if (best == truth) { right++; if (p[best] < 0.9) unsure++ } else if (p[best] >= 0.9) sure++
-                    ll += ln(p[truth].coerceAtLeast(1e-6))
+                    ll += ln(p[truth].coerceAtLeast(1e-6)); ll3 += ln(p[truth].coerceAtLeast(1e-3))
+                    val lab = r[0].substringBeforeLast("_").substringBeforeLast("_"); labels += lab; if (best != truth) badLabels += lab
                 }
-                out.appendLine("TEAM   $vn: right $right, wrong at >= 90%: $sure, right under 90%: $unsure, mean log p(true) ${"%.4f".format(ll / rows.size)}, ${"%.2f".format((System.nanoTime() - t0) / 1e6 / rows.size)} ms per digit")
+                out.appendLine("TEAM   $vn: right $right, wrong at >= 90%: $sure, right under 90%: $unsure, mean log p(true) ${"%.4f".format(ll / rows.size)} (clipped at 0.001: ${"%.4f".format(ll3 / rows.size)}), labels with a wrong digit ${badLabels.size} of ${labels.size}, ${"%.2f".format((System.nanoTime() - t0) / 1e6 / rows.size)} ms per digit")
             }
         }
         System.getenv("WHY_DIR")?.let { w ->

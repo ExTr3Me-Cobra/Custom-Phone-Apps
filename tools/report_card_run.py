@@ -110,6 +110,7 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--fresh-allon", action="store_true", help="always run All On (no reuse, audit R4)")
+    ap.add_argument("--judging", default=None, help="tool names the change is (e.g. DigitReader for a retrain): unrecoverable.list lines for them apply")
     ap.add_argument("--resume", metavar="LOG", help="wait again for the jobs on a log's 'submitted:' line (no new jobs)")
     a = ap.parse_args()
     if not a.resume and not a.tests and not a.full:
@@ -169,7 +170,7 @@ def wait_and_judge(ids, out, a):
         sys.exit(f"no all-on table in {out}: verdicts not run")
     rest = [c for c in csvs if c not in allon]
     subprocess.run([sys.executable, "-I", os.path.join(HERE, "report_card.py"), "--unrecoverable",
-                    os.path.join(HERE, "unrecoverable.list"), allon[0], *rest], check=False)
+                    os.path.join(HERE, "unrecoverable.list"), *(["--judging", a.judging] if a.judging else []), allon[0], *rest], check=False)
     print("files:", out)
 
 
