@@ -46,7 +46,7 @@ header img { width: 76px; height: 76px; border-radius: 8px; }
 #stop.resume:hover { background: var(--green); color: #1B1E23; }
 
 /* layout */
-main { flex: 1; display: flex; min-height: 0; }
+main { flex: 1; display: flex; min-height: 0; position: relative; }
 aside { display: none; flex: 1; min-width: 0; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 14px; }
 h2 { font-size: calc(30.8px * var(--fs, 1)); letter-spacing: 1px; text-transform: uppercase; color: var(--soft); margin: 18px 0 8px; font-weight: 600; }
 h2:first-child { margin-top: 0; }
@@ -137,6 +137,27 @@ footer .err { --fs: .5; font-size: calc(33.6px * var(--fs)); }
 .fs { --fs: .5; font-size: calc(40px * var(--fs)); }
 .fs button { padding: 3px 10px; border-radius: 9px; }
 .fs select { font: inherit; color: var(--ink); background: var(--deep); border: 2px solid var(--line); border-radius: 9px; padding: 3px 6px; }
+/* ---- idle screen: shown before a round arrives and again shortly after one finishes ---- */
+#idle { position: absolute; inset: 0; z-index: 5; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 2.2vh;
+  text-align: center; background: radial-gradient(ellipse at 50% 42%, rgba(40,70,40,.55), rgba(20,32,20,.92) 70%); backdrop-filter: blur(2px); }
+#idle.on { display: flex; animation: idlein .9s ease both; }
+@keyframes idlein { from { opacity: 0; } to { opacity: 1; } }
+.orb { position: relative; width: min(24vh, 22vw); height: min(24vh, 22vw); display: grid; place-items: center; }
+.orb img { width: 62%; height: 62%; border-radius: 22%; position: relative; z-index: 1; animation: breathe 5.5s ease-in-out infinite; }
+.orb i { position: absolute; inset: 14%; border-radius: 50%; border: 1.5px solid var(--blue); opacity: 0; animation: ripple 5.5s ease-out infinite; }
+.orb i:nth-child(2) { animation-delay: 1.8s; } .orb i:nth-child(3) { animation-delay: 3.6s; }
+@keyframes breathe { 0%, 100% { transform: scale(1); filter: drop-shadow(0 0 10px rgba(168,213,162,.25)); } 50% { transform: scale(1.06); filter: drop-shadow(0 0 30px rgba(168,213,162,.6)); } }
+@keyframes ripple { 0% { transform: scale(.75); opacity: .55; } 100% { transform: scale(1.75); opacity: 0; } }
+#idle h1 { margin: 0; font-size: clamp(22px, 5vh, 46px); font-weight: 600; color: var(--ink); letter-spacing: .2px; }
+#idle p { margin: 0; font-size: clamp(13px, 2.5vh, 22px); color: var(--soft); max-width: 70vw; }
+#idle .facts { display: flex; gap: 1.6vw; flex-wrap: wrap; justify-content: center; }
+#idle .fact { padding: .9vh 1.4vw; border: 1px solid var(--line); border-radius: 999px; background: var(--deep); font-size: clamp(12px, 2.1vh, 18px); color: var(--soft); }
+#idle .fact b { color: var(--ink); font-weight: 600; }
+#idle button { margin-top: .6vh; padding: 1vh 1.8vw; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--blue); font: inherit; font-size: clamp(12px, 2.1vh, 18px); cursor: pointer; }
+#idle button:hover { background: var(--deep); }
+#idle .dots::after { content: ""; animation: dots 2.4s steps(4, end) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+@media (prefers-reduced-motion: reduce) { .orb img, .orb i, #idle.on, #idle .dots::after { animation: none; } }
 </style>
 </head>
 <body>
@@ -159,6 +180,13 @@ footer .err { --fs: .5; font-size: calc(33.6px * var(--fs)); }
     <div class="bar"><span class="title" id="title">Demi Lab</span><span class="sub" id="sub"></span><button id="follow">Back to live</button></div>
     <div id="chat"></div>
   </section>
+  <div id="idle" aria-live="polite">
+    <div class="orb"><i></i><i></i><i></i><img src="/logo.svg" alt=""></div>
+    <h1 id="idle-title">Waiting for Claude</h1>
+    <p id="idle-sub"></p>
+    <div class="facts" id="idle-facts"></div>
+    <button id="idle-peek">See the last round</button>
+  </div>
 </main>
 <footer><div class="tabs"><button id="tab-chat" class="on">Chat</button><button id="tab-details">Round details</button></div><span class="err" id="ferr"></span><div class="fs" title="Text size of the chat and round details"><button id="fs-down" aria-label="Smaller text">A-</button><select id="fs-val" aria-label="Text size of the middle of the screen"></select><button id="fs-up" aria-label="Larger text">A+</button></div></footer>
 
@@ -313,8 +341,36 @@ function drawChat(view, live) {
   if (stick) chat.scrollTop = chat.scrollHeight;
 }
 
+/* ---- idle screen ---- */
+const IDLE_AFTER = 20;            // seconds after a round finishes before the idle screen returns
+let peek = false, peekJob = null;
+function clock(t) { return new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
+function drawIdle() {
+  const job = state.job, calm = state.status === "idle" || state.status === "starting";
+  if (state.status === "running" || (job && job.id !== peekJob)) { peek = false; peekJob = job ? job.id : null; }
+  const rested = !job || (job.finished && Date.now() / 1000 - job.finished > IDLE_AFTER);
+  const on = calm && rested && !shown && !peek;
+  $("idle").classList.toggle("on", on);
+  if (!on) return;
+  $("idle-title").textContent = state.status === "starting" ? "Starting up" : job ? "Round finished" : "Waiting for Claude";
+  $("idle-sub").innerHTML = "";
+  $("idle-sub").append(el("span", "dots", job ? "Demi is resting. Waiting for Claude's next test round" : "Demi is ready. Each message to her and her reply will appear here"));
+  const facts = $("idle-facts"); facts.textContent = "";
+  const fact = (label, value) => { const f = el("span", "fact", label + " "); f.append(el("b", null, value)); facts.append(f); };
+  if (job) {
+    const done = job.tests.filter(t => t.state === "done").length;
+    fact("Last round", job.id);
+    fact("Tests", done + " of " + job.tests.length + " answered");
+    if (job.finished) fact("Finished", clock(job.finished));
+  }
+  fact("Rounds today", String(state.jobs_today || 0));
+  $("idle-peek").style.display = job ? "" : "none";
+}
+$("idle-peek").onclick = () => { peek = true; draw(); };
+
 function draw() {
   if (!state) return;
+  drawIdle();
   const live = !shown, view = shown || state.job;
   const names = { running: "Testing", idle: "Waiting", paused: "Stopped", error: "Problem", starting: "Starting" };
   $("dot").className = "dot " + state.status; $("st").textContent = names[state.status] || state.status;
@@ -348,8 +404,8 @@ function showTab(details) {
   document.body.classList.toggle("details", details);
   $("tab-chat").className = details ? "" : "on"; $("tab-details").className = details ? "on" : "";
 }
-$("tab-chat").onclick = () => showTab(false);
-$("tab-details").onclick = () => showTab(true);
+$("tab-chat").onclick = () => { peek = true; showTab(false); draw(); };
+$("tab-details").onclick = () => { peek = true; showTab(true); draw(); };
 $("follow").onclick = () => { shown = null; pickedTest = null; lastSig = ""; drawRounds(); draw(); };
 
 function tick() {
