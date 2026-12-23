@@ -66,6 +66,13 @@ def main():
         if len(f) >= 4:
             tool[(os.path.basename(f[0]), f[1], f[2])] = ([int(v) for v in f[3].split(',')], f[4] if len(f) > 4 else '')
     res = {'RIGHT': 0, 'OFF': 0, 'MISSING': 0}
+    # Fair-test audit (Dec 23): cases on everyday exam packages and on damaged-exam labels are test material: they are
+    # counted apart as an unseen check and are never tuned on one by one; only the training-package line is for tuning.
+    sys.path.insert(0, os.path.join(ROOT, 'training'))
+    from exam_split import is_exam
+    dmg = {x['tracking'] for x in csv.DictReader(open(os.path.join(ROOT, 'training', 'real_damaged_test', 'labels.csv')))}
+    held = lambda t: is_exam(t) or t in dmg
+    part = {False: {'RIGHT': 0, 'OFF': 0, 'MISSING': 0}, True: {'RIGHT': 0, 'OFF': 0, 'MISSING': 0}}
     rows = []
     for r in usps:
         if (r['photo'], r['tracking']) not in paths:
@@ -79,7 +86,7 @@ def main():
             ax = 1 if int(r['turns']) % 2 else 0
             wr = (b[2 + ax] - b[ax]) / max(1, h[2 + ax] - h[ax])
             g = 'RIGHT' if h[0] <= cx <= h[2] and h[1] <= cy <= h[3] and 0.6 <= wr <= 1.6 else 'OFF'
-        res[g] += 1
+        res[g] += 1; part[held(r['tracking'])][g] += 1
         rows.append('%s|%s|%s|%s|%s%s' % (g, r['photo'], r['tracking'], r['position'], '' if t is None else t[1], '|turned' if r['turns'] != '0' else ''))
     open(os.path.join(a.out, 'cases.txt'), 'w').write('\n'.join(rows) + '\n')
     # The cut itself (digit_cuts.txt, Dec 20): how far its left / right side lies from the hand box's, as a share of the hand box's width.
@@ -89,10 +96,11 @@ def main():
         for l in open(cp):
             f = l.strip().split('|')
             cuts[(os.path.basename(f[0]), f[1], f[2])] = [int(v) for v in f[3].split(',')]
-        errs, verr, lines = [], [], []
+        errs, verr, lines = [], [], []; nocut = 0
         for r in usps:
             c = cuts.get((r['photo'], r['tracking'], r['position']))
             if c is None:
+                nocut += 1
                 continue
             hb = [int(r[k]) for k in ('left', 'top', 'right', 'bottom')]
             ax = 1 if int(r['turns']) % 2 else 0
@@ -105,6 +113,7 @@ def main():
             lines.append('%s|%s|%s|%+.2f|%+.2f|%+.2f|%+.2f' % (r['photo'], r['tracking'], r['position'], el, er, et, eb))
         open(os.path.join(a.out, 'cut_sides.txt'), 'w').write('\n'.join(lines) + '\n')
         if errs:
+            print('cases without a cut (not in the two lines below; a change in this count changes what they average over): %d' % nocut)
             print('cut sides against the hand boxes (%d cases): worse side off by more than 15%% of the digit width: %d, more than 25%%: %d, mean %.0f%%'
                   % (len(errs), sum(e > 0.15 for e in errs), sum(e > 0.25 for e in errs), 100 * sum(errs) / len(errs)))
             print('cut top / bottom against the hand boxes: worse end off by more than 15%% of the digit height: %d, more than 25%%: %d, mean %.0f%%'
@@ -112,6 +121,8 @@ def main():
     n = sum(res.values())
     print('Cropper test cases (hand boxes): %d USPS cases on %d photos (%d on a turned frame); RIGHT %d, OFF %d, MISSING %d%s' % (
         n, len(want) - len(nolist), sum(r['turns'] != '0' for r in usps), res['RIGHT'], res['OFF'], res['MISSING'], ' [' + ' '.join(a.env) + ']' if a.env else ''))
+    for hk, nm in ((False, 'training packages (tune on these)'), (True, 'exam packages + damaged-exam labels (unseen check, never tune on a case)')):
+        p = part[hk]; print('  %s: RIGHT %d, OFF %d, MISSING %d' % (nm, p['RIGHT'], p['OFF'], p['MISSING']))
     print('not graded: %d UPS (1Z) cases, %d photos not in photos.list, %d cases of final-exam packages left out' % (len(cases) - len(usps), len(nolist), nfe))
     print('per case: %s' % os.path.join(a.out, 'cases.txt'))
 
