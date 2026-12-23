@@ -461,6 +461,19 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   USPS-only seeds 586 / 581 of 605 label digits and 278 / 245 of 285 sticker digits (39 wrong at >= 90% on the bad seed); shared reader
   (recipe ups) 585 and 280 (2 wrong at >= 90%); USPS damaged exam 571-575 of 582 against 568-570 -> one shared reader, not separate
   models; candidate = recipe ups team of 3 (container run scratch upsr/models, then PC), judged by the retrain rule.
+- **Runner pinned again (Dec 23 evening; owner asked for the update at once and waived waiting for the Windows test):** runner files
+  fcdebe5 (Helper.ps1 also accepts recipes ups / clutter), get-installer 7064a5c, Reinstall-Runner.bat ed8cc19. After the owner
+  says installed: ping, Baby `--teach locator` + Baby `--recipe ups`, remove the aliases (list above), then the full jobs.
+  **Hard Label Exam re-evaluated (owner: "should have been part of the fairness audit"):** NOT a Digit Reader test: three Digit
+  Readers scored 181 / 182 / 181 of 198, 214 of 246 copies identical (107 ended on a whole code read, 48 on the quick read); class X
+  mislabelled (17 of 48 still answered by a code / quick read). Kept as a whole-app check (report now splits by what answered).
+  **Made-Up Hard Digit Exam** (mltools HardDigitExamTest, `HARD_DIGITS=<out> PHOTOS=... [MODELS="name=a.lrw+b.lrw"]`): same damage,
+  each digit cut at its true box, Digit Reader alone. First run (7,789 hurt digits): dec06 86.8% / shipped 88.0% / dec22 89.3% /
+  recipe ups team 90.2% (wrong at >= 90%: 282 / 242 / 267 / 183) = the real damaged exam's order; but untouched digits only 94%
+  right (bad boxes on 14 photos, HEAVY measured as untouched) -> fixed (graded only where every reader is right undamaged; changed
+  pixels never "untouched"), rerun owed (scratch hd2). **Recipe ups team (container, scratch upsr/models), retrain rule (a):**
+  damaged exam 574 of 582, 1 wrong at >= 90%, log p -0.033 (members 575 / 572 / 577) against shipped 571, 3, -0.058; photo-exam
+  1,498 of 1,499 both -> to PC training + card (owner: "do what you think is best").
 - **Fair-test audit, first pass (Dec 23): `docs/fair-test-audit.md` (11 findings, status per finding; read it before any card / verdict).**
   FIXED: final-exam packages were inside everyday scores (DigitTeamTest: 242 of 1,741 Digit Crops; Layout Tool exam line; Sureness "exam"
   rows; the whole UPS card): `ExamSplit.isEveryday` now. **New everyday baseline, shipped Digit Reader: damaged exam 571 of 582 (3 wrong
