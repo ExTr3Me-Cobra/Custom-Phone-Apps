@@ -249,7 +249,8 @@ def system_info() -> str:
         lib = json.loads((core.data_dir() / 'library.json').read_text(encoding='utf-8'))
         folder = lib.get('settings', {}).get('folder') or core.default_folder()
         free = shutil.disk_usage(folder).free
-        lines.append(f'Download folder: {folder} ({free / 2**30:.1f} GB free)')
+        # the path goes last on its line, so the export's path scrubbing doesn't take the free space for part of it
+        lines.append(f'Download folder ({free / 2**30:.1f} GB free): {folder}')
         lines.append(f'Library: {len(lib.get("entries", []))} videos')
     except Exception:
         pass

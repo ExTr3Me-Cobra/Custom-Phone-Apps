@@ -53,10 +53,10 @@ const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name +
 
   await p.click('#pickBoost');
   s = await shown();
-  check('booster unticked: anime goes away', same(s, { boost: true, anime: false }), s);
+  check('booster unticked: anime stays at the top (no jumping)', same(s, { boost: true, anime: true }), s);
   await p.click('#pickBoost');
   s = await shown();
-  check('booster ticked again: anime comes back', same(s, { boost: true, anime: true }), s);
+  check('booster ticked again: anime still there', same(s, { boost: true, anime: true }), s);
 
   await p.click('#pickAnime');
   s = await shown();
@@ -72,16 +72,24 @@ const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name +
   check('whisper unticked: language list hides', s.mode === false, s);
 
   s = await open(res({}), '#pickOptions input[data-id="v1080-60"]');
-  check('60 fps: no booster, no anime', same(s, { extras: true, boost: false, anime: false, whisper: true, vocals: true }), s);
+  check('60 fps: no booster; anime stays at the top, noted as not used', same(s, { extras: true, boost: false, anime: true, whisper: true, vocals: true }) && /Not used/.test(s.animeNote), s);
 
   s = await open(res({}), '#pickOptions input[data-id="a"]');
-  check('audio: only split vocals', same(s, { extras: true, boost: false, anime: false, whisper: false, mode: false, vocals: true }), s);
+  check('audio: only split vocals; anime noted as not used', same(s, { extras: true, boost: false, anime: true, whisper: false, mode: false, vocals: true }) && /Not used/.test(s.animeNote), s);
 
   s = await open(res({}), '#pickOptions input[data-id="v1080-30"]');
-  check('nothing chosen: no extras', s.extras === false, s);
+  check('nothing chosen: no extras, anime still at the top', s.extras === false && s.anime === true, s);
 
   s = await open(res({}), '#pickOptions input[data-id="up-2160"]');
   check('upscale from 60 fps: anime for the upscaler, no booster', same(s, { boost: false, anime: true }) && /upscaler/.test(s.animeNote) && !/FPS/.test(s.animeNote), s);
+
+  s = await open(res({ options: [{ id: 'v2160-60', kind: 'video', label: '2160p', height: 2160, fps: 60, fps_text: '60 fps', boost: false, size: 9e8 }],
+    default: 'v2160-60' }));
+  check('nothing could use it (4K at 60 fps: no upscale, no booster): no anime box', s.anime === false, s);
+
+  // the Anime box is above the sizes, before them in the page
+  check('anime sits above the sizes', await p.evaluate(() => !!(document.getElementById('pickAnimeRow').compareDocumentPosition(
+    document.getElementById('pickOptions')) & Node.DOCUMENT_POSITION_FOLLOWING)));
 
   s = await open(res({ kind: 'record' }));
   check('record: booster and anime', same(s, { extras: true, boost: true, anime: true }), s);

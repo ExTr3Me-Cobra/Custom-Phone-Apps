@@ -306,7 +306,7 @@ main::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 5px; b
 .ring .rp { position: absolute; top: 0; height: 46px; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ring .rl { font-size: 10px; font-weight: 600; letter-spacing: .06em; color: var(--dim); margin-top: 2px; }
 @media (max-width: 720px) { .rings { gap: 6px; right: 10px; } .ring, .ring svg { width: 38px; } .ring svg { height: 38px; } .ring .rp { height: 38px; font-size: 9.5px; } }
-.opt.anime { margin-left: 26px; }
+.opt.anime { border-color: var(--line); margin-bottom: 8px; min-height: 34px; }
 .opt.anime .onote { font-size: 12px; }
 .opt.up .oname { white-space: nowrap; }
 .opt.up .osize { font-size: 12px; }

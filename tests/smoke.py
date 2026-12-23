@@ -98,7 +98,7 @@ assert got == [('4K (2160p)', 60, False, True, True), ('1080p', 60, False, False
 assert all(o['size'] for o in opts), opts
 c = core.clean_choice({'kind': 'video', 'height': '1080', 'fps': 30, 'boost': 1, 'subs': [{'code': 'en'}, 'junk'], 'x': 1})
 assert c == {'kind': 'video', 'height': 1080, 'fps': 30, 'boost': True, 'subs': [{'code': 'en', 'auto': False}],
-             'engine': 'rife', 'upscale': None, 'upscale_to': 2160, 'whisper': None, 'vocals': False, 'two': False, 'label': ''}, c
+             'engine': 'rife', 'upscale': None, 'upscale_to': 0, 'whisper': None, 'vocals': False, 'two': False, 'label': ''}, c
 assert core.clean_choice(None)['kind'] == 'video' and core.clean_choice({'kind': 'audio', 'boost': True})['boost'] is False
 fo = core.format_options(c)
 assert fo['format_sort'][0] == 'hdr:sdr' and '[height=1080]' in fo['format'], fo
@@ -310,7 +310,7 @@ assert all(o['size'] for o in dup[:2]), dup
 
 # the picker's choice is cleaned: unknown engines and tools on audio are dropped
 c = core.clean_choice({'kind': 'video', 'boost': True, 'engine': 'fortuna', 'upscale': 'anime', 'upscale_to': '1440', 'whisper': 'english', 'vocals': 1})
-assert c['upscale_to'] == 1440 and core.clean_choice({'upscale_to': 99})['upscale_to'] == 2160
+assert c['upscale_to'] == 1440 and core.clean_choice({'upscale': 'live', 'upscale_to': 99})['upscale_to'] == 2160 and core.clean_choice({'upscale_to': 1440})['upscale_to'] == 0
 assert (c['engine'], c['upscale'], c['whisper'], c['vocals']) == ('fortuna', 'anime', 'english', True), c
 c = core.clean_choice({'kind': 'audio', 'boost': True, 'engine': 'x', 'upscale': 'zzz', 'whisper': 'same', 'vocals': True})
 assert (c['boost'], c['engine'], c['upscale'], c['whisper'], c['vocals']) == (False, 'rife', None, None, True), c

@@ -165,6 +165,18 @@ for n in entries:
 assert digest() == before
 ok.append('export: a log the anonymizer fails on is left out and listed, the rest still exported')
 
+# system info: the free space sits before the download folder's path, so it comes through whole
+import applog
+src = Path(applog.__file__).read_text(encoding='utf-8')
+assert "f'Download folder ({free / 2**30:.1f} GB free): {folder}'" in src
+a = anonymize.Anonymizer(extra_users=['Sam Person'])
+line = 'Download folder (123.9 GB free): C:\\Users\\Sam Person\\Videos\nLibrary: 4 videos'
+a.discover({'x': line})
+got = a.clean(line)
+assert got.startswith('Download folder (123.9 GB free): C:\\Users\\user-') and got.endswith('\\Videos\nLibrary: 4 videos') \
+    and 'Sam' not in got, got
+ok.append('system info: the download folder line keeps its free space and stays readable')
+
 for line in ok:
     print('ok  ', line)
 print('ANONYMIZE TESTS PASSED')

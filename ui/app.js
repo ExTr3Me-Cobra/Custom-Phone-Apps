@@ -432,7 +432,9 @@ function pickTools() {
   const boostOn = canBoost && $('pickBoost').checked;
   const animeUses = [o && o.upscale_to ? model : '', boostOn ? 'the Fortuna FPS Booster' : ''].filter(Boolean);
   const animeFor = [o && o.upscale_to ? 'upscaler' : '', boostOn || (canBoost && !animeUses.length) ? 'FPS booster' : ''].filter(Boolean);
-  $('pickAnimeNote').textContent = w.anime && animeUses.length ? `Using the anime models: ${animeUses.join(' and ')}`
+  const animeIdle = !!o && (o.kind === 'audio' || (!o.upscale_to && !canBoost));
+  $('pickAnimeNote').textContent = animeIdle ? 'Not used for the size you picked'
+    : w.anime && animeUses.length ? `Using the anime models: ${animeUses.join(' and ')}`
     : `Tick for anime: swaps in the ${animeFor.join(' and ') || 'upscaler and FPS booster'} made for it`;
   // What can't apply to the chosen size is taken away, not just greyed out. A row stays greyed, with the
   // reason, only when the size could use it but this copy of the app can't run it.
@@ -444,16 +446,16 @@ function pickTools() {
   $('pickWhisperMode').hidden = !vis.whisperMode;
   $('pickVocalsRow').hidden = !vis.extras;
 }
-// Which extras the chosen size can use. The Anime switch only changes the upscaler and the FPS booster, so it
-// shows when an upscaled size is chosen or the booster is on (or the booster can only run with it).
+// Which extras the chosen size can use. The Anime switch sits at the top, above the sizes, so it doesn't come and
+// go as sizes are picked (the list would jump): it shows when any size of this video could use the upscaler
+// or the FPS booster, and its note says when the chosen one doesn't.
 function toolsShown(o, r, w) {
   const video = !!o && o.kind !== 'audio';
   const boost = video && (o.kind === 'record' || !!o.boost);
-  const boostOn = boost && !$('pickBoost').disabled && $('pickBoost').checked;
   const whisper = video;
   return {
     extras: !!o, boost, whisper,
-    anime: video && (!!o.upscale_to || boostOn || (boost && !!r.booster)),
+    anime: pickOptions().some((x) => x.kind !== 'audio' && (!!x.upscale_to || x.kind === 'record' || !!x.boost)),
     whisperMode: whisper && !$('pickWhisper').disabled && $('pickWhisper').checked,
   };
 }

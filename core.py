@@ -1125,7 +1125,9 @@ def clean_choice(choice) -> dict:
             'boost': bool(c.get('boost')) and video, 'subs': subs[:20] if kind == 'video' else [],
             'engine': 'fortuna' if c.get('engine') == 'fortuna' else 'rife',
             'upscale': c.get('upscale') if video and c.get('upscale') in ('live', 'anime') else None,
-            'upscale_to': num(c.get('upscale_to')) if num(c.get('upscale_to')) in (1080, 1440) else 2160,
+            # 0 when no upscale was asked for, so the job log never shows a size nobody picked
+            'upscale_to': (num(c.get('upscale_to')) if num(c.get('upscale_to')) in (1080, 1440) else 2160)
+            if video and c.get('upscale') in ('live', 'anime') else 0,
             'whisper': c.get('whisper') if video and c.get('whisper') in ('same', 'english') else None,
             'vocals': bool(c.get('vocals')),
             'two': bool(c.get('two')), 'label': str(c.get('label') or '')[:60]}
@@ -1779,7 +1781,8 @@ class Downloader:
                         polite.fine(job['url'])
                     self._finish(job)
                 lg.info('[%s] job finished in %.1fs: %s saved, status %s, method: %s, %s', tag, time.monotonic() - started,
-                        job['done_count'], job['status'], job.get('method') or '?', times_text(job.get('times')))
+                        job['done_count'], 'error' if job['status'] == 'error' else 'ok', job.get('method') or '?',
+                        times_text(job.get('times')))
             except Cancelled:
                 lg.info('[%s] job cancelled', tag)
                 self._finish(job)
