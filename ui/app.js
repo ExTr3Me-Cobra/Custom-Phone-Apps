@@ -92,7 +92,7 @@ function renderJob(job) {
     const th = el('div', 'thumb');
     th.appendChild(icon('film', ''));
     const body = el('div', 'body');
-    body.append(el('div', 'title'), el('div', 'bar'), el('div', 'meta'));
+    body.append(el('div', 'title'), el('div', 'bar'), el('div', 'eta'), el('div', 'meta'));
     body.querySelector('.bar').appendChild(el('i'));
     const acts = el('div', 'acts');
     card.append(th, body, acts);
@@ -124,6 +124,8 @@ function renderJob(job) {
   fill.style.width = (st === 'running' ? pct.toFixed(1) : 0) + '%';
   bar.setAttribute('role', 'progressbar');
   if (st === 'running') bar.setAttribute('aria-valuenow', pct.toFixed(1)); else bar.removeAttribute('aria-valuenow');
+  etaSample(job, st, pct);
+  etaShow(card);
 
   const meta = card.querySelector('.meta');
   meta.replaceChildren();
@@ -157,8 +159,53 @@ function renderJob(job) {
     acts.append(iconButton('x', want === 'run' ? 'Cancel download' : 'Dismiss', () => call('cancel', job.id)));
   }
 }
+// "At this rate" under the bar. The bar starts again at each step (download, boost, ...), and how long a later
+// step takes can't be known ahead, so this times the step that's running: on the last step that's the whole job.
+// The rate is the progress made over the last 90 seconds, measured up to now, so a stall makes the time grow.
+const etas = new Map();
+const ETA_WINDOW = 90000;
+function etaSample(job, st, pct) {
+  const now = performance.now();
+  let e = etas.get(job.id);
+  if (st !== 'running') { if (e) e.run = false; return; }
+  if (!e || e.step !== job.step || pct < e.pct) {
+    e = { step: job.step, pct, list: [{ t: now, p: pct }] };
+    etas.set(job.id, e);
+  }
+  e.run = true;
+  e.last = !(job.steps > 1 && job.step < job.steps);
+  if (pct > e.pct) e.list.push({ t: now, p: pct });
+  e.pct = pct;
+  while (e.list.length > 2 && e.list[1].t < now - ETA_WINDOW) e.list.shift();
+}
+function etaText(id) {
+  const e = etas.get(id);
+  if (!e || !e.run || e.pct <= 0 || e.pct >= 100) return '';
+  const now = performance.now(), base = e.list[0];
+  const gained = e.pct - base.p, took = (now - base.t) / 1000;
+  if (took < 5 || gained < 0.3) return '';          // too soon to tell
+  const secs = (100 - e.pct) / (gained / took);
+  const what = e.last ? 'it will be done' : 'this step will be done';
+  return `At this rate, ${what} in ${duration(secs)}`;
+}
+function duration(secs) {
+  if (secs < 60) return 'less than a minute';
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `about ${mins} minute${mins === 1 ? '' : 's'}`;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return `about ${h} hour${h === 1 ? '' : 's'}` + (m ? ` ${m} minute${m === 1 ? '' : 's'}` : '');
+}
+function etaShow(card) {
+  const box = card.querySelector('.eta');
+  const text = etaText(card.dataset.id);
+  if (box.textContent !== text) box.textContent = text;
+  box.hidden = !text;
+}
+// between updates too, so a step that has stopped moving shows its time growing
+setInterval(() => { for (const c of document.querySelectorAll('.job')) etaShow(c); }, 1000);
 function removeJob(id) {
   state.jobs.delete(id);
+  etas.delete(id);
   for (let i = clashes.length - 1; i >= 0; i--) if (clashes[i].id === id) clashes.splice(i, 1);
   if (openClash === id && !$('modal').hidden) closeDialog();
   const c = document.querySelector(`.job[data-id="${id}"]`);
