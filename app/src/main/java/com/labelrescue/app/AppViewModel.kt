@@ -218,6 +218,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         @Volatile var numberCrop: NormRect? = null
         /** The Training Pass's output (more Digit Crops and examples than the answer's). */
         @Volatile var trainOutput: RecoveryOutput? = null
+        /** The output of a scan that found no USPS number (nothing found, UPS stop, UPS Only Label): its report + photo are kept too. */
+        @Volatile var noOut: RecoveryOutput? = null
         /** Its queued background Training Pass (Developer Mode), if any. */
         @Volatile var item: TrainItem? = null
         /** Discarded by the person: its pass stops and nothing more of it is saved. */
@@ -332,7 +334,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val id = s.id ?: return
         // A scan that ended with no USPS answer (UPS stop, nothing found) whose number the owner then confirmed or pasted is
         // reported from the Training Pass's output (export 20261221-1911: scan 182534 had Digit Crops but no report entry or photo).
-        val out = s.out ?: s.trainOutput?.takeIf { s.noResult && (s.confirmed ?: s.pasted) != null } ?: return
+        // Dec 23 (Developer Mode audit): a scan with no USPS answer and no confirmed number got no report entry and no photo
+        // at all (plain UPS labels, labels the app could not read: exactly the ones worth seeing). It is reported as it ended.
+        val out = s.out ?: s.trainOutput?.takeIf { s.noResult && (s.confirmed ?: s.pasted) != null } ?: s.noOut ?: return
         val frames = s.frames
         val scanDevice = s.device; val scanTime = s.time; val lastRanked = s.lastRanked; val scanConfirmed = s.confirmed
         val scanPasted = s.pasted; val scanUps = s.ups; val scanUpsFrom = s.upsFrom
@@ -486,7 +490,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // Digit Crops, the damaged barcode example and UPS Character Crops of its number(s).
                     val digit = num?.let { t -> crops.items().filter { it.tracking == t } }.orEmpty()
                     digit.forEach { files += Triple("training_crops/${it.file.name}", it.file, 3) }
-                    if (digit.isNotEmpty()) texts += "training_crops/labels.csv" to digit.joinToString("") { "${it.file.name},${it.digit},${if (it.trusted) 1 else 0},${it.agreedBy},${it.tracking}\n" }.toByteArray()
+                    if (digit.isNotEmpty()) texts += "training_crops/labels.csv" to digit.joinToString("", prefix = "file,digit,trusted,agreed_by,tracking\n") { "${it.file.name},${it.digit},${if (it.trusted) 1 else 0},${it.agreedBy},${it.tracking}\n" }.toByteArray()
                     val bc = s?.savedBarcode ?: num
                     val bcFiles = bc?.let { b -> barcodeExamples.dir.listFiles { f -> f.name.startsWith(b + "_") }.orEmpty().toList() }.orEmpty()
                     bcFiles.forEach { files += Triple("barcode_examples/${it.name}", it, 3) }
@@ -1350,8 +1354,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val format = out.format
             if (format == null) {
                 s.ending = "finished: no number found"
-                _noResult.value = out; s.noResult = true
-                saveScanHistory(s)
+                _noResult.value = out; s.noResult = true; s.noOut = out
+                writeReport(s)
                 onResult()
                 if (train) queueTraining(s, out) else stopServiceIfIdle()
                 return@launch

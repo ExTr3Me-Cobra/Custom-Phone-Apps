@@ -57,6 +57,8 @@ object CharCrop {
     @JvmStatic var SPLIT_SIDE = System.getenv("LR_NO_SPLIT_SIDE") == null
     /** Ruled Line Blank (Dec 22; LR_NO_RULE_BLANK=1 off). */
     @JvmStatic var RULE_BLANK = System.getenv("LR_NO_RULE_BLANK") == null
+    /** Thin Ruled Line Blank (Dec 23; OFF until its Report Card: LR_THIN_RULE=1 on): a faint or thin ruled line in the Digit Crop's margin counts too. */
+    @JvmStatic var THIN_RULE = System.getenv("LR_THIN_RULE") != null
     /** Box-Led Top And Bottom (Dec 22; LR_NO_BOX_TB=1 off). */
     @JvmStatic var BOX_TB = System.getenv("LR_NO_BOX_TB") == null
     @JvmStatic var BOX_LED_PAST = System.getenv("LR_BOX_LED_PAST")?.toDoubleOrNull() ?: 0.15
@@ -322,7 +324,11 @@ object CharCrop {
         // line's soft edge: one row into the glyph's own rows at most).
         if (RULE_BLANK && found != null) {
             val top = ((sizing.top - r.top) / sy).toInt().coerceIn(0, SIZE); val bot = Math.ceil((sizing.bottom - r.top) / sy).toInt().coerceIn(0, SIZE)
-            fun full(y: Int): Boolean { var c = 0; for (x in 0 until SIZE) if (out[y * SIZE + x] > 0.5f) c++; return c >= 0.7 * SIZE }
+            // Thin Ruled Line Blank (Dec 23): a thin grey line (export 20261222-1655, label ...077098: 15 Digit Crops with a
+            // grey bar on the last row) never reaches half black once the square has been sampled; beyond the glyph's own
+            // rows a row that is at least a quarter dark nearly all the way across is no part of a digit either.
+            val dark = if (THIN_RULE) 0.25f else 0.5f
+            fun full(y: Int): Boolean { var c = 0; for (x in 0 until SIZE) if (out[y * SIZE + x] > dark) c++; return c >= 0.7 * SIZE }
             val below = (bot until SIZE).firstOrNull { full(it) }
             if (below != null) {
                 for (x in 0 until SIZE) { var y = below - 1; while (y >= bot - 1 && y >= 0 && out[y * SIZE + x] > 0.2f) { out[y * SIZE + x] = 0f; y-- } }

@@ -47,7 +47,7 @@ object CrashLog {
                 val sw = StringWriter(); e.printStackTrace(PrintWriter(sw))
                 val scan = scanText(120_000)
                 File(d, "crash-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt").writeText(
-                    "CRASH $stamp on thread ${t.name}\n${header(ctx)}\n\n$sw\nRecent app events:\n${crumbsText()}\n\nScan log at the crash (end):\n$scan\n",
+                    "CRASH $stamp on thread ${t.name}\n${header(ctx)}\n${runCatching { memory() }.getOrDefault("")}\n\n$sw\nRecent app events:\n${crumbsText()}\n\nScan log at the crash (end):\n$scan\n",
                 )
                 // Keep the newest few.
                 d.listFiles { f -> f.name.startsWith("crash-") }?.sortedByDescending { it.name }?.drop(5)?.forEach { it.delete() }
@@ -96,7 +96,7 @@ object CrashLog {
         runCatching {
             val sw = StringWriter(); e.printStackTrace(PrintWriter(sw))
             File(d, "crash-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + "-caught.txt").writeText(
-                "ERROR (caught, the scan failed) $stamp\n${header(ctx)}\n\n$sw\nRecent app events:\n${crumbsText()}\n\nScan log (end):\n${scanText(120_000)}\n",
+                "ERROR (caught, the scan failed) $stamp\n${header(ctx)}\n${runCatching { memory() }.getOrDefault("")}\n\n$sw\nRecent app events:\n${crumbsText()}\n\nScan log (end):\n${scanText(120_000)}\n",
             )
         }
     }
