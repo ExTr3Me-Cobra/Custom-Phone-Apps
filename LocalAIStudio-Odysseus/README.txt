@@ -143,7 +143,9 @@ What it can and cannot do:
 - A test round is text, never a program. Demi Lab runs nothing from GitHub.
 - It talks to two places only: api.github.com (your private repository) and the AI model on this PC.
 - It refuses to work with a public repository.
-- It runs only while the Demi Lab window is open. Stop halts it at once. Limit: 40 rounds a day.
+- It runs only after you start it. Closing its window hides it in the system tray (by the clock) and
+  testing carries on; right-click the tray icon and choose Quit to stop it. The Stop button in the
+  window halts testing at once. It does not start with Windows. Limit: 40 rounds a day.
 - Claude sees its own test messages and Demi's replies to them. Nothing else.
 
 Setup (once, about 5 minutes):
@@ -153,7 +155,7 @@ Setup (once, about 5 minutes):
 3. Run DEMI-LAB-SETUP.bat (in the Medusa folder) and paste the repository name and the key.
    The key is stored encrypted for your Windows account.
 
-To use it: run DEMI-LAB.bat, leave its window open, and tell Claude it is running.
+To use it: open "Demi Lab" from the desktop or Start menu, and tell Claude it is running.
 To turn it off for good: delete the key on GitHub, or delete the folder data\demi-lab.
 
 

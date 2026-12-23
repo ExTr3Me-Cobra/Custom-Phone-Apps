@@ -419,7 +419,9 @@ foreach ($old in @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Local A
 $links = @(
     @{ Path = (Join-Path ([Environment]::GetFolderPath('Desktop')) "$AppName.lnk"); Script = 'START.ps1'; Desc = 'Medusa AI Studio - private local AI chat'; Icon = 'app' },
     @{ Path = (Join-Path $programs "$AppName.lnk");                                    Script = 'START.ps1'; Desc = 'Medusa AI Studio - private local AI chat'; Icon = 'app' },
-    @{ Path = (Join-Path $programs "Stop $AppName.lnk");                               Script = 'STOP.ps1';  Desc = 'Stop Medusa AI Studio and free its memory'; Icon = 93 }
+    @{ Path = (Join-Path $programs "Stop $AppName.lnk");                               Script = 'STOP.ps1';  Desc = 'Stop Medusa AI Studio and free its memory'; Icon = 93 },
+    @{ Path = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Demi Lab.lnk');    Script = 'DEMI-LAB.ps1'; Desc = 'Demi Lab - watch Claude test and tune Demi'; Icon = 'app' },
+    @{ Path = (Join-Path $programs 'Demi Lab.lnk');                                    Script = 'DEMI-LAB.ps1'; Desc = 'Demi Lab - watch Claude test and tune Demi'; Icon = 'app' }
 )
 foreach ($l in $links) {
     try {

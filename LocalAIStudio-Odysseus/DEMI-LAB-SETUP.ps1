@@ -6,7 +6,7 @@
 #   - Claude leaves test rounds (text only) in a PRIVATE GitHub repository of yours.
 #   - Demi Lab, on this PC, picks them up, asks the AI model, and posts her replies back there.
 # During a test Demi has no tools: she cannot read your files, her memory of you, your chats or the web.
-# Demi Lab only runs while its window is open.
+# Demi Lab runs only after you start it, and until you quit it from its tray icon.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -65,7 +65,8 @@ $token = $null
 
 Write-Host ''
 Write-Host '  Done. Demi Lab is set up.' -ForegroundColor Green
-Write-Host '  To use it: double-click DEMI-LAB.bat and leave its window open, then tell Claude it is running.'
+Write-Host '  To use it: open "Demi Lab" from the desktop or Start menu, then tell Claude it is running.'
+Write-Host '  Closing its window hides it in the system tray (by the clock). Right-click that icon to quit.'
 Write-Host '  To turn it off for good: delete the key on GitHub, or delete the folder'
 Write-Host "    $labDir"
 Write-Host ''

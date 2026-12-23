@@ -1,6 +1,6 @@
 # Medusa AI Studio - Demi Lab: start the test helper and open its live view window.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
-# Demi Lab runs only while its window is open: closing the window stops it.
+# Demi Lab keeps running in the system tray when its window is closed. Quit it from the tray icon.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -107,17 +107,52 @@ if (-not $url) {
     exit 1
 }
 
-if (Open-Window $url) {
-    # Closing the window stops Demi Lab.
-    for ($i = 0; $i -lt 15 -and (Get-WindowProcs).Count -eq 0; $i++) { Start-Sleep -Seconds 1 }
-    if ((Get-WindowProcs).Count -gt 0) {
-        while ((Get-WindowProcs).Count -gt 0 -and -not $helper.HasExited) { Update-Icon; Start-Sleep -Seconds 3 }
-        if (-not $helper.HasExited) { Stop-Process -Id $helper.Id -Force -ErrorAction SilentlyContinue }
-        Remove-Item -LiteralPath $urlFile -Force -ErrorAction SilentlyContinue
-        exit 0
-    }
+[void](Open-Window $url)
+
+# Demi Lab lives in the system tray (the small icons by the clock). Closing its window only hides it:
+# testing carries on, and the tray icon is how you open the window again or quit.
+function Stop-Lab {
+    if (-not $helper.HasExited) { Stop-Process -Id $helper.Id -Force -ErrorAction SilentlyContinue }
+    foreach ($p in (Get-WindowProcs)) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $urlFile -Force -ErrorAction SilentlyContinue
 }
-# No Edge window to watch (opened in your normal browser instead): keep running until you confirm.
-Show-Message 'Demi Lab is running in your browser. Click OK here to stop it.' 64
-if (-not $helper.HasExited) { Stop-Process -Id $helper.Id -Force -ErrorAction SilentlyContinue }
-Remove-Item -LiteralPath $urlFile -Force -ErrorAction SilentlyContinue
+try {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    $tray = New-Object System.Windows.Forms.NotifyIcon
+    $icoPath = Join-Path $Root 'medusa.ico'
+    if (Test-Path -LiteralPath $icoPath) { $tray.Icon = New-Object System.Drawing.Icon($icoPath) } else { $tray.Icon = [System.Drawing.SystemIcons]::Application }
+    $tray.Text = 'Demi Lab (running)'
+    $menu = New-Object System.Windows.Forms.ContextMenuStrip
+    $miOpen = $menu.Items.Add('Open Demi Lab')
+    $miQuit = $menu.Items.Add('Quit Demi Lab')
+    $tray.ContextMenuStrip = $menu
+    $script:labUrl = $url
+    $script:hadWindow = $false
+    $script:toldTray = $false
+    $openAction = { [void](Open-Window $script:labUrl) }
+    $miOpen.add_Click($openAction)
+    $tray.add_DoubleClick($openAction)
+    $miQuit.add_Click({ $tray.Visible = $false; Stop-Lab; [System.Windows.Forms.Application]::Exit() })
+    $tray.Visible = $true
+
+    $timer = New-Object System.Windows.Forms.Timer
+    $timer.Interval = 3000
+    $timer.add_Tick({
+        if ($helper.HasExited) { $tray.Visible = $false; Stop-Lab; [System.Windows.Forms.Application]::Exit(); return }
+        $open = (Get-WindowProcs).Count -gt 0
+        if ($open) { $script:hadWindow = $true; Update-Icon }
+        elseif ($script:hadWindow -and -not $script:toldTray) {
+            # First time the window is closed: say where Demi Lab went.
+            $script:toldTray = $true
+            $tray.ShowBalloonTip(6000, 'Demi Lab is still running', 'It is in the system tray by the clock. Right-click its icon to open it or quit.', [System.Windows.Forms.ToolTipIcon]::Info)
+        }
+    })
+    $timer.Start()
+    [System.Windows.Forms.Application]::Run()
+    $timer.Stop(); $tray.Visible = $false; $tray.Dispose()
+} catch {
+    # No tray available: fall back to a plain message, and stop when it is dismissed.
+    Show-Message 'Demi Lab is running. Click OK here to stop it.' 64
+}
+Stop-Lab
