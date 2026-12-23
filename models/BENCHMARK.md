@@ -8,6 +8,6 @@ Synthetic damaged labels (rendered, physically damaged, photographed twice), ZXi
 | + digit_classifier | 77/96 | 80/96 | 8 | 0 | yes |
 | + restore | 69.0/96 | 74.0/96 | 1.0 | 0.0 | no |
 | + region_detector | 71.0/96 | 72.0/96 | 4.0 | 1.0 | yes |
-| Kept models together | 78/96 | 80/96 | | | |
+| Kept models together | 78/96 | 79/96 | | | |
 
 Rule: keep if (cases fixed - cases broken) >= 3 (3% of cases, at least 2) and neither top-1 nor top-3 is lower than without it.
