@@ -31,7 +31,7 @@ ALLOWED_TOOLS = frozenset({
     "extract_text", "inspect_media",
     "create_document", "edit_document", "update_document", "suggest_document", "manage_documents",
     "search_chats", "manage_memory", "list_sessions",
-    "todowrite", "update_plan", "ask_user", "ui_control",
+    "update_plan", "ask_user",
     "plan_edit", "run_editor_command", "get_editor_screenshot", "edit_image",
 })
 ALLOWED_MCP_PREFIXES = ("mcp__memory__", "mcp__rag__", "mcp__lsfiles__", "mcp__lsweb__")
@@ -50,7 +50,10 @@ ALL_KNOWN_TOOLS = (
     "read_email reply_to_email resolve_contact scan_email_unsubscribes scan_spam search_emails "
     "search_hf_models send_email send_to_session serve_model serve_preset stop_served_model "
     "tail_serve_output transcribe_media trigger_research unsubscribe_email web_fetch web_search "
-    "write_file youtube_tool ai_draft_email_reply"
+    "write_file youtube_tool ai_draft_email_reply "
+    # Dropped in 3.10 to shorten the first reply of a chat: ui_control mostly drove removed
+    # features (calendar, email, model switching) and todowrite is for coding sessions.
+    "ui_control todowrite"
 ).split()
 BLOCKED_TOOLS = tuple(t for t in ALL_KNOWN_TOOLS if t not in ALLOWED_TOOLS)
 
