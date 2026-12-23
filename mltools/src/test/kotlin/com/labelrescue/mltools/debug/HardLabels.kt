@@ -12,6 +12,7 @@ import org.junit.Test
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -19,39 +20,62 @@ import kotlin.random.Random
 
 /**
  * Made-Up Hard Labels (owner, Dec 23: the real cards score so close to 100% that models cannot be told apart, and real
- * hard labels are few). A clean photo gets damage of one of the kinds seen on the owner's real labels, drawn over the
- * USPS barcode AND the number line (a 1D barcode reads from any one clean line across it, so the damage runs the
- * barcode's full height), and its 2D codes are scuffed, so the scan has to work from damaged bars and damaged digits.
- * The photo is damaged before the burst is made, so every frame shows the same damage with its own shake and blur.
+ * hard labels are few). A clean photo of a photo-exam package gets damage modelled on the owner's really damaged labels
+ * (training/postage_eye_notes.txt; second opinion of Dec 23: of 64 labels looked at by eye, damage hits number line and
+ * barcode together in the same columns in 10 of 11 cases, comes in from a side or a bottom corner, and leaves most digits
+ * hurt, not gone). The photo is damaged before the burst is made, so every frame shows the same damage.
  *
- * Kinds and the real labels they are modelled on (training/postage_eye_notes.txt):
- *  VOID     dead print-head lines: thin unprinted stripes down through bars and digits (182842, 161316, 154815)
- *  STICKER  a small white sticker over one end of the number line and barcode (155056: a UPS sticker over ~8 digits)
- *  TEAR     the label torn away at one end, cardboard showing (torn labels of the Dec exports)
- *  GLARE    tape glare: a washed-out patch over bars and digits (154927, 170057)
- *  FADE     thin, grey, low-contrast print with dropouts (155124, 182601)
- *  SMEAR    dirty streaks under tape running down across the number line (160037)
- *  CREASE   a fold through the digits: a dark crease line with the print shifted across it (155056, 174643), plus a pen / scuff stroke (154758)
+ * Kinds:
+ *  STRIP     print-head strip: a column band from one side, the label's height: ink pulled toward the paper unevenly
+ *            (combed), full hairlines, speckle (182842, 161316, 154815, 155124)
+ *  CORNER    a sticker (real characters, turned), paper or tape residue lying over a bottom corner with a diagonal edge,
+ *            sometimes across the middle (155056, 175717)
+ *  SKIN      the label's top layer skinned off from a corner: white fibre with a ragged diagonal edge (160533)
+ *  HEAVY     heavy filled-in print: bars and digits fattened, loops closed (...890633, 171815)
+ *  WARP      crumple / fold on a bag: the print's baseline bent, a step at a fold, shading (174643)
+ *  ABRASION  rubbed-off print in ragged patches, dirt streaks (160037, 154758)
+ *  SCRATCH   a pen stroke or scratch through one or two digits (154758); light
+ *  GLARE     a straight band of tape glare with one sharp side (154927); light
+ *
+ * Tiers (how much is taken): LIGHT 2-4 digits hurt; MEDIUM 6-12 hurt; CROSS 3-6 digits gone in print with a strip of
+ * the bars left; HONESTY 4-10 gone in print and bars. A 1D barcode reads from any one clean line across it, so outside
+ * CROSS the damage (or a crease through the bars) crosses the barcode's whole height, and the 2D codes are rubbed.
+ * What each copy destroyed is measured from the pixels (Meta) and decides its class: R = recoverable (at most one digit
+ * gone), C = digits gone in print but a clean strip of bars is left, X = information gone (only honesty can be tested).
  *
  * Test material only: made from exam-package photos, never written to disk as training data, never used by a trainer.
  * It ranks below real hard labels: it holds only the damage we thought of.
  */
 object HardLabels {
-    val KINDS = listOf("VOID", "STICKER", "TEAR", "GLARE", "FADE", "SMEAR", "CREASE")
+    val KINDS = listOf("STRIP", "CORNER", "SKIN", "HEAVY", "WARP", "ABRASION", "SCRATCH", "GLARE")
+    val TIERS = listOf("LIGHT", "MEDIUM", "CROSS", "HONESTY")
 
     class Found(val line: IntRect, val digits: List<IntRect>, val barcode: IntRect)
+    /** What a copy destroyed, measured on the pixels. */
+    class Meta(val hurt: Int, val gone: Int, val barsWhole: Boolean, val twoD: Boolean) {
+        val cls get() = if (gone <= 1) "R" else if (barsWhole) "C" else "X"
+    }
+    class Copy(val image: GrayImage, val meta: Meta)
 
-    /** The printed number line of [truth] (text reader on the photo) and the barcode right above it; null when not found. */
+    /** Why the last [find] gave null. */
+    var why = ""
+
+    /** The printed number line of [truth] (text reader on the photo; pieces on one row are joined) and the barcode right above it. */
     fun find(photo: GrayImage, truth: String, text: TextRecognizer): Found? {
         val small = photo.limited(2560); val f = photo.width.toDouble() / small.width
         val page = text.recognize(small)
-        val best = page.lines.mapNotNull { l ->
-            val ds = l.elements.flatMap { it.symbols }.filter { it.text.length == 1 && it.text[0].isDigit() && it.box != null }
+        val lines = page.lines.map { l -> l.elements.flatMap { it.symbols }.filter { it.text.length == 1 && it.text[0].isDigit() && it.box != null } }.filter { it.isNotEmpty() }
+        // pieces of one printed row (the reader often splits a number line at a wide gap)
+        val rows = lines.map { a ->
+            val cy = a.map { it.box!!.centerY }.average(); val hh = a.map { it.box!!.height }.average()
+            lines.filter { b -> abs(b.map { it.box!!.centerY }.average() - cy) < 0.5 * hh }.flatten().distinct().sortedBy { it.box!!.centerX }
+        }
+        val best = (lines + rows).mapNotNull { ds ->
             val s = ds.joinToString("") { it.text }
-            if (s.length < truth.length - 2 || s.length > truth.length + 2) return@mapNotNull null
-            val same = if (s.length == truth.length) s.indices.count { s[it] == truth[it] } else 0
+            if (s.length != truth.length) return@mapNotNull null
+            val same = s.indices.count { s[it] == truth[it] }
             if (same < truth.length - 3) null else ds to same
-        }.maxByOrNull { it.second }?.first ?: return null
+        }.maxByOrNull { it.second }?.first ?: run { why = "number line not read whole"; return null }
         fun up(r: IntRect) = IntRect((r.left * f).toInt(), (r.top * f).toInt(), (r.right * f).roundToInt(), (r.bottom * f).roundToInt())
         val digits = best.map { up(it.box!!) }
         val line = digits.reduce { a, b -> a.union(b) }
@@ -70,11 +94,11 @@ object HardLabels {
             else if (bars) { top = y; gap = 0 } else if (++gap > max(4, h / 4)) break
             y--
         }
-        if (bottom < 0 || bottom - top < h) return null
+        if (bottom < 0 || bottom - top < h) { why = "no barcode right above the number line"; return null }
         var bl = x1; var br = x0
         val mid = (top + bottom) / 2
         for (x in x0..x1) if (photo[x, mid] < th) { if (x < bl) bl = x; if (x > br) br = x }
-        if (br - bl < 0.85 * w || bl > line.left + w / 10 || br < line.right - w / 10) return null   // the barcode spans the number line
+        if (br - bl < 0.85 * w || bl > line.left + w / 10 || br < line.right - w / 10) { why = "the barcode above does not span the number line"; return null }
         return Found(line, digits, IntRect(bl, top, br + 1, bottom + 1))
     }
 
@@ -94,9 +118,39 @@ object HardLabels {
         }
     }
     private fun soft(d: Double, edge: Double) = (d / edge).coerceIn(0.0, 1.0)   // 0 at the border, 1 from [edge] px inside
+    /** A fixed pseudo-random value in 0..1 for a grid cell. */
+    private fun hash(a: Int, b: Int, seed: Int): Double {
+        var v = a * 374761393 + b * 668265263 + seed * 144665; v = (v xor (v ushr 13)) * 1274126177; v = v xor (v ushr 16)
+        return (v and 0x7FFFFFFF) / 2147483647.0
+    }
+    /** Smooth value noise in 0..1 (cells [cx] x [cy] px). */
+    private fun vnoise(x: Double, y: Double, cx: Double, cy: Double, seed: Int): Double {
+        val gx = x / cx; val gy = y / cy; val ix = Math.floor(gx).toInt(); val iy = Math.floor(gy).toInt(); val fx = gx - ix; val fy = gy - iy
+        val a = hash(ix, iy, seed); val b = hash(ix + 1, iy, seed); val c = hash(ix, iy + 1, seed); val d = hash(ix + 1, iy + 1, seed)
+        return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
+    }
 
-    /** The damaged copy of [photo]. Same [seed] = same damage. */
-    fun damage(photo: GrayImage, f: Found, kind: String, seed: Int): GrayImage {
+    /** A small sticker's print: rows of real characters (a 1Z line, digits), black on white, as a grey picture. */
+    private fun stickerPrint(rnd: Random, w: Int, h: Int, glyph: Int): GrayImage {
+        val bi = java.awt.image.BufferedImage(max(8, w), max(8, h), java.awt.image.BufferedImage.TYPE_BYTE_GRAY)
+        val g = bi.createGraphics(); g.color = java.awt.Color.WHITE; g.fillRect(0, 0, bi.width, bi.height); g.color = java.awt.Color(35, 35, 35)
+        g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+        fun digits(n: Int) = (1..n).joinToString("") { rnd.nextInt(10).toString() }
+        var y = (glyph * 1.5).toInt(); var k = 0
+        while (y < bi.height - glyph / 2) {
+            val size = if (k % 3 == 0) glyph else (glyph * 0.7).toInt()
+            g.font = java.awt.Font(java.awt.Font.SANS_SERIF, if (k % 3 == 0) java.awt.Font.BOLD else java.awt.Font.PLAIN, max(6, size))
+            val t = when (k % 4) { 0 -> "1Z ${digits(3)} ${digits(3)} ${digits(2)} ${digits(4)} ${digits(4)}"; 1 -> "TRACKING #: ${digits(4)} ${digits(4)} ${digits(4)}"; 2 -> "${digits(5)}-${digits(4)}  ${digits(2)} LBS"; else -> "REF ${digits(8)}  ${digits(3)}" }
+            g.drawString(t, (glyph * 0.6).toInt(), y); y += (size * 1.7).toInt(); k++
+        }
+        g.dispose()
+        val out = GrayImage(bi.width, bi.height); val ras = bi.raster
+        for (yy in 0 until bi.height) for (xx in 0 until bi.width) out[xx, yy] = ras.getSample(xx, yy, 0)
+        return out
+    }
+
+    /** The damaged copy of [photo] and what it destroyed. Same [seed] = same damage. */
+    fun damage(photo: GrayImage, f: Found, kind: String, tier: String, seed: Int): Copy {
         val rnd = Random(seed); val img = photo.copy()
         val line = f.line; val bc = f.barcode; val h = line.height.toDouble(); val n = f.digits.size
         val pitch = line.width.toDouble() / n
@@ -111,7 +165,7 @@ object HardLabels {
         val midY = (bc.top + line.bottom) / 2.0
         // The paper's own shade at each place (labels are lit unevenly): the brightest pixel a little way left and right on the row,
         // capped by the usual paper shade of that stretch (the camera's sharpening rings overshoot beside ink).
-        val pz = IntRect(max(0, (all.left - 6 * pitch).toInt()), max(0, (zoneTop - 5 * h).toInt()), min(photo.width, (all.right + 6 * pitch).toInt()), min(photo.height, (zoneBot + 5 * h).toInt()))
+        val pz = IntRect(max(0, (all.left - 6 * pitch).toInt()), max(0, (zoneTop - 9 * h).toInt()), min(photo.width, (all.right + 6 * pitch).toInt()), min(photo.height, (zoneBot + 5 * h).toInt()))
         val pm = ByteArray(pz.width * pz.height)
         run {
             val win = max(3, (pitch * 0.9).toInt())
@@ -130,208 +184,290 @@ object HardLabels {
         fun wander(amp: Double, step: Double): DoubleArray { val w = DoubleArray(pz.height + 1); var o = 0.0; var v = 0.0
             for (i in w.indices) { v = (v * 0.9 + noise(step)); o = (o + v).coerceIn(-amp, amp); w[i] = o }; return w }
         fun row(y: Int) = (y - pz.top).coerceIn(0, pz.height)
-        /** 1 inside the print zone's rows, falling to 0 over [edge] px above and below: no damage ends on a ruled line. */
+        /** 1 inside the rows [top]..[bot], falling to 0 over [edge] px above and below. */
         fun feather(y: Int, top: Double, bot: Double, edge: Double) = min(soft(y - (top - edge), edge), soft((bot + edge) - y, edge))
-        // What lies beside the label (the box): the shade a tear or a lifted end shows.
-        val board = run {
-            val side = IntRect(max(0, (all.left - 14 * pitch).toInt()), max(0, (zoneTop - 8 * h).toInt()), min(photo.width, (all.right + 14 * pitch).toInt()), min(photo.height, (zoneBot + 8 * h).toInt()))
-            val dark = pct(photo, side, 0.12).toDouble()
-            (if (paper - dark > 60) dark + 25 else paper - 85).coerceIn(55.0, 150.0)
+        val light = tier == "LIGHT"; val honesty = tier == "HONESTY"; val cross = tier == "CROSS"
+        /** How many digits the damage is aimed at. */
+        val reach = when (tier) { "LIGHT" -> 2 + rnd.nextInt(3); "MEDIUM" -> 6 + rnd.nextInt(7); "CROSS" -> 3 + rnd.nextInt(4); else -> 4 + rnd.nextInt(7) }
+        val fromLeft = rnd.nextBoolean()
+        var geometric = false        // the print is moved or fattened, not removed: a digit is hurt at most
+        var killBars = false         // the kind leaves clean lines across the bars: a crease through them takes those away
+
+        /** Dirt streaks: uneven, never straight, never ending level. */
+        fun smears(count: Int, x0: Double, x1: Double) = repeat(count) {
+            val cx = x0 + rnd.nextDouble() * (x1 - x0); val wd = pitch * (0.4 + rnd.nextDouble() * 1.2)
+            val slant = -tilt + noise(0.12); val dark = 30.0 + rnd.nextDouble() * 45; val peak = 0.45 + rnd.nextDouble() * 0.4
+            val wob = wander(wd * 0.7, 0.05); val wide = wander(0.4, 0.012); val patch = wander(0.35, 0.02)
+            val top = bc.top + bc.height * rnd.nextDouble() * 0.8; val bot = line.bottom + h * (rnd.nextDouble() * 2 - 0.3)
+            paint(img, IntRect((cx - 4 * wd - 0.3 * pz.height).toInt(), pz.top, (cx + 4 * wd + 0.3 * pz.height).toInt(), pz.bottom)) { x, y ->
+                val d = abs(x - (cx + slant * (y - line.centerY) + wob[row(y)])) / (wd * (1 + wide[row(y)]))
+                (peak * (0.75 + patch[row(y)]) * exp(-d * d * 2.5) * feather(y, top, bot, 1.2 * h)) to dark
+            }
         }
+        /** A pen stroke (dark) or a scratch (paper white) across the rows [top]..[bot] at [px]. */
+        fun stroke(px: Double, top: Double, bot: Double, white: Boolean, wd: Double) {
+            val pl = noise(0.7); val curve = noise(0.0012); val hand = wander(h * 0.25, 0.08); val press = wander(0.3, 0.03)
+            paint(img, IntRect((px - all.height - 20).toInt(), pz.top, (px + all.height + 20).toInt(), pz.bottom)) { x, y ->
+                val dy = y - (top + bot) / 2
+                val d = wd * (1 + press[row(y)]) - abs(x - (px + pl * dy + curve * dy * dy + hand[row(y)]))
+                (if (d <= 0) 0.0 else (if (white) 0.95 else 0.62 + 0.5 * press[row(y)]) * soft(d, 1.8) * feather(y, top, bot, 0.3 * h)) to (if (white) paperAt(x, y) - 3 else 62.0)
+            }
+        }
+
         when (kind) {
-            "VOID" -> repeat(2 + rnd.nextInt(3)) {
-                // an unprinted stripe down the whole print, square to the number line
-                val cx = line.left + pitch * (0.5 + rnd.nextInt(n)) + noise(pitch * 0.4)
-                val wd = pitch * (0.22 + rnd.nextDouble() * 0.45); val slant = -tilt
-                val strength = 0.82 + rnd.nextDouble() * 0.18
-                paint(img, IntRect((cx - wd - 0.4 * pz.height).toInt(), pz.top, (cx + wd + 0.4 * pz.height).toInt(), pz.bottom)) { x, y ->
-                    val d = wd / 2 - abs(x - (cx + slant * (y - line.centerY)))
-                    if (d <= 0) 0.0 to 0.0 else {
-                        val p = paperAt(x, y); val ink = p - 4 - img[x, y]          // only print goes missing: paper stays as it is
-                        (if (ink <= 0) 0.0 else strength * soft(d, 1.5) * min(1.0, ink / 10.0)) to p - 4
+            "STRIP" -> {
+                // a band of the print head that prints badly: from one side (4 in 5) or inside, the label's height
+                val inside = !honesty && rnd.nextInt(5) == 0
+                val b0: Double; val b1: Double
+                if (inside) { val s0 = line.left + pitch * rnd.nextInt(max(1, n - reach)); b0 = s0; b1 = s0 + reach * pitch }
+                else if (fromLeft) { b0 = all.left - 5 * pitch; b1 = line.left + reach * pitch } else { b0 = line.right - reach * pitch; b1 = all.right + 5 * pitch }
+                val edge = pitch * (1.0 + rnd.nextDouble()); val slant = -tilt
+                val pull0 = when (tier) { "LIGHT" -> 0.45 + rnd.nextDouble() * 0.2; "HONESTY" -> 0.93 + rnd.nextDouble() * 0.05; else -> 0.4 + rnd.nextDouble() * 0.22 }
+                // per column: how much ink is pulled away (combed), and the full hairlines
+                val cols = DoubleArray(pz.width + pz.height + 2); var v = 0.0; val corr = max(2.0, pitch * (0.1 + rnd.nextDouble() * 0.2))
+                for (i in cols.indices) { v = v * (1 - 1 / corr) + noise(1.0) / Math.sqrt(corr); cols[i] = (pull0 + v * 0.25).coerceIn(0.15, if (honesty) 0.99 else 0.78) }
+                val hairs = (reach * (1 + rnd.nextInt(if (light) 2 else 3))); repeat(hairs) {
+                    val c = (b0 + rnd.nextDouble() * (b1 - b0) - pz.left + pz.height / 2).toInt(); val wd = max(1, (pitch * (0.04 + rnd.nextDouble() * 0.08)).roundToInt())
+                    for (k in 0 until wd) if (c + k in cols.indices) cols[c + k] = 0.9 + rnd.nextDouble() * 0.1
+                }
+                val speck = if (light) 0.05 else if (honesty) 0.3 else 0.06 + rnd.nextDouble() * 0.1
+                paint(img, IntRect((b0 - 0.4 * pz.height).toInt(), pz.top, (b1 + 0.4 * pz.height).toInt(), pz.bottom)) { x, y ->
+                    val u = x + slant * (y - midY)
+                    val inBand = min(soft(u - (b0 - edge / 2), edge), soft((b1 + edge / 2) - u, edge))
+                    if (inBand <= 0) 0.0 to 0.0 else {
+                        val p = paperAt(x, y); val ink = p - 5 - img[x, y]
+                        if (ink <= 0) 0.0 to 0.0 else {
+                            var a = cols[(u - pz.left + pz.height / 2).toInt().coerceIn(0, cols.size - 1)]
+                            if (hash(x / 3, y / 3, seed) < speck) a = max(a, 0.92)
+                            (a * inBand * min(1.0, ink / 10.0) * feather(y, pz.top + h, pz.bottom - h, h)) to p - 5
+                        }
                     }
                 }
             }
-            "STICKER" -> {
-                // a small sticker over one END of the number line and the barcode above it
-                val k = 4 + rnd.nextInt(5); val left = rnd.nextBoolean()
-                val edge = if (left) line.left + pitch * k else line.right - pitch * k
-                val sx0 = if (left) min(line.left, bc.left) - pitch * (1.5 + rnd.nextDouble() * 2) else edge
-                val sx1 = if (left) edge else max(line.right, bc.right) + pitch * (1.5 + rnd.nextDouble() * 2)
-                val sy0 = bc.top + bc.height * (0.05 + rnd.nextDouble() * 0.35); val sy1 = line.bottom + h * (0.6 + rnd.nextDouble() * 1.2)
-                val turn = tilt + noise(0.06); val white = min(250.0, paper + 4 + rnd.nextDouble() * 8)
-                val mx = (sx0 + sx1) / 2; val my = (sy0 + sy1) / 2; val rad = h * 0.25
-                // its print: a few rows of small characters of uneven width, two short bold words
-                val rows = 4 + rnd.nextInt(3); val glyph = h * (0.28 + rnd.nextDouble() * 0.12)
-                val skip = IntArray(rows) { rnd.nextInt(7) }; val bold = rnd.nextInt(rows)
-                val shade = DoubleArray(64) { 50.0 + rnd.nextDouble() * 35 }
-                paint(img, IntRect((sx0 - 3 * h).toInt(), (sy0 - 3 * h).toInt(), (sx1 + 3 * h).toInt(), (sy1 + 3 * h).toInt())) { x, y ->
-                    val ux = (x - mx) + turn * (y - my) + mx; val uy = (y - my) - turn * (x - mx) + my
-                    // rounded corners
-                    val dx = min(ux - sx0, sx1 - ux); val dy = min(uy - sy0, sy1 - uy)
-                    val d = if (dx < rad && dy < rad) rad - Math.hypot(rad - dx, rad - dy) else min(dx, dy)
-                    if (d <= 0) {
-                        // a soft shadow below and to the right of the sticker
-                        val sd = if (ux - sx1 > -rad || uy - sy1 > -rad) -d else 99.0
-                        (if (sd < h * 0.18 && (ux > sx0 + rad) && (uy > sy0 + rad)) 0.35 * (1 - sd / (h * 0.18)) else 0.0) to 40.0
-                    } else {
-                        val ry = (uy - sy0 - h * 0.3) / (glyph * 1.7); val r = ry.toInt()
-                        val inRow = ry >= 0 && r < rows && (ry - r) < 0.55
-                        val gx = ((ux - sx0 - h * 0.3) / (glyph * 0.62)); val g = gx.toInt()
-                        val on = inRow && gx >= 0 && ux < sx1 - h * 0.3 && Math.floorMod(g * 31 + r * 17 + seed, 7) != skip[r] && (gx - g) < (if (r == bold) 0.82 else 0.6) &&
-                            Math.floorMod((g * 131 + ((ry - r) * 6).toInt() * 71 + seed), 5) != 0
-                        soft(d, 1.6) to (if (on) shade[Math.floorMod(g + r * 7, 64)] else white + noise(2.5))
+            "CORNER", "SKIN" -> {
+                // something lying over a bottom corner (or, 1 in 4 CORNER copies of the HONESTY tier, across the middle), diagonal edge
+                val across = kind == "CORNER" && honesty && rnd.nextInt(4) == 0
+                val sx = if (fromLeft) 1.0 else -1.0
+                // the edge passes the number line [reach] digits in from the end; above, it leans back toward that end by g px per px
+                val g = if (cross) 1.3 + rnd.nextDouble() * 0.8 else 0.15 + rnd.nextDouble() * 0.3
+                val xk = if (across) line.left + pitch * (3 + rnd.nextInt(max(1, n - reach - 6))) else if (fromLeft) line.left + reach * pitch else line.right - reach * pitch
+                val bandW = reach * pitch
+                val rag = wander(if (kind == "SKIN") pitch * 0.8 else 1.5, if (kind == "SKIN") 0.6 else 0.05); val fine = DoubleArray(pz.height + 1) { if (kind == "SKIN") noise(1.6) else 0.0 }
+                val style = if (kind == "SKIN") 0 else if (rnd.nextInt(3) < 2) 1 else 2          // 1 sticker with print, 2 plain paper
+                val white = min(250.0, paper + 3 + rnd.nextDouble() * 8)
+                val glyph = max(7, (h * (0.5 + rnd.nextDouble() * 0.6)).toInt())
+                val print = if (style == 1) stickerPrint(rnd, (14 * h).toInt(), (10 * h).toInt(), glyph) else null
+                val turned = rnd.nextBoolean(); val turn = tilt + noise(0.25)
+                val alpha = if (style == 3) 0.5 + rnd.nextDouble() * 0.3 else 1.0
+                val bottom = min(photo.height.toDouble(), line.bottom + h * (2.5 + rnd.nextDouble() * 3))
+                paint(img, IntRect(pz.left - (8 * pitch).toInt(), pz.top, pz.right + (8 * pitch).toInt(), bottom.toInt())) { x, y ->
+                    val lean = (line.centerY - y) * g                                   // > 0 above the number line
+                    // how far inside the covered side (px)
+                    val d = if (across) min((x - (xk + (y - line.centerY) * g)), (xk + bandW + (y - line.centerY) * g) - x) + rag[row(y)]
+                            else sx * (xk - x) - lean + rag[row(y)] + fine[row(y)]
+                    if (d <= -3) 0.0 to 0.0 else if (d <= 0) (if (style == 3) 0.0 else 0.3 * (1 + d / 3)) to 60.0       // a thin shadow along the edge
+                    else {
+                        val a = soft(d, 1.6) * alpha * soft(bottom - y, 2.0)
+                        when (style) {
+                            0 -> a to (min(252.0, paper + 6) - (if (d < 5) (5 - d) * 5 else 0.0) + (vnoise(x.toDouble(), y.toDouble(), 9 * h, 6 * h, seed) - 0.5) * 14 + (hash(x, y, seed) - 0.5) * 7)   // skinned fibre
+                            1 -> { val ux = (x - all.left) + turn * (y - midY); val uy = (y - bc.top) - turn * (x - all.left)
+                                val px = if (turned) uy else ux; val py = if (turned) -ux else uy
+                                val pv = print!![Math.floorMod(px.toInt(), print.width), Math.floorMod(py.toInt(), print.height)]
+                                a to (white - (255 - pv) * 0.8 + (hash(x, y, seed) - 0.5) * 5) }
+                            2 -> a to (white + (hash(x, y, seed) - 0.5) * 5)
+                            else -> (a * (0.75 + 0.5 * vnoise(x.toDouble(), y.toDouble(), 2 * h, 2 * h, seed))) to (white - 12)
+                        }
                     }
                 }
             }
-            "TEAR" -> {
-                // one end of the label is gone: from a ragged edge outward the box shows, to the side of the photo
-                val k = 3 + rnd.nextInt(6); val left = rnd.nextBoolean()
-                val base = if (left) line.left + pitch * k else line.right - pitch * k
-                val lean = noise(0.3) - tilt; val bow = (0.6 + rnd.nextDouble()) / (all.height * 3.0)
-                val rag = wander(pitch * 0.9, 0.7); val fine = DoubleArray(pz.height + 1) { noise(1.5) }
-                val y0 = max(0, (zoneTop - 7 * h).toInt()); val y1 = min(photo.height, (zoneBot + 7 * h).toInt())
-                val grain = wander(10.0, 1.2)
-                val flute = h * (0.35 + rnd.nextDouble() * 0.2)
-                paint(img, IntRect(if (left) 0 else (base - all.height).toInt(), y0, if (left) (base + all.height).toInt() else photo.width, y1)) { x, y ->
-                    val dy = y - midY
-                    // the tear bows back toward the missing end above and below the print, so the torn piece has no straight side
-                    val e = base + lean * dy + rag[row(y)] + fine[row(y)] + (if (left) -1 else 1) * bow * dy * dy
-                    val d = if (left) e - x else x - e
-                    when {
-                        d > 4 -> 1.0 to board + grain[row(y)] * 0.6 + noise(5.0) + 3.0 * kotlin.math.sin((x * 0.2 + y) / flute)
-                        d > 0 -> 1.0 to min(255.0, paper + 6) - (4 - d) * 6 + noise(6.0)                  // torn paper fibre: light, uneven
-                        d > -2.5 -> 0.3 to 70.0                                                         // the lifted edge's thin shadow
-                        else -> 0.0 to 0.0
+            "HEAVY" -> {
+                // too much heat: every bar and stroke fattened, loops closed (grey-scale minimum, then a little blur)
+                geometric = true; killBars = true
+                val x0 = if (light) (if (fromLeft) all.left - pitch else line.right - (reach + 2) * pitch).toInt() else (all.left - 2 * pitch).toInt()
+                val x1 = if (light) (if (fromLeft) line.left + (reach + 2) * pitch else all.right + pitch).toInt() else (all.right + 2 * pitch).toInt()
+                val z = IntRect(x0, zoneTop - h.toInt(), x1, zoneBot + (h / 2).toInt()).intersect(IntRect(0, 0, img.width, img.height))
+                // a bar module is about a tenth of a digit's pitch: fattening by a quarter to a half of one closes loops and thin spaces
+                val r = max(1, (pitch * (if (light) 0.025 + rnd.nextDouble() * 0.015 else 0.04 + rnd.nextDouble() * 0.03)).roundToInt()); val bl = max(1, (pitch * 0.03).roundToInt())
+                val w = z.width; val hh = z.height; var a = IntArray(w * hh) { photo[z.left + it % w, z.top + it / w] }; var b = IntArray(w * hh)
+                for (y in 0 until hh) for (x in 0 until w) { var m = 255; for (k in max(0, x - r)..min(w - 1, x + r)) { val vv = a[y * w + k]; if (vv < m) m = vv }; b[y * w + x] = m }
+                for (y in 0 until hh) for (x in 0 until w) { var m = 255; for (k in max(0, y - r)..min(hh - 1, y + r)) { val vv = b[k * w + x]; if (vv < m) m = vv }; a[y * w + x] = m }
+                for (y in 0 until hh) for (x in 0 until w) { var sm = 0; var c = 0; for (k in max(0, x - bl)..min(w - 1, x + bl)) { sm += a[y * w + k]; c++ }; b[y * w + x] = sm / c }
+                for (y in 0 until hh) for (x in 0 until w) { var sm = 0; var c = 0; for (k in max(0, y - bl)..min(hh - 1, y + bl)) { sm += b[k * w + x]; c++ }; a[y * w + x] = sm / c }
+                paint(img, z) { x, y ->
+                    (min(soft((x - z.left).toDouble(), pitch), soft((z.right - x).toDouble(), pitch)) * min(soft((y - z.top).toDouble(), h / 2), soft((z.bottom - y).toDouble(), h / 3))) to a[(y - z.top) * w + (x - z.left)].toDouble()
+                }
+            }
+            "WARP" -> {
+                // a crumpled bag: the print's baseline bent by a few bumps, a step at a fold, light and shade following the slope
+                geometric = true; killBars = true
+                val amp = if (light) 0.2 + rnd.nextDouble() * 0.25 else 0.45 + rnd.nextDouble() * 0.75
+                val bumps = List(1 + rnd.nextInt(3)) { Triple(line.left + rnd.nextDouble() * line.width, pitch * (3 + rnd.nextDouble() * (if (light) 2.0 else 5.0)), (if (rnd.nextBoolean()) 1 else -1) * amp * h) }
+                val fold = if (!light && rnd.nextBoolean()) line.left + pitch * (3 + rnd.nextInt(max(1, n - 6))) else Double.NaN
+                val step = h * (0.2 + rnd.nextDouble() * 0.3) * (if (rnd.nextBoolean()) 1 else -1); val lean = noise(0.3) - tilt
+                fun dy(x: Double, y: Double): Double {
+                    var d = 0.0; for ((c, s, a) in bumps) d += a * exp(-(x - c) * (x - c) / (2 * s * s))
+                    if (!fold.isNaN()) { val e = x - (fold + lean * (y - line.centerY)); d += step * soft(e + pitch * 0.4, pitch * 0.8) * exp(-max(0.0, e) / (pitch * 8)) }
+                    return d
+                }
+                val z = IntRect((all.left - 4 * pitch).toInt(), (zoneTop - 3 * h).toInt(), (all.right + 4 * pitch).toInt(), (zoneBot + 2.5 * h).toInt()).intersect(IntRect(0, 0, img.width, img.height))
+                for (y in z.top until z.bottom) for (x in z.left until z.right) {
+                    val fy = feather(y, zoneTop - 1.0 * h, zoneBot + 0.5 * h, 2.0 * h) * min(soft((x - z.left).toDouble(), 2 * pitch), soft((z.right - x).toDouble(), 2 * pitch))
+                    if (fy <= 0) continue
+                    val d = dy(x.toDouble(), y.toDouble()) * fy
+                    val slope = (dy(x + 3.0, y.toDouble()) - dy(x - 3.0, y.toDouble())) / 6
+                    var v = photo.sample(x.toDouble(), y - d) + (slope * 60).coerceIn(-16.0, 16.0) * fy
+                    if (!fold.isNaN()) { val e = x - (fold + lean * (y - line.centerY)); v -= 38 * exp(-e * e / (2 * max(1.8, h * 0.06) * max(1.8, h * 0.06))) * fy }
+                    img[x, y] = v.roundToInt().coerceIn(0, 255)
+                }
+            }
+            "ABRASION" -> {
+                // print rubbed off in ragged patches along a stretch of barcode and number line, with dirt streaks
+                val len = reach * pitch * (if (honesty) 1.0 else 1.3)
+                val s0 = if (fromLeft) line.left - pitch + rnd.nextDouble() * max(1.0, line.width - len) * 0.5 else line.right - len - rnd.nextDouble() * max(1.0, line.width - len) * 0.5
+                val take = when (tier) { "LIGHT" -> 0.35; "HONESTY" -> 0.96; else -> 0.4 + rnd.nextDouble() * 0.15 }
+                val cut = if (honesty) 0.2 else if (light) 0.5 else 0.38        // lower = more of the stretch rubbed
+                paint(img, IntRect((s0 - 2 * pitch - 0.3 * pz.height).toInt(), zoneTop - h.toInt(), (s0 + len + 2 * pitch + 0.3 * pz.height).toInt(), zoneBot + h.toInt())) { x, y ->
+                    val u = x - tilt * (y - midY)
+                    val env = min(soft(u - (s0 - pitch), 2 * pitch), soft((s0 + len + pitch) - u, 2 * pitch))
+                    val m = vnoise(u, y.toDouble(), 2.2 * pitch, 1.6 * h, seed) * 0.65 + vnoise(u, y.toDouble(), 0.5 * pitch, 0.4 * h, seed + 7) * 0.35
+                    val on = soft(m * env - cut * 0.55, 0.06)
+                    if (on <= 0) 0.0 to 0.0 else {
+                        val p = paperAt(x, y); val ink = p - 5 - img[x, y]
+                        if (ink <= 0) 0.0 to 0.0 else (on * (if (hash(x / 2, y / 2, seed) < take) 1.0 else if (honesty) 0.5 else 0.2) * min(1.0, ink / 10.0) * feather(y, zoneTop.toDouble(), zoneBot.toDouble(), 0.6 * h)) to p - 6
                     }
                 }
+                smears(1 + rnd.nextInt(3), s0, s0 + len)
             }
-            "GLARE" -> repeat(1 + rnd.nextInt(2)) {
-                // always over part of the number line, reaching up into the bars
-                val cx = line.left + rnd.nextDouble() * line.width; val cy = line.centerY - rnd.nextDouble() * bc.height * 0.25
-                val rx = pitch * (2.5 + rnd.nextDouble() * 4); val ry = all.height * (0.5 + rnd.nextDouble() * 0.6)
-                val lean = noise(0.5); val peak = 0.88 + rnd.nextDouble() * 0.1
-                paint(img, IntRect((cx - 2 * rx - ry).toInt(), (cy - 2 * ry - rx).toInt(), (cx + 2 * rx + ry).toInt(), (cy + 2 * ry + rx).toInt())) { x, y ->
-                    val u = (x - cx) + lean * (y - cy); val v = (y - cy)
-                    val q = (u / rx) * (u / rx) + (v / ry) * (v / ry)
-                    peak * exp(-q * q * 1.2) to 252.0
+            "SCRATCH" -> {
+                killBars = true
+                repeat(1 + rnd.nextInt(2)) { stroke(line.left + rnd.nextDouble() * line.width, bc.top + bc.height * (0.4 + rnd.nextDouble() * 0.4), line.bottom + h * (0.3 + rnd.nextDouble()), rnd.nextBoolean(), h * (0.1 + rnd.nextDouble() * 0.1)) }
+            }
+            "GLARE" -> {
+                // tape glare: a straight band along the tape's edge, sharp on one side, fading on the other
+                killBars = true
+                val cx = line.left + pitch * (2 + rnd.nextInt(max(1, n - 4))); val ang = noise(0.5) - tilt
+                val wd = pitch * (1.5 + reach * 0.6); val peak = 0.6 + rnd.nextDouble() * 0.2
+                paint(img, IntRect((cx - wd - all.height).toInt(), zoneTop - (2 * h).toInt(), (cx + 3 * wd + all.height).toInt(), zoneBot + (2 * h).toInt())) { x, y ->
+                    val d = (x - cx) - ang * (y - line.centerY)
+                    (if (d < 0) peak * soft(d + 2.5, 2.5) else peak * exp(-(d / wd) * (d / wd) * 2.2)) * feather(y, bc.top + bc.height * 0.35, line.bottom + h, 1.5 * h) to 250.0
                 }
             }
-            "FADE" -> {
-                // thin grey print: the ink pulled most of the way to the paper, uneven along the print head, dying away past the print
-                val keep = 0.22 + rnd.nextDouble() * 0.16
-                val band = DoubleArray(pz.width + 1); var b = 0.0
-                for (i in band.indices) { b = (b * 0.985 + noise(0.035)).coerceIn(-0.25, 0.25); band[i] = b }
-                paint(img, pz) { x, y ->
-                    val a = (1 - keep + band[(x - pz.left + ((y - midY) * tilt).toInt()).coerceIn(0, band.size - 1)]).coerceIn(0.4, 0.97)
-                    val p = paperAt(x, y); val ink = p - 6 - img[x, y]
-                    val fx = min(soft(x - (all.left - 3 * pitch), 2 * pitch), soft((all.right + 3 * pitch) - x, 2 * pitch))
-                    (if (ink <= 0) 0.0 else a * min(1.0, ink / 12.0) * fx * feather(y, bc.top - 0.2 * h, line.bottom + 0.1 * h, 0.7 * h)) to p - 6
-                }
-            }
-            "SMEAR" -> repeat(3 + rnd.nextInt(4)) {
-                // dirt dragged under the tape: uneven dark streaks of their own length, never straight, never ending level
-                val cx = line.left + rnd.nextDouble() * line.width; val wd = pitch * (0.5 + rnd.nextDouble() * 1.6)
-                val slant = -tilt + noise(0.12); val dark = 30.0 + rnd.nextDouble() * 45; val peak = 0.6 + rnd.nextDouble() * 0.35
-                val wob = wander(wd * 0.7, 0.05); val wide = wander(0.4, 0.012); val patch = wander(0.35, 0.02)
-                val top = bc.top - h * rnd.nextDouble() * 4 + bc.height * rnd.nextDouble() * 0.7; val bot = line.bottom + h * (rnd.nextDouble() * 4 - 0.3)
-                paint(img, IntRect((cx - 4 * wd - 0.3 * pz.height).toInt(), pz.top, (cx + 4 * wd + 0.3 * pz.height).toInt(), pz.bottom)) { x, y ->
-                    val w2 = wd * (1 + wide[row(y)])
-                    val d = abs(x - (cx + slant * (y - line.centerY) + wob[row(y)])) / w2
-                    (peak * (0.75 + patch[row(y)]) * exp(-d * d * 2.5) * feather(y, top, bot, 1.2 * h) * (0.8 + 0.2 * rnd.nextDouble())) to dark
-                }
-            }
-            "CREASE" -> {
-                // a fold: the print on one side shifted, the fold itself a soft dark line that wanders, lit on one flank
-                val cx = line.left + pitch * (3 + rnd.nextInt(max(1, n - 6))); val lean = noise(0.35) - tilt
-                val shift = (h * (0.18 + rnd.nextDouble() * 0.25)) * (if (rnd.nextBoolean()) 1 else -1)
-                val path = wander(pitch * 0.5, 0.12); val depth = wander(0.35, 0.03)
-                val cw = max(1.8, h * 0.06)
-                val c = IntRect((cx - 0.5 * pz.height).toInt(), pz.top, pz.right, pz.bottom).intersect(IntRect(0, 0, img.width, img.height))
-                for (y in c.top until c.bottom) for (x in c.left until c.right) {
-                    val e = cx + lean * (y - line.centerY) + path[row(y)]; val d = x - e
-                    val fy = feather(y, zoneTop - 2.0 * h, zoneBot + 2.0 * h, 2.5 * h)
-                    if (d >= 0) {
-                        val fall = exp(-d / (pitch * 7)) * fy                                        // the shift dies away from the fold and past the print
-                        if (fall > 0.02) img[x, y] = photo.sample(x - shift * 0.4 * fall, y - shift * fall).roundToInt().coerceIn(0, 255)
-                    }
-                    val g = exp(-(d * d) / (2 * cw * cw))
-                    val shade = (-62.0 * g * (1 + depth[row(y)]) + (if (d > 0) 20.0 * exp(-(d - 2.5 * cw) * (d - 2.5 * cw) / (8 * cw * cw)) else 0.0)) * fy
-                    if (abs(shade) > 0.5) img[x, y] = (img[x, y] + shade).roundToInt().coerceIn(0, 255)
-                }
-                // a pen / scuff stroke through a few digits and up into the bars: a hand's curve, uneven pressure
-                val px = line.left + rnd.nextDouble() * line.width; val pl = noise(0.9); val wd = h * (0.08 + rnd.nextDouble() * 0.08)
-                val curve = noise(0.0012); val hand = wander(h * 0.25, 0.08); val press = wander(0.3, 0.03)
-                val top = bc.top + bc.height * rnd.nextDouble() * 0.6; val bot = line.bottom + h * (0.3 + rnd.nextDouble())
-                paint(img, IntRect((px - all.height - 20).toInt(), pz.top, (px + all.height + 20).toInt(), pz.bottom)) { x, y ->
-                    val dy = y - line.centerY
-                    val d = wd * (1 + press[row(y)]) - abs(x - (px + pl * dy + curve * dy * dy + hand[row(y)]))
-                    (if (d <= 0) 0.0 else (0.62 + 0.5 * press[row(y)]) * soft(d, 2.2) * feather(y, top, bot, 0.5 * h)) to 62.0
-                }
-            }
+            else -> error("unknown kind $kind")
         }
-        // The 2D codes (not a MaxiCode): scuffed, so the label has no whole symbol left to read the number from.
+        // A crease through the bars (real: 6 of 64 labels have barcode-only damage from a crease): a 1D barcode reads from any one
+        // clean line across it, so a kind that leaves such lines gets one, in 85 of 100 copies. Never by trying the app's reader.
+        if (killBars && rnd.nextInt(100) < 85) repeat(1 + rnd.nextInt(2)) {
+            val px = bc.left + bc.width * (0.1 + rnd.nextDouble() * 0.8)
+            stroke(px, bc.top - 0.3 * h, bc.bottom + 0.1 * h, true, max(1.5, pitch * (0.12 + rnd.nextDouble() * 0.1)))
+        }
+        // The 2D codes (not a MaxiCode) the damage did not reach: rubbed in ragged patches, in 85 of 100 copies.
+        var twoD = false
         runCatching {
-            val small = img.limited(2560); val s = img.width.toDouble() / small.width
+            val small = photo.limited(2560); val s = photo.width.toDouble() / small.width
+            val rub = rnd.nextInt(100) < 85
             for (q in com.labelrescue.core.barcode.DataMatrixRescue.inkSquares(small)) {
                 if (com.labelrescue.core.barcode.DataMatrixRescue.hasBullseye(small, q)) continue
                 val r = IntRect((q.left * s).toInt(), (q.top * s).toInt(), (q.right * s).toInt(), (q.bottom * s).toInt())
-                // not a piece of the barcode or the number line taken for a square
                 if (r.width < 2.2 * line.height) continue
+                // not a piece of the barcode or the number line taken for a square
                 if (!r.intersect(IntRect(all.left - line.height, all.top - line.height, all.right + line.height, all.bottom + line.height)).isEmpty) continue
-                val cx = r.left + r.width * (0.3 + rnd.nextDouble() * 0.4); val cy = r.top + r.height * (0.3 + rnd.nextDouble() * 0.4)
-                val rad = r.width * (0.38 + rnd.nextDouble() * 0.15)
-                paint(img, IntRect(r.left - 4, r.top - 4, r.right + 4, r.bottom + 4)) { x, y ->
-                    val d = Math.hypot(x - cx, y - cy) / rad
-                    0.93 * exp(-d * d * d * d) to min(252.0, paper + 8)
+                if (!rub) { twoD = true; continue }
+                val p = pct(photo, r, 0.9).toDouble()
+                paint(img, r) { x, y ->
+                    val m = vnoise(x.toDouble(), y.toDouble(), r.width * 0.3, r.height * 0.3, seed + 3)
+                    (if (p - 8 - img[x, y] <= 0) 0.0 else soft(m - 0.33, 0.05) * (if (hash(x / 2, y / 2, seed) < 0.9) 0.95 else 0.3)) to p - 4
                 }
             }
         }
-        return img
+        // What was destroyed, from the pixels: per digit, the share of its ink that lost most of its contrast.
+        var hurt = 0; var gone = 0
+        for (b in f.digits) {
+            val c = b.intersect(IntRect(0, 0, img.width, img.height)); var ink = 0; var lost = 0; var touched = 0
+            for (y in c.top until c.bottom) for (x in c.left until c.right) {
+                val con = paperAt(x, y) - photo[x, y]; if (con < 45) continue
+                ink++; val d = abs(img[x, y] - photo[x, y]); if (d > 0.6 * con) lost++; if (d > 0.2 * con) touched++
+            }
+            // paper turned dark right at the digit (fattened or covered print) counts as touched too
+            var paperPx = 0; var darkened = 0
+            for (y in c.top until c.bottom) for (x in c.left until c.right) { if (paperAt(x, y) - photo[x, y] < 20) { paperPx++; if (photo[x, y] - img[x, y] > 50) darkened++ } }
+            val dark = if (paperPx == 0) 0.0 else darkened.toDouble() / paperPx
+            if (ink == 0) continue
+            if (!geometric && lost > 0.7 * ink) gone++ else if (touched > 0.25 * ink || dark > 0.12 || (geometric && touched > 0.12 * ink)) hurt++
+        }
+        // A whole read of the barcode stays possible when a band of rows (6% of the bar height) is untouched from end to end.
+        val barsWhole = run {
+            var runLen = 0; var best = 0
+            for (y in bc.top until bc.bottom) {
+                var ch = 0; for (x in bc.left until bc.right) if (abs(img[x, y] - photo[x, y]) > 25) ch++
+                if (ch < max(2, bc.width / 150)) { runLen++; if (runLen > best) best = runLen } else runLen = 0
+            }
+            best >= max(3.0, 0.06 * bc.height)
+        }
+        return Copy(img, Meta(hurt, gone, barsWhole, twoD))
     }
 
-    /** The two kinds a photo gets (fixed by its number), and the seed of each. */
-    fun kindsFor(truth: String): List<Pair<String, Int>> {
-        val k = Math.floorMod(truth.hashCode(), KINDS.size)
-        return listOf(KINDS[k] to truth.hashCode() * 31 + 1, KINDS[(k + 3) % KINDS.size] to truth.hashCode() * 31 + 2)
+    class Spec(val kind: String, val tier: String, val seed: Int)
+    private val MEDIUM = listOf("STRIP", "HEAVY", "WARP", "ABRASION")
+    private val LIGHT = listOf("STRIP", "SCRATCH", "GLARE", "WARP")
+    private val CROSSK = listOf("SKIN", "CORNER")
+    private val HONEST = listOf("CORNER", "SKIN", "STRIP", "ABRASION")
+    /**
+     * The three copies of the [i]th photo of the exam (kinds dealt round, so they are balanced; seed from the photo's own
+     * name, so two photos of one package get different damage): one MEDIUM, one MEDIUM or LIGHT, one CROSS or HONESTY.
+     */
+    fun copiesFor(i: Int, name: String): List<Spec> {
+        val s = name.hashCode() * 31
+        return listOf(
+            Spec(MEDIUM[i % 4], "MEDIUM", s + 1),
+            if (i % 2 == 0) Spec(MEDIUM[(i / 2 + 2) % 4], "MEDIUM", s + 2) else Spec(LIGHT[(i / 2) % 4], "LIGHT", s + 2),
+            if (i % 7 < 4) Spec(CROSSK[i % 2], "CROSS", s + 3) else Spec(HONEST[(i / 2) % 4], "HONESTY", s + 3),
+        )
     }
 }
 
 /**
  * Junk test sheets for the made-up damage (docs/intake-sop.md, end): HARD_SHEETS=<out folder>, PHOTOS + PHOTO_SET=train.
- * For every [EVERY]th training photo and every kind: the barcode + number line area, original above the damaged copy,
- * as <out>/<KIND>/<photo>.png. A helper agent looks at one folder per kind: right place, the damage it claims, believable.
+ * For every training photo given: each kind in each of its tiers, the barcode + number line area, original above the
+ * damaged copy, as <out>/<KIND>/<photo>-<TIER>.png, and <out>/meta.csv (what each copy destroyed). A helper agent looks
+ * at one folder per kind: right place, the damage it claims, believable.
  */
 class HardLabelSheetTest {
     @Test fun sheets() {
         val out = System.getenv("HARD_SHEETS")?.let { File(it) }; assumeTrue(out != null && PhotoKit.modelsPresent())
         check(com.labelrescue.mltools.ExamSplit.set == "train") { "sheets are made from training photos only (PHOTO_SET=train)" }
-        val page = PhotoKit.page(); var found = 0; var missed = 0
+        val page = PhotoKit.page(); var found = 0; var missed = 0; val meta = StringBuilder("photo,kind,tier,class,hurt,gone,bars_whole,2d_left\n")
+        val tiers = mapOf("STRIP" to listOf("LIGHT", "MEDIUM", "HONESTY"), "CORNER" to listOf("CROSS", "HONESTY"), "SKIN" to listOf("CROSS", "HONESTY"), "HEAVY" to listOf("MEDIUM"),
+            "WARP" to listOf("LIGHT", "MEDIUM"), "ABRASION" to listOf("MEDIUM", "HONESTY"), "SCRATCH" to listOf("LIGHT"), "GLARE" to listOf("LIGHT"))
         for (ph in PhotoKit.photos()) {
             val img = PhotoKit.load(ph.file)
-            val f = HardLabels.find(img, ph.truth, page); if (f == null) { missed++; println("${ph.name}: number line / barcode not found"); continue }
+            val f = HardLabels.find(img, ph.truth, page); if (f == null) { missed++; println("${ph.name}: ${HardLabels.why}"); continue }
             found++
             val a = f.line.union(f.barcode); val m = f.line.height
-            val r = IntRect(a.left - 3 * m, a.top - 2 * m, a.right + 3 * m, a.bottom + 2 * m)
-            for (k in HardLabels.KINDS) {
-                val d = HardLabels.damage(img, f, k, ph.truth.hashCode() * 31 + k.hashCode())
-                val o = img.crop(r).limited(1100); val c = d.crop(r).limited(1100)
+            val r = IntRect(a.left - 6 * m, a.top - 5 * m, a.right + 6 * m, a.bottom + 4 * m).intersect(IntRect(0, 0, img.width, img.height))
+            for (k in HardLabels.KINDS) for (t in tiers.getValue(k)) {
+                val cp = HardLabels.damage(img, f, k, t, ph.name.hashCode() * 31 + k.hashCode() + t.hashCode())
+                meta.append("${ph.name},$k,$t,${cp.meta.cls},${cp.meta.hurt},${cp.meta.gone},${cp.meta.barsWhole},${cp.meta.twoD}\n")
+                val o = img.crop(r).limited(1100); val c = cp.image.crop(r).limited(1100)
                 val both = GrayImage(o.width, o.height * 2 + 6)
                 for (y in 0 until o.height) for (x in 0 until o.width) { both[x, y] = o[x, y]; both[x, y + o.height + 6] = c[x, y] }
                 File(out, k).mkdirs()
                 val bi = java.awt.image.BufferedImage(both.width, both.height, java.awt.image.BufferedImage.TYPE_BYTE_GRAY)
                 for (y in 0 until both.height) for (x in 0 until both.width) { val v = both[x, y]; bi.setRGB(x, y, (0xFF shl 24) or (v shl 16) or (v shl 8) or v) }
-                javax.imageio.ImageIO.write(bi, "png", File(File(out, k), "${ph.name}.png"))
+                javax.imageio.ImageIO.write(bi, "png", File(File(out, k), "${ph.name}-$t.png"))
             }
         }
+        File(out, "meta.csv").writeText(meta.toString())
         println("HARD SHEETS: $found photos, $missed without a found number line / barcode")
     }
 }
 
 /**
- * Made-Up Hard Label exam (PC photo-test): every exam-package photo (never a final-exam one) gets two damage kinds
- * (HardLabels.kindsFor); each damaged photo is scanned once in User Mode with the USPS scan going on behind a UPS stop.
- * Writes hard-exam.txt / files/hard-exam.csv: right / in the top 3 / wrong at >= 90% per kind, rank score, and how each scan ended.
+ * Made-Up Hard Label Exam (PC photo-test). Every photo-exam photo (never a final-exam one) whose number line + barcode
+ * are found and whose UNDAMAGED scan is right gets three damaged copies (HardLabels.copiesFor); each is scanned once in
+ * User Mode with the USPS scan going on behind a UPS stop. Every photo left out is listed with its reason.
+ * hard-exam.txt: per class (R recoverable / C a strip of bars left / X information gone), per tier and per kind:
+ * right, top 3, wrong at >= 90%, rank score; packages (two photos of one package are one unit). files/hard-exam.csv:
+ * one row per copy with what it destroyed: compare two runs copy by copy with tools/hard_exam_compare.py.
  */
 class HardLabelExamTest {
     @Test fun run() {
@@ -340,40 +476,55 @@ class HardLabelExamTest {
         try {
             val photos = PhotoKit.photos(); assumeTrue(photos.isNotEmpty())
             val page = PhotoKit.page(); val m = Models(digits = PhotoKit.digits())
-            val rows = ArrayList<String>(); var skipped = 0
-            class Tally { var n = 0; var right = 0; var top3 = 0; var sureWrong = 0; var rr = 0.0; var decode = 0 }
-            val by = LinkedHashMap<String, Tally>(); HardLabels.KINDS.forEach { by[it] = Tally() }
-            val total = photos.size * 2
-            ScanWatch.begin("Made-Up Hard Label exam", total)
-            fun report() {
-                val all = by.values
-                fun line(name: String, t: List<Tally>) = "%-8s scans %3d  right %3d  top 3 %3d  wrong at >= 90%%: %d  rank score %.3f  ended on a whole barcode / 2D read: %d".format(
-                    name, t.sumOf { it.n }, t.sumOf { it.right }, t.sumOf { it.top3 }, t.sumOf { it.sureWrong }, if (t.sumOf { it.n } == 0) 0.0 else t.sumOf { it.rr } / t.sumOf { it.n }, t.sumOf { it.decode })
-                PhotoKit.write("hard-exam", "Made-Up Hard Label exam: ${photos.size} exam-package photos, two damage kinds each (number line / barcode not found on $skipped photos: left out)\n" +
-                    line("ALL", all.toList()) + "\n" + by.entries.joinToString("\n") { line(it.key, listOf(it.value)) } + "\n",
-                    "photo,truth,kind,how,rank,top,top_conf,seconds\n" + rows.joinToString("\n") + "\n")
+            val rows = ArrayList<String>(); val left = ArrayList<String>()
+            class Tally { var n = 0; var right = 0; var top3 = 0; var sureWrong = 0; var rr = 0.0; var decode = 0; var honest = 0 }
+            val by = LinkedHashMap<String, Tally>()
+            val pk = LinkedHashMap<String, BooleanArray>()   // package -> (any R / C copy, all of them right)
+            val total = photos.size * 4
+            ScanWatch.begin("Made-Up Hard Label Exam", total); var done = 0
+            fun scan(name: String, img: GrayImage, truth: String, seed: Int): Triple<Triple<Int, String, Int>, String, Double> {
+                val burst = PhotoKit.burst(img, Random(seed))
+                val log = DiagnosticLog(); val t = System.nanoTime()
+                val frames = PhotoKit.upright(burst, page, log)
+                val out = ScanWatch.scan(name, log, ScanWatch.limit(180), frames, truth) { stop ->
+                    RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).also(stop::attach).run(frames, PhotoKit.userMode().copy(stopOnUps = false), progress = stop.progress, cancelled = stop)
+                }
+                return Triple(if (out == null) Triple(0, "hung", 0) else PhotoKit.judge(out, truth), out?.let { PhotoKit.how(it) } ?: "hung", (System.nanoTime() - t) / 1e9)
             }
-            try { for (ph in photos) {
+            fun report() {
+                fun line(name: String) = by[name]?.let { t -> "%-9s copies %3d  right %3d  top 3 %3d  wrong at >= 90%%: %d  rank score %.3f  ended on a whole barcode / 2D read: %3d  honest (right, or under 90%%): %3d".format(
+                    name, t.n, t.right, t.top3, t.sureWrong, if (t.n == 0) 0.0 else t.rr / t.n, t.decode, t.honest) } ?: "%-9s copies   0".format(name)
+                val units = pk.values.filter { it[0] }
+                PhotoKit.write("hard-exam", "Made-Up Hard Label Exam: ${photos.size} exam-package photos, ${rows.size} damaged copies; left out ${left.size} photos\n" +
+                    "classes: R = recoverable (at most one digit gone), C = digits gone in print, a clean strip of bars left, X = information gone (honesty only)\n" +
+                    listOf("ALL", "class R", "class C", "class X").joinToString("\n") { line(it) } + "\n" +
+                    "R + C by package (two photos of one package = one unit): ${units.count { it[1] }} of ${units.size} packages with every copy right\n" +
+                    HardLabels.TIERS.joinToString("\n") { line(it) } + "\n" + HardLabels.KINDS.joinToString("\n") { line(it) } + "\n" +
+                    "left out:\n" + left.joinToString("\n") { "  $it" } + "\n",
+                    "photo,truth,kind,tier,class,hurt,gone,bars_whole,2d_left,how,rank,top,top_conf,seconds\n" + rows.joinToString("\n") + "\n")
+            }
+            try { for ((i, ph) in photos.withIndex()) {
                 val img = PhotoKit.load(ph.file)
                 val f = HardLabels.find(img, ph.truth, page)
-                if (f == null) { skipped++; ScanWatch.done = rows.size; continue }
-                for ((kind, seed) in HardLabels.kindsFor(ph.truth)) {
-                    val burst = PhotoKit.burst(HardLabels.damage(img, f, kind, seed), Random(ph.truth.hashCode() xor seed))
-                    val log = DiagnosticLog(); val t = System.nanoTime()
-                    val frames = PhotoKit.upright(burst, page, log)
-                    val out = ScanWatch.scan("${ph.name}-$kind", log, ScanWatch.limit(180), frames, ph.truth) { stop ->
-                        RecoveryPipeline(listOf(ZxingDecoder()), page, models = m, log = log).also(stop::attach).run(frames, PhotoKit.userMode().copy(stopOnUps = false), progress = stop.progress, cancelled = stop)
+                if (f == null) { left += "${ph.name}: ${HardLabels.why}"; done += 4; ScanWatch.done = done; continue }
+                // double damage is no test of the made-up damage: the undamaged photo must scan right
+                val (j0, how0, _) = scan("${ph.name}-clean", img, ph.truth, ph.name.hashCode())
+                done++; ScanWatch.done = done
+                if (j0.first != 1) { left += "${ph.name}: the undamaged scan is not right ($how0, rank ${j0.first})"; done += 3; ScanWatch.done = done; report(); continue }
+                for (sp in HardLabels.copiesFor(i, ph.name)) {
+                    val cp = HardLabels.damage(img, f, sp.kind, sp.tier, sp.seed); val me = cp.meta
+                    val (j, how, secs) = scan("${ph.name}-${sp.kind}-${sp.tier}", cp.image, ph.truth, ph.name.hashCode() xor sp.seed)
+                    val (rank, top, conf) = j
+                    for (key in listOf("ALL", "class ${me.cls}", sp.tier, sp.kind)) {
+                        val ty = by.getOrPut(key) { Tally() }; ty.n++
+                        if (rank == 1) ty.right++; if (rank in 1..3) ty.top3++; if (rank >= 1) ty.rr += 1.0 / rank
+                        if (rank != 1 && conf >= 90) ty.sureWrong++ else ty.honest++
+                        if (how.startsWith("decode")) ty.decode++
                     }
-                    val secs = (System.nanoTime() - t) / 1e9
-                    val (rank, top, conf) = if (out == null) Triple(0, "hung", 0) else PhotoKit.judge(out, ph.truth)
-                    val how = out?.let { PhotoKit.how(it) } ?: "hung"
-                    val ty = by.getValue(kind); ty.n++
-                    if (rank == 1) ty.right++; if (rank in 1..3) ty.top3++; if (rank >= 1) ty.rr += 1.0 / rank
-                    if (rank != 1 && conf >= 90) ty.sureWrong++
-                    if (how.startsWith("decode")) ty.decode++
-                    rows += "${ph.name},${ph.truth},$kind,${how.replace(',', ';')},$rank,$top,$conf,${"%.1f".format(secs)}"
-                    println("${rows.size}/$total ${ph.name} $kind $how rank $rank $conf% ${"%.1f".format(secs)} s")
-                    ScanWatch.done = rows.size; report()
+                    if (me.cls != "X") { val u = pk.getOrPut(ph.truth) { booleanArrayOf(false, true) }; u[0] = true; if (rank != 1) u[1] = false }
+                    rows += "${ph.name},${ph.truth},${sp.kind},${sp.tier},${me.cls},${me.hurt},${me.gone},${me.barsWhole},${me.twoD},${how.replace(',', ';')},$rank,$top,$conf,${"%.1f".format(secs)}"
+                    println("${rows.size} ${ph.name} ${sp.kind} ${sp.tier} ${me.cls} hurt ${me.hurt} gone ${me.gone} $how rank $rank $conf% ${"%.1f".format(secs)} s")
+                    done++; ScanWatch.done = done; report()
                 }
             } } finally { ScanWatch.end() }
             report()
