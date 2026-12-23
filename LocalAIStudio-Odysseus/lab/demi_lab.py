@@ -34,7 +34,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.2"
+VERSION = "1.3"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -51,7 +51,7 @@ POLL_SECONDS = 30
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{4,48}$")
 ALLOWED_PARAMS = {"temperature": (0.0, 2.0), "top_p": (0.0, 1.0), "top_k": (1, 200),
                   "presence_penalty": (-2.0, 2.0), "frequency_penalty": (-2.0, 2.0),
-                  "max_tokens": (16, 8192)}
+                  "max_tokens": (16, 8192), "num_ctx": (2048, 65536)}
 
 MODEL_MAIN = os.environ.get("LS_MODEL_MAIN", "qwen3.6:35b-a3b")
 UNFILTERED_MATCH = "qwen3.6-abliterated"
@@ -440,6 +440,8 @@ class Runner:
 
     def _ask(self, model: str, job: dict, messages: list[dict], live: dict) -> dict:
         """One reply from the local model, streamed into the live view."""
+        if "num_ctx" in job["params"]:
+            return self._ask_sized(model, job, messages, live)
         # If the AI engine rejects the request (HTTP 400), try again with less in it, and write down
         # what it said and which form it accepted, so the cause is known instead of guessed.
         params = dict(job["params"])
@@ -501,7 +503,7 @@ class Runner:
                     d = ch.get("delta") or {}
                     think = d.get("reasoning_content") or d.get("reasoning") or ""
                     text = d.get("content") or ""
-                    if (think or text) and first is None:
+                    if text and first is None:
                         first = time.time()
                     thinking += think
                     reply += text
@@ -526,7 +528,94 @@ class Runner:
                 "tool_calls": [{"name": c["name"], "arguments": c["arguments"][:2000]} for c in calls.values()],
                 "finish": finish or "stop", "seconds": round(secs, 1),
                 "first_word_seconds": round((first or time.time()) - started, 1),
-                "tokens": out_tokens, "tokens_per_second": round(out_tokens / gen_secs, 1) if out_tokens else None}
+                "tokens": out_tokens, "tokens_per_second": round(out_tokens / gen_secs, 1) if out_tokens else None,
+                "engine": self._engine(model)}
+
+    def _engine(self, model: str) -> dict:
+        """How the AI engine has the model loaded right now: memory window, and RAM / graphics memory used."""
+        try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(self.cfg.ollama + "/api/ps", timeout=5) as r:
+                models = json.loads(r.read(200_000) or b"{}").get("models") or []
+            m = next((x for x in models if x.get("name") == model or x.get("model") == model), models[0] if models else None)
+            if not m:
+                return {}
+            size, vram = float(m.get("size") or 0), float(m.get("size_vram") or 0)
+            return {"context_length": m.get("context_length"), "total_gb": round(size / 2**30, 2),
+                    "gpu_gb": round(vram / 2**30, 2), "ram_gb": round((size - vram) / 2**30, 2),
+                    "gpu_share": round(100 * vram / size) if size else None}
+        except Exception:
+            return {}
+
+    def _ask_sized(self, model: str, job: dict, messages: list[dict], live: dict) -> dict:
+        """Like _ask, but loads the model with a chosen memory window (num_ctx). This needs the engine's
+        own chat address, since the app-style address cannot set the window."""
+        p = dict(job["params"])
+        options = {k: p[k] for k in ("num_ctx", "temperature", "top_p", "top_k", "presence_penalty", "frequency_penalty") if k in p}
+        if "max_tokens" in p:
+            options["num_predict"] = p["max_tokens"]
+        body = {"model": model, "messages": messages, "stream": True, "options": options}
+        if "think" in p:
+            body["think"] = p["think"]
+        if job["tools"]:
+            body["tools"] = job["tools"]
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        req = urllib.request.Request(self.cfg.ollama + "/api/chat", data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        started = time.time()
+        try:
+            r = opener.open(req, timeout=TURN_TIMEOUT)
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = e.read(600).decode("utf-8", "replace").strip()
+            except Exception:
+                pass
+            raise RuntimeError(f"The AI engine refused the request. HTTP {e.code} {detail}"[:600])
+        first = None
+        reply, thinking, calls, finish, last = "", "", [], "", {}
+        with r:
+            for line in r:
+                if self.stop_flag.is_set():
+                    raise InterruptedError
+                if time.time() - started > TURN_TIMEOUT:
+                    finish = "timeout"
+                    break
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if ev.get("error"):
+                    raise RuntimeError(f"The AI engine reported: {ev['error']}"[:600])
+                m = ev.get("message") or {}
+                if m.get("content") and first is None:
+                    first = time.time()
+                thinking += m.get("thinking") or ""
+                reply += m.get("content") or ""
+                for tc in m.get("tool_calls") or []:
+                    fn = tc.get("function") or {}
+                    args = fn.get("arguments")
+                    calls.append({"name": fn.get("name") or "", "arguments": (args if isinstance(args, str) else json.dumps(args or {}))[:2000]})
+                with self.lock:
+                    live["reply"], live["thinking"] = reply, thinking
+                    live["tool_calls"] = [c["name"] for c in calls]
+                if len(reply) + len(thinking) > MAX_REPLY_CHARS:
+                    finish = "too_long"
+                    break
+                if ev.get("done"):
+                    last = ev
+                    finish = finish or ev.get("done_reason") or "stop"
+                    break
+        ns = lambda k: round((last.get(k) or 0) / 1e9, 1)
+        out_tokens, gen = last.get("eval_count"), (last.get("eval_duration") or 0) / 1e9
+        return {"request_form": f"memory window {p['num_ctx']}", "request_problems": [], "reply": reply, "thinking": thinking,
+                "tool_calls": calls, "finish": "tool_calls" if calls else (finish or "stop"),
+                "seconds": round(time.time() - started, 1),
+                "first_word_seconds": round((first or time.time()) - started, 1),
+                "load_seconds": ns("load_duration"), "prompt_tokens": last.get("prompt_eval_count"),
+                "prompt_seconds": ns("prompt_eval_duration"),
+                "tokens": out_tokens, "tokens_per_second": round(out_tokens / gen, 1) if out_tokens and gen else None,
+                "engine": self._engine(model)}
 
     # ---- one job
     def run_job(self, job: dict) -> None:
