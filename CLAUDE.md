@@ -444,6 +444,23 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   (3 as 8 x16, 5 as 6 x13). Owner asked (Dec 23): separate UPS digit models? Container check running (scratch upsr/run.py: recipe old
   with / without UPS digit Character Crops, 4 folds by 1Z; own UPS-only reader still to run); verdict owed. To-do list (Dec 19): items
   1, 3, 4, 5, 6 done; 2 (hand work per tool) and 7 open. Export 1655 steps 9-10 report still owed.
+- **Runner aliases (owner, Dec 23: "run the new tests under an alias that current runner will accept ... make sure it's handled
+  accordingly afterwards"; the installed runner is older than the pinned one: no `--teach locator`, no recipe ups / clutter):** the
+  commit's own tools/pc-runner/box/run-job.sh maps accepted names to the real work. (1) **Digit Locator training =
+  `pcjob.py submit --kind photo-test --test DigitLocatorTrainingTest [--scale 0.05 = Baby]`** (runs train_all.sh TEACH locator with the
+  job's photos; the model comes back as files digit_locator_lrw_b64.txt / digit_locator_tflite_b64.txt + digit_locator_sha256.txt:
+  `base64 -d`, check the sha256, then models/ ; plus locator-score.txt and both layout.txt). pcjob's training pre-flight does NOT cover
+  this name: by hand before the full job: review_guard.py + exam_guard.py pass, nothing Unconfirmed, a Baby of the same training code
+  passed. (2) **Recipe ups = `--kind train --recipe sliver`** while tools/pc-runner/aliases.txt holds "recipe sliver = ups" (log and
+  TRAINING.json say ups; real recipe sliver cannot be trained meanwhile). **Afterwards (when the owner has run Reinstall-Runner.bat):
+  delete the aliases.txt line, the DigitLocatorTrainingTest class and the two alias blocks in run-job.sh, and use the real names
+  (`--teach locator`, `--recipe ups`; Helper.ps1 must list ups / clutter first: it does not yet, add + re-pin).** Babies submitted at
+  198ec5c: locator 20261223-160147-0557da, ups 20261223-160152-3c2832; training code changed after them (cb056c0: frozen true boxes),
+  so new Babies at the head are needed before any full job.
+  **UPS digits (owner asked: separate models?):** container, one look per digit, each UPS digit read by a model that never saw its 1Z:
+  USPS-only seeds 586 / 581 of 605 label digits and 278 / 245 of 285 sticker digits (39 wrong at >= 90% on the bad seed); shared reader
+  (recipe ups) 585 and 280 (2 wrong at >= 90%); USPS damaged exam 571-575 of 582 against 568-570 -> one shared reader, not separate
+  models; candidate = recipe ups team of 3 (container run scratch upsr/models, then PC), judged by the retrain rule.
 - **Fair-test audit, first pass (Dec 23): `docs/fair-test-audit.md` (11 findings, status per finding; read it before any card / verdict).**
   FIXED: final-exam packages were inside everyday scores (DigitTeamTest: 242 of 1,741 Digit Crops; Layout Tool exam line; Sureness "exam"
   rows; the whole UPS card): `ExamSplit.isEveryday` now. **New everyday baseline, shipped Digit Reader: damaged exam 571 of 582 (3 wrong

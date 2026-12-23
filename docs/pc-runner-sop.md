@@ -3,6 +3,14 @@
 **Status (Dec 19):** in force. The runner is installed and has run 300+ signed jobs; the numbered notes below are kept as background.
 The binding part is the Runner Job Standard that follows.
 
+
+**Aliases while the installed runner is older than the pinned one (owner, Dec 23):** names the installed helper refuses are sent
+under names it accepts; the job commit's own `tools/pc-runner/box/run-job.sh` maps them (block "Aliases"), and the log says the real
+name. Today: Digit Locator training = `--kind photo-test --test DigitLocatorTrainingTest` (Baby `--scale 0.05`; model returned as
+base64 text + sha256); recipe ups = `--kind train --recipe sliver` (tools/pc-runner/aliases.txt). The training pre-flight of
+pcjob.py does not know the photo-test alias: run the guards and the Baby by hand first. After the next Reinstall-Runner.bat every
+alias is removed and the real names are used (list in CLAUDE.md, "Runner aliases").
+
 ## Runner Job Standard (owner, Dec 19: jobs must not fail, crash or hang)
 
 One way to send every job kind. `pcjob.py submit` enforces the checks marked HARD (it refuses the job); `--no-preflight` only with the owner's word.
