@@ -91,7 +91,8 @@ if teach locator; then
   live_stage "Digit Locator Training"
   "$PY" training/train_locator.py "$DATA" "$LOC/model" "$LEP"
   live_stage "Digit Locator Check"
-  MAXN="$LMAX" PHOTOS="$LOCATOR_PHOTOS" OUT="$LOC/after" LOCATOR="$LOC/model/digit_locator.lrw" $GRADLE :mltools:test --rerun --tests '*.LayoutToolTest'
+  # Same true boxes for both runs (fair-test audit, Dec 23): the new model is graded on the boxes frozen in the "before" run.
+  TRUTH_FROM="$LOC/before" MAXN="$LMAX" PHOTOS="$LOCATOR_PHOTOS" OUT="$LOC/after" LOCATOR="$LOC/model/digit_locator.lrw" $GRADLE :mltools:test --rerun --tests '*.LayoutToolTest'
   if "$PY" training/locator_gate.py "$LOC/before/layout.txt" "$LOC/after/layout.txt" "${LR_OUT:-$LOC}/locator-score.txt"; then
     cp "$LOC/model/digit_locator.lrw" "$LOC/model/digit_locator.tflite" "$OUT/"
   elif [ "$EP_SCALE" = "0" ]; then echo "Digit Locator: Baby run, gate only reported"

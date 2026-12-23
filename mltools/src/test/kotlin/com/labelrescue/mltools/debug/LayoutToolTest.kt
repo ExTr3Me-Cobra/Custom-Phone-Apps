@@ -78,6 +78,19 @@ class LayoutToolTest {
         if (System.getenv("LR_NO_LOCATOR") == null && lf.exists()) com.labelrescue.core.fusion.DigitLocator.NET =
             com.labelrescue.core.fusion.DigitLocator.fixedWidth(RefNet.load(lf.readBytes()).runner(), com.labelrescue.core.fusion.DigitLocator.MAX_W)
         println("LayoutTool: boxes by the ${if (com.labelrescue.core.fusion.DigitLocator.NET != null) "Digit Locator" else "digit grid"}")
+        // Fair-test audit (Dec 23): a candidate Digit Locator (LOCATOR) was graded against true boxes made with itself.
+        // The true boxes of learn mode now always come from the SHIPPED locator, and TRUTH_FROM=<OUT folder of the run with
+        // the shipped locator> freezes every photo's true boxes (truth_boxes.txt) so both runs are graded on the same boxes.
+        val candNet = com.labelrescue.core.fusion.DigitLocator.NET
+        val shippedNet = File("../models/digit_locator.lrw").takeIf { it.exists() && System.getenv("LR_NO_LOCATOR") == null && System.getenv("LOCATOR") != null }
+            ?.let { com.labelrescue.core.fusion.DigitLocator.fixedWidth(RefNet.load(it.readBytes()).runner(), com.labelrescue.core.fusion.DigitLocator.MAX_W) } ?: candNet
+        class Frozen(val width: Int, val method: String, val anchors: Int, val used: Set<Int>, val boxes: List<IntRect>)
+        val frozen = System.getenv("TRUTH_FROM")?.let { File(it, "truth_boxes.txt") }?.takeIf { it.exists() }?.readLines()?.filter { "|" in it }?.associate { l ->
+            val p = l.split("|")
+            p[0] to Frozen(p[1].toInt(), p[2], p[3].toInt(), p[4].split(",").filter { it.isNotBlank() }.map { it.toInt() }.toSet(),
+                p[5].split(";").map { b -> b.split(",").map { it.toInt() }.let { IntRect(it[0], it[1], it[2], it[3]) } }) }
+        if (frozen != null) println("LayoutTool: true boxes frozen from ${System.getenv("TRUTH_FROM")} (${frozen.size} photos)")
+        val truthOut = StringBuilder()
         val rows = File(list).readLines().filter { "|" in it }.map { it.split("|").map(String::trim) }
             .filter { it[1].length >= 20 && it[1].all(Char::isDigit) }
         val out = StringBuilder("name|truth|family|kind method|anchors|hit|off|missing|grades (H hit, O off, M missing, a = anchor of the true layout, not graded)\n")
@@ -107,7 +120,9 @@ class LayoutToolTest {
             val img = runCatching { load(f) }.getOrNull() ?: run { skipped.merge("missing/unreadable", 1, Int::plus); null } ?: continue
             val frames = listOf(img.limited(1440), img)
             // Intact? learn mode proves every digit's place.
-            val learn = runCatching { RecoveryPipeline(listOf(ZxingDecoder()), page, log = DiagnosticLog()).run(frames, RecoveryPipeline.Options(learnFromIntact = true)) }.getOrNull()
+            com.labelrescue.core.fusion.DigitLocator.NET = shippedNet
+            val learn = try { runCatching { RecoveryPipeline(listOf(ZxingDecoder()), page, log = DiagnosticLog()).run(frames, RecoveryPipeline.Options(learnFromIntact = true)) }.getOrNull() }
+                finally { com.labelrescue.core.fusion.DigitLocator.NET = candNet }
             val intact = learn?.fullDecode?.tracking == truth
             if (only == "damaged" && intact || only == "intact" && !intact) { skipped.merge("not $only", 1, Int::plus); continue }
             // The Digit Cropper as the app runs it (User Mode: no learn mode). On an intact label the barcode would end the scan
@@ -153,7 +168,7 @@ class LayoutToolTest {
             fun scaled(r: IntRect) = IntRect((r.left * ks).roundToInt(), (r.top * ks).roundToInt(), (r.right * ks).roundToInt(), (r.bottom * ks).roundToInt())
             val hand = handTruth[own]?.takeIf { it.size == n && it.count { b -> b != null } >= 2 }
             if (hand != null) handUsed++
-            val truthBoxes: List<IntRect>? = if (hand != null) {
+            val computedBoxes: List<IntRect>? = if (hand != null) {
                 method = "hand"
                 val kf = frame.width.toDouble() / img.width
                 val hb = hand.map { it?.let { r -> IntRect((r.left * kf).roundToInt(), (r.top * kf).roundToInt(), (r.right * kf).roundToInt(), (r.bottom * kf).roundToInt()) } }
@@ -176,6 +191,16 @@ class LayoutToolTest {
                 val groupOf = IntArray(n).also { g -> var i = 0; for ((gi, len) in groups.withIndex()) repeat(len) { if (i < n) g[i++] = gi } }
                 if (ok.size < 5 || ok.map { groupOf[it] }.distinct().size < 2) null else DigitGrid.fit(frame, n, boxes) { it in ok }
             }
+            var tb0 = computedBoxes
+            if (frozen != null) {
+                val z = frozen[f.name]
+                if (z == null || z.boxes.size != n) { skipped.merge("no frozen true boxes (not graded in the run they come from)", 1, Int::plus); continue }
+                val kz = frame.width.toDouble() / z.width
+                tb0 = z.boxes.map { b -> IntRect((b.left * kz).roundToInt(), (b.top * kz).roundToInt(), (b.right * kz).roundToInt(), (b.bottom * kz).roundToInt()) }
+                method = "frozen ${z.method}"; anchors = z.anchors; used = z.used
+            }
+            val truthBoxes = tb0
+            if (truthBoxes != null && truthBoxes.size >= n) truthOut.append("${f.name}|${frame.width}|${method.removePrefix("frozen ")}|$anchors|${used.sorted().joinToString(",")}|${truthBoxes.joinToString(";") { "${it.left},${it.top},${it.right},${it.bottom}" }}\n")
             if (truthBoxes == null || truthBoxes.size < n) { skipped.merge("no layout ($kind, $method)", 1, Int::plus); println("LayoutTool: ${f.name} no layout"); noLayout += "${f.name} ($method, ${anchors} sure)"; continue }
             val pitch = med(truthBoxes.zipWithNext().map { (a, b) -> (b.left + b.right - a.left - a.right) / 2.0 }.filter { it > 0 })
                 .takeIf { it > 0 } ?: med(truthBoxes.map { it.width.toDouble() })
@@ -236,6 +261,7 @@ class LayoutToolTest {
         if (noLayout.isNotEmpty()) sb.append("no layout: ${noLayout.joinToString()}\n")
         sb.append("hand truth used on $handUsed labels (of ${handTruth.size} in training/layout_hand_truth.txt)\n")
         out.append("# ").append(sb.toString().replace("\n", "\n# "))
+        File(outDir, "truth_boxes.txt").writeText(truthOut.toString())
         File(outDir, "layout.txt").writeText(out.toString()); File(outDir, "regions.txt").writeText(regions.toString())
         println(sb)
 

@@ -35,8 +35,8 @@ def main():
     k = "exam packages (unseen)"
     if k not in b or k not in a:
         verdict, rc = "GATE FAILED: no exam-packages line in the Layout Tool's output", 1
-    elif a[k]["labels"] != b[k]["labels"]:
-        verdict, rc = "GATE FAILED: the two runs graded a different number of exam labels", 1
+    elif a[k]["labels"] != b[k]["labels"] or a[k]["digits"] != b[k]["digits"]:
+        verdict, rc = "GATE FAILED: the two runs graded a different number of exam labels or digits", 1
     elif a[k]["hit"] < b[k]["hit"] or a[k]["off"] > b[k]["off"]:
         verdict, rc = "GATE FAILED: the new model is worse on the exam packages; no model returned", 1
     else:
