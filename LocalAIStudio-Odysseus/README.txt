@@ -147,7 +147,7 @@ What it can and cannot do:
   that comes with Demi Lab (lab\files in the install folder: invented notes, documents and pictures).
   In such a round she can read that folder and nothing else on this PC. Never put your own files there.
 - A round can ask for one of three models: the chat model, the Unfiltered model, or a comparison
-  model (gpt-oss:20b, an optional download the installer offers). Medusa itself never uses the
+  model (gpt-oss:20b, about 14 GB, which the installer downloads). Medusa itself never uses the
   comparison model. Remove it any time with:  ollama rm gpt-oss:20b
 - When Medusa opens it reads Demi's instructions once in the background (about a minute), so your
   first message is not the slow one.

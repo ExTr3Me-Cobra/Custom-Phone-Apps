@@ -447,24 +447,18 @@ if ($haveUnf) {
     }
 }
 
-Write-Step 'Optional: the comparison model for Demi Lab'
+Write-Step 'The comparison model for Demi Lab'
 if (@(Get-InstalledModels) -contains $TrialTag) {
     Write-Host "Comparison model: already downloaded ($TrialTag)." -ForegroundColor Green
 } else {
-    Write-Host "Demi Lab can test a second model ($TrialTag, about $TrialSizeGB GB) side by side with the chat model."
-    Write-Host 'Medusa itself never uses it. You can remove it later with:  ollama rm ' -NoNewline; Write-Host $TrialTag
-    $ans = Read-Host 'Download the comparison model now? (Y/n)'
-    if ($ans -notmatch '^\s*n') {
-        $freeGB = Get-FreeGB $modelsDir
-        if ($freeGB -lt ($TrialSizeGB + 5)) {
-            Write-Host "Skipped: it needs about $($TrialSizeGB + 5) GB free, only $freeGB GB left." -ForegroundColor Yellow
-        } else {
-            Invoke-Native { & $ollama pull $TrialTag }
-            if ($LASTEXITCODE -eq 0) { Write-Host 'Comparison model: done.' -ForegroundColor Green }
-            else { Write-Host 'Could not download the comparison model. Everything else works.' -ForegroundColor Yellow }
-        }
+    $freeGB = Get-FreeGB $modelsDir
+    if ($freeGB -lt ($TrialSizeGB + 5)) {
+        Write-Host "Skipped the comparison model: it needs about $($TrialSizeGB + 5) GB free, only $freeGB GB left." -ForegroundColor Yellow
     } else {
-        Write-Host 'Skipped.'
+        Write-Host "Downloading the comparison model ($TrialTag, about $TrialSizeGB GB). Only Demi Lab test rounds use it." -ForegroundColor Yellow
+        Invoke-Native { & $ollama pull $TrialTag }
+        if ($LASTEXITCODE -eq 0) { Write-Host 'Comparison model: done.' -ForegroundColor Green }
+        else { Write-Host 'Could not download the comparison model. Everything else works.' -ForegroundColor Yellow }
     }
 }
 
