@@ -349,7 +349,7 @@ object CharCrop {
 class DigitModel(private val nets: List<NetRunner>) {
     constructor(net: NetRunner) : this(listOf(net))
     /** The models that read: the whole team, or only its first member when [TEAM] is off. */
-    private val team: List<NetRunner> get() = if (TEAM) nets else nets.take(1)
+    private val team: List<NetRunner> get() = if (ONLY_MEMBER in nets.indices) listOf(nets[ONLY_MEMBER]) else if (TEAM) nets else nets.take(1)
     val teamSize: Int get() = team.size
     companion object {
         /**
@@ -361,6 +361,9 @@ class DigitModel(private val nets: List<NetRunner>) {
          * packages' Digit Crops 1,486 of 1,487 (1,483 / 1,486 / 1,480), wrong at >= 90%: 0 (1 / 1 / 1).
          */
         @JvmStatic var TEAM = System.getenv("LR_NO_DIGIT_TEAM") == null
+        /** One member alone (0-based; LR_DIGIT_MEMBER=2 = the second; card tests OnDigitMember2 / OnDigitMember3; the first is
+         *  OffDigitReaderTeam): for the retrain verdict, a lost scan on which a candidate's own seeds disagree is seed luck. */
+        @JvmStatic var ONLY_MEMBER = (System.getenv("LR_DIGIT_MEMBER")?.toIntOrNull() ?: 0) - 1
         /**
          * With [LOOKS]: the five looks are dealt round the team (look j by member j mod team size), so a team costs
          * the five passes one model costs today. LR_DIGIT_TEAM_FULL=1: every member takes every look (team size x 5).

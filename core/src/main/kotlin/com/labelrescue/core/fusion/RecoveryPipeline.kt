@@ -440,8 +440,8 @@ class RecoveryPipeline(
          *  length (26 digits) when neither those words nor a UPS area were found. LR_NO_1Z_26=1 = off. */
         @JvmStatic var ONE_Z_26 = System.getenv("LR_NO_1Z_26") == null
         /** UPS Only Label (UpsSigns.upsOnly): a plain UPS label ends after the printed text with "UPS label, no USPS number";
-         *  OFF until its check passes (LR_UPS_ONLY=1 on; card test OnUpsOnlyLabel). */
-        @JvmStatic var UPS_ONLY = System.getenv("LR_UPS_ONLY") != null
+         *  ON (Dec 23; LR_NO_UPS_ONLY=1 off; card test OffUpsOnlyLabel). */
+        @JvmStatic var UPS_ONLY = System.getenv("LR_NO_UPS_ONLY") == null
         /** ZIP Hint: a ZIP known from a "420 ZIP" barcode read (strong) or the printed address (mild) steers the ZIP symbols of the damaged USPS barcode. LR_NO_ZIP_HINT=1 = off. */
         @JvmStatic var ZIP_HINT = System.getenv("LR_NO_ZIP_HINT") == null
         private val ZIP_ONLY = Regex("420(\\d{5}|\\d{9})")
@@ -1128,6 +1128,7 @@ class RecoveryPipeline(
                 val loose = results.flatMap { it.pages }.sumOf { UpsBurstFusion.rawReads(it.page.text).size - UpsBurstFusion.rawReads(it.page.text, literalZ = true).size }
                 if (loose > 0) log?.line("UPS reading: no UPS sign on this label; $loose reads starting \"12\" are not taken as 1Z numbers")
             }
+            o.upsRaw = results.flatMap { it.pages }.flatMap { UpsBurstFusion.rawReads(it.page.text, literalZ = !upsSigned) }.take(300)
             // UPS Burst Fusion: no proven or clean printed read -> vote the 1Z line over the frames.
             if (UPS_FUSION && upsRuledOut == null && upsFound.values.none { !it.corrected && !it.source.contains("repair", true) }) {
                 val reads = results.flatMap { it.pages }.groupBy { it.frame }.values

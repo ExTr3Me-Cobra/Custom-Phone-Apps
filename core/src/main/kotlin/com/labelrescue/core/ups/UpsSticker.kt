@@ -57,6 +57,9 @@ object UpsSticker {
         return Detail(Result(UpsNumber(best, "UPS sticker ($n of $reads reads agree)", corrected, confidence), n, reads), base, seen)
     }
 
+    /** Every 18-character 1Z read of the sticker photo as read, plus the whole numbers its variants found (Sticker And Label Merge). */
+    fun rawReads(d: Detail): List<String> = d.variants.flatMap { v -> UpsBurstFusion.rawReads(v.page.text) + v.numbers.map { it.tracking } }
+
     /** Check Digit Fill on (LR_NO_CHECK_FILL=1 = off). */
     val CHECK_FILL = System.getenv("LR_NO_CHECK_FILL") != "1"
 

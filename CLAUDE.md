@@ -206,8 +206,8 @@ Crops; `TEAM=1 [TEAM_DIR=<candidate>] ./gradlew :mltools:test --tests '*.DigitTe
 the mean log-probability of the true digit; (b) **three training seeds, not one:** the candidate is three trainings (the team's members alone
 give its seed spread); a difference inside that spread is a tie. A candidate that wins (a) by more than its spread, with no more wrong at
 >= 90%, goes to the Report Card; there rule 1 (no new confident-wrong) stays absolute, and a lost scan on which the candidate's own three
-seeds disagree counts as seed luck, not a loss (needs a card per member: switch not built yet). A tie in (a) = keep the shipped model, no card.
-(c) **Made-up Hard Label exam (owner asked to consider it, Dec 23; not built):** realistic damage modelled on the known damage kinds, put on
+seeds disagree counts as seed luck, not a loss (a card per member: tests OffDigitReaderTeam = first seed, OnDigitMember2, OnDigitMember3). A tie in (a) = keep the shipped model, no card.
+(c) **Made-Up Hard Label Exam (owner, Dec 23; built: mltools HardLabelExamTest):** realistic damage modelled on the known damage kinds, put on
 clean exam-package photos; ranks below real hard labels, never the same damage copies in training.
 
 
@@ -365,6 +365,28 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   exam (582) team 573 right, wrong at >= 90%: 1, mean log p -0.041 (members 571 / 573 / 570, -0.054 / -0.043 / -0.066) against shipped
   571, 3, -0.058; photo-exam packages' Digit Crops (1,741) team 1,738, 0, -0.0057 (members 1,734 / 1,740 / 1,733) against shipped 1,740,
   0, -0.0033. Both sets together 2,311 right each = tie inside the seed spread -> shipped model stays (build 606).
+- **Dec 23, autopilot (owner: retrains judged by sureness + three seeds, consider made-up damage; builds 607, 608):** **Export 1655
+  intake step 5 done** (postage_eye_notes, PostageCues 92 133, GroundSaver tables 46 starts / 37 shippers, training packages only);
+  rerun of its 13 non-final photos on shipped code: 7 USPS answers right at 100%, 6 stop on the UPS number, nothing wrong.
+  **UPS Only Label ON** (`LR_NO_UPS_ONLY=1` off; card test OffUpsOnlyLabel; UpsSigns.upsOnly: "UPS GROUND" without SAVER on two photos,
+  a printed 1Z, no USPS word, no 1Z with a Y service letter -> the scan ends after the printed text: "UPS label: no USPS number on
+  it"): own job 20261223-022039-c68e76 = 0 false alarms on 202 training photos; photo 161316 called at stage 1 (13.5 s in the
+  container; phone gave a junk 1% answer after 21 s); card at c31b1fa (jobs 20261223-022045-0575e6 / 022050-e14c85): 201 vs 202 of
+  206 (the one scan is 0068/s1, the knife-edge package, which the check never touches), no confident-wrong -> tie, ON by its own job.
+  Only ONE plain UPS label exists: keep the rule narrow, add every further one to the check first.
+  **Sticker And Label Merge ON** (`LR_NO_STICKER_MERGE=1` off; UpsStickerMerge; owner's ask of Dec 22): sticker read under 90% + a
+  label scan in hand -> merged per character only if >= 8 clearly read positions are shared and <= 2 differ; a whole valid label 1Z
+  the sticker agrees with = that number at 93%, else the ranked merge capped at 85% (ups.com confirms); on-screen note. Container
+  check (StickerMergeTest, training packages): 4 own-package pairs right, 132 other-package pairs: 0 merged; no unsure sticker sample
+  exists, so the gain is not measured yet (next export: "sticker and label merge:" log lines).
+  **Per-member card tests** OnDigitMember2 / OnDigitMember3 (`LR_DIGIT_MEMBER=2|3`) for the retrain rule. **tools/intake.py** no longer
+  lists a sticker sample without photo.jpg in photos.list (12 dead lines 354-365 of export 1655 stay: never delete a line).
+  **Made-Up Hard Label Exam built (keep-or-drop rule (c)):** mltools HardLabels.kt (seven damage kinds on the number line + barcode,
+  paper shade taken from the photo), HardLabelSheetTest (junk test sheets, training packages), HardLabelExamTest (PC photo-test on
+  the photo-exam packages; per kind right / top 3 / wrong at >= 90% / rank score); two helper junk passes: all kinds usable, none
+  junk. Detail: docs/training-and-tests.md. **Open: Baby + full PC job = baseline of the shipped model.**
+  Still open from export 1655: 1ZXX0097YW31803191 got 0 Character Crops, sticker cutter slip, sample 155205 without reader boxes,
+  thin grey ruled line (...077098), Sureness refit, steps 9-10 report.
 - **Sticker camera waits for the photo (owner, Dec 22):** a 1Z confirmed on the live preview no longer closes the camera (no photo was ever
   taken or exported): it is held in the background (CameraScreen upsHeld; usable only if a frame read it within 2 s of the press: exactly, or
   for a fused answer a raw read at most 2 characters away) and handed over with the photo once Take sticker photo is pressed
@@ -410,7 +432,7 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   packages only. PowerShell: never name a `$script:X` like a loop variable. Box scripts are dash (`kill -X --` refused). Stop a running PC job only
   when really needed. One scan like the card: `ONE_PHOTO=<file> ONE_TRUTH=<n> SEED=1|2 [UPS_HIDDEN=1] ./gradlew :mltools:test --tests '*OneScanTest*'
   --rerun -q` -> mltools/build/one-scan.txt. Google sign-in fails in the app's own browser (email code works; never change the browser's identity).
-- **On:** Barcode Dispute, Box-Led Top And Bottom, Ruled Line Blank, Upside-Down Label Check, 1Z Means 26, Torn Line Read (LR_NO_TORN_LINE=1 off; card test OffTornLine; card card-20261220-132819: 172 of 176 both ways, no confident-wrong, +2% time = tie, kept on by its own-job score: damaged labels' Layout Tool hits 957 / 990 -> 992 / 1,005), Split Side Cut, Sticker First, Box-Led Cut, Sureness Refit 2, Upright Bars, Sticker Hand-Over, ML Kit Barcode Crash Guard, Ground Saver Fixed Digits, Ground Saver Known Starts, Shipper Match, ZIP Hint, Check Digit Fill, Two Against One, FNC1 Anchor, USPS Barcode Area Only, Bar Gain Anchors, Ground Saver Keeps 26, Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** UPS Only Label, Sticker And Label Merge, Barcode Dispute, Box-Led Top And Bottom, Ruled Line Blank, Upside-Down Label Check, 1Z Means 26, Torn Line Read (LR_NO_TORN_LINE=1 off; card test OffTornLine; card card-20261220-132819: 172 of 176 both ways, no confident-wrong, +2% time = tie, kept on by its own-job score: damaged labels' Layout Tool hits 957 / 990 -> 992 / 1,005), Split Side Cut, Sticker First, Box-Led Cut, Sureness Refit 2, Upright Bars, Sticker Hand-Over, ML Kit Barcode Crash Guard, Ground Saver Fixed Digits, Ground Saver Known Starts, Shipper Match, ZIP Hint, Check Digit Fill, Two Against One, FNC1 Anchor, USPS Barcode Area Only, Bar Gain Anchors, Ground Saver Keeps 26, Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner

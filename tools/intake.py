@@ -245,7 +245,7 @@ def archive(ex, repo, scans, p):
     p('ARCHIVE: %d export files -> exports/%s/' % (n, stamp))
     plist = os.path.join(repo, 'photos.list')
     have = set(l.split('|')[0] for l in open(plist)) if os.path.exists(plist) else set()
-    add = []
+    add = []; nophoto = []
     pdir = os.path.join(ex, 'report_photos')
     if os.path.isdir(pdir):
         for f in sorted(os.listdir(pdir)):
@@ -270,10 +270,16 @@ def archive(ex, repo, scans, p):
             except FileNotFoundError:
                 pass
             rel = 'stickers/%s/%s/photo.jpg' % (stamp, smp)
+            # Listed only when the sticker photo itself was saved (export 20261222-1655: the camera had closed on the live
+            # read, every sample held reader_input.jpg only, and 12 lines pointing at a missing photo.jpg were written).
+            if not os.path.exists(os.path.join(sd, 'photo.jpg')):
+                if truth: nophoto.append(smp)
+                continue
             if truth and re.fullmatch(r'1Z[0-9A-Z]{16}', truth) and rel not in have: add.append('%s|%s' % (rel, truth))
     if add:
         with open(plist, 'a') as fh: fh.write('\n'.join(add) + '\n')
     p('  photos.list: %d lines added (%d without a number)' % (len(add), sum(1 for l in add if l.endswith('|'))))
+    if nophoto: p('  sticker samples without photo.jpg (reader_input.jpg only; not listed): %d' % len(nophoto))
     sdir = os.path.join(ex, 'scan_crops')
     dm = 0
     if os.path.isdir(sdir):
@@ -380,7 +386,8 @@ def main():
         for n, m in rows:
             p('  %s | truth %s | reader %s | live %s | crops %s | tags %s | note %s' % (n, m.get('truth') or '?', m.get('reader_answer', '?'),
               m.get('live_answer', '?'), m.get('character_crops', '?'), m.get('tags') or '-', m.get('note') or '-'))
-            if m.get('truth'): p('    photos.list: stickers/%s/%s/photo.jpg|%s' % (stamp, n, m['truth']))
+            if m.get('truth') and os.path.exists(os.path.join(kdir, n, 'photo.jpg')): p('    photos.list: stickers/%s/%s/photo.jpg|%s' % (stamp, n, m['truth']))
+            elif m.get('truth'): p('    no photo.jpg (the sticker picture is reader_input.jpg): not for photos.list')
 
     next_export_checklist(ex, scans, per, p)
 

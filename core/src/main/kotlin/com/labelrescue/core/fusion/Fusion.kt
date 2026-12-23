@@ -85,6 +85,8 @@ class RecoveryOutput(
     var ups: List<com.labelrescue.core.ups.UpsNumber> = emptyList()
     /** UPS Only Label: the label is a plain UPS one with no USPS number on it (UpsSigns.upsOnly); the scan stopped after the text. */
     var upsOnlyLabel = false
+    /** Every 18-character 1Z read of the label scan as read (check digit or not), for Sticker And Label Merge. */
+    var upsRaw: List<String> = emptyList()
     var framesStoppedEarly: Boolean = false
     var checkpoints: List<RecoveryPipeline.Checkpoint> = emptyList()
     /** Milliseconds per pipeline stage, summed over the frame workers (for the export's speed summary). */

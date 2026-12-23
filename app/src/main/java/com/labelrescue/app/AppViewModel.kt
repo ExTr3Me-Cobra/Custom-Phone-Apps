@@ -1645,7 +1645,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val t = com.labelrescue.app.pipeline.TextReader.single(getApplication())
                     // Held sideways the other way round, it arrives upside down: try that too.
                     // A sideways sticker the camera didn't turn upright: try the quarter turns last.
-                    try { listOf(0, 2, 1, 3).firstNotNullOfOrNull { q -> com.labelrescue.core.ups.UpsSticker.read(t, if (q == 0) img else img.rotated90(q).first) } }
+                    try {
+                        val seen = ArrayList<String>()
+                        val own = listOf(0, 2, 1, 3).firstNotNullOfOrNull { q ->
+                            com.labelrescue.core.ups.UpsSticker.readDetailed(t, if (q == 0) img else img.rotated90(q).first).also { seen += com.labelrescue.core.ups.UpsSticker.rawReads(it) }.result
+                        }
+                        // Sticker And Label Merge: the sticker photo did not read surely -> what the label scan read of the
+                        // printed 1Z is put together with it (only when both clearly show the same package).
+                        val label = photo.state.value?.photo?.output ?: _noResult.value
+                        val merged = if (own != null && own.number.confidence >= com.labelrescue.core.ups.UpsStickerMerge.SURE || label == null) null
+                            else com.labelrescue.core.ups.UpsStickerMerge.merge(seen, label.upsRaw, label.ups.filter { !it.corrected }.map { it.tracking })
+                        if (merged != null) {
+                            currentLog?.line("sticker and label merge: sticker alone ${own?.number?.tracking ?: "nothing"}${own?.let { " ${(it.number.confidence * 100).toInt()}%" } ?: ""}; " +
+                                "${merged.stickerReads} sticker reads + ${merged.labelReads} label reads, ${merged.apart} of ${merged.shared} shared clear characters apart -> " +
+                                "${merged.number.tracking} ${(merged.number.confidence * 100).toInt()}% (${merged.number.source})")
+                            com.labelrescue.core.ups.UpsSticker.Result(merged.number, own?.agreeing ?: 0, own?.reads ?: 0)
+                        } else own
+                    }
                     finally { (t as? AutoCloseable)?.close() }
                 }.getOrNull()
             }
@@ -1669,7 +1685,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _stickerUps.value = r.number
                 holdStickerShot(runCatching { load() }.getOrNull(), r.number.tracking, "photo, ${r.agreeing} of ${r.reads} reads agree")
                 currentLog?.line("UPS sticker: ${r.number.tracking}, ${r.agreeing} of ${r.reads} reads agree, ${(r.number.confidence * 100).toInt()}%")
-                _message.value = "UPS sticker read: ${r.number.grouped} (${(r.number.confidence * 100).toInt()}% sure)." + (if (r.number.source.contains("filled in")) " Last character was hidden: filled in from the check digit, ups.com confirms." else "")
+                _message.value = "UPS sticker read: ${r.number.grouped} (${(r.number.confidence * 100).toInt()}% sure)." + (if (r.number.source.contains("label scan")) " Put together with the label scan's read of the 1Z." else "") + (if (r.number.source.contains("filled in")) " Last character was hidden: filled in from the check digit, ups.com confirms." else "")
             }
             runCatching { java.io.File(java.io.File(getApplication<Application>().cacheDir, "sticker"), "sticker.jpg").delete() }
         }

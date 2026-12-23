@@ -11,7 +11,7 @@ import kotlin.random.Random
 /**
  * UPS Only Label's own check (Dec 23): every TRAINING-package photo (each carries a USPS number) scanned in User Mode with
  * the check on. None may come out as "UPS label, no USPS number" (a false alarm loses the USPS answer). The exam photos
- * get the same question from the Report Card (test OnUpsOnlyLabel); the one plain UPS label the owner has sent (export
+ * get the same question from the Report Card (test OffUpsOnlyLabel); the one plain UPS label the owner has sent (export
  * 20261222-1655, photo 161316, no USPS number so in no photo set) is scanned with OneScanTest. Writes ups-only.txt / .csv.
  */
 class UpsOnlyLabelTest {
