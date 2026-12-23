@@ -34,7 +34,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.1"
+VERSION = "1.2"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -245,57 +245,134 @@ def what_changed(old: str, new: str) -> list[dict]:
 # ------------------------------------------------------------------ PC load (the rings)
 
 class Load:
-    def __init__(self) -> None:
+    """What Demi Lab itself is using: this helper plus the AI engine (Ollama) that runs the model.
+
+    CPU and RAM are those processes' share of the whole PC. GPU is the share of the graphics
+    card's memory holding the loaded AI model. Other programs are not counted.
+    """
+    NAMES = ("ollama", "llama")
+
+    def __init__(self, ollama_url: str = "") -> None:
         self.cpu = self.ram = self.gpu = None
         self.gpu_name = ""
+        self.ollama = ollama_url
         self._prev = None
+        self._vram_total = None
+        self.ncpu = os.cpu_count() or 1
         threading.Thread(target=self._loop, daemon=True).start()
 
-    def _cpu_times(self):
-        if os.name == "nt":
-            idle, kern, user = ctypes.c_ulonglong(), ctypes.c_ulonglong(), ctypes.c_ulonglong()
-            ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user))
-            return idle.value, kern.value + user.value
-        parts = [int(x) for x in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:8]]
-        return parts[3] + parts[4], sum(parts)
+    # ---- which processes count, with their CPU seconds and memory
+    def _procs_windows(self):
+        k32 = ctypes.windll.kernel32
+        from ctypes import wintypes
 
-    def _ram(self):
+        class PE(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD),
+                        ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                        ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+
+        class PMC(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + \
+                       [(n, ctypes.c_size_t) for n in ("PeakWorkingSetSize", "WorkingSetSize", "a", "b", "c", "d", "PagefileUsage", "e")]
+
+        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        k32.OpenProcess.restype = wintypes.HANDLE
+        snap = k32.CreateToolhelp32Snapshot(0x2, 0)
+        pids, me = [], os.getpid()
+        try:
+            pe = PE()
+            pe.dwSize = ctypes.sizeof(PE)
+            ok = k32.Process32FirstW(wintypes.HANDLE(snap), ctypes.byref(pe))
+            while ok:
+                name = pe.szExeFile.lower()
+                if pe.th32ProcessID == me or any(n in name for n in self.NAMES):
+                    pids.append(pe.th32ProcessID)
+                ok = k32.Process32NextW(wintypes.HANDLE(snap), ctypes.byref(pe))
+        finally:
+            k32.CloseHandle(wintypes.HANDLE(snap))
+        cpu = mem = 0.0
+        for pid in pids:
+            h = k32.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                continue
+            try:
+                c, e, kt, ut = (wintypes.FILETIME() for _ in range(4))
+                if k32.GetProcessTimes(wintypes.HANDLE(h), ctypes.byref(c), ctypes.byref(e), ctypes.byref(kt), ctypes.byref(ut)):
+                    cpu += (((kt.dwHighDateTime << 32) | kt.dwLowDateTime) + ((ut.dwHighDateTime << 32) | ut.dwLowDateTime)) / 1e7
+                pmc = PMC()
+                pmc.cb = ctypes.sizeof(PMC)
+                if k32.K32GetProcessMemoryInfo(wintypes.HANDLE(h), ctypes.byref(pmc), pmc.cb):
+                    mem += pmc.WorkingSetSize
+            finally:
+                k32.CloseHandle(wintypes.HANDLE(h))
+        return cpu, mem
+
+    def _procs_linux(self):
+        cpu = mem = 0.0
+        tick, page, me = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE"), str(os.getpid())
+        for d in Path("/proc").iterdir():
+            if not d.name.isdigit():
+                continue
+            try:
+                stat = (d / "stat").read_text()
+                name = stat[stat.index("(") + 1:stat.rindex(")")].lower()
+                if d.name != me and not any(n in name for n in self.NAMES):
+                    continue
+                f = stat[stat.rindex(")") + 2:].split()
+                cpu += (int(f[11]) + int(f[12])) / tick
+                mem += int(f[21]) * page
+            except (OSError, ValueError, IndexError):
+                continue
+        return cpu, mem
+
+    def _total_ram(self) -> float:
         if os.name == "nt":
             class MS(ctypes.Structure):
                 _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + \
-                           [(n, ctypes.c_ulonglong) for n in ("a", "b", "c", "d", "e", "f", "g")]
+                           [(n, ctypes.c_ulonglong) for n in ("total", "b", "c", "d", "e", "f", "g")]
             ms = MS()
             ms.dwLength = ctypes.sizeof(MS)
             ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms))
-            return float(ms.dwMemoryLoad)
-        info = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines() if ":" in line)
-        total, avail = int(info["MemTotal"].split()[0]), int(info["MemAvailable"].split()[0])
-        return 100.0 * (total - avail) / total
+            return float(ms.total)
+        return float(os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"))
 
+    # ---- graphics memory holding the loaded AI model, as a share of the card
     def _gpu(self):
         try:
-            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            out = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total,name",
-                                  "--format=csv,noheader,nounits"], capture_output=True, text=True,
-                                 timeout=4, creationflags=flags).stdout.strip().splitlines()[0]
-            util, used, total, name = [x.strip() for x in out.split(",", 3)]
-            self.gpu_name = name
-            # While Demi writes, memory in use is the better "how busy" signal than the brief utilisation spikes.
-            return max(float(util), 100.0 * float(used) / max(1.0, float(total)))
+            if self._vram_total is None:
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                out = subprocess.run(["nvidia-smi", "--query-gpu=memory.total,name", "--format=csv,noheader,nounits"],
+                                     capture_output=True, text=True, timeout=4, creationflags=flags).stdout.strip().splitlines()
+                total = 0.0
+                for line in out:
+                    mib, name = [x.strip() for x in line.split(",", 1)]
+                    total += float(mib) * 1024 * 1024
+                    self.gpu_name = name
+                self._vram_total = total
+            if not self._vram_total or not self.ollama:
+                return None
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(self.ollama + "/api/ps", timeout=3) as r:
+                models = json.loads(r.read(200_000) or b"{}").get("models") or []
+            used = sum(float(m.get("size_vram") or 0) for m in models)
+            return max(0.0, min(100.0, 100.0 * used / self._vram_total))
         except Exception:
+            if self._vram_total is None:
+                self._vram_total = 0.0          # no NVIDIA tool on this PC: stop asking
             return None
 
     def _loop(self) -> None:
-        n = 0
+        n, total_ram = 0, 0.0
         while True:
             try:
-                idle, total = self._cpu_times()
-                if self._prev:
-                    di, dtot = idle - self._prev[0], total - self._prev[1]
-                    if dtot > 0:
-                        self.cpu = max(0.0, min(100.0, 100.0 * (1 - di / dtot)))
-                self._prev = (idle, total)
-                self.ram = self._ram()
+                total_ram = total_ram or self._total_ram()
+                cpu, mem = self._procs_windows() if os.name == "nt" else self._procs_linux()
+                now = time.time()
+                if self._prev and now > self._prev[1]:
+                    self.cpu = max(0.0, min(100.0, 100.0 * (cpu - self._prev[0]) / ((now - self._prev[1]) * self.ncpu)))
+                self._prev = (cpu, now)
+                self.ram = max(0.0, min(100.0, 100.0 * mem / total_ram)) if total_ram else None
                 if n % 2 == 0:
                     self.gpu = self._gpu()
             except Exception:
@@ -317,7 +394,7 @@ class Runner:
         self.lock = threading.Lock()
         self.stop_flag = threading.Event()     # Stop pressed: halt now, stay paused
         self.quit_flag = threading.Event()
-        self.load = Load()
+        self.load = Load(cfg.ollama)
         self.state: dict = {"status": "starting", "detail": "", "job": None, "paused": False,
                             "last_check": None, "jobs_today": 0, "error": ""}
         self.done: set[str] = set()
