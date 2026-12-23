@@ -661,10 +661,18 @@ if (-not ($v -contains "SEAL OK")) { Fail "the box failed its seal self-test (se
 }
 
 Say "Verification: audit"
-$nonce = -join ((1..16) | ForEach-Object { "{0:x2}" -f (Get-Random -Maximum 256) })
-"between" | Set-Content "$State\jobs\audit_mode.txt"; $nonce | Set-Content "$State\jobs\nonce.txt"
-Task-Start "Audit"
-[void](Wait-Until { (Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue) -contains "NONCE $nonce" } 300)
+# Dec 23: two installs stopped here with a fresh PASS under another nonce: an audit that was already running (asked for by the
+# box self-test) swallows the start (the task ignores a new start while it runs) and answers the older question. So: wait until
+# the Audit task is idle, then ask; up to three times. Still required below: PASS with exactly this install's nonce.
+$nonce = ""
+for ($try = 1; $try -le 3; $try++) {
+    [void](Wait-Until { (Get-ScheduledTask -TaskName "Audit" -TaskPath "\LabelRescue\").State -ne "Running" } 600)
+    $nonce = -join ((1..16) | ForEach-Object { "{0:x2}" -f (Get-Random -Maximum 256) })
+    "between" | Set-Content "$State\jobs\audit_mode.txt"; $nonce | Set-Content "$State\jobs\nonce.txt"
+    Task-Start "Audit"
+    if (Wait-Until { (Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue) -contains "NONCE $nonce" } 300) { break }
+    Write-Host "   audit answer $try did not carry this install's question; asking again"
+}
 $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
 if ($CiTest) { Write-Host "CI test: audit said: $($a -join ' | ')" }
 elseif (-not ($a -contains "NONCE $nonce") -or $a[0] -ne "PASS") { Fail "the audit failed: $($a -join ' | '). The runner is off." }
