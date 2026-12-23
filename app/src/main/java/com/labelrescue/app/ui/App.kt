@@ -331,7 +331,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         t, full?.zip?.takeIf { full.tracking == t },
                         onBack = { screen = Screen.RESULTS },
                         // Done confirms the number shown (owner, Dec 16); a number already confirmed is not saved twice.
-                        onDone = { if (dev && vm.photo.state.value?.photo?.output != null) vm.confirm(t, "photo"); vm.endScan(); AutoLookup.badBarcode = null; screen = Screen.HOME },
+                        onDone = { if (dev && vm.photo.state.value?.photo?.output != null && !com.labelrescue.core.usps.BarcodeImages.isUps(t)) vm.confirm(t, "photo"); vm.endScan(); AutoLookup.badBarcode = null; screen = Screen.HOME },
                         role = com.labelrescue.app.data.UserRole.current(androidx.compose.ui.platform.LocalContext.current),
                         badBarcode = AutoLookup.badBarcode == t,
                     )
@@ -409,6 +409,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         stickerBusy = stickerBusy,
                         stickerOnly = stickerOnly && st == null,
                         onStickerNo = vm::stickerAnswered,
+                        onUpsBarcode = { goPrint(it) },
                         onStickerPhoto = {
                             vm.stickerAnswered()
                             vm.clearStickerLive()

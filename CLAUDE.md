@@ -21,7 +21,7 @@ and read the part named; don't work from memory.
 | A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
 | Changing a generator or filter of training data | junk test (`docs/intake-sop.md`, end): automatic ink filter + one helper sheet per damage kind, no readability gate, no owner review |
 | Changing a test, running a Report Card | `docs/training-and-tests.md` |
-| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 85 = counts up to card 20261222-195806 (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
+| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 89 = counts up to the card of Dec 23 (jobs 20261223-022045-0575e6 / 022050-e14c85) (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
 | Any push that starts a job; choosing where a job runs | `docs/job-routing.md` (check the PC queue first) |
 | Submitting, waiting on, stopping PC jobs; runner trouble | `docs/pc-runner-sop.md`: **Runner Job Standard** (route, ping, pushed commit, Baby run first, one waiter; `pcjob.py submit` refuses what breaks it) |
 | A build finishes | signature check, direct link in a code block, push notification ("Owner's standing rules") |
@@ -374,6 +374,10 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   container; phone gave a junk 1% answer after 21 s); card at c31b1fa (jobs 20261223-022045-0575e6 / 022050-e14c85): 201 vs 202 of
   206 (the one scan is 0068/s1, the knife-edge package, which the check never touches), no confident-wrong -> tie, ON by its own job.
   Only ONE plain UPS label exists: keep the rule narrow, add every further one to the check first.
+  **UPS print screen (owner, Dec 23; build 609):** a UPS Only Label result (and a sticker-only result) has "Show / print the UPS
+  barcode": the print screen with the 1Z as UPS's plain Code 128, "UPS TRACKING #", and a plain Data Matrix of the 18 characters
+  (BarcodeImages.ups / upsMatrix; the printed label follows, LabelRenderer); only a 1Z read as-is with a valid check digit; none
+  read = "Take a photo of the UPS sticker". A button, not automatic (owner not asked yet whether it should jump there by itself).
   **Sticker And Label Merge ON** (`LR_NO_STICKER_MERGE=1` off; UpsStickerMerge; owner's ask of Dec 22): sticker read under 90% + a
   label scan in hand -> merged per character only if >= 8 clearly read positions are shared and <= 2 differ; a whole valid label 1Z
   the sticker agrees with = that number at 93%, else the ranked merge capped at 85% (ups.com confirms); on-screen note. Container

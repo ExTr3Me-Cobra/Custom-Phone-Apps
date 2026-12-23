@@ -97,8 +97,10 @@ fun BarcodeScreen(
         }
     }
     if (picking) PrinterPicker(onPick = { picking = false; print(it) }, onClose = { picking = false })
-    val impb = remember(tracking, zip) { bitmap(BarcodeImages.impb(tracking, zip)) }
-    val immb = remember(tracking, zip) { bitmap(BarcodeImages.immb(tracking, zip)) }
+    // A UPS 1Z number (UPS Only Label): the same screen with UPS's own barcode and a plain Data Matrix of the number.
+    val ups = BarcodeImages.isUps(tracking)
+    val impb = remember(tracking, zip) { bitmap(if (ups) BarcodeImages.ups(tracking) else BarcodeImages.impb(tracking, zip)) }
+    val immb = remember(tracking, zip) { bitmap(if (ups) BarcodeImages.upsMatrix(tracking) else BarcodeImages.immb(tracking, zip)) }
     Column(Modifier.fillMaxSize().background(Color.White).padding(horizontal = 16.dp, vertical = 12.dp)) {
         if (badBarcode) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Bad Barcode", color = Color(0xFFD50000), fontWeight = FontWeight.Black, fontSize = 40.sp,
@@ -109,10 +111,10 @@ fun BarcodeScreen(
         Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
             Matrix(immb)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("USPS TRACKING #", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Crisp(impb, "USPS barcode for $tracking", maxHeight = 120.dp, stretchHeight = true)
+                Text(if (ups) "UPS TRACKING #" else "USPS TRACKING #", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Crisp(impb, (if (ups) "UPS" else "USPS") + " barcode for $tracking", maxHeight = 120.dp, stretchHeight = true)
                 // One line always: long numbers (e.g. 26-digit) shrink the font instead of wrapping.
-                BasicText(TrackingFormat.grouped(tracking), maxLines = 1, softWrap = false,
+                BasicText(if (ups) BarcodeImages.upsGrouped(tracking) else TrackingFormat.grouped(tracking), maxLines = 1, softWrap = false,
                     style = TextStyle(color = Color.Black, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold),
                     autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 18.sp, stepSize = 0.5.sp),
                     modifier = Modifier.padding(horizontal = 4.dp))
@@ -166,7 +168,7 @@ private fun PrintButton(busy: Boolean, onClick: () -> Unit, modifier: Modifier =
 }
 
 @Composable
-private fun Matrix(b: Bitmap) = Crisp(b, "USPS 2D barcode", maxHeight = 150.dp, stretchHeight = false)
+private fun Matrix(b: Bitmap) = Crisp(b, "2D barcode", maxHeight = 150.dp, stretchHeight = false)
 
 /**
  * A barcode drawn at a whole number of screen pixels per module (as wide as fits), so every bar

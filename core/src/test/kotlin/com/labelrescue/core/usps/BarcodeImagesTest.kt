@@ -33,4 +33,12 @@ class BarcodeImagesTest {
         val found = read(image(BarcodeImages.immb(t, "05448"), 6))
         assertEquals(t, found.first { it.checkValid }.tracking)
     }
+
+    /** The UPS print screen's codes hold the 1Z number itself (plain Code 128, plain Data Matrix). */
+    @Test fun upsCodesReadBackAsTheNumber() {
+        val t = "1Z999AA10123456784"
+        assertTrue(ZxingDecoder().decode(image(BarcodeImages.ups(t), 3, height = 120)).any { it.text == t })
+        assertTrue(ZxingDecoder().decode(image(BarcodeImages.upsMatrix(t), 6)).any { it.text == t })
+        assertEquals("1Z 999 AA1 01 2345 6784", BarcodeImages.upsGrouped(t))
+    }
 }

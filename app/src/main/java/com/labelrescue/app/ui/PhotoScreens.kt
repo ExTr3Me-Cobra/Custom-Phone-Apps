@@ -98,6 +98,8 @@ fun PhotoResultsScreen(
     stickerBusy: Boolean = false,
     onStickerNo: () -> Unit = {},
     onStickerPhoto: () -> Unit = {},
+    /** A UPS package with no USPS number: its 1Z as barcodes on the print screen. */
+    onUpsBarcode: (String) -> Unit = {},
     /** User mode: the number, USPS.com, the candidates, UPS when needed, and digit picking. Nothing else. */
     simple: Boolean = false,
     /** Developer Mode, a dual label: UPS not confirmed or skipped yet, so the USPS number can't be confirmed. */
@@ -131,6 +133,8 @@ fun PhotoResultsScreen(
             if (stickerBusy) StickerBusyCard()
             if (stickerUps != null) UpsNumberCard(listOf(stickerUps), uspsConfidence = 0.0, state = null, onUse = onUseUspsNumber, simple = simple, sticker = stickerUps, onSaveUps = onSaveUps)
             else if (!stickerBusy) Text("No UPS number read yet.", style = MaterialTheme.typography.bodyLarge)
+            if (stickerUps != null && com.labelrescue.core.ups.UpsNumber.isValid(stickerUps.tracking))
+                Button(onClick = { onUpsBarcode(stickerUps.tracking) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Show / print the UPS barcode") }
             OutlinedButton(onClick = onStickerPhoto, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Take the sticker photo again") }
             return@Column
         }
@@ -140,6 +144,16 @@ fun PhotoResultsScreen(
             if (!simple) noResult?.notes?.forEach { Text(it) }
             if (stickerBusy) StickerBusyCard()
             noResult?.let { UpsNumberCard(listOfNotNull(stickerUps) + it.ups, uspsConfidence = 0.0, state = null, onUse = onUseUspsNumber, simple = simple, sticker = stickerUps, onSaveUps = onSaveUps) }
+            // UPS Only Label: the 1Z read as-is (sticker first) goes to the print screen; none read = the sticker has it.
+            if (noResult?.upsOnlyLabel == true) {
+                val one = (listOfNotNull(stickerUps) + noResult.ups.filter { !it.corrected }.sortedByDescending { it.confidence })
+                    .firstOrNull { com.labelrescue.core.ups.UpsNumber.isValid(it.tracking) }
+                if (one != null) Button(onClick = { onUpsBarcode(one.tracking) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Show / print the UPS barcode") }
+                else if (!stickerBusy) {
+                    Text("The UPS number could not be read from this label.", style = MaterialTheme.typography.bodyLarge)
+                    OutlinedButton(onClick = onStickerPhoto, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Take a photo of the UPS sticker") }
+                }
+            }
             if (simple) {
                 if (!upsOnly) Text("Try again with the label filling the corner marks, in good light.", style = MaterialTheme.typography.bodyLarge)
                 return@Column

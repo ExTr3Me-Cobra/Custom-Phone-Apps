@@ -35,11 +35,12 @@ class LabelImage(val plan: LabelPlan, val mono: MonoImage, val reading: Bitmap)
  */
 object LabelRenderer {
     fun render(tracking: String, zip: String?, size: LabelSize, dpi: Int, tweaks: LayoutTweaks = LayoutTweaks()): LabelImage? {
-        val full = BarcodeImages.impb(tracking, zip)
-        val plain = if (zip != null) BarcodeImages.impb(tracking) else null
-        val dm = if (tweaks.dataMatrix) BarcodeImages.immb(tracking, zip) else null
+        val ups = BarcodeImages.isUps(tracking)   // a UPS 1Z number: UPS's own barcode / a plain Data Matrix, "UPS TRACKING #"
+        val full = if (ups) BarcodeImages.ups(tracking) else BarcodeImages.impb(tracking, zip)
+        val plain = if (zip != null && !ups) BarcodeImages.impb(tracking) else null
+        val dm = if (!tweaks.dataMatrix) null else if (ups) BarcodeImages.upsMatrix(tracking) else BarcodeImages.immb(tracking, zip)
         val plan = LabelPlanner.plan(size, dpi, full.width, plain?.width, tweaks, dm?.width) ?: return null
-        val bars: BitMatrix = if (plan.withZip) full else plain!!
+        val bars: BitMatrix = if (plan.withZip || plain == null) full else plain
         val bmp = Bitmap.createBitmap(plan.readW, plan.readH, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.WHITE)
@@ -63,8 +64,8 @@ object LabelRenderer {
                 x = e
             } else x++
         }
-        if (plan.titleH > 0) text(c, "USPS TRACKING #", Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD), plan.titleY, plan.titleH, plan, 0f)
-        text(c, TrackingFormat.grouped(tracking), Typeface.create(Typeface.MONOSPACE, Typeface.BOLD), plan.numberY, plan.numberH, plan, plan.digitSpacingPct / 100f)
+        if (plan.titleH > 0) text(c, if (ups) "UPS TRACKING #" else "USPS TRACKING #", Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD), plan.titleY, plan.titleH, plan, 0f)
+        text(c, if (ups) BarcodeImages.upsGrouped(tracking) else TrackingFormat.grouped(tracking), Typeface.create(Typeface.MONOSPACE, Typeface.BOLD), plan.numberY, plan.numberH, plan, plan.digitSpacingPct / 100f)
         return LabelImage(plan, toMono(bmp, plan), bmp)
     }
 
