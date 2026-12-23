@@ -121,7 +121,22 @@ footer span { overflow: hidden; text-overflow: ellipsis; }
 .fs { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
 .fs button { min-width: 2.2em; padding: 6px 12px; border-radius: 10px; border: 2px solid var(--line); background: transparent; color: var(--ink); font-weight: 600; }
 .fs button:hover { border-color: var(--blue); }
-.fs b { min-width: 3.4em; text-align: center; color: var(--ink); }
+header { --fs: .3; font-size: calc(40px * var(--fs)); gap: 12px; padding: 6px 14px; }
+header img { width: 40px; height: 40px; }
+.ring, .ring svg { width: 62px; height: 62px; }
+.ring .lab { --fs: .5; }
+.ring .lab small { font-size: .72em; }
+.dot { width: 9px; height: 9px; }
+#stop { padding: 6px 18px; border-width: 1px; border-radius: 8px; }
+main { --fs: var(--mid, .5); font-size: calc(40px * var(--fs)); }
+.who .av { width: 1.55em; height: 1.55em; }
+.tick { width: 1.43em; height: 1.43em; }
+footer { --fs: .2; padding: 6px 14px; gap: 14px; }
+.tabs button { --fs: .5; font-size: calc(40px * var(--fs)); padding: 5px 18px; border-radius: 9px; }
+footer .err { --fs: .5; font-size: calc(33.6px * var(--fs)); }
+.fs { --fs: .5; font-size: calc(40px * var(--fs)); }
+.fs button { padding: 3px 10px; border-radius: 9px; }
+.fs select { font: inherit; color: var(--ink); background: var(--deep); border: 2px solid var(--line); border-radius: 9px; padding: 3px 6px; }
 </style>
 </head>
 <body>
@@ -145,7 +160,7 @@ footer span { overflow: hidden; text-overflow: ellipsis; }
     <div id="chat"></div>
   </section>
 </main>
-<footer><div class="tabs"><button id="tab-chat" class="on">Chat</button><button id="tab-details">Round details</button></div><span id="f1"></span><span id="f2"></span><span id="f3"></span><span class="err" id="ferr"></span><div class="fs" title="Text size"><button id="fs-down" aria-label="Smaller text">A-</button><b id="fs-val">100%</b><button id="fs-up" aria-label="Larger text">A+</button></div></footer>
+<footer><div class="tabs"><button id="tab-chat" class="on">Chat</button><button id="tab-details">Round details</button></div><span class="err" id="ferr"></span><div class="fs" title="Text size of the chat and round details"><button id="fs-down" aria-label="Smaller text">A-</button><select id="fs-val" aria-label="Text size of the middle of the screen"></select><button id="fs-up" aria-label="Larger text">A+</button></div></footer>
 
 <script>
 "use strict";
@@ -277,6 +292,7 @@ function drawChat(view, live) {
       d.append(det);
     }
     const body = el("div", "body" + (turn.live ? " cursor" : "")); let text = turn.reply || "";
+    if (turn.live) text = text.replace(/\*+$/, "");   // a marker still being typed
     if (turn.live && (text.split("\n").pop().match(/\*\*/g) || []).length % 2) text = text.replace(/\*\*(?![\s\S]*\*\*)/, "");   // half-typed bold
     body.innerHTML = md(text);
     if (turn.live) { const last = body.lastElementChild; if (last && /^(P|UL|OL|H3)$/.test(last.tagName)) { body.classList.remove("cursor"); (last.tagName === "UL" || last.tagName === "OL" ? last.lastElementChild : last).classList.add("cursor"); } }
@@ -304,28 +320,26 @@ function draw() {
   $("rings").innerHTML = ring("CPU", state.load.cpu) + ring("RAM", state.load.ram) + ring("GPU", state.load.gpu);
   const stop = $("stop"); stop.textContent = state.paused ? "Resume" : "Stop"; stop.className = state.paused ? "resume" : "";
   $("follow").style.display = (shown || (pickedTest != null && state.status === "running")) ? "block" : "none";
-  $("f1").textContent = "Private repository: " + state.repo;
-  $("f2").textContent = "Rounds today: " + state.jobs_today + " of " + state.limit;
-  $("f3").textContent = state.last_check ? "Last checked " + new Date(state.last_check * 1000).toLocaleTimeString() : "";
   $("ferr").textContent = state.status !== "error" && state.error ? state.error : "";
   const sig = JSON.stringify([view, shown ? shown.id : 0, pickedTest]);
   if (sig !== lastSig) { lastSig = sig; drawRound(view, live); drawChat(view, live); }
 }
 
 $("stop").onclick = () => api(state && state.paused ? "/resume" : "/stop", "POST").then(tick);
-/* ---- text size (bottom right). 100% is the built-in default; the choice is remembered. ---- */
-const FS_DEFAULT = 100;
+/* ---- text size (bottom right): only the middle of the screen (chat and round details). Remembered. ---- */
+const FS_DEFAULT = 50, FS_MIN = 20, FS_MAX = 200, FS_STEP = 5;
 let fs = FS_DEFAULT;
-try { const v = parseInt(localStorage.getItem("demi-lab-text-size"), 10); if (v >= 40 && v <= 200) fs = v; } catch (e) {}
+for (let v = FS_MIN; v <= FS_MAX; v += FS_STEP) { const o = el("option", null, v + "%"); o.value = v; $("fs-val").append(o); }
+try { const v = parseInt(localStorage.getItem("demi-lab-middle-text"), 10); if (v >= FS_MIN && v <= FS_MAX) fs = v; } catch (e) {}
 function setFs(v) {
-  fs = Math.max(40, Math.min(200, v));
-  document.documentElement.style.setProperty("--fs", fs / 100);
-  $("fs-val").textContent = fs + "%";
-  try { localStorage.setItem("demi-lab-text-size", fs); } catch (e) {}
+  fs = Math.max(FS_MIN, Math.min(FS_MAX, Math.round(v / FS_STEP) * FS_STEP));
+  document.documentElement.style.setProperty("--mid", fs / 100);
+  $("fs-val").value = fs;
+  try { localStorage.setItem("demi-lab-middle-text", fs); } catch (e) {}
 }
-$("fs-down").onclick = () => setFs(fs - 10);
-$("fs-up").onclick = () => setFs(fs + 10);
-$("fs-val").ondblclick = () => setFs(FS_DEFAULT);
+$("fs-down").onclick = () => setFs(fs - FS_STEP);
+$("fs-up").onclick = () => setFs(fs + FS_STEP);
+$("fs-val").onchange = () => setFs(parseInt($("fs-val").value, 10));
 setFs(fs);
 
 function showTab(details) {
