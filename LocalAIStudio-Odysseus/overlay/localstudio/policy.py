@@ -108,13 +108,14 @@ async def rewrite_chat_form(request, form_data, chat_handler):
                                                   "selected_endpoint_url", "disabled_tools")]
     session_id = str(form_data.get("session") or "")
     message = str(form_data.get("message") or "")
-    items = [(k, v) for k, v in items if k not in ("lab_system", "lab_files")]
+    items = [(k, v) for k, v in items if k not in ("lab_system", "lab_files", "lab_model")]
     if lab.claims(request):
         # A Demi Lab test chat: only from this PC with the lab's key. See lab.py.
         if not lab.valid(request):
             from fastapi import HTTPException
             raise HTTPException(403, "Demi Lab key refused.")
-        lab.mark(session_id, str(form_data.get("lab_system") or ""), _truthy(form_data.get("lab_files")))
+        lab.mark(session_id, str(form_data.get("lab_system") or ""), _truthy(form_data.get("lab_files")),
+                 str(form_data.get("lab_model") or ""))
     if lab.is_lab(session_id):
         items = [(k, v) for k, v in items if k not in ("no_memory", "attachments", "use_rag")]
         items += [("no_memory", "true"), ("attachments", "[]"), ("use_rag", "false")]
@@ -133,6 +134,14 @@ async def rewrite_chat_form(request, form_data, chat_handler):
     has_image = bool(att_ids) and _has_image(chat_handler, att_ids, _owner(request))
 
     model, reason = router.choose(session_id, message, has_image, editor)
+    if lab.is_lab(session_id):
+        try:
+            asked = lab.model_for(session_id)
+        except ValueError as e:
+            from fastapi import HTTPException
+            raise HTTPException(409, str(e))
+        if asked:
+            model, reason = asked, "Demi Lab choice"
     note = await asyncio.to_thread(router.prepare, model)
     logger.info("Turn %s -> %s (%s)%s", session_id[:8], model, reason, f"; {note}" if note else "")
 

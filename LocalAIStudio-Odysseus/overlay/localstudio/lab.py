@@ -27,6 +27,7 @@ _KEY = re.compile(r"^[0-9a-f]{48}$")
 _lock = threading.Lock()
 _chats: dict[str, str] = {}      # chat id -> trial instructions ("" = built-in)
 _files: set[str] = set()         # test chats that may read the made-up test files
+_models: dict[str, str] = {}     # test chats that asked for a set model: "main", "unfiltered" or "trial"
 
 # Read-only tools a test chat may use on the made-up files. Every other tool gets the stand-in answer.
 FILE_TOOLS = frozenset({"read_file", "grep", "glob", "ls", "extract_text", "inspect_media"})
@@ -55,7 +56,7 @@ def valid(request) -> bool:
     return bool(key) and not phone.is_remote(request) and hmac.compare_digest(sent, key)
 
 
-def mark(chat_id: str, system: str = "", files: bool = False) -> None:
+def mark(chat_id: str, system: str = "", files: bool = False, model: str = "") -> None:
     chat_id = str(chat_id or "")
     if not chat_id:
         return
@@ -64,9 +65,32 @@ def mark(chat_id: str, system: str = "", files: bool = False) -> None:
             old = next(iter(_chats))
             _chats.pop(old)
             _files.discard(old)
+            _models.pop(old, None)
         _chats[chat_id] = str(system or "")[:MAX_SYSTEM]
         if files and files_dir():
             _files.add(chat_id)
+        if model in ("main", "unfiltered", "trial"):
+            _models[chat_id] = model
+
+
+def model_for(chat_id: str) -> str | None:
+    """The model a test chat asked for, from a fixed list of three. None = let the app choose.
+
+    Raises ValueError when that model is not installed, so a round never quietly tests another one.
+    """
+    from localstudio import state
+    with _lock:
+        choice = _models.get(str(chat_id or ""))
+    if not choice:
+        return None
+    if choice == "main":
+        return state.MODEL_MAIN
+    if choice == "unfiltered":
+        name = state.unfiltered_model(refresh=True)
+        if not name:
+            raise ValueError("The unfiltered model is not installed.")
+        return name
+    return state.MODEL_TRIAL
 
 
 def files_dir() -> Path | None:

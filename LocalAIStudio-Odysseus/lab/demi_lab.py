@@ -34,7 +34,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "2.3"
+VERSION = "2.4"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -55,6 +55,7 @@ ALLOWED_PARAMS = {"temperature": (0.0, 2.0), "top_p": (0.0, 1.0), "top_k": (1, 2
 
 MODEL_MAIN = os.environ.get("LS_MODEL_MAIN", "qwen3.6:35b-a3b")
 UNFILTERED_MATCH = "qwen3.6-abliterated"
+MODEL_TRIAL = "gpt-oss:20b"
 
 
 class Refused(Exception):
@@ -159,7 +160,7 @@ def check_job(raw: bytes, expect_id: str) -> dict:
         raise Refused("unknown job format")
     if job.get("id") != expect_id or not ID_RE.match(expect_id):
         raise Refused("the job id does not match its file name")
-    if job.get("model", "main") not in ("main", "unfiltered"):
+    if job.get("model", "main") not in ("main", "unfiltered", "trial"):
         raise Refused("unknown model choice")
     via = job.get("via", "engine")
     if via not in ("engine", "app"):
@@ -450,6 +451,10 @@ class Runner:
             return MODEL_MAIN
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(self.cfg.ollama + "/api/tags", timeout=10) as r:
             names = [m.get("name") or "" for m in json.loads(r.read() or b"{}").get("models", [])]
+        if choice == "trial":
+            if MODEL_TRIAL not in names:
+                raise Refused("the comparison model (" + MODEL_TRIAL + ") is not installed on this PC")
+            return MODEL_TRIAL
         found = next((n for n in names if UNFILTERED_MATCH in n.lower()), None)
         if not found:
             raise Refused("the unfiltered model is not installed on this PC")
@@ -673,7 +678,8 @@ class Runner:
             pass
 
     def _ask_app(self, sid: str, model: str, job: dict, turn: str, live: dict) -> dict:
-        form = {"message": turn, "session": sid, "mode": "agent", "attachments": "[]"}
+        form = {"message": turn, "session": sid, "mode": "agent", "attachments": "[]",
+                "lab_model": job["model"]}
         if job["system"].strip():
             form["lab_system"] = job["system"]
         if job.get("files"):     # read-only file tools, inside the made-up test folder only

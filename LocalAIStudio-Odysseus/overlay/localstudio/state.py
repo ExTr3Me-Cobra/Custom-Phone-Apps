@@ -12,6 +12,7 @@ MODEL_VISION = os.environ.get("LS_MODEL_VISION", "gemma4:26b-a4b")   # pictures,
 # Optional "Unfiltered" chat model: an abliterated build of the main model.
 # The installer may pull it under one of several tag names; we find it at runtime.
 MODEL_UNFILTERED_ENV = os.environ.get("LS_MODEL_UNFILTERED", "").strip()
+MODEL_TRIAL = "gpt-oss:20b"   # comparison model: only ever used by Demi Lab test chats that ask for it
 UNFILTERED_MATCH = "qwen3.6-abliterated"
 UNFILTERED_LABEL = "Qwen3.6 35B-A3B Unfiltered"
 MODEL_LABELS = {MODEL_MAIN: "Qwen3.6 35B-A3B", MODEL_VISION: "Gemma 4 26B-A4B"}

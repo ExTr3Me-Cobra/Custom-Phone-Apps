@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.14 (built on Odysseus)
+MEDUSA AI STUDIO 3.15 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -146,6 +146,11 @@ What it can and cannot do:
 - One exception, so her file tools can be tested: a round can let her READ a folder of made-up files
   that comes with Demi Lab (lab\files in the install folder: invented notes, documents and pictures).
   In such a round she can read that folder and nothing else on this PC. Never put your own files there.
+- A round can ask for one of three models: the chat model, the Unfiltered model, or a comparison
+  model (gpt-oss:20b, an optional download the installer offers). Medusa itself never uses the
+  comparison model. Remove it any time with:  ollama rm gpt-oss:20b
+- When Medusa opens it reads Demi's instructions once in the background (about a minute), so your
+  first message is not the slow one.
 - A test round is text, never a program. Demi Lab runs nothing from GitHub.
 - It talks to api.github.com (your private repository), the AI model on this PC and the Medusa app on
   this PC. Nothing else.
