@@ -20,6 +20,9 @@ class UpsCharacterCropper private constructor() {
     }
 
     companion object {
+        /** Counted Characters on/off (`LR_NO_COUNTED=1` off). */
+        @JvmStatic var COUNTED = System.getenv("LR_NO_COUNTED") == null
+
         /** Character Crops (CharCrop.SIZE^2, 1 = ink) in number order, or null when boxes and number don't match. */
         fun cut(img: GrayImage, boxes: List<IntRect>, number: String): Result? {
             if (boxes.size != number.length || number.length < 10) return null
@@ -131,6 +134,87 @@ class UpsCharacterCropper private constructor() {
     }
 
     /** Advance widths (Arial Bold, digit = 1): the width each character takes on the line. */
+    /**
+     * Character centres counted from the line's ink (see [cells]); null unless the count comes out exactly and evenly.
+     * Returns (centres, pitch).
+     */
+    private fun countedCentres(img: GrayImage, boxes: List<IntRect>, cw: Double, gh: Double, yc: (Double) -> Double,
+                               ink: (Int, Int) -> Boolean, u: DoubleArray): Triple<DoubleArray, Double, List<IntArray>>? {
+        val n = boxes.size
+        val xl = (boxes.first().left - 3 * cw).toInt().coerceAtLeast(0); val xr = (boxes.last().right + 3 * cw).toInt().coerceAtMost(img.width - 1)
+        if (xr - xl < n) return null
+        val bh = 0.4 * gh; val need = maxOf(1.0, 0.06 * 2 * bh); val tall = 1.1 * gh
+        // Ink of a ruled line (a row's ink run longer than 2.5 characters; the sticker's heavy underline, also tilted) is not counted.
+        val ya = (minOf(yc(xl.toDouble()), yc(xr.toDouble())) - tall).toInt().coerceAtLeast(0)
+        val yb = (maxOf(yc(xl.toDouble()), yc(xr.toDouble())) + tall).toInt().coerceAtMost(img.height - 1)
+        val line = Array(yb - ya + 1) { BooleanArray(xr - xl) }
+        for (yy in ya..yb) { var s0 = -1
+            for (c in 0..(xr - xl)) { val on = c < xr - xl && ink(xl + c, yy)
+                if (on && s0 < 0) s0 = c
+                if (!on && s0 >= 0) { if (c - s0 > 2.5 * cw) for (k in s0 until c) line[yy - ya][k] = true; s0 = -1 } } }
+        val col = IntArray(xr - xl) { c -> val x = xl + c; val y = yc(x.toDouble())
+            val t0 = (y - bh).toInt().coerceAtLeast(ya); val t1 = (y + bh).toInt().coerceAtMost(yb)
+            (t0..t1).count { yy -> ink(x, yy) && !line[yy - ya][c] } }
+        val runs = ArrayList<IntArray>(); var st = -1
+        for (c in 0..col.size) {
+            val on = c < col.size && col[c] >= need
+            if (on && st < 0) st = c
+            if (!on && st >= 0) { if (c - st >= 0.08 * cw) runs.add(intArrayOf(xl + st, xl + c)); st = -1 }
+        }
+        // The line = the stretch of runs, parted by no gap wider than 1.5 characters, that covers the reader's boxes best.
+        val groups = ArrayList<ArrayList<IntArray>>()
+        for (r in runs) { if (groups.isEmpty() || r[0] - groups.last().last()[1] > 1.5 * cw) groups.add(ArrayList()); groups.last().add(r) }
+        val b0 = boxes.first().left; val b1 = boxes.last().right
+        val g = groups.maxByOrNull { minOf(it.last()[1], b1) - maxOf(it.first()[0], b0) } ?: return null
+        if (minOf(g.last()[1], b1) - maxOf(g.first()[0], b0) < 0.8 * (b1 - b0)) return null
+        fun centres(w: List<IntArray>, dbl: Set<Int>): DoubleArray? {
+            val out = ArrayList<Double>()
+            for ((j, r) in w.withIndex()) {
+                if (j !in dbl) { out.add((r[0] + r[1]) / 2.0); continue }
+                val wd = r[1] - r[0]; if (wd < 6) return null
+                val cut = ((r[0] + wd / 4)..(r[1] - wd / 4)).minBy { col[it - xl] }
+                out.add((r[0] + cut) / 2.0); out.add((cut + r[1]) / 2.0)
+            }
+            return out.toDoubleArray()
+        }
+        fun fit(c: DoubleArray): DoubleArray {   // c = a + p*u, least squares: (a, p, worst miss)
+            val mu = u.average(); val mc = c.average()
+            val p = (0 until n).sumOf { (u[it] - mu) * (c[it] - mc) } / (0 until n).sumOf { (u[it] - mu) * (u[it] - mu) }
+            val a = mc - p * mu
+            return doubleArrayOf(a, p, (0 until n).maxOf { kotlin.math.abs(c[it] - a - p * u[it]) })
+        }
+        // Every stretch of the line's runs that could be the number (stray ink at the ends left out), with 0-2 touching pairs.
+        class Try(val c: DoubleArray, val f: DoubleArray, val from: Int) { val miss get() = f[2] / f[1] }
+        val tries = ArrayList<Try>()
+        for (twins in 0..2) { val k = n - twins
+            for (from in 0..g.size - k) { val w = g.subList(from, from + k)
+                val picks: List<Set<Int>> = when (twins) {
+                    0 -> listOf(emptySet())
+                    1 -> w.indices.map { setOf(it) }
+                    else -> w.indices.flatMap { a -> (a + 1 until w.size).map { setOf(a, it) } }
+                }
+                for (d in picks) centres(w, d)?.let { c -> val f = fit(c); if (f[1] > 0) tries.add(Try(c, f, from * 3 + twins)) }
+            } }
+        val best = tries.minByOrNull { it.miss } ?: return null
+        // Even grid: no centre further than 0.3 of a character from its place (a slipped count is a whole character
+        // off), the pitch near the reader's own, and no other stretch nearly as even.
+        if (best.miss > 0.3 || best.f[1] < 0.7 * cw || best.f[1] > 1.4 * cw) return null
+        if (tries.any { it.from != best.from && it.miss < 1.5 * best.miss + 0.05 }) return null
+        val c = best.c; val f = best.f
+        // Each character's own top and bottom: rows with its ink (ruled-line ink left out), walking out from the centre line.
+        val tb = c.map { x ->
+            val a = (x - 0.3 * f[1]).toInt().coerceAtLeast(xl); val b = (x + 0.3 * f[1]).toInt().coerceAtMost(xr - 1)
+            val y0 = yc(x).toInt().coerceIn(ya, yb)
+            val on = { yy: Int -> (a..b).any { xx -> ink(xx, yy) && !line[yy - ya][xx - xl] } }
+            var t = y0; var miss = 0
+            for (yy in y0 downTo maxOf(ya, y0 - tall.toInt())) { if (on(yy)) { t = yy; miss = 0 } else if (++miss > 0.12 * gh) break }
+            var bt = y0; miss = 0
+            for (yy in y0..minOf(yb, y0 + tall.toInt())) { if (on(yy)) { bt = yy; miss = 0 } else if (++miss > 0.12 * gh) break }
+            intArrayOf(t, bt + 1)
+        }
+        return Triple(c, f[1], tb)
+    }
+
     private fun widthOf(c: Char): Double = when (c) {
         'W' -> 1.70; 'M' -> 1.50; 'O', 'Q', 'G' -> 1.40; 'A', 'B', 'C', 'D', 'H', 'K', 'N', 'R', 'U', 'V', 'X' -> 1.30
         'E', 'P', 'S', 'Y' -> 1.20; 'F', 'L', 'T', 'Z' -> 1.10; 'I' -> 0.50; else -> 1.0
@@ -201,18 +285,40 @@ class UpsCharacterCropper private constructor() {
             if (keep.size == idx.size || keep.size < 6) return@repeat
             idx = keep; fit = best(idx) ?: return fallback(img, boxes, band, ink) to "centres (no fit)"
         }
-        val pitch = fit[1]
+        var pitch = fit[1]
         if (pitch < 0.6 * cw / 1.1 || pitch > 1.6 * cw) return fallback(img, boxes, band, ink) to "centres (bad pitch)"
         lastCw = pitch
         val cx = DoubleArray(n) { fit[0] + pitch * u[it] + fit[2] * grp[it] }
+        var counted = ""
         // Line height and centre line from the anchor glyphs.
-        val hs = idx.map { snaps[it]!!.height.toDouble() }.sorted(); val gh = hs[hs.size / 2]
+        val hs = idx.map { snaps[it]!!.height.toDouble() }.sorted(); var gh = hs[hs.size / 2]
         val cys = idx.filter { kotlin.math.abs(snaps[it]!!.height - gh) < 0.2 * gh }
             .map { cx[it] to (snaps[it]!!.top + snaps[it]!!.bottom) / 2.0 }
-        val my = cys.sumOf { it.second } / cys.size; val mx = cys.sumOf { it.first } / cys.size
+        var my = cys.sumOf { it.second } / cys.size; var mx = cys.sumOf { it.first } / cys.size
         val sxx = cys.sumOf { (it.first - mx) * (it.first - mx) }
-        val slope = if (cys.size >= 4 && sxx > 0) cys.sumOf { (it.first - mx) * (it.second - my) } / sxx else 0.0
-        val half = 0.54 * gh
+        var slope = if (cys.size >= 4 && sxx > 0) cys.sumOf { (it.first - mx) * (it.second - my) } / sxx else 0.0
+        var half = 0.54 * gh
+        // Counted Characters (Dec 23): the reader's boxes can sit a whole character off on a sticker's bold print, and
+        // the grid then follows them. When the line's own ink, between the wide gaps at its two ends, counts out as
+        // exactly the number's characters (at most two touching pairs, parted at their thinnest column) and those
+        // centres lie on an even grid, the characters are taken in order and the centres come from the ink.
+        if (COUNTED) countedCentres(img, boxes, cw, gh, { x: Double -> my + slope * (x - mx) }, ink, u)?.let { (c2, p2, tb) ->
+            if (p2 >= 0.6 * cw / 1.1 && p2 <= 1.6 * cw) {
+                val moved = (0 until n).count { kotlin.math.abs(c2[it] - cx[it]) > 0.3 * p2 }
+                for (i in 0 until n) cx[i] = c2[i]
+                pitch = p2; lastCw = p2; counted = ", counted characters ($moved centres moved)"
+                // Centres had to move: the line's height and centre line come from the counted characters' own ink too.
+                val h2 = tb.map { (it[1] - it[0]).toDouble() }.sorted(); val g2 = h2[h2.size / 2]
+                val pts = (0 until n).filter { kotlin.math.abs(tb[it][1] - tb[it][0] - g2) < 0.15 * g2 }.map { cx[it] to (tb[it][0] + tb[it][1]) / 2.0 }
+                if (moved > 0 && pts.size >= 6 && g2 > 0.5 * gh && g2 < 1.5 * gh) {
+                    gh = g2; half = 0.54 * gh
+                    my = pts.sumOf { it.second } / pts.size; mx = pts.sumOf { it.first } / pts.size
+                    val s2 = pts.sumOf { (it.first - mx) * (it.first - mx) }
+                    slope = if (s2 > 0) pts.sumOf { (it.first - mx) * (it.second - my) } / s2 else 0.0
+                    counted += ", line from ink"
+                }
+            }
+        }
         // Ruled rows: inked across most of the line, not character ink.
         val x0 = cx.first().toInt().coerceAtLeast(0); val x1 = cx.last().toInt().coerceAtMost(img.width - 1)
         val ruleCache = HashMap<Int, Boolean>()
@@ -381,7 +487,7 @@ class UpsCharacterCropper private constructor() {
             }
             IntRect(a, gt, b, gb + 1) to g
         }
-        return out to "grid fit (${idx.size} anchors${if (fit[2] != 0.0) ", gaps" else ""}, ink runs $inkRuns/$n)"
+        return out to "grid fit (${idx.size} anchors${if (fit[2] != 0.0) ", gaps" else ""}, ink runs $inkRuns/$n)$counted"
     }
 
     /** Cells between the midpoints of the reader's symbol centres (only when the line can't be fitted). */

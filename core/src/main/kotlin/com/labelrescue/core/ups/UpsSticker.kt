@@ -116,7 +116,10 @@ object UpsSticker {
      * sticker's split print (14 characters, then the bold group of 4 on its own line). Upright variants first.
      * Returns (position, crop) pairs in [Detail.image] coordinates, and how they were cut; null when no line matches.
      */
-    fun characterCrops(d: Detail, truth: String): Pair<List<Pair<Int, FloatArray>>, String>? {
+    fun characterCrops(d: Detail, truth: String): Pair<List<Pair<Int, FloatArray>>, String>? = characterCuts(d, truth)?.let { it.first to it.second }
+
+    /** [characterCrops] plus where each was cut (position -> box in [Detail.image] pixels), for the review page and the cutter's checks. */
+    fun characterCuts(d: Detail, truth: String): Triple<List<Pair<Int, FloatArray>>, String, List<Pair<Int, IntRect>>>? {
         if (!UpsNumber.isValid(truth)) return null
         val order = d.variants.sortedBy { if (it.name.startsWith("rot")) 1 else 0 }
         fun chars(v: VariantRead, l: com.labelrescue.core.ocr.OcrLine) = l.elements.flatMap { it.symbols }
@@ -135,7 +138,7 @@ object UpsSticker {
             val lines = v.page.lines.map { chars(v, it) }
             lines.mapNotNull { match(it, truth, 4) }.minByOrNull { it.second }?.let { (boxes, miss) ->
                 UpsCharacterCropper.cut(d.image, boxes, truth)?.let { r ->
-                    return r.crops.mapIndexed { i, c -> i to c } to "one line, ${v.name}, $miss read differently, ${r.how}"
+                    return Triple(r.crops.mapIndexed { i, c -> i to c }, "one line, ${v.name}, $miss read differently, ${r.how}", r.where.mapIndexed { i, b -> i to b })
                 }
             }
             val head = lines.mapNotNull { match(it, truth.substring(0, 14), 2) }.minByOrNull { it.second } ?: continue
@@ -145,8 +148,9 @@ object UpsSticker {
                 .minByOrNull { it.second }
             val r = UpsCharacterCropper.cut(d.image, head.first, truth.substring(0, 14)) ?: continue
             val out = r.crops.mapIndexed { i, c -> i to c }.toMutableList()
-            tail?.first?.forEachIndexed { i, box -> out += (14 + i) to CharCrop.extract(d.image, box) }
-            return out to "split, ${v.name}, 14 (${head.second} read differently, ${r.how})" + (tail?.let { " + 4 (${it.second} read differently)" } ?: ", bold 4 not found")
+            val where = r.where.mapIndexed { i, b -> i to b }.toMutableList()
+            tail?.first?.forEachIndexed { i, box -> out += (14 + i) to CharCrop.extract(d.image, box); where += (14 + i) to box }
+            return Triple(out, "split, ${v.name}, 14 (${head.second} read differently, ${r.how})" + (tail?.let { " + 4 (${it.second} read differently)" } ?: ", bold 4 not found"), where)
         }
         return null
     }
