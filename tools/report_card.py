@@ -128,10 +128,16 @@ def verdict(base, new, name):
         c, sc = classes([run[k] for k in keys])
         return ", ".join(f"{n} {v}" for n, v in c.items()) + f", rank score {sc:.3f}"
     f = lambda ks: ", ".join(f"{p}/s{s}" for p, s in ks) or "none"
+    # Fair-test audit (Dec 23): on how many scans did the switch change anything at all? 0 = this card cannot see the
+    # tool (its own-job check carries the verdict); a tie on 0 changed scans is "not tested", not "no difference".
+    ch_ans = [k for k in keys if (base[k]["rank"], base[k]["top"]) != (new[k]["rank"], new[k]["top"])]
+    ch_any = [k for k in keys if (base[k]["rank"], base[k]["top"], base[k]["top_conf"], base[k]["how"]) != (new[k]["rank"], new[k]["top"], new[k]["top_conf"], new[k]["how"])]
+    seen = (f"\n  the switch changed something (answer, sureness or ending) on {len(ch_any)} of {len(keys)} scans, the top answer or its rank on {len(ch_ans)}"
+            + ("  -> NOT TESTED BY THIS CARD (only possible harm is ruled out)" if not ch_any else ""))
     return (f"{name}\n  right per seed (all-on -> changed): " + "; ".join(f"seed {s} {a} -> {b}" for s, (a, b) in per_seed.items()) +
             f"\n  seed-to-seed difference (all-on): {noise}\n  fixed {len(fixed)}: {f(fixed)}\n  broke {len(broke)}: {f(broke)}" +
             f"\n  where the true number ended up (all-on | changed): {cl(base)} | {cl(new)}" +
-            f"\n  new confident-wrong: {f(sure_new)}\n  time: {tn / len(keys):.1f} s vs {tb / len(keys):.1f} s per scan ({-speed * 100:+.0f}%)\n  verdict: {v}")
+            seen + f"\n  new confident-wrong: {f(sure_new)}\n  time: {tn / len(keys):.1f} s vs {tb / len(keys):.1f} s per scan ({-speed * 100:+.0f}%)\n  verdict: {v}")
 
 
 def main():

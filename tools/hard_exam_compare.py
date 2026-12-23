@@ -39,6 +39,12 @@ def main():
     for name, ks in (("fixed", fixed), ("broke", broke)):
         for k in ks: print(f"  {name}: {'-'.join(k)} (hurt {a[k]['hurt']}, gone {a[k]['gone']})")
     print(f"new wrong at >= 90%: {len(new_cw)}" + "".join(f"\n  {'-'.join(k)}: {b[k]['top']} {b[k]['top_conf']}%" for k in new_cw))
+    # Fair test for a Digit Reader (fair-test audit, Dec 23): a copy that ends on a whole barcode / Data Matrix read in
+    # either run never asked the printed digits, so the two readers cannot differ on it; they are counted apart.
+    dec = lambda r: r["how"].startswith("decode")
+    dg = [k for k in rc if not dec(a[k]) and not dec(b[k])]
+    print(f"copies read from the printed digits in both runs (R + C): {len(dg)}; right: shipped {sum(right(a[k]) for k in dg)}, candidate {sum(right(b[k]) for k in dg)}"
+          f"; fixed {sum(k in dg for k in fixed)}, broke {sum(k in dg for k in broke)} (the other {len(rc) - len(dg)} ended on a code read)")
     net = len(pk(fixed)) - len(pk(broke))
     print("verdict: " + ("CANDIDATE LOSES (new confident-wrong)" if new_cw else f"packages net {net:+d} (a difference of 1-2 packages is noise; this exam ranks below real hard labels)"))
 
