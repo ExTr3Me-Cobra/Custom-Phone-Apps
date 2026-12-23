@@ -1388,7 +1388,7 @@ def _medusa_sampling(payload: Dict, url: str, model: str) -> None:
             payload["temperature"] = 0.7
         payload.setdefault("top_p", 0.8)
         payload.setdefault("top_k", 20)
-        payload.setdefault("presence_penalty", 1.5)
+        payload.setdefault("presence_penalty", 0.5)  # Medusa: 1.5 made phrasing stilted in Demi Lab rounds
     elif name.startswith("gemma4"):
         if temp is None:
             payload["temperature"] = 1.0

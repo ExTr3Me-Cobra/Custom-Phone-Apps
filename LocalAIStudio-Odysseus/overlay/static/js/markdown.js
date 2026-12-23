@@ -1604,6 +1604,10 @@ export function mdToHtml(src, opts) {
     ? replaceFencedBlocks(s, renderFence)
     : s.replace(/```([\w+#.-]+)?\n([\s\S]*?)```/g, (match, lang, code) => renderFence(lang, code, null, match));
 
+  // Medusa: Demi is told not to use the long dash but the model slips; show it as a comma.
+  // Code blocks were already lifted out above, and notes are left exactly as typed.
+  if (!notesDialect) s = s.replace(/[ \t]*\u2014[ \t]*/g, ', ');
+
   if (notesDialect) {
     s = s.replace(NOTE_ESCAPE_RE, (match, code, _run, math, ch) => {
       if (code || math) return match;

@@ -399,7 +399,7 @@ index bf22c20..f2bc159 100644
                      for m in relevant:
                          self._last_used_memories.append({"text": m["text"], "category": m.get("category", "fact"), "type": "recalled"})
 diff --git a/src/llm_core.py b/src/llm_core.py
-index 9a9b251..51d714d 100644
+index 9a9b251..ba67a71 100644
 --- a/src/llm_core.py
 +++ b/src/llm_core.py
 @@ -1368,7 +1368,36 @@ def _openrouter_requires_reasoning(model: str) -> bool:
@@ -426,7 +426,7 @@ index 9a9b251..51d714d 100644
 +            payload["temperature"] = 0.7
 +        payload.setdefault("top_p", 0.8)
 +        payload.setdefault("top_k", 20)
-+        payload.setdefault("presence_penalty", 1.5)
++        payload.setdefault("presence_penalty", 0.5)  # Medusa: 1.5 made phrasing stilted in Demi Lab rounds
 +    elif name.startswith("gemma4"):
 +        if temp is None:
 +            payload["temperature"] = 1.0
@@ -679,19 +679,23 @@ index 54f938f..a2ffc1e 100644
                        </div>
                      </div>`;
 diff --git a/static/js/markdown.js b/static/js/markdown.js
-index 81f06eb..6562a2f 100644
+index 81f06eb..61b1a96 100644
 --- a/static/js/markdown.js
 +++ b/static/js/markdown.js
-@@ -1602,7 +1602,7 @@ export function mdToHtml(src, opts) {
+@@ -1602,7 +1602,11 @@ export function mdToHtml(src, opts) {
  
    s = commonmark
      ? replaceFencedBlocks(s, renderFence)
 -    : s.replace(/```(\w+)?\n([\s\S]*?)```/g, (match, lang, code) => renderFence(lang, code, null, match));
 +    : s.replace(/```([\w+#.-]+)?\n([\s\S]*?)```/g, (match, lang, code) => renderFence(lang, code, null, match));
++
++  // Medusa: Demi is told not to use the long dash but the model slips; show it as a comma.
++  // Code blocks were already lifted out above, and notes are left exactly as typed.
++  if (!notesDialect) s = s.replace(/[ \t]*\u2014[ \t]*/g, ', ');
  
    if (notesDialect) {
      s = s.replace(NOTE_ESCAPE_RE, (match, code, _run, math, ch) => {
-@@ -1922,8 +1922,10 @@ export function mdToHtml(src, opts) {
+@@ -1922,8 +1926,10 @@ export function mdToHtml(src, opts) {
      // In a note, a single `*` only opens emphasis when text follows it and only
      // closes it after text, on the same line, as in CommonMark. Otherwise the
      // `* ` of a bullet paired with the next bullet's and the list became italics.
@@ -704,7 +708,7 @@ index 81f06eb..6562a2f 100644
      s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
    }
  
-@@ -1969,7 +1971,7 @@ export function mdToHtml(src, opts) {
+@@ -1969,7 +1975,7 @@ export function mdToHtml(src, opts) {
        return indent ? `<uli data-indent="${indent}">${text}</uli>` : `<uli>${text}</uli>`;
      });
    } else {

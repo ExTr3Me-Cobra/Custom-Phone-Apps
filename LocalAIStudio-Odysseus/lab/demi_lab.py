@@ -34,7 +34,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.3"
+VERSION = "1.4"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -479,7 +479,7 @@ class Runner:
         with self.lock:
             live["request_note"] = used if problems else ""
         started = time.time()
-        first = None
+        first = first_any = None
         reply, thinking, calls, finish, usage = "", "", {}, "", {}
         with r:
             for line in r:
@@ -503,6 +503,8 @@ class Runner:
                     d = ch.get("delta") or {}
                     think = d.get("reasoning_content") or d.get("reasoning") or ""
                     text = d.get("content") or ""
+                    if (think or text) and first_any is None:
+                        first_any = time.time()
                     if text and first is None:
                         first = time.time()
                     thinking += think
@@ -523,7 +525,7 @@ class Runner:
                     break
         secs = time.time() - started
         out_tokens = (usage or {}).get("completion_tokens")
-        gen_secs = max(0.001, time.time() - (first or started))
+        gen_secs = max(0.001, time.time() - (first_any or started))
         return {"request_form": used, "request_problems": problems, "reply": reply, "thinking": thinking,
                 "tool_calls": [{"name": c["name"], "arguments": c["arguments"][:2000]} for c in calls.values()],
                 "finish": finish or "stop", "seconds": round(secs, 1),
