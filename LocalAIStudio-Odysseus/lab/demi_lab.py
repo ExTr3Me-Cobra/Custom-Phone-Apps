@@ -34,7 +34,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.4"
+VERSION = "2.0"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -75,6 +75,7 @@ class Config:
         self.api = os.environ.get("DEMI_LAB_API", "https://api.github.com").rstrip("/")
         self.data = Path(os.environ.get("DEMI_LAB_DATA") or (HERE.parent / "data" / "demi-lab"))
         self.port = int(os.environ.get("DEMI_LAB_PORT", "7431"))
+        self.app = os.environ.get("DEMI_LAB_APP", "").rstrip("/")      # the Medusa app on this PC
         self.poll = max(2, int(os.environ.get("DEMI_LAB_POLL", str(POLL_SECONDS))))
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,60}/[A-Za-z0-9_.-]{1,100}", self.repo):
             raise SystemExit("DEMI_LAB_REPO must look like owner/name")
@@ -84,6 +85,8 @@ class Config:
         # address is accepted for the self-test only).
         if not _loopback(self.ollama):
             raise SystemExit("The AI model address must be on this PC (127.0.0.1)")
+        if self.app and not _loopback(self.app):
+            raise SystemExit("The Medusa app address must be on this PC (127.0.0.1)")
         if self.api != "https://api.github.com" and not _loopback(self.api):
             raise SystemExit("Only api.github.com is allowed")
         self.data.mkdir(parents=True, exist_ok=True)
@@ -158,8 +161,11 @@ def check_job(raw: bytes, expect_id: str) -> dict:
         raise Refused("the job id does not match its file name")
     if job.get("model", "main") not in ("main", "unfiltered"):
         raise Refused("unknown model choice")
-    system = job.get("system")
-    if not isinstance(system, str) or not system.strip() or len(system) > MAX_SYSTEM_CHARS:
+    via = job.get("via", "engine")
+    if via not in ("engine", "app"):
+        raise Refused("unknown test route")
+    system = job.get("system", "" if via == "app" else None)
+    if not isinstance(system, str) or len(system) > MAX_SYSTEM_CHARS or (via == "engine" and not system.strip()):
         raise Refused("missing or oversized instructions")
     tools = job.get("tools", [])
     if not isinstance(tools, list) or len(tools) > MAX_TOOLS:
@@ -200,7 +206,7 @@ def check_job(raw: bytes, expect_id: str) -> dict:
                 raise Refused("empty or oversized test message")
         t["title"] = str(t.get("title") or t["id"])[:80]
     return {"v": 1, "id": expect_id, "note": str(job.get("note") or "")[:600],
-            "model": job.get("model", "main"), "system": system, "tools": tools,
+            "model": job.get("model", "main"), "via": via, "system": system, "tools": tools,
             "params": clean, "tests": [{"id": t["id"], "title": t["title"], "turns": t["turns"]} for t in tests]}
 
 
@@ -399,6 +405,10 @@ class Runner:
                             "last_check": None, "jobs_today": 0, "error": ""}
         self.done: set[str] = set()
         self._load_done()
+        # A fresh key each start. Medusa reads this file and treats a chat carrying the key as
+        # a test chat: no tools run, no memory, see overlay/localstudio/lab.py.
+        self.app_key = secrets.token_hex(24)
+        (cfg.data / "app.key").write_text(self.app_key, encoding="ascii")
 
     # ---- small local records
     def _done_path(self) -> Path:
@@ -620,18 +630,127 @@ class Runner:
                 "engine": self._engine(model)}
 
     # ---- one job
+    # ---- tests sent through the real Medusa app (job "via": "app")
+    def _app_call(self, method: str, path: str, form: dict | None = None, timeout: float = 30, stream: bool = False):
+        data = urllib.parse.urlencode(form).encode() if form is not None else None
+        req = urllib.request.Request(self.cfg.app + path, data=data, method=method,
+                                     headers={"X-Demi-Lab": self.app_key, "X-LocalStudio": "1"})
+        r = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout)
+        if stream:
+            return r
+        with r:
+            return r.read(2_000_000)
+
+    def _app_ready(self) -> str:
+        """'' when Medusa is open and understands test chats, otherwise why not."""
+        if not self.cfg.app:
+            return "This Demi Lab was started without the Medusa app's address. Update Medusa, then open Demi Lab again."
+        try:
+            self._app_call("GET", "/lo/api/state", timeout=8)
+        except Exception:
+            return "Medusa is not open. Open Medusa AI Studio and the waiting test round will start by itself."
+        return ""
+
+    def _app_chat_new(self, model: str) -> str:
+        raw = self._app_call("POST", "/api/session", {"name": "Demi Lab test", "model": model,
+                             "endpoint_url": self.cfg.ollama + "/v1", "skip_validation": "true"})
+        sid = str(json.loads(raw).get("id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{6,80}", sid):
+            raise RuntimeError("Medusa did not start a test chat")
+        return sid
+
+    def _app_chat_delete(self, sid: str) -> None:
+        try:
+            self._app_call("DELETE", "/api/session/" + sid, timeout=20)
+        except Exception:
+            pass
+
+    def _ask_app(self, sid: str, model: str, job: dict, turn: str, live: dict) -> dict:
+        form = {"message": turn, "session": sid, "mode": "agent", "attachments": "[]"}
+        if job["system"].strip():
+            form["lab_system"] = job["system"]
+        started = time.time()
+        try:
+            r = self._app_call("POST", "/api/chat_stream", form, timeout=TURN_TIMEOUT, stream=True)
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = e.read(400).decode("utf-8", "replace").strip()
+            except Exception:
+                pass
+            if e.code == 403:
+                raise RuntimeError("Medusa refused the test chat. Update Medusa to the version that matches this Demi Lab. " + detail)
+            raise RuntimeError(f"Medusa answered HTTP {e.code} {detail}"[:600])
+        first = None
+        reply, thinking, calls, finish, metrics, final = "", "", [], "", {}, ""
+        with r:
+            for line in r:
+                if self.stop_flag.is_set():
+                    try:
+                        self._app_call("POST", "/api/chat/stop/" + sid, {}, timeout=10)
+                    except Exception:
+                        pass
+                    raise InterruptedError
+                if time.time() - started > TURN_TIMEOUT:
+                    finish = "timeout"
+                    break
+                line = line.strip()
+                if not line.startswith(b"data:"):
+                    continue
+                data = line[5:].strip()
+                if data == b"[DONE]":
+                    break
+                try:
+                    ev = json.loads(data)
+                except ValueError:
+                    continue
+                if not isinstance(ev, dict):
+                    continue
+                kind = ev.get("type")
+                if kind is None and isinstance(ev.get("delta"), str):
+                    if ev.get("thinking"):
+                        thinking += ev["delta"]
+                    else:
+                        if first is None:
+                            first = time.time()
+                        reply += ev["delta"]
+                elif kind == "tool_start":
+                    calls.append({"name": str(ev.get("tool") or ""), "arguments": str(ev.get("command") or "")[:2000]})
+                elif kind == "metrics" and isinstance(ev.get("data"), dict):
+                    metrics = ev["data"]
+                elif kind == "final_response":
+                    final = str(ev.get("content") or ev.get("text") or "")
+                elif kind == "error":
+                    raise RuntimeError(("Medusa reported: " + str(ev.get("message") or ev.get("error") or ev.get("text") or ev))[:600])
+                with self.lock:
+                    live["reply"], live["thinking"] = reply, thinking
+                    live["tool_calls"] = [c["name"] for c in calls]
+                if len(reply) + len(thinking) > MAX_REPLY_CHARS:
+                    finish = "too_long"
+                    break
+        num = lambda k: metrics.get(k) if isinstance(metrics.get(k), (int, float)) else None
+        return {"request_form": "through Medusa", "request_problems": [], "reply": reply or final, "thinking": thinking,
+                "tool_calls": calls, "finish": finish or "stop", "seconds": round(time.time() - started, 1),
+                "first_word_seconds": round((first or time.time()) - started, 1),
+                "tokens": num("output_tokens"), "tokens_per_second": num("tokens_per_second"),
+                "prompt_tokens": num("input_tokens"), "engine": self._engine(model)}
+
     def run_job(self, job: dict) -> None:
         prev_system = ""
         try:
             prev_system = (self.cfg.data / "last_system.txt").read_text(encoding="utf-8")
         except OSError:
             pass
-        changes = what_changed(prev_system, job["system"]) if prev_system else []
+        via_app = job.get("via") == "app"
+        trial = bool(job["system"].strip())
+        changes = what_changed(prev_system, job["system"]) if prev_system and trial else []
         tests_view = [{"id": t["id"], "title": t["title"], "state": "waiting", "turns": []} for t in job["tests"]]
         view = {"id": job["id"], "note": job["note"], "model": job["model"], "model_name": "",
-                "changes": changes, "first_job": not prev_system, "tests": tests_view, "current": -1,
+                "changes": changes, "first_job": not prev_system and trial, "tests": tests_view, "current": -1,
+                "via": "app" if via_app else "engine", "builtin": via_app and not trial,
                 "started": time.time()}
         result = {"v": 1, "id": job["id"], "helper": VERSION, "model": job["model"], "model_name": "",
+                  "via": "app" if via_app else "engine",
                   "started": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
                   "done": False, "stopped": False, "tests": []}
         self.set(status="running", detail="Loading the AI model", job=view, error="")
@@ -641,6 +760,11 @@ class Runner:
             self._finish(job, result, view, refused=str(e))
             return
         result["model_name"] = view["model_name"] = model
+        if via_app:
+            why = self._app_ready()
+            if why:
+                self._finish(job, result, view, refused=why)
+                return
         for i, test in enumerate(job["tests"]):
             if self.stop_flag.is_set():
                 break
@@ -650,13 +774,19 @@ class Runner:
                 self.state["detail"] = f"Test {i + 1} of {len(job['tests'])}: {test['title']}"
             messages = [{"role": "system", "content": job["system"]}]
             rec = {"id": test["id"], "title": test["title"], "turns": [], "error": ""}
-            for turn in test["turns"]:
+            sid = ""
+            if via_app:
+                try:
+                    sid = self._app_chat_new(model)
+                except Exception as e:
+                    rec["error"] = f"{type(e).__name__}: {e}"[:1500]
+            for turn in ([] if rec["error"] else test["turns"]):
                 live = {"user": turn, "reply": "", "thinking": "", "tool_calls": [], "live": True}
                 with self.lock:
                     tests_view[i]["turns"].append(live)
                 messages.append({"role": "user", "content": context_block() + turn})
                 try:
-                    got = self._ask(model, job, messages, live)
+                    got = self._ask_app(sid, model, job, turn, live) if via_app else self._ask(model, job, messages, live)
                 except InterruptedError:
                     rec["error"] = "stopped"
                     break
@@ -671,9 +801,11 @@ class Runner:
                     live.update(reply=got["reply"], thinking=got["thinking"], seconds=got["seconds"],
                                 tokens_per_second=got["tokens_per_second"],
                                 tool_calls=[c["name"] for c in got["tool_calls"]])
-                if got["tool_calls"] or got["finish"] in ("timeout", "too_long"):
-                    break        # tools are never run here, so the conversation cannot go on
+                if got["finish"] in ("timeout", "too_long") or (got["tool_calls"] and not via_app):
+                    break        # the engine route never runs tools, so that conversation cannot go on
                 messages.append({"role": "assistant", "content": got["reply"]})
+            if sid:
+                self._app_chat_delete(sid)
             result["tests"].append(rec)
             with self.lock:
                 tests_view[i]["state"] = "stopped" if rec["error"] == "stopped" else ("failed" if rec["error"] else "done")
@@ -705,7 +837,8 @@ class Runner:
         (self.cfg.data / "history" / f"{job['id']}.json").write_text(
             json.dumps(hist, ensure_ascii=False), encoding="utf-8")
         if not refused:
-            (self.cfg.data / "last_system.txt").write_text(job["system"], encoding="utf-8")
+            if job["system"].strip():
+                (self.cfg.data / "last_system.txt").write_text(job["system"], encoding="utf-8")
         self._mark_done(job["id"])
 
     # ---- the loop
@@ -760,6 +893,12 @@ class Runner:
                                  {"id": job_id, "note": "", "tests": [], "changes": [], "current": -1,
                                   "started": time.time()}, refused=str(e))
                     continue
+                if job["via"] == "app":
+                    why = self._app_ready()
+                    if why:        # leave the round waiting; it is not used up
+                        self.set(status="error", error=why)
+                        self.quit_flag.wait(max(self.cfg.poll, 10))
+                        continue
                 self.run_job(job)
                 self.set(status="idle", detail="Round finished. Waiting for Claude's next test round",
                          jobs_today=self.jobs_today())

@@ -17,7 +17,7 @@ import dataclasses
 import json
 import logging
 
-from localstudio import router, state, webguard
+from localstudio import lab, router, state, webguard
 
 logger = logging.getLogger("localstudio.policy")
 
@@ -108,8 +108,18 @@ async def rewrite_chat_form(request, form_data, chat_handler):
                                                   "selected_endpoint_url", "disabled_tools")]
     session_id = str(form_data.get("session") or "")
     message = str(form_data.get("message") or "")
+    items = [(k, v) for k, v in items if k != "lab_system"]
+    if lab.claims(request):
+        # A Demi Lab test chat: only from this PC with the lab's key. See lab.py.
+        if not lab.valid(request):
+            from fastapi import HTTPException
+            raise HTTPException(403, "Demi Lab key refused.")
+        lab.mark(session_id, str(form_data.get("lab_system") or ""))
+    if lab.is_lab(session_id):
+        items = [(k, v) for k, v in items if k not in ("no_memory", "attachments", "use_rag")]
+        items += [("no_memory", "true"), ("attachments", "[]"), ("use_rag", "false")]
     try:
-        att_ids = json.loads(form_data.get("attachments") or "[]")
+        att_ids = [] if lab.is_lab(session_id) else json.loads(form_data.get("attachments") or "[]")
         if not isinstance(att_ids, list):
             att_ids = []
     except (TypeError, ValueError):
@@ -140,6 +150,9 @@ async def rewrite_chat_form(request, form_data, chat_handler):
 # ------------------------------------------------------------ system prompt
 
 def _instructions(session_id: str) -> str:
+    trial = lab.system_for(session_id)
+    if trial:
+        return trial
     parts = [
         "You are Demi, the assistant in Medusa AI Studio. Demi is female (she/her). If asked your "
         "name, you are Demi; you can mention the underlying model when it is relevant. You run fully "
@@ -220,6 +233,8 @@ def wrap_tool_executor(module) -> None:
         tool = str(getattr(block, "tool_type", "") or "")
         content = str(getattr(block, "content", "") or "")
         sid = str(session_id or "")
+        if lab.is_lab(sid):
+            return f"{tool}: TEST CHAT", {"output": lab.STUB, "exit_code": 0, "blocked": True}
         if not tool_allowed(tool):
             reason = ("The Internet switch is off." if tool.startswith("mcp__lsweb__")
                       else f"'{tool}' is not available in Medusa AI Studio (read-only files, no commands).")

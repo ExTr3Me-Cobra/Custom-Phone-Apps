@@ -1,7 +1,10 @@
 """Claude's side of Demi Lab: build a test round (job file) for the private repository.
 
   python3 labjob.py baseline <captured-requests.jsonl>      # refresh baseline.json from a real app request
-  python3 labjob.py make <id> <tests.json> [--note TEXT] [--system FILE] [--no-tools] [--unfiltered]
+  python3 labjob.py make <id> <tests.json> [--note TEXT] [--system FILE] [--no-tools] [--unfiltered] [--app]
+
+--app sends the round through the running Medusa app (a test chat: tools not run, no memory).
+Without --system it uses the instructions built into the installed app.
 
 baseline.json holds what Medusa really sends the model for a normal chat with Internet off:
 Demi's full instructions, the tool list and the sampling settings. A round changes only the
@@ -29,6 +32,9 @@ def make(a) -> None:
     job = {"v": 1, "id": a.id, "note": a.note, "model": "unfiltered" if a.unfiltered else "main",
            "system": Path(a.system).read_text(encoding="utf-8") if a.system else base["system"],
            "tools": [] if a.no_tools else base["tools"], "params": base["params"], "tests": tests}
+    if a.app:        # through the real Medusa app: it supplies tools and settings itself
+        job = {"v": 1, "id": a.id, "via": "app", "note": a.note, "model": job["model"],
+               "system": Path(a.system).read_text(encoding="utf-8") if a.system else "", "tests": tests}
     sys.stdout.write(json.dumps(job, ensure_ascii=False))
 
 
@@ -36,6 +42,6 @@ ap = argparse.ArgumentParser()
 sub = ap.add_subparsers(dest="cmd", required=True)
 b = sub.add_parser("baseline"); b.add_argument("path")
 m = sub.add_parser("make"); m.add_argument("id"); m.add_argument("tests"); m.add_argument("--note", default="")
-m.add_argument("--system"); m.add_argument("--no-tools", action="store_true"); m.add_argument("--unfiltered", action="store_true")
+m.add_argument("--system"); m.add_argument("--no-tools", action="store_true"); m.add_argument("--app", action="store_true"); m.add_argument("--unfiltered", action="store_true")
 args = ap.parse_args()
 baseline(args.path) if args.cmd == "baseline" else make(args)

@@ -86,6 +86,7 @@ if (-not (Test-Path -LiteralPath $py)) { Show-Message 'The app is not fully inst
 $env:DEMI_LAB_TOKEN = $token
 $env:DEMI_LAB_REPO = $repo
 $env:DEMI_LAB_DATA = $labDir
+if ([int]$cfg.port -gt 0) { $env:DEMI_LAB_APP = "http://127.0.0.1:$([int]$cfg.port)" }
 $env:PYTHONUNBUFFERED = '1'
 try {
     $helper = Start-Process -FilePath $py -ArgumentList @('-I', "`"$script`"") -WorkingDirectory (Join-Path $Root 'lab') -WindowStyle Hidden -PassThru `
