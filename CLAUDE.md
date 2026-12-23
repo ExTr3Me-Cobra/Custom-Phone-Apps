@@ -340,6 +340,17 @@ Judged on the held-out exam photos (plus the damaged-digit exam), User Mode, two
   ONLY after asking the owner again; also a picture-based damaged-digit check for TrainingCrops.save. **UPS sticker + label merge
   (owner approved, not started):** when the sticker read is unsure, merge per character with the label scan's 1Z (only if clearly read
   characters differ in <= 2 places; UPS check digit must pass; on-screen note; behind a switch; UPS card; animations).
+- **Dec 23 (owner's review of export 1655 done; builds 605 = retrained team, 606 = Dec 20 model back):** marks marks1222f: nothing
+  Unconfirmed, 0 Reds; add_replacements.py +20 training, +2 damaged exam; folders 4,484 / 582 / 1,205 approved; crops commit pushed
+  (e789646). Baby 20261223-000735-ff2073, **full training 20261223-001246-c543a4 (team of 3, 2,743 Digit Crops, damaged exam 570 of
+  582, wrong at >= 90%: 2): NOT KEPT.** Card card-20261223-002925 (995448b) against job 20261222-223439-33637b: 201 against 202, broke
+  0068/s1 (USPS half behind its UPS stop: true number second at 63%; the shipped model has it right at only 55%), 0069 right on both
+  seeds (85 / 98%), no confident-wrong, time 6.8 vs 5.1 s (+34%, not explained: the PC had just come back from a network outage; the
+  same team code measured 5.1 s the evening before). **0068 and 0069 are two photos of ONE package (92612909815790581324653140):
+  five retrains in a row lost by one scan of that package, each time a knife-edge answer (55-77% with the shipped model).** Asked the
+  owner whether a retrain may count such a scan as a tie (rule change = owner only). Review page NOT cleared (no training shipped).
+  The PC runner lost its connection to github.com for about an hour (job failed "git failed ... Could not connect"; the owner
+  restarted it).
 - **Sticker camera waits for the photo (owner, Dec 22):** a 1Z confirmed on the live preview no longer closes the camera (no photo was ever
   taken or exported): it is held in the background (CameraScreen upsHeld; usable only if a frame read it within 2 s of the press: exactly, or
   for a fused answer a raw read at most 2 characters away) and handed over with the photo once Take sticker photo is pressed
