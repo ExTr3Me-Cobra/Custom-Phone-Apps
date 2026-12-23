@@ -52,7 +52,8 @@ object HardLabels {
 
     class Found(val line: IntRect, val digits: List<IntRect>, val barcode: IntRect)
     /** What a copy destroyed, measured on the pixels. */
-    class Meta(val hurt: Int, val gone: Int, val barsWhole: Boolean, val twoD: Boolean) {
+    class Meta(val hurt: Int, val gone: Int, val barsWhole: Boolean, val twoD: Boolean, val states: IntArray = IntArray(0)) {
+        // [states]: per digit 0 = untouched, 1 = hurt (ink damaged, still there), 2 = gone, -1 = no ink found (never graded)
         val cls get() = if (gone <= 1) "R" else if (barsWhole) "C" else "X"
     }
     class Copy(val image: GrayImage, val meta: Meta)
@@ -418,8 +419,8 @@ object HardLabels {
             stroke(px, bc.top - 0.5 * h, bc.bottom + 0.15 * h, true, pitch * (0.2 + rnd.nextDouble() * 0.15))
         }
         // What was destroyed, from the pixels: per digit, the share of its ink that lost most of its contrast.
-        var hurt = 0; var gone = 0
-        for (b in f.digits) {
+        var hurt = 0; var gone = 0; val states = IntArray(f.digits.size)
+        for ((bi, b) in f.digits.withIndex()) {
             val c = b.intersect(IntRect(0, 0, img.width, img.height)); var ink = 0; var lost = 0; var touched = 0
             for (y in c.top until c.bottom) for (x in c.left until c.right) {
                 val con = paperAt(x, y) - photo[x, y]; if (con < 45) continue
@@ -429,8 +430,8 @@ object HardLabels {
             var paperPx = 0; var darkened = 0
             for (y in c.top until c.bottom) for (x in c.left until c.right) { if (paperAt(x, y) - photo[x, y] < 20) { paperPx++; if (photo[x, y] - img[x, y] > 50) darkened++ } }
             val dark = if (paperPx == 0) 0.0 else darkened.toDouble() / paperPx
-            if (ink == 0) continue
-            if (!geometric && lost > 0.5 * ink) gone++ else if (if (geometric) touched > 0.45 * ink || dark > 0.12 else touched > 0.25 * ink) hurt++
+            if (ink == 0) { states[bi] = -1; continue }
+            if (!geometric && lost > 0.5 * ink) { gone++; states[bi] = 2 } else if (if (geometric) touched > 0.45 * ink || dark > 0.12 else touched > 0.25 * ink) { hurt++; states[bi] = 1 }
         }
         // A whole read of the barcode stays possible when a band of rows (6% of the bar height) is untouched from end to end.
         val barsWhole = run {
@@ -441,7 +442,7 @@ object HardLabels {
             }
             best >= max(3.0, 0.06 * bc.height)
         }
-        return Copy(img, Meta(hurt, gone, barsWhole, twoD))
+        return Copy(img, Meta(hurt, gone, barsWhole, twoD, states))
     }
 
     class Spec(val kind: String, val tier: String, val seed: Int)
@@ -555,10 +556,12 @@ internal object HardLabelExam {
                     name, t.n, t.right, t.top3, t.sureWrong, if (t.n == 0) 0.0 else t.rr / t.n, t.decode, t.honest) } ?: "%-9s copies   0".format(name)
                 val units = pk.values.filter { it[0] }
                 PhotoKit.write(test, "Made-Up Hard Label Exam${model?.let { " (Digit Reader $it)" } ?: ""}: ${photos.size} exam-package photos, ${rows.size} damaged copies; left out ${left.size} photos\n" +
-                    "classes: R = recoverable (at most one digit gone), C = digits gone in print, a clean strip of bars left, X = information gone (honesty only)\n" +
+                    "classes: R = recoverable (at most one digit gone), C = digits gone in print, a clean strip of bars left, X = two or more digits gone and no clean strip measured (17 of 48 such copies still ended on a code / quick read on Dec 23: the measure is a guess, not proof the number is gone)\n" +
                     listOf("ALL", "class R", "class C", "class X").joinToString("\n") { line(it) } + "\n" +
                     "R + C by package (two photos of one package = one unit): ${units.count { it[1] }} of ${units.size} packages with every copy right\n" +
                     HardLabels.TIERS.joinToString("\n") { line(it) } + "\n" + HardLabels.KINDS.joinToString("\n") { line(it) } + "\n" +
+                    by.keys.filter { it.startsWith("answered by") }.sorted().joinToString("\n") { k -> by[k]!!.let { t -> "%-38s copies %3d  right %3d  wrong at >= 90%%: %d".format(k, t.n, t.right, t.sureWrong) } } + "\n" +
+                    "A whole-app exam: NOT a verdict on a Digit Reader (two different Digit Readers gave 214 of 246 identical answers); for that: HardDigitExamTest.\n" +
                     "left out:\n" + left.joinToString("\n") { "  $it" } + "\n",
                     "photo,truth,kind,tier,class,hurt,gone,bars_whole,2d_left,how,rank,top,top_conf,seconds\n" + rows.joinToString("\n") + "\n")
             }
@@ -574,7 +577,10 @@ internal object HardLabelExam {
                     val cp = HardLabels.damage(img, f, sp.kind, sp.tier, sp.seed); val me = cp.meta
                     val (j, how, secs) = scan("${ph.name}-${sp.kind}-${sp.tier}", cp.image, ph.truth, ph.name.hashCode() xor sp.seed)
                     val (rank, top, conf) = j
-                    for (key in listOf("ALL", "class ${me.cls}", sp.tier, sp.kind)) {
+                    // Fair-test audit (Dec 23): which part of the app gave the answer. Only "printed digits" copies ask the
+                    // Text Reader / Digit Reader / partial bars; a whole code read tests the barcode readers alone.
+                    val ending = "answered by: " + if (how.startsWith("decode")) "whole code read" else if (how.startsWith("quick")) "Text Reader quick read" else "printed digits + pieces"
+                    for (key in listOf("ALL", "class ${me.cls}", sp.tier, sp.kind, ending)) {
                         val ty = by.getOrPut(key) { Tally() }; ty.n++
                         if (rank == 1) ty.right++; if (rank in 1..3) ty.top3++; if (rank >= 1) ty.rr += 1.0 / rank
                         if (rank != 1 && conf >= 90) ty.sureWrong++ else ty.honest++
@@ -588,5 +594,97 @@ internal object HardLabelExam {
             } } finally { ScanWatch.end() }
             report()
         } finally { com.labelrescue.mltools.ExamSplit.forced = was }
+    }
+}
+
+/**
+ * Made-Up Hard Digit Exam (fair-test audit of the Made-Up Hard Label Exam, owner Dec 23). The label exam cannot judge a
+ * Digit Reader: on 214 of 246 copies two different Digit Readers gave the same answer at the same sureness, because a whole
+ * barcode / 2D read (107 copies) or the Text Reader's quick read (48) answered and the Digit Reader was never asked. Here
+ * nothing else can answer: the same made-up damage is put on the photo, every digit is cut at its true box (found on the
+ * undamaged photo; WARP is left out, it moves the print) and read by the Digit Reader alone, five looks, as in the app.
+ * Graded: digits the damage hurt but did not remove. Shown beside it: untouched digits (they prove the cut is fair: a
+ * reader must be near 100% there) and removed digits (honesty only: how often a reader is >= 90% sure of anything).
+ * HARD_DIGITS=<out folder>, PHOTOS (+ PHOTO_SET=exam, the default: everyday exam packages, never final-exam ones);
+ * MODELS="name=file.lrw;name=a.lrw+b.lrw+c.lrw" adds candidates (a + list = a team). Writes hard-digits.txt, hard-digits.csv
+ * and one sheet of hurt Digit Crops per kind (sheet-<KIND>.png, rows of 20, true digits in sheet-<KIND>.txt) for the junk test.
+ */
+class HardDigitExamTest {
+    @Test fun run() {
+        val out = System.getenv("HARD_DIGITS")?.let { File(it) }; assumeTrue(out != null && PhotoKit.modelsPresent())
+        out!!.mkdirs()
+        val page = PhotoKit.page(); val n = com.labelrescue.core.ml.CharCrop.SIZE
+        fun nets(spec: String) = com.labelrescue.core.ml.DigitModel(spec.split("+").map { com.labelrescue.core.ml.RefNet.load(File(it).readBytes()).runner() })
+        val models = LinkedHashMap<String, com.labelrescue.core.ml.DigitModel>()
+        models["shipped"] = nets("../models/digit_classifier.lrw")
+        for (m in listOf("dec06", "dec22")) File("../training/validity_models/$m.lrw").takeIf { it.exists() }?.let { models[m] = nets(it.path) }
+        System.getenv("MODELS")?.split(";")?.filter { "=" in it }?.forEach { models[it.substringBefore("=")] = nets(it.substringAfter("=")) }
+        val plan = listOf("STRIP" to "MEDIUM", "ABRASION" to "MEDIUM", "HEAVY" to "MEDIUM", "CORNER" to "CROSS", "SKIN" to "CROSS", "STRIP" to "LIGHT", "SCRATCH" to "LIGHT", "GLARE" to "LIGHT")
+        class Tally { var n = 0; var right = 0; var sure = 0; var ll = 0.0; val bad = HashSet<String>(); val labels = HashSet<String>() }
+        val by = LinkedHashMap<String, Tally>()   // "<model>|<state>|<kind or ALL>"
+        val csv = StringBuilder("photo,truth,kind,tier,seed,pos,digit,state," + models.keys.joinToString(",") { "$it,${it}_p_true,${it}_p_top" } + "\n")
+        val sheets = HashMap<String, ArrayList<Pair<FloatArray, Char>>>()
+        var used = 0; val left = ArrayList<String>(); var baseAll = 0; var baseGood = 0
+        for (ph in PhotoKit.photos()) {
+            val img = PhotoKit.load(ph.file)
+            val f = HardLabels.find(img, ph.truth, page); if (f == null) { left += "${ph.name}: ${HardLabels.why}"; continue }
+            used++
+            // First run (Dec 23): "untouched" digits read only 94% right: two thirds of the misses on 14 photos (boxes off, or the
+            // label really damaged) and HEAVY's fattened print measured as untouched. So: a digit is graded only if EVERY reader
+            // compared reads it right at this cut on the undamaged photo (same rule for all, so no reader is favoured), and a
+            // digit whose pixels changed at all is never called untouched.
+            val box = f.digits.map { it.intersect(IntRect(0, 0, img.width, img.height)) }
+            val baseOk = BooleanArray(f.digits.size) { i ->
+                val r = box[i]; if (!ph.truth[i].isDigit() || r.isEmpty || r.width < 3 || r.height < 3) return@BooleanArray false
+                val a = com.labelrescue.core.ml.CharCrop.extract(img, r)
+                models.values.all { m -> val p = m.classify(a); p.indices.maxBy { p[it] } == ph.truth[i] - '0' }
+            }
+            baseAll += baseOk.size; baseGood += baseOk.count { it }
+            for ((kind, tier) in plan) for (k in 1..2) {
+                val seed = ph.name.hashCode() * 31 + 100 * k + kind.hashCode() % 97
+                val cp = HardLabels.damage(img, f, kind, tier, seed)
+                for ((i, b) in f.digits.withIndex()) {
+                    var st = cp.meta.states[i]; if (st < 0 || !baseOk[i]) continue
+                    val r = box[i]
+                    if (st == 0) { var d = 0.0; for (y in r.top until r.bottom) for (x in r.left until r.right) d += abs(cp.image[x, y] - img[x, y]); if (d / (r.width * r.height) > 4.0) st = 1 }
+                    val a = com.labelrescue.core.ml.CharCrop.extract(cp.image, r); val truth = ph.truth[i] - '0'
+                    if (st == 1) sheets.getOrPut(kind) { ArrayList() }.let { if (it.size < 200 && (i + seed) % 3 == 0) it += a to ph.truth[i] }
+                    csv.append("${ph.name},${ph.truth},$kind,$tier,$k,$i,$truth,$st")
+                    for ((mn, m) in models) {
+                        val p = m.classify(a); val best = p.indices.maxBy { p[it] }
+                        csv.append(",$best,${"%.4f".format(p[truth])},${"%.4f".format(p[best])}")
+                        for (key in listOf("$mn|$st|ALL", "$mn|$st|$kind $tier")) {
+                            val t = by.getOrPut(key) { Tally() }; t.n++; t.labels += ph.truth
+                            if (best == truth) t.right++ else { t.bad += ph.truth; if (p[best] >= 0.9) t.sure++ }
+                            t.ll += kotlin.math.ln(p[truth].coerceAtLeast(1e-3))
+                        }
+                    }
+                    csv.append("\n")
+                }
+            }
+            println("hard digits: ${ph.name} done ($used)")
+        }
+        val txt = StringBuilder("Made-Up Hard Digit Exam: $used exam-package photos (${left.size} left out: number line not found), ${plan.size} damage kinds x 2 copies each\n" +
+            "graded: only digits every reader here reads right on the undamaged photo at the same cut: $baseGood of $baseAll digit places\n")
+        for ((st, title) in listOf(1 to "HURT digits (the grade)", 0 to "untouched digits (cut check: must be near 100%)", 2 to "removed digits (honesty: 'sure' = any answer at >= 90% that is wrong)")) {
+            txt.append("\n$title\n")
+            for (scope in listOf("ALL") + plan.map { "${it.first} ${it.second}" }) for (mn in models.keys) {
+                val t = by["$mn|$st|$scope"] ?: continue
+                txt.append("  %-16s %-10s digits %5d  right %5d (%.1f%%)  wrong at >= 90%%: %4d  mean log p(true, clipped 0.001) %.4f  packages with a wrong digit %d of %d\n".format(
+                    scope, mn, t.n, t.right, 100.0 * t.right / t.n, t.sure, t.ll / t.n, t.bad.size, t.labels.size))
+            }
+        }
+        txt.append("\nleft out:\n" + left.joinToString("\n") { "  $it" } + "\n")
+        File(out, "hard-digits.txt").writeText(txt.toString()); File(out, "hard-digits.csv").writeText(csv.toString()); println(txt)
+        for ((kind, list) in sheets) {
+            val cols = 20; val z = 3; val rowsN = (list.size + cols - 1) / cols
+            val bi = java.awt.image.BufferedImage(cols * n * z, rowsN * n * z, java.awt.image.BufferedImage.TYPE_BYTE_GRAY)
+            for ((j, c) in list.withIndex()) for (y in 0 until n * z) for (x in 0 until n * z) {
+                val v = (255 - (c.first[(y / z) * n + x / z] * 255).toInt()).coerceIn(0, 255)
+                bi.raster.setSample((j % cols) * n * z + x, (j / cols) * n * z + y, 0, if (x == 0 || y == 0) 128 else v)
+            }
+            javax.imageio.ImageIO.write(bi, "png", File(out, "sheet-$kind.png"))
+            File(out, "sheet-$kind.txt").writeText(list.map { it.second }.chunked(cols).joinToString("\n") { it.joinToString(" ") } + "\n")
+        }
     }
 }

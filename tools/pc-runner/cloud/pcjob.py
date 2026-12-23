@@ -26,7 +26,7 @@ SIGNERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "allowed_sign
 KINDS = ["core-test", "phone-like", "bench", "real-regions", "photo-test", "digits-cv", "train", "train-regions-real", "ping", "shot", "layout"]
 TESTS = {"digits", "crops", "words", "datamatrix", "barcode", "modes"}
 PHOTO_TEST = r"[A-Z][A-Za-z0-9]{1,48}Test"   # any test class (runner v10); older runners: StageTimingTest, FrameValueTest, RealCropsTest
-RUN = re.compile(r"(old|new|scan|sliver|half|halfh|halfv)[1-9]")
+RUN = re.compile(r"(old|new|scan|sliver|half|halfh|halfv|ups|clutter)[1-9]")
 
 
 def git(*a, cwd):
@@ -432,7 +432,7 @@ sub = ap.add_subparsers(dest="cmd", required=True)
 s = sub.add_parser("submit"); s.add_argument("--kind", required=True, choices=KINDS)   # no default: a forgotten --kind was a 10-hour bench job
 s.add_argument("--tests", default=""); s.add_argument("--n", type=float, default=1.0)
 s.add_argument("--real-every", type=int, default=3); s.add_argument("--commit")
-s.add_argument("--recipe", default="none", choices=["none", "old", "new", "scan", "sliver", "half", "halfh", "halfv"])   # half* only once the PC runs the helper of Dec 19 (Reinstall-Runner.bat); before: training/recipe_exception.txt
+s.add_argument("--recipe", default="none", choices=["none", "old", "new", "scan", "sliver", "half", "halfh", "halfv", "ups", "clutter"])   # half* only once the PC runs the helper of Dec 19 (Reinstall-Runner.bat); before: training/recipe_exception.txt
 s.add_argument("--epochs", type=int, default=12); s.add_argument("--runs", default="old1,old2,new1")
 s.add_argument("--challenger", default="new1"); s.add_argument("--scale", type=float, default=1.0)
 s.add_argument("--teach", default="digits", help="Model Training: models to teach (digits,regions,restore,regions-real,locator; locator = Digit Locator, needs the runner update of Dec 22)")
