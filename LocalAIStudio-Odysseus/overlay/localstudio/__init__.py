@@ -217,6 +217,43 @@ def _enable_tool_calls(ep_id: str) -> None:
         logger.exception("Could not switch on tool calls for the local engine")
 
 
+async def _warm_up(port: str, base: str) -> None:
+    """Load the model and have it read Demi's instructions and tool list once, when the app opens.
+
+    The first message after the model loads otherwise waits about 45 seconds (loading, then reading
+    roughly 10,000 tokens of instructions and tools). One throwaway "hi" in a test chat (no tools
+    run, no memory, deleted straight after) pays that cost before the user types anything; the
+    engine then reuses what it has read. Set LS_NO_WARMUP=1 to switch this off.
+    """
+    if os.environ.get("LS_NO_WARMUP"):
+        return
+    import httpx
+    from localstudio import lab, state
+    root = f"http://127.0.0.1:{port}"
+    sid = ""
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=10), trust_env=False) as c:
+            r = await c.post(root + "/api/session", data={"name": "Warm-up", "model": state.MODEL_MAIN,
+                                                          "endpoint_url": base, "skip_validation": "true"})
+            sid = str((r.json() or {}).get("id") or "")
+            if not sid:
+                return
+            lab.mark(sid)
+            try:
+                async with c.stream("POST", root + "/api/chat_stream",
+                                    data={"message": "hi", "session": sid, "mode": "agent",
+                                          "attachments": "[]"}) as resp:
+                    async for _ in resp.aiter_bytes():
+                        pass
+                logger.info("Warm-up finished")
+            finally:
+                await c.delete(root + "/api/session/" + sid)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        logger.info("Warm-up skipped: %s", e)
+
+
 async def _register_endpoint() -> None:
     """Tell Odysseus about the local Ollama server (idempotent: it dedupes)."""
     import httpx
@@ -241,6 +278,7 @@ async def _register_endpoint() -> None:
                     await asyncio.to_thread(_enable_tool_calls, ep_id)
                     state.set_endpoint(ep_id, base)
                     logger.info("Medusa AI Studio endpoint ready (%s)", ep_id)
+                    await _warm_up(port, base)
                     return
             logger.info("Endpoint registration answered %s", r.status_code)
         except Exception as e:

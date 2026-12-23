@@ -34,7 +34,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "2.2"
+VERSION = "2.3"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -728,6 +728,11 @@ class Runner:
                         reply += ev["delta"]
                 elif kind == "tool_start":
                     calls.append({"name": str(ev.get("tool") or ""), "arguments": str(ev.get("command") or "")[:2000]})
+                elif kind == "tool_output" and (ev.get("approval_required") or isinstance(ev.get("ask_user"), dict)):
+                    # The app stopped to ask the user before this tool ran. Record which tool and why.
+                    ask = ev.get("ask_user") if isinstance(ev.get("ask_user"), dict) else {}
+                    calls.append({"name": str(ev.get("tool") or ""), "arguments": str(ev.get("command") or "")[:2000],
+                                  "result": ("NEEDS APPROVAL: " + str(ask.get("reason") or ""))[:600]})
                 elif kind == "tool_output" and calls and job.get("files"):
                     # Only ever made-up test files or a stand-in answer, so it is safe to report.
                     calls[-1]["result"] = str(ev.get("output") or ev.get("error") or "")[:1500]
