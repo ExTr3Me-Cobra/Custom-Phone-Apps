@@ -16,7 +16,10 @@ import csv
 import math
 import sys
 
+import os
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from exam_split import is_final
 
 NAMES = ["share", "log_margin", "min_digit", "mean_log_digit", "weak_digits", "disagree", "ocr_only",
          "barcode_disagree", "digit_disagree", "checkpoint_agree", "quick", "dead_crossed", "checksum_filled"]
@@ -29,6 +32,8 @@ def load(paths):
         with open(p, newline="") as f:
             for r in csv.DictReader(f):
                 if r["how"] == "ups-stop":
+                    continue
+                if r.get("set") == "final" or is_final(r["truth"]):   # final-exam packages: in no fit and no everyday report
                     continue
                 rows.append(r)
     X = np.array([[float(r[n]) for n in NAMES] for r in rows])

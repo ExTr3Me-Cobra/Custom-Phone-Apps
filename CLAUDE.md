@@ -444,6 +444,12 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   (3 as 8 x16, 5 as 6 x13). Owner asked (Dec 23): separate UPS digit models? Container check running (scratch upsr/run.py: recipe old
   with / without UPS digit Character Crops, 4 folds by 1Z; own UPS-only reader still to run); verdict owed. To-do list (Dec 19): items
   1, 3, 4, 5, 6 done; 2 (hand work per tool) and 7 open. Export 1655 steps 9-10 report still owed.
+- **Fair-test audit, first pass (Dec 23): `docs/fair-test-audit.md` (11 findings, status per finding; read it before any card / verdict).**
+  FIXED: final-exam packages were inside everyday scores (DigitTeamTest: 242 of 1,741 Digit Crops; Layout Tool exam line; Sureness "exam"
+  rows; the whole UPS card): `ExamSplit.isEveryday` now. **New everyday baseline, shipped Digit Reader: damaged exam 571 of 582 (3 wrong
+  at >= 90%, -0.058), photo-exam Digit Crops 1,498 of 1,499 (0, -0.0037); every older "1,741" number included final-exam packages.** The
+  UPS card's next run has fewer photos (old cards not comparable). OPEN (in the doc): switch fire counts on the card, Digit Locator gate
+  truth, log-p clip, unrecoverable.list matching, verdict per package, hard exam decode endings, cropper_cases on exam packages.
 - **Fair-test audit after the runner queue (owner, Dec 23):** once every queued runner job has run, audit each job's test: did the tool /
   model get a fair test? Examples from the owner: a Digit Cropper must not be graded on impossible digits; a UPS barcode reader must NOT
   be given labels where another path to the answer bypasses the UPS barcode. Per job: what was fed in, what could not be solved by the

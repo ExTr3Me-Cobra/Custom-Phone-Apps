@@ -226,8 +226,9 @@ class LayoutToolTest {
         }
         // Held-out exam packages apart from training packages (test audit, Dec 19): the Digit Locator trained on real strips of
         // training packages and the cropper was tuned with this tool, so only the exam line is an unseen score.
+        // Final-exam packages are in neither line (fair-test audit, Dec 23).
         for ((nm, ex) in listOf("exam packages (unseen)" to true, "training packages (seen in tuning)" to false)) {
-            val labels = done.filter { com.labelrescue.mltools.ExamSplit.isExam(it.truth) == ex }
+            val labels = done.filter { !com.labelrescue.mltools.ExamSplit.isFinal(it.truth) && com.labelrescue.mltools.ExamSplit.isExam(it.truth) == ex }
             val g = labels.flatMap { it.grade.toList() }.filter { it != 'a' }
             sb.append("$nm: ${labels.size} labels, ${g.size} digits: hit ${g.count { it == 'H' }} (%.1f%%), off ${g.count { it == 'O' }}, missing ${g.count { it == 'M' }}\n".format(100.0 * g.count { it == 'H' } / max(1, g.size)))
         }

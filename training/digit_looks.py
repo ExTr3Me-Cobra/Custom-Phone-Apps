@@ -22,7 +22,8 @@ def items(d):
         b = os.path.basename(f)[:-4].split('_')
         if b[-1].isdigit(): out.append((f, b[0], int(b[-1])))
     return out
-def is_exam(t): return zlib.crc32(('exam:' + t).encode()) % 100 < 28
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from exam_split import is_exam, is_final   # is_exam holds the final-exam packages too (fair-test audit, Dec 23: the own rule here did not)
 def main():
     final = set(l.strip() for l in open(os.path.join(ROOT, 'training', 'final_exam.txt')) if l.strip() and not l.startswith('#'))
     real = [x for x in items('real_crops') if x[1] not in final]
@@ -42,7 +43,7 @@ def main():
     if '--check' in sys.argv:
         Q = q.astype(np.float32); Q /= np.linalg.norm(Q, axis=2, keepdims=True)
         def score(f, d): return float(np.max(Q[d] @ norm(load(f)).ravel()))
-        for name, S in (('training packages', train), ('photo-exam packages', [x for x in real if is_exam(x[1])]), ('damaged exam', items('real_damaged_test'))):
+        for name, S in (('training packages', train), ('photo-exam packages', [x for x in real if is_exam(x[1]) and not is_final(x[1])]), ('damaged exam', items('real_damaged_test'))):
             by = {}
             for f, t, d in S: by.setdefault(t, []).append(score(f, d) < LIMIT)
             n = sum(len(v) for v in by.values()); odd = sum(sum(v) for v in by.values())

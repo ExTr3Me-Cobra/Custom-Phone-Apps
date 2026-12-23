@@ -35,6 +35,8 @@ internal object UpsReportCard {
             val p = row.split("|").map { it.trim() }
             if (p.size < 3 || p[2] != "proven") return@mapNotNull null
             val f = File(p[0]).let { if (it.isAbsolute) it else File(list.parentFile, p[0]) }
+            // Final-exam packages are in no everyday card (fair-test audit, Dec 23; before, this card scanned them).
+            if (com.labelrescue.mltools.ExamSplit.isFinal(usps[f.nameWithoutExtension].orEmpty())) return@mapNotNull null
             if (f.exists()) { uspsTruth[f.nameWithoutExtension] = usps[f.nameWithoutExtension] ?: ""; PhotoKit.Photo(f.nameWithoutExtension, p[1], f) } else null
         }
     }

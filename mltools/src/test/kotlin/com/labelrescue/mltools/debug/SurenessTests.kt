@@ -59,7 +59,7 @@ class SurenessDataTest {
             val feats = if (r != null) Sureness.features(out, r) else null
             if (best != null && feats != null) {
                 kept++
-                rows += listOf(ph.name, ph.truth, if (ExamSplit.isExam(ph.truth)) "exam" else "train", sd, PhotoKit.how(out),
+                rows += listOf(ph.name, ph.truth, if (ExamSplit.isFinal(ph.truth)) "final" else if (ExamSplit.isExam(ph.truth)) "exam" else "train", sd, PhotoKit.how(out),
                     if (ok) 1 else 0, "%.4f".format(best.confidence)).joinToString(",") + "," +
                     feats.joinToString(",") { "%.4f".format(java.util.Locale.US, it) }
             }

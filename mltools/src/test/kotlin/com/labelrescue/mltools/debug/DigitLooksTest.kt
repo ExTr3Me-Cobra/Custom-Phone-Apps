@@ -55,7 +55,7 @@ class DigitLooksTest {
         val sets = listOf(
             Triple("damaged exam", File("../training/real_damaged_test"), File("../models/digit_classifier.lrw")) to { _: String -> true },
             Triple("photo-exam packages' real Digit Crops", File("../training/real_crops"), File("../models/digit_classifier_exam.lrw")) to
-                { t: String -> com.labelrescue.mltools.ExamSplit.isExam(t) })
+                { t: String -> com.labelrescue.mltools.ExamSplit.isEveryday(t) })
         for ((set, keep) in sets) {
             val (name, dir, model) = set
             val net = RefNet.load(model.readBytes()).runner()

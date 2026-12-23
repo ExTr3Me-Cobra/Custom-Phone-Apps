@@ -32,7 +32,7 @@ class DigitTeamTest {
         fun load(f: File): FloatArray { val bi = ImageIO.read(f); return FloatArray(n * n) { (255 - bi.raster.getSample(it % n, it / n, 0)) / 255f } }
         val sets = listOf(
             Triple("damaged exam", File("../training/real_damaged_test")) { _: String -> true },
-            Triple("photo-exam packages' real Digit Crops", File("../training/real_crops")) { t: String -> com.labelrescue.mltools.ExamSplit.isExam(t) })
+            Triple("photo-exam packages' real Digit Crops", File("../training/real_crops")) { t: String -> com.labelrescue.mltools.ExamSplit.isEveryday(t) })   // final-exam packages never in an everyday verdict
         val out = StringBuilder()
         for ((name, d, keep) in sets) {
             val rows = File(d, "labels.csv").readLines().drop(1).map { it.split(",") }.filter { keep(it[0].substringBefore("_")) }

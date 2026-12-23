@@ -35,6 +35,9 @@ object ExamSplit {
     @JvmStatic var forced: String? = null
     val set: String get() = forced ?: System.getenv("PHOTO_SET") ?: "exam"
 
+    /** An everyday exam package: held out, and not a final-exam package (fair-test audit, Dec 23: every everyday score uses this). */
+    fun isEveryday(tracking: String) = isExam(tracking) && !isFinal(tracking)
+
     fun keep(tracking: String) = when (set) {
         "all" -> true; "train" -> !isExam(tracking); "final" -> isFinal(tracking)
         else -> isExam(tracking) && !isFinal(tracking)      // the everyday exam never holds a final-exam package
