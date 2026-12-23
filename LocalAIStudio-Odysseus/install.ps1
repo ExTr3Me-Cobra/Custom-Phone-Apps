@@ -563,6 +563,12 @@ Write-Host 'To close the app and free its memory, use "Stop Medusa AI Studio" in
 try { Stop-Transcript | Out-Null } catch {}
 Start-Process -FilePath $psExe -ArgumentList ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $InstallDir 'START.ps1') + '"')
 Start-Sleep -Seconds 3
+# Demi Lab too, but only when it has been set up (otherwise it would just show a "not set up" message).
+$labData = Join-Path $DataDir 'demi-lab'
+if ((Test-Path -LiteralPath (Join-Path $labData 'config.json')) -and (Test-Path -LiteralPath (Join-Path $labData 'key.dat'))) {
+    Write-Host 'Demi Lab is starting too.' -ForegroundColor Green
+    Start-Process -FilePath $psExe -ArgumentList ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $InstallDir 'DEMI-LAB.ps1') + '"')
+}
 # Delete this installer's own extracted folder once INSTALL.bat has closed (it is in use until then).
 if ($curTop -and (Test-Path -LiteralPath $curTop) -and (Test-PackageFolder $curTop)) {
     $esc = $curTop.Replace("'", "''")
