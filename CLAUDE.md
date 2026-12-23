@@ -478,8 +478,7 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   another question; the fourth passed; installer now waits while the Audit task runs, pins: runner files bc98847, get-installer
   676b625, Reinstall-Runner.bat 8e2ea5d; the PC runs 9671f9a = same Helper). Babies under the real names passed (locator
   20261223-205749-b96dfd, recipe ups 20261223-205753-819738); **full jobs: Digit Locator 20261223-211934-60cbe8, recipe ups team
-  20261223-211939-46036a** (then: gate, DigitTeamTest, cards per member with --judging DigitReader, cropper_cases). Aliases NOT yet
-  removed (aliases.txt, DigitLocatorTrainingTest, run-job.sh blocks). Owed: audit per-step timer (why it was slow), installer quick
+  20261223-211939-46036a** (then: gate, DigitTeamTest, cards per member with --judging DigitReader, cropper_cases). Owed: audit per-step timer (why it was slow), installer quick
   update mode (owner: "do what you think is best": skip unchanged box image / accounts / keys / seal self-test, always the audit),
   runner window status during the Layout Tool steps of the locator job.
   **Made-Up Hard Digit Exam, fair rerun (scratch hd2):** cut check passes (untouched digits 99.9% for every reader); 8,271 hurt
@@ -487,6 +486,27 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   94.2% (120); log p -0.326 / -0.287 / -0.273 / -0.267 / -0.234 = the real damaged exam's order -> usable for retrain verdicts
   beside the real exams (never above them). Open: STRIP's "removed" digits are still read 91% right (the gone measure is too eager
   there); WARP left out; 21 photos without a found number line.
+- **Shared Digit Reader SHIPPED (Dec 23 night, build 616; one reader for USPS and UPS digits: recipe ups, team of 3):** PC job
+  20261223-211939-46036a (2,743 USPS Digit Crops + the UPS digit Character Crops of training packages). Retrain rule (a): damaged exam
+  576 of 582, 1 wrong at >= 90%, log p -0.031 (members 575 / 575 / 578) against shipped 571, 3, -0.058; photo-exam 1,498 of 1,499 both;
+  Made-Up Hard Digit Exam 94.2% against 92.0% (container twin). Card at 9161141 (jobs 20261223-231637-1c7945, 231644-791406,
+  231650-553a38, 231656-f2fb49, `--judging DigitReader`) against a fresh All On of the Dec 20 model (job 20261223-230957-291544,
+  bee876b): 198 of 198 counted scans both ways, no confident-wrong, time -3% once the PC's own speed difference (+17% on whole-barcode
+  scans) is taken out -> tie on the card, kept by rule (a). **0069/s1 (unrecoverable.list: unreadable for the Digit Reader) now has
+  the true number second at 75% (was first at 77%)**, the team and each member alone; 0069/s2 right at 82%, 0068 behind its UPS stop
+  right at 62 / 96%. Review page cleared (marks1224, page version 90): Current Model 2,743, Current Test 1,741 + 582; 0 Unconfirmed.
+  Open: archive.json still lists the UPS Character Crops as "in no shipped model yet" (review_archive.py counts real_crops only).
+  **Digit Locator retrain NOT KEPT** (job 20261223-211934-60cbe8, first run with the fair gate): exam packages 1,857 -> 1,843 of
+  1,888, off 0 -> 7, missing 31 -> 38 (all of it on damaged labels: 1,050 -> 1,037); training packages 2,234 -> 2,236. Why: not
+  known yet; train_all.sh now returns both score sheets + the candidate (digit_locator_candidate_NOT_GATED.lrw) when the gate fails;
+  Baby 20261223-234559-3d5183 submitted at 2b92e60, then a full rerun to read the sheets.
+  **Runner aliases removed** (9161141). **tools/report_card.py:** `--members a.csv,b.csv,c.csv` (a lost scan the candidate's own
+  seeds disagree on = seed luck, not counted), fixed / broke say packages and "behind a UPS stop", "PC speed check" (time ratio of
+  scans that ended on the same whole barcode read = the PC; the rules use the time with that taken out).
+  **Installer quick update + audit step timer (b116696, NOT pinned: Windows test first):** box disk kept when the box image is the
+  same and its fingerprint matches (then the install-time seal self-test is left to the first job's box, which always runs it);
+  Audit.ps1 writes audit-times.txt (installer prints the slowest steps, ping line "AUDIT STEPS MS").
+  Export 1655 step 10: token audit 457M tokens, 98% context re-reads (217k per turn, 2,069 turns).
 - **Fair-test audit, first pass (Dec 23): `docs/fair-test-audit.md` (11 findings, status per finding; read it before any card / verdict).**
   FIXED: final-exam packages were inside everyday scores (DigitTeamTest: 242 of 1,741 Digit Crops; Layout Tool exam line; Sureness "exam"
   rows; the whole UPS card): `ExamSplit.isEveryday` now. **New everyday baseline, shipped Digit Reader: damaged exam 571 of 582 (3 wrong

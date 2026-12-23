@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Report Card on/off verdicts (keep-or-drop rule, CLAUDE.md).
 
-usage: python3 -I tools/report_card.py [--unrecoverable <list>] [--judging <Tool,Tool>] <all-on csv> <tool csv> [<tool csv> ...]
+usage: python3 -I tools/report_card.py [--unrecoverable <list>] [--members <csv,csv,csv>] [--judging <Tool,Tool>] <all-on csv> <tool csv> [<tool csv> ...]
 --judging: tool names the change under test is (e.g. DigitReader for a retrain, whose csv is named like any other
 card): the list's lines for those tools apply whatever the csv is called.
 --unrecoverable: lines "<photo id> [tool ...]" (# comments; tools/unrecoverable.list): unreadable by eye for the
@@ -24,6 +24,9 @@ def unrec_for(name):
     # compare letters and digits only (test audit, Dec 19: before, a tool name never matched).
     norm = lambda v: "".join(c for c in v.lower() if c.isalnum())
     return {p for p, t in UNREC.items() if not t or any(norm(x) in norm(name) for x in t)}
+
+
+MEMBERS = []
 
 
 def load(path):
@@ -89,11 +92,23 @@ def verdict(base, new, name):
     acc = [k for k in keys if k[0] not in UN and not usps(base[k]) and not usps(new[k])]
     fixed = [k for k in acc if right(new[k]) and not right(base[k])]
     broke = [k for k in acc if right(base[k]) and not right(new[k])]
+    # Retrain rule (owner, Dec 23): a lost scan on which the candidate's own training seeds disagree is seed luck, not a loss
+    # (--members: one card csv per member, same commit). Rule 1 (new confident-wrong) is untouched by this.
+    luck = [k for k in broke if MEMBERS and all(k in m for m in MEMBERS) and len({right(m[k]) for m in MEMBERS}) > 1]
+    broke_all = broke; broke = [k for k in broke if k not in luck]
     sure_new = [k for k in keys if sure_wrong(new[k]) and not sure_wrong(base[k])]
     per_seed = {s: (sum(right(base[k]) for k in acc if k[1] == s), sum(right(new[k]) for k in acc if k[1] == s)) for s in seeds}
     noise = max(per_seed[s][0] for s in seeds) - min(per_seed[s][0] for s in seeds)
     tb = sum(float(base[k]["seconds"]) for k in keys); tn = sum(float(new[k]["seconds"]) for k in keys)
     speed = (tb - tn) / tb if tb else 0.0          # > 0: the changed run is faster
+    # Fair-test audit (Dec 23): two job batches do not run at the same PC speed (same code measured 5.0 and 5.4 s). Scans that
+    # ended on a whole barcode read with the same answer do the same work in both runs: their time ratio is the PC, not the change.
+    ref = [k for k in keys if base[k]["how"].startswith("decode") and new[k]["how"] == base[k]["how"] and base[k]["top"] == new[k]["top"]]
+    rb = sum(float(base[k]["seconds"]) for k in ref); rn = sum(float(new[k]["seconds"]) for k in ref)
+    pc = (f"\n  PC speed check: {len(ref)} scans that ended on the same whole barcode read took {(rn / rb - 1) * 100:+.0f}% in the changed run"
+          f" (the time line carries that much PC difference; with it taken out: {((tn / tb) / (rn / rb) - 1) * 100:+.0f}% = what the rules use)") if len(ref) >= 20 and rb else ""
+    raw_speed = speed
+    if pc: speed = 1 - (tn / tb) / (rn / rb)
     net = len(fixed) - len(broke)
     lost_kept_top3 = all(top3(new[k]) for k in broke)
     n_labels = len({k[0] for k in keys})
@@ -130,6 +145,11 @@ def verdict(base, new, name):
         c, sc = classes([run[k] for k in keys])
         return ", ".join(f"{n} {v}" for n, v in c.items()) + f", rank score {sc:.3f}"
     f = lambda ks: ", ".join(f"{p}/s{s}" for p, s in ks) or "none"
+    # Fair-test audit findings 6 and 7 (Dec 23): two photos of one package are one piece of evidence, and a USPS number
+    # judged behind a UPS stop is a state the app never shows: both are said beside the counts.
+    pk = lambda ks: len({base[k]["truth"] for k in ks})
+    bu = lambda ks: sum(1 for k in ks if new[k]["how"].startswith("behind-ups") or base[k]["how"].startswith("behind-ups"))
+    more = lambda ks: f" ({pk(ks)} package(s); {bu(ks)} behind a UPS stop)" if ks else ""
     # Fair-test audit (Dec 23): on how many scans did the switch change anything at all? 0 = this card cannot see the
     # tool (its own-job check carries the verdict); a tie on 0 changed scans is "not tested", not "no difference".
     ch_ans = [k for k in keys if (base[k]["rank"], base[k]["top"]) != (new[k]["rank"], new[k]["top"])]
@@ -137,9 +157,10 @@ def verdict(base, new, name):
     seen = (f"\n  the switch changed something (answer, sureness or ending) on {len(ch_any)} of {len(keys)} scans, the top answer or its rank on {len(ch_ans)}"
             + ("  -> NOT TESTED BY THIS CARD (only possible harm is ruled out)" if not ch_any else ""))
     return (f"{name}\n  right per seed (all-on -> changed): " + "; ".join(f"seed {s} {a} -> {b}" for s, (a, b) in per_seed.items()) +
-            f"\n  seed-to-seed difference (all-on): {noise}\n  fixed {len(fixed)}: {f(fixed)}\n  broke {len(broke)}: {f(broke)}" +
+            f"\n  seed-to-seed difference (all-on): {noise}\n  fixed {len(fixed)}: {f(fixed)}{more(fixed)}\n  broke {len(broke)}: {f(broke)}{more(broke)}" +
+            (f"\n  lost but the candidate's own seeds disagree = seed luck, not counted: {f(luck)}" if MEMBERS else "") +
             f"\n  where the true number ended up (all-on | changed): {cl(base)} | {cl(new)}" +
-            seen + f"\n  new confident-wrong: {f(sure_new)}\n  time: {tn / len(keys):.1f} s vs {tb / len(keys):.1f} s per scan ({-speed * 100:+.0f}%)\n  verdict: {v}")
+            seen + f"\n  new confident-wrong: {f(sure_new)}\n  time: {tn / len(keys):.1f} s vs {tb / len(keys):.1f} s per scan ({-raw_speed * 100:+.0f}%)" + pc + f"\n  verdict: {v}")
 
 
 def main():
@@ -151,6 +172,8 @@ def main():
                 if w: UNREC[w[0]] = set(w[1:])
         args = args[2:]
     judging = ""
+    if args[:1] == ["--members"]:
+        MEMBERS.extend(load(x) for x in args[1].split(",")); args = args[2:]
     if args[:1] == ["--judging"]:   # fair-test audit, Dec 23: a retrain's csv is named all-on, so the list never matched it
         judging, args = args[1], args[2:]
     if len(args) < 2:

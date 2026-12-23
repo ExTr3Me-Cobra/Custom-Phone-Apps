@@ -21,3 +21,8 @@ Status: FIXED / OPEN (what is needed).
 
 No fault seen: Speed test, training/digit_looks.py, the cv_digits.py gate, Scan Order Lab, OneScanTest, the Sureness test's handling of full decodes.
 Old flawed result vs new, per fix, is added here as each OPEN item is closed and rerun.
+
+Dec 23 night: finding 6 (in part) and 7: report_card.py says packages and "behind a UPS stop" beside fixed / broke and takes `--members`
+(seed-luck rule). New finding 12 (FIXED): card times of two job batches differ by the PC's own speed (same code 5.0 and 5.4 s; a
+candidate batch +17% on scans that never run the changed tool): the card prints a PC speed check and judges time with it taken out.
+Old flawed reading: shared Digit Reader "+15% time -> CHANGE LOSES (rule 4)"; new: -3% -> no difference.
