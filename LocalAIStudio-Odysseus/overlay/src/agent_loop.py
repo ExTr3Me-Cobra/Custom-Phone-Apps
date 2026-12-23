@@ -26180,8 +26180,8 @@ async def stream_agent_loop(
             break
         if _web_search_unavailable_turn:
             full_response = (
-                "Web access is disabled for this turn. Enable web search and "
-                "resend the request."
+                "I can't look that up while the Internet switch is off. Turn it on "
+                "next to the chat box and ask again."
             )
             round_texts.append(full_response)
             round_models.append(actual_model)

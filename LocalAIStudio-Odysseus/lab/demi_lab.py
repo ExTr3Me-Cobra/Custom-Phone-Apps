@@ -34,7 +34,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "2.0"
+VERSION = "2.1"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -181,6 +181,10 @@ def check_job(raw: bytes, expect_id: str) -> dict:
     for k, v in params.items():
         if k == "think":
             clean[k] = bool(v)
+        elif k == "reasoning_effort" and v in ("none", "low", "medium", "high"):
+            clean[k] = v        # how hard the model thinks before answering (engine's app-style address)
+        elif k == "thinking_mode" and v in ("on", "off"):
+            clean[k] = v        # Medusa's own thinking switch, for rounds sent through the app
         elif k in ALLOWED_PARAMS and isinstance(v, (int, float)) and not isinstance(v, bool):
             lo, hi = ALLOWED_PARAMS[k]
             if not lo <= v <= hi:
@@ -454,10 +458,10 @@ class Runner:
             return self._ask_sized(model, job, messages, live)
         # If the AI engine rejects the request (HTTP 400), try again with less in it, and write down
         # what it said and which form it accepted, so the cause is known instead of guessed.
-        params = dict(job["params"])
+        params = {k: v for k, v in job["params"].items() if k != "thinking_mode"}
         basic = {k: v for k, v in params.items() if k in ("temperature", "top_p", "max_tokens")}
         variants = [("as sent by the app", params, True),
-                    ("without the thinking setting", {k: v for k, v in params.items() if k != "think"}, True),
+                    ("without the thinking setting", {k: v for k, v in params.items() if k not in ("think", "reasoning_effort")}, True),
                     ("basic settings only", basic, True),
                     ("basic settings, no tools", basic, False)]
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -669,6 +673,9 @@ class Runner:
         form = {"message": turn, "session": sid, "mode": "agent", "attachments": "[]"}
         if job["system"].strip():
             form["lab_system"] = job["system"]
+        for k in ("thinking_mode", "reasoning_effort"):
+            if k in job["params"]:
+                form[k] = job["params"][k]
         started = time.time()
         try:
             r = self._app_call("POST", "/api/chat_stream", form, timeout=TURN_TIMEOUT, stream=True)
