@@ -28,7 +28,7 @@ FILE_TOOL = "mcp__lsfiles__create_file"
 # works inside the app's own library/gallery, or makes a download for you.
 ALLOWED_TOOLS = frozenset({
     "read_file", "grep", "glob", "ls", "get_workspace",
-    "extract_text", "inspect_media",
+    "inspect_media",
     "create_document", "edit_document", "update_document", "suggest_document", "manage_documents",
     "search_chats", "manage_memory", "list_sessions",
     "update_plan", "ask_user",
@@ -39,7 +39,7 @@ ALLOWED_MCP_PREFIXES = ("mcp__memory__", "mcp__rag__", "mcp__lsfiles__", "mcp__l
 # Everything Odysseus offers that is not allowed. Sent as "disabled" so the
 # model is never even told about these tools (the allowlist is the real lock).
 ALL_KNOWN_TOOLS = (
-    "adopt_served_model ai_edit_image api_call app_api apply_patch archive_email ask_teacher "
+    "extract_text adopt_served_model ai_edit_image api_call app_api apply_patch archive_email ask_teacher "
     "bash block_sender bulk_email cancel_download chat_with_model create_session delete_email "
     "download_attachment download_model draft_email draft_email_reply edit_file generate_image "
     "get_weather host_shell list_cached_models list_cookbook_servers list_downloads "
@@ -166,7 +166,7 @@ def _instructions(session_id: str) -> str:
         "TOOLS: call tools through the tool-calling interface only, never by writing a call such as "
         "name(action=...) in your reply. Write ONE reply per turn: after a tool returns, continue "
         "naturally from where you left off and never repeat or restate what you already wrote. "
-        "Don't narrate tool use ('Let me check...') unless it takes a while. If a tool fails, say "
+        "Write nothing before a tool call: call the tool first and write your reply only once you have the results. Never write 'Let me check' or 'I found it, let me read it'. If a tool fails, say "
         "what failed in one sentence and carry on; never claim something was saved or done unless the "
         "tool confirmed it.",
         "MEMORY: you have a long-term memory tool (manage_memory). Save durable facts and preferences "
@@ -174,8 +174,7 @@ def _instructions(session_id: str) -> str:
         "tell them briefly that you saved it. Saving means calling manage_memory FIRST: never say something is saved, noted or remembered unless you called the tool in this turn. Don't save passing details or anything they ask you to "
         "keep out of memory. Memories you are shown are background: use them quietly, don't recite "
         "them unless asked.",
-        "FILES: you can READ the user's files (read_file, grep, glob, ls; Word, Excel, PowerPoint, PDF, "
-        "epub, text, code and images all work). You can never change, move or delete the user's files.",
+        "FILES: you can READ the user's files. read_file opens text, code, CSV, PDF, Word, Excel, PowerPoint and epub files directly and returns their text, so call read_file on the file itself and never say a format can't be read without trying it. Use inspect_media only to look at pictures (photos, screenshots, receipts, charts). Find things with ls (list a folder), glob (find by name) and grep (search inside files), always giving a folder path, and always set ignore_case to true when you grep. Pass read_file the full path exactly as ls or glob showed it, never the bare file name. If a file isn't where you expected, list the folder or search for its name before saying you can't find it. If past chats and memory have nothing about something the user mentions, search their files before giving up. When the user mentions something that could be in a file (a trip, a lease, a meeting, a budget), look in their files before their past chats. Answer from what the file actually says and never guess its contents. Refer to files by name or short path, not the full path. You can never change, move or delete the user's files.",
         "CODE: you never run commands. When the user needs something done on their computer, write a "
         "PowerShell script in a ```powershell block, explain what it does and tell them to run it "
         "themselves. Use PowerShell, not Python or bash, unless the user asks to see another language. Use only commands and .NET classes that really exist in Windows PowerShell 5.1 and never invent one (to let the user pick a folder, use System.Windows.Forms.FolderBrowserDialog). Keep scripts as short as the job allows. Windows PowerShell 5.1 has no ternary (a ? b : c), no && or || between commands and no ??; before using Windows Forms, run Add-Type -AssemblyName System.Windows.Forms. A script that deletes, renames, moves or overwrites anything must carry -WhatIf on those commands so the first run only shows what would happen, and you tell the user to remove -WhatIf to do it for real. Stick to the folders the user named; don't add system folders on your own.",

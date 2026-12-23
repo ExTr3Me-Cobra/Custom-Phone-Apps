@@ -154,7 +154,7 @@ index 3472b59..c78cb42 100644
              kind=EvidenceKind.TOOL_RESULT,
              success=success,
 diff --git a/src/agent_loop.py b/src/agent_loop.py
-index f6693b1..d9d652e 100644
+index f6693b1..be8ebd8 100644
 --- a/src/agent_loop.py
 +++ b/src/agent_loop.py
 @@ -4838,6 +4838,20 @@ def _has_successful_notes_action_evidence(
@@ -199,7 +199,23 @@ index f6693b1..d9d652e 100644
                              # A broad memory listing is rendered as a compact
                              # count below; never stream the raw 200+ entry dump.
                              continue
-@@ -36537,7 +36552,8 @@ async def stream_agent_loop(
+@@ -32950,10 +32965,15 @@ async def stream_agent_loop(
+                     )
+                 except (TypeError, json.JSONDecodeError):
+                     _read_block_path = full_command
++                # Medusa: a bare file name in the user's message must not replace a fuller path the
++                # model found (it turned "Downloads/sales.csv" into "sales.csv", which is not found).
++                _requested_parts = Path(_requested_file).parts if _requested_file else ()
+                 if (
+                     _requested_file
+                     and _read_block_path != _requested_file
+                     and Path(_requested_file).name == Path(_read_block_path).name
++                    and Path(_read_block_path.replace("\\", "/")).parts[-len(_requested_parts):]
++                    != Path(_requested_file.replace("\\", "/")).parts
+                 ):
+                     block = type(block)(block.tool_type, _requested_file)
+                     full_command = _requested_file
+@@ -36537,7 +36557,8 @@ async def stream_agent_loop(
              logger.info("[agent] completed explicit memory search")
              break
  
@@ -209,7 +225,7 @@ index f6693b1..d9d652e 100644
              # The memory tool already produced the bounded user-facing answer.
              # Do not spend a second model round asking for prose around it.
              full_response = _memory_listing_summary
-@@ -38301,7 +38317,18 @@ async def stream_agent_loop(
+@@ -38301,7 +38322,18 @@ async def stream_agent_loop(
      ):
          yield f"data: {json.dumps({'type': 'final_response', 'content': full_response.strip()})}\n\n"
  

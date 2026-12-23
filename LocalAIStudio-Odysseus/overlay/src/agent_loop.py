@@ -32965,10 +32965,15 @@ async def stream_agent_loop(
                     )
                 except (TypeError, json.JSONDecodeError):
                     _read_block_path = full_command
+                # Medusa: a bare file name in the user's message must not replace a fuller path the
+                # model found (it turned "Downloads/sales.csv" into "sales.csv", which is not found).
+                _requested_parts = Path(_requested_file).parts if _requested_file else ()
                 if (
                     _requested_file
                     and _read_block_path != _requested_file
                     and Path(_requested_file).name == Path(_read_block_path).name
+                    and Path(_read_block_path.replace("\\", "/")).parts[-len(_requested_parts):]
+                    != Path(_requested_file.replace("\\", "/")).parts
                 ):
                     block = type(block)(block.tool_type, _requested_file)
                     full_command = _requested_file

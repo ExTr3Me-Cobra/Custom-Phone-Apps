@@ -57,6 +57,25 @@ def _extra_sensitive(path: str) -> bool:
     return name in _DENY_FILES or name.endswith(_DENY_EXT)
 
 
+def _patch_glob_case() -> None:
+    """File-name search ignores upper and lower case, as Windows file names do.
+
+    Upstream matches case exactly, so a search for '*Lisbon*' missed 'trip-to-lisbon.docx'.
+    """
+    try:
+        from src.agent_tools import filesystem_tools as ft
+        original = ft._glob_to_regex
+        if getattr(original, "_localstudio", False):
+            return
+
+        def any_case(pat: str):
+            return re.compile(original(pat).pattern, re.IGNORECASE)
+        any_case._localstudio = True
+        ft._glob_to_regex = any_case
+    except Exception:
+        logger.exception("Could not make file-name search ignore case")
+
+
 def _patch_path_policy() -> None:
     from src.agent_runtime import path_policy
     original = path_policy._is_sensitive_path
@@ -92,6 +111,7 @@ def install_early() -> None:
     os.environ["AUTH_ENABLED"] = os.environ.get("AUTH_ENABLED", "false")
     os.environ.setdefault("ODYSSEUS_BROWSER_MCP_REQUIRE_CACHE", "1")
     _patch_path_policy()
+    _patch_glob_case()
     _patch_builtin_mcp()
     from src import tool_execution
     from localstudio import policy
