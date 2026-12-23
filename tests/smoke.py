@@ -363,7 +363,7 @@ ad._step(job, 'download', 'Downloading.', 100.0)
 packs.python = lambda: sys.executable
 ad._record(job, {'filepath': str(af), 'title': 'Everything', 'duration': 4}, None)
 names = sorted(x.name for x in (tmp / 'ai').iterdir())
-assert names == ['Everything (instrumental).mp3', 'Everything (vocals).mp3', 'Everything.mp4'], names
+assert names == ['Everything (instrumental).mp3', 'Everything (vocals).mp3', 'Everything.mp4', 'Everything.srt'], names   # the subtitles also sit next to the video
 vi = boost.video_info(str(af))
 assert (vi['width'], vi['height']) == (1280, 720) and abs(vi['fps'] - 60) < 0.01, vi   # 180p can only reach 4x
 streams = full_probe(str(af))['streams']
