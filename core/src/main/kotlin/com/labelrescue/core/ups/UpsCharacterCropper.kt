@@ -62,12 +62,22 @@ class UpsCharacterCropper private constructor() {
         val wl = minOf(cell.left, g.left - gh).coerceAtLeast(0); val wt = minOf(cell.top, g.top - gh).coerceAtLeast(0)
         val wr = maxOf(cell.right, g.right + gh).coerceAtMost(img.width); val wb = maxOf(cell.bottom, g.bottom + gh).coerceAtMost(img.height)
         val win = GrayImage(wr - wl, wb - wt)
-        val hi = lastHi
+        // Paper shade near this character (Counted Characters, Dec 23): at a sticker's shadowed end the paper is darker
+        // than the line's ink / paper cut, every row read as one long ruled line and the "1Z" came out blank or streaked.
+        // Where the paper around the glyph is clearly darker than the line's, the levels are taken there.
+        var lo0 = lastLo; var hi0 = lastHi
+        if (COUNTED) {
+            val v = ArrayList<Int>()
+            for (y in maxOf(0, g.top - 1) until minOf(img.height, g.bottom + 1)) for (x in maxOf(0, g.left - gh) until minOf(img.width, g.right + gh)) v.add(img.get(x, y))
+            if (v.size >= 20) { v.sort(); val l = v[(v.size * 0.05).toInt()]; val h = v[(v.size * 0.9).toInt()]
+                if (h < lastHi - 0.15 * (lastHi - lastLo) && h - l > 0.3 * (lastHi - lastLo)) { lo0 = minOf(l, lastLo); hi0 = h } }
+        }
+        val hi = hi0
         for (y in wt until wb) for (x in wl until wr) {
             val inside = x >= g.left - 1 && x <= g.right && y >= g.top - 1 && y <= g.bottom
             win[x - wl, y - wt] = if (inside) img.get(x, y) else hi
         }
-        val tl = lastLo + 0.6 * (lastHi - lastLo); val minRun = 1.6 * lastCw
+        val tl = lo0 + (if (hi0 != lastHi) 0.78 else 0.6) * (hi0 - lo0); val minRun = 1.6 * lastCw   // a faint ruled line on shadowed paper is nearer the paper
         val sx = (g.left - 2 * lastCw).toInt().coerceAtLeast(0); val ex = (g.right + 2 * lastCw).toInt().coerceAtMost(img.width)
         for (y in maxOf(0, g.top - 1) until minOf(img.height, g.bottom + 1)) {
             var s = -1
@@ -82,7 +92,7 @@ class UpsCharacterCropper private constructor() {
         }
         fun sh(r: IntRect) = IntRect(r.left - wl, r.top - wt, r.right - wl, r.bottom - wt)
         val gg = sh(g)
-        val t2 = lastLo + 0.7 * (lastHi - lastLo)
+        val t2 = lo0 + 0.7 * (hi0 - lo0)
         val x0 = (gg.left - 1).coerceAtLeast(0); val x1 = (gg.right + 1).coerceAtMost(win.width)
         val y0 = (gg.top - 1).coerceAtLeast(0); val y1 = (gg.bottom + 1).coerceAtMost(win.height)
         val w = x1 - x0; val h = y1 - y0

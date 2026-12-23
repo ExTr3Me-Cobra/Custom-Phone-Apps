@@ -423,8 +423,10 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   of boxes + Character Crops, boxes.txt): 34 stickers, helper eye pass twice + Claude on the changed ones: better on 10, worse on 0, bad
   positions 231 -> 108, fully right 21 of 34; label 1Z lines (UpsCropsFromPhotoTest, 43 labels): 10 of 774 boxes move by a pixel or two.
   Still bad: 10 stickers the count does not come out on (blurred, row slipped: 160457, 180625, 180633, 181044, 181245, 181453, 155148)
-  and **positions 0-1 ("1Z") blank / streaked Character Crops although the boxes are right (180709, 181055, 155533, 155606): fault in the
-  render (cleanWindow), open.** 1ZXX0097YW31803191 (0 Character Crops on the phone): the container cutter cuts all 18 from the photo
+  and one sticker cut one character late (160457). **Shadowed paper (same switch, build 614):** positions 0-1 ("1Z") came out blank /
+  streaked at a sticker's shadowed end (180709, 181055, 155533, 155606): cleanWindow read the darker paper as one long ruled line; it
+  now takes ink / paper levels next to the glyph when the paper there is clearly darker: those four cured, 15 of 774 label Character
+  Crops change (same or better by eye), 180729 keeps faint traces of the underline under 3 characters (minor, open). 1ZXX0097YW31803191 (0 Character Crops on the phone): the container cutter cuts all 18 from the photo
   (reader differs at 0), so the phone-side miss was the save path of build 598 (fixed since: saveUpsCrops reads the printed lines
   afterwards); check "UPS Character Crops for <1Z>" in the next export. UpsSticker.characterCuts also returns the boxes (sticker yellow
   boxes for the review page can come from it). **Developer Mode audit fixes (builds 610-611; report was scratch devmode_audit.md):**
