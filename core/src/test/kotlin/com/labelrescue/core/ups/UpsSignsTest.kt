@@ -46,4 +46,18 @@ class UpsSignsTest {
         assertFalse(UpsSigns.printedOneZ("usps tracking # 1z 1y2f4"))
         assertFalse(UpsSigns.printedOneZ("usps ground advantage 9400 1362 0800 0434 3631 96"))
     }
+    @Test fun upsOnlyNeedsPlainGroundOnTwoPhotosAndNoUspsWord() {
+        // export 20261222-1655, photo 161316: a plain UPS Ground label as the text reader gave it
+        val f = "AMAZON FULFILLMENT SERVICES\n14 LBS\nSHIP TO:\nVT 056 0--01\nUPS GFOUND\nTRACKING#:1Z X26 219 103 7417 1045\nBILLING: P/P"
+        assertTrue(UpsSigns.upsOnly(listOf(f, f.replace("GFOUND", "GFIOUND"), "SMILE")))
+        assertFalse(UpsSigns.upsOnly(listOf(f, "SMILE")))                                  // "UPS GROUND" on one photo only
+        assertFalse(UpsSigns.upsOnly(listOf(f, f, "USPS TRACKING #eVS")))                  // a USPS word on any photo
+        assertFalse(UpsSigns.upsOnly(listOf(f, f, "U.S. POSTAGE PAID")))
+        val saver = "UPS GROUND SAVER\nTRACKING #: 1Z Y8R 011 YW 0073 8510"
+        assertFalse(UpsSigns.upsOnly(listOf(saver, saver)))
+        val torn = "UPS GROUND\nTRACKING #: 1Z Y8R 011 YW 0073 8510"                      // SAVER not read: the 1Z still says dual label
+        assertFalse(UpsSigns.upsOnly(listOf(torn, torn)))
+        assertFalse(UpsSigns.upsOnly(listOf("UPS GROUND ADVANTAGE\n1Z X26 219 03 7417 1045", "UPS GROUND ADVANTAGE")))   // USPS read as UPS
+        assertFalse(UpsSigns.upsOnly(listOf("UPS GROUND", "UPS GROUND")))                  // no printed 1Z
+    }
 }

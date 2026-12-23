@@ -31,7 +31,9 @@ object ExamSplit {
         return c.value % 100 < SHARE
     }
 
-    val set: String get() = System.getenv("PHOTO_SET") ?: "exam"
+    /** A test that must run on one set whatever the job says (PC jobs pass no PHOTO_SET) sets this. */
+    @JvmStatic var forced: String? = null
+    val set: String get() = forced ?: System.getenv("PHOTO_SET") ?: "exam"
 
     fun keep(tracking: String) = when (set) {
         "all" -> true; "train" -> !isExam(tracking); "final" -> isFinal(tracking)

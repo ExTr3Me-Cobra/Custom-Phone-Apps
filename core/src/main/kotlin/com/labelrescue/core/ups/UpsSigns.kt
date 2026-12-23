@@ -50,6 +50,24 @@ object UpsSigns {
     private val MAIL_INNOVATIONS = Regex("mail\\s*inn[o0]vati[o0]ns|(?<![a-z])upsm[i1l](?![a-z])")   // "UPSMI" alone at the top (export Dec 18, photo 100846)
     private val DUAL_WORDS = Regex("gr[o0]und\\s*saver|sure\\s*p[o0]st")
 
+    /**
+     * UPS Only Label (export 20261222-1655, photo 161316: a plain UPS Ground label took 21 s and showed a junk USPS number
+     * at 1%): "UPS GROUND" without SAVER read on at least two photos, most of a printed 1Z, no USPS word anywhere (USPS,
+     * postage, Parcel Select, eVS, SurePost, Ground Saver, Mail Innovations, Deliver To ...) and no 1Z read with the
+     * dual-label service letters (every SurePost / Ground Saver 1Z in the owner's photos has Y there: 63 of 63).
+     * [frames] = the text read on each photo.
+     */
+    fun upsOnly(frames: List<String>): Boolean {
+        val t = frames.map { it.lowercase() }
+        val all = t.joinToString("\n")
+        return t.count { PLAIN_GROUND.containsMatchIn(it) } >= 2 && LONG_1Z.containsMatchIn(all) &&
+            !USPS_WORDS.containsMatchIn(all) && !DUAL_1Z.containsMatchIn(all)
+    }
+    private val PLAIN_GROUND = Regex("(?<![a-z])ups\\s*g[rf][il1]?[o0]und(?!\\s*(?:saver|advantage|s[a-z]{2,4}r(?![a-z])))")
+    private val USPS_WORDS = Regex("usps|p[o0]stage|p[o0]stal|parcel\\s*select|(?<![a-z])e\\s?vs(?![a-z])|sure\\s*p[o0]st|saver|inn[o0]vati[o0]ns|" +
+        "deliver\\s*t[o0]|advantage|pri[o0]rity\\s*mail|first[\\s-]*class|media\\s*mail|carrier|return\\s*service")
+    private val DUAL_1Z = Regex("(?<![a-z0-9])[1l]z(?:\\s?[a-z0-9]){6}\\s?[yv]\\s?[wvnp]")
+
     /** The text that counted as a UPS sign (for the scan log), or null. */
     fun which(labelText: String): String? {
         val t = labelText.lowercase()

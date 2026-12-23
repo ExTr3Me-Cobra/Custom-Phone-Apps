@@ -513,4 +513,4 @@ class ReportCardOffBoxLedCutTest { @Test fun off() = ReportCard.run("box-led-cut
 class ReportCardOffBarcodeDisputeTest { @Test fun off() = ReportCard.run("barcode-dispute-off", "Barcode Dispute off (print and barcode standing for two valid numbers no longer holds the answer under 75%)") { com.labelrescue.core.fusion.Sureness.BC_DISPUTE = false } }
 class ReportCardOffDigitReaderTeamTest { @Test fun off() = ReportCard.run("digit-reader-team-off", "Digit Reader Team off (only the first of the Digit Reader's seeds reads)") { com.labelrescue.core.ml.DigitModel.TEAM = false } }
 class ReportCardOnDigitTeamFullTest { @Test fun on() = ReportCard.run("digit-team-full", "Digit Reader Team: every member takes all five looks (15 passes instead of 5)") { com.labelrescue.core.ml.DigitModel.TEAM_SPREAD = false } }
-
+class ReportCardOnUpsOnlyLabelTest { @Test fun on() = ReportCard.run("ups-only-label-on", "UPS Only Label on (a plain UPS label with no USPS word and no dual-label 1Z ends after the printed text: UPS label, no USPS number)") { com.labelrescue.core.fusion.RecoveryPipeline.UPS_ONLY = true } }

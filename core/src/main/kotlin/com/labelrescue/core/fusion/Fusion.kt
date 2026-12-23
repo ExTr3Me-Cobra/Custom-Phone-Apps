@@ -83,6 +83,8 @@ class RecoveryOutput(
     var fullDecodeOnce: Boolean = false
     /** UPS 1Z numbers on the label (barcode, MaxiCode or printed), for a UPS → USPS lookup. */
     var ups: List<com.labelrescue.core.ups.UpsNumber> = emptyList()
+    /** UPS Only Label: the label is a plain UPS one with no USPS number on it (UpsSigns.upsOnly); the scan stopped after the text. */
+    var upsOnlyLabel = false
     var framesStoppedEarly: Boolean = false
     var checkpoints: List<RecoveryPipeline.Checkpoint> = emptyList()
     /** Milliseconds per pipeline stage, summed over the frame workers (for the export's speed summary). */

@@ -22,7 +22,7 @@ object PostageCues {
     private fun cue(name: String, counts: Map<String, Int>, re: String) =
         Cue(name, counts, Regex(re, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)))
 
-    val BASE = mapOf("92" to 128, "93" to 56, "94" to 40, "95" to 6)
+    val BASE = mapOf("92" to 133, "93" to 56, "94" to 40, "95" to 6)
 
     private const val EVS_RE = "(?<![a-z])e\\s?[-–]?\\s?vs(?![a-z])|tracking\\s*(?:#|number)?\\s*[-–]?\\s*v\\s*s(?![a-z])"
     private const val SHIP_RE = "usps\\s*ship"
@@ -34,10 +34,10 @@ object PostageCues {
      * shipped by "AMAZON.COM.DEDC LLC" (92, with the UPS sign). (The row of four square codes at the
      * bottom is not Amazon-only: a UPS SurePost label had it too, with a "T CRB" sort box, and 92.)
      */
-    val AMAZON = cue("Amazon", mapOf("93" to 37, "92" to 28), "amaz[o0]n|(?<![a-z])afs(?![a-z])|(?<![a-z0-9])[b8]\\W?[il1|]?\\s?[o0]s5(?![0-9])")
+    val AMAZON = cue("Amazon", mapOf("93" to 37, "92" to 29), "amaz[o0]n|(?<![a-z])afs(?![a-z])|(?<![a-z0-9])[b8]\\W?[il1|]?\\s?[o0]s5(?![0-9])")
 
     /** "eVS" (banner or postage box) on a label with no Amazon sign: 29 of 29 started 92 (UPS, FedEx, permit mailers). */
-    val EVS_NOT_AMAZON = cue("eVS, not Amazon", mapOf("92" to 58), EVS_RE)
+    val EVS_NOT_AMAZON = cue("eVS, not Amazon", mapOf("92" to 62), EVS_RE)
 
     /** "USPS TRACKING #" with nothing after it: 27 of 27 PC Postage labels (94), one Priority Mail label starting 92. */
     val PLAIN_BANNER = cue("plain USPS TRACKING #", mapOf("94" to 40, "92" to 2), "^\\s*usps\\s*tracking\\s*(?:#|number|n[o0]\\.?)?\\s*[:.]?\\s*$")
@@ -50,9 +50,9 @@ object PostageCues {
         RETAIL,
         cue("ePostage", mapOf("93" to 1, "92" to 1), EP_RE),
         // Banner "USPS TRACKING # USPS Ship" or "USPS Ship" in the postage box: never on a 94 label.
-        cue("USPS Ship", mapOf("92" to 49, "93" to 17), SHIP_RE),
+        cue("USPS Ship", mapOf("92" to 51, "93" to 17), SHIP_RE),
         cue("Shippo", mapOf("93" to 6), "shippo"),
-        cue("UPS", mapOf("92" to 92), "gr[o0]und\\s*saver|sure\\s*p[o0]st|mail\\s*innovations|(?<![a-z])ups(?:m[i1l])?(?![a-z])"),
+        cue("UPS", mapOf("92" to 97), "gr[o0]und\\s*saver|sure\\s*p[o0]st|mail\\s*innovations|(?<![a-z])ups(?:m[i1l])?(?![a-z])"),
         cue("FedEx", mapOf("92" to 2), "fed\\s*ex"),
         cue("DHL eCommerce", mapOf("92" to 2), "(?<![a-z])dhl(?![a-z])"),
         cue("OSM", mapOf("92" to 1), "(?<![a-z])osm(?![a-z])"),
@@ -84,7 +84,7 @@ object PostageCues {
         "Vinted" to mapOf("940013620812" to 3, "940013620800" to 4, "943463620812" to 2, "943463620819" to 2, "943463620800" to 4, "943463620830" to 1),
         "Pitney Bowes" to mapOf("940010810624" to 3, "943460810624" to 2, "944900810624" to 2),
         "Endicia" to mapOf("943465089956" to 3, "943465190371" to 1, "940015020621" to 1),
-        "UPS" to mapOf("926129" to 63, "923959" to 1, "92419902" to 3),
+        "UPS" to mapOf("926129" to 68, "923959" to 1, "92419902" to 3),
         "DHL eCommerce" to mapOf("926129" to 1),
         "Shippo" to mapOf("930012084550" to 6, "933462076260" to 2),
     )

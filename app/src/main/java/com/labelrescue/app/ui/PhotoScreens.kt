@@ -135,8 +135,8 @@ fun PhotoResultsScreen(
             return@Column
         }
         if (state == null) {
-            val upsOnly = noResult?.ups?.any { !it.corrected } == true
-            Text(if (upsOnly) "UPS number found" else "No tracking number found.", style = MaterialTheme.typography.titleLarge)
+            val upsOnly = noResult?.ups?.any { !it.corrected } == true || noResult?.upsOnlyLabel == true
+            Text(if (noResult?.upsOnlyLabel == true) "UPS label: no USPS number on it" else if (upsOnly) "UPS number found" else "No tracking number found.", style = MaterialTheme.typography.titleLarge)
             if (!simple) noResult?.notes?.forEach { Text(it) }
             if (stickerBusy) StickerBusyCard()
             noResult?.let { UpsNumberCard(listOfNotNull(stickerUps) + it.ups, uspsConfidence = 0.0, state = null, onUse = onUseUspsNumber, simple = simple, sticker = stickerUps, onSaveUps = onSaveUps) }

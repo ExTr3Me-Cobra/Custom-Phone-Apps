@@ -439,6 +439,9 @@ class RecoveryPipeline(
         /** 1Z Means 26: a printed 1Z number read on the label counts like the words SurePost / Ground Saver for the USPS number's
          *  length (26 digits) when neither those words nor a UPS area were found. LR_NO_1Z_26=1 = off. */
         @JvmStatic var ONE_Z_26 = System.getenv("LR_NO_1Z_26") == null
+        /** UPS Only Label (UpsSigns.upsOnly): a plain UPS label ends after the printed text with "UPS label, no USPS number";
+         *  OFF until its check passes (LR_UPS_ONLY=1 on; card test OnUpsOnlyLabel). */
+        @JvmStatic var UPS_ONLY = System.getenv("LR_UPS_ONLY") != null
         /** ZIP Hint: a ZIP known from a "420 ZIP" barcode read (strong) or the printed address (mild) steers the ZIP symbols of the damaged USPS barcode. LR_NO_ZIP_HINT=1 = off. */
         @JvmStatic var ZIP_HINT = System.getenv("LR_NO_ZIP_HINT") == null
         private val ZIP_ONLY = Regex("420(\\d{5}|\\d{9})")
@@ -860,6 +863,7 @@ class RecoveryPipeline(
         val results = ArrayList<FrameWork>()
         val checkpoints = ArrayList<Checkpoint>()
         var stoppedEarly = false
+        var upsOnlyStop = false
         val lite = AtomicBoolean(opt.forceLite)
         fun <T> await(fu: java.util.concurrent.Future<T>): T? = try { fu.get() } catch (e: ExecutionException) {
             when (val c = e.cause) {
@@ -982,6 +986,14 @@ class RecoveryPipeline(
             // The scan's time limit, also inside each frame's barcode work (the audit frame, batch 1, runs fully unless AUDIT_DEADLINE).
             val deadline = if (opt.timeBudgetMs >= Long.MAX_VALUE / 4) Long.MAX_VALUE else t0 + opt.timeBudgetMs
             var limit = bOrder.size
+            // UPS Only Label: every photo's text says plain UPS (no USPS word, no dual-label 1Z), no barcode was read as a
+            // USPS number and the printed-number read is nothing like one -> no barcode step; the UPS number is the result.
+            if (UPS_ONLY && pendingFound.isEmpty() && (afterText.top?.startsWith("9") != true || afterText.confidence < 0.3) &&
+                com.labelrescue.core.ups.UpsSigns.upsOnly(results.map { w -> w.labelText + "\n" + w.pages.joinToString("\n") { it.page.text } })) {
+                upsOnlyStop = true; limit = 0
+                log?.line("UPS only label: \"UPS GROUND\" and a printed 1Z, no USPS word on any photo, no dual-label 1Z -> no barcode step, no USPS number")
+                progress("Finishing: UPS label, no USPS number on it", 96)
+            }
             var k = 0
             confirmedByText(afterText.out)?.let { throw FoundException(it, afterText.out?.labelText.orEmpty(), order[0]) }
             offer(afterText)
@@ -1062,7 +1074,7 @@ class RecoveryPipeline(
             }
             // Label Corner Finder extra frame (WARP_FRAME): only when the answer isn't settled.
             val last = checkpoints.lastOrNull()
-            if (WARP_FRAME && !opt.learnFromIntact && work.isNotEmpty() && (last?.top == null || last.confidence < 0.9) &&
+            if (WARP_FRAME && !upsOnlyStop && !opt.learnFromIntact && work.isNotEmpty() && (last?.top == null || last.confidence < 0.9) &&
                 System.currentTimeMillis() < deadline) {
                 val src = order.firstOrNull { isLargest(work[it]) } ?: order.first()
                 val img = timed("label warp") {
@@ -1100,7 +1112,8 @@ class RecoveryPipeline(
             barcodeDecodes = stats.barcodeDecodes + results.sumOf { it.barcodeDecodes },
             barcodeMeasurements = results.sumOf { it.measurements },
         )
-        val out = withUps(combine(results, work, stats, t0, log, notes).also { o ->
+        val out = withUps((if (upsOnlyStop) RecoveryOutput.empty(results.joinToString("\n") { it.labelText }, stats, notes + "UPS label: no USPS tracking number on it.", log)
+            .also { it.upsOnlyLabel = true } else combine(results, work, stats, t0, log, notes)).also { o ->
             // The number-line reads too: a UPS 1Z line is often read there and not in the page text.
             val lineText = results.flatMap { it.pages }.joinToString("\n") { it.page.text }
             for (u in UpsNumber.find(lineText, "printed text", allowCorrection = true)) upsFound.putIfAbsent(u.tracking, u)
