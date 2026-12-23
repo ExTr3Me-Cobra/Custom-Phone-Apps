@@ -62,7 +62,7 @@ object TrainingExport {
         val photos = report.photos()
         val reportText = report.text()
         val newCrops = crops.dir.listFiles().orEmpty().filter { it.extension == "png" && "training_crops/${it.name}" !in sent }
-        val upsCrops = crops.upsDir.listFiles().orEmpty().filter { it.extension == "png" }
+        val upsCrops = crops.upsDir.listFiles().orEmpty().filter { it.extension == "png" || it.name.endsWith("_boxes.csv") }
         val newBarcodes = barcodes.files().filter { it.extension == "png" && "barcode_examples/${it.name}" !in sent }
         text(
             "README.txt",
@@ -70,7 +70,7 @@ object TrainingExport {
                 "training report: ${report.count()} scans, ${photos.size} photos\n" +
                 (stickers?.pending()?.size?.takeIf { it > 0 }?.let { "UPS sticker samples: $it\n" } ?: "") +
                 "digit crops: ${crops.count()} (${newCrops.size} new in this export) · barcode examples: ${barcodes.count()} (${newBarcodes.size} new) · confirmed numbers: ${confirmed.size}\n" +
-                "UPS Character Crops: ${upsCrops.size}\n" +
+                "UPS Character Crops: ${upsCrops.count { it.extension == "png" }}\n" +
                 "Only files not exported before are included; label lists are complete.\n",
         )
         if (reportText.isNotBlank()) text("training_report.txt", reportText)

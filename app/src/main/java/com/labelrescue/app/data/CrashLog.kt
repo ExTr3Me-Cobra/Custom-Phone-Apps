@@ -40,6 +40,16 @@ object CrashLog {
         app = ctx.applicationContext
         ScanHistory.markLeftovers(ctx)
         runCatching { saveExitTraces(ctx, d) }
+        // A training_pass_native.txt still here at start (and not just written by another process of the app) is from a
+        // process that died inside an ML Kit barcode read: kept under a dated name (the next read would overwrite it and
+        // the next finished Training Pass delete it: Developer Mode audit, Dec 23). Newest 5.
+        runCatching {
+            val f = File(d, "training_pass_native.txt")
+            if (f.exists() && System.currentTimeMillis() - f.lastModified() > 5_000) {
+                f.renameTo(File(d, "native-read-died-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(f.lastModified())) + ".txt"))
+                d.listFiles { x -> x.name.startsWith("native-read-died-") }?.sortedByDescending { it.name }?.drop(5)?.forEach { it.delete() }
+            }
+        }
         runCatching { startHaltWatcher(ctx.applicationContext, d) }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->

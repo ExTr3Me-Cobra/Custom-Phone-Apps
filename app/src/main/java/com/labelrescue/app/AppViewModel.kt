@@ -1608,9 +1608,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 var crops: Pair<List<Pair<Int, FloatArray>>, String>? = null
                 var reads = emptyList<Pair<Int, String>>()
                 var input: GrayImage? = shot.photo
-                if (truth != null) {
+                run {
                     val t = com.labelrescue.app.pipeline.TextReader.single(app)
                     try {
+                        if (truth != null)
                         // The photo first, then the preview frames from the newest back; each also upside down and sideways.
                         search@ for (img in listOfNotNull(shot.photo) + shot.frames.map { it.first }.reversed().take(3)) {
                             for (q in listOf(0, 2, 1, 3)) {
@@ -1619,6 +1620,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 crops = cut; input = d.image; reads = listOf(q to com.labelrescue.core.ups.StickerSampleReport.reads(d, q))
                                 break@search
                             }
+                        }
+                        // Not confirmed, or no line matched the number: the reader's lines and boxes on the picture are kept all
+                        // the same (Developer Mode audit, Dec 23: the samples most needed, unread or misread stickers, had none).
+                        if (reads.isEmpty()) (shot.photo ?: shot.frames.lastOrNull()?.first)?.let { img ->
+                            reads = listOf(0 to com.labelrescue.core.ups.StickerSampleReport.reads(com.labelrescue.core.ups.UpsSticker.readDetailed(t, img), 0))
                         }
                     } finally { (t as? AutoCloseable)?.close() }
                 }
@@ -1634,7 +1640,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     "phone" to "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})",
                     "app" to com.labelrescue.app.BuildConfig.VERSION_NAME,
                 )
-                stickerSamples.save(com.labelrescue.app.data.StickerSamples.Sample(null, 0, input, reads, shot.frames, shot.log, crops?.first.orEmpty(), truth ?: "", meta))
+                // photo.jpg = the photo as taken (grey: the colour JPEG is not kept in the scan flow); reader_input.jpg may be a turned copy.
+                val jpeg = shot.photo?.let { p -> runCatching {
+                    val bmp = com.labelrescue.app.pipeline.Images.toBitmap(p)
+                    try { java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray() } finally { bmp.recycle() }
+                }.getOrNull() }
+                stickerSamples.save(com.labelrescue.app.data.StickerSamples.Sample(jpeg, 0, input, reads, shot.frames, shot.log, crops?.first.orEmpty(), truth ?: "", meta))
             }.onFailure { android.util.Log.w("LabelRescue", "sticker sample not kept", it); currentLog?.line("UPS sticker sample not kept (${it.javaClass.simpleName})") }
             refreshExportLines()
         }

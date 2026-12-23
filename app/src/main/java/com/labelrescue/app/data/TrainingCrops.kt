@@ -53,6 +53,12 @@ class TrainingCrops(ctx: Context) {
             FileOutputStream(File(upsDir, "${number}_${pos}_${number[pos]}.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
             bmp.recycle()
         }
+        // Where each Character Crop was cut (Developer Mode audit, Dec 23: the export could not say): the frame's size and
+        // the character's cell in that frame's pixels, so the review page can show it on the picture.
+        runCatching {
+            File(upsDir, "${number}_boxes.csv").writeText("number,pos,char,frame_w,frame_h,left,top,right,bottom,how\n" +
+                r.parts.withIndex().joinToString("") { (pos, p) -> "$number,$pos,${number[pos]},${p.first.width},${p.first.height},${p.second.left},${p.second.top},${p.second.right},${p.second.bottom},${r.how.replace(',', ';')}\n" })
+        }
         return r.crops.size
     }
 
