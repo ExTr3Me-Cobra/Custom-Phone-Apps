@@ -203,11 +203,11 @@ object HardLabels {
                 var inkN = 0; var tot = 0; var flips = 0
                 for (y in r.top until r.bottom step 2) { var last = photo[r.left, y] < th; for (x in r.left until r.right step 2) { val k = photo[x, y] < th; tot++; if (k) inkN++; if (k != last) { flips++; last = k } } }
                 val rowsN = max(1, r.height / 2)
-                if (p - dk < 60 || inkN < 0.3 * tot || inkN > 0.7 * tot || flips < 6 * rowsN) continue      // text, a logo, a picture: left alone
+                if (p - dk < 50 || inkN < 0.25 * tot || inkN > 0.75 * tot || flips < 4 * rowsN) continue      // text, a logo, a picture: left alone
                 if (!rub) { twoD = true; continue }
                 paint(base, r) { x, y ->
                     val m = vnoise(x.toDouble(), y.toDouble(), r.width * 0.3, r.height * 0.3, seed + 3)
-                    (if (p - 8 - base[x, y] <= 0) 0.0 else soft(m - 0.33, 0.05) * (if (hash(x / 2, y / 2, seed) < 0.9) 0.95 else 0.3)) to p - 4
+                    (if (p - 8 - base[x, y] <= 0) 0.0 else soft(m - 0.2, 0.05) * (if (hash(x / 2, y / 2, seed) < 0.9) 0.95 else 0.3)) to p - 4
                 }
             }
         }
@@ -383,9 +383,11 @@ object HardLabels {
         }
         // A crease through the bars (real: 6 of 64 labels have barcode-only damage from a crease): a 1D barcode reads from any one
         // clean line across it, so a kind that leaves such lines gets one, in 85 of 100 copies. Never by trying the app's reader.
-        if (killBars && rnd.nextInt(100) < 85) repeat(1 + rnd.nextInt(2)) {
+        // (Baseline of Dec 23 with thin creases only on some kinds: 96 of 201 copies still ended on a whole barcode / 2D read.)
+        // Every tier but CROSS (which keeps a strip of bars by design): three to six bar modules wide, the bars' whole height.
+        if (!cross && rnd.nextInt(100) < 85) repeat(1 + rnd.nextInt(2)) {
             val px = bc.left + bc.width * (0.1 + rnd.nextDouble() * 0.8)
-            stroke(px, bc.top - 0.3 * h, bc.bottom + 0.1 * h, true, max(1.5, pitch * (0.12 + rnd.nextDouble() * 0.1)))
+            stroke(px, bc.top - 0.5 * h, bc.bottom + 0.15 * h, true, pitch * (0.2 + rnd.nextDouble() * 0.15))
         }
         // What was destroyed, from the pixels: per digit, the share of its ink that lost most of its contrast.
         var hurt = 0; var gone = 0
