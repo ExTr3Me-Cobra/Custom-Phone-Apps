@@ -10,7 +10,12 @@ gone) only on honesty. A new wrong answer at >= 90% anywhere = the candidate los
 import csv, sys
 
 def load(p):
-    return {(r["photo"], r["kind"], r["tier"]): r for r in csv.DictReader(open(p, newline=""))}
+    out = {}
+    for r in csv.DictReader(open(p, newline="")):
+        k = (r["photo"], r["kind"], r["tier"]); n = 1
+        while k + (str(n),) in out: n += 1          # a photo can get the same kind and tier twice (different seeds)
+        out[k + (str(n),)] = r
+    return out
 
 def main():
     if len(sys.argv) != 3: sys.exit(__doc__)

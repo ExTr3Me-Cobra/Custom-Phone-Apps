@@ -388,7 +388,17 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   **Made-Up Hard Label Exam built (keep-or-drop rule (c)):** mltools HardLabels.kt (seven damage kinds on the number line + barcode,
   paper shade taken from the photo), HardLabelSheetTest (junk test sheets, training packages), HardLabelExamTest (PC photo-test on
   the photo-exam packages; per kind right / top 3 / wrong at >= 90% / rank score); two helper junk passes: all kinds usable, none
-  junk. Detail: docs/training-and-tests.md. **Open: Baby + full PC job = baseline of the shipped model.**
+  junk. Detail: docs/training-and-tests.md. **Revised the same day after a fresh agent's second opinion on the real damaged
+  labels** (kinds STRIP / CORNER / SKIN / HEAVY / WARP / ABRASION / SCRATCH / GLARE; tiers LIGHT / MEDIUM / CROSS / HONESTY; damage
+  from a side or bottom corner over bars and digits together; each copy's damage measured on the pixels -> class R recoverable /
+  C digits gone, bars left / X information gone; three copies per photo, seed per photo, undamaged scan must be right;
+  tools/hard_exam_compare.py compares two runs copy by copy). **Baseline of the shipped model: PC job 20261223-052749-535eb7
+  (6b8a56f): 201 copies of 67 photos, 178 right, 0 wrong at >= 90%; R 119 of 122, C 36 of 43, X 23 of 36; 54 of 63 packages with
+  every R / C copy right.** 93 copies end on a whole barcode / Data Matrix read although a crease crosses the bars and the 2D
+  codes are rubbed (likely Check Digit Fill / Data Matrix Repair doing their job: not verified, the PC sends no scan logs); the
+  108 others: 85 right. LIGHT, HEAVY, SCRATCH, GLARE are all right (tell nothing). 36 of 103 photos left out (35: number line not
+  read as one whole line by `find`, incl. 0068 / 0069). Open: validity check (must order the already-judged model pairs like the
+  real damaged exam), the left-out photos (boxes from the cutter), a never-inspected second seed set.
   Still open from export 1655: 1ZXX0097YW31803191 got 0 Character Crops, sticker cutter slip, sample 155205 without reader boxes,
   thin grey ruled line (...077098), Sureness refit, steps 9-10 report.
 - **Sticker camera waits for the photo (owner, Dec 22):** a 1Z confirmed on the live preview no longer closes the camera (no photo was ever
