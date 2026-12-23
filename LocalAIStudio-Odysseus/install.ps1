@@ -172,22 +172,42 @@ if (-not $pythonExe) { Fail 'Python could not be set up. Install Python 3.12 fro
 Write-Host "Python: $pythonExe" -ForegroundColor Green
 
 # ---------------------------------------------------------------------------------------
-Write-Step 'Downloading Odysseus (the app this is built on) and checking every file'
-$zip = Join-Path $TempDir "odysseus-$OdyCommit.zip"
+Write-Step 'Getting Odysseus (the app this is built on) and checking every file'
+# The download is kept on this PC, so an update only downloads it again when the pinned version
+# changes. Kept or fresh, every file is still checked against the tested version before use.
+$cacheDir = Join-Path $InstallDir 'cache'
+New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+$zip = Join-Path $cacheDir "odysseus-$OdyCommit.zip"
+Get-ChildItem -LiteralPath $cacheDir -Filter 'odysseus-*.zip' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $zip } | Remove-Item -Force -ErrorAction SilentlyContinue
 $staging = Join-Path $InstallDir '_staging'
-if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
-try { Invoke-WebRequest -Uri $OdyUrl -OutFile $zip -UseBasicParsing }
-catch { Fail "Could not download Odysseus from GitHub ($_). Check your internet connection." }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::ExtractToDirectory($zip, $staging)
-$top = @(Get-ChildItem -LiteralPath $staging -Directory)
-if ($top.Count -ne 1) { Fail 'The Odysseus download did not have the expected layout.' }
-$src = $top[0].FullName
-Invoke-Native { & $pythonExe -I (Join-Path $SourceDir 'verify_tree.py') $src $OdyTreeHash $OdyFiles }
-if ($LASTEXITCODE -ne 0) {
+$src = $null
+foreach ($attempt in 1, 2) {
+    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
+    $fromCache = Test-Path -LiteralPath $zip
+    if ($fromCache) { Write-Host 'Already on this PC from an earlier install: not downloading it again.' -ForegroundColor Green }
+    else {
+        Write-Host 'Downloading...'
+        try { Invoke-WebRequest -Uri $OdyUrl -OutFile $zip -UseBasicParsing }
+        catch { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue; Fail "Could not download Odysseus from GitHub ($_). Check your internet connection." }
+    }
+    $good = $false
+    try {
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $staging)
+        $top = @(Get-ChildItem -LiteralPath $staging -Directory)
+        if ($top.Count -eq 1) {
+            Invoke-Native { & $pythonExe -I (Join-Path $SourceDir 'verify_tree.py') $top[0].FullName $OdyTreeHash $OdyFiles }
+            $good = ($LASTEXITCODE -eq 0)
+        }
+    } catch { $good = $false }
+    if ($good) { $src = $top[0].FullName; break }
+    # A kept copy that fails the check is thrown away and downloaded fresh once.
+    Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
-    Fail 'The downloaded Odysseus files do not match the version this installer was built and tested with, so nothing was installed.'
+    if (-not $fromCache) { break }
+    Write-Host 'The kept copy did not pass the check. Downloading a fresh one.' -ForegroundColor Yellow
 }
+if (-not $src) { Fail 'The downloaded Odysseus files do not match the version this installer was built and tested with, so nothing was installed.' }
 Write-Host 'All files match the pinned, tested version.' -ForegroundColor Green
 if (Test-Path -LiteralPath $AppDir) { Remove-Item -LiteralPath $AppDir -Recurse -Force }
 Move-Item -LiteralPath $src -Destination $AppDir
@@ -210,20 +230,38 @@ if ($SourceDir.TrimEnd('\') -ne $InstallDir.TrimEnd('\')) {
 }
 
 # ---------------------------------------------------------------------------------------
-Write-Step 'Installing the app''s Python packages (first run takes a few minutes)'
+Write-Step 'Checking the app''s Python packages (first run takes a few minutes)'
 $venvPy = Join-Path $VenvDir 'Scripts\python.exe'
+$newVenv = $false
 if (-not (Test-Python $venvPy)) {
+    $newVenv = $true
     if (Test-Path -LiteralPath $VenvDir) { Remove-Item -LiteralPath $VenvDir -Recurse -Force }
     Invoke-Native { & $pythonExe -m venv $VenvDir }
     if (-not (Test-Python $venvPy)) { Fail 'Could not create the Python environment for the app.' }
 }
-Push-Location $AppDir
+# Skipped when the package lists are the same as at the last successful install.
+$extraPkg = 'markitdown[docx,pptx,xlsx,xls]==0.1.10'
+$pkgStamp = Join-Path $VenvDir '.medusa-packages'
+$pkgWant = ''
 try {
-    Invoke-Native { & $venvPy -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps -r requirements-bootstrap.txt }
-    if ($LASTEXITCODE -ne 0) { Fail 'Installing the pinned pip/certificate bundle failed. Scroll up for the error.' }
-    Invoke-Native { & $venvPy -m pip install --disable-pip-version-check -r requirements.txt 'markitdown[docx,pptx,xlsx,xls]==0.1.10' }
-    if ($LASTEXITCODE -ne 0) { Fail 'Installing the app''s Python packages failed. Scroll up for the pip error.' }
-} finally { Pop-Location }
+    $pkgWant = ((Get-FileHash -LiteralPath (Join-Path $AppDir 'requirements-bootstrap.txt') -Algorithm SHA256).Hash + '-' +
+                (Get-FileHash -LiteralPath (Join-Path $AppDir 'requirements.txt') -Algorithm SHA256).Hash + '-' + $extraPkg)
+} catch { $pkgWant = '' }
+$pkgHave = ''
+if (-not $newVenv -and (Test-Path -LiteralPath $pkgStamp)) { try { $pkgHave = (Get-Content -LiteralPath $pkgStamp -Raw).Trim() } catch {} }
+if ($pkgWant -and $pkgHave -eq $pkgWant) {
+    Write-Host 'Already installed and unchanged: skipping.' -ForegroundColor Green
+} else {
+    Remove-Item -LiteralPath $pkgStamp -Force -ErrorAction SilentlyContinue
+    Push-Location $AppDir
+    try {
+        Invoke-Native { & $venvPy -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: --no-deps -r requirements-bootstrap.txt }
+        if ($LASTEXITCODE -ne 0) { Fail 'Installing the pinned pip/certificate bundle failed. Scroll up for the error.' }
+        Invoke-Native { & $venvPy -m pip install --disable-pip-version-check -r requirements.txt $extraPkg }
+        if ($LASTEXITCODE -ne 0) { Fail 'Installing the app''s Python packages failed. Scroll up for the pip error.' }
+    } finally { Pop-Location }
+    if ($pkgWant) { [IO.File]::WriteAllText($pkgStamp, $pkgWant) }
+}
 
 Write-Step 'Writing the app settings'
 $envFile = Join-Path $AppDir '.env'
