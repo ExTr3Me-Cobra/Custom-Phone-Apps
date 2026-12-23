@@ -669,9 +669,14 @@ for ($try = 1; $try -le 3; $try++) {
     [void](Wait-Until { (Get-ScheduledTask -TaskName "Audit" -TaskPath "\LabelRescue\").State -ne "Running" } 600)
     $nonce = -join ((1..16) | ForEach-Object { "{0:x2}" -f (Get-Random -Maximum 256) })
     "between" | Set-Content "$State\jobs\audit_mode.txt"; $nonce | Set-Content "$State\jobs\nonce.txt"
-    Task-Start "Audit"
-    if (Wait-Until { (Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue) -contains "NONCE $nonce" } 300) { break }
-    Write-Host "   audit answer $try did not carry this install's question; asking again"
+    Task-Start "Audit"; $asked = Get-Date; Start-Sleep 5
+    # Three installs of Dec 23 gave up after 5 minutes and asked again while the audit was still working on the question before:
+    # every answer then came one question late. The audit is given the time it needs (30 minutes): the wait ends when the answer
+    # carries this question, or when the audit task has stopped without one.
+    $got = Wait-Until { ((Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue) -contains "NONCE $nonce") -or ((Get-ScheduledTask -TaskName "Audit" -TaskPath "\LabelRescue\").State -ne "Running") } 1800
+    Write-Host ("   audit try $try" + ": " + [int]((Get-Date) - $asked).TotalSeconds + " s")
+    if ((Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue) -contains "NONCE $nonce") { break }
+    Write-Host "   audit answer $try did not carry this install's question (audit task: $((Get-ScheduledTask -TaskName 'Audit' -TaskPath '\LabelRescue\').State)); asking again"
 }
 $a = @(Get-Content "$Flags\audit.txt" -ErrorAction SilentlyContinue)
 if ($CiTest) { Write-Host "CI test: audit said: $($a -join ' | ')" }
