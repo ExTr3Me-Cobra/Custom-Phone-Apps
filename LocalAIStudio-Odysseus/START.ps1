@@ -49,15 +49,22 @@ function Get-WindowProcs {
     return @(Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe'" -ErrorAction SilentlyContinue |
              Where-Object { ([string]$_.CommandLine).ToLower().Contains($needle) })
 }
+$iconHelper = Join-Path $Root 'window-icon.ps1'
+if (Test-Path -LiteralPath $iconHelper) { try { . $iconHelper } catch {} }
+function Update-Icon { if (Get-Command Set-MedusaWindowIcon -ErrorAction SilentlyContinue) { Set-MedusaWindowIcon (Get-WindowProcs) (Join-Path $Root 'medusa.ico') } }
 # Closing the app window stops the app and unloads the AI models (frees RAM and VRAM).
 function Wait-WindowThenStop {
     for ($i = 0; $i -lt 15 -and (Get-WindowProcs).Count -eq 0; $i++) { Start-Sleep -Seconds 1 }
     if ((Get-WindowProcs).Count -eq 0) { return }   # could not see the window: leave the app running
-    while ((Get-WindowProcs).Count -gt 0) { Start-Sleep -Seconds 3 }
+    while ((Get-WindowProcs).Count -gt 0) { Update-Icon; Start-Sleep -Seconds 3 }
     & (Join-Path $Root 'STOP.ps1') -Quiet
 }
 
-if (Test-App) { [void](Open-AppWindow); exit 0 }
+if (Test-App) {
+    # Already running: show the window, and give it the sharp icon once it is up.
+    if (Open-AppWindow) { for ($i = 0; $i -lt 10; $i++) { Start-Sleep -Seconds 2; Update-Icon } }
+    exit 0
+}
 
 # 1. Ollama (the AI engine)
 if (-not (Test-OllamaApi)) {

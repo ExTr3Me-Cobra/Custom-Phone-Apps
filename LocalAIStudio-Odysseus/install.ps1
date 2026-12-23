@@ -196,7 +196,7 @@ Write-Host 'Adding the Medusa AI Studio changes (two models, safe internet helpe
 Copy-Item -Path (Join-Path $SourceDir 'overlay\*') -Destination $AppDir -Recurse -Force
 
 # Keep the installer, launcher and docs next to the app so START, STOP and repairs work later.
-foreach ($f in @('INSTALL.bat', 'install.ps1', 'verify_tree.py', 'START.bat', 'START.ps1', 'STOP.bat', 'STOP.ps1', 'PHONE-ACCESS.bat', 'PHONE-ACCESS.ps1', 'DEMI-LAB.bat', 'DEMI-LAB.ps1', 'DEMI-LAB-SETUP.bat', 'DEMI-LAB-SETUP.ps1', 'README.txt', 'LICENSE-Odysseus-AGPL.txt', 'upstream-changes.patch')) {
+foreach ($f in @('INSTALL.bat', 'install.ps1', 'verify_tree.py', 'START.bat', 'START.ps1', 'STOP.bat', 'STOP.ps1', 'PHONE-ACCESS.bat', 'PHONE-ACCESS.ps1', 'DEMI-LAB.bat', 'DEMI-LAB.ps1', 'DEMI-LAB-SETUP.bat', 'DEMI-LAB-SETUP.ps1', 'window-icon.ps1', 'README.txt', 'LICENSE-Odysseus-AGPL.txt', 'upstream-changes.patch')) {
     $s = Join-Path $SourceDir $f
     $d = Join-Path $InstallDir $f
     if ((Test-Path -LiteralPath $s) -and ((Resolve-Path -LiteralPath $s).Path -ne $d)) { Copy-Item -LiteralPath $s -Destination $d -Force }

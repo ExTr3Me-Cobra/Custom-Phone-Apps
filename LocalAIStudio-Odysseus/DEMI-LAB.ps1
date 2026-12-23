@@ -50,6 +50,10 @@ function Get-WindowProcs {
              Where-Object { ([string]$_.CommandLine).ToLower().Contains($needle) })
 }
 
+$iconHelper = Join-Path $Root 'window-icon.ps1'
+if (Test-Path -LiteralPath $iconHelper) { try { . $iconHelper } catch {} }
+function Update-Icon { if (Get-Command Set-MedusaWindowIcon -ErrorAction SilentlyContinue) { Set-MedusaWindowIcon (Get-WindowProcs) (Join-Path $Root 'medusa.ico') } }
+
 # Already running? Just show its window.
 $old = $null
 if (Test-Path -LiteralPath $urlFile) { $old = (Get-Content -LiteralPath $urlFile -Raw).Trim() }
@@ -107,7 +111,7 @@ if (Open-Window $url) {
     # Closing the window stops Demi Lab.
     for ($i = 0; $i -lt 15 -and (Get-WindowProcs).Count -eq 0; $i++) { Start-Sleep -Seconds 1 }
     if ((Get-WindowProcs).Count -gt 0) {
-        while ((Get-WindowProcs).Count -gt 0 -and -not $helper.HasExited) { Start-Sleep -Seconds 3 }
+        while ((Get-WindowProcs).Count -gt 0 -and -not $helper.HasExited) { Update-Icon; Start-Sleep -Seconds 3 }
         if (-not $helper.HasExited) { Stop-Process -Id $helper.Id -Force -ErrorAction SilentlyContinue }
         Remove-Item -LiteralPath $urlFile -Force -ErrorAction SilentlyContinue
         exit 0
