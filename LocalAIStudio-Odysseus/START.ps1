@@ -37,7 +37,7 @@ function Find-Edge {
 function Open-AppWindow {
     $edge = Find-Edge
     if (-not $edge) { Start-Process $url; return $false }   # no Edge: fall back to the default browser
-    $edgeArgs = @("--app=$url", "--user-data-dir=`"$profileDir`"", '--window-size=1400,950',
+    $edgeArgs = @("--app=$url", "--user-data-dir=`"$profileDir`"", '--window-size=900,560', '--window-position=40,10',
                   '--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=127.0.0.1;localhost',
                   '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-extensions',
                   '--disable-background-networking', '--disable-component-update', '--disable-background-mode')
