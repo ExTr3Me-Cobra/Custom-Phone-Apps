@@ -151,6 +151,90 @@ def engine_error(what) -> None:
     threading.Thread(target=later, daemon=True).start()
 
 
+# ---- what the chat window was sent (the reply itself, as it streams) ---------------------------
+
+_STREAMED = ("delta", "thinking", "reasoning", "token", "chunk")
+_SKIP_KEYS = ("screenshot", "screenshots", "images", "image", "frames", "previews")
+
+
+async def watch_stream(source, label: str = "chat"):
+    """Pass a reply stream through untouched while recording it: every event, and the full reply
+    text the moment the stream ends, however it ends (finished, failed, or stopped by the user)."""
+    began = time.time()
+    first_text = None
+    reply: list[str] = []
+    side: dict[str, list[str]] = {}
+    counts: dict[str, int] = {}
+    pending = ""
+    ended = "cut off before the end (stopped, window closed, or a crash)"
+    write("reply-start", f"{label}: reply stream opened")
+
+    def take(line: str) -> None:
+        nonlocal first_text
+        if line.startswith("event:"):
+            write("reply-event", line.strip())
+            return
+        if not line.startswith("data:"):
+            return
+        raw = line[5:].strip()
+        if raw == "[DONE]":
+            counts["[DONE]"] = counts.get("[DONE]", 0) + 1
+            return
+        try:
+            d = json.loads(raw)
+        except Exception:
+            write("reply-event", "unreadable line: " + raw[:1500])
+            return
+        if not isinstance(d, dict):
+            return
+        kind = str(d.get("type") or "")
+        piece = next((d[k] for k in ("content", "delta", "text") if isinstance(d.get(k), str)), None)
+        counts[kind or "text"] = counts.get(kind or "text", 0) + 1
+        if not kind:
+            if piece:
+                if first_text is None:
+                    first_text = time.time() - began
+                reply.append(piece)
+            elif d:
+                write("reply-event", {k: v for k, v in d.items() if k not in _SKIP_KEYS})
+            return
+        if piece is not None and any(w in kind for w in _STREAMED):
+            side.setdefault(kind, []).append(piece)
+            return
+        shown = {k: v for k, v in d.items() if k not in _SKIP_KEYS}
+        if kind in ("tool_routing_audit", "turn_contract") and counts[kind] > 1:
+            shown = _clip(shown, 500)          # the same long tool list every round: once in full is enough
+        write("reply-event", shown, type=kind)
+
+    try:
+        async for chunk in source:
+            try:
+                pending += chunk.decode("utf-8", "replace") if isinstance(chunk, (bytes, bytearray)) else str(chunk)
+                *lines, pending = pending.split("\n")
+                for line in lines:
+                    take(line.rstrip("\r"))
+            except Exception as e:
+                write("reply-event", f"(a piece could not be recorded: {e})")
+            yield chunk
+        ended = "finished"
+    except BaseException as e:
+        ended = f"broke off: {e!r}"
+        raise
+    finally:
+        try:
+            if pending.strip():
+                take(pending)
+            for kind, parts in side.items():
+                write("reply-" + kind[:20], "".join(parts))
+            text = "".join(reply)
+            write("REPLY", text if text else "(no reply text was sent to the window)", ended=ended,
+                  seconds=round(time.time() - began, 1),
+                  first_text_after=None if first_text is None else round(first_text, 1),
+                  characters=len(text), events=json.dumps(counts))
+        except Exception:
+            pass
+
+
 # ---- snapshots ------------------------------------------------------------------------------
 
 def _run(cmd: list[str], timeout: float = 8.0) -> str:

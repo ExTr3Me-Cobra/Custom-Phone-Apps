@@ -388,6 +388,9 @@ def install(app) -> None:
         if (path.startswith(("/api/", "/lo/")) and not path.startswith(("/lo/api/diag", "/lo/static"))
                 and (response.status_code >= 400 or request.method != "GET" or time.time() - _t0 > 1.0)):
             diag.write("page-request", f"{request.method} {path} -> {response.status_code}", ms=int((time.time() - _t0) * 1000))
+        if path.startswith("/api/chat") and request.method == "POST" and hasattr(response, "body_iterator") \
+                and "event-stream" in (response.headers.get("content-type") or ""):
+            response.body_iterator = diag.watch_stream(response.body_iterator, path)
         if path == "/lo/frame":
             for h in ("X-Frame-Options", "Content-Security-Policy"):
                 if h in response.headers:
