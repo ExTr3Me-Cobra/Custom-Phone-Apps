@@ -17,6 +17,7 @@ os.environ['LOCALAPPDATA'] = str(tmp / 'local')
 import core  # noqa: E402
 import applog  # noqa: E402
 applog.setup('test')
+import detect  # noqa: E402
 import recorder  # noqa: E402
 
 ff = core.tool('ffmpeg')
@@ -154,7 +155,9 @@ assert recorder.page_language({'frames': {}}) is None
 
 
 def fake_session():
-    return types.SimpleNamespace(tag='test', page='https://example.invalid/show/1', allowed={'example.invalid'}, job={})
+    s = types.SimpleNamespace(tag='test', page='https://example.invalid/show/1', allowed={'example.invalid'}, job={})
+    s._new_since_dub = functools.partial(recorder.Session._new_since_dub, s)
+    return s
 
 
 # dub chosen and the player switched source: links from the version shown before are set aside
@@ -241,6 +244,97 @@ ok.append('sniff: a reload into the dubbed version counts as chosen')
 s, found, took = sniff_with(lambda t: page(t, {'state': 'none', 'dub': 0, 'sub': 1}, [SUB]))
 assert found == [SUB] and took < 5 and s.job['_page_lang']['state'] == 'none', (found, took)
 ok.append(f'sniff: sub only, no extra wait ({took:.0f} s)')
+
+# ------------------------------------------------------------------ a "new" link that is the same video again
+# Synthetic playlists. The player asks for the version it was already on once more, with a fresh token, right
+# after the dub is chosen; the page shows the dub as chosen. Judged by what the playlists list, not by addresses.
+C = 'https://cdn.example.invalid/'
+
+
+def master(token, kids):
+    return '#EXTM3U\n' + ''.join(f'#EXT-X-STREAM-INF:BANDWIDTH={900000 + i},RESOLUTION=1280x720\n{k}?tok={token}\n'
+                                 for i, k in enumerate(kids))
+
+
+def media(name, n=6):
+    return '#EXTM3U\n#EXT-X-TARGETDURATION:4\n' + ''.join(f'#EXTINF:4,\n{C}{name}/seg{i}.ts?tok=x{i}\n'
+                                                          for i in range(n)) + '#EXT-X-ENDLIST\n'
+
+
+TEXT = {
+    C + 'v/master.m3u8?tok=a': master('a', [C + 'v/720.m3u8']),       # before the choice
+    C + 'v/720.m3u8?tok=a': media('v720'),
+    C + 'v/master.m3u8?tok=b': master('b', [C + 'v/720.m3u8']),       # after it: the same video, a fresh token
+    C + 'v/720.m3u8?tok=b': media('v720'),
+    C + 'w/master.m3u8?tok=c': master('c', [C + 'w/720.m3u8']),       # the dubbed version's own video
+    C + 'w/720.m3u8?tok=c': media('w720'),
+}
+BEFORE = [C + 'v/master.m3u8?tok=a', C + 'v/720.m3u8?tok=a']
+AGAIN = [C + 'v/master.m3u8?tok=b', C + 'v/720.m3u8?tok=b']
+DUBBED = [C + 'w/master.m3u8?tok=c', C + 'w/720.m3u8?tok=c']
+
+
+def sniff_net(script):
+    """sniff_with, with the playlists above read for real."""
+    clock = [0.0]
+    s = recorder.Session('https://example.invalid/show/1', {'id': 'testtest'}, tmp / 'rec', lambda *a: None, lambda: False)
+    s.js = lambda code: script(clock[0])
+    s.sleep = lambda secs: clock.__setitem__(0, clock[0] + secs)
+    real_probe = detect.Net.probe
+    s.net.probe = lambda fetch, budget=6.0: real_probe(s.net, lambda u, h, n: TEXT.get(u), budget)
+    real = recorder.time.monotonic
+    recorder.time.monotonic = lambda: clock[0]
+    try:
+        found, st = s.sniff()
+    finally:
+        recorder.time.monotonic = real
+    return s, found, clock[0]
+
+
+def lang_at(t):
+    return ({'state': 'clicking', 'dub': 1, 'sub': 1} if t < 1 else
+            {'state': 'selected', 'kind': 'option', 'dub': 1, 'sub': 1})
+
+
+# what the log showed: the same video asked for again, nothing else ever arrives -> not called dubbed
+s, found, took = sniff_net(lambda t: page(t, lang_at(t), BEFORE if t < 0.5 else BEFORE + AGAIN))
+pl = s.job['_page_lang']
+assert pl['state'] == 'unchanged', pl
+assert found and all('/v/' in u for u in found), found
+assert recorder.DUB_AFTER <= took <= recorder.DUB_AFTER + 4, took
+said = core.describe_language(pl, '', [])
+assert 'dub' in said.lower() and said.startswith('Default version') and "didn't change" in said, said
+ok.append(f'sniff: same video under a fresh address is not taken for the dub; waited {took:.0f} s, said "{said}"')
+
+# the dubbed version's own video arrives 5 s after the page shows it chosen: that one is used
+s, found, took = sniff_net(lambda t: page(t, lang_at(t), BEFORE if t < 0.5 else BEFORE + AGAIN if t < 6 else
+                                          BEFORE + AGAIN + DUBBED))
+assert found == [DUBBED[0]] and s.job['_page_lang']['state'] == 'selected', (found, s.job['_page_lang'])
+ok.append(f'sniff: a late dubbed video is waited for and used ({took:.0f} s)')
+
+# the dub is another audio version in a new master that shares the video: new, not "the same again"
+TEXT[C + 'm/master.m3u8?tok=d'] = (
+    '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="en",URI="' + C + 'm/en.m3u8"\n'
+    + master('d', [C + 'v/720.m3u8'])[len('#EXTM3U\n'):])
+TEXT[C + 'm/en.m3u8'] = media('en')
+TEXT[C + 'v/720.m3u8?tok=d'] = media('v720')
+SHARED = [C + 'm/master.m3u8?tok=d', C + 'm/en.m3u8', C + 'v/720.m3u8?tok=d']
+s, found, took = sniff_net(lambda t: page(t, lang_at(t), BEFORE if t < 0.5 else BEFORE + SHARED))
+assert found == [SHARED[0]] and s.job['_page_lang']['state'] == 'selected', (found, s.job['_page_lang'])
+ok.append('sniff: a new master with its own audio, sharing the video, counts as the dub')
+
+# a stream that carries several audio versions itself: the same address plays the dub (no extra wait)
+TEXT[C + 't/master.m3u8'] = (
+    '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Japanese",LANGUAGE="ja",URI="' + C + 't/ja.m3u8"\n'
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="en",URI="' + C + 't/en.m3u8"\n'
+    + master('e', [C + 't/720.m3u8'])[len('#EXTM3U\n'):])
+for k in ('t/ja.m3u8', 't/en.m3u8', 't/720.m3u8?tok=e'):
+    TEXT[C + k] = media(k.split('/')[1][:2])
+TRACKS = [C + 't/master.m3u8', C + 't/ja.m3u8', C + 't/en.m3u8', C + 't/720.m3u8?tok=e']
+s, found, took = sniff_net(lambda t: page(t, lang_at(t), TRACKS))
+assert found == [TRACKS[0]] and s.job['_page_lang']['state'] == 'selected' and s.job['_page_lang'].get('same_address'), s.job
+assert took < recorder.DUB_AFTER, took
+ok.append(f'sniff: dub as an audio version of the same stream, kept without waiting ({took:.0f} s)')
 
 for line in ok:
     print('ok  ', line)

@@ -14,6 +14,7 @@ app refuses it; nothing here gets around protection).
 
 Nothing in a report or a log line from here contains a cookie or a token: see describe().
 """
+import itertools
 import re
 import threading
 import time
@@ -102,15 +103,16 @@ def read_playlist(text: str, base: str = '') -> dict | None:
     """What a playlist's text says. None if the text isn't a playlist (an error page, a script...).
 
     {'kind': 'hls', 'master': bool, 'variants': [{'height', 'bandwidth', 'url'}], 'audio': n, 'subs': n,
-     'pieces': n, 'live': bool, 'protected': bool, 'children': {addresses of its per-quality lists}}
-    {'kind': 'dash', 'variants': [...], 'audio': n, 'subs': n, 'live': bool, 'protected': bool}
+     'pieces': n, 'live': bool, 'protected': bool, 'children': {addresses of its per-quality lists},
+     'segs': {the first video pieces it lists, without what comes after the '?'}}
+    {'kind': 'dash', 'variants': [...], 'audio': n, 'subs': n, 'live': bool, 'protected': bool, 'segs': {...}}
     """
     if not isinstance(text, str):
         return None
     head = text.lstrip('\ufeff \t\r\n')
     if head.startswith('#EXTM3U'):
         out = {'kind': 'hls', 'master': False, 'variants': [], 'audio': 0, 'subs': 0, 'pieces': 0,
-               'live': True, 'protected': False, 'children': set()}
+               'live': True, 'protected': False, 'children': set(), 'segs': set()}
         want = None
         for raw in head.splitlines():
             line = raw.strip()
@@ -151,12 +153,16 @@ def read_playlist(text: str, base: str = '') -> dict | None:
                 out['children'].add(want['url'])
                 out['variants'].append(want)
                 want = None
+            elif not line.startswith('#') and len(out['segs']) < 40:
+                out['segs'].add(urljoin(base, line).split('?')[0])
         if out['master']:
             out['live'] = False  # (not known from a master list)
         return out
     if re.match(r'(<\?xml[^>]*>\s*)?(<!--.*?-->\s*)*<MPD[\s>]', head, re.S):
         out = {'kind': 'dash', 'variants': [], 'audio': 0, 'subs': 0, 'live': 'type="dynamic"' in head[:2000],
-               'protected': False, 'children': set()}
+               'protected': False, 'children': set(),
+               'segs': {m.group(1) or m.group(2) for m in itertools.islice(re.finditer(
+                   r'<BaseURL>\s*([^<\s]+)\s*</BaseURL>|\b(?:media|initialization|sourceURL)="([^"]+)"', head), 40)}}
         # Any ContentProtection other than the bare "this is common encryption" note names a DRM system.
         for m in re.finditer(r'<ContentProtection\b[^>]*>', head):
             out['protected'] = True
@@ -353,6 +359,43 @@ class Net:
             return (order, -top, -(e.length or 0), e.at)
         out.sort(key=rank)
         return out
+
+    def pieces_of(self, urls) -> set:
+        """The video pieces the playlists at these addresses list, through their per-quality lists too."""
+        out = set()
+        with self.lock:
+            for u in urls:
+                e = self.entries.get(u)
+                if not e or not e.info:
+                    continue
+                out |= e.info.get('segs') or set()
+                for c in e.info.get('children') or ():
+                    ce = self.entries.get(c)
+                    if ce and ce.info:
+                        out |= ce.info.get('segs') or set()
+        return out
+
+    def same_media(self, url: str, before: set) -> bool:
+        """Whether a playlist plays nothing that wasn't already being played from the addresses in `before`:
+        it is one of them, everything it points at is among them, or (nearly) all the video pieces it lists were
+        listed by them. Judged by what the playlists hold, so a fresh token on the same video doesn't make it new.
+        False when it can't be told (not read yet)."""
+        if url in before:
+            return True
+        with self.lock:
+            e = self.entries.get(url)
+            kids = set(e.info.get('children') or ()) if e and e.info else set()
+        if kids and kids <= before:
+            return True
+        mine = self.pieces_of([url])
+        if not mine:
+            return False
+        return len(mine & self.pieces_of(before)) >= 0.9 * len(mine)
+
+    def audio_choices(self, urls) -> int:
+        """The most audio versions any of these playlists offers (0: none said, or not read)."""
+        with self.lock:
+            return max([(self.entries[u].info or {}).get('audio') or 0 for u in urls if u in self.entries] or [0])
 
     def quiet_for(self) -> float:
         """Seconds since the window last fetched anything that is video."""

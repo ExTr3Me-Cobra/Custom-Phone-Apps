@@ -30,6 +30,7 @@ OFFSCREEN = (-20000, -20000)
 SNIFF_SECONDS = 20          # how long a page with no sign of a player is given
 SNIFF_MAX = 50              # how long one that is still setting a player up is given
 DUB_WAIT = 12               # how long choosing a page's English dub, while still being checked, may hold up the start
+DUB_AFTER = 8               # once the page shows the dub chosen, how long its own video is waited for
 MAX_SERVERS = 4             # how many of a page's other servers are tried when the video won't load or download
 SERVER_GRACE = 4            # how long a newly chosen server is given before its errors count
 
@@ -506,7 +507,8 @@ class Session:
         gone = lambda: tried | self.stale          # noqa: E731 - addresses not to hand on
         lang = None
         dub_at = None             # when the page's dubbed version was first chosen
-        before_dub: set = set()   # links already found then: they belong to the version shown before
+        before_dub: set = set()   # what was fetched by then: it belongs to the version shown before
+        chosen_at = None          # when the page first showed the dubbed version as chosen
         while True:
             now = time.monotonic()
             if now - start > SNIFF_MAX or (now - active_at > SNIFF_SECONDS and now - start > SNIFF_SECONDS):
@@ -549,12 +551,20 @@ class Session:
                 lang = said               # (a page reloading after the choice says nothing decided for a moment)
             if lang and lang['state'] in ('clicking', 'checking') and dub_at is None:
                 dub_at = now
-                before_dub = {e.url for e in self.net.links()}
+                with self.net.lock:
+                    before_dub = set(self.net.entries)
             if dub_at is not None and lang and lang['state'] == 'already':
                 lang = {**lang, 'state': 'selected', 'how': 'the page opened its dubbed version'}
             dub_wait = bool(lang and lang['state'] in ('clicking', 'checking') and now - dub_at < DUB_WAIT)
             dub_wait = dub_wait or self.prefer_server is not None   # (going back to the server that worked)
             self.net.probe(self._read_start, budget=4.0)
+            if lang and lang['state'] == 'selected' and dub_at is not None:
+                # The page shows the dub chosen. Its video is waited for a little: a player can ask for the
+                # version it was already on once more (a fresh address, the same video) before, or instead of, it.
+                chosen_at = chosen_at or now
+                if now - chosen_at < DUB_AFTER and not self._dub_arrived(
+                        [e.url for e in self.net.links() if e.url not in gone()], before_dub, lang):
+                    dub_wait = True
             settled = not lang or lang['state'] not in ('clicking', 'checking') or now - (dub_at or now) >= DUB_WAIT
             if self.prefer_server is not None and settled and self._pick_server(rnd):
                 start = active_at = time.monotonic()
@@ -610,20 +620,51 @@ class Session:
         lg.info('[%s] what was found: %s', self.tag, report)
         return found, st
 
+    def _new_since_dub(self, found, before_dub):
+        """The links that play something other than what was being played before the dub was chosen. A link
+        is not new just for having a new address: one whose playlists list the same video pieces is the same
+        version asked for again."""
+        net = getattr(self, 'net', None)
+        newer = [u for u in found if u not in before_dub]
+        if net is None:
+            return newer
+        same = [u for u in newer if net.same_media(u, before_dub)]
+        if same:
+            lg.info('[%s] %d link(s) that showed up after the dub was chosen play the same video as before',
+                    self.tag, len(same))
+        return [u for u in newer if u not in same]
+
+    def _dub_arrived(self, found, before_dub, lang) -> bool:
+        """Whether there is any sign yet that the dubbed version is what will be downloaded."""
+        if self._new_since_dub(found, before_dub):
+            return True
+        net = getattr(self, 'net', None)
+        return len(lang.get('tracks') or []) > 1 or bool(net and found and net.audio_choices(found) > 1)
+
     def _after_dub(self, lang, found, before_dub, st):
         """Notes the language version the page ended up on (job['_page_lang']) and, once a dubbed version
-        was chosen, sets aside links that belong to the version shown before it."""
+        was chosen, sets aside links that belong to the version shown before it. When nothing new turned up
+        and the stream has only one audio version, the dub is not claimed: the page said it was chosen, but
+        the video didn't change."""
         if not lang:
             return found
         lang = dict(lang)
         if lang['state'] in ('clicking', 'checking'):
             lang.update(state='failed', how='chose the dubbed option but could not confirm the change in time')
         if lang['state'] == 'selected' and before_dub:
-            newer = [u for u in found if u not in before_dub]
+            newer = self._new_since_dub(found, before_dub)
+            net = getattr(self, 'net', None)
             if newer:
                 lg.info('[%s] %d link(s) found before the dubbed version was chosen are set aside', self.tag,
                         len(found) - len(newer))
                 found = newer
+            elif (net is not None and found and not len(lang.get('tracks') or []) > 1
+                  and net.audio_choices(found) <= 1 and all(net.pieces_of([u]) for u in found)):
+                # read, and one audio version only: the video it plays is the one from before the choice
+                lang.update(state='unchanged', how='the dubbed option shows as chosen, but the player kept '
+                            'the same video')
+                lg.warning('[%s] the page shows its dubbed version as chosen, but no other video arrived: '
+                           'keeping the version it was playing, not called dubbed', self.tag)
             else:
                 lang['same_address'] = True   # the dubbed version plays from the same address (another audio track)
         if lang['state'] in ('selected', 'already'):
