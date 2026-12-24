@@ -147,6 +147,10 @@ def install_early() -> None:
     from localstudio import policy
     policy.wrap_tool_executor(tool_execution)
     policy.patch_path_message()
+    try:
+        policy.patch_media_paths()
+    except Exception:
+        logger.exception("Could not let the picture tool read the user folder")
     policy.patch_authority()
     policy.patch_mcp_prompt()
     policy.patch_capabilities()
@@ -170,7 +174,7 @@ def _tighten_csp(value: str) -> str:
 
 # Keyboard shortcuts that would open features this build removed.
 _REMOVED_KEYBINDS = ("open_calendar", "open_compare", "open_cookbook", "open_research",
-                     "open_skills", "open_notes", "open_tasks", "open_gallery")
+                     "open_skills", "open_notes", "open_tasks", "open_gallery", "incognito")
 # Secret header for this process's own calls to routes that are closed to the browser.
 _INTERNAL = secrets.token_hex(16)
 

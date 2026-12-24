@@ -11,7 +11,8 @@ import { initPhone } from '/lo/static/phone.js';
 // Same URL (query string included) as the app's own files use, so this is the same module instance.
 import themeModule from '/static/js/theme.js?v=20260911organsrain1';
 
-import { openSnakeSettings } from './snakes.js?v=1';
+import { openSnakeSettings } from './snakes.js?v=2';
+import { initTypingHelp, typingHelpOn, setTypingHelp } from './typing.js?v=1';
 
 const HDR = { 'Content-Type': 'application/json', 'X-LocalStudio': '1' };
 const ICON = {
@@ -29,12 +30,8 @@ const ICON = {
 
 let state = { internet: false, unfiltered: false, unfiltered_installed: false, effort: 'low', labels: {} };
 
-function toast(msg) {
-  const t = document.createElement('div');
-  t.className = 'ls-toast'; t.textContent = msg;
-  document.body.appendChild(t);
-  setTimeout(() => t.remove(), 2600);
-}
+// No pop-up text bar: what used to flash at the bottom of the window is only logged.
+function toast(msg) { try { console.info('Medusa:', msg); } catch (_) {} }
 
 function currentSession() {
   try { return sessionModule.getCurrentSessionId?.() || ''; } catch (_) { return ''; }
@@ -47,7 +44,7 @@ function currentSession() {
 const REMOVED_COMMANDS = ['workspace', 'skills', 'reload-skills', 'rag', 'todo', 'event', 'setup', 'demo',
   'prompt', 'open', 'cookbook', 'email', 'notes', 'tasks', 'research', 'compare', 'mcp', 'model', 'models',
   'search', 'sh', 'note', 'ping', 'probe', 'gallery'];
-const REMOVED_TOGGLES = ['web', 'bash', 'research'];
+const REMOVED_TOGGLES = ['web', 'bash', 'research', 'incognito'];
 function pruneSlashCommands() {
   try {
     for (const k of Object.keys(COMMANDS)) {
@@ -66,7 +63,17 @@ function pruneSlashCommands() {
 // Shortcuts that would open removed features. The server clears them too; this covers
 // anything loaded before that.
 const REMOVED_KEYBINDS = ['open_calendar', 'open_compare', 'open_cookbook', 'open_research',
-  'open_skills', 'open_notes', 'open_tasks', 'open_gallery'];
+  'open_skills', 'open_notes', 'open_tasks', 'open_gallery', 'incognito'];
+// "Nobody" mode (a chat that saves nothing) is gone. If it was left switched on, switch it off.
+function removeNobodyMode() {
+  try { localStorage.removeItem('odysseus-incognito'); sessionStorage.removeItem('ody-incognito-sessions'); } catch (_) {}
+  const chk = document.getElementById('incognito-toggle');
+  if (chk && chk.checked) { chk.checked = false; chk.dispatchEvent(new Event('change', { bubbles: true })); }
+  document.getElementById('incognito-btn')?.remove();
+  document.getElementById('incognito-indicator')?.remove();
+  document.body.classList.remove('incognito', 'incognito-mode');
+}
+
 function clearRemovedKeybinds() {
   const kb = window._odysseusKeybinds;
   if (kb) REMOVED_KEYBINDS.forEach((k) => { if (kb[k]) kb[k] = ''; });
@@ -264,6 +271,16 @@ function hideUnused() {
       setTimeout(openSnakeSettings, 60);
     });
     themeNav.after(snakeTab);
+    // Typing help in the message box: auto-capitals and spelling fixes, on or off.
+    const typeTab = document.createElement('button');
+    typeTab.type = 'button';
+    typeTab.id = 'ls-settings-typing';
+    typeTab.className = 'settings-nav-item';
+    const label = () => { typeTab.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg> Auto-correct: ' + (typingHelpOn() ? 'On' : 'Off'); };
+    typeTab.title = 'Capitalise the first letter of sentences and fix common misspellings as you type in the message box';
+    label();
+    typeTab.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setTypingHelp(!typingHelpOn()); label(); });
+    snakeTab.after(typeTab);
   }
   // Settings used to open on the hidden "Add Models" page. Open on Appearance instead.
   const activeTab = document.querySelector('.settings-nav-item.active');
@@ -781,6 +798,8 @@ async function boot() {
     state = { ...state, ...s };
   } catch (_) {}
   watchBrand();
+  try { initTypingHelp(document.getElementById('message')); } catch (e) { console.warn('Medusa AI Studio: typing help failed to start', e); }
+  try { removeNobodyMode(); } catch (e) { console.warn('Medusa AI Studio: could not remove Nobody mode', e); }
   try { watchTitleClicks(); } catch (e) { console.warn('Medusa AI Studio: title rename failed to start', e); }
   try { watchThemeChanges(); } catch (e) { console.warn('Medusa AI Studio: theme undo failed to start', e); }
   try { initPhone(); } catch (e) { console.warn('Medusa AI Studio: phone hooks failed', e); }

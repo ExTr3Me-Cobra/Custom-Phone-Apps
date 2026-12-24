@@ -20,6 +20,8 @@ export const SNAKE_DEFAULTS = {
   fade: 3,            // seconds to fade in and to fade out
   stay: 14,           // seconds fully visible
   gap: 2,             // longest pause before a new snake appears, seconds
+  fadeIn: 'whole',    // how it appears: 'whole' | 'head' (head first) | 'tail' (tail first)
+  fadeOut: 'whole',   // how it leaves:  'whole' | 'head' (head goes first) | 'tail' (tail goes first)
   colorMode: 'theme', // 'theme' | 'custom'
   color: '#7cb871',
   tongue: true,
@@ -48,36 +50,135 @@ function themeColor() {
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 
-function makeSnake(startVisible) {
+// ---------------------------------------------------------------- routes
+// Every snake's whole route is worked out before it appears: where it comes in, every curve, and
+// where it fades out. A route is only used if, at every moment ahead, its body stays clear of
+// every other snake's body, so two snakes never touch or pass over each other. A route also has
+// to stay inside the window, so a snake is never "alive" somewhere you can't see it.
+const STEP = 3;                       // px between route points
+const lifeOf = () => Math.max(0.05, cfg.fade) * 2 + cfg.stay;
+const pxPerSec = (s) => s.speed * cfg.speed / 100 * 60;
+const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+
+function planRoute(startVisible) {
   const len = rnd(110, 210) * cfg.length / 100;          // body length in px
   const width = rnd(5, 9) * cfg.size / 100;              // widest part of the body in px
-  let x, y, heading;
-  if (cfg.edges && !startVisible) {
-    const side = Math.floor(Math.random() * 4), m = len * 0.4;
-    if (side === 0) { x = -m; y = rnd(0, H); heading = rnd(-0.6, 0.6); }
-    else if (side === 1) { x = W + m; y = rnd(0, H); heading = Math.PI + rnd(-0.6, 0.6); }
-    else if (side === 2) { x = rnd(0, W); y = -m; heading = Math.PI / 2 + rnd(-0.6, 0.6); }
-    else { x = rnd(0, W); y = H + m; heading = -Math.PI / 2 + rnd(-0.6, 0.6); }
-  } else { x = rnd(0, W); y = rnd(0, H); heading = rnd(0, Math.PI * 2); }
   const s = {
-    x, y, heading, len, width,
+    len, width,
     speed: rnd(0.55, 1.1),                 // px per design frame (60 fps), before the speed setting
-    phase: rnd(0, Math.PI * 2),            // where in the S-curve the head is
-    turn: 0, turnTarget: 0, turnTimer: 0,  // slow wandering
-    age: startVisible ? rnd(0, cfg.fade + cfg.stay) : -rnd(0, cfg.gap),
-    trail: [],                             // past head positions, newest first
+    // Each snake has its own swing: a little wider or narrower, tighter or looser than the setting.
+    amp: 0.55 * cfg.wiggle / 100 * rnd(0.6, 1.4),
+    freq: 0.055 * cfg.tightness / 100 * rnd(0.65, 1.45),
+    age: 0, x: 0, y: 0, path: [], body: Math.ceil(len / STEP) + 2,
     tongue: 0, tongueTimer: rnd(60, 400),
   };
-  // Lay the body out behind the head so a new snake is whole from its first frame.
-  const step = 3, n = Math.ceil(len / step) + 2;
-  let px = x, py = y, ph = s.phase;
-  for (let i = 0; i < n; i++) {
-    s.trail.push({ x: px, y: py });
-    ph -= step * 0.055 * cfg.tightness / 100;
-    const a = heading + Math.sin(ph) * 0.55 * cfg.wiggle / 100;
-    px -= Math.cos(a) * step; py -= Math.sin(a) * step;
+  let x, y, heading;
+  if (cfg.edges && !startVisible) {
+    // The nose starts right on the edge, so it is seen the moment it fades in.
+    const side = Math.floor(Math.random() * 4);
+    if (side === 0) { x = 0; y = rnd(H * 0.12, H * 0.88); heading = rnd(-0.5, 0.5); }
+    else if (side === 1) { x = W; y = rnd(H * 0.12, H * 0.88); heading = Math.PI + rnd(-0.5, 0.5); }
+    else if (side === 2) { x = rnd(W * 0.12, W * 0.88); y = 0; heading = Math.PI / 2 + rnd(-0.5, 0.5); }
+    else { x = rnd(W * 0.12, W * 0.88); y = H; heading = -Math.PI / 2 + rnd(-0.5, 0.5); }
+  } else { x = rnd(W * 0.1, W * 0.9); y = rnd(H * 0.1, H * 0.9); heading = rnd(0, Math.PI * 2); }
+  const phase0 = rnd(0, Math.PI * 2), m1 = rnd(0, 6.28), m2 = rnd(0, 6.28);
+  // The swing itself drifts a little along the route, so no stretch looks stamped out.
+  const ampAt = (d) => s.amp * (1 + 0.28 * Math.sin(d * 0.0045 + m1));
+  const freqAt = (d) => s.freq * (1 + 0.22 * Math.sin(d * 0.0031 + m2));
+  // Body first, laid out behind the nose (tail tip is path[0], nose is path[body]).
+  const back = [];
+  let px = x, py = y, ph = phase0;
+  for (let i = 0; i < s.body; i++) {
+    ph -= STEP * freqAt(-i * STEP);
+    const a = heading + Math.sin(ph) * ampAt(-i * STEP);
+    px -= Math.cos(a) * STEP; py -= Math.sin(a) * STEP;
+    back.push({ x: px, y: py });
   }
+  s.path = back.reverse(); s.path.push({ x, y });
+  // Then the way ahead, for as far as it travels in its time on screen.
+  const ahead = Math.ceil(pxPerSec(s) * lifeOf() / STEP) + 4;
+  const inset = Math.min(90, W * 0.12, H * 0.12);
+  let turn = 0, turnTarget = 0, turnLeft = 0, inside = 0;
+  ph = phase0; px = x; py = y;
+  for (let i = 0; i < ahead; i++) {
+    const d = i * STEP;
+    if (turnLeft <= 0) { turnTarget = rnd(-0.012, 0.012) * cfg.turning / 100; turnLeft = rnd(60, 240); }
+    turnLeft -= STEP; turn += (turnTarget - turn) * 0.06;
+    heading += turn * STEP;
+    // Near an edge it curves back toward the middle instead of leaving.
+    if (px < inset || px > W - inset || py < inset || py > H - inset) {
+      const want = Math.atan2(H / 2 - py, W / 2 - px);
+      heading += Math.max(-0.03, Math.min(0.03, wrap(want - heading)));
+    }
+    ph += STEP * freqAt(d);
+    const a = heading + Math.sin(ph) * ampAt(d);
+    px += Math.cos(a) * STEP; py += Math.sin(a) * STEP;
+    s.path.push({ x: px, y: py });
+    if (px >= 0 && px <= W && py >= 0 && py <= H) inside++;
+  }
+  if (inside < ahead * 0.92) return null;                  // spends too long out of sight
+  // It must not loop over its own body.
+  const self = s.width + 6, gapIdx = Math.ceil((s.width * 4 + 30) / STEP);
+  for (let i = 0; i < s.path.length; i += 3) {
+    for (let k = i + gapIdx; k < s.path.length; k += 3) {
+      const dx = s.path[i].x - s.path[k].x, dy = s.path[i].y - s.path[k].y;
+      if (dx * dx + dy * dy < self * self) return null;
+    }
+  }
+  s.age = startVisible ? rnd(0, lifeOf() * 0.6) : -rnd(0, cfg.gap);
+  place(s);
   return s;
+}
+
+// Where the nose is on its route right now (a fractional index into path).
+function headIndex(s, age) {
+  const a = age === undefined ? s.age : age;
+  return Math.min(s.path.length - 1, s.body + Math.max(0, a) * pxPerSec(s) / STEP);
+}
+function place(s) {
+  const f = headIndex(s), i = Math.floor(f), t = f - i;
+  const p = s.path[i], q = s.path[Math.min(i + 1, s.path.length - 1)];
+  s.x = p.x + (q.x - p.x) * t; s.y = p.y + (q.y - p.y) * t; s.hi = i;
+}
+// The body as points from the nose back to the tail tip.
+function bodyPoints(s) {
+  const pts = [{ x: s.x, y: s.y }];
+  for (let i = s.hi; i >= Math.max(0, s.hi - s.body); i--) pts.push(s.path[i]);
+  return pts;
+}
+
+// Does this route stay clear of the others? It looks ahead over the new snake's whole time on
+// screen and compares where every body will be at the same moment. Two snakes may use the same
+// patch of window at different times; they never touch or pass over each other.
+function clearOfOthers(c, others) {
+  const end = lifeOf() - c.age;
+  for (const o of others) {
+    const need = (c.width + o.width) / 2 + 12, need2 = need * need;
+    for (let t = 0; t <= end; t += 0.25) {
+      const ca = c.age + t, oa = o.age + t;
+      if (ca < 0 || oa < 0 || oa > lifeOf()) continue;       // one of them is not showing then
+      const ci = Math.floor(headIndex(c, ca)), oi = Math.floor(headIndex(o, oa));
+      for (let i = ci; i >= Math.max(0, ci - c.body); i -= 2) {
+        const p = c.path[i];
+        for (let k = oi; k >= Math.max(0, oi - o.body); k -= 2) {
+          const dx = p.x - o.path[k].x, dy = p.y - o.path[k].y;
+          if (dx * dx + dy * dy < need2) return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+let nextTry = 0, firstFill = true;
+// One new snake, or null when no clear route was found this time (tried again shortly).
+function makeSnake(startVisible) {
+  if (!W || !H) return null;
+  for (let n = 0; n < 10; n++) {
+    const c = planRoute(startVisible);
+    if (c && clearOfOthers(c, snakes)) return c;
+  }
+  return null;
 }
 
 function alphaOf(s) {
@@ -88,25 +189,27 @@ function alphaOf(s) {
   return Math.max(0, 1 - (a - f - cfg.stay) / f);
 }
 
+// How visible each part of the body is right now. q is the overall fade (0 gone, 1 fully there).
+// keep says which end is still showing part-way through: 'head', 'tail', or '' for the whole
+// body fading evenly.
+const SOFT = 0.4;                      // how much of the body the fading edge is spread over
+function fadeState(s) {
+  const f = Math.max(0.05, cfg.fade), a = s.age, q = alphaOf(s);
+  if (q >= 1 || q <= 0) return { q, keep: '' };
+  if (a < f) return { q, keep: cfg.fadeIn === 'head' ? 'head' : cfg.fadeIn === 'tail' ? 'tail' : '' };
+  // Leaving tail first means the head is what is still showing, and the other way round.
+  return { q, keep: cfg.fadeOut === 'tail' ? 'head' : cfg.fadeOut === 'head' ? 'tail' : '' };
+}
+function visAt(st, t) {
+  if (!st.keep) return st.q;
+  const along = st.keep === 'head' ? t : 1 - t;
+  return Math.max(0, Math.min(1, (st.q * (1 + SOFT) - along) / SOFT));
+}
+
 function step(s, k) {
-  const dt = k / 60;
-  s.age += dt;
+  s.age += k / 60;
   if (s.age < 0) return;
-  // Wander: pick a new gentle turn every so often and ease toward it.
-  s.turnTimer -= k;
-  if (s.turnTimer <= 0) { s.turnTarget = rnd(-0.012, 0.012) * cfg.turning / 100; s.turnTimer = rnd(60, 240); }
-  s.turn += (s.turnTarget - s.turn) * 0.02 * k;
-  s.heading += s.turn * k;
-  const v = s.speed * cfg.speed / 100 * k;
-  s.phase += v * 0.055 * cfg.tightness / 100;
-  const a = s.heading + Math.sin(s.phase) * 0.55 * cfg.wiggle / 100;
-  s.x += Math.cos(a) * v; s.y += Math.sin(a) * v;
-  const head = s.trail[0];
-  if (!head || Math.hypot(s.x - head.x, s.y - head.y) >= 3) {
-    s.trail.unshift({ x: s.x, y: s.y });
-    const keep = Math.ceil(s.len / 3) + 3;
-    if (s.trail.length > keep) s.trail.length = keep;
-  }
+  place(s);
   s.tongueTimer -= k;
   if (s.tongueTimer <= 0) { s.tongue = 1; s.tongueTimer = rnd(160, 520); }
   if (s.tongue > 0) s.tongue = Math.max(0, s.tongue - 0.035 * k);
@@ -120,9 +223,9 @@ function halfWidth(s, t) {
 }
 
 function drawSnake(s, color) {
-  const al = alphaOf(s) * cfg.opacity / 100;
-  if (al <= 0.003) return;
-  const pts = [{ x: s.x, y: s.y }, ...s.trail];
+  const st = fadeState(s), base = cfg.opacity / 100;
+  if (st.q <= 0.003) return;
+  const pts = bodyPoints(s);
   if (pts.length < 4) return;
   // Walk the spine and build the outline (left side out, right side back).
   const left = [], right = [], mid = [];
@@ -137,14 +240,37 @@ function drawSnake(s, color) {
     if (t >= 1) break;
   }
   ctx.fillStyle = color; ctx.strokeStyle = color;
-  ctx.globalAlpha = al;
-  ctx.beginPath();
-  ctx.moveTo(left[0].x, left[0].y);
-  for (let i = 1; i < left.length; i++) ctx.lineTo(left[i].x, left[i].y);
-  for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i].x, right[i].y);
-  ctx.closePath(); ctx.fill();
+  // The body between two points along the spine, as one filled shape.
+  const fillBody = (from, to) => {
+    if (to - from < 1) return;
+    ctx.beginPath();
+    ctx.moveTo(left[from].x, left[from].y);
+    for (let i = from + 1; i <= to; i++) ctx.lineTo(left[i].x, left[i].y);
+    for (let i = to; i >= from; i--) ctx.lineTo(right[i].x, right[i].y);
+    ctx.closePath(); ctx.fill();
+  };
+  const lastI = left.length - 1;
+  if (!st.keep) { ctx.globalAlpha = base * st.q; fillBody(0, lastI); }
+  else {
+    // Fading from one end: the same shape drawn a few times, each a little shorter and very
+    // faint, so the layers add up to a smooth fade toward that end with no joins.
+    const LAYERS = 10;
+    let under = 0;
+    for (let n = 1; n <= LAYERS; n++) {
+      const level = (n - 0.5) / LAYERS, reach = st.q * (1 + SOFT) - SOFT * level;   // how far this layer goes
+      if (reach <= 0) break;
+      const want = base * n / LAYERS;
+      ctx.globalAlpha = Math.max(0, Math.min(1, 1 - (1 - want) / (1 - under)));
+      under = want;
+      let cut = lastI;
+      if (reach < 1) { cut = 0; while (cut < lastI && (st.keep === 'head' ? mid[cut + 1].t : 1 - mid[lastI - cut - 1].t) <= reach) cut++; }
+      if (st.keep === 'head') fillBody(0, cut); else fillBody(lastI - cut, lastI);
+    }
+  }
+  const al = base * visAt(st, 0);       // the head, eyes and tongue follow the front of the body
   // Head: a second soft shape over the neck, like the leaves' two overlapping halves.
   const h = mid[0], ang = Math.atan2(h.dy, h.dx), hw = s.width / 2;
+  if (al > 0.003) {
   ctx.save(); ctx.translate(s.x + h.dx * hw * 0.5, s.y + h.dy * hw * 0.5); ctx.rotate(ang);
   ctx.globalAlpha = al * 0.75;
   ctx.beginPath(); ctx.ellipse(0, 0, hw * 1.55, hw * 1.12, 0, 0, Math.PI * 2); ctx.fill();
@@ -162,9 +288,9 @@ function drawSnake(s, color) {
     ctx.moveTo(x0 + out * 0.7, 0); ctx.lineTo(x0 + out, out * 0.22); ctx.stroke();
   }
   ctx.restore();
+  }
   if (cfg.pattern) {
     // Bands along the back: slightly denser patches, so the body reads as scaled.
-    ctx.globalAlpha = al * 0.55;
     let next = s.width * 1.6;
     let run = 0;
     for (let i = 1; i < mid.length; i++) {
@@ -172,6 +298,8 @@ function drawSnake(s, color) {
       if (run < next || mid[i].t > 0.9) continue;
       next = run + s.width * 1.7;
       const m = mid[i];
+      ctx.globalAlpha = base * visAt(st, m.t) * 0.55;
+      if (ctx.globalAlpha <= 0.003) continue;
       ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(Math.atan2(m.dy, m.dx));
       ctx.beginPath(); ctx.ellipse(0, 0, m.hw * 0.55, m.hw * 0.8, 0, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
@@ -186,12 +314,11 @@ function resize() {
   const r = dpr();
   canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
   ctx.setTransform(r, 0, 0, r, 0, 0);
+  snakes = []; firstFill = true; nextTry = 0;   // routes were planned for the old size
 }
 
 function gone(s) {
-  if (s.age > cfg.fade * 2 + cfg.stay) return true;
-  const m = s.len + 60;
-  return s.age > cfg.fade && (s.x < -m || s.x > W + m || s.y < -m || s.y > H + m);
+  return s.age > lifeOf() || s.hi >= s.path.length - 1;
 }
 
 function frame(now) {
@@ -202,14 +329,22 @@ function frame(now) {
   const k = last ? Math.min((now - last) / (1000 / 60), 4) : 1;
   last = now;
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  while (snakes.length < cfg.count) snakes.push(makeSnake(snakes.length < cfg.count / 2 && !last));
   if (snakes.length > cfg.count) snakes.length = cfg.count;
+  if (!still) snakes = snakes.filter((sn) => !gone(sn));
+  if (snakes.length < cfg.count && now >= nextTry) {
+    // A few per frame at most; when there is no clear route, look again in a moment.
+    for (let n = 0; n < 2 && snakes.length < cfg.count; n++) {
+      const fresh = makeSnake(firstFill && snakes.length < cfg.count / 2);
+      if (!fresh) { nextTry = now + 120; break; }
+      snakes.push(fresh);
+    }
+    if (snakes.length >= cfg.count) firstFill = false;
+  }
   ctx.clearRect(0, 0, W, H);
   const color = themeColor();
   for (let i = 0; i < snakes.length; i++) {
     if (!still) step(snakes[i], k);
     else if (snakes[i].age < cfg.fade) snakes[i].age = cfg.fade;   // reduced motion: shown, not moving
-    if (!still && gone(snakes[i])) snakes[i] = makeSnake(false);
     drawSnake(snakes[i], color);
   }
   raf = requestAnimationFrame(frame);
@@ -224,8 +359,7 @@ function start() {
   document.body.prepend(canvas);
   ctx = canvas.getContext('2d');
   resize();
-  snakes = [];
-  for (let i = 0; i < cfg.count; i++) snakes.push(makeSnake(i % 2 === 0));
+  snakes = []; firstFill = true; nextTry = 0;
   last = 0;
   window.addEventListener('resize', resize);
   raf = requestAnimationFrame(frame);
@@ -247,29 +381,55 @@ export function applySnakes() {
 
 export function setSnakeSetting(name, value, { rebuild = false } = {}) {
   cfg[name] = value; save();
-  if (rebuild && canvas) snakes = [];
+  if (rebuild && canvas) { snakes = []; firstFill = true; nextTry = 0; }
   applySnakes();
 }
 
 export function resetSnakes() {
   const on = cfg.on;
   cfg = { ...SNAKE_DEFAULTS, on }; save();
-  if (canvas) snakes = [];
+  if (canvas) { snakes = []; firstFill = true; nextTry = 0; }
   applySnakes();
 }
 
 // ---------------------------------------------------------------- settings window
+// Drag the window by its title bar, like the other windows. It stays inside the app window and
+// opens where it was left.
+const POS_KEY = 'ls-snakes-panel-pos';
+function makeMovable(box, handle) {
+  const put = (x, y) => {
+    const r = box.getBoundingClientRect();
+    x = Math.max(4, Math.min(window.innerWidth - r.width - 4, x));
+    y = Math.max(4, Math.min(window.innerHeight - 40, y));
+    box.style.left = x + 'px'; box.style.top = y + 'px'; box.style.right = 'auto';
+    return [x, y];
+  };
+  try { const p = JSON.parse(localStorage.getItem(POS_KEY) || 'null'); if (p) put(p[0], p[1]); } catch (_) {}
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button, input, select')) return;
+    const r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    let pos = null;
+    const move = (ev) => { pos = put(ev.clientX - dx, ev.clientY - dy); };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+      if (pos) { try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch (_) {} }
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    e.preventDefault();
+  });
+}
+
 const SLIDERS = [
   ['count', 'How many', 1, 40, 1, '', true],
   ['size', 'Thickness', 30, 400, 5, '%', true],
   ['length', 'Length', 30, 400, 5, '%', true],
-  ['speed', 'Speed', 10, 400, 5, '%', false],
-  ['wiggle', 'Wiggle width', 0, 250, 5, '%', false],
-  ['tightness', 'Wiggle tightness', 30, 300, 5, '%', false],
-  ['turning', 'Wandering', 0, 400, 10, '%', false],
+  ['speed', 'Speed', 10, 400, 5, '%', true],
+  ['wiggle', 'Wiggle width', 0, 250, 5, '%', true],
+  ['tightness', 'Wiggle tightness', 30, 300, 5, '%', true],
+  ['turning', 'Wandering', 0, 400, 10, '%', true],
   ['opacity', 'Visibility', 5, 80, 1, '%', false],
-  ['fade', 'Fade in / out', 0.5, 15, 0.5, ' s', false],
-  ['stay', 'Time on screen', 2, 90, 1, ' s', false],
+  ['fade', 'Fade in / out', 0.5, 15, 0.5, ' s', true],
+  ['stay', 'Time on screen', 2, 90, 1, ' s', true],
   ['gap', 'Pause before the next one', 0, 30, 0.5, ' s', false],
 ];
 const TOGGLES = [
@@ -295,11 +455,14 @@ export function openSnakeSettings() {
       <label class="ls-sn-check ls-sn-main"><input type="checkbox" data-k="on"> <span>Show snakes</span></label>
       ${TOGGLES.map(([k, l]) => `<label class="ls-sn-check"><input type="checkbox" data-k="${k}"> <span>${l}</span></label>`).join('')}
       ${SLIDERS.map(([k, l, mn, mx, st]) => row(l, `<input type="range" data-k="${k}" min="${mn}" max="${mx}" step="${st}"><output data-o="${k}"></output>`)).join('')}
+      ${row('Fades in', `<select data-k="fadeIn"><option value="whole">Whole body at once</option><option value="head">Head first</option><option value="tail">Tail first</option></select>`)}
+      ${row('Fades out', `<select data-k="fadeOut"><option value="whole">Whole body at once</option><option value="head">Head first</option><option value="tail">Tail first</option></select>`)}
       ${row('Colour', `<select data-k="colorMode"><option value="theme">Match the theme</option><option value="custom">My own colour</option></select><input type="color" data-k="color">`)}
       <div class="ls-sn-foot"><button type="button" class="ls-sn-reset">Reset to defaults</button>
         <span class="ls-sn-note">Changes show straight away and are remembered on this device.</span></div>
     </div>`;
   document.body.appendChild(box);
+  makeMovable(box, box.querySelector('.ls-sn-head'));
   const fill = () => {
     box.querySelectorAll('[data-k]').forEach((el) => {
       const k = el.dataset.k;
@@ -323,5 +486,8 @@ export function openSnakeSettings() {
   box.querySelector('.ls-sn-close').addEventListener('click', close);
   document.addEventListener('keydown', onKey, true);
 }
+
+// For tests: the live snakes and the helpers that place them.
+export function _snakeDebug() { return { snakes, W, H, headIndex, lifeOf, alphaOf }; }
 
 applySnakes();

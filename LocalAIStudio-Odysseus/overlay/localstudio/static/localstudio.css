@@ -327,3 +327,7 @@ body:not(.welcome-ready) .chat-input-bar, .chat-container:has(#chat-history .msg
 
 #ls-under-menu .ls-um-item { height: auto !important; min-height: 0; line-height: 1.25; }
 .ls-under-btn { height: auto; min-height: 0; }
+/* No "Nobody" mode and no pop-up text bar. */
+#incognito-btn, #incognito-indicator, .ls-toast { display: none !important; }
+#ls-snakes-panel .ls-sn-head { cursor: move; user-select: none; }
+

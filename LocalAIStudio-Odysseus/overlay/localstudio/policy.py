@@ -73,7 +73,7 @@ def tool_allowed(tool: str) -> bool:
 _FORCED = {
     "mode": "agent", "plan_mode": "false", "allow_bash": "false",
     "allow_web_search": "false", "use_web": "false", "use_research": "false",
-    "compare_mode": "false",
+    "compare_mode": "false", "incognito": "false",
 }
 
 
@@ -314,6 +314,20 @@ def wrap_tool_executor(module) -> None:
                 logger.warning("Web checkpoint refused a question: %s", why)
                 return "web helper: REFUSED BY CHECKPOINT", {"error": why, "exit_code": 1, "blocked": True}
         desc, result = await original(block, session_id, *rest, **kwargs)
+        if tool == "inspect_media" and isinstance(result, dict) and not result.get("error"):
+            # The chat model reads text; the picture model looks at pictures. So the picture model
+            # describes what the tool rendered and the chat model gets that description.
+            try:
+                import asyncio
+                seen = await asyncio.to_thread(_describe_pictures, result, args if isinstance(args, dict) else {})
+            except Exception:
+                logger.exception("The picture model could not describe a picture")
+                seen = ""
+            if seen:
+                for key in _PICTURE_KEYS:
+                    result.pop(key, None)
+                result["output"] = (str(result.get("output") or "").replace(" preview follows", " preview was looked at")
+                                    + "\n\nWhat the picture model saw:\n" + seen)
         if tool == "read_file" and isinstance(result, dict) and not result.get("error"):
             # Models miscount long files by eye, so tell them how many lines they were given.
             for key in ("output", "result", "content", "text", "stdout"):
@@ -355,6 +369,83 @@ def patch_path_message() -> None:
 
     _resolve._localstudio = True
     rb._resolve = _resolve
+
+
+_PICTURE_KEYS = ("screenshot", "screenshots", "images", "image", "frames", "previews")
+
+
+def _describe_pictures(result: dict, args: dict) -> str:
+    """Ask the picture model what the rendered picture(s) show. Runs in a worker thread."""
+    from . import router
+    pics = []
+    for key in _PICTURE_KEYS:
+        value = result.get(key)
+        for item in (value if isinstance(value, list) else [value]):
+            raw = (item.get("data") or item.get("url")) if isinstance(item, dict) else item
+            if not isinstance(raw, str) or len(raw) < 16:
+                continue
+            if raw.startswith("data:"):
+                if not raw.startswith("data:image/") or "base64," not in raw:
+                    continue
+                raw = raw.split("base64,", 1)[1]
+            elif isinstance(item, dict) and not str(item.get("mimeType") or "image/").startswith("image/"):
+                continue
+            pics.append(raw)
+    if not pics:
+        return ""
+    pics = pics[:6]
+    ask = str(args.get("query") or "").strip()
+    prompt = ("Describe what this picture shows, plainly and in detail: the people or objects, the setting, "
+              "colours, and any text you can read, copied exactly."
+              + (f" In particular: {ask}" if ask else "")
+              + (" There are several pictures: describe each in turn, numbered." if len(pics) > 1 else ""))
+    router.prepare(state.MODEL_VISION)
+    reply = router._ollama("/api/chat", {
+        "model": state.MODEL_VISION, "stream": False, "keep_alive": "2m",
+        "messages": [{"role": "user", "content": prompt, "images": pics}],
+        "options": {"temperature": 0.2},
+    }, timeout=420)
+    return str((reply.get("message") or {}).get("content") or "").strip()
+
+
+def patch_media_paths() -> None:
+    """Let the picture tool open files in the user's own folder.
+
+    Odysseus only lets inspect_media read inside a "workspace", which Medusa does not have, so
+    every picture was refused. With no workspace, a path is accepted when it is a real file
+    inside the user's own folder (the same folder the other read-only file tools use). Saving
+    anything is still impossible: the options that write are stripped before the tool runs.
+    """
+    from pathlib import Path
+    from src.agent_tools import media_tools as mt
+    original = mt._resolve_media_path
+    if getattr(original, "_localstudio", False):
+        return
+
+    def _resolve_media_path(raw_path, *, tool_name="inspect_media"):
+        from src.tool_execution import get_active_workspace
+        if get_active_workspace():
+            return original(raw_path, tool_name=tool_name)
+        raw = str(raw_path or "").strip().strip('"')
+        if not raw:
+            raise ValueError(f"{tool_name} requires path")
+        home = Path.home().resolve()
+        path = Path(raw).expanduser()
+        resolved = (path if path.is_absolute() else home / path).resolve()
+        try:
+            resolved.relative_to(home)
+        except ValueError:
+            raise ValueError("That path can't be read: it is outside the user's own folder. "
+                             + _folders_line()) from None
+        from src.agent_runtime.resources import _control_plane_path
+        if _control_plane_path(str(resolved)):
+            raise ValueError("That path can't be read: it is protected.")
+        if not resolved.is_file():
+            raise FileNotFoundError(f"File not found: {raw}")
+        return resolved
+
+    _resolve_media_path._localstudio = True
+    mt._resolve_media_path = _resolve_media_path
 
 
 def _wanted_tools() -> frozenset:
