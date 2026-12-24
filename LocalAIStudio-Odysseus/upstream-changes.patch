@@ -813,7 +813,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..661831d 100644
+index d9be926..9f9f392 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -886,7 +886,7 @@ index d9be926..661831d 100644
    <link rel="stylesheet" href="/static/css/cookbook-research-memory-settings.css?v=20261117settingssearch1">
    <link rel="modulepreload" href="/static/app.js?v=20261117settingssearch1">
 -<link rel="modulepreload" href="/static/js/chat.js?v=20260917toolttft1">
-+<link rel="modulepreload" href="/static/js/chat.js?v=medusa35">
++<link rel="modulepreload" href="/static/js/chat.js?v=medusa321">
    <link rel="modulepreload" href="/static/js/ui.js?v=20260916largetoolscroll1">
    <link rel="modulepreload" href="/static/js/sessions.js">
    <link rel="modulepreload" href="/static/js/markdown.js">
@@ -948,7 +948,7 @@ index d9be926..661831d 100644
  <script type="module" src="/static/js/codeRunner.js?v=20260831richtexttools91"></script>
  <script type="module" src="/static/js/chatStream.js?v=20261026devsync1"></script>
 -<script type="module" src="/static/js/chat.js?v=20260917toolttft1"></script>
-+<script type="module" src="/static/js/chat.js?v=medusa35"></script>
++<script type="module" src="/static/js/chat.js?v=medusa321"></script>
  <script type="module" src="/static/js/cookbook.js"></script>
  <script type="module" src="/static/js/cookbookSchedule.js"></script>
  <script type="module" src="/static/js/search-chat.js"></script>
@@ -957,16 +957,29 @@ index d9be926..661831d 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=320">
-+<script type="module" src="/lo/static/localstudio.js?v=320"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=321">
++<script type="module" src="/lo/static/localstudio.js?v=321"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>
 diff --git a/static/js/chat.js b/static/js/chat.js
-index 54f938f..5f0c131 100644
+index 54f938f..035dd71 100644
 --- a/static/js/chat.js
 +++ b/static/js/chat.js
-@@ -878,13 +878,7 @@ import { invalidateSettings } from './appConfig.js';
+@@ -40,8 +40,10 @@ import { createTerminalStreamError, isRecoverableStreamError } from './chatStrea
+ import { loadPanel } from './panels.js?v=20260909movepicklayer1';
+ import { invalidateSettings } from './appConfig.js';
+ 
+-  const RESEARCH_TIMEOUT_MS = 360000;
+-  const DEFAULT_TIMEOUT_MS = 120000;
++  // Medusa: a local model on a home PC can need minutes to load and read a long chat before its
++  // first word, so the wait for the first sign of a reply is 10 minutes, not 2.
++  const RESEARCH_TIMEOUT_MS = 600000;
++  const DEFAULT_TIMEOUT_MS = 600000;
+   const RUN_ID_ABORT_GRACE_MS = 2000; // timeout waits this long for a run-id header before hard-aborting
+   const RESEARCH_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>';
+ 
+@@ -878,13 +880,7 @@ import { invalidateSettings } from './appConfig.js';
        input.addEventListener('change', () => _saveChatGenerationSettings({ [key]: key === 'max_tokens_override' && Number(input.value) > 8192 ? null : Number(input.value) }));
        row.appendChild(input); popup.appendChild(row);
      };
@@ -981,7 +994,7 @@ index 54f938f..5f0c131 100644
      addGenerationSlider('Max tokens', d.max_tokens_override ?? 8448, 256, 8448, 256, v => Number(v) > 8192 ? 'No limit' : Number(v).toLocaleString(), 'max_tokens_override');
  
  	    const threshold = _clampAutoCompactThreshold(d.auto_compact_threshold || 85);
-@@ -2428,10 +2422,7 @@ import { invalidateSettings } from './appConfig.js';
+@@ -2428,10 +2424,7 @@ import { invalidateSettings } from './appConfig.js';
            el('message').value = '';
            if (uiModule.autoResize) uiModule.autoResize(el('message'));
            addMessage('assistant',
@@ -993,7 +1006,7 @@ index 54f938f..5f0c131 100644
            _releaseSendFlag();
            return;
          }
-@@ -2439,10 +2430,7 @@ import { invalidateSettings } from './appConfig.js';
+@@ -2439,10 +2432,7 @@ import { invalidateSettings } from './appConfig.js';
          el('message').value = '';
          if (uiModule.autoResize) uiModule.autoResize(el('message'));
          addMessage('assistant',
@@ -1005,7 +1018,7 @@ index 54f938f..5f0c131 100644
          _releaseSendFlag();
          return;
        }
-@@ -4554,7 +4542,7 @@ import { invalidateSettings } from './appConfig.js';
+@@ -4554,7 +4544,7 @@ import { invalidateSettings } from './appConfig.js';
                    _thinkingRecheckAt = _falseCloseDeadline || 0;
                    if (spinner && spinner.element) spinner.destroy();
  
@@ -1014,7 +1027,7 @@ index 54f938f..5f0c131 100644
                    var thinkBody = roundHolder.querySelector('.body');
                    var thinkContent = _ensureStreamLayout(thinkBody);
                    thinkContent.style.minHeight = '';
-@@ -4565,9 +4553,9 @@ import { invalidateSettings } from './appConfig.js';
+@@ -4565,9 +4555,9 @@ import { invalidateSettings } from './appConfig.js';
                          <div class="thinking-header-left"><span class="live-think-header-text">Thinking\u2026</span></div>
                          <span class="live-think-spinner-slot" style="flex-shrink:0;margin-left:auto;"></span>
                          <span class="live-think-timer" style="font-size:11px;opacity:0.4;font-variant-numeric:tabular-nums;margin-left:6px;margin-right:5px;"></span>
@@ -1026,6 +1039,15 @@ index 54f938f..5f0c131 100644
                          <div class="thinking-content-inner live-think-inner"></div>
                        </div>
                      </div>`;
+@@ -6013,7 +6003,7 @@ import { invalidateSettings } from './appConfig.js';
+           if (timedOut || abortReason === 'timeout') {
+             const timeoutMsg = _isAgent
+               ? 'Agent response timed out. Try again, switch to a faster model, or reduce tool usage.'
+-              : 'Response timed out. Try again.';
++              : 'No reply after 10 minutes, so the wait was stopped. Close and reopen Medusa, then try again.';
+ 
+             if (holder && !accumulated) {
+               holder.querySelector('.body').innerHTML =
 diff --git a/static/js/markdown.js b/static/js/markdown.js
 index 81f06eb..61b1a96 100644
 --- a/static/js/markdown.js
