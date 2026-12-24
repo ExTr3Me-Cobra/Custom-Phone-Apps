@@ -234,9 +234,22 @@ function drawSnake(s, color) {
   const left = [], right = [], mid = [];
   let dist = 0;
   for (let i = 0; i < pts.length; i++) {
-    const p = pts[i], q = pts[Math.min(i + 1, pts.length - 1)], o = pts[Math.max(i - 1, 0)];
+    let p = pts[i];
+    // The nose glides between route points, so the first stretch of spine is anywhere from
+    // nothing to a full step long. Its direction is taken one point further back, or the head
+    // would twitch each time the nose reached a route point.
+    const q = pts[Math.min(i + (i === 0 ? 2 : 1), pts.length - 1)], o = pts[Math.max(i - 1, 0)];
     let dx = o.x - q.x, dy = o.y - q.y; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
-    if (i > 0) dist += Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y);
+    if (i > 0) {
+      const seg = Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y);
+      // The tail tip ends at the snake's exact length, not at the next route point, so it
+      // slides along with the nose instead of hopping a step at a time.
+      if (dist + seg > s.len && seg > 0) {
+        const f = (s.len - dist) / seg;
+        p = { x: pts[i - 1].x + (p.x - pts[i - 1].x) * f, y: pts[i - 1].y + (p.y - pts[i - 1].y) * f };
+        dist = s.len;
+      } else dist += seg;
+    }
     const t = Math.min(1, dist / s.len), hw = halfWidth(s, t);
     left.push({ x: p.x - dy * hw, y: p.y + dx * hw }); right.push({ x: p.x + dy * hw, y: p.y - dx * hw });
     mid.push({ x: p.x, y: p.y, t, dx, dy, hw });
@@ -295,18 +308,27 @@ function drawSnake(s, color) {
   }
   if (cfg.pattern) {
     // Bands along the back: slightly denser patches, so the body reads as scaled.
+    // Each band sits at an exact distance behind the nose, found between two spine points.
+    // Snapped to the nearest route point they hopped back and forth as the snake crept along,
+    // which showed most at slow speeds.
     let next = s.width * 1.6;
     let run = 0;
+    const gap = s.width * 1.7;
     for (let i = 1; i < mid.length; i++) {
-      run += Math.hypot(mid[i].x - mid[i - 1].x, mid[i].y - mid[i - 1].y);
-      if (run < next || mid[i].t > 0.9) continue;
-      next = run + s.width * 1.7;
-      const m = mid[i];
-      ctx.globalAlpha = base * visAt(st, m.t) * 0.55;
-      if (ctx.globalAlpha <= 0.003) continue;
-      ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(Math.atan2(m.dy, m.dx));
-      ctx.beginPath(); ctx.ellipse(0, 0, m.hw * 0.55, m.hw * 0.8, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
+      const a = mid[i - 1], b = mid[i], seg = Math.hypot(b.x - a.x, b.y - a.y);
+      while (seg > 0 && run + seg >= next) {
+        const f = (next - run) / seg, t = a.t + (b.t - a.t) * f;
+        next += gap;
+        if (t > 0.9) break;
+        ctx.globalAlpha = base * visAt(st, t) * 0.55;
+        if (ctx.globalAlpha <= 0.003) continue;
+        const hw = a.hw + (b.hw - a.hw) * f;
+        ctx.save(); ctx.translate(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f);
+        ctx.rotate(Math.atan2(a.dy + (b.dy - a.dy) * f, a.dx + (b.dx - a.dx) * f));
+        ctx.beginPath(); ctx.ellipse(0, 0, hw * 0.55, hw * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      run += seg;
     }
   }
   ctx.globalAlpha = 1;
