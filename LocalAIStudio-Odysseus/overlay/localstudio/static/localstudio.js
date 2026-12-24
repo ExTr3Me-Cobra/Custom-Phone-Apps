@@ -145,6 +145,54 @@ function watchThemeChanges() {
   ['input', 'change', 'click'].forEach((t) => document.addEventListener(t, onAct, true));
 }
 
+// ------------------------------------------------------------------ rename from the title
+// Click the chat's title at the top to rename it: the title fades to a ghost inside a text box,
+// typing replaces it, Enter saves, clicking away (or Esc) cancels.
+function startTitleEdit() {
+  const meta = document.getElementById('current-meta');
+  const sid = sessionModule.getCurrentSessionId && sessionModule.getCurrentSessionId();
+  if (!meta || !sid || document.getElementById('ls-title-input')) return;
+  const sess = (sessionModule.getSessions() || []).find((x) => x.id === sid);
+  if (!sess) return;
+  const old = sess.name || meta.textContent || '';
+  const input = document.createElement('input');
+  input.type = 'text'; input.id = 'ls-title-input'; input.maxLength = 120;
+  input.placeholder = old; input.setAttribute('aria-label', 'Chat name');
+  input.style.width = Math.max(180, Math.min(520, meta.getBoundingClientRect().width + 40)) + 'px';
+  meta.classList.add('ls-title-editing');
+  meta.after(input);
+  input.focus();
+  let done = false;
+  const finish = () => { if (done) return; done = true; input.remove(); meta.classList.remove('ls-title-editing'); };
+  input.addEventListener('input', () => { if (!input.value) input.classList.add('ls-title-cleared'); });
+  input.addEventListener('blur', finish);
+  input.addEventListener('click', (e) => e.stopPropagation());
+  input.addEventListener('keydown', async (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); finish(); return; }
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const name = input.value.trim();
+    if (!name || name === old) { finish(); return; }
+    try {
+      const fd = new FormData(); fd.append('name', name);
+      const r = await fetch('/api/session/' + encodeURIComponent(sid), { method: 'PATCH', body: fd });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      sess.name = name;
+      meta.textContent = name;
+      sessionModule.renderSessionList();
+    } catch (err) { toast('Could not rename the chat'); }
+    finish();
+  });
+}
+function watchTitleClicks() {
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest || !e.target.closest('#current-meta')) return;
+    e.preventDefault(); e.stopPropagation();
+    startTitleEdit();
+  }, true);
+}
+
 function openViperVision() {
   if (document.getElementById('ls-viper-page')) return;
   const page = document.createElement('div');
@@ -631,6 +679,7 @@ async function boot() {
     state = { ...state, ...s };
   } catch (_) {}
   watchBrand();
+  try { watchTitleClicks(); } catch (e) { console.warn('Medusa AI Studio: title rename failed to start', e); }
   try { watchThemeChanges(); } catch (e) { console.warn('Medusa AI Studio: theme undo failed to start', e); }
   try { initPhone(); } catch (e) { console.warn('Medusa AI Studio: phone hooks failed', e); }
   new MutationObserver(onMutations).observe(document.body, { childList: true, subtree: true, characterData: true });

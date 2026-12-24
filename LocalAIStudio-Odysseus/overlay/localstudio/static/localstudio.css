@@ -268,3 +268,15 @@ body.ls-snakes-no-leaves #petals-canvas { display: none !important; }
 
 /* No logo or app name above the side menu: the menu button stands alone. */
 #sidebar #sidebar-brand-btn { display: none !important; }
+
+/* Chat title at the top: no drop-down; click the title to rename it in place. */
+#export-dropdown-wrap { display: none !important; }
+#current-meta { cursor: text; }
+#current-meta.ls-title-editing { display: none !important; }
+#ls-title-input { font: inherit; color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, var(--bg)); border: 1.5px solid var(--red, var(--fg));
+  border-radius: 7px; padding: 0 10px; box-sizing: border-box; height: 24px; line-height: 20px; outline: none; caret-color: var(--fg);
+  text-align: center; pointer-events: auto; vertical-align: middle; }
+.chat-top-bar:has(#ls-title-input), .chat-meta-overlay:has(#ls-title-input) { overflow: visible !important; }
+#ls-title-input::placeholder { color: var(--fg); opacity: .45; transition: opacity .25s; }
+#ls-title-input.ls-title-cleared::placeholder { opacity: .25; }
+
