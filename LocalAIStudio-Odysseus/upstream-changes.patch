@@ -154,7 +154,7 @@ index 3472b59..c78cb42 100644
              kind=EvidenceKind.TOOL_RESULT,
              success=success,
 diff --git a/src/agent_loop.py b/src/agent_loop.py
-index f6693b1..46c05d0 100644
+index f6693b1..804d767 100644
 --- a/src/agent_loop.py
 +++ b/src/agent_loop.py
 @@ -3643,6 +3643,7 @@ def _parse_qwen_explicit_email_date_list_request(text: str) -> Optional[dict[str
@@ -413,7 +413,17 @@ index f6693b1..46c05d0 100644
              )
              round_texts.append(full_response)
              round_models.append(actual_model)
-@@ -27415,6 +27341,11 @@ async def stream_agent_loop(
+@@ -27019,6 +26945,9 @@ async def stream_agent_loop(
+                 or _parse_qwen_explicit_session_find(_last_user)
+                 or _parse_qwen_explicit_admin_request(_last_user)
+             )
++            # Medusa: no shortcuts. These guessed a tool from keywords and answered without asking the
++            # model at all ("find a random image ... in chat" became a failed search of chat titles).
++            _preemptive_explicit_request = None
+             if (
+                 _preemptive_explicit_request
+                 and _preemptive_explicit_request[0] in {
+@@ -27415,6 +27344,12 @@ async def stream_agent_loop(
                  # Let the completion gate retain the original failure even
                  # when earlier tool evidence supplies useful fallback prose.
                  yield chunk
@@ -422,19 +432,24 @@ index f6693b1..46c05d0 100644
 +                    _ls_diag.engine_error(chunk)
 +                except Exception:
 +                    pass
++                _ls_repeat_stop = "started repeating" in chunk
                  terminal_status = None
                  try:
                      error_line = next(
-@@ -27701,7 +27632,7 @@ async def stream_agent_loop(
+@@ -27701,7 +27636,11 @@ async def stream_agent_loop(
                              "the workspace. No file was changed. Retry the request; the "
                              "workspace bridge is still connected."
                              if _workspace_read_requires_mutation
 -                            else "The model provider returned no usable output. No workspace change was made."
-+                            else "The AI engine on this PC stopped answering partway through, so there is no reply. Nothing was changed. Send the message again; if it keeps happening, close and reopen Medusa."
++                            else (
++                                "Demi got stuck repeating the same text, so the reply was stopped. Send the message again."
++                                if locals().get("_ls_repeat_stop")
++                                else "The AI engine on this PC stopped answering partway through, so there is no reply. Nothing was changed. Send the message again; if it keeps happening, close and reopen Medusa."
++                            )
                          )
                      yield f'data: {json.dumps({"type": "final_response", "content": _failure_text})}\n\n'
                  # A terminal provider/request failure is not a completed Agent
-@@ -27882,7 +27813,8 @@ async def stream_agent_loop(
+@@ -27882,7 +27821,8 @@ async def stream_agent_loop(
                          # Keep a textual tool wrapper in round_response so it
                          # can reach the policy executor, but do not show the
                          # wrapper in the chat before the blocked result.
@@ -444,7 +459,18 @@ index f6693b1..46c05d0 100644
                              # A broad memory listing is rendered as a compact
                              # count below; never stream the raw 200+ entry dump.
                              continue
-@@ -32950,10 +32882,15 @@ async def stream_agent_loop(
+@@ -29015,6 +28955,10 @@ async def stream_agent_loop(
+             _qwen_explicit_tool, _qwen_explicit_args = _explicit_theme_change_request
+         elif _explicit_open_panel_request:
+             _qwen_explicit_tool, _qwen_explicit_args = _explicit_open_panel_request
++        if _qwen_explicit_tool and _qwen_explicit_tool != "manage_memory":
++            # Medusa: the model's own choice stands. These keyword guesses replaced it with a
++            # different tool (a file search became a search of chat titles).
++            _qwen_explicit_tool = None
+         _spam_confirmation_blocks = []
+         if not guide_only and _contextual_email_followup:
+             _spam_confirmation_blocks = _contextual_spam_confirmation_blocks(
+@@ -32950,10 +32894,15 @@ async def stream_agent_loop(
                      )
                  except (TypeError, json.JSONDecodeError):
                      _read_block_path = full_command
@@ -460,7 +486,7 @@ index f6693b1..46c05d0 100644
                  ):
                      block = type(block)(block.tool_type, _requested_file)
                      full_command = _requested_file
-@@ -36537,7 +36474,8 @@ async def stream_agent_loop(
+@@ -36537,7 +36486,8 @@ async def stream_agent_loop(
              logger.info("[agent] completed explicit memory search")
              break
  
@@ -470,7 +496,7 @@ index f6693b1..46c05d0 100644
              # The memory tool already produced the bounded user-facing answer.
              # Do not spend a second model round asking for prose around it.
              full_response = _memory_listing_summary
-@@ -38301,7 +38239,18 @@ async def stream_agent_loop(
+@@ -38301,7 +38251,18 @@ async def stream_agent_loop(
      ):
          yield f"data: {json.dumps({'type': 'final_response', 'content': full_response.strip()})}\n\n"
  
@@ -671,10 +697,29 @@ index bf22c20..f2bc159 100644
                      for m in relevant:
                          self._last_used_memories.append({"text": m["text"], "category": m.get("category", "fact"), "type": "recalled"})
 diff --git a/src/llm_core.py b/src/llm_core.py
-index 9a9b251..92510b2 100644
+index 9a9b251..b039459 100644
 --- a/src/llm_core.py
 +++ b/src/llm_core.py
-@@ -1368,7 +1368,43 @@ def _openrouter_requires_reasoning(model: str) -> bool:
+@@ -555,10 +555,15 @@ class _DegenerateStreamGuard:
+                 if history[previous:previous + anchor_size] != anchor:
+                     continue
+                 period = current_anchor - previous
+-                if period < 24 or len(history) < period * 2 or self.numeric_run >= period:
++                # Medusa: twice is normal in pages and code (two matching cards, two similar CSS
++                # rules), and it was stopping artifacts mid-way. A stuck model repeats on and on,
++                # so wait for three copies in a row.
++                if period < 24 or len(history) < period * 3 or self.numeric_run >= period:
+                     continue
+-                if history[-2 * period:-period] == history[-period:] and not all(_is_numeric_token(t) for t in history[-period:]):
+-                    reason = f"repeated an exact {period}-token block twice"
++                if (history[-2 * period:-period] == history[-period:]
++                        and history[-3 * period:-2 * period] == history[-period:]
++                        and not all(_is_numeric_token(t) for t in history[-period:])):
++                    reason = f"repeated an exact {period}-token block three times"
+                     break
+ 
+         if not reason and self.numeric_run >= 2048:
+@@ -1368,7 +1373,43 @@ def _openrouter_requires_reasoning(model: str) -> bool:
      return model_id == "x-ai/grok-4.5" or model_id == "grok-4.5"
  
  
@@ -718,7 +763,7 @@ index 9a9b251..92510b2 100644
      if _is_odysseus_qwen_tool_router_model(model) and is_local_endpoint(url):
          payload["temperature"] = 0.0
          payload["top_p"] = 1.0
-@@ -1544,6 +1580,47 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
+@@ -1544,6 +1585,56 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
      return _HARMONY_TOOL_ALIASES_REVERSE.get(name, name)
  
  
@@ -747,6 +792,15 @@ index 9a9b251..92510b2 100644
 +    if "qwen" not in (model or "").lower():
 +        payload["think"] = False
 +        return
++    try:
++        from localstudio import sampling as _ls_sampling
++        if not _ls_sampling.is_demi_turn(payload.get("messages") or []):
++            # Background jobs (chat titles, memory notes) get no thinking time: they are short
++            # chores, and long thinking there kept the engine busy right after every reply.
++            payload["reasoning_effort"] = "none"
++            return
++    except Exception:
++        pass
 +    mode = _normalize_thinking_mode(thinking_mode)
 +    if mode == "off":
 +        payload["reasoning_effort"] = "none"
@@ -766,7 +820,7 @@ index 9a9b251..92510b2 100644
  def _scrub_openai_chat_tool_reasoning(payload: Dict, target_url: str, model: str) -> None:
      if not payload.get("tools"):
          return
-@@ -2903,7 +2980,8 @@ async def llm_call_async(
+@@ -2903,7 +2994,8 @@ async def llm_call_async(
              and _supports_thinking(model)
              and not _is_odysseus_qwen_tool_router_model(model)
          ):
@@ -776,7 +830,7 @@ index 9a9b251..92510b2 100644
          if provider == "mistral" and _supports_thinking(model):
              payload["reasoning_effort"] = _MISTRAL_REASONING_EFFORT
          _apply_local_cache_affinity(payload, url, session_id)
-@@ -3181,7 +3259,8 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
+@@ -3181,7 +3273,8 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
              and _supports_thinking(model)
              and not _is_odysseus_qwen_tool_router_model(model)
          ):
@@ -851,7 +905,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..3a37d26 100644
+index d9be926..1388304 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -1005,8 +1059,8 @@ index d9be926..3a37d26 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=326">
-+<script type="module" src="/lo/static/localstudio.js?v=326"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=327">
++<script type="module" src="/lo/static/localstudio.js?v=327"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>

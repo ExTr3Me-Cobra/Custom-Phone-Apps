@@ -325,10 +325,52 @@ async def _register_endpoint() -> None:
     logger.warning("Could not register the Ollama endpoint")
 
 
+def _patch_speed() -> None:
+    """Remove fixed delays before every reply, and use the engine's real context size.
+
+    1. Odysseus looks for a tool search service (ChromaDB) that Medusa does not ship. It retried
+       every 30 seconds and each retry held a message up for 1.5 seconds. Now it tries once.
+    2. Before each reply it asked the engine three questions to learn the context size (about a
+       second in all, twice per message) and then used 131072 from a built-in table. The engine
+       is actually started with OLLAMA_CONTEXT_LENGTH (32768), so the usage figure read four
+       times too low and long chats could overflow without being trimmed. Now the real size is
+       used directly, with no questions asked.
+    """
+    import os
+    from localstudio import state
+    try:
+        from src import tool_index
+        tool_index._RETRY_INTERVAL = 10 ** 9
+    except Exception:
+        logger.exception("Could not stop the tool search retries")
+    from src import model_context as mc
+    original = mc._get_context_length_cached
+    if getattr(original, "_localstudio", False):
+        return
+    try:
+        real = int(os.environ.get("OLLAMA_CONTEXT_LENGTH") or 32768)
+    except ValueError:
+        real = 32768
+    base = state.OLLAMA_URL
+
+    def _get_context_length_cached(endpoint_url, model):
+        if str(endpoint_url or "").startswith(base):
+            return real, True
+        return original(endpoint_url, model)
+
+    _get_context_length_cached._localstudio = True
+    mc._get_context_length_cached = _get_context_length_cached
+
+
 def install(app) -> None:
     from fastapi import HTTPException, Request
     from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
     from localstudio import phone, router as lrouter, state
+
+    try:
+        _patch_speed()
+    except Exception:
+        logger.exception("Could not apply the start-of-reply speed-ups")
 
     from localstudio import diag
     try:

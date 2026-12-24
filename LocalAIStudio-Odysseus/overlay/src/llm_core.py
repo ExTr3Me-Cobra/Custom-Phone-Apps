@@ -555,10 +555,15 @@ class _DegenerateStreamGuard:
                 if history[previous:previous + anchor_size] != anchor:
                     continue
                 period = current_anchor - previous
-                if period < 24 or len(history) < period * 2 or self.numeric_run >= period:
+                # Medusa: twice is normal in pages and code (two matching cards, two similar CSS
+                # rules), and it was stopping artifacts mid-way. A stuck model repeats on and on,
+                # so wait for three copies in a row.
+                if period < 24 or len(history) < period * 3 or self.numeric_run >= period:
                     continue
-                if history[-2 * period:-period] == history[-period:] and not all(_is_numeric_token(t) for t in history[-period:]):
-                    reason = f"repeated an exact {period}-token block twice"
+                if (history[-2 * period:-period] == history[-period:]
+                        and history[-3 * period:-2 * period] == history[-period:]
+                        and not all(_is_numeric_token(t) for t in history[-period:])):
+                    reason = f"repeated an exact {period}-token block three times"
                     break
 
         if not reason and self.numeric_run >= 2048:
@@ -1605,6 +1610,15 @@ def _apply_ollama_compat_thinking(payload: Dict, model: str, thinking_mode: Opti
     if "qwen" not in (model or "").lower():
         payload["think"] = False
         return
+    try:
+        from localstudio import sampling as _ls_sampling
+        if not _ls_sampling.is_demi_turn(payload.get("messages") or []):
+            # Background jobs (chat titles, memory notes) get no thinking time: they are short
+            # chores, and long thinking there kept the engine busy right after every reply.
+            payload["reasoning_effort"] = "none"
+            return
+    except Exception:
+        pass
     mode = _normalize_thinking_mode(thinking_mode)
     if mode == "off":
         payload["reasoning_effort"] = "none"

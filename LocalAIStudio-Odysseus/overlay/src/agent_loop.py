@@ -26945,6 +26945,9 @@ async def stream_agent_loop(
                 or _parse_qwen_explicit_session_find(_last_user)
                 or _parse_qwen_explicit_admin_request(_last_user)
             )
+            # Medusa: no shortcuts. These guessed a tool from keywords and answered without asking the
+            # model at all ("find a random image ... in chat" became a failed search of chat titles).
+            _preemptive_explicit_request = None
             if (
                 _preemptive_explicit_request
                 and _preemptive_explicit_request[0] in {
@@ -27346,6 +27349,7 @@ async def stream_agent_loop(
                     _ls_diag.engine_error(chunk)
                 except Exception:
                     pass
+                _ls_repeat_stop = "started repeating" in chunk
                 terminal_status = None
                 try:
                     error_line = next(
@@ -27632,7 +27636,11 @@ async def stream_agent_loop(
                             "the workspace. No file was changed. Retry the request; the "
                             "workspace bridge is still connected."
                             if _workspace_read_requires_mutation
-                            else "The AI engine on this PC stopped answering partway through, so there is no reply. Nothing was changed. Send the message again; if it keeps happening, close and reopen Medusa."
+                            else (
+                                "Demi got stuck repeating the same text, so the reply was stopped. Send the message again."
+                                if locals().get("_ls_repeat_stop")
+                                else "The AI engine on this PC stopped answering partway through, so there is no reply. Nothing was changed. Send the message again; if it keeps happening, close and reopen Medusa."
+                            )
                         )
                     yield f'data: {json.dumps({"type": "final_response", "content": _failure_text})}\n\n'
                 # A terminal provider/request failure is not a completed Agent
@@ -28947,6 +28955,10 @@ async def stream_agent_loop(
             _qwen_explicit_tool, _qwen_explicit_args = _explicit_theme_change_request
         elif _explicit_open_panel_request:
             _qwen_explicit_tool, _qwen_explicit_args = _explicit_open_panel_request
+        if _qwen_explicit_tool and _qwen_explicit_tool != "manage_memory":
+            # Medusa: the model's own choice stands. These keyword guesses replaced it with a
+            # different tool (a file search became a search of chat titles).
+            _qwen_explicit_tool = None
         _spam_confirmation_blocks = []
         if not guide_only and _contextual_email_followup:
             _spam_confirmation_blocks = _contextual_spam_confirmation_blocks(
