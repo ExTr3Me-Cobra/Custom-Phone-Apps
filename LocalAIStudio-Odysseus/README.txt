@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.16 (built on Odysseus)
+MEDUSA AI STUDIO 3.17 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -113,6 +113,9 @@ Internet on: the AI may ask a separate "web helper" up to 5 times per message.
   contains private material: text from your files, memory or other chats, names,
   emails, long numbers, file paths, or links carrying data, unless you typed that
   exact text yourself in this message.
+- "Allow this task to continue?" appears only when web results are in the chat and the AI
+  then tries to save or change a memory or a document, so a web page cannot plant a false
+  memory. It no longer appears for looking things up in memory, past chats or your files.
 - Searches are a blend of Google, Bing, Brave and DuckDuckGo, gathered by a private
   SearXNG running on this PC. No accounts or API keys are used, so searches are as
   anonymous as your connection (your VPN). Each result shows which engines found it.

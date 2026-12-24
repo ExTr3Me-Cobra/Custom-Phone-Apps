@@ -57,6 +57,48 @@ def _extra_sensitive(path: str) -> bool:
     return name in _DENY_FILES or name.endswith(_DENY_EXT)
 
 
+def _patch_approval_gate() -> None:
+    """Ask "Allow this task to continue?" only where it protects something in Medusa.
+
+    Odysseus stops and asks once any tool result is in the chat, before every later look into
+    memory, past chats or the document library. In Medusa that fired on ordinary file questions:
+    read a file, then check memory, then wait for a click. Here the model cannot run code or
+    change files, and nothing reaches the web except one short question through the checkpoint
+    in webguard.py. So:
+      * no web content in the chat: never ask;
+      * web content in the chat: read-only lookups and further web questions run without asking
+        (the checkpoint still inspects each question), and so does writing an export file;
+        saving or changing a memory or a document still asks, so a web page cannot plant a
+        lasting false memory.
+    Requests made with an API token keep the upstream rule unchanged.
+    """
+    from src import tool_capabilities as tc
+    from localstudio import policy
+    cls = tc.ToolRunSecurityContext
+    original = cls.decision_for
+    if getattr(original, "_localstudio", False):
+        return
+    E = tc.ToolEffect
+    reads = frozenset({E.READ_PUBLIC, E.READ_WORKSPACE, E.READ_PRIVATE, E.BROKERED_NETWORK_READ,
+                       E.USER_INTERACTION})
+
+    def decision_for(self, tool_name, content=None):
+        decision = original(self, tool_name, content)
+        if decision.allowed or self.delegated_credential:
+            return decision
+        web = bool(self.prompt_external_untrusted_seen) or any(
+            str(s).startswith("mcp__lsweb__") for s in (self.external_sources or ()))
+        if not web or tool_name in (policy.WEB_TOOL, policy.FILE_TOOL):
+            return tc.ToolGateDecision(True)
+        caps = tc.capabilities_for_action(tool_name, content)
+        if caps.known and not (caps.effects - reads):
+            return tc.ToolGateDecision(True)
+        return decision
+
+    decision_for._localstudio = True
+    cls.decision_for = decision_for
+
+
 def _patch_glob_case() -> None:
     """File-name search ignores upper and lower case, as Windows file names do.
 
@@ -112,6 +154,10 @@ def install_early() -> None:
     os.environ.setdefault("ODYSSEUS_BROWSER_MCP_REQUIRE_CACHE", "1")
     _patch_path_policy()
     _patch_glob_case()
+    try:
+        _patch_approval_gate()
+    except Exception:
+        logger.exception("Could not narrow the approval prompt")
     _patch_builtin_mcp()
     from src import tool_execution
     from localstudio import policy
