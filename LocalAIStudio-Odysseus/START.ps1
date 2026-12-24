@@ -85,7 +85,8 @@ if (Test-App) {
     $opened = Open-AppWindow
     for ($i = 0; $i -lt 10 -and (Get-WindowProcs).Count -eq 0; $i++) { Start-Sleep -Seconds 1 }
     Complete-Launch
-    if ($opened) { for ($i = 0; $i -lt 10; $i++) { Start-Sleep -Seconds 2; Update-Icon } }
+    # Closing this window closes Medusa completely, however it was started (the phone keeper stays).
+    if ($opened) { Wait-WindowThenStop }
     exit 0
 }
 

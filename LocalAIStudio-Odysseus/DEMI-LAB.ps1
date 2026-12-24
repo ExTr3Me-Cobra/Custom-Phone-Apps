@@ -1,6 +1,6 @@
 # Medusa AI Studio - Demi Lab: start the test helper and open its live view window.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
-# Demi Lab keeps running in the system tray when its window is closed. Quit it from the tray icon.
+# Closing its window closes Demi Lab completely and unloads the AI models.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -110,12 +110,27 @@ if (-not $url) {
 
 [void](Open-Window $url)
 
-# Demi Lab lives in the system tray (the small icons by the clock). Closing its window only hides it:
-# testing carries on, and the tray icon is how you open the window again or quit.
+# Demi Lab shows an icon in the system tray (by the clock) while it runs. Closing its window closes
+# Demi Lab completely: the helper stops, and the AI models are unloaded unless Medusa itself is open.
 function Stop-Lab {
     if (-not $helper.HasExited) { Stop-Process -Id $helper.Id -Force -ErrorAction SilentlyContinue }
     foreach ($p in (Get-WindowProcs)) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $urlFile -Force -ErrorAction SilentlyContinue
+    # Free the memory the AI models use, unless Medusa's own window is open and using them.
+    $medusaWindow = (Join-Path $Root 'data\app-window').ToLower()
+    $medusaOpen = @(Get-CimInstance Win32_Process -Filter "Name = 'msedge.exe'" -ErrorAction SilentlyContinue |
+                    Where-Object { ([string]$_.CommandLine).ToLower().Contains($medusaWindow) }).Count -gt 0
+    if (-not $medusaOpen) {
+        try {
+            $ps = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/ps' -TimeoutSec 3 -UseBasicParsing
+            foreach ($m in @($ps.models)) {
+                if ($m.name) {
+                    $body = @{ model = $m.name; keep_alive = 0 } | ConvertTo-Json
+                    Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/generate' -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 20 -UseBasicParsing | Out-Null
+                }
+            }
+        } catch {}
+    }
 }
 try {
     Add-Type -AssemblyName System.Windows.Forms
@@ -130,7 +145,6 @@ try {
     $tray.ContextMenuStrip = $menu
     $script:labUrl = $url
     $script:hadWindow = $false
-    $script:toldTray = $false
     $openAction = { [void](Open-Window $script:labUrl) }
     $miOpen.add_Click($openAction)
     $tray.add_DoubleClick($openAction)
@@ -143,10 +157,9 @@ try {
         if ($helper.HasExited) { $tray.Visible = $false; Stop-Lab; [System.Windows.Forms.Application]::Exit(); return }
         $open = (Get-WindowProcs).Count -gt 0
         if ($open) { $script:hadWindow = $true; Update-Icon }
-        elseif ($script:hadWindow -and -not $script:toldTray) {
-            # First time the window is closed: say where Demi Lab went.
-            $script:toldTray = $true
-            $tray.ShowBalloonTip(6000, 'Demi Lab is still running', 'It is in the system tray by the clock. Right-click its icon to open it or quit.', [System.Windows.Forms.ToolTipIcon]::Info)
+        elseif ($script:hadWindow) {
+            # The window was closed: close Demi Lab completely.
+            $timer.Stop(); $tray.Visible = $false; [System.Windows.Forms.Application]::Exit()
         }
     })
     $timer.Start()

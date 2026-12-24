@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.43 (built on Odysseus)
+MEDUSA AI STUDIO 3.44 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -156,8 +156,8 @@ What it can and cannot do:
 - It talks to api.github.com (your private repository), the AI model on this PC and the Medusa app on
   this PC. Nothing else.
 - It refuses to work with a public repository.
-- It runs only after you start it. Closing its window hides it in the system tray (by the clock) and
-  testing carries on; right-click the tray icon and choose Quit to stop it. The Stop button in the
+- It runs only after you start it. Closing its window closes it completely, stops any test that is
+  running and unloads the AI models (unless Medusa itself is open). The Stop button in the
   window halts testing at once. It does not start with Windows. Limit: 40 rounds a day.
 - Claude sees its own test messages and Demi's replies to them. Nothing else.
 
