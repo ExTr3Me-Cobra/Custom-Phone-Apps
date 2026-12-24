@@ -2428,10 +2428,7 @@ import { invalidateSettings } from './appConfig.js';
           el('message').value = '';
           if (uiModule.autoResize) uiModule.autoResize(el('message'));
           addMessage('assistant',
-            'No chat session active. You can:\n\n' +
-            '- Open the model picker in the chat box and pick a model\n' +
-            '- Use the `+` button in the model picker to add a model endpoint\n' +
-            '- Use `/help` to see all available commands');
+            'No chat is open. Click New Chat in the side menu and send your message again.');
           _releaseSendFlag();
           return;
         }
@@ -2439,10 +2436,7 @@ import { invalidateSettings } from './appConfig.js';
         el('message').value = '';
         if (uiModule.autoResize) uiModule.autoResize(el('message'));
         addMessage('assistant',
-          'No chat session active. You can:\n\n' +
-          '- Open the model picker in the chat box and pick a model\n' +
-          '- Use the `+` button in the model picker to add a model endpoint\n' +
-          '- Use `/help` to see all available commands');
+          'No chat is open. Click New Chat in the side menu and send your message again.');
         _releaseSendFlag();
         return;
       }

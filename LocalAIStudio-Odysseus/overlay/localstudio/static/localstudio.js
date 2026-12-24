@@ -83,6 +83,35 @@ function hideUnused() {
   if (meta && meta.textContent === 'Odysseus Chat') meta.textContent = 'Medusa AI Studio';
   const titleEl = document.querySelector('title');
   if (titleEl && !/Medusa AI Studio/.test(titleEl.textContent)) titleEl.textContent = 'Medusa AI Studio';
+  // Theme lives in Settings now: a "Theme" entry in the Settings list opens the Theme window.
+  const appearanceTab = document.querySelector('.settings-nav-item[data-settings-tab="appearance"]');
+  if (appearanceTab && !document.getElementById('ls-settings-theme')) {
+    const themeTab = document.createElement('button');
+    themeTab.type = 'button';
+    themeTab.id = 'ls-settings-theme';
+    themeTab.className = 'settings-nav-item';
+    themeTab.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a4.5 4.5 0 0 0 0 9 4.5 4.5 0 0 1 0 9"/></svg><span>Theme</span>';
+    themeTab.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      document.querySelector('.modal:not(.hidden) .settings-nav-item')?.closest('.modal')?.querySelector('.close-btn')?.click();
+      setTimeout(() => document.getElementById('tool-theme-btn')?.click(), 60);
+    });
+    appearanceTab.after(themeTab);
+  }
+  // Settings used to open on the hidden "Add Models" page. Open on Appearance instead.
+  const activeTab = document.querySelector('.settings-nav-item.active');
+  if (activeTab && appearanceTab && appearanceTab.getBoundingClientRect().width > 0
+      && activeTab.getBoundingClientRect().width === 0) appearanceTab.click();
+  document.querySelectorAll('.settings-sidebar-content > *:not(.settings-nav-item)').forEach((el) => {
+    if (!el.querySelector('.settings-nav-item')) el.classList.add('ls-hidden-row');
+  });
+  // Rows for things this build does not have.
+  document.querySelectorAll('.vis-label').forEach((l) => {
+    if ((l.firstChild?.textContent || '').trim() === 'Theme') (l.closest('.vis-row, .admin-toggle-row, label, li') || l).classList.add('ls-hidden-row');
+  });
+  document.querySelectorAll('#doclib-modal button, #doclib-modal [role="tab"]').forEach((t) => {
+    if ((t.textContent || '').trim() === 'Research') t.classList.add('ls-hidden-row');
+  });
   // A few built-in messages still label the assistant with the old name.
   document.querySelectorAll('.role').forEach((r) => {
     if (r.textContent === 'Odysseus') r.textContent = 'Demi';

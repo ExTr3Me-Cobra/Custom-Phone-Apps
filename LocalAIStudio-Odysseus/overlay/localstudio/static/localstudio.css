@@ -181,3 +181,20 @@ html.ls-app #ls-phone-btn, html.ls-app .export-dl-btn { display: none !important
 
 /* The icon strip down the left edge is removed; the side menu holds everything it had. */
 #icon-rail, .icon-rail { display: none !important; }
+
+/* Theme is opened from Settings, not from the side menu. */
+#tool-theme-btn, .ls-hidden-row { display: none !important; }
+/* Theme window: the Font choice has no effect here (Medusa sets its own fonts). */
+.theme-fd-group:has(#theme-font-select) { display: none !important; }
+/* Settings > System: no "delete all" rows for features this build does not have. */
+:has(> [data-wipe-kind="skills"]), :has(> [data-wipe-kind="notes"]),
+:has(> [data-wipe-kind="tasks"]), :has(> [data-wipe-kind="calendar"]) { display: none !important; }
+/* Models are fixed in Medusa: nothing offers to add one. */
+#model-picker-add-models-btn, #set-utilityAddFallback { display: none !important; }
+/* Settings: panels for things Medusa fixes itself can never be shown, even by search or a stale
+   "last tab"; the list has no empty dividers, group labels or upstream build number. */
+[data-settings-panel="services"], [data-settings-panel="added-models"], [data-settings-panel="ai"],
+[data-settings-panel="search"], [data-settings-panel="account"], [data-settings-panel="email"],
+[data-settings-panel="reminders"], [data-settings-panel="users"], [data-settings-panel="integrations"],
+[data-settings-panel="tools"], .settings-sidebar-divider, #settings-sidebar-build,
+:has(> #settings-nav-search), .settings-nav-search-results, .settings-sidebar-label, .ls-hidden-row { display: none !important; }
