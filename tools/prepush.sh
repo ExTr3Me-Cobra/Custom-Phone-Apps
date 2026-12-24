@@ -17,6 +17,7 @@ big=$(git diff --name-only --diff-filter=A FETCH_HEAD HEAD | grep -iE '\.(jpe?g|
 [ -z "$big" ] || fail "photo files in the push (full label photos never go in this repo): $(echo $big | head -c 200)"
 python3 -I training/review_guard.py >/dev/null || { python3 -I training/review_guard.py | head -5; fail "Review Guard"; }
 python3 -I training/exam_guard.py >/dev/null || fail "exam guard"
+python3 -I tools/ups_packages.py --check >/dev/null || fail "UPS Character Crops without a package line (python3 -I tools/ups_packages.py <private repo>)"
 python3 -I training/model_split_check.py >/dev/null || fail "model split check (training/model_split_check.py: the shipped Digit Reader and the one the photo tests read)"
 # The box runs /bin/sh = dash, whose kill refuses "--": "kill -TERM -- -pid" was a silent no-op, so stall, stop and
 # out-of-memory kills never reached a hung job (Dec 18). Box scripts must also pass dash's syntax check.

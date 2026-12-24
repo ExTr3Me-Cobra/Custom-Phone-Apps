@@ -238,8 +238,11 @@ def load_ups(folder):
     """UPS Character Crops the owner checked (training/ups_crops); letters are skipped by load_extra."""
     if folder and os.path.exists(os.path.join(folder, "labels.csv")):
         x, y, _, labels = td.load_extra(folder)
-        from exam_split import is_exam
-        keep = np.array([not is_exam(l) for l in labels], bool)   # held-out packages never train (recipe ups)
+        import exam_split
+        pk, dm = exam_split.ups_packages(), exam_split.damaged_labels()
+        # Held out by the 1Z AND by the package it was photographed with (Dec 24: by the 1Z alone, UPS digits of photo-exam
+        # packages and damaged-exam labels trained the shared reader of Dec 23).
+        keep = np.array([not exam_split.ups_held(l, pk, dm) for l in labels], bool)
         x, y, labels = x[keep], y[keep], [l for l, k in zip(labels, keep) if k]
         UPS["x"], UPS["y"], UPS["labels"] = x, y, labels
         print(f"UPS digit crops: {len(y)}")

@@ -48,3 +48,40 @@ def is_exam(tracking):
     """Held out from everything that learns: everyday exam packages and final-exam packages."""
     t = _norm(tracking)
     return bool(t) and (t in FINAL or zlib.crc32(("exam:" + t).encode()) % 100 < SHARE)
+
+
+# --- UPS Character Crops follow their package (Dec 24) ---
+# A UPS Character Crop is named by its 1Z, but the tests are split by the package's USPS number. The shared Digit Reader of
+# Dec 23 held UPS crops out by the 1Z alone and so trained on UPS digits cut from photos of photo-exam packages and of
+# damaged-exam labels. training/ups_crops/packages.csv (tools/ups_packages.py, from the private repo's lists) says which USPS
+# number(s) a 1Z was photographed with ("none" = a label with no USPS number); a crop is held out when its 1Z is, or any of
+# its packages is a photo-exam / final-exam package or a damaged-exam label.
+UPS_PACKAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ups_crops", "packages.csv")
+DAMAGED_LABELS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "real_damaged_test", "labels.csv")
+
+
+def ups_packages():
+    out = {}
+    if os.path.exists(UPS_PACKAGES):
+        for line in open(UPS_PACKAGES):
+            a = [v.strip() for v in line.split(",")]
+            if len(a) >= 2 and a[0] != "tracking":
+                out.setdefault(_norm(a[0]), set()).add(_norm(a[1]))
+    return out
+
+
+def damaged_labels():
+    out = set()
+    if os.path.exists(DAMAGED_LABELS):
+        import csv
+        for r in csv.DictReader(open(DAMAGED_LABELS)):
+            out.add(_norm(r.get("tracking")))
+    return out
+
+
+def ups_held(one_z, packages=None, damaged=None):
+    """True when a UPS Character Crop of this 1Z must never train."""
+    packages = ups_packages() if packages is None else packages
+    damaged = damaged_labels() if damaged is None else damaged
+    z = _norm(one_z)
+    return is_exam(z) or any(u != "NONE" and (is_exam(u) or u in damaged) for u in packages.get(z, ()))

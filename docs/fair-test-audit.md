@@ -26,3 +26,8 @@ Dec 23 night: finding 6 (in part) and 7: report_card.py says packages and "behin
 (seed-luck rule). New finding 12 (FIXED): card times of two job batches differ by the PC's own speed (same code 5.0 and 5.4 s; a
 candidate batch +17% on scans that never run the changed tool): the card prints a PC speed check and judges time with it taken out.
 Old flawed reading: shared Digit Reader "+15% time -> CHANGE LOSES (rule 4)"; new: -3% -> no difference.
+
+Dec 24, finding 13 (FIXED in the trainer, rerun owed): recipe ups held UPS Character Crops out by the 1Z alone, so UPS digits of
+photo-exam packages (196) and damaged-exam labels (49) trained the shared Digit Reader that was then judged on those packages.
+Now held out by package (training/ups_crops/packages.csv, exam_split.ups_held). Old flawed result: damaged exam 576 of 582, card
+198 of 198. New: after the clean retrain.

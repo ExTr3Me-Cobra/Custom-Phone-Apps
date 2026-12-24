@@ -486,7 +486,16 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   94.2% (120); log p -0.326 / -0.287 / -0.273 / -0.267 / -0.234 = the real damaged exam's order -> usable for retrain verdicts
   beside the real exams (never above them). Open: STRIP's "removed" digits are still read 91% right (the gone measure is too eager
   there); WARP left out; 21 photos without a found number line.
-- **Shared Digit Reader SHIPPED (Dec 23 night, build 616; one reader for USPS and UPS digits: recipe ups, team of 3):** PC job
+- **Build 616's shared Digit Reader TAKEN BACK (Dec 24, build 617 = Dec 20 model again): training / test mix found by Claude after
+  shipping.** cv_digits.py held UPS Character Crops out by their 1Z only; the tests are split by the package's USPS number. Of the 683
+  UPS digit Character Crops that model trained on, 196 were cut from photos / stickers of photo-exam packages and 49 from damaged-exam
+  labels (155 sticker digits have no known package). Its damaged-exam and card numbers below are therefore NOT valid. Fix:
+  `training/ups_crops/packages.csv` (1Z -> USPS number it was photographed with; **`python3 -I tools/ups_packages.py <private repo>`
+  after every tools/add_ups_crops.py**, `--check` in prepush) + `exam_split.ups_held` (held when the 1Z, or any of its packages, is
+  a photo-exam / final-exam package or a damaged-exam label): 438 UPS digits train now (269 label + 169 sticker), 245 fewer. The
+  earlier container comparisons of recipe ups (scratch upsr, hard digit exam "ups team") carry the same flaw. Clean retrain: Baby,
+  full recipe ups, DigitTeamTest, card. The review page was cleared for 616: rebuild archive.json after the clean verdict.
+- **Shared Digit Reader (NOT VALID, see above; was shipped (Dec 23 night, build 616; one reader for USPS and UPS digits: recipe ups, team of 3):** PC job
   20261223-211939-46036a (2,743 USPS Digit Crops + the UPS digit Character Crops of training packages). Retrain rule (a): damaged exam
   576 of 582, 1 wrong at >= 90%, log p -0.031 (members 575 / 575 / 578) against shipped 571, 3, -0.058; photo-exam 1,498 of 1,499 both;
   Made-Up Hard Digit Exam 94.2% against 92.0% (container twin). Card at 9161141 (jobs 20261223-231637-1c7945, 231644-791406,
