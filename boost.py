@@ -22,6 +22,7 @@ and a drawing that is held for several frames is only enlarged once.
 The original file is only replaced after the new one has been checked.
 """
 import json
+import logging
 import os
 import re
 import shutil
@@ -208,12 +209,15 @@ class FakeEngine:
     def __init__(self, w, h):
         import numpy as np
         self.np, self.shape = np, (h, w, 3)
+        self.slow = float(os.environ.get('BASILISK_TEST_SLOW_FRAME') or 0)   # (tests: a slow graphics card)
 
     def frame(self, raw: bytearray):
         return raw
 
     def interp(self, a, b, t: float) -> bytes:
         np = self.np
+        if self.slow:
+            time.sleep(self.slow)
         x = np.frombuffer(a, np.uint8).astype(np.float32) * (1 - t) + np.frombuffer(b, np.uint8).astype(np.float32) * t
         return x.astype(np.uint8).tobytes()
 
@@ -476,6 +480,8 @@ def worker_main(cfg_path: str) -> int:
     cfg = json.loads(Path(cfg_path).read_text('utf-8'))
     result = Path(cfg['result'])
     applog.setup(cfg.get('build') or 'worker', worker=True)
+    if cfg.get('app_pid'):
+        _watch_app(int(cfg['app_pid']), Path(cfg['tmp']))
     try:
         stats = _work(cfg)
         result.write_text(json.dumps({'ok': True, **stats}), 'utf-8')
@@ -495,6 +501,43 @@ def worker_main(cfg_path: str) -> int:
             (Path(cfg['tmp']) / 'children.json').unlink(missing_ok=True)
         except OSError:
             pass
+
+
+_ORPHANED = threading.Event()     # the app closed: what's saved stays, so the next start can carry on
+
+
+def _app_gone(pid: int) -> bool:
+    """Waits until the app's process ends (Windows), or says whether it has (elsewhere)."""
+    if os.name == 'nt':
+        import ctypes
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        k.OpenProcess.restype = ctypes.c_void_p
+        h = k.OpenProcess(0x00100000, False, pid)     # SYNCHRONIZE: enough to wait on it
+        if not h:
+            return True
+        k.WaitForSingleObject(ctypes.c_void_p(h), 0xFFFFFFFF)
+        k.CloseHandle(ctypes.c_void_p(h))
+        return True
+    try:
+        os.kill(pid, 0)
+        return os.getppid() != pid       # (a child whose parent died is handed to another process)
+    except OSError:
+        return True
+
+
+def _watch_app(pid: int, tmp: Path):
+    """The helper is a separate program, so closing the app (or the app crashing) wouldn't stop it: it
+    would keep the graphics card busy with nobody to hand the result to. When the app is gone, this stops
+    the helper's own programs and the helper itself. The pieces already saved stay for the next start."""
+    def watch():
+        while not _app_gone(pid):
+            time.sleep(1)
+        _ORPHANED.set()
+        lg.warning('the app closed while this was running: stopping, keeping the pieces saved so far')
+        _kill_children(tmp)
+        logging.shutdown()
+        os._exit(5)
+    threading.Thread(target=watch, daemon=True, name='app-watch').start()
 
 
 def _work(cfg) -> dict:
@@ -630,7 +673,7 @@ def _work(cfg) -> dict:
         parts_dir.mkdir(parents=True, exist_ok=True)
     saver.made_from = made_from
     if skip:
-        lg.info('carrying on after %d frames (%d pieces) saved by the first engine', skip, len(saver.parts))
+        lg.info('carrying on after %d frames (%d pieces) already saved', skip, len(saver.parts))
     frames_in: queue.Queue = queue.Queue(maxsize=6)
     frames_out: queue.Queue = queue.Queue(maxsize=8)
     failure: list[BaseException] = []
@@ -854,7 +897,7 @@ def _work(cfg) -> dict:
         except OSError:
             pass
         threads[1].join(timeout=30)
-        if not cfg.get('keep_parts'):
+        if not cfg.get('keep_parts') and not _ORPHANED.is_set():
             shutil.rmtree(parts_dir, ignore_errors=True)
         raise
     finally:
@@ -1224,7 +1267,7 @@ def run(src: str, dst: str, tmp: Path, report, cancelled, build='', interp='rife
            'keep_parts': keep_parts, 'resume': resume, 'codec': info['codec'],
            'deep': deep_source(info['pix_fmt']),
            'hdr_meta': _hdr_meta(src) if info['transfer'] == 'smpte2084' else '',
-           'build': build, 'allow_cpu': bool(os.environ.get('BASILISK_RIFE_CPU')) or w * h <= 640 * 360}
+           'build': build, 'app_pid': os.getpid(), 'allow_cpu': bool(os.environ.get('BASILISK_RIFE_CPU')) or w * h <= 640 * 360}
     for stale in ('progress.json', 'result.json', 'children.json'):  # never trust an earlier run's answers
         remove(tmp / stale, 2)
     cfg_path = tmp / 'boost.json'

@@ -132,7 +132,12 @@ function renderJob(job) {
   // how the video is actually being fetched (it can change mid-job, e.g. capture -> direct link)
   // and which language version (an English dub, when the page or stream offered one)
   meta.title = [job.method ? 'Method: ' + job.method : '', job.language ? 'Language: ' + job.language : ''].filter(Boolean).join('\n');
-  if (st === 'error' || st === 'note') {
+  if (st === 'note' && job.note) {
+    // the file is saved: say that first, calmly, and the note after it as plain information
+    const ok = el('span', 'saved');
+    ok.append(icon('check'), 'Saved to your library');
+    meta.replaceChildren(ok, el('span', 'say', job.note));
+  } else if (st === 'error' || st === 'note') {
     meta.textContent = job.error || 'Something went wrong.';
   } else {
     meta.append(el('span', 'say', job.detail || ''));

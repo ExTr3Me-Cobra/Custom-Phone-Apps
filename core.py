@@ -1360,10 +1360,89 @@ class Downloader:
         self.order: list[str] = []
         self.q: queue.Queue = queue.Queue()
         self.lock = threading.Lock()
-        # Leftovers from a run that was closed mid-download.
-        shutil.rmtree(temp_dir(), ignore_errors=True)
+        self.qlock = threading.Lock()
+        # The app has one queue. Only the first Downloader in a process takes back what was noted (tests make
+        # several, one after another, and must not pick up each other's unfinished jobs).
+        saved = [] if Downloader._claimed else self._load_queue()
+        Downloader._claimed = True
+        # Leftovers from a run that was closed mid-download (a job that carries on keeps its own folder:
+        # its subtitles are there).
+        keep = {r['id'] for r in saved if r.get('resume')}
+        for f in temp_dir().iterdir():
+            if f.name not in keep:
+                shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink(missing_ok=True)
         self.sweep(self.lib.settings.get('folder'))
+        self._restore(saved)
         threading.Thread(target=self._worker, daemon=True, name='downloads').start()
+
+    # ---- the queue survives closing the app (or a restart): unfinished jobs come back when it opens
+    QUEUE = 'queue.json'
+    _claimed = False
+    TRIES = 3      # a job that keeps being cut short (or that closes the app itself) isn't brought back forever
+
+    def _load_queue(self) -> list:
+        try:
+            doc = json.loads((data_dir() / self.QUEUE).read_text('utf-8'))
+            return [r for r in doc.get('jobs', []) if isinstance(r, dict) and r.get('id')]
+        except (OSError, ValueError, AttributeError):
+            return []
+
+    def _save_queue(self):
+        """Notes the jobs still to do, so they come back if the app closes before they're done. Finished,
+        cancelled and failed jobs aren't kept (a failed one shows its own Retry)."""
+        with self.qlock:
+            with self.lock:
+                jobs = [self.jobs[i] for i in self.order if i in self.jobs]
+            rows = []
+            for j in jobs:
+                if j['status'] == 'error' or j.get('cancel'):
+                    continue
+                rows.append({'id': j['id'], 'url': j['url'], 'choice': j.get('_asked') or j['choice'],
+                             'title': j.get('_title') or j.get('title'), 'thumb_url': j.get('thumb_url'),
+                             'edit': j.get('_edit'), 'tries': j.get('_tries', 0), 'resume': j.get('_resume_rec')})
+            try:
+                t = data_dir() / (self.QUEUE + '.new')
+                t.write_text(json.dumps({'jobs': rows}), 'utf-8')
+                os.replace(t, data_dir() / self.QUEUE)
+            except (OSError, TypeError, ValueError):
+                lg.debug('could not note the queue', exc_info=True)
+
+    def _restore(self, saved: list):
+        for r in saved:
+            tries = int(r.get('tries') or 0) + 1
+            name = r.get('title') or r.get('url') or '?'
+            if tries > self.TRIES:
+                lg.warning('not bringing back a job that was cut short %d times: %s', tries - 1, name)
+                continue
+            res = r.get('resume')
+            try:
+                if res:
+                    if not os.path.exists(res['path']):
+                        lg.info('not carrying on with a job whose video is gone: %s', res['path'])
+                        continue
+                    job = {'id': r['id'], 'url': r['url'], 'choice': clean_choice(res['choice']), 'title': name,
+                           'thumb_url': r.get('thumb_url'), 'status': 'queued', 'percent': 0.0, 'busy': False,
+                           'step': 0, 'steps': 0, 'error': None, 'retry': True, 'done_count': 0,
+                           'detail': 'Carrying on where it stopped when Basilisk 7 closed.',
+                           '_asked': r.get('choice') or res['choice'], '_resume': res, '_tries': tries}
+                    with self.lock:
+                        self.jobs[job['id']] = job
+                        self.order.append(job['id'])
+                    self.q.put(job['id'])
+                elif r.get('edit'):
+                    e = r['edit']
+                    entry = self.lib.get(e.get('entry')) or {**e, 'id': e.get('entry'), 'url': r['url']}
+                    job = self.edit(entry, r.get('choice'))
+                    job['_tries'] = tries
+                    job['detail'] = 'Starting again: Basilisk 7 closed before it was done.'
+                else:
+                    job = self.add(r['url'], r.get('choice'), r.get('title'), r.get('thumb_url'))
+                    job['_tries'] = tries
+                    job['detail'] = 'Starting again: Basilisk 7 closed before it was done.'
+                lg.info('brought back an unfinished job%s: %s', ' (carrying on)' if res else '', name)
+            except Exception:  # noqa: BLE001 - a damaged note never stops the app opening
+                lg.warning('could not bring back an unfinished job', exc_info=True)
+        self._save_queue()
 
     LEFTOVER = re.compile(r'\.(b7-tmp|vg-tmp|b7-boost|b7-audio|b7-old)(\.[^.]+)$', re.I)
 
@@ -1403,6 +1482,7 @@ class Downloader:
             self.order.append(job['id'])
         if start:
             self._send(job)
+            self._save_queue()           # (noted first: the job may be picked up the moment it's queued)
             self.q.put(job['id'])
         return job
 
@@ -1417,6 +1497,7 @@ class Downloader:
                         'duration': entry.get('duration')}
         job['detail'] = 'Waiting for the job ahead of it to finish.'
         self._send(job)
+        self._save_queue()
         self.q.put(job['id'])
         return job
 
@@ -1467,6 +1548,7 @@ class Downloader:
             if job['id'] in self.order:
                 self.order.remove(job['id'])
         self.emit({'type': 'job_done', 'id': job['id']})
+        self._save_queue()
 
     def _plan(self, job, steps, seen=()):
         had = [s for s in ('setup',) if s in job.get('_seen', [])]
@@ -1774,12 +1856,14 @@ class Downloader:
                 job.pop('times', None)
                 job.pop('method', None)
                 self._plan(job, ['setup'])
-                if not job.get('_edit'):   # an edit works on a file on this PC: the site isn't asked for anything
+                if not job.get('_edit') and not job.get('_resume'):   # these work on a file on this PC
                     self._wait_turn(job)
                 self._setup(job)
                 extra = self._extras(choice)
                 self._phase(job, 'acquisition')
-                if job.get('_edit'):
+                if job.get('_resume'):
+                    self._carry_on(job)
+                elif job.get('_edit'):
                     self._plan(job, ['convert' if choice['kind'] == 'audio' else 'save', 'finish', *extra])
                     self._edit_copy(job)
                 elif choice['kind'] == 'record':
@@ -1817,8 +1901,10 @@ class Downloader:
                 outcome = 'error' if job['status'] == 'error' else 'ok'
                 if job.get('_notes') and job['status'] != 'error':
                     outcome = 'ok, with a note'          # the card shows the note the way it shows an error
+                    said = '; and '.join(job['_notes'])
                     job.update(status='error', retry=False, detail='', busy=False,
-                               error='Saved to your library, but ' + '; and '.join(job['_notes']) + '.'
+                               note=said[0].upper() + said[1:] + '.',   # the card: a tick, "Saved", then this
+                               error='Saved to your library, but ' + said + '.'
                                + (f' ({times_text(job.get("times"))})' if job.get('times') else ''))
                     self._send(job)
                 if job['status'] != 'error':
@@ -1848,6 +1934,7 @@ class Downloader:
             finally:
                 self._settle_aside(job)
                 shutil.rmtree(tmp, ignore_errors=True)
+                self._save_queue()
 
     _nice_error = staticmethod(nice_error)
 
@@ -2498,8 +2585,52 @@ class Downloader:
                 early = self._to_library(job, info, path, ydl, early=True)
             except Exception:  # noqa: BLE001 - the full save at the end tries again
                 lg.warning('[%s] could not add the video to the library before processing it', tag, exc_info=True)
+        self._process(job, info, path, ydl, early)
+
+    CARRY = ('_title', '_site', 'method', 'language', '_cover', '_subs', '_notes', 'times', '_recorded', '_skipped')
+
+    def _resumable(self, job, info, early, **at):
+        """Notes how far the slow work on a saved video has got, so it can carry on after the app closes."""
+        if not early:
+            return
+        rec = job.get('_resume_rec') or {
+            'info': {k: v for k, v in info.items() if v is None or isinstance(v, (str, int, float, bool))},
+            'early': early, 'keep': bool(job.get('_recorded')), 'choice': job['choice']}
+        rec.update(at)
+        rec['job'] = {k: job[k] for k in self.CARRY if k in job}
+        job['_resume_rec'] = rec
+        self._save_queue()
+
+    def _carry_on(self, job):
+        """Picks up a job the app closed in the middle of: the video is already saved, and the boost carries
+        on after the pieces it had finished."""
+        r = job['_resume']
+        tag = job['id'][:8]
+        job.update(r.get('job') or {})
+        job['_subs'] = [tuple(x) for x in job.get('_subs') or []]
+        if not os.path.exists(r['path']):
+            raise RuntimeError('The video it was working on is no longer there.')
+        lg.info('[%s] carrying on where it stopped (%s): %s', tag, r.get('stage'), r['path'])
+        c = job['choice']
+        extra = self._extras(c)
+        if r.get('stage') != 'boost':
+            extra = [x for x in extra if x != 'boost']
+        self._plan(job, ['finish', *extra])
+        self._phase(job, 'processing')
+        self._process(job, r['info'], r['path'], None, r['early'], r)
+
+    def _process(self, job, info, path, ydl, early, resume=None):
+        """The slow work after the video is saved: boost / enlarge, Whisper, the full save, Split vocals."""
+        c = job['choice']
+        tag = job['id'][:8]
+        is_video = Path(path).suffix.lower() in VIDEO_EXTS
         copy, suffix = None, ''
-        if (c.get('boost') or c.get('upscale')) and is_video:
+        if resume and resume.get('stage') == 'after':
+            copy, suffix = resume.get('copy'), resume.get('suffix') or ''
+            if copy and not os.path.exists(copy):
+                copy, suffix = None, ''
+        elif (c.get('boost') or c.get('upscale')) and is_video:
+            self._resumable(job, info, early, stage='boost', path=path)
             try:
                 path, copy, suffix = self._enhance(job, path, keep=bool(job.get('_recorded')))
             except Cancelled:
@@ -2507,6 +2638,8 @@ class Downloader:
             except Exception as e:  # noqa: BLE001 - optional: never costs the video itself
                 lg.warning('[%s] boosting failed unexpectedly: %s', tag, e, exc_info=True)
                 self._note(job, f'the video couldn\'t be boosted ({str(e).rstrip(".") or type(e).__name__})')
+            if not job.get('cancel'):
+                self._resumable(job, info, early, stage='after', path=path, copy=copy, suffix=suffix)
         else:
             self._skip(job, 'boost')
         if c.get('whisper') and is_video and not job.get('cancel'):
@@ -2606,7 +2739,10 @@ class Downloader:
         # The new video is H.264, which WebM and a few other kinds of file can't hold: those become MKV.
         ext = p.suffix if p.suffix.lower() in ('.mp4', '.m4v', '.mov', '.mkv') else '.mkv'
         final = p.with_suffix(ext)
-        if keep:
+        prev = (job.get('_resume') or {}).get('out')
+        if keep and prev and not os.path.exists(prev):
+            out = Path(prev)          # carrying on: the pieces saved so far were made for this name
+        elif keep:
             out = p.with_name(f'{p.stem}{suffix}{ext}')
             n = 2
             while out.exists():
@@ -2623,8 +2759,11 @@ class Downloader:
         except OSError:
             pass
         self._step(job, 'boost', 'Starting the graphics card.', None)
+        if job.get('_resume_rec'):
+            job['_resume_rec']['out'] = str(out)
+            self._save_queue()
 
-        def go(interp, upscale=upscale, resume=False):
+        def go(interp, upscale=upscale, resume=bool(job.get('_resume'))):
             return boost.run(path, str(out), temp_dir() / job['id'] / 'boost',
                              lambda pct, s: self._step(job, 'boost', s, pct, force=False),
                              lambda: bool(job.get('cancel')), build=self.build, interp=interp, upscale=upscale,

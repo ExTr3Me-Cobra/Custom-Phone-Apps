@@ -48,7 +48,7 @@
 }
 :root[data-theme="light"] {
   --bg: #f3f5f7; --panel: #ffffff; --card: #ffffff; --card-hi: #eef2f6; --line: #d6dce3;
-  --text: #1d2530; --dim: #4f5b69; --faint: #85909d; --accent: #2563eb; --accent-hi: #3b76f0; --bad: #d93636;
+  --text: #1d2530; --dim: #4f5b69; --faint: #85909d; --accent: #2563eb; --accent-hi: #3b76f0; --bad: #d93636; --ok: #15803d;
   --hover: #e3e8ee; --btn: #e6ebf0; --btn-hi: #d9e0e8; --menu: #ffffff; --menu-line: #d6dce3; --menu-hi: #eef2f6;
   --thumb: #dde3ea; --thumb-ic: #a5afbb; --scroll: #c6ced8; --veil: rgba(243,245,247,.9);
   color-scheme: light;
@@ -173,8 +173,10 @@ main::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 5px; b
 .job .meta b { color: var(--text); font-weight: 600; white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
 .job.error { border-color: rgba(248,113,113,.35); }
 .job.error .meta { color: var(--bad); display: block; }
-.job.note { border-color: rgba(224,179,80,.4); }
-.job.note .meta { color: #d9a93f; display: block; }
+.job.note .meta { color: var(--dim); display: block; }
+.job.note .meta .saved { display: flex; align-items: center; gap: 5px; color: var(--ok); font-weight: 600; margin-bottom: 2px; }
+.job.note .meta .saved .ic { width: 14px; height: 14px; }
+.job.note .meta .say { display: block; }
 .job.queued .meta { color: var(--faint); }
 
 /* empty */
