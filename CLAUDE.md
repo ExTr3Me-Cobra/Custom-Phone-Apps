@@ -40,6 +40,7 @@ script, don't work around it.
 | Step 4, before the eye pass | `tools/crop_sheets.py <training_crops> <out> [--rejects f] [--export <name>]` | review sheets + automatic flags; `--export` appends the Digit Cropper Score (only once per real export, never in a test run) |
 | Step 4, after the eye pass | `tools/add_crops.py <training_crops> --rejects f [--damaged f] --review <scratch review/> --marks <downloaded marks> [--dry-run]` | copies accepted Digit Crops to training / damaged exam, rows, review page crops.json, exam guard, obeys never_crop.txt; `--dry-run` first |
 | Step 4, UPS Character Crops (stickers + label 1Z lines), every export | `tools/add_ups_crops.py --stickers <dir> / --labels <UpsCropsFromPhotoTest OUT> --rejects f --review <scratch review/> --marks <downloaded marks> [--boxes-out f] [--dry-run]` | copies accepted UPS Character Crops to training/ups_crops (labels.csv source `sticker` / `label`), review page kinds `stk` / `ups`, obeys never_crop.txt |
+| Right after every `tools/add_ups_crops.py` | `tools/ups_packages.py <private repo>` (`--check` runs in prepush) | rebuilds training/ups_crops/packages.csv (1Z -> the USPS number it was photographed with) so a UPS Character Crop of a test package is never trained on (`exam_split.ups_held`) |
 | Owner says done / reviewed; before every training | ArtifactData list `marks` with out_dir, then `tools/review_marks.py --marks <dir> --review <scratch review/>` | removes Red / Super Red, writes the owner approvals (owner_reviewed.csv + owner_review/marks) |
 | Step 4, before anything goes on the review page (every export) | gradle `--tests '*.CropsFromPhotoTest'` (FORCE=1) then `tools/review_numbers.py --boxes <digit_boxes.txt> --review <scratch review/>`, then `--check` | number line picture (numbers.json) + yellow digit box (boxes.json) for every crop; `--check` also proves digit count and position of every crop (whole true number, not a piece; digit = character at that position); any problem = not on the page; **yellow boxes: `--fix-positions --sheets <dir>` -> helper agents open every sheet, Claude every flagged one + ~10%, fix by hand (`--set-box`) or `--drop-box`, then `--eye-ok <file>`; `--check` refuses boxes without an eye OK (boxes_eye.json)** |
 | Putting an export's crops on the review page (replaces the manual chain) | `tools/review_page.py --review <scratch review/> --export <name>` (`--no-cut` = only re-check) | cutter, number line pictures, yellow boxes, kind / picture / digit count checks, browser test of the filters + marking safety (tools/review_page_test.js); publish only on READY |
@@ -498,7 +499,13 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   **Runner pins (quick update + audit step timer; owner has NOT installed yet, not urgent):** runner files eadb2d4, get-installer
   77d9ca3, Reinstall-Runner.bat cf4225f. Windows test: audit 8 s on the CI machine, 5.8 s of it the per-process owner check
   (suspect for the owner's slow audits; the timer will say).
-  **Digit Locator full rerun** 20261224-010550-b41f52 (returns its score sheets): read where the exam packages lose.
+  **Digit Locator full rerun** 20261224-010550-b41f52 (same code, same data as the failed one): **NOT KEPT, no card.** Gate passed this
+  time (exam packages 1,858 -> 1,858 of 1,889, off 0, missing 31), but it does its own job no better: training packages 2,239 -> 2,232
+  (off 4 -> 11), damaged labels 1,057 -> 1,060. Per label (score sheets in the returned files): 0018 (intact, hand truth) 22 -> 12 hit
+  with 9 off, 0171 +1, 0219 +2; every other of the 291 labels identical. **The two runs differ by 14 exam digits from each other = the
+  training's own run-to-run spread is bigger than anything the hand boxes add** (55 hand-truth labels among ~200 real strips and the
+  made-up ones). Before the next try: a fixed seed + three seeds per run (keep the best by the training-package score, gate on exam
+  packages), and more whole-line hand truth (export 1911's 174643 / 181410 are still not in). The candidate is in the job's files.
 - **Build 616's shared Digit Reader TAKEN BACK (Dec 24, build 617 = Dec 20 model again): training / test mix found by Claude after
   shipping.** cv_digits.py held UPS Character Crops out by their 1Z only; the tests are split by the package's USPS number. Of the 683
   UPS digit Character Crops that model trained on, 196 were cut from photos / stickers of photo-exam packages and 49 from damaged-exam
