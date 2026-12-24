@@ -56,7 +56,7 @@ class LayoutToolTest {
         run(list!!, outDir!!, System.getenv("ONLY"))
     }
 
-    internal fun run(list: String, outDir: File, only: String?) {
+    internal fun run(list: String, outDir: File, only: String?, locator: String? = System.getenv("LOCATOR")) {
         outDir.mkdirs()
         val root = File(System.getenv("ROOT") ?: File(list).parent)
         val maxN = System.getenv("MAXN")?.toIntOrNull() ?: Int.MAX_VALUE
@@ -74,7 +74,7 @@ class LayoutToolTest {
         // LOCATOR=<digit_locator.lrw>: the Digit Locator places the boxes (the grade then tells how it does inside the app's flow).
         // Default (Dec 18): the shipped Digit Locator as the phone runs it, so the grade is the app's cropper. Until then this
         // test graded the old digit grid unless LOCATOR was set (same slip as CropsFromPhotoTest). LR_NO_LOCATOR=1 = digit grid.
-        val lf = File(System.getenv("LOCATOR") ?: "../models/digit_locator.lrw")
+        val lf = File(locator ?: "../models/digit_locator.lrw")
         if (System.getenv("LR_NO_LOCATOR") == null && lf.exists()) com.labelrescue.core.fusion.DigitLocator.NET =
             com.labelrescue.core.fusion.DigitLocator.fixedWidth(RefNet.load(lf.readBytes()).runner(), com.labelrescue.core.fusion.DigitLocator.MAX_W)
         println("LayoutTool: boxes by the ${if (com.labelrescue.core.fusion.DigitLocator.NET != null) "Digit Locator" else "digit grid"}")
@@ -82,7 +82,7 @@ class LayoutToolTest {
         // The true boxes of learn mode now always come from the SHIPPED locator, and TRUTH_FROM=<OUT folder of the run with
         // the shipped locator> freezes every photo's true boxes (truth_boxes.txt) so both runs are graded on the same boxes.
         val candNet = com.labelrescue.core.fusion.DigitLocator.NET
-        val shippedNet = File("../models/digit_locator.lrw").takeIf { it.exists() && System.getenv("LR_NO_LOCATOR") == null && System.getenv("LOCATOR") != null }
+        val shippedNet = File("../models/digit_locator.lrw").takeIf { it.exists() && System.getenv("LR_NO_LOCATOR") == null && locator != null }
             ?.let { com.labelrescue.core.fusion.DigitLocator.fixedWidth(RefNet.load(it.readBytes()).runner(), com.labelrescue.core.fusion.DigitLocator.MAX_W) } ?: candNet
         class Frozen(val width: Int, val method: String, val anchors: Int, val used: Set<Int>, val boxes: List<IntRect>)
         val frozen = System.getenv("TRUTH_FROM")?.let { File(it, "truth_boxes.txt") }?.takeIf { it.exists() }?.readLines()?.filter { "|" in it }?.associate { l ->
@@ -292,6 +292,23 @@ class LayoutToolTest {
         }
     }
 }
+
+/**
+ * The Digit Locator training's check of its three seeds, side by side (Dec 24; the passes work one photo at a time and share
+ * global state, so each seed gets its own test class = its own JVM with `-PtestForks=3`):
+ *   LT_SEEDS="1 2 3" LT_SEED_OUT=<dir>/after LT_SEED_MODEL=<dir>/model TRUTH_FROM=... PHOTOS=... ./gradlew :mltools:test -PtestForks=3 --rerun --tests '*.LayoutToolSeed*Test'
+ * Seed k reads <LT_SEED_MODEL>k/digit_locator.lrw and writes <LT_SEED_OUT>k.
+ */
+abstract class LayoutToolSeedBase(private val k: Int) {
+    @Test fun layout() {
+        val list = System.getenv("PHOTOS"); val out = System.getenv("LT_SEED_OUT"); val model = System.getenv("LT_SEED_MODEL")
+        assumeTrue(list != null && out != null && model != null && System.getenv("LT_SEEDS").orEmpty().split(" ").contains(k.toString()))
+        LayoutToolTest().run(list!!, File("$out$k"), System.getenv("ONLY"), "$model$k/digit_locator.lrw")
+    }
+}
+class LayoutToolSeed1Test : LayoutToolSeedBase(1)
+class LayoutToolSeed2Test : LayoutToolSeedBase(2)
+class LayoutToolSeed3Test : LayoutToolSeedBase(3)
 
 /**
  * The Layout Tool on damaged labels as a PC photo job (`pcjob.py submit --kind photo-test --test LayoutToolDamagedTest`):

@@ -100,6 +100,8 @@ fun PhotoResultsScreen(
     onStickerPhoto: () -> Unit = {},
     /** A UPS package with no USPS number: its 1Z as barcodes on the print screen. */
     onUpsBarcode: (String) -> Unit = {},
+    /** UPS Only Label with a sure 1Z: the print screen by itself (the caller lets it happen once per scan). */
+    onUpsAuto: (String) -> Unit = {},
     /** User mode: the number, USPS.com, the candidates, UPS when needed, and digit picking. Nothing else. */
     simple: Boolean = false,
     /** Developer Mode, a dual label: UPS not confirmed or skipped yet, so the USPS number can't be confirmed. */
@@ -148,6 +150,11 @@ fun PhotoResultsScreen(
             if (noResult?.upsOnlyLabel == true) {
                 val one = (listOfNotNull(stickerUps) + noResult.ups.filter { !it.corrected }.sortedByDescending { it.confidence })
                     .firstOrNull { com.labelrescue.core.ups.UpsNumber.isValid(it.tracking) }
+                // Owner, Dec 24: a UPS number the app is sure of (>= 90%) goes straight to the print screen, once per scan;
+                // not sure = the sticker is asked for, and its sure read goes there too.
+                val sure = one?.takeIf { it.confidence >= STICKER_BELOW }
+                if (sure != null) androidx.compose.runtime.LaunchedEffect(sure.tracking) { onUpsAuto(sure.tracking) }
+                else if (!stickerAsked && stickerUps == null && !stickerBusy) UpsStickerDialog(onNo = onStickerNo, onYes = onStickerPhoto)
                 if (one != null) Button(onClick = { onUpsBarcode(one.tracking) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Show / print the UPS barcode") }
                 else if (!stickerBusy) {
                     Text("The UPS number could not be read from this label.", style = MaterialTheme.typography.bodyLarge)

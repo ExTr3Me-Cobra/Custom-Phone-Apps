@@ -57,7 +57,9 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
         afterUps = null
         barcodeNumber = t; screen = Screen.BARCODE
     }
-    val onScanResult = { screen = Screen.RESULTS }
+    // UPS Only Label: the jump to the print screen happens once per scan (Back must not bounce forward again).
+    var upsAutoPrinted by rememberSaveable { mutableStateOf<String?>(null) }
+    val onScanResult = { upsAutoPrinted = null; screen = Screen.RESULTS }
     /**
      * A number copied from USPS.com or ups.com and accepted: USPS confirmed it, so it goes straight to the
      * barcode screen in every mode (owner, Dec 16: the website is the confirmation). Developer Mode also shows
@@ -410,6 +412,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
                         stickerOnly = stickerOnly && st == null,
                         onStickerNo = vm::stickerAnswered,
                         onUpsBarcode = { goPrint(it) },
+                        onUpsAuto = { if (upsAutoPrinted != it) { upsAutoPrinted = it; goPrint(it) } },
                         onStickerPhoto = {
                             vm.stickerAnswered()
                             vm.clearStickerLive()

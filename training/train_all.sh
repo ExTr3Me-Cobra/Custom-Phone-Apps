@@ -19,8 +19,8 @@ case "$_T" in *,digits,*) [ "${DIGIT_RECIPE:-}" = fonts ] && STAGES="$STAGES|Fon
 case "$_T" in *,restore,*) STAGES="$STAGES|Smudge Cleaner Training" ;; *) [ "${TRAIN_RESTORE:-0}" = "1" ] && STAGES="$STAGES|Smudge Cleaner Training" ;; esac
 case "$_T" in *,regions,*) STAGES="$STAGES|Layout Guess Model Training" ;; esac
 # One stage per seed (the runner window shows which of the three trainings / checks is running; a Baby run has one seed).
-case "$_T" in *,locator,*) STAGES="$STAGES|Digit Locator Practice Data|Digit Locator True Boxes|Digit Locator Training 1|Digit Locator Check 1"
-  awk -v s="${1:-1.0}" 'BEGIN { exit !(s + 0 >= 0.5) }' && STAGES="$STAGES|Digit Locator Training 2|Digit Locator Check 2|Digit Locator Training 3|Digit Locator Check 3" ;; esac
+case "$_T" in *,locator,*) STAGES="$STAGES|Digit Locator Practice Data|Digit Locator True Boxes|Digit Locator Training 1"; _LC="|Digit Locator Check"
+  awk -v s="${1:-1.0}" 'BEGIN { exit !(s + 0 >= 0.5) }' && STAGES="$STAGES|Digit Locator Training 2|Digit Locator Training 3"; STAGES="$STAGES$_LC" ;; esac
 case "$_T" in *,digits,*|*,regions,*|*,restore,*) STAGES="$STAGES|Benchmark" ;; esac
 live_stage() {
   [ -n "${LR_OUT:-}" ] || return 0
@@ -98,11 +98,17 @@ if teach locator; then
   for LS in $LSEEDS; do
     live_stage "Digit Locator Training $LS"
     "$PY" training/train_locator.py "$DATA" "$LOC/model$LS" "$LEP" "$LS"
-    live_stage "Digit Locator Check $LS"
-    TRUTH_FROM="$LOC/before" MAXN="$LMAX" PHOTOS="$LOCATOR_PHOTOS" OUT="$LOC/after$LS" LOCATOR="$LOC/model$LS/digit_locator.lrw" $GRADLE :mltools:test --rerun --tests '*.LayoutToolTest'
     LSHEETS="$LSHEETS $LOC/after$LS/layout.txt"
   done
+  # The seeds' Layout Tool passes side by side, one JVM each (Dec 24: one after the other they took most of the job's 2 h 45 min).
+  live_stage "Digit Locator Check"
+  LT_SEEDS="$LSEEDS" LT_SEED_OUT="$LOC/after" LT_SEED_MODEL="$LOC/model" TRUTH_FROM="$LOC/before" MAXN="$LMAX" PHOTOS="$LOCATOR_PHOTOS" \
+    $GRADLE :mltools:test -PtestForks=3 --rerun --tests '*.LayoutToolSeed*Test'
+  for LS in $LSEEDS; do [ -f "$LOC/after$LS/layout.txt" ] || { echo "Digit Locator: seed $LS has no score sheet"; exit 1; }; done
   LBEST=$("$PY" training/locator_gate.py --pick $LSHEETS 2> "$LOC/seeds.txt"); cat "$LOC/seeds.txt"; echo "Digit Locator: seed $LBEST is the candidate"
+  # Proof that the seeds are different models (Dec 24: three seeds scored the same and only the candidate came back).
+  for LS in $LSEEDS; do echo "Digit Locator seed $LS model sha256 $(sha256sum "$LOC/model$LS/digit_locator.lrw" | cut -c1-16)" >> "$LOC/seeds.txt"
+    if [ -n "${LR_OUT:-}" ] && [ -d "$LR_OUT/files" ]; then cp "$LOC/after$LS/layout.txt" "$LR_OUT/files/locator_seed${LS}_layout.testvec.json" 2>/dev/null || true; fi; done
   rm -rf "$LOC/model" "$LOC/after"; cp -r "$LOC/model$LBEST" "$LOC/model"; cp -r "$LOC/after$LBEST" "$LOC/after"
   # Both score sheets always come back, and a model that failed the gate under a name nothing loads (Dec 23: the first full
   # run failed its gate and left nothing to find out why).

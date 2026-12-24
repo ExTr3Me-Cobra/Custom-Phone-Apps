@@ -103,6 +103,8 @@ tasks.test {
         "-Xlog:jit+compilation=debug:file=${crashDir.absolutePath}/jit.log:uptime,tid:filecount=2,filesize=20m")
     finalizedBy("printCrashReports")
     maxHeapSize = "${testHeapGb}g"
+    // -PtestForks=N: test classes side by side, each in its own JVM (the Digit Locator seeds' Layout Tool passes).
+    (findProperty("testForks") as String?)?.toIntOrNull()?.let { maxParallelForks = it }
     if (threadsPerCase != null && System.getenv("LR_CASE_THREADS") == null) environment("LR_CASE_THREADS", casesAtOnce.toString())
     testLogging { showStandardStreams = true; events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     // The PC box runs gradle -q: keep test output (incl. SLOW CASE watchdog lines) in the job log anyway.
