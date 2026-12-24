@@ -158,7 +158,8 @@ internal object ScanWatch {
         val j = res?.let { PhotoKit.judge(it, truth) }
         val head = "===== ${s.name} | truth $truth | " + (if (j == null) "CUT OFF after ${"%.0f".format(s.secs())} s" else
             "${if (j.first == 1) "RIGHT" else "NOT RIGHT (true number at rank ${j.first})"} | top ${j.second} ${j.third}% | ${PhotoKit.how(res)}") + " | ${"%.1f".format(s.secs())} s\n"
-        val body = if (j != null && j.first == 1) s.log.text(true).lineSequence().filter { KEY.containsMatchIn(it) }.take(30).joinToString("\n") { "  $it" }
+        // LR_ALL_LOGS=1: the whole log of every scan (a look at a few photos; the UPS card is judged on the 1Z, the log on the USPS number).
+        val body = if (j != null && j.first == 1 && System.getenv("LR_ALL_LOGS") == null) s.log.text(true).lineSequence().filter { KEY.containsMatchIn(it) }.take(30).joinToString("\n") { "  $it" }
             else s.log.text(true)
         val t = head + body + "\n"
         if (logBytes + t.length > 24L * 1024 * 1024) return

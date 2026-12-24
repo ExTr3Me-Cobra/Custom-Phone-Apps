@@ -455,6 +455,8 @@ class RecoveryPipeline(
         @JvmStatic var UPRIGHT_BARS = System.getenv("LR_NO_UPRIGHT_BARS") == null
         /** Sticker Hand-Over (Dec 19; LR_NO_STICKER_HANDOVER=1 off; card test OffStickerHandOver). */
         @JvmStatic var STICKER_HANDOVER = System.getenv("LR_NO_STICKER_HANDOVER") == null
+        /** Label Dropped Character Fill (Dec 24): a label's 1Z line read one character short is filled in from the shipper list + check digit. OFF until its UPS card (LR_LABEL_DROP_FILL=1 on). */
+        @JvmStatic var LABEL_DROP_FILL = System.getenv("LR_LABEL_DROP_FILL") != null
         /**
          * Sticker First (Dec 20; LR_NO_STICKER_FIRST=1 off; card test OffStickerFirst): the first look's text shows a sticker's
          * print and nothing of USPS (no USPS word, no long digit run, no barcode read) -> the Sticker Hand-Over runs right
@@ -698,6 +700,16 @@ class RecoveryPipeline(
                 val r = timed("UPS sticker hand-over") { runCatching { frames.take(2).firstNotNullOfOrNull { com.labelrescue.core.ups.UpsSticker.read(stickerText, it) } }.getOrNull() }
                 log?.line("sticker hand-over: the text shows a UPS sticker's print -> UPS Sticker reader: " + (r?.let { "${it.number.tracking} (${it.agreeing} of ${it.reads} reads; ${it.number.source})" } ?: "nothing read"))
                 if (r != null) { upsFound.entries.removeAll { it.value.corrected }; upsFound[r.number.tracking] = r.number }
+            }
+            // Label Dropped Character Fill: nothing read the 1Z as it stands, and at least two lines read it one character short.
+            if (LABEL_DROP_FILL && upsFound.values.none { !it.corrected }) {
+                val shippers = com.labelrescue.core.ups.UpsPatterns.KNOWN_SHIPPERS + com.labelrescue.core.usps.GroundSaver.SHIPPERS.keys
+                val votes = runCatching { UpsNumber.findDropped(o.labelText, shippers) }.getOrDefault(emptyMap()).entries.sortedByDescending { it.value }
+                val best = votes.firstOrNull()
+                if (best != null && best.value >= 2 && (votes.size == 1 || votes[1].value < best.value)) {
+                    upsFound.putIfAbsent(best.key, UpsNumber(best.key, "printed text, one character lost by the reader: filled in from the shipper list and the check digit", true, 0.55))
+                    log?.line("label dropped character fill: ${best.key} (${best.value} lines read it one character short)")
+                }
             }
             // UPS Barcode Repair (Dec 17 rebuild), a fallback: only when no reader decoded the 1Z barcode or MaxiCode.
             if (UPS_REPAIR && upsEvidence.isNotEmpty() && upsFound.values.none { it.source.contains("barcode", true) || it.source.contains("MaxiCode") }) {

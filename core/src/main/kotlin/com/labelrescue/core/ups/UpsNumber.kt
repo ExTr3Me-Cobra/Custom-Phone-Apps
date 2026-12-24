@@ -142,6 +142,24 @@ data class UpsNumber(
             return out.toList()
         }
 
+        private val DROPPED = Regex("(?<![A-Z0-9])1[ \\t]*Z((?:[ \\t]*[A-Z0-9]){15})(?![ \\t]*[A-Z0-9])")
+
+        /**
+         * Label Dropped Character Fill (Dec 24, UPS card photo 0039: a J touching the box line after it was read as
+         * nothing on every frame): a label line with "1Z" + 15 characters and nothing more = the reader lost ONE character.
+         * [dropFill] puts it back when exactly one way gives a known shipper number, 7 package digits and a holding check
+         * digit. Returns filled number -> how many lines gave it. The caller treats it as unsure (ups.com decides).
+         */
+        fun findDropped(text: String, shippers: Set<String>): Map<String, Int> {
+            val votes = LinkedHashMap<String, Int>()
+            for (line in text.uppercase().lineSequence()) for (m in DROPPED.findAll(line)) {
+                val raw = "1Z" + m.groupValues[1].filter { !it.isWhitespace() }
+                val fills = dropFill(raw, shippers)
+                if (fills.size == 1) votes.merge(fills[0], 1, Int::plus)
+            }
+            return votes
+        }
+
         private val SHORT_TAIL = Regex("^(?:\\s*[A-Z0-9]){3}\\s*$")
         private val TO_DIGIT = mapOf('O' to '0', 'D' to '0', 'Q' to '0', 'I' to '1', 'L' to '1', 'S' to '5', 'B' to '8', 'Z' to '2', 'G' to '6')
 
