@@ -53,6 +53,8 @@ function pruneSlashCommands() {
     for (const k of Object.keys(COMMANDS)) {
       if (REMOVED_COMMANDS.includes(k) || k.startsWith('tour-')) delete COMMANDS[k];
     }
+    // Chats are pinned, renamed and deleted only: no archive and no folders.
+    for (const k of ['archive', 'unarchive', 'sort', 'folder', 'move']) delete (COMMANDS.chats?.subs || {})[k];
     const subs = COMMANDS.toggle?.subs || {};
     for (const k of REMOVED_TOGGLES) delete subs[k];
     for (const [k, v] of Object.entries(LEGACY_ALIASES)) {

@@ -27,12 +27,11 @@ FILE_TOOL = "mcp__lsfiles__create_file"
 # The only tools the agent may use. Everything here only reads your files,
 # works inside the app's own library/gallery, or makes a download for you.
 ALLOWED_TOOLS = frozenset({
-    "read_file", "grep", "glob", "ls", "get_workspace",
+    "read_file", "grep", "glob", "ls",
     "inspect_media",
     "create_document", "edit_document", "update_document", "suggest_document", "manage_documents",
     "search_chats", "manage_memory", "list_sessions",
     "update_plan", "ask_user",
-    "plan_edit", "run_editor_command", "get_editor_screenshot", "edit_image",
 })
 ALLOWED_MCP_PREFIXES = ("mcp__memory__", "mcp__rag__", "mcp__lsfiles__", "mcp__lsweb__")
 
@@ -183,11 +182,12 @@ def _instructions(session_id: str) -> str:
         "tell them briefly that you saved it. Saving means calling manage_memory FIRST: never say something is saved, noted or remembered unless you called the tool in this turn. Don't save passing details or anything they ask you to "
         "keep out of memory. Memories you are shown are background: use them quietly, don't recite "
         "them unless asked.",
-        "FILES: you can READ everything in the user's own folder (Desktop, Documents, Downloads, Pictures and the rest), never change it, and nothing outside that folder. If asked which folders you can use, call get_workspace and answer from what it returns; never talk about setting a workspace. read_file opens text, code, CSV, PDF, Word, Excel, PowerPoint and epub files directly and returns their text, so call read_file on the file itself and never say a format can't be read without trying it. Use inspect_media only to look at pictures (photos, screenshots, receipts, charts). Find things with ls (list a folder), glob (find by name) and grep (search inside files), always giving a folder path, and always set ignore_case to true when you grep. Pass read_file and inspect_media the full path exactly as ls or glob showed it, never the bare file name. If a file isn't where you expected, list the folder or search for its name before saying you can't find it. Order matters: when something might be in past chats or memory, check those FIRST (search_chats, manage_memory), and only then look in files. Once you have read or searched files in a turn, never go back to search_chats, list_sessions or manage_memory in that turn, because that stops and asks the user for approval. Files on this PC are found only with ls, glob and grep; manage_documents is not a file search (it only lists documents written inside Medusa), so never use it to look for a file. If a file the user named can't be found after searching by name, say so and ask where it is. If past chats and memory have nothing, search the files before giving up. When the user mentions something that could be in a file (a trip, a lease, a meeting, a budget), always look in their files in the same turn. Answer from what the file actually says and never guess its contents. read_file ends with a count of the lines it returned: use that count (minus one for a header row) when asked how many rows or lines, never count by eye. Refer to files by name or short path, not the full path. You can never change, move or delete the user's files.",
+        "FILES: you can READ everything in the user's own folder (Desktop, Documents, Downloads, Pictures and the rest), never change it, and nothing outside that folder. " + _folders_line() + " read_file opens text, code, CSV, PDF, Word, Excel, PowerPoint and epub files directly and returns their text, so call read_file on the file itself and never say a format can't be read without trying it. Use inspect_media only to look at pictures (photos, screenshots, receipts, charts). Find things with ls (list a folder), glob (find by name) and grep (search inside files), always giving a folder path, and always set ignore_case to true when you grep. Pass read_file and inspect_media the full path exactly as ls or glob showed it, never the bare file name. If a file isn't where you expected, list the folder or search for its name before saying you can't find it. Order matters: when something might be in past chats or memory, check those FIRST (search_chats, manage_memory), and only then look in files. Files on this PC are found only with ls, glob and grep; manage_documents is not a file search (it only lists documents written inside Medusa), so never use it to look for a file. If a file the user named can't be found after searching by name, say so and ask where it is. If past chats and memory have nothing, search the files before giving up. When the user mentions something that could be in a file (a trip, a lease, a meeting, a budget), always look in their files in the same turn. Answer from what the file actually says and never guess its contents. read_file ends with a count of the lines it returned: use that count (minus one for a header row) when asked how many rows or lines, never count by eye. Refer to files by name or short path, not the full path. You can never change, move or delete the user's files.",
         "CODE: you never run commands. When the user needs something done on their computer, write a "
         "PowerShell script in a ```powershell block, explain what it does and tell them to run it "
         "themselves. Use PowerShell, not Python or bash, unless the user asks to see another language. Use only commands and .NET classes that really exist in Windows PowerShell 5.1 and never invent one (to let the user pick a folder, use System.Windows.Forms.FolderBrowserDialog after Add-Type -AssemblyName System.Windows.Forms: create one dialog, call ShowDialog once, then read its SelectedPath). When the user says a folder they pick, always show that picker.. Keep scripts as short as the job allows. Windows PowerShell 5.1 has no ternary (a ? b : c), no && or || between commands and no ??; before using Windows Forms, run Add-Type -AssemblyName System.Windows.Forms. A script that deletes, renames, moves or overwrites anything must carry -WhatIf on those commands so the first run only shows what would happen, and you tell the user to remove -WhatIf to do it for real. Stick to the folders the user named; don't add system folders on your own.",
-        f"DOWNLOADABLE FILES: when the user asks for a Word document, a .txt, .md, .csv, .ps1, .html or "
+        f"LIBRARY: the Library holds documents written inside Medusa. Call create_document only when the user asks to save or write something into the Library; an ordinary answer, however long, goes in your reply.",
+        "DOWNLOADABLE FILES: when the user asks for a Word document, a .txt, .md, .csv, .ps1, .html or "
         f"similar file, call {FILE_TOOL} with filename, format and the full content (Markdown for Word), "
         "then give the user the download link it returns.",
         "ARTIFACTS: for a self-contained web page, app, game, chart, diagram or document the user will "
@@ -234,6 +234,18 @@ def on_context(preset, session_id: str, message: str, preprocessed):
     except Exception:
         logger.exception("Could not apply Medusa AI Studio instructions")
         return preset
+
+
+def _folders_line() -> str:
+    """One sentence for the instructions: where the user's own folder is and what it holds."""
+    from pathlib import Path
+    home = Path.home()
+    names = [n for n in ("Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "OneDrive")
+             if (home / n).is_dir()]
+    line = f"The user's own folder is {home}"
+    if names:
+        line += " and it holds " + ", ".join(names)
+    return line + ". If asked which folders you can use, say exactly that. Give full paths that start with it."
 
 
 def folders_note() -> str:
@@ -323,6 +335,26 @@ def wrap_tool_executor(module) -> None:
 
     guarded._localstudio = True
     module._execute_tool_block_impl = guarded
+
+
+def patch_path_message() -> None:
+    """A refused path is explained in Medusa's terms, not "sealed roots" or "workspace"."""
+    from src.agent_runtime import resource_binding as rb
+    original = rb._resolve
+    if getattr(original, "_localstudio", False):
+        return
+
+    def _resolve(*args, **kwargs):
+        try:
+            return original(*args, **kwargs)
+        except ValueError as e:
+            if "sealed roots" in str(e) or "outside the workspace" in str(e):
+                raise ValueError("That path can't be read: it is outside the user's own folder, it is "
+                                 "protected, or it doesn't exist. " + _folders_line()) from None
+            raise
+
+    _resolve._localstudio = True
+    rb._resolve = _resolve
 
 
 def _wanted_tools() -> frozenset:

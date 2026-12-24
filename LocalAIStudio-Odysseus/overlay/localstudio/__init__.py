@@ -146,6 +146,7 @@ def install_early() -> None:
     from src import tool_execution
     from localstudio import policy
     policy.wrap_tool_executor(tool_execution)
+    policy.patch_path_message()
     policy.patch_authority()
     policy.patch_mcp_prompt()
     policy.patch_capabilities()

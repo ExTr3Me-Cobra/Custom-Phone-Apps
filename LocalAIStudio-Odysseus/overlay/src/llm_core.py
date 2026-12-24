@@ -1573,6 +1573,15 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
     return _HARMONY_TOOL_ALIASES_REVERSE.get(name, name)
 
 
+def _medusa_clean(payload: Dict) -> None:
+    """Medusa: the model is only told about tools and features that exist here (localstudio/purge.py)."""
+    try:
+        from localstudio import purge as _ls_purge
+        _ls_purge.clean_payload(payload)
+    except Exception:
+        logger.exception("Medusa request cleaning failed")
+
+
 def _apply_ollama_compat_thinking(payload: Dict, model: str, thinking_mode: Optional[str]) -> None:
     """Medusa: keep thinking short on Ollama's /v1 address.
 
@@ -2960,6 +2969,7 @@ async def llm_call_async(
             and not _is_odysseus_qwen_tool_router_model(model)
         ):
             _apply_ollama_compat_thinking(payload, model, thinking_mode)
+            _medusa_clean(payload)
         if provider == "mistral" and _supports_thinking(model):
             payload["reasoning_effort"] = _MISTRAL_REASONING_EFFORT
         _apply_local_cache_affinity(payload, url, session_id)
@@ -3238,6 +3248,7 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
             and not _is_odysseus_qwen_tool_router_model(model)
         ):
             _apply_ollama_compat_thinking(payload, model, thinking_mode)
+            _medusa_clean(payload)
         _apply_local_cache_affinity(payload, url, session_id)
         model_customization.apply_sampling(payload, url, model)
         _apply_local_generation_stability(payload, target_url, model)
