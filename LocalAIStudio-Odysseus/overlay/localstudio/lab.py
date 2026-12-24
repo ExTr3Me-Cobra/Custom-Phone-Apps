@@ -9,6 +9,11 @@ A test chat is deliberately cut off from the user:
     The one exception: a test chat started with test files on may use the read-only file tools
     inside the folder of made-up files that ships with Demi Lab (lab/files), and nowhere else
   * saved memories are not shown to the model, and nothing is added to memory
+    The second exception, which the user agreed to: a test chat started with "real" on may use
+    the real memory and Library tools, but only on entries that carry LABEL. Whatever it saves
+    gets the label, it can only see, change or delete labelled entries (the user's own entries
+    are filtered out of every list before Demi sees it), and cleanup() deletes every labelled
+    entry before and after the run. Past chats stay a stand-in.
   * it may carry trial instructions that replace Demi's built-in ones for that chat only
 
 Once a chat is marked as a test chat it stays one until the app restarts.
@@ -28,6 +33,13 @@ _lock = threading.Lock()
 _chats: dict[str, str] = {}      # chat id -> trial instructions ("" = built-in)
 _files: set[str] = set()         # test chats that may read the made-up test files
 _web: set = set()
+_real: set = set()               # test chats that may use real memory and the Library, labelled entries only
+
+LABEL = "[DEMI LAB TEST]"
+REAL_TOOLS = frozenset({"manage_memory", "create_document", "manage_documents",
+                        "edit_document", "update_document", "suggest_document"})
+ONLY_LABELLED = ("In this test chat you can only change entries marked " + LABEL + ". That one is not marked, "
+                 "so nothing was changed.")
 _models: dict[str, str] = {}     # test chats that asked for a set model: "main" or "unfiltered"
 
 # Read-only tools a test chat may use on the made-up files. Every other tool gets the stand-in answer.
@@ -87,7 +99,8 @@ def valid(request) -> bool:
     return bool(key) and not phone.is_remote(request) and hmac.compare_digest(sent, key)
 
 
-def mark(chat_id: str, system: str = "", files: bool = False, model: str = "", web: bool = False) -> None:
+def mark(chat_id: str, system: str = "", files: bool = False, model: str = "", web: bool = False,
+         real: bool = False) -> None:
     chat_id = str(chat_id or "")
     if not chat_id:
         return
@@ -97,6 +110,7 @@ def mark(chat_id: str, system: str = "", files: bool = False, model: str = "", w
             _chats.pop(old)
             _files.discard(old)
             _web.discard(old)
+            _real.discard(old)
             _models.pop(old, None)
         _chats[chat_id] = str(system or "")[:MAX_SYSTEM]
         if files and files_dir():
@@ -105,6 +119,8 @@ def mark(chat_id: str, system: str = "", files: bool = False, model: str = "", w
             _models[chat_id] = model
         if web:
             _web.add(chat_id)
+        if real:
+            _real.add(chat_id)
 
 
 def model_for(chat_id: str) -> str | None:
@@ -139,6 +155,186 @@ def web_on(chat_id: str) -> bool:
     switch is on: a test cannot switch the Internet on, see policy.internet_for."""
     with _lock:
         return str(chat_id or "") in _web
+
+
+def real_on(chat_id: str) -> bool:
+    with _lock:
+        return str(chat_id or "") in _real
+
+
+def _labelled(text) -> bool:
+    return str(text or "").lstrip().startswith(LABEL)
+
+
+def _label(text) -> str:
+    text = str(text or "").strip()
+    return text if _labelled(text) else (LABEL + " " + text).strip()
+
+
+def _memory_store():
+    from src import ai_interaction
+    return ai_interaction._memory_manager, ai_interaction._memory_vector
+
+
+def _test_memory_ids() -> list:
+    mgr, _ = _memory_store()
+    return [str(m.get("id") or "") for m in (mgr.load_all_for_update() if mgr else []) if _labelled(m.get("text"))]
+
+
+def _test_doc_ids() -> list:
+    from core.database import SessionLocal, Document
+    db = SessionLocal()
+    try:
+        return [str(d.id) for d in db.query(Document).filter(Document.title.like(LABEL.replace("[", "\\[") + "%", escape="\\")).all()
+                if _labelled(d.title)]
+    finally:
+        db.close()
+
+
+def _is_test_id(value, ids) -> bool:
+    value = str(value or "").strip().lstrip("#").replace("memory-", "")
+    return len(value) >= 6 and any(i == value or i.startswith(value) for i in ids)
+
+
+def real_call(tool: str, content: str):
+    """Check one memory or Library call in a "real" test chat.
+
+    Returns ("run", arguments, filter) to run the real tool with these arguments, or
+    ("say", text, None) to answer without running anything. filter=True means the tool's answer
+    lists entries: only_labelled() must be applied to it before Demi sees it.
+
+    Arguments reach this point as text: memory calls as lines (action, then its values), a new
+    document as title, optional format, content. Library calls as JSON.
+    """
+    raw = str(content or "")
+    text = raw.strip()
+    try:
+        if tool == "manage_memory":
+            if text.startswith("{"):
+                a = json.loads(text)
+                lines = [str(a.get("action") or "")]
+                if lines[0] in ("edit", "delete"):
+                    lines.append(str(a.get("memory_id") or a.get("id") or ""))
+                if lines[0] in ("add", "edit", "search"):
+                    lines.append(str(a.get("text") or a.get("value") or a.get("content") or "").replace("\n", " "))
+                if lines[0] in ("add", "list") and a.get("category"):
+                    lines.append(str(a.get("category")))
+            else:
+                lines = text.split("\n")
+            action = lines[0].strip().lower() if lines else ""
+            if action == "add":
+                if len(lines) < 2 or not lines[1].strip():
+                    return "say", "Nothing to remember was given.", None
+                lines[1] = _label(lines[1])
+                return "run", "\n".join(lines), False
+            if action in ("list", "search"):
+                return "run", "\n".join(lines), True
+            if action in ("edit", "delete"):
+                if len(lines) < 2 or not _is_test_id(lines[1], _test_memory_ids()):
+                    return "say", ONLY_LABELLED, None
+                if action == "edit":
+                    if len(lines) < 3 or not lines[2].strip():
+                        return "say", "No new text was given.", None
+                    lines[2] = _label(lines[2])
+                return "run", "\n".join(lines), False
+            return "say", STUB, None
+        if tool == "create_document":
+            head, sep, rest = raw.lstrip("\n").partition("\n")
+            return "run", _label(head or "Untitled") + sep + rest, False
+        if tool == "manage_documents":
+            a = json.loads(text) if text.startswith("{") else {"action": text.split("\n", 1)[0]}
+            action = str(a.get("action") or "").strip().lower()
+            if action in ("list", "search", "find"):
+                return "run", raw, True
+            if action in ("read", "view", "open", "get", "delete", "remove"):
+                if not _is_test_id(a.get("document_id") or a.get("id"), _test_doc_ids()):
+                    return "say", ONLY_LABELLED, None
+                return "run", raw, False
+            return "say", STUB, None
+        # edit_document, update_document, suggest_document carry no document id: they work on
+        # the open document, which must be one this test made.
+        from src.agent_tools import document_tools
+        if not _is_test_id(document_tools.get_active_document(), _test_doc_ids()):
+            return "say", "No test document is open in this chat. Create one first with create_document.", None
+        return "run", raw, False
+    except Exception:
+        return "say", STUB, None
+
+
+def only_labelled(tool: str, output) -> str:
+    """Keep only the labelled entries of a list answer, so the user's own memories and
+    documents never reach a test chat (and from there the test results)."""
+    kept = [line for line in str(output or "").splitlines() if LABEL in line]
+    if not kept:
+        return "No memories are saved yet." if tool == "manage_memory" else "No documents found."
+    what = "Memory" if tool == "manage_memory" else "Documents"
+    return f"{what}: {len(kept)} saved " + ("entries" if len(kept) != 1 else "entry") + ".\n" + "\n".join(kept)
+
+
+def filter_listing(tool: str, result):
+    """A list answer with everything unlabelled removed, whatever shape the tool answered in.
+    Text keeps only its labelled lines, lists keep only their labelled items, and anything
+    else that could carry the user's own entries is dropped."""
+    if not isinstance(result, dict):
+        return {"output": only_labelled(tool, result), "exit_code": 0}
+    if result.get("error"):
+        return {"error": "The list could not be read.", "exit_code": 1}
+    text = ""
+    clean = {"exit_code": 0}
+    for key, value in result.items():
+        if isinstance(value, str):
+            if LABEL in value and not text:
+                text = value
+        elif isinstance(value, list):
+            clean[key] = [item for item in value if LABEL in json.dumps(item, ensure_ascii=False, default=str)]
+    shown = only_labelled(tool, text)
+    for key in ("output", "response"):
+        if key in result or key == "output":
+            clean[key] = shown
+    return clean
+
+
+def cleanup() -> dict:
+    """Delete every labelled memory and Library document. Run before and after a "real" test."""
+    done = {"memories": 0, "documents": 0, "errors": []}
+    try:
+        mgr, vector = _memory_store()
+        if mgr:
+            every = mgr.load_all_for_update()
+            gone = [m for m in every if _labelled(m.get("text"))]
+            if gone:
+                mgr.save([m for m in every if not _labelled(m.get("text"))])
+                done["memories"] = len(gone)
+                for m in gone:
+                    try:
+                        if vector and getattr(vector, "healthy", False):
+                            vector.remove(m.get("id"))
+                    except Exception:
+                        pass
+    except Exception as exc:
+        done["errors"].append("memory: " + type(exc).__name__)
+    try:
+        from core.database import SessionLocal, Document, DocumentVersion
+        from src.agent_tools import document_tools
+        db = SessionLocal()
+        try:
+            for doc_id in _test_doc_ids():
+                try:
+                    document_tools.clear_active_document(doc_id)
+                except Exception:
+                    pass
+                db.query(DocumentVersion).filter(DocumentVersion.document_id == doc_id).delete()
+                db.query(Document).filter(Document.id == doc_id).delete()
+                done["documents"] += 1
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+    except Exception as exc:
+        done["errors"].append("documents: " + type(exc).__name__)
+    return done
 
 
 def files_on(chat_id: str) -> bool:

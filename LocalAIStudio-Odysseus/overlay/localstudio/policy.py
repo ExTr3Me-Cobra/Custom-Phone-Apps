@@ -121,14 +121,15 @@ async def rewrite_chat_form(request, form_data, chat_handler):
                                                   "selected_endpoint_url", "disabled_tools")]
     session_id = str(form_data.get("session") or "")
     message = str(form_data.get("message") or "")
-    items = [(k, v) for k, v in items if k not in ("lab_system", "lab_files", "lab_model", "lab_web")]
+    items = [(k, v) for k, v in items if k not in ("lab_system", "lab_files", "lab_model", "lab_web", "lab_real")]
     if lab.claims(request):
         # A Demi Lab test chat: only from this PC with the lab's key. See lab.py.
         if not lab.valid(request):
             from fastapi import HTTPException
             raise HTTPException(403, "Demi Lab key refused.")
         lab.mark(session_id, str(form_data.get("lab_system") or ""), _truthy(form_data.get("lab_files")),
-                 str(form_data.get("lab_model") or ""), _truthy(form_data.get("lab_web")))
+                 str(form_data.get("lab_model") or ""), _truthy(form_data.get("lab_web")),
+                 _truthy(form_data.get("lab_real")))
     if lab.is_lab(session_id):
         items = [(k, v) for k, v in items if k not in ("no_memory", "attachments", "use_rag")]
         items += [("no_memory", "true"), ("attachments", "[]"), ("use_rag", "false")]
@@ -291,10 +292,38 @@ def wrap_tool_executor(module) -> None:
         tool = str(getattr(block, "tool_type", "") or "")
         content = str(getattr(block, "content", "") or "")
         sid = str(session_id or "")
+        from . import diag
         if lab.is_lab(sid):
             # Test chat: nothing runs, except read-only file tools inside the made-up test folder.
             if lab.files_on(sid) and tool == "get_workspace":
                 return f"{tool}: TEST CHAT", {"output": f"Workspace: {lab.files_dir()}", "exit_code": 0}
+            if lab.real_on(sid) and tool in lab.REAL_TOOLS:
+                # Real memory and Library, labelled test entries only (the user agreed). See lab.py.
+                how, out, listing = lab.real_call(tool, content)
+                diag.write("tool-call", content, tool=tool, chat=sid[:12], real=how)
+                if how != "run":
+                    diag.write("tool-result", out, tool=tool, chat=sid[:12])
+                    return f"{tool}: TEST CHAT", {"output": out, "exit_code": 0}
+                try:
+                    block = block._replace(content=out)
+                except Exception:
+                    return f"{tool}: TEST CHAT", {"output": lab.STUB, "exit_code": 0, "blocked": True}
+                if str(block.content) != out:
+                    return f"{tool}: TEST CHAT", {"output": lab.STUB, "exit_code": 0, "blocked": True}
+                desc, result = await original(block, session_id, *rest, **kwargs)
+                if listing:
+                    # Fail closed: an answer that cannot be filtered is not shown at all.
+                    try:
+                        result = lab.filter_listing(tool, result)
+                    except Exception:
+                        result = {"output": lab.STUB, "exit_code": 0}
+                    desc = f"{tool}: OK"
+                try:
+                    diag.write("tool-result", {k: (str(v)[:3000] if isinstance(v, str) else v) for k, v in result.items()}
+                               if isinstance(result, dict) else str(result)[:3000], tool=tool, chat=sid[:12], says=desc)
+                except Exception:
+                    pass
+                return desc, result
             if tool == WEB_TOOL and internet_for(sid):
                 ok, out = True, content      # a test that asked for the Internet, with the switch on
             else:

@@ -583,6 +583,14 @@ def install(app) -> None:
         return JSONResponse(await asyncio.to_thread(diag.collect, bool(body.get("clear", True)), bool(body.get("everything"))),
                             headers={"Cache-Control": "no-store"})
 
+    @app.post("/lo/api/lab/cleanup")
+    async def lo_lab_cleanup(request: Request):
+        # Demi Lab only (this PC, with its key): delete every entry a test saved under the test label.
+        from localstudio import lab
+        if not lab.valid(request):
+            raise HTTPException(403, "Demi Lab only")
+        return JSONResponse(await asyncio.to_thread(lab.cleanup), headers={"Cache-Control": "no-store"})
+
     @app.post("/lo/api/diag/client")
     async def lo_diag_client(request: Request):
         # What the window itself saw: script errors, failed requests, what was clicked.
