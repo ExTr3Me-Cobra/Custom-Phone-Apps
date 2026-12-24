@@ -563,7 +563,10 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   tools/hand_truth_sheets.py fix token `<pos>:<x0>-<x1>,<y0>-<y1>` for a sloping line). Jobs at the build-624 commit: Baby
   20261224-135052-611b19 (the earlier Baby 20261224-134141-359023 predates the fix), then the full `--teach locator` job; card tests
   **ReportCardHalfTurnedTest / ReportCardHalfTurnedOffUpsideDownTest** (every exam photo half-turned before the burst; jobs
-  20261224-135057-fe4a40, 20261224-135101-3a71c4) = the Upside-Down Label Check's own card. **Digit Cropper leftovers:** 171815 all 14
+  20261224-135057-fe4a40, 20261224-135101-3a71c4) = the Upside-Down Label Check's own card. **Result (against the upright All On of
+  6fa8000): half-turned photos with the check 201 right of 202 counted (only 0069/s1, the knife-edge scan; no confident-wrong, time
+  +1% with the PC's speed taken out); with the check off 155 of 202 and +109% time -> the check gives back 46 scans.** Full Digit
+  Locator job 20261224-142330-8e95c6 (Baby 611b19 passed) queued behind them. **Digit Cropper leftovers:** 171815 all 14
   cases RIGHT now; 175717 is no miss (the label is folded: its last three digits are not on the photo); **tools/upgrade_recuts.py**
   (new): 114 former Red positions are RIGHT and wait to go on the review page as `upN` AFTER the Digit Locator verdict (they add
   Unconfirmed = no training until marked; the page source already has the caption). **Sticker misreads by the Text Reader** (34
