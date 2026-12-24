@@ -808,3 +808,203 @@ index 81f06eb..61b1a96 100644
    }
    s = s.replace(/(^|\n)((?:<uli\b[^>]*>[^\n]*<\/uli>(?:\n|$))+)/g, (_, prefix, block) =>
      `${prefix}<ul>${block.trim().replace(/<uli\b([^>]*)>/g, '<li$1>').replace(/<\/uli>/g, '</li>')}</ul>`);
+diff --git a/static/js/sessions.js b/static/js/sessions.js
+index 2cc39b5..221a511 100644
+--- a/static/js/sessions.js
++++ b/static/js/sessions.js
+@@ -30,7 +30,7 @@ const SIDEBAR_MAX_VISIBLE = 10;
+ const FOLDER_MAX_VISIBLE = 5;
+ let _showAllSessions = false;
+ let _expandedFolders = {};  // folderName -> true if "show more" clicked
+-let _sortMode = Storage.get('odysseus-session-sort') || 'active'; // default to last active
++let _sortMode = 'active'; // Medusa: always last active (no sort picker)
+ const DATE_SECTION_COLLAPSE_KEY = 'ody-session-date-section-collapsed';
+ let _autoCreateInProgress = false; // guard against recursive auto-create
+ const _INCOGNITO_SESSIONS_KEY = 'ody-incognito-sessions'; // sessionStorage key for incognito session IDs
+@@ -798,7 +798,7 @@ function createSessionItem(s) {
+   // Favorite bookmark replaces session-icon when important
+   if (s.is_important && !isOpenClaw) {
+     icon.className = 'session-icon session-fav';
+-    icon.title = 'Unfavorite';
++    icon.title = 'Unpin';
+     icon.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>';
+     icon.addEventListener('click', async (e) => {
+       e.stopPropagation();
+@@ -806,7 +806,7 @@ function createSessionItem(s) {
+       fd.append('important', false);
+       await fetch(`${API_BASE}/api/session/${s.id}/important`, { method: 'POST', body: fd });
+       s.is_important = false;
+-      uiModule.showToast('Unfavorited');
++      uiModule.showToast('Unpinned');
+       renderSessionList();
+     });
+   }
+@@ -840,10 +840,10 @@ function createSessionItem(s) {
+   if (chatTitle) _prevSessionTitles.set(s.id, chatTitle);
+ 
+   let label = chatTitle;
+-  if (s.model) label += ' · ' + s.model.split('/').pop();
++  // Medusa: just the chat's name (the model is picked automatically, so it isn't shown).
+   if (s.archived) label += ' [archived]';
+   span.textContent = label;
+-  span.title = (s.model ? s.model.split('/').pop() + ' · ' : '') + chatTitle;
++  span.title = chatTitle;
+   span.classList.add('text-ellipsis');
+ 
+   // Double-click to rename (only when session is already selected)
+@@ -1015,8 +1015,8 @@ function createSessionItem(s) {
+ 
+   // Create a dropdown menu button
+   const menuBtn = document.createElement('button');
+-  menuBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
+-  menuBtn.title = 'Session actions';
++  menuBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
++  menuBtn.title = 'Chat options';
+   menuBtn.className = 'hamburger session-menu-btn';
+ 
+   // Create dropdown menu
+@@ -1040,12 +1040,9 @@ function createSessionItem(s) {
+ 
+   const deleteItem = document.createElement('div');
+   deleteItem.className = 'dropdown-item-compact dropdown-item-danger';
+-  deleteItem.innerHTML = _icon(_deleteIcon) + '<span>Delete</span><span class="dropdown-shortcut">' + _mod + '+Alt+D</span>';
++  deleteItem.innerHTML = _icon(_deleteIcon) + '<span>Delete</span>';
+ 
+ 
+-
+-  dropdown.appendChild(renameItem);
+-
+   // Star/Unstar item
+   if (!isOpenClaw) {
+     const _favIcon = s.is_important
+@@ -1053,7 +1050,7 @@ function createSessionItem(s) {
+       : '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>';
+     const starItem = document.createElement('div');
+     starItem.className = 'dropdown-item-compact';
+-    starItem.innerHTML = _icon(_favIcon) + '<span>' + (s.is_important ? 'Unfavorite' : 'Favorite') + '</span><span class="dropdown-shortcut">' + _mod + '+Alt+F</span>';
++    starItem.innerHTML = _icon(_favIcon) + '<span>' + (s.is_important ? 'Unpin' : 'Pin') + '</span>';
+     starItem.addEventListener('click', async (e) => {
+       e.stopPropagation();
+       const newVal = !s.is_important;
+@@ -1066,6 +1063,7 @@ function createSessionItem(s) {
+     });
+     dropdown.appendChild(starItem);
+   }
++  dropdown.appendChild(renameItem);
+ 
+   const copyItem = document.createElement('div');
+   copyItem.className = 'dropdown-item-compact';
+@@ -1120,23 +1118,18 @@ function createSessionItem(s) {
+     // On mobile, "Select" is the primary multi-pick action — put it at the top
+     // of the menu. On desktop keep its original position.
+     if (window.innerWidth <= 768) {
+-      dropdown.insertBefore(selectMoreItem, dropdown.firstChild);
++
+     } else {
+-      dropdown.appendChild(selectMoreItem);
+     }
+   }
+ 
+   // Copy & Move to folder
+   const folderItem = buildFolderSubmenu(s.id, s.folder, dropdown);
+-  dropdown.appendChild(copyItem);
+-  dropdown.appendChild(folderItem);
+ 
+   // Separator before destructive actions
+   const _sep = document.createElement('div');
+   _sep.style.cssText = 'height:1px;margin:3px 0;background:color-mix(in srgb,var(--border) 40%,transparent)';
+-  dropdown.appendChild(_sep);
+ 
+-  dropdown.appendChild(archiveItem);
+   dropdown.appendChild(deleteItem);
+ 
+   // Mobile-only Cancel — explicit close for touch users. CSS hides it on
+@@ -1160,9 +1153,8 @@ function createSessionItem(s) {
+       label: node.querySelector(':scope > span:not(.dropdown-icon):not(.dropdown-shortcut)')?.textContent || node.textContent,
+     })),
+   );
+-  orderedSessionItems.forEach(item => dropdown.appendChild(item.node));
+-  const archiveBoundary = orderedSessionItems.find(item => actionMenuRank(item) >= 700);
+-  if (archiveBoundary) dropdown.insertBefore(_sep, archiveBoundary.node);
++  // Medusa: the menu is just Pin, Rename, Delete (in that order), so no reordering or divider.
++  void orderedSessionItems;
+ 
+   // Add event listeners
+   menuBtn.addEventListener('click', (e) => {
+@@ -1231,7 +1223,7 @@ function createSessionItem(s) {
+ 
+   deleteItem.addEventListener('click', async () => {
+     if (s.is_important) {
+-      uiModule.showToast('Unfavorite before deleting');
++      uiModule.showToast('Unpin this chat before deleting it');
+       dropdown.style.display = 'none';
+       return;
+     }
+@@ -1414,7 +1406,7 @@ function _appendSessionItemsWithDateHeaders(frag, items) {
+   let lastLabel = null;
+   let collapsed = false;
+   for (const s of items) {
+-    const label = _dateBucketLabel(_sessionBucketDate(s));
++    const label = 'Recents';
+     if (label !== lastLabel) {
+       frag.appendChild(_createDateSectionHeader(label, 'session'));
+       collapsed = _isDateSectionCollapsed('session', label);
+@@ -1427,8 +1419,8 @@ function _appendSessionItemsWithDateHeaders(frag, items) {
+ 
+ function _appendFavoriteSessionItems(frag, items) {
+   if (!items.length) return;
+-  frag.appendChild(_createDateSectionHeader('Favorites', 'session'));
+-  if (_isDateSectionCollapsed('session', 'Favorites')) return;
++  frag.appendChild(_createDateSectionHeader('Pinned', 'session'));
++  if (_isDateSectionCollapsed('session', 'Pinned')) return;
+   for (const s of items) {
+     frag.appendChild(createSessionItem(s));
+   }
+@@ -1505,16 +1497,13 @@ function _renderSessionListImpl() {
+       ...orderedSessions.filter(s => !s.is_important),
+     ];
+ 
+-    const limit = _showAllSessions ? allFlat.length : SIDEBAR_MAX_VISIBLE;
+-    const visible = allFlat.slice(0, limit);
+-
+-    const visibleFavorites = visible.filter(s => s.is_important);
+-    const visibleRegular = visible.filter(s => !s.is_important);
++    const visibleFavorites = allFlat.filter(s => s.is_important);
++    const allRegular = allFlat.filter(s => !s.is_important);
++    const visibleRegular = _showAllSessions ? allRegular : allRegular.slice(0, SIDEBAR_MAX_VISIBLE);
+     _appendFavoriteSessionItems(_frag, visibleFavorites);
+     _appendSessionItemsWithDateHeaders(_frag, visibleRegular);
+ 
+-    if (allFlat.length > SIDEBAR_MAX_VISIBLE) {
+-      const remaining = allFlat.length - SIDEBAR_MAX_VISIBLE;
++    if (allRegular.length > SIDEBAR_MAX_VISIBLE && !_isDateSectionCollapsed('session', 'Recents')) {
+       const toggleBtn = document.createElement('button');
+       toggleBtn.className = 'session-show-more-btn';
+       toggleBtn.textContent = _showAllSessions ? 'Show less' : 'Show all';
+@@ -2860,7 +2849,7 @@ export async function deleteCurrentSessionFromTopMenu() {
+   }
+   const session = sessions.find(s => String(s.id) === String(sid));
+   if (session?.is_important) {
+-    uiModule.showToast('Unfavorite before deleting');
++    uiModule.showToast('Unpin this chat before deleting it');
+     return false;
+   }
+   if (!await _confirmSessionDeletion([sid])) {
+@@ -2914,7 +2903,7 @@ async function _onSessionListKeydown(e) {
+     const s = sessions.find(x => x.id === sid);
+     if (!s) return;
+     if (s.is_important) {
+-      uiModule.showToast('Unfavorite before deleting');
++      uiModule.showToast('Unpin this chat before deleting it');
+       return;
+     }
+     const ok = await _confirmSessionDeletion([s.id]);
+@@ -4092,7 +4081,7 @@ export function closeArchive() {
+ /** Update has_documents flag for a session and re-render the sidebar icon */
+ export function getSortMode() { return _sortMode; }
+ export function setSortMode(mode) {
+-  _sortMode = mode || null;
++  _sortMode = 'active';
+   if (mode) Storage.set('odysseus-session-sort', mode);
+   else Storage.remove('odysseus-session-sort');
+   renderSessionList();

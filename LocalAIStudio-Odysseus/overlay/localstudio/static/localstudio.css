@@ -214,3 +214,27 @@ html.ls-app #ls-phone-btn, html.ls-app .export-dl-btn { display: none !important
 .ls-viper-icon { flex-shrink: 0; width: 20px; height: 20px; margin: -3px -3px -3px -3px; background: currentColor; opacity: .75;
   -webkit-mask: url('/lo/static/brand/viper-eye.png') center / contain no-repeat;
   mask: url('/lo/static/brand/viper-eye.png') center / contain no-repeat; }
+
+
+/* Side menu laid out like a plain chat app: actions on top, then Pinned and Recents. */
+#sessions-section > .section-header-flex, #tools-section > .section-header-flex { display: none !important; }
+#sessions-section { margin-top: 14px; }
+#session-list .date-section-header { text-transform: none; font-size: 12px; font-weight: 500; letter-spacing: 0;
+  padding: 10px 10px 6px; gap: 6px; color: color-mix(in srgb, var(--fg) 55%, transparent); }
+#session-list .date-section-header::after { content: ''; flex: 0 0 auto; width: 6px; height: 6px; background: none;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg);
+  opacity: .8; transition: transform .15s; }
+#session-list .date-section-header.collapsed::after { transform: rotate(-45deg); opacity: .8; }
+#session-list .date-section-header:not(:first-child) { margin-top: 12px; }
+#session-list .session-item { border-radius: 8px; }
+#session-list .session-item .session-icon:not(.session-fav), #session-list .session-item .session-star,
+#session-list .session-item .item-drag-handle { display: none !important; }
+#session-list .session-item .session-menu-btn { opacity: 0; border-radius: 6px; width: 24px; height: 22px; }
+#session-list .session-item:hover .session-menu-btn, #session-list .session-item .session-menu-btn:focus-visible,
+#session-list .session-item.active .session-menu-btn { opacity: .75; }
+#session-list .session-item .session-menu-btn:hover { opacity: 1; background: color-mix(in srgb, var(--fg) 12%, transparent) !important; }
+#session-list .session-item .session-menu-btn svg { transform: none !important; }
+.session-show-more-btn { text-align: left; padding: 8px 10px; font-size: .85em; opacity: .55; }
+.session-dropdown-menu { border-radius: 10px; padding: 5px; min-width: 150px; }
+.session-dropdown-menu .dropdown-item-compact { border-radius: 6px; padding: 7px 10px; }
+.session-dropdown-menu .dropdown-item-danger, .session-dropdown-menu .dropdown-item-danger .dropdown-icon { color: #f08a8a !important; }

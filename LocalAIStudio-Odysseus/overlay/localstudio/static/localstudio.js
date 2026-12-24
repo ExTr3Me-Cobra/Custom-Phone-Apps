@@ -88,6 +88,14 @@ function openViperVision() {
 }
 
 function hideUnused() {
+  // Side menu in the order New Chat, Search, tools, then the chat list (Pinned / Recents), always open.
+  const chatsSec = document.getElementById('sessions-section');
+  const toolsSec = document.getElementById('tools-section');
+  if (chatsSec && toolsSec) {
+    if (toolsSec.nextElementSibling !== chatsSec) toolsSec.after(chatsSec);
+    if (chatsSec.classList.contains('collapsed')) chatsSec.classList.remove('collapsed');
+    if (toolsSec.classList.contains('collapsed')) toolsSec.classList.remove('collapsed');
+  }
   document.querySelectorAll('.section-title, .section-header-flex span').forEach((el) => {
     const t = (el.textContent || '').trim();
     if (/^(Email|Notes|Tasks|Calendar)$/i.test(t)) el.closest('.section')?.classList.add('ls-hidden-section');
