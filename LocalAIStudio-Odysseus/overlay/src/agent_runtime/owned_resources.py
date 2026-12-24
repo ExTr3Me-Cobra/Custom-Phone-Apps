@@ -225,8 +225,14 @@ def _memory_record(identifier, owner, thread, *, prefix=False):
     from src.ai_interaction import _memory_manager
     if _memory_manager is None:
         raise ResourceIdentityError("Memory store is unavailable")
-    rows = [row for row in _memory_manager.load(owner=owner) if isinstance(row, dict)
-            and _memory_owner_matches(row.get("owner"), owner) and isinstance(row.get("id"), str)
+    # Medusa: one user, no sign-in. Memories are saved under whatever owner the chat carried
+    # (often none), while this check runs as the reserved local owner, so no memory was ever
+    # found and every edit or delete was refused as "missing or ambiguous". With sign-in off
+    # there is only one person's memory, so all of it is looked through.
+    from src.owner_identity import auth_disabled as _one_user
+    _all = _one_user()
+    rows = [row for row in (_memory_manager.load() if _all else _memory_manager.load(owner=owner)) if isinstance(row, dict)
+            and (_all or _memory_owner_matches(row.get("owner"), owner)) and isinstance(row.get("id"), str)
             and (row["id"].startswith(identifier) if prefix else row["id"] == identifier)]
     if len(rows) != 1 or not identifier or rows[0].get("timestamp") is None or rows[0]["id"] in {"", "*"}:
         raise ResourceIdentityError("Memory selector is missing or ambiguous")

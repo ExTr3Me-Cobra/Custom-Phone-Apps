@@ -87,8 +87,7 @@ def answer_now(payload) -> None:
     nothing. So this one request goes out with thinking off and no tools, which leaves the
     model nothing to do but write the answer."""
     messages = payload.get("messages") or []
-    if not any(isinstance(m, dict) and m.get("role") == "system" and ANSWER_NOW in _text(m.get("content"))
-               for m in messages):
+    if not any(isinstance(m, dict) and ANSWER_NOW in _text(m.get("content")) for m in messages):
         return
     # The app folds the nudge into an earlier system message, so every message is checked,
     # not just the last few. It lasts for the rest of this one reply only.

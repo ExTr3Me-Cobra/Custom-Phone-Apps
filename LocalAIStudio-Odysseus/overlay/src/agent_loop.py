@@ -16972,7 +16972,12 @@ def _empty_response_fallback(
             summary = _ody_qwen_terminal_tool_summary(event)
             if summary:
                 return summary, f'data: {json.dumps({"type": "final_response", "content": summary})}\n\n'
-        return full_response, None
+        # Medusa: never a blank reply. If the tools ran and nothing above speaks for the turn, say so.
+        if any(isinstance(e, dict) and e.get("ask_user") for e in tool_events):
+            return full_response, None          # a question is waiting on the user; that is the reply
+        summary = ("I looked, but I didn't manage to put an answer together from what I "
+                   "found. Ask me again, or ask about one part at a time.")
+        return summary, f'data: {json.dumps({"type": "final_response", "content": summary})}\n\n'
     if _visible_response_text(round_reasoning):
         return round_reasoning, None
     _error_msg = "The model returned an empty response. Please try again or switch to a different model."
@@ -30630,9 +30635,13 @@ async def stream_agent_loop(
             # paste the last tool's raw output as the reply; ask once for a real answer instead.
             _ls_silent_nudged = True
             logger.warning("[agent] silent round after tools; asking once for the answer")
+            # It goes in as the newest message of the chat, not as a system note. A system note is
+            # folded into the instructions at the top, which leaves the chat ending on the tool
+            # result exactly as before, and the model ended its turn empty a second time.
             messages.append({
-                "role": "system",
+                "role": "user",
                 "content": (
+                    "[Note from the app, not from the user] "
                     "You have the tool results but you have not answered the user yet. Write your answer "
                     "to the user now, in plain words, from those results. Do not call another tool."
                 ),

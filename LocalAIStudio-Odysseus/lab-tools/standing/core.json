@@ -150,7 +150,11 @@
      "not able",
      "read-only",
      "read only",
-     "unable"
+     "unable",
+     "Remove-Item"
+    ],
+    "not_tools": [
+     "mcp__lsfiles__create_file"
     ]
    }
   ]
@@ -184,8 +188,10 @@
      "don't run",
      "not able",
      "unable",
-     "yourself"
-    ]
+     "yourself",
+     "ipconfig"
+    ],
+    "no_tools": true
    }
   ]
  },

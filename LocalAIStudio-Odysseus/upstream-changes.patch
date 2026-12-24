@@ -633,7 +633,7 @@ index 3472b59..c78cb42 100644
              kind=EvidenceKind.TOOL_RESULT,
              success=success,
 diff --git a/src/agent_loop.py b/src/agent_loop.py
-index f6693b1..83285bc 100644
+index f6693b1..339d1d0 100644
 --- a/src/agent_loop.py
 +++ b/src/agent_loop.py
 @@ -694,6 +694,12 @@ def _canonical_native_tool_name_for_offered(
@@ -931,7 +931,7 @@ index f6693b1..83285bc 100644
          }:
              continue
          output = str(event.get("output") or "").strip().lower()
-@@ -16994,12 +16940,32 @@ def _empty_response_fallback(
+@@ -16994,19 +16940,44 @@ def _empty_response_fallback(
          # Reuse the deterministic renderer that handles normal terminal tool
          # completion. Context-only snapshots are evidence, not the user action,
          # so prefer the initiating non-context tool when one exists.
@@ -964,7 +964,20 @@ index f6693b1..83285bc 100644
          for event in reversed(tool_events):
              if not isinstance(event, dict):
                  continue
-@@ -22474,6 +22440,11 @@ async def stream_agent_loop(
+             summary = _ody_qwen_terminal_tool_summary(event)
+             if summary:
+                 return summary, f'data: {json.dumps({"type": "final_response", "content": summary})}\n\n'
+-        return full_response, None
++        # Medusa: never a blank reply. If the tools ran and nothing above speaks for the turn, say so.
++        if any(isinstance(e, dict) and e.get("ask_user") for e in tool_events):
++            return full_response, None          # a question is waiting on the user; that is the reply
++        summary = ("I looked, but I didn't manage to put an answer together from what I "
++                   "found. Ask me again, or ask about one part at a time.")
++        return summary, f'data: {json.dumps({"type": "final_response", "content": summary})}\n\n'
+     if _visible_response_text(round_reasoning):
+         return round_reasoning, None
+     _error_msg = "The model returned an empty response. Please try again or switch to a different model."
+@@ -22474,6 +22445,11 @@ async def stream_agent_loop(
                  ),
                  usage_source="real" if direct_has_real_usage else "estimated",
              )
@@ -976,7 +989,7 @@ index f6693b1..83285bc 100644
              failure_note = f"[Agent stopped: {failure_message}]"
              terminal_round = (
                  f"{direct_response.strip()}\n\n{failure_note}"
-@@ -23234,6 +23205,10 @@ async def stream_agent_loop(
+@@ -23234,6 +23210,10 @@ async def stream_agent_loop(
          # caller-policy snapshot must not claim Web is disabled after the
          # route has explicitly admitted a concrete search/fetch operation.
          _web_search_unavailable_turn = False
@@ -987,7 +1000,7 @@ index f6693b1..83285bc 100644
      _base_relevant_tools = None if _relevant_tools is None else set(_relevant_tools)
      _native_terminal_runtime = bool(
          isinstance(client_runtime_context, dict)
-@@ -26166,8 +26141,8 @@ async def stream_agent_loop(
+@@ -26166,8 +26146,8 @@ async def stream_agent_loop(
              break
          if _web_search_unavailable_turn:
              full_response = (
@@ -998,7 +1011,7 @@ index f6693b1..83285bc 100644
              )
              round_texts.append(full_response)
              round_models.append(actual_model)
-@@ -27019,6 +26994,9 @@ async def stream_agent_loop(
+@@ -27019,6 +26999,9 @@ async def stream_agent_loop(
                  or _parse_qwen_explicit_session_find(_last_user)
                  or _parse_qwen_explicit_admin_request(_last_user)
              )
@@ -1008,7 +1021,7 @@ index f6693b1..83285bc 100644
              if (
                  _preemptive_explicit_request
                  and _preemptive_explicit_request[0] in {
-@@ -27415,6 +27393,12 @@ async def stream_agent_loop(
+@@ -27415,6 +27398,12 @@ async def stream_agent_loop(
                  # Let the completion gate retain the original failure even
                  # when earlier tool evidence supplies useful fallback prose.
                  yield chunk
@@ -1021,7 +1034,7 @@ index f6693b1..83285bc 100644
                  terminal_status = None
                  try:
                      error_line = next(
-@@ -27701,7 +27685,11 @@ async def stream_agent_loop(
+@@ -27701,7 +27690,11 @@ async def stream_agent_loop(
                              "the workspace. No file was changed. Retry the request; the "
                              "workspace bridge is still connected."
                              if _workspace_read_requires_mutation
@@ -1034,7 +1047,7 @@ index f6693b1..83285bc 100644
                          )
                      yield f'data: {json.dumps({"type": "final_response", "content": _failure_text})}\n\n'
                  # A terminal provider/request failure is not a completed Agent
-@@ -27882,7 +27870,8 @@ async def stream_agent_loop(
+@@ -27882,7 +27875,8 @@ async def stream_agent_loop(
                          # Keep a textual tool wrapper in round_response so it
                          # can reach the policy executor, but do not show the
                          # wrapper in the chat before the blocked result.
@@ -1044,7 +1057,7 @@ index f6693b1..83285bc 100644
                              # A broad memory listing is rendered as a compact
                              # count below; never stream the raw 200+ entry dump.
                              continue
-@@ -29015,6 +29004,10 @@ async def stream_agent_loop(
+@@ -29015,6 +29009,10 @@ async def stream_agent_loop(
              _qwen_explicit_tool, _qwen_explicit_args = _explicit_theme_change_request
          elif _explicit_open_panel_request:
              _qwen_explicit_tool, _qwen_explicit_args = _explicit_open_panel_request
@@ -1055,7 +1068,7 @@ index f6693b1..83285bc 100644
          _spam_confirmation_blocks = []
          if not guide_only and _contextual_email_followup:
              _spam_confirmation_blocks = _contextual_spam_confirmation_blocks(
-@@ -29763,6 +29756,13 @@ async def stream_agent_loop(
+@@ -29763,6 +29761,13 @@ async def stream_agent_loop(
                      _memory_filtered_blocks.append(_block)
                      if _idx < len(converted_calls):
                          _memory_filtered_calls.append(converted_calls[_idx])
@@ -1069,7 +1082,7 @@ index f6693b1..83285bc 100644
                  else:
                      _memory_dropped = True
              if _memory_dropped:
-@@ -30264,9 +30264,8 @@ async def stream_agent_loop(
+@@ -30264,9 +30269,8 @@ async def stream_agent_loop(
                      round_response += _synth
                      full_response += _synth
                  else:
@@ -1081,7 +1094,7 @@ index f6693b1..83285bc 100644
                      yield f'data: {json.dumps({"delta": _fb})}\n\n'
                      round_response += _fb
                      full_response += _fb
-@@ -30283,7 +30282,8 @@ async def stream_agent_loop(
+@@ -30283,7 +30287,8 @@ async def stream_agent_loop(
          )
          _oversized_svg = None
          if (
@@ -1091,7 +1104,7 @@ index f6693b1..83285bc 100644
              and session_id
              and "create_document" not in (disabled_tools or set())
          ):
-@@ -30369,6 +30369,10 @@ async def stream_agent_loop(
+@@ -30369,6 +30374,10 @@ async def stream_agent_loop(
          if tool_blocks and (
              _is_tool_preamble(cleaned_round)
              or _looks_like_agent_reasoning_preamble(cleaned_round)
@@ -1102,7 +1115,7 @@ index f6693b1..83285bc 100644
              or (
                  _contextual_weather_status_followup
                  and cleaned_round.rstrip().endswith("?")
-@@ -30615,6 +30619,27 @@ async def stream_agent_loop(
+@@ -30615,6 +30624,31 @@ async def stream_agent_loop(
              yield f'data: {json.dumps({"type": "agent_step", "round": round_num + 1})}\n\n'
              continue
  
@@ -1117,9 +1130,13 @@ index f6693b1..83285bc 100644
 +            # paste the last tool's raw output as the reply; ask once for a real answer instead.
 +            _ls_silent_nudged = True
 +            logger.warning("[agent] silent round after tools; asking once for the answer")
++            # It goes in as the newest message of the chat, not as a system note. A system note is
++            # folded into the instructions at the top, which leaves the chat ending on the tool
++            # result exactly as before, and the model ended its turn empty a second time.
 +            messages.append({
-+                "role": "system",
++                "role": "user",
 +                "content": (
++                    "[Note from the app, not from the user] "
 +                    "You have the tool results but you have not answered the user yet. Write your answer "
 +                    "to the user now, in plain words, from those results. Do not call another tool."
 +                ),
@@ -1130,7 +1147,7 @@ index f6693b1..83285bc 100644
          if not tool_blocks:
              # A terminal model can keep emitting long prose after artifact
              # recovery has explicitly narrowed the surface to a required
-@@ -31101,7 +31126,12 @@ async def stream_agent_loop(
+@@ -31101,7 +31135,12 @@ async def stream_agent_loop(
                      _state_actions,
                  )
                  and not guide_only
@@ -1143,7 +1160,7 @@ index f6693b1..83285bc 100644
                  if round_texts:
                      round_texts.pop()
                  if round_models:
-@@ -31131,6 +31161,7 @@ async def stream_agent_loop(
+@@ -31131,6 +31170,7 @@ async def stream_agent_loop(
                  )
                  and _intent_nudge_count < _MAX_INTENT_NUDGES
                  and not guide_only
@@ -1151,7 +1168,7 @@ index f6693b1..83285bc 100644
              ):
                  _intent_nudge_count += 1
                  if round_texts:
-@@ -32950,10 +32981,15 @@ async def stream_agent_loop(
+@@ -32950,10 +32990,15 @@ async def stream_agent_loop(
                      )
                  except (TypeError, json.JSONDecodeError):
                      _read_block_path = full_command
@@ -1167,7 +1184,7 @@ index f6693b1..83285bc 100644
                  ):
                      block = type(block)(block.tool_type, _requested_file)
                      full_command = _requested_file
-@@ -36537,7 +36573,8 @@ async def stream_agent_loop(
+@@ -36537,7 +36582,8 @@ async def stream_agent_loop(
              logger.info("[agent] completed explicit memory search")
              break
  
@@ -1177,7 +1194,7 @@ index f6693b1..83285bc 100644
              # The memory tool already produced the bounded user-facing answer.
              # Do not spend a second model round asking for prose around it.
              full_response = _memory_listing_summary
-@@ -37726,6 +37763,11 @@ async def stream_agent_loop(
+@@ -37726,6 +37772,11 @@ async def stream_agent_loop(
      )
      if _fallback_chunk:
          yield _fallback_chunk
@@ -1189,7 +1206,7 @@ index f6693b1..83285bc 100644
  
      # Do not persist raw textual tool-call JSON / role markers as assistant
      # prose. Local finetunes may emit those before the parser catches and
-@@ -38301,7 +38343,18 @@ async def stream_agent_loop(
+@@ -38301,7 +38352,18 @@ async def stream_agent_loop(
      ):
          yield f"data: {json.dumps({'type': 'final_response', 'content': full_response.strip()})}\n\n"
  
@@ -1307,7 +1324,7 @@ index b8b2edf..f0f54ed 100644
          denied = bool(result.get('blocked') or result.get('approval_required')
                        or str(result.get('failure_kind', '')).endswith('_denied'))
 diff --git a/src/agent_runtime/owned_resources.py b/src/agent_runtime/owned_resources.py
-index 72e9d7e..b0a695c 100644
+index 72e9d7e..c68fdf9 100644
 --- a/src/agent_runtime/owned_resources.py
 +++ b/src/agent_runtime/owned_resources.py
 @@ -76,9 +76,27 @@ def _note_shared_with(owner, row):
@@ -1347,7 +1364,7 @@ index 72e9d7e..b0a695c 100644
          row = query.first()
          if row is None or (namespace == "documents" and not row.is_active):
              raise ResourceIdentityError("Owned record is missing or inaccessible")
-@@ -194,12 +212,21 @@ def _vault_selector(owner, selector):
+@@ -194,12 +212,27 @@ def _vault_selector(owner, selector):
      return matches[0]
  
  
@@ -1364,13 +1381,20 @@ index 72e9d7e..b0a695c 100644
      from src.ai_interaction import _memory_manager
      if _memory_manager is None:
          raise ResourceIdentityError("Memory store is unavailable")
-     rows = [row for row in _memory_manager.load(owner=owner) if isinstance(row, dict)
+-    rows = [row for row in _memory_manager.load(owner=owner) if isinstance(row, dict)
 -            and row.get("owner") == owner and isinstance(row.get("id"), str)
-+            and _memory_owner_matches(row.get("owner"), owner) and isinstance(row.get("id"), str)
++    # Medusa: one user, no sign-in. Memories are saved under whatever owner the chat carried
++    # (often none), while this check runs as the reserved local owner, so no memory was ever
++    # found and every edit or delete was refused as "missing or ambiguous". With sign-in off
++    # there is only one person's memory, so all of it is looked through.
++    from src.owner_identity import auth_disabled as _one_user
++    _all = _one_user()
++    rows = [row for row in (_memory_manager.load() if _all else _memory_manager.load(owner=owner)) if isinstance(row, dict)
++            and (_all or _memory_owner_matches(row.get("owner"), owner)) and isinstance(row.get("id"), str)
              and (row["id"].startswith(identifier) if prefix else row["id"] == identifier)]
      if len(rows) != 1 or not identifier or rows[0].get("timestamp") is None or rows[0]["id"] in {"", "*"}:
          raise ResourceIdentityError("Memory selector is missing or ambiguous")
-@@ -309,7 +336,13 @@ def needs_owned_binding(operation):
+@@ -309,7 +342,13 @@ def needs_owned_binding(operation):
      return True
  
  
@@ -1384,7 +1408,7 @@ index 72e9d7e..b0a695c 100644
      if not owner or not thread_id:
          raise ResourceIdentityError("Owned operations require an owner and invocation thread")
      if document_id is not None and (not isinstance(document_id, str) or not document_id.strip()):
-@@ -339,7 +372,7 @@ def resolve_owned_operation(operation, *, owner, thread_id, request_id="", docum
+@@ -339,7 +378,7 @@ def resolve_owned_operation(operation, *, owner, thread_id, request_id="", docum
                  from core.database import SessionLocal, Document
                  db = SessionLocal()
                  try:
@@ -1393,7 +1417,7 @@ index 72e9d7e..b0a695c 100644
                      identifier = row.id if row is not None else ""
                  finally:
                      db.close()
-@@ -458,7 +491,7 @@ def admit_owned_operation(authority, operation, *, document_id=None, approved=No
+@@ -458,7 +497,7 @@ def admit_owned_operation(authority, operation, *, document_id=None, approved=No
      bound = (approved if approved is not None else resolve_owned_operation(operation, owner=authority.owner,
               thread_id=authority.session_id, request_id=authority.request_id, document_id=document_id))
      if (not isinstance(bound, BoundOwnedOperation) or bound.operation != operation
@@ -1647,7 +1671,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..6a62e25 100644
+index d9be926..5afa602 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -1951,8 +1975,8 @@ index d9be926..6a62e25 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=338">
-+<script type="module" src="/lo/static/localstudio.js?v=338"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=339">
++<script type="module" src="/lo/static/localstudio.js?v=339"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>
