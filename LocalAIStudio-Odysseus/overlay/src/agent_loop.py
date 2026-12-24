@@ -27622,7 +27622,7 @@ async def stream_agent_loop(
                             "the workspace. No file was changed. Retry the request; the "
                             "workspace bridge is still connected."
                             if _workspace_read_requires_mutation
-                            else "The model provider returned no usable output. No workspace change was made."
+                            else "The AI engine on this PC stopped answering partway through, so there is no reply. Nothing was changed. Send the message again; if it keeps happening, close and reopen Medusa."
                         )
                     yield f'data: {json.dumps({"type": "final_response", "content": _failure_text})}\n\n'
                 # A terminal provider/request failure is not a completed Agent

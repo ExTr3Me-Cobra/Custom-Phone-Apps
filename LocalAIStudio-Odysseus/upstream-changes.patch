@@ -154,7 +154,7 @@ index 3472b59..c78cb42 100644
              kind=EvidenceKind.TOOL_RESULT,
              success=success,
 diff --git a/src/agent_loop.py b/src/agent_loop.py
-index f6693b1..888ad2d 100644
+index f6693b1..d0b4b6e 100644
 --- a/src/agent_loop.py
 +++ b/src/agent_loop.py
 @@ -3643,6 +3643,7 @@ def _parse_qwen_explicit_email_date_list_request(text: str) -> Optional[dict[str
@@ -401,6 +401,15 @@ index f6693b1..888ad2d 100644
              )
              round_texts.append(full_response)
              round_models.append(actual_model)
+@@ -27701,7 +27622,7 @@ async def stream_agent_loop(
+                             "the workspace. No file was changed. Retry the request; the "
+                             "workspace bridge is still connected."
+                             if _workspace_read_requires_mutation
+-                            else "The model provider returned no usable output. No workspace change was made."
++                            else "The AI engine on this PC stopped answering partway through, so there is no reply. Nothing was changed. Send the message again; if it keeps happening, close and reopen Medusa."
+                         )
+                     yield f'data: {json.dumps({"type": "final_response", "content": _failure_text})}\n\n'
+                 # A terminal provider/request failure is not a completed Agent
 @@ -27882,7 +27803,8 @@ async def stream_agent_loop(
                          # Keep a textual tool wrapper in round_response so it
                          # can reach the policy executor, but do not show the
