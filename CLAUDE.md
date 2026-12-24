@@ -558,8 +558,8 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   locator-score.txt carry each seed's model sha256 and the job returns locator_seed<N>_layout.testvec.json (answers "do the seeds
   differ"). **Fairness fix: the Digit Locator had trained on 5 damaged-exam labels with whole-line hand truth while
   tools/cropper_cases.py counts damaged-exam labels as unseen:** LocatorReal.kt now leaves out `ExamSplit.isDamagedExam` labels, so
-  only 4 hand-truth labels (training packages) teach it; **owner asked whether hand recrops on damaged-exam labels may teach the
-  Digit Locator (today: no, never mix).** Hand truth +2 (export 1911: 181410, 174643; both damaged-exam = grading truth only;
+  only 4 hand-truth labels (training packages) teach it; **Hand recrops on damaged-exam labels do NOT teach the Digit Locator (owner, Dec 24: "do what
+  you think is best"; Claude's decision: they stay test material, never mix; only training-package hand truth teaches it).** Hand truth +2 (export 1911: 181410, 174643; both damaged-exam = grading truth only;
   tools/hand_truth_sheets.py fix token `<pos>:<x0>-<x1>,<y0>-<y1>` for a sloping line). Jobs at the build-624 commit: Baby
   20261224-135052-611b19 (the earlier Baby 20261224-134141-359023 predates the fix), then the full `--teach locator` job; card tests
   **ReportCardHalfTurnedTest / ReportCardHalfTurnedOffUpsideDownTest** (every exam photo half-turned before the burst; jobs
