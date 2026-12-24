@@ -1142,6 +1142,8 @@ def describe_language(page: dict | None, audio: str = '', offered=()) -> str:
         return f'Dubbed version chosen on the page, but its audio is {lang_name(audio)}'
     if state == 'failed':
         return 'Default version (an English dub was offered, but choosing it didn\'t work)'
+    if state == 'unchanged' and page.get('marked') == 'sub':
+        return 'Subtitled version (the dub was chosen on the page, but only the subtitled video loaded)'
     if state == 'unchanged':
         return 'Default version (the English dub was chosen on the page, but the video didn\'t change)'
     if page.get('dub') or page.get('sub') or page.get('other') or len(page.get('tracks') or []) > 1:

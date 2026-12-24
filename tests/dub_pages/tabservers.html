@@ -18,7 +18,9 @@ function list() {
     d.addEventListener('click', () => {
       window.serverClicks = (window.serverClicks || 0) + 1;
       box.querySelectorAll('.srv').forEach((x) => x.classList.toggle('active', x === d));
-      document.getElementById('pl').src = '/player.html?t=' + kind + '&s=' + (i + 1);
+      // with ?subfirst, the dubbed list's first server only carries the subtitled version
+      const t = location.search.includes('subfirst') && i === 0 ? 'sub' : kind;
+      document.getElementById('pl').src = '/player.html?t=' + t + '&s=' + (i + 1);
     });
     box.appendChild(d);
   });

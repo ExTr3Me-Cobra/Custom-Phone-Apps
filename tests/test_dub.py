@@ -348,6 +348,81 @@ assert found == [DUBBED[0]] and s.job['_page_lang']['state'] == 'selected', (fou
 ok.append(f'sniff: same video after the dub was chosen -> a dubbed-list server asked for once at {asked[0]:.0f} s, '
           f'its video used ({took:.0f} s)')
 
+# ------------------------------------------------------------------ links that name their version themselves
+assert detect.version_marker(C + 'hls/master.m3u8?t=sub&token=x') == 'sub'
+assert detect.version_marker(C + 'sub/master.m3u8') == 'sub'
+assert detect.version_marker(C + 'show/ep1-dub/index.m3u8') == 'dub'
+assert detect.version_marker(C + 'hls/master.m3u8?type=dubbed') == 'dub'
+assert detect.version_marker(C + 'subscription/master.m3u8?lang=en') is None
+assert detect.version_marker(C + 'sub/master.m3u8?t=dub') is None    # both: no answer
+assert detect.version_marker(C + 'hls/subtitles/master.m3u8') is None
+ok.append('version_marker: whole words of the address only, both or neither gives no answer')
+
+# What the reported run showed (synthetic addresses): the player starts only once the dub is chosen, so there
+# is nothing from before to compare with, and every master it loads names the subtitled version itself. Each
+# server in the dubbed list is tried; none loads the dub, so the video is not called dubbed.
+for k in ('a1', 'a2', 'b1', 'b2'):
+    host = 'one' if k[0] == 'a' else 'two'
+    TEXT[f'https://{host}.example.invalid/hls/master.m3u8?t=sub&tok={k}'] = master(k, [f'https://{host}.example.invalid/hls/720.m3u8'])
+    TEXT[f'https://{host}.example.invalid/hls/720.m3u8?tok={k}'] = media('s' + host)
+TEXT['https://two.example.invalid/hls/master.m3u8?t=dub&tok=d1'] = master('d1', ['https://two.example.invalid/hls/d720.m3u8'])
+TEXT['https://two.example.invalid/hls/d720.m3u8?tok=d1'] = media('dtwo')
+
+
+def tagged(host, t, k):
+    return [f'https://{host}.example.invalid/hls/master.m3u8?t={t}&tok={k}',
+            f'https://{host}.example.invalid/hls/{"d" if t == "dub" else ""}720.m3u8?tok={k}']
+
+
+def sniff_js(js):
+    clock = [0.0]
+    s = recorder.Session('https://example.invalid/show/1', {'id': 'testtest'}, tmp / 'rec', lambda *a: None, lambda: False)
+    s.js = lambda code: js(clock[0], code)
+    s.sleep = lambda secs: clock.__setitem__(0, clock[0] + secs)
+    real_probe = detect.Net.probe
+    s.net.probe = lambda fetch, budget=6.0: real_probe(s.net, lambda u, h, n: TEXT.get(u), budget)
+    real = recorder.time.monotonic
+    recorder.time.monotonic = lambda: clock[0]
+    try:
+        found, st = s.sniff()
+    finally:
+        recorder.time.monotonic = real
+    return s, found, clock[0]
+
+
+def tabbed(second):
+    """A page whose player starts with the dub click; server 2 of its dubbed list plays `second`."""
+    asks = []
+
+    def js(t, code):
+        if 'dubServer' in code:
+            asks.append(t)
+            return {'state': 'clicked', 'servers': {'clicked': 2, 'tries': 2}} if len(asks) == 1 else {'state': 'all-tried'}
+        links = [] if t < 1 else tagged('one', 'sub', 'a1') + (tagged('one', 'sub', 'a2') if t > 4 else [])
+        if asks:
+            links += tagged('two', second, 'b1' if second == 'sub' else 'd1') if t >= asks[0] + 1.5 else []
+        return page(t, lang_at(t), links)
+    return js, asks
+
+
+js, asks = tabbed('sub')
+s, found, took = sniff_js(js)
+pl = s.job['_page_lang']
+assert pl['state'] == 'unchanged' and pl.get('marked') == 'sub', pl
+assert len(asks) == 2, asks       # server 2 chosen, then nothing left to choose
+said = core.describe_language(pl, '', [])
+assert said.startswith('Subtitled version') and 'dub' in said, said
+ok.append(f'sniff: every master names the subtitled version -> both servers tried, not called dubbed ({took:.0f} s), '
+          f'said "{said}"')
+
+js, asks = tabbed('dub')
+s, found, took = sniff_js(js)
+pl = s.job['_page_lang']
+assert pl['state'] == 'selected' and pl.get('marked') == 'dub', pl
+assert found and all('t=dub' in u or '?t=' not in u for u in found) and any('t=dub' in u for u in found), found
+assert len(asks) == 1, asks
+ok.append(f'sniff: the second server of the dubbed list names the dub -> that link used ({took:.0f} s)')
+
 # the dubbed version's own video arrives 5 s after the page shows it chosen: that one is used
 s, found, took = sniff_net(lambda t: page(t, lang_at(t), BEFORE if t < 0.5 else BEFORE + AGAIN if t < 6 else
                                           BEFORE + AGAIN + DUBBED))

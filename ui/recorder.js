@@ -454,6 +454,7 @@
     const pick = pool.find((o) => o.on) || pool[0];
     if (pick) {
       L.servers.clicked = pool.indexOf(pick) + 1;
+      L.servers.tries = 1;
       S.tried.add(serverKey(pick));
       L.before = mediaKey();
       L.serverAt = Date.now();
@@ -463,11 +464,29 @@
     }
     return L.servers;
   }
+  function dubPool(on) {
+    const pool = serverPool();
+    return pool.length ? pool : listNear(on.n);
+  }
   function dubServer() {
-    // asked for by the app when its own check of the network finds the same video still playing
-    if (L.serverAt) return { state: 'done', servers: L.servers };
+    // asked for by the app each time its own check of the network finds the dubbed version still hasn't
+    // loaded: the first time, the server shown as in use (else the first); after that, each server in the
+    // list not yet tried, in order. Some servers in a dubbed list only carry the subtitled version.
     const on = scanOptions().find((o) => o.kind === 'dub' && o.on);
     if (!on) return { state: 'none' };
+    if (L.serverAt) {
+      const pool = dubPool(on);
+      const next = pool.find((o) => !S.tried.has(serverKey(o)));
+      if (!next) return { state: 'all-tried', servers: L.servers };
+      S.tried.add(serverKey(next));
+      L.servers = Object.assign({}, L.servers, { clicked: pool.indexOf(next) + 1, tries: (L.servers.tries || 1) + 1 });
+      L.before = mediaKey();
+      L.serverAt = Date.now();
+      try { choose(next); } catch (e) { log('debug', 'choosing the server failed:', e.message); }
+      log('info', 'the dubbed version still had not loaded: chose server', L.servers.clicked + ' of ' + pool.length);
+      if (L.done) L.done = Object.assign({}, L.done, { servers: L.servers });
+      return { state: 'clicked', servers: L.servers };
+    }
     const sv = serverStep(on, false);
     if (L.done && sv.clicked) L.done = Object.assign({}, L.done, { servers: sv, how: 'the dubbed option shows as selected, and a server from its list was chosen' });
     return { state: sv.clicked ? 'clicked' : 'none', servers: sv };
@@ -878,7 +897,7 @@
     kind: String(x.kind || '').slice(0, 12), dub: x.dub | 0, sub: x.sub | 0, other: x.other | 0, clicks: x.clicks | 0,
     eng: !!x.eng, tracks: Array.isArray(x.tracks) ? x.tracks.slice(0, 8).map((t) => String(t).slice(0, 12)) : [],
     servers: x.servers && typeof x.servers === 'object' ? { dub: x.servers.dub | 0, sub: x.servers.sub | 0, plain: x.servers.plain | 0,
-      near: x.servers.near | 0, clicked: x.servers.clicked | 0, changed: !!x.servers.changed } : null });
+      near: x.servers.near | 0, clicked: x.servers.clicked | 0, tries: x.servers.tries | 0, changed: !!x.servers.changed } : null });
   window.addEventListener('message', (e) => {
     const d = e.data;
     if (!d || typeof d !== 'object') return;

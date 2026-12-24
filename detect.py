@@ -205,6 +205,29 @@ def describe(url: str, limit: int = 160) -> str:
         return '(address)'
 
 
+SUB_WORDS = {'sub', 'subs', 'subbed', 'subtitled', 'softsub', 'hardsub'}
+DUB_WORDS = {'dub', 'dubs', 'dubbed'}
+
+
+def version_marker(url: str) -> str | None:
+    """'sub' or 'dub' when a link's own address names the language version it plays: a whole query value
+    (t=sub) or a whole word of a path piece (/sub/, /ep1-dub/). None when it names neither, or both. Words
+    inside longer ones (a 'subscription' path) never count. One sign among others, never the only one."""
+    try:
+        p = urlparse(url)
+    except Exception:
+        return None
+    words = set()
+    for piece in p.path.lower().split('/'):
+        words.update(w for w in re.split(r'[^a-z0-9]+', piece) if w)
+    for part in p.query.lower().split('&'):
+        v = part.split('=', 1)[1] if '=' in part else ''
+        if v:
+            words.add(v)
+    sub, dub = bool(words & SUB_WORDS), bool(words & DUB_WORDS)
+    return 'sub' if sub and not dub else 'dub' if dub and not sub else None
+
+
 class Net:
     """What one hidden window fetched while a page was open. add() is called from the browser's thread for
     every response; everything else from the job's thread."""

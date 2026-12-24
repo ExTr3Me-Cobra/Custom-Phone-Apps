@@ -510,7 +510,7 @@ class Session:
         dub_at = None             # when the page's dubbed version was first chosen
         before_dub: set = set()   # what was fetched by then: it belongs to the version shown before
         chosen_at = None          # when the page first showed the dubbed version as chosen
-        server_asked = False      # whether the page was asked to choose a server from the dubbed list
+        server_asks = 0           # how many times the page was asked to choose a server from the dubbed list
         while True:
             now = time.monotonic()
             if now - start > SNIFF_MAX or (now - active_at > SNIFF_SECONDS and now - start > SNIFF_SECONDS):
@@ -567,19 +567,21 @@ class Session:
                 if now - chosen_at < DUB_AFTER and not self._dub_arrived(
                         [e.url for e in self.net.links() if e.url not in gone()], before_dub, lang):
                     dub_wait = True
-                    if not server_asked and now - chosen_at >= DUB_SERVER_AFTER:
+                    if 0 <= server_asks < MAX_SERVERS and now - chosen_at >= DUB_SERVER_AFTER:
                         # On many pages the dubbed option only shows its own list of servers; the player
-                        # keeps its video until one of them is chosen. Asked once, with the page's controls.
-                        server_asked = True
+                        # keeps its video until one of them is chosen, and some of them may not carry the dub.
+                        # Each untried server in that list is chosen in turn, with the page's own controls.
+                        server_asks += 1
                         r = self.js('window.__vg && window.__vg.dubServer ? window.__vg.dubServer() : null') or {}
                         if r.get('state') == 'clicked':
-                            chosen_at = now   # the dubbed list's server is given the full wait
-                            lg.info('[%s] the same video kept playing after the dubbed option was chosen: chose '
-                                    'server %d from the list it shows', self.tag,
+                            chosen_at = now   # each server is given the full wait
+                            lg.info('[%s] the dubbed version hasn\'t loaded since the dubbed option was chosen: '
+                                    'chose server %d from the list it shows', self.tag,
                                     int((r.get('servers') or {}).get('clicked') or 0))
                         else:
-                            lg.info('[%s] the same video kept playing after the dubbed option was chosen; no '
-                                    'server list beside it to choose from (%s)', self.tag, r.get('state') or 'no answer')
+                            server_asks = -1   # nothing (more) to choose
+                            lg.info('[%s] the dubbed version hasn\'t loaded since the dubbed option was chosen; no '
+                                    'other server beside it to choose (%s)', self.tag, r.get('state') or 'no answer')
             settled = not lang or lang['state'] not in ('clicking', 'checking') or now - (dub_at or now) >= DUB_WAIT
             if self.prefer_server is not None and settled and self._pick_server(rnd):
                 start = active_at = time.monotonic()
@@ -647,11 +649,18 @@ class Session:
         if same:
             lg.info('[%s] %d link(s) that showed up after the dub was chosen play the same video as before',
                     self.tag, len(same))
-        return [u for u in newer if u not in same]
+        newer = [u for u in newer if u not in same]
+        # a player that only starts once the dub is chosen has nothing "before" to compare with; a link whose
+        # own address says it is the subtitled version is not the dub, however new it is
+        subbed = [u for u in newer if detect.version_marker(u) == 'sub']
+        if subbed:
+            lg.info('[%s] %d link(s) that showed up after the dub was chosen name the subtitled version in their '
+                    'own address', self.tag, len(subbed))
+        return [u for u in newer if u not in subbed]
 
     def _dub_arrived(self, found, before_dub, lang) -> bool:
         """Whether there is any sign yet that the dubbed version is what will be downloaded."""
-        if self._new_since_dub(found, before_dub):
+        if any(detect.version_marker(u) == 'dub' for u in found) or self._new_since_dub(found, before_dub):
             return True
         net = getattr(self, 'net', None)
         return len(lang.get('tracks') or []) > 1 or bool(net and found and net.audio_choices(found) > 1)
@@ -666,7 +675,17 @@ class Session:
         lang = dict(lang)
         if lang['state'] in ('clicking', 'checking'):
             lang.update(state='failed', how='chose the dubbed option but could not confirm the change in time')
-        if lang['state'] == 'selected' and before_dub:
+        marks = {u: detect.version_marker(u) for u in found}
+        if lang['state'] == 'selected' and any(m == 'dub' for m in marks.values()):
+            # a link that names the dubbed version in its own address: that one, and links that name nothing
+            found = [u for u in found if marks[u] != 'sub']
+            lang['marked'] = 'dub'
+        elif lang['state'] == 'selected' and found and all(m == 'sub' for m in marks.values()):
+            lang.update(state='unchanged', marked='sub', how='the dubbed option shows as chosen, but the video it '
+                        'loaded names the subtitled version in its own address')
+            lg.warning('[%s] the page shows its dubbed version as chosen, but every link found names the subtitled '
+                       'version: not called dubbed', self.tag)
+        elif lang['state'] == 'selected' and before_dub:
             newer = self._new_since_dub(found, before_dub)
             net = getattr(self, 'net', None)
             if newer:
@@ -692,9 +711,10 @@ class Session:
         sv = lang.get('servers')
         if isinstance(sv, dict):   # counts only: the server step taken when the dubbed option changed nothing
             lg.info('[%s] servers beside the dubbed option: %d dubbed, %d subtitled, %d unmarked, %d in the row '
-                    'next to it; player changed by the option itself: %s; server chosen: %s', self.tag,
+                    'next to it; player changed by the option itself: %s; server chosen: %s; servers tried: %d', self.tag,
                     int(sv.get('dub') or 0), int(sv.get('sub') or 0), int(sv.get('plain') or 0), int(sv.get('near') or 0),
-                    'yes' if sv.get('changed') else 'no', ('number %d' % int(sv['clicked'])) if sv.get('clicked') else 'none')
+                    'yes' if sv.get('changed') else 'no', ('number %d' % int(sv['clicked'])) if sv.get('clicked') else 'none',
+                    int(sv.get('tries') or 0))
         self.job['_page_lang'] = lang
         return found
 

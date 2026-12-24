@@ -146,13 +146,26 @@ function check(name, ok, detail) {
       for (let i = 0; i < 8; i++) { out.lang = (await vg(p, () => window.__vg.kick(9))).lang; if (out.lang.state === 'selected') break; await p.waitForTimeout(500); }
       out.r = await vg(p, () => window.__vg.dubServer());
       out.again = await vg(p, () => window.__vg.dubServer());
+      out.last = await vg(p, () => window.__vg.dubServer());
       await p.waitForTimeout(800);
       out.frames = p.frames().map((f) => f.url());
       out.clicks = await vg(p, () => window.serverClicks);
     });
     check('fresh address after Dub: the page alone takes no server step', o.lang.servers && o.lang.servers.changed && !o.lang.servers.clicked, o.lang);
-    check('fresh address after Dub: asked by the app, a dubbed-list server chosen once', o.r.state === 'clicked' && o.again.state === 'done' && o.clicks === 1, o);
-    check('fresh address after Dub: player frame now plays the dubbed version', o.frames.some((u) => /t=dub/.test(u)), o.frames);
+    check('fresh address after Dub: asked by the app, a dubbed-list server chosen', o.r.state === 'clicked' && o.r.servers.clicked === 1 && o.clicks >= 1, o);
+    check('fresh address after Dub: asked again, the next untried server, then none left',
+      o.again.state === 'clicked' && o.again.servers.clicked === 2 && o.last.state === 'all-tried' && o.clicks === 2, o);
+    // the dubbed list's first server only carries the subtitled version: the page alone ends on it; asked by
+    // the app (which sees the subtitled version still loading), the next server is chosen and plays the dub
+    o = await serverVisit(browser, 'tabservers.html?subfirst=1', async (p, out) => {
+      for (let i = 0; i < 12; i++) { out.lang = (await vg(p, () => window.__vg.kick(9))).lang; if (out.lang.state === 'selected') break; await p.waitForTimeout(500); }
+      out.mid = p.frames().map((f) => f.url());
+      out.r = await vg(p, () => window.__vg.dubServer());
+      await p.waitForTimeout(800);
+      out.frames = p.frames().map((f) => f.url());
+    });
+    check('first dubbed server is subtitled: the page alone ends on it', o.lang.servers && o.lang.servers.clicked === 1 && o.mid.some((u) => /t=sub&s=1/.test(u)), o);
+    check('first dubbed server is subtitled: asked again, server 2 chosen and plays the dub', o.r.state === 'clicked' && o.r.servers.clicked === 2 && o.frames.some((u) => /t=dub&s=2/.test(u)), o);
     // ...but a long row of numbered episode boxes beside the tabs is never taken for a server list
     r = await visit(browser, 'tabgrid.html');
     check('tabs beside an episode grid: no episode clicked', r.lang.state === 'selected' && !r.page.epClicks && !(r.lang.servers && r.lang.servers.clicked), r);
