@@ -130,7 +130,9 @@ function hideUnused() {
     viper.className = 'list-item';
     viper.id = 'ls-viper-btn';
     viper.title = 'Viper Vision';
-    viper.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;opacity:0.5;" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><path d="M12 8.5v7"/></svg><span class="grow">Viper Vision</span>';
+    // The Viper Vision Android app's own icon shape (its one-colour launcher icon), drawn in the
+    // menu's icon colour so it follows the theme like the entries around it.
+    viper.innerHTML = '<svg width="14" height="14" viewBox="138 133 240 240" fill="currentColor" style="flex-shrink:0;opacity:0.6;" aria-hidden="true"><path d="M152.29 298.99l42.33-56.35q1.59-2.12 3.84-3.17 2.25-1.06 4.63-1.06t4.63 1.06q2.25 1.06 3.84 3.17l35.98 47.89q1.59 2.12 3.7 3.17 2.12 1.06 4.76 1.06 6.61 0 9.52-5.95 2.91-5.95-1.06-11.24l-26.99-35.72 31.22-41.54q1.59-2.12 3.84-3.17 2.25-1.06 4.63-1.06t4.63 1.06q2.25 1.06 3.84 3.17l74.08 98.68q3.97 5.29 1.06 11.11-2.91 5.82-9.52 5.82H160.76q-6.61 0-9.52-5.82-2.91-5.82 1.06-11.11z"/></svg><span class="grow">Viper Vision</span>';
     viper.addEventListener('click', openViperVision);
     galleryItem.after(viper);
   }
