@@ -9,6 +9,7 @@ import contextlib
 import hmac
 import json
 import logging
+import threading
 import time
 import os
 import re
@@ -489,6 +490,9 @@ def install(app) -> None:
     async def lifespan(a):
         async with original_lifespan(a):
             task = asyncio.create_task(_register_endpoint())
+            # Phone access on: make sure the phone keeper is running (it starts Medusa for a paired phone).
+            if phone.enabled():
+                threading.Thread(target=phone.keeper, args=(True,), daemon=True).start()
             try:
                 yield
             finally:
@@ -511,6 +515,7 @@ def install(app) -> None:
         if refused:
             return JSONResponse({"detail": refused[1]}, status_code=refused[0],
                                 headers={"Cache-Control": "no-store"})
+        phone.note_request(request)
         if path.startswith(_NO_EXEC):
             return JSONResponse({"detail": "Running commands is disabled in Medusa AI Studio."}, status_code=403)
         if (path.startswith(_NO_WRITE) and request.method not in ("GET", "HEAD", "OPTIONS")
@@ -544,6 +549,12 @@ def install(app) -> None:
         # so other websites cannot flip these switches through your browser.
         if request.headers.get("x-localstudio") != "1":
             raise HTTPException(403, "Missing Medusa AI Studio header")
+
+    @app.get("/lo/api/load")
+    async def lo_load():
+        # The three rings: what Medusa and its AI engine are using right now. Numbers only.
+        from localstudio import load as lload
+        return JSONResponse(lload.snapshot(state.OLLAMA_URL), headers={"Cache-Control": "no-store"})
 
     @app.get("/lo/api/state")
     async def lo_state():
@@ -698,7 +709,18 @@ def install(app) -> None:
         if on and not result["ok"]:
             return JSONResponse({**await asyncio.to_thread(phone.overview), "problem": result}, status_code=409)
         phone.set_enabled(on)
+        await asyncio.to_thread(phone.keeper, on)
         return await asyncio.to_thread(phone.overview)
+
+    @app.get("/lo/api/phone/idle")
+    async def lo_phone_idle():
+        # Asked by the phone keeper on this PC: seconds since the phone, and a window here, last used Medusa.
+        return JSONResponse(phone.idle(), headers={"Cache-Control": "no-store"})
+
+    @app.get("/lo/api/alive")
+    async def lo_alive():
+        # A Medusa window saying "still open", so the keeper does not stop Medusa under it.
+        return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
 
     @app.post("/lo/api/phone/approval")
     async def lo_phone_approval(request: Request):

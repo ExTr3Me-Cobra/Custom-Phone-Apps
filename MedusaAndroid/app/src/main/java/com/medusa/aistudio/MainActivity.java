@@ -77,6 +77,8 @@ public class MainActivity extends Activity {
     private boolean pageReady;
     private boolean askingUnlock;
     private boolean mainFrameFailed;
+    private boolean waking;
+    private boolean wakeTried;
     private long leftAt;
     private String pendingShare;
     private ValueCallback<Uri[]> fileCallback;
@@ -158,13 +160,17 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (!mainFrameFailed) hideMessage();
+                if (!mainFrameFailed) {
+                    hideMessage();
+                    wakeTried = false;
+                }
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (!request.isForMainFrame()) return;
                 mainFrameFailed = true;
+                if (wakePc()) return;
                 showMessage("Can't reach your PC",
                         "Check these, then try again:\n\n• Your PC is on and Medusa AI Studio is open\n"
                                 + "• Tailscale is connected on this phone\n• Tailscale is connected on the PC",
@@ -187,6 +193,7 @@ public class MainActivity extends Activity {
                             "Try again", v -> reload(), "App settings", v -> openSettings());
                 } else if (status >= 500) {
                     mainFrameFailed = true;
+                    if (wakePc()) return;
                     showMessage("Medusa is not answering",
                             "Your PC is reachable, but Medusa AI Studio is not running on it. Start it on the PC, then try again.",
                             "Try again", v -> reload(), null, null);
@@ -232,6 +239,44 @@ public class MainActivity extends Activity {
         });
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /**
+     * Medusa is not running on the PC: ask the PC's phone keeper to start it, then load it.
+     * Tried once per failure; returns false when it has already been tried, so the ordinary
+     * message is shown instead.
+     */
+    private boolean wakePc() {
+        if (waking) return true;
+        if (wakeTried) return false;
+        wakeTried = true;
+        waking = true;
+        showMessage("Starting Medusa on your PC...", "This can take up to a minute.", null, null, null, null);
+        final String h = host, t = token;
+        new Thread(() -> {
+            boolean up = false;
+            if (Pairing.wake(h, t)) {
+                for (int i = 0; i < 40 && !up; i++) {
+                    try { Thread.sleep(3000); } catch (InterruptedException e) { break; }
+                    up = Pairing.answering(h);
+                }
+            }
+            final boolean ready = up;
+            ui.post(() -> {
+                waking = false;
+                if (web == null) return;
+                if (ready) {
+                    reload();
+                } else {
+                    showMessage("Can't start Medusa on your PC",
+                            "Check these, then try again:\n\n\u2022 Your PC is on, awake and signed in to Windows\n"
+                                    + "\u2022 Tailscale is connected on this phone and on the PC\n"
+                                    + "\u2022 Phone access is still on in Medusa",
+                            "Try again", v -> { wakeTried = false; reload(); }, "App settings", v -> openSettings());
+                }
+            });
+        }).start();
+        return true;
     }
 
     private void reload() {

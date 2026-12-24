@@ -1,4 +1,4 @@
-# Medusa AI Studio 3.41 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.42 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -111,7 +111,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        MEDUSA AI STUDIO 3.41 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.42 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -138,7 +138,11 @@ if ($ramGB -gt 0 -and $ramGB -lt 32) { Write-Host 'WARNING: Less than 32 GB RAM.
 
 # If the app is running (an update), stop it first so its files can be replaced.
 $stopScript = Join-Path $InstallDir 'STOP.ps1'
-if (Test-Path -LiteralPath $stopScript) { try { & $stopScript -Quiet } catch {} }
+if (Test-Path -LiteralPath $stopScript) { try { & $stopScript -Quiet -Everything } catch { try { & $stopScript -Quiet } catch {} } }
+# The phone keeper may still be running from the version being replaced, whose STOP does not know it.
+Get-CimInstance Win32_Process -Filter "Name = 'python.exe' OR Name = 'pythonw.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { ([string]$_.CommandLine) -like '*keeper.py*' -and ([string]$_.CommandLine).ToLower().Contains($InstallDir.ToLower()) } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Setting up a private copy of Python'
@@ -485,7 +489,7 @@ if (@(Get-InstalledModels) -contains $OldTrialTag) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.41'; odysseus = $OdyCommit; search = $searchOk; searchError = $searchError; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.42'; odysseus = $OdyCommit; search = $searchOk; searchError = $searchError; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell

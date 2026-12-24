@@ -1,10 +1,13 @@
 # Medusa AI Studio - start the app in the background and open it in its own window.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
+# -Headless: start the app with no window and no pop-ups. Used by the phone keeper when a paired
+# phone opens Medusa while it is not running on this PC.
+param([switch]$Headless)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $shell = New-Object -ComObject WScript.Shell
-function Show-Message([string]$m, [int]$icon = 48, [int]$secs = 0) { [void]$shell.Popup($m, $secs, 'Medusa AI Studio', $icon) }
+function Show-Message([string]$m, [int]$icon = 48, [int]$secs = 0) { if (-not $Headless) { [void]$shell.Popup($m, $secs, 'Medusa AI Studio', $icon) } }
 
 $cfgPath = Join-Path $Root 'install.json'
 if (-not (Test-Path -LiteralPath $cfgPath)) { Show-Message 'Medusa AI Studio is not fully installed yet. Run INSTALL.bat again.'; exit 1 }
@@ -61,6 +64,7 @@ function Wait-WindowThenStop {
 }
 
 if (Test-App) {
+    if ($Headless) { exit 0 }
     # Already running: show the window, and give it the sharp icon once it is up.
     if (Open-AppWindow) { for ($i = 0; $i -lt 10; $i++) { Start-Sleep -Seconds 2; Update-Icon } }
     exit 0
@@ -92,7 +96,7 @@ $busy = $null
 try { $busy = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue } catch {}
 if ($busy) {
     Start-Sleep -Seconds 3
-    if (Test-App) { [void](Open-AppWindow); exit 0 }
+    if (Test-App) { if (-not $Headless) { [void](Open-AppWindow) }; exit 0 }
     Show-Message "Another program is already using port $port, so Medusa AI Studio cannot start. Close that program or restart Windows, then try again."
     exit 1
 }
@@ -108,6 +112,7 @@ Start-Process -FilePath $py -ArgumentList @('-m', 'uvicorn', 'app:app', '--host'
 Show-Message 'Medusa AI Studio is starting. Its window will open in a moment.' 64 3
 for ($i = 0; $i -lt 90; $i++) {
     if (Test-App) {
+        if ($Headless) { exit 0 }   # the phone keeper stops it again when nobody is using it
         if (Open-AppWindow) { Wait-WindowThenStop }
         exit 0
     }

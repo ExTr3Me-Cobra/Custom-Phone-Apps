@@ -328,3 +328,87 @@ def overview() -> dict:
         link = f"medusa://pair?h={ts['address']}&c={p['code']}"
     return {"enabled": enabled(), "devices": devices(), "tailscale": ts, "pending": p, "pair_link": link,
             "pc": pc_name()}
+
+
+# ------------------------------------------------------------------ who used Medusa last
+# The phone keeper (keeper.py) stops a Medusa that it started once nobody is using it.
+
+_last_phone = time.time()
+_last_pc = time.time()
+IDLE_PATH = ADMIN_PREFIX + "/idle"
+
+
+def note_request(request) -> None:
+    """Called for every request that was let through."""
+    global _last_phone, _last_pc
+    if request.url.path == IDLE_PATH:
+        return                      # the keeper asking does not count as use
+    if is_remote(request):
+        _last_phone = time.time()
+    else:
+        _last_pc = time.time()
+
+
+def idle() -> dict:
+    now = time.time()
+    return {"phone": round(now - _last_phone), "pc": round(now - _last_pc)}
+
+
+# ------------------------------------------------------------------ the phone keeper
+# A tiny helper that lets a paired phone start Medusa on this PC (see keeper.py). It runs only
+# while Phone access is on: started here and at Windows sign-in, and it closes itself when
+# Phone access is switched off.
+
+WAKE_PATH = "/lo/wake"
+_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+_RUN_NAME = "MedusaPhoneKeeper"
+
+
+def _keeper_command() -> list[str]:
+    import sys
+    from pathlib import Path
+    here = Path(__file__).resolve()
+    python = Path(sys.executable)
+    quiet = python.with_name("pythonw.exe")          # no console window on Windows
+    return [str(quiet if quiet.is_file() else python), str(here.with_name("keeper.py")),
+            "--root", str(here.parents[2]), "--data", str(state._path()), "--port", _port()]
+
+
+def _keeper_at_sign_in(on: bool) -> None:
+    if os.name != "nt":
+        return
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            if on:
+                winreg.SetValueEx(key, _RUN_NAME, 0, winreg.REG_SZ, subprocess.list2cmdline(_keeper_command()))
+            else:
+                try:
+                    winreg.DeleteValue(key, _RUN_NAME)
+                except FileNotFoundError:
+                    pass
+    except Exception:
+        pass
+
+
+def keeper(on: bool) -> None:
+    """Switch the phone keeper on or off, to match Phone access. Safe to call again and again."""
+    _keeper_at_sign_in(on)
+    target = f"http://127.0.0.1:{int(_port()) + 1}"
+    if on:
+        _ts("serve", "--bg", "--https=443", "--set-path=" + WAKE_PATH, target, timeout=20)
+        if os.environ.get("LS_NO_KEEPER"):
+            return
+        try:
+            flags = 0
+            for name in ("DETACHED_PROCESS", "CREATE_NEW_PROCESS_GROUP", "CREATE_NO_WINDOW"):
+                flags |= getattr(subprocess, name, 0)
+            # A second copy finds the port taken and closes straight away.
+            subprocess.Popen(_keeper_command(), creationflags=flags, close_fds=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=(os.name != "nt"))
+        except Exception:
+            pass
+    else:
+        _ts("serve", "--https=443", "--set-path=" + WAKE_PATH, "off", timeout=20)
+        # The keeper notices that Phone access is off and closes itself within seconds.

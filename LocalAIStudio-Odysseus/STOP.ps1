@@ -1,6 +1,8 @@
 # Medusa AI Studio - stop the app and unload the AI models so their memory is freed.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
-param([switch]$Quiet)
+# -Everything also stops the phone keeper (the small helper that lets a paired phone start the app).
+# The installer uses it so every file can be replaced.
+param([switch]$Quiet, [switch]$Everything)
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -14,6 +16,7 @@ Get-CimInstance Win32_Process -Filter "Name = 'python.exe' OR Name = 'pythonw.ex
     $cmd = ([string]$_.CommandLine).ToLower()
     $exe = ([string]$_.ExecutablePath).ToLower()
     $ours = $cmd.Contains($rootLow) -or $exe.StartsWith($rootLow) -or ($cmd -like '*uvicorn*app:app*' -and $cmd -like "*--port $port*")
+    if ($ours -and -not $Everything -and $cmd -like '*keeper.py*') { $ours = $false }   # the phone keeper stays
     if ($ours) { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $stopped++ }
 }
 # Close the app window (Edge running with the app's own private profile only).

@@ -102,6 +102,45 @@ final class Pairing {
         return r;
     }
 
+    /** Asks the PC's phone keeper to start Medusa. True when it accepted this phone. Background thread. */
+    static boolean wake(String host, String token) {
+        if (!validHost(host) || token == null || token.isEmpty()) return false;
+        HttpsURLConnection con = null;
+        try {
+            con = (HttpsURLConnection) new URL("https://" + host + "/lo/wake").openConnection();
+            con.setConnectTimeout(10000);
+            con.setReadTimeout(15000);
+            con.setInstanceFollowRedirects(false);
+            con.setRequestMethod("POST");
+            con.setRequestProperty("x-medusa-device", token);
+            con.setDoOutput(true);
+            try (OutputStream out = con.getOutputStream()) {
+                out.write("{}".getBytes(StandardCharsets.UTF_8));
+            }
+            return con.getResponseCode() == 200;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (con != null) con.disconnect();
+        }
+    }
+
+    /** True once Medusa itself answers on the PC. Background thread. */
+    static boolean answering(String host) {
+        HttpsURLConnection con = null;
+        try {
+            con = (HttpsURLConnection) new URL("https://" + host + "/lo/phone/hello").openConnection();
+            con.setConnectTimeout(5000);
+            con.setReadTimeout(5000);
+            con.setInstanceFollowRedirects(false);
+            return con.getResponseCode() == 200;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (con != null) con.disconnect();
+        }
+    }
+
     private static JSONObject readJson(InputStream in) {
         if (in == null) return new JSONObject();
         try (InputStream s = in) {

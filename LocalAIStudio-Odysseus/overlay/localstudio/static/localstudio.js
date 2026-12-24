@@ -8,6 +8,7 @@ import sessionModule from '/static/js/sessions.js';
 import { COMMANDS, LEGACY_ALIASES } from '/static/js/slashCommands.js?v=20260921chatgptusage1';
 
 import { initPhone } from '/lo/static/phone.js?v=2';
+import { initRings } from './rings.js?v=1';
 import { openViperVision } from './viper.js?v=3';
 // Same URL (query string included) as the app's own files use, so this is the same module instance.
 import themeModule from '/static/js/theme.js?v=20260911organsrain1';
@@ -940,6 +941,9 @@ async function boot() {
   try { setTimeout(shareLook, 2500); setInterval(shareLook, 3000); } catch (_) {}
   try { watchForDiagnostics(); } catch (e) { console.warn('Medusa AI Studio: diagnostics failed to start', e); }
   try { snakesInTheme(); } catch (e) { console.warn('Medusa AI Studio: snakes background failed to start', e); }
+  try { initRings(); } catch (e) { console.warn('Medusa AI Studio: usage rings failed to start', e); }
+  // "This window is still open": keeps the phone keeper from stopping Medusa under an open window.
+  setInterval(() => { fetch('/lo/api/alive', { cache: 'no-store' }).catch(() => {}); }, 45000);
   try { clearRemovedAppearance(); } catch (_) {}
   try { settingsClosesOutside(); } catch (_) {}
   try { removeNobodyMode(); } catch (e) { console.warn('Medusa AI Studio: could not remove Nobody mode', e); }

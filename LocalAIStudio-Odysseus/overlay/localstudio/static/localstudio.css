@@ -327,3 +327,26 @@ body:not(.welcome-ready) .chat-input-bar, .chat-container:has(#chat-history .msg
 #settings-system-logs-card, #settings-modal .modal-minimize-btn, #settings-modal .minimize-btn,
 #settings-modal [data-minimize] { display: none !important; }
 #ls-snake-settings-btn { margin: 6px 0 2px; cursor: pointer; text-align: left; }
+
+/* The three rings: what Medusa is using on the PC. Large on the home screen, small under the message box. */
+.ls-rings { display: flex; gap: 10px; align-items: center; pointer-events: auto; }
+.ls-ring { position: relative; width: 58px; height: 58px; flex: 0 0 auto; }
+.ls-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); display: block; }
+.ls-ring circle { fill: none; stroke-width: 4; }
+.ls-ring-track { stroke: color-mix(in srgb, var(--fg) 16%, transparent); }
+.ls-ring-val { stroke: var(--red, var(--fg)); stroke-linecap: round; transition: stroke-dashoffset .6s ease, stroke .6s; }
+.ls-ring-val.ls-ring-warm { stroke: #d9a23b; }
+.ls-ring-val.ls-ring-hot { stroke: #e5534b; }
+.ls-ring-lab { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  color: var(--fg); line-height: 1.05; }
+.ls-ring-lab b { font-size: 13px; font-weight: 600; }
+.ls-ring-lab small { font-size: 9px; letter-spacing: .5px; opacity: .65; }
+#ls-rings-home { position: absolute; top: 52px; right: 18px; z-index: 3; display: none; }
+.chat-container.welcome-active #ls-rings-home { display: flex; }
+#ls-rings-mini { gap: 5px; }
+#ls-rings-mini .ls-ring { width: 26px; height: 26px; }
+#ls-rings-mini .ls-ring circle { stroke-width: 5; }
+#ls-rings-mini .ls-ring-lab small { display: none; }
+#ls-rings-mini .ls-ring-lab b { font-size: 8px; font-weight: 600; }
+.chat-container.welcome-active #ls-rings-mini { display: none; }
+@media (max-width: 640px) { #ls-rings-home { top: 46px; right: 8px; gap: 6px; } #ls-rings-home .ls-ring { width: 44px; height: 44px; } #ls-rings-home .ls-ring-lab b { font-size: 10px; } #ls-rings-home .ls-ring-lab small { font-size: 7px; } }
