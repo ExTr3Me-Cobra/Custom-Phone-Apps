@@ -154,7 +154,7 @@ index 3472b59..c78cb42 100644
              kind=EvidenceKind.TOOL_RESULT,
              success=success,
 diff --git a/src/agent_loop.py b/src/agent_loop.py
-index f6693b1..914fb5e 100644
+index f6693b1..249a029 100644
 --- a/src/agent_loop.py
 +++ b/src/agent_loop.py
 @@ -694,6 +694,12 @@ def _canonical_native_tool_name_for_offered(
@@ -516,7 +516,18 @@ index f6693b1..914fb5e 100644
              and session_id
              and "create_document" not in (disabled_tools or set())
          ):
-@@ -30615,6 +30569,27 @@ async def stream_agent_loop(
+@@ -30369,6 +30323,10 @@ async def stream_agent_loop(
+         if tool_blocks and (
+             _is_tool_preamble(cleaned_round)
+             or _looks_like_agent_reasoning_preamble(cleaned_round)
++            # Medusa: anything Demi writes before calling a tool is a working note, not the
++            # answer. Kept, it showed up as a second, half-finished reply glued to the real
++            # one. Only a finished block (an artifact or code) is worth keeping.
++            or (cleaned_round.strip() and "```" not in cleaned_round)
+             or (
+                 _contextual_weather_status_followup
+                 and cleaned_round.rstrip().endswith("?")
+@@ -30615,6 +30573,27 @@ async def stream_agent_loop(
              yield f'data: {json.dumps({"type": "agent_step", "round": round_num + 1})}\n\n'
              continue
  
@@ -544,7 +555,7 @@ index f6693b1..914fb5e 100644
          if not tool_blocks:
              # A terminal model can keep emitting long prose after artifact
              # recovery has explicitly narrowed the surface to a required
-@@ -32950,10 +32925,15 @@ async def stream_agent_loop(
+@@ -32950,10 +32929,15 @@ async def stream_agent_loop(
                      )
                  except (TypeError, json.JSONDecodeError):
                      _read_block_path = full_command
@@ -560,7 +571,7 @@ index f6693b1..914fb5e 100644
                  ):
                      block = type(block)(block.tool_type, _requested_file)
                      full_command = _requested_file
-@@ -36537,7 +36517,8 @@ async def stream_agent_loop(
+@@ -36537,7 +36521,8 @@ async def stream_agent_loop(
              logger.info("[agent] completed explicit memory search")
              break
  
@@ -570,7 +581,19 @@ index f6693b1..914fb5e 100644
              # The memory tool already produced the bounded user-facing answer.
              # Do not spend a second model round asking for prose around it.
              full_response = _memory_listing_summary
-@@ -38301,7 +38282,18 @@ async def stream_agent_loop(
+@@ -37726,6 +37711,11 @@ async def stream_agent_loop(
+     )
+     if _fallback_chunk:
+         yield _fallback_chunk
++    elif _dropped_tool_preamble_from_stream and _visible_response_text(full_response):
++        # Medusa: a working note written before a tool call was already shown while it streamed.
++        # Replace what the window shows with the answer alone.
++        full_response = full_response.strip()
++        yield 'data: ' + json.dumps({"type": "final_response", "content": full_response}) + '\n\n'
+ 
+     # Do not persist raw textual tool-call JSON / role markers as assistant
+     # prose. Local finetunes may emit those before the parser catches and
+@@ -38301,7 +38291,18 @@ async def stream_agent_loop(
      ):
          yield f"data: {json.dumps({'type': 'final_response', 'content': full_response.strip()})}\n\n"
  

@@ -30323,6 +30323,10 @@ async def stream_agent_loop(
         if tool_blocks and (
             _is_tool_preamble(cleaned_round)
             or _looks_like_agent_reasoning_preamble(cleaned_round)
+            # Medusa: anything Demi writes before calling a tool is a working note, not the
+            # answer. Kept, it showed up as a second, half-finished reply glued to the real
+            # one. Only a finished block (an artifact or code) is worth keeping.
+            or (cleaned_round.strip() and "```" not in cleaned_round)
             or (
                 _contextual_weather_status_followup
                 and cleaned_round.rstrip().endswith("?")
@@ -37707,6 +37711,11 @@ async def stream_agent_loop(
     )
     if _fallback_chunk:
         yield _fallback_chunk
+    elif _dropped_tool_preamble_from_stream and _visible_response_text(full_response):
+        # Medusa: a working note written before a tool call was already shown while it streamed.
+        # Replace what the window shows with the answer alone.
+        full_response = full_response.strip()
+        yield 'data: ' + json.dumps({"type": "final_response", "content": full_response}) + '\n\n'
 
     # Do not persist raw textual tool-call JSON / role markers as assistant
     # prose. Local finetunes may emit those before the parser catches and
