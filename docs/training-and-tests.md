@@ -104,6 +104,11 @@ One PC job (training/train_all.sh, TEACH locator), no Digit Crops involved (the 
    (locator-score).
 6. Models back like any training (`pcjob.py wait`, EXIT 0 only) -> models/digit_locator.lrw + .tflite -> build -> keep-or-drop
    Report Card (AllOn against the last card) + `tools/cropper_cases.py` before / after -> report fixed / broke / time.
+The three seeds are trained first, then checked side by side in one gradle call (`-PtestForks=3 --tests '*.LayoutToolSeed*Test'`);
+each seed's model sha256 is in seeds.txt / locator-score.txt and its score sheet comes back as locator_seed<N>_layout.testvec.json
+(three equal sha256 = the seed did nothing: fix before believing any verdict). Real strips never come from photo-exam, final-exam
+or damaged-exam labels (LocatorReal.kt, `ExamSplit.isDamagedExam`; Dec 24: five damaged-exam labels with hand truth had been
+used while tools/cropper_cases.py graded them as unseen).
 A gate pass is not enough: the candidate must also do its own job better (training packages + damaged labels in locator-score);
 no gain = NOT KEPT, no card (Dec 24). The job takes about two and a half hours (the Layout Tool passes work one photo at a time).
 Baby first: same command with `--scale 0.05 --epochs 1`. **How a hand recrop teaches it:** a label's whole number line must be in

@@ -13,7 +13,8 @@ import java.io.File
  * final-exam packages left out, is read and cut like the app does (UpsSticker.readDetailed + characterCuts). Per sample:
  * <sample>.png = the cut boxes on the picture's number line over the row of 18 Character Crops; boxes.txt
  * (sample|1Z|pos|left,top,right,bottom) and summary.txt (how each was cut, box widths, slips: a box whose centre is
- * not right of the one before it, or boxes that overlap by more than a third).
+ * not right of the one before it, or boxes that overlap by more than a third). review_boxes.txt + <sample>_reader.png = the
+ * cutter's own boxes for the review page's yellow boxes (picture|1Z|pos|box|seen, like digit_boxes.txt).
  */
 class StickerCutTest {
     @Test fun run() {
@@ -23,7 +24,7 @@ class StickerCutTest {
         val page = PhotoKit.page()
         val usps = File(root, "photos.list").readLines().map { it.split("|") }.filter { it.size >= 2 }.associate { it[0] to it[1] }
         val finalUps = File(root, "ups.list").readLines().map { it.split("|") }.filter { it.size >= 2 && com.labelrescue.mltools.ExamSplit.isFinal(usps[it[0]].orEmpty()) }.map { it[1] }.toSet()
-        val sum = StringBuilder(); val boxes = StringBuilder(); var cut = 0; var slipped = 0; var none = 0
+        val sum = StringBuilder(); val boxes = StringBuilder(); val review = StringBuilder(); var cut = 0; var slipped = 0; var none = 0
         for (ex in File(root, "stickers").listFiles().orEmpty().sortedBy { it.name }) for (d in ex.listFiles().orEmpty().sortedBy { it.name }) {
             if (only != null && only !in d.name) continue
             val truth = File(d, "meta.txt").takeIf { it.exists() }?.readLines()?.firstOrNull { it.startsWith("truth=") }?.substringAfter("=")?.trim().orEmpty()
@@ -43,6 +44,16 @@ class StickerCutTest {
             if (slips > 0) slipped++
             sum.append("$name: ${got.second}; widths ${where.joinToString(" ") { it.second.width.toString() }}; slips $slips\n")
             for ((pos, b) in where) boxes.append("$name|$truth|$pos|${b.left},${b.top},${b.right},${b.bottom}\n")
+            // Yellow boxes for the review page (tools/review_numbers.py --boxes review_boxes.txt --kind stk): the picture the boxes
+            // were measured on (the reader's own, already turned upright) is saved beside them, so box and picture always match.
+            run {
+                val ri = det.image
+                val rb = java.awt.image.BufferedImage(ri.width, ri.height, java.awt.image.BufferedImage.TYPE_BYTE_GRAY)
+                val line = IntArray(ri.width)
+                for (y in 0 until ri.height) { for (x in 0 until ri.width) line[x] = ri.sample(x.toDouble(), y.toDouble(), 255).toInt().coerceIn(0, 255); rb.raster.setSamples(0, y, ri.width, 1, 0, line) }
+                val pic = File(out, "${name}_reader.png"); javax.imageio.ImageIO.write(rb, "png", pic)
+                for ((pos, b) in where) review.append("${pic.absolutePath}|$truth|$pos|${b.left},${b.top},${b.right},${b.bottom}|seen\n")
+            }
             // picture: the line with the boxes (alternating shades, position numbers by height), the 18 crops under it
             val im = det.image
             val all = where.map { it.second }.reduce { a, b -> a.union(b) }
@@ -64,6 +75,6 @@ class StickerCutTest {
             javax.imageio.ImageIO.write(bi, "png", File(out, "$name.png"))
         }
         sum.append("STICKER CUT: $cut cut, $slipped with a slip, $none not cut\n")
-        File(out, "summary.txt").writeText(sum.toString()); File(out, "boxes.txt").writeText(boxes.toString()); print(sum.lines().takeLast(2).joinToString("\n"))
+        File(out, "summary.txt").writeText(sum.toString()); File(out, "boxes.txt").writeText(boxes.toString()); File(out, "review_boxes.txt").writeText(review.toString()); print(sum.lines().takeLast(2).joinToString("\n"))
     }
 }
