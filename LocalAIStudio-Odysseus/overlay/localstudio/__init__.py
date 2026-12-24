@@ -185,7 +185,7 @@ def _tighten_csp(value: str) -> str:
 
 # Keyboard shortcuts that would open features this build removed.
 _REMOVED_KEYBINDS = ("open_calendar", "open_compare", "open_cookbook", "open_research",
-                     "open_skills", "open_notes", "open_tasks")
+                     "open_skills", "open_notes", "open_tasks", "open_gallery")
 # Secret header for this process's own calls to routes that are closed to the browser.
 _INTERNAL = secrets.token_hex(16)
 

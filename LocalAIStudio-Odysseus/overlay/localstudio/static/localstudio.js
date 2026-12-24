@@ -42,7 +42,7 @@ function currentSession() {
 // Cookbook, Compare, Deep Research, skills, shell, model setup, web search toggles...).
 const REMOVED_COMMANDS = ['workspace', 'skills', 'reload-skills', 'rag', 'todo', 'event', 'setup', 'demo',
   'prompt', 'open', 'cookbook', 'email', 'notes', 'tasks', 'research', 'compare', 'mcp', 'model', 'models',
-  'search', 'sh', 'note', 'ping', 'probe'];
+  'search', 'sh', 'note', 'ping', 'probe', 'gallery'];
 const REMOVED_TOGGLES = ['web', 'bash', 'research'];
 function pruneSlashCommands() {
   try {
@@ -60,13 +60,31 @@ function pruneSlashCommands() {
 // Shortcuts that would open removed features. The server clears them too; this covers
 // anything loaded before that.
 const REMOVED_KEYBINDS = ['open_calendar', 'open_compare', 'open_cookbook', 'open_research',
-  'open_skills', 'open_notes', 'open_tasks'];
+  'open_skills', 'open_notes', 'open_tasks', 'open_gallery'];
 function clearRemovedKeybinds() {
   const kb = window._odysseusKeybinds;
   if (kb) REMOVED_KEYBINDS.forEach((k) => { if (kb[k]) kb[k] = ''; });
   document.querySelectorAll('.shortcut-row').forEach((row) => {
     if (REMOVED_KEYBINDS.includes(row.dataset.action)) row.classList.add('ls-hidden-row');
   });
+}
+
+// Viper Vision: the page exists so the button has somewhere to go; its tools come in a later update.
+function openViperVision() {
+  if (document.getElementById('ls-viper-page')) return;
+  const page = document.createElement('div');
+  page.id = 'ls-viper-page';
+  page.setAttribute('role', 'dialog');
+  page.setAttribute('aria-modal', 'true');
+  page.setAttribute('aria-label', 'Viper Vision');
+  page.innerHTML = '<div class="ls-viper-bar"><button type="button" class="ls-viper-back" id="ls-viper-back">&larr; Back to chat</button><span class="ls-viper-title">Viper Vision</span></div>'
+    + '<div class="ls-viper-body"><div class="ls-viper-wip">Work in progress</div></div>';
+  const close = () => { page.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  page.querySelector('#ls-viper-back').addEventListener('click', close);
+  document.addEventListener('keydown', onKey, true);
+  document.body.appendChild(page);
+  page.querySelector('#ls-viper-back').focus();
 }
 
 function hideUnused() {
@@ -104,6 +122,20 @@ function hideUnused() {
       && activeTab.getBoundingClientRect().width === 0) appearanceTab.click();
   document.querySelectorAll('.settings-sidebar-content > *:not(.settings-nav-item)').forEach((el) => {
     if (!el.querySelector('.settings-nav-item')) el.classList.add('ls-hidden-row');
+  });
+  // Gallery is gone. In its place: Viper Vision, a page that is still to be built.
+  const galleryItem = document.getElementById('tool-gallery-btn');
+  if (galleryItem && !document.getElementById('ls-viper-btn')) {
+    const viper = document.createElement('div');
+    viper.className = 'list-item';
+    viper.id = 'ls-viper-btn';
+    viper.title = 'Viper Vision';
+    viper.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;opacity:0.5;" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><path d="M12 8.5v7"/></svg><span class="grow">Viper Vision</span>';
+    viper.addEventListener('click', openViperVision);
+    galleryItem.after(viper);
+  }
+  document.querySelectorAll('.vis-label').forEach((l) => {
+    if ((l.firstChild?.textContent || '').trim() === 'Gallery') (l.closest('.vis-row') || l).classList.add('ls-hidden-row');
   });
   // Rows for things this build does not have.
   document.querySelectorAll('.vis-label').forEach((l) => {
