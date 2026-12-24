@@ -700,6 +700,13 @@ def install(app) -> None:
         phone.set_enabled(on)
         return await asyncio.to_thread(phone.overview)
 
+    @app.post("/lo/api/phone/approval")
+    async def lo_phone_approval(request: Request):
+        _require_app_header(request)
+        if not await asyncio.to_thread(phone.open_approval):
+            raise HTTPException(409, "There is no approval page to open. Click Turn on first.")
+        return JSONResponse({"ok": True})
+
     @app.post("/lo/api/phone/code")
     async def lo_phone_code(request: Request):
         _require_app_header(request)

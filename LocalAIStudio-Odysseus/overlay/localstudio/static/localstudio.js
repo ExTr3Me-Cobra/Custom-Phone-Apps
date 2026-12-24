@@ -7,7 +7,7 @@ import sessionModule from '/static/js/sessions.js';
 // Same URL (query string included) as chat.js uses, so this is the same module instance.
 import { COMMANDS, LEGACY_ALIASES } from '/static/js/slashCommands.js?v=20260921chatgptusage1';
 
-import { initPhone } from '/lo/static/phone.js';
+import { initPhone } from '/lo/static/phone.js?v=2';
 import { openViperVision } from './viper.js?v=3';
 // Same URL (query string included) as the app's own files use, so this is the same module instance.
 import themeModule from '/static/js/theme.js?v=20260911organsrain1';

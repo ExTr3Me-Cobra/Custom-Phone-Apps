@@ -70,7 +70,7 @@ export async function openPhoneAccess() {
       html += `<div class="ls-phone-note"><b>One thing first.</b> ${esc(ts.note || '')} Tailscale is the free private network that connects your phone to this PC. Run <b>PHONE-ACCESS.bat</b> from the Medusa folder to set it up, then open this window again.</div>`;
     }
     if (problem) {
-      html += `<div class="ls-phone-note"><b>Could not turn on.</b> ${esc(problem.note || '')}${problem.link ? ` <a href="${esc(problem.link)}" target="_blank" rel="noopener noreferrer">Open the approval page</a>` : ''}</div>`;
+      html += `<div class="ls-phone-note"><b>Could not turn on.</b> ${esc(problem.note || '')}${problem.link ? ` <button class="ls-btn" data-x="approve">Open the approval page</button><div class="ls-phone-dim">It opens in your ordinary web browser, because this window has no internet. If nothing opens, copy this into a browser: <span style="user-select:all">${esc(problem.link)}</span></div>` : ''}</div>`;
     }
     html += `<div class="ls-phone-row"><div><b>Phone access is ${data.enabled ? 'on' : 'off'}</b><div class="ls-phone-dim">${data.enabled ? `Private address: ${esc(ts.address || 'unknown')}` : 'No phone can connect while this is off.'}</div></div>
       <button class="ls-btn ${data.enabled ? '' : 'ls-primary'}" data-x="toggle" ${!data.enabled && (!ts.installed || !ts.running) ? 'disabled' : ''}>${data.enabled ? 'Turn off' : 'Turn on'}</button></div>`;
@@ -121,6 +121,12 @@ export async function openPhoneAccess() {
     if (!btn) return;
     btn.disabled = true;
     try {
+      if (btn.dataset.x === 'approve') {
+        const r = await fetch('/lo/api/phone/approval', { method: 'POST', headers: HDR, body: '{}' });
+        toast(r.ok ? 'Opened in your web browser. Approve there, then click Turn on.' : 'Could not open it. Copy the address below into a browser.');
+        btn.disabled = false;
+        return;
+      }
       if (btn.dataset.x === 'toggle') data = await load('POST', '/lo/api/phone/enable', { on: !data.enabled });
       if (btn.dataset.x === 'code') data = await load('POST', '/lo/api/phone/code');
       if (btn.dataset.x === 'forget') {

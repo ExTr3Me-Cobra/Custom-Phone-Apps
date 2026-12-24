@@ -280,6 +280,29 @@ def tailscale_status() -> dict:
     return info
 
 
+_approval_link = ""
+
+
+def open_approval() -> bool:
+    """Open Tailscale's approval page in the PC's ordinary web browser.
+
+    Medusa's own window has no internet on purpose, so the link cannot open there. Only the
+    link Tailscale itself printed is ever opened, and only when it is on Tailscale's sign-in site.
+    """
+    link = _approval_link
+    if not re.fullmatch(r"https://login\.tailscale\.com/[A-Za-z0-9/_\-?=&.%:~+]*", link or ""):
+        return False
+    try:
+        if os.name == "nt":
+            os.startfile(link)  # type: ignore[attr-defined]
+        else:
+            import webbrowser
+            webbrowser.open(link)
+        return True
+    except Exception:
+        return False
+
+
 def tailscale_serve(on: bool) -> dict:
     """Start or stop forwarding the private https address to Medusa. Returns {"ok", "note", "link"}."""
     if on:
@@ -288,6 +311,8 @@ def tailscale_serve(on: bool) -> dict:
         rc, out = _ts("serve", "--https=443", "off", timeout=20)
     link = re.search(r"https://login\.tailscale\.com/\S+", out or "")
     if link:
+        global _approval_link
+        _approval_link = link.group(0).rstrip(".,)")
         return {"ok": False, "link": link.group(0).rstrip(".,)"),
                 "note": "Tailscale needs one approval first: open the link, approve, then try again."}
     if rc != 0 and on:
