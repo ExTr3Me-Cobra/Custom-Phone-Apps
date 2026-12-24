@@ -19,7 +19,7 @@ A simple Windows app for downloading videos, built on [yt-dlp](https://github.co
   - It finds repeated frames (animation is usually drawn "on twos") and fills those gaps too, and it never blends across a scene cut.
   - A download is replaced by its smooth version. A screen recording is kept, and the smooth version is saved beside it with "(60fps)" in its name.
   - It needs a graphics card with Vulkan (any NVIDIA, AMD or Intel card from the last several years). Frames go straight from memory to the card and back, so no frame pictures are written to disk. If anything goes wrong, the original video is kept as it was and the card on screen says why.
-- **Themes**: press the palette button at the top right to pick Midnight, Dark, Forest (green, with snakes slithering in the background), Violet or Light. The snakes stay still if Windows is set to reduce animations.
+- **Themes**: press the palette button at the top right to pick Midnight, Dark, Forest (green, with snakes slithering in the background), Violet or Light.
 - **Progress**: every download is a short list of steps (download, join, boost, finish…). Its card shows which step it's on, a bar for that step filled from real measurements (bytes received, frames done), and one sentence saying exactly what is happening. Downloads run one at a time and you can cancel them.
 - **Clean files**: each file gets its title, uploader, date, description and cover picture written into it, and the marks that download and conversion tools leave behind are removed. Picture and sound are never re-encoded for this. File names are left as the site titled them.
 - **Library** of everything you've downloaded, with search. Play a video, or right-click it (or use ⋯) to:
