@@ -35,9 +35,10 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"
             android:theme="@style/Theme.Medusa.Start">
+            <!-- The ordinary icon opening the copy inside the private space (see Space.openSpace). -->
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <action android:name="com.medusa.aistudio.space.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <!-- "Share" from other apps: text, pictures and files go to Demi. -->
             <intent-filter>
@@ -53,6 +54,18 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+
+        <!-- The icon on the home screen. It is separate from the screen it opens so that the copy
+             inside the private space can hide its own (briefcase) icon and leave one plain icon. -->
+        <activity-alias
+            android:name=".Launcher"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".SetupActivity"

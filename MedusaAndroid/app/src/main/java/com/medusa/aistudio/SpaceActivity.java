@@ -35,7 +35,7 @@ public class SpaceActivity extends Activity {
                     + "To remove the space, open Medusa inside it, then Phone app settings.");
             go.setText("Open Medusa in its space");
             go.setOnClickListener(v -> {
-                if (!Space.openOtherSide(this)) status.setText("Could not open it. Look for the Medusa icon with a briefcase.");
+                if (!Space.openSpace(this)) status.setText("Could not open it. Look for the Medusa icon with a briefcase.");
             });
         } else {
             about.setText("Android runs only one VPN at a time, so Tailscale, the private link to your PC, "

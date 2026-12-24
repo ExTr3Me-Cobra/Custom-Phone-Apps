@@ -91,12 +91,49 @@ final class Space {
         }
     }
 
+    static final String ACTION_OPEN = "com.medusa.aistudio.space.OPEN";
+
+    /** The home screen icon (an alias of the main screen, so that it can be hidden on its own). */
+    static ComponentName launcher(Context c) {
+        return new ComponentName(c.getPackageName(), "com.medusa.aistudio.Launcher");
+    }
+
+    /** On the ordinary side: open the copy inside the space. Works whether or not its icon is hidden. */
+    static boolean openSpace(Context c) {
+        if (otherSide(c) == null) return false;
+        return sendAcross(c, new Intent(ACTION_OPEN)) || openOtherSide(c);
+    }
+
+    /** Inside the space: is its own (briefcase) icon hidden, leaving only the ordinary icon? */
+    static boolean oneIcon(Context c) {
+        try {
+            return c.getPackageManager().getComponentEnabledSetting(launcher(c))
+                    == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Inside the space: hide or show its own icon. Hiding needs the ordinary icon to be able to open it. */
+    static boolean setOneIcon(Context c, boolean on) {
+        if (on && !c.getSharedPreferences(PREFS, 0).getBoolean("links5", false)) return false;
+        try {
+            c.getPackageManager().setComponentEnabledSetting(launcher(c),
+                    on ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                            : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+                    android.content.pm.PackageManager.DONT_KILL_APP);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     static boolean openOtherSide(Context c) {
         UserHandle other = otherSide(c);
         if (other == null) return false;
         try {
             c.getSystemService(CrossProfileApps.class)
-                    .startMainActivity(new ComponentName(c, MainActivity.class), other);
+                    .startMainActivity(launcher(c), other);
             return true;
         } catch (Exception e) {
             return false;
@@ -153,6 +190,16 @@ final class Space {
         try { dpm.clearUserRestriction(admin, UserManager.DISALLOW_CROSS_PROFILE_COPY_PASTE); } catch (Exception ignored) { }
         try { dpm.clearUserRestriction(admin, UserManager.DISALLOW_SHARE_INTO_MANAGED_PROFILE); } catch (Exception ignored) { }
 
+        // The ordinary Medusa icon may open this copy, so that this copy's own icon can be hidden.
+        if (!c.getSharedPreferences(PREFS, 0).getBoolean("links5", false)) {
+            try {
+                IntentFilter open = new IntentFilter(ACTION_OPEN);
+                open.addCategory(Intent.CATEGORY_DEFAULT);
+                dpm.addCrossProfileIntentFilter(admin, open, DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT);
+                c.getSharedPreferences(PREFS, 0).edit().putBoolean("links5", true).apply();
+            } catch (Exception ignored) {
+            }
+        }
         // Screenshots taken in the space are passed to the ordinary side (see Screens).
         if (!c.getSharedPreferences(PREFS, 0).getBoolean("links3", false)) {
             try {

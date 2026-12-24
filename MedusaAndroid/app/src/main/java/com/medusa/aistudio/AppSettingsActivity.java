@@ -58,6 +58,23 @@ public class AppSettingsActivity extends Activity {
                             .setPositiveButton("OK", null).show();
                 }
             });
+            final android.widget.Button icon = findViewById(R.id.one_icon);
+            icon.setText(Space.oneIcon(this) ? "Show the briefcase icon again" : "Hide the briefcase icon");
+            icon.setOnClickListener(v -> {
+                boolean hide = !Space.oneIcon(this);
+                if (!Space.setOneIcon(this, hide)) {
+                    new AlertDialog.Builder(this)
+                            .setMessage("Could not change the icon. Close Medusa, open it again and retry.")
+                            .setPositiveButton("OK", null).show();
+                    return;
+                }
+                icon.setText(hide ? "Show the briefcase icon again" : "Hide the briefcase icon");
+                new AlertDialog.Builder(this)
+                        .setMessage(hide
+                                ? "Done. The briefcase icon goes away in a moment. From now on, open Medusa with its ordinary icon."
+                                : "Done. The briefcase icon is back.")
+                        .setPositiveButton("OK", null).show();
+            });
             findViewById(R.id.remove_space).setOnClickListener(v -> new AlertDialog.Builder(this)
                     .setTitle("Remove Medusa's private space?")
                     .setMessage("The space is deleted with everything in it: this copy of Medusa, its pairing "
