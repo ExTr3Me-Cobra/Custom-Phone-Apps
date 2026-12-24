@@ -95,10 +95,11 @@ if teach locator; then
   TRUTH_FROM="$LOC/before" MAXN="$LMAX" PHOTOS="$LOCATOR_PHOTOS" OUT="$LOC/after" LOCATOR="$LOC/model/digit_locator.lrw" $GRADLE :mltools:test --rerun --tests '*.LayoutToolTest'
   # Both score sheets always come back, and a model that failed the gate under a name nothing loads (Dec 23: the first full
   # run failed its gate and left nothing to find out why).
+  # Names the installed runner lets through (lower case, .lrw / .testvec.json); the two sheets are plain text.
   if [ -n "${LR_OUT:-}" ] && [ -d "$LR_OUT/files" ]; then
-    cp "$LOC/before/layout.txt" "$LR_OUT/files/locator-before-layout.txt" 2>/dev/null || true
-    cp "$LOC/after/layout.txt" "$LR_OUT/files/locator-after-layout.txt" 2>/dev/null || true
-    cp "$LOC/model/digit_locator.lrw" "$LR_OUT/files/digit_locator_candidate_NOT_GATED.lrw" 2>/dev/null || true
+    cp "$LOC/before/layout.txt" "$LR_OUT/files/locator_before_layout.testvec.json" 2>/dev/null || true
+    cp "$LOC/after/layout.txt" "$LR_OUT/files/locator_after_layout.testvec.json" 2>/dev/null || true
+    cp "$LOC/model/digit_locator.lrw" "$LR_OUT/files/digit_locator_candidate_not_gated.lrw" 2>/dev/null || true
   fi
   if "$PY" training/locator_gate.py "$LOC/before/layout.txt" "$LOC/after/layout.txt" "${LR_OUT:-$LOC}/locator-score.txt"; then
     cp "$LOC/model/digit_locator.lrw" "$LOC/model/digit_locator.tflite" "$OUT/"

@@ -498,7 +498,7 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   Open: archive.json still lists the UPS Character Crops as "in no shipped model yet" (review_archive.py counts real_crops only).
   **Digit Locator retrain NOT KEPT** (job 20261223-211934-60cbe8, first run with the fair gate): exam packages 1,857 -> 1,843 of
   1,888, off 0 -> 7, missing 31 -> 38 (all of it on damaged labels: 1,050 -> 1,037); training packages 2,234 -> 2,236. Why: not
-  known yet; train_all.sh now returns both score sheets + the candidate (digit_locator_candidate_NOT_GATED.lrw) when the gate fails;
+  known yet; train_all.sh now returns both score sheets + the candidate (digit_locator_candidate_not_gated.lrw, locator_before_layout / locator_after_layout.testvec.json = plain text) when the gate fails;
   Baby 20261223-234559-3d5183 submitted at 2b92e60, then a full rerun to read the sheets.
   **Runner aliases removed** (9161141). **tools/report_card.py:** `--members a.csv,b.csv,c.csv` (a lost scan the candidate's own
   seeds disagree on = seed luck, not counted), fixed / broke say packages and "behind a UPS stop", "PC speed check" (time ratio of

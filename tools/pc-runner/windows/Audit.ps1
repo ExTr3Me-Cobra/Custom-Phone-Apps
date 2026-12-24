@@ -10,9 +10,9 @@ $fail = New-Object System.Collections.Generic.List[string]
 # Fail closed: any error stops the remaining checks and is itself a failure.
 $ErrorActionPreference = "Stop"
 $PSDefaultParameterValues = @{ "*:ErrorAction" = "Stop" }   # module commands (tasks, firewall) ignore the line above
-$sw = [Diagnostics.Stopwatch]::StartNew(); $times = New-Object System.Collections.Generic.List[string]; $lastMs = 0
+$sw = [Diagnostics.Stopwatch]::StartNew(); $stepLog = @{ last = [long]0; list = (New-Object System.Collections.Generic.List[string]) }
 # Per-step timer (Dec 23: three installs waited minutes for this audit): step name + ms, kept beside the answer.
-function T($n) { $ms = $sw.ElapsedMilliseconds; $script:times.Add("$n $($ms - $script:lastMs)"); $script:lastMs = $ms }
+function T($n) { $ms = $sw.ElapsedMilliseconds; $stepLog.list.Add("$n $($ms - $stepLog.last)"); $stepLog.last = $ms }
 try {
 $boxSid = (Get-LocalUser LRBox).SID.Value
 $mode = (Get-Content "C:\LabelRescueRunner\jobs\audit_mode.txt" -ErrorAction SilentlyContinue | Select-Object -First 1)
@@ -229,4 +229,4 @@ foreach ($f in @(Get-ChildItem "C:\LabelRescueRunner\status\live" -Force -ErrorA
 }
 $status = if ($fail.Count -eq 0) { "PASS" } else { "FAIL " + (($fail | Select-Object -Unique | ForEach-Object { $_ -replace '[^\x20-\x7E]', '?' }) -join "; ") }
 "$status`nNONCE $nonce`nTIME $([DateTime]::UtcNow.ToString('o'))" | Set-Content "$Flags\audit.txt" -Encoding ASCII
-try { ("TOTAL $($sw.ElapsedMilliseconds)", $times) | ForEach-Object { $_ } | Set-Content "$Flags\audit-times.txt" -Encoding ASCII } catch { }
+try { @("TOTAL $($sw.ElapsedMilliseconds)") + @($stepLog.list) | Set-Content "$Flags\audit-times.txt" -Encoding ASCII } catch { }
