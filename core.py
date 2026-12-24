@@ -1153,6 +1153,27 @@ def describe_language(page: dict | None, audio: str = '', offered=()) -> str:
     return ''
 
 
+_SUB_WORD = re.compile(r'(?<![A-Za-z0-9])(softsub|hardsub|subtitled|subbed|subs|sub)(?![A-Za-z0-9])(?!-[A-Za-z])', re.I)
+_DUB_WORD = re.compile(r'(?<![A-Za-z0-9])(dub|dubs|dubbed)(?![A-Za-z0-9])', re.I)
+
+
+def title_for_version(title: str, page: dict | None) -> str:
+    """The page's title, with the words that name the subtitled version changed to the dub when the dubbed
+    version was chosen on the page and confirmed: many pages keep the title they had before ("... Sub").
+    Unchanged otherwise, and when the title names both versions or neither."""
+    page = page or {}
+    if not title or page.get('state') != 'selected' or page.get('kind') == 'track' or page.get('marked') == 'sub':
+        return title
+    if not _SUB_WORD.search(title) or _DUB_WORD.search(title):
+        return title
+
+    def swap(m):
+        w = m.group(1)
+        new = 'dubbed' if w.lower() in ('subbed', 'subtitled') else 'dub'
+        return new.upper() if w.isupper() and len(w) > 1 else new.capitalize() if w[0].isupper() else new
+    return _SUB_WORD.sub(swap, title)
+
+
 def clean_choice(choice) -> dict:
     """A picker choice as the window sent it, with nothing unexpected in it."""
     c = choice if isinstance(choice, dict) else {}
@@ -1728,6 +1749,11 @@ class Downloader:
                     self._mark_tried(session, link, 'offered nothing to download')
                     continue
                 title = re.sub(r'\s+', ' ', st.get('title') or '').strip() or (urlparse(url).hostname or '').removeprefix('www.') or url
+                named = title_for_version(title, look.get('_page_lang'))
+                if named != title:
+                    lg.info('[%s] the page\'s title names the subtitled version; the dub was chosen and loaded, so the '
+                            'name says dub', tag)
+                    title = named
                 find = {'at': time.time(), 'links': [link] + [u for u in links if u != link], 'headers': headers,
                         'kinds': kinds, 'page': page, 'st': st, 'subs': subs, 'folder': str(folder), 'title': title,
                         'page_lang': look.get('_page_lang'), 'server': look.get('_server')}
@@ -2275,6 +2301,7 @@ class Downloader:
         try:
             links, st = session.sniff()
             title = re.sub(r'\s+', ' ', st.get('title') or '').strip() or host or 'Recording'
+            title = title_for_version(title, job.get('_page_lang'))
             job.update(title=title, _title=title)
             self._language(job)
             self._send(job)

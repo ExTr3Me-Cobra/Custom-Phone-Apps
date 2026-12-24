@@ -63,7 +63,7 @@ class FakeSession:
             raise core.Cancelled()
         self.job['_page_lang'] = {'state': 'selected', 'kind': 'option', 'eng': True, 'dub': 1, 'sub': 1}
         links = {'good': [GOOD], 'expire': [GONE] if self.b.sniffs == 1 else [GOOD], 'none': []}[self.b.mode]
-        return links, {'title': 'Synthetic Episode', 'duration': SECS, 'ua': 'Mozilla/5.0 (test)'}
+        return links, {'title': 'Synthetic Episode English Sub', 'duration': SECS, 'ua': 'Mozilla/5.0 (test)'}
 
     def subtitles(self):
         (self.tmp / 'subs').mkdir(parents=True, exist_ok=True)
@@ -129,7 +129,7 @@ res, said = look(d)
 assert res['kind'] == 'video' and res.get('found'), res
 heights = sorted({o.get('height') for o in res['options'] if o.get('height')})
 assert heights == [180, 360], res['options']
-assert res['title'] == 'Synthetic Episode' and res['sub_files'] == 1 and 'dub' in res['language'].lower(), res
+assert res['title'] == 'Synthetic Episode English Dub' and res['sub_files'] == 1 and 'dub' in res['language'].lower(), res
 assert said and 'hidden browser' in said[0], said
 assert d.browser.closed == 1 and PAGE in d.found
 ok.append(f'page the downloader can\'t read: the hidden browser found it, picker shows {heights}, "{res["language"]}"')
@@ -141,7 +141,7 @@ assert len(entries) == 1, entries
 st = probe(entries[0]['path'])
 assert [s['height'] for s in st if s['codec_type'] == 'video' and not s.get('disposition', {}).get('attached_pic')] == [180], st
 assert [s.get('tags', {}).get('language') for s in st if s['codec_type'] == 'subtitle'] == ['eng'], st
-assert Path(entries[0]['path']).stem == 'Synthetic Episode', entries[0]['path']
+assert Path(entries[0]['path']).stem == 'Synthetic Episode English Dub', entries[0]['path']
 assert PAGE not in d.found and not any(p.name.startswith('look') for p in core.temp_dir().glob('look*'))
 ok.append('download from the picker used the address found: 180p as picked, English subtitles added, page not reopened')
 

@@ -453,6 +453,23 @@ assert found == [TRACKS[0]] and s.job['_page_lang']['state'] == 'selected' and s
 assert took < recorder.DUB_AFTER, took
 ok.append(f'sniff: dub as an audio version of the same stream, kept without waiting ({took:.0f} s)')
 
+T = core.title_for_version
+SEL = {'state': 'selected', 'eng': True}
+assert T('Example Show Episode 3 English Sub', SEL) == 'Example Show Episode 3 English Dub'
+assert T('Example Show - Ep 3 (SUB)', SEL) == 'Example Show - Ep 3 (DUB)'
+assert T('Example Show Ep 3 Subbed Online', SEL) == 'Example Show Ep 3 Dubbed Online'
+assert T('example show ep 3 subtitled', SEL) == 'example show ep 3 dubbed'
+assert T('Example Show Ep 3 English Sub', {'state': 'already'}) == 'Example Show Ep 3 English Sub'
+assert T('Example Show Ep 3 English Sub', {'state': 'unchanged', 'marked': 'sub'}) == 'Example Show Ep 3 English Sub'
+assert T('Example Show Ep 3 English Sub', {'state': 'failed'}) == 'Example Show Ep 3 English Sub'
+assert T('Example Show Ep 3 English Sub', None) == 'Example Show Ep 3 English Sub'
+assert T('Example Show Ep 3 English Sub', {'state': 'selected', 'kind': 'track'}) == 'Example Show Ep 3 English Sub'
+assert T('Example Show Ep 3 Sub | Dub', SEL) == 'Example Show Ep 3 Sub | Dub'          # names both: left alone
+assert T('Subway Stories Ep 3', SEL) == 'Subway Stories Ep 3'                          # inside a longer word
+assert T('Sub-Zero Returns Ep 3', SEL) == 'Sub-Zero Returns Ep 3'                      # part of a hyphenated name
+assert T('Example Show Ep 3', SEL) == 'Example Show Ep 3'                              # nothing to change
+ok.append('title_for_version: "Sub" in the page title becomes "Dub" only when the dub was chosen and loaded')
+
 for line in ok:
     print('ok  ', line)
 print('DUB TESTS PASSED')
