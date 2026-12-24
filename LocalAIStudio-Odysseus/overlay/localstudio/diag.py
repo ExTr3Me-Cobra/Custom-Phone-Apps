@@ -301,10 +301,9 @@ def engine_state() -> str:
     except Exception:
         pass
     try:
-        # Appearance only: colours, font and snake settings, as the window last reported them.
+        # Appearance only: colours and font, as the window last reported them.
         from . import state as _state
         look = json.loads((_state.data_dir() / "look.json").read_text(encoding="utf-8"))
-        parts.append("look, snakes: " + json.dumps(look.get("snakes") or {}, sort_keys=True))
         parts.append("look, colours: " + json.dumps(look.get("vars") or {}, sort_keys=True) + " | font: " + str(look.get("font") or "")[:120])
     except Exception:
         parts.append("look: not reported yet")
