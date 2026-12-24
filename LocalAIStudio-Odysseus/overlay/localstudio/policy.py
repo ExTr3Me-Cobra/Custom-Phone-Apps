@@ -313,7 +313,20 @@ def wrap_tool_executor(module) -> None:
             if not ok:
                 logger.warning("Web checkpoint refused a question: %s", why)
                 return "web helper: REFUSED BY CHECKPOINT", {"error": why, "exit_code": 1, "blocked": True}
-        desc, result = await original(block, session_id, *rest, **kwargs)
+        import time as _time
+        from . import diag
+        _t0 = _time.time()
+        diag.write("tool-call", content, tool=tool, chat=sid[:12])
+        try:
+            desc, result = await original(block, session_id, *rest, **kwargs)
+        except Exception as e:
+            diag.write("tool-FAILED", repr(e), tool=tool, ms=int((_time.time() - _t0) * 1000))
+            raise
+        try:
+            shown = {k: v for k, v in result.items() if k not in _PICTURE_KEYS} if isinstance(result, dict) else result
+            diag.write("tool-result", shown, tool=tool, ms=int((_time.time() - _t0) * 1000), says=desc)
+        except Exception:
+            pass
         if tool == "inspect_media" and isinstance(result, dict) and not result.get("error"):
             # The chat model reads text; the picture model looks at pictures. So the picture model
             # describes what the tool rendered and the chat model gets that description.

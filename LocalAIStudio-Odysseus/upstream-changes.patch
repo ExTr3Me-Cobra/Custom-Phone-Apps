@@ -154,7 +154,7 @@ index 3472b59..c78cb42 100644
              kind=EvidenceKind.TOOL_RESULT,
              success=success,
 diff --git a/src/agent_loop.py b/src/agent_loop.py
-index f6693b1..d0b4b6e 100644
+index f6693b1..46c05d0 100644
 --- a/src/agent_loop.py
 +++ b/src/agent_loop.py
 @@ -3643,6 +3643,7 @@ def _parse_qwen_explicit_email_date_list_request(text: str) -> Optional[dict[str
@@ -390,7 +390,19 @@ index f6693b1..d0b4b6e 100644
      return (
          "\n\n## Odysseus local-machine mode\n"
          "- The user referred to this computer/local machine or a named computer. Treat this as a machine-targeted agent task, not ordinary chat.\n"
-@@ -26166,8 +26087,8 @@ async def stream_agent_loop(
+@@ -22474,6 +22395,11 @@ async def stream_agent_loop(
+                 ),
+                 usage_source="real" if direct_has_real_usage else "estimated",
+             )
++            try:
++                from localstudio import diag as _ls_diag
++                _ls_diag.engine_error(failure_message)
++            except Exception:
++                pass
+             failure_note = f"[Agent stopped: {failure_message}]"
+             terminal_round = (
+                 f"{direct_response.strip()}\n\n{failure_note}"
+@@ -26166,8 +26092,8 @@ async def stream_agent_loop(
              break
          if _web_search_unavailable_turn:
              full_response = (
@@ -401,7 +413,19 @@ index f6693b1..d0b4b6e 100644
              )
              round_texts.append(full_response)
              round_models.append(actual_model)
-@@ -27701,7 +27622,7 @@ async def stream_agent_loop(
+@@ -27415,6 +27341,11 @@ async def stream_agent_loop(
+                 # Let the completion gate retain the original failure even
+                 # when earlier tool evidence supplies useful fallback prose.
+                 yield chunk
++                try:
++                    from localstudio import diag as _ls_diag
++                    _ls_diag.engine_error(chunk)
++                except Exception:
++                    pass
+                 terminal_status = None
+                 try:
+                     error_line = next(
+@@ -27701,7 +27632,7 @@ async def stream_agent_loop(
                              "the workspace. No file was changed. Retry the request; the "
                              "workspace bridge is still connected."
                              if _workspace_read_requires_mutation
@@ -410,7 +434,7 @@ index f6693b1..d0b4b6e 100644
                          )
                      yield f'data: {json.dumps({"type": "final_response", "content": _failure_text})}\n\n'
                  # A terminal provider/request failure is not a completed Agent
-@@ -27882,7 +27803,8 @@ async def stream_agent_loop(
+@@ -27882,7 +27813,8 @@ async def stream_agent_loop(
                          # Keep a textual tool wrapper in round_response so it
                          # can reach the policy executor, but do not show the
                          # wrapper in the chat before the blocked result.
@@ -420,7 +444,7 @@ index f6693b1..d0b4b6e 100644
                              # A broad memory listing is rendered as a compact
                              # count below; never stream the raw 200+ entry dump.
                              continue
-@@ -32950,10 +32872,15 @@ async def stream_agent_loop(
+@@ -32950,10 +32882,15 @@ async def stream_agent_loop(
                      )
                  except (TypeError, json.JSONDecodeError):
                      _read_block_path = full_command
@@ -436,7 +460,7 @@ index f6693b1..d0b4b6e 100644
                  ):
                      block = type(block)(block.tool_type, _requested_file)
                      full_command = _requested_file
-@@ -36537,7 +36464,8 @@ async def stream_agent_loop(
+@@ -36537,7 +36474,8 @@ async def stream_agent_loop(
              logger.info("[agent] completed explicit memory search")
              break
  
@@ -446,7 +470,7 @@ index f6693b1..d0b4b6e 100644
              # The memory tool already produced the bounded user-facing answer.
              # Do not spend a second model round asking for prose around it.
              full_response = _memory_listing_summary
-@@ -38301,7 +38229,18 @@ async def stream_agent_loop(
+@@ -38301,7 +38239,18 @@ async def stream_agent_loop(
      ):
          yield f"data: {json.dumps({'type': 'final_response', 'content': full_response.strip()})}\n\n"
  
@@ -647,7 +671,7 @@ index bf22c20..f2bc159 100644
                      for m in relevant:
                          self._last_used_memories.append({"text": m["text"], "category": m.get("category", "fact"), "type": "recalled"})
 diff --git a/src/llm_core.py b/src/llm_core.py
-index 9a9b251..c502143 100644
+index 9a9b251..92510b2 100644
 --- a/src/llm_core.py
 +++ b/src/llm_core.py
 @@ -1368,7 +1368,43 @@ def _openrouter_requires_reasoning(model: str) -> bool:
@@ -694,7 +718,7 @@ index 9a9b251..c502143 100644
      if _is_odysseus_qwen_tool_router_model(model) and is_local_endpoint(url):
          payload["temperature"] = 0.0
          payload["top_p"] = 1.0
-@@ -1544,6 +1580,42 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
+@@ -1544,6 +1580,47 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
      return _HARMONY_TOOL_ALIASES_REVERSE.get(name, name)
  
  
@@ -705,6 +729,11 @@ index 9a9b251..c502143 100644
 +        _ls_purge.clean_payload(payload)
 +    except Exception:
 +        logger.exception("Medusa request cleaning failed")
++    try:
++        from localstudio import diag as _ls_diag
++        _ls_diag.engine_request(payload)
++    except Exception:
++        pass
 +
 +
 +def _apply_ollama_compat_thinking(payload: Dict, model: str, thinking_mode: Optional[str]) -> None:
@@ -737,7 +766,7 @@ index 9a9b251..c502143 100644
  def _scrub_openai_chat_tool_reasoning(payload: Dict, target_url: str, model: str) -> None:
      if not payload.get("tools"):
          return
-@@ -2903,7 +2975,8 @@ async def llm_call_async(
+@@ -2903,7 +2980,8 @@ async def llm_call_async(
              and _supports_thinking(model)
              and not _is_odysseus_qwen_tool_router_model(model)
          ):
@@ -747,7 +776,7 @@ index 9a9b251..c502143 100644
          if provider == "mistral" and _supports_thinking(model):
              payload["reasoning_effort"] = _MISTRAL_REASONING_EFFORT
          _apply_local_cache_affinity(payload, url, session_id)
-@@ -3181,7 +3254,8 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
+@@ -3181,7 +3259,8 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
              and _supports_thinking(model)
              and not _is_odysseus_qwen_tool_router_model(model)
          ):
@@ -822,7 +851,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..111f1a6 100644
+index d9be926..39c2cfe 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -976,8 +1005,8 @@ index d9be926..111f1a6 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=323">
-+<script type="module" src="/lo/static/localstudio.js?v=323"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=324">
++<script type="module" src="/lo/static/localstudio.js?v=324"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>

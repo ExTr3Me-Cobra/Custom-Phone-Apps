@@ -1587,6 +1587,11 @@ def _medusa_clean(payload: Dict) -> None:
         _ls_purge.clean_payload(payload)
     except Exception:
         logger.exception("Medusa request cleaning failed")
+    try:
+        from localstudio import diag as _ls_diag
+        _ls_diag.engine_request(payload)
+    except Exception:
+        pass
 
 
 def _apply_ollama_compat_thinking(payload: Dict, model: str, thinking_mode: Optional[str]) -> None:

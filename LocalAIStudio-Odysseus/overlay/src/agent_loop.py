@@ -22395,6 +22395,11 @@ async def stream_agent_loop(
                 ),
                 usage_source="real" if direct_has_real_usage else "estimated",
             )
+            try:
+                from localstudio import diag as _ls_diag
+                _ls_diag.engine_error(failure_message)
+            except Exception:
+                pass
             failure_note = f"[Agent stopped: {failure_message}]"
             terminal_round = (
                 f"{direct_response.strip()}\n\n{failure_note}"
@@ -27336,6 +27341,11 @@ async def stream_agent_loop(
                 # Let the completion gate retain the original failure even
                 # when earlier tool evidence supplies useful fallback prose.
                 yield chunk
+                try:
+                    from localstudio import diag as _ls_diag
+                    _ls_diag.engine_error(chunk)
+                except Exception:
+                    pass
                 terminal_status = None
                 try:
                     error_line = next(

@@ -65,6 +65,67 @@ function pruneSlashCommands() {
 const REMOVED_KEYBINDS = ['open_calendar', 'open_compare', 'open_cookbook', 'open_research',
   'open_skills', 'open_notes', 'open_tasks', 'open_gallery', 'incognito'];
 // "Nobody" mode (a chat that saves nothing) is gone. If it was left switched on, switch it off.
+// ---- Diagnostic log: what this window saw (script errors, failed requests, clicks) -------------
+const diagQueue = [];
+let diagTimer = null;
+function diagNote(kind, text) {
+  try {
+    diagQueue.push({ kind, text: String(text).slice(0, 6000) });
+    if (diagQueue.length > 200) diagQueue.splice(0, diagQueue.length - 200);
+    if (!diagTimer) diagTimer = setTimeout(flushDiag, 1500);
+  } catch (_) {}
+}
+function flushDiag() {
+  clearTimeout(diagTimer); diagTimer = null;
+  if (!diagQueue.length) return;
+  const entries = diagQueue.splice(0, 60);
+  try { fetch('/lo/api/diag/client', { method: 'POST', headers: HDR, body: JSON.stringify({ entries }), keepalive: true }).catch(() => {}); } catch (_) {}
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return; } catch (_) {}
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+  document.body.appendChild(ta); ta.select();
+  const ok = document.execCommand('copy'); ta.remove();
+  if (!ok) throw new Error('clipboard refused');
+}
+function watchForDiagnostics() {
+  const say = (x) => { try { return x instanceof Error ? (x.stack || x.message) : typeof x === 'string' ? x : JSON.stringify(x); } catch (_) { return String(x); } };
+  window.addEventListener('error', (e) => diagNote('error', (e.message || 'error') + ' at ' + (e.filename || '?') + ':' + e.lineno + ' ' + say(e.error || '')));
+  window.addEventListener('unhandledrejection', (e) => diagNote('error', 'unhandled: ' + say(e.reason)));
+  for (const level of ['error', 'warn']) {
+    const real = console[level].bind(console);
+    console[level] = (...args) => { diagNote(level, args.map(say).join(' ')); real(...args); };
+  }
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    const t0 = performance.now();
+    try {
+      const r = await realFetch(input, init);
+      if (!r.ok && !url.includes('/lo/api/diag')) diagNote('request', (init && init.method || 'GET') + ' ' + url + ' -> ' + r.status + ' in ' + Math.round(performance.now() - t0) + ' ms');
+      return r;
+    } catch (err) {
+      if (!url.includes('/lo/api/diag')) diagNote('request', (init && init.method || 'GET') + ' ' + url + ' FAILED after ' + Math.round(performance.now() - t0) + ' ms: ' + say(err));
+      throw err;
+    }
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('button, a, [role="button"], .settings-nav-item');
+    if (b) diagNote('click', (b.id ? '#' + b.id + ' ' : '') + (b.title || b.getAttribute('aria-label') || b.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80));
+  }, true);
+  // Anything the chat shows as a failure (timeouts, "Agent stopped", engine errors).
+  const hist = document.getElementById('chat-history');
+  if (hist) new MutationObserver((muts) => {
+    for (const m of muts) for (const n of m.addedNodes) {
+      const t = n.nodeType === 1 ? n.textContent || '' : '';
+      if (t && /Agent stopped|request failed|No reply after|timed out|went wrong|stopped answering/i.test(t)) diagNote('shown-failure', t.trim().slice(0, 600));
+    }
+  }).observe(hist, { childList: true, subtree: true });
+  window.addEventListener('pagehide', flushDiag);
+  diagNote('note', 'window opened ' + innerWidth + 'x' + innerHeight + ' ' + navigator.userAgent);
+}
+
 function removeNobodyMode() {
   try { localStorage.removeItem('odysseus-incognito'); sessionStorage.removeItem('ody-incognito-sessions'); } catch (_) {}
   const chk = document.getElementById('incognito-toggle');
@@ -281,6 +342,32 @@ function hideUnused() {
     label();
     typeTab.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setTypingHelp(!typingHelpOn()); label(); });
     snakeTab.after(typeTab);
+    // Diagnostic log: one click copies it to the clipboard and empties it.
+    const diagTab = document.createElement('button');
+    diagTab.type = 'button';
+    diagTab.id = 'ls-settings-diag';
+    diagTab.className = 'settings-nav-item';
+    const diagIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M8 12h8M8 16h5"/></svg> ';
+    const diagLabel = (t) => { diagTab.innerHTML = diagIcon + t; };
+    diagTab.title = 'Copies the detailed troubleshooting log to the clipboard, then empties it. The log stays on this PC until you paste it somewhere. It includes your recent messages and file names.';
+    diagLabel('Copy diagnostic log');
+    diagTab.addEventListener('click', async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      diagLabel('Copying...');
+      try {
+        flushDiag();
+        const r = await fetch('/lo/api/diag/copy', { method: 'POST', headers: HDR, body: JSON.stringify({ clear: false }) });
+        const d = await r.json();
+        await copyText(d.text);
+        await fetch('/lo/api/diag/copy', { method: 'POST', headers: HDR, body: JSON.stringify({ clear: true }) });   // emptied only once the copy worked
+        diagLabel('Copied (' + Math.max(1, Math.round(d.characters / 1000)) + 'k characters), log cleared');
+      } catch (err) {
+        diagLabel('Copy failed, log kept');
+        diagNote('error', 'diagnostic copy failed: ' + err);
+      }
+      setTimeout(() => diagLabel('Copy diagnostic log'), 6000);
+    });
+    typeTab.after(diagTab);
   }
   // Settings used to open on the hidden "Add Models" page. Open on Appearance instead.
   const activeTab = document.querySelector('.settings-nav-item.active');
@@ -799,6 +886,7 @@ async function boot() {
   } catch (_) {}
   watchBrand();
   try { initTypingHelp(document.getElementById('message')); } catch (e) { console.warn('Medusa AI Studio: typing help failed to start', e); }
+  try { watchForDiagnostics(); } catch (e) { console.warn('Medusa AI Studio: diagnostics failed to start', e); }
   try { removeNobodyMode(); } catch (e) { console.warn('Medusa AI Studio: could not remove Nobody mode', e); }
   try { watchTitleClicks(); } catch (e) { console.warn('Medusa AI Studio: title rename failed to start', e); }
   try { watchThemeChanges(); } catch (e) { console.warn('Medusa AI Studio: theme undo failed to start', e); }

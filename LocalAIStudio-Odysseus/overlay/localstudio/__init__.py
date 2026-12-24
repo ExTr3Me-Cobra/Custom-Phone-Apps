@@ -9,6 +9,7 @@ import contextlib
 import hmac
 import json
 import logging
+import time
 import os
 import re
 import secrets
@@ -329,6 +330,12 @@ def install(app) -> None:
     from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
     from localstudio import phone, router as lrouter, state
 
+    from localstudio import diag
+    try:
+        diag.install_logging()
+    except Exception:
+        logger.exception("Could not start the diagnostic log")
+
     try:
         _seed_settings()
     except Exception:
@@ -372,7 +379,15 @@ def install(app) -> None:
         if (path.startswith(_NO_WRITE) and request.method not in ("GET", "HEAD", "OPTIONS")
                 and not hmac.compare_digest(request.headers.get("X-LocalStudio-Internal", ""), _INTERNAL)):
             return JSONResponse({"detail": "This feature is not part of Medusa AI Studio."}, status_code=403)
-        response = await call_next(request)
+        _t0 = time.time()
+        try:
+            response = await call_next(request)
+        except Exception as e:
+            diag.write("page-request", f"{request.method} {path} FAILED: {e!r}", ms=int((time.time() - _t0) * 1000))
+            raise
+        if (path.startswith(("/api/", "/lo/")) and not path.startswith(("/lo/api/diag", "/lo/static"))
+                and (response.status_code >= 400 or request.method != "GET" or time.time() - _t0 > 1.0)):
+            diag.write("page-request", f"{request.method} {path} -> {response.status_code}", ms=int((time.time() - _t0) * 1000))
         if path == "/lo/frame":
             for h in ("X-Frame-Options", "Content-Security-Policy"):
                 if h in response.headers:
@@ -420,6 +435,27 @@ def install(app) -> None:
             raise HTTPException(409, "The unfiltered model is not installed. Run INSTALL.bat again to add it.")
         state.set_unfiltered(on)
         return {"unfiltered": state.unfiltered_enabled(), "unfiltered_installed": bool(alt)}
+
+    @app.get("/lo/api/diag/info")
+    async def lo_diag_info():
+        return {"bytes": diag.size(), "limit": diag.HALF_BYTES * 2}
+
+    @app.post("/lo/api/diag/copy")
+    async def lo_diag_copy(request: Request):
+        _require_app_header(request)
+        body = await request.json()
+        return JSONResponse(await asyncio.to_thread(diag.collect, bool(body.get("clear", True))),
+                            headers={"Cache-Control": "no-store"})
+
+    @app.post("/lo/api/diag/client")
+    async def lo_diag_client(request: Request):
+        # What the window itself saw: script errors, failed requests, what was clicked.
+        _require_app_header(request)
+        body = await request.json()
+        for item in (body.get("entries") or [])[:60]:
+            if isinstance(item, dict):
+                diag.write("window-" + str(item.get("kind") or "note")[:24], str(item.get("text") or "")[:8000])
+        return {"ok": True}
 
     @app.post("/lo/api/effort")
     async def lo_effort(request: Request):

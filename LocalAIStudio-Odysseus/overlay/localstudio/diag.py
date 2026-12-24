@@ -1,0 +1,278 @@
+"""Diagnostic log: a detailed record of what the app did, kept on this PC for troubleshooting.
+
+Nothing here is sent anywhere. The log sits in the app's data folder until the user presses
+"Copy diagnostic log" in Settings, which puts it on the clipboard and empties it.
+
+Size: the log is written in two halves. When the newer half reaches HALF_BYTES it becomes the
+older half and the previous older half is dropped. So the log never grows past 2 x HALF_BYTES,
+and the most recent HALF_BYTES of history (hours of normal use) is always complete: something
+that just happened is never cut off.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import platform
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+HALF_BYTES = 3 * 1024 * 1024        # each half; the whole log tops out at about 6 MB
+ENTRY_CHARS = 24000                 # one entry is never longer than this
+COPY_CHARS = 400000                 # what one Copy hands over (the newest part), so it can be pasted
+
+_lock = threading.RLock()
+_busy = threading.local()
+_dir: Path | None = None
+_seen_prompts: dict[str, float] = {}
+_started = time.time()
+
+
+def _folder() -> Path:
+    global _dir
+    if _dir is None:
+        from . import state
+        _dir = state.data_dir() / "diagnostics"
+        _dir.mkdir(parents=True, exist_ok=True)
+    return _dir
+
+
+def _new() -> Path:
+    return _folder() / "diag-new.log"
+
+
+def _old() -> Path:
+    return _folder() / "diag-old.log"
+
+
+def _clip(value, limit: int = 4000) -> str:
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    if len(text) > limit:
+        text = text[: limit * 2 // 3] + f" ...[{len(text) - limit} characters left out]... " + text[-limit // 3:]
+    return text
+
+
+def write(kind: str, text, **fields) -> None:
+    """Add one entry. Never raises and never logs about itself."""
+    if getattr(_busy, "on", False):
+        return
+    _busy.on = True
+    try:
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S") + f".{int(time.time() * 1000) % 1000:03d}"
+        extra = " ".join(f"{k}={_clip(v, 600)}" for k, v in fields.items() if v is not None)
+        line = f"{stamp} [{kind}] {extra + ' | ' if extra else ''}{_clip(text, ENTRY_CHARS)}\n"
+        data = line.encode("utf-8", "replace")
+        with _lock:
+            new = _new()
+            try:
+                if new.exists() and new.stat().st_size + len(data) > HALF_BYTES:
+                    os.replace(new, _old())
+            except OSError:
+                pass
+            with open(new, "ab") as f:
+                f.write(data)
+    except Exception:
+        pass
+    finally:
+        _busy.on = False
+
+
+class _Handler(logging.Handler):
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            msg = record.getMessage()
+            if record.exc_info:
+                msg += "\n" + logging.Formatter().formatException(record.exc_info)
+            write("log", msg, level=record.levelname, source=record.name)
+        except Exception:
+            pass
+
+
+def install_logging() -> None:
+    root = logging.getLogger()
+    if any(isinstance(h, _Handler) for h in root.handlers):
+        return
+    handler = _Handler(level=logging.DEBUG)
+    root.addHandler(handler)
+    if root.level == logging.NOTSET or root.level > logging.INFO:
+        root.setLevel(logging.INFO)
+    for name in ("localstudio", "src.llm_core", "src.agent_loop", "src.tool_execution"):
+        logging.getLogger(name).setLevel(logging.DEBUG)
+    write("start", f"Medusa started. Python {sys.version.split()[0]} on {platform.platform()}. pid {os.getpid()}")
+    threading.Thread(target=lambda: write("system", snapshot()), daemon=True).start()
+
+
+# ---- what the engine was asked ---------------------------------------------------------------
+
+def engine_request(payload: dict) -> None:
+    try:
+        import hashlib
+        messages = payload.get("messages") or []
+        rows = []
+        for i, m in enumerate(messages):
+            c = m.get("content")
+            if isinstance(c, list):
+                parts = [p.get("text", "") if p.get("type") == "text" else f"<{p.get('type')}>" for p in c if isinstance(p, dict)]
+                c = " ".join(parts)
+            c = str(c or "")
+            role = m.get("role")
+            calls = [((t.get("function") or {}).get("name"), (t.get("function") or {}).get("arguments")) for t in (m.get("tool_calls") or [])]
+            if role == "system":
+                key = hashlib.sha1(c.encode("utf-8", "replace")).hexdigest()[:10]
+                if key in _seen_prompts and time.time() - _seen_prompts[key] < 3600:
+                    body = f"(same instructions as before, id {key}, {len(c)} characters)"
+                else:
+                    _seen_prompts[key] = time.time()
+                    body = f"(instructions id {key}, {len(c)} characters, in full) {_clip(c, 16000)}"
+            else:
+                last = i >= len(messages) - 4
+                body = _clip(c, 6000 if last else 300)
+            rows.append(f"  {i:>2} {role} [{len(c)}]{' calls ' + _clip(calls, 1500) if calls else ''}: {body}")
+        tools = [((t.get("function") or {}).get("name")) for t in (payload.get("tools") or [])]
+        settings = {k: payload.get(k) for k in ("model", "temperature", "top_p", "top_k", "presence_penalty", "max_tokens",
+                                                "reasoning_effort", "think", "stream", "tool_choice", "keep_alive") if k in payload}
+        total = sum(len(str(m.get("content") or "")) for m in messages)
+        write("engine-request", f"{json.dumps(settings, default=str)} messages={len(messages)} characters={total} "
+                                f"tools({len(tools)})={','.join(str(t) for t in tools)}\n" + "\n".join(rows))
+    except Exception as e:
+        write("engine-request", f"(could not be recorded: {e})")
+
+
+def engine_error(what) -> None:
+    """The engine failed mid-reply: record it with the state of the engine at that moment."""
+    write("ENGINE-ERROR", what)
+
+    def later():
+        write("engine-state-at-error", engine_state())
+        write("engine-log-at-error", ollama_log_tail(120))
+    threading.Thread(target=later, daemon=True).start()
+
+
+# ---- snapshots ------------------------------------------------------------------------------
+
+def _run(cmd: list[str], timeout: float = 8.0) -> str:
+    try:
+        flags = 0x08000000 if sys.platform == "win32" else 0   # no console window
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, creationflags=flags)
+        return (out.stdout or out.stderr or "").strip()
+    except Exception as e:
+        return f"(not available: {e})"
+
+
+def engine_state() -> str:
+    from . import router
+    parts = []
+    for path in ("/api/version", "/api/ps"):
+        try:
+            parts.append(f"{path}: {_clip(router._ollama(path, timeout=5), 3000)}")
+        except Exception as e:
+            parts.append(f"{path}: NOT ANSWERING ({e})")
+    try:
+        free = router.free_ram_bytes()
+        parts.append(f"free memory: {free / 1024 ** 3:.1f} GB" if free else "free memory: unknown")
+    except Exception:
+        pass
+    parts.append("graphics card: " + _run(["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu",
+                                          "--format=csv,noheader"]))
+    return "\n".join(parts)
+
+
+def ollama_log_tail(lines: int = 200) -> str:
+    base = os.environ.get("LOCALAPPDATA") or ""
+    for path in ([Path(base) / "Ollama" / "server.log"] if base else []) + [Path.home() / ".ollama" / "logs" / "server.log"]:
+        try:
+            if path.is_file():
+                with open(path, "rb") as f:
+                    f.seek(0, 2)
+                    size = f.tell()
+                    f.seek(max(0, size - 200_000))
+                    text = f.read().decode("utf-8", "replace")
+                return f"{path} (last {lines} lines)\n" + "\n".join(text.splitlines()[-lines:])
+        except Exception as e:
+            return f"(engine log could not be read: {e})"
+    return "(engine log not found)"
+
+
+def snapshot() -> str:
+    from . import state
+    parts = [f"app uptime: {int(time.time() - _started)} s", f"system: {platform.platform()} | {platform.processor()}",
+             f"python: {sys.version.split()[0]}"]
+    try:
+        import re
+        page = (Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8", errors="replace")
+        v = re.search(r"\?v=(\d)(\d\d)\b", page)
+        parts.append(f"Medusa version: {v.group(1)}.{v.group(2)}" if v else "Medusa version: unknown")
+    except Exception:
+        pass
+    try:
+        parts.append(f"switches: internet={state.internet_enabled()} unfiltered={state.unfiltered_enabled()} effort={state.effort()} "
+                     f"models={state.MODEL_MAIN},{state.MODEL_VISION} unfiltered_model={state.unfiltered_model()}")
+    except Exception as e:
+        parts.append(f"switches: ({e})")
+    parts.append("engine settings: " + " ".join(f"{k}={v}" for k, v in sorted(os.environ.items()) if k.startswith(("OLLAMA_", "LS_"))))
+    parts.append(engine_state())
+    try:
+        import shutil
+        usage = shutil.disk_usage(str(state.data_dir()))
+        parts.append(f"disk free: {usage.free / 1024 ** 3:.1f} GB of {usage.total / 1024 ** 3:.0f} GB")
+    except Exception:
+        pass
+    return "\n".join(parts)
+
+
+# ---- copy and clear -------------------------------------------------------------------------
+
+def size() -> int:
+    total = 0
+    for p in (_old(), _new()):
+        try:
+            total += p.stat().st_size
+        except OSError:
+            pass
+    return total
+
+
+def _hide_name(text: str) -> str:
+    """Swap the Windows user name for <user>, so the copied log does not carry it."""
+    try:
+        home = str(Path.home())
+        name = Path.home().name
+        text = text.replace(home, str(Path(home).parent / "<user>")).replace(home.replace("\\", "\\\\"), "<user-folder>")
+        if len(name) >= 3:
+            import re
+            text = re.sub(r"(?i)(?<![A-Za-z0-9])" + re.escape(name) + r"(?![A-Za-z0-9])", "<user>", text)
+    except Exception:
+        pass
+    return text
+
+
+def collect(clear: bool) -> dict:
+    """The newest part of the log plus a fresh snapshot, ready for the clipboard."""
+    head = "MEDUSA DIAGNOSTIC LOG, copied " + time.strftime("%Y-%m-%d %H:%M:%S") + "\n\n== RIGHT NOW ==\n" + snapshot()
+    engine = "\n\n== ENGINE LOG (Ollama) ==\n" + ollama_log_tail(150)
+    with _lock:
+        body = ""
+        for p in (_old(), _new()):
+            try:
+                body += p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+        total = len(body)
+        left_out = max(0, total - COPY_CHARS)
+        if left_out:
+            body = body[left_out:]
+            body = body[body.find("\n") + 1:]
+        if clear:
+            for p in (_old(), _new()):
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+    note = f" (the {left_out} oldest characters were left out to keep this pasteable)" if left_out else ""
+    text = _hide_name(head + engine + f"\n\n== APP LOG, oldest first{note} ==\n" + body)
+    if clear:
+        write("start", "Diagnostic log copied and cleared.")
+    return {"text": text, "characters": len(text), "cleared": bool(clear)}
