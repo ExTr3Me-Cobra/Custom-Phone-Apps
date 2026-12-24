@@ -960,7 +960,7 @@ function applyTheme(name) {
   if (!THEMES.some((t) => t[0] === name)) name = 'midnight';
   document.documentElement.dataset.theme = name;
   try { localStorage.setItem('theme', name); } catch (_) { /* not needed */ }
-  petals(name === 'forest');
+  basiliskSnakes(name === 'forest');     // Forest: snakes slither behind the window's contents (snakes.js)
 }
 $('themeBtn').addEventListener('click', (ev) => {
   ev.stopPropagation();
@@ -985,57 +985,6 @@ $('themeBtn').addEventListener('click', (ev) => {
   m.querySelector('[aria-checked="true"]').focus();
 });
 
-// Forest: soft petals drifting down behind the window's contents.
-const petalState = { on: false, raf: 0, list: [], w: 0, h: 0, last: 0 };
-function petals(on) {
-  const c = $('petals');
-  petalState.on = on;
-  c.hidden = !on;
-  cancelAnimationFrame(petalState.raf);
-  if (!on) return;
-  const ctx = c.getContext('2d');
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // Same look as Medusa's Forest: 30 petals, 3-8px, falling 0.3-0.9px a frame with a gentle sideways sway.
-  const make = (anyY) => ({
-    x: Math.random() * petalState.w, y: anyY ? Math.random() * petalState.h : -10 - Math.random() * 40,
-    s: 3 + Math.random() * 5, rot: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 0.03,
-    fall: 0.3 + Math.random() * 0.6, sway: Math.random() * Math.PI * 2, swaySpeed: 0.008 + Math.random() * 0.012,
-    swayBy: 0.3 + Math.random() * 0.8,
-  });
-  const size = () => {
-    const d = Math.min(devicePixelRatio || 1, 2);
-    petalState.w = innerWidth; petalState.h = innerHeight;
-    c.width = petalState.w * d; c.height = petalState.h * d;
-    ctx.setTransform(d, 0, 0, d, 0, 0);
-    if (!petalState.list.length) petalState.list = Array.from({ length: 30 }, () => make(true));
-  };
-  size();
-  window.onresize = () => { if (petalState.on) { size(); if (still) frame(0); } };
-  const frame = (t) => {
-    const k = petalState.last ? Math.min(3, (t - petalState.last) / 16.7) : 1;
-    petalState.last = t;
-    ctx.clearRect(0, 0, petalState.w, petalState.h);
-    ctx.fillStyle = '#a8d5a2';
-    for (const p of petalState.list) {
-      if (!still) {
-        p.y += p.fall * k; p.rot += p.spin * k; p.sway += p.swaySpeed * k;
-        p.x += Math.sin(p.sway) * p.swayBy * k;
-        if (p.y > petalState.h + 15) Object.assign(p, make(false));
-      }
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
-      ctx.globalAlpha = 0.2;
-      ctx.beginPath(); ctx.ellipse(-p.s * 0.2, 0, p.s * 0.6, p.s * 0.3, 0.3, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 0.15;
-      ctx.beginPath(); ctx.ellipse(p.s * 0.2, 0, p.s * 0.6, p.s * 0.3, -0.3, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    }
-    if (!still && petalState.on) petalState.raf = requestAnimationFrame(frame);
-  };
-  petalState.last = 0;
-  if (still) frame(0); else petalState.raf = requestAnimationFrame(frame);
-}
 try { applyTheme(localStorage.getItem('theme') || 'midnight'); } catch (_) { applyTheme('midnight'); }
 
 function setFolder(f) { $('openFolder').textContent = f; $('openFolder').title = 'Open ' + f; }

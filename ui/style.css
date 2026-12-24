@@ -56,8 +56,7 @@
 :root[data-theme="light"] .card { border-color: var(--line); }
 :root[data-theme="light"] .menu, :root[data-theme="light"] .box, :root[data-theme="light"] .toast { box-shadow: 0 10px 30px rgba(20,30,45,.15); }
 
-/* Forest: soft petals drifting down behind everything */
-#petals { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+/* Forest: snakes slithering behind everything (snakes.js makes and places its own canvas) */
 .top, main { position: relative; z-index: 1; }
 :root[data-theme="forest"] .top { backdrop-filter: blur(6px); }
 * { box-sizing: border-box; }
