@@ -20,24 +20,39 @@ $betweenJobs = $mode -ne "job"
 $nonce = (Get-Content "C:\LabelRescueRunner\jobs\nonce.txt" -ErrorAction SilentlyContinue | Select-Object -First 1) -replace '[^0-9a-f]', ''
 
 # Processes and BITS jobs owned by LRBox.
-Get-CimInstance Win32_Process | ForEach-Object {
-    $o = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue
-    if ($o.Sid -eq $boxSid) {
-        if ($betweenJobs) { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-        else { $fail.Add("LRBox process $($_.Name)") }
+# Dec 24: asking Windows for each process's owner one by one (GetOwnerSid) took 256 s of a 262 s audit on the owner's PC.
+# One listing with the owner's name does the same; only a process whose owner that listing cannot name is still asked singly.
+$boxName = (New-Object Security.Principal.SecurityIdentifier $boxSid).Translate([Security.Principal.NTAccount]).Value
+function BoxProcs {
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($p in @(Get-Process -IncludeUserName -ErrorAction SilentlyContinue)) {
+        if ($p.Id -le 4) { continue }
+        if ($p.UserName) { if ($p.UserName -eq $boxName) { $found.Add([pscustomobject]@{ Id = $p.Id; Name = $p.ProcessName }) }; continue }
+        $c = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)" -ErrorAction SilentlyContinue
+        if ($c) {
+            $o = Invoke-CimMethod -InputObject $c -MethodName GetOwnerSid -ErrorAction SilentlyContinue
+            if ($o.Sid -eq $boxSid) { $found.Add([pscustomobject]@{ Id = $p.Id; Name = $p.ProcessName }) }
+        }
     }
+    return ,$found
 }
+foreach ($p in (BoxProcs)) {
+    if ($betweenJobs) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+    else { $fail.Add("LRBox process $($p.Name)") }
+}
+T "process owners"
 if ($betweenJobs) {   # anything still running 30 s after the stop is a failure (WSL's processes take a moment)
     $end = (Get-Date).AddSeconds(30)
     do {
         Start-Sleep 2
-        $left = @(Get-CimInstance Win32_Process | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue).Sid -eq $boxSid })
+        $left = BoxProcs
     } while ($left.Count -and (Get-Date) -lt $end)
     foreach ($p in $left) { $fail.Add("LRBox process $($p.Name) survived") }
 }
+T "process wait"
 Get-BitsTransfer -AllUsers | Where-Object { $_.OwnerAccount -like "*\LRBox" } | ForEach-Object { $fail.Add("BITS job"); Remove-BitsTransfer $_ }
 
-T "processes"
+T "bits jobs"
 # .wslconfig: not a link, admin-owned, expected hash.
 $prof = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $boxSid).LocalPath
 $cfg = Join-Path $prof ".wslconfig"
