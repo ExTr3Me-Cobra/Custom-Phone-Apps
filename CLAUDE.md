@@ -21,7 +21,7 @@ and read the part named; don't work from memory.
 | A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
 | Changing a generator or filter of training data | junk test (`docs/intake-sop.md`, end): automatic ink filter + one helper sheet per damage kind, no readability gate, no owner review |
 | Changing a test, running a Report Card | `docs/training-and-tests.md` |
-| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 92 = counts up to the UPS card of Dec 24 (job 20261224-043648-0c729d) (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
+| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 93 = counts up to the UPS card of Dec 24 with Label Dropped Character Fill (job 20261224-061346-a488d9; 2 UPS entries left: 0130, 0186) (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
 | Any push that starts a job; choosing where a job runs | `docs/job-routing.md` (check the PC queue first) |
 | Submitting, waiting on, stopping PC jobs; runner trouble | `docs/pc-runner-sop.md`: **Runner Job Standard** (route, ping, pushed commit, Baby run first, one waiter; `pcjob.py submit` refuses what breaks it) |
 | A build finishes | signature check, direct link in a code block, push notification ("Owner's standing rules") |
@@ -513,7 +513,16 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   job runs): runner files ca6e1c9, get-installer d5a7e8c, Reinstall-Runner.bat c321b52.** After the install: ping, read AUDIT STEPS MS.
   **Digit Locator training:** fixed seed, three seeds per run (train_locator.py [seed]; train_all.sh loops 1 2 3, the candidate =
   best on TRAINING packages by `locator_gate.py --pick`, only it meets the gate on exam packages; one runner-window stage per
-  seed). Baby 20261224-054530-9ad54f passed; **full job 20261224-060141-7fafe4 running** (then: gate, card, cropper_cases.py).
+  seed). Baby 20261224-054530-9ad54f passed; **full job 20261224-060141-7fafe4 (2 h 45 min): KEPT, shipped in build 621.** Gate passed
+  (exam packages 1,858 -> 1,858 of 1,889, off 0); training packages 2,239 -> 2,242 (off 4 -> 2), damaged labels 1,057 -> 1,060
+  (off 2 -> 0); cropper_cases.py 113 -> 114 of 123, none worse. Card job 20261224-085722-f7d031 (6fa8000) against the All On of
+  4b1ad07: 202 of 202 counted scans both ways, nothing fixed or broke, no confident-wrong, time +4% with the PC's speed difference
+  taken out (same-size model: noise) -> tie, ON by its own job (a slim gain). **All three seeds scored the same 2,240 on training
+  packages: not checked whether the three models really differ (only the candidate comes back): check with the next locator job.**
+  The Layout Tool passes work one photo at a time (owner saw an idle CPU): making them use every core is open (the loop shares
+  global state). **Builds 620** (Discard removes the scan's sticker sample; a rescan keeps the first scan's UPS Character Crops:
+  TrainingCrops.hasUps), **621** (Digit Locator), **622** (Label Dropped Character Fill on). Shared Digit Reader on held-out UPS
+  digits (scratch upsheld): sticker 115 of 116, 0 wrong at >= 90% (Dec 20 model 106, 5); label 329 of 336 (Dec 20 model 332), 0.
   **UPS card on the corrected photo set (finding 1; job 20261224-043648-0c729d, 500164e): 92 right of 102 scans (51 photos), no
   confident-wrong = the new UPS baseline.** Wrong on both seeds: 0039, 0130, 0186, 0294 (export 1911; 1Z print read in pieces only); on one seed: 0267, 0298 (all hard 1Z print: wait for a UPS character reader).
   **Repeat Failures reviewed by eye (helper on 10x zooms, scratch rf_eye/):** usps-0069 cured (shared reader right on both seeds) ->
@@ -531,7 +540,7 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   its first member 92.4% (136), Dec 20 model 91.9% (158), dec22 93.1% (166), dec06 91.1% (195); untouched digits 99.9% for all.
   The container run takes ~1 h 50 min (single thread): PC next time. Fair-test audit: finding 10 half closed (the hidden UPS
   barcode's shipper number reaches only the USPS Shipper Match, not the UPS reading), 6 and 7 reported, rule = owner.
-  Review page version 92 (UPS Repeat Failures counts 26 of 26); the three removals publish with the card result.
+  Review page version 93: usps-0069, usps-0126, usps-0212 and ups-0039 off the page, ups-0130 / ups-0186 carry the eye verdict.
 - **Build 616's shared Digit Reader TAKEN BACK (Dec 24, build 617 = Dec 20 model again): training / test mix found by Claude after
   shipping.** cv_digits.py held UPS Character Crops out by their 1Z only; the tests are split by the package's USPS number. Of the 683
   UPS digit Character Crops that model trained on, 196 were cut from photos / stickers of photo-exam packages and 49 from damaged-exam
