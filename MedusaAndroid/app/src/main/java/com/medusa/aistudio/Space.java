@@ -95,6 +95,28 @@ final class Space {
             } catch (Exception ignored) {
             }
         }
+        // A new space has no web browser, and Tailscale signs in through one: its Log in button
+        // did nothing. Switch on the phone's own browser inside the space. If the phone has none
+        // to switch on, let web links from the space open in the browser on the ordinary side.
+        if (!c.getSharedPreferences(PREFS, 0).getBoolean("browser", false)) {
+            Intent web = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://login.tailscale.com/"));
+            int switchedOn = 0;
+            try { switchedOn = dpm.enableSystemApp(admin, web); } catch (Exception ignored) { }
+            boolean canOpen = false;
+            try { canOpen = !c.getPackageManager().queryIntentActivities(web, 0).isEmpty(); } catch (Exception ignored) { }
+            if (switchedOn <= 0 && !canOpen) {
+                try {
+                    IntentFilter links = new IntentFilter(Intent.ACTION_VIEW);
+                    links.addCategory(Intent.CATEGORY_DEFAULT);
+                    links.addCategory(Intent.CATEGORY_BROWSABLE);
+                    links.addDataScheme("https");
+                    links.addDataScheme("http");
+                    dpm.addCrossProfileIntentFilter(admin, links, DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED);
+                } catch (Exception ignored) {
+                }
+            }
+            c.getSharedPreferences(PREFS, 0).edit().putBoolean("browser", true).apply();
+        }
         // Work profiles refuse app installs from anywhere but the Play Store until their manager
         // allows it. Tailscale is copied in from the ordinary side, so allow it; Android still
         // asks the owner to confirm the install.
