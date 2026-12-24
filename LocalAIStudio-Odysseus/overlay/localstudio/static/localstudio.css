@@ -178,3 +178,6 @@ a.ls-file-link svg { width: 16px; height: 16px; }
 html.ls-app { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
 html.ls-app body { overscroll-behavior-y: none; }
 html.ls-app #ls-phone-btn, html.ls-app .export-dl-btn { display: none !important; }
+
+/* The icon strip down the left edge is removed; the side menu holds everything it had. */
+#icon-rail, .icon-rail { display: none !important; }

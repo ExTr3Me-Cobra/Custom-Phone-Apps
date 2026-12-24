@@ -468,5 +468,24 @@ async function boot() {
   setInterval(() => refreshPersonaBtn(false), 1500);
 }
 
+// The narrow strip of icons down the left edge is gone: closing the side menu now leaves only the
+// menu button. Everything the strip offered is in the side menu itself. The app's own code keeps
+// trying to show the strip, so it is pinned hidden here, before that code starts.
+function removeIconStrip() {
+  try { if (localStorage.getItem('odysseus-sidebar-mode') === 'mini') localStorage.setItem('odysseus-sidebar-mode', 'off'); } catch (_) {}
+  document.documentElement.classList.remove('ody-sidebar-mini');
+  const rail = document.getElementById('icon-rail');
+  if (!rail || rail.dataset.lsPinned) return;
+  rail.dataset.lsPinned = '1';
+  const list = rail.classList;
+  list.add('rail-hidden');
+  list.remove('mobile-mini');
+  const remove = list.remove.bind(list), toggle = list.toggle.bind(list), add = list.add.bind(list);
+  list.remove = (...names) => remove(...names.filter((n) => n !== 'rail-hidden'));
+  list.add = (...names) => add(...names.filter((n) => n !== 'mobile-mini'));
+  list.toggle = (name, force) => (name === 'rail-hidden' ? true : name === 'mobile-mini' ? false : toggle(name, force));
+}
+removeIconStrip();
+
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
 else boot();
