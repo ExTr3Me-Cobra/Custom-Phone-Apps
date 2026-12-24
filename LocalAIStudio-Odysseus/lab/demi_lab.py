@@ -648,6 +648,19 @@ class Runner:
         with r:
             return r.read(2_000_000)
 
+    def _app_log(self) -> str:
+        """Take Medusa's whole diagnostic log and wipe it. Used right before a test run (the
+        text is thrown away) and right after (the text goes back with the results)."""
+        req = urllib.request.Request(self.cfg.app + "/lo/api/diag/copy", method="POST",
+                                     data=json.dumps({"clear": True, "everything": True}).encode(),
+                                     headers={"X-Demi-Lab": self.app_key, "X-LocalStudio": "1",
+                                              "Content-Type": "application/json"})
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=60) as r:
+                return str(json.loads(r.read(12_000_000)).get("text") or "")
+        except Exception as e:
+            return f"(the diagnostic log could not be read: {type(e).__name__})"
+
     def _app_ready(self) -> str:
         """'' when Medusa is open and understands test chats, otherwise why not."""
         if not self.cfg.app:
@@ -787,6 +800,7 @@ class Runner:
             if why:
                 self._finish(job, result, view, refused=why)
                 return
+            self._app_log()      # wipe, so the log that goes back holds this test run only
         for i, test in enumerate(job["tests"]):
             if self.stop_flag.is_set():
                 break
@@ -835,6 +849,14 @@ class Runner:
             if rec["error"] == "stopped":
                 break
             self._post(job["id"], result)      # partial results after every test
+        if via_app:
+            # Medusa's diagnostic log for this run goes back beside the results, and is wiped.
+            log = self._app_log()
+            try:
+                self.gh.write(f"logs/{job['id']}.txt", log.encode("utf-8"), f"Demi Lab log {job['id']}")
+                result["log"] = f"logs/{job['id']}.txt"
+            except Exception as e:
+                result["log"] = f"not sent: {type(e).__name__}"
         self._finish(job, result, view)
 
     def _post(self, job_id: str, result: dict) -> bool:

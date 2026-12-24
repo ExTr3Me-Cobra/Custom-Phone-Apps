@@ -520,7 +520,7 @@ def install(app) -> None:
     async def lo_diag_copy(request: Request):
         _require_app_header(request)
         body = await request.json()
-        return JSONResponse(await asyncio.to_thread(diag.collect, bool(body.get("clear", True))),
+        return JSONResponse(await asyncio.to_thread(diag.collect, bool(body.get("clear", True)), bool(body.get("everything"))),
                             headers={"Cache-Control": "no-store"})
 
     @app.post("/lo/api/diag/client")

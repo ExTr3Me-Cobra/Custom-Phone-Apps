@@ -364,7 +364,7 @@ def _hide_name(text: str) -> str:
     return text
 
 
-def collect(clear: bool) -> dict:
+def collect(clear: bool, everything: bool = False) -> dict:
     """The newest part of the log plus a fresh snapshot, ready for the clipboard."""
     head = "MEDUSA DIAGNOSTIC LOG, copied " + time.strftime("%Y-%m-%d %H:%M:%S") + "\n\n== RIGHT NOW ==\n" + snapshot()
     engine = "\n\n== ENGINE LOG (Ollama) ==\n" + ollama_log_tail(150)
@@ -376,7 +376,7 @@ def collect(clear: bool) -> dict:
             except OSError:
                 pass
         total = len(body)
-        left_out = max(0, total - COPY_CHARS)
+        left_out = 0 if everything else max(0, total - COPY_CHARS)
         if left_out:
             body = body[left_out:]
             body = body[body.find("\n") + 1:]
