@@ -241,3 +241,26 @@ html.ls-app #ls-phone-btn, html.ls-app .export-dl-btn { display: none !important
 .dropdown .dropdown-item-danger, .dropdown .dropdown-item-danger > span, .dropdown .dropdown-item-danger .dropdown-icon,
 .dropdown .dropdown-item-danger svg { color: #ff5c5c !important; opacity: 1 !important; }
 .dropdown .dropdown-item-danger:hover { background: rgba(255, 92, 92, .14) !important; }
+
+/* Experimental snakes background and its settings window. */
+body.ls-snakes-no-leaves #petals-canvas { display: none !important; }
+#ls-snakes-panel { position: fixed; right: 16px; top: 56px; z-index: 9000; width: 330px; max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 80px); display: flex; flex-direction: column; background: var(--panel, #142414); color: var(--fg);
+  border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.45); font-size: 13px; }
+#ls-snakes-panel .ls-sn-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+#ls-snakes-panel .ls-sn-tag { font-size: 10px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 99px; opacity: .7; }
+#ls-snakes-panel .ls-sn-close { margin-left: auto; background: none; border: 0; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; opacity: .7; }
+#ls-snakes-panel .ls-sn-close:hover { opacity: 1; }
+#ls-snakes-panel .ls-sn-body { padding: 10px 12px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; }
+#ls-snakes-panel .ls-sn-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+#ls-snakes-panel .ls-sn-main { font-weight: 600; padding-bottom: 6px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+#ls-snakes-panel .ls-sn-row { display: grid; grid-template-columns: 118px 1fr 52px; align-items: center; gap: 8px; }
+#ls-snakes-panel .ls-sn-row input[type=range] { width: 100%; accent-color: var(--red, var(--fg)); }
+#ls-snakes-panel .ls-sn-row output { text-align: right; opacity: .75; font-variant-numeric: tabular-nums; }
+#ls-snakes-panel .ls-sn-row select { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
+#ls-snakes-panel .ls-sn-row input[type=color] { width: 40px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: none; }
+#ls-snakes-panel .ls-sn-foot { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+#ls-snakes-panel .ls-sn-reset { align-self: flex-start; background: none; color: var(--fg); border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+#ls-snakes-panel .ls-sn-reset:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+#ls-snakes-panel .ls-sn-note { opacity: .6; font-size: 11px; }
+

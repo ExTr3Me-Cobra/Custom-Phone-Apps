@@ -9129,6 +9129,12 @@ def _web_search_unavailable_for_turn(
     """
     if "web" not in set(intent_domains or ()):
         return False
+    # Medusa: "draw a diagram of how logging into a website works" is a request to make
+    # something, not to look something up. Let the model answer instead of refusing.
+    if re.match(r"\s*(?:please\s+)?(?:can|could|would)?\s*(?:you\s+)?(?:please\s+)?"
+                r"(?:make|draw|build|create|design|write|sketch|generate|code|diagram)\b",
+                str(text or ""), re.IGNORECASE):
+        return False
     # Mentioning web only to forbid its use is not affirmative web demand.
     # Keep the web tools disabled, but let the normal model-only path answer
     # instead of claiming the request cannot proceed without web access.

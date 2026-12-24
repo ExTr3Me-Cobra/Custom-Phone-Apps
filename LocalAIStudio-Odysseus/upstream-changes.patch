@@ -154,7 +154,7 @@ index 3472b59..c78cb42 100644
              kind=EvidenceKind.TOOL_RESULT,
              success=success,
 diff --git a/src/agent_loop.py b/src/agent_loop.py
-index f6693b1..be8ebd8 100644
+index f6693b1..c65eca8 100644
 --- a/src/agent_loop.py
 +++ b/src/agent_loop.py
 @@ -4838,6 +4838,20 @@ def _has_successful_notes_action_evidence(
@@ -178,7 +178,20 @@ index f6693b1..be8ebd8 100644
  def _memory_list_summary_from_tool_output(raw: str, max_items: int = 20) -> str:
      """Keep broad memory listings reviewable without dumping the whole store."""
      if not isinstance(raw, str) or not raw.strip():
-@@ -26166,8 +26180,8 @@ async def stream_agent_loop(
+@@ -9115,6 +9129,12 @@ def _web_search_unavailable_for_turn(
+     """
+     if "web" not in set(intent_domains or ()):
+         return False
++    # Medusa: "draw a diagram of how logging into a website works" is a request to make
++    # something, not to look something up. Let the model answer instead of refusing.
++    if re.match(r"\s*(?:please\s+)?(?:can|could|would)?\s*(?:you\s+)?(?:please\s+)?"
++                r"(?:make|draw|build|create|design|write|sketch|generate|code|diagram)\b",
++                str(text or ""), re.IGNORECASE):
++        return False
+     # Mentioning web only to forbid its use is not affirmative web demand.
+     # Keep the web tools disabled, but let the normal model-only path answer
+     # instead of claiming the request cannot proceed without web access.
+@@ -26166,8 +26186,8 @@ async def stream_agent_loop(
              break
          if _web_search_unavailable_turn:
              full_response = (
@@ -189,7 +202,7 @@ index f6693b1..be8ebd8 100644
              )
              round_texts.append(full_response)
              round_models.append(actual_model)
-@@ -27882,7 +27896,8 @@ async def stream_agent_loop(
+@@ -27882,7 +27902,8 @@ async def stream_agent_loop(
                          # Keep a textual tool wrapper in round_response so it
                          # can reach the policy executor, but do not show the
                          # wrapper in the chat before the blocked result.
@@ -199,7 +212,7 @@ index f6693b1..be8ebd8 100644
                              # A broad memory listing is rendered as a compact
                              # count below; never stream the raw 200+ entry dump.
                              continue
-@@ -32950,10 +32965,15 @@ async def stream_agent_loop(
+@@ -32950,10 +32971,15 @@ async def stream_agent_loop(
                      )
                  except (TypeError, json.JSONDecodeError):
                      _read_block_path = full_command
@@ -215,7 +228,7 @@ index f6693b1..be8ebd8 100644
                  ):
                      block = type(block)(block.tool_type, _requested_file)
                      full_command = _requested_file
-@@ -36537,7 +36557,8 @@ async def stream_agent_loop(
+@@ -36537,7 +36563,8 @@ async def stream_agent_loop(
              logger.info("[agent] completed explicit memory search")
              break
  
@@ -225,7 +238,7 @@ index f6693b1..be8ebd8 100644
              # The memory tool already produced the bounded user-facing answer.
              # Do not spend a second model round asking for prose around it.
              full_response = _memory_listing_summary
-@@ -38301,7 +38322,18 @@ async def stream_agent_loop(
+@@ -38301,7 +38328,18 @@ async def stream_agent_loop(
      ):
          yield f"data: {json.dumps({'type': 'final_response', 'content': full_response.strip()})}\n\n"
  

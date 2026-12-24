@@ -9,6 +9,8 @@ import { COMMANDS, LEGACY_ALIASES } from '/static/js/slashCommands.js?v=20260921
 
 import { initPhone } from '/lo/static/phone.js';
 
+import { openSnakeSettings } from './snakes.js?v=1';
+
 const HDR = { 'Content-Type': 'application/json', 'X-LocalStudio': '1' };
 const ICON = {
   globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
@@ -123,6 +125,21 @@ function hideUnused() {
       setTimeout(() => document.getElementById('tool-theme-btn')?.click(), 60);
     });
     appearanceTab.after(themeTab);
+  }
+  // Experimental: snakes in place of the leaves, with their own settings window.
+  const themeNav = document.getElementById('ls-settings-theme');
+  if (themeNav && !document.getElementById('ls-settings-snakes')) {
+    const snakeTab = document.createElement('button');
+    snakeTab.type = 'button';
+    snakeTab.id = 'ls-settings-snakes';
+    snakeTab.className = 'settings-nav-item';
+    snakeTab.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19c3 0 3-4 6-4s3 4 6 4 3-4 3-7-2-4-4-4-3 1-3 3"/><circle cx="12" cy="6" r="1.6"/></svg><span>Snakes (experimental)</span>';
+    snakeTab.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      document.querySelector('.modal:not(.hidden) .settings-nav-item')?.closest('.modal')?.querySelector('.close-btn')?.click();
+      setTimeout(openSnakeSettings, 60);
+    });
+    themeNav.after(snakeTab);
   }
   // Settings used to open on the hidden "Add Models" page. Open on Appearance instead.
   const activeTab = document.querySelector('.settings-nav-item.active');
@@ -380,9 +397,17 @@ try {
 
 function parseArtifact(codeEl) {
   const lang = (codeEl.getAttribute('data-lang') || codeEl.className.replace(/.*language-/, '')).toLowerCase();
-  const m = lang.match(/^artifact-([a-z]+)/);
-  if (!m) return null;
+  let m = lang.match(/^artifact-([a-z]+)/);
   let text = codeEl.textContent || '';
+  if (!m) {
+    // The model sometimes labels a finished page or picture as plain "html" / "svg". A whole
+    // document (or one that starts with the artifact's "title:" line) still opens in the panel.
+    const body = text.replace(/^\s*title:[^\n]*\n/i, '').trimStart();
+    const titled = /^\s*title:\s*\S/i.test(text);
+    if (lang === 'html' && (/^<!doctype html|^<html[\s>]/i.test(body))) m = [lang, 'html'];
+    else if ((lang === 'svg' || lang === 'xml') && /^(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(body) && (titled || lang === 'svg')) m = [lang, 'svg'];
+    else return null;
+  }
   let title = 'Untitled';
   const first = text.match(/^\s*title:\s*(.+)\n?/i);
   if (first) { title = first[1].trim().slice(0, 120); text = text.slice(first[0].length); }
@@ -454,7 +479,7 @@ function showTab(tab) {
 }
 
 function processArtifacts(rootEl) {
-  rootEl.querySelectorAll('pre > code[class*="language-artifact-"], pre > code[data-lang^="artifact-"]').forEach((code) => {
+  rootEl.querySelectorAll('pre > code[class*="language-artifact-"], pre > code[data-lang^="artifact-"], pre > code.language-html, pre > code[data-lang="html"], pre > code.language-svg, pre > code[data-lang="svg"], pre > code.language-xml, pre > code[data-lang="xml"]').forEach((code) => {
     const pre = code.parentElement;
     const art = parseArtifact(code);
     if (!art) return;

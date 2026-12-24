@@ -144,6 +144,16 @@
   function render(kind, code) {
     try {
       if (kind === "html") {
+        // Artifacts have no network. If the page asks a CDN for React, Babel or Tailwind, hand it
+        // the copies that ship with the app instead, so it still works.
+        code = code.replace(/(<script\b[^>]*\bsrc=["'])https?:\/\/[^"']+(["'])/gi, function (all, pre, q) {
+          var u = all.toLowerCase(), local = "";
+          if (/react-dom/.test(u)) local = "react-dom.production.min.js";
+          else if (/\/react[@\/.]|\/react\.[a-z.]*js/.test(u)) local = "react.production.min.js";
+          else if (/babel/.test(u)) local = "babel.min.js";
+          else if (/tailwind/.test(u)) local = "tailwind.browser.js";
+          return local ? pre + "/lo/static/vendor/" + local + q : all;
+        }).replace(/(<script\b[^>]*?)\s(?:integrity|crossorigin)(?:=["'][^"']*["'])?/gi, "$1");
         var hasTw = /class(Name)?="[^"]*\b(flex|grid|p-\d|m-\d|text-(xs|sm|lg|xl)|bg-|rounded)/.test(code);
         if (hasTw && !/tailwind/i.test(code)) {
           code = code.replace(/<head[^>]*>/i, function (m) { return m + '<script src="/lo/static/vendor/tailwind.browser.js"><\/script>'; });
