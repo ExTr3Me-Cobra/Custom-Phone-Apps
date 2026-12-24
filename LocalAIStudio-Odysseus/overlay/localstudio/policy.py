@@ -324,6 +324,8 @@ def wrap_tool_executor(module) -> None:
             raise
         try:
             shown = {k: v for k, v in result.items() if k not in _PICTURE_KEYS} if isinstance(result, dict) else result
+            if isinstance(shown, dict):
+                shown = {k: (diag._once(v, 12000, "text") if isinstance(v, str) else v) for k, v in shown.items()}
             diag.write("tool-result", shown, tool=tool, ms=int((_time.time() - _t0) * 1000), says=desc)
         except Exception:
             pass

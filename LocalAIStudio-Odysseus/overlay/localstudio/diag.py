@@ -27,7 +27,30 @@ COPY_CHARS = 400000                 # what one Copy hands over (the newest part)
 _lock = threading.RLock()
 _busy = threading.local()
 _dir: Path | None = None
-_seen_prompts: dict[str, float] = {}
+_seen: dict[str, float] = {}        # text already in the log: fingerprint -> when it was written
+_new_began = time.time()            # when the newer half was started
+_old_began = time.time()            # when the older half was started; anything before this is gone
+
+
+def _once(text: str, limit: int, what: str = "text") -> str:
+    """Long text goes into the log in full once. After that, while the full copy is still in the
+    log, later mentions are a one-line pointer to it instead of a second copy."""
+    text = str(text or "")
+    if len(text) < 200:
+        return text
+    import hashlib
+    key = hashlib.sha1(text.strip().encode("utf-8", "replace")).hexdigest()[:10]
+    with _lock:
+        when = _seen.get(key)
+        if when is not None and when >= _old_began:
+            start = " ".join(text[:70].split())
+            return f"(same {what} as id {key} above, {len(text)} characters, starts: {start}...)"
+        if len(text) <= limit:              # only a complete copy counts as "already in the log"
+            _seen[key] = time.time()
+            if len(_seen) > 4000:
+                for k in sorted(_seen, key=_seen.get)[:1000]:
+                    _seen.pop(k, None)
+    return f"(id {key}) " + _clip(text, limit)
 _started = time.time()
 
 
@@ -70,6 +93,8 @@ def write(kind: str, text, **fields) -> None:
             try:
                 if new.exists() and new.stat().st_size + len(data) > HALF_BYTES:
                     os.replace(new, _old())
+                    global _new_began, _old_began
+                    _old_began, _new_began = _new_began, time.time()
             except OSError:
                 pass
             with open(new, "ab") as f:
@@ -121,15 +146,9 @@ def engine_request(payload: dict) -> None:
             role = m.get("role")
             calls = [((t.get("function") or {}).get("name"), (t.get("function") or {}).get("arguments")) for t in (m.get("tool_calls") or [])]
             if role == "system":
-                key = hashlib.sha1(c.encode("utf-8", "replace")).hexdigest()[:10]
-                if key in _seen_prompts and time.time() - _seen_prompts[key] < 3600:
-                    body = f"(same instructions as before, id {key}, {len(c)} characters)"
-                else:
-                    _seen_prompts[key] = time.time()
-                    body = f"(instructions id {key}, {len(c)} characters, in full) {_clip(c, 16000)}"
+                body = _once(c, 16000, "instructions")
             else:
-                last = i >= len(messages) - 4
-                body = _clip(c, 6000 if last else 300)
+                body = _once(c, 12000, "message")
             rows.append(f"  {i:>2} {role} [{len(c)}]{' calls ' + _clip(calls, 1500) if calls else ''}: {body}")
         tools = [((t.get("function") or {}).get("name")) for t in (payload.get("tools") or [])]
         settings = {k: payload.get(k) for k in ("model", "temperature", "top_p", "top_k", "presence_penalty", "max_tokens",
@@ -166,6 +185,7 @@ async def watch_stream(source, label: str = "chat"):
     side: dict[str, list[str]] = {}
     counts: dict[str, int] = {}
     pending = ""
+    final: dict[str, str] = {}
     ended = "cut off before the end (stopped, window closed, or a crash)"
     write("reply-start", f"{label}: reply stream opened")
 
@@ -202,6 +222,12 @@ async def watch_stream(source, label: str = "chat"):
             side.setdefault(kind, []).append(piece)
             return
         shown = {k: v for k, v in d.items() if k not in _SKIP_KEYS}
+        if kind == "final_response" and isinstance(d.get("content"), str):
+            final["text"] = d["content"]           # written once at the end, not twice
+            shown["content"] = f"({len(d['content'])} characters, see the reply entry below)"
+        for k in ("output", "content"):
+            if isinstance(shown.get(k), str):
+                shown[k] = _once(shown[k], 12000, "text")
         if kind in ("tool_routing_audit", "turn_contract") and counts[kind] > 1:
             shown = _clip(shown, 500)          # the same long tool list every round: once in full is enough
         write("reply-event", shown, type=kind)
@@ -227,10 +253,15 @@ async def watch_stream(source, label: str = "chat"):
             for kind, parts in side.items():
                 write("reply-" + kind[:20], "".join(parts))
             text = "".join(reply)
+            if d_final := final.get("text"):
+                if d_final.strip() != text.strip():
+                    write("reply-final", _once(d_final, 20000, "reply"))
+            size_ = len(text)
+            text = _once(text, 20000, "reply") if text else text
             write("REPLY", text if text else "(no reply text was sent to the window)", ended=ended,
                   seconds=round(time.time() - began, 1),
                   first_text_after=None if first_text is None else round(first_text, 1),
-                  characters=len(text), events=json.dumps(counts))
+                  characters=size_, events=json.dumps(counts))
         except Exception:
             pass
 
@@ -355,6 +386,7 @@ def collect(clear: bool) -> dict:
                     p.unlink()
                 except OSError:
                     pass
+            _seen.clear()
     note = f" (the {left_out} oldest characters were left out to keep this pasteable)" if left_out else ""
     text = _hide_name(head + engine + f"\n\n== APP LOG, oldest first{note} ==\n" + body)
     if clear:
