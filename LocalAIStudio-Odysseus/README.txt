@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.22 (built on Odysseus)
+MEDUSA AI STUDIO 3.23 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -235,3 +235,7 @@ is a modified version of it and is under the same license. The source for every 
 is included: the overlay\ folder (new and replaced files) and upstream-changes.patch
 (the edits to Odysseus' own files). The vendored React, Babel and Tailwind files keep
 their own licenses (overlay\localstudio\static\vendor\LICENSE.*).
+
+Word lists used by the typing help (both stay on this PC):
+  words-en.txt  from the SymSpell project, MIT licence, (c) Wolf Garbe
+  fixes-en.txt  from the codespell project dictionary, derived from English Wikipedia, CC BY-SA 3.0

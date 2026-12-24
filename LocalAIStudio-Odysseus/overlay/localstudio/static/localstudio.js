@@ -12,7 +12,7 @@ import { initPhone } from '/lo/static/phone.js';
 import themeModule from '/static/js/theme.js?v=20260911organsrain1';
 
 import { openSnakeSettings } from './snakes.js?v=2';
-import { initTypingHelp, typingHelpOn, setTypingHelp } from './typing.js?v=1';
+import { initTypingHelp, typingHelpOn, setTypingHelp } from './typing.js?v=3';
 
 const HDR = { 'Content-Type': 'application/json', 'X-LocalStudio': '1' };
 const ICON = {

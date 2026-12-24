@@ -55,6 +55,56 @@ delete FIXES.dose;      // so is "dose"
 delete FIXES.lets;      // and "lets"
 delete FIXES.ot; delete FIXES.fo; delete FIXES.si;   // too short to be sure of
 
+// The big word list (82,000 English words with how common each is; from the open-source SymSpell
+// project, MIT licence) is a file inside the app. It is read from this PC only, never the internet.
+// A word that is not in the list is changed only when exactly one real word is a single slip away
+// (one letter wrong, missing, extra, or two swapped) or one candidate is far more common than the rest.
+let WORDS = null, KNOWN = null;   // KNOWN: 50,000 known misspellings and their one correct word (from the codespell project's list, CC BY-SA 3.0)
+const KEEP = new Set('demi medusa qwen gemma ollama powershell viper abliterated unfiltered wifi crypto artifact artifacts backend frontend login logout signup popup dropdown hotkey username webcam emoji selfie screenshot screenshots chatbot offline online sidebar toggle spreadsheet playlist podcast plugin plugins gonna wanna gotta kinda sorta yeah yep nope lol idk imo btw tbh omg haha hmm ok okay cuz tho thru yall aint'.split(' '));
+const LEARNED_KEY = 'ls-typing-keep';
+const learned = new Set((() => { try { return JSON.parse(localStorage.getItem(LEARNED_KEY) || '[]'); } catch (_) { return []; } })());
+function learn(word) {
+  learned.add(word.toLowerCase());
+  try { localStorage.setItem(LEARNED_KEY, JSON.stringify([...learned].slice(-500))); } catch (_) {}
+}
+export async function loadWords(url = new URL('./words-en.txt?v=1', import.meta.url)) {
+  if (WORDS) return WORDS;
+  const text = await (await fetch(url)).text();
+  const map = new Map();
+  for (const line of text.split('\n')) { const i = line.indexOf(' '); if (i > 0) map.set(line.slice(0, i), +line.slice(i + 1)); }
+  const known = new Map();
+  try {
+    const more = await (await fetch(new URL('./fixes-en.txt?v=1', import.meta.url))).text();
+    for (const line of more.split('\n')) { const i = line.indexOf(' '); if (i > 0) known.set(line.slice(0, i), line.slice(i + 1)); }
+  } catch (_) {}
+  KNOWN = known;
+  WORDS = map;
+  return map;
+}
+const ABC = 'abcdefghijklmnopqrstuvwxyz';
+export function guess(word) {
+  if (!WORDS || word.length < 4 || word.length > 24 || !/^[a-z]+$/.test(word)) return null;
+  if (KEEP.has(word) || learned.has(word)) return null;
+  const listed = KNOWN && KNOWN.get(word);
+  if (listed) return listed;
+  if (WORDS.has(word) || word.length < 6) return null;
+  const found = new Map();
+  const tryIt = (w) => { const n = WORDS.get(w); if (n !== undefined && w !== word) found.set(w, n); };
+  for (let i = 0; i <= word.length; i++) {
+    const a = word.slice(0, i), b = word.slice(i);
+    if (b) tryIt(a + b.slice(1));
+    if (b.length > 1) tryIt(a + b[1] + b[0] + b.slice(2));
+    for (const c of ABC) { if (b) tryIt(a + c + b.slice(1)); tryIt(a + c + b); }
+  }
+  if (!found.size) return null;
+  const ranked = [...found].sort((x, y) => y[1] - x[1]);
+  const [best, score] = ranked[0];
+  if (score < 60) return null;                                    // too rare a word to be sure of
+  if (best[0] !== word[0] && word.length < 6) return null;        // people rarely get the first letter wrong
+  if (ranked.length > 1 && score - ranked[1][1] < 12) return null; // two likely words: leave it underlined
+  return best;
+}
+
 const NO_CAP_AFTER = /(?:^|\s)(?:e\.g|i\.e|etc|vs|mr|mrs|ms|dr|st|no|approx|inc|ltd|\w)\.$/i;   // "e.g. the", "v. 2"
 const BOUNDARY = /^[\s.,!?;:)\]"]$/;
 
@@ -79,6 +129,7 @@ export function initTypingHelp(el) {
   el.dataset.lsTyping = '1';
   el.setAttribute('spellcheck', 'true');
   el.setAttribute('autocapitalize', 'sentences');
+  loadWords().catch((e) => console.warn('Medusa AI Studio: word list not loaded', e));
   let busy = false, lastFix = null;       // lastFix: { at, typed, fixed, end } for Backspace-to-undo
 
   el.addEventListener('beforeinput', (e) => {
@@ -88,6 +139,7 @@ export function initTypingHelp(el) {
     if (el.value.slice(f.at, f.end) !== f.fixed + f.tail) return;
     // Backspace right after a fix: put back exactly what was typed.
     e.preventDefault();
+    learn(f.typed);      // you put it back, so it is never changed again
     busy = true;
     swap(el, f.at, f.end, f.typed + f.tail, f.at + f.typed.length + f.tail.length);
     busy = false;
@@ -107,7 +159,8 @@ export function initTypingHelp(el) {
       if (!m) return;
       const typed = m[1], at = before.length - typed.length, prev = before[at - 1] || '';
       if (/[\\/.@#:_\-\d]/.test(prev)) return;                       // part of a path, address or name
-      const right = FIXES[typed.toLowerCase()];
+      if (learned.has(typed.toLowerCase())) return;
+      const right = FIXES[typed.toLowerCase()] || (typed === typed.toLowerCase() || at === 0 || /[.!?\n]\s*$/.test(before.slice(0, at)) ? guess(typed.toLowerCase()) : null);
       if (!right || typed === right) return;
       if (typed !== typed.toLowerCase() && typed !== typed[0].toUpperCase() + typed.slice(1).toLowerCase()) return;  // ALL CAPS or mixed: leave it
       const fixed = typed[0] === typed[0].toUpperCase() && typed.toLowerCase() !== 'i' ? right[0].toUpperCase() + right.slice(1) : right;
