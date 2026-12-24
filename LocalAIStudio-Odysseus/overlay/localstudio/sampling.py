@@ -78,6 +78,23 @@ _EFFORT_NOTES = {
 }
 
 
+ANSWER_NOW = "you have not answered the user yet"
+
+
+def answer_now(payload) -> None:
+    """After a silent round the app asks once more for the answer (agent_loop). The first try
+    came back empty even then on the real PC: the model spent the round thinking and wrote
+    nothing. So this one request goes out with thinking off and no tools, which leaves the
+    model nothing to do but write the answer."""
+    messages = payload.get("messages") or []
+    if not any(isinstance(m, dict) and m.get("role") == "system" and ANSWER_NOW in _text(m.get("content"))
+               for m in messages[-3:]):
+        return
+    payload["reasoning_effort"] = "none"
+    payload.pop("tools", None)
+    payload.pop("tool_choice", None)
+
+
 def effort_note(payload) -> None:
     """Add the chosen effort level to Demi's instructions for this request (a copy, never the chat's own list)."""
     from localstudio import state

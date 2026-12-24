@@ -410,6 +410,30 @@ class Load:
 
 # ------------------------------------------------------------------ the runner
 
+def _no_name(value):
+    """Results leave this PC, so the Windows user name is taken out of them, as Medusa's own log
+    does: Demi sometimes writes a full path such as C:\\Users\\name\\... in a reply."""
+    try:
+        home = str(Path.home())
+        name = Path.home().name
+    except Exception:
+        return value
+    if not name or len(name) < 2:
+        return value
+    pattern = re.compile(r"(?i)(?<![A-Za-z0-9])" + re.escape(name) + r"(?![A-Za-z0-9])")
+
+    def fix(v):
+        if isinstance(v, str):
+            v = v.replace(home, "<home>").replace(home.replace("\\", "/"), "<home>")
+            return pattern.sub("<user>", v)
+        if isinstance(v, list):
+            return [fix(x) for x in v]
+        if isinstance(v, dict):
+            return {k: fix(x) for k, x in v.items()}
+        return v
+    return fix(value)
+
+
 class Runner:
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
@@ -921,7 +945,7 @@ class Runner:
 
     def _post(self, job_id: str, result: dict) -> bool:
         try:
-            self.gh.write(f"results/{job_id}.json", json.dumps(result, indent=1, ensure_ascii=False).encode("utf-8"),
+            self.gh.write(f"results/{job_id}.json", json.dumps(_no_name(result), indent=1, ensure_ascii=False).encode("utf-8"),
                           f"Demi Lab results {job_id}")
             return True
         except Exception as e:
