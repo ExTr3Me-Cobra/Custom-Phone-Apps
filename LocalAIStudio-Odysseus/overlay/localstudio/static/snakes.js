@@ -354,9 +354,9 @@ function frame(now) {
   if (last && now - last < 15) { raf = requestAnimationFrame(frame); return; }  // 60 frames a second (never more, even on a faster screen)
   const k = last ? Math.min((now - last) / (1000 / 60), 4) : 1;
   last = now;
-  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // The snakes always move, whatever Windows' "Animation effects" setting says (the owner's choice).
   if (snakes.length > cfg.count) snakes.length = cfg.count;
-  if (!still) snakes = snakes.filter((sn) => !gone(sn));
+  snakes = snakes.filter((sn) => !gone(sn));
   if (snakes.length < cfg.count && now >= nextTry) {
     // A few per frame at most; when there is no clear route, look again in a moment.
     for (let n = 0; n < 2 && snakes.length < cfg.count; n++) {
@@ -369,8 +369,7 @@ function frame(now) {
   ctx.clearRect(0, 0, W, H);
   const color = themeColor();
   for (let i = 0; i < snakes.length; i++) {
-    if (!still) step(snakes[i], k);
-    else if (snakes[i].age < cfg.fade) snakes[i].age = cfg.fade;   // reduced motion: shown, not moving
+    step(snakes[i], k);
     drawSnake(snakes[i], color);
   }
   raf = requestAnimationFrame(frame);

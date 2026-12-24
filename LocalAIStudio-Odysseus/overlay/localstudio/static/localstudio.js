@@ -12,7 +12,7 @@ import { openViperVision } from './viper.js?v=3';
 // Same URL (query string included) as the app's own files use, so this is the same module instance.
 import themeModule from '/static/js/theme.js?v=20260911organsrain1';
 
-import { openSnakeSettings, snakeSettings, setSnakeSetting } from './snakes.js?v=7';
+import { openSnakeSettings, snakeSettings, setSnakeSetting } from './snakes.js?v=8';
 import { initTypingHelp, typingHelpOn, setTypingHelp } from './typing.js?v=3';
 
 const HDR = { 'Content-Type': 'application/json', 'X-LocalStudio': '1' };
