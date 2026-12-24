@@ -154,13 +154,15 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                mainFrameFailed = false;
+                // The built-in "Webpage not available" page also starts and finishes like a page.
+                // It must not hide the message that explains the failure, so a failure is only
+                // forgotten when the app itself loads the PC again (see reload()).
                 pageReady = false;
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (!mainFrameFailed) {
+                if (!mainFrameFailed && !waking) {
                     hideMessage();
                     wakeTried = false;
                 }
@@ -255,7 +257,8 @@ public class MainActivity extends Activity {
         final String h = host, t = token;
         new Thread(() -> {
             boolean up = false;
-            if (Pairing.wake(h, t)) {
+            final int answer = Pairing.wake(h, t);
+            if (answer == 200) {
                 for (int i = 0; i < 40 && !up; i++) {
                     try { Thread.sleep(3000); } catch (InterruptedException e) { break; }
                     up = Pairing.answering(h);
@@ -268,10 +271,21 @@ public class MainActivity extends Activity {
                 if (ready) {
                     reload();
                 } else {
-                    showMessage("Can't start Medusa on your PC",
-                            "Check these, then try again:\n\n\u2022 Your PC is on, awake and signed in to Windows\n"
-                                    + "\u2022 Tailscale is connected on this phone and on the PC\n"
-                                    + "\u2022 Phone access is still on in Medusa",
+                    String why;
+                    if (answer == 200) {
+                        why = "Your PC started Medusa, but it did not answer within two minutes. Try again in a moment.";
+                    } else if (answer == 403) {
+                        why = "Your PC refused this phone. Open Medusa on the PC and check that Phone access is on "
+                                + "and this phone is still listed.";
+                    } else if (answer > 0) {
+                        why = "Your PC is reachable, but the helper that starts Medusa is not running on it (answer "
+                                + answer + "). Open Medusa on the PC once, with Phone access on. After that the "
+                                + "phone can start it.";
+                    } else {
+                        why = "Check these, then try again:\n\n\u2022 Your PC is on, awake and signed in to Windows\n"
+                                + "\u2022 Tailscale is connected on this phone and on the PC";
+                    }
+                    showMessage("Can't start Medusa on your PC", why,
                             "Try again", v -> { wakeTried = false; reload(); }, "App settings", v -> openSettings());
                 }
             });
@@ -280,6 +294,7 @@ public class MainActivity extends Activity {
     }
 
     private void reload() {
+        mainFrameFailed = false;
         showMessage("Connecting to " + Store.pcName(this) + "...", "", null, null, null, null);
         web.loadUrl("https://" + host + "/");
     }

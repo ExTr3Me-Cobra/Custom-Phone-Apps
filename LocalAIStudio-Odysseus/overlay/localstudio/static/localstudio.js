@@ -566,11 +566,14 @@ async function setUnfiltered(on, btn) {
   } catch (e) { toast('Could not change the Unfiltered setting'); }
 }
 
+// A persona chosen on the home screen, before the chat exists. It is saved to the chat the moment
+// the first message is sent (see the request hook below), and dropped if another chat is opened.
+let pendingPersona = null, pendingSeenAt = 0;
 async function openPersona() {
   const sid = currentSession();
-  if (!sid) { toast('Send a first message to start this chat, then set its personality.'); return; }
   let cur = { personality: '', rules: '' };
-  try { cur = await (await fetch(`/lo/api/persona/${encodeURIComponent(sid)}`)).json(); } catch (_) {}
+  if (sid) { try { cur = await (await fetch(`/lo/api/persona/${encodeURIComponent(sid)}`)).json(); } catch (_) {} }
+  else if (pendingPersona) cur = pendingPersona;
   const back = document.createElement('div');
   back.className = 'ls-modal-back';
   back.innerHTML = `<div class="ls-modal" role="dialog" aria-modal="true" aria-label="Personality and rules for this chat">
@@ -591,6 +594,11 @@ async function openPersona() {
     const x = e.target.closest('[data-x]')?.dataset.x;
     if (e.target === back || x === 'cancel') return close();
     if (x === 'clear') { pers.value = ''; rules.value = ''; return; }
+    if (x === 'save' && !sid) {
+      const p = { personality: pers.value.trim(), rules: rules.value.trim() };
+      pendingPersona = (p.personality || p.rules) ? p : null; pendingSeenAt = 0;
+      close(); refreshPersonaBtn(true); return;
+    }
     if (x === 'save') {
       try {
         const r = await fetch(`/lo/api/persona/${encodeURIComponent(sid)}`, { method: 'POST', headers: HDR,
@@ -607,9 +615,15 @@ let personaSid = null;
 async function refreshPersonaBtn(force) {
   const btn = document.getElementById('ls-persona-btn');
   const sid = currentSession();
-  if (!btn || (!force && sid === personaSid)) return;
+  if (pendingPersona && sid) {
+    // A chat appeared while a persona was waiting. The first message normally claims it within a
+    // moment; if nothing does, an existing chat was opened instead, so the waiting persona is dropped.
+    if (!pendingSeenAt) pendingSeenAt = Date.now();
+    else if (Date.now() - pendingSeenAt > 3000) { pendingPersona = null; pendingSeenAt = 0; force = true; }
+  }
+  if (!btn || (!force && sid === personaSid && !(pendingPersona && !sid))) return;
   personaSid = sid;
-  let set = false;
+  let set = !sid && !!pendingPersona;
   if (sid) {
     try { const p = await (await fetch(`/lo/api/persona/${encodeURIComponent(sid)}`)).json(); set = !!(p.personality || p.rules); } catch (_) {}
   }
@@ -770,7 +784,20 @@ const autoOpened = new Set();
 
 const _fetch = window.fetch.bind(window);
 window.fetch = function (input, init) {
-  try { if (String(input && input.url || input).includes('/api/chat_stream')) lastStreamAt = Date.now(); } catch (_) {}
+  let chat = false;
+  try { chat = String(input && input.url || input).includes('/api/chat_stream'); } catch (_) {}
+  if (chat) lastStreamAt = Date.now();
+  if (chat && pendingPersona) {
+    // First message of a chat whose persona was chosen on the home screen: save the persona to
+    // this chat first, so even the first reply follows it.
+    const p = pendingPersona; pendingPersona = null; pendingSeenAt = 0;
+    let sid = '';
+    try { sid = String((init && init.body && init.body.get && (init.body.get('session') || init.body.get('session_id'))) || currentSession() || ''); } catch (_) {}
+    if (sid) {
+      return _fetch(`/lo/api/persona/${encodeURIComponent(sid)}`, { method: 'POST', headers: HDR, body: JSON.stringify(p) })
+        .catch(() => {}).then(() => { try { refreshPersonaBtn(true); } catch (_) {} return _fetch(input, init); });
+    }
+  }
   return _fetch(input, init);
 };
 

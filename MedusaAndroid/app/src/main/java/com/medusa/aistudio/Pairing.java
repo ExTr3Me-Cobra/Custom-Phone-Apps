@@ -102,9 +102,9 @@ final class Pairing {
         return r;
     }
 
-    /** Asks the PC's phone keeper to start Medusa. True when it accepted this phone. Background thread. */
-    static boolean wake(String host, String token) {
-        if (!validHost(host) || token == null || token.isEmpty()) return false;
+    /** Asks the PC's phone keeper to start Medusa. Returns its answer (200 = accepted), or 0 when the PC cannot be reached. Background thread. */
+    static int wake(String host, String token) {
+        if (!validHost(host) || token == null || token.isEmpty()) return 0;
         HttpsURLConnection con = null;
         try {
             con = (HttpsURLConnection) new URL("https://" + host + "/lo/wake").openConnection();
@@ -117,9 +117,9 @@ final class Pairing {
             try (OutputStream out = con.getOutputStream()) {
                 out.write("{}".getBytes(StandardCharsets.UTF_8));
             }
-            return con.getResponseCode() == 200;
+            return con.getResponseCode();
         } catch (Exception e) {
-            return false;
+            return 0;
         } finally {
             if (con != null) con.disconnect();
         }
