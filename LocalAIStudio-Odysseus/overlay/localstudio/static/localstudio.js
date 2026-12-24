@@ -13,7 +13,7 @@ import { openViperVision } from './viper.js?v=3';
 // Same URL (query string included) as the app's own files use, so this is the same module instance.
 import themeModule from '/static/js/theme.js?v=20260911organsrain1';
 
-import { openSnakeSettings, snakeSettings, setSnakeSetting } from './snakes.js?v=8';
+import { openSnakeSettings, snakeSettings, setSnakeSetting, useSnakeSettings } from './snakes.js?v=8';
 import { initTypingHelp, typingHelpOn, setTypingHelp } from './typing.js?v=3';
 
 const HDR = { 'Content-Type': 'application/json', 'X-LocalStudio': '1' };
@@ -69,7 +69,22 @@ const REMOVED_KEYBINDS = ['open_calendar', 'open_compare', 'open_cookbook', 'ope
 // "Nobody" mode (a chat that saves nothing) is gone. If it was left switched on, switch it off.
 // ---- Demi Lab matches this window: report colours, font and snake settings when they change ----
 let lastLook = '';
+// On a phone the snakes follow the PC's window (same size, speed, tongue and so on) instead of
+// this browser's own saved settings, and the phone does not report a look of its own.
+let onPhone = false;
+async function followPcSnakes() {
+  try {
+    const r = await fetch('/lo/api/look', { cache: 'no-store' });
+    if (!r.ok) return;
+    const j = await r.json();
+    onPhone = !!j.phone;
+    if (!onPhone || !j.snakes || !Object.keys(j.snakes).length) return;
+    const mine = snakeSettings();
+    useSnakeSettings({ ...j.snakes, on: mine.on, hideLeaves: mine.hideLeaves });
+  } catch (_) {}
+}
 function shareLook() {
+  if (onPhone) return;
   try {
     const cs = getComputedStyle(document.documentElement), vars = {};
     for (const n of ['--bg', '--fg', '--panel', '--border', '--red', '--bg-effect-color', '--accent', '--model-name-color']) {
@@ -942,6 +957,8 @@ async function boot() {
   try { watchForDiagnostics(); } catch (e) { console.warn('Medusa AI Studio: diagnostics failed to start', e); }
   try { snakesInTheme(); } catch (e) { console.warn('Medusa AI Studio: snakes background failed to start', e); }
   try { initRings(); } catch (e) { console.warn('Medusa AI Studio: usage rings failed to start', e); }
+  followPcSnakes();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) followPcSnakes(); });
   // "This window is still open": keeps the phone keeper from stopping Medusa under an open window.
   setInterval(() => { fetch('/lo/api/alive', { cache: 'no-store' }).catch(() => {}); }, 45000);
   try { clearRemovedAppearance(); } catch (_) {}

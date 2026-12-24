@@ -605,6 +605,8 @@ def install(app) -> None:
     async def lo_look(request: Request):
         # The window reports its colours, font and snake settings so Demi Lab can match them.
         _require_app_header(request)
+        if phone.is_remote(request):
+            return {"ok": True}     # the PC's window sets the look; a phone copies it (below)
         body = await request.json()
         clean = {}
         for group in ("vars", "snakes"):
@@ -615,6 +617,19 @@ def install(app) -> None:
         clean["font"] = re.sub(r"[<>{};]", "", str(body.get("font") or ""))[:300]
         (state.data_dir() / "look.json").write_text(json.dumps(clean), encoding="utf-8")
         return {"ok": True}
+
+    @app.get("/lo/api/look")
+    async def lo_look_get(request: Request):
+        # A phone shows the same snakes as the PC's window: it asks for the PC's snake settings.
+        snakes = {}
+        try:
+            saved = json.loads((state.data_dir() / "look.json").read_text(encoding="utf-8"))
+            if isinstance(saved.get("snakes"), dict):
+                snakes = saved["snakes"]
+        except (OSError, ValueError):
+            pass
+        return JSONResponse({"phone": phone.is_remote(request), "snakes": snakes},
+                            headers={"Cache-Control": "no-store"})
 
     @app.get("/lo/api/diag/info")
     async def lo_diag_info():
