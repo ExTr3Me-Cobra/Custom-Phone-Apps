@@ -44,6 +44,20 @@ public class AppSettingsActivity extends Activity {
 
         if (Space.inSpace(this)) {
             findViewById(R.id.space_card).setVisibility(android.view.View.VISIBLE);
+            // The space has its own keyboard setting, and starts with only the phone maker's keyboard.
+            findViewById(R.id.gboard).setOnClickListener(v -> {
+                if (Space.has(this, Space.GBOARD)) {
+                    Space.preferGboard(this);
+                    try {
+                        startActivity(new android.content.Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS));
+                    } catch (Exception ignored) {
+                    }
+                } else if (!Space.bring(this, Space.GBOARD)) {
+                    new AlertDialog.Builder(this)
+                            .setMessage("Could not reach the ordinary side of the phone. Close Medusa, open it again and retry.")
+                            .setPositiveButton("OK", null).show();
+                }
+            });
             findViewById(R.id.remove_space).setOnClickListener(v -> new AlertDialog.Builder(this)
                     .setTitle("Remove Medusa's private space?")
                     .setMessage("The space is deleted with everything in it: this copy of Medusa, its pairing "

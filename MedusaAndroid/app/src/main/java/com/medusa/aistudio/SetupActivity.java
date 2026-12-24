@@ -59,8 +59,7 @@ public class SetupActivity extends Activity {
                     if (open != null) startActivity(open);
                 } else {
                     // Ask Medusa's copy on the ordinary side of the phone to hand Tailscale over.
-                    Space.expectTailscale(this);
-                    if (!Space.sendAcross(this, new Intent(Space.ACTION_REQUEST))) {
+                    if (!Space.bring(this, Space.TAILSCALE)) {
                         status.setText("Could not reach the ordinary side of the phone. Close Medusa, open it again and retry.");
                     }
                 }

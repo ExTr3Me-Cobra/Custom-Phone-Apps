@@ -11,14 +11,14 @@ import java.io.FileNotFoundException;
 import java.util.List;
 
 /**
- * Hands Tailscale's install files, and nothing else, to Medusa's copy in the private space.
+ * Hands the install files of Tailscale or Gboard, and nothing else, to Medusa's copy in the private space.
  * Not open to other apps: a file can only be read through a one-time grant that Medusa gives.
  */
 public class ApkProvider extends ContentProvider {
     static final String AUTHORITY = "com.medusa.aistudio.apk";
 
-    static Uri uri(int index) {
-        return Uri.parse("content://" + AUTHORITY + "/" + index);
+    static Uri uri(String pkg, int index) {
+        return Uri.parse("content://" + AUTHORITY + "/" + pkg + "/" + index);
     }
 
     @Override
@@ -29,10 +29,12 @@ public class ApkProvider extends ContentProvider {
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         if (!"r".equals(mode)) throw new FileNotFoundException("read only");
-        List<File> files = Space.tailscaleFiles(getContext());
+        List<String> parts = uri.getPathSegments();
+        if (parts.size() != 2) throw new FileNotFoundException("no such file");
+        List<File> files = Space.appFiles(getContext(), parts.get(0));   // empty unless it is an allowed app
         int index;
         try {
-            index = Integer.parseInt(uri.getLastPathSegment());
+            index = Integer.parseInt(parts.get(1));
         } catch (Exception e) {
             throw new FileNotFoundException("no such file");
         }

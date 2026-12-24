@@ -30,6 +30,37 @@ final class Space {
     private Space() {}
 
     static final String TAILSCALE = "com.tailscale.ipn";
+    static final String GBOARD = "com.google.android.inputmethod.latin";
+    private static final String GBOARD_KEYBOARD = GBOARD + "/com.android.inputmethod.latin.LatinIME";
+    /** The only apps Medusa will ever carry into its space. */
+    static final String EXTRA_APP = "app";
+
+    static boolean mayBring(String pkg) {
+        return TAILSCALE.equals(pkg) || GBOARD.equals(pkg);
+    }
+
+    static String appName(String pkg) {
+        return GBOARD.equals(pkg) ? "Gboard" : "Tailscale";
+    }
+
+    static boolean has(Context c, String pkg) {
+        try {
+            c.getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    /** Inside the space: ask for Gboard as the keyboard. Android may still want it switched on by hand. */
+    static void preferGboard(Context c) {
+        DevicePolicyManager dpm = c.getSystemService(DevicePolicyManager.class);
+        try { dpm.setPermittedInputMethods(admin(c), null); } catch (Exception ignored) { }
+        try {
+            dpm.setSecureSetting(admin(c), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD, GBOARD_KEYBOARD);
+        } catch (Exception ignored) {
+        }
+    }
     /** Sent from the space to the ordinary side: "send me your copy of Tailscale". */
     static final String ACTION_REQUEST = "com.medusa.aistudio.space.REQUEST_TAILSCALE";
     /** Sent from the ordinary side into the space, carrying Tailscale's install files. */
@@ -129,19 +160,15 @@ final class Space {
     }
 
     static boolean hasTailscale(Context c) {
-        try {
-            c.getPackageManager().getPackageInfo(TAILSCALE, 0);
-            return true;
-        } catch (PackageManager.NameNotFoundException e) {
-            return false;
-        }
+        return has(c, TAILSCALE);
     }
 
-    /** Tailscale's install files on this side of the phone: the main file first. */
-    static List<File> tailscaleFiles(Context c) {
+    /** An allowed app's install files on this side of the phone: the main file first. */
+    static List<File> appFiles(Context c, String pkg) {
         List<File> files = new ArrayList<>();
+        if (!mayBring(pkg)) return files;
         try {
-            ApplicationInfo app = c.getPackageManager().getApplicationInfo(TAILSCALE, 0);
+            ApplicationInfo app = c.getPackageManager().getApplicationInfo(pkg, 0);
             files.add(new File(app.sourceDir));
             if (app.splitSourceDirs != null) {
                 for (String s : app.splitSourceDirs) files.add(new File(s));
@@ -170,13 +197,22 @@ final class Space {
     }
 
     /** The space only accepts install files for a few minutes after its owner asked for them. */
-    static void expectTailscale(Context c) {
-        c.getSharedPreferences(PREFS, 0).edit().putLong("expect", System.currentTimeMillis() + WAIT_MS).apply();
+    static void expect(Context c, String pkg) {
+        c.getSharedPreferences(PREFS, 0).edit().putLong("expect", System.currentTimeMillis() + WAIT_MS)
+                .putString("expect_app", pkg).apply();
     }
 
-    static boolean takeExpectation(Context c) {
+    /** The app the owner just asked for, or null when nothing was asked for in the last few minutes. */
+    static String takeExpectation(Context c) {
         long until = c.getSharedPreferences(PREFS, 0).getLong("expect", 0);
-        c.getSharedPreferences(PREFS, 0).edit().remove("expect").apply();
-        return System.currentTimeMillis() < until;
+        String pkg = c.getSharedPreferences(PREFS, 0).getString("expect_app", TAILSCALE);
+        c.getSharedPreferences(PREFS, 0).edit().remove("expect").remove("expect_app").apply();
+        return System.currentTimeMillis() < until && mayBring(pkg) ? pkg : null;
+    }
+
+    /** Inside the space: ask Medusa's copy on the ordinary side to hand an app over. */
+    static boolean bring(Context c, String pkg) {
+        expect(c, pkg);
+        return sendAcross(c, new Intent(ACTION_REQUEST).putExtra(EXTRA_APP, pkg));
     }
 }

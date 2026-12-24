@@ -131,6 +131,14 @@
                 android:textSize="14sp" />
 
             <Button
+                android:id="@+id/gboard"
+                style="@style/Medusa.Button.Quiet"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Use Gboard as the keyboard here" />
+
+            <Button
                 android:id="@+id/remove_space"
                 style="@style/Medusa.Button.Quiet"
                 android:layout_width="match_parent"

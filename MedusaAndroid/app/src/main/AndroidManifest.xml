@@ -13,6 +13,8 @@
     <!-- Lets the setup screen see whether the Tailscale app is installed. -->
     <queries>
         <package android:name="com.tailscale.ipn" />
+        <!-- Gboard, so it can be offered as the keyboard inside Medusa's space. -->
+        <package android:name="com.google.android.inputmethod.latin" />
     </queries>
 
     <application

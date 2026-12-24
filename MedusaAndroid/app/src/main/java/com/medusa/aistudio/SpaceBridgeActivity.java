@@ -35,6 +35,7 @@ public class SpaceBridgeActivity extends Activity {
     private TextView about;
     private TextView status;
     private Button go;
+    private String app = Space.TAILSCALE;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override
@@ -61,16 +62,21 @@ public class SpaceBridgeActivity extends Activity {
     private void handle(Intent intent) {
         String action = intent == null ? null : intent.getAction();
         boolean inSpace = Space.inSpace(this);
+        String wanted = intent == null ? null : intent.getStringExtra(Space.EXTRA_APP);
+        if (wanted != null && Space.mayBring(wanted)) app = wanted;
+        ((TextView) findViewById(R.id.title)).setText(Space.appName(app) + " for Medusa's space");
         if (ACTION_RESULT.equals(action) && inSpace) {
             installResult(intent);
         } else if (Space.ACTION_REQUEST.equals(action) && !inSpace) {
             handOver();
         } else if (Space.ACTION_INSTALL.equals(action) && inSpace) {
-            if (!Space.takeExpectation(this)) {
+            String expected = Space.takeExpectation(this);
+            if (expected == null) {
                 about.setText("Medusa was not expecting this. Nothing was installed.\n\n"
-                        + "To bring Tailscale in, open Medusa in its space and tap Bring Tailscale in.");
+                        + "Apps are only brought in when you ask for them from Medusa inside its space.");
                 return;
             }
+            app = expected;   // what the owner asked for decides, not what the message claims
             install(intent);
         } else {
             finish();
@@ -79,27 +85,27 @@ public class SpaceBridgeActivity extends Activity {
 
     // ---- ordinary side ----
     private void handOver() {
-        List<File> files = Space.tailscaleFiles(this);
+        final String name = Space.appName(app);
+        List<File> files = Space.appFiles(this, app);
         if (files.isEmpty()) {
-            about.setText("Tailscale is not on this phone yet.\n\n"
+            about.setText(name + " is not on this phone yet.\n\n"
                     + "Install it from the Play Store on this, the ordinary side of your phone. You do not "
-                    + "need to open it or sign in here. Then go back to Medusa in its space and tap "
-                    + "Bring Tailscale in again.");
+                    + "need to open it here. Then go back to Medusa in its space and ask for it again.");
             go.setVisibility(View.VISIBLE);
-            go.setText("Get Tailscale");
+            go.setText("Get " + name);
             go.setOnClickListener(v -> {
                 try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + Space.TAILSCALE)));
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + app)));
                 } catch (Exception e) {
                     startActivity(new Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://play.google.com/store/apps/details?id=" + Space.TAILSCALE)));
+                            Uri.parse("https://play.google.com/store/apps/details?id=" + app)));
                 }
             });
             return;
         }
-        Intent send = new Intent(Space.ACTION_INSTALL);
-        ClipData clip = ClipData.newRawUri("tailscale", ApkProvider.uri(0));
-        for (int i = 1; i < files.size(); i++) clip.addItem(new ClipData.Item(ApkProvider.uri(i)));
+        Intent send = new Intent(Space.ACTION_INSTALL).putExtra(Space.EXTRA_APP, app);
+        ClipData clip = ClipData.newRawUri("app", ApkProvider.uri(app, 0));
+        for (int i = 1; i < files.size(); i++) clip.addItem(new ClipData.Item(ApkProvider.uri(app, i)));
         send.setClipData(clip);
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         if (Space.sendAcross(this, send)) {
@@ -117,7 +123,8 @@ public class SpaceBridgeActivity extends Activity {
             about.setText("No install files arrived. Nothing was installed.");
             return;
         }
-        about.setText("Copying Tailscale into Medusa's space...");
+        about.setText("Copying " + Space.appName(app) + " into Medusa's space...");
+        final String want = app;
         final List<Uri> uris = new ArrayList<>();
         for (int i = 0; i < clip.getItemCount() && i < 32; i++) {
             if (clip.getItemAt(i).getUri() != null) uris.add(clip.getItemAt(i).getUri());
@@ -126,7 +133,7 @@ public class SpaceBridgeActivity extends Activity {
             String problem = "";
             List<File> copies = new ArrayList<>();
             try {
-                File dir = new File(getCacheDir(), "tailscale-in");
+                File dir = new File(getCacheDir(), "app-in");
                 dir.mkdirs();
                 for (int i = 0; i < uris.size(); i++) {
                     File f = new File(dir, i + ".apk");
@@ -136,16 +143,16 @@ public class SpaceBridgeActivity extends Activity {
                     }
                     copies.add(f);
                 }
-                // Only Tailscale may come in this way, whatever was sent.
+                // Only the app that was asked for may come in, whatever was sent.
                 PackageInfo info = copies.isEmpty() ? null
                         : getPackageManager().getPackageArchiveInfo(copies.get(0).getAbsolutePath(), 0);
-                if (info == null || !Space.TAILSCALE.equals(info.packageName)) {
-                    problem = "Those files are not Tailscale. Nothing was installed.";
+                if (info == null || !want.equals(info.packageName)) {
+                    problem = "Those files are not " + Space.appName(want) + ". Nothing was installed.";
                 } else {
                     PackageInstaller installer = getPackageManager().getPackageInstaller();
                     PackageInstaller.SessionParams params =
                             new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-                    params.setAppPackageName(Space.TAILSCALE);
+                    params.setAppPackageName(want);
                     int id = installer.createSession(params);
                     try (PackageInstaller.Session session = installer.openSession(id)) {
                         for (int i = 0; i < copies.size(); i++) {
@@ -156,19 +163,19 @@ public class SpaceBridgeActivity extends Activity {
                                 session.fsync(out);
                             }
                         }
-                        Intent back = new Intent(this, SpaceBridgeActivity.class).setAction(ACTION_RESULT);
+                        Intent back = new Intent(this, SpaceBridgeActivity.class).setAction(ACTION_RESULT).putExtra(Space.EXTRA_APP, want);
                         PendingIntent done = PendingIntent.getActivity(this, id, back,
                                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
                         session.commit(done.getIntentSender());
                     }
                 }
             } catch (Exception e) {
-                problem = "Tailscale could not be copied in (" + e.getClass().getSimpleName() + ").";
+                problem = Space.appName(want) + " could not be copied in (" + e.getClass().getSimpleName() + ").";
             }
             for (File f : copies) f.delete();
             final String shown = problem;
             ui.post(() -> {
-                if (shown.isEmpty()) about.setText("Android will now ask you to confirm installing Tailscale.");
+                if (shown.isEmpty()) about.setText("Android will now ask you to confirm installing " + Space.appName(want) + ".");
                 else about.setText(shown);
             });
         }).start();
@@ -183,6 +190,20 @@ public class SpaceBridgeActivity extends Activity {
             } catch (Exception e) {
                 about.setText("Android would not show its install question.");
             }
+        } else if (result == PackageInstaller.STATUS_SUCCESS && Space.GBOARD.equals(app)) {
+            Space.preferGboard(this);
+            about.setText("Gboard is now in Medusa's space.\n\n"
+                    + "If Medusa still shows the old keyboard, tap the button below, switch Gboard on, "
+                    + "and choose it as the default keyboard.");
+            go.setVisibility(View.VISIBLE);
+            go.setText("Keyboard settings");
+            go.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS));
+                } catch (Exception e) {
+                    about.setText("Open your phone's Settings, then General management, Keyboard, and choose Gboard under Work.");
+                }
+            });
         } else if (result == PackageInstaller.STATUS_SUCCESS) {
             about.setText("Tailscale is now in Medusa's space.\n\n"
                     + "Open it once, sign in with the same account as on your PC, and switch it on. "
@@ -196,7 +217,7 @@ public class SpaceBridgeActivity extends Activity {
             });
         } else {
             String why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-            about.setText("Tailscale was not installed" + (why == null || why.isEmpty() ? "." : " (" + why + ")."));
+            about.setText(Space.appName(app) + " was not installed" + (why == null || why.isEmpty() ? "." : " (" + why + ")."));
         }
     }
 
