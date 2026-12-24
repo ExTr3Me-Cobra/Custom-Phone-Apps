@@ -455,8 +455,8 @@ class RecoveryPipeline(
         @JvmStatic var UPRIGHT_BARS = System.getenv("LR_NO_UPRIGHT_BARS") == null
         /** Sticker Hand-Over (Dec 19; LR_NO_STICKER_HANDOVER=1 off; card test OffStickerHandOver). */
         @JvmStatic var STICKER_HANDOVER = System.getenv("LR_NO_STICKER_HANDOVER") == null
-        /** Label Dropped Character Fill (Dec 24): a label's 1Z line read one character short is filled in from the shipper list + check digit. OFF until its UPS card (LR_LABEL_DROP_FILL=1 on). */
-        @JvmStatic var LABEL_DROP_FILL = System.getenv("LR_LABEL_DROP_FILL") != null
+        /** Label Dropped Character Fill (Dec 24): a label's 1Z line read one character short is filled in from the shipper list + check digit. ON (LR_NO_LABEL_DROP_FILL=1 off; UPS card job 20261224-061346-a488d9: 94 right of 102 against 92, only photo 0039 changed). */
+        @JvmStatic var LABEL_DROP_FILL = System.getenv("LR_NO_LABEL_DROP_FILL") == null
         /**
          * Sticker First (Dec 20; LR_NO_STICKER_FIRST=1 off; card test OffStickerFirst): the first look's text shows a sticker's
          * print and nothing of USPS (no USPS word, no long digit run, no barcode read) -> the Sticker Hand-Over runs right
