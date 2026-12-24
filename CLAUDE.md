@@ -21,7 +21,7 @@ and read the part named; don't work from memory.
 | A model, tool or switch is to be turned on, off or replaced | keep-or-drop rule below + Report Card (`docs/training-and-tests.md`); report fixed / broke / time |
 | Changing a generator or filter of training data | junk test (`docs/intake-sop.md`, end): automatic ink filter + one helper sheet per damage kind, no readability gate, no owner review |
 | Changing a test, running a Report Card | `docs/training-and-tests.md` |
-| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 93 = counts up to the UPS card of Dec 24 with Label Dropped Character Fill (job 20261224-061346-a488d9; 2 UPS entries left: 0130, 0186) (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
+| Any test result comes back | Repeat Failures on the review page (`docs/training-and-tests.md`, Tests); holds nothing up. **Always refresh it (owner, Dec 18 evening; "skip the notes" never means skip the refresh):** usually counts / new entries are added; an entry is removed only when a tool or model change cures it. Page version 94 = 96 tool re-cuts (up1) added Dec 24; Repeat Failures as in version 93 = counts up to the UPS card of Dec 24 with Label Dropped Character Fill (job 20261224-061346-a488d9; 2 UPS entries left: 0130, 0186) (scratch review/index.html = the page's ONE source; Dec 19: review_page.py had copied an older file over it and versions 48-50 lost the Repeat Failures work: fixed, the script now refuses a page file without that section) |
 | Any push that starts a job; choosing where a job runs | `docs/job-routing.md` (check the PC queue first) |
 | Submitting, waiting on, stopping PC jobs; runner trouble | `docs/pc-runner-sop.md`: **Runner Job Standard** (route, ping, pushed commit, Baby run first, one waiter; `pcjob.py submit` refuses what breaks it) |
 | A build finishes | signature check, direct link in a code block, push notification ("Owner's standing rules") |
@@ -566,7 +566,16 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   20261224-135057-fe4a40, 20261224-135101-3a71c4) = the Upside-Down Label Check's own card. **Result (against the upright All On of
   6fa8000): half-turned photos with the check 201 right of 202 counted (only 0069/s1, the knife-edge scan; no confident-wrong, time
   +1% with the PC's speed taken out); with the check off 155 of 202 and +109% time -> the check gives back 46 scans.** Full Digit
-  Locator job 20261224-142330-8e95c6 (Baby 611b19 passed) queued behind them. **Digit Cropper leftovers:** 171815 all 14
+  Locator job 20261224-142330-8e95c6 (Baby 611b19 passed): **NOT KEPT, no card: gate passed but every score is identical to the
+  shipped model** (exam 1,858 of 1,889, training 2,260 of 2,370 off 1, damaged 1,076 of 1,209). **The three seeds do differ** (three
+  model sha256; training-package scores 2,259 / 2,259 / 2,243): item 1 answered. With damaged-exam labels out, only 4 hand-truth
+  labels teach it: no further Digit Locator training until there is more whole-line hand truth on TRAINING packages.
+  **96 tool re-cuts on the review page (source up1, Unconfirmed; page version 94): NO TRAINING until the owner marks them.** Of the
+  114 that tools/cropper_cases.py grades RIGHT, Claude's eye pass of all of them left out 18 (scratch up_dropped_1224.txt: 16 with a
+  neighbour's sliver / two digits / half a digit, on ...818619, ...6950, ...6233, ...4602, ...8906, ...6425, ...1675, ...7428; 2 on
+  the sideways photo, whose yellow boxes the tool cannot draw). **So cropper_cases.py's RIGHT (box position only) is too lenient: it
+  must also grade the cut picture (neighbour ink inside the Digit Crop) before the next cutter change is judged by it.** After the
+  owner's marks: review_done.py -> add_replacements.py -> review_done.py. **Digit Cropper leftovers:** 171815 all 14
   cases RIGHT now; 175717 is no miss (the label is folded: its last three digits are not on the photo); **tools/upgrade_recuts.py**
   (new): 114 former Red positions are RIGHT and wait to go on the review page as `upN` AFTER the Digit Locator verdict (they add
   Unconfirmed = no training until marked; the page source already has the caption). **Sticker misreads by the Text Reader** (34
