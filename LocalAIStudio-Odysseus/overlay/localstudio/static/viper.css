@@ -162,6 +162,12 @@
 
 @media (max-width: 700px) {
   #ls-viper-page .vv-brand { display: none; }
+  #ls-viper-page .vv-bar { grid-template-columns: auto 1fr auto; padding: 8px 10px; gap: 6px; }
+  #ls-viper-page .vv-bar-l .vv-pill:not(.vv-pill-2) span { display: none; }
+  #ls-viper-page .vv-bar-t { text-align: center; overflow: hidden; text-overflow: ellipsis; }
+  #ls-viper-page .vv-tabs { padding: 6px 4% 10px; }
+  #ls-viper-page .vv-photo { padding: 8px; }
+  #ls-viper-page .vv-photo-pic { height: auto; width: 100%; max-height: 100%; }
   #ls-viper-page .vv-albums { grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 12px; }
   #ls-viper-page .vv-bubbles { justify-content: flex-start; }
   #ls-viper-page .vv-wheel { margin: 0 24px; }

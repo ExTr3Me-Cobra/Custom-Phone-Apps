@@ -26,10 +26,10 @@ index 90d88b4..2230a15 100644
  
 diff --git a/localstudio/static/viper.css b/localstudio/static/viper.css
 new file mode 100644
-index 0000000..79146b3
+index 0000000..5bdf1cb
 --- /dev/null
 +++ b/localstudio/static/viper.css
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,174 @@
 +/* Viper Vision inside Medusa. Viper Vision's layouts, Medusa's theme: every colour comes from the
 +   theme's own variables, so the screen follows whatever theme is picked. */
 +#ls-viper-page {
@@ -194,6 +194,12 @@ index 0000000..79146b3
 +
 +@media (max-width: 700px) {
 +  #ls-viper-page .vv-brand { display: none; }
++  #ls-viper-page .vv-bar { grid-template-columns: auto 1fr auto; padding: 8px 10px; gap: 6px; }
++  #ls-viper-page .vv-bar-l .vv-pill:not(.vv-pill-2) span { display: none; }
++  #ls-viper-page .vv-bar-t { text-align: center; overflow: hidden; text-overflow: ellipsis; }
++  #ls-viper-page .vv-tabs { padding: 6px 4% 10px; }
++  #ls-viper-page .vv-photo { padding: 8px; }
++  #ls-viper-page .vv-photo-pic { height: auto; width: 100%; max-height: 100%; }
 +  #ls-viper-page .vv-albums { grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 12px; }
 +  #ls-viper-page .vv-bubbles { justify-content: flex-start; }
 +  #ls-viper-page .vv-wheel { margin: 0 24px; }
