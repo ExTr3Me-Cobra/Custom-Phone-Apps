@@ -8,6 +8,8 @@ import sessionModule from '/static/js/sessions.js';
 import { COMMANDS, LEGACY_ALIASES } from '/static/js/slashCommands.js?v=20260921chatgptusage1';
 
 import { initPhone } from '/lo/static/phone.js';
+// Same URL (query string included) as the app's own files use, so this is the same module instance.
+import themeModule from '/static/js/theme.js?v=20260911organsrain1';
 
 import { openSnakeSettings } from './snakes.js?v=1';
 
@@ -72,6 +74,77 @@ function clearRemovedKeybinds() {
 }
 
 // Viper Vision: the page exists so the button has somewhere to go; its tools come in a later update.
+// ------------------------------------------------------------------ theme undo
+// Theme > Customize gets an Undo button. Every change made in the Theme window (a colour, a
+// slider, the background effect, picking another theme, Reset to Default) is one step back.
+const THEME_KEY = 'odysseus-theme';
+const themeUndo = { stack: [], current: null, lastPushAt: 0, lastControl: null, busy: false };
+function themeNow() { try { return localStorage.getItem(THEME_KEY) || ''; } catch (_) { return ''; } }
+function refreshThemeUndoBtn() {
+  const b = document.getElementById('ls-theme-undo');
+  if (b) { b.disabled = themeUndo.stack.length === 0; b.textContent = themeUndo.stack.length ? 'Undo (' + themeUndo.stack.length + ')' : 'Undo'; }
+}
+function noteThemeChange(control) {
+  if (themeUndo.busy) return;
+  const now = themeNow();
+  if (themeUndo.current === null) { themeUndo.current = now; return; }
+  if (now === themeUndo.current) return;
+  // Dragging one slider or colour picker is a single step, not one per pixel.
+  const t = Date.now();
+  const sameDrag = control && control === themeUndo.lastControl && t - themeUndo.lastPushAt < 1200;
+  if (!sameDrag) { themeUndo.stack.push(themeUndo.current); if (themeUndo.stack.length > 50) themeUndo.stack.shift(); }
+  themeUndo.lastControl = control || null; themeUndo.lastPushAt = t;
+  themeUndo.current = now;
+  refreshThemeUndoBtn();
+}
+function undoThemeChange() {
+  if (!themeUndo.stack.length) return;
+  const prev = themeUndo.stack.pop();
+  themeUndo.busy = true;
+  try {
+    let obj = null;
+    try { obj = prev ? JSON.parse(prev) : null; } catch (_) { obj = null; }
+    if (obj && obj.colors) {
+      themeModule.save(obj.name, obj.colors, obj);
+      themeModule.applyColors(obj.colors);
+      themeModule.applyFontDensity(obj.font, obj.density);
+      themeModule.applyBgEffectColor(obj.bgEffectColor || '');
+      themeModule.applyBgEffectIntensity(obj.bgEffectIntensity);
+      themeModule.applyBgEffectSize(obj.bgEffectSize);
+      themeModule.applyBgEffectSpeed(obj.bgEffectSpeed);
+      themeModule.applyFrostedGlass(!!obj.frosted);
+      themeModule.applyBgPattern(obj.bgPattern || 'none');
+    } else {
+      try { localStorage.removeItem(THEME_KEY); } catch (_) {}
+    }
+    themeModule.initThemeUI();   // puts the pickers and sliders back to match
+  } catch (e) { console.warn('Theme undo failed:', e); }
+  themeUndo.current = themeNow();
+  themeUndo.lastControl = null;
+  themeUndo.busy = false;
+  ensureThemeUndoBtn();
+  refreshThemeUndoBtn();
+}
+function ensureThemeUndoBtn() {
+  const reset = document.getElementById('theme-reset-btn');
+  if (!reset || document.getElementById('ls-theme-undo')) return;
+  const b = document.createElement('button');
+  b.type = 'button'; b.id = 'ls-theme-undo'; b.title = 'Take back the last change you made here';
+  b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); undoThemeChange(); });
+  reset.before(b);
+  refreshThemeUndoBtn();
+}
+function watchThemeChanges() {
+  themeUndo.current = themeNow();
+  const onAct = (e) => {
+    if (!e.target.closest || !e.target.closest('#theme-popup') || e.target.closest('#ls-theme-undo')) return;
+    const c = e.target.closest('input, select, button, [data-theme], .theme-card, .theme-swatch') || e.target;
+    setTimeout(() => noteThemeChange(c), 120);
+    setTimeout(() => noteThemeChange(c), 600);
+  };
+  ['input', 'change', 'click'].forEach((t) => document.addEventListener(t, onAct, true));
+}
+
 function openViperVision() {
   if (document.getElementById('ls-viper-page')) return;
   const page = document.createElement('div');
@@ -90,6 +163,7 @@ function openViperVision() {
 }
 
 function hideUnused() {
+  ensureThemeUndoBtn();
   // Side menu in the order New Chat, Search, tools, then the chat list (Pinned / Recents), always open.
   const chatsSec = document.getElementById('sessions-section');
   const toolsSec = document.getElementById('tools-section');
@@ -558,6 +632,7 @@ async function boot() {
     state = { ...state, ...s };
   } catch (_) {}
   watchBrand();
+  try { watchThemeChanges(); } catch (e) { console.warn('Medusa AI Studio: theme undo failed to start', e); }
   try { initPhone(); } catch (e) { console.warn('Medusa AI Studio: phone hooks failed', e); }
   new MutationObserver(onMutations).observe(document.body, { childList: true, subtree: true, characterData: true });
   onMutations();

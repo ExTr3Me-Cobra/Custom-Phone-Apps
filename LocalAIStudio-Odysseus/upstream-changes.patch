@@ -822,7 +822,7 @@ index 81f06eb..61b1a96 100644
    s = s.replace(/(^|\n)((?:<uli\b[^>]*>[^\n]*<\/uli>(?:\n|$))+)/g, (_, prefix, block) =>
      `${prefix}<ul>${block.trim().replace(/<uli\b([^>]*)>/g, '<li$1>').replace(/<\/uli>/g, '</li>')}</ul>`);
 diff --git a/static/js/sessions.js b/static/js/sessions.js
-index 2cc39b5..9513186 100644
+index 2cc39b5..7a59d2e 100644
 --- a/static/js/sessions.js
 +++ b/static/js/sessions.js
 @@ -30,7 +30,7 @@ const SIDEBAR_MAX_VISIBLE = 10;
@@ -978,7 +978,7 @@ index 2cc39b5..9513186 100644
    // Get saved order from localStorage
    const savedOrder = Storage.get('session-order');
 -  let orderedSessions = sessions.filter(s => !s.archived && s.folder !== 'Assistant' && !_isUnsavedCompareSession(s) && !_isIncognitoEntry(s));
-+  let orderedSessions = sessions.filter(s => !s.archived && s.folder !== 'Assistant' && s.name !== 'Medusa warm-up (internal)' && !_isUnsavedCompareSession(s) && !_isIncognitoEntry(s));
++  let orderedSessions = sessions.filter(s => !s.archived && s.folder !== 'Assistant' && s.name !== 'Medusa warm-up (internal)' && s.name !== 'Demi Lab test' && !_isUnsavedCompareSession(s) && !_isIncognitoEntry(s));
  
    if (savedOrder) {
      try {
