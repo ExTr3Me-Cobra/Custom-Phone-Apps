@@ -8,7 +8,7 @@
 const KEY = 'ls-snakes-v1';
 export const SNAKE_DEFAULTS = {
   on: false,
-  hideLeaves: true,   // take the leaves away while the snakes are on
+  hideLeaves: true,   // Demi Lab only: its own leaves go while the snakes show
   count: 7,           // how many snakes at once
   size: 100,          // body thickness, percent
   length: 100,        // body length, percent
@@ -377,10 +377,15 @@ function stop() {
   canvas = null; ctx = null; snakes = [];
 }
 
+const snakesWanted = () => !!cfg.on || document.body.classList.contains('bg-pattern-snakes');
+
 export function applySnakes() {
-  document.body.classList.toggle('ls-snakes-on', !!cfg.on);
-  document.body.classList.toggle('ls-snakes-no-leaves', !!(cfg.on && cfg.hideLeaves));
-  if (cfg.on) start(); else stop();
+  // In Medusa the snakes are one of the theme's backgrounds (Theme > Customize > Background),
+  // which marks the page with bg-pattern-snakes. Demi Lab has no theme window and is told "on".
+  const on = snakesWanted();
+  document.body.classList.toggle('ls-snakes-on', on);
+  document.body.classList.toggle('ls-snakes-no-leaves', on && !!cfg.hideLeaves);
+  if (on) start(); else stop();
 }
 
 export function setSnakeSetting(name, value, { rebuild = false } = {}) {
@@ -447,7 +452,6 @@ const SLIDERS = [
   ['flick', 'Tongue flick every', 0.5, 30, 0.5, ' s', false],
 ];
 const TOGGLES = [
-  ['hideLeaves', 'Replace the leaves (turn off to have both)'],
   ['edges', 'Come in from the window edges (off: appear anywhere)'],
   ['tongue', 'Flicking tongue'],
   ['eyes', 'Eyes'],
@@ -463,10 +467,9 @@ export function openSnakeSettings() {
   box.setAttribute('aria-label', 'Snakes background settings');
   const row = (label, inner) => `<label class="ls-sn-row"><span class="ls-sn-label">${label}</span>${inner}</label>`;
   box.innerHTML = `
-    <div class="ls-sn-head"><strong>Snakes background</strong><span class="ls-sn-tag">experimental</span>
+    <div class="ls-sn-head"><strong>Snake settings</strong>
       <button type="button" class="ls-sn-close" aria-label="Close">&times;</button></div>
     <div class="ls-sn-body">
-      <label class="ls-sn-check ls-sn-main"><input type="checkbox" data-k="on"> <span>Show snakes</span></label>
       ${TOGGLES.map(([k, l]) => `<label class="ls-sn-check"><input type="checkbox" data-k="${k}"> <span>${l}</span></label>`).join('')}
       ${SLIDERS.map(([k, l, mn, mx, st]) => row(l, `<input type="range" data-k="${k}" min="${mn}" max="${mx}" step="${st}"><output data-o="${k}"></output>`)).join('')}
       ${row('Fades in', `<select data-k="fadeIn"><option value="whole">Whole body at once</option><option value="head">Head first</option><option value="tail">Tail first</option></select>`)}
@@ -505,3 +508,7 @@ export function openSnakeSettings() {
 export function _snakeDebug() { return { snakes, W, H, headIndex, lifeOf, alphaOf }; }
 
 applySnakes();
+// Follow the theme: picking or leaving the Snakes background switches them at once.
+new MutationObserver(() => {
+  if (snakesWanted() !== document.body.classList.contains('ls-snakes-on')) applySnakes();
+}).observe(document.body, { attributes: true, attributeFilter: ['class'] });

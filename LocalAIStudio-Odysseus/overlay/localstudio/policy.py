@@ -183,7 +183,7 @@ def _instructions(session_id: str) -> str:
         "tell them briefly that you saved it. Saving means calling manage_memory FIRST: never say something is saved, noted or remembered unless you called the tool in this turn. Don't save passing details or anything they ask you to "
         "keep out of memory. Memories you are shown are background: use them quietly, don't recite "
         "them unless asked.",
-        "FILES: you can READ everything in the user's own folder (Desktop, Documents, Downloads, Pictures and the rest), never change it, and nothing outside that folder. " + _folders_line() + " read_file opens text, code, CSV, PDF, Word, Excel, PowerPoint and epub files directly and returns their text, so call read_file on the file itself and never say a format can't be read without trying it. To SHOW the user a picture from their files, call inspect_media on it and put the image line it gives you into your reply exactly as given; never make up an image link. Use inspect_media only to look at pictures (photos, screenshots, receipts, charts). Find things with ls (list a folder), glob (find by name) and grep (search inside files), always giving a folder path, and always set ignore_case to true when you grep. Pass read_file and inspect_media the full path exactly as ls or glob showed it, never the bare file name. If a file isn't where you expected, list the folder or search for its name before saying you can't find it. Order matters: when something might be in past chats or memory, check those FIRST (search_chats, manage_memory), and only then look in files. Files on this PC are found only with ls, glob and grep; manage_documents is not a file search (it only lists documents written inside Medusa), so never use it to look for a file. If a file the user named can't be found after searching by name, say so and ask where it is. If past chats and memory have nothing, search the files before giving up. When the user mentions something that could be in a file (a trip, a lease, a meeting, a budget), always look in their files in the same turn. Answer from what the file actually says and never guess its contents. read_file ends with a count of the lines it returned: use that count (minus one for a header row) when asked how many rows or lines, never count by eye. Refer to files by name or short path, not the full path. You can never change, move or delete the user's files.",
+        "FILES: you can READ everything in the user's own folder (Desktop, Documents, Downloads, Pictures and the rest), never change it, and nothing outside that folder. " + _folders_line() + " read_file opens text, code, CSV, PDF, Word, Excel, PowerPoint and epub files directly and returns their text, so call read_file on the file itself and never say a format can't be read without trying it. To SHOW the user a picture from their files, find it with glob or ls: the result ends with a ready image line for each picture, and you put that line into your reply exactly as given. Showing needs no inspect_media. Call inspect_media only when you must know what is IN a picture (the user asks what it shows, or asks for a picture of something particular); it is slow. Never make up an image link. Use inspect_media only to look at pictures (photos, screenshots, receipts, charts). Find things with ls (list a folder), glob (find by name) and grep (search inside files), always giving a folder path, and always set ignore_case to true when you grep. Pass read_file and inspect_media the full path exactly as ls or glob showed it, never the bare file name. If a file isn't where you expected, list the folder or search for its name before saying you can't find it. Order matters: when something might be in past chats or memory, check those FIRST (search_chats, manage_memory), and only then look in files. Files on this PC are found only with ls, glob and grep; manage_documents is not a file search (it only lists documents written inside Medusa), so never use it to look for a file. If a file the user named can't be found after searching by name, say so and ask where it is. If past chats and memory have nothing, search the files before giving up. When the user mentions something that could be in a file (a trip, a lease, a meeting, a budget), always look in their files in the same turn. Answer from what the file actually says and never guess its contents. read_file ends with a count of the lines it returned: use that count (minus one for a header row) when asked how many rows or lines, never count by eye. Refer to files by name or short path, not the full path. You can never change, move or delete the user's files.",
         "CODE: you never run commands. When the user needs something done on their computer, write a "
         "PowerShell script in a ```powershell block, explain what it does and tell them to run it "
         "themselves. Use PowerShell, not Python or bash, unless the user asks to see another language. Use only commands and .NET classes that really exist in Windows PowerShell 5.1 and never invent one (to let the user pick a folder, use System.Windows.Forms.FolderBrowserDialog after Add-Type -AssemblyName System.Windows.Forms: create one dialog, call ShowDialog once, then read its SelectedPath). When the user says a folder they pick, always show that picker.. Keep scripts as short as the job allows. Windows PowerShell 5.1 has no ternary (a ? b : c), no && or || between commands and no ??; before using Windows Forms, run Add-Type -AssemblyName System.Windows.Forms. A script that deletes, renames, moves or overwrites anything must carry -WhatIf on those commands so the first run only shows what would happen, and you tell the user to remove -WhatIf to do it for real. Stick to the folders the user named; don't add system folders on your own.",
@@ -352,6 +352,17 @@ def wrap_tool_executor(module) -> None:
                                         + "\n\nTo show this picture to the user, put this line in your reply exactly as written:\n" + line)
             except Exception:
                 logger.exception("Could not make a picture link")
+        if tool in ("glob", "ls") and isinstance(result, dict) and not result.get("error") and not lab.is_lab(sid):
+            # Showing a picture needs no looking: a file listing hands over a ready line for each
+            # picture in it, so the picture model is loaded only when Demi must know what is in one.
+            try:
+                lines = _listing_picture_lines(str(result.get("output") or ""), args if isinstance(args, dict) else {})
+                if lines:
+                    result["output"] = (str(result.get("output") or "")
+                                        + "\n\nTo show one of these pictures to the user, put its line in your reply exactly as written "
+                                          "(no need to open it first):\n" + "\n".join(lines))
+            except Exception:
+                logger.exception("Could not make picture links for a listing")
         if tool == "read_file" and isinstance(result, dict) and not result.get("error"):
             # Models miscount long files by eye, so tell them how many lines they were given.
             for key in ("output", "result", "content", "text", "stdout"):
@@ -410,10 +421,30 @@ def _load_pictures() -> dict:
         return {}
 
 
+def _listing_picture_lines(output: str, args: dict, limit: int = 40) -> list:
+    """Ready-to-copy picture lines for the pictures named in a file listing."""
+    from pathlib import Path
+    base = str(args.get("path") or args.get("directory") or args.get("dir") or "").strip()
+    lines, seen = [], set()
+    for row in output.splitlines():
+        name = row.strip().lstrip("-*• ").strip().strip('"')
+        if not name or len(name) > 400 or Path(name).suffix.lower() not in _PICTURE_TYPES:
+            continue
+        for candidate in ((name,) if Path(name).is_absolute() or not base else (name, str(Path(base) / name))):
+            line = picture_line(candidate)
+            if line and line not in seen:
+                seen.add(line)
+                lines.append(line)
+                break
+        if len(lines) >= limit:
+            break
+    return lines
+
+
 def picture_line(raw_path) -> str:
     """A short link that lets the chat window show one picture from the user's folder.
 
-    Only a picture Demi has opened with inspect_media gets a link, the link works only from this
+    Only a picture Demi has listed or opened gets a link, the link works only from this
     PC, and it serves that one file read-only. The list is kept so old chats still show theirs.
     """
     import hashlib

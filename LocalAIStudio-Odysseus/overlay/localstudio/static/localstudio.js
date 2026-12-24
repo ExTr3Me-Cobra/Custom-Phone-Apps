@@ -11,7 +11,7 @@ import { initPhone } from '/lo/static/phone.js';
 // Same URL (query string included) as the app's own files use, so this is the same module instance.
 import themeModule from '/static/js/theme.js?v=20260911organsrain1';
 
-import { openSnakeSettings, snakeSettings } from './snakes.js?v=5';
+import { openSnakeSettings, snakeSettings, setSnakeSetting } from './snakes.js?v=6';
 import { initTypingHelp, typingHelpOn, setTypingHelp } from './typing.js?v=3';
 
 const HDR = { 'Content-Type': 'application/json', 'X-LocalStudio': '1' };
@@ -73,7 +73,7 @@ function shareLook() {
     for (const n of ['--bg', '--fg', '--panel', '--border', '--red', '--bg-effect-color', '--accent', '--model-name-color']) {
       const v = cs.getPropertyValue(n).trim(); if (v) vars[n] = v;
     }
-    const look = JSON.stringify({ vars, font: getComputedStyle(document.body).fontFamily || '', snakes: snakeSettings() });
+    const look = JSON.stringify({ vars, font: getComputedStyle(document.body).fontFamily || '', snakes: { ...snakeSettings(), on: document.body.classList.contains('bg-pattern-snakes'), hideLeaves: true } });
     if (look === lastLook) return;
     lastLook = look;
     fetch('/lo/api/look', { method: 'POST', headers: HDR, body: look }).catch(() => { lastLook = ''; });
@@ -141,6 +141,68 @@ function watchForDiagnostics() {
   diagNote('note', 'window opened ' + innerWidth + 'x' + innerHeight + ' ' + navigator.userAgent);
 }
 
+// Snakes are one of the theme's backgrounds: Theme > Customize > Background > Snakes.
+function snakesInTheme() {
+  const sel = document.getElementById('theme-bg-pattern-select');
+  if (!sel) return;
+  if (!sel.querySelector('option[value="snakes"]')) sel.insertAdjacentHTML('beforeend', '<option value="snakes">Snakes</option>');
+  // Carry over the old "Show snakes" switch once.
+  if (snakeSettings().on) {
+    setSnakeSetting('on', false);
+    if (sel.value !== 'snakes') { sel.value = 'snakes'; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+  }
+  let btn = document.getElementById('ls-snake-settings-btn');
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.type = 'button'; btn.id = 'ls-snake-settings-btn'; btn.className = 'theme-fd-select';
+    btn.textContent = 'Snake settings…';
+    btn.title = 'How many, size, speed, wiggle, fading, tongue and colour';
+    btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openSnakeSettings(); });
+    sel.closest('.theme-fd-row')?.after(btn);
+  }
+  const show = () => {
+    // The theme only clears the backgrounds it knows, so leaving Snakes is cleared here.
+    const cl = document.body.classList;
+    if (cl.contains('bg-pattern-snakes') && ([...cl].some((c) => c.startsWith('bg-pattern-') && c !== 'bg-pattern-snakes') || sel.value !== 'snakes')) cl.remove('bg-pattern-snakes');
+    const on = document.body.classList.contains('bg-pattern-snakes');
+    btn.style.display = on ? '' : 'none';
+    // The leaf sliders (amount, size, speed) do nothing for snakes: they have their own window.
+    for (const id of ['theme-bg-intensity-group', 'theme-bg-size-group', 'theme-bg-speed-group']) {
+      const g = document.getElementById(id); if (g && on) g.style.display = 'none';
+    }
+  };
+  show();
+  sel.addEventListener('change', () => setTimeout(show, 0));
+  new MutationObserver(show).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+}
+
+// Settings closes completely with its X or a click anywhere outside it (it has no minimize).
+function settingsClosesOutside() {
+  document.addEventListener('mousedown', (e) => {
+    const modal = document.getElementById('settings-modal');
+    if (!modal || modal.classList.contains('hidden')) return;
+    const box = modal.querySelector('.settings-modal-content, .modal-content') || modal;
+    const t = e.target;
+    if (!(t instanceof Element) || box.contains(t)) return;
+    // Another window, menu or pop-up opened from Settings is not "outside".
+    if (t !== modal && t.closest('.modal, [role="dialog"], [role="menu"], [role="listbox"], .dropdown-menu, .context-menu, #ls-snakes-panel')) return;
+    modal.querySelector('.close-btn')?.click();
+  }, true);
+}
+
+// Appearance switches that were removed: make sure none is left switched on from before.
+function clearRemovedAppearance() {
+  try {
+    const vis = JSON.parse(localStorage.getItem('odysseus-ui-visibility') || '{}') || {};
+    if (vis['text-emojis']) { vis['text-emojis'] = false; localStorage.setItem('odysseus-ui-visibility', JSON.stringify(vis)); }
+    document.body.classList.remove('text-emojis');
+    if (localStorage.getItem('odysseus-sensitive-blur') === 'on') {
+      localStorage.setItem('odysseus-sensitive-blur', 'off');
+      window.dispatchEvent(new CustomEvent('odysseus-sensitive-blur-change', { detail: { enabled: false, on: false } }));
+    }
+  } catch (_) {}
+}
+
 function removeNobodyMode() {
   try { localStorage.removeItem('odysseus-incognito'); sessionStorage.removeItem('ody-incognito-sessions'); } catch (_) {}
   const chk = document.getElementById('incognito-toggle');
@@ -151,8 +213,9 @@ function removeNobodyMode() {
 }
 
 function clearRemovedKeybinds() {
+  // No keyboard shortcuts in Medusa, apart from Escape (stop a reply, close a window).
   const kb = window._odysseusKeybinds;
-  if (kb) REMOVED_KEYBINDS.forEach((k) => { if (kb[k]) kb[k] = ''; });
+  if (kb) Object.keys(kb).forEach((k) => { if (k !== 'cancel') kb[k] = ''; });
   document.querySelectorAll('.shortcut-row').forEach((row) => {
     if (REMOVED_KEYBINDS.includes(row.dataset.action)) row.classList.add('ls-hidden-row');
   });
@@ -333,20 +396,8 @@ function hideUnused() {
     });
     appearanceTab.after(themeTab);
   }
-  // Experimental: snakes in place of the leaves, with their own settings window.
   const themeNav = document.getElementById('ls-settings-theme');
-  if (themeNav && !document.getElementById('ls-settings-snakes')) {
-    const snakeTab = document.createElement('button');
-    snakeTab.type = 'button';
-    snakeTab.id = 'ls-settings-snakes';
-    snakeTab.className = 'settings-nav-item';
-    snakeTab.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19c3 0 3-4 6-4s3 4 6 4 3-4 3-7-2-4-4-4-3 1-3 3"/><circle cx="12" cy="6" r="1.6"/></svg><span>Snakes (experimental)</span>';
-    snakeTab.addEventListener('click', (e) => {
-      e.preventDefault(); e.stopPropagation();
-      document.querySelector('.modal:not(.hidden) .settings-nav-item')?.closest('.modal')?.querySelector('.close-btn')?.click();
-      setTimeout(openSnakeSettings, 60);
-    });
-    themeNav.after(snakeTab);
+  if (themeNav && !document.getElementById('ls-settings-typing')) {
     // Typing help in the message box: auto-capitals and spelling fixes, on or off.
     const typeTab = document.createElement('button');
     typeTab.type = 'button';
@@ -356,7 +407,7 @@ function hideUnused() {
     typeTab.title = 'Capitalise the first letter of sentences and fix common misspellings as you type in the message box';
     label();
     typeTab.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setTypingHelp(!typingHelpOn()); label(); });
-    snakeTab.after(typeTab);
+    themeNav.after(typeTab);
     // Diagnostic log: one click copies it to the clipboard and empties it.
     const diagTab = document.createElement('button');
     diagTab.type = 'button';
@@ -903,6 +954,9 @@ async function boot() {
   try { initTypingHelp(document.getElementById('message')); } catch (e) { console.warn('Medusa AI Studio: typing help failed to start', e); }
   try { setTimeout(shareLook, 2500); setInterval(shareLook, 3000); } catch (_) {}
   try { watchForDiagnostics(); } catch (e) { console.warn('Medusa AI Studio: diagnostics failed to start', e); }
+  try { snakesInTheme(); } catch (e) { console.warn('Medusa AI Studio: snakes background failed to start', e); }
+  try { clearRemovedAppearance(); } catch (_) {}
+  try { settingsClosesOutside(); } catch (_) {}
   try { removeNobodyMode(); } catch (e) { console.warn('Medusa AI Studio: could not remove Nobody mode', e); }
   try { watchTitleClicks(); } catch (e) { console.warn('Medusa AI Studio: title rename failed to start', e); }
   try { watchThemeChanges(); } catch (e) { console.warn('Medusa AI Studio: theme undo failed to start', e); }

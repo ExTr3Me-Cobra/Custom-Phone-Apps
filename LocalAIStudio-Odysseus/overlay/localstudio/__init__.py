@@ -191,6 +191,13 @@ def _seed_settings() -> None:
     s = load_settings()
     kb = dict(s.get("keybinds") or {})
     kb.update({k: "" for k in _REMOVED_KEYBINDS})
+    # No keyboard shortcuts at all, apart from Escape.
+    for k in ("search", "toggle_sidebar", "new_session", "fav_session", "star_session", "delete_session",
+              "admin_panel", "tts", "incognito", "settings", "focus_input", "open_calendar", "open_compare",
+              "open_cookbook", "open_research", "open_gallery", "open_library", "open_memory", "open_skills",
+              "open_notes", "open_tasks", "open_theme", *list(kb.keys())):
+        if k != "cancel":
+            kb[k] = ""
     s["keybinds"] = kb
     s["disabled_tools"] = sorted(set(s.get("disabled_tools") or []) | set(BLOCKED_TOOLS))
     home = str(Path.home())

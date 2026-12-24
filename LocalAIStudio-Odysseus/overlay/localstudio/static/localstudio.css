@@ -331,3 +331,9 @@ body:not(.welcome-ready) .chat-input-bar, .chat-container:has(#chat-history .msg
 #incognito-btn, #incognito-indicator, .ls-toast { display: none !important; }
 #ls-snakes-panel .ls-sn-head { cursor: move; user-select: none; }
 
+
+/* Settings: no Shortcuts page, no Logs, and no minimize button (it closes with the X or a click outside). */
+.settings-nav-item[data-settings-tab="shortcuts"], [data-settings-panel="shortcuts"],
+#settings-system-logs-card, #settings-modal .modal-minimize-btn, #settings-modal .minimize-btn,
+#settings-modal [data-minimize] { display: none !important; }
+#ls-snake-settings-btn { margin: 6px 0 2px; cursor: pointer; text-align: left; }
