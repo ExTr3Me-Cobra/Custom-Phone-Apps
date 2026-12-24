@@ -571,7 +571,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..0e4b099 100644
+index d9be926..81b959a 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -715,8 +715,8 @@ index d9be926..0e4b099 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css">
-+<script type="module" src="/lo/static/localstudio.js"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=318b">
++<script type="module" src="/lo/static/localstudio.js?v=318b"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>
@@ -809,7 +809,7 @@ index 81f06eb..61b1a96 100644
    s = s.replace(/(^|\n)((?:<uli\b[^>]*>[^\n]*<\/uli>(?:\n|$))+)/g, (_, prefix, block) =>
      `${prefix}<ul>${block.trim().replace(/<uli\b([^>]*)>/g, '<li$1>').replace(/<\/uli>/g, '</li>')}</ul>`);
 diff --git a/static/js/sessions.js b/static/js/sessions.js
-index 2cc39b5..221a511 100644
+index 2cc39b5..9513186 100644
 --- a/static/js/sessions.js
 +++ b/static/js/sessions.js
 @@ -30,7 +30,7 @@ const SIDEBAR_MAX_VISIBLE = 10;
@@ -960,6 +960,15 @@ index 2cc39b5..221a511 100644
    for (const s of items) {
      frag.appendChild(createSessionItem(s));
    }
+@@ -1454,7 +1446,7 @@ function _renderSessionListImpl() {
+ 
+   // Get saved order from localStorage
+   const savedOrder = Storage.get('session-order');
+-  let orderedSessions = sessions.filter(s => !s.archived && s.folder !== 'Assistant' && !_isUnsavedCompareSession(s) && !_isIncognitoEntry(s));
++  let orderedSessions = sessions.filter(s => !s.archived && s.folder !== 'Assistant' && s.name !== 'Medusa warm-up (internal)' && !_isUnsavedCompareSession(s) && !_isIncognitoEntry(s));
+ 
+   if (savedOrder) {
+     try {
 @@ -1505,16 +1497,13 @@ function _renderSessionListImpl() {
        ...orderedSessions.filter(s => !s.is_important),
      ];

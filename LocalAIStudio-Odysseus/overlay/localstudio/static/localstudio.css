@@ -237,4 +237,7 @@ html.ls-app #ls-phone-btn, html.ls-app .export-dl-btn { display: none !important
 .session-show-more-btn { text-align: left; padding: 8px 10px; font-size: .85em; opacity: .55; }
 .session-dropdown-menu { border-radius: 10px; padding: 5px; min-width: 150px; }
 .session-dropdown-menu .dropdown-item-compact { border-radius: 6px; padding: 7px 10px; }
-.session-dropdown-menu .dropdown-item-danger, .session-dropdown-menu .dropdown-item-danger .dropdown-icon { color: #f08a8a !important; }
+/* Delete is always red, whatever the theme. */
+.dropdown .dropdown-item-danger, .dropdown .dropdown-item-danger > span, .dropdown .dropdown-item-danger .dropdown-icon,
+.dropdown .dropdown-item-danger svg { color: #ff5c5c !important; opacity: 1 !important; }
+.dropdown .dropdown-item-danger:hover { background: rgba(255, 92, 92, .14) !important; }

@@ -1446,7 +1446,7 @@ function _renderSessionListImpl() {
 
   // Get saved order from localStorage
   const savedOrder = Storage.get('session-order');
-  let orderedSessions = sessions.filter(s => !s.archived && s.folder !== 'Assistant' && !_isUnsavedCompareSession(s) && !_isIncognitoEntry(s));
+  let orderedSessions = sessions.filter(s => !s.archived && s.folder !== 'Assistant' && s.name !== 'Medusa warm-up (internal)' && !_isUnsavedCompareSession(s) && !_isIncognitoEntry(s));
 
   if (savedOrder) {
     try {

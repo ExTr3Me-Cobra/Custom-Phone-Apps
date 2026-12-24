@@ -58,42 +58,26 @@ def _extra_sensitive(path: str) -> bool:
 
 
 def _patch_approval_gate() -> None:
-    """Ask "Allow this task to continue?" only where it protects something in Medusa.
+    """Never stop a chat to ask "Allow this task to continue?".
 
-    Odysseus stops and asks once any tool result is in the chat, before every later look into
-    memory, past chats or the document library. In Medusa that fired on ordinary file questions:
-    read a file, then check memory, then wait for a click. Here the model cannot run code or
-    change files, and nothing reaches the web except one short question through the checkpoint
-    in webguard.py. So:
-      * no web content in the chat: never ask;
-      * web content in the chat: read-only lookups and further web questions run without asking
-        (the checkpoint still inspects each question), and so does writing an export file;
-        saving or changing a memory or a document still asks, so a web page cannot plant a
-        lasting false memory.
+    Odysseus stops and asks once any tool result is in the chat, before later tool calls. In
+    Medusa the model cannot run code or change files on the PC, and nothing reaches the web
+    except one short question through the checkpoint in webguard.py, which still inspects every
+    question. The owner asked for the prompt to be removed everywhere, including the last case
+    (saving or changing a memory or a document after web content was read).
     Requests made with an API token keep the upstream rule unchanged.
     """
     from src import tool_capabilities as tc
-    from localstudio import policy
     cls = tc.ToolRunSecurityContext
     original = cls.decision_for
     if getattr(original, "_localstudio", False):
         return
-    E = tc.ToolEffect
-    reads = frozenset({E.READ_PUBLIC, E.READ_WORKSPACE, E.READ_PRIVATE, E.BROKERED_NETWORK_READ,
-                       E.USER_INTERACTION})
 
     def decision_for(self, tool_name, content=None):
         decision = original(self, tool_name, content)
         if decision.allowed or self.delegated_credential:
             return decision
-        web = bool(self.prompt_external_untrusted_seen) or any(
-            str(s).startswith("mcp__lsweb__") for s in (self.external_sources or ()))
-        if not web or tool_name in (policy.WEB_TOOL, policy.FILE_TOOL):
-            return tc.ToolGateDecision(True)
-        caps = tc.capabilities_for_action(tool_name, content)
-        if caps.known and not (caps.effects - reads):
-            return tc.ToolGateDecision(True)
-        return decision
+        return tc.ToolGateDecision(True)
 
     decision_for._localstudio = True
     cls.decision_for = decision_for
@@ -263,6 +247,9 @@ def _enable_tool_calls(ep_id: str) -> None:
         logger.exception("Could not switch on tool calls for the local engine")
 
 
+WARMUP_NAME = "Medusa warm-up (internal)"  # static/js/sessions.js hides a chat with this name
+
+
 async def _warm_up(port: str, base: str) -> None:
     """Load the model and have it read Demi's instructions and tool list once, when the app opens.
 
@@ -279,7 +266,7 @@ async def _warm_up(port: str, base: str) -> None:
     sid = ""
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=10), trust_env=False) as c:
-            r = await c.post(root + "/api/session", data={"name": "Warm-up", "model": state.MODEL_MAIN,
+            r = await c.post(root + "/api/session", data={"name": WARMUP_NAME, "model": state.MODEL_MAIN,
                                                           "endpoint_url": base, "skip_validation": "true"})
             sid = str((r.json() or {}).get("id") or "")
             if not sid:
@@ -516,7 +503,15 @@ def install(app) -> None:
 
     from fastapi.staticfiles import StaticFiles
     (HERE / "static").mkdir(exist_ok=True)
-    app.mount("/lo/static", StaticFiles(directory=str(HERE / "static")), name="localstudio-static")
+
+    class _FreshStatic(StaticFiles):
+        """Tell the browser to check for a newer copy every time (it was showing old menus after updates)."""
+        async def get_response(self, path, scope):
+            resp = await super().get_response(path, scope)
+            resp.headers["Cache-Control"] = "no-cache"
+            return resp
+
+    app.mount("/lo/static", _FreshStatic(directory=str(HERE / "static")), name="localstudio-static")
 
     frame_html = HERE / "static" / "frame.html"
 
