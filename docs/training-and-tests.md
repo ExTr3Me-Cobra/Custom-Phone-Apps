@@ -103,7 +103,7 @@ One PC job (training/train_all.sh, TEACH locator), no Digit Crops involved (the 
    as many digits with no more "off" boxes, else the job fails and returns no model. The comparison is in the result text
    (locator-score).
 6. Models back like any training (`pcjob.py wait`, EXIT 0 only) -> models/digit_locator.lrw + .tflite -> build -> keep-or-drop
-   Report Card (AllOn against the last card) + `tools/cropper_cases.py` before / after -> report fixed / broke / time.
+   Report Card (AllOn against the last card) + `tools/cropper_cases.py` before / after -> report fixed / broke / time. (Its grades: RIGHT / CUT BAD (box right, cut picture wrong against the owner-approved hand recrop) / OFF / MISSING; open every `look` case by eye.)
 The three seeds are trained first, then checked side by side in one gradle call (`-PtestForks=3 --tests '*.LayoutToolSeed*Test'`);
 each seed's model sha256 is in seeds.txt / locator-score.txt and its score sheet comes back as locator_seed<N>_layout.testvec.json
 (three equal sha256 = the seed did nothing: fix before believing any verdict). Real strips never come from photo-exam, final-exam
