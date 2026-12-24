@@ -22,6 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 sys.path.insert(0, os.path.join(ROOT, 'training'))
+import exam_split
 from exam_split import is_exam
 
 
@@ -72,6 +73,11 @@ def main():
     for line in git('ls-files', '-s', 'training/real_crops').splitlines():
         meta, name = line.split('\t', 1)
         now[os.path.basename(name)] = meta.split()[1]
+    # Shared Digit Reader (recipe ups, Dec 24): the UPS digit Character Crops in the repo at that commit trained it, unless
+    # their package is held out (exam_split.ups_held): those are its UPS test digits. Letters train nothing yet.
+    recipe = json.load(open(os.path.join(ROOT, 'models', 'TRAINING.json'))).get('digit_classifier', {}).get('recipe')
+    ups_then = {os.path.basename(l.split('\t', 1)[1]) for l in git('ls-tree', '-r', commit, 'training/ups_crops').splitlines()} if recipe == 'ups' else set()
+    pk, dm = exam_split.ups_packages(), exam_split.damaged_labels()
     out, seen, n, shared = [], set(), collections.Counter(), 0
     for folder, kind in (('real_crops', 'usps'), ('real_damaged_test', 'exam'), ('ups_crops', None)):
         d = os.path.join(ROOT, 'training', folder)
@@ -91,6 +97,8 @@ def main():
             row = rows[f]
             k = kind or ('stk' if row.get('source') == 'sticker' else 'ups')
             where = 't' if folder == 'real_damaged_test' else 'm' if folder == 'real_crops' and blobs.get(f) and blobs[f] == now.get(f) else 'w'
+            if folder == 'ups_crops' and f in ups_then and (row.get('char') or '').isdigit():
+                where = 't' if exam_split.ups_held(t, pk, dm) else 'm'
             # a held-out photo-exam package (training/exam_split.py): the model the tests use never trains on it, the shipped one does
             ex = folder == 'real_crops' and is_exam(t)
             if ex and split:
@@ -100,7 +108,7 @@ def main():
             out.append({'f': f, 'd': row.get('char') or row.get('digit'), 't': t, 'p': int(p), 's': s, 'k': k, 'a': where, **({'e': 1} if ex else {}),
                         'i': base64.b64encode(open(os.path.join(d, f), 'rb').read()).decode()})
     json.dump(out, open(os.path.join(a.review, 'archive.json'), 'w'), separators=(',', ':'))
-    name = {'e': 'of these: held-out test packages (also under Current Test)', 'm': 'Current Model', 't': 'Current Test', 'w': 'Confirmed (in no shipped model yet)'}
+    name = {'e': 'of these: held-out test packages (also under Current Test)', 'm': 'Current Model', 't': 'Current Test', 'w': 'Confirmed (in no shipped model yet; UPS letters train nothing)'}
     print('archive.json: %d entries (shipped model trained from %s)' % (len(out), commit[:7]))
     for (k, w), c in sorted(n.items(), key=lambda x: (x[0][0], x[0][1] == 'e', x[0][1])):
         print('  %-5s %-36s %d' % (k, name[w], c))

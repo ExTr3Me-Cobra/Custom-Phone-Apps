@@ -31,3 +31,4 @@ Dec 24, finding 13 (FIXED in the trainer, rerun owed): recipe ups held UPS Chara
 photo-exam packages (196) and damaged-exam labels (49) trained the shared Digit Reader that was then judged on those packages.
 Now held out by package (training/ups_crops/packages.csv, exam_split.ups_held). Old flawed result: damaged exam 576 of 582, card
 198 of 198. New: after the clean retrain.
+Finding 13, new result (clean split, PC job 20261224-002832-114af7): damaged exam 574 of 582, 0 wrong at >= 90%; card 198 of 198.

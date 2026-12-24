@@ -486,6 +486,19 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   94.2% (120); log p -0.326 / -0.287 / -0.273 / -0.267 / -0.234 = the real damaged exam's order -> usable for retrain verdicts
   beside the real exams (never above them). Open: STRIP's "removed" digits are still read 91% right (the gone measure is too eager
   there); WARP left out; 21 photos without a found number line.
+- **Shared Digit Reader SHIPPED, clean split (Dec 24, build 618; one reader for USPS and UPS digits, recipe ups, team of 3):** PC job
+  20261224-002832-114af7 (Baby 20261224-000704-7630e7; 2,743 USPS Digit Crops + 438 UPS digit Character Crops, held out by package).
+  Retrain rule (a): damaged exam 574 of 582, 0 wrong at >= 90%, log p -0.0315 (members 571 / 578 / 576; -0.045 / -0.026 / -0.026)
+  against the Dec 20 model 571, 3, -0.058; photo-exam 1,499 of 1,499 against 1,498. Card at 4b1ad07 (jobs 20261224-010450-43b20a,
+  010457-c24ea9, 010504-95e504, 010510-bb2676; `--judging DigitReader --members`) against job 20261223-230957-291544: 198 of 198
+  counted scans both ways, nothing fixed or broke, no confident-wrong, time -2% with the PC's speed difference taken out -> tie on
+  the card, kept by rule (a). 0069 right on both seeds with the team (77 / 99%); members 1 and 2 alone have it second at 75% on
+  seed 1. Review page version 91: Current Model 2,743 USPS + 269 UPS label + 169 sticker digits, Current Test also holds the held-out
+  UPS digits (336 + 116); UPS letters stay under Confirmed (review_archive.py knows recipe ups). **This is the new baseline model.**
+  **Runner pins (quick update + audit step timer; owner has NOT installed yet, not urgent):** runner files eadb2d4, get-installer
+  77d9ca3, Reinstall-Runner.bat cf4225f. Windows test: audit 8 s on the CI machine, 5.8 s of it the per-process owner check
+  (suspect for the owner's slow audits; the timer will say).
+  **Digit Locator full rerun** 20261224-010550-b41f52 (returns its score sheets): read where the exam packages lose.
 - **Build 616's shared Digit Reader TAKEN BACK (Dec 24, build 617 = Dec 20 model again): training / test mix found by Claude after
   shipping.** cv_digits.py held UPS Character Crops out by their 1Z only; the tests are split by the package's USPS number. Of the 683
   UPS digit Character Crops that model trained on, 196 were cut from photos / stickers of photo-exam packages and 49 from damaged-exam
