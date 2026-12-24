@@ -115,6 +115,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             var extra: Pair<List<com.labelrescue.core.image.GrayImage>, List<com.labelrescue.core.ups.UpsLine>>? = null
             (proven + listOfNotNull(owner)).distinct().forEach { t ->
                 if (t in s.savedUps) return@forEach
+                // A rescan of the same package no longer overwrites the first scan's Character Crops, and discarding the
+                // rescan no longer deletes them (Developer Mode audit, Dec 23): they are not this scan's.
+                if (crops.hasUps(t)) { s.log?.line("UPS Character Crops for $t: kept from an earlier scan, not cut again"); return@forEach }
                 var n = crops.saveUps(t, out, s.frames); var late = false
                 if (n == 0 && out.upsLines.isEmpty()) {
                     val e = extra ?: run {
@@ -202,6 +205,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         @Volatile var ups: String? = null
         /** The 1Z numbers this scan saved UPS Character Crops for (Export Last Label sends them, a discard removes them). */
         val savedUps: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        /** Sticker sample folders this scan saved (Developer Mode): a discarded scan takes them along. */
+        val stickerSampleIds: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         @Volatile var upsFrom: String? = null
         @Volatile var lastRanked: com.labelrescue.core.candidates.RankResult? = null
         /** How the scan ended (scan history file); empty while it runs. */
@@ -1483,12 +1488,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = cur
         s.discarded = true
         cancelRecovery()
-        val id = s.id; val start = s.startMs; val conf = s.confirmed; val bc = s.savedBarcode; val upsSaved = s.savedUps.toList()
+        val id = s.id; val start = s.startMs; val conf = s.confirmed; val bc = s.savedBarcode; val upsSaved = s.savedUps.toList(); val samples = s.stickerSampleIds.toList()
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 runCatching {
                     id?.let { report.remove(it); scanCrops.remove(it); TrainQueueDisk.delete(getApplication(), it) }
                     bc?.let { barcodeExamples.remove(it) }
+                    samples.forEach { java.io.File(stickerSamples.dir, it).deleteRecursively() }
                     upsSaved.forEach { u -> crops.upsDir.listFiles { f -> f.name.startsWith(u + "_") }?.forEach { it.delete() } }
                     conf?.let { t ->
                         crops.removeTracking(t)
@@ -1645,7 +1651,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val bmp = com.labelrescue.app.pipeline.Images.toBitmap(p)
                     try { java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray() } finally { bmp.recycle() }
                 }.getOrNull() }
-                stickerSamples.save(com.labelrescue.app.data.StickerSamples.Sample(jpeg, 0, input, reads, shot.frames, shot.log, crops?.first.orEmpty(), truth ?: "", meta))
+                cur.stickerSampleIds += stickerSamples.save(com.labelrescue.app.data.StickerSamples.Sample(jpeg, 0, input, reads, shot.frames, shot.log, crops?.first.orEmpty(), truth ?: "", meta))
             }.onFailure { android.util.Log.w("LabelRescue", "sticker sample not kept", it); currentLog?.line("UPS sticker sample not kept (${it.javaClass.simpleName})") }
             refreshExportLines()
         }

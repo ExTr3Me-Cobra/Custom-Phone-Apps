@@ -76,6 +76,9 @@ class TrainingCrops(ctx: Context) {
     /** Saves one UPS Character Crop per character of [number] from the text reader's 1Z lines; returns how many. */
     fun saveUps(number: String, out: RecoveryOutput, frames: List<GrayImage>): Int = saveUps(number, out.upsLines, frames)
 
+    /** True when UPS Character Crops of [number] are already kept (an earlier scan of the same package). */
+    fun hasUps(number: String): Boolean = number.isNotEmpty() && File(upsDir, "${number}_0_${number[0]}.png").exists()
+
     fun saveUps(number: String, lines: List<com.labelrescue.core.ups.UpsLine>, frames: List<GrayImage>): Int {
         val r = com.labelrescue.core.ups.UpsCharacterCropper.fromLines(frames, lines, number) ?: return 0
         r.crops.forEachIndexed { pos, crop ->

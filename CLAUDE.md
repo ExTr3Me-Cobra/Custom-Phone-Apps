@@ -515,7 +515,7 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   best on TRAINING packages by `locator_gate.py --pick`, only it meets the gate on exam packages; one runner-window stage per
   seed). Baby 20261224-054530-9ad54f passed; **full job 20261224-060141-7fafe4 running** (then: gate, card, cropper_cases.py).
   **UPS card on the corrected photo set (finding 1; job 20261224-043648-0c729d, 500164e): 92 right of 102 scans (51 photos), no
-  confident-wrong = the new UPS baseline.** Wrong on both seeds: 0039, 0130, 0186, 0294 (new, export 1655), 0190 / 0267 / 0307.
+  confident-wrong = the new UPS baseline.** Wrong on both seeds: 0039, 0130, 0186, 0294 (export 1911; 1Z print read in pieces only); on one seed: 0267, 0298 (all hard 1Z print: wait for a UPS character reader).
   **Repeat Failures reviewed by eye (helper on 10x zooms, scratch rf_eye/):** usps-0069 cured (shared reader right on both seeds) ->
   off the page; usps-0126 and usps-0212: the USPS number is NOT on the photo (digits covered by stuck-on paper / a second UPS band,
   barcode half gone, no Data Matrix), the app's UPS stop is right -> tools/unrecoverable.list, off the page (their entries are kept
