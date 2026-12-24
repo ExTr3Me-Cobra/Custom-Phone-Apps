@@ -354,13 +354,15 @@ body:not(.welcome-ready) .chat-input-bar, .chat-container:has(#chat-history .msg
 /* The text you type sits in the middle of the message box (it used to hug the bottom edge). */
 .chat-input-bar .chat-input-top > #message { align-self: center; }
 
-/* Phone size: the menu slides out from the LEFT, and the menu button stays visible beside it so
-   the same button closes it again. */
+/* Phone size: the menu slides out from the LEFT. */
 @media (max-width: 767px) {
   .sidebar.right-side { left: 0 !important; right: auto !important; box-shadow: 4px 0 20px rgba(0,0,0,.5) !important;
     padding-right: 0 !important; padding-left: var(--safe-left) !important; }
   .sidebar.right-side.hidden { transform: translateX(-100%) !important; }
   html.ody-sidebar-off .sidebar.right-side, html.ody-mobile-startup-sidebar-hidden .sidebar.right-side { transform: translateX(-100%) !important; }
   .sidebar:not(.hidden) { width: min(80%, calc(100% - 64px)) !important; }
-  .hamburger-btn { z-index: 410 !important; }
+  /* The menu button is at the top LEFT. While the menu is open it sits just past the menu's edge. */
+  .hamburger-btn, body.hamburger-right .hamburger-btn { z-index: 410 !important; right: auto !important;
+    left: calc(4px + var(--safe-left, 0px)) !important; transition: left .2s ease; }
+  body:has(.sidebar:not(.hidden)) .hamburger-btn { left: calc(min(80%, 100% - 64px) + 8px) !important; }
 }

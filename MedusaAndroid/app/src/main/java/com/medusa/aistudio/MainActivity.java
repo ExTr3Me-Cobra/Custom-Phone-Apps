@@ -87,11 +87,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        // Medusa lives in its private space: the ordinary icon is just the way in.
-        if (Intent.ACTION_MAIN.equals(getIntent().getAction()) && !Space.inSpace(this) && Space.openSpace(this)) {
-            finish();
-            return;
-        }
         host = Store.host(this);
         token = Store.token(this);
         if (host.isEmpty() || token.isEmpty()) {
