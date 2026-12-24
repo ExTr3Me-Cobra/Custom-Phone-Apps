@@ -441,7 +441,37 @@
     }
     n.click();
   }
-  const L = { clicks: 0, at: 0, before: '', done: null };
+  const L = { clicks: 0, at: 0, before: '', done: null, servers: null, serverAt: 0 };
+  function serverStep(on, changed) {
+    // Once, after the dubbed option shows as chosen and the player kept its video: the server shown as in use
+    // in the list now shown (else its first) is chosen with the page's own control. Returns counts only.
+    const vis = serverOptions().filter((o) => o.seen);
+    L.servers = { dub: vis.filter((o) => o.version === 'dub').length, sub: vis.filter((o) => o.version === 'sub').length,
+      plain: vis.filter((o) => !o.version).length, near: 0, clicked: 0, changed: !!changed };
+    if (changed) return L.servers;
+    let pool = serverPool();
+    if (!pool.length) { pool = listNear(on.n); L.servers.near = pool.length; }
+    const pick = pool.find((o) => o.on) || pool[0];
+    if (pick) {
+      L.servers.clicked = pool.indexOf(pick) + 1;
+      S.tried.add(serverKey(pick));
+      L.before = mediaKey();
+      L.serverAt = Date.now();
+      try { choose(pick); } catch (e) { log('debug', 'choosing the server failed:', e.message); }
+      log('info', 'the dubbed option shows as selected but the player stayed the same: chose server',
+        L.servers.clicked + ' of ' + pool.length + ' in the list now shown');
+    }
+    return L.servers;
+  }
+  function dubServer() {
+    // asked for by the app when its own check of the network finds the same video still playing
+    if (L.serverAt) return { state: 'done', servers: L.servers };
+    const on = scanOptions().find((o) => o.kind === 'dub' && o.on);
+    if (!on) return { state: 'none' };
+    const sv = serverStep(on, false);
+    if (L.done && sv.clicked) L.done = Object.assign({}, L.done, { servers: sv, how: 'the dubbed option shows as selected, and a server from its list was chosen' });
+    return { state: sv.clicked ? 'clicked' : 'none', servers: sv };
+  }
   function preferDub() {
     if (L.done) return L.done;
     const opts = scanOptions();
@@ -468,8 +498,21 @@
     }
     // 2. the page's own controls
     const on = dubs.find((o) => o.on);
-    if (on) return finish(L.clicks ? 'selected' : 'already', L.clicks ? 'the dubbed option now shows as selected' : 'the dubbed version was already selected',
-      { kind: 'option', eng: on.eng });
+    if (on && !L.clicks) return finish('already', 'the dubbed version was already selected', { kind: 'option', eng: on.eng });
+    if (on) {
+      // The option shows as chosen. On many pages that alone changes nothing: the version is a tab that
+      // shows its own list of servers, and the player stays on the server it was on until one from the new
+      // list is chosen. So when the player hasn't changed, a person's next step is taken: the server shown
+      // as in use in the list now shown (else its first) is chosen. Counts and positions only are reported.
+      const changed = mediaKey() !== L.before;
+      if (!changed && !L.servers && Date.now() - L.at < 2000) return Object.assign({}, info, { state: 'checking', clicks: L.clicks });
+      if (!L.servers) serverStep(on, changed);
+      if (L.serverAt && Date.now() - L.serverAt < 3000 && mediaKey() === L.before) {
+        return Object.assign({}, info, { state: 'checking', clicks: L.clicks, servers: L.servers });
+      }
+      return finish('selected', L.serverAt ? 'the dubbed option shows as selected, and a server from its list was chosen'
+        : 'the dubbed option now shows as selected', { kind: 'option', eng: on.eng, servers: L.servers });
+    }
     if (L.clicks) {
       if (mediaKey() !== L.before) return finish('selected', 'the player switched to another source after choosing the dubbed option', { kind: 'source' });
       if (Date.now() - L.at < 5000) return Object.assign({}, info, { state: 'checking' });
@@ -531,6 +574,39 @@
     if (plain.length) return plain;
     // only a subtitled list: used when the page offers no dubbed version at all
     return scanOptions().some((o) => o.kind === 'dub') ? [] : all;
+  }
+  function leaves(n) {
+    // a link to another page is never a choice in this page's player
+    if (n.tagName !== 'A') return false;
+    const h = n.getAttribute('href') || '';
+    if (!h || h.startsWith('#') || /^javascript:/i.test(h)) return false;
+    try { const u = new URL(h, location.href); return u.pathname !== location.pathname || u.origin !== location.origin; } catch (e) { return true; }
+  }
+  function listNear(tab) {
+    // The choices listed next to the version option the page now shows as chosen: a row of boxes that are
+    // alike (the same kind of element, side by side), whatever they are called. The nearest such row wins.
+    // Version options, captions menus, episode and settings controls, and links away are left out.
+    const versions = new Set(scanOptions().map((o) => o.n));
+    const plain = plainOptions();
+    for (let p = tab.parentElement, i = 0; p && p !== document.documentElement && i < 5; p = p.parentElement, i++) {
+      const items = [...p.querySelectorAll(OPT_SEL)].map((n) => [n, false]).concat(plain.filter((n) => p.contains(n)).map((n) => [n, true]));
+      const groups = new Map();
+      for (const [n, isPlain] of items) {
+        if (versions.has(n) || n.contains(tab) || tab.contains(n) || n.tagName === 'OPTION' || leaves(n)) continue;
+        if ([...versions].some((v) => v.contains(n) || n.contains(v))) continue;
+        if ((n.tagName === 'LI' || n.tagName === 'LABEL') && n.querySelector('button,a,[role],option,input')) continue;
+        const t = optionText(n);
+        if (!t || t.length > 24 || NOT_OPTION.test(t) || context(n).subs || !(area(n) > 0) || n.querySelector('video,iframe')) continue;
+        const g = groups.get(n.parentElement) || [];
+        if (g.length && g[0].n.tagName !== n.tagName) continue;
+        g.push({ n, on: isOn(n, isPlain), seen: true, version: null, text: t.toLowerCase() });
+        groups.set(n.parentElement, g);
+      }
+      // server rows are short; a long row (an episode grid, say) is never taken for one
+      const best = [...groups.values()].filter((g) => g.length >= 2 && g.length <= 8).sort((a, b) => b.length - a.length)[0];
+      if (best) return best.filter((o) => !best.some((x) => x !== o && o.n.contains(x.n)));
+    }
+    return [];
   }
   const S = { tried: new Set() };
   const serverKey = (o) => (o.version || '') + '|' + o.text;
@@ -792,7 +868,7 @@
     return true;
   }
 
-  window.__vg = { kick, status, guardOnly, record, stop, candidates, subtitles, preferDub, servers, nextServer, pickServer };
+  window.__vg = { kick, status, guardOnly, record, stop, candidates, subtitles, preferDub, dubServer, servers, nextServer, pickServer };
 
   // ---------------------------------------------------------------- embedded frames
   // Many pages keep their player in a frame from another address. This script runs in those frames too.
@@ -800,7 +876,9 @@
   // the links it then loads are seen by recorder.py, which watches what the whole window fetches.
   const cleanLang = (x) => ({ state: String(x.state || '').slice(0, 12), how: String(x.how || '').slice(0, 120),
     kind: String(x.kind || '').slice(0, 12), dub: x.dub | 0, sub: x.sub | 0, other: x.other | 0, clicks: x.clicks | 0,
-    eng: !!x.eng, tracks: Array.isArray(x.tracks) ? x.tracks.slice(0, 8).map((t) => String(t).slice(0, 12)) : [] });
+    eng: !!x.eng, tracks: Array.isArray(x.tracks) ? x.tracks.slice(0, 8).map((t) => String(t).slice(0, 12)) : [],
+    servers: x.servers && typeof x.servers === 'object' ? { dub: x.servers.dub | 0, sub: x.servers.sub | 0, plain: x.servers.plain | 0,
+      near: x.servers.near | 0, clicked: x.servers.clicked | 0, changed: !!x.servers.changed } : null });
   window.addEventListener('message', (e) => {
     const d = e.data;
     if (!d || typeof d !== 'object') return;

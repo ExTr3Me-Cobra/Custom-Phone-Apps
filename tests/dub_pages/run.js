@@ -65,7 +65,7 @@ async function visit(browser, page, opts = {}) {
     await p.waitForTimeout(500);
   }
   const pageVals = await p.evaluate(() => ({ url: location.pathname + location.search, picked: window.picked, dubClicks: window.dubClicks,
-    clicked: window.clicked, src: (document.getElementById('v') || {}).src || '' })).catch(() => ({}));
+    clicked: window.clicked, epClicks: window.epClicks, src: (document.getElementById('v') || {}).src || '' })).catch(() => ({}));
   const frameVals = [];
   for (const fr of p.frames()) if (fr !== p.mainFrame()) frameVals.push(await fr.evaluate(() => ({ url: location.pathname + location.search, audio: window.audioPicked, sub: window.subtitleClicked })).catch(() => ({})));
   await ctx.close();
@@ -134,8 +134,34 @@ function check(name, ok, detail) {
     check('grouped servers: first server under the dub heading chosen', r.lang.state === 'selected' && r.page.picked === '3', r);
     check('grouped servers: no navigation', r.page.url === '/grouped.html', r.page);
 
+    // 8b. version tabs that only swap in their own server list: after Dub shows as chosen and the player is
+    //     still on the subtitled video, a server from the (now shown) dubbed list is chosen
+    r = await visit(browser, 'tabservers.html');
+    check('tabs with server lists: Dub chosen and confirmed', r.lang.state === 'selected' && r.page.dubClicks === 1, r);
+    check('tabs with server lists: a server of the dubbed list chosen once', r.lang.servers && r.lang.servers.clicked === 1, r.lang);
+    check('tabs with server lists: player frame now plays the dubbed version', r.frames.some((f) => /t=dub/.test(f.url)), r.frames);
+    // the same page, but the Dub click reloads the player at a fresh address (still subtitled): the page itself
+    // sees a change and stops; the app, finding the same video on the network, asks for the server step
+    let o = await serverVisit(browser, 'tabservers.html?fresh=1', async (p, out) => {
+      for (let i = 0; i < 8; i++) { out.lang = (await vg(p, () => window.__vg.kick(9))).lang; if (out.lang.state === 'selected') break; await p.waitForTimeout(500); }
+      out.r = await vg(p, () => window.__vg.dubServer());
+      out.again = await vg(p, () => window.__vg.dubServer());
+      await p.waitForTimeout(800);
+      out.frames = p.frames().map((f) => f.url());
+      out.clicks = await vg(p, () => window.serverClicks);
+    });
+    check('fresh address after Dub: the page alone takes no server step', o.lang.servers && o.lang.servers.changed && !o.lang.servers.clicked, o.lang);
+    check('fresh address after Dub: asked by the app, a dubbed-list server chosen once', o.r.state === 'clicked' && o.again.state === 'done' && o.clicks === 1, o);
+    check('fresh address after Dub: player frame now plays the dubbed version', o.frames.some((u) => /t=dub/.test(u)), o.frames);
+    // ...but a long row of numbered episode boxes beside the tabs is never taken for a server list
+    r = await visit(browser, 'tabgrid.html');
+    check('tabs beside an episode grid: no episode clicked', r.lang.state === 'selected' && !r.page.epClicks && !(r.lang.servers && r.lang.servers.clicked), r);
+    // ...and where the Dub option changes the player itself, no server is clicked
+    r = await visit(browser, 'dubsub.html');
+    check('dub+sub tabs: no server clicked when the player changed', !(r.lang.servers && r.lang.servers.clicked), r.lang);
+
     // 9. a server that is down: the failure is seen, and the page's other servers are chosen one after another
-    let o = await serverVisit(browser, 'serverdown.html', async (p, out) => {
+    o = await serverVisit(browser, 'serverdown.html', async (p, out) => {
       out.before = await vg(p, () => window.__vg.status().error);
       out.list = await vg(p, () => window.__vg.servers());
       out.first = await vg(p, () => window.__vg.nextServer([]));

@@ -31,6 +31,7 @@ SNIFF_SECONDS = 20          # how long a page with no sign of a player is given
 SNIFF_MAX = 50              # how long one that is still setting a player up is given
 DUB_WAIT = 12               # how long choosing a page's English dub, while still being checked, may hold up the start
 DUB_AFTER = 8               # once the page shows the dub chosen, how long its own video is waited for
+DUB_SERVER_AFTER = 3        # ...and after how long of the same video, a server from the dubbed list is chosen
 MAX_SERVERS = 4             # how many of a page's other servers are tried when the video won't load or download
 SERVER_GRACE = 4            # how long a newly chosen server is given before its errors count
 
@@ -509,6 +510,7 @@ class Session:
         dub_at = None             # when the page's dubbed version was first chosen
         before_dub: set = set()   # what was fetched by then: it belongs to the version shown before
         chosen_at = None          # when the page first showed the dubbed version as chosen
+        server_asked = False      # whether the page was asked to choose a server from the dubbed list
         while True:
             now = time.monotonic()
             if now - start > SNIFF_MAX or (now - active_at > SNIFF_SECONDS and now - start > SNIFF_SECONDS):
@@ -565,6 +567,19 @@ class Session:
                 if now - chosen_at < DUB_AFTER and not self._dub_arrived(
                         [e.url for e in self.net.links() if e.url not in gone()], before_dub, lang):
                     dub_wait = True
+                    if not server_asked and now - chosen_at >= DUB_SERVER_AFTER:
+                        # On many pages the dubbed option only shows its own list of servers; the player
+                        # keeps its video until one of them is chosen. Asked once, with the page's controls.
+                        server_asked = True
+                        r = self.js('window.__vg && window.__vg.dubServer ? window.__vg.dubServer() : null') or {}
+                        if r.get('state') == 'clicked':
+                            chosen_at = now   # the dubbed list's server is given the full wait
+                            lg.info('[%s] the same video kept playing after the dubbed option was chosen: chose '
+                                    'server %d from the list it shows', self.tag,
+                                    int((r.get('servers') or {}).get('clicked') or 0))
+                        else:
+                            lg.info('[%s] the same video kept playing after the dubbed option was chosen; no '
+                                    'server list beside it to choose from (%s)', self.tag, r.get('state') or 'no answer')
             settled = not lang or lang['state'] not in ('clicking', 'checking') or now - (dub_at or now) >= DUB_WAIT
             if self.prefer_server is not None and settled and self._pick_server(rnd):
                 start = active_at = time.monotonic()
@@ -674,6 +689,12 @@ class Session:
         lg.info('[%s] language version: %s (%s); options: %d dubbed, %d subtitled, %d other; audio tracks: %s',
                 self.tag, lang['state'], lang.get('how') or '-', lang.get('dub') or 0, lang.get('sub') or 0,
                 lang.get('other') or 0, ','.join(lang.get('tracks') or []) or '-')
+        sv = lang.get('servers')
+        if isinstance(sv, dict):   # counts only: the server step taken when the dubbed option changed nothing
+            lg.info('[%s] servers beside the dubbed option: %d dubbed, %d subtitled, %d unmarked, %d in the row '
+                    'next to it; player changed by the option itself: %s; server chosen: %s', self.tag,
+                    int(sv.get('dub') or 0), int(sv.get('sub') or 0), int(sv.get('plain') or 0), int(sv.get('near') or 0),
+                    'yes' if sv.get('changed') else 'no', ('number %d' % int(sv['clicked'])) if sv.get('clicked') else 'none')
         self.job['_page_lang'] = lang
         return found
 

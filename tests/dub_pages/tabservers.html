@@ -1,0 +1,37 @@
+<!doctype html><title>Synthetic version tabs with their own server lists</title>
+<style>.tab,.srv{display:inline-block;padding:6px 12px;cursor:pointer;margin:4px}.active{background:#3c6}</style>
+<!-- Choosing "Dub" only marks the tab and swaps in the dubbed server list; the player keeps the server it was
+     on (it is even reloaded, still subtitled) until one of the dubbed servers is chosen. The server boxes say
+     nothing about the version, and the list is rebuilt on each switch. -->
+<div><div class="tab active" id="tsub">Sub</div><div class="tab" id="tdub">Dub</div></div>
+<div id="servers"></div>
+<iframe id="pl" width="640" height="360" src="/player.html?t=sub&amp;s=1"></iframe>
+<script>
+let kind = 'sub';
+function list() {
+  const box = document.getElementById('servers');
+  box.innerHTML = '';
+  ['Alpha', 'Beta'].forEach((name, i) => {
+    const d = document.createElement('div');
+    d.className = 'srv' + (i === 0 ? ' active' : '');
+    d.textContent = name;
+    d.addEventListener('click', () => {
+      window.serverClicks = (window.serverClicks || 0) + 1;
+      box.querySelectorAll('.srv').forEach((x) => x.classList.toggle('active', x === d));
+      document.getElementById('pl').src = '/player.html?t=' + kind + '&s=' + (i + 1);
+    });
+    box.appendChild(d);
+  });
+}
+list();
+document.getElementById('tdub').addEventListener('click', () => {
+  window.dubClicks = (window.dubClicks || 0) + 1;
+  kind = 'dub';
+  document.getElementById('tdub').classList.add('active');
+  document.getElementById('tsub').classList.remove('active');
+  list();
+  const pl = document.getElementById('pl');
+  // the player reloads what it was on; with ?fresh in the page address, at a fresh address (a new token)
+  pl.src = location.search.includes('fresh') ? '/player.html?t=sub&s=1&k=' + Date.now() : pl.src;
+});
+</script>

@@ -306,6 +306,48 @@ said = core.describe_language(pl, '', [])
 assert 'dub' in said.lower() and said.startswith('Default version') and "didn't change" in said, said
 ok.append(f'sniff: same video under a fresh address is not taken for the dub; waited {took:.0f} s, said "{said}"')
 
+# the dubbed option only shows its own server list: the same video plays until the app asks the page to choose
+# a server from it, and only then does the dubbed version's video arrive
+asked = []
+
+
+def server_page(t):
+    if not asked:   # sniff_net's s.js answers every call; the dubServer call is told apart by its code
+        return page(t, lang_at(t), BEFORE if t < 0.5 else BEFORE + AGAIN)
+    return page(t, lang_at(t), BEFORE + AGAIN + (DUBBED if t >= asked[0] + 2 else []))
+
+
+def server_js(clock_t, code):
+    if 'dubServer' in code:
+        asked.append(clock_t)
+        return {'state': 'clicked', 'servers': {'clicked': 1}}
+    return server_page(clock_t)
+
+
+
+
+def sniff_server():
+    clock = [0.0]
+    s = recorder.Session('https://example.invalid/show/1', {'id': 'testtest'}, tmp / 'rec', lambda *a: None, lambda: False)
+    s.js = lambda code: server_js(clock[0], code)
+    s.sleep = lambda secs: clock.__setitem__(0, clock[0] + secs)
+    real_probe = detect.Net.probe
+    s.net.probe = lambda fetch, budget=6.0: real_probe(s.net, lambda u, h, n: TEXT.get(u), budget)
+    real = recorder.time.monotonic
+    recorder.time.monotonic = lambda: clock[0]
+    try:
+        found, st = s.sniff()
+    finally:
+        recorder.time.monotonic = real
+    return s, found, clock[0]
+
+
+s, found, took = sniff_server()
+assert len(asked) == 1 and recorder.DUB_SERVER_AFTER <= asked[0] - 1 <= recorder.DUB_SERVER_AFTER + 1.5, asked
+assert found == [DUBBED[0]] and s.job['_page_lang']['state'] == 'selected', (found, s.job['_page_lang'])
+ok.append(f'sniff: same video after the dub was chosen -> a dubbed-list server asked for once at {asked[0]:.0f} s, '
+          f'its video used ({took:.0f} s)')
+
 # the dubbed version's own video arrives 5 s after the page shows it chosen: that one is used
 s, found, took = sniff_net(lambda t: page(t, lang_at(t), BEFORE if t < 0.5 else BEFORE + AGAIN if t < 6 else
                                           BEFORE + AGAIN + DUBBED))

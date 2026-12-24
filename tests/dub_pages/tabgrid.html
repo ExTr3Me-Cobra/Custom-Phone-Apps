@@ -1,0 +1,17 @@
+<!doctype html><title>Synthetic version tabs next to an episode grid</title>
+<style>.tab,.ep{display:inline-block;padding:6px 12px;cursor:pointer;margin:4px}.active{background:#3c6}</style>
+<!-- Dub changes nothing in the player, and the only row of boxes nearby is a long grid of numbered episodes
+     (plain boxes, not links). None of them may be clicked. -->
+<div><div class="tab active" id="tsub">Sub</div><div class="tab" id="tdub">Dub</div></div>
+<div id="eps"></div>
+<iframe id="pl" width="640" height="360" src="/player.html?t=sub"></iframe>
+<script>
+for (let i = 1; i <= 12; i++) {
+  const d = document.createElement('div'); d.className = 'ep'; d.textContent = String(i);
+  d.addEventListener('click', () => { window.epClicks = (window.epClicks || 0) + 1; }); document.getElementById('eps').appendChild(d);
+}
+document.getElementById('tdub').addEventListener('click', () => {
+  window.dubClicks = (window.dubClicks || 0) + 1;
+  document.getElementById('tdub').classList.add('active'); document.getElementById('tsub').classList.remove('active');
+});
+</script>
