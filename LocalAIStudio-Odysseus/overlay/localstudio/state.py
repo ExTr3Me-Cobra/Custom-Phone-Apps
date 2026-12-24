@@ -82,6 +82,23 @@ def set_unfiltered(on: bool) -> None:
         _save()
 
 
+EFFORTS = ("off", "low", "medium", "high")   # how long the chat model thinks before it answers
+
+
+def effort() -> str:
+    with _lock:
+        v = str(_load().get("effort") or "low")
+    return v if v in EFFORTS else "low"
+
+
+def set_effort(level: str) -> None:
+    if level not in EFFORTS:
+        raise ValueError("Unknown effort level")
+    with _lock:
+        _load()["effort"] = level
+        _save()
+
+
 _unfiltered_found: tuple[str | None, float] = (None, 0.0)
 
 

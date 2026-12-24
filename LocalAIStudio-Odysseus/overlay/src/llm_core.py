@@ -1585,7 +1585,19 @@ def _apply_ollama_compat_thinking(payload: Dict, model: str, thinking_mode: Opti
         payload["think"] = False
         return
     mode = _normalize_thinking_mode(thinking_mode)
-    payload["reasoning_effort"] = {"off": "none", "on": "medium"}.get(mode, "low")
+    if mode == "off":
+        payload["reasoning_effort"] = "none"
+        return
+    # The Effort button under the chat box picks the level: Off, Low (the default), Medium, High.
+    level = "low"
+    try:
+        from localstudio import state as _ls_state
+        level = _ls_state.effort()
+    except Exception:
+        pass
+    if mode == "on" and level in ("off", "low"):
+        level = "medium"
+    payload["reasoning_effort"] = {"off": "none"}.get(level, level)
 
 
 def _scrub_openai_chat_tool_reasoning(payload: Dict, target_url: str, model: str) -> None:

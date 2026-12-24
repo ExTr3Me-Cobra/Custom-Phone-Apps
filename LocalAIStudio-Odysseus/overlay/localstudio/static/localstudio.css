@@ -280,3 +280,50 @@ body.ls-snakes-no-leaves #petals-canvas { display: none !important; }
 #ls-title-input::placeholder { color: var(--fg); opacity: .45; transition: opacity .25s; }
 #ls-title-input.ls-title-cleared::placeholder { opacity: .25; }
 
+/* Message box: [+] text [send] in the box; switches, model, effort and usage on a line under it. */
+.chat-input-bar { position: relative; margin-bottom: 42px !important; }
+body:not(.welcome-ready) .chat-input-bar, .chat-container:has(#chat-history .msg) .chat-input-bar { margin-bottom: 42px !important; }
+.chat-input-bar .chat-input-top { display: flex !important; align-items: flex-end; gap: 8px; }
+.chat-input-bar .chat-input-top > textarea, .chat-input-bar .chat-input-top > #message { flex: 1 1 auto; min-width: 0; }
+.chat-input-bar .chat-input-bottom { display: none !important; }
+.chat-input-bar .chat-input-top .chat-input-right { display: flex; align-items: center; flex: 0 0 auto; }
+.chat-input-bar .chat-input-top .mode-toggle { display: none !important; }
+#overflow-plus-btn svg { transform: none !important; }
+#ls-under-bar { position: absolute; left: 4px; right: 4px; top: 100%; margin-top: 7px; display: flex; align-items: center;
+  justify-content: space-between; gap: 10px; min-height: 28px; }
+#ls-under-bar .ls-under-left, #ls-under-bar .ls-under-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#ls-under-bar .ls-under-right { gap: 12px; }
+#ls-under-bar .ls-btn { background: none; border-color: transparent; padding-left: 6px; padding-right: 8px; }
+#ls-under-bar .ls-btn:hover { background: color-mix(in srgb, var(--fg) 9%, transparent); }
+.ls-under-btn { background: none; border: 0; color: var(--fg); font: inherit; font-size: 13px; font-weight: 600; padding: 4px 6px;
+  border-radius: 7px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+.ls-under-btn.ls-under-dim { font-weight: 400; opacity: .65; }
+.ls-under-btn:hover { background: color-mix(in srgb, var(--fg) 9%, transparent); opacity: 1; }
+#ls-under-bar #chat-context-pill { position: static; margin: 0; }
+#ls-under-menu { position: fixed; z-index: 9500; min-width: 250px; max-width: 320px; padding: 5px; background: var(--panel, var(--bg));
+  border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 36px rgba(0,0,0,.45); display: flex; flex-direction: column; gap: 2px; }
+#ls-under-menu .ls-um-item { display: flex; align-items: center; gap: 10px; text-align: left; background: none; border: 0; color: var(--fg);
+  font: inherit; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+#ls-under-menu .ls-um-item:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+#ls-under-menu .ls-um-item:disabled { opacity: .45; cursor: default; }
+#ls-under-menu .ls-um-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+#ls-under-menu .ls-um-name { font-size: 13px; font-weight: 600; }
+#ls-under-menu .ls-um-note { font-size: 11px; opacity: .65; }
+#ls-under-menu .ls-um-tick { flex: 0 0 16px; text-align: right; }
+/* The model's name is under the message box now, not on every reply. */
+#chat-history .msg-ai > .role { font-size: 0 !important; }
+#chat-history .msg-ai > .role .role-provider-logo, #chat-history .msg-ai > .role .provider-logo { display: none !important; }
+#chat-history .msg-ai > .role .role-timestamp { font-size: 11px !important; }
+#ls-under-menu .ls-um-item { flex: 0 0 auto; width: 100%; }
+#ls-under-bar { container-type: inline-size; }
+#ls-under-bar .ls-under-left { flex: 0 0 auto; }
+#ls-under-bar .ls-under-right { flex: 0 1 auto; justify-content: flex-end; }
+#ls-under-bar .ls-under-btn { flex: 0 1 auto; min-width: 34px; }
+#ls-under-bar #ls-effort-btn, #ls-under-bar #chat-context-pill { flex: 0 0 auto; }
+@container (max-width: 470px) {
+  #ls-under-bar .ls-btn span { display: none; }
+  #ls-under-bar .ls-under-right { gap: 6px; }
+}
+
+#ls-under-menu .ls-um-item { height: auto !important; min-height: 0; line-height: 1.25; }
+.ls-under-btn { height: auto; min-height: 0; }

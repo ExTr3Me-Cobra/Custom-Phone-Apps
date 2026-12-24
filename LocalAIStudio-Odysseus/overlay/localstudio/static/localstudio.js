@@ -27,7 +27,7 @@ const ICON = {
   reload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
 };
 
-let state = { internet: false, unfiltered: false, unfiltered_installed: false, labels: {} };
+let state = { internet: false, unfiltered: false, unfiltered_installed: false, effort: 'low', labels: {} };
 
 function toast(msg) {
   const t = document.createElement('div');
@@ -363,6 +363,7 @@ async function setInternet(on, btn) {
 }
 
 function renderUnfilteredBtn(btn) {
+  if (!btn) { renderUnderBar(); return; }
   const on = !!state.unfiltered;
   btn.classList.toggle('ls-unf-on', on);
   btn.classList.toggle('ls-unf-missing', !state.unfiltered_installed);
@@ -443,27 +444,126 @@ async function refreshPersonaBtn(force) {
   btn.querySelector('span').textContent = set ? 'Persona set' : 'Persona';
 }
 
+// The message box, laid out like a plain chat app: [+] text [send] in the box; under it the
+// Internet switch and Persona on the left, and the model, effort and usage on the right.
+const EFFORT_NAMES = { off: 'Off', low: 'Low', medium: 'Medium', high: 'High' };
+const EFFORT_HELP = {
+  off: 'No thinking: the quickest replies',
+  low: 'A little thinking: the default',
+  medium: 'More thinking: slower, better on hard questions',
+  high: 'Deep thinking: slowest',
+};
+function modelChoices() {
+  const main = (state.models && state.models.main) || 'Qwen3.6 35B-A3B';
+  return [
+    { id: 'main', name: main, note: 'Demi: the normal chat model' },
+    { id: 'unfiltered', name: state.unfiltered_label || (main + ' Unfiltered'), note: state.unfiltered_installed ? 'Demi without the built-in refusals' : 'Not installed: run INSTALL.bat again to add it (about 22 GB)', disabled: !state.unfiltered_installed },
+  ];
+}
+function renderUnderBar() {
+  const m = document.getElementById('ls-model-btn');
+  if (m) {
+    const cur = modelChoices()[state.unfiltered ? 1 : 0];
+    m.querySelector('span').textContent = cur.name;
+    m.title = 'Model for text chats: ' + cur.name + '. Click to change. Pictures are always read by ' + ((state.models && state.models.vision) || 'the picture model') + '.';
+    m.classList.toggle('ls-unf-on', !!state.unfiltered);
+  }
+  const e = document.getElementById('ls-effort-btn');
+  if (e) {
+    const lvl = EFFORT_NAMES[state.effort] ? state.effort : 'low';
+    e.querySelector('span').textContent = EFFORT_NAMES[lvl];
+    e.title = 'Effort: ' + EFFORT_HELP[lvl] + '. Click to change.';
+  }
+}
+function closeUnderMenu() { document.getElementById('ls-under-menu')?.remove(); }
+function openUnderMenu(btn, items, onPick) {
+  const was = document.getElementById('ls-under-menu');
+  if (was) { const same = was._for === btn; was.remove(); if (same) return; }
+  const menu = document.createElement('div');
+  menu.id = 'ls-under-menu'; menu._for = btn; menu.setAttribute('role', 'menu');
+  items.forEach((it) => {
+    const row = document.createElement('button');
+    row.type = 'button'; row.className = 'ls-um-item' + (it.current ? ' ls-um-current' : ''); row.disabled = !!it.disabled;
+    row.setAttribute('role', 'menuitemradio'); row.setAttribute('aria-checked', it.current ? 'true' : 'false');
+    row.innerHTML = '<span class="ls-um-text"><span class="ls-um-name"></span><span class="ls-um-note"></span></span><span class="ls-um-tick">' + (it.current ? '&#10003;' : '') + '</span>';
+    row.querySelector('.ls-um-name').textContent = it.name;
+    row.querySelector('.ls-um-note').textContent = it.note || '';
+    row.addEventListener('click', (e) => { e.stopPropagation(); closeUnderMenu(); onPick(it); });
+    menu.appendChild(row);
+  });
+  document.body.appendChild(menu);
+  const r = btn.getBoundingClientRect(), mr = menu.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(window.innerWidth - mr.width - 8, r.right - mr.width)) + 'px';
+  const above = r.top - mr.height - 6;
+  menu.style.top = (above > 8 ? above : r.bottom + 6) + 'px';
+}
+async function setEffort(level) {
+  try {
+    const r = await fetch('/lo/api/effort', { method: 'POST', headers: HDR, body: JSON.stringify({ effort: level }) });
+    if (!r.ok) throw new Error(r.status);
+    state.effort = (await r.json()).effort;
+    renderUnderBar();
+  } catch (e) { toast('Could not change the effort setting'); }
+}
 function addComposerButtons() {
-  if (document.getElementById('ls-internet-btn')) return;
-  const anchor = document.getElementById('web-toggle-btn') || document.getElementById('overflow-plus-btn');
-  if (!anchor) return;
-  const net = document.createElement('button');
-  net.type = 'button'; net.id = 'ls-internet-btn'; net.className = 'ls-btn';
-  net.addEventListener('click', () => setInternet(!state.internet, net));
-  renderInternetBtn(net);
-  const unf = document.createElement('button');
-  unf.type = 'button'; unf.id = 'ls-unfiltered-btn'; unf.className = 'ls-btn';
-  unf.addEventListener('click', () => setUnfiltered(!state.unfiltered, unf));
-  renderUnfilteredBtn(unf);
-  const per = document.createElement('button');
-  per.type = 'button'; per.id = 'ls-persona-btn'; per.className = 'ls-btn';
-  per.title = 'Personality and hard rules for this chat';
-  per.innerHTML = ICON.persona + '<span>Persona</span>';
-  per.addEventListener('click', openPersona);
-  anchor.parentNode.insertBefore(net, anchor);
-  anchor.parentNode.insertBefore(unf, anchor);
-  anchor.parentNode.insertBefore(per, anchor);
-  refreshPersonaBtn(true);
+  const bar = document.querySelector('.chat-input-bar');
+  const plus = document.getElementById('overflow-plus-btn');
+  if (!bar || !plus) return;
+  // [+] and the send button sit in the same row as the text.
+  const top = bar.querySelector('.chat-input-top'), wrap = plus.closest('.overflow-wrapper') || plus;
+  const right = bar.querySelector('.chat-input-right');
+  if (top && wrap.parentNode !== top) top.prepend(wrap);
+  if (top && right && right.parentNode !== top) top.append(right);
+  if (!plus.dataset.lsPlus) {
+    plus.dataset.lsPlus = '1';
+    plus.title = 'Add pictures, documents or files'; plus.setAttribute('aria-label', plus.title);
+    plus.querySelector('svg')?.remove();
+    plus.insertAdjacentHTML('afterbegin', '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>');
+  }
+  let under = document.getElementById('ls-under-bar');
+  if (!under) {
+    under = document.createElement('div');
+    under.id = 'ls-under-bar';
+    under.innerHTML = '<div class="ls-under-left"></div><div class="ls-under-right"></div>';
+    bar.appendChild(under);
+    const left = under.firstChild, rightSide = under.lastChild;
+    const net = document.createElement('button');
+    net.type = 'button'; net.id = 'ls-internet-btn'; net.className = 'ls-btn';
+    net.addEventListener('click', () => setInternet(!state.internet, net));
+    renderInternetBtn(net);
+    const per = document.createElement('button');
+    per.type = 'button'; per.id = 'ls-persona-btn'; per.className = 'ls-btn';
+    per.title = 'Personality and hard rules for this chat';
+    per.innerHTML = ICON.persona + '<span>Persona</span>';
+    per.addEventListener('click', openPersona);
+    left.append(net, per);
+    const model = document.createElement('button');
+    model.type = 'button'; model.id = 'ls-model-btn'; model.className = 'ls-under-btn';
+    model.innerHTML = '<span></span>';
+    model.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openUnderMenu(model, modelChoices().map((c, i) => ({ ...c, current: (i === 1) === !!state.unfiltered })), async (it) => {
+        await setUnfiltered(it.id === 'unfiltered', null); renderUnderBar();
+      });
+    });
+    const eff = document.createElement('button');
+    eff.type = 'button'; eff.id = 'ls-effort-btn'; eff.className = 'ls-under-btn ls-under-dim';
+    eff.innerHTML = '<span></span>';
+    eff.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openUnderMenu(eff, Object.keys(EFFORT_NAMES).map((k) => ({ id: k, name: EFFORT_NAMES[k], note: EFFORT_HELP[k], current: (state.effort || 'low') === k })), (it) => setEffort(it.id));
+    });
+    rightSide.append(model, eff);
+    document.addEventListener('click', closeUnderMenu);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeUnderMenu(); });
+    window.addEventListener('resize', closeUnderMenu);
+    refreshPersonaBtn(true);
+  }
+  // The usage ring (how full the chat's memory window is) lives at the far right, under the box.
+  const pill = document.getElementById('chat-context-pill');
+  const rightSide = under.querySelector('.ls-under-right');
+  if (pill && rightSide && pill.parentNode !== rightSide) rightSide.append(pill);
+  renderUnderBar();
 }
 
 // ------------------------------------------------------------------ model names

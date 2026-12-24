@@ -439,7 +439,7 @@ index bf22c20..f2bc159 100644
                      for m in relevant:
                          self._last_used_memories.append({"text": m["text"], "category": m.get("category", "fact"), "type": "recalled"})
 diff --git a/src/llm_core.py b/src/llm_core.py
-index 9a9b251..c94b3ca 100644
+index 9a9b251..d35e5e5 100644
 --- a/src/llm_core.py
 +++ b/src/llm_core.py
 @@ -1368,7 +1368,36 @@ def _openrouter_requires_reasoning(model: str) -> bool:
@@ -479,7 +479,7 @@ index 9a9b251..c94b3ca 100644
      if _is_odysseus_qwen_tool_router_model(model) and is_local_endpoint(url):
          payload["temperature"] = 0.0
          payload["top_p"] = 1.0
-@@ -1544,6 +1573,21 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
+@@ -1544,6 +1573,33 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
      return _HARMONY_TOOL_ALIASES_REVERSE.get(name, name)
  
  
@@ -495,13 +495,25 @@ index 9a9b251..c94b3ca 100644
 +        payload["think"] = False
 +        return
 +    mode = _normalize_thinking_mode(thinking_mode)
-+    payload["reasoning_effort"] = {"off": "none", "on": "medium"}.get(mode, "low")
++    if mode == "off":
++        payload["reasoning_effort"] = "none"
++        return
++    # The Effort button under the chat box picks the level: Off, Low (the default), Medium, High.
++    level = "low"
++    try:
++        from localstudio import state as _ls_state
++        level = _ls_state.effort()
++    except Exception:
++        pass
++    if mode == "on" and level in ("off", "low"):
++        level = "medium"
++    payload["reasoning_effort"] = {"off": "none"}.get(level, level)
 +
 +
  def _scrub_openai_chat_tool_reasoning(payload: Dict, target_url: str, model: str) -> None:
      if not payload.get("tools"):
          return
-@@ -2903,7 +2947,7 @@ async def llm_call_async(
+@@ -2903,7 +2959,7 @@ async def llm_call_async(
              and _supports_thinking(model)
              and not _is_odysseus_qwen_tool_router_model(model)
          ):
@@ -510,7 +522,7 @@ index 9a9b251..c94b3ca 100644
          if provider == "mistral" and _supports_thinking(model):
              payload["reasoning_effort"] = _MISTRAL_REASONING_EFFORT
          _apply_local_cache_affinity(payload, url, session_id)
-@@ -3181,7 +3225,7 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
+@@ -3181,7 +3237,7 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
              and _supports_thinking(model)
              and not _is_odysseus_qwen_tool_router_model(model)
          ):

@@ -391,6 +391,8 @@ def install(app) -> None:
         return {"internet": state.internet_enabled(),
                 "unfiltered": state.unfiltered_enabled(),
                 "unfiltered_installed": bool(alt),
+                "effort": state.effort(),
+                "unfiltered_label": state.UNFILTERED_LABEL,
                 "models": {"main": state.MODEL_LABELS[state.MODEL_MAIN],
                            "vision": state.MODEL_LABELS[state.MODEL_VISION]},
                 "labels": state.MODEL_LABELS,
@@ -413,6 +415,16 @@ def install(app) -> None:
             raise HTTPException(409, "The unfiltered model is not installed. Run INSTALL.bat again to add it.")
         state.set_unfiltered(on)
         return {"unfiltered": state.unfiltered_enabled(), "unfiltered_installed": bool(alt)}
+
+    @app.post("/lo/api/effort")
+    async def lo_effort(request: Request):
+        _require_app_header(request)
+        body = await request.json()
+        try:
+            state.set_effort(str(body.get("effort") or ""))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"effort": state.effort()}
 
     @app.get("/lo/api/persona/{session_id}")
     async def lo_get_persona(session_id: str):
