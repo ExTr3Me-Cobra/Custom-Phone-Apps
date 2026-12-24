@@ -18,7 +18,9 @@ STAGES="Review Guard|Practice Data"
 case "$_T" in *,digits,*) [ "${DIGIT_RECIPE:-}" = fonts ] && STAGES="$STAGES|Font Practice Data"; STAGES="$STAGES|Digit Reader Training" ;; esac
 case "$_T" in *,restore,*) STAGES="$STAGES|Smudge Cleaner Training" ;; *) [ "${TRAIN_RESTORE:-0}" = "1" ] && STAGES="$STAGES|Smudge Cleaner Training" ;; esac
 case "$_T" in *,regions,*) STAGES="$STAGES|Layout Guess Model Training" ;; esac
-case "$_T" in *,locator,*) STAGES="$STAGES|Digit Locator Practice Data|Digit Locator True Boxes|Digit Locator Training|Digit Locator Check" ;; esac
+# One stage per seed (the runner window shows which of the three trainings / checks is running; a Baby run has one seed).
+case "$_T" in *,locator,*) STAGES="$STAGES|Digit Locator Practice Data|Digit Locator True Boxes|Digit Locator Training 1|Digit Locator Check 1"
+  awk -v s="${1:-1.0}" 'BEGIN { exit !(s + 0 >= 0.5) }' && STAGES="$STAGES|Digit Locator Training 2|Digit Locator Check 2|Digit Locator Training 3|Digit Locator Check 3" ;; esac
 case "$_T" in *,digits,*|*,regions,*|*,restore,*) STAGES="$STAGES|Benchmark" ;; esac
 live_stage() {
   [ -n "${LR_OUT:-}" ] || return 0
@@ -94,9 +96,9 @@ if teach locator; then
   LSEEDS="1 2 3"; if [ "$EP_SCALE" = "0" ]; then LSEEDS="1"; fi
   LSHEETS=""
   for LS in $LSEEDS; do
-    live_stage "Digit Locator Training"
+    live_stage "Digit Locator Training $LS"
     "$PY" training/train_locator.py "$DATA" "$LOC/model$LS" "$LEP" "$LS"
-    live_stage "Digit Locator Check"
+    live_stage "Digit Locator Check $LS"
     TRUTH_FROM="$LOC/before" MAXN="$LMAX" PHOTOS="$LOCATOR_PHOTOS" OUT="$LOC/after$LS" LOCATOR="$LOC/model$LS/digit_locator.lrw" $GRADLE :mltools:test --rerun --tests '*.LayoutToolTest'
     LSHEETS="$LSHEETS $LOC/after$LS/layout.txt"
   done
