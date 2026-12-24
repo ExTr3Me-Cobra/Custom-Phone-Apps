@@ -34,7 +34,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "2.5"
+VERSION = "2.6"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -167,6 +167,12 @@ def check_job(raw: bytes, expect_id: str) -> dict:
     files = job.get("files", False)
     if files not in (True, False) or (files and via != "app"):
         raise Refused("test files can only be used on the Medusa app route")
+    effort = job.get("effort", "")
+    if effort not in ("", "off", "low", "medium", "high") or (effort and via != "app"):
+        raise Refused("unknown effort level")
+    internet = job.get("internet", False)
+    if internet not in (True, False) or (internet and via != "app"):
+        raise Refused("the Internet can only be used on the Medusa app route")
     system = job.get("system", "" if via == "app" else None)
     if not isinstance(system, str) or len(system) > MAX_SYSTEM_CHARS or (via == "engine" and not system.strip()):
         raise Refused("missing or oversized instructions")
@@ -213,7 +219,8 @@ def check_job(raw: bytes, expect_id: str) -> dict:
                 raise Refused("empty or oversized test message")
         t["title"] = str(t.get("title") or t["id"])[:80]
     return {"v": 1, "id": expect_id, "note": str(job.get("note") or "")[:600],
-            "model": job.get("model", "main"), "via": via, "files": bool(files), "system": system, "tools": tools,
+            "model": job.get("model", "main"), "via": via, "files": bool(files), "effort": effort,
+            "internet": bool(internet), "system": system, "tools": tools,
             "params": clean, "tests": [{"id": t["id"], "title": t["title"], "turns": t["turns"]} for t in tests]}
 
 
@@ -648,6 +655,15 @@ class Runner:
         with r:
             return r.read(2_000_000)
 
+    def _app_json(self, path: str, body: dict) -> None:
+        req = urllib.request.Request(self.cfg.app + path, method="POST", data=json.dumps(body).encode(),
+                                     headers={"X-Demi-Lab": self.app_key, "X-LocalStudio": "1",
+                                              "Content-Type": "application/json"})
+        try:
+            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=20).close()
+        except Exception:
+            pass
+
     def _app_log(self) -> str:
         """Take Medusa's whole diagnostic log and wipe it. Used right before a test run (the
         text is thrown away) and right after (the text goes back with the results)."""
@@ -692,6 +708,8 @@ class Runner:
             form["lab_system"] = job["system"]
         if job.get("files"):     # read-only file tools, inside the made-up test folder only
             form["lab_files"] = "true"
+        if job.get("internet"):  # the web helper, and only while the user's own Internet switch is on
+            form["lab_web"] = "true"
         for k in ("thinking_mode", "reasoning_effort"):
             if k in job["params"]:
                 form[k] = job["params"][k]
@@ -776,6 +794,7 @@ class Runner:
         except OSError:
             pass
         via_app = job.get("via") == "app"
+        effort_before = ""
         trial = bool(job["system"].strip())
         changes = what_changed(prev_system, job["system"]) if prev_system and trial else []
         tests_view = [{"id": t["id"], "title": t["title"], "state": "waiting", "turns": []} for t in job["tests"]]
@@ -786,6 +805,7 @@ class Runner:
                 "started": time.time()}
         result = {"v": 1, "id": job["id"], "helper": VERSION, "model": job["model"], "model_name": "",
                   "via": "app" if via_app else "engine", "files": bool(job.get("files")),
+                  "effort": job.get("effort", ""), "internet": bool(job.get("internet")),
                   "started": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
                   "done": False, "stopped": False, "tests": []}
         self.set(status="running", detail="Loading the AI model", job=view, error="")
@@ -800,6 +820,18 @@ class Runner:
             if why:
                 self._finish(job, result, view, refused=why)
                 return
+            try:
+                app_state = json.loads(self._app_call("GET", "/lo/api/state", timeout=15))
+            except Exception:
+                app_state = {}
+            if job.get("internet") and not app_state.get("internet"):
+                # A test never switches the Internet on. The person at the PC does, or it does not run.
+                self._finish(job, result, view, refused="This test needs the Internet switch on in Medusa. It is off, so the test did not run.")
+                return
+            if job.get("effort"):
+                # The Effort button is set for the run and put back afterwards.
+                effort_before = str(app_state.get("effort") or "low")
+                self._app_json("/lo/api/effort", {"effort": job["effort"]})
             self._app_log()      # wipe, so the log that goes back holds this test run only
         for i, test in enumerate(job["tests"]):
             if self.stop_flag.is_set():
@@ -849,6 +881,8 @@ class Runner:
             if rec["error"] == "stopped":
                 break
             self._post(job["id"], result)      # partial results after every test
+        if via_app and effort_before:
+            self._app_json("/lo/api/effort", {"effort": effort_before})
         if via_app:
             # Medusa's diagnostic log for this run goes back beside the results, and is wiped.
             log = self._app_log()

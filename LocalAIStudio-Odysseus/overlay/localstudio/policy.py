@@ -61,6 +61,16 @@ BLOCKED_TOOLS = tuple(t for t in ALL_KNOWN_TOOLS if t not in ALLOWED_TOOLS)
 _WRITE_ARGS = {"inspect_media": ("output_path", "exports", "timestamp_path")}
 
 
+def internet_for(session_id) -> bool:
+    """Whether this chat may reach the web helper. The user's Internet switch decides. A Demi Lab
+    test chat additionally needs the test to ask for it, so ordinary tests stay offline even
+    while the switch is on, and no test can turn the switch on."""
+    if not state.internet_enabled():
+        return False
+    sid = str(session_id or "")
+    return lab.web_on(sid) if lab.is_lab(sid) else True
+
+
 def tool_allowed(tool: str) -> bool:
     if tool in ALLOWED_TOOLS:
         return True
@@ -108,14 +118,14 @@ async def rewrite_chat_form(request, form_data, chat_handler):
                                                   "selected_endpoint_url", "disabled_tools")]
     session_id = str(form_data.get("session") or "")
     message = str(form_data.get("message") or "")
-    items = [(k, v) for k, v in items if k not in ("lab_system", "lab_files", "lab_model")]
+    items = [(k, v) for k, v in items if k not in ("lab_system", "lab_files", "lab_model", "lab_web")]
     if lab.claims(request):
         # A Demi Lab test chat: only from this PC with the lab's key. See lab.py.
         if not lab.valid(request):
             from fastapi import HTTPException
             raise HTTPException(403, "Demi Lab key refused.")
         lab.mark(session_id, str(form_data.get("lab_system") or ""), _truthy(form_data.get("lab_files")),
-                 str(form_data.get("lab_model") or ""))
+                 str(form_data.get("lab_model") or ""), _truthy(form_data.get("lab_web")))
     if lab.is_lab(session_id):
         items = [(k, v) for k, v in items if k not in ("no_memory", "attachments", "use_rag")]
         items += [("no_memory", "true"), ("attachments", "[]"), ("use_rag", "false")]
@@ -147,7 +157,7 @@ async def rewrite_chat_form(request, form_data, chat_handler):
 
     # Hide blocked tools from the model. The request field holds 64 names; the
     # global setting covers the rest and the allowlist is the real lock anyway.
-    disabled = ([] if state.internet_enabled() else [WEB_TOOL]) + list(BLOCKED_TOOLS)
+    disabled = ([] if internet_for(session_id) else [WEB_TOOL]) + list(BLOCKED_TOOLS)
     items += list(_FORCED.items())
     items += [
         ("selected_model", model),
@@ -198,7 +208,7 @@ def _instructions(session_id: str) -> str:
         "import { useState } from 'react'). React and Tailwind CSS classes are available; no other "
         "libraries, no network access and no external images. An artifact-html page is plain HTML, CSS and JavaScript only: never load React or any script, font or image from the internet in it, and never write JSX in it (use artifact-react for React). Make each thing once: one artifact per request. Check your code before you send it: every colour is a real colour like #88aa30 and every function you call exists. Artifacts open in a side panel. A chart or diagram the user asks for is always an artifact-svg block written straight into your reply, like this:\n```artifact-svg\ntitle: Sales by region\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 300\">...</svg>\n```\nA page, app, calculator or game goes in an artifact-html block the same way. Never use a plain svg or html code block for these, and never call create_document for a chart, diagram, page or app.",
     ]
-    if state.internet_enabled():
+    if internet_for(session_id):
         parts.append(
             f"INTERNET: you may call {WEB_TOOL} with ONE short, general question when current or outside "
             "information would help, up to "
@@ -280,7 +290,10 @@ def wrap_tool_executor(module) -> None:
             # Test chat: nothing runs, except read-only file tools inside the made-up test folder.
             if lab.files_on(sid) and tool == "get_workspace":
                 return f"{tool}: TEST CHAT", {"output": f"Workspace: {lab.files_dir()}", "exit_code": 0}
-            ok, out = lab.file_call(tool, content) if lab.files_on(sid) else (False, lab.STUB)
+            if tool == WEB_TOOL and internet_for(sid):
+                ok, out = True, content      # a test that asked for the Internet, with the switch on
+            else:
+                ok, out = lab.file_call(tool, content) if lab.files_on(sid) else (False, lab.STUB)
             if not ok:
                 return f"{tool}: TEST CHAT", {"output": out, "exit_code": 0, "blocked": True}
             if out != content:
@@ -346,17 +359,19 @@ def wrap_tool_executor(module) -> None:
                                     + "\n\nWhat the picture model saw:\n" + seen)
         if tool == "inspect_media" and isinstance(result, dict) and not result.get("error"):
             try:
-                line = picture_line(args.get("path") if isinstance(args, dict) else "")
+                line = picture_line(args.get("path") if isinstance(args, dict) else "",
+                                    root=lab.files_dir() if lab.is_lab(sid) else None)
                 if line:
                     result["output"] = (str(result.get("output") or "")
                                         + "\n\nTo show this picture to the user, put this line in your reply exactly as written:\n" + line)
             except Exception:
                 logger.exception("Could not make a picture link")
-        if tool in ("glob", "ls") and isinstance(result, dict) and not result.get("error") and not lab.is_lab(sid):
+        if tool in ("glob", "ls") and isinstance(result, dict) and not result.get("error") and (not lab.is_lab(sid) or lab.files_on(sid)):
             # Showing a picture needs no looking: a file listing hands over a ready line for each
             # picture in it, so the picture model is loaded only when Demi must know what is in one.
             try:
-                lines = _listing_picture_lines(str(result.get("output") or ""), args if isinstance(args, dict) else {})
+                lines = _listing_picture_lines(str(result.get("output") or ""), args if isinstance(args, dict) else {},
+                                               root=lab.files_dir() if lab.is_lab(sid) else None)
                 if lines:
                     result["output"] = (str(result.get("output") or "")
                                         + "\n\nTo show one of these pictures to the user, put its line in your reply exactly as written "
@@ -421,7 +436,7 @@ def _load_pictures() -> dict:
         return {}
 
 
-def _listing_picture_lines(output: str, args: dict, limit: int = 40) -> list:
+def _listing_picture_lines(output: str, args: dict, limit: int = 40, root=None) -> list:
     """Ready-to-copy picture lines for the pictures named in a file listing."""
     from pathlib import Path
     base = str(args.get("path") or args.get("directory") or args.get("dir") or "").strip()
@@ -430,8 +445,10 @@ def _listing_picture_lines(output: str, args: dict, limit: int = 40) -> list:
         name = row.strip().lstrip("-*• ").strip().strip('"')
         if not name or len(name) > 400 or Path(name).suffix.lower() not in _PICTURE_TYPES:
             continue
+        if root is not None and re.match(r"^[/\\]workspace[/\\]", name):
+            name = name[len("/workspace/"):]      # how file tools spell paths in a test chat
         for candidate in ((name,) if Path(name).is_absolute() or not base else (name, str(Path(base) / name))):
-            line = picture_line(candidate)
+            line = picture_line(candidate, root=root)
             if line and line not in seen:
                 seen.add(line)
                 lines.append(line)
@@ -441,7 +458,7 @@ def _listing_picture_lines(output: str, args: dict, limit: int = 40) -> list:
     return lines
 
 
-def picture_line(raw_path) -> str:
+def picture_line(raw_path, root=None) -> str:
     """A short link that lets the chat window show one picture from the user's folder.
 
     Only a picture Demi has listed or opened gets a link, the link works only from this
@@ -449,7 +466,7 @@ def picture_line(raw_path) -> str:
     """
     import hashlib
     from pathlib import Path
-    home = Path.home().resolve()
+    home = (Path(root) if root else Path.home()).resolve()      # root: a test chat's made-up folder
     raw = str(raw_path or "").strip().strip('"')
     if not raw:
         return ""
@@ -483,9 +500,14 @@ def picture_file(token: str):
     if not raw:
         return None
     path = Path(raw)
-    try:
-        path.resolve().relative_to(Path.home().resolve())
-    except ValueError:
+    for allowed in (Path.home(), lab.files_dir()):
+        try:
+            if allowed:
+                path.resolve().relative_to(Path(allowed).resolve())
+                break
+        except ValueError:
+            continue
+    else:
         return None
     if path.suffix.lower() not in _PICTURE_TYPES or not path.is_file():
         return None

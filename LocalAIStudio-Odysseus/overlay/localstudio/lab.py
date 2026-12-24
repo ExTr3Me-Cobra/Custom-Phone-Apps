@@ -27,6 +27,7 @@ _KEY = re.compile(r"^[0-9a-f]{48}$")
 _lock = threading.Lock()
 _chats: dict[str, str] = {}      # chat id -> trial instructions ("" = built-in)
 _files: set[str] = set()         # test chats that may read the made-up test files
+_web: set = set()
 _models: dict[str, str] = {}     # test chats that asked for a set model: "main" or "unfiltered"
 
 # Read-only tools a test chat may use on the made-up files. Every other tool gets the stand-in answer.
@@ -56,7 +57,7 @@ def valid(request) -> bool:
     return bool(key) and not phone.is_remote(request) and hmac.compare_digest(sent, key)
 
 
-def mark(chat_id: str, system: str = "", files: bool = False, model: str = "") -> None:
+def mark(chat_id: str, system: str = "", files: bool = False, model: str = "", web: bool = False) -> None:
     chat_id = str(chat_id or "")
     if not chat_id:
         return
@@ -65,12 +66,15 @@ def mark(chat_id: str, system: str = "", files: bool = False, model: str = "") -
             old = next(iter(_chats))
             _chats.pop(old)
             _files.discard(old)
+            _web.discard(old)
             _models.pop(old, None)
         _chats[chat_id] = str(system or "")[:MAX_SYSTEM]
         if files and files_dir():
             _files.add(chat_id)
         if model in ("main", "unfiltered"):
             _models[chat_id] = model
+        if web:
+            _web.add(chat_id)
 
 
 def model_for(chat_id: str) -> str | None:
@@ -98,6 +102,13 @@ def files_dir() -> Path | None:
     except OSError:
         return None
     return d if d.is_dir() else None
+
+
+def web_on(chat_id: str) -> bool:
+    """A test chat that may use the web helper. Only ever true while the user's own Internet
+    switch is on: a test cannot switch the Internet on, see policy.internet_for."""
+    with _lock:
+        return str(chat_id or "") in _web
 
 
 def files_on(chat_id: str) -> bool:

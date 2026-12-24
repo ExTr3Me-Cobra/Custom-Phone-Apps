@@ -39,13 +39,17 @@ def make(a) -> None:
             job["files"] = True
         if a.params:
             job["params"] = json.loads(a.params)
+        if a.effort:
+            job["effort"] = a.effort
+        if a.internet:
+            job["internet"] = True
     sys.stdout.write(json.dumps(job, ensure_ascii=False))
 
 
 ap = argparse.ArgumentParser()
 sub = ap.add_subparsers(dest="cmd", required=True)
 b = sub.add_parser("baseline"); b.add_argument("path")
-m = sub.add_parser("make"); m.add_argument("id"); m.add_argument("tests"); m.add_argument("--note", default="")
+m = sub.add_parser("make"); m.add_argument("id"); m.add_argument("tests"); m.add_argument("--note", default=""); m.add_argument("--effort", choices=["off", "low", "medium", "high"]); m.add_argument("--internet", action="store_true")
 m.add_argument("--system"); m.add_argument("--model", choices=["main", "unfiltered"]); m.add_argument("--no-tools", action="store_true"); m.add_argument("--app", action="store_true"); m.add_argument("--files", action="store_true"); m.add_argument("--params"); m.add_argument("--unfiltered", action="store_true")
 args = ap.parse_args()
 baseline(args.path) if args.cmd == "baseline" else make(args)
