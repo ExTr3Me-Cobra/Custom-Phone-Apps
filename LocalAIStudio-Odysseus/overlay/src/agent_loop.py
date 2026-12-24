@@ -31080,7 +31080,12 @@ async def stream_agent_loop(
                     _state_actions,
                 )
                 and not guide_only
+                # Medusa: once per message. When the lookup's answer was not recognised as
+                # done, this ran the same lookup every round and threw her answer away each
+                # time, until the loop breaker stopped it about 100 seconds later.
+                and not locals().get("_ls_forced_state_once")
             ):
+                _ls_forced_state_once = True
                 if round_texts:
                     round_texts.pop()
                 if round_models:

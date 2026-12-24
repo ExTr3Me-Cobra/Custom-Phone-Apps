@@ -1398,6 +1398,7 @@ def _medusa_sampling(payload: Dict, url: str, model: str) -> None:
                 logger.info("Temperature %.1f (%s)", payload["temperature"], _why)
                 _ls_sampling.answer_now(payload)
                 _ls_sampling.effort_note(payload)
+                _ls_sampling.script_note(payload)
         except Exception:
             logger.exception("Could not pick a temperature")
         payload.setdefault("top_p", 0.8)

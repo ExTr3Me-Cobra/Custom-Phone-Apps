@@ -287,6 +287,8 @@ def filter_listing(tool: str, result):
                 text = value
         elif isinstance(value, list):
             clean[key] = [item for item in value if LABEL in json.dumps(item, ensure_ascii=False, default=str)]
+        if key == "action" and isinstance(value, str) and len(value) < 20:
+            clean[key] = value      # the app looks for this to know the lookup ran
     shown = only_labelled(tool, text)
     for key in ("output", "response"):
         if key in result or key == "output":

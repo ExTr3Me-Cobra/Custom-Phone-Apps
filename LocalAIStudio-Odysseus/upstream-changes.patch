@@ -154,7 +154,7 @@ index 3472b59..c78cb42 100644
              kind=EvidenceKind.TOOL_RESULT,
              success=success,
 diff --git a/src/agent_loop.py b/src/agent_loop.py
-index f6693b1..249a029 100644
+index f6693b1..f0d9bdd 100644
 --- a/src/agent_loop.py
 +++ b/src/agent_loop.py
 @@ -694,6 +694,12 @@ def _canonical_native_tool_name_for_offered(
@@ -555,7 +555,20 @@ index f6693b1..249a029 100644
          if not tool_blocks:
              # A terminal model can keep emitting long prose after artifact
              # recovery has explicitly narrowed the surface to a required
-@@ -32950,10 +32929,15 @@ async def stream_agent_loop(
+@@ -31101,7 +31080,12 @@ async def stream_agent_loop(
+                     _state_actions,
+                 )
+                 and not guide_only
++                # Medusa: once per message. When the lookup's answer was not recognised as
++                # done, this ran the same lookup every round and threw her answer away each
++                # time, until the loop breaker stopped it about 100 seconds later.
++                and not locals().get("_ls_forced_state_once")
+             ):
++                _ls_forced_state_once = True
+                 if round_texts:
+                     round_texts.pop()
+                 if round_models:
+@@ -32950,10 +32934,15 @@ async def stream_agent_loop(
                      )
                  except (TypeError, json.JSONDecodeError):
                      _read_block_path = full_command
@@ -571,7 +584,7 @@ index f6693b1..249a029 100644
                  ):
                      block = type(block)(block.tool_type, _requested_file)
                      full_command = _requested_file
-@@ -36537,7 +36521,8 @@ async def stream_agent_loop(
+@@ -36537,7 +36526,8 @@ async def stream_agent_loop(
              logger.info("[agent] completed explicit memory search")
              break
  
@@ -581,7 +594,7 @@ index f6693b1..249a029 100644
              # The memory tool already produced the bounded user-facing answer.
              # Do not spend a second model round asking for prose around it.
              full_response = _memory_listing_summary
-@@ -37726,6 +37711,11 @@ async def stream_agent_loop(
+@@ -37726,6 +37716,11 @@ async def stream_agent_loop(
      )
      if _fallback_chunk:
          yield _fallback_chunk
@@ -593,7 +606,7 @@ index f6693b1..249a029 100644
  
      # Do not persist raw textual tool-call JSON / role markers as assistant
      # prose. Local finetunes may emit those before the parser catches and
-@@ -38301,7 +38291,18 @@ async def stream_agent_loop(
+@@ -38301,7 +38296,18 @@ async def stream_agent_loop(
      ):
          yield f"data: {json.dumps({'type': 'final_response', 'content': full_response.strip()})}\n\n"
  
@@ -794,7 +807,7 @@ index bf22c20..f2bc159 100644
                      for m in relevant:
                          self._last_used_memories.append({"text": m["text"], "category": m.get("category", "fact"), "type": "recalled"})
 diff --git a/src/llm_core.py b/src/llm_core.py
-index 9a9b251..73aefc1 100644
+index 9a9b251..38067ff 100644
 --- a/src/llm_core.py
 +++ b/src/llm_core.py
 @@ -555,10 +555,15 @@ class _DegenerateStreamGuard:
@@ -816,7 +829,7 @@ index 9a9b251..73aefc1 100644
                      break
  
          if not reason and self.numeric_run >= 2048:
-@@ -1368,7 +1373,50 @@ def _openrouter_requires_reasoning(model: str) -> bool:
+@@ -1368,7 +1373,51 @@ def _openrouter_requires_reasoning(model: str) -> bool:
      return model_id == "x-ai/grok-4.5" or model_id == "grok-4.5"
  
  
@@ -845,6 +858,7 @@ index 9a9b251..73aefc1 100644
 +                logger.info("Temperature %.1f (%s)", payload["temperature"], _why)
 +                _ls_sampling.answer_now(payload)
 +                _ls_sampling.effort_note(payload)
++                _ls_sampling.script_note(payload)
 +        except Exception:
 +            logger.exception("Could not pick a temperature")
 +        payload.setdefault("top_p", 0.8)
@@ -867,7 +881,7 @@ index 9a9b251..73aefc1 100644
      if _is_odysseus_qwen_tool_router_model(model) and is_local_endpoint(url):
          payload["temperature"] = 0.0
          payload["top_p"] = 1.0
-@@ -1544,6 +1592,51 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
+@@ -1544,6 +1593,51 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
      return _HARMONY_TOOL_ALIASES_REVERSE.get(name, name)
  
  
@@ -919,7 +933,7 @@ index 9a9b251..73aefc1 100644
  def _scrub_openai_chat_tool_reasoning(payload: Dict, target_url: str, model: str) -> None:
      if not payload.get("tools"):
          return
-@@ -2903,7 +2996,8 @@ async def llm_call_async(
+@@ -2903,7 +2997,8 @@ async def llm_call_async(
              and _supports_thinking(model)
              and not _is_odysseus_qwen_tool_router_model(model)
          ):
@@ -929,7 +943,7 @@ index 9a9b251..73aefc1 100644
          if provider == "mistral" and _supports_thinking(model):
              payload["reasoning_effort"] = _MISTRAL_REASONING_EFFORT
          _apply_local_cache_affinity(payload, url, session_id)
-@@ -3181,7 +3275,8 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
+@@ -3181,7 +3276,8 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
              and _supports_thinking(model)
              and not _is_odysseus_qwen_tool_router_model(model)
          ):
@@ -1004,7 +1018,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..6f41148 100644
+index d9be926..398a4c0 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -1308,8 +1322,8 @@ index d9be926..6f41148 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=335">
-+<script type="module" src="/lo/static/localstudio.js?v=335"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=336">
++<script type="module" src="/lo/static/localstudio.js?v=336"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>

@@ -261,6 +261,32 @@ def search_duckduckgo(query: str) -> list[dict]:
                         "snippet": (snip.get_text(" ", strip=True) if snip else "")[:400], "from": "duckduckgo"})
         if len(results) >= 8:
             break
+    if results:
+        return results
+    # The main results page sometimes answers with a "are you a robot" page and no results.
+    # DuckDuckGo's plain page (same company, same search) is tried before giving up.
+    _trace(f"duckduckgo main page had no results ({len(html)} characters"
+           + (", robot check" if "anomaly" in html.lower() or "bots use duckduckgo" in html.lower() else "") + "); trying the plain page")
+    _, _, html = _get("https://lite.duckduckgo.com/lite/", method="POST", data={"q": query, "kl": "us-en"})
+    soup = BeautifulSoup(html, "html.parser")
+    links = soup.select("a.result-link")
+    snippets = soup.select("td.result-snippet")
+    for i, a in enumerate(links):
+        href = a.get("href", "")
+        if "uddg=" in href:
+            href = urllib.parse.parse_qs(urllib.parse.urlsplit(href).query).get("uddg", [href])[0]
+        if href.startswith("//"):
+            href = "https:" + href
+        if "duckduckgo.com/y.js" in href or not href.startswith("http"):
+            continue
+        results.append({"title": a.get_text(" ", strip=True)[:200], "url": href[:500],
+                        "snippet": (snippets[i].get_text(" ", strip=True) if i < len(snippets) else "")[:400],
+                        "from": "duckduckgo"})
+        if len(results) >= 8:
+            break
+    if not results:
+        _trace(f"duckduckgo plain page had no results either ({len(html)} characters"
+               + (", robot check" if "anomaly" in html.lower() else "") + ")")
     return results
 
 

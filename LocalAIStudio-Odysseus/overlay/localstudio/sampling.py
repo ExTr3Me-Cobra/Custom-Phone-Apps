@@ -108,3 +108,73 @@ def effort_note(payload) -> None:
     if _EFFORT_MARK in first["content"]:
         return
     payload["messages"] = [{**first, "content": first["content"] + "\n\n" + note}] + list(messages[1:])
+
+
+# ---------------------------------------------------------------- script check
+# The model reads "if ($x > 5)" as fine at every effort level, because it is fine in most
+# languages. In PowerShell it is not a comparison at all. So scripts the user pastes are checked
+# here by plain rules, and what is found is handed to Demi as a fact to pass on.
+_SCRIPT_MARK = "SCRIPT CHECK:"
+_PS_HINT = re.compile(r"(?i)powershell|\.ps1\b|\$\w+\s*=|\b(Get|Set|Remove|New|Copy|Move|Write|Test|Start|Stop)-[A-Za-z]+|\$_")
+_PS_COND = re.compile(r"(?is)\b(?:if|elseif|while|until)\s*\(|(?:Where-Object|where|\?)\s*\{")
+_PS_WRONG = [
+    (re.compile(r"(?<![-=<>2&|])>=(?!=)"), ">=", "-ge"),
+    (re.compile(r"(?<![-=<>&|])<=(?!=)"), "<=", "-le"),
+    (re.compile(r"(?<![=!<>])==(?!=)"), "==", "-eq"),
+    (re.compile(r"!="), "!=", "-ne"),
+    (re.compile(r"(?<![-=<>2&|>])>(?![>=&])"), ">", "-gt"),
+    (re.compile(r"(?<![-=<>&|<])<(?![<=#])"), "<", "-lt"),
+    (re.compile(r"&&"), "&&", "-and"),
+    (re.compile(r"\|\|"), "||", "-or"),
+]
+
+
+def _condition_bodies(text: str):
+    """The text inside each if (...), while (...), Where-Object {...} of a script."""
+    for m in _PS_COND.finditer(text):
+        opener = text[m.end() - 1]
+        closer = ")" if opener == "(" else "}"
+        depth, i = 1, m.end()
+        while i < len(text) and depth and i - m.end() < 400:
+            ch = text[i]
+            if ch in "'\"":                      # skip quoted text
+                j = text.find(ch, i + 1)
+                i = (j if j > 0 else len(text)) + 1
+                continue
+            depth += ch == opener
+            depth -= ch == closer
+            i += 1
+        if not depth:
+            yield re.sub(r"'[^']*'|\"[^\"]*\"", "''", text[m.end():i - 1])
+
+
+def script_problems(text: str) -> list:
+    text = str(text or "")
+    if len(text) > 40000 or not _PS_HINT.search(text):
+        return []
+    found = []
+    for body in _condition_bodies(text):
+        for pattern, wrong, right in _PS_WRONG:
+            if pattern.search(body) and (wrong, right) not in found:
+                found.append((wrong, right))
+    return found
+
+
+def script_note(payload) -> None:
+    """Tell Demi about operator mistakes in a PowerShell script the user just sent."""
+    messages = payload.get("messages") or []
+    first = messages[0] if messages else None
+    if not isinstance(first, dict) or first.get("role") != "system" or not isinstance(first.get("content"), str):
+        return
+    if _SCRIPT_MARK in first["content"]:
+        return
+    last_user = next((m for m in reversed(messages) if isinstance(m, dict) and m.get("role") == "user"), None)
+    found = script_problems(_text(last_user.get("content"))) if last_user else []
+    if not found:
+        return
+    listed = "; ".join(f"it uses {w} inside a condition, which must be {r}" for w, r in found)
+    note = (_SCRIPT_MARK + " the PowerShell in the user's message was checked by a rule-based checker and has a real "
+            "bug: " + listed + ". In PowerShell > and < are file redirection, not comparisons (so 'if ($a > 5)' "
+            "writes a file named 5 and never compares), and ==, !=, && and || are not PowerShell 5.1 operators. "
+            "Tell the user about this bug first and show the corrected line. Then mention anything else you see.")
+    payload["messages"] = [{**first, "content": first["content"] + "\n\n" + note}] + list(messages[1:])
