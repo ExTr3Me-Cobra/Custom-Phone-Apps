@@ -624,6 +624,15 @@ def _describe_pictures(result: dict, args: dict) -> str:
         "messages": [{"role": "user", "content": prompt, "images": pics}],
         "options": {"temperature": 0.2},
     }, timeout=420)
+    try:
+        # Where a picture question's time goes, for the diagnostic log: loading the picture
+        # model, reading the picture, and writing the description. Numbers only.
+        sec = lambda key: round(float(reply.get(key) or 0) / 1e9, 1)
+        logger.info("Picture model timing: load %ss, reading %ss (%s tokens), writing %ss (%s tokens), total %ss",
+                    sec("load_duration"), sec("prompt_eval_duration"), reply.get("prompt_eval_count"),
+                    sec("eval_duration"), reply.get("eval_count"), sec("total_duration"))
+    except Exception:
+        pass
     return str((reply.get("message") or {}).get("content") or "").strip()
 
 

@@ -76,9 +76,27 @@ def _note_shared_with(owner, row):
         db.close()
 
 
+def _ownerless_is_local(namespace, row_owner, owner):
+    """Medusa: one user, no sign-in. Documents and chats are saved with no owner, while owned
+    tools run as the reserved local owner (see owned_tool_owner). Without this, every edit,
+    read-back or delete of a saved document was refused as "missing or inaccessible"."""
+    if namespace not in {"documents", "threads"} or row_owner:
+        return False
+    from src.owner_identity import auth_disabled, DEFAULT_LOCAL_OWNER
+    return auth_disabled() and owner == DEFAULT_LOCAL_OWNER
+
+
+def _owner_filter(namespace, model, owner):
+    if _ownerless_is_local(namespace, None, owner):
+        from sqlalchemy import or_
+        return or_(model.owner == owner, model.owner.is_(None), model.owner == "")
+    return model.owner == owner
+
+
 def _record(namespace, owner, thread, row):
     if (not isinstance(getattr(row, "id", None), str) or row.id in {"", "*"}
             or (getattr(row, "owner", None) != owner
+                and not _ownerless_is_local(namespace, getattr(row, "owner", None), owner)
                 and not (namespace == "notes" and _note_shared_with(owner, row)))):
         raise ResourceIdentityError("Record ownership is unresolved")
     linked = str(getattr(row, "session_id", "") or "") if namespace == "documents" else row.id if namespace == "threads" else ""
@@ -95,7 +113,7 @@ def _row(namespace, identifier, owner):
             from core import notes_sharing
             query = notes_sharing.readable_notes_query(db, owner).filter(Note.id == identifier)
         else:
-            query = db.query(model).filter(model.id == identifier, model.owner == owner)
+            query = db.query(model).filter(model.id == identifier, _owner_filter(namespace, model, owner))
         row = query.first()
         if row is None or (namespace == "documents" and not row.is_active):
             raise ResourceIdentityError("Owned record is missing or inaccessible")
@@ -354,7 +372,7 @@ def resolve_owned_operation(operation, *, owner, thread_id, request_id="", docum
                 from core.database import SessionLocal, Document
                 db = SessionLocal()
                 try:
-                    row = db.query(Document).filter(Document.owner == owner, Document.is_active == True).order_by(Document.updated_at.desc(), Document.id).first()
+                    row = db.query(Document).filter(_owner_filter("documents", Document, owner), Document.is_active == True).order_by(Document.updated_at.desc(), Document.id).first()
                     identifier = row.id if row is not None else ""
                 finally:
                     db.close()

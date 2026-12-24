@@ -633,7 +633,7 @@ index 3472b59..c78cb42 100644
              kind=EvidenceKind.TOOL_RESULT,
              success=success,
 diff --git a/src/agent_loop.py b/src/agent_loop.py
-index f6693b1..5dd50c5 100644
+index f6693b1..27195a3 100644
 --- a/src/agent_loop.py
 +++ b/src/agent_loop.py
 @@ -694,6 +694,12 @@ def _canonical_native_tool_name_for_offered(
@@ -660,7 +660,18 @@ index f6693b1..5dd50c5 100644
          if re.search(r"\b(?:add|create|save|remember|schedule|set\s+up)\b", candidate):
              return {"add", "create", "save"}
          if re.search(r"\b(?:edit|update|change|rename|modify|pause|resume|enable|disable)\b", candidate):
-@@ -3643,6 +3653,7 @@ def _parse_qwen_explicit_email_date_list_request(text: str) -> Optional[dict[str
+@@ -1984,6 +1994,10 @@ def _state_manager_expected_action(
+     if "manage_documents" in tools and re.search(r"\b(?:documents?|docs?)\b", positive_value):
+         if actions & {"add", "create", "save"}:
+             return "", set()
++        # Medusa: "write me a meal plan as a document, with a shopping list" asks for a new
++        # document. The word "list" in it is not a request to list the Library.
++        if re.search(r"\b(?:write|make|draft|compose|put\s+together|turn)\b", positive_value):
++            return "", set()
+         return "manage_documents", actions
+     if "manage_research" in tools and re.search(r"\b(?:research|reports?)\b", positive_value):
+         return "manage_research", actions
+@@ -3643,6 +3657,7 @@ def _parse_qwen_explicit_email_date_list_request(text: str) -> Optional[dict[str
  
  def _qwen_no_tool_boundary_answer(text: str) -> Optional[str]:
      """Direct answers for domain-word prompts that explicitly should not use tools."""
@@ -668,7 +679,7 @@ index f6693b1..5dd50c5 100644
      value = str(text or "").strip()
      if not value:
          return None
-@@ -4838,6 +4849,20 @@ def _has_successful_notes_action_evidence(
+@@ -4838,6 +4853,20 @@ def _has_successful_notes_action_evidence(
      return False
  
  
@@ -689,7 +700,7 @@ index f6693b1..5dd50c5 100644
  def _memory_list_summary_from_tool_output(raw: str, max_items: int = 20) -> str:
      """Keep broad memory listings reviewable without dumping the whole store."""
      if not isinstance(raw, str) or not raw.strip():
-@@ -6977,111 +7002,15 @@ _AGENT_RULES = """\
+@@ -6977,111 +7006,15 @@ _AGENT_RULES = """\
  """
  
  _API_AGENT_RULES = """\
@@ -807,7 +818,7 @@ index f6693b1..5dd50c5 100644
  """
  
  _DOMAIN_RULES = {
-@@ -7093,11 +7022,10 @@ _DOMAIN_RULES = {
+@@ -7093,11 +7026,10 @@ _DOMAIN_RULES = {
  - For products, hardware, software, launches, and releases, distinguish announcement date from release/ship/availability date. Do not call an announced future product "current" or "available" unless the evidence says it is shipping/available now.
  - "Research X" means `trigger_research`, not a one-off `web_search`, unless the user explicitly asks for a quick lookup.""",
      "documents": """\
@@ -823,7 +834,7 @@ index f6693b1..5dd50c5 100644
      "email": """\
  ## Email rules
  - Email UIDs are the values after `UID:` in tool output, never list row numbers.
-@@ -7120,9 +7048,8 @@ _DOMAIN_RULES = {
+@@ -7120,9 +7052,8 @@ _DOMAIN_RULES = {
  - Calendar create/update/delete should call `manage_calendar` with `action=list_calendars` first.
  - Recurring/automatic/scheduled requests create a `manage_tasks` task; do not just perform the action once.""",
      "memory": """\
@@ -835,7 +846,7 @@ index f6693b1..5dd50c5 100644
      "skills": """\
  ## Skill-library rules
  - Skill-library requests use `manage_skills`; the injected skill index is not a substitute for calling the registry.
-@@ -7132,14 +7059,11 @@ _DOMAIN_RULES = {
+@@ -7132,14 +7063,11 @@ _DOMAIN_RULES = {
  - "Open/show <panel>" uses `ui_control open_panel <name>`.
  - Tool toggles like "turn off shell/search/research" use `ui_control toggle <name> <on|off>`, not memory.""",
      "sessions": """\
@@ -854,7 +865,7 @@ index f6693b1..5dd50c5 100644
      "settings": """\
  ## Settings/API rules
  - Use `manage_settings` for preferences and tool enable/disable.
-@@ -8248,8 +8172,7 @@ def _assemble_prompt(tool_names: set, disabled_tools: set = None, compact: bool
+@@ -8248,8 +8176,7 @@ def _assemble_prompt(tool_names: set, disabled_tools: set = None, compact: bool
                  "finish only when complete or blocked."
              )
          parts = [
@@ -864,7 +875,7 @@ index f6693b1..5dd50c5 100644
              _API_AGENT_RULES,
          ]
          parts.extend(_domain_rules_for_tools(included))
-@@ -9115,6 +9038,12 @@ def _web_search_unavailable_for_turn(
+@@ -9115,6 +9042,12 @@ def _web_search_unavailable_for_turn(
      """
      if "web" not in set(intent_domains or ()):
          return False
@@ -877,7 +888,7 @@ index f6693b1..5dd50c5 100644
      # Mentioning web only to forbid its use is not affirmative web demand.
      # Keep the web tools disabled, but let the normal model-only path answer
      # instead of claiming the request cannot proceed without web access.
-@@ -10058,6 +9987,7 @@ def _explicitly_references_missing_workspace(
+@@ -10058,6 +9991,7 @@ def _explicitly_references_missing_workspace(
      *,
      client_runtime_context: Optional[Dict[str, Any]] = None,
  ) -> bool:
@@ -885,7 +896,7 @@ index f6693b1..5dd50c5 100644
      if workspace:
          return False
      # A TUI workspace is host-local. The backend may reject its path because
-@@ -10081,6 +10011,7 @@ def _explicitly_references_missing_workspace(
+@@ -10081,6 +10015,7 @@ def _explicitly_references_missing_workspace(
  
  
  def _local_computer_rules() -> str:
@@ -893,7 +904,34 @@ index f6693b1..5dd50c5 100644
      return (
          "\n\n## Odysseus local-machine mode\n"
          "- The user referred to this computer/local machine or a named computer. Treat this as a machine-targeted agent task, not ordinary chat.\n"
-@@ -22474,6 +22405,11 @@ async def stream_agent_loop(
+@@ -11383,6 +11318,15 @@ def _active_document_mutation_requires_tool(
+     # polished reply in chat and leave the actual sendable draft untouched.
+     if _is_email_document_obj(active_document) and _email_reply_draft_requested(text):
+         return True
++    # Medusa: an open document does not make every "make", "add" or "remove" an edit to it.
++    # A request for a new document, or one about memory or a file, is not a change to the open one.
++    if re.search(
++        r"\b(?:new|another|separate|different)\s+(?:document|doc|letter|file|note)\b|"
++        r"\bas\s+an?\s+(?:new\s+)?(?:document|doc|file|pdf|word\b)|"
++        r"\b(?:memory|memories|remember|forget|library|script|powershell)\b",
++        text,
++    ):
++        return False
+     return bool(re.search(
+         r"\b(?:edit|change|update|fix|rewrite|reword|revise|replace|remove|delete|add|append|"
+         r"insert|shorten|expand|make|turn)\b",
+@@ -11392,8 +11336,10 @@ def _active_document_mutation_requires_tool(
+ 
+ def _has_successful_active_document_mutation(tool_events: Sequence[Dict[str, Any]]) -> bool:
+     for event in tool_events or ():
++        # Medusa: writing a new document, or deleting one, also counts as having done the work.
+         if str(event.get("tool") or "") not in {
+             "edit_document", "update_document", "suggest_document",
++            "create_document", "manage_documents", "mcp__lsfiles__create_file",
+         }:
+             continue
+         output = str(event.get("output") or "").strip().lower()
+@@ -22474,6 +22420,11 @@ async def stream_agent_loop(
                  ),
                  usage_source="real" if direct_has_real_usage else "estimated",
              )
@@ -905,7 +943,7 @@ index f6693b1..5dd50c5 100644
              failure_note = f"[Agent stopped: {failure_message}]"
              terminal_round = (
                  f"{direct_response.strip()}\n\n{failure_note}"
-@@ -23234,6 +23170,10 @@ async def stream_agent_loop(
+@@ -23234,6 +23185,10 @@ async def stream_agent_loop(
          # caller-policy snapshot must not claim Web is disabled after the
          # route has explicitly admitted a concrete search/fetch operation.
          _web_search_unavailable_turn = False
@@ -916,7 +954,7 @@ index f6693b1..5dd50c5 100644
      _base_relevant_tools = None if _relevant_tools is None else set(_relevant_tools)
      _native_terminal_runtime = bool(
          isinstance(client_runtime_context, dict)
-@@ -26166,8 +26106,8 @@ async def stream_agent_loop(
+@@ -26166,8 +26121,8 @@ async def stream_agent_loop(
              break
          if _web_search_unavailable_turn:
              full_response = (
@@ -927,7 +965,7 @@ index f6693b1..5dd50c5 100644
              )
              round_texts.append(full_response)
              round_models.append(actual_model)
-@@ -27019,6 +26959,9 @@ async def stream_agent_loop(
+@@ -27019,6 +26974,9 @@ async def stream_agent_loop(
                  or _parse_qwen_explicit_session_find(_last_user)
                  or _parse_qwen_explicit_admin_request(_last_user)
              )
@@ -937,7 +975,7 @@ index f6693b1..5dd50c5 100644
              if (
                  _preemptive_explicit_request
                  and _preemptive_explicit_request[0] in {
-@@ -27415,6 +27358,12 @@ async def stream_agent_loop(
+@@ -27415,6 +27373,12 @@ async def stream_agent_loop(
                  # Let the completion gate retain the original failure even
                  # when earlier tool evidence supplies useful fallback prose.
                  yield chunk
@@ -950,7 +988,7 @@ index f6693b1..5dd50c5 100644
                  terminal_status = None
                  try:
                      error_line = next(
-@@ -27701,7 +27650,11 @@ async def stream_agent_loop(
+@@ -27701,7 +27665,11 @@ async def stream_agent_loop(
                              "the workspace. No file was changed. Retry the request; the "
                              "workspace bridge is still connected."
                              if _workspace_read_requires_mutation
@@ -963,7 +1001,7 @@ index f6693b1..5dd50c5 100644
                          )
                      yield f'data: {json.dumps({"type": "final_response", "content": _failure_text})}\n\n'
                  # A terminal provider/request failure is not a completed Agent
-@@ -27882,7 +27835,8 @@ async def stream_agent_loop(
+@@ -27882,7 +27850,8 @@ async def stream_agent_loop(
                          # Keep a textual tool wrapper in round_response so it
                          # can reach the policy executor, but do not show the
                          # wrapper in the chat before the blocked result.
@@ -973,7 +1011,7 @@ index f6693b1..5dd50c5 100644
                              # A broad memory listing is rendered as a compact
                              # count below; never stream the raw 200+ entry dump.
                              continue
-@@ -29015,6 +28969,10 @@ async def stream_agent_loop(
+@@ -29015,6 +28984,10 @@ async def stream_agent_loop(
              _qwen_explicit_tool, _qwen_explicit_args = _explicit_theme_change_request
          elif _explicit_open_panel_request:
              _qwen_explicit_tool, _qwen_explicit_args = _explicit_open_panel_request
@@ -984,7 +1022,7 @@ index f6693b1..5dd50c5 100644
          _spam_confirmation_blocks = []
          if not guide_only and _contextual_email_followup:
              _spam_confirmation_blocks = _contextual_spam_confirmation_blocks(
-@@ -29763,6 +29721,13 @@ async def stream_agent_loop(
+@@ -29763,6 +29736,13 @@ async def stream_agent_loop(
                      _memory_filtered_blocks.append(_block)
                      if _idx < len(converted_calls):
                          _memory_filtered_calls.append(converted_calls[_idx])
@@ -998,7 +1036,7 @@ index f6693b1..5dd50c5 100644
                  else:
                      _memory_dropped = True
              if _memory_dropped:
-@@ -30264,9 +30229,8 @@ async def stream_agent_loop(
+@@ -30264,9 +30244,8 @@ async def stream_agent_loop(
                      round_response += _synth
                      full_response += _synth
                  else:
@@ -1010,7 +1048,7 @@ index f6693b1..5dd50c5 100644
                      yield f'data: {json.dumps({"delta": _fb})}\n\n'
                      round_response += _fb
                      full_response += _fb
-@@ -30283,7 +30247,8 @@ async def stream_agent_loop(
+@@ -30283,7 +30262,8 @@ async def stream_agent_loop(
          )
          _oversized_svg = None
          if (
@@ -1020,7 +1058,7 @@ index f6693b1..5dd50c5 100644
              and session_id
              and "create_document" not in (disabled_tools or set())
          ):
-@@ -30369,6 +30334,10 @@ async def stream_agent_loop(
+@@ -30369,6 +30349,10 @@ async def stream_agent_loop(
          if tool_blocks and (
              _is_tool_preamble(cleaned_round)
              or _looks_like_agent_reasoning_preamble(cleaned_round)
@@ -1031,7 +1069,7 @@ index f6693b1..5dd50c5 100644
              or (
                  _contextual_weather_status_followup
                  and cleaned_round.rstrip().endswith("?")
-@@ -30615,6 +30584,27 @@ async def stream_agent_loop(
+@@ -30615,6 +30599,27 @@ async def stream_agent_loop(
              yield f'data: {json.dumps({"type": "agent_step", "round": round_num + 1})}\n\n'
              continue
  
@@ -1059,7 +1097,7 @@ index f6693b1..5dd50c5 100644
          if not tool_blocks:
              # A terminal model can keep emitting long prose after artifact
              # recovery has explicitly narrowed the surface to a required
-@@ -31101,7 +31091,12 @@ async def stream_agent_loop(
+@@ -31101,7 +31106,12 @@ async def stream_agent_loop(
                      _state_actions,
                  )
                  and not guide_only
@@ -1072,7 +1110,7 @@ index f6693b1..5dd50c5 100644
                  if round_texts:
                      round_texts.pop()
                  if round_models:
-@@ -31131,6 +31126,7 @@ async def stream_agent_loop(
+@@ -31131,6 +31141,7 @@ async def stream_agent_loop(
                  )
                  and _intent_nudge_count < _MAX_INTENT_NUDGES
                  and not guide_only
@@ -1080,7 +1118,7 @@ index f6693b1..5dd50c5 100644
              ):
                  _intent_nudge_count += 1
                  if round_texts:
-@@ -32950,10 +32946,15 @@ async def stream_agent_loop(
+@@ -32950,10 +32961,15 @@ async def stream_agent_loop(
                      )
                  except (TypeError, json.JSONDecodeError):
                      _read_block_path = full_command
@@ -1096,7 +1134,7 @@ index f6693b1..5dd50c5 100644
                  ):
                      block = type(block)(block.tool_type, _requested_file)
                      full_command = _requested_file
-@@ -36537,7 +36538,8 @@ async def stream_agent_loop(
+@@ -36537,7 +36553,8 @@ async def stream_agent_loop(
              logger.info("[agent] completed explicit memory search")
              break
  
@@ -1106,7 +1144,7 @@ index f6693b1..5dd50c5 100644
              # The memory tool already produced the bounded user-facing answer.
              # Do not spend a second model round asking for prose around it.
              full_response = _memory_listing_summary
-@@ -37726,6 +37728,11 @@ async def stream_agent_loop(
+@@ -37726,6 +37743,11 @@ async def stream_agent_loop(
      )
      if _fallback_chunk:
          yield _fallback_chunk
@@ -1118,7 +1156,7 @@ index f6693b1..5dd50c5 100644
  
      # Do not persist raw textual tool-call JSON / role markers as assistant
      # prose. Local finetunes may emit those before the parser catches and
-@@ -38301,7 +38308,18 @@ async def stream_agent_loop(
+@@ -38301,7 +38323,18 @@ async def stream_agent_loop(
      ):
          yield f"data: {json.dumps({'type': 'final_response', 'content': full_response.strip()})}\n\n"
  
@@ -1236,10 +1274,47 @@ index b8b2edf..f0f54ed 100644
          denied = bool(result.get('blocked') or result.get('approval_required')
                        or str(result.get('failure_kind', '')).endswith('_denied'))
 diff --git a/src/agent_runtime/owned_resources.py b/src/agent_runtime/owned_resources.py
-index 72e9d7e..e9f99a1 100644
+index 72e9d7e..b0a695c 100644
 --- a/src/agent_runtime/owned_resources.py
 +++ b/src/agent_runtime/owned_resources.py
-@@ -194,12 +194,21 @@ def _vault_selector(owner, selector):
+@@ -76,9 +76,27 @@ def _note_shared_with(owner, row):
+         db.close()
+ 
+ 
++def _ownerless_is_local(namespace, row_owner, owner):
++    """Medusa: one user, no sign-in. Documents and chats are saved with no owner, while owned
++    tools run as the reserved local owner (see owned_tool_owner). Without this, every edit,
++    read-back or delete of a saved document was refused as "missing or inaccessible"."""
++    if namespace not in {"documents", "threads"} or row_owner:
++        return False
++    from src.owner_identity import auth_disabled, DEFAULT_LOCAL_OWNER
++    return auth_disabled() and owner == DEFAULT_LOCAL_OWNER
++
++
++def _owner_filter(namespace, model, owner):
++    if _ownerless_is_local(namespace, None, owner):
++        from sqlalchemy import or_
++        return or_(model.owner == owner, model.owner.is_(None), model.owner == "")
++    return model.owner == owner
++
++
+ def _record(namespace, owner, thread, row):
+     if (not isinstance(getattr(row, "id", None), str) or row.id in {"", "*"}
+             or (getattr(row, "owner", None) != owner
++                and not _ownerless_is_local(namespace, getattr(row, "owner", None), owner)
+                 and not (namespace == "notes" and _note_shared_with(owner, row)))):
+         raise ResourceIdentityError("Record ownership is unresolved")
+     linked = str(getattr(row, "session_id", "") or "") if namespace == "documents" else row.id if namespace == "threads" else ""
+@@ -95,7 +113,7 @@ def _row(namespace, identifier, owner):
+             from core import notes_sharing
+             query = notes_sharing.readable_notes_query(db, owner).filter(Note.id == identifier)
+         else:
+-            query = db.query(model).filter(model.id == identifier, model.owner == owner)
++            query = db.query(model).filter(model.id == identifier, _owner_filter(namespace, model, owner))
+         row = query.first()
+         if row is None or (namespace == "documents" and not row.is_active):
+             raise ResourceIdentityError("Owned record is missing or inaccessible")
+@@ -194,12 +212,21 @@ def _vault_selector(owner, selector):
      return matches[0]
  
  
@@ -1262,7 +1337,7 @@ index 72e9d7e..e9f99a1 100644
              and (row["id"].startswith(identifier) if prefix else row["id"] == identifier)]
      if len(rows) != 1 or not identifier or rows[0].get("timestamp") is None or rows[0]["id"] in {"", "*"}:
          raise ResourceIdentityError("Memory selector is missing or ambiguous")
-@@ -309,7 +318,13 @@ def needs_owned_binding(operation):
+@@ -309,7 +336,13 @@ def needs_owned_binding(operation):
      return True
  
  
@@ -1276,7 +1351,16 @@ index 72e9d7e..e9f99a1 100644
      if not owner or not thread_id:
          raise ResourceIdentityError("Owned operations require an owner and invocation thread")
      if document_id is not None and (not isinstance(document_id, str) or not document_id.strip()):
-@@ -458,7 +473,7 @@ def admit_owned_operation(authority, operation, *, document_id=None, approved=No
+@@ -339,7 +372,7 @@ def resolve_owned_operation(operation, *, owner, thread_id, request_id="", docum
+                 from core.database import SessionLocal, Document
+                 db = SessionLocal()
+                 try:
+-                    row = db.query(Document).filter(Document.owner == owner, Document.is_active == True).order_by(Document.updated_at.desc(), Document.id).first()
++                    row = db.query(Document).filter(_owner_filter("documents", Document, owner), Document.is_active == True).order_by(Document.updated_at.desc(), Document.id).first()
+                     identifier = row.id if row is not None else ""
+                 finally:
+                     db.close()
+@@ -458,7 +491,7 @@ def admit_owned_operation(authority, operation, *, document_id=None, approved=No
      bound = (approved if approved is not None else resolve_owned_operation(operation, owner=authority.owner,
               thread_id=authority.session_id, request_id=authority.request_id, document_id=document_id))
      if (not isinstance(bound, BoundOwnedOperation) or bound.operation != operation

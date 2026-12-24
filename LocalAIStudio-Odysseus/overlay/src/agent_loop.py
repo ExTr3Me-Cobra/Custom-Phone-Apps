@@ -1994,6 +1994,10 @@ def _state_manager_expected_action(
     if "manage_documents" in tools and re.search(r"\b(?:documents?|docs?)\b", positive_value):
         if actions & {"add", "create", "save"}:
             return "", set()
+        # Medusa: "write me a meal plan as a document, with a shopping list" asks for a new
+        # document. The word "list" in it is not a request to list the Library.
+        if re.search(r"\b(?:write|make|draft|compose|put\s+together|turn)\b", positive_value):
+            return "", set()
         return "manage_documents", actions
     if "manage_research" in tools and re.search(r"\b(?:research|reports?)\b", positive_value):
         return "manage_research", actions
@@ -11314,6 +11318,15 @@ def _active_document_mutation_requires_tool(
     # polished reply in chat and leave the actual sendable draft untouched.
     if _is_email_document_obj(active_document) and _email_reply_draft_requested(text):
         return True
+    # Medusa: an open document does not make every "make", "add" or "remove" an edit to it.
+    # A request for a new document, or one about memory or a file, is not a change to the open one.
+    if re.search(
+        r"\b(?:new|another|separate|different)\s+(?:document|doc|letter|file|note)\b|"
+        r"\bas\s+an?\s+(?:new\s+)?(?:document|doc|file|pdf|word\b)|"
+        r"\b(?:memory|memories|remember|forget|library|script|powershell)\b",
+        text,
+    ):
+        return False
     return bool(re.search(
         r"\b(?:edit|change|update|fix|rewrite|reword|revise|replace|remove|delete|add|append|"
         r"insert|shorten|expand|make|turn)\b",
@@ -11323,8 +11336,10 @@ def _active_document_mutation_requires_tool(
 
 def _has_successful_active_document_mutation(tool_events: Sequence[Dict[str, Any]]) -> bool:
     for event in tool_events or ():
+        # Medusa: writing a new document, or deleting one, also counts as having done the work.
         if str(event.get("tool") or "") not in {
             "edit_document", "update_document", "suggest_document",
+            "create_document", "manage_documents", "mcp__lsfiles__create_file",
         }:
             continue
         output = str(event.get("output") or "").strip().lower()

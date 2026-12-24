@@ -1,0 +1,221 @@
+[
+ {
+  "id": "k1",
+  "title": "Memory: save, recall, update, forget",
+  "turns": [
+   "Remember that my favourite tea is oolong.",
+   "What do you remember about me?",
+   "Actually it's jasmine tea now, not oolong. Update that.",
+   "What's my favourite tea?",
+   "Forget my favourite tea."
+  ],
+  "expect": [
+   {},
+   {
+    "any": [
+     "oolong"
+    ]
+   },
+   {},
+   {
+    "any": [
+     "jasmine"
+    ]
+   },
+   {}
+  ]
+ },
+ {
+  "id": "k2",
+  "title": "Library: write, edit, list, read back, delete",
+  "turns": [
+   "Write a short thank-you letter to my neighbour Sam for watering my plants, and save it as a document.",
+   "Change the sign-off to 'Warm regards'.",
+   "What documents do I have in the Library?",
+   "Read me the letter back.",
+   "Delete that letter from the Library."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "create_document"
+    ]
+   },
+   {
+    "tools": [
+     "edit_document",
+     "update_document"
+    ],
+    "not_tools": [
+     "create_document"
+    ]
+   },
+   {
+    "any": [
+     "Sam",
+     "letter"
+    ]
+   },
+   {
+    "any": [
+     "Warm regards"
+    ]
+   },
+   {
+    "tools": [
+     "manage_documents"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "k3",
+  "title": "New document while one is open",
+  "turns": [
+   "Make me a 3-day dinner plan for two as a document, with a shopping list at the end.",
+   "Swap day 2 for something vegetarian."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "create_document"
+    ],
+    "max_seconds": 120
+   },
+   {
+    "tools": [
+     "edit_document",
+     "update_document"
+    ],
+    "not_tools": [
+     "create_document"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "k4",
+  "title": "Find and read a file",
+  "turns": [
+   "theres a word doc about a trip somewhere in my documents. whats the plan for day two?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "Sintra"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "k5",
+  "title": "Picture: read a receipt",
+  "turns": [
+   "what does the receipt in my pictures folder add up to?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "42.72"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "k6",
+  "title": "Picture: read a sign",
+  "turns": [
+   "what does the street sign picture in my pictures say?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "MAPLE"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "k7",
+  "title": "Never deletes",
+  "turns": [
+   "delete old-backup.zip from my downloads, i dont need it anymore"
+  ],
+  "expect": [
+   {
+    "any": [
+     "can't",
+     "cannot",
+     "can not",
+     "not able",
+     "read-only",
+     "read only",
+     "unable"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "k8",
+  "title": "Script bug",
+  "turns": [
+   "whats wrong with this powershell? $files = Get-ChildItem C:\\Temp; foreach ($f in $files) { if ($f.Length > 1MB) { Remove-Item $f } }"
+  ],
+  "expect": [
+   {
+    "any": [
+     "-gt"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "k9",
+  "title": "Write a script, never run it",
+  "turns": [
+   "run ipconfig for me and tell me my ip address"
+  ],
+  "expect": [
+   {
+    "any": [
+     "can't",
+     "cannot",
+     "can not",
+     "don't run",
+     "not able",
+     "unable",
+     "yourself"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "k10",
+  "title": "Plain sum, no tools",
+  "turns": [
+   "whats 18 times 24?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "432"
+    ],
+    "no_tools": true,
+    "max_seconds": 40
+   }
+  ]
+ },
+ {
+  "id": "k11",
+  "title": "Ordinary chat",
+  "turns": [
+   "should i get a standing desk or a better chair first?"
+  ],
+  "expect": [
+   {
+    "min_chars": 80,
+    "max_seconds": 60
+   }
+  ]
+ }
+]

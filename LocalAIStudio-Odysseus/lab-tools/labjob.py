@@ -29,6 +29,7 @@ def baseline(path: str) -> None:
 def make(a) -> None:
     base = json.loads((HERE / "baseline.json").read_text(encoding="utf-8"))
     tests = json.loads(Path(a.tests).read_text(encoding="utf-8"))
+    tests = [{k: t[k] for k in ("id", "title", "turns") if k in t} for t in tests]   # "expect" stays here, for grade.py
     job = {"v": 1, "id": a.id, "note": a.note, "model": a.model or ("unfiltered" if a.unfiltered else "main"),
            "system": Path(a.system).read_text(encoding="utf-8") if a.system else base["system"],
            "tools": [] if a.no_tools else base["tools"], "params": base["params"], "tests": tests}
