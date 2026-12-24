@@ -68,6 +68,23 @@ _orig_connect = socket.socket.connect
 _orig_connect_ex = socket.socket.connect_ex
 
 
+WEB_LOG = os.environ.get("LS_WEB_LOG", "")
+
+
+def _trace(text: str) -> None:
+    """One line in the helper's own log (see diag.web_log). Never allowed to break a lookup."""
+    if not WEB_LOG:
+        return
+    try:
+        p = Path(WEB_LOG)
+        if p.exists() and p.stat().st_size > 300_000:
+            p.unlink()
+        with p.open("a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + re.sub(r"\s+", " ", str(text))[:600] + "\n")
+    except OSError:
+        pass
+
+
 def _public_ip(addr: str) -> bool:
     try:
         ip = ipaddress.ip_address(addr.split("%")[0])
@@ -275,14 +292,18 @@ def search_web(query: str) -> list[dict]:
     merged, seen, errors = [], set(), []
     try:
         first = search_searxng(query)
+        _trace(f"search '{query}': searxng gave {len(first)} results")
     except Exception as e:  # noqa: BLE001
         logger.info("searxng unavailable: %s", e)
+        _trace(f"search '{query}': searxng FAILED: {type(e).__name__}: {e}")
         errors.append("searxng"); first = []
     batches = [first]
     if len(first) < 4:
         try:
             batches.append(search_duckduckgo(query))
+            _trace(f"search '{query}': duckduckgo gave {len(batches[-1])} results")
         except Exception as e:  # noqa: BLE001
+            _trace(f"search '{query}': duckduckgo FAILED: {type(e).__name__}: {e}")
             errors.append(f"duckduckgo: {e}")
     for batch in batches:
         for item in batch:
@@ -357,6 +378,7 @@ def research(question: str) -> str:
     if not question:
         return "No question was given."
     model = _pick_model()
+    _trace(f"question: {question} (model {model})")
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]
     sources: list[str] = []
     searches = pages = 0
@@ -402,12 +424,14 @@ def research(question: str) -> str:
                     else:
                         pages += 1
                         page = open_page(args.get("url", ""))
+                        _trace(f"page {args.get('url', '')}: read {len(page.get('text') or '')} characters")
                         sources.append(page["url"])
                         out = json.dumps(page, ensure_ascii=False)
                 else:
                     out = f"Unknown tool {name}"
             except Exception as e:
                 out = f"Failed: {e}"
+                _trace(f"{name} {json.dumps(args, ensure_ascii=False)[:200]} FAILED: {type(e).__name__}: {e}")
             messages.append({"role": "tool", "content": out, "tool_name": name or ""})
     messages.append({"role": "user", "content": "Stop using tools now and write the final answer."})
     resp = _ollama("/api/chat", {"model": model, "messages": messages, "stream": False, "think": False,

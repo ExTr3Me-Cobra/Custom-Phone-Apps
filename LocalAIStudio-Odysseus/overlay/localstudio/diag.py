@@ -71,6 +71,12 @@ def _old() -> Path:
     return _folder() / "diag-old.log"
 
 
+def web_log() -> Path:
+    """The web helper's own notes: which searches and pages worked or failed, and why.
+    The helper is a separate program, so it writes its own small file here."""
+    return _folder() / "web-helper.log"
+
+
 def _clip(value, limit: int = 4000) -> str:
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
     if len(text) > limit:
@@ -380,20 +386,25 @@ def collect(clear: bool, everything: bool = False) -> dict:
                 body += p.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 pass
+        try:
+            helper = web_log().read_text(encoding="utf-8", errors="replace")[-60000:]
+        except OSError:
+            helper = ""
         total = len(body)
         left_out = 0 if everything else max(0, total - COPY_CHARS)
         if left_out:
             body = body[left_out:]
             body = body[body.find("\n") + 1:]
         if clear:
-            for p in (_old(), _new()):
+            for p in (_old(), _new(), web_log()):
                 try:
                     p.unlink()
                 except OSError:
                     pass
             _seen.clear()
     note = f" (the {left_out} oldest characters were left out to keep this pasteable)" if left_out else ""
-    text = _hide_name(head + engine + f"\n\n== APP LOG, oldest first{note} ==\n" + body)
+    text = _hide_name(head + engine + "\n\n== WEB HELPER, what each search and page did ==\n" + (helper or "(nothing)\n")
+                      + f"\n\n== APP LOG, oldest first{note} ==\n" + body)
     if clear:
         write("start", "Diagnostic log copied and cleared.")
     return {"text": text, "characters": len(text), "cleared": bool(clear)}

@@ -127,7 +127,13 @@ def _patch_builtin_mcp() -> None:
     b._BUILTIN_SERVERS["lsweb"] = ("localstudio/web_agent_server.py", "Medusa AI Studio: Web helper")
     b._BUILTIN_SERVERS["lsfiles"] = ("localstudio/files_server.py", "Medusa AI Studio: File export")
     b._BUILTIN_SERVICE_ENV["lsweb"] = ("LS_OLLAMA_URL", "LS_MODEL_MAIN", "LS_MODEL_VISION",
-                                       "LS_KEEP_ALIVE", "LS_WEB_MODEL", "LS_SEARXNG_URL")
+                                       "LS_KEEP_ALIVE", "LS_WEB_MODEL", "LS_SEARXNG_URL", "LS_WEB_LOG")
+    try:
+        # Where the helper notes what each search and page did, so a failed lookup can be explained.
+        from localstudio import diag
+        os.environ["LS_WEB_LOG"] = str(diag.web_log())
+    except Exception:
+        logger.exception("Could not set the web helper's log")
     b._BUILTIN_SERVICE_ENV["lsfiles"] = ()
 
 
