@@ -16940,12 +16940,32 @@ def _empty_response_fallback(
         # Reuse the deterministic renderer that handles normal terminal tool
         # completion. Context-only snapshots are evidence, not the user action,
         # so prefer the initiating non-context tool when one exists.
+        # Medusa: after several tools, one look-up's raw message is not the answer. A silent
+        # model that had searched memory and the Library and then read a file used to reply
+        # "No documents found." Only a single tool's own outcome, or a change that was made
+        # (a document written, a memory saved), speaks for the turn; otherwise say so plainly.
+        _real_events = [e for e in tool_events if isinstance(e, dict) and not e.get("context_only")]
+
+        def _is_lookup(event) -> bool:
+            if str(event.get("tool") or "") in {"create_document", "edit_document", "update_document",
+                                                "mcp__lsfiles__create_file"}:
+                return False
+            command = str(event.get("command") or "").lower()
+            return not re.search(r'"action"\s*:\s*"(?:add|create|save|edit|update|delete|remove|forget)', command)
+
+        _several_lookups = len(_real_events) > 1
         for event in reversed(tool_events):
             if not isinstance(event, dict) or event.get("context_only"):
+                continue
+            if _several_lookups and _is_lookup(event):
                 continue
             summary = _ody_qwen_terminal_tool_summary(event)
             if summary:
                 return summary, f'data: {json.dumps({"type": "final_response", "content": summary})}\n\n'
+        if _several_lookups:
+            summary = ("I looked, but I didn't manage to put an answer together from what I "
+                       "found. Ask me again, or ask about one part at a time.")
+            return summary, f'data: {json.dumps({"type": "final_response", "content": summary})}\n\n'
         for event in reversed(tool_events):
             if not isinstance(event, dict):
                 continue
