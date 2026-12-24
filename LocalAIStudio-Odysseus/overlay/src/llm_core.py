@@ -1386,6 +1386,13 @@ def _medusa_sampling(payload: Dict, url: str, model: str) -> None:
     if name.startswith("qwen3.6") or "qwen3.6-abliterated" in name:
         if temp is None or temp >= 0.95:
             payload["temperature"] = 0.7
+        try:  # A chat turn: the app picks the temperature by the kind of task (no slider).
+            from localstudio import sampling as _ls_sampling
+            if _ls_sampling.is_demi_turn(payload.get("messages")):
+                payload["temperature"], _why = _ls_sampling.pick(payload.get("messages"))
+                logger.info("Temperature %.1f (%s)", payload["temperature"], _why)
+        except Exception:
+            logger.exception("Could not pick a temperature")
         payload.setdefault("top_p", 0.8)
         payload.setdefault("top_k", 20)
         payload.setdefault("presence_penalty", 0.5)  # Medusa: 1.5 made phrasing stilted in Demi Lab rounds

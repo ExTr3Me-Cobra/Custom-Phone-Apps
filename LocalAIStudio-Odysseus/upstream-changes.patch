@@ -638,10 +638,10 @@ index bf22c20..f2bc159 100644
                      for m in relevant:
                          self._last_used_memories.append({"text": m["text"], "category": m.get("category", "fact"), "type": "recalled"})
 diff --git a/src/llm_core.py b/src/llm_core.py
-index 9a9b251..6802cde 100644
+index 9a9b251..c502143 100644
 --- a/src/llm_core.py
 +++ b/src/llm_core.py
-@@ -1368,7 +1368,36 @@ def _openrouter_requires_reasoning(model: str) -> bool:
+@@ -1368,7 +1368,43 @@ def _openrouter_requires_reasoning(model: str) -> bool:
      return model_id == "x-ai/grok-4.5" or model_id == "grok-4.5"
  
  
@@ -663,6 +663,13 @@ index 9a9b251..6802cde 100644
 +    if name.startswith("qwen3.6") or "qwen3.6-abliterated" in name:
 +        if temp is None or temp >= 0.95:
 +            payload["temperature"] = 0.7
++        try:  # A chat turn: the app picks the temperature by the kind of task (no slider).
++            from localstudio import sampling as _ls_sampling
++            if _ls_sampling.is_demi_turn(payload.get("messages")):
++                payload["temperature"], _why = _ls_sampling.pick(payload.get("messages"))
++                logger.info("Temperature %.1f (%s)", payload["temperature"], _why)
++        except Exception:
++            logger.exception("Could not pick a temperature")
 +        payload.setdefault("top_p", 0.8)
 +        payload.setdefault("top_k", 20)
 +        payload.setdefault("presence_penalty", 0.5)  # Medusa: 1.5 made phrasing stilted in Demi Lab rounds
@@ -678,7 +685,7 @@ index 9a9b251..6802cde 100644
      if _is_odysseus_qwen_tool_router_model(model) and is_local_endpoint(url):
          payload["temperature"] = 0.0
          payload["top_p"] = 1.0
-@@ -1544,6 +1573,42 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
+@@ -1544,6 +1580,42 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
      return _HARMONY_TOOL_ALIASES_REVERSE.get(name, name)
  
  
@@ -721,7 +728,7 @@ index 9a9b251..6802cde 100644
  def _scrub_openai_chat_tool_reasoning(payload: Dict, target_url: str, model: str) -> None:
      if not payload.get("tools"):
          return
-@@ -2903,7 +2968,8 @@ async def llm_call_async(
+@@ -2903,7 +2975,8 @@ async def llm_call_async(
              and _supports_thinking(model)
              and not _is_odysseus_qwen_tool_router_model(model)
          ):
@@ -731,7 +738,7 @@ index 9a9b251..6802cde 100644
          if provider == "mistral" and _supports_thinking(model):
              payload["reasoning_effort"] = _MISTRAL_REASONING_EFFORT
          _apply_local_cache_affinity(payload, url, session_id)
-@@ -3181,7 +3247,8 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
+@@ -3181,7 +3254,8 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
              and _supports_thinking(model)
              and not _is_odysseus_qwen_tool_router_model(model)
          ):
@@ -806,7 +813,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..f170e66 100644
+index d9be926..661831d 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -950,16 +957,31 @@ index d9be926..f170e66 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=319">
-+<script type="module" src="/lo/static/localstudio.js?v=319"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=320">
++<script type="module" src="/lo/static/localstudio.js?v=320"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>
 diff --git a/static/js/chat.js b/static/js/chat.js
-index 54f938f..045f203 100644
+index 54f938f..5f0c131 100644
 --- a/static/js/chat.js
 +++ b/static/js/chat.js
-@@ -2428,10 +2428,7 @@ import { invalidateSettings } from './appConfig.js';
+@@ -878,13 +878,7 @@ import { invalidateSettings } from './appConfig.js';
+       input.addEventListener('change', () => _saveChatGenerationSettings({ [key]: key === 'max_tokens_override' && Number(input.value) > 8192 ? null : Number(input.value) }));
+       row.appendChild(input); popup.appendChild(row);
+     };
+-    addGenerationSlider('Temperature', effectiveTemperature(d), 0, 2, 0.1, v => Number(v).toFixed(1), 'temperature_override');
+-    if (temperatureHint(d)) {
+-      const hintEl = document.createElement('div');
+-      hintEl.style.cssText = 'font-size:11px;opacity:0.65;margin-top:2px;';
+-      hintEl.textContent = temperatureHint(d);
+-      popup.appendChild(hintEl);
+-    }
++    // Medusa: no Temperature slider. The app picks it per message (localstudio/sampling.py).
+     addGenerationSlider('Max tokens', d.max_tokens_override ?? 8448, 256, 8448, 256, v => Number(v) > 8192 ? 'No limit' : Number(v).toLocaleString(), 'max_tokens_override');
+ 
+ 	    const threshold = _clampAutoCompactThreshold(d.auto_compact_threshold || 85);
+@@ -2428,10 +2422,7 @@ import { invalidateSettings } from './appConfig.js';
            el('message').value = '';
            if (uiModule.autoResize) uiModule.autoResize(el('message'));
            addMessage('assistant',
@@ -971,7 +993,7 @@ index 54f938f..045f203 100644
            _releaseSendFlag();
            return;
          }
-@@ -2439,10 +2436,7 @@ import { invalidateSettings } from './appConfig.js';
+@@ -2439,10 +2430,7 @@ import { invalidateSettings } from './appConfig.js';
          el('message').value = '';
          if (uiModule.autoResize) uiModule.autoResize(el('message'));
          addMessage('assistant',
@@ -983,7 +1005,7 @@ index 54f938f..045f203 100644
          _releaseSendFlag();
          return;
        }
-@@ -4554,7 +4548,7 @@ import { invalidateSettings } from './appConfig.js';
+@@ -4554,7 +4542,7 @@ import { invalidateSettings } from './appConfig.js';
                    _thinkingRecheckAt = _falseCloseDeadline || 0;
                    if (spinner && spinner.element) spinner.destroy();
  
@@ -992,7 +1014,7 @@ index 54f938f..045f203 100644
                    var thinkBody = roundHolder.querySelector('.body');
                    var thinkContent = _ensureStreamLayout(thinkBody);
                    thinkContent.style.minHeight = '';
-@@ -4565,9 +4559,9 @@ import { invalidateSettings } from './appConfig.js';
+@@ -4565,9 +4553,9 @@ import { invalidateSettings } from './appConfig.js';
                          <div class="thinking-header-left"><span class="live-think-header-text">Thinking\u2026</span></div>
                          <span class="live-think-spinner-slot" style="flex-shrink:0;margin-left:auto;"></span>
                          <span class="live-think-timer" style="font-size:11px;opacity:0.4;font-variant-numeric:tabular-nums;margin-left:6px;margin-right:5px;"></span>
