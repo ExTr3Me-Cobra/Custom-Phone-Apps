@@ -270,3 +270,6 @@ body.ls-snakes-no-leaves #petals-canvas { display: none !important; }
 #ls-theme-undo:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 10%, transparent); }
 #ls-theme-undo:disabled { opacity: .4; cursor: default; }
 
+
+/* No logo or app name above the side menu: the menu button stands alone. */
+#sidebar #sidebar-brand-btn { display: none !important; }
