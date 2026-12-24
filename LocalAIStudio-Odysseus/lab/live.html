@@ -310,7 +310,7 @@ function drawChat(view, live) {
   }
   const i = curIndex(view, live), t = view.tests[i];
   $("title").textContent = t.title;
-  $("sub").textContent = "Test " + (i + 1) + " of " + view.tests.length + (view.model === "unfiltered" ? " · Unfiltered model" : view.model === "trial" ? " · Comparison model" : "");
+  $("sub").textContent = "Test " + (i + 1) + " of " + view.tests.length + (view.model === "unfiltered" ? " · Unfiltered model" : "");
   if (!t.turns.length) chat.append(el("div", "muted", t.state === "waiting" ? "Not started yet." : "No messages."));
   t.turns.forEach((turn, n) => {
     const c = el("div", "msg claude"), who = el("div", "who"); who.append(el("span", "av", "C"), document.createTextNode("CLAUDE ASKS"));

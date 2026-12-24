@@ -1,4 +1,4 @@
-# Medusa AI Studio 3.15 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.16 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -30,9 +30,7 @@ $Models = @(
 # Tried in order; the app finds whichever one is installed.
 $UnfilteredTags   = @('huihui_ai/qwen3.6-abliterated:35b-a3b-q4_K', 'huihui_ai/qwen3.6-abliterated:35b-a3b', 'huihui_ai/qwen3.6-abliterated:35b')
 $UnfilteredSizeGB = 22
-# Optional comparison model: only Demi Lab test rounds use it, to compare against the chat model.
-$TrialTag    = 'gpt-oss:20b'
-$TrialSizeGB = 14
+$OldTrialTag = 'gpt-oss:20b'   # removed if present, see below
 $Utf8NoBom = New-Object System.Text.UTF8Encoding $false
 # Private web search: SearXNG inside its own small, locked-down Linux system (WSL).
 $SearchDistro = 'LocalAIStudio-Search'
@@ -113,7 +111,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        MEDUSA AI STUDIO 3.15 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.16 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -447,24 +445,15 @@ if ($haveUnf) {
     }
 }
 
-Write-Step 'The comparison model for Demi Lab'
-if (@(Get-InstalledModels) -contains $TrialTag) {
-    Write-Host "Comparison model: already downloaded ($TrialTag)." -ForegroundColor Green
-} else {
-    $freeGB = Get-FreeGB $modelsDir
-    if ($freeGB -lt ($TrialSizeGB + 5)) {
-        Write-Host "Skipped the comparison model: it needs about $($TrialSizeGB + 5) GB free, only $freeGB GB left." -ForegroundColor Yellow
-    } else {
-        Write-Host "Downloading the comparison model ($TrialTag, about $TrialSizeGB GB). Only Demi Lab test rounds use it." -ForegroundColor Yellow
-        Invoke-Native { & $ollama pull $TrialTag }
-        if ($LASTEXITCODE -eq 0) { Write-Host 'Comparison model: done.' -ForegroundColor Green }
-        else { Write-Host 'Could not download the comparison model. Everything else works.' -ForegroundColor Yellow }
-    }
+# Version 3.15 downloaded a comparison model for Demi Lab. It lost the comparison, so free its disk space.
+if (@(Get-InstalledModels) -contains $OldTrialTag) {
+    Write-Host "Removing the old comparison model ($OldTrialTag, about 14 GB)..." -ForegroundColor Yellow
+    Invoke-Native { & $ollama rm $OldTrialTag }
 }
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.15'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.16'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell

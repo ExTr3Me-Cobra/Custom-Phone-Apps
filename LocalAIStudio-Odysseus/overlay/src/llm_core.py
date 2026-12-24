@@ -1581,10 +1581,6 @@ def _apply_ollama_compat_thinking(payload: Dict, model: str, thinking_mode: Opti
     the user's PC, "low" gives a couple of hundred characters of thinking and the best answers,
     "none" gives no thinking at all. Other model families keep the upstream setting, untested.
     """
-    if "gpt-oss" in (model or "").lower():
-        # Demi Lab's comparison model: it cannot switch thinking off, "low" is its shortest.
-        payload["reasoning_effort"] = "medium" if _normalize_thinking_mode(thinking_mode) == "on" else "low"
-        return
     if "qwen" not in (model or "").lower():
         payload["think"] = False
         return
@@ -1898,7 +1894,6 @@ _THINKING_MODEL_PATTERNS = (
     "qwen3", "qwq", "deepseek-r1", "deepseek-reasoner", "deepseek-v4",
     "minimax", "m2-reap", "gemma", "stepfun", "step-3", "step3",
     "magistral", "mistral-small", "mistral-medium",
-    "gpt-oss",   # Medusa: Demi Lab's comparison model
 )
 
 def _supports_thinking(model: str) -> bool:
