@@ -126,6 +126,33 @@ final class Space {
             } catch (Exception ignored) {
             }
         }
+        // Sharing, both ways, when the owner chooses to: the Share menu and the file picker may
+        // cross the wall, and so may copy and paste. Nothing moves unless the owner picks it.
+        if (!c.getSharedPreferences(PREFS, 0).getBoolean("links4", false)) {
+            try {
+                int both = DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED
+                        | DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT;
+                for (String action : new String[] {Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE}) {
+                    IntentFilter share = new IntentFilter(action);
+                    share.addCategory(Intent.CATEGORY_DEFAULT);
+                    share.addDataType("*/*");
+                    dpm.addCrossProfileIntentFilter(admin, share, both);
+                }
+                // The + button in the chat: pick a file from the ordinary side of the phone.
+                for (String action : new String[] {Intent.ACTION_GET_CONTENT, Intent.ACTION_OPEN_DOCUMENT, Intent.ACTION_PICK}) {
+                    IntentFilter pick = new IntentFilter(action);
+                    pick.addCategory(Intent.CATEGORY_DEFAULT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.addDataType("*/*");
+                    dpm.addCrossProfileIntentFilter(admin, pick, DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED);
+                }
+                c.getSharedPreferences(PREFS, 0).edit().putBoolean("links4", true).apply();
+            } catch (Exception ignored) {
+            }
+        }
+        try { dpm.clearUserRestriction(admin, UserManager.DISALLOW_CROSS_PROFILE_COPY_PASTE); } catch (Exception ignored) { }
+        try { dpm.clearUserRestriction(admin, UserManager.DISALLOW_SHARE_INTO_MANAGED_PROFILE); } catch (Exception ignored) { }
+
         // Screenshots taken in the space are passed to the ordinary side (see Screens).
         if (!c.getSharedPreferences(PREFS, 0).getBoolean("links3", false)) {
             try {
