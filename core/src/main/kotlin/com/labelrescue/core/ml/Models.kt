@@ -59,6 +59,11 @@ object CharCrop {
     @JvmStatic var RULE_BLANK = System.getenv("LR_NO_RULE_BLANK") == null
     /** Thin Ruled Line Blank (Dec 23; `LR_NO_THIN_RULE=1` off; card test OffThinRuleBlank): a faint or thin ruled line in the Digit Crop's margin counts too. */
     @JvmStatic var THIN_RULE = System.getenv("LR_NO_THIN_RULE") == null
+    /**
+     * Neighbour Gap Sides (Dec 24; `LR_NO_GAP_SIDE=1` off; card test OffNeighbourGapSides): on tight print the next digit stands
+     * a pixel or two from this one, and the Digit Crop's small side margin (or the glyph's last column) took in a sliver of it.
+     */
+    @JvmStatic var GAP_SIDE = System.getenv("LR_NO_GAP_SIDE") == null
     /** Box-Led Top And Bottom (Dec 22; LR_NO_BOX_TB=1 off). */
     @JvmStatic var BOX_TB = System.getenv("LR_NO_BOX_TB") == null
     @JvmStatic var BOX_LED_PAST = System.getenv("LR_BOX_LED_PAST")?.toDoubleOrNull() ?: 0.15
@@ -346,6 +351,28 @@ object CharCrop {
             // no margin on a fused side: right beyond it is the neighbour digit's ink
             val keepL = ((g.left - (if (fusedL) 0.0 else pad) - r.left) / sx).toInt(); val keepR = ((g.right + (if (fusedR) 0.0 else pad) - r.left) / sx).roundToInt()
             for (y in 0 until SIZE) for (xx in 0 until SIZE) if (xx < keepL || xx >= keepR) out[y * SIZE + xx] = 0f
+            // Neighbour Gap Sides (Dec 24): what is kept at each side ends where the neighbour digit begins. Walking outward from
+            // the glyph's side through the margin, a column with clearly more dark pixels than the lightest column passed is
+            // the neighbour's ink: it and everything beyond the lightest column go. Never inside the Digit Locator's box: ink
+            // there is the digit's own (a broken digit whose glyph came out narrow keeps the rest of itself).
+            if (GAP_SIDE) {
+                val top = ((sizing.top - r.top) / sy).toInt().coerceIn(0, SIZE); val bot = Math.ceil((sizing.bottom - r.top) / sy).toInt().coerceIn(0, SIZE)
+                fun dark(x: Int): Int { var c = 0; for (y in top until bot) if (out[y * SIZE + x] > 0.35f) c++; return c }
+                val need = max(3, ((bot - top) * 0.1).roundToInt())
+                val gl = ((g.left - r.left) / sx).roundToInt().coerceIn(0, SIZE - 1); val gr = (((g.right - r.left) / sx).roundToInt() - 1).coerceIn(0, SIZE - 1)
+                val bl = ((box.left - r.left) / sx).roundToInt(); val br = ((box.right - r.left) / sx).roundToInt() - 1
+                for (dir in intArrayOf(-1, 1)) {
+                    var x = if (dir < 0) gl else gr; var low = Int.MAX_VALUE; var lowX = -1; var cutAt = -1
+                    while (x in 0 until SIZE && (if (dir < 0) x >= max(0, keepL) else x < min(SIZE, keepR))) {
+                        val d = dark(x)
+                        val inBox = x in bl..br
+                        if (lowX >= 0 && d >= low + need && !inBox) { cutAt = lowX; break }
+                        if (d <= low || inBox) { low = d; lowX = x }
+                        x += dir
+                    }
+                    if (cutAt >= 0) { var xx = cutAt + dir; while (xx in 0 until SIZE) { for (y in 0 until SIZE) out[y * SIZE + xx] = 0f; xx += dir } }
+                }
+            }
         }
         return out
     }
