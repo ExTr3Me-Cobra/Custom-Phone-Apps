@@ -307,6 +307,31 @@ function Get-WslDistros {
 function Test-Search {
     try { Invoke-WebRequest -Uri "http://127.0.0.1:$SearchPort/healthz" -UseBasicParsing -TimeoutSec 3 | Out-Null; return $true } catch { return $false }
 }
+# ExpressVPN and other VPNs leave WSL's own separate network connection with no internet, so
+# private search could neither be set up nor reach the web. "Mirrored" networking makes WSL
+# share Windows' connection, VPN included. It is a setting for all of WSL for this Windows
+# user (%USERPROFILE%\.wslconfig); any file already there is kept and copied once to
+# .wslconfig.before-medusa. Returns $true when the file was changed.
+function Set-WslMirrored {
+    $path = Join-Path $env:USERPROFILE '.wslconfig'
+    $text = ''
+    if (Test-Path -LiteralPath $path) { $text = [IO.File]::ReadAllText($path) }
+    if ($text -match '(?im)^[ \t]*networkingMode[ \t]*=[ \t]*mirrored[ \t]*\r?$') { return $false }
+    if ($text.Trim() -and -not (Test-Path -LiteralPath "$path.before-medusa")) { Copy-Item -LiteralPath $path -Destination "$path.before-medusa" }
+    $lines = @($text -split "\r?\n")
+    $out = New-Object System.Collections.Generic.List[string]
+    if ($text -match '(?im)^[ \t]*networkingMode[ \t]*=') {
+        foreach ($l in $lines) { if ($l -match '^[ \t]*networkingMode[ \t]*=') { $out.Add('networkingMode=mirrored') } else { $out.Add($l) } }
+    } elseif ($text -match '(?im)^[ \t]*\[wsl2\][ \t]*\r?$') {
+        foreach ($l in $lines) { $out.Add($l); if ($l -match '^[ \t]*\[wsl2\][ \t]*$') { $out.Add('networkingMode=mirrored') } }
+    } else {
+        foreach ($l in $lines) { $out.Add($l) }
+        if ($text.Trim()) { $out.Add('') }
+        $out.Add('[wsl2]'); $out.Add('networkingMode=mirrored')
+    }
+    [IO.File]::WriteAllText($path, ((($out -join "`r`n").Trim()) + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+    return $true
+}
 try {
     if (-not (Test-Path -LiteralPath $wsl)) { throw 'Windows Subsystem for Linux is not available on this PC' }
     if ((Get-WslDistros) -notcontains $SearchDistro) {
@@ -330,6 +355,11 @@ try {
             Invoke-Native { & $wsl --import $SearchDistro $vmDir $rootfs --version 1 }
         }
         if ((Get-WslDistros) -notcontains $SearchDistro) { throw 'WSL could not create the Linux system (virtualization may be turned off in the BIOS)' }
+    }
+    if (Set-WslMirrored) {
+        Write-Host 'Set WSL to share the Windows network connection (so private search works with a VPN). Restarting WSL...'
+        Invoke-Native { & $wsl --shutdown | Out-Null }
+        Start-Sleep -Seconds 3
     }
     foreach ($f in 'setup.sh', 'run.sh') {
         $txt = [IO.File]::ReadAllText((Join-Path $SourceDir "search\$f"))
