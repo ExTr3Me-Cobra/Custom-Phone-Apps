@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- "Demi replied" notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only used inside Medusa's private space, to find screenshots taken there and pass them to your gallery. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- Only used inside Medusa's private space, to bring in Tailscale. Android still asks you to confirm. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -87,6 +90,18 @@
             <intent-filter>
                 <action android:name="com.medusa.aistudio.space.REQUEST_TAILSCALE" />
                 <action android:name="com.medusa.aistudio.space.INSTALL_TAILSCALE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Saves screenshots passed over from Medusa's space into the phone's gallery. -->
+        <activity
+            android:name=".ScreensInActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.medusa.aistudio.space.SCREENSHOTS" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>

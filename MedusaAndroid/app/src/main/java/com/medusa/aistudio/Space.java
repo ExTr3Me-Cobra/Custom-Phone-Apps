@@ -126,6 +126,16 @@ final class Space {
             } catch (Exception ignored) {
             }
         }
+        // Screenshots taken in the space are passed to the ordinary side (see Screens).
+        if (!c.getSharedPreferences(PREFS, 0).getBoolean("links3", false)) {
+            try {
+                IntentFilter shots = new IntentFilter(Screens.ACTION);
+                shots.addCategory(Intent.CATEGORY_DEFAULT);
+                dpm.addCrossProfileIntentFilter(admin, shots, DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED);
+                c.getSharedPreferences(PREFS, 0).edit().putBoolean("links3", true).apply();
+            } catch (Exception ignored) {
+            }
+        }
         // A new space has no web browser, and Tailscale signs in through one: its Log in button
         // did nothing. Switch on the phone's own browser inside the space. If the phone has none
         // to switch on, let web links from the space open in the browser on the ordinary side.

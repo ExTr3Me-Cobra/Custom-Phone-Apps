@@ -575,11 +575,16 @@ public class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         Notifier.clear(this);
+        if (Space.inSpace(this)) {
+            Space.finishSetup(this);
+            Screens.start(this);
+        }
     }
 
     @Override
     protected void onPause() {
         resumed = false;
+        Screens.stop(this);
         super.onPause();
     }
 
