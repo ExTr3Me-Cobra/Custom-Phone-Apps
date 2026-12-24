@@ -25,12 +25,14 @@ export const SNAKE_DEFAULTS = {
   colorMode: 'theme', // 'theme' | 'custom'
   color: '#7cb871',
   tongue: true,
+  flick: 5,           // seconds between tongue flicks, on average (each snake varies around it)
   eyes: true,
   pattern: true,      // lighter bands along the back
   edges: true,        // true: come in from the window edges; false: appear anywhere
 };
 
 let cfg = load();
+const flickFrames = () => Math.max(0.5, Number(cfg.flick) || 5) * 60;   // frames between flicks, on average
 let canvas = null, ctx = null, W = 0, H = 0, raf = 0, last = 0;
 let snakes = [];
 const dpr = () => Math.min(window.devicePixelRatio || 1, 2);
@@ -70,7 +72,7 @@ function planRoute(startVisible) {
     amp: 0.55 * cfg.wiggle / 100 * rnd(0.6, 1.4),
     freq: 0.055 * cfg.tightness / 100 * rnd(0.65, 1.45),
     age: 0, x: 0, y: 0, path: [], body: Math.ceil(len / STEP) + 2,
-    tongue: 0, tongueTimer: rnd(60, 400),
+    tongue: 0, tongueTimer: rnd(0.2, 1.2) * flickFrames(),
   };
   let x, y, heading;
   if (cfg.edges && !startVisible) {
@@ -211,7 +213,8 @@ function step(s, k) {
   if (s.age < 0) return;
   place(s);
   s.tongueTimer -= k;
-  if (s.tongueTimer <= 0) { s.tongue = 1; s.tongueTimer = rnd(160, 520); }
+  s.tongueTimer = Math.min(s.tongueTimer, 1.5 * flickFrames());      // a shorter setting takes effect at once
+  if (s.tongueTimer <= 0) { s.tongue = 1; s.tongueTimer = rnd(0.5, 1.5) * flickFrames(); }
   if (s.tongue > 0) s.tongue = Math.max(0, s.tongue - 0.035 * k);
 }
 
@@ -282,7 +285,8 @@ function drawSnake(s, color) {
   }
   if (cfg.tongue && s.tongue > 0) {
     const out = Math.sin(Math.min(1, s.tongue) * Math.PI) * hw * 2.6, x0 = hw * 1.5;
-    ctx.globalAlpha = al * 0.9; ctx.lineWidth = Math.max(0.6, hw * 0.16); ctx.lineCap = 'round';
+    // The tongue is thin, so it is drawn well above the body's faintness or it disappears.
+    ctx.globalAlpha = Math.min(1, al * 2.2 + 0.15 * visAt(st, 0)); ctx.lineWidth = Math.max(0.8, hw * 0.2); ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0 + out * 0.7, 0);
     ctx.moveTo(x0 + out * 0.7, 0); ctx.lineTo(x0 + out, -out * 0.22);
     ctx.moveTo(x0 + out * 0.7, 0); ctx.lineTo(x0 + out, out * 0.22); ctx.stroke();
@@ -325,7 +329,7 @@ function frame(now) {
   raf = 0;
   if (!canvas || !canvas.isConnected) return;
   if (document.hidden) { last = 0; raf = requestAnimationFrame(frame); return; }
-  if (last && now - last < 31) { raf = requestAnimationFrame(frame); return; }  // about 30 frames a second
+  if (last && now - last < 15) { raf = requestAnimationFrame(frame); return; }  // 60 frames a second (never more, even on a faster screen)
   const k = last ? Math.min((now - last) / (1000 / 60), 4) : 1;
   last = now;
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -440,6 +444,7 @@ const SLIDERS = [
   ['fade', 'Fade in / out', 0.5, 15, 0.5, ' s', true],
   ['stay', 'Time on screen', 2, 90, 1, ' s', true],
   ['gap', 'Pause before the next one', 0, 30, 0.5, ' s', false],
+  ['flick', 'Tongue flick every', 0.5, 30, 0.5, ' s', false],
 ];
 const TOGGLES = [
   ['hideLeaves', 'Replace the leaves (turn off to have both)'],

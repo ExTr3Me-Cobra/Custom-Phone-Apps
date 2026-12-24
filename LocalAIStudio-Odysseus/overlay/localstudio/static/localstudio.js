@@ -11,7 +11,7 @@ import { initPhone } from '/lo/static/phone.js';
 // Same URL (query string included) as the app's own files use, so this is the same module instance.
 import themeModule from '/static/js/theme.js?v=20260911organsrain1';
 
-import { openSnakeSettings, snakeSettings } from './snakes.js?v=3';
+import { openSnakeSettings, snakeSettings } from './snakes.js?v=5';
 import { initTypingHelp, typingHelpOn, setTypingHelp } from './typing.js?v=3';
 
 const HDR = { 'Content-Type': 'application/json', 'X-LocalStudio': '1' };
