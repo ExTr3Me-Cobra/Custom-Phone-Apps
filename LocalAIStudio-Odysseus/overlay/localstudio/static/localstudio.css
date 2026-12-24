@@ -201,16 +201,6 @@ html.ls-app #ls-phone-btn, html.ls-app .export-dl-btn { display: none !important
 
 /* Gallery is removed; Viper Vision takes its place in the side menu. */
 #tool-gallery-btn, #rail-gallery, :has(> [data-wipe-kind="gallery"]) { display: none !important; }
-#ls-viper-page { position: fixed; inset: 0; z-index: 9000; display: flex; flex-direction: column;
-  background: var(--bg, #1e1e1e); color: var(--text, var(--fg, inherit)); }
-.ls-viper-bar { display: flex; align-items: center; gap: 14px; padding: 12px 18px;
-  border-bottom: 1px solid var(--border, rgba(127,127,127,.3)); }
-.ls-viper-back { background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer;
-  padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border, rgba(127,127,127,.35)); }
-.ls-viper-back:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
-.ls-viper-title { font-weight: 600; font-size: 16px; }
-.ls-viper-body { flex: 1; display: flex; align-items: center; justify-content: center; }
-.ls-viper-wip { font-size: 20px; opacity: .7; letter-spacing: .02em; }
 /* Side menu laid out like a plain chat app: actions on top, then Pinned and Recents. */
 #sessions-section > .section-header-flex, #tools-section > .section-header-flex { display: none !important; }
 #sessions-section { margin-top: 14px; }

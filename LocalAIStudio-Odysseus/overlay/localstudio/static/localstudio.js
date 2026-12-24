@@ -8,6 +8,7 @@ import sessionModule from '/static/js/sessions.js';
 import { COMMANDS, LEGACY_ALIASES } from '/static/js/slashCommands.js?v=20260921chatgptusage1';
 
 import { initPhone } from '/lo/static/phone.js';
+import { openViperVision } from './viper.js?v=1';
 // Same URL (query string included) as the app's own files use, so this is the same module instance.
 import themeModule from '/static/js/theme.js?v=20260911organsrain1';
 
@@ -221,7 +222,7 @@ function clearRemovedKeybinds() {
   });
 }
 
-// Viper Vision: the page exists so the button has somewhere to go; its tools come in a later update.
+// Viper Vision: the screen is in viper.js (layouts and menus only so far; its tools come later).
 // ------------------------------------------------------------------ theme undo
 // Theme > Customize gets an Undo button. Every change made in the Theme window (a colour, a
 // slider, the background effect, picking another theme, Reset to Default) is one step back.
@@ -341,22 +342,6 @@ function watchTitleClicks() {
   }, true);
 }
 
-function openViperVision() {
-  if (document.getElementById('ls-viper-page')) return;
-  const page = document.createElement('div');
-  page.id = 'ls-viper-page';
-  page.setAttribute('role', 'dialog');
-  page.setAttribute('aria-modal', 'true');
-  page.setAttribute('aria-label', 'Viper Vision');
-  page.innerHTML = '<div class="ls-viper-bar"><button type="button" class="ls-viper-back" id="ls-viper-back">&larr; Back to chat</button><span class="ls-viper-title">Viper Vision</span></div>'
-    + '<div class="ls-viper-body"><div class="ls-viper-wip">Work in progress</div></div>';
-  const close = () => { page.remove(); document.removeEventListener('keydown', onKey, true); };
-  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-  page.querySelector('#ls-viper-back').addEventListener('click', close);
-  document.addEventListener('keydown', onKey, true);
-  document.body.appendChild(page);
-  page.querySelector('#ls-viper-back').focus();
-}
 
 function hideUnused() {
   ensureThemeUndoBtn();
