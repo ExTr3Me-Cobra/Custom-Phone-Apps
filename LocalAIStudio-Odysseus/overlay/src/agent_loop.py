@@ -16962,6 +16962,26 @@ def _empty_response_fallback(
             summary = _ody_qwen_terminal_tool_summary(event)
             if summary:
                 return summary, f'data: {json.dumps({"type": "final_response", "content": summary})}\n\n'
+        # Medusa: "what do you remember about me?" The model lists its memory and then, quite
+        # often, says nothing. The list itself is the answer, so say it in plain words.
+        _last = _real_events[-1] if _real_events else None
+        if (_last and str(_last.get("tool") or "") == "manage_memory"
+                and str(_last.get("command") or "").strip().lower().startswith("list")
+                and _last.get("exit_code") in (None, 0)):
+            _out = str(_last.get("output") or "")
+            _facts = []
+            for _line in _out.splitlines():
+                _m = re.match(r"^\s*-\s*(?:\[[^\]]*\]\s*)?(?:`[^`]*`\s*)?(?:[\u2014\u2013:-]\s*)?(.+?)\s*$", _line)
+                if _m and _m.group(1):
+                    _facts.append("- " + _m.group(1))
+            if _facts:
+                summary = "Here is what I have saved about you:\n" + "\n".join(_facts)
+            elif re.search(r"\bno memor|\b0 saved", _out, re.I):
+                summary = "I don't have anything saved about you yet."
+            else:
+                summary = ""
+            if summary:
+                return summary, f'data: {json.dumps({"type": "final_response", "content": summary})}\n\n'
         if _several_lookups:
             summary = ("I looked, but I didn't manage to put an answer together from what I "
                        "found. Ask me again, or ask about one part at a time.")
