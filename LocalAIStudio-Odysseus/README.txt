@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.42 (built on Odysseus)
+MEDUSA AI STUDIO 3.43 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app

@@ -63,10 +63,29 @@ function Wait-WindowThenStop {
     & (Join-Path $Root 'STOP.ps1') -Quiet
 }
 
+# Only one Medusa. Clicking the icon several times queues up here: the first click starts the app,
+# and the others wait for it and then bring the same window forward instead of opening more.
+$launching = $null
+try {
+    $launching = New-Object System.Threading.Mutex($false, 'Local\MedusaAIStudio-Launch')
+    try { [void]$launching.WaitOne(240000) } catch [System.Threading.AbandonedMutexException] { }
+} catch {}
+function Complete-Launch { if ($script:launching) { try { $script:launching.ReleaseMutex() } catch {}; $script:launching = $null } }
+function Show-ExistingWindow {
+    $procs = Get-WindowProcs
+    if ($procs.Count -eq 0) { return $false }
+    foreach ($p in $procs) { try { if ($shell.AppActivate([int]$p.ProcessId)) { break } } catch {} }
+    return $true
+}
+
 if (Test-App) {
     if ($Headless) { exit 0 }
-    # Already running: show the window, and give it the sharp icon once it is up.
-    if (Open-AppWindow) { for ($i = 0; $i -lt 10; $i++) { Start-Sleep -Seconds 2; Update-Icon } }
+    # Already running. If its window is open, bring that forward; otherwise open the one window.
+    if (Show-ExistingWindow) { exit 0 }
+    $opened = Open-AppWindow
+    for ($i = 0; $i -lt 10 -and (Get-WindowProcs).Count -eq 0; $i++) { Start-Sleep -Seconds 1 }
+    Complete-Launch
+    if ($opened) { for ($i = 0; $i -lt 10; $i++) { Start-Sleep -Seconds 2; Update-Icon } }
     exit 0
 }
 
@@ -113,7 +132,10 @@ Show-Message 'Medusa AI Studio is starting. Its window will open in a moment.' 6
 for ($i = 0; $i -lt 90; $i++) {
     if (Test-App) {
         if ($Headless) { exit 0 }   # the phone keeper stops it again when nobody is using it
-        if (Open-AppWindow) { Wait-WindowThenStop }
+        $opened = Open-AppWindow
+        for ($i = 0; $i -lt 10 -and (Get-WindowProcs).Count -eq 0; $i++) { Start-Sleep -Seconds 1 }
+        Complete-Launch
+        if ($opened) { Wait-WindowThenStop }
         exit 0
     }
     Start-Sleep -Seconds 2
