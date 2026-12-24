@@ -34,7 +34,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "2.8"
+VERSION = "2.9"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -814,6 +814,10 @@ class Runner:
                     metrics = ev["data"]
                 elif kind == "final_response":
                     final = str(ev.get("content") or ev.get("text") or "")
+                    if final.strip():
+                        # Medusa replaces what it showed with this text (working notes written before
+                        # a tool are dropped), so this is what the user actually ends up reading.
+                        reply = final
                 elif kind == "error":
                     raise RuntimeError(("Medusa reported: " + str(ev.get("message") or ev.get("error") or ev.get("text") or ev))[:600])
                 with self.lock:

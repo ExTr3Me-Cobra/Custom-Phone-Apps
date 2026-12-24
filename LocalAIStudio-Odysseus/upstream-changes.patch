@@ -644,7 +644,7 @@ index 3472b59..c78cb42 100644
              kind=EvidenceKind.TOOL_RESULT,
              success=success,
 diff --git a/src/agent_loop.py b/src/agent_loop.py
-index f6693b1..f0d9bdd 100644
+index f6693b1..5dd50c5 100644
 --- a/src/agent_loop.py
 +++ b/src/agent_loop.py
 @@ -694,6 +694,12 @@ def _canonical_native_tool_name_for_offered(
@@ -660,7 +660,18 @@ index f6693b1..f0d9bdd 100644
      return value
  
  
-@@ -3643,6 +3649,7 @@ def _parse_qwen_explicit_email_date_list_request(text: str) -> Optional[dict[str
+@@ -1934,6 +1940,10 @@ def _state_manager_expected_action(
+         tools = set()
+ 
+     def _actions(candidate: str = positive_value) -> set[str]:
++        # Medusa: "what do you remember about me?" is a question, not a request to save
++        # something. Read as "add", no look-up could ever satisfy it and the turn looped.
++        if re.search(r"\b(?:what|which|anything|everything)\b[^.!?\n]*\bremember\b|\bdo\s+you\s+(?:still\s+)?remember\b|\bremember\s+about\b", candidate):
++            return {"list", "show", "view", "open", "find", "search", "read"}
+         if re.search(r"\b(?:add|create|save|remember|schedule|set\s+up)\b", candidate):
+             return {"add", "create", "save"}
+         if re.search(r"\b(?:edit|update|change|rename|modify|pause|resume|enable|disable)\b", candidate):
+@@ -3643,6 +3653,7 @@ def _parse_qwen_explicit_email_date_list_request(text: str) -> Optional[dict[str
  
  def _qwen_no_tool_boundary_answer(text: str) -> Optional[str]:
      """Direct answers for domain-word prompts that explicitly should not use tools."""
@@ -668,7 +679,7 @@ index f6693b1..f0d9bdd 100644
      value = str(text or "").strip()
      if not value:
          return None
-@@ -4838,6 +4845,20 @@ def _has_successful_notes_action_evidence(
+@@ -4838,6 +4849,20 @@ def _has_successful_notes_action_evidence(
      return False
  
  
@@ -689,7 +700,7 @@ index f6693b1..f0d9bdd 100644
  def _memory_list_summary_from_tool_output(raw: str, max_items: int = 20) -> str:
      """Keep broad memory listings reviewable without dumping the whole store."""
      if not isinstance(raw, str) or not raw.strip():
-@@ -6977,111 +6998,15 @@ _AGENT_RULES = """\
+@@ -6977,111 +7002,15 @@ _AGENT_RULES = """\
  """
  
  _API_AGENT_RULES = """\
@@ -807,7 +818,7 @@ index f6693b1..f0d9bdd 100644
  """
  
  _DOMAIN_RULES = {
-@@ -7093,11 +7018,10 @@ _DOMAIN_RULES = {
+@@ -7093,11 +7022,10 @@ _DOMAIN_RULES = {
  - For products, hardware, software, launches, and releases, distinguish announcement date from release/ship/availability date. Do not call an announced future product "current" or "available" unless the evidence says it is shipping/available now.
  - "Research X" means `trigger_research`, not a one-off `web_search`, unless the user explicitly asks for a quick lookup.""",
      "documents": """\
@@ -823,7 +834,7 @@ index f6693b1..f0d9bdd 100644
      "email": """\
  ## Email rules
  - Email UIDs are the values after `UID:` in tool output, never list row numbers.
-@@ -7120,9 +7044,8 @@ _DOMAIN_RULES = {
+@@ -7120,9 +7048,8 @@ _DOMAIN_RULES = {
  - Calendar create/update/delete should call `manage_calendar` with `action=list_calendars` first.
  - Recurring/automatic/scheduled requests create a `manage_tasks` task; do not just perform the action once.""",
      "memory": """\
@@ -835,7 +846,7 @@ index f6693b1..f0d9bdd 100644
      "skills": """\
  ## Skill-library rules
  - Skill-library requests use `manage_skills`; the injected skill index is not a substitute for calling the registry.
-@@ -7132,14 +7055,11 @@ _DOMAIN_RULES = {
+@@ -7132,14 +7059,11 @@ _DOMAIN_RULES = {
  - "Open/show <panel>" uses `ui_control open_panel <name>`.
  - Tool toggles like "turn off shell/search/research" use `ui_control toggle <name> <on|off>`, not memory.""",
      "sessions": """\
@@ -854,7 +865,7 @@ index f6693b1..f0d9bdd 100644
      "settings": """\
  ## Settings/API rules
  - Use `manage_settings` for preferences and tool enable/disable.
-@@ -8248,8 +8168,7 @@ def _assemble_prompt(tool_names: set, disabled_tools: set = None, compact: bool
+@@ -8248,8 +8172,7 @@ def _assemble_prompt(tool_names: set, disabled_tools: set = None, compact: bool
                  "finish only when complete or blocked."
              )
          parts = [
@@ -864,7 +875,7 @@ index f6693b1..f0d9bdd 100644
              _API_AGENT_RULES,
          ]
          parts.extend(_domain_rules_for_tools(included))
-@@ -9115,6 +9034,12 @@ def _web_search_unavailable_for_turn(
+@@ -9115,6 +9038,12 @@ def _web_search_unavailable_for_turn(
      """
      if "web" not in set(intent_domains or ()):
          return False
@@ -877,7 +888,7 @@ index f6693b1..f0d9bdd 100644
      # Mentioning web only to forbid its use is not affirmative web demand.
      # Keep the web tools disabled, but let the normal model-only path answer
      # instead of claiming the request cannot proceed without web access.
-@@ -10058,6 +9983,7 @@ def _explicitly_references_missing_workspace(
+@@ -10058,6 +9987,7 @@ def _explicitly_references_missing_workspace(
      *,
      client_runtime_context: Optional[Dict[str, Any]] = None,
  ) -> bool:
@@ -885,7 +896,7 @@ index f6693b1..f0d9bdd 100644
      if workspace:
          return False
      # A TUI workspace is host-local. The backend may reject its path because
-@@ -10081,6 +10007,7 @@ def _explicitly_references_missing_workspace(
+@@ -10081,6 +10011,7 @@ def _explicitly_references_missing_workspace(
  
  
  def _local_computer_rules() -> str:
@@ -893,7 +904,7 @@ index f6693b1..f0d9bdd 100644
      return (
          "\n\n## Odysseus local-machine mode\n"
          "- The user referred to this computer/local machine or a named computer. Treat this as a machine-targeted agent task, not ordinary chat.\n"
-@@ -22474,6 +22401,11 @@ async def stream_agent_loop(
+@@ -22474,6 +22405,11 @@ async def stream_agent_loop(
                  ),
                  usage_source="real" if direct_has_real_usage else "estimated",
              )
@@ -905,7 +916,7 @@ index f6693b1..f0d9bdd 100644
              failure_note = f"[Agent stopped: {failure_message}]"
              terminal_round = (
                  f"{direct_response.strip()}\n\n{failure_note}"
-@@ -23234,6 +23166,10 @@ async def stream_agent_loop(
+@@ -23234,6 +23170,10 @@ async def stream_agent_loop(
          # caller-policy snapshot must not claim Web is disabled after the
          # route has explicitly admitted a concrete search/fetch operation.
          _web_search_unavailable_turn = False
@@ -916,7 +927,7 @@ index f6693b1..f0d9bdd 100644
      _base_relevant_tools = None if _relevant_tools is None else set(_relevant_tools)
      _native_terminal_runtime = bool(
          isinstance(client_runtime_context, dict)
-@@ -26166,8 +26102,8 @@ async def stream_agent_loop(
+@@ -26166,8 +26106,8 @@ async def stream_agent_loop(
              break
          if _web_search_unavailable_turn:
              full_response = (
@@ -927,7 +938,7 @@ index f6693b1..f0d9bdd 100644
              )
              round_texts.append(full_response)
              round_models.append(actual_model)
-@@ -27019,6 +26955,9 @@ async def stream_agent_loop(
+@@ -27019,6 +26959,9 @@ async def stream_agent_loop(
                  or _parse_qwen_explicit_session_find(_last_user)
                  or _parse_qwen_explicit_admin_request(_last_user)
              )
@@ -937,7 +948,7 @@ index f6693b1..f0d9bdd 100644
              if (
                  _preemptive_explicit_request
                  and _preemptive_explicit_request[0] in {
-@@ -27415,6 +27354,12 @@ async def stream_agent_loop(
+@@ -27415,6 +27358,12 @@ async def stream_agent_loop(
                  # Let the completion gate retain the original failure even
                  # when earlier tool evidence supplies useful fallback prose.
                  yield chunk
@@ -950,7 +961,7 @@ index f6693b1..f0d9bdd 100644
                  terminal_status = None
                  try:
                      error_line = next(
-@@ -27701,7 +27646,11 @@ async def stream_agent_loop(
+@@ -27701,7 +27650,11 @@ async def stream_agent_loop(
                              "the workspace. No file was changed. Retry the request; the "
                              "workspace bridge is still connected."
                              if _workspace_read_requires_mutation
@@ -963,7 +974,7 @@ index f6693b1..f0d9bdd 100644
                          )
                      yield f'data: {json.dumps({"type": "final_response", "content": _failure_text})}\n\n'
                  # A terminal provider/request failure is not a completed Agent
-@@ -27882,7 +27831,8 @@ async def stream_agent_loop(
+@@ -27882,7 +27835,8 @@ async def stream_agent_loop(
                          # Keep a textual tool wrapper in round_response so it
                          # can reach the policy executor, but do not show the
                          # wrapper in the chat before the blocked result.
@@ -973,7 +984,7 @@ index f6693b1..f0d9bdd 100644
                              # A broad memory listing is rendered as a compact
                              # count below; never stream the raw 200+ entry dump.
                              continue
-@@ -29015,6 +28965,10 @@ async def stream_agent_loop(
+@@ -29015,6 +28969,10 @@ async def stream_agent_loop(
              _qwen_explicit_tool, _qwen_explicit_args = _explicit_theme_change_request
          elif _explicit_open_panel_request:
              _qwen_explicit_tool, _qwen_explicit_args = _explicit_open_panel_request
@@ -984,7 +995,21 @@ index f6693b1..f0d9bdd 100644
          _spam_confirmation_blocks = []
          if not guide_only and _contextual_email_followup:
              _spam_confirmation_blocks = _contextual_spam_confirmation_blocks(
-@@ -30264,9 +30218,8 @@ async def stream_agent_loop(
+@@ -29763,6 +29721,13 @@ async def stream_agent_loop(
+                     _memory_filtered_blocks.append(_block)
+                     if _idx < len(converted_calls):
+                         _memory_filtered_calls.append(converted_calls[_idx])
++                elif _memory_action not in ("search", "list", ""):
++                    # Medusa: this cap is for look-ups that keep widening. A change (add, edit,
++                    # delete) that follows a search is the user's actual request ("it's jasmine
++                    # now, update that"), and dropping it left Demi looping with no way to finish.
++                    _memory_filtered_blocks.append(_block)
++                    if _idx < len(converted_calls):
++                        _memory_filtered_calls.append(converted_calls[_idx])
+                 else:
+                     _memory_dropped = True
+             if _memory_dropped:
+@@ -30264,9 +30229,8 @@ async def stream_agent_loop(
                      round_response += _synth
                      full_response += _synth
                  else:
@@ -996,7 +1021,7 @@ index f6693b1..f0d9bdd 100644
                      yield f'data: {json.dumps({"delta": _fb})}\n\n'
                      round_response += _fb
                      full_response += _fb
-@@ -30283,7 +30236,8 @@ async def stream_agent_loop(
+@@ -30283,7 +30247,8 @@ async def stream_agent_loop(
          )
          _oversized_svg = None
          if (
@@ -1006,7 +1031,7 @@ index f6693b1..f0d9bdd 100644
              and session_id
              and "create_document" not in (disabled_tools or set())
          ):
-@@ -30369,6 +30323,10 @@ async def stream_agent_loop(
+@@ -30369,6 +30334,10 @@ async def stream_agent_loop(
          if tool_blocks and (
              _is_tool_preamble(cleaned_round)
              or _looks_like_agent_reasoning_preamble(cleaned_round)
@@ -1017,7 +1042,7 @@ index f6693b1..f0d9bdd 100644
              or (
                  _contextual_weather_status_followup
                  and cleaned_round.rstrip().endswith("?")
-@@ -30615,6 +30573,27 @@ async def stream_agent_loop(
+@@ -30615,6 +30584,27 @@ async def stream_agent_loop(
              yield f'data: {json.dumps({"type": "agent_step", "round": round_num + 1})}\n\n'
              continue
  
@@ -1045,7 +1070,7 @@ index f6693b1..f0d9bdd 100644
          if not tool_blocks:
              # A terminal model can keep emitting long prose after artifact
              # recovery has explicitly narrowed the surface to a required
-@@ -31101,7 +31080,12 @@ async def stream_agent_loop(
+@@ -31101,7 +31091,12 @@ async def stream_agent_loop(
                      _state_actions,
                  )
                  and not guide_only
@@ -1058,7 +1083,15 @@ index f6693b1..f0d9bdd 100644
                  if round_texts:
                      round_texts.pop()
                  if round_models:
-@@ -32950,10 +32934,15 @@ async def stream_agent_loop(
+@@ -31131,6 +31126,7 @@ async def stream_agent_loop(
+                 )
+                 and _intent_nudge_count < _MAX_INTENT_NUDGES
+                 and not guide_only
++                and not locals().get("_ls_forced_state_once")
+             ):
+                 _intent_nudge_count += 1
+                 if round_texts:
+@@ -32950,10 +32946,15 @@ async def stream_agent_loop(
                      )
                  except (TypeError, json.JSONDecodeError):
                      _read_block_path = full_command
@@ -1074,7 +1107,7 @@ index f6693b1..f0d9bdd 100644
                  ):
                      block = type(block)(block.tool_type, _requested_file)
                      full_command = _requested_file
-@@ -36537,7 +36526,8 @@ async def stream_agent_loop(
+@@ -36537,7 +36538,8 @@ async def stream_agent_loop(
              logger.info("[agent] completed explicit memory search")
              break
  
@@ -1084,7 +1117,7 @@ index f6693b1..f0d9bdd 100644
              # The memory tool already produced the bounded user-facing answer.
              # Do not spend a second model round asking for prose around it.
              full_response = _memory_listing_summary
-@@ -37726,6 +37716,11 @@ async def stream_agent_loop(
+@@ -37726,6 +37728,11 @@ async def stream_agent_loop(
      )
      if _fallback_chunk:
          yield _fallback_chunk
@@ -1096,7 +1129,7 @@ index f6693b1..f0d9bdd 100644
  
      # Do not persist raw textual tool-call JSON / role markers as assistant
      # prose. Local finetunes may emit those before the parser catches and
-@@ -38301,7 +38296,18 @@ async def stream_agent_loop(
+@@ -38301,7 +38308,18 @@ async def stream_agent_loop(
      ):
          yield f"data: {json.dumps({'type': 'final_response', 'content': full_response.strip()})}\n\n"
  

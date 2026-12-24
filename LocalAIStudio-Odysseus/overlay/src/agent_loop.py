@@ -1940,6 +1940,10 @@ def _state_manager_expected_action(
         tools = set()
 
     def _actions(candidate: str = positive_value) -> set[str]:
+        # Medusa: "what do you remember about me?" is a question, not a request to save
+        # something. Read as "add", no look-up could ever satisfy it and the turn looped.
+        if re.search(r"\b(?:what|which|anything|everything)\b[^.!?\n]*\bremember\b|\bdo\s+you\s+(?:still\s+)?remember\b|\bremember\s+about\b", candidate):
+            return {"list", "show", "view", "open", "find", "search", "read"}
         if re.search(r"\b(?:add|create|save|remember|schedule|set\s+up)\b", candidate):
             return {"add", "create", "save"}
         if re.search(r"\b(?:edit|update|change|rename|modify|pause|resume|enable|disable)\b", candidate):
@@ -29717,6 +29721,13 @@ async def stream_agent_loop(
                     _memory_filtered_blocks.append(_block)
                     if _idx < len(converted_calls):
                         _memory_filtered_calls.append(converted_calls[_idx])
+                elif _memory_action not in ("search", "list", ""):
+                    # Medusa: this cap is for look-ups that keep widening. A change (add, edit,
+                    # delete) that follows a search is the user's actual request ("it's jasmine
+                    # now, update that"), and dropping it left Demi looping with no way to finish.
+                    _memory_filtered_blocks.append(_block)
+                    if _idx < len(converted_calls):
+                        _memory_filtered_calls.append(converted_calls[_idx])
                 else:
                     _memory_dropped = True
             if _memory_dropped:
@@ -31115,6 +31126,7 @@ async def stream_agent_loop(
                 )
                 and _intent_nudge_count < _MAX_INTENT_NUDGES
                 and not guide_only
+                and not locals().get("_ls_forced_state_once")
             ):
                 _intent_nudge_count += 1
                 if round_texts:

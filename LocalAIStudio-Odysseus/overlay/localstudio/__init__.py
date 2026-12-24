@@ -435,6 +435,23 @@ def _patch_speed() -> None:
     mc._get_context_length_cached = _get_context_length_cached
 
 
+def _patch_document_owner() -> None:
+    """Medusa has one user and no sign-in, so a chat has no owner. Odysseus saves a document
+    under the chat's owner (none) but answers "which documents do I have?" with nothing at all
+    when the asker has no owner, so Demi always said the Library was empty and could not read
+    back or delete a document she had just saved. An ownerless chat now sees the ownerless
+    documents, which here is the whole Library."""
+    from src.agent_tools import document_tools
+    original = document_tools._owned_document_query
+
+    def owned(query, Document, owner):
+        if owner is None:
+            return query.filter(Document.owner.is_(None))
+        return original(query, Document, owner)
+
+    document_tools._owned_document_query = owned
+
+
 def install(app) -> None:
     from fastapi import HTTPException, Request
     from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -444,6 +461,11 @@ def install(app) -> None:
         _patch_speed()
     except Exception:
         logger.exception("Could not apply the start-of-reply speed-ups")
+
+    try:
+        _patch_document_owner()
+    except Exception:
+        logger.exception("Could not fix the Library listing")
 
     from localstudio import diag
     try:
@@ -541,6 +563,11 @@ def install(app) -> None:
         _require_app_header(request)
         body = await request.json()
         state.set_internet(bool(body.get("on")))
+        try:
+            from localstudio import search_service
+            search_service.ensure()
+        except Exception:
+            logger.exception("Could not check the private web search")
         return {"internet": state.internet_enabled()}
 
     @app.post("/lo/api/unfiltered")

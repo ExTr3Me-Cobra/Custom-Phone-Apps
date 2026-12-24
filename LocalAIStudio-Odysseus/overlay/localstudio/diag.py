@@ -305,6 +305,11 @@ def engine_state() -> str:
     except Exception:
         parts.append("look: not reported yet")
     try:
+        from localstudio import search_service
+        parts.append(search_service.report())
+    except Exception:
+        pass
+    try:
         import shutil
         parts.append("ffmpeg (for videos): " + (shutil.which("ffmpeg") or "NOT FOUND") + " | ffprobe: " + (shutil.which("ffprobe") or "NOT FOUND"))
     except Exception:

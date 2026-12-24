@@ -405,7 +405,11 @@ def research(question: str) -> str:
         return "No question was given."
     model = _pick_model()
     _trace(f"question: {question} (model {model})")
-    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": question}]
+    # The helper's own sense of the year comes from its training and is often a year or two
+    # behind, which made it search for the wrong year and distrust correct results.
+    today = time.strftime("%A, %d %B %Y")
+    system = SYSTEM + f"\n\nToday's date is {today}. Trust this date over your own sense of what year it is."
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": question}]
     sources: list[str] = []
     searches = pages = 0
     started = time.time()

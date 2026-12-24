@@ -293,6 +293,12 @@ def wrap_tool_executor(module) -> None:
         content = str(getattr(block, "content", "") or "")
         sid = str(session_id or "")
         from . import diag
+        if tool.startswith("mcp__lsweb"):
+            try:
+                from . import search_service
+                search_service.ensure()     # the private search may have been shut down since Medusa opened
+            except Exception:
+                pass
         if lab.is_lab(sid):
             # Test chat: nothing runs, except read-only file tools inside the made-up test folder.
             if lab.files_on(sid) and tool == "get_workspace":

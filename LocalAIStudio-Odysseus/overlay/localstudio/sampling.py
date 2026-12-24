@@ -88,8 +88,10 @@ def answer_now(payload) -> None:
     model nothing to do but write the answer."""
     messages = payload.get("messages") or []
     if not any(isinstance(m, dict) and m.get("role") == "system" and ANSWER_NOW in _text(m.get("content"))
-               for m in messages[-3:]):
+               for m in messages):
         return
+    # The app folds the nudge into an earlier system message, so every message is checked,
+    # not just the last few. It lasts for the rest of this one reply only.
     payload["reasoning_effort"] = "none"
     payload.pop("tools", None)
     payload.pop("tool_choice", None)
