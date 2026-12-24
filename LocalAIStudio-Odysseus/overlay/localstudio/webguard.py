@@ -150,6 +150,24 @@ def _typed_contains(c: _Chat, value: str) -> bool:
     return any(v in t.lower() for t in c.typed_raw)
 
 
+def _digits_besides_dates(run: str) -> int:
+    """How many digits a run of numbers holds once a date is set aside.
+
+    "December 26-27 2026" is a date, not an account number. A year (1900 to 2099) is not
+    counted, and neither are up to three day or month numbers (1 to 31, one or two digits).
+    Everything else still counts, so card, phone and account numbers are refused as before.
+    """
+    left, small = 0, 0
+    for tok in re.findall(r"\d+", run):
+        if len(tok) == 4 and 1900 <= int(tok) <= 2099:
+            continue
+        if len(tok) <= 2 and 1 <= int(tok) <= 31 and small < 3:
+            small += 1
+            continue
+        left += len(tok)
+    return left
+
+
 def check(session_id: str, question: str) -> tuple[bool, str]:
     """Return (allowed, reason). Reason is shown to the model and the user."""
     q = (question or "").strip()
@@ -167,7 +185,7 @@ def check(session_id: str, question: str) -> tuple[bool, str]:
                 return False, "The question contained an email address. Leave personal details out of web questions."
         q_no_urls = _URL.sub(" ", q)
         for m in _LONGNUM.finditer(q_no_urls):
-            if sum(ch.isdigit() for ch in m.group()) >= 5 and not typed_ok(m.group().strip()):
+            if _digits_besides_dates(m.group()) >= 5 and not typed_ok(m.group().strip()):
                 return False, "The question contained a long number (5+ digits). Leave account numbers, IDs and similar out of web questions."
         for m in _URL.finditer(q):
             url = m.group().rstrip(".,;:)!?'\"")
