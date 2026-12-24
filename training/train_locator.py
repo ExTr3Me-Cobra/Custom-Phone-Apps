@@ -1,6 +1,6 @@
 """Digit Locator Model: a 48 x W strip of the number line -> per 2-px column: digit-centre mark, group-gap mark,
 digit top edge, digit bottom edge (fractions of the strip height). Fully convolutional, so any strip width runs.
-Usage: python3 train_locator.py <datasets dir> <out dir> [epochs]"""
+Usage: python3 train_locator.py <datasets dir> <out dir> [epochs] [seed]"""
 import os
 import sys
 
@@ -47,6 +47,8 @@ def loss(y, p):
 def main():
     data, out = sys.argv[1], sys.argv[2]
     epochs = int(sys.argv[3]) if len(sys.argv) > 3 else 12
+    seed = int(sys.argv[4]) if len(sys.argv) > 4 else 1    # Dec 24: two unseeded runs differed by 14 exam digits
+    keras.utils.set_random_seed(seed)
     _, x, y = common.load_parts(data, "locator_train")
     _, xv, yv = common.load_parts(data, "locator_val")
     extra = [p for p in sorted(os.listdir(data)) if p.startswith("locator_real") and p.endswith(".lrd")]
@@ -56,7 +58,7 @@ def main():
         x = np.concatenate([x] + [xr] * rep); y = np.concatenate([y] + [yr] * rep)
         print(f"{p}: {len(xr)} real strips x {rep}")
     prep = lambda a, b: (tf.cast(a, tf.float32)[..., None] / 255.0 if a.shape[-1] != 1 else tf.cast(a, tf.float32) / 255.0, tf.cast(b, tf.float32) / 255.0)
-    ds = tf.data.Dataset.from_tensor_slices((x, y)).shuffle(4096, seed=1).batch(32).map(prep).prefetch(2)
+    ds = tf.data.Dataset.from_tensor_slices((x, y)).shuffle(4096, seed=seed).batch(32).map(prep).prefetch(2)
     dv = tf.data.Dataset.from_tensor_slices((xv, yv)).batch(32).map(prep)
     model = build()
     steps = epochs * (len(x) // 32 + 1)

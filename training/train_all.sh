@@ -88,11 +88,20 @@ if teach locator; then
   MAXN="$LMAX" PHOTOS="$LOCATOR_PHOTOS" OUT="$LOC/before" $GRADLE :mltools:test --rerun --tests '*.LayoutToolTest'
   rm -f "$DATA"/locator_real*.lrd
   $GRADLE :mltools:locatorReal -Pcache="$LOC/before/cache" -Pout="$PWD/$DATA/locator_real_1.lrd"
-  live_stage "Digit Locator Training"
-  "$PY" training/train_locator.py "$DATA" "$LOC/model" "$LEP"
-  live_stage "Digit Locator Check"
-  # Same true boxes for both runs (fair-test audit, Dec 23): the new model is graded on the boxes frozen in the "before" run.
-  TRUTH_FROM="$LOC/before" MAXN="$LMAX" PHOTOS="$LOCATOR_PHOTOS" OUT="$LOC/after" LOCATOR="$LOC/model/digit_locator.lrw" $GRADLE :mltools:test --rerun --tests '*.LayoutToolTest'
+  # Three seeds (Dec 24: two runs of the same code and data differed by 14 exam digits, more than the hand boxes add).
+  # Each seed's model is scored by the Layout Tool on the true boxes frozen in the "before" run (fair-test audit, Dec 23);
+  # the best by the TRAINING packages is the candidate, and only that one meets the gate on the exam packages.
+  LSEEDS="1 2 3"; if [ "$EP_SCALE" = "0" ]; then LSEEDS="1"; fi
+  LSHEETS=""
+  for LS in $LSEEDS; do
+    live_stage "Digit Locator Training"
+    "$PY" training/train_locator.py "$DATA" "$LOC/model$LS" "$LEP" "$LS"
+    live_stage "Digit Locator Check"
+    TRUTH_FROM="$LOC/before" MAXN="$LMAX" PHOTOS="$LOCATOR_PHOTOS" OUT="$LOC/after$LS" LOCATOR="$LOC/model$LS/digit_locator.lrw" $GRADLE :mltools:test --rerun --tests '*.LayoutToolTest'
+    LSHEETS="$LSHEETS $LOC/after$LS/layout.txt"
+  done
+  LBEST=$("$PY" training/locator_gate.py --pick $LSHEETS 2> "$LOC/seeds.txt"); cat "$LOC/seeds.txt"; echo "Digit Locator: seed $LBEST is the candidate"
+  rm -rf "$LOC/model" "$LOC/after"; cp -r "$LOC/model$LBEST" "$LOC/model"; cp -r "$LOC/after$LBEST" "$LOC/after"
   # Both score sheets always come back, and a model that failed the gate under a name nothing loads (Dec 23: the first full
   # run failed its gate and left nothing to find out why).
   # Names the installed runner lets through (lower case, .lrw / .testvec.json); the two sheets are plain text.
@@ -101,7 +110,9 @@ if teach locator; then
     cp "$LOC/after/layout.txt" "$LR_OUT/files/locator_after_layout.testvec.json" 2>/dev/null || true
     cp "$LOC/model/digit_locator.lrw" "$LR_OUT/files/digit_locator_candidate_not_gated.lrw" 2>/dev/null || true
   fi
-  if "$PY" training/locator_gate.py "$LOC/before/layout.txt" "$LOC/after/layout.txt" "${LR_OUT:-$LOC}/locator-score.txt"; then
+  LGATE=0; "$PY" training/locator_gate.py "$LOC/before/layout.txt" "$LOC/after/layout.txt" "${LR_OUT:-$LOC}/locator-score.txt" || LGATE=1
+  { cat "$LOC/seeds.txt"; echo "candidate: seed $LBEST of $LSEEDS"; } >> "${LR_OUT:-$LOC}/locator-score.txt"
+  if [ "$LGATE" = 0 ]; then
     cp "$LOC/model/digit_locator.lrw" "$LOC/model/digit_locator.tflite" "$OUT/"
   elif [ "$EP_SCALE" = "0" ]; then echo "Digit Locator: Baby run, gate only reported"
   else echo "Digit Locator: gate failed, no model returned"; exit 1; fi

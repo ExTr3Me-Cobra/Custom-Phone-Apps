@@ -22,7 +22,20 @@ def read(path):
     return out
 
 
+def pick(paths):
+    """Best seed by the TRAINING packages (hit minus off; never by the exam packages): prints its 1-based place."""
+    k = "training packages (seen in tuning)"
+    score = []
+    for p in paths:
+        r = read(p)
+        score.append(r[k]["hit"] - r[k]["off"] if k in r else -1)
+    sys.stderr.write("Digit Locator seeds, training packages hit minus off: %s\n" % " / ".join(map(str, score)))
+    print(score.index(max(score)) + 1)
+
+
 def main():
+    if sys.argv[1] == "--pick":
+        return pick(sys.argv[2:])
     b, a = read(sys.argv[1]), read(sys.argv[2])
     lines = ["Digit Locator: Layout Tool score, shipped model -> new model"]
     for k in ("exam packages (unseen)", "training packages (seen in tuning)", "intact", "damaged"):
