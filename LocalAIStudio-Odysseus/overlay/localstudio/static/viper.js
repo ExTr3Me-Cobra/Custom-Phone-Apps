@@ -135,6 +135,7 @@ function close() {
   dropImage();
   if (page) { page.remove(); page = null; }
   document.removeEventListener('keydown', onKey, true);
+  document.body.classList.remove('ls-viper-open');
 }
 function onKey(e) {
   if (e.key !== 'Escape' || !page) return;
@@ -291,7 +292,7 @@ export function openViperVision() {
   Object.assign(state, { img: null, tab: 'adjust', tool: null, draw: 'draw', vals: {}, msg: '' });
   if (!document.getElementById('ls-viper-css')) {
     const link = document.createElement('link');
-    link.id = 'ls-viper-css'; link.rel = 'stylesheet'; link.href = new URL('./viper.css?v=2', import.meta.url).href;
+    link.id = 'ls-viper-css'; link.rel = 'stylesheet'; link.href = new URL('./viper.css?v=3', import.meta.url).href;
     document.head.appendChild(link);
   }
   page = $('<div id="ls-viper-page" role="dialog" aria-modal="true" aria-label="Viper Vision"><div class="vv-root"></div></div>');
@@ -305,5 +306,6 @@ export function openViperVision() {
   page.addEventListener('drop', onDrop);
   document.addEventListener('keydown', onKey, true);
   document.body.appendChild(page);
+  document.body.classList.add('ls-viper-open');     // see viper.css: lets the background animation show
   render();
 }
