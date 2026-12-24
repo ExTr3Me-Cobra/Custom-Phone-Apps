@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- "Demi replied" notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only used inside Medusa's private space, to bring in Tailscale. Android still asks you to confirm. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Lets the setup screen see whether the Tailscale app is installed. -->
     <queries>
@@ -56,5 +58,55 @@
             android:name=".AppSettingsActivity"
             android:exported="false"
             android:label="@string/settings_title" />
+
+        <!-- Medusa's private space: an Android work profile that Medusa makes for itself, so
+             Tailscale gets a VPN slot of its own and another VPN keeps covering the rest of the
+             phone. Medusa manages that space and nothing outside it. -->
+        <activity
+            android:name=".SpaceActivity"
+            android:exported="false" />
+
+        <!-- Android opens this inside the new space once it exists. -->
+        <activity
+            android:name=".SpaceReadyActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.app.action.PROVISIONING_SUCCESSFUL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- The two messages that cross between Medusa's two copies: "send Tailscale" and "here it is". -->
+        <activity
+            android:name=".SpaceBridgeActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="com.medusa.aistudio.space.REQUEST_TAILSCALE" />
+                <action android:name="com.medusa.aistudio.space.INSTALL_TAILSCALE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".SpaceAdmin"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/space_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Tailscale's install files, readable only through a one-time grant from Medusa. -->
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="com.medusa.aistudio.apk"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

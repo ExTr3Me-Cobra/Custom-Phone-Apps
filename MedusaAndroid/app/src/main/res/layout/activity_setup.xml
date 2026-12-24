@@ -77,6 +77,7 @@
             android:visibility="gone">
 
             <TextView
+                android:id="@+id/tailscale_text"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:lineSpacingExtra="4dp"
@@ -174,6 +175,15 @@
                 android:layout_marginTop="16dp"
                 android:text="Connect" />
         </LinearLayout>
+
+        <Button
+            android:id="@+id/space"
+            style="@style/Medusa.Button.Quiet"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="I use another VPN on this phone"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/status"

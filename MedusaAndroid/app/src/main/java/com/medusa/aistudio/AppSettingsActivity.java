@@ -42,6 +42,27 @@ public class AppSettingsActivity extends Activity {
         ((TextView) findViewById(R.id.address)).setText(Store.host(this));
         ((TextView) findViewById(R.id.version)).setText("Medusa AI Studio for Android " + BuildConfig.VERSION_NAME);
 
+        if (Space.inSpace(this)) {
+            findViewById(R.id.space_card).setVisibility(android.view.View.VISIBLE);
+            findViewById(R.id.remove_space).setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("Remove Medusa's private space?")
+                    .setMessage("The space is deleted with everything in it: this copy of Medusa, its pairing "
+                            + "with your PC, and its copy of Tailscale. Nothing outside the space is touched. "
+                            + "To also block this phone on the PC side, remove it in Medusa's Phone access window.")
+                    .setPositiveButton("Remove", (d, w) -> {
+                        try {
+                            Space.remove(this);
+                        } catch (Exception e) {
+                            new AlertDialog.Builder(this)
+                                    .setMessage("Android would not remove it from here. Remove it in your phone's "
+                                            + "Settings, under Accounts or Work profile.")
+                                    .setPositiveButton("OK", null).show();
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show());
+        }
+
         findViewById(R.id.unpair).setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("Disconnect this phone?")
                 .setMessage("The app forgets your PC. To use it again you pair it with a new code. "

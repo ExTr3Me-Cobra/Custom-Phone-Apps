@@ -15,6 +15,21 @@ only ever talks to the one PC it was paired with.
 4. On the PC: in Medusa, click the phone button (bottom left), turn on **Phone access**, click
    **Pair a phone**, and scan the code with the app.
 
+## If the phone already runs another VPN
+
+Android runs one VPN at a time, so Tailscale would switch the other one off. The app can make a
+private space for itself instead (an Android work profile), which has a VPN slot of its own:
+
+1. Install Tailscale from the Play Store as usual. You do not need to open it.
+2. In the app's first screen, tap **I use another VPN on this phone**, then **Create Medusa's
+   private space**, and follow Android's own screens.
+3. Medusa opens inside the new space (its icon there has a small briefcase). Tap **Bring Tailscale
+   in** and confirm the install, then **Open Tailscale**, sign in and switch it on.
+4. Scan the pairing code as in step 4 above.
+
+The app manages that space and nothing outside it. To remove it: Phone app settings, inside the
+space, **Remove the private space**.
+
 ## What the app adds
 
 * Pairing by QR code (or a typed 8-digit code). The pairing key is kept in the phone's secure

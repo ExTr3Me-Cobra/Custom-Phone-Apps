@@ -52,6 +52,20 @@ public class SetupActivity extends Activity {
         connect.setOnClickListener(v -> pair(Pairing.cleanHost(address.getText().toString()),
                 code.getText().toString().replaceAll("\\D", "")));
         findViewById(R.id.get_tailscale).setOnClickListener(v -> {
+            if (Space.inSpace(this)) {
+                if (hasTailscale()) {
+                    // Open it to sign in and switch it on.
+                    Intent open = getPackageManager().getLaunchIntentForPackage(TAILSCALE);
+                    if (open != null) startActivity(open);
+                } else {
+                    // Ask Medusa's copy on the ordinary side of the phone to hand Tailscale over.
+                    Space.expectTailscale(this);
+                    if (!Space.sendAcross(this, new Intent(Space.ACTION_REQUEST))) {
+                        status.setText("Could not reach the ordinary side of the phone. Restart the phone and try again.");
+                    }
+                }
+                return;
+            }
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + TAILSCALE)));
             } catch (Exception e) {
@@ -70,7 +84,19 @@ public class SetupActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        findViewById(R.id.tailscale_hint).setVisibility(hasTailscale() ? View.GONE : View.VISIBLE);
+        boolean inSpace = Space.inSpace(this);
+        // Inside Medusa's private space the card stays: first to bring Tailscale in, then to open it.
+        findViewById(R.id.tailscale_hint).setVisibility(inSpace || !hasTailscale() ? View.VISIBLE : View.GONE);
+        if (inSpace) {
+            ((TextView) findViewById(R.id.tailscale_text)).setText(hasTailscale()
+                    ? "Tailscale is in Medusa's space. Open it once, sign in with the same account as on your PC, and switch it on. Then scan the code."
+                    : "Tailscale is not in Medusa's space yet. It is the private link to your PC. Medusa copies it in from the ordinary side of your phone, and Android asks you to confirm.");
+            ((Button) findViewById(R.id.get_tailscale)).setText(hasTailscale() ? "Open Tailscale" : "Bring Tailscale in");
+        }
+        Button space = findViewById(R.id.space);
+        space.setVisibility(inSpace ? View.GONE : View.VISIBLE);
+        space.setText(Space.otherSide(this) != null ? "Open Medusa in its private space" : "I use another VPN on this phone");
+        space.setOnClickListener(v -> startActivity(new Intent(this, SpaceActivity.class)));
     }
 
     private boolean hasTailscale() {

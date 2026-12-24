@@ -1,0 +1,157 @@
+package com.medusa.aistudio;
+
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.CrossProfileApps;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.os.UserHandle;
+import android.os.UserManager;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Medusa's private space.
+ *
+ * Android runs one VPN at a time, so Tailscale (the private link to the PC) pushes out any other
+ * VPN on the phone. A work profile is a second, separate area of the phone with a VPN slot of its
+ * own. Medusa makes one for itself: inside it live a second copy of Medusa and Tailscale, and
+ * nothing else. The rest of the phone keeps its own VPN.
+ *
+ * Medusa is the manager of that space and of nothing outside it.
+ */
+final class Space {
+    private Space() {}
+
+    static final String TAILSCALE = "com.tailscale.ipn";
+    /** Sent from the space to the ordinary side: "send me your copy of Tailscale". */
+    static final String ACTION_REQUEST = "com.medusa.aistudio.space.REQUEST_TAILSCALE";
+    /** Sent from the ordinary side into the space, carrying Tailscale's install files. */
+    static final String ACTION_INSTALL = "com.medusa.aistudio.space.INSTALL_TAILSCALE";
+    private static final String PREFS = "space";
+    private static final long WAIT_MS = 3 * 60 * 1000;
+
+    static ComponentName admin(Context c) {
+        return new ComponentName(c, SpaceAdmin.class);
+    }
+
+    /** True for the copy of Medusa that runs inside the private space. */
+    static boolean inSpace(Context c) {
+        try {
+            return c.getSystemService(DevicePolicyManager.class).isProfileOwnerApp(c.getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** The other side of the phone where Medusa is also installed, or null. */
+    static UserHandle otherSide(Context c) {
+        try {
+            List<UserHandle> all = c.getSystemService(CrossProfileApps.class).getTargetUserProfiles();
+            return all.isEmpty() ? null : all.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static boolean openOtherSide(Context c) {
+        UserHandle other = otherSide(c);
+        if (other == null) return false;
+        try {
+            c.getSystemService(CrossProfileApps.class)
+                    .startMainActivity(new ComponentName(c, MainActivity.class), other);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Run inside the space, by its manager. Safe to run more than once. */
+    static void finishSetup(Context c) {
+        DevicePolicyManager dpm = c.getSystemService(DevicePolicyManager.class);
+        ComponentName admin = admin(c);
+        if (!dpm.isProfileOwnerApp(c.getPackageName())) return;
+        try { dpm.setProfileName(admin, "Medusa"); } catch (Exception ignored) { }
+        try { dpm.setProfileEnabled(admin); } catch (Exception ignored) { }
+        if (!c.getSharedPreferences(PREFS, 0).getBoolean("links", false)) {
+            try {
+                // The only two messages allowed across the wall, both between Medusa's two copies.
+                IntentFilter request = new IntentFilter(ACTION_REQUEST);
+                request.addCategory(Intent.CATEGORY_DEFAULT);
+                IntentFilter install = new IntentFilter(ACTION_INSTALL);
+                install.addCategory(Intent.CATEGORY_DEFAULT);
+                dpm.addCrossProfileIntentFilter(admin, request, DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT);
+                dpm.addCrossProfileIntentFilter(admin, install, DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED);
+                c.getSharedPreferences(PREFS, 0).edit().putBoolean("links", true).apply();
+            } catch (Exception ignored) {
+            }
+        }
+        // Work profiles refuse app installs from anywhere but the Play Store until their manager
+        // allows it. Tailscale is copied in from the ordinary side, so allow it; Android still
+        // asks the owner to confirm the install.
+        try { dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES); } catch (Exception ignored) { }
+    }
+
+    /** Removes the private space and everything in it. Run inside the space. */
+    static void remove(Context c) {
+        c.getSystemService(DevicePolicyManager.class).wipeData(0);
+    }
+
+    static boolean hasTailscale(Context c) {
+        try {
+            c.getPackageManager().getPackageInfo(TAILSCALE, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    /** Tailscale's install files on this side of the phone: the main file first. */
+    static List<File> tailscaleFiles(Context c) {
+        List<File> files = new ArrayList<>();
+        try {
+            ApplicationInfo app = c.getPackageManager().getApplicationInfo(TAILSCALE, 0);
+            files.add(new File(app.sourceDir));
+            if (app.splitSourceDirs != null) {
+                for (String s : app.splitSourceDirs) files.add(new File(s));
+            }
+        } catch (Exception ignored) {
+        }
+        return files;
+    }
+
+    /**
+     * Sends a message to Medusa's copy on the other side of the wall. Android hands such messages
+     * over through its own forwarder, which is the entry in the list that belongs to "android".
+     */
+    static boolean sendAcross(Context c, Intent intent) {
+        try {
+            for (ResolveInfo r : c.getPackageManager().queryIntentActivities(intent, 0)) {
+                if (r.activityInfo != null && "android".equals(r.activityInfo.packageName)) {
+                    intent.setComponent(new ComponentName(r.activityInfo.packageName, r.activityInfo.name));
+                    c.startActivity(intent);
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    /** The space only accepts install files for a few minutes after its owner asked for them. */
+    static void expectTailscale(Context c) {
+        c.getSharedPreferences(PREFS, 0).edit().putLong("expect", System.currentTimeMillis() + WAIT_MS).apply();
+    }
+
+    static boolean takeExpectation(Context c) {
+        long until = c.getSharedPreferences(PREFS, 0).getLong("expect", 0);
+        c.getSharedPreferences(PREFS, 0).edit().remove("expect").apply();
+        return System.currentTimeMillis() < until;
+    }
+}
