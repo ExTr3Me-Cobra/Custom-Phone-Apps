@@ -11,11 +11,11 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 }
 $Commit = "eadb2d4714d4e56fe8df31162881b14308c423f5"
 $Files = [ordered]@{
-    "Install-Runner.ps1" = "faca9f181c3b6f3f149508cbb85de20d983365088b149c59819be185ed68ed8f"
-    "Helper.ps1"         = "4c4aabd297a96ae0098672e7fcb372cd5276245e4b47edab78c6243ea2b018b2"
+    "Install-Runner.ps1" = "f6fa6624ece63d0a224e75eb3971724034a9474f5eaca54b7498e42917b0703e"
+    "Helper.ps1"         = "29a85646b58b194866eb7ef4ecbf23c790c8bcb8f5d097310c1411edc6b279b7"
     "BoxRun.ps1"         = "47025bd202c03d02e9bbe71931a03274d596dce9caadd7805b9af926bc39ee8e"
     "BoxReset.ps1"       = "c2322b88b21c00b337f62f2aaa1fd30601cc077d98308e480445ceffc1e10f92"
-    "Audit.ps1"          = "e9875ece17d673c0a19248e24281fe9d6ed910d68a4bcb7d56c03cb117790748"
+    "Audit.ps1"          = "871f3f7cbb6ea6cbbb7f62481a9acf39bf568ad1bdbf28907adba1821a07dbda"
     "Recover.ps1"        = "3c3524931e98d2159e052d826e799149a05ff45bb6f69d5d4997f52072b1231a"
     "Update-Wsl.ps1"     = "5ed7a7db87e9f4a5f082006bfba397870d605c0f4fee687ead823a433358b63d"
     "askpass.sh"         = "f499ab7b949ec416b7fb09a1b4741aaab0160f4366c2d2337292049da8b26073"
