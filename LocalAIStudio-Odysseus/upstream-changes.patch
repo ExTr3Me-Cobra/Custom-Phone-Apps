@@ -154,10 +154,23 @@ index 3472b59..c78cb42 100644
              kind=EvidenceKind.TOOL_RESULT,
              success=success,
 diff --git a/src/agent_loop.py b/src/agent_loop.py
-index f6693b1..804d767 100644
+index f6693b1..914fb5e 100644
 --- a/src/agent_loop.py
 +++ b/src/agent_loop.py
-@@ -3643,6 +3643,7 @@ def _parse_qwen_explicit_email_date_list_request(text: str) -> Optional[dict[str
+@@ -694,6 +694,12 @@ def _canonical_native_tool_name_for_offered(
+     mapped = _NATIVE_TOOL_ALIASES.get(value)
+     if mapped and mapped in offered_tool_names:
+         return mapped
++    # Medusa: models shorten "mcp__lsfiles__create_file" to "create_file" (and "ask_web"); such a
++    # call used to be dropped, leaving an empty reply. Accept the short name when exactly one
++    # offered tool ends with it.
++    _ends = [n for n in offered_tool_names if n.endswith("__" + value)]
++    if len(_ends) == 1:
++        return _ends[0]
+     return value
+ 
+ 
+@@ -3643,6 +3649,7 @@ def _parse_qwen_explicit_email_date_list_request(text: str) -> Optional[dict[str
  
  def _qwen_no_tool_boundary_answer(text: str) -> Optional[str]:
      """Direct answers for domain-word prompts that explicitly should not use tools."""
@@ -165,7 +178,7 @@ index f6693b1..804d767 100644
      value = str(text or "").strip()
      if not value:
          return None
-@@ -4838,6 +4839,20 @@ def _has_successful_notes_action_evidence(
+@@ -4838,6 +4845,20 @@ def _has_successful_notes_action_evidence(
      return False
  
  
@@ -186,7 +199,7 @@ index f6693b1..804d767 100644
  def _memory_list_summary_from_tool_output(raw: str, max_items: int = 20) -> str:
      """Keep broad memory listings reviewable without dumping the whole store."""
      if not isinstance(raw, str) or not raw.strip():
-@@ -6977,111 +6992,15 @@ _AGENT_RULES = """\
+@@ -6977,111 +6998,15 @@ _AGENT_RULES = """\
  """
  
  _API_AGENT_RULES = """\
@@ -304,7 +317,7 @@ index f6693b1..804d767 100644
  """
  
  _DOMAIN_RULES = {
-@@ -7093,11 +7012,10 @@ _DOMAIN_RULES = {
+@@ -7093,11 +7018,10 @@ _DOMAIN_RULES = {
  - For products, hardware, software, launches, and releases, distinguish announcement date from release/ship/availability date. Do not call an announced future product "current" or "available" unless the evidence says it is shipping/available now.
  - "Research X" means `trigger_research`, not a one-off `web_search`, unless the user explicitly asks for a quick lookup.""",
      "documents": """\
@@ -320,7 +333,7 @@ index f6693b1..804d767 100644
      "email": """\
  ## Email rules
  - Email UIDs are the values after `UID:` in tool output, never list row numbers.
-@@ -7120,9 +7038,8 @@ _DOMAIN_RULES = {
+@@ -7120,9 +7044,8 @@ _DOMAIN_RULES = {
  - Calendar create/update/delete should call `manage_calendar` with `action=list_calendars` first.
  - Recurring/automatic/scheduled requests create a `manage_tasks` task; do not just perform the action once.""",
      "memory": """\
@@ -332,7 +345,7 @@ index f6693b1..804d767 100644
      "skills": """\
  ## Skill-library rules
  - Skill-library requests use `manage_skills`; the injected skill index is not a substitute for calling the registry.
-@@ -7132,14 +7049,11 @@ _DOMAIN_RULES = {
+@@ -7132,14 +7055,11 @@ _DOMAIN_RULES = {
  - "Open/show <panel>" uses `ui_control open_panel <name>`.
  - Tool toggles like "turn off shell/search/research" use `ui_control toggle <name> <on|off>`, not memory.""",
      "sessions": """\
@@ -351,7 +364,7 @@ index f6693b1..804d767 100644
      "settings": """\
  ## Settings/API rules
  - Use `manage_settings` for preferences and tool enable/disable.
-@@ -8248,8 +8162,7 @@ def _assemble_prompt(tool_names: set, disabled_tools: set = None, compact: bool
+@@ -8248,8 +8168,7 @@ def _assemble_prompt(tool_names: set, disabled_tools: set = None, compact: bool
                  "finish only when complete or blocked."
              )
          parts = [
@@ -361,7 +374,7 @@ index f6693b1..804d767 100644
              _API_AGENT_RULES,
          ]
          parts.extend(_domain_rules_for_tools(included))
-@@ -9115,6 +9028,12 @@ def _web_search_unavailable_for_turn(
+@@ -9115,6 +9034,12 @@ def _web_search_unavailable_for_turn(
      """
      if "web" not in set(intent_domains or ()):
          return False
@@ -374,7 +387,7 @@ index f6693b1..804d767 100644
      # Mentioning web only to forbid its use is not affirmative web demand.
      # Keep the web tools disabled, but let the normal model-only path answer
      # instead of claiming the request cannot proceed without web access.
-@@ -10058,6 +9977,7 @@ def _explicitly_references_missing_workspace(
+@@ -10058,6 +9983,7 @@ def _explicitly_references_missing_workspace(
      *,
      client_runtime_context: Optional[Dict[str, Any]] = None,
  ) -> bool:
@@ -382,7 +395,7 @@ index f6693b1..804d767 100644
      if workspace:
          return False
      # A TUI workspace is host-local. The backend may reject its path because
-@@ -10081,6 +10001,7 @@ def _explicitly_references_missing_workspace(
+@@ -10081,6 +10007,7 @@ def _explicitly_references_missing_workspace(
  
  
  def _local_computer_rules() -> str:
@@ -390,7 +403,7 @@ index f6693b1..804d767 100644
      return (
          "\n\n## Odysseus local-machine mode\n"
          "- The user referred to this computer/local machine or a named computer. Treat this as a machine-targeted agent task, not ordinary chat.\n"
-@@ -22474,6 +22395,11 @@ async def stream_agent_loop(
+@@ -22474,6 +22401,11 @@ async def stream_agent_loop(
                  ),
                  usage_source="real" if direct_has_real_usage else "estimated",
              )
@@ -402,7 +415,18 @@ index f6693b1..804d767 100644
              failure_note = f"[Agent stopped: {failure_message}]"
              terminal_round = (
                  f"{direct_response.strip()}\n\n{failure_note}"
-@@ -26166,8 +26092,8 @@ async def stream_agent_loop(
+@@ -23234,6 +23166,10 @@ async def stream_agent_loop(
+         # caller-policy snapshot must not claim Web is disabled after the
+         # route has explicitly admitted a concrete search/fetch operation.
+         _web_search_unavailable_turn = False
++    # Medusa: no canned "the Internet switch is off" reply. It fired on harmless questions
++    # ("translate 'where is the nearest pharmacy'") and even while the switch was on. Demi's
++    # instructions say what to do offline, and the web helper is the only way out anyway.
++    _web_search_unavailable_turn = False
+     _base_relevant_tools = None if _relevant_tools is None else set(_relevant_tools)
+     _native_terminal_runtime = bool(
+         isinstance(client_runtime_context, dict)
+@@ -26166,8 +26102,8 @@ async def stream_agent_loop(
              break
          if _web_search_unavailable_turn:
              full_response = (
@@ -413,7 +437,7 @@ index f6693b1..804d767 100644
              )
              round_texts.append(full_response)
              round_models.append(actual_model)
-@@ -27019,6 +26945,9 @@ async def stream_agent_loop(
+@@ -27019,6 +26955,9 @@ async def stream_agent_loop(
                  or _parse_qwen_explicit_session_find(_last_user)
                  or _parse_qwen_explicit_admin_request(_last_user)
              )
@@ -423,7 +447,7 @@ index f6693b1..804d767 100644
              if (
                  _preemptive_explicit_request
                  and _preemptive_explicit_request[0] in {
-@@ -27415,6 +27344,12 @@ async def stream_agent_loop(
+@@ -27415,6 +27354,12 @@ async def stream_agent_loop(
                  # Let the completion gate retain the original failure even
                  # when earlier tool evidence supplies useful fallback prose.
                  yield chunk
@@ -436,7 +460,7 @@ index f6693b1..804d767 100644
                  terminal_status = None
                  try:
                      error_line = next(
-@@ -27701,7 +27636,11 @@ async def stream_agent_loop(
+@@ -27701,7 +27646,11 @@ async def stream_agent_loop(
                              "the workspace. No file was changed. Retry the request; the "
                              "workspace bridge is still connected."
                              if _workspace_read_requires_mutation
@@ -449,7 +473,7 @@ index f6693b1..804d767 100644
                          )
                      yield f'data: {json.dumps({"type": "final_response", "content": _failure_text})}\n\n'
                  # A terminal provider/request failure is not a completed Agent
-@@ -27882,7 +27821,8 @@ async def stream_agent_loop(
+@@ -27882,7 +27831,8 @@ async def stream_agent_loop(
                          # Keep a textual tool wrapper in round_response so it
                          # can reach the policy executor, but do not show the
                          # wrapper in the chat before the blocked result.
@@ -459,7 +483,7 @@ index f6693b1..804d767 100644
                              # A broad memory listing is rendered as a compact
                              # count below; never stream the raw 200+ entry dump.
                              continue
-@@ -29015,6 +28955,10 @@ async def stream_agent_loop(
+@@ -29015,6 +28965,10 @@ async def stream_agent_loop(
              _qwen_explicit_tool, _qwen_explicit_args = _explicit_theme_change_request
          elif _explicit_open_panel_request:
              _qwen_explicit_tool, _qwen_explicit_args = _explicit_open_panel_request
@@ -470,7 +494,57 @@ index f6693b1..804d767 100644
          _spam_confirmation_blocks = []
          if not guide_only and _contextual_email_followup:
              _spam_confirmation_blocks = _contextual_spam_confirmation_blocks(
-@@ -32950,10 +32894,15 @@ async def stream_agent_loop(
+@@ -30264,9 +30218,8 @@ async def stream_agent_loop(
+                     round_response += _synth
+                     full_response += _synth
+                 else:
+-                    _fb = ("I gathered some search results but couldn't pull a clean "
+-                           "answer together. Want me to try a more specific question, "
+-                           "or summarize what I did find?")
++                    _fb = ("I looked, but I didn't manage to put an answer together from what I "
++                           "found. Ask me again, or ask about one part at a time.")
+                     yield f'data: {json.dumps({"delta": _fb})}\n\n'
+                     round_response += _fb
+                     full_response += _fb
+@@ -30283,7 +30236,8 @@ async def stream_agent_loop(
+         )
+         _oversized_svg = None
+         if (
+-            not _has_document_tool
++            False  # Medusa: a drawing is an artifact in the side panel, never moved into a document
++            and not _has_document_tool
+             and session_id
+             and "create_document" not in (disabled_tools or set())
+         ):
+@@ -30615,6 +30569,27 @@ async def stream_agent_loop(
+             yield f'data: {json.dumps({"type": "agent_step", "round": round_num + 1})}\n\n'
+             continue
+ 
++        if (
++            not tool_blocks
++            and tool_events
++            and not _visible_response_text(round_response)
++            and not _visible_response_text(full_response)
++            and not locals().get("_ls_silent_nudged")
++        ):
++            # Medusa: the model sometimes goes quiet after its tools have run. The app used to
++            # paste the last tool's raw output as the reply; ask once for a real answer instead.
++            _ls_silent_nudged = True
++            logger.warning("[agent] silent round after tools; asking once for the answer")
++            messages.append({
++                "role": "system",
++                "content": (
++                    "You have the tool results but you have not answered the user yet. Write your answer "
++                    "to the user now, in plain words, from those results. Do not call another tool."
++                ),
++            })
++            yield f'data: {json.dumps({"type": "agent_step", "round": round_num + 1})}\n\n'
++            continue
++
+         if not tool_blocks:
+             # A terminal model can keep emitting long prose after artifact
+             # recovery has explicitly narrowed the surface to a required
+@@ -32950,10 +32925,15 @@ async def stream_agent_loop(
                      )
                  except (TypeError, json.JSONDecodeError):
                      _read_block_path = full_command
@@ -486,7 +560,7 @@ index f6693b1..804d767 100644
                  ):
                      block = type(block)(block.tool_type, _requested_file)
                      full_command = _requested_file
-@@ -36537,7 +36486,8 @@ async def stream_agent_loop(
+@@ -36537,7 +36517,8 @@ async def stream_agent_loop(
              logger.info("[agent] completed explicit memory search")
              break
  
@@ -496,7 +570,7 @@ index f6693b1..804d767 100644
              # The memory tool already produced the bounded user-facing answer.
              # Do not spend a second model round asking for prose around it.
              full_response = _memory_listing_summary
-@@ -38301,7 +38251,18 @@ async def stream_agent_loop(
+@@ -38301,7 +38282,18 @@ async def stream_agent_loop(
      ):
          yield f"data: {json.dumps({'type': 'final_response', 'content': full_response.strip()})}\n\n"
  
@@ -697,7 +771,7 @@ index bf22c20..f2bc159 100644
                      for m in relevant:
                          self._last_used_memories.append({"text": m["text"], "category": m.get("category", "fact"), "type": "recalled"})
 diff --git a/src/llm_core.py b/src/llm_core.py
-index 9a9b251..dd79f3d 100644
+index 9a9b251..9fa59d6 100644
 --- a/src/llm_core.py
 +++ b/src/llm_core.py
 @@ -555,10 +555,15 @@ class _DegenerateStreamGuard:
@@ -719,7 +793,7 @@ index 9a9b251..dd79f3d 100644
                      break
  
          if not reason and self.numeric_run >= 2048:
-@@ -1368,7 +1373,48 @@ def _openrouter_requires_reasoning(model: str) -> bool:
+@@ -1368,7 +1373,49 @@ def _openrouter_requires_reasoning(model: str) -> bool:
      return model_id == "x-ai/grok-4.5" or model_id == "grok-4.5"
  
  
@@ -746,6 +820,7 @@ index 9a9b251..dd79f3d 100644
 +            if _ls_sampling.is_demi_turn(payload.get("messages")):
 +                payload["temperature"], _why = _ls_sampling.pick(payload.get("messages"))
 +                logger.info("Temperature %.1f (%s)", payload["temperature"], _why)
++                _ls_sampling.effort_note(payload)
 +        except Exception:
 +            logger.exception("Could not pick a temperature")
 +        payload.setdefault("top_p", 0.8)
@@ -768,7 +843,7 @@ index 9a9b251..dd79f3d 100644
      if _is_odysseus_qwen_tool_router_model(model) and is_local_endpoint(url):
          payload["temperature"] = 0.0
          payload["top_p"] = 1.0
-@@ -1544,6 +1590,51 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
+@@ -1544,6 +1591,51 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
      return _HARMONY_TOOL_ALIASES_REVERSE.get(name, name)
  
  
@@ -820,7 +895,7 @@ index 9a9b251..dd79f3d 100644
  def _scrub_openai_chat_tool_reasoning(payload: Dict, target_url: str, model: str) -> None:
      if not payload.get("tools"):
          return
-@@ -2903,7 +2994,8 @@ async def llm_call_async(
+@@ -2903,7 +2995,8 @@ async def llm_call_async(
              and _supports_thinking(model)
              and not _is_odysseus_qwen_tool_router_model(model)
          ):
@@ -830,7 +905,7 @@ index 9a9b251..dd79f3d 100644
          if provider == "mistral" and _supports_thinking(model):
              payload["reasoning_effort"] = _MISTRAL_REASONING_EFFORT
          _apply_local_cache_affinity(payload, url, session_id)
-@@ -3181,7 +3273,8 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
+@@ -3181,7 +3274,8 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
              and _supports_thinking(model)
              and not _is_odysseus_qwen_tool_router_model(model)
          ):
@@ -905,7 +980,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..cad1ca8 100644
+index d9be926..56edea1 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -1209,8 +1284,8 @@ index d9be926..cad1ca8 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=332">
-+<script type="module" src="/lo/static/localstudio.js?v=332"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=333">
++<script type="module" src="/lo/static/localstudio.js?v=333"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>

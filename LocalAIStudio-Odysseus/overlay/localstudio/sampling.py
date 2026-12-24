@@ -65,3 +65,29 @@ def pick(messages) -> tuple[float, str]:
     if _EXACT.search(words):
         return EXACT, "exact task"
     return NORMAL, "conversation"
+
+
+# The engine only knows "think" or "don't": Low, Medium and High all reached it as the same
+# thing, and Demi Lab measured no difference between them. So the level is also spelled out.
+_EFFORT_MARK = "THINKING EFFORT:"
+_EFFORT_NOTES = {
+    "low": "THINKING EFFORT: low. Think briefly, a few sentences at most, then answer.",
+    "medium": "THINKING EFFORT: medium. Think the problem through step by step before you answer, and check your result once.",
+    "high": ("THINKING EFFORT: high. Take your time. Work through the problem step by step, look for what could be "
+             "wrong or missing, verify every number, count and claim a second way, and only then answer."),
+}
+
+
+def effort_note(payload) -> None:
+    """Add the chosen effort level to Demi's instructions for this request (a copy, never the chat's own list)."""
+    from localstudio import state
+    note = _EFFORT_NOTES.get(state.effort())
+    messages = payload.get("messages")
+    if not note or not messages or payload.get("reasoning_effort") == "none":
+        return
+    first = messages[0]
+    if not isinstance(first, dict) or first.get("role") != "system" or not isinstance(first.get("content"), str):
+        return
+    if _EFFORT_MARK in first["content"]:
+        return
+    payload["messages"] = [{**first, "content": first["content"] + "\n\n" + note}] + list(messages[1:])

@@ -39,6 +39,36 @@ STUB = ("Demi Lab test chat: tools are switched off here, so nothing was read, s
         "Reply to the user as you normally would after this tool, without inventing its result.")
 
 
+def fake(tool: str, content: str):
+    """A believable answer for the app's own tools in a test chat. Nothing is saved or searched
+    (a test must never touch real memory, the Library or past chats), but Demi gets the answer
+    she would get from an empty app, so the test shows how she really carries on."""
+    text = str(content or "").strip()
+    first = text.split("\n", 1)[0].strip().lower()
+    if text.startswith("{"):
+        try:
+            first = str(json.loads(text).get("action") or "").lower()
+        except ValueError:
+            first = ""
+    if tool == "manage_memory":
+        if first in ("add", "save", "update", "remember"):
+            return "Memory saved."
+        if first in ("delete", "remove", "forget"):
+            return "Memory removed."
+        return "No memories are saved yet."
+    if tool == "search_chats":
+        return "No earlier chats match that search."
+    if tool == "list_sessions":
+        return "There are no earlier chats."
+    if tool == "manage_documents":
+        return "No documents in the Library match."
+    if tool in ("create_document", "update_document", "edit_document", "suggest_document"):
+        return "Document saved to the Library. The user can open it from the Library."
+    if tool == "mcp__lsfiles__create_file":
+        return "File created. Download link: /lo/files/test-file"
+    return None
+
+
 def _key() -> str:
     try:
         text = (state.data_dir() / "demi-lab" / "app.key").read_text(encoding="ascii").strip()
@@ -157,8 +187,9 @@ def file_call(tool: str, content: str) -> tuple[bool, str]:
             if text.startswith(home):
                 text = text[2:]
         # File tools print results as /workspace/...; accept that spelling back.
-        if re.match(r"^[/\\]workspace([/\\]|$)", text):
-            text = text[len("/workspace"):].lstrip("/\\")
+        m = re.match(r"^[/\\]?workspace([/\\]|$)", text)      # with or without the leading slash
+        if m:
+            text = text[m.end():].lstrip("/\\")
         if text in ("~", "."):
             text = ""
         cand = Path(text)

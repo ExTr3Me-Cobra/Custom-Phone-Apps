@@ -1396,6 +1396,7 @@ def _medusa_sampling(payload: Dict, url: str, model: str) -> None:
             if _ls_sampling.is_demi_turn(payload.get("messages")):
                 payload["temperature"], _why = _ls_sampling.pick(payload.get("messages"))
                 logger.info("Temperature %.1f (%s)", payload["temperature"], _why)
+                _ls_sampling.effort_note(payload)
         except Exception:
             logger.exception("Could not pick a temperature")
         payload.setdefault("top_p", 0.8)

@@ -694,6 +694,12 @@ def _canonical_native_tool_name_for_offered(
     mapped = _NATIVE_TOOL_ALIASES.get(value)
     if mapped and mapped in offered_tool_names:
         return mapped
+    # Medusa: models shorten "mcp__lsfiles__create_file" to "create_file" (and "ask_web"); such a
+    # call used to be dropped, leaving an empty reply. Accept the short name when exactly one
+    # offered tool ends with it.
+    _ends = [n for n in offered_tool_names if n.endswith("__" + value)]
+    if len(_ends) == 1:
+        return _ends[0]
     return value
 
 
@@ -23160,6 +23166,10 @@ async def stream_agent_loop(
         # caller-policy snapshot must not claim Web is disabled after the
         # route has explicitly admitted a concrete search/fetch operation.
         _web_search_unavailable_turn = False
+    # Medusa: no canned "the Internet switch is off" reply. It fired on harmless questions
+    # ("translate 'where is the nearest pharmacy'") and even while the switch was on. Demi's
+    # instructions say what to do offline, and the web helper is the only way out anyway.
+    _web_search_unavailable_turn = False
     _base_relevant_tools = None if _relevant_tools is None else set(_relevant_tools)
     _native_terminal_runtime = bool(
         isinstance(client_runtime_context, dict)
@@ -30208,9 +30218,8 @@ async def stream_agent_loop(
                     round_response += _synth
                     full_response += _synth
                 else:
-                    _fb = ("I gathered some search results but couldn't pull a clean "
-                           "answer together. Want me to try a more specific question, "
-                           "or summarize what I did find?")
+                    _fb = ("I looked, but I didn't manage to put an answer together from what I "
+                           "found. Ask me again, or ask about one part at a time.")
                     yield f'data: {json.dumps({"delta": _fb})}\n\n'
                     round_response += _fb
                     full_response += _fb
@@ -30227,7 +30236,8 @@ async def stream_agent_loop(
         )
         _oversized_svg = None
         if (
-            not _has_document_tool
+            False  # Medusa: a drawing is an artifact in the side panel, never moved into a document
+            and not _has_document_tool
             and session_id
             and "create_document" not in (disabled_tools or set())
         ):
@@ -30556,6 +30566,27 @@ async def stream_agent_loop(
                 })
                 + "\n\n"
             )
+            yield f'data: {json.dumps({"type": "agent_step", "round": round_num + 1})}\n\n'
+            continue
+
+        if (
+            not tool_blocks
+            and tool_events
+            and not _visible_response_text(round_response)
+            and not _visible_response_text(full_response)
+            and not locals().get("_ls_silent_nudged")
+        ):
+            # Medusa: the model sometimes goes quiet after its tools have run. The app used to
+            # paste the last tool's raw output as the reply; ask once for a real answer instead.
+            _ls_silent_nudged = True
+            logger.warning("[agent] silent round after tools; asking once for the answer")
+            messages.append({
+                "role": "system",
+                "content": (
+                    "You have the tool results but you have not answered the user yet. Write your answer "
+                    "to the user now, in plain words, from those results. Do not call another tool."
+                ),
+            })
             yield f'data: {json.dumps({"type": "agent_step", "round": round_num + 1})}\n\n'
             continue
 

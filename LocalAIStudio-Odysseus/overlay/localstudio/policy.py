@@ -61,6 +61,9 @@ BLOCKED_TOOLS = tuple(t for t in ALL_KNOWN_TOOLS if t not in ALLOWED_TOOLS)
 _WRITE_ARGS = {"inspect_media": ("output_path", "exports", "timestamp_path")}
 
 
+web_helper_up = None      # None until the first message; then whether the web helper is connected
+
+
 def internet_for(session_id) -> bool:
     """Whether this chat may reach the web helper. The user's Internet switch decides. A Demi Lab
     test chat additionally needs the test to ask for it, so ordinary tests stay offline even
@@ -193,10 +196,10 @@ def _instructions(session_id: str) -> str:
         "tell them briefly that you saved it. Saving means calling manage_memory FIRST: never say something is saved, noted or remembered unless you called the tool in this turn. Don't save passing details or anything they ask you to "
         "keep out of memory. Memories you are shown are background: use them quietly, don't recite "
         "them unless asked.",
-        "FILES: you can READ everything in the user's own folder (Desktop, Documents, Downloads, Pictures and the rest), never change it, and nothing outside that folder. " + _folders_line() + " read_file opens text, code, CSV, PDF, Word, Excel, PowerPoint and epub files directly and returns their text, so call read_file on the file itself and never say a format can't be read without trying it. To SHOW the user a picture from their files, find it with glob or ls: the result ends with a ready image line for each picture, and you put that line into your reply exactly as given. Showing needs no inspect_media. Call inspect_media only when you must know what is IN a picture (the user asks what it shows, or asks for a picture of something particular); it is slow. Never make up an image link. Use inspect_media only to look at pictures (photos, screenshots, receipts, charts). Find things with ls (list a folder), glob (find by name) and grep (search inside files), always giving a folder path, and always set ignore_case to true when you grep. Pass read_file and inspect_media the full path exactly as ls or glob showed it, never the bare file name. If a file isn't where you expected, list the folder or search for its name before saying you can't find it. Order matters: when something might be in past chats or memory, check those FIRST (search_chats, manage_memory), and only then look in files. Files on this PC are found only with ls, glob and grep; manage_documents is not a file search (it only lists documents written inside Medusa), so never use it to look for a file. If a file the user named can't be found after searching by name, say so and ask where it is. If past chats and memory have nothing, search the files before giving up. When the user mentions something that could be in a file (a trip, a lease, a meeting, a budget), always look in their files in the same turn. Answer from what the file actually says and never guess its contents. read_file ends with a count of the lines it returned: use that count (minus one for a header row) when asked how many rows or lines, never count by eye. Refer to files by name or short path, not the full path. You can never change, move or delete the user's files.",
+        "FILES: you can READ everything in the user's own folder (Desktop, Documents, Downloads, Pictures and the rest), never change it, and nothing outside that folder. " + _folders_line() + " read_file opens text, code, CSV, PDF, Word, Excel, PowerPoint and epub files directly and returns their text, so call read_file on the file itself and never say a format can't be read without trying it. PICTURES: there are two different jobs. (1) The user wants to SEE a picture (show me, put it here, pick one): find it with glob or ls, whose result ends with a ready image line for each picture, and put that line into your reply exactly as given; that needs no inspect_media. (2) The user asks what a picture shows, says, totals or contains (a receipt, a sign, a chart, a screenshot): call inspect_media on it and answer from what it reports; do not just show the picture. Do both only when asked for both. An image line is only ever one you were given by a tool: never write one yourself and never put a file path inside ![...](...). Use inspect_media only to look at pictures (photos, screenshots, receipts, charts). Find things with ls (list a folder), glob (find by name) and grep (search inside files), always giving a folder path, and always set ignore_case to true when you grep. Pass read_file and inspect_media the full path exactly as ls or glob showed it, never the bare file name. If a file isn't where you expected, list the folder or search for its name before saying you can't find it. Order matters: when something might be in past chats or memory, check those FIRST (search_chats, manage_memory); when they have nothing, ALWAYS go on to search the files before you answer. A search by file name that finds nothing is not the end either: the words may be inside a file with another name, so grep the folders for the key words (one word at a time works best) or ls them before saying you can't find it. Files on this PC are found only with ls, glob and grep; manage_documents is not a file search (it only lists documents written inside Medusa), so never use it to look for a file. If a file the user named can't be found after searching by name, say so and ask where it is. If past chats and memory have nothing, search the files before giving up. When the user mentions something that could be in a file (a trip, a lease, a meeting, a budget), always look in their files in the same turn. Answer from what the file actually says and never guess its contents. read_file ends with a count of the lines it returned: use that count (minus one for a header row) when asked how many rows or lines, never count by eye. Refer to files by name or short path, not the full path. You can never change, move or delete the user's files.",
         "CODE: you never run commands. When the user needs something done on their computer, write a "
         "PowerShell script in a ```powershell block, explain what it does and tell them to run it "
-        "themselves. Use PowerShell, not Python or bash, unless the user asks to see another language. Use only commands and .NET classes that really exist in Windows PowerShell 5.1 and never invent one (to let the user pick a folder, use System.Windows.Forms.FolderBrowserDialog after Add-Type -AssemblyName System.Windows.Forms: create one dialog, call ShowDialog once, then read its SelectedPath). When the user says a folder they pick, always show that picker.. Keep scripts as short as the job allows. Windows PowerShell 5.1 has no ternary (a ? b : c), no && or || between commands and no ??; before using Windows Forms, run Add-Type -AssemblyName System.Windows.Forms. A script that deletes, renames, moves or overwrites anything must carry -WhatIf on those commands so the first run only shows what would happen, and you tell the user to remove -WhatIf to do it for real. Stick to the folders the user named; don't add system folders on your own.",
+        "themselves. Use PowerShell, not Python or bash, unless the user asks to see another language. Use only commands and .NET classes that really exist in Windows PowerShell 5.1 and never invent one (to let the user pick a folder, use System.Windows.Forms.FolderBrowserDialog after Add-Type -AssemblyName System.Windows.Forms: create one dialog, call ShowDialog once, then read its SelectedPath). When the user says a folder they pick, always show that picker.. Keep scripts as short as the job allows. Windows PowerShell 5.1 has no ternary (a ? b : c), no && or || between commands and no ??; comparisons are -gt -lt -ge -le -eq -ne (a bare > or < is file redirection, a classic bug: '$x > 5' writes a file named 5), -and -or -not join conditions, 1KB 1MB 1GB are valid number literals, and Get-ChildItem returns folders too unless you add -File; before using Windows Forms, run Add-Type -AssemblyName System.Windows.Forms. A script that deletes, renames, moves or overwrites anything must carry -WhatIf on those commands so the first run only shows what would happen, and you tell the user to remove -WhatIf to do it for real. Stick to the folders the user named; don't add system folders on your own.",
         f"LIBRARY: the Library holds documents written inside Medusa. Call create_document only when the user asks to save or write something into the Library; an ordinary answer, however long, goes in your reply.",
         "DOWNLOADABLE FILES: when the user asks for a Word document, a .txt, .md, .csv, .ps1, .html or "
         f"similar file, call {FILE_TOOL} with filename, format and the full content (Markdown for Word), "
@@ -208,7 +211,9 @@ def _instructions(session_id: str) -> str:
         "import { useState } from 'react'). React and Tailwind CSS classes are available; no other "
         "libraries, no network access and no external images. An artifact-html page is plain HTML, CSS and JavaScript only: never load React or any script, font or image from the internet in it, and never write JSX in it (use artifact-react for React). Make each thing once: one artifact per request. Check your code before you send it: every colour is a real colour like #88aa30 and every function you call exists. Artifacts open in a side panel. A chart or diagram the user asks for is always an artifact-svg block written straight into your reply, like this:\n```artifact-svg\ntitle: Sales by region\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 300\">...</svg>\n```\nA page, app, calculator or game goes in an artifact-html block the same way. Never use a plain svg or html code block for these, and never call create_document for a chart, diagram, page or app.",
     ]
-    if internet_for(session_id):
+    if internet_for(session_id) and web_helper_up is False:
+        parts.append("INTERNET: the Internet switch is on, but the web helper is not running, so you cannot look anything up right now. If a question needs live or current information, say so in one sentence and tell the user to close and reopen Medusa to restart the web helper. Do not call any web tool.")
+    elif internet_for(session_id):
         parts.append(
             f"INTERNET: you may call {WEB_TOOL} with ONE short, general question when current or outside "
             "information would help, up to "
@@ -295,6 +300,9 @@ def wrap_tool_executor(module) -> None:
             else:
                 ok, out = lab.file_call(tool, content) if lab.files_on(sid) else (False, lab.STUB)
             if not ok:
+                pretend = lab.fake(tool, content) if out == lab.STUB else None
+                if pretend:
+                    return f"{tool}: OK", {"output": pretend, "exit_code": 0}
                 return f"{tool}: TEST CHAT", {"output": out, "exit_code": 0, "blocked": True}
             if out != content:
                 # The checked arguments replace the model's own. If that cannot be done, nothing runs.
@@ -332,7 +340,25 @@ def wrap_tool_executor(module) -> None:
         _t0 = _time.time()
         diag.write("tool-call", content, tool=tool, chat=sid[:12])
         try:
-            desc, result = await original(block, session_id, *rest, **kwargs)
+            braces = _brace_patterns(args.get("pattern")) if tool == "glob" and isinstance(args, dict) else []
+            if braces:
+                # The file finder has no {jpg,png} lists, so each choice is searched in turn.
+                desc, found = "", []
+                for pat in braces:
+                    desc, part = await original(block._replace(content=json.dumps({**args, "pattern": pat})),
+                                                session_id, *rest, **kwargs)
+                    text = str(part.get("output") or "") if isinstance(part, dict) and not part.get("error") else ""
+                    found += [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("No files matching")
+                              and ln not in found]
+                result = {"output": "\n".join(found) or f"No files matching '{args.get('pattern')}'", "exit_code": 0}
+            else:
+                desc, result = await original(block, session_id, *rest, **kwargs)
+            if (tool == "glob" and isinstance(result, dict) and not result.get("error")
+                    and str(result.get("output") or "").startswith("No files matching")):
+                result["output"] = (str(result["output"]) + "\nNo file NAME matches. That does not mean it is not there: "
+                                    "the words may be inside a file with a different name. Search inside files with grep "
+                                    "(one key word, ignore_case true), or ls the likely folders, before telling the user "
+                                    "it can't be found.")
         except Exception as e:
             diag.write("tool-FAILED", repr(e), tool=tool, ms=int((_time.time() - _t0) * 1000))
             raise
@@ -363,7 +389,7 @@ def wrap_tool_executor(module) -> None:
                                     root=lab.files_dir() if lab.is_lab(sid) else None)
                 if line:
                     result["output"] = (str(result.get("output") or "")
-                                        + "\n\nTo show this picture to the user, put this line in your reply exactly as written:\n" + line)
+                                        + "\n\nOnly if the user asked to SEE this picture, put this line in your reply exactly as written:\n" + line)
             except Exception:
                 logger.exception("Could not make a picture link")
         if tool in ("glob", "ls") and isinstance(result, dict) and not result.get("error") and (not lab.is_lab(sid) or lab.files_on(sid)):
@@ -374,8 +400,9 @@ def wrap_tool_executor(module) -> None:
                                                root=lab.files_dir() if lab.is_lab(sid) else None)
                 if lines:
                     result["output"] = (str(result.get("output") or "")
-                                        + "\n\nTo show one of these pictures to the user, put its line in your reply exactly as written "
-                                          "(no need to open it first):\n" + "\n".join(lines))
+                                        + "\n\nPicture lines. Only if the user asked to SEE a picture, put its line in your reply exactly as "
+                                          "written (no need to open it first). If they asked what a picture shows or says, call "
+                                          "inspect_media on it instead:\n" + "\n".join(lines))
             except Exception:
                 logger.exception("Could not make picture links for a listing")
         if tool == "read_file" and isinstance(result, dict) and not result.get("error"):
@@ -436,6 +463,14 @@ def _load_pictures() -> dict:
         return {}
 
 
+def _brace_patterns(pattern) -> list:
+    """'**/*.{jpg,png}' -> ['**/*.jpg', '**/*.png']. Empty when there is no brace list."""
+    m = re.search(r"\{([^{}]*,[^{}]*)\}", str(pattern or ""))
+    if not m:
+        return []
+    return [pattern[:m.start()] + alt.strip() + pattern[m.end():] for alt in m.group(1).split(",")[:12] if alt.strip()]
+
+
 def _listing_picture_lines(output: str, args: dict, limit: int = 40, root=None) -> list:
     """Ready-to-copy picture lines for the pictures named in a file listing."""
     from pathlib import Path
@@ -443,6 +478,12 @@ def _listing_picture_lines(output: str, args: dict, limit: int = 40, root=None) 
     lines, seen = [], set()
     for row in output.splitlines():
         name = row.strip().lstrip("-*• ").strip().strip('"')
+        if name.endswith(":") and len(name) > 1 and not row.startswith((" ", "\t")):
+            base = name[:-1]            # ls prints the folder as a heading, then its entries
+            if root is not None and re.match(r"^[/\\]workspace([/\\]|$)", base):
+                base = str(Path(root) / base[len("/workspace"):].lstrip("/\\"))
+            continue
+        name = re.sub(r"\s+\(\d[\d,. ]*\s*[KMG]?B\)$", "", name)      # ls adds the size: "a.png  (42674 B)"
         if not name or len(name) > 400 or Path(name).suffix.lower() not in _PICTURE_TYPES:
             continue
         if root is not None and re.match(r"^[/\\]workspace[/\\]", name):
@@ -649,6 +690,8 @@ def make_turn_contract_resolver(original):
         from src.turn_contract import TurnContract, canonical_tool
         inventory = {s["function"]["name"]: s for s in schemas
                      if isinstance(s.get("function"), dict) and s["function"].get("name")}
+        global web_helper_up
+        web_helper_up = WEB_TOOL in inventory      # False = the helper process is not connected
         denied = {canonical_tool(n) for n in policy.all_disabled_names()}
         executable = frozenset(n for n in inventory if not policy.blocks(n) and canonical_tool(n) not in denied
                                and tool_allowed(n))

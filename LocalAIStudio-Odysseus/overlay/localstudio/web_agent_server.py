@@ -95,7 +95,33 @@ def _guarded_getaddrinfo(host, port, *args, **kwargs):
     return ok
 
 
+# Windows has no native socketpair: Python builds one by connecting two sockets of this very
+# process over 127.0.0.1, and asyncio needs one to start at all. Without this exception the
+# guard refused that connection and the helper died at start-up on Windows. Only connections
+# made inside socket.socketpair() itself are let through, and only to loopback.
+import threading as _threading  # noqa: E402
+_pairing = _threading.local()
+_orig_socketpair = socket.socketpair
+
+
+def _guarded_socketpair(*args, **kwargs):
+    _pairing.on = True
+    try:
+        return _orig_socketpair(*args, **kwargs)
+    finally:
+        _pairing.on = False
+
+
+def _own_pair(address) -> bool:
+    if not getattr(_pairing, "on", False) or not isinstance(address, tuple):
+        return False
+    host = str(address[0])
+    return host.startswith("127.") or host == "::1"
+
+
 def _check_connect(address) -> None:
+    if _own_pair(address):
+        return
     if not isinstance(address, tuple):
         raise PermissionError("Web helper: only internet connections are allowed")
     host, port = address[0], address[1]
@@ -126,6 +152,7 @@ def _guarded_connect_ex(self, address):
 socket.getaddrinfo = _guarded_getaddrinfo
 socket.socket.connect = _guarded_connect
 socket.socket.connect_ex = _guarded_connect_ex
+socket.socketpair = _guarded_socketpair
 
 import httpx  # noqa: E402  (after the guard, so its connections go through it)
 from bs4 import BeautifulSoup  # noqa: E402

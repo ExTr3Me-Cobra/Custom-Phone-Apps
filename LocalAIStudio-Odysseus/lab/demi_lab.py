@@ -34,7 +34,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "2.6"
+VERSION = "2.7"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
