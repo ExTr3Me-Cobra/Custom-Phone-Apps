@@ -11,7 +11,7 @@ import { initPhone } from '/lo/static/phone.js';
 // Same URL (query string included) as the app's own files use, so this is the same module instance.
 import themeModule from '/static/js/theme.js?v=20260911organsrain1';
 
-import { openSnakeSettings } from './snakes.js?v=2';
+import { openSnakeSettings, snakeSettings } from './snakes.js?v=3';
 import { initTypingHelp, typingHelpOn, setTypingHelp } from './typing.js?v=3';
 
 const HDR = { 'Content-Type': 'application/json', 'X-LocalStudio': '1' };
@@ -65,6 +65,21 @@ function pruneSlashCommands() {
 const REMOVED_KEYBINDS = ['open_calendar', 'open_compare', 'open_cookbook', 'open_research',
   'open_skills', 'open_notes', 'open_tasks', 'open_gallery', 'incognito'];
 // "Nobody" mode (a chat that saves nothing) is gone. If it was left switched on, switch it off.
+// ---- Demi Lab matches this window: report colours, font and snake settings when they change ----
+let lastLook = '';
+function shareLook() {
+  try {
+    const cs = getComputedStyle(document.documentElement), vars = {};
+    for (const n of ['--bg', '--fg', '--panel', '--border', '--red', '--bg-effect-color', '--accent', '--model-name-color']) {
+      const v = cs.getPropertyValue(n).trim(); if (v) vars[n] = v;
+    }
+    const look = JSON.stringify({ vars, font: getComputedStyle(document.body).fontFamily || '', snakes: snakeSettings() });
+    if (look === lastLook) return;
+    lastLook = look;
+    fetch('/lo/api/look', { method: 'POST', headers: HDR, body: look }).catch(() => { lastLook = ''; });
+  } catch (_) {}
+}
+
 // ---- Diagnostic log: what this window saw (script errors, failed requests, clicks) -------------
 const diagQueue = [];
 let diagTimer = null;
@@ -886,6 +901,7 @@ async function boot() {
   } catch (_) {}
   watchBrand();
   try { initTypingHelp(document.getElementById('message')); } catch (e) { console.warn('Medusa AI Studio: typing help failed to start', e); }
+  try { setTimeout(shareLook, 2500); setInterval(shareLook, 3000); } catch (_) {}
   try { watchForDiagnostics(); } catch (e) { console.warn('Medusa AI Studio: diagnostics failed to start', e); }
   try { removeNobodyMode(); } catch (e) { console.warn('Medusa AI Studio: could not remove Nobody mode', e); }
   try { watchTitleClicks(); } catch (e) { console.warn('Medusa AI Studio: title rename failed to start', e); }

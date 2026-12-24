@@ -102,6 +102,7 @@ details.think div { white-space: pre-wrap; margin-top: 6px; padding: 8px 10px; b
 .empty p { max-width: 460px; margin: 0; }
 footer { padding: 7px 16px; background: var(--deep); border-top: 1px solid var(--line); color: var(--soft); font-size: calc(33.6px * var(--fs, 1)); display: flex; gap: 18px; }
 footer .err { color: var(--red); }
+body.ls-snakes-no-leaves #petals { display: none; }
 #petals { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
 header, main, footer { position: relative; z-index: 1; }
 body.details aside { display: block; padding: 28px max(28px, calc((100% - 1700px) / 2)); border-right: 0; }
@@ -116,7 +117,7 @@ body.details section { display: none; }
 footer { align-items: center; gap: 26px; padding: 10px 16px; white-space: nowrap; overflow: hidden; }
 .tabs { display: flex; gap: 10px; flex: none; }
 .tabs button { padding: 10px 30px; border-radius: 12px; border: 2px solid var(--line); background: transparent; color: var(--soft); font-weight: 600; }
-.tabs button.on { background: var(--blue); border-color: var(--blue); color: #0d180d; }
+.tabs button.on { background: var(--blue); border-color: var(--blue); color: var(--bg); }
 footer span { overflow: hidden; text-overflow: ellipsis; }
 .fs { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
 .fs button { min-width: 2.2em; padding: 6px 12px; border-radius: 10px; border: 2px solid var(--line); background: transparent; color: var(--ink); font-weight: 600; }
@@ -139,14 +140,14 @@ footer .err { --fs: .5; font-size: calc(33.6px * var(--fs)); }
 .fs select { font: inherit; color: var(--ink); background: var(--deep); border: 2px solid var(--line); border-radius: 9px; padding: 3px 6px; }
 /* ---- idle screen: shown before a round arrives and again shortly after one finishes ---- */
 #idle { position: absolute; inset: 0; z-index: 5; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 2.2vh;
-  text-align: center; background: radial-gradient(ellipse at 50% 42%, rgba(40,70,40,.55), rgba(20,32,20,.92) 70%); backdrop-filter: blur(2px); }
+  text-align: center; background: radial-gradient(ellipse at 50% 42%, color-mix(in srgb, color-mix(in srgb, var(--bg) 86%, var(--ink)) 55%, transparent), color-mix(in srgb, color-mix(in srgb, var(--bg) 80%, #000) 92%, transparent) 70%); backdrop-filter: blur(2px); }
 #idle.on { display: flex; animation: idlein .9s ease both; }
 @keyframes idlein { from { opacity: 0; } to { opacity: 1; } }
 .orb { position: relative; width: min(24vh, 22vw); height: min(24vh, 22vw); display: grid; place-items: center; }
 .orb img { width: 62%; height: 62%; border-radius: 22%; position: relative; z-index: 1; animation: breathe 5.5s ease-in-out infinite; }
 .orb i { position: absolute; inset: 14%; border-radius: 50%; border: 1.5px solid var(--blue); opacity: 0; animation: ripple 5.5s ease-out infinite; }
 .orb i:nth-child(2) { animation-delay: 1.8s; } .orb i:nth-child(3) { animation-delay: 3.6s; }
-@keyframes breathe { 0%, 100% { transform: scale(1); filter: drop-shadow(0 0 10px rgba(168,213,162,.25)); } 50% { transform: scale(1.06); filter: drop-shadow(0 0 30px rgba(168,213,162,.6)); } }
+@keyframes breathe { 0%, 100% { transform: scale(1); filter: drop-shadow(0 0 10px color-mix(in srgb, var(--blue) 25%, transparent)); } 50% { transform: scale(1.06); filter: drop-shadow(0 0 30px color-mix(in srgb, var(--blue) 60%, transparent)); } }
 @keyframes ripple { 0% { transform: scale(.75); opacity: .55; } 100% { transform: scale(1.75); opacity: 0; } }
 #idle h1 { margin: 0; font-size: clamp(22px, 5vh, 46px); font-weight: 600; color: var(--ink); letter-spacing: .2px; }
 #idle p { margin: 0; font-size: clamp(13px, 2.5vh, 22px); color: var(--soft); max-width: 70vw; }
@@ -432,7 +433,7 @@ function tick() {
   function frame(now) {
     requestAnimationFrame(frame);
     const k = Math.min(3, (now - (last || now)) / 16.7) || 1; last = now;
-    ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#a8d5a2";
+    ctx.clearRect(0, 0, W, H); ctx.fillStyle = window.LAB_PETAL || "#a8d5a2";
     for (const p of petals) {
       p.y += p.vy * k; p.rot += p.vr * k; p.drift += p.driftSpeed * k; p.x += Math.sin(p.drift) * p.wobble * k;
       if (p.y > H + 15) Object.assign(p, make());
@@ -445,6 +446,32 @@ function tick() {
   if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) requestAnimationFrame(frame);
 })();
 tick(); setInterval(tick, 600);
+
+/* ---- match Medusa: its theme colours, font and snakes, picked up within a few seconds ---- */
+let lookSeen = "", snakeApi = null;
+import("/snakes.js").then(m => { snakeApi = m; lookSeen = ""; }).catch(() => {});
+function applyLook(look) {
+  const v = look.vars || {}, s = document.documentElement.style;
+  const bg = v["--bg"], fg = v["--fg"], panel = v["--panel"], border = v["--border"], fx = v["--bg-effect-color"] || fg;
+  if (bg) { s.setProperty("--bg", bg); s.setProperty("--deep", `color-mix(in srgb, ${bg} 78%, #000)`); }
+  if (fg) { s.setProperty("--ink", fg); s.setProperty("--fg", fg); s.setProperty("--blue", fx || fg); }
+  if (fg && bg) s.setProperty("--soft", `color-mix(in srgb, ${fg} 62%, ${bg})`);
+  if (panel) s.setProperty("--panel", `color-mix(in srgb, ${panel} 84%, transparent)`);
+  if (border) s.setProperty("--line", border);
+  if (v["--red"]) s.setProperty("--red", v["--red"]);
+  if (fx) { s.setProperty("--bg-effect-color", fx); window.LAB_PETAL = fx; }
+  if (look.font) document.body.style.fontFamily = look.font;
+  if (snakeApi && look.snakes) snakeApi.useSnakeSettings(look.snakes);
+}
+function lookTick() {
+  api("/look").then(look => {
+    const now = JSON.stringify(look) + (snakeApi ? "1" : "0");
+    if (now === lookSeen) return;
+    lookSeen = now;
+    applyLook(look || {});
+  }).catch(() => {});
+}
+lookTick(); setInterval(lookTick, 3000);
 </script>
 </body>
 </html>

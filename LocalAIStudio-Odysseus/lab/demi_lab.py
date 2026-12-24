@@ -974,6 +974,8 @@ def make_server(runner: Runner, port: int) -> ThreadingHTTPServer:
                               HERE.parent / "overlay" / "localstudio" / "static" / "fonts") if d.is_dir()), HERE)
     for name in ("SourceSerif4-normal-latin.woff2", "SourceSerif4-italic-latin.woff2"):
         static["/" + name] = ("font/woff2", fonts / name)
+    static["/snakes.js"] = ("text/javascript; charset=utf-8", fonts.parent / "snakes.js")   # Medusa's own snakes
+    look_file = runner.cfg.data.parent / "look.json"     # written by Medusa: its colours, font and snake settings
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -990,7 +992,7 @@ def make_server(runner: Runner, port: int) -> ThreadingHTTPServer:
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy",
-                             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                             "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; "
                              "img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
@@ -1015,6 +1017,11 @@ def make_server(runner: Runner, port: int) -> ThreadingHTTPServer:
                     return self._send(404, b"", "text/plain")
             if not self._authed():
                 return self._send(403, b"", "text/plain")
+            if path == "/look":
+                try:
+                    return self._json(json.loads(look_file.read_text(encoding="utf-8")))
+                except Exception:
+                    return self._json({})
             if path == "/state":
                 return self._json(runner.snapshot())
             if path == "/history":

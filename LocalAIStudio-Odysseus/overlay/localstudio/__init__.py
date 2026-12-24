@@ -481,6 +481,30 @@ def install(app) -> None:
         state.set_unfiltered(on)
         return {"unfiltered": state.unfiltered_enabled(), "unfiltered_installed": bool(alt)}
 
+    @app.get("/lo/pic/{token}")
+    async def lo_picture(token: str):
+        # One picture Demi opened from the user's folder, for the chat window to show.
+        found = policy.picture_file(token)
+        if not found:
+            raise HTTPException(404, "Picture not found")
+        return FileResponse(str(found[0]), media_type=found[1],
+                            headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
+
+    @app.post("/lo/api/look")
+    async def lo_look(request: Request):
+        # The window reports its colours, font and snake settings so Demi Lab can match them.
+        _require_app_header(request)
+        body = await request.json()
+        clean = {}
+        for group in ("vars", "snakes"):
+            src = body.get(group) if isinstance(body.get(group), dict) else {}
+            clean[group] = {str(k)[:40]: (v if isinstance(v, (bool, int, float)) else str(v)[:300])
+                            for k, v in list(src.items())[:60]
+                            if not (isinstance(v, str) and re.search(r"[<>{};]|url\(", v))}
+        clean["font"] = re.sub(r"[<>{};]", "", str(body.get("font") or ""))[:300]
+        (state.data_dir() / "look.json").write_text(json.dumps(clean), encoding="utf-8")
+        return {"ok": True}
+
     @app.get("/lo/api/diag/info")
     async def lo_diag_info():
         return {"bytes": diag.size(), "limit": diag.HALF_BYTES * 2}

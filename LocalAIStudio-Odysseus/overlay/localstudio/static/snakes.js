@@ -385,6 +385,15 @@ export function setSnakeSetting(name, value, { rebuild = false } = {}) {
   applySnakes();
 }
 
+// Demi Lab shows the same snakes as Medusa: it is handed Medusa's settings and never saves them.
+export function useSnakeSettings(next) {
+  const fresh = { ...SNAKE_DEFAULTS, ...(next || {}) };
+  if (JSON.stringify(fresh) === JSON.stringify(cfg)) return;
+  cfg = fresh;
+  if (canvas) { snakes = []; firstFill = true; nextTry = 0; }
+  applySnakes();
+}
+
 export function resetSnakes() {
   const on = cfg.on;
   cfg = { ...SNAKE_DEFAULTS, on }; save();

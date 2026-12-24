@@ -697,7 +697,7 @@ index bf22c20..f2bc159 100644
                      for m in relevant:
                          self._last_used_memories.append({"text": m["text"], "category": m.get("category", "fact"), "type": "recalled"})
 diff --git a/src/llm_core.py b/src/llm_core.py
-index 9a9b251..b039459 100644
+index 9a9b251..dd79f3d 100644
 --- a/src/llm_core.py
 +++ b/src/llm_core.py
 @@ -555,10 +555,15 @@ class _DegenerateStreamGuard:
@@ -719,7 +719,7 @@ index 9a9b251..b039459 100644
                      break
  
          if not reason and self.numeric_run >= 2048:
-@@ -1368,7 +1373,43 @@ def _openrouter_requires_reasoning(model: str) -> bool:
+@@ -1368,7 +1373,48 @@ def _openrouter_requires_reasoning(model: str) -> bool:
      return model_id == "x-ai/grok-4.5" or model_id == "grok-4.5"
  
  
@@ -760,10 +760,15 @@ index 9a9b251..b039459 100644
 +
  def _apply_local_generation_stability(payload: Dict, url: str, model: str) -> None:
 +    _medusa_sampling(payload, url, model)
++    try:
++        from localstudio import diag as _ls_diag
++        _ls_diag.engine_request(payload)       # recorded here so it shows the settings actually sent
++    except Exception:
++        pass
      if _is_odysseus_qwen_tool_router_model(model) and is_local_endpoint(url):
          payload["temperature"] = 0.0
          payload["top_p"] = 1.0
-@@ -1544,6 +1585,56 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
+@@ -1544,6 +1590,51 @@ def _unalias_harmony_tool_name(name: str, model: str) -> str:
      return _HARMONY_TOOL_ALIASES_REVERSE.get(name, name)
  
  
@@ -774,11 +779,6 @@ index 9a9b251..b039459 100644
 +        _ls_purge.clean_payload(payload)
 +    except Exception:
 +        logger.exception("Medusa request cleaning failed")
-+    try:
-+        from localstudio import diag as _ls_diag
-+        _ls_diag.engine_request(payload)
-+    except Exception:
-+        pass
 +
 +
 +def _apply_ollama_compat_thinking(payload: Dict, model: str, thinking_mode: Optional[str]) -> None:
@@ -905,7 +905,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..1388304 100644
+index d9be926..ae50581 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -1059,8 +1059,8 @@ index d9be926..1388304 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=327">
-+<script type="module" src="/lo/static/localstudio.js?v=327"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=328">
++<script type="module" src="/lo/static/localstudio.js?v=328"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>
@@ -1151,10 +1151,19 @@ index 54f938f..035dd71 100644
              if (holder && !accumulated) {
                holder.querySelector('.body').innerHTML =
 diff --git a/static/js/markdown.js b/static/js/markdown.js
-index 81f06eb..61b1a96 100644
+index 81f06eb..118f4a6 100644
 --- a/static/js/markdown.js
 +++ b/static/js/markdown.js
-@@ -1602,7 +1602,11 @@ export function mdToHtml(src, opts) {
+@@ -336,6 +336,8 @@ function imageHtml(alt, url, title) {
+   try {
+     const parsed = new URL(rawUrl, window.location.origin);
+     if (parsed.protocol === 'https:') safeUrl = parsed.href;
++    // Medusa: a picture from the user's own folder that Demi opened (served by this app only).
++    else if (parsed.origin === window.location.origin && /^\/lo\/pic\/[0-9a-f]{16}$/.test(parsed.pathname)) safeUrl = parsed.href;
+   } catch (_) {
+     safeUrl = '';
+   }
+@@ -1602,7 +1604,11 @@ export function mdToHtml(src, opts) {
  
    s = commonmark
      ? replaceFencedBlocks(s, renderFence)
@@ -1167,7 +1176,7 @@ index 81f06eb..61b1a96 100644
  
    if (notesDialect) {
      s = s.replace(NOTE_ESCAPE_RE, (match, code, _run, math, ch) => {
-@@ -1922,8 +1926,10 @@ export function mdToHtml(src, opts) {
+@@ -1922,8 +1928,10 @@ export function mdToHtml(src, opts) {
      // In a note, a single `*` only opens emphasis when text follows it and only
      // closes it after text, on the same line, as in CommonMark. Otherwise the
      // `* ` of a bullet paired with the next bullet's and the list became italics.
@@ -1180,7 +1189,7 @@ index 81f06eb..61b1a96 100644
      s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
    }
  
-@@ -1969,7 +1975,7 @@ export function mdToHtml(src, opts) {
+@@ -1969,7 +1977,7 @@ export function mdToHtml(src, opts) {
        return indent ? `<uli data-indent="${indent}">${text}</uli>` : `<uli>${text}</uli>`;
      });
    } else {

@@ -1410,6 +1410,11 @@ def _medusa_sampling(payload: Dict, url: str, model: str) -> None:
 
 def _apply_local_generation_stability(payload: Dict, url: str, model: str) -> None:
     _medusa_sampling(payload, url, model)
+    try:
+        from localstudio import diag as _ls_diag
+        _ls_diag.engine_request(payload)       # recorded here so it shows the settings actually sent
+    except Exception:
+        pass
     if _is_odysseus_qwen_tool_router_model(model) and is_local_endpoint(url):
         payload["temperature"] = 0.0
         payload["top_p"] = 1.0
@@ -1592,11 +1597,6 @@ def _medusa_clean(payload: Dict) -> None:
         _ls_purge.clean_payload(payload)
     except Exception:
         logger.exception("Medusa request cleaning failed")
-    try:
-        from localstudio import diag as _ls_diag
-        _ls_diag.engine_request(payload)
-    except Exception:
-        pass
 
 
 def _apply_ollama_compat_thinking(payload: Dict, model: str, thinking_mode: Optional[str]) -> None:

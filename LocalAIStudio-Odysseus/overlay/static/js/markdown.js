@@ -336,6 +336,8 @@ function imageHtml(alt, url, title) {
   try {
     const parsed = new URL(rawUrl, window.location.origin);
     if (parsed.protocol === 'https:') safeUrl = parsed.href;
+    // Medusa: a picture from the user's own folder that Demi opened (served by this app only).
+    else if (parsed.origin === window.location.origin && /^\/lo\/pic\/[0-9a-f]{16}$/.test(parsed.pathname)) safeUrl = parsed.href;
   } catch (_) {
     safeUrl = '';
   }
