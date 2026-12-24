@@ -131,10 +131,70 @@ def _patch_builtin_mcp() -> None:
     b._BUILTIN_SERVICE_ENV["lsfiles"] = ()
 
 
+def find_ffmpeg() -> str:
+    """Make sure the video tools can find ffmpeg and ffprobe.
+
+    They are looked up on PATH only. Medusa is started from a shortcut, and its PATH can miss
+    an ffmpeg that works fine in a terminal (installed after the last sign-in, or by winget,
+    Chocolatey or Scoop, or just unzipped somewhere). So the usual places are searched and the
+    folder that holds both programs is added to this process's PATH. Returns that folder.
+    """
+    import glob
+    import shutil
+    if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+        return os.path.dirname(shutil.which("ffmpeg"))
+    exe = ".exe" if os.name == "nt" else ""
+    folders = []
+    if os.name == "nt":
+        try:  # the PATH as Windows has it now, not as it was when this process started
+            import winreg
+            for hive, key in ((winreg.HKEY_CURRENT_USER, "Environment"),
+                              (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+                try:
+                    with winreg.OpenKey(hive, key) as k:
+                        folders += [os.path.expandvars(p) for p in str(winreg.QueryValueEx(k, "Path")[0]).split(";") if p.strip()]
+                except OSError:
+                    pass
+        except Exception:
+            pass
+        local = os.environ.get("LOCALAPPDATA", "")
+        home = os.path.expanduser("~")
+        patterns = [
+            os.path.join(local, "Microsoft", "WinGet", "Links"),
+            os.path.join(local, "Microsoft", "WinGet", "Packages", "*ffmpeg*", "*", "bin"),
+            os.path.join(local, "Microsoft", "WinGet", "Packages", "*FFmpeg*", "*", "bin"),
+            os.path.join(local, "Microsoft", "WinGet", "Packages", "*ffmpeg*", "bin"),
+            os.path.join(local, "Programs", "ffmpeg*", "bin"),
+            r"C:\ffmpeg\bin", r"C:\ffmpeg*\bin", r"C:\ffmpeg", r"C:\Tools\ffmpeg*\bin",
+            r"C:\Program Files\ffmpeg*\bin", r"C:\Program Files (x86)\ffmpeg*\bin",
+            r"C:\Program Files\ffmpeg*", r"C:\ProgramData\chocolatey\bin",
+            os.path.join(home, "scoop", "shims"), os.path.join(home, "ffmpeg*", "bin"),
+            os.path.join(home, "Downloads", "ffmpeg*", "bin"), os.path.join(home, "Documents", "ffmpeg*", "bin"),
+            os.path.join(home, "Desktop", "ffmpeg*", "bin"),
+        ]
+        for pattern in patterns:
+            folders += sorted(glob.glob(pattern), reverse=True)
+    else:
+        folders += ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]
+    for folder in folders:
+        try:
+            if os.path.isfile(os.path.join(folder, "ffmpeg" + exe)) and os.path.isfile(os.path.join(folder, "ffprobe" + exe)):
+                os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
+                return folder
+        except OSError:
+            continue
+    return ""
+
+
 def install_early() -> None:
     """Before Odysseus loads: lock the network, extend the deny list, swap helpers."""
     from localstudio import netguard
     netguard.install()
+    try:
+        _ff = find_ffmpeg()
+        logger.info("Video tools: ffmpeg %s", ("found in " + _ff) if _ff else "NOT FOUND (videos cannot be looked at)")
+    except Exception:
+        logger.exception("Could not look for ffmpeg")
     os.environ["AUTH_ENABLED"] = os.environ.get("AUTH_ENABLED", "false")
     os.environ.setdefault("ODYSSEUS_BROWSER_MCP_REQUIRE_CACHE", "1")
     _patch_path_policy()

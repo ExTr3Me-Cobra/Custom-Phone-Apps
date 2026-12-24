@@ -290,6 +290,11 @@ def engine_state() -> str:
         parts.append(f"free memory: {free / 1024 ** 3:.1f} GB" if free else "free memory: unknown")
     except Exception:
         pass
+    try:
+        import shutil
+        parts.append("ffmpeg (for videos): " + (shutil.which("ffmpeg") or "NOT FOUND") + " | ffprobe: " + (shutil.which("ffprobe") or "NOT FOUND"))
+    except Exception:
+        pass
     parts.append("graphics card: " + _run(["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu",
                                           "--format=csv,noheader"]))
     return "\n".join(parts)
