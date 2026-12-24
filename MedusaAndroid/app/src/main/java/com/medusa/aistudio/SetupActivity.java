@@ -61,7 +61,7 @@ public class SetupActivity extends Activity {
                     // Ask Medusa's copy on the ordinary side of the phone to hand Tailscale over.
                     Space.expectTailscale(this);
                     if (!Space.sendAcross(this, new Intent(Space.ACTION_REQUEST))) {
-                        status.setText("Could not reach the ordinary side of the phone. Restart the phone and try again.");
+                        status.setText("Could not reach the ordinary side of the phone. Close Medusa, open it again and retry.");
                     }
                 }
                 return;
@@ -85,6 +85,7 @@ public class SetupActivity extends Activity {
     protected void onResume() {
         super.onResume();
         boolean inSpace = Space.inSpace(this);
+        if (inSpace) Space.finishSetup(this);   // also repairs a space made by an older build
         // Inside Medusa's private space the card stays: first to bring Tailscale in, then to open it.
         findViewById(R.id.tailscale_hint).setVisibility(inSpace || !hasTailscale() ? View.VISIBLE : View.GONE);
         if (inSpace) {

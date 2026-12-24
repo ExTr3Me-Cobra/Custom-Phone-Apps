@@ -79,16 +79,19 @@ final class Space {
         if (!dpm.isProfileOwnerApp(c.getPackageName())) return;
         try { dpm.setProfileName(admin, "Medusa"); } catch (Exception ignored) { }
         try { dpm.setProfileEnabled(admin); } catch (Exception ignored) { }
-        if (!c.getSharedPreferences(PREFS, 0).getBoolean("links", false)) {
+        if (!c.getSharedPreferences(PREFS, 0).getBoolean("links2", false)) {
             try {
                 // The only two messages allowed across the wall, both between Medusa's two copies.
                 IntentFilter request = new IntentFilter(ACTION_REQUEST);
                 request.addCategory(Intent.CATEGORY_DEFAULT);
                 IntentFilter install = new IntentFilter(ACTION_INSTALL);
                 install.addCategory(Intent.CATEGORY_DEFAULT);
-                dpm.addCrossProfileIntentFilter(admin, request, DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT);
-                dpm.addCrossProfileIntentFilter(admin, install, DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED);
-                c.getSharedPreferences(PREFS, 0).edit().putBoolean("links", true).apply();
+                // Android names these flags by who may ANSWER: a request sent from the space is
+                // answered on the ordinary side, so the ordinary side ("parent") is given access.
+                dpm.clearCrossProfileIntentFilters(admin);
+                dpm.addCrossProfileIntentFilter(admin, request, DevicePolicyManager.FLAG_PARENT_CAN_ACCESS_MANAGED);
+                dpm.addCrossProfileIntentFilter(admin, install, DevicePolicyManager.FLAG_MANAGED_CAN_ACCESS_PARENT);
+                c.getSharedPreferences(PREFS, 0).edit().putBoolean("links2", true).apply();
             } catch (Exception ignored) {
             }
         }
