@@ -26,12 +26,13 @@ index 90d88b4..2230a15 100644
  
 diff --git a/localstudio/static/viper.css b/localstudio/static/viper.css
 new file mode 100644
-index 0000000..5bdf1cb
+index 0000000..4496061
 --- /dev/null
 +++ b/localstudio/static/viper.css
-@@ -0,0 +1,174 @@
-+/* Viper Vision inside Medusa. Viper Vision's layouts, Medusa's theme: every colour comes from the
-+   theme's own variables, so the screen follows whatever theme is picked. */
+@@ -0,0 +1,151 @@
++/* Viper Vision inside Medusa. Viper Vision's tools laid out for a desktop window, in Medusa's
++   theme: every colour comes from the theme's own variables, so the screen follows whatever
++   theme is picked. Every rule starts with the page's id so Medusa's own button styles lose. */
 +#ls-viper-page {
 +  --vv-bg: var(--bg, #161616);
 +  --vv-fg: var(--fg, #eeeeee);
@@ -40,180 +41,161 @@ index 0000000..5bdf1cb
 +  --vv-accent: var(--red, #7cb871);
 +  --vv-soft: color-mix(in srgb, var(--vv-fg) 9%, var(--vv-bg));
 +  --vv-softer: color-mix(in srgb, var(--vv-fg) 16%, var(--vv-bg));
-+  --vv-dim: color-mix(in srgb, var(--vv-fg) 55%, var(--vv-bg));
++  --vv-dim: color-mix(in srgb, var(--vv-fg) 58%, var(--vv-bg));
 +  position: fixed; inset: 0; z-index: 9000; background: var(--vv-bg); color: var(--vv-fg);
-+  font: inherit; font-size: 14px; user-select: none;
++  font: inherit; font-size: 14px; line-height: 1.4; user-select: none;
 +}
 +#ls-viper-page * { box-sizing: border-box; }
 +#ls-viper-page button { all: unset; box-sizing: border-box; display: inline-block; text-align: center; cursor: pointer; }
-+#ls-viper-page button:focus-visible { outline: 2px solid var(--vv-accent); outline-offset: 2px; }
++#ls-viper-page button:focus-visible, #ls-viper-page input:focus-visible { outline: 2px solid var(--vv-accent); outline-offset: 2px; }
 +#ls-viper-page .vv-root { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 +#ls-viper-page .vv-ico { flex: none; display: block; }
-+#ls-viper-page .vv-dim { color: var(--vv-dim); }
++#ls-viper-page h2, #ls-viper-page h3, #ls-viper-page p { margin: 0; }
 +
 +/* top bar */
-+#ls-viper-page .vv-bar { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px;
-+  padding: 10px 16px; border-bottom: 1px solid var(--vv-line); min-height: 58px; }
-+#ls-viper-page .vv-bar-l, #ls-viper-page .vv-bar-r { display: flex; align-items: center; gap: 8px; min-width: 0; }
-+#ls-viper-page .vv-bar-r { justify-content: flex-end; }
-+#ls-viper-page .vv-bar-t { font-weight: 600; font-size: 16px; white-space: nowrap; }
-+#ls-viper-page .vv-brand { font-weight: 600; font-size: 16px; margin: 0 6px; white-space: nowrap; }
-+#ls-viper-page .vv-ibtn { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; }
++#ls-viper-page .vv-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
++  padding: 10px 16px; border-bottom: 1px solid var(--vv-line); min-height: 60px; }
++#ls-viper-page .vv-bar-l, #ls-viper-page .vv-bar-r { display: flex; align-items: center; gap: 10px; min-width: 0; }
++#ls-viper-page .vv-bar-r { flex: none; }
++#ls-viper-page .vv-brand { font-weight: 600; font-size: 16px; white-space: nowrap; }
++#ls-viper-page .vv-file { min-width: 0; padding-left: 12px; border-left: 1px solid var(--vv-line); line-height: 1.25; }
++#ls-viper-page .vv-file b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 36vw; }
++#ls-viper-page .vv-file small { color: var(--vv-dim); font-size: 12px; }
++#ls-viper-page .vv-ibtn { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; }
 +#ls-viper-page .vv-ibtn:hover, #ls-viper-page .vv-tbtn:hover { background: var(--vv-soft); }
 +#ls-viper-page .vv-pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 28px;
 +  border: 1px solid var(--vv-line); font-size: 13px; white-space: nowrap; }
 +#ls-viper-page .vv-pill:hover { background: var(--vv-soft); }
-+#ls-viper-page .vv-pill-2 { background: color-mix(in srgb, var(--vv-accent) 16%, transparent); border-color: transparent; line-height: 1.15; text-align: left; }
-+#ls-viper-page .vv-pill-2 small { display: block; font-size: 10px; opacity: .7; }
 +#ls-viper-page .vv-group { display: flex; align-items: center; gap: 2px; padding: 3px 6px; border-radius: 999px; background: var(--vv-panel); border: 1px solid var(--vv-line); }
-+#ls-viper-page .vv-tbtn { padding: 8px 14px; border-radius: 999px; font-size: 14px; }
-+#ls-viper-page .vv-strong { font-weight: 600; }
-+#ls-viper-page .vv-full { display: block; width: 100%; margin: 8px 0; text-align: center; }
++#ls-viper-page .vv-tbtn { padding: 7px 14px; border-radius: 999px; }
++#ls-viper-page .vv-strong { font-weight: 600; color: var(--vv-accent); }
++#ls-viper-page .vv-btn { padding: 8px 16px; border-radius: 999px; background: var(--vv-softer); font-size: 13px; }
++#ls-viper-page .vv-btn:hover { background: color-mix(in srgb, var(--vv-fg) 24%, var(--vv-bg)); }
++#ls-viper-page .vv-primary { background: var(--vv-accent); color: var(--vv-bg); font-weight: 600; }
++#ls-viper-page .vv-primary:hover { background: color-mix(in srgb, var(--vv-accent) 85%, var(--vv-fg)); }
 +
-+/* scrolling screens */
-+#ls-viper-page .vv-scroll { flex: 1; overflow: auto; min-height: 0; }
-+#ls-viper-page .vv-albums { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; padding: 20px; max-width: 1500px; margin: 0 auto; }
-+#ls-viper-page .vv-tile { display: block; position: relative; aspect-ratio: 1; border-radius: 20px; overflow: hidden; text-align: left;
-+  background: linear-gradient(135deg, hsl(var(--h) 28% 30%), hsl(calc(var(--h) + 40) 30% 16%)); border: 1px solid var(--vv-line); }
-+#ls-viper-page .vv-tile:hover { outline: 3px solid var(--vv-accent); outline-offset: -3px; }
-+#ls-viper-page .vv-tile-name { position: absolute; left: 9px; bottom: 9px; max-width: calc(100% - 54px); padding: 6px 12px; border-radius: 16px;
-+  background: rgba(0,0,0,.7); color: #fff; font-size: 14px; line-height: 1.25; }
-+#ls-viper-page .vv-tile-name small { display: block; font-size: 12px; opacity: .8; }
-+#ls-viper-page .vv-tile-sel, #ls-viper-page .vv-cell-sel { position: absolute; right: 9px; bottom: 9px; width: 26px; height: 26px; border-radius: 50%;
-+  background: rgba(0,0,0,.4); border: 2px solid #fff; }
-+#ls-viper-page .vv-cell-sel { top: 6px; right: 6px; bottom: auto; width: 20px; height: 20px; opacity: 0; }
-+#ls-viper-page .vv-cell:hover .vv-cell-sel { opacity: 1; }
-+#ls-viper-page .vv-tile-pin { position: absolute; left: 10px; top: 10px; color: #fff; }
-+#ls-viper-page .vv-locked { background: #000; }
-+#ls-viper-page .vv-tile-lock { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; }
-+#ls-viper-page .vv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 2px; padding: 2px; }
-+#ls-viper-page .vv-grid-3 { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-top: 14px; }
-+#ls-viper-page .vv-cell { position: relative; display: block; aspect-ratio: 1;
-+  background: linear-gradient(160deg, hsl(var(--h) 26% 34%), hsl(calc(var(--h) + 60) 24% 18%)); }
-+#ls-viper-page button.vv-cell:hover { filter: brightness(1.2); }
-+#ls-viper-page .vv-cell-dur { position: absolute; left: 6px; top: 6px; padding: 1px 6px; border-radius: 8px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; }
-+#ls-viper-page .vv-cell-fav { position: absolute; right: 6px; bottom: 6px; color: #fff; }
++/* first screen: one Add button */
++#ls-viper-page .vv-land { flex: 1; min-height: 0; display: grid; place-items: center; padding: 24px; overflow: auto; }
++#ls-viper-page .vv-land-card { width: min(520px, 100%); padding: 44px 32px; text-align: center; border: 2px dashed var(--vv-line); border-radius: 28px;
++  display: flex; flex-direction: column; align-items: center; gap: 12px; }
++#ls-viper-page .vv-add { width: 112px; height: 112px; border-radius: 50%; display: grid; place-items: center; background: var(--vv-accent); color: var(--vv-bg);
++  box-shadow: 0 8px 28px color-mix(in srgb, var(--vv-accent) 35%, transparent); transition: transform .12s; }
++#ls-viper-page .vv-add:hover { transform: scale(1.05); }
++#ls-viper-page .vv-land h2 { font-size: 24px; font-weight: 600; margin-top: 8px; }
++#ls-viper-page .vv-land p { color: var(--vv-dim); }
++#ls-viper-page .vv-land .vv-warn { color: var(--vv-fg); background: color-mix(in srgb, #d9534f 28%, var(--vv-bg)); border: 1px solid #d9534f; padding: 8px 14px; border-radius: 12px; }
++#ls-viper-page .vv-land .vv-fine { font-size: 12px; margin-top: 6px; }
 +
-+/* the picture */
-+#ls-viper-page .vv-photo { flex: 1; min-height: 0; display: grid; place-items: center; padding: 14px; position: relative; }
-+#ls-viper-page .vv-photo-pic { height: 100%; max-width: 100%; aspect-ratio: 4 / 3; border-radius: 4px; position: relative;
-+  background: linear-gradient(180deg, #5d7a94 0%, #9fb4bf 46%, #4f6a4c 47%, #2c3f2c 100%); }
-+#ls-viper-page .vv-photo-full { padding: 0; background: #000; }
-+#ls-viper-page .vv-cropping .vv-photo-pic { box-shadow: 0 0 0 100vmax rgba(0,0,0,.6); outline: 2px solid #fff; z-index: 0; }
-+#ls-viper-page .vv-cropping { overflow: hidden; }
-+#ls-viper-page .vv-cropping .vv-photo-pic::after { content: ''; position: absolute; inset: 0;
-+  background: linear-gradient(#fff8, #fff8) 33.3% 0 / 1px 100% no-repeat, linear-gradient(#fff8, #fff8) 66.6% 0 / 1px 100% no-repeat,
-+    linear-gradient(#fff8, #fff8) 0 33.3% / 100% 1px no-repeat, linear-gradient(#fff8, #fff8) 0 66.6% / 100% 1px no-repeat; }
-+#ls-viper-page .vv-brush::after { content: ''; position: absolute; right: 22px; top: 50%; width: 10px; height: min(240px, 60%); transform: translateY(-50%);
-+  clip-path: polygon(50% 100%, 0 0, 100% 0); background: var(--vv-dim); opacity: .6; }
-+#ls-viper-page .vv-video .vv-photo-pic::before { content: ''; position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px; border-radius: 50%;
-+  background: rgba(0,0,0,.55) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M9 6l10 6-10 6z'/%3E%3C/svg%3E") center / 34px no-repeat; }
-+#ls-viper-page .vv-actions { flex: none; display: flex; justify-content: space-evenly; padding: 10px; border-top: 1px solid var(--vv-line); }
++/* editor: tool groups | picture | settings */
++#ls-viper-page .vv-work { flex: 1; min-height: 0; display: grid; grid-template-columns: 96px minmax(0, 1fr) 340px; }
++#ls-viper-page .vv-rail { display: flex; flex-direction: column; gap: 6px; padding: 12px 8px; border-right: 1px solid var(--vv-line); overflow: auto; }
++#ls-viper-page .vv-rail-b { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px; border-radius: 16px; font-size: 11px; line-height: 1.2; color: var(--vv-dim); }
++#ls-viper-page .vv-rail-b:hover { background: var(--vv-soft); color: var(--vv-fg); }
++#ls-viper-page .vv-rail-b.vv-on { background: var(--vv-softer); color: var(--vv-fg); box-shadow: inset 3px 0 0 var(--vv-accent); }
++#ls-viper-page .vv-rail-ai .vv-ico { color: var(--vv-accent); }
++#ls-viper-page .vv-stage { position: relative; min-width: 0; min-height: 0; display: grid; place-items: center; padding: 20px 20px 64px;
++  background: color-mix(in srgb, #000 22%, var(--vv-bg)); overflow: hidden; }
++#ls-viper-page .vv-frame { position: relative; max-width: 100%; max-height: 100%; display: flex; min-height: 0; }
++#ls-viper-page .vv-frame img { display: block; max-width: 100%; max-height: calc(100vh - 60px - 84px); object-fit: contain; border-radius: 4px;
++  box-shadow: 0 6px 30px rgba(0,0,0,.4); }
++#ls-viper-page .vv-cropping .vv-frame { outline: 2px solid #fff; }
++#ls-viper-page .vv-cropping .vv-frame::after { content: ''; position: absolute; inset: 0; pointer-events: none;
++  background: linear-gradient(#fff9, #fff9) 33.3% 0 / 1px 100% no-repeat, linear-gradient(#fff9, #fff9) 66.6% 0 / 1px 100% no-repeat,
++    linear-gradient(#fff9, #fff9) 0 33.3% / 100% 1px no-repeat, linear-gradient(#fff9, #fff9) 0 66.6% / 100% 1px no-repeat; }
++#ls-viper-page .vv-cropping .vv-frame::before { content: ''; position: absolute; inset: -7px; pointer-events: none;
++  background: radial-gradient(circle, #fff 5px, transparent 6px) 0 0 / 14px 14px no-repeat, radial-gradient(circle, #fff 5px, transparent 6px) 100% 0 / 14px 14px no-repeat,
++    radial-gradient(circle, #fff 5px, transparent 6px) 0 100% / 14px 14px no-repeat, radial-gradient(circle, #fff 5px, transparent 6px) 100% 100% / 14px 14px no-repeat; z-index: 1; }
++#ls-viper-page .vv-zoom { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); font-size: 13px; }
++#ls-viper-page .vv-zoom span { padding: 0 8px; color: var(--vv-dim); }
++#ls-viper-page .vv-side { border-left: 1px solid var(--vv-line); background: var(--vv-panel); padding: 16px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
++#ls-viper-page .vv-side h3 { font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
++#ls-viper-page .vv-sec { margin-top: 8px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--vv-accent); }
++#ls-viper-page .vv-note { color: var(--vv-dim); font-size: 13px; }
++#ls-viper-page .vv-crumb { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 10px 4px 6px; border-radius: 999px; color: var(--vv-dim); font-size: 13px; }
++#ls-viper-page .vv-crumb:hover { background: var(--vv-soft); color: var(--vv-fg); }
 +
-+/* tool panels */
-+#ls-viper-page .vv-panel { flex: none; height: 168px; padding: 8px 12px; display: flex; flex-direction: column; justify-content: center; gap: 8px; border-top: 1px solid var(--vv-line); }
-+#ls-viper-page .vv-panel-auto { height: auto; min-height: 96px; padding: 12px; }
-+#ls-viper-page .vv-bubbles { display: flex; gap: 8px; overflow-x: auto; padding: 2px 4px 4px; justify-content: safe center; scrollbar-width: thin; }
-+#ls-viper-page .vv-bubble { flex: none; width: 76px; display: flex; flex-direction: column; align-items: center; gap: 5px; }
-+#ls-viper-page .vv-wide .vv-bubble { width: 92px; }
-+#ls-viper-page .vv-bubble-c { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; background: var(--vv-softer); }
-+#ls-viper-page .vv-small .vv-bubble-c { width: 48px; height: 48px; }
-+#ls-viper-page .vv-bubble-l { font-size: 11px; line-height: 1.2; text-align: center; }
-+#ls-viper-page .vv-bubble-n { font-size: 10px; color: var(--vv-dim); }
-+#ls-viper-page .vv-bubble:hover .vv-bubble-c { background: color-mix(in srgb, var(--vv-fg) 24%, var(--vv-bg)); }
-+#ls-viper-page .vv-bubble.vv-on .vv-bubble-c { background: var(--vv-fg); color: var(--vv-bg); }
-+#ls-viper-page .vv-bubble.vv-on .vv-bubble-l { color: var(--vv-accent); }
-+#ls-viper-page .vv-sep { flex: none; width: 1px; margin: 6px 6px; background: var(--vv-line); }
-+#ls-viper-page .vv-wheel { position: relative; height: 40px; margin: 0 max(36px, 20%);
-+  background: repeating-linear-gradient(90deg, var(--vv-dim) 0 1px, transparent 1px 9px) center / 100% 40% no-repeat;
-+  -webkit-mask: linear-gradient(90deg, transparent, #000 30%, #000 70%, transparent); mask: linear-gradient(90deg, transparent, #000 30%, #000 70%, transparent); }
-+#ls-viper-page .vv-wheel b { position: absolute; left: 50%; top: 4px; bottom: 4px; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--vv-accent); }
++/* controls */
++#ls-viper-page .vv-slide { display: grid; grid-template-columns: 26px 1fr 40px; align-items: center; gap: 2px 0; }
++#ls-viper-page .vv-slide .vv-ico { grid-area: 1 / 1 / 3 / 2; color: var(--vv-dim); }
++#ls-viper-page .vv-slide-n { grid-area: 1 / 2; font-size: 13px; }
++#ls-viper-page .vv-slide output { grid-area: 1 / 3; font-size: 12px; color: var(--vv-dim); text-align: right; font-variant-numeric: tabular-nums; }
++#ls-viper-page .vv-slide input { grid-area: 2 / 2 / 3 / 4; width: 100%; margin: 0; accent-color: var(--vv-accent); cursor: pointer; }
++#ls-viper-page .vv-slide:not(:has(.vv-ico)) { grid-template-columns: 0 1fr 40px; }
 +#ls-viper-page .vv-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-+#ls-viper-page .vv-center { justify-content: center; } .vv-between { justify-content: space-between; } .vv-end { justify-content: flex-end; margin-top: 10px; }
-+#ls-viper-page .vv-chip { padding: 7px 15px; border-radius: 999px; background: var(--vv-softer); font-size: 13px; white-space: nowrap; }
++#ls-viper-page .vv-between { justify-content: space-between; }
++#ls-viper-page .vv-end { justify-content: flex-end; margin-top: 6px; }
++#ls-viper-page .vv-chip { padding: 6px 14px; border-radius: 999px; background: var(--vv-softer); font-size: 13px; white-space: nowrap; }
 +#ls-viper-page .vv-chip:hover { background: color-mix(in srgb, var(--vv-fg) 24%, var(--vv-bg)); }
 +#ls-viper-page .vv-chip.vv-on { background: var(--vv-accent); color: var(--vv-bg); font-weight: 600; }
-+#ls-viper-page .vv-big { padding: 11px 26px; font-size: 14px; }
-+#ls-viper-page .vv-hint { text-align: center; color: var(--vv-dim); font-size: 13px; }
-+#ls-viper-page .vv-left { text-align: left; margin: 6px 0; }
-+#ls-viper-page .vv-tabs { flex: none; display: flex; justify-content: space-evenly; align-items: center; padding: 8px 10% 12px; }
-+#ls-viper-page .vv-tab { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; }
-+#ls-viper-page .vv-tab:hover { background: var(--vv-soft); }
-+#ls-viper-page .vv-tab.vv-on { color: var(--vv-accent); }
-+#ls-viper-page .vv-tab-ai { color: var(--vv-bg); background: conic-gradient(from var(--vv-turn, 0deg), var(--vv-accent), color-mix(in srgb, var(--vv-accent) 45%, var(--vv-fg)), var(--vv-accent)); }
-+#ls-viper-page .vv-tab-ai.vv-on { color: var(--vv-bg); box-shadow: 0 0 0 2px var(--vv-bg), 0 0 0 4px var(--vv-fg); }
-+#ls-viper-page .vv-dot { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--vv-line) !important; }
-+#ls-viper-page .vv-dot.vv-on { box-shadow: 0 0 0 3px var(--vv-accent); }
-+#ls-viper-page .vv-dot-add { background: var(--vv-softer); font-size: 18px; line-height: 1; }
-+#ls-viper-page .vv-options { max-width: 560px; width: 100%; margin: 0 auto; }
-+#ls-viper-page .vv-opt { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 4px; border-bottom: 1px solid var(--vv-line); }
-+#ls-viper-page .vv-switch { flex: none; width: 38px; height: 22px; border-radius: 11px; background: var(--vv-softer); position: relative; }
-+#ls-viper-page .vv-switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--vv-dim); }
-+#ls-viper-page .vv-slider { flex: none; width: 200px; height: 4px; border-radius: 2px; background: var(--vv-softer); position: relative; }
-+#ls-viper-page .vv-slider b { position: absolute; left: 50%; top: -6px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--vv-accent); }
++#ls-viper-page .vv-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; }
++#ls-viper-page .vv-tool { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px; border-radius: 14px; background: var(--vv-softer); font-size: 12px; line-height: 1.2; }
++#ls-viper-page .vv-tool:hover { background: color-mix(in srgb, var(--vv-fg) 24%, var(--vv-bg)); }
++#ls-viper-page .vv-tool.vv-on { background: var(--vv-fg); color: var(--vv-bg); }
++#ls-viper-page .vv-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; padding: 8px 2px; font-size: 13px; }
++#ls-viper-page .vv-switch { flex: none; width: 38px; height: 22px; border-radius: 11px; background: var(--vv-softer); position: relative; transition: background .12s; }
++#ls-viper-page .vv-switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--vv-dim); transition: left .12s; }
++#ls-viper-page .vv-switch.vv-on { background: var(--vv-accent); }
++#ls-viper-page .vv-switch.vv-on::after { left: 19px; background: var(--vv-bg); }
++#ls-viper-page .vv-seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 999px; background: var(--vv-softer); }
++#ls-viper-page .vv-seg button { padding: 7px 8px; border-radius: 999px; font-size: 13px; }
++#ls-viper-page .vv-seg .vv-on { background: var(--vv-bg); font-weight: 600; }
++#ls-viper-page .vv-dot { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--vv-line) !important; }
++#ls-viper-page .vv-dot.vv-on { box-shadow: 0 0 0 2px var(--vv-panel), 0 0 0 4px var(--vv-accent); }
++#ls-viper-page .vv-dot-add { background: var(--vv-softer); font-size: 18px; line-height: 26px; }
++#ls-viper-page .vv-empty { padding: 18px; border: 1px dashed var(--vv-line); border-radius: 14px; color: var(--vv-dim); font-size: 13px; text-align: center; }
++#ls-viper-page .vv-list { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
++#ls-viper-page .vv-item { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 8px; padding: 10px 8px; border-radius: 12px; text-align: left; }
++#ls-viper-page .vv-item:hover { background: var(--vv-soft); }
++#ls-viper-page .vv-item small, #ls-viper-page .vv-card small, #ls-viper-page .vv-model small { color: var(--vv-dim); font-size: 12px; }
++#ls-viper-page .vv-card { display: block; text-align: left; padding: 14px; border-radius: 16px; background: var(--vv-softer); }
++#ls-viper-page .vv-card .vv-btn { margin-top: 10px; }
++#ls-viper-page .vv-card-on { background: color-mix(in srgb, var(--vv-accent) 26%, var(--vv-bg)); border: 1px solid var(--vv-accent); }
++#ls-viper-page .vv-card-on small { display: block; margin-top: 3px; color: inherit; opacity: .85; }
 +
-+/* video */
-+#ls-viper-page .vv-time { text-align: center; font-size: 12px; color: var(--vv-dim); }
-+#ls-viper-page .vv-toolname { text-align: center; font-size: 15px; padding: 2px 0 6px; }
-+#ls-viper-page .vv-vpanel { min-height: 84px; display: flex; flex-direction: column; justify-content: center; gap: 8px; max-width: 900px; width: 100%; margin: 0 auto; }
-+#ls-viper-page .vv-strip { position: relative; display: flex; height: 56px; border-radius: 8px; overflow: hidden; }
-+#ls-viper-page .vv-strip i { flex: 1; background: linear-gradient(180deg, #5d7a94, #2c3f2c); border-right: 1px solid #0005; }
-+#ls-viper-page .vv-strip-frame { position: absolute; top: 0; bottom: 0; left: 12%; right: 20%; border: 3px solid var(--vv-accent); border-width: 3px 10px; border-radius: 8px;
-+  box-shadow: 0 0 0 100vmax rgba(0,0,0,.65); }
-+#ls-viper-page .vv-deg { min-width: 60px; text-align: center; font-size: 16px; }
-+
-+/* search, settings, models */
-+#ls-viper-page .vv-search, #ls-viper-page .vv-set { max-width: 860px; margin: 0 auto; padding: 18px; }
-+#ls-viper-page .vv-searchbox { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 18px; border-radius: 26px; background: var(--vv-soft);
-+  border: 1.5px solid var(--vv-accent); color: var(--vv-dim); margin-bottom: 12px; }
-+#ls-viper-page .vv-searchbox span { flex: 1; }
-+#ls-viper-page .vv-progress { height: 4px; border-radius: 2px; background: var(--vv-softer); margin: 8px 0; overflow: hidden; }
-+#ls-viper-page .vv-progress b { display: block; width: 35%; height: 100%; background: var(--vv-accent); }
-+#ls-viper-page .vv-set-head { color: var(--vv-accent); font-weight: 600; font-size: 13px; padding: 20px 8px 6px; }
-+#ls-viper-page .vv-set-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 8px; border-radius: 10px; text-align: left; }
-+#ls-viper-page button.vv-set-row:hover { background: var(--vv-soft); }
-+#ls-viper-page .vv-set-row b { font-weight: 500; } .vv-set-row small { display: block; color: var(--vv-dim); font-size: 12px; margin-top: 2px; }
-+
-+/* menus and sheets */
-+#ls-viper-page .vv-menu { position: fixed; z-index: 3; min-width: 230px; max-height: 70vh; overflow: auto; padding: 6px; border-radius: 12px;
++/* menu and the models window */
++#ls-viper-page .vv-menu { position: fixed; z-index: 3; min-width: 250px; padding: 6px; border-radius: 12px;
 +  background: var(--vv-panel); border: 1px solid var(--vv-line); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
-+#ls-viper-page .vv-menu button { display: block; width: 100%; text-align: left; padding: 9px 12px; border-radius: 8px; font-size: 14px; }
++#ls-viper-page .vv-menu button { display: block; width: 100%; text-align: left; padding: 9px 12px; border-radius: 8px; }
 +#ls-viper-page .vv-menu button:hover { background: var(--vv-soft); }
 +#ls-viper-page .vv-sheet-wrap { position: fixed; inset: 0; z-index: 2; background: rgba(0,0,0,.5); display: grid; place-items: center; padding: 20px; }
-+#ls-viper-page .vv-sheet { width: min(520px, 100%); max-height: 86vh; overflow: auto; padding: 20px; border-radius: 18px; background: var(--vv-panel); border: 1px solid var(--vv-line); }
-+#ls-viper-page .vv-sheet h3 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
-+#ls-viper-page .vv-sheet hr { border: 0; border-top: 1px solid var(--vv-line); margin: 10px 0; }
-+#ls-viper-page .vv-card { display: block; width: 100%; text-align: left; padding: 14px; margin-top: 10px; border-radius: 18px; background: var(--vv-softer); }
-+#ls-viper-page .vv-card .vv-chip { margin-top: 10px; white-space: normal; }
-+#ls-viper-page .vv-card-on { background: var(--vv-accent); color: var(--vv-bg); }
-+#ls-viper-page .vv-card small { display: block; margin-top: 3px; opacity: .85; }
-+#ls-viper-page .vv-radio label, #ls-viper-page .vv-checkrow { display: flex; align-items: center; gap: 10px; padding: 7px 2px; }
-+#ls-viper-page .vv-rdot, #ls-viper-page .vv-box { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--vv-dim); }
-+#ls-viper-page .vv-box { border-radius: 4px; }
-+#ls-viper-page .vv-rdot.vv-on { border-color: var(--vv-accent); background: radial-gradient(var(--vv-accent) 45%, transparent 50%); }
++#ls-viper-page .vv-sheet { width: min(560px, 100%); max-height: 86vh; overflow: auto; padding: 22px; border-radius: 18px; background: var(--vv-panel); border: 1px solid var(--vv-line);
++  display: flex; flex-direction: column; gap: 10px; }
++#ls-viper-page .vv-sheet h3 { font-size: 20px; font-weight: 600; }
++#ls-viper-page .vv-models { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
++#ls-viper-page .vv-model { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--vv-line); font-size: 13px; }
 +
-+@media (max-width: 700px) {
-+  #ls-viper-page .vv-brand { display: none; }
-+  #ls-viper-page .vv-bar { grid-template-columns: auto 1fr auto; padding: 8px 10px; gap: 6px; }
-+  #ls-viper-page .vv-bar-l .vv-pill:not(.vv-pill-2) span { display: none; }
-+  #ls-viper-page .vv-bar-t { text-align: center; overflow: hidden; text-overflow: ellipsis; }
-+  #ls-viper-page .vv-tabs { padding: 6px 4% 10px; }
-+  #ls-viper-page .vv-photo { padding: 8px; }
-+  #ls-viper-page .vv-photo-pic { height: auto; width: 100%; max-height: 100%; }
-+  #ls-viper-page .vv-albums { grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 12px; }
-+  #ls-viper-page .vv-bubbles { justify-content: flex-start; }
-+  #ls-viper-page .vv-wheel { margin: 0 24px; }
++/* a narrow window: settings move under the picture, tool groups run along the bottom */
++@media (max-width: 860px) {
++  #ls-viper-page .vv-brand, #ls-viper-page .vv-bar-l .vv-pill span, #ls-viper-page .vv-file small { display: none; }
++  #ls-viper-page .vv-bar { padding: 8px 10px; }
++  #ls-viper-page .vv-file b { max-width: 28vw; }
++  #ls-viper-page .vv-work { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 42%) auto; }
++  #ls-viper-page .vv-stage { grid-row: 1; padding: 10px 10px 58px; }
++  #ls-viper-page .vv-frame img { max-height: 38vh; }
++  #ls-viper-page .vv-side { grid-row: 2; border-left: 0; border-top: 1px solid var(--vv-line); }
++  #ls-viper-page .vv-rail { grid-row: 3; flex-direction: row; justify-content: space-evenly; border-right: 0; border-top: 1px solid var(--vv-line); padding: 6px; }
++  #ls-viper-page .vv-rail-b { flex: 1; padding: 8px 2px; }
++  #ls-viper-page .vv-rail-b.vv-on { box-shadow: inset 0 3px 0 var(--vv-accent); }
++  #ls-viper-page .vv-models { grid-template-columns: 1fr; }
++}
++@media (max-width: 520px) {
++  #ls-viper-page .vv-file { display: none; }
 +}
 diff --git a/localstudio/static/viper.js b/localstudio/static/viper.js
 new file mode 100644
-index 0000000..87cc394
+index 0000000..fb93d8c
 --- /dev/null
 +++ b/localstudio/static/viper.js
-@@ -0,0 +1,304 @@
-+// Viper Vision inside Medusa: the layouts and menus of the Viper Vision phone app, drawn with
-+// Medusa's own theme (colours, font, borders). This is the shell only. Screens open and menus
-+// drop down so the layout can be judged, but no tool does anything yet and no photo is read:
-+// every picture is a placeholder.
+@@ -0,0 +1,309 @@
++// Viper Vision inside Medusa: Viper Vision's photo editing tools, laid out for a desktop window
++// and drawn with Medusa's own theme (colours, font, borders).
++//
++// The screen opens on one Add button. It takes a single picture from this PC, and only a
++// picture. The editor then shows it with the tools around it: tool groups down the left, the
++// picture in the middle, the chosen group's controls on the right.
++//
++// This is the layout only. The picture is shown straight from the file the user picked and is
++// never uploaded, copied or changed; no tool does anything yet.
 +
 +const $ = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
 +const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -247,236 +229,215 @@ index 0000000..87cc394
 +  shape: 'M4 4h9v9H4zM15 12a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9z', line: 'M5 19L19 5', poly: 'M12 3l8 6-3 10H7L4 9z', neon: 'M5 19c4-9 10-9 14 0M5 15c4-7 10-7 14 0',
 +  marker: 'M6 20l2-6L17 5l3 3-9 9zM5 21h6', speed: 'M4 16a8 8 0 1 1 16 0M12 16l4-5', steady: 'M4 12c2-4 4-4 6 0s4 4 6 0 2-2 4-2M4 18h16', sound: 'M4 10v4h4l5 4V6L8 10zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11',
 +  mute: 'M4 10v4h4l5 4V6L8 10zM17 9.500l4 5M21 9.500l-4 5', heart: 'M12 20s-7-4.500-7-10a4 4 0 0 1 7-2.500A4 4 0 0 1 19 10c0 5.500-7 10-7 10z', prev: 'M7 5v14M19 5l-9 7 9 7z', next: 'M17 5v14M5 5l9 7-9 7z',
++  minus: 'M5 12h14',
 +  dropper: 'M14 4l6 6-3 1-8 8H5v-4l8-8zM13 7l4 4',
 +};
 +const ico = (name, size = 20) => `<svg class="vv-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[name] || P.info}"/></svg>`;
 +
-+// ---- what the phone app shows, in its own order ---------------------------------------------
++// ---- the tools, in the phone app's own order ---------------------------------------------------
++const TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp'];
 +const ADJUST = [['Brightness', 'sun'], ['Exposure', 'exposure'], ['Contrast', 'contrast'], ['Highlights', 'highlights'], ['Shadows', 'shadows'],
 +  ['Saturation', 'drop'], ['Warmth', 'thermo'], ['Tint', 'palette'], ['Sharpness', 'triangle'], ['Vignette', 'vignette']];
-+const CROP_TOOLS = [['Rotate left', 'rotateL'], ['Rotate right', 'rotate'], ['Flip', 'flip'], ['Reset crop', 'reset'], ['Advanced', 'sliders']];
++const TABS = [['ai', 'AI tools', 'spark'], ['crop', 'Rotate and crop', 'crop'], ['adjust', 'Adjust', 'sun'], ['draw', 'Draw and decorate', 'pen']];
 +const CROP_CHIPS = ['Free', 'Original', '1:1', '4:3', '3:4', '16:9', '9:16'];
-+// [label, icon, note, screen]. The three Samsung-only tools of the phone app are left out on a PC.
++// [key, label, icon, note]. The phone app's three Samsung-only tools are left out on a PC.
 +const AI_TOOLS = [
-+  ['Auto background remover', 'person', '2 choices', 'sheet:bg'], ['Manual background remover', 'scissors', '130 MB', 'studio:cutout'],
-+  ['Blemish remover', 'eraser', '~200 MB', 'studio:blemish'], ['Portrait blur', 'blur', '99 MB', 'studio:portrait'],
-+  ['Selective adjust', 'tap', '130 MB', 'studio:selective'], ['Remove text', 'text', '217 MB', 'studio:removetext'],
-+  ['Relight', 'sun', '99 MB', 'studio:relight'], ['Face retouch', 'face', '54 MB', 'studio:face'], ['Red eye', 'eye', '1 MB', ''],
-+  ['Restore faces', 'smile', '2 choices', 'sheet:faces'], ['Denoise', 'grain', '2 choices', 'sheet:denoise'], ['Deblur', 'focus', '2 choices', 'sheet:deblur'],
-+  ['JPEG cleanup', 'blocks', '2 choices', 'sheet:jpeg'], ['Low light', 'moon', '1 MB', 'sheet:lowlight'], ['Fix exposure', 'exposure', '2 MB', 'sheet:exposure'],
-+  ['AI upscale', 'upscale', '3 choices', 'sheet:upscale'],
++  ['bg', 'Auto background remover', 'person', '2 choices'], ['cutout', 'Manual background remover', 'scissors', '130 MB'],
++  ['blemish', 'Blemish remover', 'eraser', '~200 MB'], ['portrait', 'Portrait blur', 'blur', '99 MB'],
++  ['selective', 'Selective adjust', 'tap', '130 MB'], ['removetext', 'Remove text', 'text', '217 MB'],
++  ['relight', 'Relight', 'sun', '99 MB'], ['face', 'Face retouch', 'face', '54 MB'], ['redeye', 'Red eye', 'eye', '1 MB'],
++  ['faces', 'Restore faces', 'smile', '2 choices'], ['denoise', 'Denoise', 'grain', '2 choices'], ['deblur', 'Deblur', 'focus', '2 choices'],
++  ['jpeg', 'JPEG cleanup', 'blocks', '2 choices'], ['lowlight', 'Low light', 'moon', '1 MB'], ['exposure', 'Fix exposure', 'exposure', '2 MB'],
++  ['upscale', 'AI upscale', 'upscale', '3 choices'],
 +];
-+const SHEETS = {
-+  bg: ['Auto background remover', [['U2NetP (instant)', 'Ready'], ['BiRefNet (best edges)', '247 MB']]],
-+  faces: ['Restore faces', [['GFPGAN 1.4 (natural)', '340 MB'], ['CodeFormer (heavy repair)', '376 MB']]],
-+  denoise: ['Denoise', [['SCUNet Real (natural)', '91 MB'], ['SCUNet Smooth (cleanest)', '91 MB']]],
-+  deblur: ['Deblur', [['NAFNet (motion blur)', '91 MB'], ['Fatality (soft focus)', '33 MB']]],
-+  jpeg: ['JPEG cleanup', [['FBCNN (best)', '143 MB'], ['DeJPEG Lite (fast)', '11 MB']]],
-+  lowlight: ['Low light', [['Zero-DCE++', '1 MB']]],
-+  exposure: ['Fix exposure', [['Overexposure Correction', '2 MB']]],
-+  upscale: ['AI upscale', [['UltraSharp V2 Lite 4× (sharpest)', '16 MB'], ['Real-ESRGAN 4× (quick)', '2 MB'], ['Real-ESRGAN 2× (natural)', '35 MB']]],
++// Tools that only ask which model to run.
++const CHOICES = {
++  bg: [['U2NetP (instant)', 'Ready'], ['BiRefNet (best edges)', '247 MB']],
++  faces: [['GFPGAN 1.4 (natural)', '340 MB'], ['CodeFormer (heavy repair)', '376 MB']],
++  denoise: [['SCUNet Real (natural)', '91 MB'], ['SCUNet Smooth (cleanest)', '91 MB']],
++  deblur: [['NAFNet (motion blur)', '91 MB'], ['Fatality (soft focus)', '33 MB']],
++  jpeg: [['FBCNN (best)', '143 MB'], ['DeJPEG Lite (fast)', '11 MB']],
++  lowlight: [['Zero-DCE++', '1 MB']],
++  exposure: [['Overexposure Correction', '2 MB']],
++  redeye: [['Red eye fix', '1 MB']],
++  upscale: [['UltraSharp V2 Lite 4× (sharpest)', '16 MB'], ['Real-ESRGAN 4× (quick)', '2 MB'], ['Real-ESRGAN 2× (natural)', '35 MB']],
 +};
-+const dials = (names) => names.map((n) => [n, (ADJUST.find((a) => a[0] === n) || [0, 'sliders'])[1]]);
-+// The full-screen tools: title, hint, pills, dials, buttons in the top bar, and extras.
++// Tools with their own controls.
 +const STUDIOS = {
-+  cutout: { title: 'Manual background remover', left: true, top: ['undo'], hint: 'Roughly paint over what to keep — the AI finds its exact edge.', pills: ['Cut out', 'Refine edges', 'Restore'], brush: true },
-+  blemish: { title: 'Blemish remover', top: ['undo', 'redo'], hint: 'Blemish remover — paint over it. Auto Borders snaps edges.', pills: ['Free', 'Line', 'Polygon', 'Eraser'], actions: ['Cancel', 'Auto Borders', 'Erase'], brush: true },
-+  portrait: { title: 'Portrait blur', hint: "Tap the photo to choose what's in focus.", pills: ['Lens', 'Smooth', 'Motion', 'Zoom', 'Subject sharp', 'Depth map'], dials: [['Blur', 'blur'], ['Focus', 'focus'], ['Depth', 'layers'], ['Bokeh', 'spark']] },
-+  selective: { title: 'Selective adjust', hint: 'Tap something to select it.', pills: ['Show red', 'Selection', 'Everything else', 'Clear'], dials: ADJUST.slice(0, 9) },
-+  removetext: { title: 'Remove text', hint: 'Red text is removed: 0 of 0. Tap any to keep it.', pills: ['Remove all', 'Keep all'] },
-+  relight: { title: 'Relight', hint: "Tap the photo to move the light. Remove light evens out the photo's own lighting first.", dials: [['Light', 'sun'], ['Face shadow', 'face'], ['Remove light', 'moon'], ['Reach', 'focus'], ['Darken', 'shadows'], ['Warmth', 'thermo']] },
-+  face: { title: 'Face retouch', dials: [['Skin', 'face'], ['Eyes', 'eye'], ['Teeth', 'smile'], ['Lips', 'heart'], ['Complexion', 'palette'], ['Facial hair', 'grain']] },
-+  draw: { title: 'Draw', top: ['undo', 'redo', 'eraser'], colours: true, tools: [['Pen', 'pen'], ['Highlighter', 'marker'], ['Neon', 'neon'], ['Line', 'line'], ['Polygon', 'poly'], ['Settings', 'gear']], brush: true },
-+  markup: { title: 'Text & layers', top: ['undo', 'redo'], snap: true, tools: [['Text', 'text'], ['Picture', 'image'], ['Emoji', 'smile'], ['Shape', 'shape'], ['Layers', 'layers']] },
-+  advcrop: { title: 'Advanced crop', top: ['undo', 'redo'], options: ['Free Corners', 'Rotation', 'Aspect ratio', 'Crop mask'], actions: ['Crop'] },
++  cutout: { hint: 'Roughly paint over what to keep. The AI finds its exact edge.', pills: ['Cut out', 'Refine edges', 'Restore'], sliders: ['Brush size'], actions: ['Undo stroke', 'Apply'] },
++  blemish: { hint: 'Paint over what should go. Auto Borders snaps the edges.', pills: ['Free', 'Line', 'Polygon', 'Eraser'], sliders: ['Brush size'], actions: ['Auto Borders', 'Erase'] },
++  portrait: { hint: "Click the picture to choose what's in focus.", pills: ['Lens', 'Smooth', 'Motion', 'Zoom'], switches: ['Subject sharp', 'Show depth map'], sliders: ['Blur', 'Focus', 'Depth', 'Bokeh'], actions: ['Apply'] },
++  selective: { hint: 'Click something in the picture to select it.', pills: ['Selection', 'Everything else'], switches: ['Show selection in red'], sliders: ADJUST.slice(0, 9).map((a) => a[0]), actions: ['Clear', 'Apply'] },
++  removetext: { hint: 'Text marked in red is removed. Click any of it to keep it.', pills: ['Remove all', 'Keep all'], actions: ['Apply'] },
++  relight: { hint: 'Click the picture to move the light.', sliders: ['Light', 'Face shadow', 'Remove light', 'Reach', 'Darken', 'Warmth'], actions: ['Apply'] },
++  face: { hint: 'Finds the faces in the picture first.', sliders: ['Skin', 'Eyes', 'Teeth', 'Lips', 'Complexion', 'Facial hair'], actions: ['Apply'] },
 +};
-+const VIDEO_TOOLS = [['Trim', 'scissors'], ['Speed', 'speed'], ['Crop', 'crop'], ['Rotate', 'rotate'], ['Stabilize', 'steady'], ['Sound', 'sound']];
-+const VIDEO_PANELS = {
-+  Trim: '<div class="vv-strip"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><b class="vv-strip-frame"></b></div><div class="vv-row vv-between vv-dim"><span>0:00.00</span><span>Length 0:12.40</span><span>0:12.40</span></div>',
-+  Speed: `<div class="vv-row vv-center">${['Whole video', 'Section'].map((p, i) => chip(p, !i)).join('')}</div><div class="vv-row vv-center">${['0.25×', '0.5×', '0.75×', '1×', '1.5×', '2×', '3×', '4×'].map((p) => chip(p, p === '1×')).join('')}</div>`,
-+  Crop: `<div class="vv-row vv-center">${['Free', 'Original', '1:1', '4:5', '9:16', '16:9', '4:3', '3:4'].map((p, i) => chip(p, !i)).join('')}</div><div class="vv-hint">Drag the corners, the edges or the middle of the frame</div>`,
-+  Rotate: `<div class="vv-row vv-center">${chip('↺  Left')}<span class="vv-deg">0°</span>${chip('Right  ↻')}</div>`,
-+  Stabilize: `<div class="vv-row vv-center">${['Off', 'Low', 'Medium', 'High'].map((p, i) => chip(p, !i)).join('')}</div><div class="vv-hint">Steadies shaky video</div>`,
-+  Sound: `<div class="vv-row vv-center">${chip('Keep sound', true)}${chip('Remove sound')}</div>`,
-+};
-+const SETTINGS = [
-+  ['Viper Vision', ['Group by', 'AI models|Download, check, or find lost models and remove duplicate copies', 'Diagnostic log|What the app was doing when something went wrong, to copy and send', 'Originals kept for "Revert to original"|None kept']],
-+  ['Look & feel', ['Customize appearance|Viper Vision follows Medusa\'s theme']],
-+  ['General', ['Change date and time format', 'File loading priority', 'Manage included folders', 'Manage excluded folders', 'Manage hidden folders', 'Show hidden items~', 'Search all files instead of folders on the main screen~']],
-+  ['Videos', ['Play videos automatically~', 'Remember last video playback position~', 'Loop videos~', 'On video tap']],
-+  ['Thumbnails', ['Crop thumbnails into squares~', 'Animate GIFs at thumbnails~', 'File thumbnail style', 'Folder thumbnail style']],
-+  ['Fullscreen media', ['Black background at fullscreen media~', 'Allow instantly changing media by clicking on screen sides~', 'Rotate fullscreen media by']],
-+  ['Deep zoomable images', ['Allow deep zooming images~', 'Show images in the highest possible quality~', 'Allow 1:1 zooming in with two double taps~']],
-+  ['Extended details', ['Show extended details over fullscreen media~', 'Manage extended details']],
-+  ['Security', ['Password protect the whole application~', 'Password protect hidden item visibility~', 'Password protect file deletion and moving~']],
-+  ['File operations', ['Delete empty folders after deleting their content~', 'Keep old last-modified value at file operations~', 'Always skip delete confirmation dialog~']],
-+  ['Recycle bin', ['Move deleted items to recycle bin~', 'Show the recycle bin on the folders screen~', 'Empty the recycle bin']],
-+  ['Migrating', ['Clear cache', 'Export favorites', 'Import favorites', 'Export settings', 'Import settings']],
-+];
++const DRAW_TOOLS = [['Pen', 'pen'], ['Highlighter', 'marker'], ['Neon', 'neon'], ['Line', 'line'], ['Polygon', 'poly'], ['Eraser', 'eraser']];
++const LAYER_TOOLS = [['Text', 'text'], ['Picture', 'image'], ['Emoji', 'smile'], ['Shape', 'shape']];
++const COLOURS = ['#ffffff', '#000000', '#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#007AFF', '#AF52DE', '#FF2D55'];
 +const MODELS = [['GFPGAN v1.4', '340 MB'], ['CodeFormer', '376 MB'], ['SCUNet Color GAN', '91 MB'], ['SCUNet Color PSNR', '91 MB'], ['NAFNET deblurring', '91 MB'], ['Fatality DeBlur', '33 MB'],
 +  ['FBCNN Color', '143 MB'], ['SBDV DeJPEG', '11 MB'], ['Zero-DCE++', '<1 MB'], ['Overexposure Correction', '2 MB'], ['UltraSharp x4 V2 Lite', '16 MB'], ['RealESRGAN x4v3', '2 MB'],
 +  ['RealESRGAN x2 Plus', '35 MB'], ['BiRefNet', '247 MB'], ['LaMa (Blemish remover)', '205 MB'], ['Depth Anything V2 (Portrait blur)', '99 MB'], ['YuNet (finds faces)', '1 MB'],
-+  ['BiSeNet (Face retouch)', '53 MB'], ['RIFE (smooth slow motion)', ''], ['SAM 2.1 (Smart select)', '130 MB'], ['PaddleOCR (reads text, AI search)', '12 MB'], ['SigLIP 2 (AI search)', '']];
-+const ALBUMS = [['Camera', 412], ['Screenshots', 96], ['Downloads', 58], ['Pictures', 233], ['Edited', 41], ['Videos', 27], ['Wallpapers', 19], ['Recycle bin', 6]];
-+const MENUS = {
-+  albumsSel: ['Delete', 'Merge', 'Properties', 'Pin to the top', 'Move to the top', 'Move to the bottom', 'Rename', 'Move to Locked album', 'Hide folder', 'Copy to album', 'Move to album', 'Create shortcut', 'Exclude', 'Lock folder', 'Change cover image', 'Select all'],
-+  mediaSel: ['Delete', 'Share', 'Properties', 'Rename', 'Hide', 'Move to Locked album', 'Copy to clipboard', 'Copy to album', 'Move to album', 'Open with', 'Set as album thumbnail', 'Set as wallpaper', 'Edit', 'Compare', 'Fuse frames (HDR, focus, low light)', 'Add to favorites', 'Fix Date Taken value', 'Select all'],
-+  viewer: ['Rename', 'Copy to clipboard', 'Copy to album', 'Move to album', 'Move to Locked album', 'Open with', 'Set as album thumbnail', 'Set as wallpaper', 'Print'],
-+  rotate: ['Rotate right', 'Rotate left', 'Rotate by 180º'],
-+  editor: ['Save as copy', 'Save as… (format, size, details)', 'Revert to original', 'Close'],
-+};
-+const SORT = [['Name', 'Path', 'Size', 'Number of items', 'Last modified', 'Date taken', 'Random', 'Custom'], ['Ascending', 'Descending']];
++  ['BiSeNet (Face retouch)', '53 MB'], ['SAM 2.1 (Smart select)', '130 MB'], ['PaddleOCR (reads text)', '12 MB']];
++const MORE = [['Save as copy', ''], ['Save as… (format, size, details)', ''], ['Open another image', 'pick'], ['AI models', 'models'], ['Close image', 'closeimg']];
 +
-+function chip(label, on) { return `<button type="button" class="vv-chip${on ? ' vv-on' : ''}">${esc(label)}</button>`; }
-+function iconBtn(icon, label, attrs = '') { return `<button type="button" class="vv-ibtn" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}>${ico(icon)}</button>`; }
-+function bubble([label, icon], i, opts = {}) {
-+  return `<button type="button" class="vv-bubble${opts.on === i ? ' vv-on' : ''}" ${opts.attr ? opts.attr(i) : ''}>
-+    <span class="vv-bubble-c">${ico(icon, 24)}</span>${opts.nolabel ? '' : `<span class="vv-bubble-l">${esc(label)}</span>`}${opts.note ? `<span class="vv-bubble-n">${esc(opts.note(i) || '')}</span>` : ''}</button>`;
++// ---- small pieces --------------------------------------------------------------------------------
++const iconBtn = (icon, label, attrs = '') => `<button type="button" class="vv-ibtn" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}>${ico(icon)}</button>`;
++const chips = (list, on = 0) => `<div class="vv-row" data-group>${list.map((c, i) => `<button type="button" class="vv-chip${i === on ? ' vv-on' : ''}">${esc(c)}</button>`).join('')}</div>`;
++const head = (t) => `<div class="vv-sec">${esc(t)}</div>`;
++const toggle = (label, on = false) => `<button type="button" class="vv-line" data-switch><span>${esc(label)}</span><span class="vv-switch${on ? ' vv-on' : ''}"></span></button>`;
++function slider(label, key, icon, min = -100) {
++  const v = state.vals[key] ?? (min < 0 ? 0 : 50);
++  return `<label class="vv-slide">${icon ? ico(icon, 18) : ''}<span class="vv-slide-n">${esc(label)}</span>
++    <input type="range" min="${min}" max="100" value="${v}" data-k="${esc(key)}" aria-label="${esc(label)}"><output>${v}</output></label>`;
 +}
-+const wheel = '<div class="vv-wheel" aria-hidden="true"><b></b></div>';
-+const photo = (cls = '') => `<div class="vv-photo ${cls}"><div class="vv-photo-pic"></div></div>`;
++const tiles = (list, on = -1) => `<div class="vv-tiles" data-group>${list.map(([l, i], k) => `<button type="button" class="vv-tool${k === on ? ' vv-on' : ''}">${ico(i, 22)}<span>${esc(l)}</span></button>`).join('')}</div>`;
++const actions = (list) => `<div class="vv-row vv-end">${list.map((a, i) => `<button type="button" class="vv-btn${i === list.length - 1 ? ' vv-primary' : ''}">${esc(a)}</button>`).join('')}</div>`;
 +
-+// ---- the page ---------------------------------------------------------------------------------
++// ---- the page --------------------------------------------------------------------------------------
 +let page = null;
-+const state = { stack: [{ view: 'albums' }], tab: 'adjust', dial: 0, vtool: 'Trim' };
-+const cur = () => state.stack[state.stack.length - 1];
-+function go(view, extra = {}) { state.stack.push({ view, ...extra }); render(); }
-+function back() { if (state.stack.length > 1) { state.stack.pop(); render(); } else close(); }
-+function close() { if (page) { page.remove(); page = null; } document.removeEventListener('keydown', onKey, true); }
++let picker = null;
++const state = { img: null, tab: 'adjust', tool: null, draw: 'draw', vals: {}, msg: '' };
++
++function size(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
++
++function take(files) {
++  const list = Array.from(files || []);
++  if (!list.length) return;
++  if (list.length > 1) { state.msg = 'One picture at a time. Pick a single file.'; return render(); }
++  const f = list[0];
++  if (!TYPES.includes(f.type)) { state.msg = 'That file is not a picture this editor can open. Pick a JPG, PNG, WebP, GIF or BMP.'; return render(); }
++  const url = URL.createObjectURL(f);
++  const probe = new Image();
++  probe.onload = () => {
++    dropImage();
++    state.img = { name: f.name, url, w: probe.naturalWidth, h: probe.naturalHeight, bytes: f.size };
++    state.msg = ''; state.tab = 'adjust'; state.tool = null; state.vals = {};
++    render();
++  };
++  probe.onerror = () => { URL.revokeObjectURL(url); state.msg = 'That picture could not be opened. It may be damaged.'; render(); };
++  probe.src = url;
++}
++function dropImage() { if (state.img) { URL.revokeObjectURL(state.img.url); state.img = null; } }
++function pick() { picker.value = ''; picker.click(); }
++function close() {
++  dropImage();
++  if (page) { page.remove(); page = null; }
++  document.removeEventListener('keydown', onKey, true);
++}
 +function onKey(e) {
-+  if (e.key !== 'Escape') return;
++  if (e.key !== 'Escape' || !page) return;
 +  e.stopPropagation();
-+  const open = page && page.querySelector('.vv-menu, .vv-sheet-wrap');
-+  if (open) open.remove(); else back();
++  const open = page.querySelector('.vv-menu, .vv-sheet-wrap');
++  if (open) open.remove();
++  else if (state.tool) { state.tool = null; render(); }
++  else if (!state.img) close();
 +}
 +
-+function bar(left, right, title = '') {
-+  return `<div class="vv-bar"><div class="vv-bar-l">${left}</div><div class="vv-bar-t">${title}</div><div class="vv-bar-r">${right}</div></div>`;
++function landing() {
++  return `<div class="vv-bar"><div class="vv-bar-l"><button type="button" class="vv-pill" data-act="close">${ico('back', 16)}<span>Back to chat</span></button><span class="vv-brand">Viper Vision</span></div>
++      <div class="vv-bar-r"><button type="button" class="vv-btn" data-act="models">AI models</button></div></div>
++    <div class="vv-land" data-drop>
++      <div class="vv-land-card">
++        <button type="button" class="vv-add" data-act="pick" aria-label="Add an image">${ico('plus', 44)}</button>
++        <h2>Add an image</h2>
++        <p>Pick one picture from this PC to edit, or drop it here.<br>JPG, PNG, WebP, GIF or BMP.</p>
++        ${state.msg ? `<p class="vv-warn" role="alert">${esc(state.msg)}</p>` : ''}
++        <p class="vv-fine">The picture stays on this PC. Your original file is never changed.</p>
++      </div>
++    </div>`;
 +}
-+const backBtn = (label) => `<button type="button" class="vv-pill" data-act="back">${ico('back', 16)}<span>${esc(label)}</span></button>`;
 +
-+const VIEWS = {
-+  albums() {
-+    const tiles = ALBUMS.map(([n, c], i) => `<button type="button" class="vv-tile" data-act="album" data-name="${esc(n)}" style="--h:${(i * 47) % 360}">
-+      ${i === 0 ? `<span class="vv-tile-pin">${ico('pin', 14)}</span>` : ''}<span class="vv-tile-name">${esc(n)}<small>${c}</small></span><span class="vv-tile-sel" data-act="menu" data-menu="albumsSel"></span></button>`).join('')
-+      + `<button type="button" class="vv-tile vv-locked"><span class="vv-tile-lock">${ico('lock', 34)}</span><span class="vv-tile-name">Locked</span></button>`;
-+    return bar(`${backBtn('Back to chat')}<span class="vv-brand">Viper Vision</span><button type="button" class="vv-pill vv-pill-2" data-act="grid">${ico('grid', 18)}<span><small>Go to</small>grid view</span></button>`,
-+      iconBtn('search', 'AI search', 'data-act="search"') + iconBtn('plus', 'Create new folder') + iconBtn('more', 'Settings', 'data-act="settings"'))
-+      + `<div class="vv-scroll"><div class="vv-albums">${tiles}</div></div>`;
-+  },
-+  grid(s) {
-+    const cells = Array.from({ length: 48 }, (_, i) => `<button type="button" class="vv-cell" data-act="${i % 7 === 3 ? 'video' : 'viewer'}" style="--h:${(i * 31) % 360}">
-+      ${i % 7 === 3 ? '<span class="vv-cell-dur">0:12</span>' : ''}${i % 9 === 1 ? `<span class="vv-cell-fav">${ico('star', 13)}</span>` : ''}<span class="vv-cell-sel" data-act="menu" data-menu="mediaSel"></span></button>`).join('');
-+    const left = s.album
-+      ? `<button type="button" class="vv-pill" data-act="back">${ico('back', 16)}<span>${esc(s.album)}</span></button>`
-+      : `${backBtn('Back to chat')}<span class="vv-brand">Viper Vision</span><button type="button" class="vv-pill vv-pill-2" data-act="back">${ico('albums', 18)}<span><small>Go to</small>album view</span></button>`;
-+    return bar(left, iconBtn('search', 'AI search', 'data-act="search"') + iconBtn('sort', 'Sort', 'data-act="sort"') + (s.album ? '' : iconBtn('more', 'Settings', 'data-act="settings"')))
-+      + `<div class="vv-scroll"><div class="vv-grid">${cells}</div></div>`;
-+  },
-+  viewer() {
-+    return bar(iconBtn('back', 'Back', 'data-act="back"'),
-+      iconBtn('rotate', 'Rotate', 'data-act="menu" data-menu="rotate"') + iconBtn('info', 'Properties') + iconBtn('hide', 'Hide') + iconBtn('more', 'More', 'data-act="menu" data-menu="viewer"'))
-+      + photo('vv-photo-full')
-+      + `<div class="vv-actions">${iconBtn('star', 'Favorite')}${iconBtn('pencil', 'Edit', 'data-act="editor"')}${iconBtn('share', 'Share')}${iconBtn('trash', 'Delete')}</div>`;
-+  },
-+  editor() {
-+    const tabs = [['ai', 'AI tools', 'spark'], ['crop', 'Rotate and crop', 'crop'], ['adjust', 'Adjust', 'sun'], ['draw', 'Draw and decorate', 'pen']];
-+    let panel = '';
-+    if (state.tab === 'adjust') {
-+      panel = `<div class="vv-bubbles">${ADJUST.map((a, i) => bubble(a, i, { on: state.dial, attr: (k) => `data-act="dial" data-i="${k}"` })).join('')}</div>${wheel}`;
-+    } else if (state.tab === 'crop') {
-+      panel = `<div class="vv-bubbles">${CROP_TOOLS.map((a, i) => bubble(a, i, { attr: (k) => (CROP_TOOLS[k][0] === 'Advanced' ? 'data-act="studio" data-id="advcrop"' : '') })).join('')}</div>
-+        <div class="vv-row vv-center">${CROP_CHIPS.map((c, i) => chip(c, !i)).join('')}</div>`;
-+    } else if (state.tab === 'ai') {
-+      panel = `<div class="vv-bubbles vv-wide">${AI_TOOLS.map((a, i) => bubble(a, i, { note: (k) => AI_TOOLS[k][2], attr: (k) => { const [kind, id] = AI_TOOLS[k][3].split(':'); return kind ? `data-act="${kind}" data-id="${id}"` : ''; } })).join('')}</div>`;
-+    } else {
-+      panel = `<div class="vv-bubbles">${[['Draw', 'pen', 'draw'], ['Text & layers', 'layers', 'markup']].map((a, i) => bubble(a, i, { attr: (k) => `data-act="studio" data-id="${k ? 'markup' : 'draw'}"` })).join('')}</div>`;
-+    }
-+    return bar(`<div class="vv-group">${iconBtn('undo', 'Undo')}${iconBtn('redo', 'Redo')}</div>`,
-+      `<div class="vv-group"><button type="button" class="vv-tbtn">Revert</button><button type="button" class="vv-tbtn vv-strong">Save</button>${iconBtn('more', 'More', 'data-act="menu" data-menu="editor"')}</div>`)
-+      + photo(state.tab === 'crop' ? 'vv-cropping' : '')
-+      + `<div class="vv-panel">${panel}</div>`
-+      + `<div class="vv-tabs">${tabs.map(([id, label, icon]) => `<button type="button" class="vv-tab${id === 'ai' ? ' vv-tab-ai' : ''}${state.tab === id ? ' vv-on' : ''}" data-act="tab" data-id="${id}" title="${esc(label)}" aria-label="${esc(label)}">${ico(icon, id === 'ai' ? 26 : 24)}</button>`).join('')}</div>`;
-+  },
-+  studio(s) {
-+    const d = STUDIOS[s.id];
-+    const t = d.top || [];
-+    const right = t.map((x) => iconBtn(x, x[0].toUpperCase() + x.slice(1))).join('') + iconBtn('check', 'Done', 'data-act="back"');
-+    let body = '';
-+    if (d.hint) body += `<div class="vv-hint">${esc(d.hint)}</div>`;
-+    if (d.snap) body += `<div class="vv-row vv-center">${chip('Snap', true)}</div>`;
-+    if (d.pills) body += `<div class="vv-row vv-center">${d.pills.map((p, i) => chip(p, !i)).join('')}</div>`;
-+    if (d.colours) body += `<div class="vv-row vv-center">${['#ffffff', '#000000', '#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#007AFF', '#AF52DE', '#FF2D55'].map((c, i) => `<button type="button" class="vv-dot${i === 2 ? ' vv-on' : ''}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}<button type="button" class="vv-dot vv-dot-add" aria-label="More colours">+</button></div>`;
-+    if (d.tools) body += `<div class="vv-bubbles vv-small">${d.tools.map((a, i) => bubble(a, i, { on: 0 })).join('')}</div>`;
-+    if (d.dials) body += `<div class="vv-bubbles">${d.dials.map((a, i) => bubble(a, i, { on: 0 })).join('')}</div>${wheel}`;
-+    if (d.options) body += `<div class="vv-options">${d.options.map((o, i) => `<div class="vv-opt"><span>${esc(o)}</span>${i === 0 ? '<span class="vv-switch"></span>' : i === 1 ? '<span class="vv-slider"><b></b></span>' : `<span class="vv-dim">${ico('back', 14)}</span>`}</div>`).join('')}</div>`;
-+    if (d.actions) body += `<div class="vv-row vv-center">${d.actions.map((a, i) => `<button type="button" class="vv-chip vv-big${i === d.actions.length - 1 ? ' vv-on' : ''}"${a === 'Cancel' ? ' data-act="back"' : ''}>${esc(a)}</button>`).join('')}</div>`;
-+    return bar(iconBtn('close', 'Close', 'data-act="back"') + (d.left ? `<span class="vv-brand">${esc(d.title)}</span>` : ''), right, d.left ? '' : esc(d.title))
-+      + photo(d.brush ? 'vv-brush' : '') + `<div class="vv-panel vv-panel-auto">${body}</div>`;
-+  },
-+  video() {
-+    const isDial = ADJUST.some((a) => a[0] === state.vtool);
-+    return bar(iconBtn('close', 'Close', 'data-act="back"'), '<button type="button" class="vv-tbtn vv-dim">Save</button>', 'Edit video')
-+      + photo('vv-video')
-+      + `<div class="vv-time">0:00.00 / 0:12.40</div><div class="vv-toolname">${esc(state.vtool)}</div>`
-+      + `<div class="vv-panel vv-panel-auto"><div class="vv-bubbles">${VIDEO_TOOLS.map((a, i) => bubble(a, i, { nolabel: true, on: VIDEO_TOOLS.findIndex((v) => v[0] === state.vtool), attr: (k) => `data-act="vtool" data-id="${VIDEO_TOOLS[k][0]}" title="${VIDEO_TOOLS[k][0]}"` })).join('')}
-+        <span class="vv-sep"></span>${ADJUST.map((a, i) => bubble(a, i, { on: ADJUST.findIndex((v) => v[0] === state.vtool), attr: (k) => `data-act="vtool" data-id="${ADJUST[k][0]}"` })).join('')}</div>
-+        <div class="vv-vpanel">${isDial ? wheel : VIDEO_PANELS[state.vtool]}</div></div>`;
-+  },
-+  search() {
-+    return bar(iconBtn('back', 'Back', 'data-act="back"'), '', 'AI search')
-+      + `<div class="vv-scroll"><div class="vv-search"><div class="vv-searchbox">${ico('search', 18)}<span>Ai Search: "dog", "receipt", "bike"</span>${ico('close', 16)}</div>
-+        <div class="vv-hint">Getting photos ready: 0 of 0. Search works on these already.</div><div class="vv-progress"><b></b></div>
-+        <div class="vv-grid vv-grid-3">${Array.from({ length: 12 }, (_, i) => `<span class="vv-cell" style="--h:${(i * 53) % 360}"></span>`).join('')}</div></div></div>`;
-+  },
-+  settings() {
-+    const rows = SETTINGS.map(([head, items]) => `<div class="vv-set-head">${esc(head)}</div>` + items.map((raw) => {
-+      const sw = raw.endsWith('~'); const [name, sub] = raw.replace(/~$/, '').split('|');
-+      const act = name === 'AI models' ? ' data-act="models"' : '';
-+      return `<button type="button" class="vv-set-row"${act}><span><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${sw ? '<span class="vv-switch"></span>' : ''}</button>`;
-+    }).join('')).join('');
-+    return bar(iconBtn('back', 'Back', 'data-act="back"'), '', 'Settings') + `<div class="vv-scroll"><div class="vv-set">${rows}</div></div>`;
-+  },
-+  models() {
-+    return bar(iconBtn('back', 'Back', 'data-act="back"'), '', 'AI models')
-+      + `<div class="vv-scroll"><div class="vv-set"><div class="vv-hint vv-left">The AI tools and AI search use these. Each one downloads once, then works without the internet.</div>
-+        <div class="vv-hint vv-left">0 GB of 2.1 GB here.</div><button type="button" class="vv-chip vv-big vv-on vv-full">Download (2.1 GB)</button>
-+        <button type="button" class="vv-tbtn vv-full">Find models on this PC</button>
-+        ${MODELS.map(([n, sz]) => `<div class="vv-set-row vv-static"><span><b>${esc(n)}</b></span><span class="vv-dim">${esc(sz)}</span></div>`).join('')}</div></div>`;
-+  },
-+};
++function panel() {
++  if (state.tab === 'adjust') {
++    return `<h3>Adjust</h3>${ADJUST.map(([n, i]) => slider(n, 'adjust.' + n, i)).join('')}
++      <div class="vv-row vv-end"><button type="button" class="vv-btn" data-act="reset">Reset all</button></div>`;
++  }
++  if (state.tab === 'crop') {
++    return `<h3>Rotate and crop</h3>${head('Rotate and flip')}
++      ${tiles([['Rotate left', 'rotateL'], ['Rotate right', 'rotate'], ['Flip sideways', 'flip'], ['Flip upside down', 'flip']])}
++      ${slider('Straighten', 'crop.straighten', 'rotate')}
++      ${head('Shape')}${chips(CROP_CHIPS)}
++      ${head('Advanced')}${toggle('Free corners (fix perspective)')}${toggle('Show thirds grid', true)}
++      ${actions(['Reset crop', 'Crop'])}`;
++  }
++  if (state.tab === 'draw') {
++    const d = state.draw === 'draw';
++    return `<h3>Draw and decorate</h3>
++      <div class="vv-seg"><button type="button" class="${d ? 'vv-on' : ''}" data-act="draw" data-id="draw">Draw</button><button type="button" class="${d ? '' : 'vv-on'}" data-act="draw" data-id="layers">Text and layers</button></div>
++      ${d ? `${head('Tool')}${tiles(DRAW_TOOLS, 0)}
++          ${head('Colour')}<div class="vv-row" data-group>${COLOURS.map((c, i) => `<button type="button" class="vv-dot${i === 2 ? ' vv-on' : ''}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}<button type="button" class="vv-dot vv-dot-add" aria-label="More colours">+</button></div>
++          ${slider('Size', 'draw.size', '', 0)}${slider('Opacity', 'draw.opacity', '', 0)}
++          ${actions(['Clear drawing'])}`
++        : `${head('Add')}${tiles(LAYER_TOOLS)}${toggle('Snap to edges and centre', true)}
++          ${head('Layers')}<div class="vv-empty">No layers yet. Add text, a picture, an emoji or a shape.</div>`}`;
++  }
++  // AI tools
++  if (!state.tool) {
++    return `<h3>AI tools</h3><p class="vv-note">Each tool downloads its model once, then works without the internet.</p>
++      <div class="vv-list">${AI_TOOLS.map(([k, l, i, n]) => `<button type="button" class="vv-item" data-act="tool" data-id="${k}">${ico(i, 20)}<span>${esc(l)}</span><small>${esc(n)}</small></button>`).join('')}</div>`;
++  }
++  const [k, label, icon] = AI_TOOLS.find((t) => t[0] === state.tool);
++  let body = '';
++  if (CHOICES[k]) {
++    const list = CHOICES[k];
++    body = `<p class="vv-note">Pick a model. Each one downloads once, then works offline.</p>
++      ${list.length > 1 ? `<button type="button" class="vv-card vv-card-on"><b>Try all ${list.length}</b><small>Runs every model, then compare them and keep the best</small></button>` : ''}
++      ${list.map(([n, sz]) => `<div class="vv-card"><div class="vv-row vv-between"><b>${esc(n)}</b><small>${sz === 'Ready' ? 'Ready ✓' : esc(sz)}</small></div>
++        <button type="button" class="vv-btn vv-primary">${sz === 'Ready' ? 'Use this' : 'Download and use'}</button></div>`).join('')}`;
++  } else {
++    const s = STUDIOS[k];
++    body = `<p class="vv-note">${esc(s.hint)}</p>${s.pills ? chips(s.pills) : ''}${(s.switches || []).map((x) => toggle(x)).join('')}
++      ${(s.sliders || []).map((n) => slider(n, k + '.' + n, '', n === 'Brush size' ? 0 : -100)).join('')}${actions(s.actions)}`;
++  }
++  return `<button type="button" class="vv-crumb" data-act="tool" data-id="">${ico('back', 14)}<span>AI tools</span></button>
++    <h3>${ico(icon, 20)} ${esc(label)}</h3>${body}`;
++}
++
++function editor() {
++  const m = state.img;
++  return `<div class="vv-bar"><div class="vv-bar-l"><button type="button" class="vv-pill" data-act="close" title="Back to chat">${ico('back', 16)}<span>Back to chat</span></button><span class="vv-brand">Viper Vision</span>
++        <span class="vv-file" title="${esc(m.name)}"><b>${esc(m.name)}</b><small>${m.w} × ${m.h} · ${size(m.bytes)}</small></span></div>
++      <div class="vv-bar-r"><div class="vv-group">${iconBtn('undo', 'Undo')}${iconBtn('redo', 'Redo')}</div>
++        <div class="vv-group"><button type="button" class="vv-tbtn">Revert</button><button type="button" class="vv-tbtn vv-strong">Save</button>${iconBtn('more', 'More', 'data-act="more"')}</div></div></div>
++    <div class="vv-work">
++      <nav class="vv-rail" aria-label="Tool groups">${TABS.map(([id, label, icon]) => `<button type="button" class="vv-rail-b${id === 'ai' ? ' vv-rail-ai' : ''}${state.tab === id ? ' vv-on' : ''}" data-act="tab" data-id="${id}">${ico(icon, 24)}<span>${esc(label)}</span></button>`).join('')}</nav>
++      <div class="vv-stage${state.tab === 'crop' ? ' vv-cropping' : ''}" data-drop>
++        <div class="vv-frame"><img src="${m.url}" alt="${esc(m.name)}" draggable="false"></div>
++        <div class="vv-zoom vv-group">${iconBtn('minus', 'Zoom out')}<span>Fit</span>${iconBtn('plus', 'Zoom in')}<button type="button" class="vv-tbtn">100%</button></div>
++      </div>
++      <aside class="vv-side" aria-label="Tool settings">${panel()}</aside>
++    </div>`;
++}
 +
 +function render() {
 +  if (!page) return;
-+  const s = cur();
-+  page.dataset.view = s.view;
-+  page.querySelector('.vv-root').innerHTML = VIEWS[s.view](s);
++  const side = page.querySelector('.vv-side');
++  const scroll = side ? side.scrollTop : 0;
++  page.dataset.view = state.img ? 'editor' : 'landing';
++  page.querySelector('.vv-root').innerHTML = state.img ? editor() : landing();
++  const now = page.querySelector('.vv-side');
++  if (now && render.keep) now.scrollTop = scroll;
++  render.keep = false;
 +}
 +
-+function menu(anchor, items) {
++function menu(anchor) {
 +  page.querySelectorAll('.vv-menu').forEach((m) => m.remove());
-+  const m = $(`<div class="vv-menu" role="menu">${items.map((i) => `<button type="button" role="menuitem">${esc(i)}</button>`).join('')}</div>`);
++  const m = $(`<div class="vv-menu" role="menu">${MORE.map(([l, a]) => `<button type="button" role="menuitem"${a ? ` data-act="${a}"` : ''}>${esc(l)}</button>`).join('')}</div>`);
 +  page.appendChild(m);
 +  const r = anchor.getBoundingClientRect();
 +  m.style.top = Math.min(r.bottom + 6, window.innerHeight - m.offsetHeight - 8) + 'px';
 +  m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, window.innerWidth - m.offsetWidth - 8)) + 'px';
 +}
-+function sheet(inner) {
-+  const w = $(`<div class="vv-sheet-wrap"><div class="vv-sheet">${inner}</div></div>`);
++function modelsSheet() {
++  const w = $(`<div class="vv-sheet-wrap"><div class="vv-sheet"><h3>AI models</h3>
++    <p class="vv-note">The AI tools use these. Each one downloads once, then works without the internet.</p>
++    <p class="vv-note">0 GB of 2.1 GB here.</p>
++    <div class="vv-row"><button type="button" class="vv-btn vv-primary">Download all (2.1 GB)</button><button type="button" class="vv-btn">Find models on this PC</button></div>
++    <div class="vv-models">${MODELS.map(([n, sz]) => `<div class="vv-model"><span>${esc(n)}</span><small>${esc(sz)}</small></div>`).join('')}</div>
++    <div class="vv-row vv-end"><button type="button" class="vv-btn" data-close>Close</button></div></div></div>`);
 +  w.addEventListener('mousedown', (e) => { if (e.target === w) w.remove(); });
 +  page.appendChild(w);
-+}
-+function modelSheet(id) {
-+  const [title, list] = SHEETS[id];
-+  sheet(`<h3>${esc(title)}</h3><div class="vv-hint vv-left">Pick a model. Each one downloads once, then works offline.</div>
-+    ${list.length > 1 ? `<button type="button" class="vv-card vv-card-on"><b>Try all ${list.length}</b><small>Runs every model, then compare them and keep the best</small></button>` : ''}
-+    ${list.map(([n, sz]) => `<div class="vv-card"><div class="vv-row vv-between"><b>${esc(n)}</b><span class="vv-dim">${sz === 'Ready' ? 'Ready ✓' : esc(sz)}</span></div>
-+      <button type="button" class="vv-chip vv-on">${sz === 'Ready' ? 'Use this' : 'Download and use (one time, then works offline)'}</button></div>`).join('')}`);
-+}
-+function sortSheet() {
-+  sheet(`<h3>Sort by</h3>${SORT.map((g) => `<div class="vv-radio">${g.map((x, i) => `<label><span class="vv-rdot${i === 4 || (g.length === 2 && i === 1) ? ' vv-on' : ''}"></span>${esc(x)}</label>`).join('')}</div>`).join('<hr>')}
-+    <hr><label class="vv-checkrow"><span class="vv-box"></span>Sort numeric parts by actual value</label><label class="vv-checkrow"><span class="vv-box"></span>Use for this folder only</label>
-+    <div class="vv-row vv-end"><button type="button" class="vv-tbtn" data-close>Cancel</button><button type="button" class="vv-tbtn vv-strong" data-close>OK</button></div>`);
 +}
 +
 +function onClick(e) {
@@ -484,32 +445,53 @@ index 0000000..87cc394
 +  if (closer) { closer.closest('.vv-sheet-wrap').remove(); return; }
 +  const openMenu = page.querySelector('.vv-menu');
 +  const el = e.target.closest('[data-act]');
-+  if (openMenu && !(el && el.dataset.act === 'menu')) { openMenu.remove(); if (!el) return; }
++  if (openMenu && !(el && el.dataset.act === 'more')) openMenu.remove();
++  // Looks only: a switch flips, and one chip, tile or colour in a group shows as chosen.
++  const sw = e.target.closest('[data-switch]');
++  if (sw) { sw.querySelector('.vv-switch').classList.toggle('vv-on'); return; }
++  const one = e.target.closest('[data-group] > button');
++  if (one && !one.dataset.act) { one.parentNode.querySelectorAll('.vv-on').forEach((x) => x.classList.remove('vv-on')); one.classList.add('vv-on'); return; }
 +  if (!el) return;
 +  const a = el.dataset.act;
-+  if (a === 'menu') { e.stopPropagation(); menu(el, MENUS[el.dataset.menu]); return; }
-+  if (a === 'back') return back();
-+  if (a === 'album') return go('grid', { album: el.dataset.name });
-+  if (a === 'grid') return go('grid');
-+  if (a === 'viewer' || a === 'editor' || a === 'video' || a === 'search' || a === 'settings' || a === 'models') return go(a);
-+  if (a === 'studio') return go('studio', { id: el.dataset.id });
-+  if (a === 'sheet') return modelSheet(el.dataset.id);
-+  if (a === 'sort') return sortSheet();
-+  if (a === 'tab') { state.tab = el.dataset.id; return render(); }
-+  if (a === 'dial') { state.dial = +el.dataset.i; return render(); }
-+  if (a === 'vtool') { state.vtool = el.dataset.id; return render(); }
++  if (a === 'close') return close();
++  if (a === 'pick') return pick();
++  if (a === 'models') return modelsSheet();
++  if (a === 'more') { e.stopPropagation(); return menu(el); }
++  if (a === 'closeimg') { dropImage(); state.msg = ''; return render(); }
++  if (a === 'tab') { state.tab = el.dataset.id; state.tool = null; return render(); }
++  if (a === 'tool') { state.tool = el.dataset.id || null; return render(); }
++  if (a === 'draw') { state.draw = el.dataset.id; return render(); }
++  if (a === 'reset') { Object.keys(state.vals).forEach((k) => { if (k.startsWith('adjust.')) delete state.vals[k]; }); render.keep = true; return render(); }
++}
++function onInput(e) {
++  const r = e.target.closest('input[type="range"][data-k]');
++  if (!r) return;
++  state.vals[r.dataset.k] = +r.value;
++  r.parentNode.querySelector('output').textContent = r.value;
++}
++function onDrop(e) {
++  if (!e.target.closest('[data-drop]')) return;
++  e.preventDefault();
++  if (e.type === 'drop') take(e.dataTransfer && e.dataTransfer.files);
 +}
 +
 +export function openViperVision() {
 +  if (page) return;
-+  state.stack = [{ view: 'albums' }]; state.tab = 'adjust'; state.dial = 0; state.vtool = 'Trim';
++  Object.assign(state, { img: null, tab: 'adjust', tool: null, draw: 'draw', vals: {}, msg: '' });
 +  if (!document.getElementById('ls-viper-css')) {
 +    const link = document.createElement('link');
-+    link.id = 'ls-viper-css'; link.rel = 'stylesheet'; link.href = new URL('./viper.css?v=1', import.meta.url).href;
++    link.id = 'ls-viper-css'; link.rel = 'stylesheet'; link.href = new URL('./viper.css?v=2', import.meta.url).href;
 +    document.head.appendChild(link);
 +  }
 +  page = $('<div id="ls-viper-page" role="dialog" aria-modal="true" aria-label="Viper Vision"><div class="vv-root"></div></div>');
++  // One file, pictures only. The list of types is checked again once a file comes back.
++  picker = $(`<input type="file" accept="${TYPES.join(',')}" hidden>`);
++  picker.addEventListener('change', () => take(picker.files));
++  page.appendChild(picker);
 +  page.addEventListener('click', onClick);
++  page.addEventListener('input', onInput);
++  page.addEventListener('dragover', onDrop);
++  page.addEventListener('drop', onDrop);
 +  document.addEventListener('keydown', onKey, true);
 +  document.body.appendChild(page);
 +  render();
