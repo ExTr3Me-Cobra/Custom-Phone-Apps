@@ -324,6 +324,20 @@ Get-Content $Log | ForEach-Object { "LOG $_" }
     Check "audit: no unexpected failures" (-not $unexpected.Count) ($unexpected -join '; ')
     $at = @(Get-Content "$Flags\audit-times.txt" -ErrorAction SilentlyContinue); Write-Host "audit steps: $($at -join '; ')"
     Check "audit: step times recorded" ($at.Count -ge 2 -and $at[0] -match '^TOTAL \d+$')
+    # The audit's process listing (BoxProcs) against the slow per-process question it replaced, on an account that owns processes here.
+    try {
+        $src = Get-Content "$PSScriptRoot\..\windows\Audit.ps1" -Raw
+        $fn = [regex]::Match($src, '(?s)function BoxProcs \{.*?\r?\n\}').Value
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $boxSid = $me.User.Value; $boxName = $me.Name
+        Invoke-Expression $fn
+        $fast = @((BoxProcs) | ForEach-Object { $_.Id } | Sort-Object)
+        $slow = @(Get-CimInstance Win32_Process | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue).Sid -eq $boxSid } | ForEach-Object { [int]$_.ProcessId } | Sort-Object)
+        $alive = @(Get-Process | ForEach-Object { $_.Id })
+        $missed = @($slow | Where-Object { $fast -notcontains $_ -and $alive -contains $_ })
+        Write-Host "audit process listing: fast $($fast.Count), slow $($slow.Count), missed $($missed -join ',')"
+        Check "audit: process listing finds every process the per-process question finds" ($fn -and $slow.Count -ge 2 -and -not $missed.Count) "missed $($missed -join ',')"
+    } catch { Check "audit: process listing finds every process the per-process question finds" $false "$_" }
     if ($hvCmd) {
         # As on the owner's PC: the setting wasn't there; the installer must make it, blocking both ways.
         $hv = Get-NetFirewallHyperVVMSetting -Name $HvId -ErrorAction SilentlyContinue
