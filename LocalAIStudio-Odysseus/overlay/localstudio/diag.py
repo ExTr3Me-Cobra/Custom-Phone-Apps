@@ -113,6 +113,10 @@ def write(kind: str, text, **fields) -> None:
 
 class _Handler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
+        # Medusa has no email, and the app says so twice a minute. Hundreds of those lines
+        # buried everything else in the log.
+        if record.name == "routes.email.email_helpers" and "not configured" in str(record.msg):
+            return
         try:
             msg = record.getMessage()
             if record.exc_info:

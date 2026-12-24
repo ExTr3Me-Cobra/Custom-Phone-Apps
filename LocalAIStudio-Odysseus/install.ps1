@@ -297,6 +297,7 @@ if ($LASTEXITCODE -ne 0) { Fail 'The app''s first-time setup failed. Scroll up f
 Write-Step 'Setting up private web search (SearXNG in its own small Linux system)'
 # Optional: if any of this fails, the app still works and web searches use DuckDuckGo only.
 $searchOk = $false
+$searchError = ''
 $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
 $env:WSL_UTF8 = '1'
 function Get-WslDistros {
@@ -343,6 +344,7 @@ try {
     if (-not $searchOk) { throw "SearXNG started but cannot be reached at 127.0.0.1:$SearchPort" }
     Write-Host 'Private web search is ready (Google, Bing, Brave and DuckDuckGo, no accounts).' -ForegroundColor Green
 } catch {
+    $searchError = "$_"   # kept in install.json so the diagnostic log can say why
     Write-Host "Private web search was not set up: $_" -ForegroundColor Yellow
     Write-Host 'Everything else works. Web searches will use DuckDuckGo only; run INSTALL.bat again later to retry.' -ForegroundColor Yellow
 }
@@ -453,7 +455,7 @@ if (@(Get-InstalledModels) -contains $OldTrialTag) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.39'; odysseus = $OdyCommit; search = $searchOk; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.39'; odysseus = $OdyCommit; search = $searchOk; searchError = $searchError; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell

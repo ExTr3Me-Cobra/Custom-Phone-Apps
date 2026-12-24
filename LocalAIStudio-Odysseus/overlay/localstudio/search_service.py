@@ -89,5 +89,7 @@ def ensure() -> None:
 
 def report() -> str:
     done = set_up()
+    why = str(_install_config().get("searchError") or "").strip().replace("\n", " ")[:300]
     return ("private search (SearXNG): set up by the installer: " + ("yes" if done else "NO" if done is False else "unknown")
+            + (" (the installer said: " + why + ")" if why and not done else "")
             + " | answering now: " + ("yes" if answering() else "NO"))
