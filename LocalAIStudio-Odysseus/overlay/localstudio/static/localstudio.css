@@ -211,11 +211,6 @@ html.ls-app #ls-phone-btn, html.ls-app .export-dl-btn { display: none !important
 .ls-viper-title { font-weight: 600; font-size: 16px; }
 .ls-viper-body { flex: 1; display: flex; align-items: center; justify-content: center; }
 .ls-viper-wip { font-size: 20px; opacity: .7; letter-spacing: .02em; }
-.ls-viper-icon { flex-shrink: 0; width: 20px; height: 20px; margin: -3px -3px -3px -3px; background: currentColor; opacity: .75;
-  -webkit-mask: url('/lo/static/brand/viper-eye.png') center / contain no-repeat;
-  mask: url('/lo/static/brand/viper-eye.png') center / contain no-repeat; }
-
-
 /* Side menu laid out like a plain chat app: actions on top, then Pinned and Recents. */
 #sessions-section > .section-header-flex, #tools-section > .section-header-flex { display: none !important; }
 #sessions-section { margin-top: 14px; }

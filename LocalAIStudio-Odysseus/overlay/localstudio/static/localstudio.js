@@ -229,9 +229,8 @@ function hideUnused() {
     viper.className = 'list-item';
     viper.id = 'ls-viper-btn';
     viper.title = 'Viper Vision';
-    // The Viper Vision Android app's own line-art viper eye (vipervision/icon/line_eye_alpha.png on
-    // that app's branch), used as a mask so it takes the menu's icon colour and follows the theme.
-    viper.innerHTML = '<span class="ls-viper-icon" aria-hidden="true"></span><span class="grow">Viper Vision</span>';
+    // A framed picture (two mountains and a sun), drawn in the menu's icon colour like its neighbours.
+    viper.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;opacity:0.6;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="15.8" cy="8.4" r="1.9" fill="currentColor" stroke="none"/><path d="M5.2 18.8V15l4-5.2 1.9 2.3 1-.9 2.1 3 1.9-2.4 2.7 3.4v3.6z" fill="currentColor" stroke="none"/></svg><span class="grow">Viper Vision</span>';
     viper.addEventListener('click', openViperVision);
     galleryItem.after(viper);
   }
