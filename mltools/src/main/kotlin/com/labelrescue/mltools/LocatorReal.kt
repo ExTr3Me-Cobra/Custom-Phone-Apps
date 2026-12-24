@@ -29,7 +29,7 @@ fun main(args: Array<String>) {
             // Intact labels, and (Dec 22) damaged ones whose every digit box was set by hand (training/layout_hand_truth.txt, method
             // "hand" in the Layout Tool cache): each hand-boxed label then teaches the Digit Locator. Never an exam package.
             val handFull = p[3] != "intact" && p.getOrNull(4) == "hand" && p[5].split(";").none { it == "-" }
-            if ((p[3] != "intact" && !handFull) || ExamSplit.isExam(p[2])) continue
+            if ((p[3] != "intact" && !handFull) || ExamSplit.isExam(p[2]) || ExamSplit.isDamagedExam(p[2])) continue   // damaged-exam labels are test material
             val bi = ImageIO.read(File(dir, "${p[0]}.png")); val px = IntArray(bi.width * bi.height); bi.getRGB(0, 0, bi.width, bi.height, px, 0, bi.width)
             val img = GrayImage.fromArgb(bi.width, bi.height, px)
             val t = p[5].split(";").map { s -> s.split(",").map { it.toInt() }.let { IntRect(it[0], it[1], it[2], it[3]) } }

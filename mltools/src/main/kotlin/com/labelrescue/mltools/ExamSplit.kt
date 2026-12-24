@@ -20,6 +20,17 @@ object ExamSplit {
             ?.readLines()?.map { l -> l.substringBefore("#").uppercase().filter { it.isLetterOrDigit() } }?.filter { it.isNotEmpty() }?.toSet().orEmpty()
     }
 
+    /**
+     * Labels of the damaged exam (training/real_damaged_test/labels.csv, column tracking): test material. The Digit Locator's
+     * real strips leave them out too (Dec 24: 5 of them had taught it while tools/cropper_cases.py counted them as unseen).
+     */
+    val DAMAGED_EXAM: Set<String> by lazy {
+        listOf("../training/real_damaged_test/labels.csv", "training/real_damaged_test/labels.csv").map { java.io.File(it) }.firstOrNull { it.exists() }
+            ?.readLines()?.let { ls -> val c = ls.first().split(",").indexOf("tracking"); if (c < 0) emptySet() else ls.drop(1).mapNotNull { it.split(",").getOrNull(c)?.uppercase()?.filter { ch -> ch.isLetterOrDigit() } }.filter { it.isNotEmpty() }.toSet() }.orEmpty()
+    }
+
+    fun isDamagedExam(tracking: String) = tracking.uppercase().filter { it.isLetterOrDigit() } in DAMAGED_EXAM
+
     fun isFinal(tracking: String) = tracking.uppercase().filter { it.isLetterOrDigit() } in FINAL
 
     /** Held out from everything that learns: everyday exam packages and final-exam packages. */

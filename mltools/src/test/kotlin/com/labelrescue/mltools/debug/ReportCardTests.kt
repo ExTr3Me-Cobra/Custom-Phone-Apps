@@ -27,6 +27,8 @@ import kotlin.random.Random
  */
 internal object ReportCard {
     val SEEDS = listOf(1, 2)
+    /** Every photo half-turned before the scan (fair-test audit finding 2: the card holds no photo taken upside down). */
+    @Volatile var HALF_TURNED = false
 
     fun run(tool: String, change: String, models: (Models) -> Models = { it }, layout: LearnedLayout? = null, setup: () -> Unit = {}) {
         assumeTrue("text-reader models missing", PhotoKit.modelsPresent())
@@ -62,7 +64,7 @@ internal object ReportCard {
             PhotoKit.write("report-card-$tool", head + lines, "photo,truth,seed,how,rank,top,top_conf,seconds,behind_how,behind_rank,behind_top,behind_conf,behind_seconds\n" + rows.joinToString("\n") + "\n")
         }
         com.labelrescue.mltools.CaseParallel.forEachOrdered(work, { (sd, ph) ->
-            val burst = PhotoKit.burst(PhotoKit.load(ph.file), Random(ph.truth.hashCode() xor sd))
+            val burst = PhotoKit.burst(PhotoKit.load(ph.file).let { if (HALF_TURNED) it.rotated90(2).first else it }, Random(ph.truth.hashCode() xor sd))
             val t = System.nanoTime()
             val log = DiagnosticLog()
             val frames = PhotoKit.upright(burst, page, log)
@@ -505,6 +507,9 @@ class SameAnswerTest {
 class ReportCardOffSurenessRefit2Test { @Test fun off() = ReportCard.run("sureness-refit2-off", "Sureness Double-Check Model with the Dec 17 weights (Dec 19 refit off)") { com.labelrescue.core.fusion.Sureness.useDec17() } }
 class ReportCardOffSplitSideCutTest { @Test fun off() = ReportCard.run("split-side-cut-off", "Split Side Cut off (where heavy print fuses two digits, a Digit Crop's side is the equal split's guess, not the least-ink column at the box's side)") { com.labelrescue.core.ml.CharCrop.SPLIT_SIDE = false } }
 class ReportCardOffTornLineTest { @Test fun off() = ReportCard.run("torn-line-off", "Torn Line Read off (a number line read much shorter than the format, e.g. torn off at the front, is not placed by its 6-digit windows against the barcode's digits)") { com.labelrescue.core.ocr.OcrInterpreter.TORN_LINE = false } }
+/** The same exam photos, each half-turned: what a photo taken upside down scores, with the check on and off (compare the two with each other). */
+class ReportCardHalfTurnedTest { @Test fun on() { ReportCard.HALF_TURNED = true; try { ReportCard.run("half-turned", "every photo half-turned, All On") } finally { ReportCard.HALF_TURNED = false } } }
+class ReportCardHalfTurnedOffUpsideDownTest { @Test fun off() { ReportCard.HALF_TURNED = true; try { ReportCard.run("half-turned-upside-down-off", "every photo half-turned, Upside-Down Label Check off") { com.labelrescue.core.ocr.SidewaysCheck.UPSIDE = false } } finally { ReportCard.HALF_TURNED = false } } }
 class ReportCardOffUpsideDownTest { @Test fun off() = ReportCard.run("upside-down-off", "Upside-Down Label Check off (a photo taken upside down is scanned as it is)") { com.labelrescue.core.ocr.SidewaysCheck.UPSIDE = false } }
 class ReportCardOffRuleBlankTest { @Test fun off() = ReportCard.run("rule-blank-off", "Ruled Line Blank off (a heavy ruled line right under or over the number line shows as a black bar in the Digit Crops)") { com.labelrescue.core.ml.CharCrop.RULE_BLANK = false } }
 class ReportCardOffThinRuleBlankTest { @Test fun off() = ReportCard.run("thin-rule-blank-off", "Thin Ruled Line Blank off (only a heavy ruled line in the Digit Crop's margin is blanked)") { com.labelrescue.core.ml.CharCrop.THIN_RULE = false } }
