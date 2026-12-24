@@ -55,6 +55,8 @@
         <service android:name=".pipeline.OcrService4" android:process=":ocr4" android:exported="false" />
         <service android:name=".pipeline.OcrService5" android:process=":ocr5" android:exported="false" />
         <service android:name=".pipeline.OcrService6" android:process=":ocr6" android:exported="false" />
+        <!-- ML Kit's barcode reader in its own process: a crash in its library ends only this helper. -->
+        <service android:name=".pipeline.BarcodeService" android:process=":barcode" android:exported="false" />
         <!-- Halt Watcher: its own process, so it still runs when the app itself is halted. -->
         <service android:name=".data.WatchService" android:process=":watch" android:exported="false" />
         <service android:name=".ScanService" android:exported="false" android:foregroundServiceType="specialUse">

@@ -6,6 +6,7 @@
        The boxes are only a starting point (the tool's own): nothing counts until an eye has passed it.
   2. Helper agents open every sheet and return lines   <photo> | ok   or   <photo> | <pos>:<x0>-<x1> <pos>:- ... [y:<y0>-<y1>]
        (x from the ruler; "-" = digit not on the paper or only a fragment). Claude opens every changed sheet + ~10% of the ok ones.
+       A sloping line: <pos>:<x0>-<x1>,<y0>-<y1> gives that position its own top / bottom.
   3. python3 -I tools/hand_truth_sheets.py --boxes ... --out <same folder> --fixes <file> [--sheets-again]   applies the lines,
        --sheets-again draws the fixed boxes for the second eye pass (folder check/).
   4. python3 -I tools/hand_truth_sheets.py --boxes ... --out <same folder> --fixes <file> --passed <file of photo names> --write
@@ -56,7 +57,15 @@ def apply(per, fixes):
             if v == '-':
                 d['b'][p] = None
                 continue
+            own = None                       # <pos>:<x0>-<x1>,<y0>-<y1> = this position's own top / bottom (a sloping line)
+            if ',' in v:
+                v, vy = v.split(',')
+                own = [int(x) for x in vy.split('-')]
             x0, x1 = [int(x) for x in v.split('-')]
+            if own:
+                d['b'][p] = [x0, own[0], x1, own[1]]
+                named.remove(p)              # a line-wide y: must not overwrite it
+                continue
             old = d['b'].get(p) or next((b for b in d['b'].values() if b), None)
             if old is None and ys is None:
                 sys.exit('fixes: %s position %d has no box to take top / bottom from: give y:<y0>-<y1>' % (name, p))

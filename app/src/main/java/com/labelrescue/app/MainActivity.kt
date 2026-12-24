@@ -17,6 +17,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.labelrescue.app.data.CrashLog.install(applicationContext)
         com.labelrescue.app.pipeline.ScanSpeed.init(applicationContext)
+        // ML Kit's barcode reader runs in a helper process: bind it now so the first read does not wait for it.
+        if (com.labelrescue.app.pipeline.MlKitBarcode.OWN_PROCESS) runCatching { com.labelrescue.app.pipeline.BarcodeProcess.get(applicationContext).warmUp() }
         // Exports older than 10 minutes are deleted (in case the scheduled cleanup didn't run).
         Thread { runCatching { com.labelrescue.app.data.ExportCleanup.sweep(applicationContext) } }.start()
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
