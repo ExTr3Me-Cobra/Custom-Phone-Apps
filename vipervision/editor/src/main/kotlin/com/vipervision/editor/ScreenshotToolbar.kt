@@ -104,6 +104,8 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
         val shot = runCatching { newestScreenshot() }.getOrNull() ?: return
         if (shot.id == lastShownId) return
         lastShownId = shot.id
+        recentShot = shot
+        recentShotAt = System.currentTimeMillis()
         ViperLog.i("SCREENSHOT", "New screenshot: ${shot.path ?: shot.uri}")
         onScreenshot?.invoke()
         service.getSharedPreferences("Prefs", Context.MODE_PRIVATE).edit().putLong(LAST_SEEN, System.currentTimeMillis()).apply()
@@ -163,6 +165,7 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
      */
     private fun coverPhoneToolbar(shot: Shot?, foundAt: Rect?) {
         removeCover()
+        watchForPhoneEditor()
         val session = ++coverSession
         coverActive = true
         coverShot = shot
@@ -321,6 +324,60 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
     }
 
     private var guardSession = 0
+
+    private var recentShot: Shot? = null
+    private var recentShotAt = 0L
+    private var editorWatch = 0
+
+    /**
+     * On some phones (Motorola) the screenshot preview sits above anything an app may put on
+     * screen, so the button over it never gets the tap and the phone's own screenshot editor
+     * opens. For a while after each screenshot, that editor is closed again the moment it
+     * opens and Viper Vision's editor is shown instead.
+     */
+    private fun watchForPhoneEditor() {
+        val session = ++editorWatch
+        val started = System.currentTimeMillis()
+        var sent = 0
+        var lastSent = 0L
+        var until = started + 15_000
+        val watch = object : Runnable {
+            override fun run() {
+                if (session != editorWatch) return
+                val now = System.currentTimeMillis()
+                if (now > until) return
+                val front = runCatching { service.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+                if (front != null && isPhoneScreenshotEditor(front)) {
+                    if (sent == 0) {
+                        ViperLog.i("SCREENSHOT", "The phone opened its own screenshot editor ($front): closing it, opening Viper Vision's")
+                        removeCover()
+                        // Only a little longer, to see it really close.
+                        until = now + 2_500
+                        if (card == null && !openPending) {
+                            lastShownId = -1L
+                            val shot = recentShot?.takeIf { now - recentShotAt < 30_000 }
+                            runCatching { if (shot != null) show(shot) else openWhenSaved(now) }
+                                .onFailure { ViperLog.error("SCREENSHOT", "couldn't open the editor", it) }
+                        }
+                    }
+                    if (sent < 3 && now - lastSent > 500) {
+                        service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                        sent++
+                        lastSent = now
+                    }
+                } else if (sent > 0 && front != null) {
+                    ViperLog.i("SCREENSHOT", "The phone's screenshot editor closed")
+                    return
+                }
+                handler.postDelayed(this, 120)
+            }
+        }
+        handler.postDelayed(watch, 120)
+    }
+
+    /** The phone's own screenshot editor (Motorola's, Google's Markup…), by its package name. */
+    private fun isPhoneScreenshotEditor(pkg: String) =
+        pkg != service.packageName && "systemui" !in pkg && ("screenshot" in pkg || pkg == "com.google.android.markup")
 
     private val homePackage by lazy {
         runCatching {
