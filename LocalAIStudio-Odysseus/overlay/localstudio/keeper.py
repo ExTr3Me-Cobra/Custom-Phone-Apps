@@ -10,7 +10,8 @@ Tailscale address as Medusa, on the one path /lo/wake. It does three things:
     (no window on the PC);
   * if it was the one that started Medusa, it stops Medusa again once neither the phone nor a
     window on the PC has used it for a while, so the memory is freed;
-  * it closes itself when Phone access is switched off.
+  * with Phone access switched off it keeps running for the bookmark on this PC only (below):
+    every phone is refused, and Medusa takes its address away from Tailscale.
 
 It also answers a web browser ON THIS PC: opening http://127.0.0.1:<its port>/ (a bookmark) starts
 Medusa in the background if needed and then shows Medusa in that browser tab. That only works
@@ -229,8 +230,6 @@ def _watch() -> None:
     while True:
         time.sleep(10)
         n += 1
-        if not _settings().get("enabled"):
-            os._exit(0)             # Phone access was switched off: this helper is not wanted
         if n % 6 or not _started_by_me:
             continue
         idle = _ask("/lo/api/phone/idle")
@@ -256,8 +255,6 @@ def main() -> int:
     p.add_argument("--data", required=True, help="Medusa's settings file")
     p.add_argument("--port", type=int, required=True, help="Medusa's own port; this helper uses the next one")
     _args = p.parse_args()
-    if not _settings().get("enabled"):
-        return 0
     try:
         server = ThreadingHTTPServer(("127.0.0.1", _args.port + 1), Handler)
     except OSError:

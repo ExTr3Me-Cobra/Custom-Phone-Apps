@@ -491,8 +491,8 @@ def install(app) -> None:
         async with original_lifespan(a):
             task = asyncio.create_task(_register_endpoint())
             # Phone access on: make sure the phone keeper is running (it starts Medusa for a paired phone).
-            if phone.enabled():
-                threading.Thread(target=phone.keeper, args=(True,), daemon=True).start()
+            # With Phone access off it only answers a browser on this PC (the bookmark).
+            threading.Thread(target=phone.keeper, args=(phone.enabled(), phone.enabled()), daemon=True).start()
             try:
                 yield
             finally:

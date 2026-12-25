@@ -393,24 +393,28 @@ def _keeper_at_sign_in(on: bool) -> None:
         pass
 
 
-def keeper(on: bool) -> None:
-    """Switch the phone keeper on or off, to match Phone access. Safe to call again and again."""
-    _keeper_at_sign_in(on)
+def keeper(on: bool, tailscale: bool = True) -> None:
+    """Keep the small helper running, and open or close its phone side to match Phone access.
+
+    The helper always runs: on this PC it lets a browser bookmark start Medusa. Only with Phone
+    access on is it also given an address a paired phone can reach. Safe to call again and again.
+    """
+    _keeper_at_sign_in(True)
     target = f"http://127.0.0.1:{int(_port()) + 1}"
-    if on:
-        _ts("serve", "--bg", "--https=443", "--set-path=" + WAKE_PATH, target, timeout=20)
-        if os.environ.get("LS_NO_KEEPER"):
-            return
-        try:
-            flags = 0
-            for name in ("DETACHED_PROCESS", "CREATE_NEW_PROCESS_GROUP", "CREATE_NO_WINDOW"):
-                flags |= getattr(subprocess, name, 0)
-            # A second copy finds the port taken and closes straight away.
-            subprocess.Popen(_keeper_command(), creationflags=flags, close_fds=True,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             start_new_session=(os.name != "nt"))
-        except Exception:
-            pass
-    else:
-        _ts("serve", "--https=443", "--set-path=" + WAKE_PATH, "off", timeout=20)
-        # The keeper notices that Phone access is off and closes itself within seconds.
+    if tailscale:
+        if on:
+            _ts("serve", "--bg", "--https=443", "--set-path=" + WAKE_PATH, target, timeout=20)
+        else:
+            _ts("serve", "--https=443", "--set-path=" + WAKE_PATH, "off", timeout=20)
+    if os.environ.get("LS_NO_KEEPER"):
+        return
+    try:
+        flags = 0
+        for name in ("DETACHED_PROCESS", "CREATE_NEW_PROCESS_GROUP", "CREATE_NO_WINDOW"):
+            flags |= getattr(subprocess, name, 0)
+        # A second copy finds the port taken and closes straight away.
+        subprocess.Popen(_keeper_command(), creationflags=flags, close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=(os.name != "nt"))
+    except Exception:
+        pass

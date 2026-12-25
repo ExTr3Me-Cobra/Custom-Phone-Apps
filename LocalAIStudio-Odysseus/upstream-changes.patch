@@ -26,10 +26,10 @@ index 90d88b4..2230a15 100644
  
 diff --git a/localstudio/keeper.py b/localstudio/keeper.py
 new file mode 100644
-index 0000000..27b47c8
+index 0000000..6054d7f
 --- /dev/null
 +++ b/localstudio/keeper.py
-@@ -0,0 +1,271 @@
+@@ -0,0 +1,268 @@
 +"""Medusa AI Studio: the phone keeper.
 +
 +A very small helper that lets the Medusa phone app start Medusa on this PC.
@@ -42,7 +42,8 @@ index 0000000..27b47c8
 +    (no window on the PC);
 +  * if it was the one that started Medusa, it stops Medusa again once neither the phone nor a
 +    window on the PC has used it for a while, so the memory is freed;
-+  * it closes itself when Phone access is switched off.
++  * with Phone access switched off it keeps running for the bookmark on this PC only (below):
++    every phone is refused, and Medusa takes its address away from Tailscale.
 +
 +It also answers a web browser ON THIS PC: opening http://127.0.0.1:<its port>/ (a bookmark) starts
 +Medusa in the background if needed and then shows Medusa in that browser tab. That only works
@@ -261,8 +262,6 @@ index 0000000..27b47c8
 +    while True:
 +        time.sleep(10)
 +        n += 1
-+        if not _settings().get("enabled"):
-+            os._exit(0)             # Phone access was switched off: this helper is not wanted
 +        if n % 6 or not _started_by_me:
 +            continue
 +        idle = _ask("/lo/api/phone/idle")
@@ -288,8 +287,6 @@ index 0000000..27b47c8
 +    p.add_argument("--data", required=True, help="Medusa's settings file")
 +    p.add_argument("--port", type=int, required=True, help="Medusa's own port; this helper uses the next one")
 +    _args = p.parse_args()
-+    if not _settings().get("enabled"):
-+        return 0
 +    try:
 +        server = ThreadingHTTPServer(("127.0.0.1", _args.port + 1), Handler)
 +    except OSError:
@@ -2236,7 +2233,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..8f21156 100644
+index d9be926..286f1a7 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -2575,8 +2572,8 @@ index d9be926..8f21156 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=355">
-+<script type="module" src="/lo/static/localstudio.js?v=355"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=356">
++<script type="module" src="/lo/static/localstudio.js?v=356"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>
