@@ -155,12 +155,16 @@ export function go(s, a = {}) { keepScroll(); stack.push({ s, ...a }); if (!embe
 export function back(n = 1, then) {
   n = Math.min(n, stack.length - 1);
   if (n <= 0) { then?.(); render(); return; }
-  if (embedded) { stack.length -= n; then?.(); render(); } else { onUnwound = then ?? null; history.go(-n); }
+  if (embedded) { stack.length -= n; then?.(); render(); } else { onUnwound = then ?? null; ours = true; history.go(-n); }
 }
 /** Straight to a tab, then on to another screen if given: home('home', ['summary', {id}]). */
 export const home = (tab = 'home', next) => back(stack.length - 1, () => { stack = [{ s: tab }]; if (next) queueMicrotask(() => go(...next)); });
+let ours = false;
 addEventListener('popstate', e => {
+  const mine = ours, open = $('#sheet').childElementCount > 0; ours = false;
   closeSheet();
+  // The phone's own back button with a pop-up open only closes the pop-up, as on Android: the screen under it stays.
+  if (!mine && open && (e.state?.n ?? 1) < stack.length) { history.pushState({ n: stack.length }, ''); return; }
   stack.length = Math.max(1, Math.min(stack.length, e.state?.n ?? 1));
   const f = onUnwound; onUnwound = null; f?.(); render();
 });
