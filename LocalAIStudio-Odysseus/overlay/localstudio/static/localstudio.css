@@ -387,3 +387,27 @@ body:not(.welcome-ready) .chat-input-bar, .chat-container:has(#chat-history .msg
   #ls-rings-mini .ls-ring-lab b { font-size: 7px !important; }
   #ls-model-btn { flex: 0 0 auto; }
 }
+
+/* The message box: the + and send buttons are sized to fit the box, and the buttons and the
+   text you type sit on its centre line, on the PC and on a phone. With several lines of text
+   the box grows upward and the buttons stay level with the last line. */
+.chat-input-bar { --ls-ib: 42px; gap: 0 !important; padding: 8px 9px !important; }
+.chat-input-bar #pinned-tools-bar:empty { display: none !important; }
+.chat-input-bar .chat-input-top { align-items: flex-end !important; gap: 8px; min-height: var(--ls-ib); }
+.chat-input-bar .chat-input-top > .overflow-wrapper,
+.chat-input-bar .chat-input-top > .chat-input-right { height: var(--ls-ib); align-items: center; align-self: flex-end; }
+.chat-input-bar #overflow-plus-btn, .chat-input-bar .send-btn {
+  width: var(--ls-ib) !important; height: var(--ls-ib) !important; min-width: var(--ls-ib) !important;
+  min-height: var(--ls-ib) !important; padding: 0 !important; margin: 0 !important; border-radius: 12px !important;
+  display: flex !important; align-items: center; justify-content: center; }
+.chat-input-bar #overflow-plus-btn svg { width: 24px !important; height: 24px !important; }
+.chat-input-bar .send-btn svg { width: 22px !important; height: 22px !important; }
+.chat-input-bar .send-btn .send-btn-label { display: none !important; }
+.chat-input-bar .chat-input-top > #message { align-self: center; font-size: 15px !important; line-height: 22px !important;
+  padding: 0 !important; margin: 0 !important; }
+@media (max-width: 767px) {
+  .chat-input-bar { --ls-ib: 48px; }
+  .chat-input-bar #overflow-plus-btn svg { width: 26px !important; height: 26px !important; }
+  .chat-input-bar .send-btn svg { width: 24px !important; height: 24px !important; }
+  .chat-input-bar .chat-input-top > #message { font-size: 16px !important; line-height: 24px !important; }
+}
