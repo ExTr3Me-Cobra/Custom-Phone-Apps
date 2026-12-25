@@ -78,6 +78,7 @@ class ProbeReceiver : BroadcastReceiver() {
         Thread {
             runCatching {
                 Diagnosis.flush()
+                Store.prune()
                 if (enabled(context)) Monitor.probe("regular check")
             }
             schedule(context)

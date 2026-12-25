@@ -62,8 +62,8 @@ object Diagnosis {
         if (list.size < FLOOD) return
         Thread {
             runCatching {
-                val (headline, detail) = analyse(context, list)
-                Store.burst(list.first().recv, list.last().recv, list.size, headline, detail)
+                val (hold, headline, detail) = analyse(context, list)
+                Store.burst(list.first().recv, list.last().recv, list.size, hold, headline, detail)
                 Deep.capture(context, "after a flood")
             }
         }.start()
@@ -86,7 +86,8 @@ object Diagnosis {
 
     private fun percent(part: Long, whole: Long) = if (whole <= 0) 0 else (part * 100 / whole).toInt()
 
-    private fun analyse(context: Context, list: List<Notif>): Pair<String, String> {
+    /** Returns when the wait began (0 = nothing was late), the verdict, and the evidence. */
+    private fun analyse(context: Context, list: List<Notif>): Triple<Long, String, String> {
         val start = list.first().recv
         val end = list.last().recv
         val fresh = list.filter { !it.repost }
@@ -102,21 +103,21 @@ object Diagnosis {
 
         if (reposts * 2 >= list.size) {
             lines += "What it means: an app (or Android) put its existing notifications back up, which looks like a flood but isn't new mail arriving. Common right after an app updates or restarts."
-            return "Mostly old notifications shown again" to lines.joinToString("\n")
+            return Triple(0L, "Mostly old notifications shown again", lines.joinToString("\n"))
         }
         if (late.isEmpty()) {
             return when {
                 lag > 60_000 -> {
                     lines += "What it means: Android had these on time; only this monitor was told late. They were not held back."
-                    "On time (only the monitor was late)" to lines.joinToString("\n")
+                    Triple(0L, "On time (only the monitor was late)", lines.joinToString("\n"))
                 }
                 timed.isEmpty() -> {
                     lines += "None of these apps said when they were sent, so there's no way to tell how long they waited."
-                    "Can't tell: no send times" to lines.joinToString("\n")
+                    Triple(0L, "Can't tell: no send times", lines.joinToString("\n"))
                 }
                 else -> {
                     lines += "All ${timed.size} with a send time were sent within the last ${span(LATE_MS)}. A busy moment, not a hold."
-                    "Not held: these were just sent" to lines.joinToString("\n")
+                    Triple(0L, "Not held: these were just sent", lines.joinToString("\n"))
                 }
             }
         }
@@ -211,18 +212,18 @@ object Diagnosis {
                 lines += "What it means: nothing on the phone explains the wait. Either the push connection had silently died (the phone only notices at its next check-in, up to about half an hour on Wi-Fi), or the senders delivered late."
             }
         }
-        return headline to lines.joinToString("\n")
+        return Triple(holdStart, headline, lines.joinToString("\n"))
     }
 
-    /** The overall picture from the last 7 days. */
+    /** The overall picture from the last 30 days. */
     fun overview(context: Context): List<String> {
-        val since = System.currentTimeMillis() - 7 * DAY
+        val since = System.currentTimeMillis() - 30 * DAY
         val all = Store.notifs(since).filter { !it.repost }
         val out = ArrayList<String>()
         if (all.isEmpty()) return listOf("Nothing recorded yet. Leave it running; it needs at least one flood to say anything.")
         val timed = all.filter { it.sent > 0 && it.delayMs < DAY }
         val late = timed.filter { it.delayMs >= LATE_MS }
-        out += "${all.size} notifications recorded in the last 7 days; ${timed.size} said when they were sent."
+        out += "${all.size} notifications recorded in the last 30 days; ${timed.size} said when they were sent."
         if (timed.isEmpty()) return out
         out += "${late.size} of those (${percent(late.size.toLong(), timed.size.toLong())} %) reached the phone more than 2 minutes after being sent" +
             (late.maxByOrNull { it.delayMs }?.let { "; the longest wait was ${span(it.delayMs)} (${Names.of(context, it.pkg)}, ${time(it.post)})." } ?: ".")
@@ -277,6 +278,16 @@ object Diagnosis {
         return out
     }
 
+    /** One notification's timing, as a line of the report. */
+    private fun line(context: Context, n: Notif): String =
+        "${time(n.post)}  ${Names.of(context, n.pkg)}  " + when {
+            n.repost -> "shown again, nothing new"
+            n.sent <= 0 -> "no send time given"
+            n.delayMs >= DAY -> "stamped ${time(n.sent)} (over a day old, ignored)"
+            else -> "sent ${time(n.sent)}, waited ${span(n.delayMs)} (${n.sentSrc} time)"
+        } + "  [${n.net}, ${when (n.idle) { 2 -> "deep idle"; 1 -> "light idle"; else -> "awake" }}, screen ${if (n.screenOn) "on" else "off"}, " +
+            "importance ${n.importance}${if (n.category.isEmpty()) "" else ", ${n.category}"}]"
+
     /** Everything, as text, to save or send. Holds app names and times; never what a notification said. */
     fun report(context: Context): String {
         val now = System.currentTimeMillis()
@@ -284,21 +295,37 @@ object Diagnosis {
         b.append("NOTIFICATION DOCTOR REPORT – ${time(now)}\n")
         b.append("Recording since ${Store.firstRecord().takeIf { it > 0 }?.let { time(it) } ?: "just now"}\n\n")
         b.append("== PHONE ==\n").append(phoneState(context).joinToString("\n")).append("\n\n")
-        b.append("== OVERALL (7 days) ==\n").append(overview(context).joinToString("\n")).append("\n\n")
-        b.append("== FLOODS ==\n")
-        Store.bursts(40).forEach { b.append("--- ${time(it.start)}: ${it.headline}\n${it.detail}\n\n") }
-        b.append("== LATE NOTIFICATIONS (newest first) ==\n")
-        Store.notifs(now - 7 * DAY).filter { !it.repost && it.sent > 0 && it.delayMs in LATE_MS until DAY }.takeLast(200).reversed().forEach {
-            b.append("${time(it.post)}  ${Names.of(context, it.pkg)}  waited ${span(it.delayMs)} (${it.sentSrc} time)  ${it.net}, " +
-                "${when (it.idle) { 2 -> "deep idle"; 1 -> "light idle"; else -> "awake" }}, screen ${if (it.screenOn) "on" else "off"}, " +
-                "importance ${it.importance}${if (it.category.isEmpty()) "" else ", ${it.category}"}\n")
+        b.append("== OVERALL (30 days) ==\n").append(overview(context).joinToString("\n")).append("\n\n")
+        Deep.testNotes().takeIf { it.isNotEmpty() }?.let { b.append("== TESTS ==\n").append(it.joinToString("\n")).append("\n\n") }
+        b.append("== FLOODS (newest first; each with everything recorded around it) ==\n")
+        Store.bursts(60).forEach { f ->
+            b.append("\n--- ${time(f.start)}: ${f.headline}\n${f.detail}\n")
+            b.append("Each notification in it:\n")
+            Store.notifs(f.start, f.end).forEach { b.append("  ").append(line(context, it)).append('\n') }
+            // From 10 minutes before the wait began until 2 minutes after the flood.
+            val from = (if (f.hold > 0) f.hold else f.start) - 10 * 60_000
+            val to = f.end + 2 * 60_000
+            val around = Store.events(from, to)
+            b.append("Timeline ${time(from)} to ${time(to)}:\n")
+            if (around.isEmpty()) b.append("  (nothing recorded in that time)\n")
+            around.take(3000).forEach { b.append("  ${time(it.t)}  ${it.kind}: ${it.detail}\n") }
+            if (around.size > 3000) b.append("  (${around.size - 3000} more entries left out)\n")
+            val others = Store.notifs(from, f.start - 1)
+            if (others.isNotEmpty()) {
+                b.append("Other notifications that arrived during that time:\n")
+                others.takeLast(300).forEach { b.append("  ").append(line(context, it)).append('\n') }
+            }
+        }
+        b.append("\n== LATE NOTIFICATIONS, 90 days (newest first) ==\n")
+        Store.notifs(now - 90 * DAY).filter { !it.repost && it.sent > 0 && it.delayMs in LATE_MS until DAY }.takeLast(500).reversed().forEach {
+            b.append(line(context, it)).append('\n')
         }
         val buckets = Deep.buckets(context)
         if (buckets.isNotEmpty()) {
             b.append("\n== APPS ANDROID TREATS AS LITTLE USED ==\n")
             buckets.filter { it.value >= 40 }.forEach { b.append("${Names.of(context, it.key)} (${it.key}): ${Deep.bucketName(it.value)}\n") }
         }
-        b.append("\n== TIMELINE (newest first) ==\n")
+        b.append("\n== LATEST TIMELINE (newest first) ==\n")
         Store.recentEvents(600).forEach { b.append("${time(it.t)}  ${it.kind}: ${it.detail}\n") }
         val dumps = Store.dumps()
         if (dumps.isNotEmpty()) {

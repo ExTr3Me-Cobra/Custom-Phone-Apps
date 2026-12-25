@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,6 +66,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -104,7 +106,7 @@ private fun Screen() {
     val snap by produceState(Snapshot(), changes, tick) {
         value = withContext(Dispatchers.IO) {
             Snapshot(
-                Store.firstRecord(), Store.bursts(10), Diagnosis.overview(context), Diagnosis.phoneState(context),
+                Store.firstRecord(), Store.bursts(20), Diagnosis.overview(context), Diagnosis.phoneState(context),
                 Deep.highlights(), Store.recentEvents(150),
             )
         }
@@ -119,6 +121,25 @@ private fun Screen() {
     }
     val usage = remember(tick) { Deep.hasUsageAccess(context) }
     val dump = remember(tick) { Deep.canDump(context) }
+    val shizukuInstalled = remember(tick) { Shizuku0.installed(context) }
+    val shizukuRunning = remember(tick) { Shizuku0.running() }
+    val shizuku = remember(tick) { Shizuku0.allowed() }
+    var deepNote by remember { mutableStateOf("") }
+    // Refresh when Shizuku connects or the "allow" question is answered.
+    DisposableEffect(Unit) {
+        val answered = Shizuku.OnRequestPermissionResultListener { _, _ -> tick++ }
+        val connected = Shizuku.OnBinderReceivedListener { tick++ }
+        runCatching {
+            Shizuku.addRequestPermissionResultListener(answered)
+            Shizuku.addBinderReceivedListenerSticky(connected)
+        }
+        onDispose {
+            runCatching {
+                Shizuku.removeRequestPermissionResultListener(answered)
+                Shizuku.removeBinderReceivedListener(connected)
+            }
+        }
+    }
     var probing by remember(tick) { mutableStateOf(ProbeReceiver.enabled(context)) }
     val pkgUri = Uri.parse("package:${context.packageName}")
 
@@ -161,13 +182,55 @@ private fun Screen() {
         Step("4. Usage access (optional)", "Shows which apps Android has marked as little used, which lets it hold their notifications.", usage) {
             open(context, Intent(AndroidSettings.ACTION_USAGE_ACCESS_SETTINGS))
         }
-        Step(
-            "5. Deep mode (optional, needs a computer once)",
-            if (dump) "On. Android's own reports on Doze and the push connection are saved after each flood."
-            else "Lets it save Android's own reports on Doze and the push connection. With the phone plugged into a computer, run the two lines below.",
-            dump,
-        ) {}
-        if (!dump) {
+        Head("Deep mode (optional)")
+        Note(
+            "Reads Android's own internal reports on Doze and the push connection after each flood, and can switch Doze off as a test. " +
+                "No computer needed: it's set up once through the free Shizuku app.",
+        )
+        Step("Deep mode", if (dump) "On for good." else if (shizuku) "Working while Shizuku is running. Tap \"Make it permanent\" below." else "Off.", dump || shizuku) {}
+        if (!dump && !shizuku) {
+            Note(
+                when {
+                    !shizukuInstalled -> "1. Install Shizuku from the Play Store.\n2. Open Shizuku and follow its \"Start via Wireless debugging\" steps (it walks you through pairing on the phone itself).\n3. Come back here and tap Connect."
+                    !shizukuRunning -> "Shizuku is installed but not started. Open it, start it with \"Start via Wireless debugging\", then come back and tap Connect."
+                    else -> "Shizuku is running. Tap Connect and allow Notification Doctor."
+                },
+            )
+        }
+        if (deepNote.isNotEmpty()) Note(deepNote)
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!shizukuInstalled) {
+                OutlinedButton(onClick = { open(context, Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${Shizuku0.PACKAGE}"))) }) { Text("Get Shizuku") }
+            } else if (!shizuku) {
+                OutlinedButton(onClick = {
+                    context.packageManager.getLaunchIntentForPackage(Shizuku0.PACKAGE)?.let { open(context, it) }
+                }) { Text("Open Shizuku") }
+                if (shizukuRunning) Button(onClick = { Shizuku0.ask() }) { Text("Connect") }
+            }
+            if (shizuku && !dump) {
+                Button(onClick = {
+                    scope.launch {
+                        deepNote = withContext(Dispatchers.IO) { Deep.grantSelf(context) }
+                        tick++
+                    }
+                }) { Text("Make it permanent") }
+            }
+            if (shizuku) {
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        deepNote = "Doze switched off for the whole phone until you switch it back or restart: " + withContext(Dispatchers.IO) { Deep.setDoze(context, false) }
+                    }
+                }) { Text("Test: switch Doze off") }
+                OutlinedButton(onClick = {
+                    scope.launch { deepNote = "Doze switched back on: " + withContext(Dispatchers.IO) { Deep.setDoze(context, true) } }
+                }) { Text("Switch Doze back on") }
+            }
+        }
+        if (shizuku) {
+            Note("The Doze test: switch Doze off and use the phone normally for a day or two. If the floods stop, Doze is what holds your notifications. Costs some battery while off; it switches itself back on when the phone restarts.")
+        }
+        if (!dump && !shizuku) {
+            Note("Or, with a computer:")
             SelectionContainer {
                 Text(
                     Deep.grantCommands(context).joinToString("\n"),
@@ -181,7 +244,7 @@ private fun Screen() {
         if (snap.bursts.isEmpty()) Note("None yet. A flood is 4 or more notifications arriving within a few seconds of each other.")
         snap.bursts.forEachIndexed { i, b -> BurstCard(b, open = i == 0) }
 
-        Head("Overall, last 7 days")
+        Head("Overall, last 30 days")
         snap.overview.forEach { Note(it) }
 
         Head("Right now")
@@ -196,7 +259,7 @@ private fun Screen() {
                     tick++
                 }
             }) { Text("Check push server now") }
-            if (dump) {
+            if (dump || shizuku) {
                 OutlinedButton(onClick = {
                     busy = "Saving Android's reports…"
                     scope.launch {
@@ -221,7 +284,7 @@ private fun Screen() {
         }
 
         if (snap.deep.isNotEmpty()) {
-            Head("Deep mode")
+            Head("Deep mode findings")
             snap.deep.forEach { Mono(it) }
         }
 

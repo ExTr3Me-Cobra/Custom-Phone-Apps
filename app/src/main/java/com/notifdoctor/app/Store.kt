@@ -35,11 +35,17 @@ data class Notif(
 }
 
 /** A flood: several notifications arriving together, with what the monitor made of it. */
-data class Burst(val id: Long, val start: Long, val end: Long, val count: Int, val headline: String, val detail: String)
+data class Burst(
+    val id: Long, val start: Long, val end: Long, val count: Int,
+    /** When the late ones started waiting; 0 = nothing in it was late. */
+    val hold: Long,
+    val headline: String, val detail: String,
+)
 
-/** Everything recorded, in a small database on the phone. Kept for two weeks. */
+/** Everything recorded, in a small database on the phone. Kept for 90 days. */
 object Store {
-    private const val KEEP_MS = 14L * 24 * 3600 * 1000
+    private const val KEEP_MS = 90L * 24 * 3600 * 1000
+    private var prunedAt = 0L
     private lateinit var db: SQLiteDatabase
 
     /** Goes up whenever something new is recorded, so the screen refreshes. */
@@ -48,7 +54,7 @@ object Store {
     @Synchronized
     fun init(context: Context) {
         if (::db.isInitialized) return
-        db = object : SQLiteOpenHelper(context.applicationContext, "doctor.db", null, 1) {
+        db = object : SQLiteOpenHelper(context.applicationContext, "doctor.db", null, 2) {
             override fun onCreate(d: SQLiteDatabase) {
                 d.execSQL("CREATE TABLE events(id INTEGER PRIMARY KEY, t INTEGER, kind TEXT, detail TEXT)")
                 d.execSQL("CREATE INDEX events_t ON events(t)")
@@ -57,13 +63,23 @@ object Store {
                         "pkg TEXT, cat TEXT, imp INTEGER, repost INTEGER, idle INTEGER, screen INTEGER, net TEXT)",
                 )
                 d.execSQL("CREATE INDEX notifs_recv ON notifs(recv)")
-                d.execSQL("CREATE TABLE bursts(id INTEGER PRIMARY KEY, start INTEGER, fin INTEGER, n INTEGER, headline TEXT, detail TEXT)")
+                d.execSQL("CREATE TABLE bursts(id INTEGER PRIMARY KEY, start INTEGER, fin INTEGER, n INTEGER, headline TEXT, detail TEXT, hold INTEGER DEFAULT 0)")
                 d.execSQL("CREATE TABLE dumps(id INTEGER PRIMARY KEY, t INTEGER, name TEXT, body TEXT)")
             }
 
-            override fun onUpgrade(d: SQLiteDatabase, old: Int, new: Int) = Unit
+            override fun onUpgrade(d: SQLiteDatabase, old: Int, new: Int) {
+                if (old < 2) d.execSQL("ALTER TABLE bursts ADD COLUMN hold INTEGER DEFAULT 0")
+            }
         }.writableDatabase
-        val cutoff = System.currentTimeMillis() - KEEP_MS
+        prune()
+    }
+
+    /** Drops what's older than 90 days. Runs at most once a day. */
+    fun prune() {
+        val now = System.currentTimeMillis()
+        if (now - prunedAt < 24L * 3600 * 1000) return
+        prunedAt = now
+        val cutoff = now - KEEP_MS
         runCatching {
             db.delete("events", "t < ?", arrayOf(cutoff.toString()))
             db.delete("notifs", "recv < ?", arrayOf(cutoff.toString()))
@@ -95,10 +111,10 @@ object Store {
         bump()
     }
 
-    fun burst(start: Long, end: Long, count: Int, headline: String, detail: String) {
+    fun burst(start: Long, end: Long, count: Int, hold: Long, headline: String, detail: String) {
         runCatching {
             db.insert("bursts", null, ContentValues().apply {
-                put("start", start); put("fin", end); put("n", count); put("headline", headline); put("detail", detail)
+                put("start", start); put("fin", end); put("n", count); put("hold", hold); put("headline", headline); put("detail", detail)
             })
         }
         bump()
@@ -131,10 +147,10 @@ object Store {
         "SELECT t, kind, detail FROM events WHERE kind = ? AND t < ? ORDER BY t DESC, id DESC LIMIT 1", arrayOf(kind, t.toString()),
     ) { Ev(it.getLong(0), it.getString(1), it.getString(2)) }.firstOrNull()
 
-    /** Notifications received since a time, oldest first. */
-    fun notifs(since: Long): List<Notif> = query(
-        "SELECT post, recv, sent, src, pkg, cat, imp, repost, idle, screen, net FROM notifs WHERE recv >= ? ORDER BY recv, id",
-        arrayOf(since.toString()),
+    /** Notifications received between two times, oldest first. */
+    fun notifs(since: Long, until: Long = Long.MAX_VALUE): List<Notif> = query(
+        "SELECT post, recv, sent, src, pkg, cat, imp, repost, idle, screen, net FROM notifs WHERE recv >= ? AND recv <= ? ORDER BY recv, id",
+        arrayOf(since.toString(), until.toString()),
     ) {
         Notif(
             it.getLong(0), it.getLong(1), it.getLong(2), it.getString(3), it.getString(4), it.getString(5),
@@ -144,8 +160,8 @@ object Store {
 
     /** Floods, newest first. */
     fun bursts(limit: Int): List<Burst> = query(
-        "SELECT id, start, fin, n, headline, detail FROM bursts ORDER BY start DESC LIMIT $limit", emptyArray(),
-    ) { Burst(it.getLong(0), it.getLong(1), it.getLong(2), it.getInt(3), it.getString(4), it.getString(5)) }
+        "SELECT id, start, fin, n, hold, headline, detail FROM bursts ORDER BY start DESC LIMIT $limit", emptyArray(),
+    ) { Burst(it.getLong(0), it.getLong(1), it.getLong(2), it.getInt(3), it.getLong(4), it.getString(5), it.getString(6)) }
 
     /** Saved system reports (deep mode), newest first: time, name, text. */
     fun dumps(): List<Triple<Long, String, String>> = query(

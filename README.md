@@ -26,7 +26,7 @@ were waiting and gives a verdict with its evidence, for example:
 * only one app was late (that app's own service)
 * not held at all: just sent, or old notifications shown again
 
-**Overall** shows the pattern across 7 days: how many were late, on Wi-Fi versus mobile, idle
+**Overall** shows the pattern across 30 days: how many were late, on Wi-Fi versus mobile, idle
 versus awake, and which apps.
 
 No app can see the push connection itself, so every verdict is worked out from timing.
@@ -37,14 +37,19 @@ No app can see the push connection itself, so every verdict is worked out from t
 2. In the app: Notification access (if greyed out: App info → ⋮ → Allow restricted settings),
    unrestricted battery, allow notifications.
 3. Optional: Usage access, to see which apps Android has marked as little used.
-4. Optional deep mode, once, from a computer with the phone plugged in:
+4. Optional **deep mode**, no computer needed:
+   1. Install **Shizuku** from the Play Store, open it and follow its *Start via Wireless
+      debugging* steps (it pairs with the phone's own Wireless debugging setting).
+   2. In Notification Doctor tap **Connect**, allow it, then **Make it permanent**.
 
-   ```
-   adb shell pm grant com.notifdoctor.app android.permission.DUMP
-   adb shell pm grant com.notifdoctor.app android.permission.PACKAGE_USAGE_STATS
-   ```
+   Deep mode saves Android's own reports on Doze and the push connection after each flood. After
+   *Make it permanent* it keeps working without Shizuku, even after a restart.
 
-   It then saves Android's own reports on Doze and the push connection after each flood.
+   While Shizuku is running there is also **Test: switch Doze off**. Leave Doze off for a day or
+   two: if the floods stop, Doze is what holds the notifications. It uses some extra battery and
+   switches itself back on when the phone restarts.
+
+   With a computer instead: `adb shell pm grant com.notifdoctor.app android.permission.DUMP`.
 
 Leave it running for a day or two. After a flood, open it and read the verdict, or tap
 **Share report** to send everything as one text file.
@@ -54,4 +59,6 @@ Leave it running for a day or two. After a flood, open it and read the verdict, 
 * It holds nothing awake, on purpose, so it doesn't change what it's measuring. The one thing that
   could is the 10-minute server check: if the floods stop while it's on, switch it off and see if
   they come back.
-* The record is kept for two weeks, on the phone only.
+* The record is kept for 90 days, on the phone only. The report includes, for every flood, each
+  notification in it and the full timeline from 10 minutes before the wait began until 2 minutes
+  after.
