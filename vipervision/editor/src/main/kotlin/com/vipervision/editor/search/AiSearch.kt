@@ -71,14 +71,34 @@ object AiSearch {
         }.onFailure { ViperLog.error("SEARCH", "couldn't schedule indexing", it) }
     }
 
-    /** Indexes new and changed photos now (if not already running). */
-    fun schedule(context: Context) {
+    /**
+     * Indexes new and changed photos now (if not already running). [asked]: the search screen
+     * was opened, so it runs whatever the phone; otherwise a phone with little memory waits for
+     * a charger or a real backlog (see IndexWorker).
+     */
+    fun schedule(context: Context, asked: Boolean = false) {
         if (!Siglip.isDownloaded(context)) return
         WorkManager.getInstance(context).enqueueUniqueWork(
             NOW_WORK,
-            ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<IndexWorker>().build()
+            if (asked) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<IndexWorker>()
+                .setInputData(androidx.work.Data.Builder().putBoolean(KEY_ASKED, asked).build())
+                .build()
         )
+    }
+
+    /** A phone with little memory (4 GB or less): the AI models take a large share of it. */
+    private fun smallPhone(context: Context): Boolean {
+        val info = android.app.ActivityManager.MemoryInfo()
+        context.getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(info) ?: return false
+        return info.totalMem < 5L * 1024 * 1024 * 1024
+    }
+
+    /** Android is short of memory right now: not the moment to load a model. */
+    private fun memoryTight(context: Context): Boolean {
+        val info = android.app.ActivityManager.MemoryInfo()
+        context.getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(info) ?: return false
+        return info.lowMemory || info.availMem < 400L * 1024 * 1024
     }
 
     /** Progress for the search screen: photos in total, with pictures indexed, with text read. */
@@ -155,10 +175,31 @@ object AiSearch {
                         (!PaddleOCR.isModelDownloaded(PaddleOCR.Model.English) || index.needingText(1).isEmpty())
                 }.getOrDefault(false)
                 if (upToDate) return@withLock Result.success()
+                val asked = inputData.getBoolean(KEY_ASKED, false)
+                // A phone with little memory: the models take so much of it that Android closes
+                // other apps (and Viper Vision itself) to make room. A few new photos wait for
+                // a charger or for the search screen to be opened; a real backlog goes ahead.
+                if (!asked && smallPhone(context)) {
+                    val charging = context.getSystemService(BatteryManager::class.java)?.isCharging == true
+                    val waiting = runCatching {
+                        val known = SearchIndex.get(context).known()
+                        allPhotos(context).count { (id, modified) -> known[id] != modified }
+                    }.getOrDefault(0)
+                    if (!charging && waiting < SMALL_PHONE_BACKLOG) {
+                        ViperLog.i("SEARCH", "$waiting new photos wait for a charger or the search screen (little memory on this phone)")
+                        return@withLock Result.success()
+                    }
+                }
+                if (!asked && memoryTight(context)) {
+                    ViperLog.i("SEARCH", "Memory is short right now: indexing later")
+                    return@withLock Result.retry()
+                }
                 status(context).edit().putBoolean(KEY_RUNNING, true).apply()
                 try {
                     runCatching { setForeground(foreground(context, "Getting photos ready for AI search")) }
                     indexPictures(context)
+                    // Freed before the text model loads, so both are never in memory at once.
+                    Siglip.close()
                     readText(context)
                     Result.success()
                 } catch (t: Throwable) {
@@ -185,7 +226,7 @@ object AiSearch {
             for ((id, modified) in todo) {
                 // Like reading text below: waits for a charger once the battery is low (the
                 // 6-hourly run carries on from here).
-                if (isStopped || batteryTooLow(context)) break
+                if (isStopped || batteryTooLow(context) || (done % 10 == 0 && memoryTight(context))) break
                 val bitmap = load(context, id, PICTURE_SIZE)
                 if (bitmap == null) {
                     ViperLog.i("SEARCH", "Photo $id can't be opened; left out of AI search")
@@ -215,7 +256,7 @@ object AiSearch {
                 val batch = index.needingText(50)
                 if (batch.isEmpty()) break
                 for ((id, _) in batch) {
-                    if (isStopped || batteryTooLow(context)) return
+                    if (isStopped || batteryTooLow(context) || (done % 10 == 0 && memoryTight(context))) return
                     val bitmap = load(context, id, TEXT_SIZE)
                     val text = bitmap?.let {
                         runCatching { PaddleOCR.recognize(it, PaddleOCR.Model.English)?.text }.getOrNull()
@@ -305,6 +346,8 @@ object AiSearch {
     private const val CHANNEL = "vv_ai_search"
     private const val NOTIFICATION_ID = 4711
     private const val KEY_RUNNING = "running"
+    private const val KEY_ASKED = "asked"
+    private const val SMALL_PHONE_BACKLOG = 25
     private const val KEY_TOTAL = "total"
     private const val KEY_VERSION = "version"
     private const val PICTURE_SIZE = 512

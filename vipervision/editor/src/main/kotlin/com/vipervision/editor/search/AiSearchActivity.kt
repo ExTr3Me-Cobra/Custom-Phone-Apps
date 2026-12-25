@@ -82,7 +82,7 @@ class AiSearchActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AiSearch.schedule(this)
+        AiSearch.schedule(this, asked = true)
         setContent { Screen() }
     }
 
