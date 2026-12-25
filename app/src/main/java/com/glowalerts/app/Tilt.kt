@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.PowerManager
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -26,11 +27,26 @@ object Tilt : SensorEventListener {
 
     private var started = false
 
-    fun start(context: Context) {
-        if (started) return
-        val sm = context.applicationContext.getSystemService(SensorManager::class.java) ?: return
-        val sensor = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
-        started = sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+    /**
+     * Runs the tilt sensor only while it's needed: the lightning effect with "land at the bottom
+     * as I'm holding it" on, and the screen on. Otherwise it's switched off to save battery, and
+     * the last reading is kept (a phone on a sideways stand stays sideways).
+     */
+    fun update(context: Context) {
+        val app = context.applicationContext
+        val s = Prefs.get(app)
+        val want = s.enabled && s.effect == LightEffect.CRACK_LIGHTNING && s.lightningTilt &&
+            app.getSystemService(PowerManager::class.java).isInteractive
+        if (want == started) return
+        val sm = app.getSystemService(SensorManager::class.java) ?: return
+        if (want) {
+            val sensor = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+            started = sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+        } else {
+            sm.unregisterListener(this)
+            started = false
+            if (!s.lightningTilt || s.effect != LightEffect.CRACK_LIGHTNING) landing = BOTTOM
+        }
     }
 
     /**

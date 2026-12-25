@@ -2,8 +2,11 @@ package com.glowalerts.app
 
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -19,6 +22,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 
 /**
@@ -37,19 +41,40 @@ class LightService : AccessibilityService() {
      */
     private var container: FrameLayout? = null
 
+    /** When the last effect was added, to join a flood of notifications into a few effects. */
+    private var lastPlayAt = 0L
+
+    /** The tilt sensor only runs while the screen is on. */
+    private var screenWatch: BroadcastReceiver? = null
+
     override fun onServiceConnected() {
         instance = this
-        Tilt.start(this)
+        if (screenWatch == null) {
+            val watch = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) = Tilt.update(context)
+            }
+            val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
+            runCatching { ContextCompat.registerReceiver(this, watch, filter, ContextCompat.RECEIVER_NOT_EXPORTED) }
+                .onSuccess { screenWatch = watch }
+        }
+        Tilt.update(this)
         KeepAlive.start(this)
     }
 
+    private fun stopScreenWatch() {
+        screenWatch?.let { runCatching { unregisterReceiver(it) } }
+        screenWatch = null
+    }
+
     override fun onDestroy() {
+        stopScreenWatch()
         detach()
         if (instance === this) instance = null
         super.onDestroy()
     }
 
-    override fun onUnbind(intent: android.content.Intent?): Boolean {
+    override fun onUnbind(intent: Intent?): Boolean {
+        stopScreenWatch()
         detach()
         if (instance === this) instance = null
         return super.onUnbind(intent)
@@ -92,6 +117,18 @@ class LightService : AccessibilityService() {
     /** Plays one effect on top of any that are already playing. */
     fun play(spec: LightSpec, retry: Boolean = false): Boolean = main.post {
         val box = attach() ?: return@post
+        val now = SystemClock.uptimeMillis()
+        // Effects still waiting for the screen (it's off, or their first frame hasn't been drawn)
+        // are replaced by this one, so a backlog never plays all at once when the screen comes on.
+        for (i in box.childCount - 1 downTo 0) {
+            if ((box.getChildAt(i) as? EdgeLightView)?.started == false) box.removeViewAt(i)
+        }
+        // A flood of notifications: one that started a moment ago stands in for this one too.
+        if (!retry && box.childCount > 0 && now - lastPlayAt < MIN_GAP_MS) {
+            Log.add("Lighting: joined with the one that just started")
+            return@post
+        }
+        lastPlayAt = now
         // Keep it sensible: drop the oldest when lots arrive at once.
         while (box.childCount >= MAX_LAYERS) box.removeViewAt(0)
         lateinit var layer: EdgeLightView
@@ -166,7 +203,10 @@ class LightService : AccessibilityService() {
     }
 
     companion object {
-        private const val MAX_LAYERS = 12
+        /** Effects on screen at once. More than a few is a blur of light, and slow to draw. */
+        private const val MAX_LAYERS = 3
+        /** Notifications closer together than this share one effect. */
+        private const val MIN_GAP_MS = 300L
         private const val CHECK_MS = 500L
         private const val STALL_MS = 250L
 
@@ -264,10 +304,18 @@ class LightService : AccessibilityService() {
         /** The notification's own accent colour, or else the main colour of the app's icon. */
         fun appColor(context: Context, color: Int, pkg: String): Int? {
             if (color != 0 && isColourful(color)) return color or 0xFF000000.toInt()
-            return runCatching {
+            // Working out an icon's colour means loading the icon: do it once per app.
+            synchronized(iconColors) {
+                if (iconColors.containsKey(pkg)) return iconColors[pkg]
+            }
+            val found = runCatching {
                 iconColor(context.packageManager.getApplicationIcon(pkg).toBitmap(32, 32, Bitmap.Config.ARGB_8888))
             }.getOrNull()
+            synchronized(iconColors) { iconColors[pkg] = found }
+            return found
         }
+
+        private val iconColors = HashMap<String, Int?>()
 
         private fun isColourful(c: Int): Boolean {
             val hsv = FloatArray(3)

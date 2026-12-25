@@ -136,6 +136,11 @@ class EdgeLightView(context: Context, spec: LightSpec, private val onDone: () ->
     private val line = strokePaint()
     private val glow = strokePaint()
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val tinted = arrayOf(line, glow, dot)
+    private var sweep: Shader? = null
+    private var sweepFor: LightSpec? = null
+    private var sweepW = 0
+    private var sweepH = 0
     private val area = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private var color = Color.WHITE
     private var color2 = Color.WHITE
@@ -384,16 +389,23 @@ class EdgeLightView(context: Context, spec: LightSpec, private val onDone: () ->
         val cy = height / 2f
         color = s.colors.firstOrNull() ?: Color.WHITE
         color2 = s.colors.getOrNull(1) ?: color
-        val shader: Shader? = when {
-            s.effect == LightEffect.RAINBOW || s.rainbow -> SweepGradient(cx, cy, RAINBOW, null)
-            s.colors.size > 1 -> SweepGradient(cx, cy, intArrayOf(s.colors[0], s.colors[1], s.colors[0]), null)
-            else -> null
+        // The gradient is made once and only turned each frame.
+        if (sweepFor !== s || sweepW != width || sweepH != height) {
+            sweep = when {
+                s.effect == LightEffect.RAINBOW || s.rainbow -> SweepGradient(cx, cy, RAINBOW, null)
+                s.colors.size > 1 -> SweepGradient(cx, cy, intArrayOf(s.colors[0], s.colors[1], s.colors[0]), null)
+                else -> null
+            }
+            sweepFor = s
+            sweepW = width
+            sweepH = height
         }
+        val shader = sweep
         if (shader != null) {
             rotate.setRotate(phase * 360f, cx, cy)
             shader.setLocalMatrix(rotate)
         }
-        for (p in arrayOf(line, glow, dot)) {
+        for (p in tinted) {
             p.shader = shader
             p.color = if (shader == null) color else Color.WHITE
         }
@@ -554,7 +566,7 @@ class EdgeLightView(context: Context, spec: LightSpec, private val onDone: () ->
                 crackShader = RadialGradient(shape.originX, shape.originY, r, cols, null, Shader.TileMode.CLAMP)
                 crackShaderKey = key
             }
-            for (p in arrayOf(line, glow, dot)) { p.shader = crackShader; p.color = Color.WHITE }
+            for (p in tinted) { p.shader = crackShader; p.color = Color.WHITE }
         }
         val unit = min(width, height).toFloat()
         // The screen "shudders" while the crack runs.

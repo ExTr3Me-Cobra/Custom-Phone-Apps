@@ -14,10 +14,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.compose.runtime.mutableStateListOf
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /** Shown for a moment by the full-screen alert: its only job is turning the screen on. */
 class WakeActivity : Activity() {
@@ -49,6 +52,8 @@ class WakeActivity : Activity() {
 object Waker {
     const val WAKE_CHANNEL = "wake"
     const val WAKE_ID = 0x5747
+    private const val WAKE_GAP_MS = 3_000L
+    private var lastWakeAt = -WAKE_GAP_MS
 
     fun fullScreenAllowed(context: Context): Boolean {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -66,6 +71,10 @@ object Waker {
     /** Turns the screen on, then checks it worked and logs why if it didn't. */
     fun wake(context: Context, label: String = "Wake") {
         val app = context.applicationContext
+        // Several notifications together need one wake, not one each.
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastWakeAt < WAKE_GAP_MS) return
+        lastWakeAt = now
         WakeActivity.opened = false
         val fsi = fullScreenAllowed(app)
         Handler(Looper.getMainLooper()).postDelayed({
@@ -134,15 +143,38 @@ object Waker {
     }
 }
 
-/** Recent decisions, shown in the app so you can see what happened to each notification. */
+/**
+ * Recent decisions, shown in the app so you can see what happened to each notification. Kept in
+ * a small file too, so it's still there after Android restarts the app.
+ */
 object Log {
     val lines = mutableStateListOf<String>()
-    private val time = SimpleDateFormat("HH:mm:ss", Locale.US)
+    private const val KEEP = 200
+    private val time = SimpleDateFormat("MMM d HH:mm:ss", Locale.US)
+    private val main = Handler(Looper.getMainLooper())
+    private val disk = Executors.newSingleThreadExecutor()
+    private var file: File? = null
+    private val save = Runnable {
+        val f = file ?: return@Runnable
+        val text = lines.joinToString("\n")
+        disk.execute { runCatching { f.writeText(text) } }
+    }
+
+    /** Reads back what was logged before the app last stopped. Called once when the app starts. */
+    fun init(context: Context) {
+        if (file != null) return
+        val f = File(context.applicationContext.filesDir, "activity.log")
+        file = f
+        val old = runCatching { f.readLines() }.getOrDefault(emptyList()).filter { it.isNotBlank() }
+        main.post { lines.addAll(old.take(KEEP - lines.size.coerceAtMost(KEEP))) }
+    }
 
     fun add(line: String) {
-        Handler(Looper.getMainLooper()).post {
+        main.post {
             lines.add(0, "${time.format(Date())}  $line")
-            while (lines.size > 30) lines.removeAt(lines.lastIndex)
+            while (lines.size > KEEP) lines.removeAt(lines.lastIndex)
+            main.removeCallbacks(save)
+            main.postDelayed(save, 1_000)
         }
     }
 }

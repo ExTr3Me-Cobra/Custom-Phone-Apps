@@ -19,7 +19,7 @@ import android.service.notification.NotificationListenerService
 /**
  * "Always ready": a foreground service (with a small silent notification) so Android and
  * Samsung's battery saver never put Glow Alerts to sleep or delay it. Optionally keeps the
- * processor awake too, and checks every few seconds that the notification connection and the
+ * processor awake too, and checks every minute that the notification connection and the
  * drawing window are alive, reconnecting them if not. Uses more battery, by design.
  */
 class KeepAlive : Service() {
@@ -101,7 +101,7 @@ class KeepAlive : Service() {
         private const val CHANNEL = "ready"
         private const val CHANNEL_HIDDEN = "ready_hidden"
         private const val ID = 0x6A
-        private const val WATCH_MS = 15_000L
+        private const val WATCH_MS = 60_000L
 
         /**
          * Starts (or updates, or stops) "Always ready" to match the settings. Safe to call any

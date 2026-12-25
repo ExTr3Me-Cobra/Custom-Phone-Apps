@@ -21,6 +21,14 @@ class BoostActivity : Activity() {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
         )
+        // Fully see-through, so Android still passes your taps to the app underneath.
+        window.attributes = window.attributes.apply { alpha = 0f }
+        // The lighting appeared before this finished opening: leave straight away.
+        if (!wanted) {
+            finish()
+            overridePendingTransition(0, 0)
+            return
+        }
         current = this
         main.removeCallbacks(closer)
         main.postDelayed(closer, MAX_MS)
@@ -35,10 +43,16 @@ class BoostActivity : Activity() {
         private const val MAX_MS = 2_000L
         private val main = Handler(Looper.getMainLooper())
         private var current: BoostActivity? = null
+        /** Asked to open and not yet told to close. */
+        private var wanted = false
         private val closer = Runnable { close() }
 
         fun open(context: Context) {
-            if (current != null) return
+            if (current != null || wanted) return
+            wanted = true
+            // If it never manages to open, don't stay waiting for it.
+            main.removeCallbacks(closer)
+            main.postDelayed(closer, MAX_MS)
             runCatching {
                 context.startActivity(
                     Intent(context, BoostActivity::class.java).addFlags(
@@ -46,10 +60,14 @@ class BoostActivity : Activity() {
                             Intent.FLAG_ACTIVITY_NO_USER_ACTION,
                     ),
                 )
-            }.onFailure { Log.add("Lighting: couldn't bring the app to the front (${it.message})") }
+            }.onFailure {
+                wanted = false
+                Log.add("Lighting: couldn't bring the app to the front (${it.message})")
+            }
         }
 
         fun close() {
+            wanted = false
             main.removeCallbacks(closer)
             current?.let {
                 it.finish()

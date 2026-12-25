@@ -152,8 +152,8 @@ data class Settings(
     val includeSilent: Boolean = true,
     /** Run a foreground service so Android never puts the app to sleep or delays it. */
     val alwaysReady: Boolean = true,
-    /** Also keep the processor awake all the time (uses more battery). */
-    val keepAwake: Boolean = true,
+    /** Also keep the processor awake all the time (uses more battery; Android wakes the app anyway). */
+    val keepAwake: Boolean = false,
     /** Show the "Glow Alerts is ready" notification (Always ready works either way). */
     val readyNotification: Boolean = true,
     /** Play the effect on screen whenever a setting is changed. */
@@ -173,8 +173,19 @@ object Prefs {
     fun get(context: Context): Settings {
         if (!loaded) {
             val p = prefs(context)
-            val d = Settings()
-            state.value = Settings(
+            // Saved values that can't be read (a damaged file) must never stop the app starting.
+            state.value = runCatching { read(p) }.getOrElse {
+                p.edit().clear().apply()
+                Settings()
+            }
+            loaded = true
+        }
+        return state.value
+    }
+
+    private fun read(p: SharedPreferences): Settings {
+        val d = Settings()
+        return Settings(
                 enabled = p.getBoolean("enabled", d.enabled),
                 effect = p.enum("effect", d.effect),
                 colorMode = p.enum("colorMode", d.colorMode),
@@ -226,9 +237,6 @@ object Prefs {
                 recentColors = p.getString("recentColors", "").orEmpty().split(",")
                     .mapNotNull { it.toLongOrNull()?.toInt() },
             )
-            loaded = true
-        }
-        return state.value
     }
 
     fun update(context: Context, change: (Settings) -> Settings) {
@@ -317,7 +325,9 @@ object Prefs {
         val o = runCatching { org.json.JSONObject(text) }.getOrNull() ?: return false
         if (o.optString("app") != "Glow Alerts") return false
         val values = o.optJSONObject("settings") ?: return false
-        val ed = prefs(context).edit().clear()
+        // Try the file out somewhere separate first, so a bad one can't damage the real settings.
+        val trial = context.applicationContext.getSharedPreferences("settings_import", Context.MODE_PRIVATE)
+        val ed = trial.edit().clear()
         for (k in values.keys()) {
             val e = values.getJSONObject(k)
             when (e.optString("t")) {
@@ -330,9 +340,12 @@ object Prefs {
             }
         }
         ed.commit()
-        // Read them back in and pass them on, as if they'd been changed on screen.
-        loaded = false
-        val s = get(context)
+        val s = runCatching { read(trial) }.getOrNull()
+        trial.edit().clear().apply()
+        if (s == null) return false
+        // Pass them on, as if they'd been changed on screen.
+        get(context)
+        prefs(context).edit().clear().commit()
         update(context) { s }
         return true
     }

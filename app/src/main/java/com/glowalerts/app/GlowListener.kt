@@ -22,6 +22,8 @@ class GlowListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        // Start again from what's showing now: anything removed while disconnected is forgotten.
+        seen.clear()
         runCatching { activeNotifications?.forEach { seen[it.key] = signature(it) } }
         KeepAlive.start(this)
     }
@@ -58,7 +60,12 @@ class GlowListener : NotificationListenerService() {
             if (reason != OWN && !isUpdate) Log.add("$name: skipped ($reason)")
             return
         }
-        val color = LightService.appColor(this, sbn.notification.color, sbn.packageName)
+        // The app's colour is only looked up when it's going to be used.
+        val color = if (Prefs.get(this).colorMode == ColorMode.APP) {
+            LightService.appColor(this, sbn.notification.color, sbn.packageName)
+        } else {
+            null
+        }
         val late = System.currentTimeMillis() - sbn.postTime
         light(this, if (late > 1500) "$name (arrived ${late / 1000.0}s late)" else name, color)
     }
@@ -104,9 +111,12 @@ class GlowListener : NotificationListenerService() {
             )
         }
 
-        fun appName(context: Context, pkg: String): String = runCatching {
+        private val names = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+        /** The app's name as shown on the phone (remembered, so it's only looked up once). */
+        fun appName(context: Context, pkg: String): String = names[pkg] ?: runCatching {
             val pm = context.packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString().also { names[pkg] = it }
         }.getOrDefault(pkg)
 
         /** Decides by what's on screen right now, then plays (and optionally wakes the screen). */
@@ -135,7 +145,9 @@ class GlowListener : NotificationListenerService() {
                 }
                 !visible -> {
                     when {
-                        s.wakeScreen && (s.onLocked || s.onAod) -> {
+                        // Waking lands on the lock screen (or straight in the phone if it isn't
+                        // locked): only wake when lighting is wanted there.
+                        s.wakeScreen && (if (locked) s.onLocked else s.onUnlocked) -> {
                             Waker.wake(context, name)
                             where = "screen off – waking it"
                         }

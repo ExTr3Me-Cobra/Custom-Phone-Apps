@@ -102,10 +102,13 @@ private fun Screen() {
     var tick by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         tick++
-        Tilt.start(context)
+        Tilt.update(context)
         KeepAlive.start(context)
     }
-    fun set(change: (Settings) -> Settings) = Prefs.update(context, change)
+    fun set(change: (Settings) -> Settings) {
+        Prefs.update(context, change)
+        Tilt.update(context)
+    }
 
     /** Plays the current effect on screen, if live previews are on. */
     fun preview() {
@@ -364,7 +367,7 @@ private fun Screen() {
         }
         Fold("Recent activity", summary = Log.lines.firstOrNull() ?: "Nothing yet") {
             if (Log.lines.isEmpty()) Note("Nothing yet. New notifications will be listed here with what Glow Alerts did.")
-            Log.lines.take(20).forEach {
+            Log.lines.take(100).forEach {
                 Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 1.dp))
             }
         }
