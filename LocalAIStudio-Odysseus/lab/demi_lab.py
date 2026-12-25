@@ -34,7 +34,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "2.9"
+VERSION = "3.0"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -733,6 +733,22 @@ class Runner:
         sid = str(json.loads(raw).get("id") or "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{6,80}", sid):
             raise RuntimeError("Medusa did not start a test chat")
+        # A test chat must never teach Demi anything about you. Medusa quietly saves facts it
+        # hears in a chat ("the user has a budget of 800"), and such a line from a test once
+        # ended up in the real Memory. So that is switched off for this chat, and the test
+        # does not run unless Medusa confirms it.
+        try:
+            req = urllib.request.Request(self.cfg.app + "/api/session/" + sid + "/memory-extraction", method="POST",
+                                         data=json.dumps({"enabled": False}).encode(),
+                                         headers={"X-Demi-Lab": self.app_key, "X-LocalStudio": "1",
+                                                  "Content-Type": "application/json"})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=20) as r:
+                off = json.loads(r.read(100_000)).get("memory_extraction_enabled") is False
+        except Exception:
+            off = False
+        if not off:
+            self._app_chat_delete(sid)
+            raise RuntimeError("Medusa could not switch off automatic memory for the test chat")
         return sid
 
     def _app_chat_delete(self, sid: str) -> None:
