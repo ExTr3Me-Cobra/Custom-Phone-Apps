@@ -78,7 +78,7 @@ object CrashLog {
         if (watcherOn) return
         watcherOn = true
         ctx.bindService(
-            android.content.Intent(ctx, WatchService::class.java).putExtra(WatchService.KEY_PID, android.os.Process.myPid()).putExtra(WatchService.KEY_DIR, d.path),
+            android.content.Intent(ctx, WatchService::class.java).setData(android.net.Uri.parse("labelrescue://watch/" + android.os.Process.myPid())).putExtra(WatchService.KEY_PID, android.os.Process.myPid()).putExtra(WatchService.KEY_DIR, d.path),
             watcherLink, Context.BIND_AUTO_CREATE,
         )
         Thread({
@@ -246,7 +246,7 @@ object CrashLog {
     private fun exitReasons(ctx: Context): String {
         if (Build.VERSION.SDK_INT < 30) return "(needs Android 11+)\n"
         val am = ctx.getSystemService(ActivityManager::class.java) ?: return "(unavailable)\n"
-        val list = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 5) }.getOrNull().orEmpty()
+        val list = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 30) }.getOrNull().orEmpty()
         if (list.isEmpty()) return "(none recorded)\n"
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         var detailed = false

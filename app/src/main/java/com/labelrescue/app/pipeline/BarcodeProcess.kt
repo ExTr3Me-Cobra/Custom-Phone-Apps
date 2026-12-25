@@ -49,7 +49,7 @@ class BarcodeService : Service() {
                     BarcodeProcess.toJson(MlKitBarcode.readHere(img))
                 }
                 // A read that could not run at all (ML Kit not set up, image file gone) is told apart from "nothing found":
-                // the app then reads inside itself instead of silently losing this reader.
+                // the app notes it (the next export shows it) and rests this reader.
                 out.data = Bundle().apply {
                     r.onSuccess { putString(BarcodeProcess.KEY_JSON, it) }
                     r.onFailure { putString(BarcodeProcess.KEY_ERR, (it.javaClass.simpleName + ": " + it.message).take(200)) }
@@ -88,21 +88,29 @@ class BarcodeProcess private constructor(private val ctx: Context) : ServiceConn
     })
 
     private val bindLock = Any()
-    /** After the helper could not be reached: no new try (and no waiting) until this time; reads stay inside the app meanwhile. */
+    /** After the helper could not be reached: no new try (and no waiting) until this time; this reader gives nothing meanwhile. */
     @Volatile private var restUntil = 0L
 
-    /** Own lock, never the read's: the main thread calls this at start and must not wait behind a read. */
+    @Volatile private var boundAt = 0L
+
+    /** Own lock, never the read's: the main thread calls this at start / on resume and must not wait behind a read.
+     *  A bind that has not connected for 3 s (Android holds back the restart of a helper that died) is made afresh:
+     *  an explicit bind starts the process whatever the restart delay. */
     fun warmUp() = synchronized(bindLock) {
+        if (bound && messenger == null && System.currentTimeMillis() - boundAt > 3_000) { runCatching { ctx.unbindService(this) }; bound = false }
         if (bound) return@synchronized
-        connected = CountDownLatch(1)
+        connected = CountDownLatch(1); boundAt = System.currentTimeMillis()
         bound = runCatching { ctx.bindService(Intent(ctx, BarcodeService::class.java), this, Context.BIND_AUTO_CREATE) }.getOrDefault(false)
     }
 
-    private fun unreachable(why: String): List<BarcodeRead>? {
-        restUntil = System.currentTimeMillis() + 60_000
-        CrashLog.note("ML Kit barcode helper not reachable ($why); reads stay inside the app for a minute")
-        synchronized(bindLock) { if (bound) runCatching { ctx.unbindService(this) }; bound = false; messenger = null }
-        return null
+    private fun rebind() { synchronized(bindLock) { if (bound) runCatching { ctx.unbindService(this) }; bound = false; messenger = null }; warmUp() }
+
+    /** This reader gives nothing for [restMs] (the ZXing readers stay on), the helper is bound afresh, one note. A scan's image is never read inside the app instead. */
+    private fun unreachable(why: String, restMs: Long = 10_000): List<BarcodeRead> {
+        restUntil = System.currentTimeMillis() + restMs
+        CrashLog.note("ML Kit barcode helper $why; that reader gives nothing for ${restMs / 1000} s (the ZXing readers stay on; never read inside the app), helper bound afresh")
+        rebind()
+        return emptyList()
     }
 
     override fun onBindingDied(name: ComponentName?) { synchronized(bindLock) { if (bound) runCatching { ctx.unbindService(this) }; bound = false; messenger = null } }
@@ -122,20 +130,27 @@ class BarcodeProcess private constructor(private val ctx: Context) : ServiceConn
         }
     }
 
-    /** The reads, or null when the helper could not be reached at all (the caller then reads inside the app, as before). An empty list = read, nothing found, or the helper died on it. */
-    @Synchronized fun decode(img: GrayImage): List<BarcodeRead>? {
+    /**
+     * The reads. An empty list = read and nothing found, the helper died on it, or the helper could not be reached or could
+     * not read: a scan's image is never read inside the app instead (Dec 25: that fallback let the strip that had just ended
+     * the helper twice end the app).
+     */
+    @Synchronized fun decode(img: GrayImage): List<BarcodeRead> {
         val now = System.currentTimeMillis()
-        if (now < deadUntil) return emptyList()
-        // Right after a death the helper is still coming back: this read is empty rather than run inside the app,
-        // where the image that ended the helper could end the app (review, Dec 24).
-        val justDied = now - diedAt < 2 * 60_000L
-        if (now < restUntil) return if (justDied) emptyList() else null
+        if (now < deadUntil || now < restUntil) return emptyList()
         warmUp()
-        if (!bound) return if (justDied) emptyList() else unreachable("bind refused")
-        if (messenger == null && !connected.await(if (justDied) 1_500 else 5_000, TimeUnit.MILLISECONDS)) return if (justDied) emptyList() else unreachable("no connection in 5 s")
-        val m = messenger ?: return if (justDied) emptyList() else unreachable("no connection")
+        if (!bound) return unreachable("not reachable (bind refused)")
+        val justDied = now - diedAt < 2 * 60_000L
+        // Right after a death the helper is still coming back: a short wait, then this read is empty and the bind is made afresh.
+        if (messenger == null && !connected.await(if (justDied) 1_500 else 5_000, TimeUnit.MILLISECONDS))
+            return unreachable(if (justDied) "not back yet after it died" else "not reachable (no connection in 5 s)", if (justDied) 5_000 else 10_000)
+        val m = messenger ?: return unreachable("not reachable (no connection)")
         val f = File(ctx.cacheDir, "barcode_helper.gray")
-        if (runCatching { f.writeBytes(img.data) }.isFailure) return null
+        if (runCatching { f.writeBytes(img.data) }.isFailure) {
+            restUntil = System.currentTimeMillis() + 10 * 60_000L
+            CrashLog.note("ML Kit barcode helper: the image file could not be written; that reader gives nothing for ten minutes (the ZXing readers stay on)")
+            return emptyList()
+        }
         val done = CountDownLatch(1)
         val id = seq.incrementAndGet()             // first: from here on a late answer to the read before is turned away
         reply.set(null); error.set(null); pending = done
@@ -144,7 +159,7 @@ class BarcodeProcess private constructor(private val ctx: Context) : ServiceConn
             data = Bundle().apply { putString(KEY_PATH, f.path); putInt(KEY_W, img.width); putInt(KEY_H, img.height) }
         }
         try {
-            if (runCatching { m.send(msg) }.isFailure) return unreachable("send failed")
+            if (runCatching { m.send(msg) }.isFailure) return unreachable("not reachable (send failed)")
             // Waits through interrupts, like the text helpers: the helper finishes its read either way.
             var interrupted = false
             val end = System.currentTimeMillis() + 20_000
@@ -154,9 +169,11 @@ class BarcodeProcess private constructor(private val ctx: Context) : ServiceConn
             if (interrupted) Thread.currentThread().interrupt()
             error.get()?.let { e ->
                 restUntil = System.currentTimeMillis() + 10 * 60_000L
-                CrashLog.note("ML Kit barcode helper could not read ($e); reads stay inside the app for ten minutes")
-                return null
+                CrashLog.note("ML Kit barcode helper could not read ($e); that reader gives nothing for ten minutes (the ZXing readers stay on)")
+                return emptyList()
             }
+            // No answer and no death in 20 s: the helper hangs. Not waited for again and again.
+            if (reply.get() == null && done.count > 0L) return unreachable("gave no answer in 20 s", 60_000)
             if (reply.get() != null && !answered) { answered = true; CrashLog.note("ML Kit barcode helper answered its first read (own process works)") }
             return fromJson(reply.get() ?: "")
         } finally { pending = null }
@@ -168,7 +185,7 @@ class BarcodeProcess private constructor(private val ctx: Context) : ServiceConn
         const val KEY_PATH = "path"; const val KEY_W = "w"; const val KEY_H = "h"; const val KEY_JSON = "json"; const val KEY_ERR = "err"
         @Volatile private var instance: BarcodeProcess? = null
         fun get(ctx: Context): BarcodeProcess = instance ?: synchronized(this) { instance ?: BarcodeProcess(ctx.applicationContext).also { instance = it } }
-        /** Set once the app has started (MainActivity); null = reads stay inside the app. */
+        /** Set once the app has started (MainActivity); null only before that. */
         fun orNull(): BarcodeProcess? = instance
 
         fun toJson(reads: List<BarcodeRead>): String = JSONArray().apply {

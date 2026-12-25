@@ -12,6 +12,12 @@ class MainActivity : ComponentActivity() {
     // running either way; without it the notification is just hidden.
     private val askNotes = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
 
+    override fun onResume() {
+        super.onResume()
+        // The helper may have died or been put away while the app was in the background: bind it again before the next scan.
+        if (com.labelrescue.app.pipeline.MlKitBarcode.OWN_PROCESS) runCatching { com.labelrescue.app.pipeline.BarcodeProcess.orNull()?.warmUp() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

@@ -403,6 +403,34 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   real damaged exam), the left-out photos (boxes from the cutter), a never-inspected second seed set.
   Still open from export 1655: 1ZXX0097YW31803191 got 0 Character Crops, sticker cutter slip, sample 155205 without reader boxes,
   thin grey ruled line (...077098), Sureness refit, steps 9-10 report.
+- **Dec 25: the crashes / freezes are ONE cause, found (export 20261224-2145; build 626):** ML Kit's barcode library (libbarhopper,
+  always the same abort at pc 004477fc) dies on the Bar Straightener's copy of a damaged barcode when that copy is very long and thin:
+  60 px high and 3,750 / 3,970 / 4,786 / 4,954 px wide = 8 reads on record, 8 deaths (Dec 22 16:02 freeze, Dec 23 14:35 crash, five
+  helper deaths Dec 24), the same label every time it is scanned; copies up to 2,436 px wide never did; no wide copy that did not
+  crash was ever read by ML Kit (reader resting / left out). Not battery, not memory, not several reads at once. The Dec 24 freeze:
+  the helper died twice on the strip, six minutes later it was "not reachable", build 624 then read inside the app as its fallback,
+  the same 3,970 x 60 strip aborted the app (crash_logs/native-read-died-*.txt names it), Android's crash dump got stuck and the app
+  sat halted 47 s until the owner closed it. **Fixes (build 626):** (1) **Reader Shape Guard** (core ReaderShape, used in
+  MlKitBarcode.readHere, no switch: a crash fix): a strip more than 24 times longer than high is squeezed to at most 2,400 px long
+  and given paper above / below to 8 : 1; any other image longer than 3,072 px is made smaller; shapes that always worked go through
+  untouched; boxes mapped back (core ReaderShapeTest: every width on record still reads with ZXing after the fit). Length or
+  thinness as the true cause is NOT known (same height always); the guard removes both. (2) **No scan image is ever read by ML Kit
+  inside the app** (MlKitBarcode.decode: helper or nothing; `inApp` only for the on-phone benchmark test); helper not reachable /
+  hung / died = that reader gives nothing for 5-60 s, the bind is made afresh (BarcodeProcess.rebind; warmUp also in onResume; a
+  bind not connected for 3 s is redone). (3) **Halt Watcher did NOT act in that freeze, cause unknown** (candidates: the watcher
+  process was held too, /proc state unreadable, watcher not running): it now keeps a diary crash_logs/watcher.txt (bound, first
+  state, every state change + 30 s of states, "the watcher itself did not run for N s", closing), gets the process id also in the
+  bind address, closes on state T for 6 s or T / t for 20 s. (4) exit-reason lists read 30 entries (five helper deaths had pushed
+  the app's own exit out of a list of 5). Fresh-agent review done (13 findings, all applied). **Cannot be tested without the
+  phone. Next export: first scan the owner's edited test label (it killed the helper every time on 624): no "helper
+  died" note = cured; read crash_logs/watcher.txt; "ML Kit barcode helper ..." notes.** PC cards cannot see this change (no ML Kit
+  on the PC). Open idea: a Settings self-test that feeds the helper 3,970 x 60, 3,970 x 500, 2,000 x 30 to learn which it is.
+  **Export 20261224-2145 (full intake in progress):** 18 scans (builds 601 / 622 / 624), no wrong top answer; the three evening
+  scans are gallery pictures (the edited test label twice, damaged-exam label ...818619 once): archived, not in photos.list, no
+  Digit Crops taken from them. photos.list 378 lines, ups.list +3, final exam +4 packages. Eye pass: 52 of 195 phone-cut Digit
+  Crops rejected (cutter slips on the narrow print of the 9361 2896 labels, slivers on bold ...776044); damaged labels (to the
+  damaged exam): ...553912, ...565732, ...384091. tools/intake.py flags a right early-confirmed answer as "no candidates" (report
+  of such a scan has no candidate list): fix owed.
 - **Sticker camera waits for the photo (owner, Dec 22):** a 1Z confirmed on the live preview no longer closes the camera (no photo was ever
   taken or exported): it is held in the background (CameraScreen upsHeld; usable only if a frame read it within 2 s of the press: exactly, or
   for a fused answer a raw read at most 2 characters away) and handed over with the photo once Take sticker photo is pressed
@@ -660,7 +688,7 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   packages only. PowerShell: never name a `$script:X` like a loop variable. Box scripts are dash (`kill -X --` refused). Stop a running PC job only
   when really needed. One scan like the card: `ONE_PHOTO=<file> ONE_TRUTH=<n> SEED=1|2 [UPS_HIDDEN=1] ./gradlew :mltools:test --tests '*OneScanTest*'
   --rerun -q` -> mltools/build/one-scan.txt. Google sign-in fails in the app's own browser (email code works; never change the browser's identity).
-- **On:** Neighbour Gap Sides, ML Kit Barcode Reader In Its Own Process, Label Dropped Character Fill, Thin Ruled Line Blank, Counted Characters, UPS Only Label, Sticker And Label Merge, Barcode Dispute, Box-Led Top And Bottom, Ruled Line Blank, Upside-Down Label Check, 1Z Means 26, Torn Line Read (LR_NO_TORN_LINE=1 off; card test OffTornLine; card card-20261220-132819: 172 of 176 both ways, no confident-wrong, +2% time = tie, kept on by its own-job score: damaged labels' Layout Tool hits 957 / 990 -> 992 / 1,005), Split Side Cut, Sticker First, Box-Led Cut, Sureness Refit 2, Upright Bars, Sticker Hand-Over, ML Kit Barcode Crash Guard, Ground Saver Fixed Digits, Ground Saver Known Starts, Shipper Match, ZIP Hint, Check Digit Fill, Two Against One, FNC1 Anchor, USPS Barcode Area Only, Bar Gain Anchors, Ground Saver Keeps 26, Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
+- **On:** Reader Shape Guard, Neighbour Gap Sides, ML Kit Barcode Reader In Its Own Process, Label Dropped Character Fill, Thin Ruled Line Blank, Counted Characters, UPS Only Label, Sticker And Label Merge, Barcode Dispute, Box-Led Top And Bottom, Ruled Line Blank, Upside-Down Label Check, 1Z Means 26, Torn Line Read (LR_NO_TORN_LINE=1 off; card test OffTornLine; card card-20261220-132819: 172 of 176 both ways, no confident-wrong, +2% time = tie, kept on by its own-job score: damaged labels' Layout Tool hits 957 / 990 -> 992 / 1,005), Split Side Cut, Sticker First, Box-Led Cut, Sureness Refit 2, Upright Bars, Sticker Hand-Over, ML Kit Barcode Crash Guard, Ground Saver Fixed Digits, Ground Saver Known Starts, Shipper Match, ZIP Hint, Check Digit Fill, Two Against One, FNC1 Anchor, USPS Barcode Area Only, Bar Gain Anchors, Ground Saver Keeps 26, Combine Once, Five Looks Per Digit (LR_NO_DIGIT_LOOKS=1 off; card test OffFiveLooksPerDigit), Digit Reader On Every Core, Phase 1 On Every Core, Sideways Label Check, Settle Before Repair, Number Line Picker, Re-Alignment On Every Core, Early Leader Check, Scan Planner (Barcode Peek, 2D Code Order, instant confirm), All-Core Barcode Step, Data Matrix Repair On Every Core, Sureness Refit, Tile Readers On Every Core, Not-UPS signs, Digit Locator, Combined Evidence Search, Curved Digit Bands, Sureness Double-Check Model, Closer Digit Crop, Adaptive Burst, Number Line Early Stop, Data Matrix
   Repair, UPS Shipper Patterns, UPS Burst Fusion, UPS Ranked Reading (LR_NO_UPS_RANK=1 off), USPS-first order, Early Website
   Check, Auto-take rule, Shared Text Boxes, Bar Straightener (fallback), Label Corner Finder extra frame, Ordered Line Read, Text-Read Cache (LR_NO_READ_CACHE=1 off), Digit Cropper slip fix (SHIFT_GRID; LR_NO_SHIFT=1 off; Dec 15
   card TIE), Blank cells red X (LR_NO_BLANK=1 off). **Off/retired:** Layout Guess Model (not packed), Smudge Cleaner

@@ -34,7 +34,7 @@ object ScanSpeed {
         }
         // Did the last scan die in a native crash? (Its progress file is left behind.)
         val am = ctx.getSystemService(ActivityManager::class.java) ?: return
-        val exit = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 5) }.getOrNull().orEmpty()
+        val exit = runCatching { am.getHistoricalProcessExitReasons(ctx.packageName, 0, 30) }.getOrNull().orEmpty()
             .firstOrNull { it.processName == ctx.packageName } ?: return
         if (exit.timestamp <= prefs.getLong("handled", 0)) return
         prefs.edit().putLong("handled", exit.timestamp).apply()

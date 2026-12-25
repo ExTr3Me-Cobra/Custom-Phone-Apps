@@ -22,23 +22,56 @@ class WatchService : Service() {
     private var thread: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder {
-        pid = intent?.getIntExtra(KEY_PID, 0) ?: 0
-        dir = intent?.getStringExtra(KEY_DIR)?.let { File(it) }
-        if (thread == null && pid > 0) thread = Thread({ watch() }, "halt-watcher").apply { isDaemon = true; start() }
+        // The app's process id travels in the intent's address as well: extras are not promised to arrive at onBind.
+        pid = intent?.getIntExtra(KEY_PID, 0)?.takeIf { it > 0 } ?: intent?.data?.lastPathSegment?.toIntOrNull() ?: 0
+        dir = intent?.getStringExtra(KEY_DIR)?.let { File(it) } ?: File(filesDir, "crash_logs")
+        say("bound: app process $pid" + if (pid <= 0) " (NO process id arrived: not watching)" else "")
+        if (thread?.isAlive != true && pid > 0) thread = Thread({ watch() }, "halt-watcher").apply { isDaemon = true; start() }
         return Binder()
     }
 
+    /** The watcher's own diary (crash_logs/watcher.txt, exported): the Dec 24 freeze lasted 47 s and the watcher wrote
+     *  nothing, so nobody could tell whether it ran, what state it saw, or why it did not act. */
+    private fun say(what: String) {
+        val d = dir ?: return
+        runCatching {
+            d.mkdirs()
+            val f = File(d, WATCHER)
+            if (f.length() > 40_000) f.writeText(f.readLines().takeLast(150).joinToString("\n") + "\n")
+            f.appendText(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()) + " " + what + "\n")
+        }
+    }
+
     private fun watch() {
-        var halted = 0
+        var halted = 0; var stopped = 0; var detail = 0
+        var last: Char? = '?'; var looks = 0
+        val first = state(File("/proc/$pid/stat"))
+        say("watching process $pid (first state: ${first ?: "CANNOT BE READ: the watcher cannot see the app's state on this phone"})")
+        var woke = System.currentTimeMillis()
         while (File("/proc/$pid").exists()) {
-            halted = if (state(File("/proc/$pid/stat")) == 'T') halted + 1 else 0
-            if (halted >= HALT_S) {
-                runCatching { record() }
+            val st = state(File("/proc/$pid/stat"))
+            // T = halted (stop signal); t = tracing stop (a crash dump being taken, or a debugger): given far longer.
+            halted = if (st == 'T') halted + 1 else 0
+            val isStopped = st == 'T' || st == 't'
+            stopped = if (isStopped) stopped + 1 else 0
+            if (isStopped != (last == 'T' || last == 't') || (st == null) != (last == null)) { say("app state now ${st ?: "cannot be read"}"); detail = 30 }
+            else if (detail > 0) { detail--; say("  state ${st ?: "cannot be read"}") }
+            last = st
+            if (++looks % 600 == 0) say("still watching (state ${st ?: "cannot be read"})")
+            if (halted >= HALT_S || stopped >= TRACED_S) {
+                say("app stopped for $stopped s (state $st): writing the record and closing it")
+                runCatching { record() }.onFailure { say("record failed: ${it.javaClass.simpleName}: ${it.message}") }
                 android.os.Process.killProcess(pid)
+                say("closed")
                 return
             }
             try { Thread.sleep(1000) } catch (e: InterruptedException) { return }
+            // Was the watcher itself held (the whole app's processes stopped together)? Then no look happened meanwhile.
+            val now = System.currentTimeMillis()
+            if (now - woke > 5_000) say("the watcher itself did not run for ${(now - woke) / 1000} s")
+            woke = now
         }
+        say("process $pid is gone: watcher ends")
     }
 
     private fun record() {
@@ -67,6 +100,8 @@ class WatchService : Service() {
     companion object {
         const val KEY_PID = "pid"; const val KEY_DIR = "dir"
         const val HALT_S = 6
+        const val TRACED_S = 20
+        const val WATCHER = "watcher.txt"
         const val HEARTBEAT = "heartbeat.txt"
     }
 }

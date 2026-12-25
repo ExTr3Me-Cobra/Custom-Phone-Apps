@@ -107,7 +107,7 @@ object ScanHistory {
             val left = files(ctx).filter { f -> f.useLines { it.firstOrNull().orEmpty() }.startsWith("PROBLEMS: still running") }
             if (left.isEmpty()) return
             val exits = if (android.os.Build.VERSION.SDK_INT >= 30) runCatching {
-                ctx.getSystemService(android.app.ActivityManager::class.java)?.getHistoricalProcessExitReasons(ctx.packageName, 0, 10).orEmpty()
+                ctx.getSystemService(android.app.ActivityManager::class.java)?.getHistoricalProcessExitReasons(ctx.packageName, 0, 30).orEmpty()
             }.getOrNull().orEmpty() else emptyList()
             for (f in left) {
                 val x = exits.filter { it.timestamp >= f.lastModified() - 5_000 }.minByOrNull { it.timestamp }

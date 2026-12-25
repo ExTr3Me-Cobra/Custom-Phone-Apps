@@ -98,6 +98,7 @@ class LabelBenchmarkTest {
         val engine = CandidateEngine()
         val services = listOf("GROUND ADVANTAGE", "PRIORITY MAIL", "PRIORITY MAIL EXPRESS")
         var full = 0; var top1 = 0; var top5 = 0
+        MlKitBarcode.inApp = true   // the test has no helper process
         MlKitBarcode().use { mb ->
             MlKitText().use { mt ->
                 val pipeline = RecoveryPipeline(listOf(mb, ZxingDecoder()), mt, models = models)
