@@ -1,0 +1,14 @@
+/* Calculator */
+.modal.calc { background: #111113; border-radius: 20px 20px 0 0; padding: 12px 16px calc(var(--bot) + 16px); gap: 0; }
+#cexpr { font-size: 42px; line-height: 46px; text-align: right; padding-top: 8px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; } #cexpr.long { font-size: 30px; }
+#clive { font-size: 26px; text-align: right; min-height: 36px; margin-bottom: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.c-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.c-keys button { aspect-ratio: 1.35; max-height: 68px; width: 100%; border-radius: 99px; background: var(--card2); font-size: 30px; font-weight: 500; text-align: center; }
+.c-keys .op { color: var(--blue); } .c-keys .clr { color: var(--red); } .c-keys .eq { background: var(--blue); } .c-keys [data-k="( )"] { font-size: 24px; }
+/* Buttons that open the tools */
+.t-tools { gap: 10px; } .t-tools .btn { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; padding: 8px 6px; }
+.t-tools svg, .t-icon svg { flex: none; } .t-icon { min-width: 44px; min-height: 44px; display: inline-grid; place-items: center; }
+/* Reference Mode */
+.t-ref { display: flex; align-items: center; gap: 14px; padding: 10px; } .t-ref b { display: block; font-size: 20px; }
+.t-pic { flex: none; width: var(--s); height: var(--s); border-radius: 8px; background: var(--card2); display: grid; place-items: center; overflow: hidden; } .t-pic img { width: 100%; height: 100%; object-fit: cover; }
+.t-big { height: 280px; border-radius: 10px; background: var(--card2); display: grid; place-items: center; overflow: hidden; } .t-big img { width: 100%; height: 100%; object-fit: contain; }

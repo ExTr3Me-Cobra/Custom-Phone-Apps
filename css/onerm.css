@@ -1,0 +1,48 @@
+/* The 1 Rep Max mode button: darker and more serious than the others. "hot" adds the glint and the glowing border. */
+.o-btn, .o-finish { position: relative; overflow: hidden; width: 100%; border-radius: 12px; border: 1.5px solid rgba(201, 169, 78, .7); color: #c9a94e; }
+.o-btn { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: linear-gradient(90deg, #2a0e0e, #1a1a1a); }
+.o-btn b { display: block; font-size: 17px; font-weight: 800; letter-spacing: 1.5px; } .o-btn .sub { display: block; } .o-cup, .o-chev { font-size: 26px; line-height: 1; }
+.o-finish { display: block; text-align: center; padding: 16px; background: #2a0e0e; font-size: 17px; font-weight: 800; letter-spacing: 1.5px; min-height: 56px; }
+.o-finish.hot { border-width: 2px; }
+.o-btn.hot, .o-finish.hot { animation: o-ember 1.2s ease-in-out infinite alternate; }
+.o-btn.hot::after, .o-finish.hot::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(115deg, transparent 40%, rgba(255, 231, 163, .33) 50%, transparent 60%); background-size: 300% 100%; animation: o-glint 3.4s cubic-bezier(.4, 0, .2, 1) infinite; }
+@keyframes o-ember { from { border-color: rgba(201, 169, 78, .55); } to { border-color: #c9a94e; } }
+@keyframes o-glint { 0% { background-position: 130% 0; } 30%, 100% { background-position: -30% 0; } }
+.o-resume { display: block; width: 100%; border-radius: 10px; background: var(--card); padding: 10px 14px; min-height: 48px; border-left: 3px solid #c9a94e; } .o-resume b { color: #c9a94e; display: block; font-size: 15px; } .o-resume .sub { display: block; }
+
+/* The list */
+.o-search { display: flex; align-items: center; gap: 4px; padding: 12px 8px 0 16px; }
+.o-bar { display: grid; grid-template-columns: 1fr .7fr; gap: 10px; padding: 12px 16px 0; } .o-bar .btn { font-size: 15px; padding: 8px 6px; }
+.o-list { gap: 8px; }
+.o-row { display: flex; align-items: center; gap: 4px; background: var(--card); border-radius: 10px; padding: 10px 6px 10px 10px; }
+.o-row > .grow { display: flex; align-items: center; gap: 12px; min-height: 48px; } .o-row > .grow > span:nth-child(2) { flex: 1; } .o-row .sub { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.o-name { display: block; font-size: 17px; font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; } .o-gold { display: block; font-size: 12px; color: #c9a94e; }
+.o-rank { flex: none; width: 66px; display: grid; justify-items: center; font-size: 11px; white-space: nowrap; }
+.o-row .info { flex: none; color: var(--blue); background: var(--card2); border-radius: 8px; min-width: 44px; min-height: 44px; font-size: 20px; text-align: center; }
+.o-row .x, .o-set .x { flex: none; color: var(--sub); min-width: 36px; min-height: 44px; text-align: center; }
+.o-check { text-align: left; padding-left: 16px; }
+
+/* The test */
+.o-top { grid-template-columns: auto 1fr auto; } .o-top b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; } .o-top span { display: flex; align-items: center; } .o-top svg { display: block; }
+.o-test { padding-bottom: 45vh; }
+.o-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } .o-chips > span { display: flex; background: var(--card); border-radius: 8px; overflow: hidden; }
+.o-chips button { font-size: 13px; color: var(--sub); padding: 0 10px; min-height: 44px; border-radius: 8px; background: var(--card); } .o-chips span button { border-radius: 0; } .o-chips .on { background: rgba(45, 140, 255, .35); color: #fff; }
+.o-sec { padding: 14px; display: grid; gap: 6px; }
+.o-sec > button { display: flex; align-items: center; width: 100%; min-height: 44px; margin: -13px 0; } .o-sec > button i { width: 4px; height: 18px; } .o-sec > button b { flex: 1; font-size: 16px; padding-left: 8px; } .o-sec > button span { font-size: 18px; }
+.o-sec p { font-size: 14px; line-height: 19px; padding-left: 14px; position: relative; white-space: pre-wrap; } .o-sec p::before { content: '•'; color: var(--sub); position: absolute; left: 0; } .o-sec p.plain { padding: 0; } .o-sec p.plain::before { content: none; }
+.o-set { display: grid; align-items: center; gap: 6px; padding: 5px 0; border-radius: 10px; } .o-set.head { font-size: 12px; color: var(--sub); padding: 0; }
+.o-set input { text-align: center; padding: 0 2px; height: 44px; border-color: #48484a; background: none; font-variant-numeric: tabular-nums; }
+.o-set .need { color: var(--sub); text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.o-set .tick { height: 44px; border-radius: 10px; background: var(--card2); font-weight: 700; text-align: center; transition: background .16s; } .o-set.done .tick { background: var(--green); color: #04240d; }
+.o-no { background: var(--red); font-weight: 700; border-radius: 27px; animation: o-no .65s ease-in-out infinite alternate; } .o-no + .btn { border-radius: 27px; }
+@keyframes o-no { from { box-shadow: 0 0 0 4px rgba(255, 69, 58, .2); } to { box-shadow: 0 0 0 7px rgba(255, 69, 58, .55); } }
+
+/* Effects (made only when they're switched on and the phone isn't set to reduce motion) */
+.o-fire { position: fixed; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
+.o-fire i { position: absolute; inset: 0; transform-origin: bottom; animation: o-fire 1.4s ease-out both;
+  background: radial-gradient(120% 22% at 50% 100%, rgba(255, 196, 64, .85), rgba(255, 106, 0, .55) 45%, transparent 75%), linear-gradient(90deg, rgba(255, 90, 0, .5), transparent 13%, transparent 87%, rgba(255, 90, 0, .5)), linear-gradient(0deg, rgba(200, 30, 0, .35), transparent 55%); }
+.o-fire b { position: absolute; bottom: -8px; width: var(--s); height: var(--s); border-radius: 50%; background: #ffb347; box-shadow: 0 0 6px 1px rgba(255, 120, 0, .8); opacity: 0; animation: o-rise var(--t) ease-out var(--d) both; }
+@keyframes o-fire { 0% { opacity: 0; transform: scaleY(.3); } 20% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes o-rise { 0% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translate(var(--x), -70vh) scale(.4); } }
+.o-ring { position: fixed; z-index: 3; pointer-events: none; width: 20px; height: 20px; margin: -10px; border-radius: 50%; box-shadow: 0 0 0 1px #fff, 0 0 6px 2px rgba(255, 236, 200, .8); animation: o-ring .65s ease-out both; }
+@keyframes o-ring { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(14); } }
