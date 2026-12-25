@@ -312,6 +312,8 @@ class RecoveryPipeline(
         @JvmStatic var FLATTEN = System.getenv("LR_FLATTEN") != null
         /** Bar Straightener fallback pass (Dec 14; ON since Dec 17: 6 more of 208 Damaged Barcode Crops read, 0 wrong; LR_NO_BAR_STRAIGHT=1 off). */
         @JvmStatic var BAR_STRAIGHTENER = System.getenv("LR_NO_BAR_STRAIGHT") == null
+        /** Debug (ML Kit Shape Lab): folder the Bar Straightener's strips are written to as PGM. */
+        @JvmStatic val STRIP_DUMP: String? = System.getenv("LR_STRIP_DUMP")
         /** Digit boxes from the label's fitted digit grid (a switch for comparison runs). */
         @JvmStatic var DIGIT_GRID = System.getenv("LR_NO_GRID") == null
         /** Learn step: Digit Crop boxes settled on the printed digits ([DigitGrid.settle]); off = the clean ink split only. */
@@ -2158,6 +2160,7 @@ class RecoveryPipeline(
                 seen += b.rect
                 val st = BarStraightener.straighten(BarcodeBounds.cleanCrop(frame, b)) ?: continue
                 log?.line("f$fi bar straightener on ${b.rect}: ${st.slants} slants")
+                STRIP_DUMP?.let { d -> runCatching { java.io.File(d).mkdirs(); val im = st.image; java.io.File(d, "strip-f$fi-${im.width}x${im.height}.pgm").outputStream().use { o -> o.write("P5\n${im.width} ${im.height}\n255\n".toByteArray()); o.write(im.data) } } }
                 full(st.image, "frame ${fi + 1} straightened bars")
             }
         }
