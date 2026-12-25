@@ -1,0 +1,57 @@
+# Notification Doctor
+
+Finds out why notifications arrive late or all at once. It records when every notification
+reaches the phone and when its sender says it was sent, alongside everything the phone was doing
+at the time, then says what held them.
+
+## What it records
+
+* **Every notification:** the app, when it reached the phone, and the send time the app gave
+  (chat apps give each message's own time). It never stores what a notification says, and never
+  hides, changes or dismisses one.
+* **The phone's state:** Doze (deep and light idle), screen, charging, power saving, airplane mode.
+* **The network:** Wi-Fi / mobile / VPN, whether the internet actually works, signal, and whether
+  Android is cutting the app off from the network.
+* **Google's push server:** every 10 minutes it checks the server all notifications come through
+  can be reached (can be switched off).
+
+## What it tells you
+
+After a **flood** (4 or more notifications within a few seconds) it looks back over the time they
+were waiting and gives a verdict with its evidence, for example:
+
+* held while the phone was in Doze, let through when it woke
+* held because the phone had no working internet, or the push server couldn't be reached
+* let through the moment the network reconnected (the old connection had died)
+* only one app was late (that app's own service)
+* not held at all: just sent, or old notifications shown again
+
+**Overall** shows the pattern across 7 days: how many were late, on Wi-Fi versus mobile, idle
+versus awake, and which apps.
+
+No app can see the push connection itself, so every verdict is worked out from timing.
+
+## Setup
+
+1. Install `NotificationDoctor.apk` from Releases (→ *Notification Doctor*).
+2. In the app: Notification access (if greyed out: App info → ⋮ → Allow restricted settings),
+   unrestricted battery, allow notifications.
+3. Optional: Usage access, to see which apps Android has marked as little used.
+4. Optional deep mode, once, from a computer with the phone plugged in:
+
+   ```
+   adb shell pm grant com.notifdoctor.app android.permission.DUMP
+   adb shell pm grant com.notifdoctor.app android.permission.PACKAGE_USAGE_STATS
+   ```
+
+   It then saves Android's own reports on Doze and the push connection after each flood.
+
+Leave it running for a day or two. After a flood, open it and read the verdict, or tap
+**Share report** to send everything as one text file.
+
+## Good to know
+
+* It holds nothing awake, on purpose, so it doesn't change what it's measuring. The one thing that
+  could is the 10-minute server check: if the floods stop while it's on, switch it off and see if
+  they come back.
+* The record is kept for two weeks, on the phone only.
