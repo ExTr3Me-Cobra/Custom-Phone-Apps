@@ -59,12 +59,16 @@ def parse_report(text):
             if m and ln.startswith('frames'): s['time'] = float(m.group(1))
             m = re.match(r'  \d+\. ([0-9A-Z ]+?)\s+(\d+)%', ln)
             if m: s['cands'].append((digits(m.group(1)), int(m.group(2))))
+            m = re.match(r'answer by frames: .*?\d+: ([0-9A-Z ]+?)\s+(\d+)%\s*$', ln)   # the last (final) one
+            if m: s['byframes'] = (digits(m.group(1)), int(m.group(2)))
             m = re.match(r'REAL NUMBER: ([0-9A-Z ]+)', ln)
             if m: s['real'] = digits(m.group(1))
             if ln.startswith('scan path:'): s['path'] = ln.split(':', 1)[1].strip()
             if ln.startswith('UPS:'): s['ups'] = True
             if re.search(r'not possible', ln, re.I): s['notpossible'] = True
             if 'user mode' in ln.lower(): s['user'] = True
+        if not s['cands'] and s.get('byframes'):   # confirmed before the result screen: the report has no candidate list
+            s['cands'] = [s['byframes']]
         scans.append(s)
     return scans
 
@@ -74,6 +78,8 @@ def flags_for(s):
     real, c = s.get('real'), s['cands']
     if not real:
         f.append('no real number')
+    elif not c and s.get('path') == 'full decode':
+        pass   # a whole barcode read confirmed before the result screen: no candidate list in the report
     elif not c:
         f.append('no candidates' + (' (UPS only)' if s.get('ups') else ''))
     else:

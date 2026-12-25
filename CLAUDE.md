@@ -425,12 +425,21 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   phone. Next export: first scan the owner's edited test label (it killed the helper every time on 624): no "helper
   died" note = cured; read crash_logs/watcher.txt; "ML Kit barcode helper ..." notes.** PC cards cannot see this change (no ML Kit
   on the PC). Open idea: a Settings self-test that feeds the helper 3,970 x 60, 3,970 x 500, 2,000 x 30 to learn which it is.
-  **Export 20261224-2145 (full intake in progress):** 18 scans (builds 601 / 622 / 624), no wrong top answer; the three evening
-  scans are gallery pictures (the edited test label twice, damaged-exam label ...818619 once): archived, not in photos.list, no
-  Digit Crops taken from them. photos.list 378 lines, ups.list +3, final exam +4 packages. Eye pass: 52 of 195 phone-cut Digit
-  Crops rejected (cutter slips on the narrow print of the 9361 2896 labels, slivers on bold ...776044); damaged labels (to the
-  damaged exam): ...553912, ...565732, ...384091. tools/intake.py flags a right early-confirmed answer as "no candidates" (report
-  of such a scan has no candidate list): fix owed.
+  **Export 20261224-2145 (full intake, Dec 25; builds 626 = crash fix, 627 = tables):** 18 scans (builds 601 / 622 / 624), no wrong
+  top answer; the three evening scans are gallery pictures (the edited test label twice, damaged-exam label ...818619 once):
+  archived, not in photos.list, no Digit Crops taken from them. photos.list 378 lines, ups.list +3, final exam +4 packages.
+  Eye pass: 52 of 195 phone-cut Digit Crops rejected (Digit Cropper Score 73.3%: cutter slips on the narrow, void-ridden print of
+  four Amazon 9361 2896 labels from one failing printer, slivers on bold ...776044). Damaged labels (damaged exam, 7): ...553912,
+  ...565732, ...384091 and the four 9361 2896 labels (...603735, ...814835, ...117091, ...048225). **230 Unconfirmed on the review
+  page (page version 95): 143 phone-cut Digit Crops (35 usps, 108 exam), 52 hand recrops (rc1: 9 usps on ...776044, 43 exam), 35 UPS
+  label Character Crops (1ZR23950YW00622827 position 17 left out: half gone). NO TRAINING until the owner marks them; the crops
+  commit stays LOCAL as the LAST commit (tag local-crops-1224).** Then: review_done.py -> add_replacements.py -> review_done.py.
+  Step 5: postage_eye_notes + PostageCues (BASE 92 134, 94 41; only the 2 training packages counted), GroundSaver tables 47 starts /
+  39 shippers, EasyPost start +1. Rerun of the 9 non-final photos on shipped code: 7 USPS answers right at 100%, 2 stop on the UPS
+  number, nothing wrong. tools/intake.py: a right answer confirmed before the result screen is no longer flagged "no candidates".
+  Scan order flags only on a final-exam package and a gallery picture of an exam label (Data Matrix Repair 12 / 27 s): not tuned on.
+  Yellow boxes: `--set-box` takes fractions of the number line picture (sheet x / width, (sheet y - 46) / picture height), not sheet
+  pixels. Open: Sureness refit, the 52-reject cutter cases (after the marks: cropper_cases.py), steps 9-10 report.
 - **Sticker camera waits for the photo (owner, Dec 22):** a 1Z confirmed on the live preview no longer closes the camera (no photo was ever
   taken or exported): it is held in the background (CameraScreen upsHeld; usable only if a frame read it within 2 s of the press: exactly, or
   for a fused answer a raw read at most 2 characters away) and handed over with the photo once Take sticker photo is pressed
