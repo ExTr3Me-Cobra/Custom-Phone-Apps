@@ -70,8 +70,6 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
                 startSetupCheck()
                 return
             }
-            // Other phones: their own preview is on screen before the picture is saved.
-            if (!samsungPhone) coverEarly()
             // Samsung writes the file in steps; look once it has settled.
             handler.removeCallbacks(check)
             handler.postDelayed(check, 500)
@@ -132,23 +130,6 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
     private var coverSession = 0
     private var lastWindowsCheck = 0L
 
-    private var lastCoveredId = -1L
-
-    /**
-     * A screenshot has just appeared in the phone's pictures (maybe still being saved): the
-     * phone's own preview is covered now, not a couple of seconds later once the file is done.
-     */
-    private fun coverEarly() {
-        if (coverActive || openPending || card != null || !enabled()) return
-        if (service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return
-        val id = runCatching { newestScreenshotIncludingUnsaved() }.getOrNull() ?: return
-        if (id == lastCoveredId || id == lastShownId) return
-        lastCoveredId = id
-        ViperLog.i("SCREENSHOT", "A screenshot is being saved: covering the phone's preview")
-        logWindows()
-        coverPhoneToolbar(null, null)
-    }
-
     /**
      * From the accessibility service, whenever windows change: the phone's screenshot preview
      * shows the moment the screenshot is taken, about a second before the picture is saved, so
@@ -207,12 +188,12 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
                         ViperLog.i("SCREENSHOT", "Phone's screenshot toolbar gone: button removed")
                         removeCover(); return
                     }
-                    age in 300..8_000 && cover == null -> {
+                    age in 1_500..6_000 && cover == null -> {
                         // Its layout can't be read: cover the corner where phones show it, briefly.
                         ViperLog.i("SCREENSHOT", "Phone's screenshot toolbar not readable: covering the bottom-left corner")
                         placeCover(fallbackBounds())
                     }
-                    !everFound && age > 8_000 -> { removeCover(); return }
+                    !everFound && age > 6_000 -> { removeCover(); return }
                 }
                 // Something else came to the front (e.g. the phone's own editor): off at once.
                 if (front != null && front != frontAtStart && front != service.packageName && "systemui" !in front && found == null) {
@@ -266,9 +247,7 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
     /** The bottom-left corner, where Android and most phones put the screenshot preview. */
     private fun fallbackBounds(): Rect {
         val m = service.resources.displayMetrics
-        // Measured on a phone whose preview can't be read: the small picture and its column of
-        // buttons (edit, share, scroll, delete) fill the left half, from two thirds down.
-        return Rect(0, (m.heightPixels * 0.62f).toInt(), (m.widthPixels * 0.52f).toInt(), m.heightPixels - systemBar("navigation_bar_height"))
+        return Rect(0, (m.heightPixels * 0.55f).toInt(), (m.widthPixels * 0.55f).toInt(), m.heightPixels - systemBar("navigation_bar_height"))
     }
 
     private fun placeCover(at: Rect) {
@@ -398,25 +377,22 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
     /** The newest screenshot's id, also while Samsung is still writing it; null if none just now. */
     private fun newestScreenshotIncludingUnsaved(): Long? {
         val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        val projection = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DATE_ADDED) +
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) arrayOf(MediaStore.Images.Media.OWNER_PACKAGE_NAME) else emptyArray()
+        val projection = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DATE_ADDED)
         val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             resolver.query(collection, projection, android.os.Bundle().apply {
                 putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?")
-                putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("%Screenshot%"))
+                putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("%Screenshots%"))
                 putStringArray(android.content.ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(MediaStore.Images.Media.DATE_ADDED))
                 putInt(android.content.ContentResolver.QUERY_ARG_SORT_DIRECTION, android.content.ContentResolver.QUERY_SORT_DIRECTION_DESCENDING)
                 putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
             }, null)
         } else {
             @Suppress("DEPRECATION")
-            resolver.query(collection, projection, "${MediaStore.Images.Media.DATA} LIKE ?", arrayOf("%/Screenshot%"), "${MediaStore.Images.Media.DATE_ADDED} DESC")
+            resolver.query(collection, projection, "${MediaStore.Images.Media.DATA} LIKE ?", arrayOf("%/Screenshots/%"), "${MediaStore.Images.Media.DATE_ADDED} DESC")
         }
         cursor?.use {
             if (!it.moveToFirst()) return null
             if (System.currentTimeMillis() / 1000 - it.getLong(1) > MAX_AGE_SECONDS) return null
-            // Not a copy Viper Vision itself saved there.
-            if (it.columnCount > 2 && it.getString(2) == service.packageName) return null
             return it.getLong(0)
         }
         return null
@@ -468,10 +444,10 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
             MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.DATE_ADDED
         ) + if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) arrayOf(MediaStore.Images.Media.OWNER_PACKAGE_NAME) else emptyArray()
         val (selection, args) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? AND ${MediaStore.Images.Media.IS_PENDING} = 0" to arrayOf("%Screenshot%")
+            "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? AND ${MediaStore.Images.Media.IS_PENDING} = 0" to arrayOf("%Screenshots%")
         } else {
             @Suppress("DEPRECATION")
-            "${MediaStore.Images.Media.DATA} LIKE ?" to arrayOf("%/Screenshot%")
+            "${MediaStore.Images.Media.DATA} LIKE ?" to arrayOf("%/Screenshots/%")
         }
         resolver.query(collection, projection, selection, args, "${MediaStore.Images.Media.DATE_ADDED} DESC")?.use { cursor ->
             if (!cursor.moveToFirst()) return null
