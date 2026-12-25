@@ -26,7 +26,7 @@
 
     # Runs a command on the phone. Only single quotes may be used inside it.
     function Invoke-Phone([string]$command) {
-        @(& $adb -s $serial shell $command 2>&1 | ForEach-Object { "$_".TrimEnd() })
+        @(& $adb -s $serial shell -n $command 2>&1 | ForEach-Object { "$_".TrimEnd() })
     }
 
     function Get-AppRecord([string]$package) {
