@@ -1,11 +1,11 @@
-// The main flow on an iPhone-sized screen: sample data, ranks, import an Android backup, log a workout, reload, finish, backup, offline.
+// The main flow on an iPhone-sized screen: first pop-up and welcome, sample data, ranks, import an Android backup, log a workout, reload, finish, backup, offline.
 // Run: python3 -m http.server 8123 &  then  PORT=8123 node tools/test/flow.js   (SHOTS=dir saves screenshots there)
 const {chromium,devices}=require('playwright');const assert=require('assert');
 (async()=>{
  const br=await chromium.launch();const ctx=await br.newContext({...devices['iPhone 14'],deviceScaleFactor:1,acceptDownloads:true});
  const p=await ctx.newPage();p.setDefaultTimeout(4000);const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()=='error'&&errs.push(m.text()));p.on('response',r=>r.status()>=400&&errs.push(r.status()+r.url()));
  const tap=s=>p.locator(s).first().tap();const shot=n=>p.screenshot({path:`${process.env.SHOTS||'/tmp'}/${n}.png`});const txt=()=>p.locator('#screen').innerText();
- await p.goto('http://localhost:'+(process.env.PORT||8123)+'/');await p.waitForSelector('.tabs');await shot('01empty');
+ await p.goto('http://localhost:'+(process.env.PORT||8123)+'/');await require('./firstrun')(p,'ios');await p.waitForSelector('.tabs');await shot('01empty');
  await tap('[data-a=sample]');await p.waitForTimeout(300);await shot('02home');
  await tap('[data-a=groups]');await p.waitForTimeout(100);await shot('03groups');
  await tap('.group .ex');await p.waitForSelector('.rank-chart');await shot('04rank');await p.goBack();await p.waitForTimeout(200);
@@ -37,7 +37,7 @@ const {chromium,devices}=require('playwright');const assert=require('assert');
  // new routine
  await tap('[data-v=workout]');await tap('[data-a=editRoutine]');await p.locator('#rname').fill('Legs');await tap('[data-a=addExercises]');await p.waitForTimeout(200);await tap('[data-a=pick]');await tap('[data-a=pickDone]');await p.waitForTimeout(200);assert.equal(await p.locator('#rname').inputValue(),'Legs');await shot('14edit');await tap('[data-a=saveRoutine]');await p.waitForTimeout(200);assert((await txt()).includes('Legs'));
  // kg + backup
- await tap('[data-v=settings]');await p.locator('#p-kg').selectOption('true');assert.equal(await p.locator('#p-bw').inputValue(),'83.91');await p.locator('#p-kg').selectOption('false');
+ await tap('[data-v=settings]');await tap('[data-k=kg][data-v=true]');assert.equal(await p.locator('#p-bw').inputValue(),'83.91');await tap('[data-k=kg][data-v=false]');
  await p.evaluate(()=>{navigator.canShare=undefined});const [d]=await Promise.all([p.waitForEvent('download'),tap('[data-a=export]')]);const j=JSON.parse(require('fs').readFileSync(await d.path()));console.log('backup',j.workouts.length,j.routines.length,j.profile.rankMode,JSON.stringify(j.workouts[0]).slice(0,300));
  // bad file
  [fc]=await Promise.all([p.waitForEvent('filechooser'),tap('[data-a=import]')]);await fc.setFiles(__filename);await p.waitForTimeout(200);assert((await p.locator('#toast').innerText()).includes("isn't a Loadout"));

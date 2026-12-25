@@ -1,0 +1,8 @@
+/* The Share screens: tick boxes, the exercise pickers and the 9:16 previews. */
+.share { gap: 4px; } .shareh { font-size: 17px; margin-top: 12px; } .share > .shareh:first-child { margin-top: 0; }
+.tickrow { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 48px; border-radius: 8px; }
+.cbox { flex: none; width: 22px; height: 22px; border-radius: 4px; border: 2px solid var(--sub); display: grid; place-items: center; font-style: normal; font-size: 15px; font-weight: 700; line-height: 1; margin-left: 12px; }
+.cbox.on { background: var(--blue); border-color: var(--blue); }
+.sharex { padding-left: 48px; display: grid; gap: 6px; } .sharex .row { gap: 4px; } .sharex select { font-size: 16px; }
+canvas.sharepic { display: block; width: 100%; aspect-ratio: 9/16; background: #0b0b0d; margin-top: 12px; } .shareh + canvas.sharepic { margin-top: 4px; }
+.sharego { margin-top: 14px; gap: 10px; } .sharego .btn { flex: 1; }
