@@ -78,7 +78,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   await tap('[data-a=oLeave]'); assert((await p.locator('#sheet').innerText()).includes('Go back without saving?')); await tap('#sheet [data-pick=""]'); assert(await p.locator('#osets').count());
   // Finish: saved as a one-exercise workout marked as a test, and the rank comes from the single.
   const before = await db(DB => DB.workouts.length);
-  await tap('.top [data-a=oFinish]'); await p.waitForSelector('.tabs, .scroll.center'); await p.waitForTimeout(500);
+  await tap('.top [data-a=oFinish]'); await p.waitForSelector('.tabs, .scroll.center, .rank-chart, #sheet [data-pick]'); await p.waitForTimeout(500);
   // (The reload above forgot which rank-ups were already shown, so the rise shows once more here.)
   while (await p.locator('#sheet [data-pick]').count()) { await tap('#sheet [data-pick]'); await p.waitForTimeout(100); }
   await shot('o12done');
@@ -104,7 +104,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   assert.equal(await p.locator('.o-fire').count(), 0, 'no effects when they are switched off'); assert.equal(await p.locator('input[data-k=w]').count(), 0);
   t = await txt(); assert(t.includes('Your sets') && t.includes('Then one all-out set') && t.includes('No weight to log')); await shot('o13reps');
   await tap('.tick[data-i="0"]'); await tap('#ofin'); assert.equal(await p.locator('#oerr').innerText(), 'Enter the reps you did.');
-  await p.locator('input[data-k=r][data-i="0"]').fill('8'); await tap('#ofin'); await p.waitForSelector('.scroll.center, .tabs'); await p.waitForTimeout(400);
+  await p.locator('input[data-k=r][data-i="0"]').fill('8'); await tap('#ofin'); await p.waitForSelector('.scroll.center, .tabs, .rank-chart, #sheet [data-pick]'); await p.waitForTimeout(400);
   while (await p.locator('#sheet [data-pick]').count()) { await tap('#sheet [data-pick]'); await p.waitForTimeout(100); }
   assert.deepEqual(await db(DB => DB.workouts.filter(w => w.test).map(w => w.items[0].sets).find(s => s[0].w == null)), [{ r: 8, f: false, x: true }]);
   // Ranks switched off: the button goes.
