@@ -83,7 +83,10 @@ restorer('picture', async d => {
 
 // ---------- Your own pictures ----------
 /** The Android app's list of which saved pictures are your own photos, kept up to date so backups match. */
-function markOwn(id, mine) {
+const ownName = id => `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.jpg`;
+/** Is this exercise's saved picture your own photo (not an AI picture made on this phone)? */
+export const isOwn = id => !!picUrl(id) && fileJson('own_photos.json', []).includes(ownName(id));
+export function markOwn(id, mine) {
   const name = `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.jpg`, s = new Set(fileJson('own_photos.json', []));
   if (mine === s.has(name)) return;
   if (mine) s.add(name); else s.delete(name);
@@ -98,10 +101,14 @@ async function square(blob) {
 }
 async function binPicture(e) {
   const key = `bin:${C.newId()}`;
-  await setPic(key, await picBlob(e.i)); await trash('picture', e.n, { id: e.i, key }); await setPic(e.i, null); markOwn(e.i, false);
+  await setPic(key, await picBlob(e.i)); await trash('picture', e.n, { id: e.i, key }); markOwn(e.i, false);
+  // The AI picture it replaced (if one was made on this phone) comes back; otherwise the built-in one shows again.
+  const ai = picUrl(`ai:${e.i}`) ? await picBlob(`ai:${e.i}`) : null;
+  await setPic(e.i, ai); if (ai) await setPic(`ai:${e.i}`, null);
 }
 async function pictureBack(id, key) {
   const blob = await picBlob(key); if (!blob) return;
+  if (picUrl(id) && !isOwn(id)) await setPic(`ai:${id}`, await picBlob(id));
   await setPic(id, blob); await setPic(key, null); markOwn(id, true);
 }
 
@@ -257,7 +264,7 @@ function chart(st, e) {
 const PANEL = {
   picture: e => {
     const src = bigPic(e);
-    return `${src ? `<div class="heropic" data-hero><img src="${src}" alt="${esc(e.n)}">${picUrl(e.i) ? '' : '<span>AI generated image.<br>May be inaccurate</span>'}</div>` : ''}<div class="mapbox">${bodyMap(C.muscles(e))}${HEAT_KEY}</div><div class="pad">${act('exPicture', '📷 Your picture', 'btn')}</div>`;
+    return `${src ? `<div class="heropic" data-hero><img src="${src}" alt="${esc(e.n)}">${isOwn(e.i) ? '' : '<span>AI generated image.<br>May be inaccurate</span>'}</div>` : ''}<div class="mapbox">${bodyMap(C.muscles(e))}${HEAT_KEY}</div><div class="pad">${act('exPicture', '📷 Your picture', 'btn')}${api.aiButton?.(e) ?? ''}</div>${api.aiStatus?.(e) ?? ''}`;
   },
   name: e => `<div class="pad tight"><h2>${starred(e)}</h2><p>Primary: ${esc(groupName(C.shownGroup(e) || 'other'))}</p><p class="sub">${esc(e.e)} · ${TYPE_LABEL[e.t]}</p></div>`,
   howto: e => `<div class="pad"><div class="card row howto"><span aria-hidden="true">⚖</span><div class="grow"><b>How to log</b><p class="sub">${weightHint(e)}</p>${stackChip(e)}</div></div></div>`,
@@ -412,13 +419,18 @@ Object.assign(A, {
   exHistory: () => { top().hist = !top().hist; redraw(); }, exForm: () => { top().form = !top().form; redraw(); },
   sources: async () => { top().src = !top().src; refs ??= await fetch('data/refs.json').then(r => r.json()).catch(() => null); redraw(); },
   exPicture: async () => {
-    const e = exercise(top().id), own = picUrl(e.i);
+    const e = exercise(top().id), own = isOwn(e.i);
     // An iPhone offers the camera and the photo library itself; Android needs to be told which.
     const v = isIOS() && !own ? 'pick' : await choose('', [...(isIOS() ? [['pick', 'Choose or take a photo']] : [['pick', 'Choose from gallery'], ['cam', 'Take a photo']]), ...(own ? [['del', 'Remove picture', 'red']] : [])]);
     if (v === 'del') { await binPicture(e); return redraw(); }
     if (!v) return;
     const blob = await pickPhoto(1024, v === 'cam'); if (!blob) return;
-    try { await setPic(e.i, await square(blob)); markOwn(e.i, true); } catch { toast("Couldn't use that picture."); }
+    try {
+      const mine = await square(blob);
+      // Before your photo replaces an AI picture made on this phone, keep that picture: removing your photo brings it back.
+      if (picUrl(e.i) && !own) await setPic(`ai:${e.i}`, await picBlob(e.i));
+      await setPic(e.i, mine); markOwn(e.i, true);
+    } catch { toast("Couldn't use that picture."); }
     if (top().id === e.i) redraw();
   },
   exMenu: async () => {

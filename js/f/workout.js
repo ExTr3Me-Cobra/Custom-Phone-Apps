@@ -69,7 +69,7 @@ const planCells = (t, s) => {
 S.routine = st => {
   const r = DB.routines.find(x => x.id === st.id); if (!r) return gone();
   const start = act('start', 'Start Routine', 'btn go', `data-id="${esc(r.id)}"`);
-  return topBar('Routine', act('editRoutine', 'Edit', '', `data-id="${esc(r.id)}"`)) + `<div class="scroll flush" style="padding-bottom:32px"><h2 style="padding:16px">${esc(r.name?.trim() ? r.name : 'Routine')}</h2><div style="padding:0 16px 8px">${start}</div>
+  return topBar('Routine', act('editRoutine', 'Edit', '', `data-id="${esc(r.id)}"`)) + `<div class="scroll flush" style="padding-bottom:32px"><h2 style="padding:16px">${esc(r.name?.trim() ? r.name : 'Routine')}</h2><div style="padding:0 16px 8px">${start}${api.aiRoutine?.(r) ?? ''}${api.aiPanel?.() ?? ''}</div>
     ${r.items.map(it => {
     const e = exercise(it.ex), ws = e && [.9, ...WIDTHS[e.t]];
     return exHead(it, 0, '', false) + (it.note?.trim() ? `<p class="sub" style="padding:2px 16px">${esc(it.note)}</p>` : '') + restLine(it)

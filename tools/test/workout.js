@@ -102,7 +102,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   await holdDrag('.exhead[data-drag="active:3"]', 2150, -400); assert.deepEqual(await db('d => d.active.items.map(i => i.ex)'), ['Plank', 'Barbell_Bench_Press_-_Medium_Grip', 'Seated_Dumbbell_Press', 'Triceps_Pushdown']);
   await wait(300); assert(/^0:0[4-7]$/.test(await val('t', 0, 0)));                         // the stopwatch moved with its set
   await tap('#it0 [data-a=watch]'); assert(/^0:0[4-8]$/.test(await val('t', 0, 0))); await tick(0, 0); await wait(50); await shot('active2');
-  await tap('[data-a=bigMap]'); await shot('bigmap'); await tap('.wk-bigmap');
+  await clearPops(); await tap('[data-a=bigMap]'); await shot('bigmap'); await tap('.wk-bigmap');
   // Reload: the workout, its ticks and the pause-free clock are all still there.
   await wait(400); await p.reload(); await p.waitForSelector('.resume'); await tap('.resume'); await p.waitForSelector('#it0');
   assert.equal(await p.locator('.set.done').count(), 6); assert(/^10:[01]\d$/.test(await txt('#clock')));

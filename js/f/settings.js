@@ -96,7 +96,7 @@ S.settings = () => {
     ${panelsHtml('settings', {})}
     ${S.bin ? `<div class="card"><h3>Recycle Bin</h3><p class="sub small">Deleted routines (saved and logged), exercises and pictures wait here for 30 days, so you can put them back.</p>${act('go', `🗑  Recycle Bin${DB.bin.length ? ` (${DB.bin.length})` : ''}`, 'btn', 'data-s="bin"')}</div>` : ''}
     ${A.hevyImport ? `<div class="card"><h3>Import from the Hevy app</h3>${act('hevyImport', 'Import Hevy App data (.csv)', 'btn')}</div>` : ''}
-    <p class="sub small center">Loadout for the web${build && ` · build ${build}`}<br>Ranks here use the V1 standards, so they can differ from the Android app's.</p></div>`;
+    <p class="sub small center">Loadout for the web${build && ` · build ${build}`}</p></div>`;
 };
 async function checkStorage() {
   const kept = await navigator.storage?.persisted?.().catch(() => false);
