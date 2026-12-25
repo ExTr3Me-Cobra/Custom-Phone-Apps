@@ -1,0 +1,11 @@
+/* Home: the totals card, calendar, the completed-routines drop-down and workout cards. */
+.top .help { font-size: 22px; font-weight: 600; min-width: 44px; justify-self: start; display: grid; place-items: center; line-height: 1; }
+.home .seg { margin-bottom: 10px; } .home .seg button { padding: 0 12px; font-size: 13px; min-height: 36px; }
+.cal-toggle { min-width: 56px; min-height: 44px; text-align: right; margin: -4px 0 6px; white-space: nowrap; }
+.cal-head { margin-top: 12px; gap: 0; } .cal-head button { font-size: 26px; min-width: 48px; min-height: 44px; text-align: center; }
+.btn.drop { position: relative; padding: 8px 40px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btn.drop .blue { position: absolute; right: 16px; top: 50%; translate: 0 -50%; transition: rotate .26s; } .btn.drop.open .blue { rotate: 180deg; }
+.home > .btn { font-size: 15px; }
+.welcome { display: grid; gap: 10px; padding-top: 4px; } .welcome h2 { font-size: 22px; } .welcome .btn.go { margin: 2px 0 8px; }
+.wcard .map { width: 72px; height: 72px; flex: none; border-radius: 10px; background: #000; overflow: hidden; display: grid; place-items: center; }
+.wcard .stats { margin: 8px 0; } .wcard .line { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
