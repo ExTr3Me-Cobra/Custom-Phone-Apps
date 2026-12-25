@@ -91,6 +91,9 @@ jobs:
 
   debug:
     name: Debug APK
+    # A push whose commit message carries [no build] changes nothing the app does (tests, notes, lab work):
+    # the tests still run, no APK is made or published (owner, Dec 25).
+    if: ${{ !contains(github.event.head_commit.message, '[no build]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
