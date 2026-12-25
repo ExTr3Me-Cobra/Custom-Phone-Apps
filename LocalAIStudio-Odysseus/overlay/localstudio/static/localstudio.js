@@ -68,6 +68,50 @@ const REMOVED_KEYBINDS = ['open_calendar', 'open_compare', 'open_cookbook', 'ope
   'open_skills', 'open_notes', 'open_tasks', 'open_gallery', 'incognito'];
 // "Nobody" mode (a chat that saves nothing) is gone. If it was left switched on, switch it off.
 // ---- Demi Lab matches this window: report colours, font and snake settings when they change ----
+// While Demi replies, the chat stays scrolled to the newest text, wherever it was scrolled to
+// when the message was sent. Scrolling up yourself during a reply pauses that until the next one.
+let following = false, followUntil = 0, followTimer = 0;
+function chatScroller() {
+  let e = document.getElementById('chat-history');
+  for (; e && e !== document.body; e = e.parentElement) {
+    const o = getComputedStyle(e).overflowY;
+    if ((o === 'auto' || o === 'scroll') && e.scrollHeight > e.clientHeight + 1) return e;
+  }
+  return document.getElementById('chat-history');
+}
+function toBottom() {
+  const sc = chatScroller();
+  if (sc) sc.scrollTop = sc.scrollHeight;
+}
+function startFollowing() {
+  following = true; followUntil = Date.now() + 4000; toBottom();
+  if (followTimer) return;
+  const btn = document.querySelector('.send-btn');
+  let endedAt = 0;
+  // The app sometimes moves the chat back up on its own while or just after a reply is written,
+  // so the position is held at the bottom until shortly after the reply has ended.
+  followTimer = setInterval(() => {
+    const streaming = btn && btn.dataset.mode === 'streaming';
+    if (following) toBottom();
+    if (streaming || Date.now() < followUntil) { endedAt = 0; return; }
+    if (!endedAt) endedAt = Date.now();
+    if (!following || Date.now() - endedAt > 1500) { clearInterval(followTimer); followTimer = 0; following = false; }
+  }, 100);
+}
+function followReplies() {
+  const hist = document.getElementById('chat-history');
+  if (!hist) return;
+  new MutationObserver(() => { if (following) requestAnimationFrame(() => { if (following) toBottom(); }); })
+    .observe(hist, { childList: true, subtree: true, characterData: true });
+  // You scrolling up during a reply means "let me read": stop following for this reply.
+  const pause = () => { following = false; };
+  hist.addEventListener('wheel', (e) => { if (e.deltaY < 0) pause(); }, { passive: true });
+  let ty = null;
+  hist.addEventListener('touchstart', (e) => { ty = e.touches[0] ? e.touches[0].clientY : null; }, { passive: true });
+  hist.addEventListener('touchmove', (e) => { const y = e.touches[0] ? e.touches[0].clientY : null; if (ty !== null && y !== null && y - ty > 12) pause(); }, { passive: true });
+  window.addEventListener('keydown', (e) => { if (e.key === 'PageUp' || e.key === 'ArrowUp' || e.key === 'Home') pause(); }, true);
+}
+
 // The button in the message box is a Send button, and a Stop button while Demi is replying.
 // It used to turn into a "+" that started a new chat whenever the box was empty in a chat.
 const SEND_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
@@ -804,6 +848,7 @@ window.fetch = function (input, init) {
   let chat = false;
   try { chat = String(input && input.url || input).includes('/api/chat_stream'); } catch (_) {}
   if (chat) lastStreamAt = Date.now();
+  if (chat) { try { startFollowing(); } catch (_) {} }
   if (chat && pendingPersona) {
     // First message of a chat whose persona was chosen on the home screen: save the persona to
     // this chat first, so even the first reply follows it.
@@ -1003,6 +1048,7 @@ async function boot() {
   try { initRings(); } catch (e) { console.warn('Medusa AI Studio: usage rings failed to start', e); }
   followPcSnakes();
   try { sendButtonOnly(); } catch (e) { console.warn('Medusa AI Studio: send button fix failed', e); }
+  try { followReplies(); } catch (e) { console.warn('Medusa AI Studio: reply following failed', e); }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) followPcSnakes(); });
   // "This window is still open": keeps the phone keeper from stopping Medusa under an open window.
   setInterval(() => { fetch('/lo/api/alive', { cache: 'no-store' }).catch(() => {}); }, 45000);
