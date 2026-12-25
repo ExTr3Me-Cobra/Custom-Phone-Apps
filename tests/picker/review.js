@@ -94,12 +94,6 @@ const res = JSON.stringify({
   check('Ctrl+F leaves the open picker alone', inside, inside);
   await p.evaluate(() => { window.__hold = false; closePicker(); });
 
-  // the theme button closes the menu it opened
-  await p.click('#themeBtn');
-  let menu = await p.evaluate(() => !document.getElementById('menu').hidden);
-  await p.click('#themeBtn');
-  const after = await p.evaluate(() => !document.getElementById('menu').hidden);
-  check('the theme button opens its menu, and a second click closes it', menu && !after, [menu, after]);
 
   // a file dragged over the window can't be dropped into it (it would replace the app)
   const prevented = await p.evaluate(() => {

@@ -80,11 +80,9 @@ const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name +
   check('the Paste button takes the first link of several', v === 'https://example.test/c', v);
   await p.evaluate(() => closePicker());
 
-  // --- the theme moved; Batch took its place
+  // --- Batch took the theme button's place
   check('the top bar has the Batch button', await p.isVisible('#batchBtn'), null);
-  await p.click('#themeBtn');
-  check('the theme menu still opens from its new place', await p.isVisible('#menu'), null);
-  await p.keyboard.press('Escape');
+  check('the theme button is gone', await p.evaluate(() => !document.getElementById('themeBtn')), null);
 
   // --- the batch window
   await p.click('#batchBtn');

@@ -1344,29 +1344,7 @@ function applyTheme(name) {
   try { localStorage.setItem('theme', name); } catch (_) { /* not needed */ }
   basiliskSnakes(name === 'forest');     // Forest: snakes slither behind the window's contents (snakes.js)
 }
-$('themeBtn').addEventListener('click', (ev) => {
-  ev.stopPropagation();
-  const m = $('menu');
-  if (!m.hidden) { closeMenu(); return; }
-  m.replaceChildren();
-  const now = document.documentElement.dataset.theme;
-  for (const [key, label, color] of THEMES) {
-    const b = el('button');
-    b.type = 'button';
-    b.setAttribute('role', 'menuitemradio');
-    b.setAttribute('aria-checked', String(key === now));
-    const sw = el('span', 'swatch');
-    sw.style.background = color;
-    b.append(sw, label);
-    if (key === now) b.appendChild(icon('check', 'ic check'));
-    b.onclick = () => { closeMenu(); applyTheme(key); call('set_theme', key); };
-    m.appendChild(b);
-  }
-  placeMenu(m, $('themeBtn'));
-  menuOpener = $('themeBtn');
-  m.querySelector('[aria-checked="true"]').focus();
-});
-
+// the saved theme still applies at start; the top-bar spot that picked it is the Batch button now
 try { applyTheme(localStorage.getItem('theme') || 'midnight'); } catch (_) { applyTheme('midnight'); }
 
 function setFolder(f) { $('openFolder').textContent = f; $('openFolder').title = 'Open ' + f; }
