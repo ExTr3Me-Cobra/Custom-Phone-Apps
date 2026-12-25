@@ -439,7 +439,7 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   number, nothing wrong. tools/intake.py: a right answer confirmed before the result screen is no longer flagged "no candidates".
   Scan order flags only on a final-exam package and a gallery picture of an exam label (Data Matrix Repair 12 / 27 s): not tuned on.
   Yellow boxes: `--set-box` takes fractions of the number line picture (sheet x / width, (sheet y - 46) / picture height), not sheet
-  pixels. Open: Sureness refit, the 52-reject cutter cases (after the marks: cropper_cases.py), steps 9-10 report.
+  pixels. Sureness refit (data job 20261225-033222-03c55b, 490 scans, 116 packages): exam scans 0 wrong at >= 90% with shipped and new weights alike, no gain -> NOT adopted. Open: the 52-reject cutter cases (after the marks: cropper_cases.py).
 - **Sticker camera waits for the photo (owner, Dec 22):** a 1Z confirmed on the live preview no longer closes the camera (no photo was ever
   taken or exported): it is held in the background (CameraScreen upsHeld; usable only if a frame read it within 2 s of the press: exactly, or
   for a fused answer a raw read at most 2 characters away) and handed over with the photo once Take sticker photo is pressed
