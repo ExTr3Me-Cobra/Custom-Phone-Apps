@@ -1,6 +1,6 @@
 // The Recycle Bin (RecycleBin.kt): everything you delete waits here for 30 days before it's gone for good.
 import { DB, Units } from '../core.js';
-import { A, S, BIN_DAYS, act, binForget, confirm, esc, on, put, redraw, restoreFromBin, restorer, toast, topBar } from '../ui.js';
+import { A, S, BIN_DAYS, act, binForget, confirm, esc, on, put, redraw, restoreFromBin, restorer, setPic, toast, topBar } from '../ui.js';
 
 const DAY = 864e5;
 const KINDS = {
@@ -11,6 +11,8 @@ const daysLeft = it => Math.max(0, BIN_DAYS - Math.floor((Date.now() - it.at) / 
 /** Throws away anything that's been here 30 days or more. Runs when the app starts and when you open the bin. */
 function purge() { const old = DB.bin.filter(it => it.at < Date.now() - BIN_DAYS * DAY).map(it => it.id); if (old.length) binForget(old); }
 on('boot', purge);
+// A deleted exercise's or picture's photo waits beside the bin (data.key): it goes when the entry does.
+on('binGone', it => { if (it.data?.key) setPic(it.data.key, null); });
 
 // A discarded routine in progress comes back as a finished workout with the sets you'd ticked.
 restorer('discarded', (w, item) => {
@@ -29,7 +31,8 @@ S.bin = () => {
       <p class="sub small">Deleted ${Units.date(it.at)} · gone in ${d} day${d === 1 ? '' : 's'}</p>${act('binDelete', 'Delete now', 'red small binnow', `data-id="${it.id}"`)}</div>${act('binRestore', 'Restore', 'btn binback', `data-id="${it.id}"`)}</div>`; }).join('')}</div>`;
 };
 Object.assign(A, {
-  binRestore: async d => { const r = await restoreFromBin(d.id); if (r === true) toast('Restored.'); else toast(typeof r === 'string' ? r : "Couldn't restore it.", 5000); redraw(); },
+  binRestore: async d => { let r; try { r = await restoreFromBin(d.id); } catch { return redraw(); }   // the feature said why, and it stays in the bin
+    if (r === true) toast('Restored.'); else toast(typeof r === 'string' ? r : "Couldn't restore it.", 5000); redraw(); },
   binDelete: async d => { const it = DB.bin.find(x => x.id === d.id); if (it && await confirm(`Delete "${it.label}" for good? This can't be undone.`, 'Delete')) { await binForget([it.id]); redraw(); } },
   binEmpty: async () => { if (await confirm("Delete everything in the Recycle Bin for good? This can't be undone.", 'Delete everything')) { await binForget(DB.bin.map(x => x.id)); redraw(); } },
 });
