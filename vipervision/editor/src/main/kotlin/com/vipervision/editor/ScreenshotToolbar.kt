@@ -297,9 +297,12 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
                 setOnClickListener {
                     val shot = coverShot
                     removeCover()
+                    ViperLog.i("SCREENSHOT", "Phone's screenshot toolbar tapped: opening Viper Vision's editor (picture ${if (shot != null) "ready" else "not saved yet"})")
+                    // A tap always opens the newest screenshot, also one already noticed.
+                    lastShownId = -1L
+                    runCatching { if (shot != null) show(shot) else openWhenSaved(System.currentTimeMillis()) }
+                        .onFailure { ViperLog.error("SCREENSHOT", "couldn't open the editor from the tap", it) }
                     sendPhoneEditorBack()
-                    ViperLog.i("SCREENSHOT", "Phone's screenshot toolbar tapped: opening Viper Vision's editor")
-                    if (shot != null) show(shot) else openWhenSaved(System.currentTimeMillis())
                 }
             }
             runCatching { wm.addView(view, params); cover = view }
@@ -309,6 +312,14 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
     }
 
     private var guardSession = 0
+
+    private val homePackage by lazy {
+        runCatching {
+            service.packageManager.resolveActivity(
+                android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME), 0
+            )?.activityInfo?.packageName
+        }.getOrNull()
+    }
 
     /**
      * Some phones' screenshot previews watch every touch on the screen, so a tap on the button
@@ -327,7 +338,9 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
                 val now = System.currentTimeMillis()
                 if (now - started > 5_000 || sent >= 2) return
                 val front = runCatching { service.rootInActiveWindow?.packageName?.toString() }.getOrNull()
-                if (front != null && front != before && front != service.packageName && now - lastSent > 600) {
+                if (front != null && front != before && front != service.packageName && front != homePackage &&
+                    "systemui" !in front && front != "android" && now - lastSent > 600
+                ) {
                     ViperLog.i("SCREENSHOT", "The phone opened $front from the same tap: sent back")
                     service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
                     sent++
