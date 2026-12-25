@@ -47,7 +47,7 @@ async function run(br, os, width) {
   // A ticked set earns Iron Habit I: it waits for the rank pop-up, then only Continue closes it.
   await p.goBack(); await tap('[data-v=workout]'); await tap('[data-a=start]'); await p.waitForSelector('#it0');
   await p.locator('input[data-f=r][data-i="0"][data-n="0"]').fill('20'); await tap('.tick[data-i="0"][data-n="0"]'); await p.waitForTimeout(600);
-  assert((await txt('#sheet')).includes('Rank up!')); assert.equal(await p.locator('#badgepop > *').count(), 0); await shot('6rank'); await tap('#sheet [data-pick]');
+  assert(/RANK UP!|RANKED!/.test(await txt('#wk-pop'))); assert.equal(await p.locator('#badgepop > *').count(), 0); await shot('6rank'); while (await p.locator('#wk-pop [data-ans]').count()) { await p.locator('#wk-pop [data-ans]').first().dispatchEvent('click'); await p.waitForTimeout(80); }
   await p.waitForSelector('#badgepop [role=dialog]'); d = await txt('#badgepop');
   assert(d.includes('BADGE EARNED!') && d.includes('Iron Habit I') && d.includes('Finish 50 routines.'), d);
   assert(!await p.locator('#badgepop > button').isVisible());
@@ -57,7 +57,7 @@ async function run(br, os, width) {
   await p.locator('#badgepop > button').tap({ force: true }); // it pulses, so it never holds still
   assert.equal(await p.locator('#badgepop > *').count(), 0);
   // Unticking and ticking again doesn't show it twice; the second set earns nothing new.
-  const clear = async () => { await p.waitForTimeout(300); if (await p.locator('#sheet [data-pick]').count()) await tap('#sheet [data-pick]'); };
+  const clear = async () => { await p.waitForTimeout(300); while (await p.locator('#wk-pop [data-ans]').count()) { await p.locator('#wk-pop [data-ans]').first().dispatchEvent('click'); await p.waitForTimeout(80); } };
   await tap('.tick[data-i="0"][data-n="0"]'); await tap('.tick[data-i="0"][data-n="0"]'); await clear(); await tap('.tick[data-i="0"][data-n="1"]'); await clear();
   await p.waitForTimeout(400); assert.equal(await p.locator('#badgepop > *').count(), 0);
 

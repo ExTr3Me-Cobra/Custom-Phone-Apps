@@ -103,7 +103,9 @@ async function syncPics() {
     if (r.ok || r.status === 404 || r.status === 409 || r.status === 422) { delete done[id]; await save({}); }
   }
 }
-function schedule(ms) { clearTimeout(timer); timer = setTimeout(() => syncNow(), ms); }
+let due = 0;
+/** Backs up in [ms], unless one is already due sooner (a later small change must not push back the save after a workout). */
+function schedule(ms) { const at = Date.now() + ms; if (due && due <= at) return; clearTimeout(timer); due = at; timer = setTimeout(() => { due = 0; syncNow(); }, ms); }
 on('saved', keys => {
   if (!keys.some(k => !['active', 'device', 'sync'].includes(k))) return;
   if (!cfg().dirty) save({ dirty: true });
@@ -120,7 +122,7 @@ async function restore(ref) {
   if (!b) throw new SyncError('There is no backup under that username yet.');
   await applyBackup({ ...b, merge: false });
   const info = ref ? null : await remoteInfo();
-  clearTimeout(timer);   // putting it in place counts as a change, but there's nothing new to send
+  clearTimeout(timer); due = 0;   // putting it in place counts as a change, but there's nothing new to send
   await save({ sha: ref ? cfg().sha : info?.sha ?? null, at: ref ? cfg().at : Date.now(), count: DB.workouts.length, dirty: !!ref, err: '' });
   if (cfg().pics && !ref) {
     const r = await gh(`contents/users/${cfg().user}/pics`), done = {};

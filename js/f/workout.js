@@ -703,8 +703,8 @@ Object.assign(A, {
     const it = target().items[d.i], v = await sheet(`<h3>Rest Timer</h3><div class="wk-restlist">${REST_CHOICES.map(s => `<button class="${s === (it.rest ?? 90) ? 'blue b' : ''}" data-pick="${s}">${Units.rest(s)}</button>`).join('')}</div><button class="btn sub" data-pick="">Close</button>`);
     if (v) { it.rest = Number(v); changed(); }
   },
-  pulley: d => { const e = exercise(d.id), pul = { ...DB.profile.pul }, r = pulleyFor(e) % 4 + 1; if (r === 1) delete pul[e.i]; else pul[e.i] = r; setProfile({ pul }); redraw(); },
-  stacks: d => { setProfile({ stk: { ...DB.profile.stk, [d.id]: Number(d.v) } }); redraw(); },
+  pulley: d => { const e = exercise(d.id), pul = { ...DB.profile.pul }, r = pulleyFor(e) % 4 + 1; if (r === 1) delete pul[e.i]; else pul[e.i] = r; setProfile({ pul }); emit('profile'); redraw(); },   // also the chip on exercise pages (library.js)
+  stacks: d => { setProfile({ stk: { ...DB.profile.stk, [d.id]: Number(d.v) } }); emit('profile'); redraw(); },
   // Previous: tap to copy it in.
   usePrev: d => { const it = DB.active.items[d.i], s = it.sets[d.n], p = prevSet(it.ex, Number(d.n)); if (!p) return; for (const k of 'wrtd') if (p[k] != null) s[k] = p[k]; else delete s[k]; saveActive(); refreshItem(Number(d.i)); },
   tick: d => tick(Number(d.i), Number(d.n)),

@@ -159,4 +159,6 @@ on('boot', sweep);
 
 // ---------- Where they're opened from ----------
 panel('workoutTab', 'tools', 20, () => `<div class="row t-tools">${act('calc', `${calcIcon()}Calculator`, 'btn')}${act('reference', `${dumbbell(26)}Reference Mode`, 'btn')}</div>`);
+// The same two buttons sit in the bar of a routine in progress, where Android has them.
+panel('activeBar', 'tools', 10, () => api.toolButtons());
 panel('settings', 'reference', 60, () => `<button class="card row" data-a="reference">${dumbbell(28)}<span class="grow"><b>Reference Mode</b><br><span class="sub small">Photos of your bars and dumbbells with their weights, so you remember which is which.</span></span><span class="sub" style="font-size:24px">›</span></button>`);

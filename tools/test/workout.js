@@ -24,7 +24,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   const clearPops = async () => { while (await p.locator('#wk-pop [data-ans]').count()) { await ans(); await wait(50); } };
   const tick = (i, n) => tap(`.tick[data-i="${i}"][data-n="${n}"]`);
 
-  await p.goto(`http://localhost:${process.env.PORT || 8201}/`); await p.waitForSelector('.tabs');
+  await p.goto(`http://localhost:${process.env.PORT || 8201}/`); await require('./firstrun')(p, 'ios'); await p.waitForSelector('.tabs');
   await tap('[data-a=sample]'); await wait(300);
   await ui('u => u.setPlatform("ios")');
 

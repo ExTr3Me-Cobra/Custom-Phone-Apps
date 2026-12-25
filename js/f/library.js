@@ -411,8 +411,6 @@ Object.assign(A, {
   chart: (d, el, ev) => { const b = el.getBoundingClientRect(), px = (ev.clientX - b.left) * el.viewBox.baseVal.width / b.width, xs = d.xs.split(',').map(Number); top().at = xs.reduce((best, v, i) => Math.abs(v - px) < Math.abs(xs[best] - px) ? i : best, 0); drawChart(); },
   exHistory: () => { top().hist = !top().hist; redraw(); }, exForm: () => { top().form = !top().form; redraw(); },
   sources: async () => { top().src = !top().src; refs ??= await fetch('data/refs.json').then(r => r.json()).catch(() => null); redraw(); },
-  pulley: d => { const pul = { ...DB.profile.pul }, v = Number(d.v); if (v === 1) delete pul[d.id]; else pul[d.id] = v; setProfile({ pul }); emit('profile'); redraw(); },
-  stacks: d => { setProfile({ stk: { ...DB.profile.stk, [d.id]: Number(d.v) } }); emit('profile'); redraw(); },
   exPicture: async () => {
     const e = exercise(top().id), own = picUrl(e.i);
     // An iPhone offers the camera and the photo library itself; Android needs to be told which.

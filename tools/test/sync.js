@@ -60,9 +60,9 @@ async function github(route) {
 
   // A finished workout is backed up by itself.
   await a.tap('[data-v=workout]'); await a.tap('[data-a=start]'); await a.p.waitForSelector('#it0'); await a.tap('[data-a=tick]'); await a.p.waitForTimeout(300);
-  if (await a.p.locator('#sheet [data-pick]').count()) await a.tap('#sheet [data-pick]');
-  for (let i = 0; i < 6 && await a.p.locator('#sheet [data-pick]').count() === 0; i++) { await a.tap('.top [data-a=finish]').catch(() => {}); await a.p.waitForTimeout(200); }
-  await a.tap('[data-pick=y]');
+  const pops = async () => { while (await a.p.locator('#wk-pop [data-ans], #badgepop button').count()) { await a.p.locator('#wk-pop [data-ans], #badgepop button').first().dispatchEvent('click'); await a.p.waitForTimeout(80); } };
+  await pops(); await a.tap('[data-a=finish]'); await a.p.waitForSelector('#sheet [data-pick=y]');
+  await a.tap('[data-pick=y]'); await a.p.waitForTimeout(300); await pops();
   const before = repo.puts; await a.p.waitForTimeout(3500); assert(repo.puts > before, 'no backup after a workout'); assert.equal(upload().workouts.length, 2);
 
   // Phone B (new or wiped): the same three things bring everything back.

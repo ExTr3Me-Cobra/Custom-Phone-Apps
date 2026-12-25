@@ -80,7 +80,7 @@ function check(w) {
   next();
 }
 function next() {
-  if (showing || !queue.length || $('#sheet').childElementCount || $('#cover').childElementCount) return;
+  if (showing || !queue.length || $('#sheet').childElementCount || $('#cover').childElementCount || $('#wk-pop')?.childElementCount) return;
   const b = queue.shift(), c = R.color(b);
   // On Android the phone buzzes steadily and Continue appears when the buzz ends, as in the app. Elsewhere it appears once the burst has played.
   const buzzes = platform() === 'android' && !!navigator.vibrate && DB.profile.restVibrate !== false;
