@@ -101,7 +101,7 @@ const flatId = () => [...DB.standards.values()].find(s => s.u)?.i;
 function gripTest() {
   const id = flatId();
   if (!id || !exercise(id) || DB.workouts.some(w => w.items.some(i => i.ex === id && i.sets.some(s => s.x && !s.wu)))) return '';
-  return act('gripTest', api.startTest ? '🏆 Test your grip (1 Rep Max mode) ›' : '🏆 Grip Dynamometer Test ›', 'grip-test', `data-id="${esc(id)}"`);
+  return act('gripTest', api.oneRmTest ? '🏆 Test your grip (1 Rep Max mode) ›' : '🏆 Grip Dynamometer Test ›', 'grip-test', `data-id="${esc(id)}"`);
 }
 const greyGroup = (name, state, note, edit = '') => `<div class="group"><div class="row"><i class="sq"></i><b class="grow sub">${name}${edit}</b><span class="sub small">${state}</span></div><p class="sub note">${note}</p>`;
 const editBtn = g => `<button class="blue edit" data-a="groupPick" data-g="${esc(g)}" aria-label="Choose exercises for ${groupName(g)}">✎</button>`;
@@ -165,7 +165,7 @@ Object.assign(A, {
     if (i >= 0) picking.splice(i, 1); else { if (picking.length >= 2) picking.shift(); picking.push(d.id); }
     $$('.gp-row').forEach(b => b.setAttribute('aria-checked', picking.includes(b.dataset.id)));
   },
-  gripTest: d => api.startTest ? api.startTest(d.id) : go('exercise', { id: d.id }),
+  gripTest: d => api.oneRmTest ? api.oneRmTest(d.id) : go('exercise', { id: d.id }),
 });
 
 // ---------- One exercise's rank: where you sit, the levels, who you're compared with, the set that earned it ----------
