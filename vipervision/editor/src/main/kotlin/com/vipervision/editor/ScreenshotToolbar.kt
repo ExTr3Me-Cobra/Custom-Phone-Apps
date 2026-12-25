@@ -137,7 +137,8 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
      * phone's own editor).
      */
     fun onWindowsChanged() {
-        if (samsungPhone || coverActive || !enabled()) return
+        // Not over Viper Vision's own screenshot editor (the phone's preview is still under it).
+        if (samsungPhone || coverActive || openPending || card != null || !enabled()) return
         val now = System.currentTimeMillis()
         if (now - lastWindowsCheck < 120) return
         lastWindowsCheck = now
@@ -166,10 +167,19 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
         coverActive = true
         coverShot = shot
         val started = System.currentTimeMillis()
-        val frontAtStart = runCatching { service.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+        // The app in front while the preview shows. Right at the start that reads as the system
+        // (the screenshot animation), so the first real app seen is taken instead.
+        var frontApp = runCatching { service.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+            ?.takeIf { "systemui" !in it && it != service.packageName }
         var missed = 0
         var everFound = foundAt != null
-        foundAt?.let(::placeCover)
+        // Everything seen so far: the preview first, its buttons a moment later. Never shrinks.
+        var area: Rect? = null
+        fun cover(found: Rect) {
+            val all = area?.apply { union(found) } ?: Rect(found).also { area = it }
+            placeCover(withButtons(all))
+        }
+        foundAt?.let(::cover)
         val poll = object : Runnable {
             override fun run() {
                 if (session != coverSession) return
@@ -181,9 +191,9 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
                         if (!everFound) ViperLog.i("SCREENSHOT", "Phone's screenshot toolbar at $found: covering it")
                         everFound = true
                         missed = 0
-                        placeCover(found)
+                        cover(found)
                     }
-                    everFound -> if (++missed >= 2) {
+                    everFound -> if (++missed >= 3) {
                         // It went (timed out, swiped away or used): so does the button.
                         ViperLog.i("SCREENSHOT", "Phone's screenshot toolbar gone: button removed")
                         removeCover(); return
@@ -196,7 +206,9 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
                     !everFound && age > 6_000 -> { removeCover(); return }
                 }
                 // Something else came to the front (e.g. the phone's own editor): off at once.
-                if (front != null && front != frontAtStart && front != service.packageName && "systemui" !in front && found == null) {
+                val app = front?.takeIf { "systemui" !in it && it != service.packageName }
+                if (app != null && frontApp == null) frontApp = app
+                if (app != null && app != frontApp && found == null) {
                     ViperLog.i("SCREENSHOT", "$front came to the front: button removed")
                     removeCover(); return
                 }
@@ -206,6 +218,17 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
             }
         }
         handler.postDelayed(poll, 150)
+    }
+
+    /**
+     * The preview's buttons (edit, share, scroll, delete) sit in a column right beside the small
+     * picture and can't always be read: a preview found on its own at the left edge is widened
+     * by half its width to take them in (measured on a Motorola: 320 px picture, 160 px column).
+     */
+    private fun withButtons(found: Rect): Rect {
+        val screenW = service.resources.displayMetrics.widthPixels
+        if (found.left > screenW / 10 || found.width() > screenW * 0.42f) return found
+        return Rect(found).apply { right = left + (found.width() * 1.55f).toInt() }
     }
 
     /** Where the phone's screenshot preview and toolbar are (all of it together), or null. */
@@ -241,7 +264,14 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
                 named += windowNamed
             }
         }
-        return union?.takeIf { named >= 2 }?.apply { inset(-dp(10), -dp(10)) }
+        val found = union?.takeIf { named >= 2 } ?: return null
+        val screenW = service.resources.displayMetrics.widthPixels
+        // Not a whole screen (the phone's own screenshot editor, named "screenshot" all over).
+        if (found.height() > screenH * 0.6f || (found.width() > screenW * 0.9f && found.height() > screenH * 0.4f)) return null
+        // Before a new screenshot is known: only something the size of a preview, not a small
+        // "screenshot" button (recent apps, quick settings).
+        if (strict && (found.width() < screenW * 0.22f || found.height() < screenH * 0.15f)) return null
+        return found.apply { inset(-dp(10), -dp(10)) }
     }
 
     /** The bottom-left corner, where Android and most phones put the screenshot preview. */
