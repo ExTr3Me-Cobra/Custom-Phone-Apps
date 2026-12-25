@@ -9,7 +9,7 @@ const {chromium,devices}=require('playwright');const assert=require('assert');
  await tap('[data-a=sample]');await p.waitForTimeout(300);await shot('02home');
  await tap('[data-a=groups]');await p.waitForTimeout(100);await shot('03groups');
  await tap('.group .ex');await p.waitForTimeout(700);await shot('04exercise');await p.locator('#chart').scrollIntoViewIfNeeded();
- await tap('[data-v="0"]');await shot('05chart');await p.goBack();await p.waitForTimeout(200);
+ await p.locator('#crUnit').selectOption('2');await shot('05chart');await p.goBack();await p.waitForTimeout(200);
  await tap('[data-v=settings]');await tap('[data-a=unsample]');await tap('[data-pick=y]');await p.waitForTimeout(200);
  // import android zip
  let [fc]=await Promise.all([p.waitForEvent('filechooser'),tap('[data-a=import]')]);await fc.setFiles(__dirname+'/fixtures/android-backup.zip');await tap('[data-pick=y]');await p.waitForTimeout(300);await shot('06settings');
