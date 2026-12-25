@@ -37,19 +37,21 @@ No app can see the push connection itself, so every verdict is worked out from t
 2. In the app: Notification access (if greyed out: App info → ⋮ → Allow restricted settings),
    unrestricted battery, allow notifications.
 3. Optional: Usage access, to see which apps Android has marked as little used.
-4. Optional **deep mode**, no computer needed:
-   1. Install **Shizuku** from the Play Store, open it and follow its *Start via Wireless
-      debugging* steps (it pairs with the phone's own Wireless debugging setting).
-   2. In Notification Doctor tap **Connect**, allow it, then **Make it permanent**.
+4. Optional **deep mode**, set up once on the phone itself (no computer, no other app):
+   1. Turn on Developer options (Settings → About phone → Software information → tap *Build
+      number* 7 times), connect to Wi-Fi and turn on **Wireless debugging**.
+   2. In Notification Doctor tap **Start pairing**.
+   3. In Developer options tap the words *Wireless debugging*, then *Pair device with pairing
+      code*, and leave that box open.
+   4. Pull down the notifications and type the 6-digit code into *Enter the pairing code*.
 
-   Deep mode saves Android's own reports on Doze and the push connection after each flood. After
-   *Make it permanent* it keeps working without Shizuku, even after a restart.
+   The app pairs with the phone's own Wireless debugging, gives itself deep mode for good, and
+   Wireless debugging can then be turned off again.
 
-   While Shizuku is running there is also **Test: switch Doze off**. Leave Doze off for a day or
-   two: if the floods stop, Doze is what holds the notifications. It uses some extra battery and
-   switches itself back on when the phone restarts.
-
-   With a computer instead: `adb shell pm grant com.notifdoctor.app android.permission.DUMP`.
+   Deep mode saves Android's own reports on Doze and the push connection after each flood. It
+   also adds **Test: switch Doze off**: leave Doze off for a day or two, and if the floods stop,
+   Doze is what holds the notifications. The app switches Wireless debugging on for a moment by
+   itself to do this (Wi-Fi must be connected). Doze comes back on when the phone restarts.
 
 Leave it running for a day or two. After a flood, open it and read the verdict, or tap
 **Share report** to send everything as one text file.

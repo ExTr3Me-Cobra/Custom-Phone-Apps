@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -66,7 +67,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import rikka.shizuku.Shizuku
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -121,25 +121,12 @@ private fun Screen() {
     }
     val usage = remember(tick) { Deep.hasUsageAccess(context) }
     val dump = remember(tick) { Deep.canDump(context) }
-    val shizukuInstalled = remember(tick) { Shizuku0.installed(context) }
-    val shizukuRunning = remember(tick) { Shizuku0.running() }
-    val shizuku = remember(tick) { Shizuku0.allowed() }
+    val developer = remember(tick) { Adb.developerOn(context) }
+    val paired = remember(tick, changes) { Adb.paired(context) }
+    val pairingStatus = remember(tick, changes) { Pairing.status }
     var deepNote by remember { mutableStateOf("") }
-    // Refresh when Shizuku connects or the "allow" question is answered.
-    DisposableEffect(Unit) {
-        val answered = Shizuku.OnRequestPermissionResultListener { _, _ -> tick++ }
-        val connected = Shizuku.OnBinderReceivedListener { tick++ }
-        runCatching {
-            Shizuku.addRequestPermissionResultListener(answered)
-            Shizuku.addBinderReceivedListenerSticky(connected)
-        }
-        onDispose {
-            runCatching {
-                Shizuku.removeRequestPermissionResultListener(answered)
-                Shizuku.removeBinderReceivedListener(connected)
-            }
-        }
-    }
+    var code by remember { mutableStateOf("") }
+    var port by remember { mutableStateOf("") }
     var probing by remember(tick) { mutableStateOf(ProbeReceiver.enabled(context)) }
     val pkgUri = Uri.parse("package:${context.packageName}")
 
@@ -185,58 +172,64 @@ private fun Screen() {
         Head("Deep mode (optional)")
         Note(
             "Reads Android's own internal reports on Doze and the push connection after each flood, and can switch Doze off as a test. " +
-                "No computer needed: it's set up once through the free Shizuku app.",
+                "Set up once, on the phone, through its own Wireless debugging. No computer or other app.",
         )
-        Step("Deep mode", if (dump) "On for good." else if (shizuku) "Working while Shizuku is running. Tap \"Make it permanent\" below." else "Off.", dump || shizuku) {}
-        if (!dump && !shizuku) {
+        Step("Deep mode", if (dump) "On for good." else "Off.", dump) {}
+        if (!dump) {
             Note(
-                when {
-                    !shizukuInstalled -> "1. Install Shizuku from the Play Store.\n2. Open Shizuku and follow its \"Start via Wireless debugging\" steps (it walks you through pairing on the phone itself).\n3. Come back here and tap Connect."
-                    !shizukuRunning -> "Shizuku is installed but not started. Open it, start it with \"Start via Wireless debugging\", then come back and tap Connect."
-                    else -> "Shizuku is running. Tap Connect and allow Notification Doctor."
-                },
+                (if (developer) "1. Developer options are on.\n" else "1. Turn on Developer options: Settings → About phone → Software information → tap \"Build number\" 7 times.\n") +
+                    "2. Connect to Wi-Fi, then in Developer options turn on \"Wireless debugging\".\n" +
+                    "3. Tap \"Start pairing\" below.\n" +
+                    "4. In Developer options tap the words \"Wireless debugging\", then \"Pair device with pairing code\". Leave that box open.\n" +
+                    "5. Pull down the notifications and type the 6-digit code into \"Enter the pairing code\".",
             )
-        }
-        if (deepNote.isNotEmpty()) Note(deepNote)
-        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!shizukuInstalled) {
-                OutlinedButton(onClick = { open(context, Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${Shizuku0.PACKAGE}"))) }) { Text("Get Shizuku") }
-            } else if (!shizuku) {
-                OutlinedButton(onClick = {
-                    context.packageManager.getLaunchIntentForPackage(Shizuku0.PACKAGE)?.let { open(context, it) }
-                }) { Text("Open Shizuku") }
-                if (shizukuRunning) Button(onClick = { Shizuku0.ask() }) { Text("Connect") }
-            }
-            if (shizuku && !dump) {
+            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!developer) OutlinedButton(onClick = { open(context, Intent(AndroidSettings.ACTION_DEVICE_INFO_SETTINGS)) }) { Text("Open About phone") }
+                OutlinedButton(onClick = { open(context, Intent(AndroidSettings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }) { Text("Open Developer options") }
                 Button(onClick = {
-                    scope.launch {
-                        deepNote = withContext(Dispatchers.IO) { Deep.grantSelf(context) }
-                        tick++
-                    }
-                }) { Text("Make it permanent") }
+                    if (!notify) (context as? Activity)?.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+                    Pairing.start(context)
+                }) { Text("Start pairing") }
             }
-            if (shizuku) {
-                OutlinedButton(onClick = {
-                    scope.launch {
-                        deepNote = "Doze switched off for the whole phone until you switch it back or restart: " + withContext(Dispatchers.IO) { Deep.setDoze(context, false) }
-                    }
-                }) { Text("Test: switch Doze off") }
-                OutlinedButton(onClick = {
-                    scope.launch { deepNote = "Doze switched back on: " + withContext(Dispatchers.IO) { Deep.setDoze(context, true) } }
-                }) { Text("Switch Doze back on") }
+            if (pairingStatus.isNotEmpty()) Note(pairingStatus)
+            Note("If the notification doesn't appear: open this app and Settings side by side (split screen) and type the code and the port shown in the pairing box here.")
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(code, { v -> code = v.filter { it.isDigit() }.take(6) }, label = { Text("Code") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(port, { v -> port = v.filter { it.isDigit() }.take(5) }, label = { Text("Port") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { Pairing.finish(context, code, port.toIntOrNull() ?: 0) }, enabled = code.length == 6) { Text("Pair") }
             }
-        }
-        if (shizuku) {
-            Note("The Doze test: switch Doze off and use the phone normally for a day or two. If the floods stop, Doze is what holds your notifications. Costs some battery while off; it switches itself back on when the phone restarts.")
-        }
-        if (!dump && !shizuku) {
-            Note("Or, with a computer:")
+            Note("With a computer instead:")
             SelectionContainer {
                 Text(
                     Deep.grantCommands(context).joinToString("\n"),
                     fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
+            }
+        } else {
+            if (pairingStatus.isNotEmpty()) Note(pairingStatus)
+            Note(
+                "The Doze test: switch Doze off and use the phone normally for a day or two. If the floods stop, Doze is what holds your notifications. " +
+                    "Costs some battery while off; it switches itself back on when the phone restarts." +
+                    if (paired) "" else " (Needs the pairing above; this phone was set up from a computer, so pair first.)",
+            )
+            if (deepNote.isNotEmpty()) Note(deepNote)
+            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    deepNote = "Switching Doze off… (needs Wi-Fi connected)"
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) { Deep.setDoze(context, false) }
+                        deepNote = "Switch Doze off: $r"
+                    }
+                }) { Text("Test: switch Doze off") }
+                OutlinedButton(onClick = {
+                    deepNote = "Switching Doze back on…"
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) { Deep.setDoze(context, true) }
+                        deepNote = "Switch Doze back on: $r"
+                    }
+                }) { Text("Switch Doze back on") }
+                if (!paired) Button(onClick = { Pairing.start(context) }) { Text("Start pairing") }
             }
         }
 
@@ -259,7 +252,7 @@ private fun Screen() {
                     tick++
                 }
             }) { Text("Check push server now") }
-            if (dump || shizuku) {
+            if (dump) {
                 OutlinedButton(onClick = {
                     busy = "Saving Android's reports…"
                     scope.launch {
