@@ -21,3 +21,7 @@ export function save(values) {
   if (!db) return Promise.resolve(failed());
   return run('readwrite', s => { for (const [k, v] of Object.entries(values)) s.put(v, k); }).catch(failed);
 }
+export const get = k => run('readonly', s => s.get(k));
+export const del = keys => run('readwrite', s => { for (const k of keys) s.delete(k); }).catch(failed);
+/** Every saved key that starts with [prefix]. */
+export const keysWith = prefix => run('readonly', s => s.getAllKeys(IDBKeyRange.bound(prefix, prefix + '\uffff')));

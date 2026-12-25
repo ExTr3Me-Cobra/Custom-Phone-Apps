@@ -1,10 +1,6 @@
-// Keeps the app working offline. Raise VERSION with every change, or phones keep the old copy.
-const VERSION = 'loadout-1';
+// Keeps the app working offline. The file list and version come from sw-files.js (python3 tools/build_sw.py).
+importScripts('sw-files.js');
 const PICTURES = 'loadout-pictures';
-const tiers = ['wood', 'bronze', 'silver', 'gold', 'platinum', 'diamond'].flatMap(t => [1, 2, 3].map(n => `${t}_${n}`)).concat('champion', 'legend');
-const FILES = ['./', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/core.js', 'js/store.js', 'js/bodymap.js', 'js/rest.js', 'data/exercises.json',
-  'data/standards.json', 'data/body.json', 'data/thumbs.json', 'img/thumbs.webp', 'img/body.jpg', 'img/body_f.jpg', 'img/icon-180.png', 'img/icon-192.png',
-  ...tiers.map(t => `img/ranks/${t}.webp`)];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION)
   .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

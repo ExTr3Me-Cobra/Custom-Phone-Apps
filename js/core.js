@@ -459,7 +459,8 @@ export async function readBackup(file) {
   const items = l => Array.isArray(l) && l.every(x => typeof x?.id === 'string' && Array.isArray(x.items) && x.items.every(i => typeof i.ex === 'string' && Array.isArray(i.sets)));
   const ms = t => typeof t === 'string' ? new Date(t).getTime() : t;
   if (!o || (!o.workouts && !o.routines)) throw new Error("That file isn't a Loadout backup.");
-  const r = { merge: !!o.merge, workouts: o.workouts ?? [], routines: o.routines ?? [], custom: o.custom ?? [], edited: o.edited ?? [], profile: o.profile ?? null };
+  const r = { merge: !!o.merge, workouts: o.workouts ?? [], routines: o.routines ?? [], custom: o.custom ?? [], edited: o.edited ?? [], profile: o.profile ?? null,
+    files: o.files && typeof o.files === 'object' ? o.files : {}, web: o.web && typeof o.web === 'object' ? o.web : {} };
   if (!items(r.workouts) || !items(r.routines) || ![...r.custom, ...r.edited].every(e => typeof e?.i === 'string' && typeof e.n === 'string' && e.t in TYPES))
     throw new Error('Some of that backup is damaged, so nothing was changed.');
   r.workouts = r.workouts.map(w => ({ ...w, start: ms(w.start), end: ms(w.end) }));
