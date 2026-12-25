@@ -297,6 +297,7 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
                 setOnClickListener {
                     val shot = coverShot
                     removeCover()
+                    sendPhoneEditorBack()
                     ViperLog.i("SCREENSHOT", "Phone's screenshot toolbar tapped: opening Viper Vision's editor")
                     if (shot != null) show(shot) else openWhenSaved(System.currentTimeMillis())
                 }
@@ -305,6 +306,37 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
                 .onFailure { ViperLog.error("SCREENSHOT", "couldn't cover the phone's toolbar", it) }
         }
         coverAt = Rect(at)
+    }
+
+    private var guardSession = 0
+
+    /**
+     * Some phones' screenshot previews watch every touch on the screen, so a tap on the button
+     * over them still reaches their own Edit / Share behind it. For a few seconds after the tap,
+     * whatever the phone opens because of it is sent straight back.
+     */
+    private fun sendPhoneEditorBack() {
+        val session = ++guardSession
+        val started = System.currentTimeMillis()
+        val before = runCatching { service.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+        var sent = 0
+        var lastSent = 0L
+        val watch = object : Runnable {
+            override fun run() {
+                if (session != guardSession) return
+                val now = System.currentTimeMillis()
+                if (now - started > 5_000 || sent >= 2) return
+                val front = runCatching { service.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+                if (front != null && front != before && front != service.packageName && now - lastSent > 600) {
+                    ViperLog.i("SCREENSHOT", "The phone opened $front from the same tap: sent back")
+                    service.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                    sent++
+                    lastSent = now
+                }
+                handler.postDelayed(this, 120)
+            }
+        }
+        handler.postDelayed(watch, 120)
     }
 
     private fun removeCover() {
@@ -755,6 +787,7 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
     private fun save() {
         val shot = shot ?: return
         val picture = edited
+        guardSession++
         hide()
         if (picture == null) {
             Toast.makeText(service, "Screenshot saved", Toast.LENGTH_SHORT).show()
@@ -780,6 +813,7 @@ class ScreenshotToolbar(private val service: AccessibilityService) {
     private fun share(keep: Boolean) {
         val shot = shot ?: return
         val picture = edited
+        guardSession++
         hide()
         Thread {
             val result = runCatching {
