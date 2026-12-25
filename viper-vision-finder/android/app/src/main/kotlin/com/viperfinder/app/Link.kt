@@ -2,6 +2,7 @@ package com.viperfinder.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.util.Log
@@ -36,6 +37,7 @@ object Link {
     private var nsd: NsdManager? = null
     private val connectPorts = mutableListOf<Int>()
     private var kadb: Kadb? = null
+    private var settings: SharedPreferences? = null
     private val connecting = Mutex()
 
     fun start(context: Context) {
@@ -43,6 +45,9 @@ object Link {
         val app = context.applicationContext
         KadbCert.configure(OkioFilePrivateKeyStore(File(app.filesDir, "adbkey").toOkioPath()))
         nsd = app.getSystemService(NsdManager::class.java)
+        // Android 11 stops announcing Wireless debugging once this app has been closed, so try the last port too.
+        settings = app.getSharedPreferences("link", Context.MODE_PRIVATE)
+        settings!!.getInt("port", 0).takeIf { it > 0 }?.let { connectPorts.add(it); scope.launch { connect() } }
         watch("_adb-tls-pairing._tcp", onFound = { pairingPort.value = it }, onLost = { pairingPort.value = null })
         watch("_adb-tls-connect._tcp", onFound = {
             connectPorts.remove(it)
@@ -131,6 +136,7 @@ object Link {
                 if (alive(candidate)) {
                     kadb = candidate
                     connected.value = true
+                    settings?.edit()?.putInt("port", port)?.apply()
                     return@withContext true
                 }
                 runCatching { candidate.close() }
