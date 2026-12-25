@@ -18,11 +18,11 @@ const {chromium,devices}=require('playwright');const assert=require('assert');
  // failure of rank-up number: verify need is achievable
  const need=await p.locator('[data-need="0:0"]').innerText();console.log('need',need);
  await p.locator('input[data-f=r][data-i="0"][data-n="0"]').fill(need);await tap('.tick[data-i="0"][data-n="0"]');await p.waitForTimeout(600);await shot('08rankup');
- assert((await p.locator('#sheet').innerText()).includes('Rank up!'));await tap('[data-pick]');
+ assert((await p.locator('#wk-pop').innerText()).includes('RANK UP!'));await p.locator('#wk-pop [data-ans]').first().dispatchEvent('click');
  assert(await p.locator('#rleft').isVisible());await shot('09rest');
  // editing a ticked set unticks
  await p.locator('input[data-f=w][data-i="0"][data-n="0"]').fill('190');assert.equal(await p.locator('.set.done').count(),0);await tap('.tick[data-i="0"][data-n="0"]');await p.waitForTimeout(300);
- if(await p.locator('#sheet [data-pick]').count())await tap('#sheet [data-pick]');
+ if(await p.locator('#wk-pop [data-ans]').count())await p.locator('#wk-pop [data-ans]').first().dispatchEvent('click');
  // reload keeps workout
  await p.waitForTimeout(400);await p.reload();await p.waitForSelector('.resume');await tap('.resume');assert.equal(await p.locator('.set.done').count(),1);
  // add exercise
