@@ -1,23 +1,36 @@
-# Viper Vision Finder
+# Viper Finder
 
-Lists what Viper Vision left on a phone, and lets you delete items one at a time. Runs on a
-Windows computer with the phone plugged in by USB, because Android doesn't let one app delete
-another's data.
+Finds what Viper Vision left on a phone, lists it, and deletes only what you choose. Useful when a
+new Viper Vision won't install because the "package conflicts with an existing package": uninstalling
+with "keep app data" ticked keeps the old app's signature too, and that blocks builds signed with
+another key.
 
-1. On the phone: Settings > About phone > Software information, tap **Build number** 7 times, then
-   turn on **USB debugging** in Developer options.
-2. Plug it in, open PowerShell on the computer, paste this, and tap **Allow** on the phone:
+## On the phone (`android/`)
+
+Install **ViperFinder.apk** from the Releases page (`viper-finder-N`). Needs Android 11 and Wi-Fi.
+No computer is needed: the app connects to the phone's own Wireless debugging, which is the only way
+Android lets an app remove another app's data. It walks you through pairing once: turn on Wireless
+debugging, open "Pair device with pairing code", and type the code into the app's notification.
+
+Build: `cd android && sh gradlew assembleRelease`. The connection is made by
+[Kadb](https://github.com/flyfishxu/Kadb) (Apache-2.0).
+[spake2-java](https://github.com/Flyfish233/spake2-java) (GPL-3.0, license next to its source) is
+included as source because it's only published on JitPack.
+
+## From a Windows computer (`find.ps1`)
+
+The same list over USB, for older phones. Turn on USB debugging, plug the phone in, and paste this in
+PowerShell:
 
 ```
 irm https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/claude/gracious-cori-5she6m/viper-vision-finder/find.ps1 | iex
 ```
 
-It looks for:
+## What it finds
 
-* the app, or its hidden data if "keep app data" was chosen when uninstalling (this includes the
-  AI models, and blocks installing a build signed with another key), for every user on the phone
+* the app, or its hidden data after uninstalling (this includes the AI models), for every user on the
+  phone, such as Secure Folder
 * files and folders with Viper Vision in the name, on the phone and its SD card: app folders,
   downloaded APKs, and photos or videos saved from the app (labelled, as they may be the only copies)
 
-It can't look inside Secure Folder's own files. It uses `adb` if installed, otherwise it downloads
-Google's Platform Tools to `%LOCALAPPDATA%\ViperVisionFinder`.
+It can't see files stored inside Secure Folder.

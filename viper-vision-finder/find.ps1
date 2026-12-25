@@ -38,7 +38,10 @@
             if (-not $inside) { continue }
             if ($line -match 'versionCode=(\d+)') { $version = $Matches[1] }
             if ($line -match '^\s+User (\d+):.*\binstalled=(true|false)') {
-                $users += [pscustomobject]@{ Id = $Matches[1]; Installed = $Matches[2] -eq 'true' }
+                $id = $Matches[1]; $installed = $Matches[2] -eq 'true'
+                # Android still says "installed=true" for data kept after uninstalling, but then there's no APK.
+                if ($installed) { $installed = (Invoke-Phone "pm path --user $id $package") -match 'package:|Exception|permission' }
+                $users += [pscustomobject]@{ Id = $id; Installed = [bool]$installed }
             }
         }
         if ($exists) { [pscustomobject]@{ Package = $package; Version = $version; Users = $users } }

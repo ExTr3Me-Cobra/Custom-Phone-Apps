@@ -1,0 +1,51 @@
+name: Build Viper Finder
+
+on:
+  push:
+    branches: [claude/gracious-cori-5she6m]
+    paths: ['viper-vision-finder/android/**', '.github/workflows/build-viper-finder.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: viper-finder-build
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: viper-vision-finder/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Made on the first build and kept in the build cache, so later builds install as updates.
+      - uses: actions/cache@v4
+        with:
+          path: viper-vision-finder/android/signing
+          key: viperfinder-signing-key-v1
+      - name: Make the signing key (first build only)
+        run: |
+          mkdir -p signing
+          [ -f signing/viperfinder.keystore ] || keytool -genkeypair -keystore signing/viperfinder.keystore -alias viperfinder \
+            -keyalg RSA -keysize 2048 -validity 36500 -storepass android -keypass android -dname "CN=Viper Finder"
+
+      - name: Test and build
+        run: |
+          sh gradlew testDebugUnitTest assembleRelease -PsignKeystore=$PWD/signing/viperfinder.keystore
+          cp app/build/outputs/apk/release/app-release.apk ViperFinder.apk
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "viper-finder-${{ github.run_number }}" ViperFinder.apk --target "${{ github.sha }}" --latest=false \
+            --title "Viper Finder (build ${{ github.run_number }})" \
+            --notes "Finds what Viper Vision left on a phone and lets you delete it. Runs on the phone itself: download ViperFinder.apk and open it to install. Needs Android 11 or newer, and Wi-Fi."
