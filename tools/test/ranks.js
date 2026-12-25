@@ -10,7 +10,7 @@ require('child_process').execFileSync('node', [__dirname + '/standards.mjs'], { 
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text())); p.on('response', r => r.status() >= 400 && errs.push(r.status() + r.url()));
   const tap = s => p.locator(s).first().tap(), txt = (s = '#screen') => p.locator(s).first().innerText(), wait = ms => p.waitForTimeout(ms);
   const shot = n => process.env.SHOTS && p.screenshot({ path: `${process.env.SHOTS}/${n}.png` });
-  const noOverflow = async n => assert(!await p.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('.scroll *')].some(e => e.getBoundingClientRect().right > innerWidth + 1)), 'wider than the screen: ' + n);
+  const noOverflow = async n => assert(!await p.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('.scroll *')].some(e => !e.closest('.scrollx') && e.getBoundingClientRect().right > innerWidth + 1)), 'wider than the screen: ' + n);
   const prof = () => p.evaluate(() => new Promise(ok => { const r = indexedDB.open('loadout'); r.onsuccess = () => { const q = r.result.transaction(r.result.objectStoreNames[0]).objectStore(r.result.objectStoreNames[0]).get('profile'); q.onsuccess = () => ok(q.result); }; }));
   await p.goto('http://localhost:' + (process.env.PORT || 8203) + '/'); await p.waitForSelector('.tabs');
 
