@@ -8,6 +8,7 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.wifi.WifiInfo
 import android.os.BatteryManager
 import android.os.Build
@@ -28,6 +29,9 @@ object Monitor {
 
     @Volatile var net = "none"; private set
     @Volatile var netDetail = ""; private set
+    /** The real connections under any VPN: "Wi-Fi", "Mobile", "Mobile + Wi-Fi", or "none". */
+    @Volatile var under = "none"; private set
+    @Volatile var vpn = false; private set
     @Volatile var validated = false; private set
     @Volatile var blocked = false; private set
     @Volatile var lastProbe = ""; private set
@@ -96,7 +100,13 @@ object Monitor {
 
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                     val kind = when {
-                        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+                        // A VPN's network also says what it is running over.
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN over " + when {
+                            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile"
+                            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                            else -> under
+                        }
                         caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
                         caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile"
                         caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
@@ -138,6 +148,60 @@ object Monitor {
                 }
             })
         }.onFailure { Store.event("monitor", "couldn't watch the network (${it.message})") }
+
+        // The VPN itself: when its tunnel comes up and when it drops.
+        runCatching {
+            val request = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+            cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
+                private val up = HashSet<Network>()
+
+                override fun onAvailable(network: Network) {
+                    synchronized(up) { if (!up.add(network)) return }
+                    vpn = true
+                    Store.event("vpn", "connected")
+                }
+
+                override fun onLost(network: Network) {
+                    val none = synchronized(up) { up.remove(network); up.isEmpty() }
+                    if (none) vpn = false
+                    Store.event("vpn", if (none) "dropped" else "one tunnel dropped, another is still up")
+                }
+            })
+        }.onFailure { Store.event("monitor", "couldn't watch the VPN (${it.message})") }
+
+        // The real connections underneath (Wi-Fi, mobile data), which a VPN otherwise hides.
+        runCatching {
+            val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+            cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
+                private val seen = HashMap<Network, String>()
+
+                private fun changed() {
+                    val now = synchronized(seen) { seen.values.distinct().sorted().joinToString(" + ").ifEmpty { "none" } }
+                    if (now == under) return
+                    under = now
+                    Store.event("link", now)
+                }
+
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    val kind = when {
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile"
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                        else -> "Other"
+                    } + if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) "" else " (no working internet)"
+                    synchronized(seen) { seen[network] = kind }
+                    changed()
+                }
+
+                override fun onLost(network: Network) {
+                    synchronized(seen) { seen.remove(network) }
+                    changed()
+                }
+            })
+        }.onFailure { Store.event("monitor", "couldn't watch Wi-Fi and mobile data (${it.message})") }
     }
 
     /**
