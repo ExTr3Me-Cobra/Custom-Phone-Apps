@@ -15,7 +15,6 @@ import './f/share.js';
 import './f/bin.js';
 import './f/sync.js';
 import './f/hevy.js';
-import './f/aipics.js';
 
 async function boot() {
   const json = f => fetch(f).then(r => { if (!r.ok) throw new Error(f); return r.json(); });
