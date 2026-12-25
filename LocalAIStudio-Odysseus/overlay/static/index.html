@@ -24,6 +24,26 @@
   <meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
   <link rel="apple-touch-icon" href="/lo/static/brand/tile-192.png">
   <script nonce="{{CSP_NONCE}}">
+    // Medusa AI Studio: the same look in Medusa's own window and in a browser tab on this PC.
+    // Before anything is drawn, take the shared look settings if they are newer than this
+    // browser's. (Asked from this PC's own Medusa, so it answers at once.)
+    (function () {
+      try {
+        var x = new XMLHttpRequest();
+        x.open('GET', '/lo/api/shared-look', false);
+        x.send();
+        if (x.status !== 200) return;
+        var j = JSON.parse(x.responseText), seen = parseInt(localStorage.getItem('ls-shared-look-seen') || '0', 10) || 0;
+        window.__lsSharedLook = { v: j.v || 0, names: j.names || [] };
+        if (!j.v || j.v === seen) return;
+        (j.names || []).forEach(function (k) {
+          if (typeof j.keys[k] === 'string') localStorage.setItem(k, j.keys[k]); else localStorage.removeItem(k);
+        });
+        localStorage.setItem('ls-shared-look-seen', String(j.v));
+      } catch (_) {}
+    })();
+  </script>
+  <script nonce="{{CSP_NONCE}}">
     // Medusa AI Studio, on a phone or tablet: the message box only gets the cursor when you tap
     // it yourself. The app puts the cursor there after many actions (handy with a real keyboard),
     // which on a touch screen kept popping the on-screen keyboard up.
@@ -2737,8 +2757,8 @@
 <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
 <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 <!-- Medusa AI Studio interface layer -->
-<link rel="stylesheet" href="/lo/static/localstudio.css?v=354">
-<script type="module" src="/lo/static/localstudio.js?v=354"></script>
+<link rel="stylesheet" href="/lo/static/localstudio.css?v=355">
+<script type="module" src="/lo/static/localstudio.js?v=355"></script>
 <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
   <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
 <script type="module" src="/static/js/a11y.js"></script>

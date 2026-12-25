@@ -631,6 +631,42 @@ def install(app) -> None:
         return JSONResponse({"phone": phone.is_remote(request), "snakes": snakes},
                             headers={"Cache-Control": "no-store"})
 
+    # The look (theme, frosted glass, snakes, text size...) is kept by each browser for itself.
+    # So that Medusa's own window and a browser tab on this PC look the same, the PC's pages
+    # share those few settings here. Only look settings: the names are a fixed list.
+    _SHARED_LOOK = ("odysseus-theme", "odysseus-custom-themes", "ls-snakes-v1", "ls-typing-help",
+                    "odysseus-density", "odysseus-ui-scale", "odysseus-ui-visibility", "odysseus-thinking-expanded")
+
+    def _shared_look() -> dict:
+        try:
+            saved = json.loads((state.data_dir() / "shared-look.json").read_text(encoding="utf-8"))
+            if isinstance(saved.get("keys"), dict) and isinstance(saved.get("v"), int):
+                return saved
+        except (OSError, ValueError):
+            pass
+        return {"v": 0, "keys": {}}
+
+    @app.get("/lo/api/shared-look")
+    async def lo_shared_look_get(request: Request):
+        if phone.is_remote(request):
+            return JSONResponse({"v": 0, "keys": {}, "names": []}, headers={"Cache-Control": "no-store"})
+        return JSONResponse({**_shared_look(), "names": list(_SHARED_LOOK)}, headers={"Cache-Control": "no-store"})
+
+    @app.post("/lo/api/shared-look")
+    async def lo_shared_look_set(request: Request):
+        _require_app_header(request)
+        if phone.is_remote(request):
+            return {"ok": False}
+        body = await request.json()
+        src = body.get("keys") if isinstance(body.get("keys"), dict) else {}
+        keys = {k: v for k, v in src.items() if k in _SHARED_LOOK and isinstance(v, str) and len(v) <= 200_000}
+        now = _shared_look()
+        if keys == now["keys"]:
+            return {"ok": True, "v": now["v"]}
+        new = {"v": now["v"] + 1, "keys": keys}
+        (state.data_dir() / "shared-look.json").write_text(json.dumps(new), encoding="utf-8")
+        return {"ok": True, "v": new["v"]}
+
     @app.get("/lo/api/diag/info")
     async def lo_diag_info():
         return {"bytes": diag.size(), "limit": diag.HALF_BYTES * 2}

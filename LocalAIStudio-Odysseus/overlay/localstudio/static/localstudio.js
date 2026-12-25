@@ -144,6 +144,56 @@ async function followPcSnakes() {
     useSnakeSettings({ ...j.snakes, on: mine.on, hideLeaves: mine.hideLeaves });
   } catch (_) {}
 }
+// The same look in Medusa's own window and in a browser tab on this PC. Each browser keeps its
+// look for itself, so the few look settings are shared through Medusa: a change made in one is
+// sent there, and the other picks it up when it is opened or looked at again.
+const SEEN_KEY = 'ls-shared-look-seen';
+let lookNames = [], lookSent = '';
+const IS_EDGE = /Edg\//.test(navigator.userAgent);
+function lookNow() {
+  const keys = {};
+  for (const k of lookNames) { const v = localStorage.getItem(k); if (typeof v === 'string') keys[k] = v; }
+  return keys;
+}
+async function sendSharedLook() {
+  const keys = lookNow(), text = JSON.stringify(keys);
+  if (text === lookSent) return;
+  // Until Medusa's own window has shared its look once, a browser tab does not put its look in its place.
+  if (!IS_EDGE && !(parseInt(localStorage.getItem(SEEN_KEY) || '0', 10) > 0)) {
+    try { const j = await (await fetch('/lo/api/shared-look', { cache: 'no-store' })).json(); if (!j.v) return; } catch (_) { return; }
+  }
+  lookSent = text;
+  try {
+    const j = await (await fetch('/lo/api/shared-look', { method: 'POST', headers: HDR, body: JSON.stringify({ keys }) })).json();
+    if (j && j.v) localStorage.setItem(SEEN_KEY, String(j.v));
+  } catch (_) { lookSent = ''; }
+}
+async function takeSharedLook() {
+  if (document.hidden) return;
+  try {
+    if (JSON.stringify(lookNow()) !== lookSent) return;          // a change of this window's own is on its way
+    const j = await (await fetch('/lo/api/shared-look', { cache: 'no-store' })).json();
+    const seen = parseInt(localStorage.getItem(SEEN_KEY) || '0', 10) || 0;
+    if (!j.v || j.v <= seen) return;
+    const btn = document.querySelector('.send-btn');
+    if (btn && btn.dataset.mode === 'streaming') return;        // not in the middle of a reply
+    for (const k of lookNames) { if (typeof j.keys[k] === 'string') localStorage.setItem(k, j.keys[k]); else localStorage.removeItem(k); }
+    localStorage.setItem(SEEN_KEY, String(j.v));
+    location.reload();
+  } catch (_) {}
+}
+function sharedLook() {
+  const start = window.__lsSharedLook;
+  if (!start || !start.names.length || onPhone) return;
+  lookNames = start.names;
+  lookSent = JSON.stringify(lookNow());
+  // Nothing shared yet: Medusa's own window (Edge) is the one whose look counts.
+  if (!start.v && IS_EDGE) { lookSent = ''; sendSharedLook(); }
+  setInterval(sendSharedLook, 2000);
+  window.addEventListener('focus', takeSharedLook);
+  document.addEventListener('visibilitychange', takeSharedLook);
+}
+
 function shareLook() {
   if (onPhone) return;
   try {
@@ -1046,7 +1096,7 @@ async function boot() {
   try { watchForDiagnostics(); } catch (e) { console.warn('Medusa AI Studio: diagnostics failed to start', e); }
   try { snakesInTheme(); } catch (e) { console.warn('Medusa AI Studio: snakes background failed to start', e); }
   try { initRings(); } catch (e) { console.warn('Medusa AI Studio: usage rings failed to start', e); }
-  followPcSnakes();
+  followPcSnakes().then(() => { try { sharedLook(); } catch (_) {} });
   try { sendButtonOnly(); } catch (e) { console.warn('Medusa AI Studio: send button fix failed', e); }
   try { followReplies(); } catch (e) { console.warn('Medusa AI Studio: reply following failed', e); }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) followPcSnakes(); });
