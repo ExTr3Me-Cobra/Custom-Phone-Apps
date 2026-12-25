@@ -5,7 +5,7 @@ new Viper Vision won't install because the "package conflicts with an existing p
 with "keep app data" ticked keeps the old app's signature too, and that blocks builds signed with
 another key.
 
-## On the phone (`android/`)
+## Using it
 
 Install **ViperFinder.apk** from the Releases page (`viper-finder-N`). No computer is needed.
 
@@ -20,20 +20,20 @@ Build: `cd android && sh gradlew assembleRelease`. The connection is made by
 [spake2-java](https://github.com/Flyfish233/spake2-java) (GPL-3.0, license next to its source) is
 included as source because it's only published on JitPack.
 
-## From a Windows computer (`find.ps1`)
-
-The same list over USB. Turn on USB debugging, plug the phone in, and paste this in
-PowerShell:
-
-```
-irm https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/claude/gracious-cori-5she6m/viper-vision-finder/find.ps1 | iex
-```
-
 ## What it finds
 
-* the app, or its hidden data after uninstalling (this includes the AI models), for every user on the
-  phone, such as Secure Folder
-* files and folders with Viper Vision in the name, on the phone and its SD card: app folders,
-  downloaded APKs, and photos or videos saved from the app (labelled, as they may be the only copies)
+Only exact matches for what Viper Vision creates (see `Rules.kt`), never just a similar name:
 
-It can't see files stored inside Secure Folder.
+* the app `com.vipervision.app`, or its hidden data after uninstalling (this includes the AI models),
+  for every user on the phone, such as Secure Folder
+* its own folders in `Android/data`, `Android/media` and `Android/obb`. If one holds a photo, a video or
+  anything else that isn't recognised, it's shown without a Delete button
+* downloaded `ViperVision.apk` and `ViperVision-AllInOne.apk` files, and exported settings
+
+Photos and videos are never listed, including those saved from Viper Vision. Each file is checked again
+right before it's deleted.
+
+Viper Vision's hidden data also holds its recycle bin and its "Revert to original" copies. Android only
+deletes that data as a whole, so the app warns about it first.
+
+It can't see files stored inside Secure Folder, or a renamed download.

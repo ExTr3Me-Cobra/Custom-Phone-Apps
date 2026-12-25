@@ -6,6 +6,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Environment
 import java.io.File
+import java.nio.file.Files
 
 /**
  * Finds leftovers with an ordinary app's own access, for Android 8 to 10. They have no Wireless
@@ -15,11 +16,13 @@ import java.io.File
 class DirectFinder(private val context: Context) {
 
     fun find(): List<Leftover> {
-        val listed = context.packageManager.getInstalledPackages(PackageManager.MATCH_UNINSTALLED_PACKAGES).map { it.packageName }
-        val apps = (Finder.KNOWN_PACKAGES + listed.filter { Finder.NAME.containsMatchIn(it) }).distinct().mapNotNull(::appRecord)
         val cards = context.getExternalFilesDirs(null).filterNotNull().map { File(it.path.substringBefore("/Android/")) }
-        val files = (listOf(Environment.getExternalStorageDirectory()) + cards).distinct().flatMap(::matches)
-        return apps + files.map { file -> Leftover.Path(file.path, file.walkTopDown().filter { it.isFile }.sumOf { it.length() } / 1024) }
+        val storages = (listOf(Environment.getExternalStorageDirectory()) + cards).distinct()
+        val folders = storages.flatMap { root ->
+            Rules.PACKAGES.flatMap { name -> listOf("data", "media", "obb").map { File(root, "Android/$it/$name") } }
+        }
+        val files = storages.flatMap(::filesIn).filter { Rules.isLooseFile(it.path) }
+        return Rules.PACKAGES.mapNotNull(::appRecord) + (folders + files).mapNotNull(::examine)
     }
 
     fun appRecord(packageName: String): Leftover.App? {
@@ -40,17 +43,33 @@ class DirectFinder(private val context: Context) {
     /** Returns null once it's really gone, or why not. */
     fun delete(item: Leftover.Path): String? {
         val file = File(item.path)
-        file.deleteRecursively()
+        // Looked at again right before deleting, in case something was put there since the scan.
+        val now = examine(file) ?: return "It's no longer there, or no longer looks like Viper Vision's."
+        if (!now.deletable) return now.warning
+        file.walkBottomUp().forEach { it.delete() }
         return if (file.exists()) "Android didn't allow it. Files on an SD card can be deleted in the phone's own Files app." else null
     }
 
-    private fun matches(folder: File): List<File> = folder.listFiles().orEmpty().flatMap {
-        when {
-            Finder.NAME.containsMatchIn(it.name) -> listOf(it)
-            it.isDirectory -> matches(it)
-            else -> emptyList()
+    /** [file] as a leftover, or null if it isn't exactly one. */
+    private fun examine(file: File): Leftover.Path? {
+        if (isLink(file)) return null
+        if (Rules.isAppFolder(file.path)) {
+            if (!file.isDirectory) return null
+            val all = filesIn(file)
+            // Links and unreadable folders always block: what's behind them isn't known.
+            val (plain, odd) = all.partition { it.isFile && !isLink(it) }
+            return Leftover.Path(file.path, plain.sumOf { it.length() } / 1024, odd.map { it.path } + Rules.unrecognised(plain.map { it.path }))
         }
+        return if (Rules.isLooseFile(file.path) && file.isFile) Leftover.Path(file.path, file.length() / 1024) else null
     }
+
+    /** Every file under [folder]. Links and unreadable folders are returned as if they were files, not entered. */
+    private fun filesIn(folder: File): List<File> {
+        val inside = folder.listFiles() ?: return listOf(folder)
+        return inside.flatMap { if (it.isDirectory && !isLink(it)) filesIn(it) else listOf(it) }
+    }
+
+    private fun isLink(file: File) = Files.isSymbolicLink(file.toPath())
 
     @Suppress("DEPRECATION") // The replacement needs Android 9.
     private fun version(info: PackageInfo) = info.versionCode.takeIf { it > 0 }?.toString().orEmpty()

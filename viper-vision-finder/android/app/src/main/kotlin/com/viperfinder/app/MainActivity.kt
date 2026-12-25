@@ -152,12 +152,13 @@ class MainActivity : Activity() {
             }
         )
         if (items != null) text(
-            if (items.isEmpty()) "Viper Vision is completely off this phone. ${if (direct == null) "You can turn Wireless debugging off, and uninstall Viper Finder." else "You can uninstall Viper Finder."}"
+            if (items.isEmpty()) "No Viper Vision app, data or downloads found on this phone. ${if (direct == null) "You can turn Wireless debugging off, and uninstall Viper Finder." else "You can uninstall Viper Finder."}"
             else "Nothing is deleted until you choose it."
         )
         items?.forEach(::card)
         button("Scan again") { scan() }
-        text("Can't see: files stored inside Secure Folder, or anything without Viper Vision in its name.")
+        text("Photos and videos are never listed. Any you saved from Viper Vision are still in the gallery, in the \"Viper Vision\" albums.")
+        text("Can't see: files stored inside Secure Folder, or a Viper Vision download that was renamed.")
     }
 
     private fun card(item: Leftover) {
@@ -170,12 +171,13 @@ class MainActivity : Activity() {
         heading(item.title, 17f, card)
         text(item.detail, card)
         item.warning?.let { text(it, card).setTextColor(Color.rgb(255, 183, 77)) }
+        if (!item.deletable) return
         button("Delete", card) {
-            // Android's own uninstall screen asks before deleting.
-            if (direct != null && item is Leftover.App) return@button uninstall(item)
             AlertDialog.Builder(this).setTitle("Delete this for good?")
                 .setMessage(listOfNotNull(item.detail, item.warning).joinToString("\n\n"))
-                .setNegativeButton("Keep", null).setPositiveButton("Delete") { _, _ -> delete(item) }.show()
+                .setNegativeButton("Keep", null).setPositiveButton("Delete") { _, _ ->
+                    if (direct != null && item is Leftover.App) uninstall(item) else delete(item)
+                }.show()
         }
     }
 
