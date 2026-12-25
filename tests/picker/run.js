@@ -104,7 +104,7 @@ const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name +
 
   // several links at once: the ones waiting their turn are checked in the background, two ahead
   await p.evaluate((r) => { window.__res = r; window.__calls = []; document.getElementById('picker').hidden = true; pick.queue.length = 0;
-    grab('https://example.test/1 https://example.test/2 https://example.test/3 https://example.test/4'); }, res({}));
+    grab('https://example.test/1 https://example.test/2 https://example.test/3 https://example.test/4', true); }, res({}));
   await p.waitForSelector('#pickBody:not([hidden])');
   let ahead = await p.evaluate(() => window.__calls.filter(c => c[0] === 'prefetch').map(c => c[1]));
   check('queued links: the next two are checked ahead', JSON.stringify(ahead) === JSON.stringify(['https://example.test/2', 'https://example.test/3']), ahead);

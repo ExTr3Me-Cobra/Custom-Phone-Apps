@@ -78,7 +78,7 @@ const res = JSON.stringify({
   check('a new download of the same file replaces its old entry, at the top', ids.join() === 'e9,e1', ids);
 
   // skipping a link that is still being checked stops its hidden-browser look
-  await p.evaluate(() => { window.__hold = true; window.__calls.length = 0; grab('https://example.test/a https://example.test/b'); });
+  await p.evaluate(() => { window.__hold = true; window.__calls.length = 0; grab('https://example.test/a https://example.test/b', true); });
   await p.waitForFunction(() => document.getElementById('pickCancel').textContent === 'Skip');
   await p.click('#pickCancel');
   await p.waitForTimeout(50);

@@ -219,15 +219,17 @@ function removeJob(id) {
 
 // ------------------------------------------------------------ the picker
 // Every pasted link opens this first: what the site has, with the best choice already ticked.
-const pick = { queue: [], total: 0, index: 0, token: 0, url: '', res: null, sel: null, wantBoost: false, sending: false, edit: null };
+const pick = { queue: [], total: 0, index: 0, token: 0, url: '', res: null, sel: null, wantBoost: false, sending: false, edit: null, batch: null };
 
-async function grab(text) {
+async function grab(text, oneByOne = false) {
   text = (text || '').trim();
   if (!text) { $('url').focus(); return; }
   const urls = await call('links', text);
   if (!urls) return;
   if (!urls.length) { toast('That doesn\'t look like a link.', true); return; }
   $('url').value = '';
+  // the link box takes one link: several at once (dragged in, say) go to the batch window
+  if (!oneByOne && ((urls.length > 1 && $('picker').hidden) || !$('batch').hidden)) { if (openBatch()) batchAdd(urls.join('\n')); return; }
   const open = !$('picker').hidden;
   let added = 0;
   for (const u of urls) {
@@ -254,6 +256,7 @@ function closePicker() {
   pick.res = null;
   pick.edit = null;
   $('picker').hidden = true;
+  if (pick.batch) { const it = pick.batch; pick.batch = null; batchFocus(it); return; }
   $('url').focus();
 }
 // The links waiting their turn are checked in the background while the current one is in the picker, so the
@@ -408,24 +411,23 @@ function optRow(o) {
   return l;
 }
 const bigName = (h) => (h === 2160 ? '4K' : h + 'p');
-function upModel() {
-  const names = (pick.res && pick.res.tools && pick.res.tools.upscalers) || {};
-  return pick.want && pick.want.anime ? (names.anime || 'AnimeJaNai HD V3') : (names.live || '2xLiveActionV1');
+function upModel(r = pick.res, anime = pick.want && pick.want.anime) {
+  const names = (r && r.tools && r.tools.upscalers) || {};
+  return anime ? (names.anime || 'AnimeJaNai HD V3') : (names.live || '2xLiveActionV1');
 }
 // The sizes on offer. The AI-upscaled ones sit above the site's own, named for the model that draws them:
 // the best size the site has is downloaded, then redrawn bigger on this PC.
-function pickOptions() {
-  const r = pick.res;
+function pickOptions(r = pick.res, anime = pick.want && pick.want.anime) {
   if (!r) return [];
   if (r.kind === 'record') {
     const rec = { id: 'record', kind: 'record', label: 'Not Basilisk 7 compatible. Screen cap fallback', fps_text: '', boost: true };
-    return [rec, ...[2160, 1440, 1080].map((to) => ({ ...rec, id: 'up-' + to, upscale_to: to, label: `${bigName(to)} (${upModel()})`, from: 'the recording' }))];
+    return [rec, ...[2160, 1440, 1080].map((to) => ({ ...rec, id: 'up-' + to, upscale_to: to, label: `${bigName(to)} (${upModel(r, anime)})`, from: 'the recording' }))];
   }
   if (r.kind !== 'video') return [];
   const vids = r.options.filter((o) => o.kind === 'video' && o.height);
   const base = vids.reduce((best, o) => (!best || o.height > best.height ? o : best), null);
   const ups = !base ? [] : [2160, 1440, 1080].filter((to) => base.height < to * 0.95 && base.height * 4 >= to * 0.95)
-    .map((to) => ({ ...base, id: 'up-' + to, upscale_to: to, label: `${bigName(to)} (${upModel()})`, from: base.height + 'p', size: 0, hdr: false }));
+    .map((to) => ({ ...base, id: 'up-' + to, upscale_to: to, label: `${bigName(to)} (${upModel(r, anime)})`, from: base.height + 'p', size: 0, hdr: false }));
   return [...ups, ...r.options];
 }
 function pickCurrent() { return pickOptions().find((o) => o.id === pick.sel) || null; }
@@ -520,19 +522,22 @@ async function pickSubmit() {
   const o = pickCurrent(), r = pick.res;
   if (!o || !r || pick.sending || $('pickOk').hidden) return;
   const ticked = (id) => $(id).checked && !$(id).disabled;
-  const extras = {
-    boost: ticked('pickBoost'), engine: pick.want.anime ? 'fortuna' : 'rife',
-    upscale: o.upscale_to ? (pick.want.anime ? 'anime' : 'live') : null, upscale_to: o.upscale_to || 0,
+  const choice = makeChoice(o, {
+    boost: ticked('pickBoost'), anime: pick.want.anime,
     whisper: ticked('pickWhisper') ? $('pickWhisperMode').value : null,
     vocals: ticked('pickVocals'), want_boost: pick.wantBoost, want: { ...pick.want },
-  };
-  const choice = o.kind === 'record' ? { kind: 'record', ...extras, label: 'Screen capture' } : {
-    kind: o.kind, height: o.height, fps: o.fps, two: o.two, ...extras,
     offered_subs: !$('pickSubsWrap').hidden,
-    label: [o.label, o.fps_text].filter(Boolean).join(' '),
     subs: $('pickSubsWrap').hidden ? [] : [...$('pickSubs').querySelectorAll('input:checked')]
       .map((c) => ({ code: c.dataset.code, auto: !!c.dataset.auto })),
-  };
+  });
+  if (pick.batch) {   // Options for one link in the batch window: keep the choice there, download nothing yet
+    batchKeep(pick.batch, o, choice, {
+      want: { ...pick.want }, wantBoost: pick.wantBoost,
+      subs: choice.subs ? choice.subs.map((x) => x.code) : [],
+    });
+    closePicker();
+    return;
+  }
   pick.sending = true;
   $('pickOk').disabled = true;
   const token = pick.token;
@@ -544,6 +549,19 @@ async function pickSubmit() {
   if (id) nextPick();
 }
 $('pickBox').addEventListener('submit', (ev) => { ev.preventDefault(); pickSubmit(); });
+// What the backend's download() takes (see core.clean_choice), from a size and the extras ticked for it.
+function makeChoice(o, x) {
+  const extras = {
+    boost: !!x.boost, engine: x.anime ? 'fortuna' : 'rife',
+    upscale: o.upscale_to ? (x.anime ? 'anime' : 'live') : null, upscale_to: o.upscale_to || 0,
+    whisper: x.whisper || null, vocals: !!x.vocals, want_boost: !!x.want_boost, want: x.want,
+  };
+  if (o.kind === 'record') return { kind: 'record', ...extras, label: 'Screen capture' };
+  return {
+    kind: o.kind, height: o.height, fps: o.fps, two: o.two, ...extras,
+    offered_subs: !!x.offered_subs, label: [o.label, o.fps_text].filter(Boolean).join(' '), subs: x.subs || [],
+  };
+}
 // Edit: the same picker, for a video already on this PC. What it makes is always a new copy, "Title (2)".
 async function openEdit(e) {
   if (!$('picker').hidden) { toast('Finish with the links in the picker first.', true); return; }
@@ -581,6 +599,354 @@ $('pickBox').addEventListener('keydown', (ev) => {
     pickSelect(ids[Math.max(0, Math.min(ids.length - 1, i + (ev.key === 'ArrowDown' ? 1 : -1)))], true);
   }
 });
+
+// ------------------------------------------------------------ batch window
+// Many links at once. Each is checked in turn (the same check the picker runs, the next two looked up ahead), then
+// shown with its picture and title. One set of settings covers every link; Options on a link opens the picker to
+// give that one its own. Download hands them to the download queue in this order: the first starts, the rest wait.
+const batch = { items: [], seq: 0, running: false, sending: false, ruleSet: false };
+const MULTI = 'Only one link fits here, so it kept the first. For several at once, use Batch (the button next to Download).';
+function linksIn(text) {
+  const out = [];
+  for (let u of (text || '').match(/https?:\/\/[^\s"'<>]+/gi) || []) {
+    u = u.replace(/[.,);\]>"']+$/, '');
+    if (u && !out.includes(u)) out.push(u);
+  }
+  return out;
+}
+// the link box takes one link: the first of several, with a word about Batch
+function oneLink(text) {
+  const list = linksIn(text);
+  if (list.length > 1) toast(MULTI);
+  return list.length ? list[0] : (text || '').trim();
+}
+function openBatch() {
+  if (!$('picker').hidden && !pick.batch) { toast('Finish with the link in the picker first.', true); return false; }
+  closeMenu();
+  $('batch').hidden = false;
+  batchCounts();
+  $('batchInput').focus();
+  return true;
+}
+function closeBatch() {
+  if (!$('picker').hidden && pick.batch) return;
+  $('batch').hidden = true;
+  $('url').focus();
+}
+function readRule() {
+  return {
+    size: $('bsSize').value, fps: $('bsFps').value, up: $('bsUp').checked && !$('bsUpRow').hidden,
+    boost: $('bsBoost').checked, anime: $('bsAnime').checked, whisper: $('bsWhisper').value, vocals: $('bsVocals').checked,
+  };
+}
+// The size the settings ask for, out of what this video has: the biggest that fits, or the AI-upscaled one when
+// that's ticked and the video is smaller. "Best for each video" is what the picker would have ticked.
+function ruleOption(r, rule) {
+  const all = pickOptions(r, rule.anime);
+  const T = +rule.size || 0;
+  if (r.kind === 'record') return (rule.up && all.find((o) => o.id === 'up-' + T)) || all[0];
+  const own = r.options || [];
+  const dflt = own.find((o) => o.id === r.default) || own[0];
+  if (rule.size === 'audio') return own.find((o) => o.kind === 'audio') || dflt;
+  const vids = own.filter((o) => o.kind === 'video' && o.height);
+  if (!vids.length) return dflt;
+  let h;
+  if (rule.size === 'rec') {
+    if (!dflt || dflt.kind !== 'video' || !dflt.height) return dflt;
+    if (rule.fps !== 'low') return dflt;
+    h = dflt.height;
+  } else {
+    const up = rule.up && all.find((o) => o.id === 'up-' + T);
+    if (up) return up;
+    const fit = vids.filter((o) => o.height <= T * 1.05);
+    h = fit.length ? Math.max(...fit.map((o) => o.height)) : Math.min(...vids.map((o) => o.height));
+  }
+  const same = vids.filter((o) => o.height === h);
+  const fps = (o) => o.fps || 0;
+  if (rule.fps === 'low') {
+    const slow = same.filter((o) => fps(o) <= 31);
+    if (slow.length) return slow.reduce((a, b) => (fps(b) > fps(a) ? b : a));
+    return same.reduce((a, b) => (fps(b) < fps(a) ? b : a));
+  }
+  return same.reduce((a, b) => (fps(b) > fps(a) ? b : a));
+}
+// What a link will download with: its own settings, or the ones for every link (only the extras it can use).
+function batchPlan(it, rule) {
+  if (it.own) return { o: null, choice: it.own.choice, text: it.own.text, note: '', own: true };
+  const r = it.res, o = ruleOption(r, rule), t = r.tools || {};
+  const video = o.kind !== 'audio';
+  const canBoost = video && (o.kind === 'record' || !!o.boost) && (rule.anime || !r.booster);
+  const canWhisper = video && !t.whisper;
+  const offered = r.kind === 'video' && o.kind === 'video' && (r.subs || []).length > 0;
+  const keep = new Set((r.prefs && r.prefs.subs) || []);
+  const want = { anime: rule.anime, whisper: rule.whisper !== 'off', whisper_mode: rule.whisper === 'english' ? 'english' : 'same', vocals: rule.vocals };
+  const choice = makeChoice(o, {
+    boost: canBoost && rule.boost, anime: rule.anime, whisper: canWhisper && rule.whisper !== 'off' ? rule.whisper : null,
+    vocals: rule.vocals, want_boost: rule.boost, want, offered_subs: offered,
+    subs: offered ? r.subs.filter((x) => keep.has(x.code)).map((x) => ({ code: x.code, auto: !!x.auto })) : [],
+  });
+  const T = +rule.size || 0;
+  let note = '';
+  if (r.kind === 'record') note = 'The site can\'t be downloaded directly, so this one is recorded as it plays';
+  else if (rule.size === 'audio' && o.kind !== 'audio') note = 'No audio-only download for this one';
+  else if (T && o.kind === 'video' && !o.upscale_to && o.height < T * 0.95
+    && !(r.options || []).some((x) => x.kind === 'video' && x.height > o.height)) note = `No ${bigName(T)}: ${o.height}p is the biggest it has`;
+  return { o, choice, want, text: planText(o, choice), note, own: false };
+}
+function planText(o, c) {
+  const anime = c.engine === 'fortuna' && (c.boost || c.upscale);
+  return [
+    o.kind === 'record' ? (o.upscale_to ? `Screen capture, AI upscaled to ${bigName(o.upscale_to)}` : 'Screen capture')
+      : o.upscale_to ? `${bigName(o.upscale_to)}, AI upscaled from ${o.from}` : o.label,
+    o.fps_text,
+    c.boost ? (c.engine === 'fortuna' ? 'Fortuna boost to 60 fps' : 'RIFE boost to 60 fps') : '',
+    anime ? 'anime models' : '',
+    c.whisper ? (c.whisper === 'english' ? 'English subtitles (Whisper)' : 'subtitles (Whisper)') : '',
+    c.subs && c.subs.length ? `${c.subs.length} subtitle track${c.subs.length === 1 ? '' : 's'}` : '',
+    c.vocals ? 'split vocals' : '',
+  ].filter(Boolean).join('  ·  ');
+}
+async function batchAdd(text) {
+  text = (text || '').trim();
+  if (!text) return;
+  const urls = await call('links', text, 500);
+  if (!urls) return;
+  if (!urls.length) { toast('That doesn\'t look like a link.', true); return; }
+  let added = 0, dup = 0;
+  for (const u of urls) {
+    if (batch.items.some((x) => x.url === u)) { dup++; continue; }
+    const it = { key: String(++batch.seq), url: u, status: 'wait', res: null, own: null, text: '' };
+    batch.items.push(it);
+    $('batchList').appendChild(batchCard(it));
+    added++;
+  }
+  if (dup) toast(dup === 1 ? 'One of those links is already in the list.' : `${dup} of those links are already in the list.`);
+  batchNumbers();
+  batchCounts();
+  batchRun();
+}
+async function batchPasteClip() {
+  let text = await call('clipboard');
+  if (!text) { try { text = await navigator.clipboard.readText(); } catch (_) { text = ''; } }
+  if (!(text || '').trim()) { toast('The clipboard is empty.'); return; }
+  batchAdd(text);
+}
+async function batchRun() {
+  if (batch.running) return;
+  batch.running = true;
+  try {
+    for (;;) {
+      const it = batch.items.find((x) => x.status === 'wait');
+      if (!it) break;
+      const i = batch.items.indexOf(it);
+      for (const x of batch.items.slice(i + 1).filter((y) => y.status === 'wait').slice(0, 2)) {
+        try { const p = api().prefetch(x.url); if (p && p.catch) p.catch(() => {}); } catch (_) { /* an older backend */ }
+      }
+      await batchCheck(it);
+    }
+  } finally { batch.running = false; }
+  batchCounts();
+}
+async function batchCheck(it) {
+  it.status = 'checking';
+  it.text = '';
+  it.deadline = Date.now() + 90000;
+  batchDraw(it);
+  batchCounts();
+  let tick = null, late = false;
+  const gaveUp = new Promise((done) => { tick = setInterval(() => {
+    if (it.gone || Date.now() >= it.deadline) { late = !it.gone; clearInterval(tick); done(null); }
+  }, 1000); });
+  let res = null;
+  try { res = await Promise.race([api().inspect(it.url), gaveUp]); } catch (e) { logJs('warning', 'batch inspect failed: ' + (e && e.message || e)); }
+  clearInterval(tick);
+  if (it.gone) return;
+  if (late) {
+    try { const p = api().inspect_stop(it.url); if (p && p.catch) p.catch(() => {}); } catch (_) { /* ignore */ }
+    res = { kind: 'error', url: it.url, can_record: true, error: 'The site didn\'t answer the check within 90 seconds. Check it again, or record it as it plays.' };
+  }
+  if (!res || !res.kind) res = { kind: 'error', url: it.url, can_record: true, error: 'The app couldn\'t check this link. The activity log has the details.' };
+  it.res = res;
+  it.status = res.kind === 'video' || res.kind === 'record' ? 'ready' : 'error';
+  // the first answer brings the boxes ticked last time, until the settings are changed here
+  if (!batch.ruleSet && res.prefs) {
+    const pf = res.prefs;
+    $('bsBoost').checked = !!pf.boost;
+    $('bsAnime').checked = !!pf.anime;
+    $('bsWhisper').value = pf.whisper ? (pf.whisper_mode === 'english' ? 'english' : 'same') : 'off';
+    $('bsVocals').checked = !!pf.vocals;
+    batch.ruleSet = true;
+    batchRedraw();
+  } else batchDraw(it);
+  batchCounts();
+}
+function batchCard(it) {
+  const c = el('div', 'card bitem');
+  c.dataset.key = it.key;
+  const th = el('div', 'thumb');
+  th.appendChild(icon('film', ''));
+  const body = el('div', 'body');
+  body.append(el('div', 'title'), el('div', 'meta'), el('div', 'plan'));
+  c.append(el('span', 'bnum'), th, body, el('div', 'acts'));
+  it.card = c;
+  batchDraw(it);
+  return c;
+}
+function batchDraw(it, rule = readRule()) {
+  const c = it.card;
+  if (!c) return;
+  const r = it.res;
+  c.className = 'card bitem ' + it.status + (it.own ? ' own' : '');
+  const title = c.querySelector('.title'), meta = c.querySelector('.meta'), plan = c.querySelector('.plan');
+  title.textContent = r && r.kind === 'video' && r.title ? r.title : shortUrl(it.url);
+  title.title = it.url;
+  meta.textContent = r && r.kind === 'video' ? [r.uploader, r.site, r.language].filter(Boolean).join('  ·  ') || it.url : it.url;
+  const th = c.querySelector('.thumb');
+  if (r && r.thumb && th.dataset.src !== r.thumb) {
+    th.dataset.src = r.thumb;
+    const img = new Image();
+    img.onload = () => { if (th.dataset.src === img.src || th.dataset.src === r.thumb) th.replaceChildren(img, ...th.querySelectorAll('.dur')); };
+    img.referrerPolicy = 'no-referrer';
+    img.src = r.thumb;
+  }
+  let dur = th.querySelector('.dur');
+  const dtext = r && r.kind === 'video' ? (r.live ? 'Live' : clock(r.duration)) : '';
+  if (dtext) { if (!dur) { dur = el('span', 'dur'); th.appendChild(dur); } dur.textContent = dtext; } else if (dur) dur.remove();
+  plan.replaceChildren();
+  plan.className = 'plan';
+  const acts = c.querySelector('.acts');
+  acts.replaceChildren();
+  if (it.status === 'wait') plan.textContent = 'Waiting to be checked';
+  else if (it.status === 'checking') { plan.append(el('span', 'spin s'), it.text || 'Checking the link'); }
+  else if (it.status === 'error') {
+    plan.className = 'plan bad';
+    plan.textContent = (r && r.error) || 'This link can\'t be downloaded.';
+    if (r && r.can_record) acts.append(smallBtn('Record it instead', 'screen', () => { it.res = { ...r, kind: 'record' }; it.status = 'ready'; batchDraw(it); batchCounts(); }));
+    acts.append(smallBtn('Check again', 'retry', () => { it.status = 'wait'; it.res = null; batchCounts(); batchRun(); batchDraw(it); }));
+  } else {
+    const p = batchPlan(it, rule);
+    if (p.own) plan.append(el('span', 'tag', 'Own settings'));
+    plan.append(el('span', 'ptext', p.text));
+    if (p.note) plan.append(el('span', 'pnote', p.note));
+    if (it.own) acts.append(smallBtn('Use the settings for every link', 'retry', () => { it.own = null; batchDraw(it); }, true));
+    acts.append(smallBtn('Options', 'edit', () => batchOptions(it)));
+  }
+  acts.append(iconButton('x', 'Take this link out', () => batchRemove(it)));
+}
+function smallBtn(label, ic, fn, iconOnly = false) {
+  if (iconOnly) return iconButton(ic, label, fn);
+  const b = el('button', 'btn-s');
+  b.type = 'button';
+  b.append(icon(ic), label);
+  b.addEventListener('click', (ev) => { ev.stopPropagation(); fn(); });
+  return b;
+}
+function batchRedraw() { const rule = readRule(); for (const it of batch.items) batchDraw(it, rule); }
+function batchNumbers() { batch.items.forEach((it, i) => { if (it.card) it.card.querySelector('.bnum').textContent = String(i + 1); }); }
+function batchRemove(it, sent = false) {
+  it.gone = true;
+  if (!sent && it.status === 'checking') { try { const p = api().inspect_stop(it.url); if (p && p.catch) p.catch(() => {}); } catch (_) { /* ignore */ } }
+  batch.items = batch.items.filter((x) => x !== it);
+  if (it.card) it.card.remove();
+  batchNumbers();
+  batchCounts();
+}
+function batchCounts() {
+  const n = batch.items.length;
+  const ready = batch.items.filter((x) => x.status === 'ready').length;
+  const busy = batch.items.filter((x) => x.status === 'wait' || x.status === 'checking').length;
+  const bad = batch.items.filter((x) => x.status === 'error').length;
+  $('batchEmpty').hidden = n > 0;
+  $('batchList').hidden = n === 0;
+  $('batchCount').textContent = !n ? '' : [`${n} link${n === 1 ? '' : 's'}`, ready ? `${ready} ready` : '',
+    busy ? `${busy} being checked` : '', bad ? `${bad} can't be downloaded` : ''].filter(Boolean).join('  ·  ');
+  $('batchGo').disabled = !ready || busy > 0 || batch.sending;
+  $('batchGo').lastChild.textContent = busy ? 'Checking links…' : ready > 1 ? `Download all ${ready}` : 'Download';
+  $('batchClear').hidden = !n;
+  $('batchBadge').hidden = !n;
+  $('batchBadge').textContent = n > 99 ? '99+' : String(n);
+  $('batchBtn').title = n ? `Batch download: ${n} link${n === 1 ? '' : 's'} waiting` : 'Batch download: many links at once';
+}
+function batchFocus(it) {
+  const b = it && it.card && it.card.querySelector('.btn-s');
+  if (b && !$('batch').hidden) b.focus(); else if (!$('batch').hidden) $('batchInput').focus();
+}
+// The picker, for one link of the batch: everything it offers, with this link's settings ticked. Its button keeps
+// the choice for this link (see pickSubmit); nothing is downloaded until the batch window's Download.
+function batchOptions(it) {
+  if (!$('picker').hidden || !it.res) return;
+  const rule = readRule(), p = batchPlan(it, rule);
+  pick.queue.length = 0;
+  pick.total = 1;
+  pick.index = 1;
+  pick.url = it.url;
+  pick.edit = null;
+  pick.sending = false;
+  pick.batch = it;
+  ++pick.token;
+  $('picker').hidden = false;
+  showPick(it.res);
+  const want = it.own ? it.own.want : p.want;
+  pick.want = { ...want };
+  pick.wantBoost = it.own ? it.own.wantBoost : rule.boost;
+  $('pickAnime').checked = !!want.anime;
+  $('pickWhisperMode').value = want.whisper_mode || 'same';
+  pickSelect(it.own ? it.own.optId : p.o.id, true);
+  if (it.own) for (const cb of $('pickSubs').querySelectorAll('input')) cb.checked = it.own.subs.includes(cb.dataset.code);
+  $('pickOk').lastChild.textContent = 'Use for this link';
+  $('pickCancel').textContent = 'Cancel';
+}
+function batchKeep(it, o, choice, extra) {
+  it.own = { optId: o.id, choice, text: planText(o, choice), ...extra };
+  batchDraw(it);
+}
+async function batchSend() {
+  const ready = batch.items.filter((x) => x.status === 'ready');
+  if (!ready.length || batch.sending || $('batchGo').disabled) return;
+  batch.sending = true;
+  batchCounts();
+  const rule = readRule();
+  let sent = 0;
+  for (const it of ready) {
+    if (it.gone) continue;
+    const r = it.res, p = batchPlan(it, rule);
+    const id = await call('download', it.url, p.choice, r.kind === 'video' ? r.title : null, r.kind === 'video' ? r.thumb : null);
+    if (!id) break;
+    sent++;
+    batchRemove(it, true);
+  }
+  batch.sending = false;
+  batchCounts();
+  if (!sent) return;
+  const left = batch.items.length;
+  toast(`${sent} download${sent === 1 ? '' : 's'} added. ${sent > 1 ? 'They run one after another, in that order.' : ''}`
+    + (left ? ` ${left} link${left === 1 ? '' : 's'} stayed in the batch.` : ''));
+  if (!left) closeBatch();
+}
+$('batchBtn').addEventListener('click', () => { if ($('batch').hidden) openBatch(); else closeBatch(); });
+$('batchClose').onclick = closeBatch;
+$('batchGo').onclick = batchSend;
+$('batchPaste').onclick = batchPasteClip;
+$('batchAddBtn').onclick = () => { const v = $('batchInput').value; $('batchInput').value = ''; batchAdd(v); };
+$('batchClear').onclick = () => { for (const it of [...batch.items]) batchRemove(it); };
+$('batchApplyAll').onclick = () => {
+  const had = batch.items.filter((x) => x.own).length;
+  for (const it of batch.items) it.own = null;
+  batch.ruleSet = true;
+  batchRedraw();
+  toast(had ? 'Every link uses these settings now.' : 'Every link already uses these settings.');
+};
+// pasting into the box adds the links at once; Enter adds what was typed
+$('batchInput').addEventListener('paste', () => setTimeout(() => { const v = $('batchInput').value; $('batchInput').value = ''; batchAdd(v); }, 0));
+$('batchInput').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); $('batchAddBtn').click(); }
+});
+function bsUpShow() { $('bsUpRow').hidden = !(+$('bsSize').value >= 1080); }
+for (const id of ['bsSize', 'bsFps', 'bsUp', 'bsBoost', 'bsAnime', 'bsWhisper', 'bsVocals']) {
+  $(id).addEventListener('change', () => { batch.ruleSet = true; bsUpShow(); batchRedraw(); });
+}
+bsUpShow();
+$('batch').addEventListener('mousedown', (ev) => { if (ev.target === $('batch')) closeBatch(); });
 
 // ------------------------------------------------------------ library
 // Built cards are kept by entry, so a filter keystroke or one changed entry doesn't rebuild (and re-decode the
@@ -924,12 +1290,13 @@ function deleteDialog(e) {
 }
 
 // ------------------------------------------------------------ top bar
-$('grab').addEventListener('submit', (ev) => { ev.preventDefault(); grab($('url').value); });
+$('grab').addEventListener('submit', (ev) => { ev.preventDefault(); const v = $('url').value; grab(linksIn(v).length > 1 ? oneLink(v) : v); });
 $('paste').onclick = async () => {
   let text = await call('clipboard');
   if (!text) { try { text = await navigator.clipboard.readText(); } catch (_) { text = ''; } }
   text = (text || '').trim();
   if (!text) { toast('The clipboard is empty.'); return; }
+  text = oneLink(text);
   $('url').value = text;
   grab(text);
 };
@@ -941,9 +1308,24 @@ $('url').addEventListener('contextmenu', async (ev) => {
   text = (text || '').trim();
   if (!text) { toast('The clipboard is empty.'); return; }
   const box = $('url');
+  text = oneLink(text);
   box.value = text;
   box.focus();
   box.setSelectionRange(text.length, text.length);
+});
+// the link box holds one link: pasting several keeps the first, and so does typing a second one in
+$('url').addEventListener('paste', (ev) => {
+  const t = ev.clipboardData && ev.clipboardData.getData('text');
+  const list = linksIn(t);
+  if (!list.length) return;
+  ev.preventDefault();
+  $('url').value = list[0];
+  if (list.length > 1) toast(MULTI);
+});
+$('url').addEventListener('input', (ev) => {
+  if (ev.inputType === 'insertText') return;   // typing: the link box keeps the first link when it's sent
+  const list = linksIn($('url').value);
+  if (list.length > 1) { $('url').value = list[0]; toast(MULTI); }
 });
 $('changeFolder').onclick = async () => { const f = await call('choose_folder'); if (f) setFolder(f); };
 $('openFolder').onclick = () => call('open_download_folder');
@@ -1028,12 +1410,14 @@ document.addEventListener('keydown', (ev) => {
     else if (!$('logModal').hidden) closeLog();
     else if (!$('modal').hidden) cancelDialog();
     else if (!$('picker').hidden) closePicker();
+    else if (!$('batch').hidden) closeBatch();
     else if (!$('menu').hidden) closeMenu();
   }
   // Ctrl+V anywhere outside a text box pastes the link and starts it
-  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'v' && !/^(text|search)$/.test(document.activeElement.type || '') && $('modal').hidden && $('logModal').hidden && $('models').hidden) {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'v' && !/^(text|search|textarea)$/.test(document.activeElement.type || '') && $('modal').hidden && $('logModal').hidden && $('models').hidden) {
     ev.preventDefault();
-    $('paste').click();
+    if (!$('batch').hidden) { if ($('picker').hidden) batchPasteClip(); }   // the batch window takes it
+    else $('paste').click();
   }
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'f' && !coveredUp()) {
     ev.preventDefault();
@@ -1042,11 +1426,11 @@ document.addEventListener('keydown', (ev) => {
 });
 
 // true while a dialog or popup covers the window (its shortcuts are for the page behind)
-function coveredUp() { return ['modal', 'picker', 'logModal', 'models'].some((id) => !$(id).hidden); }
+function coveredUp() { return ['modal', 'picker', 'batch', 'logModal', 'models'].some((id) => !$(id).hidden); }
 // Tab stays inside the dialog on top, so the keyboard can't reach the page behind it.
 document.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Tab') return;
-  const top = ['modal', 'models', 'logModal', 'picker'].map($).find((m) => !m.hidden);
+  const top = ['modal', 'models', 'logModal', 'picker', 'batch'].map($).find((m) => !m.hidden);
   if (!top) return;
   const can = [...top.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')]
     .filter((x) => !x.disabled && x.offsetParent !== null);
@@ -1087,6 +1471,13 @@ window.onBackend = (ev) => {
   else if (ev.type === 'name_clash') { clashes.push(ev); nextClash(); }
   else if (ev.type === 'inspect') {
     // the hidden browser is still looking at the link the picker waits for: show what it's doing
+    for (const it of batch.items) {
+      if (it.url === ev.url && it.status === 'checking') {
+        it.text = ev.text;
+        it.deadline = Math.max(it.deadline || 0, Date.now() + 120000);
+        batchDraw(it);
+      }
+    }
     if (ev.url === pick.url && !pick.res) {
       $('pickLoadText').textContent = ev.text;
       pick.looking = true;

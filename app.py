@@ -144,8 +144,8 @@ class Api:
         return self._lib.settings['theme']
 
     # ------------------------------------------------------------ downloading
-    def links(self, text):
-        """The links in some pasted text, in order, without repeats."""
+    def links(self, text, limit=25):
+        """The links in some pasted text, in order, without repeats (the batch window takes more at once)."""
         urls = URL_RE.findall(text or '')
         if not urls and (text or '').strip():
             urls = [text.strip()]
@@ -154,7 +154,11 @@ class Api:
             u = u.rstrip('.,);]>"\'')
             if u and u not in out:
                 out.append(u)
-        return out[:25]
+        try:
+            limit = max(1, min(500, int(limit)))
+        except (TypeError, ValueError):
+            limit = 25
+        return out[:limit]
 
     def inspect(self, url):
         """What the picker shows for a link: every size and frame rate the site has, subtitle languages,

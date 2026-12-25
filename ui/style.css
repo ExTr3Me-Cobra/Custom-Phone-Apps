@@ -326,3 +326,60 @@ button.primary.big { padding: 11px 20px; font-size: 15px; }
 
 /* a question (a name already taken, say) can come while the picker is open: it goes on top of it */
 #modal { z-index: 35; }
+
+/* the batch window: many links, one queue */
+.top .icon { position: relative; }
+.badge {
+  position: absolute; top: 3px; right: 3px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
+  background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 17px; text-align: center;
+}
+.themelink { display: inline-flex; align-items: center; gap: 4px; color: var(--faint); }
+.themelink:hover { color: var(--accent-hi); }
+.themelink .ic { width: 14px; height: 14px; }
+.batchbox { width: min(900px, 100%); display: flex; flex-direction: column; max-height: calc(100vh - 40px); }
+.batchadd { display: flex; gap: 8px; align-items: stretch; }
+.batchadd textarea {
+  flex: 1; min-width: 0; resize: vertical; min-height: 44px; max-height: 160px; padding: 9px 12px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg); color: inherit; font: inherit; font-size: 13px; outline: 0; user-select: text;
+}
+.batchadd textarea:focus { border-color: var(--accent); }
+.batchaddbtns { display: flex; flex-direction: column; gap: 6px; }
+.batchset { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.bshead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.bshead h4 { margin: 0; font-size: 13.5px; flex: 1; }
+.bshead h4 span { font-weight: 400; color: var(--faint); font-size: 12px; margin-left: 6px; }
+.bshead .link { font-size: 12.5px; }
+.bsrow { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 13px; }
+.bsrow label { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); white-space: nowrap; }
+.bsrow label[hidden] { display: none; }
+.bsrow select { background: var(--field, var(--panel)); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; font-size: 12.5px; }
+.box .bscheck input[type=checkbox] {
+  appearance: none; flex: none; width: 17px; height: 17px; padding: 0; margin: 0; border-radius: 5px; cursor: pointer;
+  border: 1.5px solid var(--faint); background: var(--bg) center/13px no-repeat;
+}
+.box .bscheck input[type=checkbox]:checked {
+  border-color: var(--accent); background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.box .bscheck input[type=checkbox]:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.bscheck { cursor: pointer; }
+.batchlist { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 6px; margin: 12px -8px 0; padding: 0 8px; }
+.batchlist::-webkit-scrollbar { width: 10px; }
+.batchlist::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 5px; border: 2px solid var(--menu); }
+.batchlist[hidden] { display: none; }
+.bitem { padding: 8px; gap: 12px; background: var(--card); }
+.bitem .thumb { width: 128px; height: 72px; }
+.bitem .bnum { flex: none; width: 22px; text-align: right; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.bitem .title { font-size: 14px; -webkit-line-clamp: 1; }
+.bitem .plan { font-size: 12.5px; margin-top: 5px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--text); }
+.bitem .plan.bad { color: var(--bad); user-select: text; }
+.bitem .plan .pnote { color: var(--faint); width: 100%; }
+.bitem .plan .tag { font-size: 11px; font-weight: 700; color: var(--accent-hi); border: 1px solid var(--accent); border-radius: 4px; padding: 0 5px; }
+.bitem .spin.s { width: 13px; height: 13px; border-width: 2px; }
+.bitem.wait .plan, .bitem.checking .plan { color: var(--faint); }
+.bitem.wait .thumb, .bitem.checking .thumb { opacity: .6; }
+.bitem.own { border-color: var(--accent); }
+.bitem .acts { align-items: center; }
+.batchbox #batchEmpty { padding: 26px; }
+.batchbox .danger-text { color: var(--bad); }
+.batchbox .primary:disabled { opacity: .55; cursor: default; }

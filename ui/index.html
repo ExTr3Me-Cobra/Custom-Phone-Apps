@@ -30,6 +30,7 @@
   <symbol id="i-grow" viewBox="0 0 24 24"><path d="M4 20h7v-7H4zM14 4h6v6M20 4l-7 7M4 9V4h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-subs" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 14.5h4M13.5 14.5H17M7 11h2.5M12 11h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="10.5" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 24 24"><path d="M4 7.5h11M4 12h11M4 16.5h7M18.5 11v8m0 0-3-3m3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 
@@ -56,12 +57,14 @@
       <button type="button" id="paste" class="ghost" title="Paste from clipboard"><svg class="ic"><use href="#i-paste"/></svg>Paste</button>
     </div>
     <button type="submit" id="go" class="primary"><svg class="ic"><use href="#i-down"/></svg>Download</button>
-    <button type="button" id="themeBtn" class="icon" title="Theme" aria-label="Theme"><svg class="ic"><use href="#i-palette"/></svg></button>
+    <button type="button" id="batchBtn" class="icon" title="Batch download: many links at once" aria-label="Batch download"><svg class="ic"><use href="#i-stack"/></svg><span id="batchBadge" class="badge" hidden></span></button>
     <button type="button" id="logBtn" class="icon" title="Activity log (for reporting problems)" aria-label="Activity log"><svg class="ic"><use href="#i-log"/></svg></button>
   </form>
   <div class="saving">
     Saving to <button type="button" id="openFolder" class="path" title="Open in Windows Explorer"></button>
     <button type="button" id="changeFolder" class="link">Change</button>
+    <span class="grow"></span>
+    <button type="button" id="themeBtn" class="link themelink" title="Theme" aria-label="Theme"><svg class="ic"><use href="#i-palette"/></svg>Theme</button>
   </div>
 </header>
 
@@ -95,6 +98,64 @@
       <button type="submit" id="modalOk" class="primary"></button>
     </div>
   </form>
+</div>
+
+<div id="batch" class="modal" hidden>
+  <div class="box batchbox" role="dialog" aria-labelledby="batchTitle">
+    <h3 id="batchTitle">Batch download</h3>
+    <p>Paste as many links as you like. Each one is checked, then they download one after another, in this order.</p>
+    <div class="batchadd">
+      <textarea id="batchInput" rows="2" spellcheck="false" placeholder="Paste links here, one per line or all at once" aria-label="Links to add"></textarea>
+      <div class="batchaddbtns">
+        <button type="button" id="batchPaste" class="btn-s"><svg class="ic"><use href="#i-paste"/></svg>Paste</button>
+        <button type="button" id="batchAddBtn" class="btn-s">Add</button>
+      </div>
+    </div>
+    <div class="batchset" role="group" aria-labelledby="batchSetTitle">
+      <div class="bshead">
+        <h4 id="batchSetTitle">Settings for every link <span>links you set on their own keep theirs</span></h4>
+        <button type="button" id="batchApplyAll" class="link">Apply to every link</button>
+      </div>
+      <div class="bsrow">
+        <label>Size
+          <select id="bsSize">
+            <option value="rec">Best for each video</option>
+            <option value="2160">4K</option>
+            <option value="1440">1440p</option>
+            <option value="1080">1080p</option>
+            <option value="720">720p</option>
+            <option value="480">480p</option>
+            <option value="audio">Audio only (MP3)</option>
+          </select>
+        </label>
+        <label>Frame rate
+          <select id="bsFps">
+            <option value="high">Highest</option>
+            <option value="low">30 fps or less (smaller files)</option>
+          </select>
+        </label>
+        <label class="bscheck" id="bsUpRow"><input type="checkbox" id="bsUp"> AI upscale smaller videos</label>
+        <label class="bscheck"><input type="checkbox" id="bsBoost"> Boost to 60 fps</label>
+        <label class="bscheck"><input type="checkbox" id="bsAnime"> Anime</label>
+        <label>Subtitles
+          <select id="bsWhisper">
+            <option value="off">Off</option>
+            <option value="same">Whisper, same language</option>
+            <option value="english">Whisper, in English</option>
+          </select>
+        </label>
+        <label class="bscheck"><input type="checkbox" id="bsVocals"> Split vocals</label>
+      </div>
+    </div>
+    <div id="batchList" class="batchlist" aria-label="Links in the batch"></div>
+    <div id="batchEmpty" class="empty small"><p>No links yet. Paste some above.</p></div>
+    <div class="row">
+      <span id="batchCount" class="grow pickcount"></span>
+      <button type="button" id="batchClear" class="ghost danger-text">Clear all</button>
+      <button type="button" id="batchClose" class="ghost">Close</button>
+      <button type="button" id="batchGo" class="primary"><svg class="ic"><use href="#i-down"/></svg><span>Download</span></button>
+    </div>
+  </div>
 </div>
 
 <div id="picker" class="modal" hidden>
