@@ -89,6 +89,22 @@ const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name +
   check('Batch opens its window', await p.isVisible('#batch'), null);
   check('nothing to download yet', await p.isDisabled('#batchGo'), null);
   await p.evaluate(() => { window.__hold['https://example.test/clip3'] = true; });
+  // a real paste only fills the box
+  await p.focus('#batchInput');
+  await p.evaluate(() => {
+    const dt = new DataTransfer(); dt.setData('text/plain', 'https://example.test/pasted9');
+    const box = document.getElementById('batchInput');
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    box.value += 'https://example.test/pasted9';
+  });
+  await p.waitForTimeout(400);
+  let staged = await p.evaluate(() => [batch.items.length, document.getElementById('batchInput').value]);
+  check('pasting into the box does not add the link yet', staged[0] === 0 && staged[1] === 'https://example.test/pasted9', staged);
+  await p.evaluate(() => { window.__clip = 'https://example.test/pasted10'; });
+  await p.click('#batchPaste');
+  await p.waitForTimeout(300);
+  staged = await p.evaluate(() => [batch.items.length, document.getElementById('batchInput').value]);
+  check('the Paste button adds to the box, not the list', staged[0] === 0 && staged[1] === 'https://example.test/pasted9\nhttps://example.test/pasted10\n', staged);
   await p.fill('#batchInput', 'https://example.test/clip1\nhttps://example.test/small2  https://example.test/clip3 https://example.test/bad4 https://example.test/clip1');
   await p.press('#batchInput', 'Enter');
   await p.waitForFunction(() => document.querySelectorAll('#batchList .bitem').length === 4);
@@ -179,8 +195,11 @@ const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name +
 
   // dropping several links while it's open adds them
   await p.evaluate(() => grab('https://example.test/clip5 https://example.test/clip6'));
+  staged = await p.evaluate(() => [batch.items.length, document.getElementById('batchInput').value]);
+  check('links grabbed while it is open wait in the box, not on the list', staged[0] === 3 && /clip5/.test(staged[1]) && /clip6/.test(staged[1]), staged);
+  await p.click('#batchAddBtn');
   await p.waitForFunction(() => batch.items.length === 5 && batch.items.every((x) => x.status === 'ready'));
-  check('links grabbed while it is open go into the batch', true, null);
+  check('Add puts them on the list and empties the box', await p.evaluate(() => document.getElementById('batchInput').value) === '', null);
   await p.click('#batchList .bitem:nth-child(5) .icon');
   await p.click('#batchList .bitem:nth-child(4) .icon');
 
@@ -199,8 +218,9 @@ const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name +
 
   // several links dropped on the main window open the batch
   await p.evaluate(() => grab('https://example.test/clip7 https://example.test/clip8'));
-  await p.waitForFunction(() => !document.getElementById('batch').hidden && batch.items.length === 2);
-  check('several links at once open the batch window', true, null);
+  await p.waitForFunction(() => !document.getElementById('batch').hidden);
+  staged = await p.evaluate(() => [batch.items.length, document.getElementById('batchInput').value]);
+  check('several links at once open the batch window, waiting in the box', staged[0] === 0 && /clip7/.test(staged[1]) && /clip8/.test(staged[1]), staged);
   await p.keyboard.press('Escape');
   check('Escape closes the batch window', !(await p.isVisible('#batch')), null);
 

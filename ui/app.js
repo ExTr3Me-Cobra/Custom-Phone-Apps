@@ -229,7 +229,7 @@ async function grab(text, oneByOne = false) {
   if (!urls.length) { toast('That doesn\'t look like a link.', true); return; }
   $('url').value = '';
   // the link box takes one link: several at once (dragged in, say) go to the batch window
-  if (!oneByOne && ((urls.length > 1 && $('picker').hidden) || !$('batch').hidden)) { if (openBatch()) batchAdd(urls.join('\n')); return; }
+  if (!oneByOne && ((urls.length > 1 && $('picker').hidden) || !$('batch').hidden)) { if (openBatch()) batchStage(urls.join('\n')); return; }
   const open = !$('picker').hidden;
   let added = 0;
   for (const u of urls) {
@@ -729,7 +729,16 @@ async function batchPasteClip() {
   let text = await call('clipboard');
   if (!text) { try { text = await navigator.clipboard.readText(); } catch (_) { text = ''; } }
   if (!(text || '').trim()) { toast('The clipboard is empty.'); return; }
-  batchAdd(text);
+  batchStage(text);
+}
+// links waiting in the box: nothing joins the list until Enter or Add
+function batchStage(text) {
+  const box = $('batchInput');
+  const now = box.value.replace(/\s+$/, '');
+  box.value = (now ? now + '\n' : '') + String(text).trim() + '\n';
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+  box.scrollTop = box.scrollHeight;
 }
 async function batchRun() {
   if (batch.running) return;
@@ -936,8 +945,7 @@ $('batchApplyAll').onclick = () => {
   batchRedraw();
   toast(had ? 'Every link uses these settings now.' : 'Every link already uses these settings.');
 };
-// pasting into the box adds the links at once; Enter adds what was typed
-$('batchInput').addEventListener('paste', () => setTimeout(() => { const v = $('batchInput').value; $('batchInput').value = ''; batchAdd(v); }, 0));
+// pasting only fills the box; Enter (Shift+Enter for a new line) or Add puts the links on the list
 $('batchInput').addEventListener('keydown', (ev) => {
   if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); $('batchAddBtn').click(); }
 });
