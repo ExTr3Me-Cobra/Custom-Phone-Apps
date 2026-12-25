@@ -648,10 +648,10 @@ index 0000000..9203fff
 +}
 diff --git a/localstudio/static/viper.js b/localstudio/static/viper.js
 new file mode 100644
-index 0000000..373e50e
+index 0000000..0da71bd
 --- /dev/null
 +++ b/localstudio/static/viper.js
-@@ -0,0 +1,311 @@
+@@ -0,0 +1,313 @@
 +// Viper Vision inside Medusa: Viper Vision's photo editing tools, laid out for a desktop window
 +// and drawn with Medusa's own theme (colours, font, borders).
 +//
@@ -662,6 +662,8 @@ index 0000000..373e50e
 +// This is the layout only. The picture is shown straight from the file the user picked and is
 +// never uploaded, copied or changed; no tool does anything yet.
 +
++// A phone or tablet: the picture comes from that device, not from the PC.
++const ON_TOUCH = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 +const $ = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
 +const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 +
@@ -807,9 +809,9 @@ index 0000000..373e50e
 +      <div class="vv-land-card">
 +        <button type="button" class="vv-add" data-act="pick" aria-label="Add an image">${ico('plus', 44)}</button>
 +        <h2>Add an image</h2>
-+        <p>Pick one picture from this PC to edit, or drop it here.<br>JPG, PNG, WebP, GIF or BMP.</p>
++        <p>${ON_TOUCH ? 'Pick one picture from this phone to edit.' : 'Pick one picture from this PC to edit, or drop it here.'}<br>JPG, PNG, WebP, GIF or BMP.</p>
 +        ${state.msg ? `<p class="vv-warn" role="alert">${esc(state.msg)}</p>` : ''}
-+        <p class="vv-fine">The picture stays on this PC. Your original file is never changed.</p>
++        <p class="vv-fine">${ON_TOUCH ? 'Medusa on your PC does the work. Your original file is never changed.' : 'The picture stays on this PC. Your original file is never changed.'}</p>
 +      </div>
 +    </div>`;
 +}
@@ -2151,7 +2153,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..43281bf 100644
+index d9be926..ee0ca9a 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -2470,8 +2472,8 @@ index d9be926..43281bf 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=348">
-+<script type="module" src="/lo/static/localstudio.js?v=348"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=349">
++<script type="module" src="/lo/static/localstudio.js?v=349"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>

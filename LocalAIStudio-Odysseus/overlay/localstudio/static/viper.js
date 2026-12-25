@@ -8,6 +8,8 @@
 // This is the layout only. The picture is shown straight from the file the user picked and is
 // never uploaded, copied or changed; no tool does anything yet.
 
+// A phone or tablet: the picture comes from that device, not from the PC.
+const ON_TOUCH = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 const $ = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -153,9 +155,9 @@ function landing() {
       <div class="vv-land-card">
         <button type="button" class="vv-add" data-act="pick" aria-label="Add an image">${ico('plus', 44)}</button>
         <h2>Add an image</h2>
-        <p>Pick one picture from this PC to edit, or drop it here.<br>JPG, PNG, WebP, GIF or BMP.</p>
+        <p>${ON_TOUCH ? 'Pick one picture from this phone to edit.' : 'Pick one picture from this PC to edit, or drop it here.'}<br>JPG, PNG, WebP, GIF or BMP.</p>
         ${state.msg ? `<p class="vv-warn" role="alert">${esc(state.msg)}</p>` : ''}
-        <p class="vv-fine">The picture stays on this PC. Your original file is never changed.</p>
+        <p class="vv-fine">${ON_TOUCH ? 'Medusa on your PC does the work. Your original file is never changed.' : 'The picture stays on this PC. Your original file is never changed.'}</p>
       </div>
     </div>`;
 }

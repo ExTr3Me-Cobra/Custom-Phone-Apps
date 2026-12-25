@@ -9,7 +9,7 @@ import { COMMANDS, LEGACY_ALIASES } from '/static/js/slashCommands.js?v=20260921
 
 import { initPhone } from '/lo/static/phone.js?v=2';
 import { initRings } from './rings.js?v=1';
-import { openViperVision } from './viper.js?v=3';
+import { openViperVision } from './viper.js?v=4';
 // Same URL (query string included) as the app's own files use, so this is the same module instance.
 import themeModule from '/static/js/theme.js?v=20260911organsrain1';
 
@@ -68,6 +68,23 @@ const REMOVED_KEYBINDS = ['open_calendar', 'open_compare', 'open_cookbook', 'ope
   'open_skills', 'open_notes', 'open_tasks', 'open_gallery', 'incognito'];
 // "Nobody" mode (a chat that saves nothing) is gone. If it was left switched on, switch it off.
 // ---- Demi Lab matches this window: report colours, font and snake settings when they change ----
+// The button in the message box is a Send button, and a Stop button while Demi is replying.
+// It used to turn into a "+" that started a new chat whenever the box was empty in a chat.
+const SEND_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+function sendButtonOnly() {
+  const btn = document.querySelector('.send-btn');
+  if (!btn) return;
+  const fix = () => {
+    if (btn.dataset.mode !== 'newchat') return;
+    btn.dataset.mode = 'idle';
+    btn.innerHTML = SEND_ICON;
+    btn.title = 'Send message';
+    btn.classList.remove('newchat-expanded');
+  };
+  new MutationObserver(fix).observe(btn, { attributes: true, attributeFilter: ['data-mode'], childList: true });
+  fix();
+}
+
 let lastLook = '';
 // On a phone the snakes follow the PC's window (same size, speed, tongue and so on) instead of
 // this browser's own saved settings, and the phone does not report a look of its own.
@@ -985,6 +1002,7 @@ async function boot() {
   try { snakesInTheme(); } catch (e) { console.warn('Medusa AI Studio: snakes background failed to start', e); }
   try { initRings(); } catch (e) { console.warn('Medusa AI Studio: usage rings failed to start', e); }
   followPcSnakes();
+  try { sendButtonOnly(); } catch (e) { console.warn('Medusa AI Studio: send button fix failed', e); }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) followPcSnakes(); });
   // "This window is still open": keeps the phone keeper from stopping Medusa under an open window.
   setInterval(() => { fetch('/lo/api/alive', { cache: 'no-store' }).catch(() => {}); }, 45000);
