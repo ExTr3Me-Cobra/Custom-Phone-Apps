@@ -8,7 +8,7 @@
 //   panel(screen, key, order, st => html)   adds a section to a shared screen: 'home', 'workoutTab', 'settings', 'exercise' (st.id), 'summary' (st.id), 'detail' (st.id)
 //   persist(key, default, backedUp)         a saved value kept in DB[key]; save with put(key)
 //   on(event, fn) / emit(event, …)          events: 'boot' (data loaded), 'beat' (4 times a second, now), 'rendered' (st), 'saved' (keys),
-//                                           'finished' (workout just saved), 'ticked' (item index, set index), 'profile' (settings changed), 'restored' (backup loaded)
+//                                           'finished' (workout just saved), 'ticked' (item index, set index), 'profile' (settings changed), 'beforeRestore', 'restored' (backup loaded), 'binGone' (bin item deleted for good)
 //   api.name = fn                           functions features offer each other (see API at the bottom of this comment)
 //   trash(kind, label, data) + restorer(kind, fn)   the Recycle Bin: deleted things wait 30 days
 //
@@ -70,6 +70,7 @@ export const setFileJson = (name, v) => { DB.files[name] = JSON.stringify(v); re
 export const fullBackup = () => ({ ...C.backup(), files: DB.files, web: Object.fromEntries(Object.keys(KEYS).filter(k => KEYS[k].backup && k !== 'files').map(k => [k, DB[k]])), savedAt: Date.now() });
 /** Puts a backup read by C.readBackup in place (or adds it, for a "merge" backup). */
 export async function applyBackup(b) {
+  await Promise.all(emit('beforeRestore'));   // a copy of what's here is kept first (sync.js)
   if (b.merge) {
     const add = (have, more, k) => [...have, ...more.filter(x => !have.some(h => h[k] === x[k]))];
     DB.workouts = add(DB.workouts, b.workouts, 'id'); DB.routines = add(DB.routines, b.routines, 'id'); DB.custom = add(DB.custom, b.custom, 'i');
@@ -87,14 +88,21 @@ export async function applyBackup(b) {
 // ---------- Recycle Bin ----------
 export const BIN_DAYS = 30;
 const restorers = {};
-/** How to put a kind of thing back: fn(data). */
+/** How to put a kind of thing back: fn(data, binItem). Return a sentence if it can't be put back (it then stays in the bin). */
 export const restorer = (kind, fn) => { restorers[kind] = fn; };
 /** Deleted things wait in the bin. kind: 'routine' | 'workout' | 'exercise' | 'edit' | 'picture' | anything with a restorer. */
 export function trash(kind, label, data) { DB.bin.unshift({ id: C.newId(), kind, label, at: Date.now(), data }); return put('bin'); }
 export async function restoreFromBin(id) {
   const i = DB.bin.findIndex(x => x.id === id), it = DB.bin[i];
   if (!it || !restorers[it.kind]) return false;
-  await restorers[it.kind](it.data); DB.bin.splice(i, 1); await put('bin'); return true;
+  const msg = await restorers[it.kind](it.data, it);
+  if (typeof msg === 'string') return msg;   // couldn't: the reason, and it stays in the bin
+  DB.bin.splice(DB.bin.indexOf(it), 1); await put('bin'); return true;
+}
+/** Gone for good. Features that keep something beside the bin entry (a picture) clean up on 'binGone' (item). */
+export function binForget(ids) {
+  for (const it of DB.bin.filter(x => ids.includes(x.id))) emit('binGone', it);
+  DB.bin = DB.bin.filter(x => !ids.includes(x.id)); return put('bin');
 }
 restorer('routine', r => { if (!DB.routines.some(x => x.id === r.id)) DB.routines.push(r); return put('routines'); });
 restorer('workout', w => { if (!DB.workouts.some(x => x.id === w.id)) DB.workouts = [...DB.workouts, w].sort((a, b) => b.start - a.start); return put('workouts'); });

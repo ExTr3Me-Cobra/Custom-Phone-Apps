@@ -1,0 +1,1 @@
+.orange { color: var(--orange); } .syncnote { display: grid; gap: 10px; } .syncnote.warn { border: 1px solid var(--orange); } .syncnote .row .btn { flex: 1; }

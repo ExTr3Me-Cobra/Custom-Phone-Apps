@@ -1,0 +1,2 @@
+.hevyrow { text-align: left; padding: 12px 14px; } .hevyrow:disabled { opacity: .5; }
+.hevybox { width: 26px; height: 26px; border-radius: 6px; border: 2px solid #48484a; color: transparent; display: grid; place-items: center; font-weight: 700; flex: none; } .hevybox.on { background: var(--blue); border-color: var(--blue); color: #fff; }
