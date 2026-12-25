@@ -9,7 +9,7 @@ android {
     compileSdk = 37
     defaultConfig {
         applicationId = "com.viperfinder.app"
-        minSdk = 30 // Wireless debugging needs Android 11
+        minSdk = 26 // The oldest Android that Viper Vision runs on
         targetSdk = 34
         versionCode = buildNumber
         versionName = "1.0 build $buildNumber"

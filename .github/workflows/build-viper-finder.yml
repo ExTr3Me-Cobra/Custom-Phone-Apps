@@ -48,4 +48,4 @@ jobs:
         run: |
           gh release create "viper-finder-${{ github.run_number }}" ViperFinder.apk --target "${{ github.sha }}" --latest=false \
             --title "Viper Finder (build ${{ github.run_number }})" \
-            --notes "Finds what Viper Vision left on a phone and lets you delete it. Runs on the phone itself: download ViperFinder.apk and open it to install. Needs Android 11 or newer, and Wi-Fi."
+            --notes "Finds what Viper Vision left on a phone and lets you delete it. Runs on the phone itself: download ViperFinder.apk and open it to install. Android 8 or newer (Android 11 and up also needs Wi-Fi)."

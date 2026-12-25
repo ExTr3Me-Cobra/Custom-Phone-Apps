@@ -12,6 +12,7 @@ sealed class Leftover(val title: String, val detail: String, val warning: String
             append(
                 when {
                     on.isEmpty() -> "\nKept after uninstalling (AI models and settings). This blocks a new install."
+                    on.any { it.id == User.OTHER } -> "\nNot for this user: it's in Secure Folder, a work profile or a second user. Uninstall it there."
                     on.none { it.id == 0 } ->
                         "\nNot for the main user: it's in Secure Folder, a work profile or a second user (user ${on.joinToString { it.id.toString() }})."
                     else -> "\nThe app and all its data (user ${on.joinToString { it.id.toString() }})."
@@ -32,7 +33,12 @@ sealed class Leftover(val title: String, val detail: String, val warning: String
         warning = if (isMedia(path)) "These were saved from Viper Vision and may be the only copies." else null,
     )
 
-    data class User(val id: Int, val installed: Boolean)
+    data class User(val id: Int, val installed: Boolean) {
+        companion object {
+            /** Some user other than the main one, when Android doesn't say which. */
+            const val OTHER = -1
+        }
+    }
 
     private companion object {
         fun isMedia(path: String) = Regex("/(Pictures|Movies|DCIM)/").containsMatchIn(path)
@@ -111,7 +117,7 @@ class Finder(private val shell: (String) -> String) {
         return "package:" in said || "Exception" in said || "permission" in said
     }
 
-    private companion object {
+    companion object {
         val KNOWN_PACKAGES = listOf("com.vipervision.app", "com.vipervision.app.debug")
         val NAME = Regex("viper[ ._-]?vision", RegexOption.IGNORE_CASE)
     }

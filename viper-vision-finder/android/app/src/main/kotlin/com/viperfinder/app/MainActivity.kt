@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -23,8 +24,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : Activity() {
+    /** Android 8 to 10 have no Wireless debugging, but don't need it either. */
+    private val direct by lazy { if (Build.VERSION.SDK_INT < 30) DirectFinder(this) else null }
+    private var uninstalling: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var page: LinearLayout
 
@@ -35,13 +40,14 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(24), dp(20), dp(40))
         }
         setContentView(ScrollView(this).apply { isFillViewport = true; fitsSystemWindows = true; addView(page) })
+        if (direct != null) return if (hasStorage()) scan() else showSetup()
         Link.start(this)
         scope.launch { Link.connected.collect { if (it) scan() else showSetup() } }
     }
 
     override fun onResume() {
         super.onResume()
-        if (Link.connected.value) return
+        if (direct != null || Link.connected.value) return
         showSetup()
         scope.launch { Link.connect() }
     }
@@ -56,6 +62,12 @@ class MainActivity : Activity() {
     private fun showSetup() {
         page.removeAllViews()
         heading("Viper Finder")
+        if (direct != null) {
+            text("Finds everything Viper Vision left on this phone and lets you delete it, one item at a time.")
+            text("It needs the storage permission to look through folders.")
+            button("Look for leftovers") { requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE), 2) }
+            return
+        }
         text("Finds everything Viper Vision left on this phone and lets you delete it, one item at a time. Android only allows this through Wireless debugging, so there's a one-time setup. Stay on Wi-Fi.")
         if (Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 0) {
             heading("Step 1: unlock Developer options", 18f)
@@ -81,9 +93,15 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 2) {
+            if (hasStorage()) scan() else message("Storage permission needed", "If Android no longer asks, allow Storage for Viper Finder in Settings > Apps.")
+            return
+        }
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) beginPairing()
         else toast("The code is typed into a notification, so allow notifications, or use split screen.")
     }
+
+    private fun hasStorage() = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
     private fun beginPairing() {
         PairService.start(this)
@@ -112,10 +130,15 @@ class MainActivity : Activity() {
         heading("Looking for Viper Vision…")
         text("This can take a minute.")
         scope.launch {
-            Link.withFinder { it.find() }
+            find()
                 .onSuccess(::showResults)
-                .onFailure { message("Scan stopped", it.message ?: "$it"); if (Link.connected.value) showResults(null) }
+                .onFailure { message("Scan stopped", it.message ?: "$it"); if (direct != null || Link.connected.value) showResults(null) }
         }
+    }
+
+    private suspend fun find(): Result<List<Leftover>> {
+        val direct = direct ?: return Link.withFinder { it.find() }
+        return withContext(Dispatchers.IO) { runCatching { direct.find() } }
     }
 
     private fun showResults(items: List<Leftover>?) {
@@ -129,7 +152,7 @@ class MainActivity : Activity() {
             }
         )
         if (items != null) text(
-            if (items.isEmpty()) "Viper Vision is completely off this phone. You can turn Wireless debugging off, and uninstall Viper Finder."
+            if (items.isEmpty()) "Viper Vision is completely off this phone. ${if (direct == null) "You can turn Wireless debugging off, and uninstall Viper Finder." else "You can uninstall Viper Finder."}"
             else "Nothing is deleted until you choose it."
         )
         items?.forEach(::card)
@@ -148,6 +171,8 @@ class MainActivity : Activity() {
         text(item.detail, card)
         item.warning?.let { text(it, card).setTextColor(Color.rgb(255, 183, 77)) }
         button("Delete", card) {
+            // Android's own uninstall screen asks before deleting.
+            if (direct != null && item is Leftover.App) return@button uninstall(item)
             AlertDialog.Builder(this).setTitle("Delete this for good?")
                 .setMessage(listOfNotNull(item.detail, item.warning).joinToString("\n\n"))
                 .setNegativeButton("Keep", null).setPositiveButton("Delete") { _, _ -> delete(item) }.show()
@@ -158,11 +183,32 @@ class MainActivity : Activity() {
         page.removeAllViews()
         heading("Deleting…")
         scope.launch {
-            Link.withFinder { it.delete(item) }
+            val direct = direct
+            val result = if (direct != null && item is Leftover.Path) withContext(Dispatchers.IO) { runCatching { direct.delete(item) } }
+            else Link.withFinder { it.delete(item) }
+            result
                 .onSuccess { problem -> if (problem == null) toast("Deleted") else message("The phone didn't delete it", "It said:\n$problem") }
                 .onFailure { message("Couldn't delete it", it.message ?: "$it") }
-            if (Link.connected.value) scan()
+            if (direct != null || Link.connected.value) scan()
         }
+    }
+
+    private fun uninstall(item: Leftover.App) {
+        uninstalling = item.packageName
+        toast("If Android offers to keep app data, leave that unticked.")
+        @Suppress("DEPRECATION") // Its replacement can't report back this simply.
+        val intent = Intent(Intent.ACTION_UNINSTALL_PACKAGE, Uri.parse("package:${item.packageName}")).putExtra(Intent.EXTRA_RETURN_RESULT, true)
+        runCatching { startActivityForResult(intent, 3) }.onFailure { message("Couldn't open Android's uninstaller", "$it") }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 3) return
+        val gone = uninstalling?.let { direct?.appRecord(it) } == null
+        if (gone) toast("Deleted")
+        else if (resultCode != RESULT_CANCELED) message("Android didn't delete it", "Uninstall screen result: $resultCode")
+        scan()
     }
 
     // Small view helpers

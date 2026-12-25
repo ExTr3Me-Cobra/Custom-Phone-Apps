@@ -7,10 +7,13 @@ another key.
 
 ## On the phone (`android/`)
 
-Install **ViperFinder.apk** from the Releases page (`viper-finder-N`). Needs Android 11 and Wi-Fi.
-No computer is needed: the app connects to the phone's own Wireless debugging, which is the only way
-Android lets an app remove another app's data. It walks you through pairing once: turn on Wireless
-debugging, open "Pair device with pairing code", and type the code into the app's notification.
+Install **ViperFinder.apk** from the Releases page (`viper-finder-N`). No computer is needed.
+
+* **Android 8 to 10**: allow the storage permission, and that's it. App data is deleted through
+  Android's own uninstall screen.
+* **Android 11 and newer** (with Wi-Fi): Android hides other apps' folders there, so the app connects
+  to the phone's own Wireless debugging. It walks you through pairing once: turn on Wireless
+  debugging, open "Pair device with pairing code", and type the code into the app's notification.
 
 Build: `cd android && sh gradlew assembleRelease`. The connection is made by
 [Kadb](https://github.com/flyfishxu/Kadb) (Apache-2.0).
@@ -19,7 +22,7 @@ included as source because it's only published on JitPack.
 
 ## From a Windows computer (`find.ps1`)
 
-The same list over USB, for older phones. Turn on USB debugging, plug the phone in, and paste this in
+The same list over USB. Turn on USB debugging, plug the phone in, and paste this in
 PowerShell:
 
 ```
