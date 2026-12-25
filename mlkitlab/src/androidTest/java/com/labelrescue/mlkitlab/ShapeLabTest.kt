@@ -213,11 +213,59 @@ class ShapeLabTest {
         }
     }
 
-    /** Filled in after the map is read: the candidate hand-over rules, each on every shape that died. */
+    /** Worn print: grainy and a little blurred, still decodable. */
+    private fun worn(w: Int, h: Int): GrayImage {
+        val g = clean(w, h, 6); val d = g.data; val rnd = Random(7)
+        val o = d.copyOf()
+        for (y in 0 until h) for (x in 1 until w - 1) { val v = ((o[y * w + x - 1].toInt() and 0xFF) + 2 * (o[y * w + x].toInt() and 0xFF) + (o[y * w + x + 1].toInt() and 0xFF)) / 4; d[y * w + x] = (v + rnd.nextInt(51) - 25).coerceIn(0, 255).toByte() }
+        return g
+    }
+
+    /** Grey print on grey paper. */
+    private fun pale(w: Int, h: Int): GrayImage {
+        val g = clean(w, h, 8); val d = g.data
+        for (i in d.indices) { val v = d[i].toInt() and 0xFF; d[i] = (120 + (v - INK) * 70 / (PAPER - INK)).coerceIn(0, 255).toByte() }
+        return g
+    }
+
+    private fun src(kind: String, w: Int, h: Int): Pair<GrayImage, String> = when (kind) {
+        "worn" -> worn(w, h) to NUMBER
+        "pale" -> pale(w, h) to NUMBER
+        else -> make(kind, w, h)
+    }
+
+    /**
+     * Second plan, after the map showed the reader ends on any picture wider than about 42 times its height, whatever is
+     * on it, and reads no barcode on a low strip even when it survives:
+     * (1) where exactly the line is, at every size, lying and upright; (2) odd and extreme sizes;
+     * (3) which hand-over of a 60-high straightened strip lets the reader READ it.
+     */
     private fun fix() {
-        for (kind in listOf("real", "damaged", "faded", "clean")) for (w in WIDTHS) {
-            val (img, t) = make(kind, w, 60)
-            row("guard", kind, ReaderShape.fit(img)?.image ?: img, t, "from ${w}x60")
+        // 1. The line, lying.
+        for (kind in listOf("blank", "clean")) for (h in intArrayOf(32, 40, 48, 60, 64, 100, 150, 200, 300)) for (r in intArrayOf(30, 36, 38, 40, 41, 42, 43, 44, 46, 50, 64))
+            src(kind, h * r, h).let { (img, t) -> row("line-$r", kind, img, t) }
+        // 1b. The line, upright.
+        for (kind in listOf("blank", "clean")) for (h in intArrayOf(32, 60, 90, 120, 200)) for (r in intArrayOf(30, 40, 43, 50, 64, 100))
+            src(kind, h * r, h).let { (img, t) -> row("upright-$r", kind, turn(img), t) }
+        // 2. Odd and extreme sizes.
+        for ((w, h) in listOf(32 to 32, 33 to 33, 32 to 1300, 1300 to 32, 1344 to 32, 1400 to 32, 4001 to 101, 3999 to 99, 10000 to 400, 12000 to 300, 12000 to 280, 16000 to 400, 6000 to 4000, 640 to 16, 31 to 31, 2 to 2))
+            for (kind in listOf("blank", "clean")) src(kind, w, h).let { (img, t) -> row("extreme", kind, img, t) }
+        // 3. Hand-overs of a 60-high strip.
+        for (kind in listOf("clean", "worn", "pale", "faded", "real", "damaged")) for (w in WIDTHS) {
+            val (img, t) = src(kind, w, 60)
+            if (w <= 60 * 38) row("h-asis", kind, img, t, "from ${w}x60")
+            row("h-guard626", kind, ReaderShape.fit(img)?.image ?: img, t, "from ${w}x60")
+            row("h-pad8", kind, pad(img, w / 8), t, "from ${w}x60")
+            row("h-pad4", kind, pad(img, w / 4), t, "from ${w}x60")
+            row("h-tall16", kind, resize(img, w, max(60, w / 16)), t, "from ${w}x60")
+            row("h-tall8", kind, resize(img, w, max(60, w / 8)), t, "from ${w}x60")
+            row("h-tall4", kind, resize(img, w, max(60, w / 4)), t, "from ${w}x60")
+            row("h-tall2", kind, resize(img, w, max(60, w / 2)), t, "from ${w}x60")
+            val cw = min(w, 2400)
+            row("h-cap2400-tall4", kind, resize(img, cw, max(60, cw / 4)), t, "from ${w}x60")
+            val c2 = min(w, 1600)
+            row("h-cap1600-tall4", kind, resize(img, c2, max(60, c2 / 4)), t, "from ${w}x60")
+            row("h-tall4-pad", kind, pad(resize(img, w, max(60, w / 4)), max(60, w / 4) + max(60, w / 4) / 2), t, "from ${w}x60")
         }
     }
 }
