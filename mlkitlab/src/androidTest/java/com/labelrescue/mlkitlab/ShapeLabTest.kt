@@ -183,6 +183,7 @@ class ShapeLabTest {
         when (plan) {
             "map" -> map()
             "fix" -> fix()
+            "verify" -> verify()
             else -> error("unknown LAB_PLAN $plan")
         }
         Log.i("MLKITLAB", "END|$plan|rows $rows|died $died")
@@ -267,5 +268,28 @@ class ShapeLabTest {
             row("h-cap1600-tall4", kind, resize(img, c2, max(60, c2 / 4)), t, "from ${w}x60")
             row("h-tall4-pad", kind, pad(resize(img, w, max(60, w / 4)), max(60, w / 4) + max(60, w / 4) / 2), t, "from ${w}x60")
         }
+    }
+
+    /**
+     * Third plan: the Reader Shape Guard as shipped, on every shape that ended the reader, on shapes at random, and on
+     * every readable strip. Wanted: no DIED, no ERROR, and the readable strips READ.
+     */
+    private fun verify() {
+        fun guarded(group: String, kind: String, img: GrayImage, t: String) {
+            val f = ReaderShape.fit(img)?.image ?: img
+            row(group, kind, f, t, "from ${img.width}x${img.height}")
+        }
+        // Every shape of the first two plans that ended the reader or was refused.
+        for (kind in listOf("blank", "real")) for (h in intArrayOf(2, 16, 30, 32, 40, 48, 60, 64, 90, 100, 120, 150, 200, 300)) for (r in intArrayOf(8, 9, 20, 42, 43, 44, 50, 64, 130))
+            if (h * r <= 16000) src(kind, h * r, h).let { (img, t) -> guarded("was-fatal", kind, img, t); guarded("was-fatal-upright", kind, turn(img), t) }
+        // Shapes at random.
+        val rnd = Random(11)
+        repeat(300) { val w = 2 + rnd.nextInt(9000); val h = 2 + rnd.nextInt(if (it % 3 == 0) 2000 else 150); val kind = if (it % 2 == 0) "blank" else "clean"
+            src(kind, w, h).let { (img, t) -> guarded("random", kind, img, t) } }
+        // Readable strips of every height the Bar Straightener and the barcode crops give.
+        for (kind in listOf("clean", "worn", "pale", "faded")) for (h in intArrayOf(40, 60, 90, 120, 185)) for (w in WIDTHS)
+            src(kind, w, h).let { (img, t) -> guarded("strip-$h", kind, img, t); if (w <= 38 * h) row("strip-$h-unguarded", kind, img, t) }
+        // The strip that ended the phone's reader, as the guard hands it over, ten times.
+        repeat(10) { guarded("real-guarded", "real", realStrip, REAL_TRUTH) }
     }
 }
