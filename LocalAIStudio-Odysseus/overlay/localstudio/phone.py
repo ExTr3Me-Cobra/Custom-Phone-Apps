@@ -335,15 +335,17 @@ def overview() -> dict:
 
 _last_phone = time.time()
 _last_pc = time.time()
+_phone_used = False
 IDLE_PATH = ADMIN_PREFIX + "/idle"
 
 
 def note_request(request) -> None:
     """Called for every request that was let through."""
-    global _last_phone, _last_pc
+    global _last_phone, _last_pc, _phone_used
     if request.url.path == IDLE_PATH:
         return                      # the keeper asking does not count as use
     if is_remote(request):
+        _phone_used = True
         _last_phone = time.time()
     else:
         _last_pc = time.time()
@@ -351,7 +353,7 @@ def note_request(request) -> None:
 
 def idle() -> dict:
     now = time.time()
-    return {"phone": round(now - _last_phone), "pc": round(now - _last_pc)}
+    return {"phone": round(now - _last_phone), "pc": round(now - _last_pc), "phone_used": _phone_used}
 
 
 # ------------------------------------------------------------------ the phone keeper

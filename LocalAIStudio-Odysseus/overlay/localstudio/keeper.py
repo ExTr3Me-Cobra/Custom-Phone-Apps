@@ -12,6 +12,11 @@ Tailscale address as Medusa, on the one path /lo/wake. It does three things:
     window on the PC has used it for a while, so the memory is freed;
   * it closes itself when Phone access is switched off.
 
+It also answers a web browser ON THIS PC: opening http://127.0.0.1:<its port>/ (a bookmark) starts
+Medusa in the background if needed and then shows Medusa in that browser tab. That only works
+from this PC itself, and only for a page you opened yourself (a bookmark or the address bar):
+another website cannot use it to start anything.
+
 A phone that is not paired gets "no" and nothing else: it cannot start anything and is told
 nothing about the PC. The pairing check is the same one Medusa uses (a hash of the phone's key,
 kept in Medusa's settings file). This file uses nothing but Python's own library.
@@ -119,7 +124,56 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _local(self) -> bool:
+        """True for a browser on this PC talking to this helper directly (not through Tailscale)."""
+        if self.client_address[0] not in ("127.0.0.1", "::1"):
+            return False
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host not in (f"127.0.0.1:{_args.port + 1}", f"localhost:{_args.port + 1}"):
+            return False
+        return not any(name.lower().startswith(("x-forwarded", "tailscale-", "forwarded", "x-real-ip"))
+                       for name in self.headers.keys())
+
+    def _page(self) -> None:
+        raw = _PAGE.replace("__TARGET__", f"http://127.0.0.1:{_args.port}/").encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; "
+                         "style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'self'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _browser(self) -> None:
+        """A browser on this PC. Starting Medusa needs a page the person opened themselves."""
+        path = self.path.split("?", 1)[0]
+        site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+        if path == "/status":
+            if site not in ("same-origin", ""):
+                self._answer(403, {"ok": False})
+            else:
+                self._answer(200, {"up": _medusa_up()})
+        elif path == "/start" and self.command == "POST":
+            if site == "same-origin":
+                self._answer(200, {"ok": True, "state": wake()})
+            else:
+                self._answer(403, {"ok": False})
+        elif self.command == "GET" and path in ("/", "/open"):
+            # A bookmark or the address bar ("none"): start straight away. A link from some
+            # other website: only show the page, which has a Start button of its own.
+            if site == "none" and (self.headers.get("Sec-Fetch-Dest") or "").lower() == "document":
+                wake()
+            self._page()
+        else:
+            self._answer(404, {"ok": False})
+
     def _handle(self) -> None:
+        if self._local():
+            self._browser()
+            return
         token = (self.headers.get("x-medusa-device") or "").strip()
         if not token:
             for part in (self.headers.get("Cookie") or "").split(";"):
@@ -141,6 +195,33 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = _handle
 
 
+_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Medusa AI Studio</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html,body{height:100%;margin:0}body{background:#1b2a1f;color:#b9e0b0;font:16px system-ui,Segoe UI,sans-serif;
+display:flex;align-items:center;justify-content:center;text-align:center}h1{font-size:22px;font-weight:600;margin:0 0 10px}
+p{margin:6px 0;opacity:.8}button{margin-top:18px;font:inherit;color:#10200f;background:#7cb871;border:0;border-radius:10px;
+padding:10px 18px;cursor:pointer}[hidden]{display:none}</style></head><body><div>
+<h1 id="t">Starting Medusa AI Studio...</h1><p id="s">This can take up to a minute.</p>
+<button id="b" hidden>Start Medusa</button></div>
+<script>
+var target = "__TARGET__", began = Date.now(), asked = false;
+function start(){ asked = true; document.getElementById('b').hidden = true;
+  fetch('/start', {method:'POST'}).catch(function(){}); }
+document.getElementById('b').addEventListener('click', start);
+function check(){
+  fetch('/status', {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(j){
+    if (j && j.up) { location.replace(target); return; }
+    var secs = (Date.now() - began) / 1000;
+    if (secs > 6 && !asked) document.getElementById('b').hidden = false;
+    if (secs > 150) { document.getElementById('t').textContent = 'Medusa did not start';
+      document.getElementById('s').textContent = 'Open Medusa AI Studio from its own icon, then try this page again.'; return; }
+    setTimeout(check, 1500);
+  }).catch(function(){ setTimeout(check, 2500); });
+}
+check();
+</script></body></html>"""
+
+
 def _watch() -> None:
     """Stop Medusa when this helper started it and nobody has used it for a while."""
     global _started_by_me
@@ -158,7 +239,9 @@ def _watch() -> None:
                 _started_by_me = False          # Medusa was stopped some other way
             continue
         try:
-            quiet = float(idle.get("phone", 0)) > PHONE_IDLE and float(idle.get("pc", 0)) > PC_IDLE
+            # A phone that has not used this Medusa at all does not hold it open.
+            phone_wait = PHONE_IDLE if idle.get("phone_used", True) else PC_IDLE
+            quiet = float(idle.get("phone", 0)) > phone_wait and float(idle.get("pc", 0)) > PC_IDLE
         except (TypeError, ValueError):
             quiet = False
         if quiet:
