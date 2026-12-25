@@ -1,0 +1,56 @@
+/* The exercise list and picker, the exercise page and the exercise editor (js/f/library.js). */
+
+/* ---- List ---- */
+.pickhint { background: var(--card); color: var(--sub); font-size: 12px; line-height: 16px; padding: 8px 16px; }
+.filters.lib { grid-template-columns: 1fr 1fr 52px; gap: 10px 12px; } .filters.lib .btn { min-height: 46px; padding: 0; font-size: 20px; }
+.chips { display: flex; gap: 8px; padding: 0 16px 4px; } .chips:empty { display: none; } .chips.wrap { flex-wrap: wrap; padding: 0; }
+.chips.scrollx { overflow-x: auto; scrollbar-width: none; } .chips.scrollx::-webkit-scrollbar { display: none; }
+.chips button { flex: none; min-height: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid #48484a; font-size: 14px; white-space: nowrap; }
+.chips button.on { background: rgba(45, 140, 255, .28); border-color: transparent; }
+.exrow > .body { display: flex; align-items: center; gap: 14px; min-height: 60px; } .exrow .nm { font-size: 17px; } .exrow .mm { font-size: 15px; }
+.exrow .info.big { font-size: 20px; min-width: 44px; padding: 0 9px; text-align: center; }
+.tag { font-size: 12px; background: var(--card2); border-radius: 6px; padding: 3px 8px; margin-left: 8px; }
+.list h4.sec { padding-top: 10px; }
+.pickbar { padding: 10px 16px calc(var(--bot) + 10px); }
+
+/* ---- Exercise page ---- */
+.top .dotsbtn { font-size: 24px; min-width: 44px; text-align: center; }
+.expage { padding: 0 0 calc(var(--bot) + 40px); gap: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pn { position: relative; border-radius: 14px; } .pn h4 { margin: 0; padding: 10px 16px; font-size: 15px; font-weight: 400; color: var(--sub); }
+.pad { padding: 6px 16px; display: grid; gap: 12px; } .pad.tight { gap: 4px; padding: 8px 16px 4px; }
+.tiny { font-size: 12px; } .b5 { font-weight: 500; } .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+.heropic { position: relative; width: 85%; aspect-ratio: 1; margin: 16px auto 12px; border-radius: 16px; overflow: hidden; background: #fff; }
+.heropic img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.heropic span { position: absolute; top: 6px; right: 6px; text-align: right; font-size: 9px; line-height: 10px; color: #f2efe8; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.mapbox { background: #000; padding-bottom: 8px; }
+.heatkey { display: flex; align-items: center; justify-content: center; gap: 0; padding-top: 6px; font-size: 12px; color: var(--sub); }
+.heatkey i { width: 3.5%; height: 12px; } .heatkey span:first-child { margin-right: 6px; } .heatkey span:last-child { margin-left: 6px; }
+.card.howto { display: flex; padding: 12px; align-items: flex-start; gap: 10px; font-size: 14px; } .card.howto > span { font-size: 18px; }
+.stack { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; } .stack span { display: flex; border-radius: 8px; overflow: hidden; background: var(--card2); }
+.stack button { min-height: 44px; padding: 0 12px; font-size: 13px; color: var(--sub); background: var(--card2); border-radius: 8px; } .stack span button { border-radius: 0; }
+.stack button.on { background: rgba(45, 140, 255, .35); color: #fff; }
+.mbar { display: flex; align-items: center; gap: 8px; padding-top: 6px; font-size: 14px; } .mbar > i { width: 70px; height: 8px; border-radius: 4px; background: var(--card2); overflow: hidden; flex: none; } .mbar i i { display: block; height: 100%; }
+.pct { width: 44px; text-align: right; flex: none; font-variant-numeric: tabular-nums; }
+.pn .card > .tiny { margin-top: 8px; } .pn .card > .link + .tiny { margin-top: 0; }
+.link { color: var(--blue); font-size: 13px; min-height: 44px; }
+.rec { display: flex; padding: 4px 16px; }
+.chead { gap: 6px; } .chead .val { font-size: 22px; } .chead select { height: 44px; font-size: 16px; background-color: var(--card); padding: 0 26px 0 10px; background-position: right 8px center; flex: none; }
+#crCount { width: 62px; } #crUnit { width: 104px; }
+.btn.drop { position: relative; font-size: 15px; min-height: 46px; } .drop .arrow { position: absolute; right: 16px; transition: transform .26s; } .drop .arrow.open { transform: rotate(180deg); }
+.ses { padding: 12px; display: grid; gap: 1px; } .ses .wu { color: var(--orange); }
+.formbtn { padding: 14px; font-size: 16px; display: flex; min-height: 48px; }
+.tip { padding: 12px 16px 0; }
+/* Holding a panel to move it. */
+.dragging .pn { transition: transform .22s, opacity .2s; opacity: .55; }
+.dragging .pn.held { transition: none; opacity: 1; z-index: 1; background: rgba(23, 23, 27, .96); box-shadow: 0 12px 28px rgba(0, 0, 0, .7), 0 0 0 1.5px rgba(45, 140, 255, .7); }
+.btn.mv { width: 48px; flex: none; } .btn.mv:disabled { opacity: .3; }
+
+/* ---- Editor ---- */
+.xedit #xerr:empty { display: none; }
+.mrow { padding: 6px 12px; } .mrow .row { gap: 8px; min-height: 44px; }
+.mrow .chip { min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #48484a; font-size: 14px; flex: none; } .mrow .chip.on { background: rgba(45, 140, 255, .28); border-color: transparent; }
+.mrow .x { color: var(--sub); min-width: 44px; min-height: 44px; text-align: center; flex: none; }
+.mrow input[type=range] { -webkit-appearance: auto; appearance: auto; background: none; border: 0; padding: 0; height: 44px; accent-color: var(--blue); }
+.xedit textarea { background: var(--card2); border-radius: 10px; padding: 10px 12px; min-height: 120px; }
+.pickrow { display: block; width: 100%; min-height: 44px; font-size: 17px; padding: 8px 4px; } .modal .grp { padding: 10px 4px 0; }
+.filters.lib select { font-size: 14px; padding: 0 26px 0 10px; background-position: right 9px center; }
