@@ -850,8 +850,7 @@ class EditorActivity : ComposeActivity() {
                     need("the eraser", { LaMaProcessor.isDownloaded.value }) { p ->
                         LaMaProcessor.startDownload().collect { p(it.currentPercent) }
                     }
-                    controller.busyMessage = "Finding text…"
-                    withContext(Dispatchers.Default) { RemoveTextTool.find(preview) }
+                    RemoveTextTool(preview)
                 }
                 StudioKind.Relight -> {
                     need("the depth model", { DepthAnything.isDownloaded() }) { DepthAnything.download(it) }

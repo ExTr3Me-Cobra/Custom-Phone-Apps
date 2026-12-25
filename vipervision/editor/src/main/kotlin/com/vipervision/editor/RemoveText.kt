@@ -23,21 +23,26 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.t8rin.neural_tools.ocr.PaddleOCR
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.hypot
 import kotlin.math.max
 
 /**
- * Remove text: PaddleOCR finds every bit of text (shown in red), tap any to keep it, and LaMa
- * fills in where the rest was.
+ * Remove text: tap some text and PaddleOCR looks for it just there (nothing is searched for or
+ * picked until tapped); what's found turns red, tap it again to let it go, and LaMa fills in
+ * where the red text was.
  */
-class RemoveTextTool(private val preview: Bitmap, boxes: List<List<Offset>>) : StudioTool {
+class RemoveTextTool(private val preview: Bitmap) : StudioTool {
     override val stepName = "Remove text"
 
-    /** Each bit of text as its four corners (fractions of the photo), and whether it goes. */
-    private val texts = boxes
-    private var chosen by mutableStateOf(List(boxes.size) { true })
+    /** The picked bits of text, each as its four corners (fractions of the photo). */
+    private var texts by mutableStateOf(listOf<List<Offset>>())
 
-    val count: Int get() = texts.size
+    /** Set while looking for text at a tap. */
+    private var busy by mutableStateOf(false)
+    private var note by mutableStateOf<String?>(null)
 
     private fun inside(p: Offset, q: List<Offset>): Boolean {
         var inside = false
@@ -51,10 +56,50 @@ class RemoveTextTool(private val preview: Bitmap, boxes: List<List<Offset>>) : S
         return inside
     }
 
-    fun tap(p: Offset) {
-        val i = texts.indexOfFirst { inside(p, grown(it, 0.25f)) }
-        if (i >= 0) chosen = chosen.toMutableList().also { it[i] = !it[i] }
+    /** A tap on picked text lets it go; anywhere else, looks for text there and picks it. */
+    private fun tap(p: Offset, scope: kotlinx.coroutines.CoroutineScope) {
+        if (busy) return
+        val picked = texts.indexOfFirst { inside(p, grown(it, 0.25f)) }
+        if (picked >= 0) {
+            texts = texts.filterIndexed { i, _ -> i != picked }
+            note = null
+            return
+        }
+        busy = true
+        note = null
+        scope.launch {
+            val found = runCatching { withContext(Dispatchers.Default) { findAt(p) } }
+                .onFailure { ViperLog.error("TEXT", "looking for text at the tap failed", it) }
+                .getOrNull()
+            if (found != null) texts = texts + listOf(found) else note = "No text found there. Tap right on the text."
+            busy = false
+        }
     }
+
+    /**
+     * The text under [p], looked for only in the part of the photo around it (a square a third
+     * of the photo's longer side across, enlarged when small so fine print is found too).
+     */
+    private fun findAt(p: Offset): List<Offset>? {
+        val pw = preview.width
+        val ph = preview.height
+        val side = (max(pw, ph) / 3).coerceAtLeast(64)
+        val cw = minOf(side, pw)
+        val ch = minOf(side, ph)
+        val left = ((p.x * pw).toInt() - cw / 2).coerceIn(0, pw - cw)
+        val top = ((p.y * ph).toInt() - ch / 2).coerceIn(0, ph - ch)
+        val crop = Bitmap.createBitmap(preview, left, top, cw, ch)
+        val scale = (960f / max(cw, ch)).coerceIn(1f, 3f)
+        val image = if (scale > 1f) Bitmap.createScaledBitmap(crop, (cw * scale).toInt(), (ch * scale).toInt(), true) else crop
+        val boxes = PaddleOCR.detectText(image.copy(Bitmap.Config.ARGB_8888, false), PaddleOCR.Model.English)
+            .filter { it.size == 4 }
+            .map { q -> q.map { c: PointF -> Offset((left + c.x / scale) / pw, (top + c.y / scale) / ph) } }
+        // The one tapped: the smallest box the tap is in (a line inside a block, not the block).
+        return boxes.filter { inside(p, grown(it, 0.25f)) }.minByOrNull { area(it) }
+    }
+
+    private fun area(q: List<Offset>): Float =
+        hypot(q[1].x - q[0].x, q[1].y - q[0].y) * hypot(q[2].x - q[1].x, q[2].y - q[1].y)
 
     /** [q] made bigger by [by] of its height all round (text has strokes and shadows past its box). */
     private fun grown(q: List<Offset>, by: Float): List<Offset> {
@@ -71,14 +116,14 @@ class RemoveTextTool(private val preview: Bitmap, boxes: List<List<Offset>>) : S
     }
 
     override suspend fun render(context: Context, full: Bitmap): Bitmap {
+        check(texts.isNotEmpty()) { "tap the text to remove first" }
         val w = full.width.toFloat()
         val h = full.height.toFloat()
         val mask = Bitmap.createBitmap(full.width, full.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(mask)
         canvas.drawColor(AColor.BLACK)
         val paint = Paint().apply { color = AColor.WHITE; isAntiAlias = true; style = Paint.Style.FILL }
-        texts.forEachIndexed { i, q ->
-            if (!chosen[i]) return@forEachIndexed
+        texts.forEach { q ->
             val g = grown(q, 0.18f)
             val path = Path().apply {
                 moveTo(g[0].x * w, g[0].y * h)
@@ -94,6 +139,7 @@ class RemoveTextTool(private val preview: Bitmap, boxes: List<List<Offset>>) : S
     @Composable
     override fun Screen(onCancel: () -> Unit, onApply: () -> Unit) {
         val red = Color(0xFFFF3030)
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
         StudioFrame(
             title = "Remove text",
             shown = preview,
@@ -102,45 +148,33 @@ class RemoveTextTool(private val preview: Bitmap, boxes: List<List<Offset>>) : S
             photoHeight = preview.height,
             onCancel = onCancel,
             onApply = onApply,
-            onTap = ::tap,
+            onTap = { tap(it, scope) },
             overlay = { rect ->
-                texts.forEachIndexed { i, q ->
+                texts.forEach { q ->
                     val g = grown(q, 0.18f)
                     val path = androidx.compose.ui.graphics.Path().apply {
                         moveTo(rect.left + g[0].x * rect.width, rect.top + g[0].y * rect.height)
                         for (k in 1 until g.size) lineTo(rect.left + g[k].x * rect.width, rect.top + g[k].y * rect.height)
                         close()
                     }
-                    if (chosen[i]) drawPath(path, red.copy(alpha = 0.45f), style = Fill)
-                    drawPath(path, if (chosen[i]) red else Color.White.copy(alpha = 0.8f), style = Stroke(1.5.dp.toPx()))
+                    drawPath(path, red.copy(alpha = 0.45f), style = Fill)
+                    drawPath(path, red, style = Stroke(1.5.dp.toPx()))
                 }
             }
         ) {
-            val going = chosen.count { it }
             StudioHint(
-                if (texts.isEmpty()) "No text found in this photo."
-                else "Red text is removed: $going of ${texts.size}. Tap any to keep it."
+                when {
+                    busy -> "Looking for text there…"
+                    note != null -> note!!
+                    texts.isEmpty() -> "Tap the text to remove."
+                    else -> "Red text is removed (${texts.size}). Tap more, or tap red text to keep it."
+                }
             )
             if (texts.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Remove all", selected = going == texts.size) { chosen = List(texts.size) { true } }
-                    Pill("Keep all", selected = going == 0) { chosen = List(texts.size) { false } }
+                    Pill("Clear", selected = false) { texts = emptyList() }
                 }
             }
-        }
-    }
-
-    companion object {
-        /** Finds the text in [preview] (PaddleOCR must be downloaded). */
-        fun find(preview: Bitmap): RemoveTextTool {
-            val image = preview.scaledToFit(1600)
-            val w = image.width.toFloat()
-            val h = image.height.toFloat()
-            val boxes = PaddleOCR.detectText(image, PaddleOCR.Model.English)
-                .filter { it.size == 4 }
-                .map { q -> q.map { p: PointF -> Offset(p.x / w, p.y / h) } }
-            if (image !== preview) image.recycle()
-            return RemoveTextTool(preview, boxes)
         }
     }
 }
