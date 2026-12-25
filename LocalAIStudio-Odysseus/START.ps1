@@ -129,8 +129,15 @@ Start-Process -FilePath $py -ArgumentList @('-m', 'uvicorn', 'app:app', '--host'
     -WorkingDirectory $appDir -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $logDir 'server.log') -RedirectStandardError (Join-Path $logDir 'server-errors.log') | Out-Null
 
-Show-Message 'Medusa AI Studio is starting. Its window will open in a moment.' 64 3
-for ($i = 0; $i -lt 90; $i++) {
+# The "starting" note is shown by a separate hidden helper so that it does not hold up the launch.
+if (-not $Headless) {
+    try {
+        Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-NonInteractive', '-Command',
+            "[void](New-Object -ComObject WScript.Shell).Popup('Medusa AI Studio is starting. Its window will open in a moment.', 4, 'Medusa AI Studio', 64)") | Out-Null
+    } catch {}
+}
+$started = Get-Date
+for ($i = 0; ((Get-Date) - $started).TotalSeconds -lt 180; $i++) {
     if (Test-App) {
         if ($Headless) { exit 0 }   # the phone keeper stops it again when nobody is using it
         $opened = Open-AppWindow
@@ -139,7 +146,7 @@ for ($i = 0; $i -lt 90; $i++) {
         if ($opened) { Wait-WindowThenStop }
         exit 0
     }
-    Start-Sleep -Seconds 2
+    Start-Sleep -Milliseconds 400
 }
 Show-Message "Medusa AI Studio did not start within 3 minutes. Details are in $logDir\server-errors.log"
 exit 1
