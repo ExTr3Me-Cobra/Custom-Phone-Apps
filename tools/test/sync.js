@@ -39,9 +39,7 @@ async function github(route) {
     const ctx = await br.newContext({ ...devices['iPhone 14'], deviceScaleFactor: 1 }); await ctx.route('https://api.github.com/**', github);
     const p = await ctx.newPage(); p.setDefaultTimeout(5000);
     p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/401|404|409|422/.test(m.text()) && errs.push(m.text()));
-    // Before the page's own code: this phone has already been through the welcome.
-    await p.addInitScript(() => { if (!localStorage.t) { localStorage.t = 1; const r = indexedDB.open('loadout', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { const t = r.result.transaction('kv', 'readwrite'); t.objectStore('kv').put({ platform: 'ios', syncNag: false }, 'device'); t.objectStore('kv').put({ onboarded: true, bw: 185, age: 30, male: true }, 'profile'); }; } });
-    await p.goto(URL_); await p.waitForSelector('.tabs'); await p.reload(); await p.waitForSelector('.tabs');
+    await p.goto(URL_); await require('./firstrun')(p, 'ios', { bw: '185' }); await p.waitForSelector('.tabs');
     return { p, ctx, tap: s => p.locator(s).first().tap(), text: () => p.locator('#screen').innerText(), toast: () => p.locator('#toast').innerText() };
   };
   const fill = async (a, r, u, t) => { await a.p.locator('#sy-repo').fill(r); await a.p.locator('#sy-user').fill(u); await a.p.locator('#sy-token').fill(t); await a.tap('[data-a=syncConnect]'); };
@@ -71,7 +69,7 @@ async function github(route) {
   const b = await phone(); await setup(b); await fill(b, 'sam/loadout-data mike ' + repo.token, '', '');
   await b.p.waitForSelector('[data-pick=y]'); assert((await b.p.locator('#sheet').innerText()).includes('Found a backup')); await b.tap('[data-pick=y]');
   await b.p.waitForFunction(() => /Restored 2 workouts/.test(document.querySelector('#toast').textContent));
-  await b.tap('[data-v=home]'); assert((await b.text()).includes('Test <b>Push</b>'));
+  await b.tap('[data-v=home]'); await b.tap('[data-a=done]'); assert((await b.text()).includes('Test <b>Push</b>'));
 
   // A phone that lost its data never overwrites the backup: it offers to restore instead.
   await b.p.evaluate(() => new Promise(ok => { const r = indexedDB.open('loadout', 1); r.onsuccess = () => { const t = r.result.transaction('kv', 'readwrite'); for (const k of ['workouts', 'routines', 'custom']) t.objectStore('kv').put([], k); t.oncomplete = ok; }; }));

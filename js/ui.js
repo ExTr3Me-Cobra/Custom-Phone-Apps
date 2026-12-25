@@ -76,7 +76,8 @@ export async function applyBackup(b) {
     DB.workouts = add(DB.workouts, b.workouts, 'id'); DB.routines = add(DB.routines, b.routines, 'id'); DB.custom = add(DB.custom, b.custom, 'i');
   } else {
     DB.workouts = b.workouts; DB.routines = b.routines; DB.custom = b.custom; DB.edited = b.edited;
-    if (b.profile) DB.profile = { ...C.DEFAULT_PROFILE, ...b.profile };
+    // Someone who has been through the welcome on this phone isn't sent back to it by an older backup.
+    if (b.profile) DB.profile = { ...C.DEFAULT_PROFILE, ...b.profile, ...(DB.profile.onb ? { onb: true } : {}) };
     DB.files = b.files ?? {};
     for (const k in KEYS) if (KEYS[k].backup && k !== 'files') DB[k] = b.web && k in b.web ? b.web[k] : clone(KEYS[k].def);
   }
@@ -268,7 +269,7 @@ Object.assign(A, {
   back: () => back(), tab: d => { if (stack.length > 1) home(d.v); else { stack = [{ s: d.v }]; render(); } },
   go: d => go(d.s, d.id ? { id: d.id } : {}),   // <button data-a="go" data-s="screen" data-id="…">
   workout: d => go('detail', { id: d.id }), exercise: d => go('exercise', { id: d.id }), routine: d => go('routine', { id: d.id }), active: () => go(DB.active?.test && S.test ? 'test' : 'active'),
-  'rest-15': () => Rest.add(-15, true), 'rest+15': () => Rest.add(15, true), restSkip: () => Rest.stop(),
+  'rest-15': () => Rest.add(-15, DB.profile.restSound !== 'none'), 'rest+15': () => Rest.add(15, DB.profile.restSound !== 'none'), restSkip: () => Rest.stop(),
 });
 document.addEventListener('click', ev => {
   const pick = ev.target.closest('[data-pick]');

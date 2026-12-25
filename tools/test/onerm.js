@@ -9,7 +9,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   const tap = s => p.locator(s).first().tap(); const shot = n => process.env.SHOTS && p.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); const txt = () => p.locator('#screen').innerText();
   const db = f => p.evaluate(f => import('./js/core.js').then(c => new Function('DB', 'C', `return (${f})(DB, C)`)(c.DB, c)), f.toString());
   const narrow = async () => assert(!await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'nothing wider than the screen');
-  await p.goto('http://localhost:' + (process.env.PORT || 8205) + '/'); await p.waitForSelector('.tabs');
+  await p.goto('http://localhost:' + (process.env.PORT || 8205) + '/'); await require('./firstrun')(p, 'ios'); await p.waitForSelector('.tabs');
   await tap('[data-a=sample]'); await p.waitForTimeout(300);
 
   // The button on the Workout tab, and the list.

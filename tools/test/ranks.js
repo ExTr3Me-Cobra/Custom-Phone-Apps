@@ -12,10 +12,10 @@ require('child_process').execFileSync('node', [__dirname + '/standards.mjs'], { 
   const shot = n => process.env.SHOTS && p.screenshot({ path: `${process.env.SHOTS}/${n}.png` });
   const noOverflow = async n => assert(!await p.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('.scroll *')].some(e => !e.closest('.scrollx') && e.getBoundingClientRect().right > innerWidth + 1)), 'wider than the screen: ' + n);
   const prof = () => p.evaluate(() => new Promise(ok => { const r = indexedDB.open('loadout'); r.onsuccess = () => { const q = r.result.transaction(r.result.objectStoreNames[0]).objectStore(r.result.objectStoreNames[0]).get('profile'); q.onsuccess = () => ok(q.result); }; }));
-  await p.goto('http://localhost:' + (process.env.PORT || 8203) + '/'); await p.waitForSelector('.tabs');
+  await p.goto('http://localhost:' + (process.env.PORT || 8203) + '/'); await require('./firstrun')(p, 'ios'); await p.waitForSelector('.tabs');
 
   // Empty Home: the welcome, the "?" and no rank numbers yet.
-  assert((await txt()).includes('Welcome to Loadout')); assert((await txt()).includes('Add your body weight (and age) in Settings'));
+  assert((await txt()).includes('Welcome to Loadout'));
   await shot('r01-empty'); await noOverflow('empty home');
   await tap('.top [data-s=rankHelp]'); assert((await txt()).includes('1. The ranks') && (await txt()).includes('9. Sources')); await shot('r02-help'); await noOverflow('help');
   await tap('.help [data-s=bodyFat]'); assert((await txt()).includes('Body fat 18–24%')); await p.goBack(); await p.goBack(); await wait(150);

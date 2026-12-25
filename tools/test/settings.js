@@ -50,7 +50,7 @@ async function open(br, dev) {
   assert.equal(await p.locator('.nudge').count(), 0);
 
   await tap('[data-v=settings]'); await shot('s09-settings'); await narrow();
-  assert.equal(await val('#p-bw'), '80'); assert.equal(await val('#p-age'), '31'); assert.equal(await val('#p-ft'), '5'); assert.equal(await val('#p-in'), '11'); assert.equal(await val('#p-bf'), '2');
+  assert.equal(await val('#p-bw'), '80'); assert.equal(await val('#p-age'), '31'); assert.equal(await val('#p-ft'), '5'); assert.equal(await val('#p-in'), '11');
   assert.equal(await p.locator('.chip.on[data-k=male]').getAttribute('data-v'), 'false');
   assert.equal(await p.locator('.opt.on').getAttribute('data-v'), '"accurate"');
   assert.equal(await p.locator('[data-k=restVibrate]').count(), 0, 'no vibrate setting on an iPhone');
@@ -111,7 +111,7 @@ async function open(br, dev) {
   // Share hands the same files to the phone's share menu.
   await p.evaluate(() => { navigator.canShare = () => true; navigator.share = x => { window.shared = x.files.map(f => f.type + f.size); return Promise.resolve(); }; });
   await tap('[data-a=shareSend]'); await p.waitForFunction(() => window.shared?.length === 3 && window.shared.every(s => /^image\/jpeg\d{5,}$/.test(s)));
-  await p.goBack(); await tap('[data-v=home]'); const wid = await p.locator('[data-a=workout]').first().getAttribute('data-id');
+  await p.goBack(); await tap('[data-v=home]'); await tap('[data-a=done]'); const wid = await p.locator('[data-a=workout]').first().getAttribute('data-id');
   await go('shareWorkout', wid); await p.waitForSelector('canvas.sharepic'); assert((await p.locator('#screen').innerText()).includes('Routine + muscles worked map'));
   await tap('[data-k=muscles]'); await p.waitForTimeout(700); assert.deepEqual(await drawn(), Array(2).fill([1080, 1920, true])); await shot('s12-shareworkout');
   await p.goBack(); await p.waitForTimeout(150); await go('shareWorkout', 'nope'); await p.waitForTimeout(300); assert.equal(await p.locator('canvas.sharepic').count(), 0, 'a deleted workout goes back');

@@ -6,7 +6,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   const p = await ctx.newPage(); p.setDefaultTimeout(4000); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() == 'error' && errs.push(m.text())); p.on('response', r => r.status() >= 400 && errs.push(r.status() + r.url()));
   const tap = s => p.locator(s).first().tap(); const shot = n => process.env.SHOTS && p.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); const txt = () => p.locator('#screen').innerText();
-  await p.goto('http://localhost:' + (process.env.PORT || 8205) + '/'); await p.waitForSelector('.tabs');
+  await p.goto('http://localhost:' + (process.env.PORT || 8205) + '/'); await require('./firstrun')(p, 'ios'); await p.waitForSelector('.tabs');
 
   // The sums themselves, against answers worked out by hand (the same cases the Android calculator gives).
   const sums = await p.evaluate(async () => {

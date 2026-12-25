@@ -15,7 +15,7 @@ const { chromium, devices } = require('playwright'); const assert = require('ass
   const order = () => p.locator('#expage > .pn').evaluateAll(l => l.map(x => x.dataset.k));
   const noOverflow = async () => assert(!await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'wider than the screen');
 
-  await p.goto(`http://localhost:${process.env.PORT || 8202}/`); await p.waitForSelector('.tabs');
+  await p.goto(`http://localhost:${process.env.PORT || 8202}/`); await require('./firstrun')(p, 'ios'); await p.waitForSelector('.tabs');
   await tap('[data-a=sample]'); await wait(300); await ui('(U) => U.setPlatform("ios")');
 
   // ---- List: search, filters, sort, stars ----
