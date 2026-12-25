@@ -49,6 +49,7 @@ object Adb {
     }
 
     private var manager: Manager? = null
+    private const val DONE = "__doctor_done__"
 
     /** This app's own identity for pairing, made once and kept in its private storage. */
     @Synchronized
@@ -151,22 +152,29 @@ object Adb {
         for (command in commands) {
             val text = StringBuilder()
             val worker = Thread {
+                // The marker at the end proves the command ran to its finish, even when it prints nothing.
+                val stream = runCatching { m.openStream("shell:$command 2>&1; echo $DONE") }
+                    .getOrElse { error = "${it.javaClass.simpleName}: ${it.message}"; return@Thread }
+                // The library reports the normal end of a command as "Stream closed", so reading just stops there.
                 runCatching {
-                    m.openStream("shell:$command 2>&1").use { stream ->
-                        val input = stream.openInputStream()
-                        val buf = ByteArray(8192)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            if (text.length < maxChars) text.append(String(buf, 0, n))
-                        }
+                    val input = stream.openInputStream()
+                    val buf = ByteArray(8192)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        synchronized(text) { if (text.length < maxChars + 64) text.append(String(buf, 0, n)) }
                     }
-                }.onFailure { if (text.isEmpty()) error = "${it.javaClass.simpleName}: ${it.message}" }
+                }
+                runCatching { stream.close() }
             }
             worker.start()
             worker.join(25_000)
             if (worker.isAlive) worker.interrupt()
-            out += text.toString().take(maxChars)
+            val got = synchronized(text) { text.toString() }
+            if (error == null && DONE !in got && got.length < maxChars) {
+                error = "The command didn't finish (${got.trim().takeLast(120).ifEmpty { "no answer from the phone" }})."
+            }
+            out += got.replace(DONE, "").trimEnd().take(maxChars)
         }
         runCatching { m.disconnect() }
         if (!wasOn && canSwitchWireless(context)) setWireless(context, false)

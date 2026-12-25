@@ -54,7 +54,8 @@ object Deep {
         val r = Adb.shell(context, "dumpsys deviceidle ${if (on) "enable" else "disable"}")
         if (r.error != null) return r.error
         Store.event("test", if (on) "Doze switched back ON by the test button" else "Doze switched OFF by the test button (until switched back or the phone restarts)")
-        return r.output.firstOrNull().orEmpty().trim().lineSequence().joinToString("; ").take(200).ifEmpty { "Done." }
+        return r.output.firstOrNull().orEmpty().trim().lineSequence().joinToString("; ").take(200)
+            .ifEmpty { if (on) "Done. Doze is on." else "Done. Doze is off." }
     }
 
     /** What tests were run and when, for the report. */
