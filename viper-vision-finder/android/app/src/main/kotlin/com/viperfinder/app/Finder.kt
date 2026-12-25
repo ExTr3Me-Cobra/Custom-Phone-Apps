@@ -5,7 +5,7 @@ import java.util.Locale
 /** Something Viper Vision left on the phone. */
 sealed class Leftover(val title: String, val detail: String, val warning: String? = null, val deletable: Boolean = true) {
 
-    class App(val packageName: String, version: String, val users: List<User>) : Leftover(
+    class App(val packageName: String, private val version: String, val users: List<User>, locked: Boolean = false) : Leftover(
         title = if (users.any { it.installed }) "Installed app" else "Hidden app data",
         detail = buildString {
             append(packageName)
@@ -21,19 +21,28 @@ sealed class Leftover(val title: String, val detail: String, val warning: String
                 }
             )
         },
-        warning = (if (users.any { it.installed }) "This uninstalls the app for every user on the phone. " else "") +
+        warning = if (locked) LOCKED else (if (users.any { it.installed }) "This uninstalls the app for every user on the phone. " else "") +
             "It also empties Viper Vision's own recycle bin and its \"Revert to original\" copies of edited photos, " +
             "which Android keeps inside this data. Photos in the phone's gallery aren't touched.",
-    )
+        deletable = !locked,
+    ) {
+        /** Android wipes the app's folders together with its data, so files in them that could be personal lock both. */
+        fun lockedBy(folders: List<Path>) =
+            if (folders.any { !it.deletable && it.path.endsWith("/$packageName") }) App(packageName, version, users, locked = true) else this
+    }
 
     /** [blockers] are files that aren't known to be Viper Vision's: with any of those, it can't be deleted here. */
     class Path(val path: String, kilobytes: Long, val blockers: List<String> = emptyList()) : Leftover(
         title = Rules.kind(path) ?: "App folder",
         detail = "$path\n${"%.1f".format(Locale.US, kilobytes / 1024.0)} MB",
         warning = if (blockers.isEmpty()) null else
-            "Viper Finder won't delete this: it holds ${blockers.size} file(s) that could be personal, such as ${blockers.first().substringAfterLast('/')}. Look in the phone's Files app.",
+            "Viper Finder won't delete this: it holds ${blockers.size} file(s) that could be personal, such as ${blockers.first().substringAfterLast('/')}. Move them to Pictures first.",
         deletable = blockers.isEmpty(),
     )
+
+    companion object {
+        const val LOCKED = "Can't be deleted yet: Android would also wipe the app folder below, which holds files that could be personal. Move those to Pictures first."
+    }
 
     data class User(val id: Int, val installed: Boolean) {
         companion object {
@@ -55,7 +64,7 @@ class Finder(private val shell: (String) -> String) {
         ).lines().map { it.replace(Regex("/{2,}"), "/") }.distinct()
         val paths = found.mapNotNull(::examine)
         checkConnected() // An empty answer must mean "nothing there", never "the connection died".
-        return apps + paths
+        return apps.map { it.lockedBy(paths) } + paths
     }
 
     /** Deletes [item]. Returns null once it's really gone, or what the phone said if it isn't. */
@@ -64,6 +73,7 @@ class Finder(private val shell: (String) -> String) {
         val stillThere = when (item) {
             is Leftover.App -> {
                 require(item.packageName in Rules.PACKAGES)
+                if (find().any { it is Leftover.App && it.packageName == item.packageName && !it.deletable }) return Leftover.LOCKED
                 said.append(shell("pm uninstall ${item.packageName} 2>&1"))
                 if (appRecord(item.packageName) != null) {
                     item.users.forEach { said.append(shell("pm uninstall --user ${it.id} ${item.packageName} 2>&1")) }
@@ -83,6 +93,20 @@ class Finder(private val shell: (String) -> String) {
         }
         checkConnected()
         return if (stillThere) said.toString().trim().ifEmpty { "No reason given." } else null
+    }
+
+    /** Moves the files that block [item] to Pictures. Returns null once they're all there, or what went wrong. */
+    fun rescue(item: Leftover.Path): String? {
+        val now = examine(item.path)
+        val target = "/sdcard/${Rules.RESCUE}"
+        now?.blockers?.forEachIndexed { index, file ->
+            val name = file.substringAfterLast('/')
+            // Never over another file: the second of two with one name gets a number in front.
+            shell("mkdir -p ${quote(target)}; t=${quote("$target/$name")}; [ -e \"\$t\" ] && t=${quote("$target/${System.currentTimeMillis()}-$index-$name")}; [ -e \"\$t\" ] || mv ${quote(file)} \"\$t\" 2>&1")
+        }
+        val left = examine(item.path)?.blockers.orEmpty()
+        checkConnected()
+        return if (left.isEmpty()) null else "Couldn't move ${left.size} file(s), such as ${left.first().substringAfterLast('/')}. Nothing was deleted."
     }
 
     /** [path] as a leftover, or null if it isn't exactly one. */

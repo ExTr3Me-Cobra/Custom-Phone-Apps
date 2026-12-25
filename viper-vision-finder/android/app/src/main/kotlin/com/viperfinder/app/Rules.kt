@@ -25,6 +25,9 @@ object Rules {
         RegexOption.IGNORE_CASE
     )
 
+    /** Where files that could be personal are moved to, out of the folders that Android wipes. */
+    const val RESCUE = "Pictures/Rescued from Viper Vision"
+
     fun isAppFolder(path: String) = clean(path) && APP_FOLDER.matches(path)
 
     fun isLooseFile(path: String) = clean(path) && Regex("$STORAGE/.+").matches(path) && kind(path) != null

@@ -22,7 +22,8 @@ class DirectFinder(private val context: Context) {
             Rules.PACKAGES.flatMap { name -> listOf("data", "media", "obb").map { File(root, "Android/$it/$name") } }
         }
         val files = storages.flatMap(::filesIn).filter { Rules.isLooseFile(it.path) }
-        return Rules.PACKAGES.mapNotNull(::appRecord) + (folders + files).mapNotNull(::examine)
+        val paths = (folders + files).mapNotNull(::examine)
+        return Rules.PACKAGES.mapNotNull(::appRecord).map { it.lockedBy(paths) } + paths
     }
 
     fun appRecord(packageName: String): Leftover.App? {
@@ -48,6 +49,21 @@ class DirectFinder(private val context: Context) {
         if (!now.deletable) return now.warning
         file.walkBottomUp().forEach { it.delete() }
         return if (file.exists()) "Android didn't allow it. Files on an SD card can be deleted in the phone's own Files app." else null
+    }
+
+    /** Moves the files that block [item] to Pictures. Returns null once they're all there, or what went wrong. */
+    fun rescue(item: Leftover.Path): String? {
+        val target = File(Environment.getExternalStorageDirectory(), Rules.RESCUE).apply { mkdirs() }
+        examine(File(item.path))?.blockers?.map(::File)?.forEachIndexed { index, file ->
+            if (!file.isFile || isLink(file)) return@forEachIndexed
+            val to = File(target, file.name).takeUnless { it.exists() } ?: File(target, "${System.currentTimeMillis()}-$index-${file.name}")
+            runCatching {
+                file.copyTo(to) // Fails rather than overwrite.
+                if (to.length() == file.length()) file.delete()
+            }
+        }
+        val left = examine(File(item.path))?.blockers.orEmpty()
+        return if (left.isEmpty()) null else "Couldn't move ${left.size} file(s), such as ${left.first().substringAfterLast('/')}. Nothing was deleted."
     }
 
     /** [file] as a leftover, or null if it isn't exactly one. */

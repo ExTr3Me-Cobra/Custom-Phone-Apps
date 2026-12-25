@@ -8,9 +8,11 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.Settings
 import android.text.InputType
 import android.widget.Button
@@ -19,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -171,12 +174,17 @@ class MainActivity : Activity() {
         heading(item.title, 17f, card)
         text(item.detail, card)
         item.warning?.let { text(it, card).setTextColor(Color.rgb(255, 183, 77)) }
+        if (item is Leftover.Path && !item.deletable) button("Move them to Pictures", card) { rescue(item) }
         if (!item.deletable) return
         button("Delete", card) {
             AlertDialog.Builder(this).setTitle("Delete this for good?")
                 .setMessage(listOfNotNull(item.detail, item.warning).joinToString("\n\n"))
                 .setNegativeButton("Keep", null).setPositiveButton("Delete") { _, _ ->
-                    if (direct != null && item is Leftover.App) uninstall(item) else delete(item)
+                    if (direct != null && item is Leftover.App) scope.launch {
+                        // Looked at again right before, in case a photo was put in the app's folder since the scan.
+                        val now = find().getOrNull()?.firstOrNull { it is Leftover.App && it.packageName == item.packageName }
+                        if (now?.deletable == true) uninstall(item) else scan()
+                    } else delete(item)
                 }.show()
         }
     }
@@ -191,6 +199,23 @@ class MainActivity : Activity() {
             result
                 .onSuccess { problem -> if (problem == null) toast("Deleted") else message("The phone didn't delete it", "It said:\n$problem") }
                 .onFailure { message("Couldn't delete it", it.message ?: "$it") }
+            if (direct != null || Link.connected.value) scan()
+        }
+    }
+
+    private fun rescue(item: Leftover.Path) {
+        page.removeAllViews()
+        heading("Moving…")
+        scope.launch {
+            val direct = direct
+            val result = if (direct != null) withContext(Dispatchers.IO) { runCatching { direct.rescue(item) } } else Link.withFinder { it.rescue(item) }
+            result
+                .onSuccess { problem ->
+                    message(if (problem == null) "Moved" else "Not all moved", problem ?: "They're in ${Rules.RESCUE}.")
+                    val folder = File(Environment.getExternalStorageDirectory(), Rules.RESCUE)
+                    MediaScannerConnection.scanFile(applicationContext, folder.listFiles().orEmpty().map { it.path }.toTypedArray(), null, null)
+                }
+                .onFailure { message("Couldn't move them", it.message ?: "$it") }
             if (direct != null || Link.connected.value) scan()
         }
     }

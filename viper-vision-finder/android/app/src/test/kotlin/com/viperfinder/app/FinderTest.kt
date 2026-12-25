@@ -69,8 +69,27 @@ class FinderTest {
         put("sdcard/Android/data/com.vipervision.app/cache/IMG_1.jpg")
         val folder = files().single()
         assertFalse(folder.deletable)
+        assertFalse(finder.find()[0].deletable)
         assertTrue(finder.delete(folder)!!.contains("IMG_1.jpg"))
         assertTrue(has("sdcard/Android/data/com.vipervision.app/cache/IMG_1.jpg"))
+    }
+
+    @Test fun aPhotoInTheAppFolderLocksTheAppData() {
+        put("sdcard/Android/media/com.vipervision.app/files/m.onnx")
+        val app = finder.find()[0]
+        assertTrue(app.deletable)
+        put("sdcard/Android/media/com.vipervision.app/IMG_3.jpg")
+        assertEquals(Leftover.LOCKED, finder.delete(app))
+        assertFalse(ran.any { it.startsWith("pm uninstall") })
+    }
+
+    @Test fun movesPhotosOutWithoutOverwriting() {
+        val app = "sdcard/Android/media/com.vipervision.app"
+        put("$app/a/IMG 1.jpg", "$app/b/IMG 1.jpg", "$app/Dad's.jpg", "$app/m.onnx", "sdcard/${Rules.RESCUE}/Dad's.jpg")
+        assertNull(finder.rescue(files().single()))
+        assertEquals(4, File(disk, "sdcard/${Rules.RESCUE}").listFiles()!!.size)
+        assertTrue(finder.find().all { it.deletable })
+        assertTrue(has("$app/m.onnx"))
     }
 
     @Test fun refusesAPhotoAddedAfterTheScan() {

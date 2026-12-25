@@ -27,7 +27,8 @@ Only exact matches for what Viper Vision creates (see `Rules.kt`), never just a 
 * the app `com.vipervision.app`, or its hidden data after uninstalling (this includes the AI models),
   for every user on the phone, such as Secure Folder
 * its own folders in `Android/data`, `Android/media` and `Android/obb`. If one holds a photo, a video or
-  anything else that isn't recognised, it's shown without a Delete button
+  anything else that isn't recognised, it can't be deleted, and neither can the app's
+  data, as Android wipes both together. A button moves those files to Pictures first
 * downloaded `ViperVision.apk` and `ViperVision-AllInOne.apk` files, and exported settings
 
 Photos and videos are never listed, including those saved from Viper Vision. Each file is checked again
