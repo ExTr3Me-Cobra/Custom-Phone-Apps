@@ -186,10 +186,18 @@ object AiSearch {
                 // Like reading text below: waits for a charger once the battery is low (the
                 // 6-hourly run carries on from here).
                 if (isStopped || batteryTooLow(context)) break
-                val bitmap = load(context, id, PICTURE_SIZE) ?: continue
-                runCatching { index.putEmbedding(id, modified, Siglip.embedImage(context, bitmap)) }
-                    .onFailure { ViperLog.error("SEARCH", "couldn't index photo $id", it) }
-                bitmap.recycle()
+                val bitmap = load(context, id, PICTURE_SIZE)
+                if (bitmap == null) {
+                    ViperLog.i("SEARCH", "Photo $id can't be opened; left out of AI search")
+                    runCatching { index.putUnreadable(id, modified) }
+                } else {
+                    runCatching { index.putEmbedding(id, modified, Siglip.embedImage(context, bitmap)) }
+                        .onFailure {
+                            ViperLog.error("SEARCH", "couldn't index photo $id; left out of AI search", it)
+                            runCatching { index.putUnreadable(id, modified) }
+                        }
+                    bitmap.recycle()
+                }
                 if (++done % 25 == 0) {
                     bump(context)
                     setForegroundAsync(foreground(context, "Getting photos ready for AI search: $done of ${todo.size}"))

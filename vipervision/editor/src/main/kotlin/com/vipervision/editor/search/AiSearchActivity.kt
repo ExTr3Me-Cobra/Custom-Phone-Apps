@@ -260,7 +260,7 @@ class AiSearchActivity : ComponentActivity() {
                         }
                     }
                 }
-                status.total > 0 && (status.indexed < status.total || status.indexing) -> {
+                status.total > 0 && status.indexed < status.total -> {
                     Text(
                         "Getting photos ready: ${number.format(status.indexed)} of ${number.format(status.total)}. " +
                                 "Search works on these already.",

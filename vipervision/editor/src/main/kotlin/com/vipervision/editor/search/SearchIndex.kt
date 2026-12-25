@@ -40,6 +40,20 @@ class SearchIndex private constructor(context: Context) :
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    /**
+     * A photo that can't be opened (damaged, or a kind Android can't read): noted as dealt with,
+     * so indexing finishes instead of waiting on it forever. Tried again if the file changes.
+     */
+    fun putUnreadable(id: Long, modified: Long) {
+        writableDatabase.insertWithOnConflict("photos", null, ContentValues().apply {
+            put("id", id)
+            put("modified", modified)
+            putNull("embedding")
+            put("ocr", "")
+            put("ocr_done", 1)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
     fun putText(id: Long, text: String) {
         writableDatabase.update("photos", ContentValues().apply {
             put("ocr", text)
@@ -54,7 +68,7 @@ class SearchIndex private constructor(context: Context) :
         }
 
     fun counts(): Triple<Int, Int, Int> = readableDatabase.rawQuery(
-        "SELECT COUNT(*), SUM(embedding IS NOT NULL), SUM(ocr_done) FROM photos", null
+        "SELECT COUNT(*), COUNT(*), SUM(ocr_done) FROM photos", null
     ).use { c -> if (c.moveToFirst()) Triple(c.getInt(0), c.getInt(1), c.getInt(2)) else Triple(0, 0, 0) }
 
     fun remove(ids: Collection<Long>) {
