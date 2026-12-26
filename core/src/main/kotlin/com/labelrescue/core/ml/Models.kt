@@ -75,6 +75,29 @@ object CharCrop {
      */
     @JvmStatic var KEEP_BOX = System.getenv("LR_KEEP_BOX") != null
     /**
+     * The box holds ink of its own beside [g] (the scrap left of a damaged digit): at least 15% of its columns outside [g]'s
+     * span are inked. A box that is merely a little off its digit holds none, and the nearest glyph is then its digit.
+     */
+    private fun ownInk(img: GrayImage, box: IntRect, g: IntRect?): Boolean {
+        val h = box.height
+        val x0 = max(0, box.left - h); val x1 = min(img.width, box.right + h)
+        val y0 = max(0, box.top); val y1 = min(img.height, box.bottom)
+        if (x1 - x0 < 4 || y1 - y0 < 4) return false
+        val v = IntArray((x1 - x0) * (y1 - y0)) { img[x0 + it % (x1 - x0), y0 + it / (x1 - x0)] }.sortedArray()
+        val lo = v[(v.size * 0.05).toInt()]; val hi = v[(v.size * 0.95).toInt()]
+        if (hi - lo < 30) return false
+        val t = lo + (hi - lo) * 0.45
+        val need = max(2, (0.06 * h).roundToInt())
+        var n = 0
+        for (x in max(x0, box.left) until min(x1, box.right)) {
+            if (g != null && x >= g.left - 1 && x < g.right + 1) continue
+            var c = 0; for (y in y0 until y1) if (img[x, y] < t) c++
+            if (c >= need) n++
+        }
+        return n >= 0.15 * box.width
+    }
+
+    /**
      * The nearest whole digit standing beside [box] (its middle outside the box, not overlapping [except]), when the line's
      * other glyphs agree on a height: the true top and bottom of the digits there. Null when there is none.
      */
@@ -103,7 +126,7 @@ object CharCrop {
         // A thin "1" is about 0.15 heights wide; wider than 0.95 means neighbors touch.
         if (dist > 0.45 * h || g.width < 0.1 * h || g.width > 0.95 * h) return null
         // Damaged Digit Keeps Its Box: a whole glyph whose middle lies outside the box is the neighbour digit.
-        if (KEEP_BOX && dist > 0.0 && (g.centerX < box.left || g.centerX >= box.right) && g.height >= 0.8 * h) return null
+        if (KEEP_BOX && dist > 0.0 && (g.centerX < box.left || g.centerX >= box.right) && g.height >= 0.8 * h && ownInk(img, box, g)) return null
         return g
     }
 
@@ -288,7 +311,7 @@ object CharCrop {
         // Damaged Digit Keeps Its Box: nothing digit-like stands in the box itself (a fused or over-wide run there is the old
         // path's case) and a whole digit stands beside it: what is cut is the box between the whole digits next to it, at their
         // top and bottom (their ink reaching into the box is the neighbours', not this digit's).
-        val nb = if (KEEP_BOX && found1 == null && glyphs(img, box0).none { it.centerX >= box0.left && it.centerX < box0.right }) wholeNeighbour(img, box0, null) else null
+        val nb = if (KEEP_BOX && found1 == null && glyphs(img, box0).none { it.centerX >= box0.left && it.centerX < box0.right } && ownInk(img, box0, null)) wholeNeighbour(img, box0, null) else null
         if (nb != null) {
             val whole = glyphs(img, box0).filter { it.height >= 0.9 * nb.height && (it.centerX < box0.left || it.centerX >= box0.right) }
             val l = max(box0.left, (whole.filter { it.centerX < box0.left }.maxOfOrNull { it.right } ?: box0.left) + 2)
@@ -344,7 +367,7 @@ object CharCrop {
         // A box much taller than the digits (its text line took in a ruled line) sizes by the ink band.
         // Damaged Digit Keeps Its Box: a glyph clearly shorter than the whole digit standing beside it is a piece of a digit;
         // the Digit Crop is sized by that neighbour's top and bottom, so the piece keeps its true size and place.
-        val nb = if (KEEP_BOX && found != null) wholeNeighbour(img, box, found)?.takeIf { g.height < 0.8 * it.height } else null
+        val nb = if (KEEP_BOX && found != null) wholeNeighbour(img, box, found)?.takeIf { g.height < 0.7 * it.height && g.height < 0.7 * box.height } else null
         val ref = if (nb != null) IntRect(box.left, nb.top, box.right, nb.bottom) else if (g.height < box.height * 0.8) inkBand(img, box) ?: box else box
         val sizing = if (g.height >= ref.height * 0.8) g else IntRect(g.left, ref.top, g.right, ref.bottom)
         val r = square(IntRect(g.left, sizing.top, g.right, sizing.bottom))
