@@ -1,57 +1,70 @@
-# Vibrate Only
+# RAM Monitor
 
-An Android app (made for Samsung Galaxy / One UI) that toggles **Vibrate Only Mode** when you
-press **Volume Up + Volume Down at the same time**.
+An Android app (made for Samsung Galaxy / One UI) that shows what is using your phone's memory,
+now and over the last 30 days, and can clear apps out of it.
 
-| | Vibrate Only Mode ON |
-|---|---|
-| Phone calls, texts, notifications, system sounds | Vibrate only |
-| Alarms | Sound normally |
-| Music / video / media | Muted |
-| Volume buttons | Media volume while something is playing (unmutes it until 30 s after it stops), otherwise alarm volume. They never take the phone off vibrate. |
-
-* One long buzz = mode turned **ON**. Two long buzzes = mode turned **OFF** (only when you press
-  the buttons).
-* **Headphones / speakers:** connecting any media device (Bluetooth, wired, USB, car, hearing aid)
-  switches the mode off straight away. 5 seconds after it disconnects, Vibrate Only comes back on.
-  If the mode was off, devices just work normally. The two-button press is ignored while one is
-  connected.
-* **Home:** optionally turns on when you leave home and off when you get back
-  (Settings → Home; needs location "Allow all the time").
-* **Settings** button in the app: press timing, screen-off on/off, media muting, home, buzz
-  strength/length, a status notification with a "Turn off" button, an auto-off timer, and whether
-  changing the sound mode elsewhere ends the mode.
-* Optional quick settings tile: swipe down twice, tap the pencil (edit), drag in **Vibrate Only**.
-* Runs in the background all the time and starts again by itself after a reboot.
+* **Live:** RAM in use, updated every second, and every app in RAM, biggest first. Tap an app to
+  see each of its processes, **Force stop** it (clears it from RAM), or set **Auto kill**.
+* **History:** total RAM over the last hour up to 30 days, and which apps used the most in that
+  period. Tap an app for its own chart. Total RAM is saved every minute, per-app RAM every 5.
+* **Auto kill:** pick apps and a time each. Once a picked app has not been on screen for that
+  long, it is force stopped. Apps on screen are never stopped, and by default neither are apps
+  playing music, in a call or navigating.
+* **Widget:** a circle that fills with the share of RAM in use (green, amber from 70%, red from
+  85%). Tapping it opens the app.
 
 ## Install on your phone
 
-1. On your phone, open this repository on GitHub, tap **Releases** and open the newest one.
-2. Tap **VibrateOnly.apk** to download it, then open the downloaded file.
+1. On your phone, open this repository on GitHub, tap **Releases** and open the newest one named
+   **RAM Monitor**.
+2. Tap **RamMonitor.apk** to download it, then open the downloaded file.
 3. If the phone says installing unknown apps is blocked, tap **Settings** in that message and
    allow your browser (or My Files) to install apps. If Samsung's **Auto Blocker** stops it, turn
    it off in Settings > Security and privacy > Auto Blocker, install, then turn it back on.
-4. Open the **Vibrate Only** app and follow the setup steps on screen. Each step gets a ✅ when
-   it's done.
-   * On step 1, if the switch is greyed out ("Restricted setting"), use step 1b: App info >
-     ⋮ menu > **Allow restricted settings**, then try step 1 again.
+4. Open **RAM Monitor**. It opens on the **Setup** tab; follow the steps there.
 
-**Updating:** builds are now all signed with the same key, so new versions install over the old
-one. (Builds made before this change used a different key each time: uninstall that old version
-once, then install the new one and redo the setup.)
+## The one-time setup, and why
+
+Android does not let an ordinary app see other apps' memory or force stop them, whatever you
+allow in Settings. A computer connected for debugging can do both, so the app connects to the
+phone's own **Wireless debugging** the way a computer would:
+
+1. Turn on **Wireless debugging** in Developer options (needs Wi-Fi). Tick "Always allow on this
+   network".
+2. In the app tap **Start pairing**, then in Wireless debugging tap **Pair device with pairing
+   code**. Type the 6-digit code into the RAM Monitor notification (the code disappears if you
+   leave that Settings screen, which is why it is typed into a notification).
+3. The app connects and starts a small background helper. From then on it works without Wi-Fi.
+
+After a phone restart the helper is gone. The app turns Wireless debugging back on and reconnects
+by itself the first time the phone is on a Wi-Fi network where you ticked "Always allow". Until
+then only total RAM is recorded and force stop is unavailable. No pairing is needed again.
+
+**The notification:** Android makes every always-running app show one. Setup step 4 opens the
+switch that hides it; the monitor keeps running.
 
 ## Good to know
 
-* **Screen off:** Android doesn't let apps see button presses with the screen off, so the app uses
-  a workaround (an invisible, silent media session) to catch the volume buttons while the screen
-  is off. It should work, but it's not guaranteed on every phone or software update. With the
-  screen on (including the lock screen) it always works.
-* **Volume buttons on their own** still work, just a split second later (the app waits
-  ~0.15 s, adjustable in Settings, to see whether the other button is pressed too).
-* By default, if the sound mode gets switched in quick settings while the mode is on, the app puts
-  it straight back to vibrate. You can change that in Settings.
+* Per-app numbers are "PSS", the fairest count of what an app really costs: memory shared with
+  other apps is divided between them. This is the same number Android's own developer tools show.
+* A force stopped app gets no notifications or background updates until you open it again.
+* Turning off USB debugging or Developer options stops the helper until you reconnect.
+* The helper only listens inside the phone and only obeys this app (it checks a secret that only
+  the app knows).
 
 ## How it's built
 
 GitHub Actions (`.github/workflows/build-apk.yml`) builds the APK on every push and attaches it to
-a new release. The code is in `app/src/main/java/com/vibrateonly/app/`.
+a new release. The code is in `app/src/main/java/com/rammonitor/app/`:
+
+| File | What it does |
+|---|---|
+| `adb/` | Pairing and connecting to the phone's wireless debugging |
+| `daemon/Daemon.kt` | The background helper that runs with debugging rights |
+| `Shell.kt` | Sends commands to the helper, restarts it when needed |
+| `data/Mem.kt` | Reads total and per-app memory |
+| `data/Db.kt` | The 30-day history |
+| `AutoKill.kt` | Auto kill rules |
+| `MonitorService.kt` | Always-running monitor |
+| `widget/RamWidget.kt` | The circle widget |
+| `ui/` | The four screens |

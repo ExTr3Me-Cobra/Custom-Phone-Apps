@@ -9,7 +9,7 @@ permissions:
 
 # One build at a time, so every build signs with the same saved key.
 concurrency:
-  group: vibrate-only-build
+  group: ram-monitor-build
   cancel-in-progress: false
 
 jobs:
@@ -30,47 +30,47 @@ jobs:
       - name: Reuse the same signing key
         uses: actions/cache@v4
         with:
-          path: signing/vibrateonly.keystore
-          key: vibrateonly-signing-key-v1
+          path: signing/rammonitor.keystore
+          key: rammonitor-signing-key-v1
 
-      # The permanent key: the repository secret VIBRATEONLY_KEYSTORE, which nothing can delete. It replaces any cached key.
+      # The permanent key: the repository secret RAMMONITOR_KEYSTORE (optional). It replaces any cached key.
       - name: Signing key from the secret
         env:
-          KEYSTORE_B64: ${{ secrets.VIBRATEONLY_KEYSTORE }}
+          KEYSTORE_B64: ${{ secrets.RAMMONITOR_KEYSTORE }}
         run: |
           mkdir -p signing
-          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > signing/vibrateonly.keystore; echo "Using the VIBRATEONLY_KEYSTORE secret."; fi
-
+          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > signing/rammonitor.keystore; echo "Using the RAMMONITOR_KEYSTORE secret."; fi
 
       - name: Make the signing key (first build only)
         run: |
           mkdir -p signing
-          if [ ! -f signing/vibrateonly.keystore ]; then
-            keytool -genkeypair -v -keystore signing/vibrateonly.keystore -alias vibrateonly \
+          if [ ! -f signing/rammonitor.keystore ]; then
+            keytool -genkeypair -v -keystore signing/rammonitor.keystore -alias rammonitor \
               -keyalg RSA -keysize 2048 -validity 36500 \
-              -storepass android -keypass android -dname "CN=Vibrate Only"
+              -storepass android -keypass android -dname "CN=RAM Monitor"
           fi
-          keytool -list -v -keystore signing/vibrateonly.keystore -storepass android | grep SHA256
+          keytool -list -v -keystore signing/rammonitor.keystore -storepass android | grep SHA256
 
       - name: Build
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --stacktrace -PsignKeystore=$PWD/signing/vibrateonly.keystore
-          cp app/build/outputs/apk/release/app-release.apk VibrateOnly.apk
+          ./gradlew assembleRelease --stacktrace -PsignKeystore=$PWD/signing/rammonitor.keystore
+          cp app/build/outputs/apk/release/app-release.apk RamMonitor.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: VibrateOnly-apk
-          path: VibrateOnly.apk
+          name: RamMonitor-apk
+          path: RamMonitor.apk
 
+      # Not marked "latest", so the Vibrate Only download stays at the top of the Releases page.
       - name: Publish download on the Releases page
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
+          tag_name: ram-monitor-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: Vibrate Only (build ${{ github.run_number }})
+          name: RAM Monitor (build ${{ github.run_number }})
           body: |
-            On your phone, tap **VibrateOnly.apk** below to download it, then open it to install.
-            See the README for the first-time setup steps.
-          files: VibrateOnly.apk
-          make_latest: true
+            On your phone, tap **RamMonitor.apk** below to download it, then open it to install.
+            See the README on this branch for the first-time setup steps.
+          files: RamMonitor.apk
+          make_latest: false

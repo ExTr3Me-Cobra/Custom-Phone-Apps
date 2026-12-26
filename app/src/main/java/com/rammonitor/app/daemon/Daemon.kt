@@ -1,0 +1,78 @@
+package com.rammonitor.app.daemon
+
+import java.io.DataInputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.MessageDigest
+import kotlin.system.exitProcess
+
+/**
+ * The background helper. It is started once through wireless debugging and then keeps running
+ * with "shell" rights (the same rights a computer gets over ADB) until the phone restarts, even
+ * when Wi-Fi and wireless debugging are off.
+ *
+ * It only listens on the phone itself (127.0.0.1) and only runs commands that come with the
+ * app's secret token.
+ */
+object Daemon {
+    private const val PKG = "com.rammonitor.app"
+
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val token = System.getenv("RAMD_TOKEN") ?: exitProcess(1)
+        val port = System.getenv("RAMD_PORT")?.toIntOrNull() ?: exitProcess(1)
+        val server = try {
+            ServerSocket(port, 16, InetAddress.getByName("127.0.0.1"))
+        } catch (e: Exception) {
+            exitProcess(2)
+        }
+        // Stop by itself once the app is uninstalled.
+        Thread {
+            var misses = 0
+            while (true) {
+                Thread.sleep(10 * 60 * 1000L)
+                val out = try { run("pm path $PKG") } catch (e: Exception) { "package:" }
+                misses = if (out.contains("package:")) 0 else misses + 1
+                if (misses >= 2) exitProcess(0)
+            }
+        }.apply { isDaemon = true }.start()
+
+        while (true) {
+            val s = try { server.accept() } catch (e: Exception) { continue }
+            Thread { try { handle(s, token) } catch (e: Throwable) { } finally { try { s.close() } catch (e: Exception) { } } }.start()
+        }
+    }
+
+    private fun handle(s: Socket, token: String) {
+        s.soTimeout = 5000
+        val input = DataInputStream(s.getInputStream())
+        val got = input.readUTF()
+        val cmd = input.readUTF()
+        if (!MessageDigest.isEqual(got.toByteArray(), token.toByteArray())) return
+        if (cmd == "__exit__") exitProcess(0)
+        s.soTimeout = 0
+        val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
+        try {
+            p.outputStream.close()
+            val out = s.getOutputStream()
+            val buf = ByteArray(16384)
+            val pin = p.inputStream
+            while (true) {
+                val n = pin.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+            }
+            out.flush()
+        } finally {
+            p.destroy()
+        }
+    }
+
+    private fun run(cmd: String): String {
+        val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
+        val text = p.inputStream.bufferedReader().readText()
+        p.waitFor()
+        return text
+    }
+}

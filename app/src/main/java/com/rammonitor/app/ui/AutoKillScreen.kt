@@ -1,0 +1,211 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
+package com.rammonitor.app.ui
+
+import android.content.Intent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.rammonitor.app.AutoKill
+import com.rammonitor.app.Prefs
+import com.rammonitor.app.data.Db
+import com.rammonitor.app.data.Mem
+import com.rammonitor.app.data.fmtKb
+import com.rammonitor.app.data.keyPkg
+import com.rammonitor.app.data.keyUser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+fun keyLabel(ctx: android.content.Context, key: String): String =
+    if (key == Db.SYSTEM_KEY) "Android system"
+    else Mem.label(ctx.packageManager, keyPkg(key)) + (keyUser(key).let { if (it != 0) " (profile $it)" else "" })
+
+@Composable
+fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
+    val ctx = LocalContext.current
+    var rules by remember { mutableStateOf(Prefs.rules(ctx)) }
+    var skip by remember { mutableStateOf(Prefs.skipPerceptible(ctx)) }
+    var picking by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    val kills = remember(rules) { Prefs.kills(ctx) }
+    val timeFmt = remember { SimpleDateFormat("d MMM HH:mm", Locale.getDefault()) }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Text("Auto kill", style = MaterialTheme.typography.headlineSmall)
+            Text("Pick apps and a time. Once a picked app has not been on screen for that long, it is force stopped and cleared from RAM. It is checked about once a minute. A stopped app gets no notifications until you open it again.")
+        }
+        if (!connected || !AutoKill.hasUsageAccess(ctx)) item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Not working yet", fontWeight = FontWeight.Bold)
+                    Text("Auto kill needs the one-time connection from the Setup tab.")
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = openSetup) { Text("Open Setup") }
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Spare apps that are doing something", fontWeight = FontWeight.Medium)
+                        Text("Don't stop an app while it plays music, is in a call, navigates or shows on screen in another way.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(skip, onCheckedChange = { skip = it; Prefs.setSkipPerceptible(ctx, it) })
+                }
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Button(onClick = { picking = true }) { Text("Add app") }
+            }
+            if (rules.isEmpty()) Text("No apps picked. Nothing is stopped automatically.")
+        }
+        items(rules.entries.sortedBy { keyLabel(ctx, it.key).lowercase() }, key = { it.key }) { (key, minutes) ->
+            Card(Modifier.fillMaxWidth().clickable { editing = key }) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(keyPkg(key))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(keyLabel(ctx, key), fontWeight = FontWeight.Medium)
+                        Text("Stopped ${fmtMinutes(minutes)} off screen", style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { Prefs.setRule(ctx, key, null); rules = Prefs.rules(ctx) }) { Text("Remove") }
+                }
+            }
+        }
+        if (kills.isNotEmpty()) {
+            item { Text("Recently stopped", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+            items(kills.take(30)) { k ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                    Text(timeFmt.format(Date(k.ts)), style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(96.dp))
+                    Text(keyLabel(ctx, k.pkg) + if (k.auto) "" else " (by you)", style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f))
+                    Text(fmtKb(k.freedKb), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+
+    if (picking) AppPicker(exclude = rules.keys, onDismiss = { picking = false }) { pkg -> picking = false; editing = pkg }
+    editing?.let { key ->
+        MinutesDialog(keyLabel(ctx, key), rules[key], onDismiss = { editing = null }) { minutes ->
+            Prefs.setRule(ctx, key, minutes)
+            rules = Prefs.rules(ctx)
+            editing = null
+        }
+    }
+}
+
+/** Asks after how long an app should be stopped. Passing null to [onSet] turns auto kill off. */
+@Composable
+fun MinutesDialog(label: String, current: Int?, onDismiss: () -> Unit, onSet: (Int?) -> Unit) {
+    var text by remember { mutableStateOf((current ?: 30).toString()) }
+    val minutes = text.toIntOrNull()?.takeIf { it in 1..100000 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Auto kill $label") },
+        text = {
+            Column {
+                Text("Force stop it after it has been off screen for:")
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(5 to "5 min", 15 to "15 min", 30 to "30 min", 60 to "1 h", 180 to "3 h", 720 to "12 h").forEach { (m, name) ->
+                        FilterChip(selected = minutes == m, onClick = { text = m.toString() }, label = { Text(name) })
+                    }
+                }
+                OutlinedTextField(
+                    value = text, onValueChange = { text = it.filter(Char::isDigit).take(6) },
+                    label = { Text("Minutes") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = minutes != null, onClick = { onSet(minutes) }) { Text("Save") } },
+        dismissButton = {
+            Row {
+                if (current != null) TextButton(onClick = { onSet(null) }) { Text("Turn off") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun AppPicker(exclude: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var apps by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        apps = withContext(Dispatchers.IO) {
+            val pm = ctx.packageManager
+            val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            pm.queryIntentActivities(launch, 0).map { it.activityInfo.packageName }.distinct()
+                .filter { it != ctx.packageName }
+                .map { it to Mem.label(pm, it) }.sortedBy { it.second.lowercase() }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pick an app") },
+        text = {
+            Column {
+                OutlinedTextField(query, { query = it }, label = { Text("Search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                val list = apps
+                if (list == null) Text("Loading…", Modifier.padding(16.dp))
+                else LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    items(list.filter { it.first !in exclude && it.second.contains(query, ignoreCase = true) }, key = { it.first }) { (pkg, label) ->
+                        Row(Modifier.fillMaxWidth().clickable { onPick(pkg) }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            AppIcon(pkg)
+                            Spacer(Modifier.width(12.dp))
+                            Text(label)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

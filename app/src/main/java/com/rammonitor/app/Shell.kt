@@ -1,0 +1,155 @@
+package com.rammonitor.app
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.provider.Settings
+import com.rammonitor.app.adb.AdbManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.DataOutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+
+/**
+ * Runs commands with "shell" rights through the background helper (see daemon/Daemon.kt), and
+ * (re)starts that helper over wireless debugging when it is not running.
+ */
+object Shell {
+    /** True while the helper answers. Screens watch this. */
+    val connected = MutableStateFlow(false)
+    /** Last thing that happened while connecting, shown on the Setup screen. */
+    val status = MutableStateFlow("")
+
+    /** Runs a command. Returns null when the helper is not running. */
+    fun exec(ctx: Context, cmd: String, timeoutMs: Int = 60000): String? {
+        return try {
+            Socket().use { s ->
+                s.connect(InetSocketAddress("127.0.0.1", Prefs.DAEMON_PORT), 1500)
+                s.soTimeout = timeoutMs
+                val out = DataOutputStream(s.getOutputStream())
+                out.writeUTF(Prefs.token(ctx))
+                out.writeUTF(cmd)
+                out.flush()
+                s.getInputStream().readBytes().toString(Charsets.UTF_8)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun alive(ctx: Context): Boolean {
+        val ok = exec(ctx, "echo ramd-ok", 4000)?.contains("ramd-ok") == true
+        connected.value = ok
+        return ok
+    }
+
+    fun onWifi(ctx: Context): Boolean {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        return cm.allNetworks.any {
+            cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }
+    }
+
+    fun canWriteSecure(ctx: Context) =
+        ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+
+    fun wirelessDebuggingOn(ctx: Context) =
+        Settings.Global.getInt(ctx.contentResolver, "adb_wifi_enabled", 0) == 1
+
+    /**
+     * Makes sure the helper is running. If it is not, connects to wireless debugging (turning it
+     * on first when the app is allowed to) and starts the helper. Returns true when it runs.
+     */
+    @Synchronized
+    fun ensure(ctx: Context): Boolean {
+        val app = ctx.applicationContext
+        if (alive(app)) return true
+        if (!onWifi(app)) {
+            status.value = "Not on Wi-Fi. Wireless debugging only works on Wi-Fi."
+            return false
+        }
+        if (!wirelessDebuggingOn(app)) {
+            if (canWriteSecure(app)) {
+                try {
+                    Settings.Global.putInt(app.contentResolver, "adb_wifi_enabled", 1)
+                    Thread.sleep(2500)
+                } catch (e: Exception) {
+                }
+            }
+            if (!wirelessDebuggingOn(app)) {
+                status.value = "Wireless debugging is off. Turn it on in Developer options."
+                return false
+            }
+        }
+        val adb = AdbManager.get(app)
+        try {
+            status.value = "Connecting to wireless debugging…"
+            if (!adb.isConnected) {
+                try { adb.disconnect() } catch (e: Exception) { }
+                adb.connectTls(app, 12000)
+            }
+            if (!adb.isConnected) {
+                status.value = "Could not connect. Pair first (step 2)."
+                return false
+            }
+            Prefs.setPaired(app, true)
+            status.value = "Starting the background helper…"
+            val apk = app.applicationInfo.sourceDir
+            val start = "pkill -f 'rammonitor.app.daemon.[D]aemon'; pkill -x ramd; sleep 0.5; " +
+                "export CLASSPATH='$apk'; export RAMD_TOKEN=${Prefs.token(app)}; export RAMD_PORT=${Prefs.DAEMON_PORT}; " +
+                "S=; command -v setsid >/dev/null 2>&1 && S=setsid; " +
+                "\$S app_process /system/bin --nice-name=ramd com.rammonitor.app.daemon.Daemon </dev/null >/dev/null 2>&1 & " +
+                "sleep 1; echo started"
+            adb.shell(start, 8000)
+            var ok = false
+            for (i in 0 until 12) {
+                if (alive(app)) { ok = true; break }
+                Thread.sleep(500)
+            }
+            if (!ok) {
+                status.value = "The helper did not start."
+                return false
+            }
+            grantSelf(app)
+            status.value = "Connected."
+            return true
+        } catch (e: Throwable) {
+            val msg = e.message ?: e.javaClass.simpleName
+            status.value = if (e is io.github.muntashirakon.adb.AdbPairingRequiredException || !Prefs.paired(app))
+                "Not paired yet. Do step 2." else "Could not connect: $msg"
+            return false
+        } finally {
+            try { adb.disconnect() } catch (e: Exception) { }
+        }
+    }
+
+    /** One-time rights the app gives itself once it has shell access. */
+    private fun grantSelf(ctx: Context) {
+        val p = ctx.packageName
+        exec(
+            ctx,
+            "pm grant $p android.permission.WRITE_SECURE_SETTINGS; " +   // lets the app turn wireless debugging back on after a restart
+                "pm grant $p android.permission.PACKAGE_USAGE_STATS; " + // when each app was last on screen (for auto kill)
+                "appops set $p GET_USAGE_STATS allow; " +
+                "cmd deviceidle whitelist +$p; " +                       // don't let battery saving stop the monitor
+                "settings put global adb_allowed_connection_time 0",     // keep the pairing from expiring after 7 days
+            15000
+        )
+    }
+
+    /** Pairs with the phone's wireless debugging. Returns null on success, else what went wrong. */
+    fun pair(ctx: Context, host: String, port: Int, code: String): String? {
+        return try {
+            AdbManager.get(ctx).pair(host, port, code.trim())
+            Prefs.setPaired(ctx, true)
+            null
+        } catch (e: Throwable) {
+            e.message ?: e.javaClass.simpleName
+        }
+    }
+
+    fun forceStop(ctx: Context, pkg: String, user: Int): Boolean =
+        exec(ctx, "am force-stop --user $user $pkg", 15000) != null
+}

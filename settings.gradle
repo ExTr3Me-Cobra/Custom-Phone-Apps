@@ -10,7 +10,9 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // The ADB (wireless debugging) library lives here.
+        maven { url = 'https://jitpack.io' }
     }
 }
-rootProject.name = 'VibrateOnly'
+rootProject.name = 'RamMonitor'
 include ':app'
