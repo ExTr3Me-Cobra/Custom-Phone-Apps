@@ -1403,7 +1403,7 @@ function aiPanel() {
       <div class="vv-row vv-end"><button type="button" class="vv-btn" data-act="discard">Discard</button><button type="button" class="vv-btn vv-primary" data-act="keep">Keep this one</button></div>`;
   }
   if (!S.tool) {
-    return `<h3>AI tools</h3><p class="vv-note">Each tool downloads its model once, then works without the internet. Everything runs on this PC.</p>
+    return `<h3>AI tools</h3><p class="vv-note">The models were put on this PC when Medusa was installed, so the tools work without the internet. Everything runs on this PC.</p>
       <div class="vv-list">${AI_TOOLS.map(([k, l, i]) => {
     const t = S.models.tools[k], miss = lacking(t.needs);
     const note = miss.length ? mb(sizeOf(miss)) : t.choices.length > 1 ? t.choices.length + ' choices' : (t.choices.length && !t.choices[0].have) ? mb(t.choices[0].size) : 'Ready';
@@ -1420,7 +1420,7 @@ function aiPanel() {
       <div class="vv-row vv-end"><button type="button" class="vv-btn vv-primary" data-act="run" data-id="">${miss.length ? `Download (${mb(sizeOf(miss))}) and run` : 'Run'}</button></div>`;
   } else {
     const needs = lacking(t.needs);
-    body = `<p class="vv-note">Pick a model. Each one downloads once, then works offline.</p>
+    body = `<p class="vv-note">Pick a model.</p>
       ${t.choices.length > 1 ? `<button type="button" class="vv-card vv-card-on" data-act="run" data-id="*"><b>Try all ${t.choices.length}</b><small>Runs every model, then you compare them and keep the best${lacking(t.choices.map((c) => c.id)).length ? ` (downloads ${mb(sizeOf(lacking([...t.needs, ...t.choices.map((c) => c.id)])))})` : ''}</small></button>` : ''}
       ${t.choices.map((c) => { const ok = have(c.id) && !needs.length; return `<div class="vv-card"><div class="vv-row vv-between"><b>${esc(c.label)}</b><small>${ok ? 'Ready ✓' : mb(sizeOf(lacking([...t.needs, c.id])))}</small></div>
         <button type="button" class="vv-btn vv-primary" data-act="run" data-id="${c.id}">${ok ? 'Use this' : 'Download and use'}</button></div>`; }).join('')}`;
@@ -1516,7 +1516,7 @@ async function modelsSheet(note) {
   const missing = m.models.filter((x) => !x.have), mine = m.models.filter((x) => x.have && !x.shipped);
   const eng = m.engine && m.engine.provider ? `<p class="vv-note">AI tools are running on: <b>${m.engine.provider === 'DirectML' ? 'the graphics card' : 'the processor'}</b>${m.engine.loaded && m.engine.loaded.length ? ' · ' + m.engine.loaded.length + ' in memory' : ''}.</p>` : '';
   sheet(`<h3>AI models</h3>
-    <p class="vv-note">The AI tools use these. Each one downloads once from a fixed address, is checked, then works without the internet. Nothing downloads unless you click a download button here or in a tool.</p>
+    <p class="vv-note">The AI tools use these. Medusa's installer downloads them from your own GitHub repository and checks each one. If one is missing, you can download it here, from the same place.</p>
     <p class="vv-note"><b>${(m.here / 1073741824).toFixed(2)} GB of ${(m.total / 1073741824).toFixed(2)} GB here.</b></p>${eng}
     ${note ? `<p class="vv-note vv-good">${esc(note)}</p>` : ''}
     <div class="vv-row">${missing.length ? `<button type="button" class="vv-btn vv-primary" data-act="m-all">Download all (${mb(missing.reduce((n, x) => n + x.size, 0))})</button>` : ''}

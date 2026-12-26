@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.58 (built on Odysseus)
+MEDUSA AI STUDIO 3.59 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -207,10 +207,12 @@ Rotate and crop, Adjust, and Draw and decorate.
 - The picture is handed to Medusa on this PC (from the phone app: over your own Tailscale link to
   this PC) and is held in memory only while you edit. Your original file is never changed. A result
   leaves only as a download you ask for with Save.
-- The AI tools use model files. Two small ones come with Medusa. The rest download only when you
-  click a download button in Viper Vision (three dots > AI models), from fixed addresses, and each
-  file is checked before use. Demi cannot download them. The part that runs the models has no
-  network access at all.
+- The AI tools use model files (about 2 GB). The installer downloads all of them from your own
+  GitHub repository (the "vipervision-ai-models" release), never from the models' original sites,
+  and checks each file. They are kept in the data folder, so an update finds them there and does
+  not download them again. Three small ones come inside Medusa itself. If one is ever missing you
+  can also download it in Viper Vision (three dots > AI models), from the same place. Demi cannot
+  download them. The part that runs the models has no network access at all.
 - The models load onto the graphics card when a tool opens and leave it again a few minutes after
   you close Viper Vision, so chat gets its memory back.
 - Ask Demi: the round Medusa button floating in the editor opens a small chat. Tell Demi what to

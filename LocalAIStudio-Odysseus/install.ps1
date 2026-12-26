@@ -1,4 +1,4 @@
-# Medusa AI Studio 3.58 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.59 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -111,7 +111,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        MEDUSA AI STUDIO 3.58 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.59 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -276,6 +276,76 @@ if (-not (Test-Path -LiteralPath (Join-Path $vvGpu 'onnxruntime'))) {
         Invoke-Native { & $venvPy -m pip install --quiet --disable-pip-version-check --only-binary=:all: --no-deps --target $vvGpu 'onnxruntime-directml==1.24.4' }
         if ($LASTEXITCODE -ne 0) { Write-Host 'Viper Vision will use the processor for its AI tools (the graphics-card add-on did not install).' -ForegroundColor Yellow }
     } catch { Write-Host 'Viper Vision will use the processor for its AI tools (the graphics-card add-on did not install).' -ForegroundColor Yellow }
+}
+
+# Viper Vision's AI models. They come from the owner's own GitHub repository (never from the models'
+# original sites), are checked, and are kept in the data folder, so an update finds them already there.
+Write-Step 'Getting Viper Vision''s AI models (about 2.0 GB the first time; updates skip this)'
+$vvUrl = 'https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/vipervision-ai-models/'
+$vvDir = Join-Path $DataDir 'viper_models'
+New-Item -ItemType Directory -Force -Path $vvDir | Out-Null
+$vvModels = @(
+    @{ File = 'gfpgan_v1.4.onnx'; Size = 340358310; Sha = '45E9E0E4EC9CDF15E8649B6CFC6A18D7253DF5059C87E002A6A0B76DEE782B79'; From = 'gfpgan_v1.4.onnx' },
+    @{ File = 'codeformer.onnx'; Size = 376951650; Sha = '21710E7AB61C82683576C428E9C1B6FE1ED419586B7B39E394C3449C294B550F'; From = 'codeformer.onnx' },
+    @{ File = 'scunet_color-GAN.onnx'; Size = 91264256; Sha = '79AE6073C91C2D25D1F199137A67C8D0F0807DF27219CDD7D890F3CC6D5B43E7'; From = 'onnx__enhance__scunet__scunet_color-GAN.onnx' },
+    @{ File = 'scunet_color-PSNR.onnx'; Size = 91264256; Sha = 'B0F8C12F1575BB49E39A85924152F1C6D4B527A4AAE0432C9E5C7397123465E3'; From = 'onnx__enhance__scunet__scunet_color-PSNR.onnx' },
+    @{ File = 'deblurring_nafnet_2025may.onnx'; Size = 91736251; Sha = '07263F416FEBECCE10193DD648E950B22E397CF521EEDAB1A114EF77B2BC9587'; From = 'deblurring_nafnet_2025may.onnx' },
+    @{ File = '1x-Fatality-DeBlur.onnx'; Size = 33456842; Sha = 'EA7B0D0D873151265ED096A55F9911240A7EF0B66DB419C6F6912F2CF0C94888'; From = 'upscalers__1x-Fatality-DeBlur.onnx' },
+    @{ File = 'fbcnn_color_fp16.onnx'; Size = 143910675; Sha = '1A678FF4F721B557FD8A7E560B99CB94BA92F201545C7181C703E7808B93E922'; From = 'onnx__enhance__fbcnn__fbcnn_color_fp16.onnx' },
+    @{ File = '1x_SBDV-DeJPEG-Lite_130000_G.ort'; Size = 11070576; Sha = '3039271C69E3F5B3CA9AF3673BEA98749DFFA9331930F88D057047B57D6001DC'; From = 'onnx__enhance__other-models__1x_SBDV-DeJPEG-Lite_130000_G.ort' },
+    @{ File = 'zero_dcepp.onnx'; Size = 52261; Sha = '8A78B1D5DD66DAE64A12B87E9908215D70FC9AE941DD55006B2BEEBDF9C510A3'; From = 'zero_dcepp.onnx' },
+    @{ File = '1xOverExposureCorrection_compact-fp16.onnx'; Size = 2391605; Sha = '8FEF8E73062D2EFF56AACEA17CAA1162B094A8C8A8010F51084C7E2CF9403DED'; From = 'onnx__enhance__other-models__nanomodels__1xOverExposureCorrection_compact-fp16.onnx' },
+    @{ File = 'x4-UltraSharpV2_Lite_fp16_op17.ort'; Size = 16055408; Sha = 'F65092E0EE88C41BDBB1EB633AA4014479599228C150F796E85D429AEA4D43A0'; From = 'onnx__enhance__upscale__x4-UltraSharpV2_Lite_fp16_op17.ort' },
+    @{ File = 'RealESRGAN-x4v3.ort'; Size = 2621440; Sha = '8DBD9C316F436C6E1D35A11ED29DBEA0CE8F5B5B3EF082C9358EC93603A0398B'; From = 'onnx__enhance__upscale__RealESRGAN-x4v3.ort' },
+    @{ File = 'RealESRGAN_x2plus.ort'; Size = 35456784; Sha = 'CD6986AC4BD2D10D460C281DCD4F1DF638FDDB241F4810B53CB0EB98CFB420CD'; From = 'onnx__enhance__upscale__RealESRGAN_x2plus.ort' },
+    @{ File = 'birefnet_swin_tiny.ort'; Size = 247356800; Sha = '46512AE91E17171C09476E3154FA2F2F8B0A557B3C8E9C91C10D11F35BC3F70C'; From = 'birefnet_swin_tiny.ort' },
+    @{ File = 'LaMa_dynamic.onnx'; Size = 205294245; Sha = 'A1A100B4302C9C3E68BAC108A6B7D4BA640061C41D8AEED7F28DAEA067CD71C8'; From = 'onnx__inpaint__lama__LaMa_dynamic.onnx' },
+    @{ File = 'depth_anything_v2_small.onnx'; Size = 99060839; Sha = 'AFB6A5C28F3B6BF1618C6E43F02073EF9DFDC70E937502D51603E57B0A1DF10C'; From = 'onnx__model.onnx' },
+    @{ File = 'bisenet_resnet_18.onnx'; Size = 53205356; Sha = '2218B6183C26CA5C83303232D682A536C670C13EA9695F716C777D1F244EEFE9'; From = 'bisenet_resnet_18.onnx' },
+    @{ File = 'sam2.1_encoder.onnx'; Size = 109473919; Sha = '4FDA6E68561E27808CEDFFA8689749A622BBA5F11BA66F4CA4E3A8A9F6360DB5'; From = 'encoder.onnx' },
+    @{ File = 'sam2.1_decoder.onnx'; Size = 20655795; Sha = '0AE944E08E55814C19AFA4D143EF07B1A3DBAD2DECD77C15EC3AB220B9F57247'; From = 'decoder.onnx' }
+)
+$vvNeed = @($vvModels | Where-Object { $f = Join-Path $vvDir $_.File; -not ((Test-Path -LiteralPath $f) -and ((Get-Item -LiteralPath $f).Length -eq $_.Size)) })
+if ($vvNeed.Count -eq 0) {
+    Write-Host 'All of them are already on this PC: nothing to download.' -ForegroundColor Green
+} else {
+    $vvBytes = ($vvNeed | Measure-Object -Property Size -Sum).Sum
+    $vvFree = Get-FreeGB $vvDir
+    if ($vvFree -lt ([math]::Ceiling($vvBytes / 1GB) + 2)) {
+        Write-Host "Skipping: not enough free disk space ($vvFree GB left). The models can be downloaded later inside Viper Vision." -ForegroundColor Yellow
+    } else {
+        $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+        $vvFailed = @()
+        $n = 0
+        foreach ($m in $vvNeed) {
+            $n++
+            $target = Join-Path $vvDir $m.File
+            $part = $target + '.part'
+            Write-Host ("[{0}/{1}] {2} ({3} MB)" -f $n, $vvNeed.Count, $m.File, [math]::Max(1, [math]::Round($m.Size / 1MB)))
+            $ok = $false
+            foreach ($try in 1, 2) {
+                try {
+                    if ((Test-Path -LiteralPath $part) -and ((Get-Item -LiteralPath $part).Length -gt $m.Size)) { Remove-Item -LiteralPath $part -Force }
+                    if (-not ((Test-Path -LiteralPath $part) -and ((Get-Item -LiteralPath $part).Length -eq $m.Size))) {
+                        if ($curl) { Invoke-Native { & $curl.Source -L --fail --progress-bar --retry 3 --connect-timeout 30 -C - -o $part ($vvUrl + $m.From) } }
+                        else { Invoke-WebRequest -Uri ($vvUrl + $m.From) -OutFile $part -UseBasicParsing }
+                    }
+                    if ((Test-Path -LiteralPath $part) -and ((Get-Item -LiteralPath $part).Length -eq $m.Size) -and
+                        ((Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash -eq $m.Sha)) {
+                        Move-Item -LiteralPath $part -Destination $target -Force
+                        $ok = $true
+                        break
+                    }
+                    # Wrong size or failed check: a full-size file that fails is thrown away, a short one is continued.
+                    if ((Test-Path -LiteralPath $part) -and ((Get-Item -LiteralPath $part).Length -ge $m.Size)) { Remove-Item -LiteralPath $part -Force }
+                } catch { }
+            }
+            if (-not $ok) { $vvFailed += $m.File }
+        }
+        if ($vvFailed.Count) {
+            Write-Host ("These did not download: " + ($vvFailed -join ', ') + ". Run the installer again later, or download them inside Viper Vision (three dots > AI models).") -ForegroundColor Yellow
+        } else { Write-Host 'All of Viper Vision''s AI models are in place.' -ForegroundColor Green }
+    }
 }
 
 Write-Step 'Writing the app settings'
@@ -499,7 +569,7 @@ if (@(Get-InstalledModels) -contains $OldTrialTag) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.58'; odysseus = $OdyCommit; search = $searchOk; searchError = $searchError; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.59'; odysseus = $OdyCommit; search = $searchOk; searchError = $searchError; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell

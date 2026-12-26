@@ -19,7 +19,7 @@ MIRROR = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/v
 HF = "https://huggingface.co/T8RIN/imagetoolbox-models/resolve/main/"
 BUNDLED = Path(__file__).resolve().parent / "models"
 
-# id: (shown name, file kept on this PC, size in bytes, sha256, mirror file name, original address)
+# id: (shown name, file kept on this PC, size in bytes, sha256, file name in the owner's repository, where it first came from)
 _M = {
     "u2netp": ("U2NetP", "u2netp.onnx", 4574861, "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8",
                "", HF + "onnx/bgremove/u2netp.onnx"),
@@ -73,7 +73,7 @@ _M = {
             "paddleocr__paddleocr_v5_en.zip", HF + "paddleocr/paddleocr_v5_en.zip"),
 }
 _OCR_DET = (4748769, "d7fe3ea74652890722c0f4d02458b7261d9f5ae6c92904d05707c9eb155c7924")
-SHIPPED = ("u2netp", "yunet")
+SHIPPED = ("u2netp", "yunet", "ocr")       # these come inside Medusa itself
 
 # What each tool needs. "choices" tools run one model the user picks; the rest need all of "needs".
 TOOLS = {
@@ -202,7 +202,9 @@ def _finish(mid: str, tmp: Path) -> None:
 def _fetch(mid: str, report, done_before: int, total: int) -> None:
     label, fname, want_size, want_sha, mirror, origin = _M[mid]
     tmp = folder() / (fname + ".part")
-    sources = ([MIRROR + mirror] if mirror else []) + [origin]
+    # Only ever from the owner's own GitHub repository. (The last column of the list above records where
+    # each file first came from; nothing is downloaded from there.)
+    sources = [MIRROR + mirror] if mirror else []
     last = "no address"
     for url in sources:
         try:
