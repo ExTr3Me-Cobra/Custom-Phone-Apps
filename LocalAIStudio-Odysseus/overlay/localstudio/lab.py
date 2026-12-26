@@ -14,6 +14,10 @@ A test chat is deliberately cut off from the user:
     gets the label, it can only see, change or delete labelled entries (the user's own entries
     are filtered out of every list before Demi sees it), and cleanup() deletes every labelled
     entry before and after the run. Past chats stay a stand-in.
+    The third exception: a test chat started as a picture test may really run Demi's picture tool,
+    but only on the one stock picture Demi Lab opened for it (lab/stock, pictures that ship with
+    Demi Lab). Whatever picture or file the model names, the call is pointed at that picture; the
+    user's pictures, files and Viper Vision window are never touched.
   * it may carry trial instructions that replace Demi's built-in ones for that chat only
 
 Once a chat is marked as a test chat it stays one until the app restarts.
@@ -42,6 +46,8 @@ REAL_TOOLS = frozenset({"manage_memory", "create_document", "manage_documents",
 ONLY_LABELLED = ("In this test chat you can only change entries marked " + LABEL + ". That one is not marked, "
                  "so nothing was changed.")
 _models: dict[str, str] = {}     # test chats that asked for a set model: "main" or "unfiltered"
+_viper: set = set()              # test chats that may really edit the lab's own test picture
+_pic = {"token": "", "s": None, "name": ""}      # the one stock picture a picture test has open
 
 # Read-only tools a test chat may use on the made-up files. Every other tool gets the stand-in answer.
 FILE_TOOLS = frozenset({"read_file", "grep", "glob", "ls", "extract_text", "inspect_media"})
@@ -103,7 +109,7 @@ def valid(request) -> bool:
 
 
 def mark(chat_id: str, system: str = "", files: bool = False, model: str = "", web: bool = False,
-         real: bool = False, warm: bool = False) -> None:
+         real: bool = False, warm: bool = False, viper: bool = False) -> None:
     chat_id = str(chat_id or "")
     if not chat_id:
         return
@@ -115,6 +121,7 @@ def mark(chat_id: str, system: str = "", files: bool = False, model: str = "", w
             _web.discard(old)
             _real.discard(old)
             _warm.discard(old)
+            _viper.discard(old)
             _models.pop(old, None)
         _chats[chat_id] = str(system or "")[:MAX_SYSTEM]
         if files and files_dir():
@@ -127,6 +134,8 @@ def mark(chat_id: str, system: str = "", files: bool = False, model: str = "", w
             _real.add(chat_id)
         if warm:
             _warm.add(chat_id)
+        if viper:
+            _viper.add(chat_id)
 
 
 def model_for(chat_id: str) -> str | None:
@@ -168,6 +177,73 @@ def warm_only(chat_id: str) -> bool:
     (so the engine can reuse what it read), but none of its tool calls run, the web helper included."""
     with _lock:
         return str(chat_id or "") in _warm
+
+
+# ---- picture tests ----------------------------------------------------------------------------------------
+# A picture test lets Demi's picture tool really run, but only on one of the stock pictures that come with
+# Demi Lab (lab/stock). The picture is opened by the lab itself, belongs to no Viper Vision window, and is
+# the only picture the tool can reach from a test chat: whatever picture the model names, the call is
+# pointed at the lab's own one. The user's pictures and files are never opened.
+
+def stock_dir() -> Path | None:
+    try:
+        d = (state.data_dir().parent / "lab" / "stock").resolve()
+    except OSError:
+        return None
+    return d if d.is_dir() else None
+
+
+def viper_on(chat_id: str) -> bool:
+    with _lock:
+        return str(chat_id or "") in _viper
+
+
+def open_picture(name: str):
+    """Open one stock picture for a test. Only a plain file name inside lab/stock is accepted."""
+    import re
+    import secrets
+    from . import viper
+    d = stock_dir()
+    name = str(name or "")
+    if not d or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}\.(?:jpg|png)", name):
+        raise ValueError("That is not one of Demi Lab's stock pictures.")
+    f = (d / name).resolve()
+    if f.parent != d or not f.is_file() or f.stat().st_size > 8_000_000:
+        raise ValueError("That is not one of Demi Lab's stock pictures.")
+    img, fmt, exif, icc = viper.decode(f.read_bytes())
+    s = viper.Session(img, name, fmt, None, icc)
+    with _lock:
+        _pic.update(token=secrets.token_hex(16), s=s, name=name)
+    return s
+
+
+def picture(token: str | None = None):
+    """The test picture that is open (when a token is given, only if it is the right one)."""
+    with _lock:
+        if _pic["s"] is None or (token is not None and token != _pic["token"]):
+            return None
+        return _pic["s"]
+
+
+def close_picture() -> None:
+    with _lock:
+        _pic.update(token="", s=None, name="")
+
+
+def viper_call(content: str):
+    """The picture tool's arguments for a picture test: the steps as the model gave them, always on the
+    lab's own picture. A file path or another picture the model names is dropped."""
+    with _lock:
+        token = _pic["token"] if _pic["s"] is not None else ""
+    if not token:
+        return False, "Demi Lab test chat: no test picture is open, so nothing was edited."
+    try:
+        args = json.loads(str(content or "{}"))
+    except ValueError:
+        args = {}
+    if not isinstance(args, dict):
+        args = {}
+    return True, json.dumps({"picture": "lab:" + token, "steps": args.get("steps")})
 
 
 def real_on(chat_id: str) -> bool:

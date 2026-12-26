@@ -44,9 +44,17 @@ STEPS_HELP = (
     "relight: strength 0-100 (add a soft light), light [x, y] where it comes from, face_shadows 0-100 (lift shadows on faces), "
     "remove_shadows 0-100, darken_background 0-100, warmth.\n"
     "face_retouch: skin, eyes, teeth, lips 0-100; complexion and beard -100 to 100.\n"
-    "selective_adjust: target \"subject\", \"background\" or [x, y] (the thing at that spot), then the adjust settings.\n"
-    "keep_only: at [x, y]: cut out the thing at that spot, the rest becomes see-through.\n"
-    "erase: at [x, y]: remove the thing at that spot and fill the gap. Or box [left, top, right, bottom].\n"
+    "A THING BY NAME: wherever a step takes a spot, \"find\": \"a few plain words\" (\"red car\", \"man on the left\", "
+    "\"dog\") works instead: the editor looks for it in the picture. Use this when the user names a thing and did not point.\n"
+    "selective_adjust: target \"subject\", \"background\", [x, y] (the thing at that spot) or find, then the adjust settings.\n"
+    "keep_only: at [x, y] or find: cut out that thing, the rest becomes see-through.\n"
+    "erase: at [x, y] or find: remove that thing and fill the gap (with find, \"all\": true removes every one found). "
+    "For find, use one or two plain words for the thing itself (\"rocket\", \"red cup\"), not a description. The answer "
+    "says what was used and how sure the editor is: if it is not sure, tell the user. "
+    "Or box [left, top, right, bottom].\n"
+    "find: find \"words\": changes nothing, only says where that thing is (to check it is there before acting).\n"
+    "look: changes nothing, only gives the editor's measurements of the picture as it is now (brightness, sharpness, "
+    "noise, what is in it).\n"
     "remove_text: every piece of writing found, or only the one at [x, y].\n"
     "undo: steps (how many of the latest steps to take back). revert: back to the picture as it was opened."
 )
@@ -126,10 +134,134 @@ def _subject(s):
     return viper_ai._resize_mask(m, rgb.shape[1], rgb.shape[0])
 
 
+def _where(box) -> str:
+    """A box as words and percent: "left, upper part (about 20 percent from the left, 30 from the top)"."""
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    across = "left" if cx < 0.36 else "right" if cx > 0.64 else "centre"
+    down = "top" if cy < 0.36 else "bottom" if cy > 0.64 else "middle"
+    size = (box[2] - box[0]) * (box[3] - box[1])
+    big = "fills most of the picture" if size > 0.5 else "large" if size > 0.2 else "small" if size < 0.03 else "medium"
+    return f"{down} {across}, {big} (centre about {round(cx * 100)} percent from the left, {round(cy * 100)} from the top)"
+
+
+def _found(s, words: str, every: bool = False) -> list:
+    """Boxes of the named thing, surest first."""
+    viper_ai._need(["finder"])
+    viper_ai._worker.use = ["finder", "sam_enc", "sam_dec", "lama"]
+    hits = viper_ai._worker.call("find", viper_ai._preview(s), str(words))
+    if not hits:
+        raise ViperError(f'Nothing was found that looks like "{str(words)[:60]}". Try other words, or ask the user to point at it.')
+    return hits if every else hits[:1]
+
+
+_said: list = []          # what a step acted on, for the answer Demi gets (she cannot see the picture)
+SURE = 0.4                # below this the finder is guessing, and a guess is not acted on
+
+
+def _mask_named(s, words: str, every: bool = False):
+    """The named thing (or every one of them) as a mask the size of the picture."""
+    hits = _found(s, words, every)
+    if hits[0]["score"] < SURE:
+        raise ViperError(f'Nothing was found that clearly looks like "{str(words)[:60]}" (the best guess, a weak one, is '
+                         f'{_where(hits[0]["box"])}). Try other words, or ask the user to point at it.')
+    hits = [h for h in hits if h["score"] >= SURE]
+    viper_ai.prepare(s, "selective", _quiet)
+    viper_ai._worker.use = ["finder", "sam_enc", "sam_dec", "lama"]
+    st = viper_ai._store(s)
+    W, H = s.img.size
+    # The box alone: its centre is not always on the thing (a spoon lying across a cup).
+    prompts = [([], tuple(h["box"])) for h in hits]
+    masks = viper_ai._worker.call("sam_masks", st["sam"], prompts, W, H)
+    m = None
+    for one_mask, h in zip(masks, hits):
+        # The outline can spill onto a neighbour (a spoon leaning on a cup): keep only what lies inside
+        # the box the finder drew, with a little slack.
+        l, t, r, b = h["box"]
+        px, py = (r - l) * 0.06 + 0.005, (b - t) * 0.06 + 0.005
+        keep = np.zeros_like(one_mask)
+        keep[max(0, int((t - py) * H)):int((b + py) * H) + 1, max(0, int((l - px) * W)):int((r + px) * W) + 1] = 255
+        one_mask = np.minimum(one_mask, keep)
+        m = one_mask if m is None else np.maximum(m, one_mask)
+    if int(m.max()) < 128:
+        raise ViperError(f'Nothing was found that looks like "{str(words)[:60]}".')
+    sure = "sure" if hits[0]["score"] >= 0.6 else "fairly sure" if hits[0]["score"] >= 0.5 else "NOT sure it is the right thing"
+    _said.append(f'for "{str(words)[:60]}" the editor used {"%d things, the first at " % len(hits) if len(hits) > 1 else "the thing at "}'
+                 f'{_where(hits[0]["box"])}, covering {round(float((m >= 128).mean()) * 100)} percent of the picture; it is {sure}')
+    return m, len(hits)
+
+
+def _target(s, step: dict, key: str = "at"):
+    """The mask a step means: a thing found by name, or the thing at a spot."""
+    words = step.get("find")
+    spot = step.get(key)
+    if isinstance(spot, str) and spot.strip() and not words:
+        words = spot                                   # a name where a spot was expected
+    if words:
+        return _mask_named(s, words, bool(step.get("all")))
+    return _mask_at(s, *_pt(spot, key)), 1
+
+
+def measure(s: viper.Session) -> str:
+    """The picture in plain words, from measurements: light, colour, sharpness, noise, and what is in it."""
+    prev = viper_ai._preview(s)
+    st = viper_ai._worker.call("stats", prev)
+    W, H = s.img.size
+    out = []
+    b = st["brightness"]
+    light = ("very dark" if b < 22 else "dark" if b < 36 else "very bright" if b > 78 else "bright" if b > 66 else "normally lit")
+    bits = [light]
+    if st["dark"] > 45 and b >= 36:
+        bits.append("with large dark areas")
+    if st["bright"] > 6:
+        bits.append("with blown-out bright areas (%d percent of it)" % round(st["bright"]))
+    out.append("Light: " + " ".join(bits) + ".")
+    if st["contrast"] < 11:
+        out.append("Contrast is low (it looks flat).")
+    if st["saturation"] < 6:
+        out.append("It has almost no colour (black and white or nearly).")
+    elif st["saturation"] > 55:
+        out.append("Colours are strong.")
+    r, g, bl = st["cast"]
+    if max(abs(r), abs(g), abs(bl)) > 14 and st["saturation"] >= 6:
+        out.append("Colour leans " + ("warm (orange)" if r > 0 and bl < 0 else "cool (blue)" if bl > 0 and r < 0 else "green" if g > 0 else "magenta") + ".")
+    out.append("Sharpness: " + ("blurry" if st["sharpness"] < 10 else "a little soft" if st["sharpness"] < 26 else "sharp") + ".")
+    if st["noise"] > 8:
+        out.append("It is noisy or grainy." if st["noise"] < 25 else "It is very noisy.")
+    elif st["noise"] < 0.2:
+        out.append("Smooth areas are dead flat, which usually means heavy JPEG compression (blocky).")
+    if max(W, H) < 900:
+        out.append("It is a small picture.")
+    if s.img.mode == "RGBA":
+        out.append("Parts of it are see-through.")
+    if viper_models.usable("finder"):
+        try:
+            viper_ai._worker.use = ["finder", "sam_enc", "sam_dec"]
+            seen = viper_ai._worker.call("inventory", prev)
+            if seen:
+                out.append("Things the editor recognises: " + "; ".join(f"{o['name']} at {_where(o['box'])}" for o in seen[:8]) + ".")
+            else:
+                out.append("The editor recognised no everyday thing in it by itself (find can still look for a named thing).")
+        except ViperError:
+            pass
+    if viper_models.usable("ocr"):
+        try:
+            quads = viper_ai._worker.call("detect_text", prev)
+            if quads:
+                out.append(f"Writing was found in it ({len(quads)} piece{'s' if len(quads) != 1 else ''}).")
+        except ViperError:
+            pass
+    return " ".join(out)
+
+
 def one(s: viper.Session, step: dict, report) -> str:
     """Do one step on the session. Returns what was done, in a few words."""
     do = str(step.get("do") or step.get("op") or step.get("tool") or "").strip().lower().replace(" ", "_").replace("-", "_")
     img = s.img
+    if do == "find":
+        hits = _found(s, step.get("find") or step.get("name") or step.get("what") or "", True)
+        return f'Found "{str(step.get("find") or step.get("name") or step.get("what"))[:60]}" (nothing changed): ' + "; ".join(_where(h["box"]) for h in hits[:4])
+    if do == "look":
+        return "Looked (nothing changed): " + measure(s)
     if do == "undo":
         n = 0
         for _ in range(max(1, min(40, int(step.get("steps") or 1)))):
@@ -199,17 +331,17 @@ def one(s: viper.Session, step: dict, report) -> str:
         vals = _adjust(step)
         if not vals:
             raise ViperError("selective_adjust needs at least one setting, such as saturation.")
-        target = step.get("target") or "subject"
+        target = step.get("target") or ("" if step.get("find") else "subject")
         if isinstance(target, str) and target.lower() in ("subject", "background"):
             sel = _subject(s).astype(np.float32) / 255.0
             if target.lower() == "background":
                 sel = 1.0 - sel
         else:
-            sel = _mask_at(s, *_pt(target, "target")).astype(np.float32) / 255.0
+            sel = _target(s, step, "target")[0].astype(np.float32) / 255.0
         rgb, alpha = viper_ai._split(s.img)
         out, label = viper_ai._join(viper_ai._selective(rgb, sel, vals, {}), alpha), "Selective adjust"
     elif do == "keep_only":
-        m = _mask_at(s, *_pt(step.get("at")))
+        m = _target(s, step)[0]
         rgb, alpha = viper_ai._split(s.img)
         if alpha is not None:
             m = np.rint(alpha.astype(np.float32) * m.astype(np.float32) / 255.0).astype(np.uint8)
@@ -228,7 +360,12 @@ def one(s: viper.Session, step: dict, report) -> str:
             m[int(min(t, bt) * H):max(int(min(t, bt) * H) + 1, int(math.ceil(max(t, bt) * H))),
               int(min(l, r) * W):max(int(min(l, r) * W) + 1, int(math.ceil(max(l, r) * W)))] = 255
         else:
-            m = _mask_at(s, *_pt(step.get("at")))
+            m = _target(s, step)[0]
+            if (step.get("find") or isinstance(step.get("at"), str)) and float((m >= 128).mean()) > 0.3 and not step.get("big"):
+                said = _said.pop() if _said else ""
+                raise ViperError("Nothing was erased: " + said + ". That is too much of the picture to erase cleanly and it may be "
+                                 "the wrong thing. Try other words, ask the user to point at it, or add \"big\": true to the step "
+                                 "if the user really means that large thing.")
         if float((m >= 128).mean()) > 0.6:
             raise ViperError("That would erase most of the picture. Pick a smaller thing.")
         viper_ai._focus("blemish")
@@ -267,11 +404,14 @@ def run(s: viper.Session, steps, report) -> tuple[list[str], str]:
             notes.append(f"Step {i + 1} was not understood, so the steps after it were not done.")
             break
         name = step.get("do") or "?"
+        del _said[:]
         try:
             done.append(one(s, step, report))
+            if _said:
+                notes.append(f"In step {i + 1}, " + "; ".join(_said) + ".")
         except (ViperError, viper_ops.OpError) as e:
             msg = str(e)
-            if msg.startswith(("No ", "Nothing was found")):       # nothing to fix is not a failure: carry on
+            if msg.startswith(("No ", "Nothing was found", "Nothing was erased")):       # nothing to fix is not a failure: carry on
                 notes.append(f"Step {i + 1} ({name}) changed nothing: {msg}")
                 continue
             if msg.startswith("Download first:"):

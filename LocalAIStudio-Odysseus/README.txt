@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.63 (built on Odysseus)
+MEDUSA AI STUDIO 3.64 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -146,6 +146,12 @@ What it can and cannot do:
   If she asks for a tool, the request is written down and not run. This also holds for tests sent
   through the Medusa app: they run in a separate test chat with tools, memory and your document
   library switched off, and the test chat is deleted afterwards.
+- Picture tests: a round can let Demi's picture tool really run, but only on one of the stock
+  pictures that come with Demi Lab (lab\stock: a NASA astronaut photo, a cat, a coffee cup and a
+  rocket, with flaws added on purpose). Whatever picture she names, the tool is pointed at that
+  stock picture. Your own pictures, files and Viper Vision window are never touched. The stock
+  picture before and after her edit goes to your private repository with the results. Do not put
+  your own pictures in lab\stock.
 - One exception, so her file tools can be tested: a round can let her READ a folder of made-up files
   that comes with Demi Lab (lab\files in the install folder: invented notes, documents and pictures).
   In such a round she can read that folder and nothing else on this PC. Never put your own files there.
@@ -207,7 +213,7 @@ Rotate and crop, Adjust, and Draw and decorate.
 - The picture is handed to Medusa on this PC (from the phone app: over your own Tailscale link to
   this PC) and is held in memory only while you edit. Your original file is never changed. A result
   leaves only as a download you ask for with Save.
-- The AI tools use model files (about 5.5 GB). The installer downloads all of them from your own
+- The AI tools use model files (about 6.2 GB). The installer downloads all of them from your own
   GitHub repository (the "medusa-viper-models" release), never from the models' original sites,
   and checks each file. They are kept in the data folder, so an update finds them there and does
   not download them again. Three small ones come inside Medusa itself. If one is ever missing you
@@ -233,6 +239,14 @@ Rotate and crop, Adjust, and Draw and decorate.
   change ("brighten it a little", "blur the background"). If she needs to know where something is,
   press "Point at something in the picture" and click it. Drag the button anywhere; it stays there.
   Every change Demi makes can be taken back with Undo.
+  Demi's main model cannot see pictures, so the editor tells her about yours: it measures it (how
+  bright, how sharp, how grainy), lists the common things it finds, and reads any writing. When you
+  name a thing ("remove the spoon", "brighten her jacket"), a find-by-name model locates it, so you
+  rarely need to point. All of that runs in Viper Vision's helper, which has no network.
+  "Let Demi look (slower)": with this on, the picture model (Gemma) also looks at your picture
+  before the edit and compares before and after, and Demi fixes what it reports. A reduced copy of
+  the picture is handed, in memory, to the picture model on this PC and nowhere else. It is slower
+  because the two AI models take turns on the graphics card.
 - In the normal chat, Demi can also edit a picture file you name. She only reads your file and
   gives you a download link to a new edited copy.
 

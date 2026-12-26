@@ -566,10 +566,10 @@ index 0000000..1eba40a
 +}
 diff --git a/localstudio/static/viper.css b/localstudio/static/viper.css
 new file mode 100644
-index 0000000..05a1994
+index 0000000..d6b947f
 --- /dev/null
 +++ b/localstudio/static/viper.css
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,210 @@
 +/* Viper Vision inside Medusa. Viper Vision's tools laid out for a desktop window, in Medusa's
 +   theme: every colour comes from the theme's own variables, so the screen follows whatever
 +   theme is picked. Every rule starts with the page's id so Medusa's own button styles lose. */
@@ -779,12 +779,13 @@ index 0000000..05a1994
 +#ls-viper-page .vv-demi-send { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--vv-accent); color: var(--vv-bg); flex: none; }
 +#ls-viper-page .vv-demi-spot { position: absolute; z-index: 2; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid #fff; background: color-mix(in srgb, var(--vv-accent) 70%, transparent);
 +  box-shadow: 0 0 0 2px rgba(0,0,0,.6); pointer-events: none; }
++#ls-viper-page .vv-demi-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 diff --git a/localstudio/static/viper.js b/localstudio/static/viper.js
 new file mode 100644
-index 0000000..7c12279
+index 0000000..3740027
 --- /dev/null
 +++ b/localstudio/static/viper.js
-@@ -0,0 +1,1843 @@
+@@ -0,0 +1,1854 @@
 +// Viper Vision inside Medusa: Viper Vision's photo editing tools, laid out for a desktop window
 +// and drawn with Medusa's own theme (colours, font, borders).
 +//
@@ -832,6 +833,7 @@ index 0000000..7c12279
 +  mute: 'M4 10v4h4l5 4V6L8 10zM17 9.500l4 5M21 9.500l-4 5', heart: 'M12 20s-7-4.500-7-10a4 4 0 0 1 7-2.500A4 4 0 0 1 19 10c0 5.500-7 10-7 10z', prev: 'M7 5v14M19 5l-9 7 9 7z', next: 'M17 5v14M5 5l9 7-9 7z',
 +  minus: 'M5 12h14', up: 'M6 14l6-6 6 6', down: 'M6 10l6 6 6-6', flipV: 'M3 12h18M7 9l5-5 5 5zM7 15l5 5 5-5z',
 +  dropper: 'M14 4l6 6-3 1-8 8H5v-4l8-8zM13 7l4 4',
++  eye: 'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z',
 +  target: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 2v5M12 17v5M2 12h5M17 12h5', send: 'M4 12l16-8-6 16-3-7z', stop: 'M7 7h10v10H7z',
 +};
 +const ico = (name, size = 20) => `<svg class="vv-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[name] || P.info}"/></svg>`;
@@ -949,7 +951,9 @@ index 0000000..7c12279
 +// ordinary chat with Demi, who edits the open picture through Medusa's picture tool.
 +const DEMI_POS = 'ls-viper-demi-pos';
 +const DEMI_LOGO = '/lo/static/brand/medusa-small.svg';
-+const D = { open: false, chat: '', log: [], spot: null, pointing: false, busy: false, status: '', stop: null, fab: null, box: null };
++const DEMI_LOOK = 'ls-viper-demi-look';
++const D = { open: false, chat: '', log: [], spot: null, pointing: false, busy: false, status: '', stop: null, fab: null, box: null, look: false };
++try { D.look = localStorage.getItem(DEMI_LOOK) === '1'; } catch { /* private window */ }
 +function demiReset(forget) {
 +  if (D.stop) { try { D.stop.abort(); } catch { /* fine */ } }
 +  // The little chat belongs to one picture. It is removed with it, so the chat list is not filled with them.
@@ -1021,7 +1025,7 @@ index 0000000..7c12279
 +    D.box = $(`<div class="vv-demi-box" role="dialog" aria-label="Ask Demi" hidden>
 +      <div class="vv-demi-head"><img src="${DEMI_LOGO}" alt=""><b>Ask Demi</b><span class="vv-grow"></span><button type="button" class="vv-ibtn" data-demi="close" title="Close">${ico('close', 18)}</button></div>
 +      <div class="vv-demi-log" aria-live="polite"></div>
-+      <div class="vv-demi-tools"><button type="button" class="vv-demi-chip" data-demi="point"></button></div>
++      <div class="vv-demi-tools"><button type="button" class="vv-demi-chip" data-demi="point"></button><button type="button" class="vv-demi-chip" data-demi="look" title="The picture model looks at the picture before the edit and checks the result after. Better answers, but each look takes a while."></button></div>
 +      <form class="vv-demi-form"><textarea rows="2" maxlength="2000" placeholder="Tell Demi what to change"></textarea><button type="submit" class="vv-demi-send" title="Send"></button></form>
 +    </div>`);
 +    D.box.addEventListener('click', (e) => {
@@ -1029,6 +1033,7 @@ index 0000000..7c12279
 +      const b = e.target.closest('[data-demi]');
 +      if (!b) return;
 +      if (b.dataset.demi === 'close') { D.open = false; D.pointing = false; demiDraw(); }
++      if (b.dataset.demi === 'look') { D.look = !D.look; try { localStorage.setItem(DEMI_LOOK, D.look ? '1' : '0'); } catch { /* private window */ } demiDraw(); return; }
 +      if (b.dataset.demi === 'point') {
 +        if (D.spot) { D.spot = null; D.pointing = false; } else D.pointing = !D.pointing;
 +        demiDraw();
@@ -1048,13 +1053,16 @@ index 0000000..7c12279
 +  D.box.hidden = !D.open;
 +  const log = D.box.querySelector('.vv-demi-log');
 +  const lines = D.log.map((m) => `<div class="vv-demi-msg vv-demi-${m.who}">${esc(m.text)}</div>`);
-+  if (!lines.length) lines.push('<div class="vv-demi-hint">Ask for a change in plain words: "brighten it a little", "blur the background", "remove the background", "crop it square". If Demi has to know where something is, use the button below and click it in the picture.</div>');
++  if (!lines.length) lines.push('<div class="vv-demi-hint">Ask for a change in plain words: "brighten it a little", "blur the background", "remove the background", "crop it square". You can name a thing ("remove the red car") or point at it with the button below. "Let Demi look" has the picture model view the picture first and check the result after: better, but slower.</div>');
 +  if (D.busy) lines.push(`<div class="vv-demi-msg vv-demi-wait">${esc(D.status || 'Demi is thinking…')}</div>`);
 +  log.innerHTML = lines.join('');
 +  log.scrollTop = log.scrollHeight;
 +  const chip = D.box.querySelector('[data-demi="point"]');
 +  chip.innerHTML = D.spot ? `${ico('close', 14)} Spot marked (click to clear)` : D.pointing ? 'Now click that spot in the picture…' : `${ico('target', 14)} Point at something in the picture`;
 +  chip.classList.toggle('vv-demi-chip-on', !!D.spot || D.pointing);
++  const look = D.box.querySelector('[data-demi="look"]');
++  look.innerHTML = `${ico(D.look ? 'check' : 'eye', 14)} Let Demi look (slower)`;
++  look.classList.toggle('vv-demi-chip-on', !!D.look);
 +  const send = D.box.querySelector('.vv-demi-send');
 +  send.innerHTML = D.busy ? ico('stop', 18) : ico('send', 18);
 +  send.title = D.busy ? 'Stop' : 'Send';
@@ -1097,8 +1105,12 @@ index 0000000..7c12279
 +    leaveStudio(); drawSide();
 +    if (!D.chat) D.chat = (await sendJson('/demi/chat', { sid: sid() })).chat;
 +    else await sendJson('/demi/target', { sid: sid() });
-+    const where = spot ? ` The user pointed at a spot in it: ${Math.round(spot[0] * 100)} percent from the left, ${Math.round(spot[1] * 100)} percent from the top, so use [${Math.round(spot[0] * 100)}, ${Math.round(spot[1] * 100)}] for that spot.` : '';
-+    const note = `(Viper Vision is open with the picture "${S.info.name}", ${S.info.w} x ${S.info.h} pixels. Edit it with picture "open".${where})\n`;
++    // What Demi is told about the picture: its size, the spot, the editor's measurements, and what the picture model sees.
++    D.status = D.look ? 'Demi is looking at the picture…' : 'Demi is thinking…'; demiDraw();
++    let j = await sendJson('/demi/note', { sid: sid(), text, spot: spot || null, look: !!D.look });
++    while (j.state === 'waiting' || j.state === 'running') { await sleep(300); j = await getJson('/job?id=' + encodeURIComponent(j.id)); }
++    const note = (j.result && j.result.note) || `(Viper Vision is open with the picture "${S.info.name}", ${S.info.w} x ${S.info.h} pixels. Edit it with picture "open".)\n`;
++    D.status = 'Demi is thinking…'; demiDraw();
 +    const fd = new FormData();
 +    fd.append('message', note + text); fd.append('session', D.chat); fd.append('mode', 'agent'); fd.append('attachments', '[]');
 +    D.stop = new AbortController();
@@ -2589,7 +2601,7 @@ index 0000000..7c12279
 +  fresh();
 +  if (!document.getElementById('ls-viper-css')) {
 +    const link = document.createElement('link');
-+    link.id = 'ls-viper-css'; link.rel = 'stylesheet'; link.href = new URL('./viper.css?v=6', import.meta.url).href;
++    link.id = 'ls-viper-css'; link.rel = 'stylesheet'; link.href = new URL('./viper.css?v=7', import.meta.url).href;
 +    document.head.appendChild(link);
 +  }
 +  page = $('<div id="ls-viper-page" role="dialog" aria-modal="true" aria-label="Viper Vision"><div class="vv-root"></div></div>');
@@ -3905,7 +3917,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..5b020f0 100644
+index d9be926..07098e3 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -4244,8 +4256,8 @@ index d9be926..5b020f0 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=363">
-+<script type="module" src="/lo/static/localstudio.js?v=363"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=364">
++<script type="module" src="/lo/static/localstudio.js?v=364"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>

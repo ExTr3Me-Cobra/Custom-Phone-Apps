@@ -96,6 +96,9 @@ _M = {
     "retinex": ("Retinexformer", "retinexformer_lol_v2_real.onnx", 6717054,
               "22119f716526a25880f69465b36c55d776b5ebfa800862e09b660bee2ba9fb93",
               "retinexformer_lol_v2_real.onnx", "https://huggingface.co/CaiYuanhao/Retinexformer/resolve/main/LOL_v2_real.pth (turned into ONNX)"),
+    "finder": ("Grounding DINO (finds things by name)", "grounding_dino_tiny.onnx", 718761381,
+               "267c8b00d269dc2dda0d8592812d3027abd5fb59f1cabf8e3d56f8fdf07f68ec",
+               "grounding_dino_tiny.onnx", "https://huggingface.co/onnx-community/grounding-dino-tiny-ONNX/resolve/main/onnx/model.onnx"),
 }
 _OCR_DET = (4748769, "d7fe3ea74652890722c0f4d02458b7261d9f5ae6c92904d05707c9eb155c7924")
 SHIPPED = ("u2netp", "yunet", "ocr")       # these come inside Medusa itself

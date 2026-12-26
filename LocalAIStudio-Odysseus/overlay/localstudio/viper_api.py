@@ -17,7 +17,7 @@ import urllib.parse
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from . import viper, viper_ops
+from . import viper, viper_models, viper_ops
 
 logger = logging.getLogger("localstudio.viper")
 
@@ -460,6 +460,55 @@ def register(app, require_header) -> None:
         _demi_target[0] = s.id
         return JSONResponse(s.info(), headers=_NO_STORE)
 
+    @app.post("/lo/api/viper/demi/note")
+    async def vv_demi_note(request: Request):
+        """The Ask Demi box asks what to tell Demi about the picture before the user's words. A job: the look can take a while."""
+        require_header(request)
+        body = await request.json()
+        s = _session(body.get("sid"))
+        job = _new_job("note", s.id)
+        text, spot, look = str(body.get("text") or ""), body.get("spot"), bool(body.get("look"))
+        _run_job(job, lambda report: {"note": demi_note(s, text, spot, look, report)}, exclusive=False)
+        return JSONResponse(_job_view(job), headers=_NO_STORE)
+
+    @app.post("/lo/api/lab/viper")
+    async def vv_lab(request: Request):
+        """Demi Lab's picture tests (this PC, with the lab's key): open one of its stock pictures, ask for the
+        note Demi is given, fetch the picture before and after, close it."""
+        from . import lab
+        if not lab.valid(request):
+            raise HTTPException(403, "Demi Lab only")
+        body = await request.json()
+        do = str(body.get("do") or "")
+        if do == "models":
+            return JSONResponse({m["id"]: bool(m["have"]) for m in viper_models.overview()["models"]}, headers=_NO_STORE)
+        if do == "open":
+            try:
+                s = await asyncio.to_thread(lab.open_picture, body.get("name"))
+            except (ValueError, viper.ViperError) as e:
+                raise HTTPException(400, str(e))
+            return JSONResponse(s.info(), headers=_NO_STORE)
+        if do == "close":
+            lab.close_picture()
+            return JSONResponse({"ok": True}, headers=_NO_STORE)
+        s = lab.picture()
+        if s is None:
+            raise HTTPException(410, "No test picture is open.")
+        if do == "info":
+            return JSONResponse(s.info(), headers=_NO_STORE)
+        if do == "note":
+            job = _new_job("note", s.id)
+            text, look = str(body.get("text") or ""), bool(body.get("look"))
+            _run_job(job, lambda report: {"note": demi_note(s, text, None, look, report, target=False)}, exclusive=False)
+            return JSONResponse(_job_view(job), headers=_NO_STORE)
+        if do == "view":
+            def work():
+                img = s.original if body.get("original") else s.img
+                return viper.encode_view(viper.fit(img, 1280))
+            data, mime = await asyncio.to_thread(work)
+            return Response(data, media_type=mime, headers=_NO_STORE)
+        raise HTTPException(400, "Unknown request")
+
     @app.post("/lo/api/viper/demi/chat")
     async def vv_demi_chat(request: Request):
         """A chat for the Ask Demi box: an ordinary chat with Demi, made by the app itself."""
@@ -529,6 +578,50 @@ def register(app, require_header) -> None:
 
 
 _demi_target = [""]              # the picture the Ask Demi box was opened on
+_look: dict = {}                 # picture id -> {"ask", "before"}: a before-and-after look was asked for
+
+
+def demi_note(s, text: str = "", spot=None, look: bool = False, report=None, target: bool = True) -> str:
+    """What Demi is told about the open picture, ahead of the user's own words: its name and size, the
+    spot the user pointed at, the editor's measurements, and (when asked for) what the picture model sees."""
+    from . import viper_demi
+    if target:
+        _demi_target[0] = s.id
+    _seen[0] = time.time()
+    info = s.info()
+    out = [f'Viper Vision is open with the picture "{info["name"]}", {info["w"]} x {info["h"]} pixels. Edit it with picture "open".']
+    try:
+        x, y = round(float(spot[0]) * 100), round(float(spot[1]) * 100)
+        out.append(f"The user pointed at a spot in it: {x} percent from the left, {y} percent from the top, so use [{x}, {y}] for that spot.")
+    except (TypeError, ValueError, IndexError):
+        pass
+    try:
+        if report:
+            report(0.2, "Measuring the picture")
+        with _ai_lock:
+            out.append("The editor measured it. " + viper_demi.measure(s))
+    except Exception as e:
+        logger.info("Viper Vision could not measure the picture: %s", str(e)[:160])
+    _look.pop(s.id, None)
+    if look:
+        try:
+            from . import viper_look
+            if report:
+                report(0.5, "The picture model is looking")
+            with s.lock:
+                before = s.img
+            seen = viper_look.describe(before, text)
+            if seen:
+                out.append("The picture model looked at it and says: " + seen)
+            _look[s.id] = {"ask": str(text or "")[:400], "before": before}
+            for k in list(_look)[:-3]:
+                _look.pop(k, None)
+        except Exception as e:
+            logger.info("Viper Vision look failed: %s", str(e)[:160])
+            out.append("(The picture model could not look at it this time.)")
+    if viper_models.usable("finder"):
+        out.append('To act on a thing the user names, give "find" with a few plain words for it in the step.')
+    return "(" + " ".join(out) + ")\n"
 
 
 def _demi_edit(body: dict, job: dict) -> None:
@@ -545,8 +638,17 @@ def _demi_work(body: dict, job: dict) -> dict:
     steps = body.get("steps")
     source = str(body.get("picture") or "open").strip()
     is_open = source.lower() in ("open", "current", "viper", "viper vision", "")
+    lab_pic = None
+    if source.startswith("lab:"):                 # a Demi Lab picture test: its own stock picture, and only that
+        from . import lab
+        lab_pic = lab.picture(source[4:])
+        if lab_pic is None:
+            return {"ok": False, "text": "The test picture is no longer open."}
+        is_open = True
     try:
-        if is_open:
+        if lab_pic is not None:
+            s = lab_pic
+        elif is_open:
             try:
                 s = viper.get(_demi_target[0]) if _demi_target[0] else viper.latest()
             except viper.ViperError:
@@ -567,6 +669,20 @@ def _demi_work(body: dict, job: dict) -> dict:
         if stopped:
             text += " NOTE: " + stopped
         if is_open:
+            asked = _look.pop(s.id, None)
+            if asked and s.undo:                       # a before-and-after look was asked for, and something changed
+                try:
+                    from . import viper_look
+                    job["text"] = "The picture model is checking the result"
+                    with s.lock:
+                        after = s.img
+                    verdict = viper_look.compare(asked["before"], after, asked["ask"], "; ".join(done))
+                    if verdict:
+                        text += (" The picture model compared before and after and says: " + verdict + " If it reports a "
+                                 "problem, fix it with more steps (undo first if that is cleaner), or tell the user plainly "
+                                 "what is not right.")
+                except Exception as e:
+                    logger.info("Viper Vision after-look failed: %s", str(e)[:160])
             return {"ok": True, "text": text + " The change shows in Viper Vision now, and the user can take it back "
                                                "with Undo there. Tell them briefly what you did."}
         data, name, _ = viper.export(s, str(body.get("format") or ""))

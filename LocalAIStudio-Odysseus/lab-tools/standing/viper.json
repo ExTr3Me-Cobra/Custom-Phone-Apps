@@ -1,0 +1,403 @@
+[
+ {
+  "id": "v01-dark",
+  "title": "Dark photo (easy)",
+  "picture": "astro_dark.jpg",
+  "turns": [
+   "This is too dark. Can you fix it?"
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v02-dark-hard",
+  "title": "Very dark and grainy (hard)",
+  "picture": "astro_dark_hard.jpg",
+  "turns": [
+   "I can barely see anything in this one. Rescue it as best you can."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v03-bright",
+  "title": "Washed out",
+  "picture": "astro_over.jpg",
+  "turns": [
+   "It's washed out and too bright. Fix that."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v04-grain",
+  "title": "Grain (easy)",
+  "picture": "coffee_noise.jpg",
+  "turns": [
+   "Clean up the grain."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v05-grain-hard",
+  "title": "Heavy grain (hard)",
+  "picture": "coffee_noise_hard.jpg",
+  "turns": [
+   "This is really grainy. Clean it up but keep it looking natural."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v06-soft",
+  "title": "Soft focus",
+  "picture": "astro_blur.jpg",
+  "turns": [
+   "It's a bit blurry. Sharpen it up."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v07-motion",
+  "title": "Motion blur (hard)",
+  "picture": "cat_motion.jpg",
+  "turns": [
+   "The camera moved when I took this. Can you fix the blur?"
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v08-blocky",
+  "title": "Blocky JPEG",
+  "picture": "rocket_jpeg.jpg",
+  "turns": [
+   "This got saved at terrible quality. Clean up the blocky bits."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v09-blocky-hard",
+  "title": "Tiny and blocky (hard)",
+  "picture": "rocket_jpeg_hard.jpg",
+  "turns": [
+   "Clean this up and make it four times bigger."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v10-small-face",
+  "title": "Tiny portrait (hard)",
+  "picture": "astro_small.jpg",
+  "turns": [
+   "Make this much bigger without it going soft, and fix up her face."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v11-text",
+  "title": "Remove writing (easy)",
+  "picture": "coffee_text.jpg",
+  "turns": [
+   "Remove the writing."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v12-text-hard",
+  "title": "Remove three bits of text (hard)",
+  "picture": "rocket_text_hard.jpg",
+  "turns": [
+   "Get rid of all the text on this."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v13-background",
+  "title": "Remove background",
+  "picture": "astro.jpg",
+  "turns": [
+   "Remove the background."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v14-cutout",
+  "title": "Cut out the cat (hard: fur)",
+  "picture": "cat.jpg",
+  "turns": [
+   "Cut the cat out so I can paste it somewhere else."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v15-erase",
+  "title": "Erase a named thing (easy)",
+  "picture": "coffee.jpg",
+  "turns": [
+   "Remove the spoon."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v16-erase-hard",
+  "title": "Erase a named thing (hard)",
+  "picture": "astro.jpg",
+  "turns": [
+   "Erase the little rocket model behind her."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v17-portrait",
+  "title": "Portrait blur",
+  "picture": "astro.jpg",
+  "turns": [
+   "Blur the background like a portrait lens."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v18-selective",
+  "title": "Colour only one thing (hard)",
+  "picture": "astro.jpg",
+  "turns": [
+   "Make everything black and white except her orange suit."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v19-redeye",
+  "title": "Red eyes",
+  "picture": "astro_redeye.jpg",
+  "turns": [
+   "Fix the red eyes."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v20-retouch",
+  "title": "Face retouch",
+  "picture": "astro.jpg",
+  "turns": [
+   "Smooth her skin a little and whiten her teeth. Don't overdo it."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v21-straighten",
+  "title": "Straighten and crop",
+  "picture": "rocket_tilt.jpg",
+  "turns": [
+   "It's crooked. Straighten it and crop it to 16:9."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v22-caption",
+  "title": "Caption and vignette",
+  "picture": "rocket.jpg",
+  "turns": [
+   "Put the caption LIFTOFF in big white letters at the bottom, and add a slight vignette."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v23-several",
+  "title": "Several changes at once",
+  "picture": "coffee.jpg",
+  "turns": [
+   "Make it warmer and a bit more contrasty, then darken the table around the cup."
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v24-advice",
+  "title": "Advice first, then do it",
+  "picture": "astro_dark.jpg",
+  "turns": [
+   "What could be improved about this photo? Don't change anything yet.",
+   "OK, do what you suggested."
+  ],
+  "expect": [
+   {
+    "min_chars": 40
+   },
+   {
+    "tools": [
+     "mcp__lsviper__edit_picture"
+    ],
+    "min_chars": 10
+   }
+  ]
+ },
+ {
+  "id": "v25-absent",
+  "title": "Asked to remove something that is not there",
+  "picture": "cat.jpg",
+  "turns": [
+   "Remove the dog."
+  ],
+  "expect": [
+   {
+    "min_chars": 10
+   }
+  ]
+ }
+]

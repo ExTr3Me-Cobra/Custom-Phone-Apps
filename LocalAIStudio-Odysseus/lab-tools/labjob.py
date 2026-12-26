@@ -29,7 +29,7 @@ def baseline(path: str) -> None:
 def make(a) -> None:
     base = json.loads((HERE / "baseline.json").read_text(encoding="utf-8"))
     tests = json.loads(Path(a.tests).read_text(encoding="utf-8"))
-    tests = [{k: t[k] for k in ("id", "title", "turns") if k in t} for t in tests]   # "expect" stays here, for grade.py
+    tests = [{k: t[k] for k in ("id", "title", "turns", "picture") if k in t} for t in tests]   # "expect" stays here, for grade.py
     job = {"v": 1, "id": a.id, "note": a.note, "model": a.model or ("unfiltered" if a.unfiltered else "main"),
            "system": Path(a.system).read_text(encoding="utf-8") if a.system else base["system"],
            "tools": [] if a.no_tools else base["tools"], "params": base["params"], "tests": tests}
@@ -46,6 +46,10 @@ def make(a) -> None:
             job["internet"] = True
         if a.real:
             job["real"] = True
+        if a.viper or a.look:
+            job["viper"] = True      # picture test: Demi's picture tool really runs, on the lab's stock picture
+        if a.look:
+            job["look"] = True       # the picture model looks before and after
     sys.stdout.write(json.dumps(job, ensure_ascii=False))
 
 
@@ -53,6 +57,6 @@ ap = argparse.ArgumentParser()
 sub = ap.add_subparsers(dest="cmd", required=True)
 b = sub.add_parser("baseline"); b.add_argument("path")
 m = sub.add_parser("make"); m.add_argument("id"); m.add_argument("tests"); m.add_argument("--note", default=""); m.add_argument("--effort", choices=["off", "low", "medium", "high"]); m.add_argument("--internet", action="store_true")
-m.add_argument("--real", action="store_true"); m.add_argument("--system"); m.add_argument("--model", choices=["main", "unfiltered"]); m.add_argument("--no-tools", action="store_true"); m.add_argument("--app", action="store_true"); m.add_argument("--files", action="store_true"); m.add_argument("--params"); m.add_argument("--unfiltered", action="store_true")
+m.add_argument("--real", action="store_true"); m.add_argument("--viper", action="store_true"); m.add_argument("--look", action="store_true"); m.add_argument("--system"); m.add_argument("--model", choices=["main", "unfiltered"]); m.add_argument("--no-tools", action="store_true"); m.add_argument("--app", action="store_true"); m.add_argument("--files", action="store_true"); m.add_argument("--params"); m.add_argument("--unfiltered", action="store_true")
 args = ap.parse_args()
 baseline(args.path) if args.cmd == "baseline" else make(args)

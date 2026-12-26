@@ -791,3 +791,139 @@ def strokes_mask(strokes, w: int, h: int, grow_px: float = 0.0, base: np.ndarray
         for q in ip:
             cv2.circle(m, tuple(q), int(round(rad * 16)), val, -1, cv2.LINE_AA, 4)
     return m.astype(np.float32) / 255.0
+
+
+# ---- finding things by name (Grounding DINO) ---------------------------------------------------------------
+
+_vocab: dict | None = None
+
+
+def _bert_ids(text: str) -> list[int]:
+    """The words as the finder's numbers (BERT's lower-case word pieces)."""
+    global _vocab
+    import unicodedata
+    if _vocab is None:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "bert_vocab.txt")
+        with open(path, encoding="utf-8") as f:
+            _vocab = {w.rstrip("\n"): i for i, w in enumerate(f)}
+    words, cur = [], ""
+    for ch in unicodedata.normalize("NFD", text.lower()):
+        if unicodedata.category(ch) == "Mn":
+            continue
+        if ch.isspace():
+            if cur:
+                words.append(cur)
+                cur = ""
+        elif not ch.isalnum():
+            if cur:
+                words.append(cur)
+                cur = ""
+            words.append(ch)
+        else:
+            cur += ch
+    if cur:
+        words.append(cur)
+    ids = [_vocab["[CLS]"]]
+    for w in words:
+        i, piece = 0, []
+        while i < len(w):
+            j, hit = len(w), None
+            while j > i:
+                hit = _vocab.get(("##" if i else "") + w[i:j])
+                if hit is not None:
+                    break
+                j -= 1
+            if hit is None:
+                piece = [_vocab["[UNK]"]]
+                break
+            piece.append(hit)
+            i = j
+        ids += piece
+    return ids + [_vocab["[SEP]"]]
+
+
+def _finder(rgb: np.ndarray, ids: list[int]):
+    x = (bilinear(rgb, 800, 800).astype(np.float32) / 255.0 - MEAN) / STD
+    t = np.array([ids], np.int64)
+    logits, boxes = run("finder", {"pixel_values": _nchw(x), "input_ids": t, "token_type_ids": np.zeros_like(t),
+                                   "attention_mask": np.ones_like(t), "pixel_mask": np.ones((1, 800, 800), np.int64)},
+                        ["logits", "pred_boxes"])
+    score = 1.0 / (1.0 + np.exp(-np.clip(np.asarray(logits, np.float32)[0][:, :len(ids)], -20, 20)))
+    b = np.asarray(boxes, np.float32)[0]
+    ltrb = np.clip(np.stack([b[:, 0] - b[:, 2] / 2, b[:, 1] - b[:, 3] / 2, b[:, 0] + b[:, 2] / 2, b[:, 1] + b[:, 3] / 2], 1), 0, 1)
+    return score, ltrb
+
+
+def _overlap(a, b) -> float:
+    w = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = w * h
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def find(rgb: np.ndarray, phrase: str, limit: int = 6, least: float = 0.3) -> list[dict]:
+    """Where the named thing is: [{"box": [left, top, right, bottom] as fractions, "score"}], surest first."""
+    phrase = " ".join(str(phrase or "").replace(".", " ").split())[:80]
+    if not phrase:
+        raise EngineError("Say what to look for.")
+    ids = _bert_ids(phrase + ".")
+    score, boxes = _finder(rgb, ids)
+    best = score[:, 1:-1].max(1) if score.shape[1] > 2 else score.max(1)
+    out = []
+    for i in np.argsort(-best):
+        if best[i] < least or len(out) >= limit:
+            break
+        box = [float(v) for v in boxes[i]]
+        if (box[2] - box[0]) * (box[3] - box[1]) < 1e-4 or any(_overlap(box, o["box"]) > 0.6 for o in out):
+            continue
+        out.append({"box": box, "score": float(best[i])})
+    return out
+
+
+COMMON = ("person", "face", "dog", "cat", "bird", "car", "bicycle", "tree", "flower", "sky", "water", "building", "road",
+          "sign", "table", "chair", "food", "cup", "bottle", "phone", "bag", "hat", "glasses", "window", "animal")
+
+
+def inventory(rgb: np.ndarray, names=COMMON, least: float = 0.32) -> list[dict]:
+    """Which of some everyday things are in the picture, and where. One pass for all the names."""
+    ids, owner = [_bert_ids("x")[0]], [None]
+    sep = _bert_ids("x.")[-2]
+    for n in names:
+        piece = _bert_ids(n)[1:-1]
+        ids += piece + [sep]
+        owner += [n] * len(piece) + [None]
+    ids.append(_bert_ids("x")[-1])
+    owner.append(None)
+    score, boxes = _finder(rgb, ids)
+    out = []
+    for i in np.argsort(-score.max(1)):
+        j = int(np.argmax(score[i]))
+        s = float(score[i, j])
+        if s < least:
+            break
+        name = owner[j] if j < len(owner) else None
+        box = [float(v) for v in boxes[i]]
+        if not name or sum(1 for o in out if o["name"] == name) >= 3 or any(_overlap(box, o["box"]) > 0.6 for o in out):
+            continue
+        out.append({"name": name, "box": box, "score": s})
+        if len(out) >= 12:
+            break
+    return out
+
+
+def stats(rgb: np.ndarray) -> dict:
+    """Plain measurements of a picture, for describing it in words."""
+    small = bilinear(rgb, *fit_side(rgb.shape[1], rgb.shape[0], 1024)).astype(np.float32)
+    luma = small @ np.array([0.299, 0.587, 0.114], np.float32)
+    mx, mn = small.max(2), small.min(2)
+    sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1), 0)
+    lap = cv2.Laplacian(luma, cv2.CV_32F)
+    edges = cv2.Sobel(luma, cv2.CV_32F, 1, 0) ** 2 + cv2.Sobel(luma, cv2.CV_32F, 0, 1) ** 2
+    flat = edges < np.percentile(edges, 40)                      # the smooth parts, where only noise shows
+    noise = float(np.median(np.abs(lap[flat])) / 0.6745) if flat.any() else 0.0
+    mean = small.reshape(-1, 3).mean(0)
+    return {"brightness": float(luma.mean() / 2.55), "dark": float((luma < 40).mean() * 100), "bright": float((luma > 235).mean() * 100),
+            "contrast": float(luma.std() / 2.55), "saturation": float(sat.mean() * 100),
+            "sharpness": float(np.percentile(np.abs(lap), 99)), "noise": noise,
+            "cast": [float(v - mean.mean()) for v in mean]}

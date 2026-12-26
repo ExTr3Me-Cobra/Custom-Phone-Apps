@@ -31,7 +31,7 @@ MB = 1024 * 1024
 RESERVE = 800                    # MiB left free for the model that is running (its working memory)
 DEMI_DEFAULT = 5600              # MiB held back for Demi's model until its real size has been seen
 # Most likely to be needed first; the big one-click repair models last.
-ORDER = ("sam_enc", "sam_dec", "depth", "bisenet", "lama", "ocr", "birefnet", "zerodce", "overexposure",
+ORDER = ("sam_enc", "sam_dec", "finder", "depth", "bisenet", "lama", "ocr", "birefnet", "zerodce", "overexposure",
          "retinex", "esrgan4plus", "esrgan4", "ultrasharp", "esrgan2", "ultrasharp_full", "fatality", "nafnet", "sbdv", "scunet_gan", "fbcnn", "gfpgan",
          "scunet_psnr", "codeformer")
 PINNED = ("u2netp", "yunet")     # tiny, and the helper never lets go of them

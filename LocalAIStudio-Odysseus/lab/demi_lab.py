@@ -11,6 +11,11 @@ Safety rules built in:
     AI model on this PC (127.0.0.1). Nothing else.
   * A job is data, never code. Tools Demi asks for are recorded, never run: during a
     test she cannot read your files, her memory of you, your chats, or the web.
+    (Jobs that ask for it may use: the made-up test files, the Internet while your switch is
+    on, memory and Library entries marked as test entries, and, in a picture test, Demi's
+    picture tool on one of the stock pictures that come with Demi Lab. A picture test sends
+    those stock pictures, before and after the edit, to your private repository. Your own
+    pictures and files are never opened.)
   * It runs only while the Demi Lab window's helper is running. Stop halts it at once.
 """
 from __future__ import annotations
@@ -34,7 +39,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "3.0"
+VERSION = "3.1"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -176,6 +181,12 @@ def check_job(raw: bytes, expect_id: str) -> dict:
     real = job.get("real", False)
     if real not in (True, False) or (real and via != "app"):
         raise Refused("real memory and Library tests can only run on the Medusa app route")
+    viper = job.get("viper", False)
+    if viper not in (True, False) or (viper and via != "app"):
+        raise Refused("picture tests can only run on the Medusa app route")
+    look = job.get("look", False)
+    if look not in (True, False) or (look and not viper):
+        raise Refused("the before-and-after look belongs to a picture test")
     system = job.get("system", "" if via == "app" else None)
     if not isinstance(system, str) or len(system) > MAX_SYSTEM_CHARS or (via == "engine" and not system.strip()):
         raise Refused("missing or oversized instructions")
@@ -221,10 +232,19 @@ def check_job(raw: bytes, expect_id: str) -> dict:
             if not isinstance(turn, str) or not turn.strip() or len(turn) > MAX_TURN_CHARS:
                 raise Refused("empty or oversized test message")
         t["title"] = str(t.get("title") or t["id"])[:80]
+        pic = t.get("picture", "")
+        if viper:
+            # Only the name of a stock picture that comes with Demi Lab; Medusa checks it again.
+            if not isinstance(pic, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}\.(?:jpg|png)", pic):
+                raise Refused("a picture test needs the name of a stock picture")
+        elif pic:
+            raise Refused("only a picture test may name a picture")
+        t["picture"] = pic if viper else ""
     return {"v": 1, "id": expect_id, "note": str(job.get("note") or "")[:600],
             "model": job.get("model", "main"), "via": via, "files": bool(files), "effort": effort,
-            "internet": bool(internet), "real": bool(real), "system": system, "tools": tools,
-            "params": clean, "tests": [{"id": t["id"], "title": t["title"], "turns": t["turns"]} for t in tests]}
+            "internet": bool(internet), "real": bool(real), "viper": bool(viper), "look": bool(look),
+            "system": system, "tools": tools, "params": clean,
+            "tests": [{"id": t["id"], "title": t["title"], "turns": t["turns"], "picture": t["picture"]} for t in tests]}
 
 
 def context_block(now: dt.datetime | None = None) -> str:
@@ -682,6 +702,40 @@ class Runner:
         with r:
             return r.read(2_000_000)
 
+    def _viper(self, body: dict, timeout: float = 60) -> bytes:
+        """Medusa's picture-test route: a stock picture of Demi Lab's own, never one of the user's."""
+        req = urllib.request.Request(self.cfg.app + "/lo/api/lab/viper", method="POST", data=json.dumps(body).encode(),
+                                     headers={"X-Demi-Lab": self.app_key, "X-LocalStudio": "1",
+                                              "Content-Type": "application/json"})
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout) as r:
+            return r.read(12_000_000)
+
+    def _viper_note(self, text: str, look: bool) -> str:
+        """What Demi is told about the picture ahead of the message (the same note the Ask Demi box sends)."""
+        job = json.loads(self._viper({"do": "note", "text": text, "look": look}))
+        end = time.time() + TURN_TIMEOUT
+        while job.get("state") in ("waiting", "running"):
+            if self.stop_flag.is_set():
+                raise InterruptedError()
+            if time.time() > end:
+                raise RuntimeError("Medusa took too long to describe the picture")
+            time.sleep(0.5)
+            job = json.loads(self._app_call("GET", "/lo/api/viper/job?id=" + urllib.parse.quote(str(job.get("id") or "")), timeout=20))
+        if job.get("state") != "done":
+            raise RuntimeError("Medusa could not describe the picture: " + str(job.get("error") or job.get("state")))
+        return str((job.get("result") or {}).get("note") or "")
+
+    def _viper_save(self, job_id: str, name: str, original: bool = False) -> str:
+        """Send the test picture as it is now (or as it was opened) to the private repository."""
+        data = self._viper({"do": "view", "original": original})
+        ext = "png" if data[:4] == b"\x89PNG" else "jpg"
+        path = f"pictures/{job_id}/{name}.{ext}"
+        try:
+            self.gh.write(path, data, f"Demi Lab picture {job_id} {name}")
+            return path
+        except Exception as e:
+            return f"not sent: {type(e).__name__}"
+
     def _app_json(self, path: str, body: dict) -> None:
         req = urllib.request.Request(self.cfg.app + path, method="POST", data=json.dumps(body).encode(),
                                      headers={"X-Demi-Lab": self.app_key, "X-LocalStudio": "1",
@@ -768,6 +822,8 @@ class Runner:
             form["lab_web"] = "true"
         if job.get("real"):      # real memory and Library, entries marked [DEMI LAB TEST] only
             form["lab_real"] = "true"
+        if job.get("viper"):     # Demi's picture tool, on the stock picture the lab opened and nothing else
+            form["lab_viper"] = "true"
         for k in ("thinking_mode", "reasoning_effort"):
             if k in job["params"]:
                 form[k] = job["params"][k]
@@ -823,7 +879,7 @@ class Runner:
                     ask = ev.get("ask_user") if isinstance(ev.get("ask_user"), dict) else {}
                     calls.append({"name": str(ev.get("tool") or ""), "arguments": str(ev.get("command") or "")[:2000],
                                   "result": ("NEEDS APPROVAL: " + str(ask.get("reason") or ""))[:600]})
-                elif kind == "tool_output" and calls and job.get("files"):
+                elif kind == "tool_output" and calls and (job.get("files") or (job.get("viper") and "lsviper" in calls[-1]["name"])):
                     # Only ever made-up test files or a stand-in answer, so it is safe to report.
                     calls[-1]["result"] = str(ev.get("output") or ev.get("error") or "")[:1500]
                 elif kind == "metrics" and isinstance(ev.get("data"), dict):
@@ -863,11 +919,12 @@ class Runner:
         view = {"id": job["id"], "note": job["note"], "model": job["model"], "model_name": "",
                 "changes": changes, "first_job": not prev_system and trial, "tests": tests_view, "current": -1,
                 "via": "app" if via_app else "engine", "builtin": via_app and not trial,
-                "files": bool(job.get("files")),
+                "files": bool(job.get("files")), "viper": bool(job.get("viper")), "look": bool(job.get("look")),
                 "started": time.time()}
         result = {"v": 1, "id": job["id"], "helper": VERSION, "model": job["model"], "model_name": "",
                   "via": "app" if via_app else "engine", "files": bool(job.get("files")),
                   "effort": job.get("effort", ""), "internet": bool(job.get("internet")), "real": bool(job.get("real")),
+                  "viper": bool(job.get("viper")), "look": bool(job.get("look")),
                   "started": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
                   "done": False, "stopped": False, "tests": []}
         self.set(status="running", detail="Loading the AI model", job=view, error="")
@@ -900,6 +957,13 @@ class Runner:
                     # No clean-up, no test: entries could not be removed afterwards either.
                     self._finish(job, result, view, refused="Medusa could not clear test entries, so the test did not run. Update Medusa.")
                     return
+            if job.get("viper"):
+                try:
+                    have = json.loads(self._viper({"do": "models"}))
+                    result["viper_models_missing"] = sorted(k for k, v in have.items() if not v)
+                except Exception:
+                    self._finish(job, result, view, refused="This Medusa cannot run picture tests yet. Update Medusa.")
+                    return
             self._app_log()      # wipe, so the log that goes back holds this test run only
         for i, test in enumerate(job["tests"]):
             if self.stop_flag.is_set():
@@ -916,13 +980,31 @@ class Runner:
                     sid = self._app_chat_new(model)
                 except Exception as e:
                     rec["error"] = f"{type(e).__name__}: {e}"[:1500]
-            for turn in ([] if rec["error"] else test["turns"]):
+            pic = bool(job.get("viper")) and not rec["error"]
+            if pic:
+                try:
+                    info = json.loads(self._viper({"do": "open", "name": test["picture"]}))
+                    rec["picture"] = {"name": test["picture"], "size": [info.get("w"), info.get("h")],
+                                      "before": self._viper_save(job["id"], test["id"] + "-before", original=True)}
+                except Exception as e:
+                    rec["error"] = f"picture: {type(e).__name__}: {e}"[:1500]
+            for n, turn in enumerate([] if rec["error"] else test["turns"]):
                 live = {"user": turn, "reply": "", "thinking": "", "tool_calls": [], "live": True}
                 with self.lock:
                     tests_view[i]["turns"].append(live)
                 messages.append({"role": "user", "content": context_block() + turn})
+                note, version = "", None
                 try:
-                    got = self._ask_app(sid, model, job, turn, live) if via_app else self._ask(model, job, messages, live)
+                    if pic:
+                        version = json.loads(self._viper({"do": "info"})).get("v")
+                        note = self._viper_note(turn, bool(job.get("look")))
+                    got = self._ask_app(sid, model, job, note + turn, live) if via_app else self._ask(model, job, messages, live)
+                    if pic:
+                        got["note"] = note
+                        after = json.loads(self._viper({"do": "info"}))
+                        got["picture_changed"] = after.get("v") != version
+                        got["picture_size"] = [after.get("w"), after.get("h")]
+                        got["after"] = self._viper_save(job["id"], f"{test['id']}-after{n + 1}") if got["picture_changed"] else ""
                 except InterruptedError:
                     rec["error"] = "stopped"
                     break
@@ -942,6 +1024,11 @@ class Runner:
                 messages.append({"role": "assistant", "content": got["reply"]})
             if sid:
                 self._app_chat_delete(sid)
+            if job.get("viper"):
+                try:
+                    self._viper({"do": "close"})
+                except Exception:
+                    pass
             result["tests"].append(rec)
             with self.lock:
                 tests_view[i]["state"] = "stopped" if rec["error"] == "stopped" else ("failed" if rec["error"] else "done")

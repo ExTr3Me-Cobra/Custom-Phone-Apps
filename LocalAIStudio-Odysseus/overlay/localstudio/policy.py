@@ -122,7 +122,7 @@ async def rewrite_chat_form(request, form_data, chat_handler):
                                                   "selected_endpoint_url", "disabled_tools")]
     session_id = str(form_data.get("session") or "")
     message = str(form_data.get("message") or "")
-    items = [(k, v) for k, v in items if k not in ("lab_system", "lab_files", "lab_model", "lab_web", "lab_real")]
+    items = [(k, v) for k, v in items if k not in ("lab_system", "lab_files", "lab_model", "lab_web", "lab_real", "lab_viper")]
     if lab.claims(request):
         # A Demi Lab test chat: only from this PC with the lab's key. See lab.py.
         if not lab.valid(request):
@@ -130,7 +130,7 @@ async def rewrite_chat_form(request, form_data, chat_handler):
             raise HTTPException(403, "Demi Lab key refused.")
         lab.mark(session_id, str(form_data.get("lab_system") or ""), _truthy(form_data.get("lab_files")),
                  str(form_data.get("lab_model") or ""), _truthy(form_data.get("lab_web")),
-                 _truthy(form_data.get("lab_real")))
+                 _truthy(form_data.get("lab_real")), viper=_truthy(form_data.get("lab_viper")))
     if lab.is_lab(session_id):
         items = [(k, v) for k, v in items if k not in ("no_memory", "attachments", "use_rag")]
         items += [("no_memory", "true"), ("attachments", "[]"), ("use_rag", "false")]
@@ -212,8 +212,10 @@ def _instructions(session_id: str) -> str:
         "for a file, find its full path with glob or ls first and you get back a download link to a new copy (the "
         "user's file is never changed). Put every step of one request into ONE call, in order. Use gentle amounts "
         "unless asked for a strong effect (an adjust of 15 to 30 is clearly visible). You cannot see the picture "
-        "through this tool: if a step needs a spot in the picture and you don't know where it is, ask the user, or "
-        "for a file look with inspect_media first. If the tool says a model is not downloaded, tell the user to "
+        "through this tool. For a thing the user names (\"the spoon\", \"her jacket\"), give \"find\" with a few plain "
+        "words for it in the step that erases, keeps or adjusts it and the editor locates it; a \"find\" step alone "
+        "tells you whether and where it is, and a \"look\" step measures the picture (brightness, blur, grain). If "
+        "the tool says the thing was not found, say so instead of guessing a spot. If the tool says a model is not downloaded, tell the user to "
         "download it in Viper Vision (three dots, AI models); you cannot download it. Afterwards say in a sentence "
         "what you did; never claim an edit you did not make with the tool.",
         "ARTIFACTS: for a self-contained web page, app, game, chart, diagram or document the user will "
@@ -343,6 +345,10 @@ def wrap_tool_executor(module) -> None:
                 return desc, result
             if tool == WEB_TOOL and internet_for(sid) and not lab.warm_only(sid):
                 ok, out = True, content      # a test that asked for the Internet, with the switch on
+            elif tool == VIPER_TOOL and lab.viper_on(sid) and not lab.warm_only(sid):
+                ok, out = lab.viper_call(content)      # a picture test: the lab's own stock picture, nothing else
+                if not ok:
+                    return f"{tool}: TEST CHAT", {"output": out, "exit_code": 0, "blocked": True}
             else:
                 ok, out = lab.file_call(tool, content) if lab.files_on(sid) else (False, lab.STUB)
             if not ok:

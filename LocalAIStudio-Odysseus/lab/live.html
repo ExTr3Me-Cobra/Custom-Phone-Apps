@@ -263,7 +263,7 @@ function drawRound(view, live) {
   box.append(el("h2", null, live ? "This round" : "Round " + view.id));
   if (view.note) { box.append(el("div", "note", view.note)); }
   box.append(el("h2", null, "What Claude changed in Demi's instructions"));
-  if (view.via === "app") box.append(el("div", "muted", "Sent through the Medusa app itself, in a test chat: tools are not run and your memories are not used."));
+  if (view.via === "app") box.append(el("div", "muted", view.viper ? "Sent through the Medusa app itself, in a test chat. This is a picture test: Demi's picture tool really runs, on a stock picture that comes with Demi Lab (lab\\stock) and nothing else. Your own pictures are never opened, and your memories are not used." + (view.look ? " The picture model looks at the picture before and after." : "") : "Sent through the Medusa app itself, in a test chat: tools are not run and your memories are not used."));
   if (view.files) box.append(el("div", "muted", "Demi can read the folder of made-up test files that comes with Demi Lab (lab\\files), and nothing else on this PC."));
   if (view.builtin) box.append(el("div", "muted", "Using the instructions built into your installed Medusa."));
   else if (view.first_job) box.append(el("div", "muted", "First round: Demi's current instructions, unchanged."));
@@ -331,7 +331,7 @@ function drawChat(view, live) {
     if (turn.live) { const last = body.lastElementChild; if (last && /^(P|UL|OL|H3)$/.test(last.tagName)) { body.classList.remove("cursor"); (last.tagName === "UL" || last.tagName === "OL" ? last.lastElementChild : last).classList.add("cursor"); } }
     d.append(body);
     const meta = el("div", "meta");
-    for (const name of turn.tool_calls || []) meta.append(el("span", "chip tool", view.files && FILE_TOOLS.includes(name) ? "Used " + name + " on the made-up test files" : "Asked to use " + name + " (recorded, not run)"));
+    for (const name of turn.tool_calls || []) meta.append(el("span", "chip tool", view.files && FILE_TOOLS.includes(name) ? "Used " + name + " on the made-up test files" : view.viper && name.includes("lsviper") ? "Edited the stock test picture" : "Asked to use " + name + " (recorded, not run)"));
     if (!turn.live && turn.seconds != null) {
       meta.append(el("span", "chip", turn.seconds + " s"));
       if (turn.tokens_per_second) meta.append(el("span", "chip", turn.tokens_per_second + " tokens/s"));

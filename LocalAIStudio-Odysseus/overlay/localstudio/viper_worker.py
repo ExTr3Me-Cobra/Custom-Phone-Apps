@@ -145,7 +145,7 @@ def main() -> None:
         "sam_encode": E.sam_encode, "sam_masks": sam_masks, "depth": E.depth, "detect_text": E.detect_text,
         "erase": E.erase, "erase_marked": erase_marked, "erase_quads": erase_quads, "refine": refine, "mask_of": mask_of, "auto_borders": auto_borders,
         "portrait": F.portrait, "relight_prepare": F.relight_prepare, "relight": F.relight, "retouch": F.retouch,
-        "red_eye": F.red_eye,
+        "red_eye": F.red_eye, "find": E.find, "inventory": E.inventory, "stats": E.stats,
     }
     with_progress = {"enhance", "restore_faces"}
 
