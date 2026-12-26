@@ -847,3 +847,37 @@ def patch_effect_notes() -> None:
 
     effect_disclosures._localstudio = True
     EvidenceLedger.effect_disclosures = effect_disclosures
+
+
+def rescue_picture_call(text: str, declared=None) -> str:
+    """The main model now and then writes its picture-tool call out as text (a fenced block of JSON and
+    nothing else) instead of calling the tool, and then nothing happens. When a reply is ONLY such a
+    block, and it is unmistakably a call of the picture tool, it is turned into the tool-call form the
+    app does run. Any reply with words around the block is left alone: that may be an example."""
+    import json
+    import re
+    if not text or (declared and VIPER_TOOL not in declared):
+        return text
+    m = re.fullmatch(r"\s*```([^\n`]*)\n?(.*?)```\s*", text, re.DOTALL)
+    if not m:
+        return text
+    head, body = m.group(1).strip(), m.group(2).strip()
+    if head.startswith("tool-call") and "{" in head:          # ```tool-call:default:<tool> {json}``` on one line
+        head, body = head[:head.index("{")].strip(), head[head.index("{"):] + body
+    named = VIPER_TOOL in head
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return text
+    args = None
+    if isinstance(data, list) and len(data) == 1 and isinstance(data[0], dict) and data[0].get("name") == VIPER_TOOL:
+        data = data[0]
+    if isinstance(data, dict) and data.get("name") == VIPER_TOOL and isinstance(data.get("arguments"), dict):
+        args = data["arguments"]
+    elif isinstance(data, dict) and isinstance(data.get("steps"), list) and (named or set(data) <= {"picture", "steps", "format"}):
+        args = data
+    elif isinstance(data, list) and data and all(isinstance(d, dict) and isinstance(d.get("do"), str) for d in data):
+        args = {"picture": "open", "steps": data}
+    if not args or not isinstance(args.get("steps"), list) or not args["steps"]:
+        return text
+    return "<tool_call>\n" + json.dumps({"name": VIPER_TOOL, "arguments": args}) + "\n</tool_call>"

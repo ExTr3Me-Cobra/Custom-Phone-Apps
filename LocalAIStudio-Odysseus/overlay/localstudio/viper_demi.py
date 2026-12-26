@@ -33,7 +33,8 @@ STEPS_HELP = (
     "Steps (each is an object with \"do\" and its settings; positions x, y are fractions of the picture from "
     "0 to 1 (percent such as [72, 30] also works), x from the left, y from the top; amounts are -100 to 100 unless said otherwise):\n"
     "adjust: brightness, exposure, contrast, highlights, shadows, saturation, warmth, tint, sharpness, vignette.\n"
-    "rotate: direction left|right. flip: axis h|v. straighten: angle in degrees (-45 to 45).\n"
+    "rotate: direction left|right. flip: axis h|v. straighten: angle in degrees; positive turns the picture "
+    "clockwise (for upright things that lean LEFT), negative anticlockwise (they lean RIGHT) (-45 to 45).\n"
     "crop: ratio like \"16:9\", \"1:1\", \"4:5\" (centred), or box [left, top, right, bottom].\n"
     "resize: width and/or height in pixels, or max_side, or scale (0.5 = half).\n"
     "text: text, x, y, size (letter height, 0.06 = 6% of the shorter side), color, bold, outline, background.\n"
@@ -46,7 +47,9 @@ STEPS_HELP = (
     "face_retouch: skin, eyes, teeth, lips 0-100; complexion and beard -100 to 100.\n"
     "A THING BY NAME: wherever a step takes a spot, \"find\": \"a few plain words\" (\"red car\", \"man on the left\", "
     "\"dog\") works instead: the editor looks for it in the picture. Use this when the user names a thing and did not point.\n"
-    "selective_adjust: target \"subject\", \"background\", [x, y] (the thing at that spot) or find, then the adjust settings.\n"
+    "selective_adjust: target \"subject\", \"background\", [x, y] (the thing at that spot) or find, then the adjust settings; "
+    "add \"except\": true to change everything BUT the target (black and white except one thing = ONE step: "
+    "find that thing, saturation -100, except true; do not desaturate the whole picture first).\n"
     "keep_only: at [x, y] or find: cut out that thing, the rest becomes see-through.\n"
     "erase: at [x, y] or find: remove that thing and fill the gap (with find, \"all\": true removes every one found). "
     "For find, use one or two plain words for the thing itself (\"rocket\", \"red cup\"), not a description. The answer "
@@ -198,6 +201,11 @@ def _target(s, step: dict, key: str = "at"):
         spot = [step.get("x"), step.get("y")]
     if isinstance(spot, str) and spot.lower().startswith("find:"):
         spot = spot[5:]
+    if isinstance(spot, dict):                          # {"find": "..."} or {"x": .., "y": ..} where a spot was expected
+        if spot.get("find") and not words:
+            words = spot.get("find")
+        elif spot.get("x") is not None and spot.get("y") is not None:
+            spot = [spot.get("x"), spot.get("y")]
     if isinstance(spot, str) and spot.strip() and not words:
         words = spot                                   # a name where a spot was expected
     if words:
@@ -238,6 +246,8 @@ def measure(s: viper.Session) -> str:
     tips = []
     if b < 36:
         tips.append("low_light for the darkness (better than adjust alone)")
+    elif b > 66 or st["bright"] > 6:
+        tips.append("fix_exposure for the washed-out look (then at most one gentle adjust; several stacked adjusts turn it grey)")
     if st["noise"] > 8:
         tips.append("denoise for the grain")
     elif st["noise"] < 0.2:
@@ -297,7 +307,12 @@ def one(s: viper.Session, step: dict, report) -> str:
                 raise ViperError("adjust needs at least one setting, such as brightness.")
             out, label = viper_ops.adjust(img, vals), "Adjust"
         elif do == "straighten":
-            out, label = viper_ops.crop(img, None, max(-45.0, min(45.0, float(step.get("angle") or 0)))), "Straighten"
+            given = step.get("angle")
+            if given in (None, "", "auto") or abs(float(given)) < 0.05:
+                raise ViperError("straighten needs an angle. Positive turns the picture clockwise: use that when upright "
+                                 "things lean to the left. Negative turns it anticlockwise: when they lean to the right. If "
+                                 "you cannot tell which way it leans, ask the user.")
+            out, label = viper_ops.crop(img, None, max(-45.0, min(45.0, float(given)))), "Straighten"
         elif do == "crop":
             box = step.get("box") or (_ratio_box(img, step["ratio"]) if step.get("ratio") else None)
             if not box:
@@ -353,6 +368,8 @@ def one(s: viper.Session, step: dict, report) -> str:
                 sel = 1.0 - sel
         else:
             sel = _target(s, step, "target")[0].astype(np.float32) / 255.0
+        if step.get("except") or step.get("invert"):       # everything BUT the target
+            sel = 1.0 - sel
         rgb, alpha = viper_ai._split(s.img)
         out, label = viper_ai._join(viper_ai._selective(rgb, sel, vals, {}), alpha), "Selective adjust"
     elif do == "keep_only":

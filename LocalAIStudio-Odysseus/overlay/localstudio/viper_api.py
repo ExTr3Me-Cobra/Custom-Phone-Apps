@@ -579,6 +579,7 @@ def register(app, require_header) -> None:
 
 _demi_target = [""]              # the picture the Ask Demi box was opened on
 _look: dict = {}                 # picture id -> {"ask", "before"}: a before-and-after look was asked for
+_last_demi: dict = {}        # picture -> (when, the kinds of steps Demi last applied), against piled-up repeats
 
 
 def demi_note(s, text: str = "", spot=None, look: bool = False, report=None, target: bool = True) -> str:
@@ -614,6 +615,8 @@ def demi_note(s, text: str = "", spot=None, look: bool = False, report=None, tar
             if seen:
                 out.append("The picture model looked at it and says: " + seen)
             _look[s.id] = {"ask": str(text or "")[:400], "before": before}
+            while len(_look) > 3:                      # pictures no longer worked on
+                _look.pop(next(iter(_look)))
             for k in list(_look)[:-3]:
                 _look.pop(k, None)
         except Exception as e:
@@ -658,8 +661,24 @@ def _demi_work(body: dict, job: dict) -> dict:
                                              "the full path of a picture file (find it with glob or ls)."}
         else:
             s = viper_demi.read_file(source)
+        kinds = tuple(str(st.get("do") or "") for st in steps if isinstance(st, dict)
+                      and str(st.get("do") or "") not in ("find", "look", "undo", "")) if isinstance(steps, list) else ()
+        first = steps[0] if isinstance(steps, list) and steps and isinstance(steps[0], dict) else {}
+        last = _last_demi.get(s.id)
+        if (is_open and kinds and last and last[1] == kinds and time.time() - last[0] < 180 and first.get("do") != "undo"
+                and not any(isinstance(st, dict) and st.get("again") for st in steps)):
+            # The same kind of steps twice in a row piles the effect up (twice as warm, twice as dark).
+            return {"ok": False, "text": "Nothing was done: these same steps (" + ", ".join(kinds) + ") were applied to this "
+                                         "picture a moment ago and are still in it. Doing them again would pile the effect up. "
+                                         "If the first result was fine, just tell the user what you did. To redo it differently, "
+                                         "start the steps with {\"do\": \"undo\"} once per change to take back. Only if the user "
+                                         "asked for MORE of the same, add \"again\": true to a step."}
         with _ai_lock:
             done, stopped = viper_demi.run(s, steps, _progress(job))
+        if done and kinds:
+            _last_demi[s.id] = (time.time(), kinds)
+            while len(_last_demi) > 8:
+                _last_demi.pop(next(iter(_last_demi)))
         _seen[0] = time.time()
         info = s.info()
         size = f"{info['w']} x {info['h']}"
@@ -669,7 +688,11 @@ def _demi_work(body: dict, job: dict) -> dict:
         if stopped:
             text += " NOTE: " + stopped
         if is_open:
-            asked = _look.pop(s.id, None)
+            asked = _look.get(s.id)
+            if asked:
+                asked["checks"] = asked.get("checks", 0) + 1
+                if asked["checks"] >= 2:               # the first result and one repair are looked at, no more
+                    _look.pop(s.id, None)
             if asked and s.undo:                       # a before-and-after look was asked for, and something changed
                 try:
                     from . import viper_look

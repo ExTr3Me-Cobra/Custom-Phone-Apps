@@ -15440,6 +15440,11 @@ def _resolve_tool_blocks(
         # falling back to DSML). Dropping the whole parser would silently lose
         # those too. Non-native / textual-only models keep every pattern,
         # fenced blocks included, since that's their *only* tool channel.
+        try:      # Medusa: a picture-tool call the model wrote out as text instead of calling
+            from localstudio import policy as _ls_policy
+            round_response = _ls_policy.rescue_picture_call(round_response, declared_tool_names)
+        except Exception:
+            pass
         tool_blocks = parse_tool_blocks(
             round_response,
             skip_fenced=(is_api_model and not allow_fenced_for_api),

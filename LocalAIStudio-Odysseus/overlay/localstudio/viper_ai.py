@@ -59,7 +59,9 @@ class _Worker:
         self.status: dict = {}
         self.use = None                 # the models of the tool in use; the helper lets go of the others
         self.errs = collections.deque(maxlen=30)      # the helper's last error lines, for the diagnostic log
-        self.shaky: set = set()         # models in use when the helper crashed: from then on they run on the processor
+        # Models that run on the processor: those in use when the helper crashed, and, from the start, the
+        # ones the graphics-card runtime is known to crash on (seen on an RTX 2070: access violation).
+        self.shaky: set = {"finder", "scunet_gan", "scunet_psnr"} if os.name == "nt" else set()
 
     def _paths(self) -> dict:
         # A model's id leads to the larger file where that one is on this PC.
