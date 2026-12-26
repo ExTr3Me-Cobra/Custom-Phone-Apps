@@ -1742,6 +1742,17 @@ def save_assistant_response(
         _content = _think_info["reply"]
     else:
         _content = full_response
+    # Medusa: fixed style clean-ups (long dash, bold list labels, announcing opener, closing offer).
+    try:
+        from localstudio import style as _medusa_style
+        _medusa_asked = ""
+        for _m in reversed(list(getattr(sess, "history", None) or [])):
+            if getattr(_m, "role", "") == "user":
+                _medusa_asked = str(getattr(_m, "content", "") or "")
+                break
+        _content = _medusa_style.tidy(_content, _medusa_asked)
+    except Exception:
+        pass
     if incognito:
         _append_incognito_message(session_id, "assistant", _content, md)
         return None
