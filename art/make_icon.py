@@ -18,11 +18,12 @@ def helix():
     for i in range(n + 1):
         t = t0 + (T_END - t0) * i / n
         th = t * turns * 2 * math.pi                        # t=0 is at the right, then across the front
-        R = 395 - 215 * max(t, 0) ** 0.9                    # wide base, narrow top
-        yc = 770 - 470 * t
-        ry = 6.4 * math.sqrt(R)
-        w = (66 - 16 * max(t, 0)) * min(1.0, 0.01 + ((t - t0) / 0.1)) ** 0.8
-        pts.append((CX + R * math.cos(th), yc + ry * math.sin(th), w, math.sin(th), t))
+        R = 418 - 210 * max(t, 0)                          # wide base, narrow top
+        yc = 790 - 285 * t
+        ry = 0.30 * R
+        w = (128 - 28 * max(t, 0)) * min(1.0, 0.01 + ((t - t0) / 0.1)) ** 0.8
+        near = 0.954 * R * math.sin(th) + 0.3 * (790 - yc) / 0.954     # how near the viewer (seen from a little above)
+        pts.append((CX + R * math.cos(th), yc + ry * math.sin(th), w, math.sin(th), t, near))
     return pts
 
 def bez(p0, p1, p2, p3, n=60):
@@ -81,60 +82,66 @@ def stick():
 
 def build(scale=1.0, bg=True):
     h = helix()
-    # The coils are cut into short pieces, drawn from the farthest to the nearest, so nearer
-    # parts cover farther ones. Each piece is a white line with a narrower black line on top.
+    # The coils are cut into short pieces. Each piece is a white line with a narrower black line
+    # on top, so a piece drawn later covers the ones under it.
     chunks = []
     i0 = next(i for i, p in enumerate(h) if p[4] >= 0)
     for i in range(i0, len(h) - 1, 4):
         seg = h[max(0, i - 1):i + 6]
-        chunks.append((seg[len(seg) // 2][3], [(x, y) for x, y, *_ in seg], sum(p[2] for p in seg) / len(seg)))
+        mid = seg[len(seg) // 2]
+        behind = mid[3] < 0 and abs(mid[0] - CX) < 230      # passes behind the stick
+        chunks.append((behind, [(x, y) for x, y, *_ in seg], sum(p[2] for p in seg) / len(seg), mid[5]))
 
     # The tail thins to a point, and its outline thins with it.
     tp = h[:i0 + 6]
     oL, oR = edges([(x, y, w + min(LW, w * 0.5)) for x, y, w, *_ in tp])
     iL, iR = edges([(x, y, max(w - min(LW, w * 0.5), 0.1)) for x, y, w, *_ in tp])
     tail = f'<polygon points="{poly(oL + oR[::-1])}" fill="#fff"/><polygon points="{poly(iL + iR[::-1])}" fill="#000"/>'
-    chunks.sort(key=lambda c: c[0])
 
     def piece(c):
-        _, p, w = c
+        p, w = c[1], c[2]
         lw = min(LW, w * 0.5)       # the outline thins out with the tail
         return (f'<polyline points="{poly(p)}" fill="none" stroke="#fff" stroke-width="{w + lw:.1f}" stroke-linejoin="round" stroke-linecap="{"round" if w < 2 * LW else "butt"}"/>'
                 f'<polyline points="{poly(p)}" fill="none" stroke="#000" stroke-width="{max(w - lw, 0.1):.1f}" stroke-linejoin="round" stroke-linecap="round"/>')
 
-    back = "".join(piece(c) for c in chunks if c[0] < 0)
-    front = "".join(piece(c) for c in chunks if c[0] >= 0)
+    # Pieces are drawn from the farthest to the nearest, so nearer coils hide farther ones.
+    # The stick goes in after the pieces that pass behind it.
+    back = "".join(piece(c) for c in sorted((c for c in chunks if c[0]), key=lambda c: c[3]))
+    front = "".join(piece(c) for c in sorted((c for c in chunks if not c[0]), key=lambda c: c[3]))
 
     # Neck and head: up from the top coil, over the stick, head looking down to the left.
-    xe, ye, we, _, _ = h[-1]
+    xe, ye, we = h[-1][:3]
     dx, dy = h[-1][0] - h[-6][0], h[-1][1] - h[-6][1]
     d = math.hypot(dx, dy)
-    c1 = (xe + dx / d * 150, ye + dy / d * 150)
-    neck_c = bez((xe, ye), c1, (CX + 190, 70), (CX - 70, 112), 70) + \
-             bez((CX - 70, 112), (CX - 170, 128), (CX - 262, 166), (CX - 330, 236), 40)
-    neck = [(x, y, w) for x, y, w, _, _ in h[-14:]]
+    c1 = (xe + dx / d * 170, ye + dy / d * 170)
+    neck_c = bez((xe, ye), c1, (CX + 300, 60), (CX - 60, 118), 90) + \
+             bez((CX - 60, 118), (CX - 105, 125), (CX - 138, 134), (CX - 165, 150), 16)
+    NECK_W = 72
+    neck = [(x, y, w) for x, y, w, *_ in h[-14:]]
     n = len(neck_c)
     for i, (x, y) in enumerate(neck_c):
-        t = (i + 1) / n
-        if t < 0.55: w = we
-        elif t < 0.80: w = we + (118 - we) * math.sin((t - 0.55) / 0.25 * math.pi / 2)     # widen into the head
-        else: w = 118 * math.cos((t - 0.80) / 0.20 * math.pi / 2) ** 0.55 + 6               # round off to the snout
-        neck.append((x, y, w))
-    sx, sy = neck_c[-1]
+        neck.append((x, y, we + (NECK_W - we) * min(1.0, (i + 1) / (n * 0.8))))     # the neck slims towards the head
+    # Drawn like the coils, which copes with the tight turn.
+    neck_art = "".join(piece((0, [(x, y) for x, y, _ in neck[max(0, i - 1):i + 6]], neck[min(i + 2, len(neck) - 1)][2]))
+                       for i in range(0, len(neck) - 1, 4))
 
-    # The even part of the neck is drawn like the coils (copes with the tight turn); the head as one shape.
-    cut = int(len(neck) * 0.5)
-    neck_art = "".join(piece((0, [(x, y) for x, y, _ in neck[max(0, i - 1):i + 6]], we)) for i in range(0, cut + 4, 4))
-    neck_art += body(neck[cut:], cap_end=True)
-
-    line = f'fill="none" stroke="#fff" stroke-width="{LW-3}" stroke-linecap="round"'
-    tongue = (f'<path d="M{sx-2:.0f},{sy+2:.0f} q-22,26 -30,54 q-6,-34 -32,-52 M{sx-32:.0f},{sy+56:.0f} q14,-22 8,-58" {line}/>'
-              .replace("\n", ""))
-    tongue = (f'<path d="M{sx:.0f},{sy:.0f} l-22,30" {line}/>'
-              f'<path d="M{sx-22:.0f},{sy+30:.0f} q-30,10 -44,46" {line}/>'
-              f'<path d="M{sx-22:.0f},{sy+30:.0f} q0,30 12,52" {line}/>')
-    ex, ey = neck_c[int(n * 0.80)]
-    eye = f'<path d="M{ex-34:.0f},{ey+22:.0f} q30,-34 62,-36 q-10,38 -62,36 Z" fill="#fff"/>'
+    # The head: a flat, angular viper head with a blunt snout, set on the end of the neck.
+    bx, by = neck_c[-1]
+    fx, fy = bx - neck_c[-4][0], by - neck_c[-4][1]
+    fl = math.hypot(fx, fy); fx, fy = fx / fl, fy / fl          # forward (towards the snout)
+    ux, uy = (fy, -fx) if -fx < 0 else (-fy, fx)                # the top side of the head (up on screen)
+    def P(x, y): return f"{bx + x * fx + y * ux:.1f},{by + x * fy + y * uy:.1f}"
+    hw = NECK_W / 2
+    outline = (f"M{P(-6, hw)} Q{P(26, hw + 6)} {P(52, 66)} Q{P(84, 84)} {P(128, 70)} L{P(214, 36)} "
+               f"Q{P(262, 16)} {P(264, -8)} Q{P(262, -30)} {P(226, -36)} L{P(120, -62)} "
+               f"Q{P(66, -76)} {P(40, -56)} Q{P(22, -40)} {P(-6, -hw)}")
+    head = (f'<path d="{outline} Z" fill="#000"/>'
+            f'<path d="{outline}" fill="none" stroke="#fff" stroke-width="{LW}" stroke-linecap="round" stroke-linejoin="round"/>')
+    eye = f'<path d="M{P(92, 44)} Q{P(150, 42)} {P(188, 8)} Q{P(124, -4)} {P(92, 44)} Z" fill="#fff"/>'
+    line = f'fill="none" stroke="#fff" stroke-width="{LW-3}" stroke-linecap="round" stroke-linejoin="round"'
+    tongue = (f'<path d="M{P(258, -18)} Q{P(286, -30)} {P(296, -52)} Q{P(326, -52)} {P(350, -84)}" {line}/>'
+              f'<path d="M{P(296, -52)} Q{P(296, -86)} {P(280, -112)}" {line}/>')
+    neck_art += head
 
     art = tail + back + stick() + front + tongue + neck_art + eye
     tr = f'translate({S/2*(1-scale):.1f},{S/2*(1-scale):.1f}) scale({scale})'
