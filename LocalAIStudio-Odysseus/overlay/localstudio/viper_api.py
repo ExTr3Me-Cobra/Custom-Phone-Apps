@@ -1,0 +1,448 @@
+"""Viper Vision's doors into Medusa: the addresses the editor screen talks to.
+
+Every address that changes anything needs Medusa's own header (so no other website can use it
+through the browser) and the picture's id, a long random value only the editor screen knows.
+"""
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import logging
+import secrets
+import threading
+import time
+import urllib.parse
+
+from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+
+from . import viper, viper_ops
+
+logger = logging.getLogger("localstudio.viper")
+
+_NO_STORE = {"Cache-Control": "no-store"}
+MAX_VIEW = 4096
+
+# ---- long jobs (AI tools, model downloads) ------------------------------------------------------------
+_jobs: dict[str, dict] = {}
+_jobs_lock = threading.Lock()
+_ai_lock = threading.Lock()          # one AI tool at a time: they are heavy
+
+
+class Cancelled(Exception):
+    pass
+
+
+def _new_job(kind: str, sid: str = "") -> dict:
+    job = {"id": secrets.token_urlsafe(12), "kind": kind, "sid": sid, "state": "waiting", "progress": 0.0,
+           "text": "", "error": "", "result": None, "cancel": False, "started": time.time(), "done": 0.0}
+    with _jobs_lock:
+        now = time.time()
+        for k in [k for k, j in _jobs.items() if j["done"] and now - j["done"] > 600]:
+            _jobs.pop(k, None)
+        _jobs[job["id"]] = job
+    return job
+
+
+def _progress(job: dict):
+    def report(fraction: float | None = None, text: str | None = None) -> None:
+        if job["cancel"]:
+            raise Cancelled()
+        if fraction is not None:
+            job["progress"] = max(0.0, min(1.0, float(fraction)))
+        if text is not None:
+            job["text"] = str(text)[:200]
+    return report
+
+
+def _run_job(job: dict, fn, exclusive: bool = True) -> None:
+    def work():
+        lock = _ai_lock if exclusive else None
+        try:
+            if lock:
+                job["text"] = job["text"] or "Waiting for the tool before this one"
+                while not lock.acquire(timeout=0.25):
+                    if job["cancel"]:
+                        raise Cancelled()
+            try:
+                job["state"] = "running"
+                job["result"] = fn(_progress(job))
+                job["state"] = "done"
+                job["progress"] = 1.0
+            finally:
+                if lock:
+                    lock.release()
+        except Cancelled:
+            job["state"] = "cancelled"
+        except (viper.ViperError, viper_ops.OpError) as e:
+            job["state"], job["error"] = "error", str(e)
+        except MemoryError:
+            job["state"], job["error"] = "error", "This PC ran out of memory for that. Try a smaller picture."
+        except Exception as e:
+            logger.exception("Viper Vision job failed (%s)", job["kind"])
+            job["state"], job["error"] = "error", _plain(e)
+        finally:
+            job["done"] = time.time()
+    threading.Thread(target=work, name="viper-" + job["kind"], daemon=True).start()
+
+
+def _plain(e: Exception) -> str:
+    msg = str(e).strip().splitlines()[0][:200] if str(e).strip() else type(e).__name__
+    return f"That did not work ({msg})."
+
+
+def _job_view(job: dict) -> dict:
+    out = {k: job[k] for k in ("id", "kind", "state", "progress", "text", "error")}
+    if job["state"] == "done" and isinstance(job["result"], dict):
+        out["result"] = job["result"]
+    return out
+
+
+# ---- helpers -------------------------------------------------------------------------------------------
+
+def _fail(e: Exception) -> HTTPException:
+    return HTTPException(409 if isinstance(e, viper.ViperError) else 400, str(e))
+
+
+def _session(sid) -> viper.Session:
+    try:
+        return viper.get(sid)
+    except viper.ViperError as e:
+        raise HTTPException(410, str(e))
+
+
+def _max(v, default=1600) -> int:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        n = default
+    return 0 if n <= 0 else max(64, min(MAX_VIEW, n))
+
+
+def _apply_list(img, ops: list, blobs: dict | None = None):
+    label = ""
+    for op in ops[:40]:
+        if not isinstance(op, dict):
+            raise viper_ops.OpError("A step was not understood.")
+        img = viper_ops.run(img, op, blobs)
+        label = viper_ops.LABELS.get(str(op.get("op")), "Edit")
+    return img, label
+
+
+def register(app, require_header) -> None:
+    from . import viper_ai
+
+    @app.post("/lo/api/viper/open")
+    async def vv_open(request: Request):
+        require_header(request)
+        try:
+            length = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            length = 0
+        if length > viper.MAX_BYTES:
+            raise HTTPException(413, f"That picture is larger than {viper.MAX_BYTES // (1024 * 1024)} MB.")
+        chunks, total = [], 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > viper.MAX_BYTES:
+                raise HTTPException(413, f"That picture is larger than {viper.MAX_BYTES // (1024 * 1024)} MB.")
+            chunks.append(chunk)
+        name = urllib.parse.unquote(request.headers.get("x-viper-name") or "picture")
+        try:
+            s = await asyncio.to_thread(viper.open_picture, b"".join(chunks), name)
+        except viper.ViperError as e:
+            raise _fail(e)
+        return JSONResponse(s.info(), headers=_NO_STORE)
+
+    @app.get("/lo/api/viper/view")
+    async def vv_view(sid: str, max: int = 1600, v: int = 0, original: int = 0):
+        s = _session(sid)
+
+        def work():
+            if original:
+                return viper.encode_view(viper.fit(s.original, _max(max)))
+            return viper.encode_view(viper.preview_base(s, _max(max)) if _max(max) else s.img)
+        data, mime = await asyncio.to_thread(work)
+        return Response(data, media_type=mime, headers=_NO_STORE)
+
+    @app.post("/lo/api/viper/preview")
+    async def vv_preview(request: Request):
+        require_header(request)
+        body = await request.json()
+        s = _session(body.get("sid"))
+        ops = body.get("ops") or []
+
+        def work():
+            img, _ = _apply_list(viper.preview_base(s, _max(body.get("max"), 1280) or 1600), ops)
+            return viper.encode_view(img)
+        try:
+            data, mime = await asyncio.to_thread(work)
+        except (viper_ops.OpError, viper.ViperError) as e:
+            raise _fail(e)
+        return Response(data, media_type=mime, headers=_NO_STORE)
+
+    @app.post("/lo/api/viper/apply")
+    async def vv_apply(request: Request):
+        require_header(request)
+        blobs: dict = {}
+        if (request.headers.get("content-type") or "").startswith("multipart/"):
+            form = await request.form()
+            body = json.loads(str(form.get("json") or "{}"))
+            for key, val in form.multi_items():
+                if key != "json" and hasattr(val, "read"):
+                    data = await val.read()
+                    if len(data) > viper.MAX_BYTES:
+                        raise HTTPException(413, "That drawing is too large.")
+                    blobs[key] = data
+        else:
+            body = await request.json()
+        s = _session(body.get("sid"))
+        ops = body.get("ops") or []
+        if not ops:
+            return JSONResponse(s.info(), headers=_NO_STORE)
+
+        def work():
+            with s.lock:
+                if "v" in body and int(body["v"]) != s.version:
+                    raise viper.ViperError("The picture changed in the meantime. Try that again.")
+                img, label = _apply_list(s.img, ops, blobs)
+                if img is not s.img:
+                    s.commit(img, str(body.get("label") or label)[:40])
+            return s.info()
+        try:
+            info = await asyncio.to_thread(work)
+        except (viper_ops.OpError, viper.ViperError) as e:
+            raise _fail(e)
+        return JSONResponse(info, headers=_NO_STORE)
+
+    @app.post("/lo/api/viper/history")
+    async def vv_history(request: Request):
+        require_header(request)
+        body = await request.json()
+        s = _session(body.get("sid"))
+        act = str(body.get("do") or "")
+        try:
+            if act == "undo":
+                s.step_back()
+            elif act == "redo":
+                s.step_forward()
+            elif act == "revert":
+                s.revert()
+            elif act == "close":
+                viper.close(s.id)
+                return JSONResponse({"closed": True}, headers=_NO_STORE)
+            elif act != "info":
+                raise HTTPException(400, "Unknown action")
+        except viper.ViperError as e:
+            raise _fail(e)
+        return JSONResponse(s.info(), headers=_NO_STORE)
+
+    @app.post("/lo/api/viper/export")
+    async def vv_export(request: Request):
+        require_header(request)
+        body = await request.json()
+        s = _session(body.get("sid"))
+
+        def work():
+            target = s
+            if body.get("width") or body.get("height"):
+                img = viper_ops.resize(s.img, body.get("width") or 0, body.get("height") or 0)
+                target = _Shadow(s, img)
+            return viper.export(target, body.get("format") or "", body.get("quality") or 95,
+                                body.get("max_side") or 0, body.get("keep_details", True) is not False,
+                                str(body.get("background") or "#ffffff"))
+        try:
+            data, name, mime = await asyncio.to_thread(work)
+        except (viper_ops.OpError, viper.ViperError) as e:
+            raise _fail(e)
+        return Response(data, media_type=mime, headers={
+            **_NO_STORE, "X-Viper-Name": urllib.parse.quote(name),
+            "Content-Disposition": "attachment; filename*=UTF-8''" + urllib.parse.quote(name)})
+
+    # ---- AI models ---------------------------------------------------------------------------------
+    @app.get("/lo/api/viper/models")
+    async def vv_models():
+        return JSONResponse(await asyncio.to_thread(viper_ai.overview), headers=_NO_STORE)
+
+    @app.post("/lo/api/viper/models")
+    async def vv_models_do(request: Request):
+        require_header(request)
+        body = await request.json()
+        act = str(body.get("do") or "")
+        ids = [str(i) for i in (body.get("ids") or [])][:64]
+        if act == "download":
+            job = _new_job("download")
+            _run_job(job, lambda report: viper_ai.download(ids, report), exclusive=False)
+            return JSONResponse(_job_view(job), headers=_NO_STORE)
+        if act == "delete":
+            await asyncio.to_thread(viper_ai.delete, ids)
+        elif act == "find":
+            found = await asyncio.to_thread(viper_ai.find_on_pc)
+            return JSONResponse({**(await asyncio.to_thread(viper_ai.overview)), "found": found}, headers=_NO_STORE)
+        elif act == "warm":
+            await asyncio.to_thread(viper_ai.warm, str(body.get("tool") or ""), ids)
+        elif act == "rest":
+            await asyncio.to_thread(viper_ai.unload)
+        else:
+            raise HTTPException(400, "Unknown action")
+        return JSONResponse(await asyncio.to_thread(viper_ai.overview), headers=_NO_STORE)
+
+    # ---- AI tools ----------------------------------------------------------------------------------
+    @app.post("/lo/api/viper/ai")
+    async def vv_ai(request: Request):
+        """Run a tool on the whole picture. The result waits as a candidate until Keep or Discard."""
+        require_header(request)
+        body = await request.json()
+        s = _session(body.get("sid"))
+        tool = str(body.get("tool") or "")
+        params = body.get("params") if isinstance(body.get("params"), dict) else {}
+        models = [str(m) for m in (body.get("models") or [])][:4]
+        version = s.version
+        job = _new_job("ai", s.id)
+
+        def work(report):
+            out = []
+            wanted = models or [""]
+            for i, model in enumerate(wanted):
+                def sub(fraction=None, text=None, i=i):
+                    report(None if fraction is None else (i + fraction) / len(wanted), text)
+                img, label = viper_ai.run(s, tool, model, params, sub)
+                with s.lock:
+                    if s.version != version:
+                        raise viper.ViperError("The picture changed while the tool was working. Run it again.")
+                    key = secrets.token_urlsafe(8)
+                    s.candidates[key] = {"img": img, "label": label, "tool": tool}
+                    while len(s.candidates) > 4:
+                        s.candidates.pop(next(iter(s.candidates)))
+                    out.append({"key": key, "label": label, "w": img.width, "h": img.height})
+            return {"candidates": out, "info": s.info()}
+        _run_job(job, work)
+        return JSONResponse(_job_view(job), headers=_NO_STORE)
+
+    @app.post("/lo/api/viper/ai/prepare")
+    async def vv_ai_prepare(request: Request):
+        """Get a tool with its own controls ready (find faces, read the depth, read the text...)."""
+        require_header(request)
+        body = await request.json()
+        s = _session(body.get("sid"))
+        tool = str(body.get("tool") or "")
+        job = _new_job("prepare", s.id)
+        _run_job(job, lambda report: viper_ai.prepare(s, tool, report))
+        return JSONResponse(_job_view(job), headers=_NO_STORE)
+
+    @app.post("/lo/api/viper/ai/live")
+    async def vv_ai_live(request: Request):
+        """A quick look at a tool's effect with the current controls, on the small copy."""
+        require_header(request)
+        blobs: dict = {}
+        if (request.headers.get("content-type") or "").startswith("multipart/"):
+            form = await request.form()
+            body = json.loads(str(form.get("json") or "{}"))
+            for key, val in form.multi_items():
+                if key != "json" and hasattr(val, "read"):
+                    blobs[key] = await val.read()
+        else:
+            body = await request.json()
+        s = _session(body.get("sid"))
+        params = body.get("params") if isinstance(body.get("params"), dict) else {}
+
+        def work():
+            img = viper_ai.live(s, str(body.get("tool") or ""), params, _max(body.get("max"), 1280) or 1600, blobs)
+            if isinstance(img, dict):
+                return json.dumps(img).encode(), "application/json", None
+            count = getattr(img, "count", None)
+            if count is not None:
+                img = img.img
+            if img.mode == "L":                       # a mask
+                buf = io.BytesIO()
+                img.save(buf, "PNG", compress_level=1)
+                return buf.getvalue(), "image/png", count
+            return (*viper.encode_view(img), count)
+        try:
+            data, mime, count = await asyncio.to_thread(work)
+        except (viper_ops.OpError, viper.ViperError) as e:
+            raise _fail(e)
+        headers = dict(_NO_STORE)
+        if count is not None:
+            headers["X-Viper-Count"] = str(int(count))
+        return Response(data, media_type=mime, headers=headers)
+
+    @app.post("/lo/api/viper/ai/apply")
+    async def vv_ai_apply(request: Request):
+        """Do a tool with its own controls on the full picture, as one step."""
+        require_header(request)
+        blobs: dict = {}
+        if (request.headers.get("content-type") or "").startswith("multipart/"):
+            form = await request.form()
+            body = json.loads(str(form.get("json") or "{}"))
+            for key, val in form.multi_items():
+                if key != "json" and hasattr(val, "read"):
+                    blobs[key] = await val.read()
+        else:
+            body = await request.json()
+        s = _session(body.get("sid"))
+        tool = str(body.get("tool") or "")
+        params = body.get("params") if isinstance(body.get("params"), dict) else {}
+        version = s.version
+        job = _new_job("ai", s.id)
+
+        def work(report):
+            img, label = viper_ai.apply(s, tool, params, blobs, report)
+            with s.lock:
+                if s.version != version:
+                    raise viper.ViperError("The picture changed while the tool was working. Run it again.")
+                keep = viper_ai.keep_after_apply(s, tool)
+                s.commit(img, label)
+                s.cache.update(keep)
+            return {"info": s.info()}
+        _run_job(job, work)
+        return JSONResponse(_job_view(job), headers=_NO_STORE)
+
+    @app.get("/lo/api/viper/job")
+    async def vv_job(id: str):
+        job = _jobs.get(id)
+        if not job:
+            raise HTTPException(404, "No such job")
+        return JSONResponse(_job_view(job), headers=_NO_STORE)
+
+    @app.post("/lo/api/viper/job/cancel")
+    async def vv_job_cancel(request: Request):
+        require_header(request)
+        body = await request.json()
+        job = _jobs.get(str(body.get("id") or ""))
+        if job:
+            job["cancel"] = True
+        return JSONResponse({"ok": True}, headers=_NO_STORE)
+
+    @app.get("/lo/api/viper/candidate")
+    async def vv_candidate(sid: str, key: str, max: int = 1600):
+        s = _session(sid)
+        c = s.candidates.get(key)
+        if not c:
+            raise HTTPException(404, "That result is gone")
+        data, mime = await asyncio.to_thread(lambda: viper.encode_view(viper.fit(c["img"], _max(max))))
+        return Response(data, media_type=mime, headers=_NO_STORE)
+
+    @app.post("/lo/api/viper/candidate")
+    async def vv_candidate_do(request: Request):
+        require_header(request)
+        body = await request.json()
+        s = _session(body.get("sid"))
+        with s.lock:
+            if body.get("do") == "keep":
+                c = s.candidates.get(str(body.get("key") or ""))
+                if not c:
+                    raise HTTPException(404, "That result is gone")
+                s.commit(c["img"], c["label"])
+            else:
+                s.candidates.clear()
+        return JSONResponse(s.info(), headers=_NO_STORE)
+
+
+class _Shadow:
+    """A picture's details with another picture in place, for saving at a different size."""
+
+    def __init__(self, s: viper.Session, img):
+        self.img, self.lock, self.name = img, s.lock, s.name
+        self.exif, self.icc, self.source_format = s.exif, s.icc, s.source_format

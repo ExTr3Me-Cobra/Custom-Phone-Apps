@@ -245,12 +245,13 @@ if (-not (Test-Python $venvPy)) {
     if (-not (Test-Python $venvPy)) { Fail 'Could not create the Python environment for the app.' }
 }
 # Skipped when the package lists are the same as at the last successful install.
-$extraPkg = 'markitdown[docx,pptx,xlsx,xls]==0.1.10'
+# markitdown reads documents; OpenCV is for Viper Vision (the photo editor).
+$extraPkg = @('markitdown[docx,pptx,xlsx,xls]==0.1.10', 'opencv-python-headless==5.1.0.95')
 $pkgStamp = Join-Path $VenvDir '.medusa-packages'
 $pkgWant = ''
 try {
     $pkgWant = ((Get-FileHash -LiteralPath (Join-Path $AppDir 'requirements-bootstrap.txt') -Algorithm SHA256).Hash + '-' +
-                (Get-FileHash -LiteralPath (Join-Path $AppDir 'requirements.txt') -Algorithm SHA256).Hash + '-' + $extraPkg)
+                (Get-FileHash -LiteralPath (Join-Path $AppDir 'requirements.txt') -Algorithm SHA256).Hash + '-' + ($extraPkg -join ' '))
 } catch { $pkgWant = '' }
 $pkgHave = ''
 if (-not $newVenv -and (Test-Path -LiteralPath $pkgStamp)) { try { $pkgHave = (Get-Content -LiteralPath $pkgStamp -Raw).Trim() } catch {} }
@@ -266,6 +267,15 @@ if ($pkgWant -and $pkgHave -eq $pkgWant) {
         if ($LASTEXITCODE -ne 0) { Fail 'Installing the app''s Python packages failed. Scroll up for the pip error.' }
     } finally { Pop-Location }
     if ($pkgWant) { [IO.File]::WriteAllText($pkgStamp, $pkgWant) }
+}
+# Viper Vision's AI tools run on the graphics card when this is present (kept in its own folder so the
+# app's own packages are untouched). Not essential: without it the tools run on the processor.
+$vvGpu = Join-Path $InstallDir 'viper-gpu'
+if (-not (Test-Path -LiteralPath (Join-Path $vvGpu 'onnxruntime'))) {
+    try {
+        Invoke-Native { & $venvPy -m pip install --quiet --disable-pip-version-check --only-binary=:all: --no-deps --target $vvGpu 'onnxruntime-directml==1.24.4' }
+        if ($LASTEXITCODE -ne 0) { Write-Host 'Viper Vision will use the processor for its AI tools (the graphics-card add-on did not install).' -ForegroundColor Yellow }
+    } catch { Write-Host 'Viper Vision will use the processor for its AI tools (the graphics-card add-on did not install).' -ForegroundColor Yellow }
 }
 
 Write-Step 'Writing the app settings'

@@ -499,6 +499,11 @@ def install(app) -> None:
                 yield
             finally:
                 task.cancel()
+                try:
+                    from . import viper_ai
+                    viper_ai.unload()
+                except Exception:
+                    pass
 
     app.router.lifespan_context = lifespan
 
@@ -824,6 +829,11 @@ def install(app) -> None:
             return resp
 
     app.mount("/lo/static", _FreshStatic(directory=str(HERE / "static")), name="localstudio-static")
+
+    # Viper Vision: the photo editor. Pictures are held in memory only; the AI models run in a
+    # helper process of their own with no network.
+    from . import viper_api
+    viper_api.register(app, _require_app_header)
 
     frame_html = HERE / "static" / "frame.html"
 
