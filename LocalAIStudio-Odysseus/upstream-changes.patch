@@ -781,10 +781,10 @@ index 0000000..05a1994
 +  box-shadow: 0 0 0 2px rgba(0,0,0,.6); pointer-events: none; }
 diff --git a/localstudio/static/viper.js b/localstudio/static/viper.js
 new file mode 100644
-index 0000000..b90e951
+index 0000000..7c12279
 --- /dev/null
 +++ b/localstudio/static/viper.js
-@@ -0,0 +1,1847 @@
+@@ -0,0 +1,1843 @@
 +// Viper Vision inside Medusa: Viper Vision's photo editing tools, laid out for a desktop window
 +// and drawn with Medusa's own theme (colours, font, borders).
 +//
@@ -1010,7 +1010,7 @@ index 0000000..b90e951
 +    const end = (e) => {
 +      if (!move) return;
 +      const was = move; move = null;
-+      if (!was.moved && e.type === 'pointerup') { D.open = !D.open; demiDraw(); if (!D.open) demiDone(); if (D.open) setTimeout(() => { const t = D.box && D.box.querySelector('textarea'); if (t) t.focus(); }, 0); }
++      if (!was.moved && e.type === 'pointerup') { D.open = !D.open; demiDraw(); if (D.open) setTimeout(() => { const t = D.box && D.box.querySelector('textarea'); if (t) t.focus(); }, 0); }
 +    };
 +    D.fab.addEventListener('pointerup', end);
 +    D.fab.addEventListener('pointercancel', end);
@@ -1028,7 +1028,7 @@ index 0000000..b90e951
 +      e.stopPropagation();
 +      const b = e.target.closest('[data-demi]');
 +      if (!b) return;
-+      if (b.dataset.demi === 'close') { D.open = false; D.pointing = false; demiDraw(); demiDone(); }
++      if (b.dataset.demi === 'close') { D.open = false; D.pointing = false; demiDraw(); }
 +      if (b.dataset.demi === 'point') {
 +        if (D.spot) { D.spot = null; D.pointing = false; } else D.pointing = !D.pointing;
 +        demiDraw();
@@ -1061,8 +1061,6 @@ index 0000000..b90e951
 +  if (el.over) el.over.style.cursor = D.pointing ? 'crosshair' : '';
 +  demiPlace();
 +}
-+// The box was closed after a talk with Demi: her model leaves the graphics card and every tool loads again.
-+function demiDone() { if (D.log.length && !D.busy && sid()) send('/models', { do: 'all' }).catch(() => {}); }
 +async function demiRefresh() {
 +  if (!sid()) return;
 +  try {
@@ -1160,8 +1158,6 @@ index 0000000..b90e951
 +    S.info = info;
 +    render();
 +    getJson('/models').then((m) => { S.models = m; drawSide(); }).catch(() => {});
-+    // Nobody is chatting while a picture is being edited: Viper Vision takes the graphics card and keeps every tool loaded.
-+    send('/models', { do: 'all' }).catch(() => {});
 +  } catch (e) {
 +    S.msg = e.message; render();
 +  }
@@ -2566,7 +2562,7 @@ index 0000000..b90e951
 +    const open = page.querySelector('.vv-menu, .vv-sheet-wrap:not([data-locked])');
 +    if (open) return open.remove();
 +    if (D.pointing) { D.pointing = false; demiDraw(); return; }
-+    if (D.open) { D.open = false; demiDraw(); demiDone(); return; }
++    if (D.open) { D.open = false; demiDraw(); return; }
 +    if (S.busy) return;
 +    if (S.cands) return keep(false);
 +    if (S.draw.poly) { S.draw.poly = null; return drawSide(); }
@@ -2625,8 +2621,8 @@ index 0000000..b90e951
 +    if (sid() && !S.busy) send('/history', { sid: sid(), do: 'info' }).catch((e) => gone(e));
 +    else if (!sid()) getJson('/models').catch(() => {});      // no picture yet: the window still says it is open
 +  }, 60000);
-+  // The window is open and nobody is chatting: Viper Vision takes the graphics card now, before a picture is
-+  // even picked, so every tool is loaded by the time one is needed.
++  // The window is open: Medusa loads ahead of use every tool that fits on the graphics card beside Demi's
++  // model, before a picture is even picked.
 +  send('/models', { do: 'all' }).catch(() => {});
 +  document.body.appendChild(page);
 +  document.body.classList.add('ls-viper-open');     // see viper.css: lets the background animation show
@@ -3909,7 +3905,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..e7c9ce3 100644
+index d9be926..5546e72 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -4248,8 +4244,8 @@ index d9be926..e7c9ce3 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=361">
-+<script type="module" src="/lo/static/localstudio.js?v=361"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=362">
++<script type="module" src="/lo/static/localstudio.js?v=362"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>

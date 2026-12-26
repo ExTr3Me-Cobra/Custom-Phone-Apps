@@ -22,6 +22,7 @@ import numpy as np
 from PIL import Image
 
 from . import viper, viper_models, viper_ops
+from . import viper_room
 
 logger = logging.getLogger("localstudio.viper")
 HERE = Path(__file__).resolve().parent
@@ -47,7 +48,6 @@ class _Worker:
         self.frames: queue.Queue = queue.Queue()
         self.status: dict = {}
         self.use = None                 # the models of the tool in use; the helper lets go of the others
-        self.keep_all = False           # every model stays loaded (Viper Vision has the graphics card to itself)
 
     def _paths(self) -> dict:
         return {m: str(viper_models.path(m)) for m in viper_models._M if viper_models.have(m)}
@@ -59,7 +59,8 @@ class _Worker:
             env["MEDUSA_VIPER_GPU_DIR"] = str(gpu)
         kw = {}
         if os.name == "nt":
-            kw["creationflags"] = 0x08000000                     # no console window
+            kw["creationflags"] = 0x08000000 | 0x00004000        # no console window; below-normal priority, so the
+            #                                                      processor's cores are not pushed hard by it
         self.proc = subprocess.Popen([sys.executable, str(HERE / "viper_worker.py")], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, **kw)
         self.frames = queue.Queue()
@@ -96,7 +97,7 @@ class _Worker:
         with self.lock:
             if not self.alive():
                 self._start()
-            data = pickle.dumps({"fn": fn, "args": list(args), "kw": kw, "paths": self._paths(), "use": None if self.keep_all else self.use}, protocol=pickle.HIGHEST_PROTOCOL)
+            data = pickle.dumps({"fn": fn, "args": list(args), "kw": kw, "paths": self._paths(), "use": viper_room.keep_set(self.use, self.status)}, protocol=pickle.HIGHEST_PROTOCOL)
             try:
                 self.proc.stdin.write(struct.pack("<Q", len(data)))
                 self.proc.stdin.write(data)

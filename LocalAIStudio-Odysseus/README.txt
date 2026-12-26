@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.61 (built on Odysseus)
+MEDUSA AI STUDIO 3.62 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -213,13 +213,15 @@ Rotate and crop, Adjust, and Draw and decorate.
   not download them again. Three small ones come inside Medusa itself. If one is ever missing you
   can also download it in Viper Vision (three dots > AI models), from the same place. Demi cannot
   download them. The part that runs the models has no network access at all.
-- While the Viper Vision window is open and you are not chatting (even before you pick a
-  picture), Viper Vision takes the graphics card: Demi's
-  chat model is unloaded and every Viper Vision model is loaded, so any tool starts at once. When
-  you send Demi a message (the Ask Demi box, the chat, the phone), the Viper Vision models are let
-  go and Demi loads on the spot (that first answer takes longer); a tool she uses loads only what
-  it needs. Every tool loads again when you close the Ask Demi box, or 3 minutes after the last
-  chat message. Closing Viper Vision frees its models and loads Demi again in the background.
+- The graphics card is shared so that whatever you ask for finishes soonest. Demi's chat model is
+  never unloaded (loading it again is the slowest thing there is), and her share of the card is
+  kept free for her. When the Viper Vision window opens, even before you pick a picture, its
+  models are loaded onto what is left of the card, the most useful first, for as long as they
+  fit. A tool whose model is not loaded yet loads it when you use it (a second or two), and the
+  models used longest ago make room for it. All of it runs on the graphics card; the processor is
+  only the fallback for a model the card refuses, and the helper runs at below-normal priority.
+  Closing Viper Vision frees its models. (This needs an NVIDIA card; without one, only the open
+  tool's models are kept loaded.)
 - Ask Demi: the round Medusa button floating in the editor opens a small chat. Tell Demi what to
   change ("brighten it a little", "blur the background"). If she needs to know where something is,
   press "Point at something in the picture" and click it. Drag the button anywhere; it stays there.

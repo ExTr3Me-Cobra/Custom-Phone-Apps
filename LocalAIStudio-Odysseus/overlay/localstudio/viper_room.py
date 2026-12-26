@@ -1,169 +1,195 @@
-"""Who gets the graphics card while Viper Vision is open.
+"""Sharing the graphics card between Demi and Viper Vision, so each thing asked for finishes soonest.
 
-With the window open and nobody chatting, Demi's chat model is taken out of the graphics card's memory
-and every Viper Vision model is loaded, so any tool starts at once. The moment a chat message arrives
-(the Ask Demi box, the main chat, the phone), the Viper Vision models are let go so Demi's model can
-load; a tool she then uses loads just what it needs. A few minutes after the chat goes quiet, or when
-the Ask Demi box is closed, it switches back. Closing Viper Vision frees everything and wakes Demi.
+What costs time, from most to least:
+  * loading Demi's chat model again after it was taken out, and having it read its instructions again
+    (most of a minute);
+  * running a heavy picture model on the processor instead of the graphics card (several times slower);
+  * loading one picture model onto the card when a tool is first used (a second or two).
+So Demi's model is never taken out, and her share of the card is kept free for her even while she is
+not loaded. Viper Vision fills what is left: when its window opens, the models are loaded in order of
+how likely they are to be needed, for as long as they fit. A tool whose model is not on the card yet
+loads it then, and the models used longest ago make room for it. Everything stays on the graphics
+card; the processor is only the fallback for a model the card refuses.
 
-Only done when the tools really run on the graphics card. If loading everything fails (not enough
-memory), Viper Vision goes back to keeping only the open tool's models for as long as the window is open.
+The free memory is read from the card itself (NVIDIA's own tool). Where that cannot be read, or the
+tools run on the processor, only the open tool's models are kept, as before.
 """
 from __future__ import annotations
 
 import json
 import logging
 import os
+import subprocess
 import threading
 import time
 import urllib.request
 
-from . import viper_ai, viper_models
+from . import viper_models
 
 logger = logging.getLogger("localstudio.viper")
-QUIET = 180                      # seconds without chat before every tool is loaded again
+MB = 1024 * 1024
+RESERVE = 800                    # MiB left free for the model that is running (its working memory)
+DEMI_DEFAULT = 5600              # MiB held back for Demi's model until its real size has been seen
+# Most likely to be needed first; the big one-click repair models last.
+ORDER = ("sam_enc", "sam_dec", "depth", "bisenet", "lama", "ocr", "birefnet", "zerodce", "overexposure",
+         "esrgan4", "ultrasharp", "esrgan2", "fatality", "nafnet", "sbdv", "scunet_gan", "fbcnn", "gfpgan",
+         "scunet_psnr", "codeformer")
+PINNED = ("u2netp", "yunet")     # tiny, and the helper never lets go of them
 
 _lock = threading.RLock()
-_s = {"all": False, "wanted": False, "failed": False, "streams": 0, "chat": 0.0, "took_demi": False, "gen": 0}
+_s = {"open": False, "gen": 0, "demi_mb": DEMI_DEFAULT, "smi": None, "last": {}, "cost": {}, "filled": []}
+
+
+def _test_total():
+    try:
+        return float(os.environ.get("MEDUSA_VIPER_TEST_VRAM") or 0)      # tests only: a made-up card of this many MiB
+    except ValueError:
+        return 0.0
+
+
+def cost(mid: str) -> float:
+    """MiB a model takes on the card: measured when it was loaded, else judged from its file."""
+    return _s["cost"].get(mid) or (viper_models.size(mid) / MB * 1.6 + 40)
+
+
+def _demi_loaded_mb() -> float:
+    """MiB of the card Demi's model holds right now (0 when it is not loaded)."""
+    if _test_total():
+        return float(os.environ.get("MEDUSA_VIPER_TEST_DEMI") or 0)
+    try:
+        from . import state
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(state.OLLAMA_URL.rstrip("/") + "/api/ps", timeout=3) as r:
+            models = json.loads(r.read(200_000) or b"{}").get("models") or []
+        return sum(float(m.get("size_vram") or 0) for m in models) / MB
+    except Exception:
+        return 0.0
+
+
+def _free_mb(loaded) -> float | None:
+    """Free memory on the graphics card in MiB, or None when it cannot be read."""
+    total = _test_total()
+    if total:
+        return total - sum(cost(m) for m in loaded) - _demi_loaded_mb()
+    if _s["smi"] is False:
+        return None
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=4, creationflags=flags).stdout.strip().splitlines()
+        free = max(float(x.strip()) for x in out if x.strip())           # the roomiest card, if there are several
+        _s["smi"] = True
+        return free
+    except Exception:
+        _s["smi"] = False          # no NVIDIA tool on this PC: stop asking
+        return None
+
+
+def _room(loaded) -> float | None:
+    """MiB Viper Vision may still take: what is free, less Demi's share (if she is not on the card now)
+    and less the working reserve."""
+    free = _free_mb(loaded)
+    if free is None:
+        return None
+    demi = _demi_loaded_mb()
+    with _lock:
+        if demi > 500:
+            _s["demi_mb"] = demi                       # her real size, remembered for when she is not loaded
+        hold = 0.0 if demi > 500 else _s["demi_mb"]
+    return free - hold - RESERVE
+
+
+def keep_set(need, status: dict):
+    """Called before every request to the helper. need: the models of the tool in use (None = no tool yet).
+    Returns the models the helper should hold on to; it lets go of the rest."""
+    loaded = [m for m in (status or {}).get("loaded") or []]
+    on_card = (status or {}).get("provider") == "DirectML" or bool(_test_total())
+    with _lock:
+        active = _s["open"] and on_card and _s["smi"] is not False
+        now = time.time()
+        for m in need or ():
+            _s["last"][m] = now
+    if not active:
+        return need                                     # the old way: only the open tool's models
+    need = list(need or ())
+    missing = [m for m in need if m not in loaded and m not in PINNED]
+    if not missing:
+        return list(dict.fromkeys(loaded + need))       # nothing new to load: nothing to decide (and no waiting)
+    room = _room(loaded)
+    if room is None:
+        return need
+    want = sum(cost(m) for m in missing)
+    keep = list(loaded)
+    # Used longest ago goes first; among those never used, the least likely to be needed goes first.
+    rank = {m: i for i, m in enumerate(ORDER)}
+    victims = sorted((m for m in loaded if m not in need and m not in PINNED),
+                     key=lambda m: (_s["last"].get(m, 0.0), -rank.get(m, len(ORDER))))
+    while room < want and victims:
+        gone = victims.pop(0)
+        keep.remove(gone)
+        room += cost(gone)
+    return list(dict.fromkeys(keep + need))
+
+
+def _fill(gen: int) -> None:
+    from . import viper_ai
+    w = viper_ai._worker
+
+    def current() -> bool:
+        with _lock:
+            return _s["gen"] == gen and _s["open"]
+
+    try:
+        w.call("warm", ["yunet"])                      # the first model loaded tells where the tools run
+        if not ((w.status or {}).get("provider") == "DirectML" or _test_total()):
+            return
+        done = []
+        for mid in ORDER:
+            if not current():
+                return
+            loaded = list((w.status or {}).get("loaded") or [])
+            if mid in loaded or not viper_models.have(mid):
+                continue
+            room = _room(loaded)
+            if room is None:
+                return
+            if room < cost(mid):
+                continue                                # this one does not fit; a smaller one further on may
+            before = _free_mb(loaded)
+            ok = mid in (w.call("warm", [mid]) or [])
+            if not ok:
+                continue
+            done.append(mid)
+            if not _test_total():
+                after = _free_mb(list((w.status or {}).get("loaded") or []))
+                if before is not None and after is not None and before - after > 1:
+                    with _lock:
+                        _s["cost"][mid] = max(before - after, viper_models.size(mid) / MB * 0.8)
+        with _lock:
+            _s["filled"] = done
+        logger.info("Viper Vision loaded ahead of use: %s", ", ".join(done) or "nothing (no room beside the chat model)")
+    except Exception as e:
+        logger.info("Viper Vision stopped loading ahead of use: %s", str(e)[:160])
+
+
+def open_window() -> None:
+    """The Viper Vision window is open: load what fits, most useful first."""
+    with _lock:
+        _s["open"] = True
+        _s["gen"] += 1
+        gen = _s["gen"]
+    threading.Thread(target=_fill, args=(gen,), name="viper-room", daemon=True).start()
+
+
+def leave() -> None:
+    """Viper Vision closed: stop the helper, which gives the card's memory back."""
+    from . import viper_ai
+    with _lock:
+        _s["open"] = False
+        _s["gen"] += 1
+    viper_ai.unload()
 
 
 def status() -> dict:
     with _lock:
-        return {"all": _s["all"], "wanted": _s["wanted"], "failed": _s["failed"], "chatting": _s["streams"] > 0}
-
-
-def _ollama_unload() -> bool:
-    """Ask the chat engine to let go of every model it holds. True when it held one."""
-    from . import state
-    base = state.OLLAMA_URL.rstrip("/")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    try:
-        with opener.open(base + "/api/ps", timeout=5) as r:
-            names = [str(m.get("name") or m.get("model") or "") for m in (json.loads(r.read(200_000)).get("models") or [])]
-    except Exception:
-        return False
-    held = False
-    for name in [n for n in names if n]:
-        try:
-            req = urllib.request.Request(base + "/api/generate", data=json.dumps({"model": name, "keep_alive": 0}).encode(),
-                                         headers={"Content-Type": "application/json"})
-            opener.open(req, timeout=30).read(10_000)
-            held = True
-        except Exception:
-            pass
-    if held:
-        time.sleep(1.0)              # the engine frees the memory a moment after it answers
-    return held
-
-
-def _fill(gen: int) -> None:
-    def current() -> bool:
-        with _lock:
-            return _s["gen"] == gen and _s["all"]
-
-    def give_up(why: str) -> None:
-        with _lock:
-            if _s["gen"] == gen:
-                _s["all"], _s["failed"] = False, True
-                viper_ai._worker.keep_all = False
-        logger.info("Viper Vision keeps only the open tool's models: %s", why)
-
-    try:
-        viper_ai._worker.call("warm", ["yunet"])           # the first model loaded tells where the tools run
-        on_card = (viper_ai._worker.status or {}).get("provider") == "DirectML"
-        if not on_card and os.environ.get("MEDUSA_VIPER_ALL") != "1":
-            return give_up("the tools are not running on the graphics card")
-        if not current():
-            return
-        if _ollama_unload():
-            with _lock:
-                _s["took_demi"] = True
-        # Small and quick ones first, so the common tools are ready soonest.
-        for mid in sorted((m for m in viper_models._M if viper_models.have(m)), key=viper_models.size):
-            if not current():
-                return
-            done = viper_ai._worker.call("warm", [mid])
-            if mid not in (done or []):
-                return give_up(f"{mid} did not load beside the others")
-    except Exception as e:
-        if current():
-            give_up(str(e)[:120])
-
-
-def enter() -> bool:
-    """Load every tool now, unless someone is chatting."""
-    with _lock:
-        if _s["all"] or _s["failed"] or _s["streams"] > 0 or not _s["wanted"]:
-            return _s["all"]
-        _s["all"] = True
-        _s["gen"] += 1
-        gen = _s["gen"]
-        viper_ai._worker.keep_all = True
-    threading.Thread(target=_fill, args=(gen,), name="viper-room", daemon=True).start()
-    return True
-
-
-def want_all() -> bool:
-    """Viper Vision has a picture open (or its Ask Demi box was closed)."""
-    with _lock:
-        _s["wanted"] = True
-    return enter()
-
-
-def make_room(busy: bool) -> None:
-    """A chat message is about to reach Demi: her model needs the memory."""
-    with _lock:
-        _s["chat"] = time.time()
-        if not _s["all"]:
-            return
-        _s["all"] = False
-        _s["gen"] += 1
-        viper_ai._worker.keep_all = False
-    if not busy:                       # a tool in the middle of its work is left to finish
-        viper_ai.unload()
-
-
-async def stream_guard(body):
-    """Wrapped around a chat answer while it streams, so nothing switches back in the middle of it."""
-    with _lock:
-        _s["streams"] += 1
-    try:
-        async for chunk in body:
-            yield chunk
-    finally:
-        with _lock:
-            _s["streams"] = max(0, _s["streams"] - 1)
-            _s["chat"] = time.time()
-
-
-def tick(window_open: bool) -> None:
-    """Every half minute: back to every tool loaded once the chat has been quiet for a while."""
-    with _lock:
-        ready = (_s["wanted"] and not _s["all"] and not _s["failed"] and _s["streams"] == 0
-                 and window_open and time.time() - _s["chat"] > QUIET)
-    if ready:
-        enter()
-
-
-def leave() -> bool:
-    """Viper Vision closed: free its models. True when Demi's model was taken out and should come back."""
-    with _lock:
-        _s["wanted"] = _s["all"] = _s["failed"] = False
-        _s["gen"] += 1
-        took, _s["took_demi"] = _s["took_demi"], False
-        viper_ai._worker.keep_all = False
-    viper_ai.unload()
-    return took
-
-
-def wake_demi() -> None:
-    """Load Demi's model again in the background (the same quiet warm-up as when Medusa starts)."""
-    def work():
-        try:
-            import asyncio
-            import localstudio
-            from . import state
-            asyncio.run(localstudio._warm_up(os.environ.get("APP_PORT", "7000"), state.OLLAMA_URL + "/v1"))
-        except Exception:
-            logger.info("Demi's model will load with the next message instead")
-    threading.Thread(target=work, name="viper-wake-demi", daemon=True).start()
+        return {"open": _s["open"], "can_read_card": _s["smi"], "filled": list(_s["filled"])}

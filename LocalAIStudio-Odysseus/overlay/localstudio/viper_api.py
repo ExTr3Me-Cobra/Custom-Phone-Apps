@@ -122,12 +122,8 @@ def _idle_watch() -> None:
         try:
             from . import viper_room
             busy = any(not j["done"] for j in list(_jobs.values()))
-            quiet = time.time() - _seen[0]
-            if not busy and quiet > 180 and (viper_ai._worker.alive() or viper_room.status()["wanted"]):
-                if viper_room.leave():
-                    viper_room.wake_demi()
-            else:
-                viper_room.tick(quiet < 90)
+            if not busy and time.time() - _seen[0] > 180 and (viper_ai._worker.alive() or viper_room.status()["open"]):
+                viper_room.leave()
         except Exception:
             pass
 
@@ -316,13 +312,12 @@ def register(app, require_header) -> None:
         elif act == "warm":
             await asyncio.to_thread(viper_ai.warm, str(body.get("tool") or ""), ids)
         elif act == "all":
-            # A picture is open and nobody is chatting: Viper Vision takes the graphics card.
+            # The window is open: load ahead of use whatever fits on the card beside Demi's model.
             from . import viper_room
-            await asyncio.to_thread(viper_room.want_all)
+            await asyncio.to_thread(viper_room.open_window)
         elif act == "rest":
             from . import viper_room
-            if await asyncio.to_thread(viper_room.leave):
-                viper_room.wake_demi()
+            await asyncio.to_thread(viper_room.leave)
         else:
             raise HTTPException(400, "Unknown action")
         return JSONResponse(await asyncio.to_thread(viper_ai.overview), headers=_NO_STORE)
