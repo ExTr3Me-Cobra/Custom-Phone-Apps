@@ -1262,6 +1262,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         com.labelrescue.app.data.CrashLog.current = log
         com.labelrescue.app.data.NativeWatch.reset()
         com.labelrescue.app.data.CrashLog.note(com.labelrescue.app.data.CrashLog.memory())
+        com.labelrescue.app.ui.AutoLookup.scanNo++
         com.labelrescue.app.data.CrashLog.note("scan started: ${frames.size} frames " + frames.joinToString(",") { "${it.width}x${it.height}" }.take(200))
         // Live view of the log on the progress screen: names and addresses hidden, recent lines
         // only, refreshed a few times a second (lines arrive from several threads).
@@ -1278,7 +1279,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 for ((k, loc) in d.locations) {
                     if (cache[k]?.first == loc) continue
                     val f = s.frames.getOrNull(loc.frame) ?: continue
-                    val b = runCatching { Images.zoomCrop(f, loc.box, 96)?.let { if (loc.blank) Images.crossOut(it) else it } }.getOrNull() ?: continue
+                    val b = runCatching { Images.digitCrop(f, loc.box, 96).let { if (loc.blank) Images.crossOut(it) else it } }.getOrNull() ?: continue
                     cache[k] = loc to b
                     boxes[k] = android.graphics.RectF(loc.box.left / f.width.toFloat(), loc.box.top / f.height.toFloat(), loc.box.right / f.width.toFloat(), loc.box.bottom / f.height.toFloat())
                     changed = true

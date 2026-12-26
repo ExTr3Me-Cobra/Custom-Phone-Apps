@@ -131,7 +131,7 @@ fun ResultsPanel(
     // empties the list, which used to drop the launcher (the answer got lost: no print screen) and reset
     // the once-per-scan flag (the check ran twice).
     var launched by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    val track = rememberTrackLauncher(onNone = { AutoLookup.uspsNone++ }) { n -> launched = false; actions.onUseNumber?.invoke(n) }
+    val track = rememberTrackLauncher("results", onNone = { AutoLookup.uspsNone++ }) { n -> launched = false; actions.onUseNumber?.invoke(n) }
     fun lookUp() {
         val r = state.ranked?.takeIf { it.candidates.isNotEmpty() } ?: return
         launched = true
@@ -460,6 +460,8 @@ fun openWeb(ctx: Context, url: String) {
  */
 @Composable
 fun rememberTrackLauncher(
+    /** Which place opens the check: an answer is only taken by the scan this place opened it in. */
+    site: String,
     onNone: () -> Unit = {}, onNoAnswer: () -> Unit = {}, onStop: (() -> Unit)? = null,
     /** A UPS check: called with the 1Z guess ups.com knows, or null when it knew none. */
     onUps: ((String?) -> Unit)? = null,
@@ -472,6 +474,13 @@ fun rememberTrackLauncher(
             (d?.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_NUMBER)?.let { " · number $it" } ?: "") +
             (if (d?.getBooleanExtra(com.labelrescue.app.TrackActivity.RESULT_BAD_BARCODE, false) == true) " · bad barcode" else "") +
             (d?.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_WHY)?.let { " · $it" } ?: ""))
+        // An answer that comes back after another scan has started belongs to the scan before (Dec 26: the check opened
+        // on one label's results was handed over when the next label's results came up, and its number was written into
+        // that scan as "confirmed" = a wrong true number in the report and wrongly named Digit Crops). It is dropped.
+        if (AutoLookup.openedInScan[site] != AutoLookup.scanNo) {
+            com.labelrescue.app.data.CrashLog.note("website check result ($site) left out: it was opened in scan ${AutoLookup.openedInScan[site]}, this is scan ${AutoLookup.scanNo}")
+            return@rememberLauncherForActivityResult
+        }
         val ok = res.resultCode == android.app.Activity.RESULT_OK && d?.getStringExtra(com.labelrescue.app.TrackActivity.RESULT_NUMBER) != null
         if (!ok && res.resultCode != com.labelrescue.app.TrackActivity.RESULT_NONE && res.resultCode != com.labelrescue.app.TrackActivity.RESULT_STOP_EARLY)
             com.labelrescue.app.data.ScanHistory.websiteTrouble = "website check gave no answer (code ${res.resultCode})"
@@ -488,11 +497,15 @@ fun rememberTrackLauncher(
             } else onNoAnswer()
         } else if (res.resultCode != com.labelrescue.app.TrackActivity.RESULT_NONE) onNoAnswer()
     }
-    return { i -> l.launch(i) }
+    return { i -> AutoLookup.openedInScan[site] = AutoLookup.scanNo; l.launch(i) }
 }
 
 /** User mode's automatic lookups: a USPS lookup that found nothing hands over to the UPS number. */
 object AutoLookup {
+    /** Counts scans (AppViewModel, at every scan start). A website check belongs to the scan it was opened in. */
+    @Volatile var scanNo = 0
+    /** Per place a website check is opened from (results, early, once, ups): the scan it was last opened in. */
+    val openedInScan = java.util.concurrent.ConcurrentHashMap<String, Int>()
     /** Counts USPS auto lookups that found no real package (watched by the UPS card). */
     var uspsNone by mutableStateOf(0)
     /** The USPS number UPS gave that USPS doesn't know (print screen shows Bad Barcode), else null. */

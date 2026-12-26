@@ -91,7 +91,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
             earlyHeld = null; vm.earlyTaken(); vm.useUspsNumber(held); goPrint(held.tracking)
         } else earlyFailed()
     }
-    val earlyTrack = rememberTrackLauncher(onNone = earlyNone, onNoAnswer = earlyFailed, onStop = { vm.stopEarly() }, onUps = { earlyUps = it }) { n ->
+    val earlyTrack = rememberTrackLauncher("early", onNone = earlyNone, onNoAnswer = earlyFailed, onStop = { vm.stopEarly() }, onUps = { earlyUps = it }) { n ->
         earlyUps?.let { if (vm.devMode.value) vm.confirmUps(it, "website"); earlyUps = null }
         // A clean barcode read already went to printing: it stands (a different website answer is ignored).
         if (screen == Screen.BARCODE && barcodeNumber != null && barcodeNumber != n.tracking) { earlyFailed(); return@rememberTrackLauncher }
@@ -112,7 +112,7 @@ fun LabelRescueApp(vm: AppViewModel = viewModel()) {
     }
     val earlyCtx = androidx.compose.ui.platform.LocalContext.current
     // A barcode read once that the printed number doesn't back: checked on USPS.com before printing (owner, Dec 12).
-    val onceTrack = rememberTrackLauncher(onNone = { AutoLookup.uspsNone++ }) { n -> useCopied(n) }
+    val onceTrack = rememberTrackLauncher("once", onNone = { AutoLookup.uspsNone++ }) { n -> useCopied(n) }
     androidx.compose.runtime.LaunchedEffect(early) {
         AutoLookup.earlyBusy = early != null
         // Whichever number the scan was sure of first is looked up first: USPS.com for a USPS number, ups.com for a 1Z.

@@ -64,6 +64,27 @@ object CharCrop {
      * a pixel or two from this one, and the Digit Crop's small side margin (or the glyph's last column) took in a sliver of it.
      */
     @JvmStatic var GAP_SIDE = System.getenv("LR_NO_GAP_SIDE") == null
+    /**
+     * Damaged Digit Keeps Its Box (Dec 26; OFF until its check passes: `LR_KEEP_BOX=1` on; card test OnDamagedDigitKeepsBox). On a number line
+     * whose other digits stand whole beside it, a digit that is half gone was cut wrongly twice over (owner's test label,
+     * export 20261226-1058): (a) with only a scrap of ink left in its box, the nearest glyph was taken instead, and that was
+     * the whole neighbour digit (the Digit Crop of a wiped 5 showed the 3 next to it, and the Digit Reader said "3" at 79%);
+     * (b) a piece of a digit was blown up to fill the Digit Crop, because the "box much taller than the digits" rule took
+     * the piece's own height for the line's. With a whole-height glyph next door the box is digit-sized: a glyph is only
+     * taken when its middle lies inside the box, and what is left of the digit is shown at its true size and place.
+     */
+    @JvmStatic var KEEP_BOX = System.getenv("LR_KEEP_BOX") != null
+    /**
+     * The nearest whole digit standing beside [box] (its middle outside the box, not overlapping [except]), when the line's
+     * other glyphs agree on a height: the true top and bottom of the digits there. Null when there is none.
+     */
+    private fun wholeNeighbour(img: GrayImage, box: IntRect, except: IntRect?): IntRect? {
+        val others = glyphs(img, box).filter { (it.centerX < box.left || it.centerX >= box.right) && (except == null || it.right <= except.left || it.left >= except.right) }
+        if (others.isEmpty()) return null
+        val med = others.map { it.height }.sorted()[others.size / 2]
+        if (med < 0.45 * box.height || med > 1.25 * box.height) return null
+        return others.filter { it.height >= 0.9 * med && it.height <= 1.1 * med }.minByOrNull { kotlin.math.abs(it.centerX - box.centerX) }
+    }
     /** Box-Led Top And Bottom (Dec 22; LR_NO_BOX_TB=1 off). */
     @JvmStatic var BOX_TB = System.getenv("LR_NO_BOX_TB") == null
     @JvmStatic var BOX_LED_PAST = System.getenv("LR_BOX_LED_PAST")?.toDoubleOrNull() ?: 0.15
@@ -81,6 +102,8 @@ object CharCrop {
         val dist = if (c >= g.left && c < g.right) 0.0 else minOf(kotlin.math.abs(c - g.left), kotlin.math.abs(c - g.right))
         // A thin "1" is about 0.15 heights wide; wider than 0.95 means neighbors touch.
         if (dist > 0.45 * h || g.width < 0.1 * h || g.width > 0.95 * h) return null
+        // Damaged Digit Keeps Its Box: a whole glyph whose middle lies outside the box is the neighbour digit.
+        if (KEEP_BOX && dist > 0.0 && (g.centerX < box.left || g.centerX >= box.right) && g.height >= 0.8 * h) return null
         return g
     }
 
@@ -262,6 +285,17 @@ object CharCrop {
     /** The box the Digit Crop is sized by and the glyph it is cut around (null = none found: the box itself is cut). */
     fun cut(img: GrayImage, box0: IntRect, found1: IntRect?): Cut {
         // No glyph in a box much taller than the digits: look again inside the digits' ink band.
+        // Damaged Digit Keeps Its Box: nothing digit-like stands in the box itself (a fused or over-wide run there is the old
+        // path's case) and a whole digit stands beside it: what is cut is the box between the whole digits next to it, at their
+        // top and bottom (their ink reaching into the box is the neighbours', not this digit's).
+        val nb = if (KEEP_BOX && found1 == null && glyphs(img, box0).none { it.centerX >= box0.left && it.centerX < box0.right }) wholeNeighbour(img, box0, null) else null
+        if (nb != null) {
+            val whole = glyphs(img, box0).filter { it.height >= 0.9 * nb.height && (it.centerX < box0.left || it.centerX >= box0.right) }
+            val l = max(box0.left, (whole.filter { it.centerX < box0.left }.maxOfOrNull { it.right } ?: box0.left) + 2)
+            val r = min(box0.right, (whole.filter { it.centerX >= box0.right }.minOfOrNull { it.left } ?: box0.right) - 2)
+            val line = IntRect(box0.left, nb.top, box0.right, nb.bottom)
+            return if (r - l >= 0.3 * box0.width) Cut(line, IntRect(l, nb.top, r, nb.bottom)) else Cut(line, null)
+        }
         val band = if (found1 == null) inkBand(img, box0) else null
         val box = band ?: box0
         val found0 = found1 ?: band?.let { glyphAt(img, it) }
@@ -308,7 +342,10 @@ object CharCrop {
         val g = found ?: box
         // The square follows the glyph's height (the box's if the glyph came out short, like a dash).
         // A box much taller than the digits (its text line took in a ruled line) sizes by the ink band.
-        val ref = if (g.height < box.height * 0.8) inkBand(img, box) ?: box else box
+        // Damaged Digit Keeps Its Box: a glyph clearly shorter than the whole digit standing beside it is a piece of a digit;
+        // the Digit Crop is sized by that neighbour's top and bottom, so the piece keeps its true size and place.
+        val nb = if (KEEP_BOX && found != null) wholeNeighbour(img, box, found)?.takeIf { g.height < 0.8 * it.height } else null
+        val ref = if (nb != null) IntRect(box.left, nb.top, box.right, nb.bottom) else if (g.height < box.height * 0.8) inkBand(img, box) ?: box else box
         val sizing = if (g.height >= ref.height * 0.8) g else IntRect(g.left, ref.top, g.right, ref.bottom)
         val r = square(IntRect(g.left, sizing.top, g.right, sizing.bottom))
         val out = FloatArray(SIZE * SIZE)

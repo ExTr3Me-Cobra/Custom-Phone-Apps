@@ -104,6 +104,19 @@ object Images {
         return Bitmap.createBitmap(px, img.width, img.height, Bitmap.Config.ARGB_8888)
     }
 
+    /**
+     * The Digit Crop itself, exactly as the Digit Reader gets it and as Developer Mode saves it (CharCrop.extract, 32 x 32),
+     * enlarged with sharp pixels to [size] px. The scan animation shows this one (owner, Dec 26: what the screen shows must
+     * be the real Digit Crop, not a picture made only for looking at).
+     */
+    fun digitCrop(img: GrayImage, box: IntRect, size: Int = 96): Bitmap {
+        val n = com.labelrescue.core.ml.CharCrop.SIZE
+        val a = com.labelrescue.core.ml.CharCrop.extract(img, box)
+        val px = IntArray(n * n) { val v = (255 - a[it] * 255f).toInt().coerceIn(0, 255); (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
+        val small = Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
+        return Bitmap.createScaledBitmap(small, size, size, false)
+    }
+
     /** Zoomed crop around [box] for showing a digit, scaled to about [targetHeight] px tall. */
     /**
      * The digit for a person to look at: centered on the actual character (the OCR box snapped to

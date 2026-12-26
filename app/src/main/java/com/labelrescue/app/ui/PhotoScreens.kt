@@ -303,6 +303,7 @@ private fun UpsNumberCard(
     // Developer Mode: the selected number as edited by the owner (tap a character to change it).
     var typed by androidx.compose.runtime.saveable.rememberSaveable(key, selected) { androidx.compose.runtime.mutableStateOf(all.getOrElse(selected) { u0 }.tracking) }
     val track = rememberTrackLauncher(
+        "ups",
         onNone = { AutoLookup.upsBusy = false },
         onNoAnswer = { AutoLookup.upsBusy = false },
         onStop = { AutoLookup.upsBusy = false },
