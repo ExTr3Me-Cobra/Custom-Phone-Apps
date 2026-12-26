@@ -186,18 +186,23 @@ fun MinutesDialog(label: String, current: Int?, currentForce: Boolean, onDismiss
     )
 }
 
+private class PickApp(val pkg: String, val label: String, val launchable: Boolean)
+
+/** Lists every installed app. System apps (no home screen icon) show when you search or tick the chip. */
 @Composable
 private fun AppPicker(exclude: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
-    var apps by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var apps by remember { mutableStateOf<List<PickApp>?>(null) }
     var query by remember { mutableStateOf("") }
+    var showSystem by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         apps = withContext(Dispatchers.IO) {
             val pm = ctx.packageManager
             val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            pm.queryIntentActivities(launch, 0).map { it.activityInfo.packageName }.distinct()
-                .filter { it != ctx.packageName }
-                .map { it to Mem.label(pm, it) }.sortedBy { it.second.lowercase() }
+            val launchable = pm.queryIntentActivities(launch, 0).map { it.activityInfo.packageName }.toSet()
+            pm.getInstalledApplications(0).map { it.packageName }.filter { it != ctx.packageName }
+                .map { PickApp(it, Mem.label(pm, it), it in launchable) }
+                .sortedWith(compareBy({ !it.launchable }, { it.label.lowercase() }))
         }
     }
     AlertDialog(
@@ -205,16 +210,29 @@ private fun AppPicker(exclude: Set<String>, onDismiss: () -> Unit, onPick: (Stri
         title = { Text("Pick an app") },
         text = {
             Column {
-                OutlinedTextField(query, { query = it }, label = { Text("Search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(query, { query = it }, label = { Text("Search all apps") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                FilterChip(selected = showSystem, onClick = { showSystem = !showSystem }, label = { Text("Show system apps") })
                 val list = apps
                 if (list == null) Text("Loading…", Modifier.padding(16.dp))
-                else LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(list.filter { it.first !in exclude && it.second.contains(query, ignoreCase = true) }, key = { it.first }) { (pkg, label) ->
-                        Row(Modifier.fillMaxWidth().clickable { onPick(pkg) }.padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            AppIcon(pkg)
-                            Spacer(Modifier.width(12.dp))
-                            Text(label)
+                else {
+                    val q = query.trim()
+                    val shown = list.filter {
+                        it.pkg !in exclude &&
+                            (if (q.isEmpty()) it.launchable || showSystem
+                            else it.label.contains(q, ignoreCase = true) || it.pkg.contains(q, ignoreCase = true))
+                    }
+                    if (shown.isEmpty()) Text("No app found.", Modifier.padding(16.dp))
+                    LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                        items(shown, key = { it.pkg }) { app ->
+                            Row(Modifier.fillMaxWidth().clickable { onPick(app.pkg) }.padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                AppIcon(app.pkg)
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(app.label)
+                                    if (!app.launchable) Text("System · ${app.pkg}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }
                     }
                 }
