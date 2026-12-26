@@ -351,7 +351,9 @@ async def _warm_up(port: str, base: str) -> None:
             sid = str((r.json() or {}).get("id") or "")
             if not sid:
                 return
-            lab.mark(sid)
+            # Same instructions and tools as a real chat right now (Internet wording included), so the
+            # first real message reuses what the engine read. No tool call of this chat ever runs.
+            lab.mark(sid, web=True, warm=True)
             try:
                 async with c.stream("POST", root + "/api/chat_stream",
                                     data={"message": "hi", "session": sid, "mode": "agent",

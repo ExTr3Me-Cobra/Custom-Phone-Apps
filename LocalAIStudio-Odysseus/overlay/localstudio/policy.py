@@ -330,7 +330,7 @@ def wrap_tool_executor(module) -> None:
                 except Exception:
                     pass
                 return desc, result
-            if tool == WEB_TOOL and internet_for(sid):
+            if tool == WEB_TOOL and internet_for(sid) and not lab.warm_only(sid):
                 ok, out = True, content      # a test that asked for the Internet, with the switch on
             else:
                 ok, out = lab.file_call(tool, content) if lab.files_on(sid) else (False, lab.STUB)

@@ -25368,6 +25368,19 @@ async def stream_agent_loop(
         re.IGNORECASE,
     )
 
+    # Medusa: "I'll save what you share" or "I'll check once you send it" is not a broken
+    # promise. It waits on the user, so there is no tool call to make this turn.
+    _WAITS_ON_USER_RE = re.compile(
+        r"\b(?:once|when|whenever|if|after|as soon as|until)\s+you\b"
+        r"|\b(?:what|whatever|anything|everything|which(?:ever)?(?:\s+\w+)?)\s+you(?:'d|\s+would)?\s+"
+        r"(?:share|tell|send|give|say|answer|provide|choose|pick|decide|want|prefer|like|need|mention)\b"
+        r"|\b(?:next time|from now on|going forward|in (?:the )?future)\b",
+        re.IGNORECASE,
+    )
+
+    def _promise_waits_on_user(phrase: str) -> bool:
+        return bool(_WAITS_ON_USER_RE.search(str(phrase or "")))
+
     def _looks_like_unfinished_action_promise(text: str) -> bool:
         """Catch a trailing action/answer promise without scanning old prose.
 
@@ -25382,7 +25395,8 @@ async def stream_agent_loop(
         if not visible:
             return False
         if len(visible) < 400:
-            return "```" not in visible and bool(_INTENT_RE.search(visible))
+            _short = _INTENT_RE.search(visible)
+            return "```" not in visible and bool(_short) and not _promise_waits_on_user(_short.group(0))
         trailing = visible[-600:].strip()
         if "```" in trailing:
             return False
@@ -25395,7 +25409,8 @@ async def stream_agent_loop(
         ):
             return True
         match = _INTENT_RE.search(trailing)
-        return bool(match and match.end() >= len(trailing) - 40)
+        return bool(match and match.end() >= len(trailing) - 40
+                    and not _promise_waits_on_user(match.group(0)))
 
     _awaiting_user = False  # set by ask_user → end the turn and wait for a choice
 
@@ -31460,6 +31475,20 @@ async def stream_agent_loop(
                     else _intent_text[-180:].strip()
                 )
                 logger.info(f"[agent] intent-without-action nudge #{_intent_nudge_count} on round {round_num}: {_matched_phrase!r}")
+                # Medusa: the model does not see the rejected draft again and writes the
+                # whole reply anew, so the draft must not stay on screen (it showed twice).
+                # Only when the draft is everything said so far this turn.
+                if not _drop_rejected_round_response(full_response, cleaned_round).strip() and cleaned_round.strip():
+                    full_response = ""
+                    if round_texts:
+                        round_texts.pop()
+                    if round_models:
+                        round_models.pop()
+                    if round_endpoint_ids:
+                        round_endpoint_ids.pop()
+                    if round_endpoint_labels:
+                        round_endpoint_labels.pop()
+                    yield 'data: ' + json.dumps({"type": "final_response", "content": ""}) + "\n\n"
                 _lower_phrase = _matched_phrase.lower()
                 _answer_promise = bool(re.search(
                     r"\b(?:provide|give|state|report|answer|respond|summarize|conclude)\b",

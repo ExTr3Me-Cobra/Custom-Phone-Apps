@@ -33,6 +33,7 @@ _lock = threading.Lock()
 _chats: dict[str, str] = {}      # chat id -> trial instructions ("" = built-in)
 _files: set[str] = set()         # test chats that may read the made-up test files
 _web: set = set()
+_warm: set = set()               # the startup warm-up chat: Internet wording as the switch says, but no tool ever runs
 _real: set = set()               # test chats that may use real memory and the Library, labelled entries only
 
 LABEL = "[DEMI LAB TEST]"
@@ -100,7 +101,7 @@ def valid(request) -> bool:
 
 
 def mark(chat_id: str, system: str = "", files: bool = False, model: str = "", web: bool = False,
-         real: bool = False) -> None:
+         real: bool = False, warm: bool = False) -> None:
     chat_id = str(chat_id or "")
     if not chat_id:
         return
@@ -111,6 +112,7 @@ def mark(chat_id: str, system: str = "", files: bool = False, model: str = "", w
             _files.discard(old)
             _web.discard(old)
             _real.discard(old)
+            _warm.discard(old)
             _models.pop(old, None)
         _chats[chat_id] = str(system or "")[:MAX_SYSTEM]
         if files and files_dir():
@@ -121,6 +123,8 @@ def mark(chat_id: str, system: str = "", files: bool = False, model: str = "", w
             _web.add(chat_id)
         if real:
             _real.add(chat_id)
+        if warm:
+            _warm.add(chat_id)
 
 
 def model_for(chat_id: str) -> str | None:
@@ -155,6 +159,13 @@ def web_on(chat_id: str) -> bool:
     switch is on: a test cannot switch the Internet on, see policy.internet_for."""
     with _lock:
         return str(chat_id or "") in _web
+
+
+def warm_only(chat_id: str) -> bool:
+    """The startup warm-up chat. It gets the same instructions and tool list as a real chat
+    (so the engine can reuse what it read), but none of its tool calls run, the web helper included."""
+    with _lock:
+        return str(chat_id or "") in _warm
 
 
 def real_on(chat_id: str) -> bool:
