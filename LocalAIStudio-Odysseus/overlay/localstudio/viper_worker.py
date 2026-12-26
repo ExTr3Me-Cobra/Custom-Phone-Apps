@@ -160,6 +160,10 @@ def main() -> None:
             E.PATHS.clear()
             E.PATHS.update(msg["paths"])
         fn = table.get(msg.get("fn"))
+        if os.environ.get("MEDUSA_VIPER_TEST_CRASH") == msg.get("fn") and "scunet_gan" not in (msg.get("cpu") or []):
+            sys.stderr.write("test: simulated graphics-card crash\n")       # the test rig's stand-in for a driver crash
+            sys.stderr.flush()
+            os._exit(77)
         try:
             E._cpu_only.update(m for m in (msg.get("cpu") or []) if m not in E._sessions)
             if msg.get("use") is not None:

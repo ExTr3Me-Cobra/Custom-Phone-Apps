@@ -216,8 +216,12 @@ def _instructions(session_id: str) -> str:
         "words for it in the step that erases, keeps or adjusts it and the editor locates it; a \"find\" step alone "
         "tells you whether and where it is, and a \"look\" step measures the picture (brightness, blur, grain). If "
         "the tool says the thing was not found, say so instead of guessing a spot. If the tool says a model is not downloaded, tell the user to "
-        "download it in Viper Vision (three dots, AI models); you cannot download it. Afterwards say in a sentence "
-        "what you did; never claim an edit you did not make with the tool.",
+        "download it in Viper Vision (three dots, AI models); you cannot download it. If a step fails, do NOT work around it: never resize, shrink or enlarge the "
+        "picture to get past an error, never swap in a different tool the user did not ask for, and do not repeat a "
+        "failed step more than once; tell the user plainly which step failed. A failed step is not a missing model "
+        "unless the tool says a model is not downloaded. Every call changes the picture further, so if you redo a "
+        "request, put {\"do\": \"undo\"} first for each change already made, or the changes pile up. Afterwards say "
+        "in a sentence what you did; never claim an edit you did not make with the tool.",
         "ARTIFACTS: for a self-contained web page, app, game, chart, diagram or document the user will "
         "look at or use, put it in ONE fenced block whose language is artifact-html, artifact-react, "
         "artifact-svg, artifact-mermaid or artifact-markdown. The first line inside the block must be "

@@ -1,4 +1,4 @@
-# Medusa AI Studio 3.65 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.66 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -111,7 +111,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        MEDUSA AI STUDIO 3.65 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.66 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -299,7 +299,7 @@ $vvModels = @(
     @{ File = 'RealESRGAN-x4v3.ort'; Size = 2621440; Sha = '8DBD9C316F436C6E1D35A11ED29DBEA0CE8F5B5B3EF082C9358EC93603A0398B'; From = 'onnx__enhance__upscale__RealESRGAN-x4v3.ort' },
     @{ File = 'RealESRGAN_x2plus.ort'; Size = 35456784; Sha = 'CD6986AC4BD2D10D460C281DCD4F1DF638FDDB241F4810B53CB0EB98CFB420CD'; From = 'onnx__enhance__upscale__RealESRGAN_x2plus.ort' },
     @{ File = 'birefnet_swin_tiny.ort'; Size = 247356800; Sha = '46512AE91E17171C09476E3154FA2F2F8B0A557B3C8E9C91C10D11F35BC3F70C'; From = 'birefnet_swin_tiny.ort' },
-    @{ File = 'LaMa_dynamic.onnx'; Size = 205294245; Sha = 'A1A100B4302C9C3E68BAC108A6B7D4BA640061C41D8AEED7F28DAEA067CD71C8'; From = 'onnx__inpaint__lama__LaMa_dynamic.onnx' },
+    @{ File = 'LaMa_dynamic_f32.onnx'; Size = 205293957; Sha = '3056BE1F68B6C2E2B5A2B375EA0F8CDC83BAE465F6C88A77F35A4019EE8022FC'; From = 'LaMa_dynamic_f32.onnx' },
     @{ File = 'depth_anything_v2_small.onnx'; Size = 99060839; Sha = 'AFB6A5C28F3B6BF1618C6E43F02073EF9DFDC70E937502D51603E57B0A1DF10C'; From = 'onnx__model.onnx' },
     @{ File = 'bisenet_resnet_18.onnx'; Size = 53205356; Sha = '2218B6183C26CA5C83303232D682A536C670C13EA9695F716C777D1F244EEFE9'; From = 'bisenet_resnet_18.onnx' },
     @{ File = 'sam2.1_encoder.onnx'; Size = 109473919; Sha = '4FDA6E68561E27808CEDFFA8689749A622BBA5F11BA66F4CA4E3A8A9F6360DB5'; From = 'encoder.onnx' },
@@ -579,7 +579,7 @@ if (@(Get-InstalledModels) -contains $OldTrialTag) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.65'; odysseus = $OdyCommit; search = $searchOk; searchError = $searchError; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.66'; odysseus = $OdyCommit; search = $searchOk; searchError = $searchError; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell

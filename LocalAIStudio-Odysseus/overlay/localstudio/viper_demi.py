@@ -194,6 +194,10 @@ def _target(s, step: dict, key: str = "at"):
     """The mask a step means: a thing found by name, or the thing at a spot."""
     words = step.get("find")
     spot = step.get(key)
+    if spot is None and step.get("x") is not None and step.get("y") is not None:
+        spot = [step.get("x"), step.get("y")]
+    if isinstance(spot, str) and spot.lower().startswith("find:"):
+        spot = spot[5:]
     if isinstance(spot, str) and spot.strip() and not words:
         words = spot                                   # a name where a spot was expected
     if words:
@@ -231,6 +235,17 @@ def measure(s: viper.Session) -> str:
         out.append("Smooth areas are dead flat, which usually means heavy JPEG compression (blocky).")
     if max(W, H) < 900:
         out.append("It is a small picture.")
+    tips = []
+    if b < 36:
+        tips.append("low_light for the darkness (better than adjust alone)")
+    if st["noise"] > 8:
+        tips.append("denoise for the grain")
+    elif st["noise"] < 0.2:
+        tips.append("jpeg_cleanup for the blockiness")
+    if st["sharpness"] < 26:
+        tips.append("deblur for the softness (adjust sharpness does little on a blurry picture)")
+    if tips:
+        out.append("Steps that fit what was measured, if the user asks for that kind of fix: " + "; ".join(tips) + ".")
     if s.img.mode == "RGBA":
         out.append("Parts of it are see-through.")
     if viper_models.usable("finder"):

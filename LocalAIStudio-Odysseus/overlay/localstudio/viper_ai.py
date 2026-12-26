@@ -14,6 +14,7 @@ import queue
 import struct
 import subprocess
 import sys
+import collections
 import threading
 import time
 from pathlib import Path
@@ -41,6 +42,15 @@ def download(ids, report):
 
 # ---- the helper process ------------------------------------------------------------------------------------
 
+class _Crashed(Exception):
+    pass
+
+
+CRASHED = ("The editor's AI helper crashed on this step, twice (the second time on the processor). This is a fault in the "
+           "editor, not a missing model, and a smaller or larger picture will not help: do not retry this step and do not "
+           "resize the picture. Tell the user this tool failed and that the diagnostic log has the details.")
+
+
 class _Worker:
     def __init__(self):
         self.proc = None
@@ -48,6 +58,8 @@ class _Worker:
         self.frames: queue.Queue = queue.Queue()
         self.status: dict = {}
         self.use = None                 # the models of the tool in use; the helper lets go of the others
+        self.errs = collections.deque(maxlen=30)      # the helper's last error lines, for the diagnostic log
+        self.shaky: set = set()         # models in use when the helper crashed: from then on they run on the processor
 
     def _paths(self) -> dict:
         # A model's id leads to the larger file where that one is on this PC.
@@ -63,9 +75,20 @@ class _Worker:
             kw["creationflags"] = 0x08000000 | 0x00004000        # no console window; below-normal priority, so the
             #                                                      processor's cores are not pushed hard by it
         self.proc = subprocess.Popen([sys.executable, str(HERE / "viper_worker.py")], stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, **kw)
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, **kw)
         self.frames = queue.Queue()
+        self.errs = collections.deque(maxlen=30)
         threading.Thread(target=self._pump, args=(self.proc, self.frames), daemon=True).start()
+        threading.Thread(target=self._listen, args=(self.proc, self.errs), daemon=True).start()
+
+    @staticmethod
+    def _listen(proc, errs) -> None:
+        """Keep the helper's last error lines (in memory), so a crash can be explained in the diagnostic log."""
+        try:
+            for line in proc.stderr:
+                errs.append(line.decode("utf-8", "replace").rstrip()[:300])
+        except Exception:
+            pass
 
     @staticmethod
     def _pump(proc, frames) -> None:
@@ -95,10 +118,26 @@ class _Worker:
                 pass
 
     def call(self, fn: str, *args, report=None, **kw):
+        """Run one job in the helper. If the helper crashes (graphics-card trouble, most often), the job is
+        tried once more with this tool's models on the processor, where they stay from then on."""
+        try:
+            return self._call(fn, *args, report=report, **kw)
+        except _Crashed:
+            used = set(self.use or viper_models._M) - set(viper_room.PINNED)
+            if used <= self.shaky:
+                raise ViperError(CRASHED)
+            self.shaky |= used
+            logger.warning("Viper Vision: after the crash, %s now run on the processor. Trying %s again.", ", ".join(sorted(used)), fn)
+            try:
+                return self._call(fn, *args, report=report, **kw)
+            except _Crashed:
+                raise ViperError(CRASHED)
+
+    def _call(self, fn: str, *args, report=None, **kw):
         with self.lock:
             if not self.alive():
                 self._start()
-            data = pickle.dumps({"fn": fn, "args": list(args), "kw": kw, "paths": self._paths(), "use": viper_room.keep_set(self.use, self.status), "cpu": viper_room.on_processor()}, protocol=pickle.HIGHEST_PROTOCOL)
+            data = pickle.dumps({"fn": fn, "args": list(args), "kw": kw, "paths": self._paths(), "use": viper_room.keep_set(self.use, self.status), "cpu": sorted(set(viper_room.on_processor()) | self.shaky)}, protocol=pickle.HIGHEST_PROTOCOL)
             try:
                 self.proc.stdin.write(struct.pack("<Q", len(data)))
                 self.proc.stdin.write(data)
@@ -119,8 +158,17 @@ class _Worker:
                             raise
                     continue
                 if frame is None:
+                    code = None
+                    try:
+                        code = self.proc.wait(timeout=3) if self.proc is not None else None
+                    except Exception:
+                        pass
+                    time.sleep(0.2)                               # let the last error lines arrive
+                    logger.error("Viper Vision helper crashed during %s (models in use: %s; exit code %s). Its last lines: %s",
+                                 fn, ", ".join(self.use or ["all"]), hex(code & 0xFFFFFFFF) if isinstance(code, int) else code,
+                                 " | ".join(list(self.errs)[-12:]) or "(none)")
                     self.stop()
-                    raise ViperError("The AI helper stopped while working (it may have run out of memory). Try a smaller picture.")
+                    raise _Crashed()
                 if frame[0] == "progress":
                     if report:
                         try:
