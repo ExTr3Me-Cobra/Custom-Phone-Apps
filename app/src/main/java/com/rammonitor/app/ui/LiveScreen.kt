@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 
 package com.rammonitor.app.ui
 
@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -73,6 +74,20 @@ fun stopNow(ctx: Context, app: AppMem): Boolean {
     return ok
 }
 
+/**
+ * Soft clears an app: frees its RAM but keeps its notifications. Returns false when Android kept
+ * it running (it is on screen or busy). Call off the main thread.
+ */
+fun softNow(ctx: Context, app: AppMem): Boolean {
+    if (!Shell.softClear(ctx, app.pkg, app.user)) return false
+    Thread.sleep(900)
+    val names = Shell.processNames(ctx) ?: return false
+    val gone = !Shell.isRunning(names, app.pkg)
+    if (gone) Prefs.addKill(ctx, Prefs.Kill(System.currentTimeMillis(), app.key, app.kb, false, soft = true))
+    Mem.snapshot(ctx)
+    return gone
+}
+
 @Composable
 fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
     val ctx = LocalContext.current
@@ -86,6 +101,8 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
     var ruleFor by remember { mutableStateOf<AppMem?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     var rules by remember { mutableStateOf(Prefs.rules(ctx)) }
+    var forced by remember { mutableStateOf(Prefs.forceKeys(ctx)) }
+    var note by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     // Total RAM every second while the screen is showing.
     LaunchedEffect(owner) {
@@ -112,6 +129,16 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
         busy = app.key
         scope.launch {
             withContext(Dispatchers.IO) { stopNow(ctx, app) }
+            busy = null
+        }
+    }
+
+    fun doSoft(app: AppMem) {
+        busy = app.key
+        note = null
+        scope.launch {
+            val gone = withContext(Dispatchers.IO) { softNow(ctx, app) }
+            if (!gone) note = app.key to "Android kept it running: it is in use or has a background task. Force stop clears it for sure."
             busy = null
         }
     }
@@ -168,8 +195,10 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
             }
             items(s.apps, key = { it.key }) { app ->
                 AppRow(
-                    app, biggest, expanded == app.key, busy == app.key, rules[app.key],
+                    app, biggest, expanded == app.key, busy == app.key, rules[app.key], app.key in forced,
+                    note = note?.takeIf { it.first == app.key }?.second,
                     isSelf = app.pkg == ctx.packageName,
+                    onSoft = { doSoft(app) },
                     onToggle = { expanded = if (expanded == app.key) null else app.key },
                     onStop = { if (app.system) confirm = app else doStop(app) },
                     onRule = { ruleFor = app },
@@ -204,9 +233,11 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
         )
     }
     ruleFor?.let { app ->
-        MinutesDialog(app.label, rules[app.key], onDismiss = { ruleFor = null }) { minutes ->
+        MinutesDialog(app.label, rules[app.key], app.key in forced, onDismiss = { ruleFor = null }) { minutes, force ->
             Prefs.setRule(ctx, app.key, minutes)
+            Prefs.setForce(ctx, app.key, force && minutes != null)
             rules = Prefs.rules(ctx)
+            forced = Prefs.forceKeys(ctx)
             ruleFor = null
         }
     }
@@ -214,8 +245,8 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
 
 @Composable
 private fun AppRow(
-    app: AppMem, biggest: Long, open: Boolean, busy: Boolean, rule: Int?, isSelf: Boolean,
-    onToggle: () -> Unit, onStop: () -> Unit, onRule: () -> Unit,
+    app: AppMem, biggest: Long, open: Boolean, busy: Boolean, rule: Int?, ruleForce: Boolean, note: String?, isSelf: Boolean,
+    onSoft: () -> Unit, onToggle: () -> Unit, onStop: () -> Unit, onRule: () -> Unit,
 ) {
     val ctx = LocalContext.current
     Card(Modifier.fillMaxWidth().clickable(onClick = onToggle)) {
@@ -229,7 +260,7 @@ private fun AppRow(
                     val bits = listOfNotNull(
                         stateText(app.state),
                         if (app.procs.size > 1) "${app.procs.size} processes" else null,
-                        rule?.let { "auto kill ${fmtMinutes(it)}" },
+                        rule?.let { (if (ruleForce) "auto stop " else "auto clear ") + fmtMinutes(it) },
                     )
                     Text(bits.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
@@ -248,13 +279,15 @@ private fun AppRow(
                 Text(app.pkg, style = MaterialTheme.typography.bodySmall)
                 app.procs.forEach { ProcRow(it) }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!isSelf) {
+                        Button(onClick = onSoft, enabled = !busy) { Text(if (busy) "Working…" else "Soft clear") }
                         Button(
                             onClick = onStop, enabled = !busy,
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        ) { Text(if (busy) "Stopping…" else "Force stop") }
-                        OutlinedButton(onClick = onRule) { Text("Auto kill") }
+                        ) { Text("Force stop") }
+                        OutlinedButton(onClick = onRule) { Text("Auto") }
                     }
                     TextButton(onClick = {
                         try {

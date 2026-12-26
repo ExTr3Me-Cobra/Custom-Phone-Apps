@@ -43,26 +43,35 @@ object Prefs {
         }
     }
 
+    /** Rules that force stop. All other rules soft clear (free the RAM, keep notifications). */
+    fun forceKeys(ctx: Context): Set<String> = readMap(ctx, "force").keys
+
+    fun setForce(ctx: Context, key: String, force: Boolean) {
+        val m = readMap(ctx, "force").toMutableMap()
+        if (force) m[key] = 1 else m.remove(key)
+        writeMap(ctx, "force", m)
+    }
+
     fun lastActive(ctx: Context): Map<String, Long> = readMap(ctx, "lastActive")
     fun setLastActive(ctx: Context, m: Map<String, Long>) = writeMap(ctx, "lastActive", m)
 
     fun lastUsageQuery(ctx: Context) = sp(ctx).getLong("lastUsageQuery", 0)
     fun setLastUsageQuery(ctx: Context, v: Long) = sp(ctx).edit().putLong("lastUsageQuery", v).apply()
 
-    data class Kill(val ts: Long, val pkg: String, val freedKb: Long, val auto: Boolean)
+    data class Kill(val ts: Long, val pkg: String, val freedKb: Long, val auto: Boolean, val soft: Boolean = false)
 
     fun kills(ctx: Context): List<Kill> = try {
         val a = JSONArray(sp(ctx).getString("kills", "[]"))
         (0 until a.length()).map {
             val o = a.getJSONObject(it)
-            Kill(o.getLong("t"), o.getString("p"), o.getLong("k"), o.optBoolean("a", true))
+            Kill(o.getLong("t"), o.getString("p"), o.getLong("k"), o.optBoolean("a", true), o.optBoolean("s", false))
         }
     } catch (e: Exception) { emptyList() }
 
     fun addKill(ctx: Context, k: Kill) {
         val list = (listOf(k) + kills(ctx)).take(60)
         val a = JSONArray()
-        list.forEach { a.put(JSONObject().put("t", it.ts).put("p", it.pkg).put("k", it.freedKb).put("a", it.auto)) }
+        list.forEach { a.put(JSONObject().put("t", it.ts).put("p", it.pkg).put("k", it.freedKb).put("a", it.auto).put("s", it.soft)) }
         sp(ctx).edit().putString("kills", a.toString()).apply()
     }
 

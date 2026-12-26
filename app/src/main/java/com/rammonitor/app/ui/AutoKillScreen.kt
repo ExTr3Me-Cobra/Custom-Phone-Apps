@@ -61,6 +61,7 @@ fun keyLabel(ctx: android.content.Context, key: String): String =
 fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
     val ctx = LocalContext.current
     var rules by remember { mutableStateOf(Prefs.rules(ctx)) }
+    var forced by remember { mutableStateOf(Prefs.forceKeys(ctx)) }
     var skip by remember { mutableStateOf(Prefs.skipPerceptible(ctx)) }
     var picking by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
@@ -70,7 +71,8 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Text("Auto kill", style = MaterialTheme.typography.headlineSmall)
-            Text("Pick apps and a time. Once a picked app has not been on screen for that long, it is force stopped and cleared from RAM. It is checked about once a minute. A stopped app gets no notifications until you open it again.")
+            Text("Pick apps and a time. Once a picked app has not been on screen for that long, it is cleared from RAM. It is checked about once a minute.")
+            Text("Soft clear keeps the app's notifications; if a notification wakes it, it is cleared again. Force stop keeps it out of RAM for good, but it gets no notifications until you open it.", style = MaterialTheme.typography.bodySmall)
         }
         if (!connected || !AutoKill.hasUsageAccess(ctx)) item {
             Card(Modifier.fillMaxWidth()) {
@@ -86,8 +88,8 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Spare apps that are doing something", fontWeight = FontWeight.Medium)
-                        Text("Don't stop an app while it plays music, is in a call, navigates or shows on screen in another way.",
+                        Text("Force stop: spare apps that are doing something", fontWeight = FontWeight.Medium)
+                        Text("Don't force stop an app while it plays music, is in a call or navigates. Soft clear always spares them.",
                             style = MaterialTheme.typography.bodySmall)
                     }
                     Switch(skip, onCheckedChange = { skip = it; Prefs.setSkipPerceptible(ctx, it) })
@@ -108,9 +110,9 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(keyLabel(ctx, key), fontWeight = FontWeight.Medium)
-                        Text("Stopped ${fmtMinutes(minutes)} off screen", style = MaterialTheme.typography.bodySmall)
+                        Text((if (key in forced) "Force stopped " else "Soft cleared ") + fmtMinutes(minutes) + " off screen", style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton(onClick = { Prefs.setRule(ctx, key, null); rules = Prefs.rules(ctx) }) { Text("Remove") }
+                    TextButton(onClick = { Prefs.setRule(ctx, key, null); Prefs.setForce(ctx, key, false); rules = Prefs.rules(ctx); forced = Prefs.forceKeys(ctx) }) { Text("Remove") }
                 }
             }
         }
@@ -119,7 +121,7 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
             items(kills.take(30)) { k ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                     Text(timeFmt.format(Date(k.ts)), style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(96.dp))
-                    Text(keyLabel(ctx, k.pkg) + if (k.auto) "" else " (by you)", style = MaterialTheme.typography.bodySmall,
+                    Text(keyLabel(ctx, k.pkg) + (if (k.soft) " · soft" else " · force") + if (k.auto) "" else " (by you)", style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f))
                     Text(fmtKb(k.freedKb), style = MaterialTheme.typography.bodySmall)
                 }
@@ -129,26 +131,39 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
 
     if (picking) AppPicker(exclude = rules.keys, onDismiss = { picking = false }) { pkg -> picking = false; editing = pkg }
     editing?.let { key ->
-        MinutesDialog(keyLabel(ctx, key), rules[key], onDismiss = { editing = null }) { minutes ->
+        MinutesDialog(keyLabel(ctx, key), rules[key], key in forced, onDismiss = { editing = null }) { minutes, force ->
             Prefs.setRule(ctx, key, minutes)
+            Prefs.setForce(ctx, key, force && minutes != null)
             rules = Prefs.rules(ctx)
+            forced = Prefs.forceKeys(ctx)
             editing = null
         }
     }
 }
 
-/** Asks after how long an app should be stopped. Passing null to [onSet] turns auto kill off. */
+/** Asks how and after how long an app should be cleared. Passing null minutes to [onSet] turns the rule off. */
 @Composable
-fun MinutesDialog(label: String, current: Int?, onDismiss: () -> Unit, onSet: (Int?) -> Unit) {
+fun MinutesDialog(label: String, current: Int?, currentForce: Boolean, onDismiss: () -> Unit, onSet: (Int?, Boolean) -> Unit) {
     var text by remember { mutableStateOf((current ?: 30).toString()) }
+    var force by remember { mutableStateOf(currentForce) }
     val minutes = text.toIntOrNull()?.takeIf { it in 1..100000 }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Auto kill $label") },
+        title = { Text("Auto clear $label") },
         text = {
             Column {
-                Text("Force stop it after it has been off screen for:")
-                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = !force, onClick = { force = false }, label = { Text("Soft clear") })
+                    FilterChip(selected = force, onClick = { force = true }, label = { Text("Force stop") })
+                }
+                Text(
+                    if (force) "Stays out of RAM, but no notifications until you open it."
+                    else "Keeps its notifications. If one wakes it, it is cleared again.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(12.dp))
+                Text("After it has been off screen for:")
+                Spacer(Modifier.height(4.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(5 to "5 min", 15 to "15 min", 30 to "30 min", 60 to "1 h", 180 to "3 h", 720 to "12 h").forEach { (m, name) ->
                         FilterChip(selected = minutes == m, onClick = { text = m.toString() }, label = { Text(name) })
@@ -161,10 +176,10 @@ fun MinutesDialog(label: String, current: Int?, onDismiss: () -> Unit, onSet: (I
                 )
             }
         },
-        confirmButton = { TextButton(enabled = minutes != null, onClick = { onSet(minutes) }) { Text("Save") } },
+        confirmButton = { TextButton(enabled = minutes != null, onClick = { onSet(minutes, force) }) { Text("Save") } },
         dismissButton = {
             Row {
-                if (current != null) TextButton(onClick = { onSet(null) }) { Text("Turn off") }
+                if (current != null) TextButton(onClick = { onSet(null, false) }) { Text("Turn off") }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },

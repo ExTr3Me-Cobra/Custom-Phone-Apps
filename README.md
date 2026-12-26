@@ -4,12 +4,16 @@ An Android app (made for Samsung Galaxy / One UI) that shows what is using your 
 now and over the last 30 days, and can clear apps out of it.
 
 * **Live:** RAM in use, updated every second, and every app in RAM, biggest first. Tap an app to
-  see each of its processes, **Force stop** it (clears it from RAM), or set **Auto kill**.
+  see each of its processes, **Soft clear** it (frees its RAM, keeps its notifications),
+  **Force stop** it (keeps it out of RAM until you open it, no notifications), or set either one
+  to happen automatically.
 * **History:** total RAM over the last hour up to 30 days, and which apps used the most in that
   period. Tap an app for its own chart. Total RAM is saved every minute, per-app RAM every 5.
 * **Auto kill:** pick apps and a time each. Once a picked app has not been on screen for that
-  long, it is force stopped. Apps on screen are never stopped, and by default neither are apps
-  playing music, in a call or navigating.
+  long, it is soft cleared or force stopped, your choice per app. A soft cleared app that a
+  notification wakes up is cleared again (less and less often if it keeps coming back by itself).
+  Apps on screen are never touched, and by default neither are apps playing music, in a call or
+  navigating.
 * **Widget:** a circle that fills with the share of RAM in use (green, amber from 70%, red from
   85%). Tapping it opens the app.
 

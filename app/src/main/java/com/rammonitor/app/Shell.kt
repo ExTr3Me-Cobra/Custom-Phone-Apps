@@ -156,6 +156,20 @@ object Shell {
         }
     }
 
+    /**
+     * Soft clear: asks Android to drop the app's idle background processes, as it does by itself
+     * when memory is short. The app keeps its notifications and alarms. Android leaves the app
+     * alone while it is on screen or busy (music, a call).
+     */
+    fun softClear(ctx: Context, pkg: String, user: Int): Boolean =
+        exec(ctx, "am kill --user $user $pkg", 15000) != null
+
+    /** Names of all running processes (a quick look, unlike the full memory report). */
+    fun processNames(ctx: Context): Set<String>? =
+        exec(ctx, "ps -A -o NAME", 15000)?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
+
+    fun isRunning(names: Set<String>, pkg: String) = names.any { it == pkg || it.startsWith("$pkg:") }
+
     fun forceStop(ctx: Context, pkg: String, user: Int): Boolean =
         exec(ctx, "am force-stop --user $user $pkg", 15000) != null
 }
