@@ -26,7 +26,11 @@ import kotlinx.coroutines.withTimeout
  * One model offered for an AI tool. [title] and [about] tell the user what it's best at; the
  * download size comes from Image Toolbox's model list.
  */
-class AiChoice(val modelName: String, val title: String, val about: String) {
+class AiChoice(
+    val modelName: String, val title: String, val about: String,
+    /** A stronger model that isn't part of the big one-time download: fetched when first picked. */
+    val optional: Boolean = false
+) {
     val model: NeuralModel get() = NeuralModel.entries.first { it.name == modelName }
 
     val downloadSizeMb: Int get() = (model.downloadSize / 1_000_000).toInt().coerceAtLeast(1)
@@ -100,7 +104,13 @@ enum class AiTool(val label: String, val description: String, val choices: List<
         "Low light", "Brightens dark, underexposed photos naturally.",
         listOf(
             AiChoice(
-                "zero_dcepp.onnx", "Zero-DCE++",
+                Retinexformer.FILE, "Retinexformer (best)",
+                "Brightens and also cleans up the noise and colour of dark photos. Slow: it says " +
+                        "how long it will take first, and weaker phones use Zero-DCE++ instead.",
+                optional = true
+            ),
+            AiChoice(
+                "zero_dcepp.onnx", "Zero-DCE++ (quick)",
                 "Tiny and instant. Lifts dark areas with smooth curves, without blowing out the sky."
             )
         )
@@ -160,7 +170,7 @@ enum class AiTool(val label: String, val description: String, val choices: List<
 }
 
 /** Runs AI tools through Image Toolbox's AI tools repository (the same engine as its AI Tools screen). */
-class AiRunner(private val repository: AiToolsRepository<Bitmap>) {
+class AiRunner(private val repository: AiToolsRepository<Bitmap>, private val context: android.content.Context) {
 
     val downloadedModels get() = repository.downloadedModels
 
@@ -187,6 +197,14 @@ class AiRunner(private val repository: AiToolsRepository<Bitmap>) {
     suspend fun run(choice: AiChoice, image: Bitmap, onProgress: (done: Int, total: Int) -> Unit): Bitmap {
         val model = choice.model
         if (model.type == NeuralModel.Type.REMOVE_BG) return removeBackground(choice, image)
+        if (choice.modelName == Retinexformer.FILE) {
+            Retinexformer.unavailable(context)?.let { error("Retinexformer can't be used: $it") }
+            return withContext(Dispatchers.Default) {
+                runCatching { Retinexformer.run(context, image, onProgress) }
+                    .onFailure { if (it !is kotlinx.coroutines.CancellationException) BestModels.markFailed(context, BestModels.RETINEXFORMER, it) }
+                    .getOrThrow()
+            }
+        }
         repository.selectModel(model, forced = true)
         // The selection is stored in settings and read back; wait until it has landed.
         withTimeout(10_000) { repository.selectedModel.first { it?.name == model.name } }

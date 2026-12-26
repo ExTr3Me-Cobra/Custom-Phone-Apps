@@ -199,19 +199,47 @@ object PaddleOCR : NeuralTool() {
      */
     fun detectText(
         image: Bitmap,
-        model: Model = Model.English
+        model: Model = Model.English,
+        server: Boolean = false
     ): List<List<PointF>> {
-        if (!checkModel(model)) return emptyList()
-        val files = modelFiles(model) ?: return emptyList()
+        val detector = if (server) {
+            check(isServerDetectorDownloaded()) { "The server text finder isn't downloaded" }
+            serverDetector.file(SERVER_DETECTOR)
+        } else {
+            if (!checkModel(model)) return emptyList()
+            (modelFiles(model) ?: return emptyList()).detectionModel
+        }
         val options = OrtSession.SessionOptions().apply {
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
         }
         return options.use {
-            env.createSession(files.detectionModel.absolutePath, it).use { session ->
+            env.createSession(detector.absolutePath, it).use { session ->
                 TextDetector(session, env).detect(image).map { box -> box.points }
             }
         }
     }
+
+    /**
+     * Viper Vision: PP-OCRv5's server text detector (88 MB), an optional stronger stand-in for
+     * the mobile one ([detectText] with server = true): same input and output, finds small,
+     * faint and stylised text the mobile one misses, and takes about fifteen times as long.
+     */
+    private const val SERVER_DETECTOR = "ppocrv5_server_det.onnx"
+    const val SERVER_DETECTOR_SIZE = 88_116_791L
+    private val serverDetector = com.t8rin.neural_tools.ModelFiles(
+        "paddleocr_server",
+        com.t8rin.neural_tools.ModelFiles.Model(
+            name = SERVER_DETECTOR,
+            size = SERVER_DETECTOR_SIZE,
+            sha256 = "10803475a591f7dc623e24670fb5752ec94d39a1f8cf069aac1b6f0ce19cfc85"
+        ),
+        urlTemplate = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/vipervision-ai-models/*"
+    )
+
+    fun isServerDetectorDownloaded() = serverDetector.isDownloaded()
+    fun serverDetectorFiles() = serverDetector.specs()
+    suspend fun downloadServerDetector(onProgress: suspend (Float) -> Unit) = serverDetector.download(onProgress)
+    fun deleteServerDetector() = serverDetector.delete()
 
     fun close() {
         processor?.close()

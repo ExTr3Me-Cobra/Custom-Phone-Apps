@@ -301,6 +301,68 @@ class AiModelsActivity : ComponentActivity() {
                         )
                     }
                 }
+                item {
+                    Spacer(Modifier.height(18.dp))
+                    Text("Stronger models (optional)", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Better results, slower. Each tool keeps its quick model and uses it by itself when " +
+                            "the stronger one can't run on this phone or would take very long.",
+                        color = Color.Gray, fontSize = 13.sp
+                    )
+                }
+                items(ModelPack.optional) { optional -> OptionalRow(optional, accent) }
+            }
+        }
+    }
+
+    /** The stronger model being downloaded now and how far along it is. */
+    private var fetching by mutableStateOf<Pair<String, Float>?>(null)
+    private var optionalChanged by mutableStateOf(0)
+
+    @Composable
+    private fun OptionalRow(optional: ModelPack.Optional, accent: Color) {
+        val item = optional.item
+        val context = this
+        val here by produceState(false, optionalChanged, fetching == null) {
+            value = withContext(Dispatchers.IO) { runCatching { item.isHere(context) }.getOrDefault(false) }
+        }
+        val failure = remember(optionalChanged) { com.vipervision.editor.BestModels.failure(context, optional.key) }
+        val enoughMemory = remember { com.vipervision.editor.BestModels.hasMemory(context, optional.minRamMb) }
+        val progress = fetching?.takeIf { it.first == item.name }?.second
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(item.name, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text(mb(item.size), color = Color.Gray, fontSize = 13.sp)
+                Text(if (here) "  ✓" else "   ", color = accent, fontSize = 14.sp)
+            }
+            Text(optional.usedBy, color = Color.Gray, fontSize = 12.sp)
+            when {
+                !enoughMemory -> Text(
+                    "Not used on this phone: too little memory. The quick model is used.",
+                    color = Color(0xFFFFB74D), fontSize = 12.sp
+                )
+                progress != null -> Text("Downloading… ${(progress * 100).toInt()}%", color = accent, fontSize = 13.sp)
+                failure != null -> {
+                    Text("Not used: it didn't work on this phone ($failure). The quick model is used.", color = Color(0xFFFFB74D), fontSize = 12.sp)
+                    TextButton(onClick = {
+                        com.vipervision.editor.BestModels.forget(context, optional.key)
+                        optionalChanged++
+                    }) { Text("Try it again next time", color = accent, fontSize = 13.sp) }
+                }
+                !here -> TextButton(enabled = fetching == null, onClick = {
+                    fetching = item.name to 0f
+                    lifecycleScope.launch {
+                        runCatching {
+                            ModelPack.fetchOptional(context, optional) { fetching = item.name to it }
+                        }.onFailure {
+                            ViperLog.error("MODELS", "couldn't download ${item.name}", it)
+                            android.widget.Toast.makeText(context, "Couldn't download ${item.name}: ${it.message}", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                        fetching = null
+                        optionalChanged++
+                    }
+                }) { Text("Download", color = if (fetching == null) accent else Color.Gray, fontSize = 13.sp) }
+                else -> Text("Used when it fits the job.", color = Color.Gray, fontSize = 12.sp)
             }
         }
     }

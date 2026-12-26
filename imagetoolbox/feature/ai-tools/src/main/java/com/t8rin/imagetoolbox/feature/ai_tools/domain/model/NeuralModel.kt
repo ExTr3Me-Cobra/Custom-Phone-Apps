@@ -1403,6 +1403,17 @@ data class NeuralModel(
                     downloadSize = 376_951_650,
                     speed = Speed.Normal(2.5f),
                     checksum = "21710e7ab61c82683576c428e9c1b6fe1ed419586b7b39e394c3449c294b550f"
+                ),
+                // Viper Vision: the stronger Low light model (run by the editor's own code,
+                // not this engine; kept in the app's own model release).
+                NeuralModel(
+                    downloadLink = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/vipervision-ai-models/retinexformer_lol_v2_real.onnx",
+                    title = "Retinexformer",
+                    description = null,
+                    type = Type.ENHANCE,
+                    downloadSize = 6_717_054,
+                    speed = Speed.Slow(6f),
+                    checksum = "22119f716526a25880f69465b36c55d776b5ebfa800862e09b660bee2ba9fb93"
                 )
             ).sortedBy { it.type?.ordinal }
         }

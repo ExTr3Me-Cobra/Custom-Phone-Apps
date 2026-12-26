@@ -113,7 +113,7 @@ object ModelPack {
     /** Everything, in the order it's fetched (the editor's bubbles first, search last). */
     val items: List<Item> by lazy {
         val editorModels = AiTool.entries.flatMap { it.choices }
-            .filterNot { it.isBundled }
+            .filterNot { it.isBundled || it.optional }
             .map { it.model }
             .distinctBy { it.name }
         editorModels.map(::neural) + listOf(
@@ -141,6 +141,33 @@ object ModelPack {
     }
 
     val totalSize: Long get() = items.sumOf { it.size }
+
+    /**
+     * A stronger model: not part of the big download (the tools work without it) and only used
+     * on phones that can run it (see BestModels). [key]: what BestModels remembers it under;
+     * [minRamMb]: the least memory a phone needs for it.
+     */
+    class Optional(val item: Item, val usedBy: String, val key: String, val minRamMb: Long)
+
+    val optional: List<Optional> by lazy {
+        listOf(
+            Optional(
+                Item("PP-OCRv5 server text finder", PaddleOCR.SERVER_DETECTOR_SIZE, { PaddleOCR.isServerDetectorDownloaded() },
+                    { PaddleOCR.serverDetectorFiles() }) { _, _, progress -> PaddleOCR.downloadServerDetector(progress) },
+                usedBy = "Remove text: finds small, faint and stylised text the quick finder misses",
+                key = com.vipervision.editor.BestModels.TEXT_FINDER, minRamMb = 5_200
+            ),
+            Optional(
+                neural(NeuralModel.entries.first { it.name == com.vipervision.editor.Retinexformer.FILE }),
+                usedBy = "Low light: also cleans up noise and colour",
+                key = com.vipervision.editor.BestModels.RETINEXFORMER, minRamMb = com.vipervision.editor.Retinexformer.MIN_RAM_MB
+            )
+        )
+    }
+
+    /** Downloads one stronger model now (from the AI models screen). */
+    suspend fun fetchOptional(context: Context, optional: Optional, onProgress: suspend (Float) -> Unit) =
+        optional.item.fetch(context, deps(context), onProgress)
 
     /** Bytes already here, and whether everything is. */
     fun state(context: Context): Pair<Long, Boolean> {

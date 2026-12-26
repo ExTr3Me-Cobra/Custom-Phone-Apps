@@ -34,7 +34,7 @@ import kotlin.math.max
  * picked until tapped); what's found turns red, tap it again to let it go, and LaMa fills in
  * where the red text was.
  */
-class RemoveTextTool(private val preview: Bitmap) : StudioTool {
+class RemoveTextTool(private val context: Context, private val preview: Bitmap) : StudioTool {
     override val stepName = "Remove text"
 
     /** The picked bits of text, each as its four corners (fractions of the photo). */
@@ -43,6 +43,23 @@ class RemoveTextTool(private val preview: Bitmap) : StudioTool {
     /** Set while looking for text at a tap. */
     private var busy by mutableStateOf(false)
     private var note by mutableStateOf<String?>(null)
+
+    /** The text finder that ran last (shown under the hint): the server one, or the quick mobile one. */
+    private var finder by mutableStateOf<String?>(null)
+
+    /**
+     * Whether the stronger (server) text finder is used: downloaded, enough memory, hasn't
+     * failed on this phone, and a look around a tap doesn't take very long with it. Otherwise
+     * the quick mobile one (always here). Falls back by itself: tapping text is no moment for
+     * a question.
+     */
+    private fun useServerFinder(megapixels: Float): Boolean {
+        if (!PaddleOCR.isServerDetectorDownloaded()) return false
+        if (!BestModels.hasMemory(context, SERVER_FINDER_RAM_MB)) return false
+        if (BestModels.failure(context, BestModels.TEXT_FINDER) != null) return false
+        val seconds = BestModels.estimateSeconds(context, BestModels.TEXT_FINDER, megapixels)
+        return seconds == null || seconds <= BestModels.SLOW_SECONDS
+    }
 
     private fun inside(p: Offset, q: List<Offset>): Boolean {
         var inside = false
@@ -91,7 +108,21 @@ class RemoveTextTool(private val preview: Bitmap) : StudioTool {
         val crop = Bitmap.createBitmap(preview, left, top, cw, ch)
         val scale = (960f / max(cw, ch)).coerceIn(1f, 3f)
         val image = if (scale > 1f) Bitmap.createScaledBitmap(crop, (cw * scale).toInt(), (ch * scale).toInt(), true) else crop
-        val boxes = PaddleOCR.detectText(image.copy(Bitmap.Config.ARGB_8888, false), PaddleOCR.Model.English)
+        val input = image.copy(Bitmap.Config.ARGB_8888, false)
+        // What the finder works on: at most 960 px on the long side.
+        val megapixels = (input.width.toFloat() * input.height / 1e6f).coerceAtMost(0.92f)
+        var found: List<List<PointF>>? = null
+        if (useServerFinder(megapixels)) {
+            val started = System.currentTimeMillis()
+            runCatching { PaddleOCR.detectText(input, PaddleOCR.Model.English, server = true) }
+                .onSuccess {
+                    found = it
+                    finder = "PP-OCRv5 server (best)"
+                    BestModels.noteSpeed(context, BestModels.TEXT_FINDER, megapixels, System.currentTimeMillis() - started)
+                }
+                .onFailure { BestModels.markFailed(context, BestModels.TEXT_FINDER, it) }
+        }
+        val boxes = (found ?: PaddleOCR.detectText(input, PaddleOCR.Model.English).also { finder = "PP-OCRv5 mobile (quick)" })
             .filter { it.size == 4 }
             .map { q -> q.map { c: PointF -> Offset((left + c.x / scale) / pw, (top + c.y / scale) / ph) } }
         // The one tapped: the smallest box the tap is in (a line inside a block, not the block).
@@ -136,6 +167,11 @@ class RemoveTextTool(private val preview: Bitmap) : StudioTool {
         return ObjectEraser.eraseMask(full, mask).also { mask.recycle() }
     }
 
+    private companion object {
+        /** The server text finder peaks at about 1 GB: not for phones with 4 GB or less. */
+        const val SERVER_FINDER_RAM_MB = 5_200L
+    }
+
     @Composable
     override fun Screen(onCancel: () -> Unit, onApply: () -> Unit) {
         val red = Color(0xFFFF3030)
@@ -170,6 +206,7 @@ class RemoveTextTool(private val preview: Bitmap) : StudioTool {
                     else -> "Red text is removed (${texts.size}). Tap more, or tap red text to keep it."
                 }
             )
+            finder?.let { StudioHint("Text finder: $it") }
             if (texts.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("Clear", selected = false) { texts = emptyList() }

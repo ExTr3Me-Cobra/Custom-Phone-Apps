@@ -245,6 +245,9 @@ class EditorController {
     /** Set while comparing an AI tool's models (Try all). */
     var trial by mutableStateOf<AiTrial?>(null)
 
+    /** Set while asking whether to wait for a slow stronger model or use the quick one. */
+    var bestAsk by mutableStateOf<BestAsk?>(null)
+
     /** Set while a full-screen tool (Selective adjust, Relight…) is open. */
     var studio by mutableStateOf<StudioTool?>(null)
 
