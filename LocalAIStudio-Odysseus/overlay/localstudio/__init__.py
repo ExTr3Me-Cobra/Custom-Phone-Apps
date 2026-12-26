@@ -537,6 +537,14 @@ def install(app) -> None:
         if (path.startswith(_NO_WRITE) and request.method not in ("GET", "HEAD", "OPTIONS")
                 and not hmac.compare_digest(request.headers.get("X-LocalStudio-Internal", ""), _INTERNAL)):
             return JSONResponse({"detail": "This feature is not part of Medusa AI Studio."}, status_code=403)
+        chat_post = path.startswith("/api/chat") and request.method == "POST" and not path.startswith("/api/chat/stop")
+        if chat_post:
+            # Viper Vision may be holding the graphics card: it lets go so Demi's model can load.
+            try:
+                from localstudio import viper_api, viper_room
+                await asyncio.to_thread(viper_room.make_room, viper_api.busy())
+            except Exception:
+                logger.exception("Could not make room for the chat model")
         _t0 = time.time()
         try:
             response = await call_next(request)
@@ -549,6 +557,11 @@ def install(app) -> None:
         if path.startswith("/api/chat") and request.method == "POST" and hasattr(response, "body_iterator") \
                 and "event-stream" in (response.headers.get("content-type") or ""):
             response.body_iterator = diag.watch_stream(response.body_iterator, path)
+            try:
+                from localstudio import viper_room
+                response.body_iterator = viper_room.stream_guard(response.body_iterator)
+            except Exception:
+                pass
         if path == "/lo/frame":
             for h in ("X-Frame-Options", "Content-Security-Policy"):
                 if h in response.headers:

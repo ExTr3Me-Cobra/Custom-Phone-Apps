@@ -47,6 +47,7 @@ class _Worker:
         self.frames: queue.Queue = queue.Queue()
         self.status: dict = {}
         self.use = None                 # the models of the tool in use; the helper lets go of the others
+        self.keep_all = False           # every model stays loaded (Viper Vision has the graphics card to itself)
 
     def _paths(self) -> dict:
         return {m: str(viper_models.path(m)) for m in viper_models._M if viper_models.have(m)}
@@ -95,7 +96,7 @@ class _Worker:
         with self.lock:
             if not self.alive():
                 self._start()
-            data = pickle.dumps({"fn": fn, "args": list(args), "kw": kw, "paths": self._paths(), "use": self.use}, protocol=pickle.HIGHEST_PROTOCOL)
+            data = pickle.dumps({"fn": fn, "args": list(args), "kw": kw, "paths": self._paths(), "use": None if self.keep_all else self.use}, protocol=pickle.HIGHEST_PROTOCOL)
             try:
                 self.proc.stdin.write(struct.pack("<Q", len(data)))
                 self.proc.stdin.write(data)

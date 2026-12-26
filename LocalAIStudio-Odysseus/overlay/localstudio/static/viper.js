@@ -223,7 +223,7 @@ function demiDraw() {
     const end = (e) => {
       if (!move) return;
       const was = move; move = null;
-      if (!was.moved && e.type === 'pointerup') { D.open = !D.open; demiDraw(); if (D.open) setTimeout(() => { const t = D.box && D.box.querySelector('textarea'); if (t) t.focus(); }, 0); }
+      if (!was.moved && e.type === 'pointerup') { D.open = !D.open; demiDraw(); if (!D.open) demiDone(); if (D.open) setTimeout(() => { const t = D.box && D.box.querySelector('textarea'); if (t) t.focus(); }, 0); }
     };
     D.fab.addEventListener('pointerup', end);
     D.fab.addEventListener('pointercancel', end);
@@ -241,7 +241,7 @@ function demiDraw() {
       e.stopPropagation();
       const b = e.target.closest('[data-demi]');
       if (!b) return;
-      if (b.dataset.demi === 'close') { D.open = false; D.pointing = false; demiDraw(); }
+      if (b.dataset.demi === 'close') { D.open = false; D.pointing = false; demiDraw(); demiDone(); }
       if (b.dataset.demi === 'point') {
         if (D.spot) { D.spot = null; D.pointing = false; } else D.pointing = !D.pointing;
         demiDraw();
@@ -274,6 +274,8 @@ function demiDraw() {
   if (el.over) el.over.style.cursor = D.pointing ? 'crosshair' : '';
   demiPlace();
 }
+// The box was closed after a talk with Demi: her model leaves the graphics card and every tool loads again.
+function demiDone() { if (D.log.length && !D.busy && sid()) send('/models', { do: 'all' }).catch(() => {}); }
 async function demiRefresh() {
   if (!sid()) return;
   try {
@@ -371,6 +373,8 @@ async function take(files) {
     S.info = info;
     render();
     getJson('/models').then((m) => { S.models = m; drawSide(); }).catch(() => {});
+    // Nobody is chatting while a picture is being edited: Viper Vision takes the graphics card and keeps every tool loaded.
+    send('/models', { do: 'all' }).catch(() => {});
   } catch (e) {
     S.msg = e.message; render();
   }
@@ -1775,7 +1779,7 @@ function onKey(e) {
     const open = page.querySelector('.vv-menu, .vv-sheet-wrap:not([data-locked])');
     if (open) return open.remove();
     if (D.pointing) { D.pointing = false; demiDraw(); return; }
-    if (D.open) { D.open = false; demiDraw(); return; }
+    if (D.open) { D.open = false; demiDraw(); demiDone(); return; }
     if (S.busy) return;
     if (S.cands) return keep(false);
     if (S.draw.poly) { S.draw.poly = null; return drawSide(); }

@@ -88,6 +88,10 @@ def _run_job(job: dict, fn, exclusive: bool = True) -> None:
     threading.Thread(target=work, name="viper-" + job["kind"], daemon=True).start()
 
 
+def busy() -> bool:
+    return any(not j["done"] for j in list(_jobs.values()))
+
+
 def _plain(e: Exception) -> str:
     msg = str(e).strip().splitlines()[0][:200] if str(e).strip() else type(e).__name__
     return f"That did not work ({msg})."
@@ -116,9 +120,14 @@ def _idle_watch() -> None:
     while True:
         time.sleep(30)
         try:
+            from . import viper_room
             busy = any(not j["done"] for j in list(_jobs.values()))
-            if not busy and time.time() - _seen[0] > 180 and viper_ai._worker.alive():
-                viper_ai.unload()
+            quiet = time.time() - _seen[0]
+            if not busy and quiet > 180 and (viper_ai._worker.alive() or viper_room.status()["wanted"]):
+                if viper_room.leave():
+                    viper_room.wake_demi()
+            else:
+                viper_room.tick(quiet < 90)
         except Exception:
             pass
 
@@ -305,8 +314,14 @@ def register(app, require_header) -> None:
             return JSONResponse({**(await asyncio.to_thread(viper_ai.overview)), "found": found}, headers=_NO_STORE)
         elif act == "warm":
             await asyncio.to_thread(viper_ai.warm, str(body.get("tool") or ""), ids)
+        elif act == "all":
+            # A picture is open and nobody is chatting: Viper Vision takes the graphics card.
+            from . import viper_room
+            await asyncio.to_thread(viper_room.want_all)
         elif act == "rest":
-            await asyncio.to_thread(viper_ai.unload)
+            from . import viper_room
+            if await asyncio.to_thread(viper_room.leave):
+                viper_room.wake_demi()
         else:
             raise HTTPException(400, "Unknown action")
         return JSONResponse(await asyncio.to_thread(viper_ai.overview), headers=_NO_STORE)
