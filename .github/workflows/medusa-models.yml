@@ -1,0 +1,66 @@
+name: Medusa Viper Vision models
+
+# Puts every AI model Medusa's Viper Vision uses (LocalAIStudio-Odysseus/lab-tools/models/models.txt) into one
+# permanent release of this repository, "medusa-viper-models". Medusa's installer downloads them only from
+# there, so nothing depends on the sites the models first came from. Files already there are skipped, and
+# nothing is ever removed.
+on:
+  push:
+    paths:
+      - 'LocalAIStudio-Odysseus/lab-tools/models/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: medusa-viper-models
+  cancel-in-progress: false
+
+jobs:
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: medusa-viper-models
+      DIR: LocalAIStudio-Odysseus/lab-tools/models
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install onnx==1.24.0 protobuf==7.37.1 numpy==2.5.5
+      - name: Make sure the release exists
+        run: |
+          gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || gh release create "$TAG" --repo "$REPO" \
+            --title "Medusa Viper Vision AI models" --latest=false --target "${{ github.sha }}" \
+            --notes "Every AI model the photo editor inside Medusa AI Studio uses, kept here permanently. Medusa's installer downloads these itself; there is nothing to install from this page."
+      - name: Add the models that are missing
+        run: |
+          existing=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name')
+          mkdir -p work && failed=0
+          while read -r name sha how src; do
+            case "$name" in ''|'#'*) continue;; esac
+            if grep -qxF "$name" <<< "$existing"; then echo "Already there: $name"; continue; fi
+            echo "Adding $name ($how)"
+            out="work/$name"
+            case "$how" in
+              copy) gh release download vipervision-ai-models --repo "$REPO" -p "$name" -D work ;;
+              url) curl -fL --retry 4 --retry-delay 5 -o "$out" "$src" ;;
+              file) cp "$DIR/$name" "$out" ;;
+              esrgan) curl -fL --retry 4 --retry-delay 5 -o work/in.pth "$src" && python "$DIR/esr2onnx.py" work/in.pth "$out" ;;
+              merge) mkdir -p work/m && curl -fL --retry 4 --retry-delay 5 -o "work/m/${src##*/}" "$src" \
+                       && curl -fL --retry 4 --retry-delay 5 -o "work/m/${src##*/}_data" "${src}_data" \
+                       && python "$DIR/merge_onnx.py" "work/m/${src##*/}" "$out" ;;
+            esac
+            if [ ! -s "$out" ]; then echo "::error::$name could not be made"; failed=1; continue; fi
+            got=$(sha256sum "$out" | cut -d' ' -f1)
+            echo "  $(stat -c %s "$out") bytes, sha256 $got"
+            if [ "$sha" != "-" ] && [ "$sha" != "$got" ]; then echo "::error::$name does not have the expected sha256"; failed=1; rm -f "$out"; continue; fi
+            gh release upload "$TAG" "$out" --repo "$REPO" --clobber
+            rm -rf work/*
+          done < "$DIR/models.txt"
+          gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[] | "\(.name) \(.size)"'
+          exit $failed
