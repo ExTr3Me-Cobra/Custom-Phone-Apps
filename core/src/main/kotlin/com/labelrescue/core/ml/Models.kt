@@ -65,7 +65,7 @@ object CharCrop {
      */
     @JvmStatic var GAP_SIDE = System.getenv("LR_NO_GAP_SIDE") == null
     /**
-     * Damaged Digit Keeps Its Box (Dec 26; OFF until its check passes: `LR_KEEP_BOX=1` on; card test OnDamagedDigitKeepsBox). On a number line
+     * Damaged Digit Keeps Its Box (Dec 26; `LR_NO_KEEP_BOX=1` off; card test OffDamagedDigitKeepsBox). On a number line
      * whose other digits stand whole beside it, a digit that is half gone was cut wrongly twice over (owner's test label,
      * export 20261226-1058): (a) with only a scrap of ink left in its box, the nearest glyph was taken instead, and that was
      * the whole neighbour digit (the Digit Crop of a wiped 5 showed the 3 next to it, and the Digit Reader said "3" at 79%);
@@ -73,7 +73,7 @@ object CharCrop {
      * the piece's own height for the line's. With a whole-height glyph next door the box is digit-sized: a glyph is only
      * taken when its middle lies inside the box, and what is left of the digit is shown at its true size and place.
      */
-    @JvmStatic var KEEP_BOX = System.getenv("LR_KEEP_BOX") != null
+    @JvmStatic var KEEP_BOX = System.getenv("LR_NO_KEEP_BOX") == null
     /**
      * The box holds ink of its own beside [g] (the scrap left of a damaged digit): at least 15% of its columns outside [g]'s
      * span are inked. A box that is merely a little off its digit holds none, and the nearest glyph is then its digit.
