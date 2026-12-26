@@ -32,3 +32,4 @@ retinexformer_lol_v2_real.onnx 22119f716526a25880f69465b36c55d776b5ebfa800862e09
 sam2.1_large_decoder.onnx 69359ef24477f4e5ba4de16fdaf7d3c307275ecce9116fdcb66ab2c951f4c41c file -
 RealESRGAN_x4plus.onnx 35904bc848990977376ba0a15744ea8f387d668fff1ae6f8860f88cc508303bb esrgan https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth
 sam2.1_large_encoder.onnx 104f089a280074567e2896deb252d113f1fdb5b7855a19ea8aff2365b60224b2 merge https://huggingface.co/onnx-community/sam2.1-hiera-large-ONNX/resolve/main/onnx/vision_encoder.onnx
+grounding_dino_tiny.onnx 267c8b00d269dc2dda0d8592812d3027abd5fb59f1cabf8e3d56f8fdf07f68ec url https://huggingface.co/onnx-community/grounding-dino-tiny-ONNX/resolve/main/onnx/model.onnx
