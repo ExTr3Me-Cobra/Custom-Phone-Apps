@@ -117,8 +117,44 @@ class CutOutSession internal constructor(
     var panEnabled by mutableStateOf(false)
     var busyMessage by mutableStateOf<String?>(null)
 
-    /** Smart select: what's painted (always what to keep, or with Restore on, what to bring back). */
-    val smartPaint = PaintSession(PaintPurpose.Heal).apply { brushRadiusDp = 22f }
+    /**
+     * What's highlighted in each mode: Cut out's marks what to keep, Restore's what to bring
+     * back. Both are kept when switching modes; nothing happens to the photo until Process.
+     */
+    val cutPaint = PaintSession(PaintPurpose.Heal).apply { brushRadiusDp = 22f }
+    val restorePaint = PaintSession(PaintPurpose.Heal).apply { brushRadiusDp = 22f }
+
+    /** The highlights of the mode that's on. */
+    val smartPaint: PaintSession get() = if (smartRestore) restorePaint else cutPaint
+
+    /** Whether anything is highlighted and not processed yet. */
+    val hasHighlights: Boolean get() = cutPaint.strokes.any { !it.exclude } || restorePaint.strokes.any { !it.exclude }
+
+    /**
+     * Everything Undo can take back, oldest first: a highlight painted in one of the modes, or
+     * a change to the cut-out (Process, Refine edges).
+     */
+    internal sealed class Step {
+        class Painted(val restore: Boolean) : Step()
+
+        /** [cut] and [restore]: the highlights Process used up (put back by Undo); null for Refine edges. */
+        class Changed(val previous: Bitmap, val cut: List<ScreenStroke>?, val restore: List<ScreenStroke>?) : Step()
+    }
+
+    internal val steps = androidx.compose.runtime.mutableStateListOf<Step>()
+
+    init {
+        cutPaint.onStroke = { steps.add(Step.Painted(false)) }
+        restorePaint.onStroke = { steps.add(Step.Painted(true)) }
+    }
+
+    /** Remembers the cut-out as it was before a change, for Undo. */
+    internal fun rememberChange(previous: Bitmap, cut: List<ScreenStroke>?, restore: List<ScreenStroke>?) {
+        steps.add(Step.Changed(previous, cut, restore))
+        // Each holds a whole photo: only the last few can be undone.
+        val changes = steps.indices.filter { steps[it] is Step.Changed }
+        if (changes.size > MAX_CHANGES) steps.removeRange(0, changes[changes.size - MAX_CHANGES - 1] + 1)
+    }
 
     /** The photo Smart select works on (the current cut-out state), full size and screen size. */
     internal var samSource: Bitmap? = null
@@ -127,24 +163,35 @@ class CutOutSession internal constructor(
 
     /**
      * Smart select's latest guess at screen size, as a green tint over what would be kept (the
-     * photo itself isn't cut until Cut out / ✓), or null.
+     * photo itself isn't cut until Process / ✓), or null.
      */
     var samPreview by mutableStateOf<Bitmap?>(null)
         internal set
     internal var samSession: Sam2.Session? = null
 
-    /** Smart select's Restore: what's selected is brought back (from the original photo) instead of kept alone. */
+    /** The mode: Restore (what's highlighted is brought back from the original photo) or Cut out (kept alone). */
     var smartRestore by mutableStateOf(false)
     internal val samLock = Mutex()
 
-    /** Forget Smart select's prepared photo (after the cut-out changed). */
+    /** Forget Smart select's prepared photo (after the cut-out or the mode changed); highlights stay. */
     internal fun resetSmart() {
         samSession?.close()
         samSession = null
         samSource = null
         samPreviewSource = null
         samPreview = null
-        smartPaint.strokes.clear()
+    }
+
+    /**
+     * After the cut-out changed: Cut out mode works on the cut-out, so it's prepared again;
+     * Restore works on the original photo, which is still the same.
+     */
+    internal fun cutOutChanged() {
+        if (!smartRestore) resetSmart()
+    }
+
+    private companion object {
+        const val MAX_CHANGES = 4
     }
 
     fun close() {
@@ -209,44 +256,89 @@ private fun CutOutContent(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    /** Applies Smart select's selection to the photo (the "Cut out" button). False if it didn't. */
-    suspend fun cutOutSmart(): Boolean {
-        val source = session.samSource ?: return false
-        val sam = session.samSession ?: return false
-        val preview = session.samPreviewSource ?: return false
-        val strokes = session.smartPaint.strokes.toList()
-        if (strokes.none { !it.exclude }) return false
-        session.busyMessage = "Cutting out…"
-        val (points, box) = samPrompt(strokes, session.smartPaint.shownWidthPx, preview.width.toFloat() / preview.height)
-        val restore = session.smartRestore
+    /** What [strokes] select, cut out of the cut-out so far (or, for Restore, of the original photo). */
+    suspend fun select(restore: Boolean, strokes: List<ScreenStroke>, current: Bitmap): Bitmap {
+        val paint = if (restore) session.restorePaint else session.cutPaint
+        // The prepared photo is the right one when its mode is on; the other mode's is prepared just for this.
+        val live = session.samSession.takeIf { session.smartRestore == restore && session.samSource != null }
+        val source = if (live != null) session.samSource!! else
+            (if (restore) component.internalBitmap ?: error("no original") else current).scaledToFit(SMART_MAX_SIDE)
+        val (points, box) = samPrompt(strokes, paint.shownWidthPx, source.width.toFloat() / source.height)
+        return if (live != null) session.samLock.withLock { live.segment(points = points, box = box, outputImage = source) }
+        else BestModels.openSam(source, announce = false).use { it.segment(points = points, box = box, outputImage = source) }
+    }
+
+    /**
+     * Process: cuts out what's highlighted in Cut out mode, then brings back what's highlighted
+     * in Restore mode. False if it didn't (nothing highlighted, or it failed).
+     */
+    suspend fun process(): Boolean {
+        if (session.busyMessage != null) return false
+        val cut = session.cutPaint.strokes.toList()
+        val restore = session.restorePaint.strokes.toList()
+        val cuts = cut.any { !it.exclude }
+        val restores = restore.any { !it.exclude }
+        if (!cuts && !restores) {
+            Toast.makeText(context, "Paint over something first", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        session.busyMessage = "Processing…"
+        var previous: Bitmap? = null
         val done = runCatching {
             withContext(Dispatchers.Default) {
-                val selection = session.samLock.withLock { sam.segment(points = points, box = box, outputImage = source) }
-                if (!restore) return@withContext selection
-                // Restore: the cut-out so far, plus what's selected brought back from the original.
-                val current = (component.getErasedBitmap(false) ?: error("no photo")).scaledToFit(SMART_MAX_SIDE)
-                addBack(current, selection).also { selection.recycle() }
+                val before = component.getErasedBitmap(false) ?: error("no photo")
+                previous = before
+                val current = before.scaledToFit(SMART_MAX_SIDE)
+                var result = if (cuts) select(false, cut, current) else current
+                if (restores) {
+                    val selection = select(true, restore, current)
+                    val joined = addBack(result, selection)
+                    selection.recycle()
+                    if (result !== current && result !== before) result.recycle()
+                    result = joined
+                }
+                result
             }
         }.onSuccess {
-            ViperLog.i("CUTOUT", "Smart select ${if (restore) "restore" else "cut out"}: ${strokes.size} strokes, ${ViperLog.transparency(it)}")
+            ViperLog.i("CUTOUT", "Processed: ${cut.size} cut out and ${restore.size} restore highlights, ${ViperLog.transparency(it)}")
+            previous?.let { before -> session.rememberChange(before, cut, restore) }
             component.applySubjectSelection(it)
-            // Stays in Smart select, ready for the next one (it re-prepares on the new cut-out).
-            session.resetSmart()
+            session.cutPaint.strokes.clear()
+            session.restorePaint.strokes.clear()
+            session.samLock.withLock { session.cutOutChanged() }
         }.onFailure {
-            ViperLog.error("CUTOUT", "cutOutSmart failed", it)
-            Toast.makeText(context, "Cut out failed: ${it.message}", Toast.LENGTH_LONG).show()
+            ViperLog.error("CUTOUT", "process failed", it)
+            Toast.makeText(context, "Couldn't process: ${it.message}", Toast.LENGTH_LONG).show()
         }.isSuccess
         session.busyMessage = null
         return done
+    }
+
+    /** Undo: the last highlight, or the last Process or Refine edges (its highlights come back). */
+    suspend fun undo() {
+        if (session.busyMessage != null) return
+        when (val step = session.steps.removeLastOrNull() ?: return) {
+            is CutOutSession.Step.Painted -> (if (step.restore) session.restorePaint else session.cutPaint).strokes.removeLastOrNull()
+            is CutOutSession.Step.Changed -> {
+                component.applySubjectSelection(step.previous)
+                step.cut?.let { session.cutPaint.strokes.apply { clear(); addAll(it) } }
+                step.restore?.let { session.restorePaint.strokes.apply { clear(); addAll(it) } }
+                // Never while Smart select is mid-run (closing it then crashes in native code).
+                session.samLock.withLock { session.cutOutChanged() }
+            }
+        }
     }
 
     /** Refine edges: BiRefNet redraws the edge of the cut-out as it is now. Every tap runs it again. */
     suspend fun refineNow() {
         if (session.busyMessage != null) return
         session.busyMessage = "Refining edges… (this can take a minute)"
+        var previous: Bitmap? = null
         runCatching {
             withContext(Dispatchers.Default) {
-                val current = (component.getErasedBitmap(false) ?: error("no photo")).scaledToFit(SMART_MAX_SIDE)
+                val before = component.getErasedBitmap(false) ?: error("no photo")
+                previous = before
+                val current = before.scaledToFit(SMART_MAX_SIDE)
                 if (!hasTransparency(current)) return@withContext null
                 val original = (component.internalBitmap ?: error("no original"))
                     .let { if (it.width == current.width && it.height == current.height) it else Bitmap.createScaledBitmap(it, current.width, current.height, true) }
@@ -257,8 +349,9 @@ private fun CutOutContent(
                 Toast.makeText(context, "Cut something out first, then refine its edges", Toast.LENGTH_SHORT).show()
             } else {
                 ViperLog.i("CUTOUT", "Refine edges: ${ViperLog.transparency(refined)}")
+                previous?.let { session.rememberChange(it, null, null) }
                 component.applySubjectSelection(refined)
-                session.resetSmart()
+                session.samLock.withLock { session.cutOutChanged() }
             }
         }.onFailure {
             ViperLog.error("CUTOUT", "Refine edges failed", it)
@@ -382,16 +475,17 @@ private fun CutOutContent(
         ) {
             IconButton(onClick = onCancel) { Icon(Icons.Rounded.Close, "Cancel", tint = Color.White) }
             Text("Manual background remover", color = Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            // Undo: highlights, Refine edges and Process alike, newest first.
             IconButton(
-                onClick = { session.smartPaint.strokes.removeLastOrNull() },
-                enabled = session.smartPaint.strokes.isNotEmpty()
-            ) { Icon(Icons.Rounded.Undo, "Undo", tint = if (session.smartPaint.strokes.isNotEmpty()) Color.White else Color.Gray) }
-            // ✓ also applies a Smart select that was painted but not cut out yet, so the green
-            // preview isn't silently thrown away.
+                onClick = { scope.launch { undo() } },
+                enabled = session.steps.isNotEmpty()
+            ) { Icon(Icons.Rounded.Undo, "Undo", tint = if (session.steps.isNotEmpty()) Color.White else Color.Gray) }
+            // ✓ finishes. Highlights not processed yet are processed first, so they aren't
+            // silently thrown away.
             IconButton(onClick = {
                 if (session.busyMessage != null) return@IconButton
-                if (session.smartPaint.strokes.any { !it.exclude }) {
-                    scope.launch { if (cutOutSmart()) onApply() }
+                if (session.hasHighlights) {
+                    scope.launch { if (process()) onApply() }
                 } else {
                     onApply()
                 }
@@ -410,7 +504,7 @@ private fun CutOutContent(
             val shownSource = session.samPreviewSource
             if (shownSource != null) {
                 // The whole photo while marking, with what would be kept tinted green; nothing is
-                // removed until Cut out (or ✓).
+                // removed until Process (or ✓).
                 val shown = session.samPreviewSource
                 if (shown != null) {
                     val zoom = remember(session.samPreviewSource) { PaintZoom() }
@@ -490,28 +584,45 @@ private fun CutOutContent(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                if (session.smartRestore) "Roughly paint over what to bring back — the AI finds its exact edge."
-                else "Roughly paint over what to keep — the AI finds its exact edge.",
+                if (session.smartRestore) "Roughly paint over what to bring back, then tap Process — the AI finds its exact edge."
+                else "Roughly paint over what to keep, then tap Process — the AI finds its exact edge.",
                 color = Color.Gray, fontSize = 12.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Buttons that act every time they're tapped (not on/off).
-                Pill(if (session.smartRestore) "Bring back" else "Cut out", selected = false) {
-                    if (session.busyMessage == null) scope.launch { cutOutSmart() }
+            // Switching modes keeps the highlights of both (a dot marks a mode that has some); never
+            // while Smart select is mid-run (closing it then crashes in native code).
+            fun switchTo(restore: Boolean) {
+                if (session.smartRestore == restore || session.busyMessage != null) return
+                scope.launch {
+                    session.samLock.withLock { session.resetSmart() }
+                    (if (restore) session.restorePaint else session.cutPaint).brushRadiusDp = session.smartPaint.brushRadiusDp
+                    session.smartRestore = restore
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Pill(if (session.cutPaint.strokes.isNotEmpty()) "Cut out •" else "Cut out", !session.smartRestore) { switchTo(false) }
+                Pill(if (session.restorePaint.strokes.isNotEmpty()) "Restore •" else "Restore", session.smartRestore) { switchTo(true) }
+                // Acts every time it's tapped (not a mode), on the cut-out as it is now.
                 Pill("Refine edges", selected = false) {
                     if (EdgeRefiner.isDownloaded) scope.launch { refineNow() } else askRefineDownload = true
                 }
-                // Switching starts the selection over (it then works on a different photo); never
-                // while Smart select is mid-run (closing it then crashes in native code).
-                Pill("Restore", session.smartRestore) {
-                    if (session.busyMessage == null) scope.launch {
-                        session.samLock.withLock { session.resetSmart() }
-                        session.smartRestore = !session.smartRestore
-                    }
-                }
             }
+            Spacer(Modifier.height(12.dp))
+            // Process: runs the AI on what's highlighted in both modes.
+            val ready = session.hasHighlights && session.busyMessage == null
+            Text(
+                "Process",
+                color = if (ready) accent.contentOn() else Color.Gray,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (ready) accent else BubbleGrey)
+                    .clickable { scope.launch { process() } }
+                    .padding(vertical = 13.dp)
+            )
         }
     }
 }

@@ -101,10 +101,14 @@ class PaintSession(val purpose: PaintPurpose) {
     /** Shown over the photo while Smart select works. */
     var busyMessage by mutableStateOf<String?>(null)
 
+    /** Told about every stroke painted (the Manual background remover's Undo keeps its own order). */
+    var onStroke: (() -> Unit)? = null
+
     fun addStroke(stroke: ScreenStroke) {
         strokes.add(stroke)
         history.add(false)
         undone.clear()
+        onStroke?.invoke()
     }
 
     fun addSelection(mask: android.graphics.Bitmap) {
