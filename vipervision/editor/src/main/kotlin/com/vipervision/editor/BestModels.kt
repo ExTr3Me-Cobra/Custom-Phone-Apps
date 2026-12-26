@@ -20,6 +20,96 @@ object BestModels {
     // Keys (also what's remembered under).
     const val TEXT_FINDER = "text_finder_server"
     const val RETINEXFORMER = "retinexformer"
+    const val DEPTH_BASE = "depth_base"
+    const val SAM_SMALL = "sam_small"
+    const val SAM_BASE_PLUS = "sam_base_plus"
+
+    /** SAM 2.1 small needs no more memory than tiny; base+ peaks about half a GB higher. */
+    const val SAM_SMALL_RAM_MB = 5_200L
+    const val SAM_BASE_PLUS_RAM_MB = 7_000L
+
+    /** Set when the editor opens, for the tools that have no Context of their own. */
+    @Volatile
+    var appContext: Context? = null
+
+    /**
+     * Smart select on [image] with the strongest SAM 2.1 this phone has and can run: base+,
+     * else small, else tiny (always here: the callers make sure of it). A stronger one that
+     * fails to load or to answer a test tap is remembered as not working and the next one down
+     * is used; one that took very long last time is skipped. Decided by itself, no question.
+     * [announce]: say which one is in use (only when a stronger one is downloaded).
+     */
+    fun openSam(image: android.graphics.Bitmap, announce: Boolean = true): com.t8rin.neural_tools.bgremover.Sam2.Session {
+        val sam = com.t8rin.neural_tools.bgremover.Sam2
+        val context = appContext ?: return sam.openSession(image)
+        val megapixels = 1.05f // SAM always works at 1024 × 1024
+        val stronger = listOf(
+            Triple(com.t8rin.neural_tools.bgremover.Sam2.Variant.BasePlus, SAM_BASE_PLUS, SAM_BASE_PLUS_RAM_MB),
+            Triple(com.t8rin.neural_tools.bgremover.Sam2.Variant.Small, SAM_SMALL, SAM_SMALL_RAM_MB)
+        )
+        var anyDownloaded = false
+        var opened: com.t8rin.neural_tools.bgremover.Sam2.Session? = null
+        for ((variant, key, ram) in stronger) {
+            if (!variant.isDownloaded()) continue
+            anyDownloaded = true
+            if (!hasMemory(context, ram) || failure(context, key) != null) continue
+            val seconds = estimateSeconds(context, key, megapixels)
+            if (seconds != null && seconds > SLOW_SECONDS) continue
+            val started = System.currentTimeMillis()
+            var session: com.t8rin.neural_tools.bgremover.Sam2.Session? = null
+            try {
+                session = sam.openSession(image, variant = variant)
+                // One test tap, so a decoder that can't run here is found now, not mid-tool.
+                val probe = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
+                session.segment(listOf(com.t8rin.neural_tools.bgremover.MobileSAM.Point(0.5f, 0.5f, true)), outputImage = probe).recycle()
+                probe.recycle()
+                noteSpeed(context, key, megapixels, System.currentTimeMillis() - started)
+                opened = session
+                break
+            } catch (e: Throwable) {
+                runCatching { session?.close() }
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                markFailed(context, key, e)
+            }
+        }
+        val result = opened ?: sam.openSession(image)
+        if (announce && anyDownloaded) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(context, "Smart select: ${result.variant.title}", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        return result
+    }
+
+    /** Depth Anything V2 Base peaks at about 1 GB on top of the editor: phones sold as 8 GB and up. */
+    const val DEPTH_BASE_RAM_MB = 7_000L
+
+    /**
+     * The depth of [image] and the name of the model that worked it out: Depth Anything V2 Base
+     * when it's downloaded and this phone can run it in reasonable time, else Small (which is
+     * also what runs if Base fails; decided by itself, no question asked).
+     */
+    fun depth(context: Context, image: android.graphics.Bitmap): Pair<com.t8rin.neural_tools.depth.DepthAnything.Depth, String> {
+        val depthTool = com.t8rin.neural_tools.depth.DepthAnything
+        // Depth is always worked out at 518 px on the long side: about 0.2 megapixels.
+        val megapixels = 0.2f
+        val seconds = estimateSeconds(context, DEPTH_BASE, megapixels)
+        if (depthTool.isBestDownloaded() && hasMemory(context, DEPTH_BASE_RAM_MB) && failure(context, DEPTH_BASE) == null &&
+            (seconds == null || seconds <= SLOW_SECONDS)
+        ) {
+            val started = System.currentTimeMillis()
+            runCatching { depthTool.estimate(image, best = true) }
+                .onSuccess {
+                    noteSpeed(context, DEPTH_BASE, megapixels, System.currentTimeMillis() - started)
+                    return it to "Depth Anything V2 Base (best)"
+                }
+                .onFailure { markFailed(context, DEPTH_BASE, it) }
+        }
+        val started = System.currentTimeMillis()
+        return (depthTool.estimate(image) to "Depth Anything V2 Small (quick)").also {
+            ViperLog.i("MODELS", "depth with Small in ${System.currentTimeMillis() - started} ms")
+        }
+    }
 
     private fun prefs(context: Context) = context.getSharedPreferences("vv_best_models", Context.MODE_PRIVATE)
 

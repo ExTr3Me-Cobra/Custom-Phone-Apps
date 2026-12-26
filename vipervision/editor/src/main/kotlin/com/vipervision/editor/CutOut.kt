@@ -335,7 +335,7 @@ private fun CutOutContent(
                     val source = full.scaledToFit(SMART_MAX_SIDE)
                     session.samSource = source
                     session.samPreviewSource = source.scaledToFit(1536)
-                    session.samSession = Sam2.openSession(source)
+                    session.samSession = BestModels.openSam(source)
                 }
             }.onFailure {
                 session.resetSmart()

@@ -28,7 +28,7 @@ object BlemishSelect {
     suspend fun prepare(session: PaintSession, shown: Bitmap) = session.samLock.withLock {
         if (session.sam == null || session.selectionsOf !== shown) {
             session.sam?.close()
-            session.sam = Sam2.openSession(shown)
+            session.sam = BestModels.openSam(shown)
             session.selectionsOf = shown
         }
     }
@@ -162,7 +162,7 @@ object BlemishSelect {
             ((b.right - crop.left) / crop.width()).coerceIn(0f, 1f), ((b.bottom - crop.top) / crop.height()).coerceIn(0f, 1f)
         )
         val fine = try {
-            Sam2.openSession(piece).use { sam -> raw(sam, piece, cropPoints, cropBox) }
+            BestModels.openSam(piece, announce = false).use { sam -> raw(sam, piece, cropPoints, cropBox) }
         } finally {
             if (piece !== shown) piece.recycle()
         }

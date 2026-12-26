@@ -38,6 +38,44 @@ object Sam2 : NeuralTool() {
         urlTemplate = "https://huggingface.co/cstr/sam2.1-hiera-tiny-ONNX/resolve/main/*?download=true"
     )
 
+    /**
+     * Viper Vision: the stronger SAM 2.1 models, optional stand-ins for Hiera-tiny (the
+     * transformers.js exports from onnx-community, kept in the app's own model release).
+     * Their files are laid out differently from the tiny export's (see [Session]).
+     */
+    enum class Variant(val title: String, internal val files: ModelFiles?, val size: Long) {
+        Tiny("SAM 2.1 tiny (quick)", null, 109_473_919L + 20_655_795L),
+        Small(
+            "SAM 2.1 small (better)",
+            ModelFiles(
+                "sam2_small",
+                ModelFiles.Model("vision_encoder.onnx", 467_440L, "aacf1f7137bb6fffcf6bf166abcfabe28f57a76059254f3fb611c4a64a208119"),
+                ModelFiles.Model("vision_encoder.onnx_data", 162_476_288L, "260fd1f0a34e72a3dc79a739e563b4facc0ba75504818b433a1f808e66637456"),
+                ModelFiles.Model("prompt_encoder_mask_decoder.onnx", 213_114L, "079c59b261f723ff5c6a125e69b0170a957b21c58738c28d2b0394ecd0587d7f"),
+                ModelFiles.Model("prompt_encoder_mask_decoder.onnx_data", 20_958_208L, "f9e59a584ab8ced21fa812c211bc01084204db1c9e92a5ef4fb3a49972b4e864"),
+                urlTemplate = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/vipervision-ai-models/sam2_small__*"
+            ),
+            467_440L + 162_476_288L + 213_114L + 20_958_208L
+        ),
+        BasePlus(
+            "SAM 2.1 base+ (best)",
+            ModelFiles(
+                "sam2_base_plus",
+                ModelFiles.Model("vision_encoder.onnx", 702_836L, "6fd992cf796e6ad5a29f3b92a127f2ce33f7f320d63c8b3f02bf3775f5f692f4"),
+                ModelFiles.Model("vision_encoder.onnx_data", 305_746_496L, "f8a5f1b14d02eb7ed3b3576ad6774b8ebcfef6cc20674d5f316d6144c60a08a5"),
+                ModelFiles.Model("prompt_encoder_mask_decoder.onnx", 213_114L, "f39eeec20243ed1c8f2cd013812e77813d937ddbc800fa4bc703761adc7e63cd"),
+                ModelFiles.Model("prompt_encoder_mask_decoder.onnx_data", 20_958_208L, "445cd3f72a218815db10e336f4f1c46a6eb2713a0160a85af5365134607f32a7"),
+                urlTemplate = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/vipervision-ai-models/sam2_base_plus__*"
+            ),
+            702_836L + 305_746_496L + 213_114L + 20_958_208L
+        );
+
+        fun isDownloaded() = files?.isDownloaded() ?: Sam2.isDownloaded()
+        fun specs() = files?.specs() ?: Sam2.files()
+        suspend fun download(onProgress: suspend (Float) -> Unit) = files?.download(onProgress) ?: Sam2.download(onProgress)
+        fun delete() = files?.delete() ?: Sam2.deleteModels()
+    }
+
     /** Download size of both files. */
     const val SIZE = 109_473_919L + 20_655_795L
 
@@ -51,18 +89,26 @@ object Sam2 : NeuralTool() {
     suspend fun download(onProgress: suspend (Float) -> Unit) = models.download(onProgress)
     fun deleteModels() = models.delete()
 
-    fun openSession(image: Bitmap, runOptions: OrtSession.RunOptions? = null): Session {
-        check(isDownloaded()) { "Download the Smart select models first" }
-        return Session(image, runOptions)
+    fun openSession(image: Bitmap, runOptions: OrtSession.RunOptions? = null, variant: Variant = Variant.Tiny): Session {
+        check(variant.isDownloaded()) { "Download the Smart select models first" }
+        return Session(image, runOptions, variant)
     }
 
+    /**
+     * One photo, ready for prompts. The tiny export and the stronger ones differ only in names
+     * and shapes: the stronger ones take "pixel_values", give "image_embeddings.0/1/2", and
+     * their decoder wants points as [1, 1, N, 2], an (empty) "input_boxes", and returns three
+     * candidate masks of which the best scored is taken.
+     */
     class Session internal constructor(
         image: Bitmap,
-        runOptions: OrtSession.RunOptions?
+        runOptions: OrtSession.RunOptions?,
+        val variant: Variant = Variant.Tiny
     ) : Closeable {
         private val environment = OrtEnvironment.getEnvironment()
         private val features: Map<String, OnnxTensor>
         private val decoder: OrtSession
+        private val strong = variant.files
 
         init {
             // SAM 2 squashes the photo to 1024×1024 (no padding); coordinates are scaled the same way.
@@ -79,10 +125,13 @@ object Sam2 : NeuralTool() {
                 buffer.put(2 * plane + i, ((pixel and 255) / 255f - mean[2]) / std[2])
             }
             features = options().use { options ->
-                environment.createSession(models.file("encoder.onnx").absolutePath, options).use { encoder ->
+                val encoderFile = strong?.file("vision_encoder.onnx") ?: models.file("encoder.onnx")
+                val names = if (strong != null) listOf("image_embeddings.0", "image_embeddings.1", "image_embeddings.2")
+                else listOf("image_embed", "high_res_0", "high_res_1")
+                environment.createSession(encoderFile.absolutePath, options).use { encoder ->
                     OnnxTensor.createTensor(environment, buffer, longArrayOf(1, 3, SIDE.toLong(), SIDE.toLong())).use { input ->
-                        encoder.runWithOptions(mapOf("image" to input), runOptions).use { result ->
-                            listOf("image_embed", "high_res_0", "high_res_1").associateWith { name ->
+                        encoder.runWithOptions(mapOf((if (strong != null) "pixel_values" else "image") to input), runOptions).use { result ->
+                            names.associateWith { name ->
                                 val tensor = result.get(name).get() as OnnxTensor
                                 val values = tensor.floatBuffer
                                 val copy = FloatArray(values.remaining()).also(values::get)
@@ -94,7 +143,9 @@ object Sam2 : NeuralTool() {
             }
             decoder = runCatching {
                 options().use {
-                    environment.createSession(models.file("decoder.onnx").absolutePath, it)
+                    environment.createSession(
+                        (strong?.file("prompt_encoder_mask_decoder.onnx") ?: models.file("decoder.onnx")).absolutePath, it
+                    )
                 }
             }.onFailure {
                 features.values.forEach(OnnxTensor::close)
@@ -133,19 +184,37 @@ object Sam2 : NeuralTool() {
             }
             val tensors = mutableMapOf<String, OnnxTensor>()
             try {
-                tensors["point_coords"] = OnnxTensor.createTensor(
-                    environment, FloatBuffer.wrap(coords), longArrayOf(1, count.toLong(), 2)
-                )
-                tensors["point_labels"] = OnnxTensor.createTensor(
-                    environment, LongBuffer.wrap(labels), longArrayOf(1, count.toLong())
-                )
+                if (strong != null) {
+                    tensors["input_points"] = OnnxTensor.createTensor(
+                        environment, FloatBuffer.wrap(coords), longArrayOf(1, 1, count.toLong(), 2)
+                    )
+                    tensors["input_labels"] = OnnxTensor.createTensor(
+                        environment, LongBuffer.wrap(labels), longArrayOf(1, 1, count.toLong())
+                    )
+                    // The box goes in as two corner points above, so no boxes here.
+                    tensors["input_boxes"] = OnnxTensor.createTensor(
+                        environment, java.nio.ByteBuffer.allocateDirect(0).asFloatBuffer(), longArrayOf(1, 0, 4)
+                    )
+                } else {
+                    tensors["point_coords"] = OnnxTensor.createTensor(
+                        environment, FloatBuffer.wrap(coords), longArrayOf(1, count.toLong(), 2)
+                    )
+                    tensors["point_labels"] = OnnxTensor.createTensor(
+                        environment, LongBuffer.wrap(labels), longArrayOf(1, count.toLong())
+                    )
+                }
                 val inputs = tensors + features
                 return decoder.runWithOptions(inputs, runOptions).use { output ->
-                    // Mask 0 answers the whole prompt; 1–3 are guesses for one ambiguous tap
-                    // (part, object, whole), of which the best scored is taken.
-                    val scores = (output.get("iou").get() as OnnxTensor).floatBuffer
-                    val best = if (count == 1) (1..3).maxBy { scores.get(it) } else 0
-                    val masks = (output.get("mask_logits").get() as OnnxTensor).floatBuffer
+                    // Tiny: mask 0 answers the whole prompt; 1–3 are guesses for one ambiguous
+                    // tap (part, object, whole), of which the best scored is taken. The
+                    // stronger models give three candidates: always the best scored.
+                    val scores = (output.get(if (strong != null) "iou_scores" else "iou").get() as OnnxTensor).floatBuffer
+                    val best = when {
+                        strong != null -> (0..2).maxBy { scores.get(it) }
+                        count == 1 -> (1..3).maxBy { scores.get(it) }
+                        else -> 0
+                    }
+                    val masks = (output.get(if (strong != null) "pred_masks" else "mask_logits").get() as OnnxTensor).floatBuffer
                     val logits = FloatArray(MASK * MASK)
                     masks.position(best * MASK * MASK)
                     masks.get(logits)

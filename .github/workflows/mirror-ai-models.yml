@@ -40,13 +40,15 @@ jobs:
         run: |
           existing=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name')
           mkdir -p models
-          while read -r url; do
+          while read -r url given; do
             [ -z "$url" ] && continue
             # Same naming as the app (AndroidDownloadManager.mirrorName): the path inside a
-            # Hugging Face repo, or the file name, with / as __.
+            # Hugging Face repo, or the file name, with / as __. A second word on the line is
+            # the name to use instead (for files whose usual name is already taken).
             clean="${url%%\?*}"
             if [[ "$clean" == *"/resolve/"* ]]; then name="${clean#*/resolve/*/}"; else name="${clean##*/}"; fi
             name="${name//\//__}"
+            [ -n "$given" ] && name="$given"
             if grep -qxF "$name" <<< "$existing"; then echo "Already mirrored: $name"; continue; fi
             echo "Mirroring $name"
             curl -fL --retry 4 --retry-delay 5 -o "models/$name" "$url"
@@ -63,8 +65,9 @@ jobs:
             rm -f models/tokenizer.json models/siglip2__vocab.bin
           fi
           # Models taken off the list (no longer used by the app) leave the release too.
-          wanted=$( (echo siglip2__vocab.bin; while read -r url; do [ -z "$url" ] && continue; clean="${url%%\?*}"
-            if [[ "$clean" == *"/resolve/"* ]]; then n="${clean#*/resolve/*/}"; else n="${clean##*/}"; fi; echo "${n//\//__}"; done < vipervision/models/urls.txt) )
+          wanted=$( (echo siglip2__vocab.bin; while read -r url given; do [ -z "$url" ] && continue; clean="${url%%\?*}"
+            if [[ "$clean" == *"/resolve/"* ]]; then n="${clean#*/resolve/*/}"; else n="${clean##*/}"; fi; n="${n//\//__}"
+            [ -n "$given" ] && n="$given"; echo "$n"; done < vipervision/models/urls.txt) )
           for asset in $(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name'); do
             grep -qxF "$asset" <<< "$wanted" || { echo "Removing unused $asset"; gh release delete-asset "$TAG" "$asset" --repo "$REPO" --yes; }
           done

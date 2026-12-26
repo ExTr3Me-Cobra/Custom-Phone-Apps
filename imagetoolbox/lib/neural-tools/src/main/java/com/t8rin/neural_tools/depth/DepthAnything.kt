@@ -28,6 +28,28 @@ object DepthAnything : NeuralTool() {
 
     const val SIZE = 99_060_839L
 
+    /**
+     * Viper Vision: Depth Anything V2 Base, an optional stronger stand-in ([estimate] with
+     * best = true): same input and output, cleaner edges and steadier depth across the
+     * frame, about three times the time and memory. Kept in the app's own model release.
+     */
+    private val bestModels = ModelFiles(
+        "depth_anything_v2_base",
+        ModelFiles.Model(
+            name = "model.onnx",
+            size = 388_917_010L,
+            sha256 = "dab40f67d5ead5e0ed52acfae41a717a708b02bc57f6cb761c5de828f26a7289"
+        ),
+        urlTemplate = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/vipervision-ai-models/depth_anything_v2_base__*"
+    )
+
+    const val BEST_SIZE = 388_917_010L
+
+    fun isBestDownloaded() = bestModels.isDownloaded()
+    fun bestFiles() = bestModels.specs()
+    suspend fun downloadBest(onProgress: suspend (Float) -> Unit) = bestModels.download(onProgress)
+    fun deleteBest() = bestModels.delete()
+
     private val mean = floatArrayOf(0.485f, 0.456f, 0.406f)
     private val std = floatArrayOf(0.229f, 0.224f, 0.225f)
 
@@ -55,8 +77,8 @@ object DepthAnything : NeuralTool() {
     }
 
     /** Depth of [image], worked out at [side] px on its long side (a multiple of 14). */
-    fun estimate(image: Bitmap, side: Int = 518): Depth {
-        check(isDownloaded()) { "Download Depth Anything first" }
+    fun estimate(image: Bitmap, side: Int = 518, best: Boolean = false): Depth {
+        check(if (best) isBestDownloaded() else isDownloaded()) { "Download Depth Anything first" }
         val scale = side.toFloat() / max(image.width, image.height)
         val w = max(14, (image.width * scale / 14f).roundToInt() * 14)
         val h = max(14, (image.height * scale / 14f).roundToInt() * 14)
@@ -77,7 +99,7 @@ object DepthAnything : NeuralTool() {
             addConfigEntry("mlas.disable_kleidiai", "1")
             setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
         }.use { options ->
-            environment.createSession(models.file("model.onnx").absolutePath, options).use { session ->
+            environment.createSession((if (best) bestModels else models).file("model.onnx").absolutePath, options).use { session ->
                 OnnxTensor.createTensor(environment, buffer, longArrayOf(1, 3, h.toLong(), w.toLong())).use { input ->
                     session.run(mapOf("pixel_values" to input)).use { result ->
                         val values = (result[0] as OnnxTensor).floatBuffer

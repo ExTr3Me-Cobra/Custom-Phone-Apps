@@ -106,6 +106,7 @@ class EditorActivity : ComposeActivity() {
     private var pendingLamaDownload by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        BestModels.appContext = applicationContext
         val data = intent.data
         if (data == null) {
             super.onCreate(savedInstanceState)
@@ -873,7 +874,8 @@ class EditorActivity : ComposeActivity() {
                 check(DepthAnything.isDownloaded()) { "the download didn't finish" }
             }
             controller.busyMessage = "Working out depth…"
-            val depth = withContext(Dispatchers.Default) { DepthAnything.estimate(preview) }
+            val (depth, depthModel) = withContext(Dispatchers.Default) { BestModels.depth(applicationContext, preview) }
+            if (DepthAnything.isBestDownloaded()) Toast.makeText(this@EditorActivity, "Depth: $depthModel", Toast.LENGTH_SHORT).show()
             controller.busyMessage = "Finding the subject…"
             val choices = AiTool.RemoveBackground.choices
             val choice = choices.firstOrNull { !it.isBundled && aiRunner.isReady(it) } ?: choices.first { it.isBundled }
@@ -911,7 +913,7 @@ class EditorActivity : ComposeActivity() {
                 StudioKind.Selective -> {
                     need("Smart select", { Sam2.isDownloaded() }) { Sam2.download(it) }
                     controller.busyMessage = "Getting Smart select ready…"
-                    val sam = withContext(Dispatchers.Default) { Sam2.openSession(preview) }
+                    val sam = withContext(Dispatchers.Default) { BestModels.openSam(preview) }
                     SelectiveAdjustTool(preview, sam)
                 }
                 StudioKind.RemoveText -> {
@@ -926,7 +928,8 @@ class EditorActivity : ComposeActivity() {
                 StudioKind.Relight -> {
                     need("the depth model", { DepthAnything.isDownloaded() }) { DepthAnything.download(it) }
                     controller.busyMessage = "Working out depth…"
-                    val depth = withContext(Dispatchers.Default) { DepthAnything.estimate(preview) }
+                    val (depth, depthModel) = withContext(Dispatchers.Default) { BestModels.depth(applicationContext, preview) }
+                    if (DepthAnything.isBestDownloaded()) Toast.makeText(this@EditorActivity, "Depth: $depthModel", Toast.LENGTH_SHORT).show()
                     // Faces, for Face shadow (fetched if missing; without them there's no Face shadow).
                     val faces = runCatching {
                         need("the face finder", { YuNet.isDownloaded() }) { YuNet.download(it) }

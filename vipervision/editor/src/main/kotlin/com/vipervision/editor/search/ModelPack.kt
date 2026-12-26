@@ -158,6 +158,24 @@ object ModelPack {
                 key = com.vipervision.editor.BestModels.TEXT_FINDER, minRamMb = 5_200
             ),
             Optional(
+                Item("SAM 2.1 small", Sam2.Variant.Small.size, { Sam2.Variant.Small.isDownloaded() },
+                    { Sam2.Variant.Small.specs() }) { _, _, progress -> Sam2.Variant.Small.download(progress) },
+                usedBy = "Smart select: follows edges better than tiny, about as fast",
+                key = com.vipervision.editor.BestModels.SAM_SMALL, minRamMb = com.vipervision.editor.BestModels.SAM_SMALL_RAM_MB
+            ),
+            Optional(
+                Item("SAM 2.1 base+", Sam2.Variant.BasePlus.size, { Sam2.Variant.BasePlus.isDownloaded() },
+                    { Sam2.Variant.BasePlus.specs() }) { _, _, progress -> Sam2.Variant.BasePlus.download(progress) },
+                usedBy = "Smart select: the most accurate; used ahead of small when both are here",
+                key = com.vipervision.editor.BestModels.SAM_BASE_PLUS, minRamMb = com.vipervision.editor.BestModels.SAM_BASE_PLUS_RAM_MB
+            ),
+            Optional(
+                Item("Depth Anything V2 Base", DepthAnything.BEST_SIZE, { DepthAnything.isBestDownloaded() },
+                    { DepthAnything.bestFiles() }) { _, _, progress -> DepthAnything.downloadBest(progress) },
+                usedBy = "Portrait blur and Relight: cleaner edges and steadier depth",
+                key = com.vipervision.editor.BestModels.DEPTH_BASE, minRamMb = com.vipervision.editor.BestModels.DEPTH_BASE_RAM_MB
+            ),
+            Optional(
                 neural(NeuralModel.entries.first { it.name == com.vipervision.editor.Retinexformer.FILE }),
                 usedBy = "Low light: also cleans up noise and colour",
                 key = com.vipervision.editor.BestModels.RETINEXFORMER, minRamMb = com.vipervision.editor.Retinexformer.MIN_RAM_MB
