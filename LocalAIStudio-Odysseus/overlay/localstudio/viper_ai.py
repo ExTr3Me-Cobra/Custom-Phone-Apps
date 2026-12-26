@@ -457,9 +457,28 @@ def _in_quad(q, x: float, y: float) -> bool:
     return True
 
 
+def _smallest_at(quads, x: float, y: float):
+    best, best_area = None, None
+    for quad in quads:
+        if _in_quad(_grown_quad(quad, 0.25), x, y):
+            d = lambda a, b: math.hypot(a[0] - b[0], a[1] - b[1])
+            area = d(quad[1], quad[0]) * d(quad[2], quad[1])
+            if best is None or area < best_area:
+                best, best_area = quad, area
+    return best
+
+
 def _find_text(s: viper.Session, x: float, y: float):
     prev = _preview(s)
     ph, pw = prev.shape[:2]
+    # The whole picture first (once per picture): a line of writing stays in one piece. Small print the
+    # wide look misses is found by the close look below.
+    st = _store(s)
+    if "texts" not in st:
+        st["texts"] = [[[px / pw, py / ph] for px, py in q] for q in _worker.call("detect_text", prev)]
+    whole = _smallest_at(st["texts"], x, y)
+    if whole is not None:
+        return whole
     side = max(64, max(pw, ph) // 3)
     cw, ch = min(side, pw), min(side, ph)
     left = min(max(int(x * pw) - cw // 2, 0), pw - cw)

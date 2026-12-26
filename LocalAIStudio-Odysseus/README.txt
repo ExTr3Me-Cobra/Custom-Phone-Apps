@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.57 (built on Odysseus)
+MEDUSA AI STUDIO 3.58 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -200,6 +200,27 @@ The Internet switch works exactly as before; phone access does not give the AI a
 new way to reach the web.
 
 
+VIPER VISION (PHOTO EDITOR)
+---------------------------
+Open it from the Viper Vision button and add one picture. It has four groups of tools: AI tools,
+Rotate and crop, Adjust, and Draw and decorate.
+- The picture is handed to Medusa on this PC (from the phone app: over your own Tailscale link to
+  this PC) and is held in memory only while you edit. Your original file is never changed. A result
+  leaves only as a download you ask for with Save.
+- The AI tools use model files. Two small ones come with Medusa. The rest download only when you
+  click a download button in Viper Vision (three dots > AI models), from fixed addresses, and each
+  file is checked before use. Demi cannot download them. The part that runs the models has no
+  network access at all.
+- The models load onto the graphics card when a tool opens and leave it again a few minutes after
+  you close Viper Vision, so chat gets its memory back.
+- Ask Demi: the round Medusa button floating in the editor opens a small chat. Tell Demi what to
+  change ("brighten it a little", "blur the background"). If she needs to know where something is,
+  press "Point at something in the picture" and click it. Drag the button anywhere; it stays there.
+  Every change Demi makes can be taken back with Undo.
+- In the normal chat, Demi can also edit a picture file you name. She only reads your file and
+  gives you a download link to a new edited copy.
+
+
 WHERE THINGS ARE
 ----------------
 %LOCALAPPDATA%\LocalAIStudio\
@@ -207,6 +228,8 @@ WHERE THINGS ARE
     data\     your chats, memory, settings and exported files (kept on update)
     logs\     install.log, server.log, server-errors.log
     search-vm\  the private web-search Linux system
+    viper-gpu\  the graphics-card add-on for Viper Vision's AI tools
+    data\viper_models\  AI model files you downloaded in Viper Vision
 Models live in Ollama's folder (%USERPROFILE%\.ollama\models).
 
 UNINSTALL: run "Stop Medusa AI Studio", then in PowerShell run
