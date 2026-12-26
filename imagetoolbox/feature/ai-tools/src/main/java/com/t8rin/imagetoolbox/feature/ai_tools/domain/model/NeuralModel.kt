@@ -1414,6 +1414,17 @@ data class NeuralModel(
                     downloadSize = 6_717_054,
                     speed = Speed.Slow(6f),
                     checksum = "22119f716526a25880f69465b36c55d776b5ebfa800862e09b660bee2ba9fb93"
+                ),
+                // Viper Vision: the full-size Real-ESRGAN x4plus, AI upscale's optional
+                // "best quality, slow" choice.
+                NeuralModel(
+                    downloadLink = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/vipervision-ai-models/RealESRGAN_x4plus.onnx",
+                    title = "RealESRGAN x4 Plus (full)",
+                    description = null,
+                    type = Type.UPSCALE,
+                    downloadSize = 66_864_303,
+                    speed = Speed.VerySlow(18f),
+                    checksum = "35904bc848990977376ba0a15744ea8f387d668fff1ae6f8860f88cc508303bb"
                 )
             ).sortedBy { it.type?.ordinal }
         }

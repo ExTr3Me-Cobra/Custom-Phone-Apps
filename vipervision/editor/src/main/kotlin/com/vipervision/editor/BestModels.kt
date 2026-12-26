@@ -111,6 +111,16 @@ object BestModels {
         }
     }
 
+    const val X4PLUS = "realesrgan_x4plus"
+    const val X4PLUS_FILE = "RealESRGAN_x4plus.onnx"
+    const val X4PLUS_RAM_MB = 5_200L
+
+    /** "about 40 seconds", "about 3 minutes". */
+    fun timeText(seconds: Float): String = when {
+        seconds < 90 -> "about ${maxOf(1, seconds.toInt())} seconds"
+        else -> "about ${Math.round(seconds / 60f)} minutes"
+    }
+
     private fun prefs(context: Context) = context.getSharedPreferences("vv_best_models", Context.MODE_PRIVATE)
 
     /** The phone's memory in MB (what Android reports: a "12 GB" phone says about 11,000). */
@@ -152,4 +162,18 @@ object BestModels {
 }
 
 /** "[best] will take about [seconds] s. Use [quick] instead?": completed with true for the quick one. */
-class BestAsk(val best: String, val quick: String, val seconds: Int, val useQuick: kotlinx.coroutines.CompletableDeferred<Boolean>)
+class BestAsk(val best: String, val quick: String, val seconds: Float, val useQuick: kotlinx.coroutines.CompletableDeferred<Boolean>)
+
+/**
+ * A stronger choice of an AI tool: [key] is what's remembered about it, [quick] the lighter model
+ * that runs instead when it can't, [minRamMb] the least memory for it, and [alwaysAsk] whether
+ * its time estimate is shown before every run (otherwise only when it's over 20 seconds).
+ */
+class StrongChoice(val key: String, val quick: AiChoice, val minRamMb: Long, val alwaysAsk: Boolean) {
+    /** Why this phone can't use it (too little memory, or it failed here before); null if it can. */
+    fun unavailable(context: Context): String? = when {
+        !BestModels.hasMemory(context, minRamMb) -> "this phone has too little memory for it"
+        BestModels.failure(context, key) != null -> "it didn't work on this phone before"
+        else -> null
+    }
+}

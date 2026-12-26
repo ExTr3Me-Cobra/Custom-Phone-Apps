@@ -33,3 +33,4 @@ https://huggingface.co/onnx-community/sam2.1-hiera-base-plus-ONNX/resolve/main/o
 https://huggingface.co/onnx-community/sam2.1-hiera-base-plus-ONNX/resolve/main/onnx/vision_encoder.onnx_data sam2_base_plus__vision_encoder.onnx_data
 https://huggingface.co/onnx-community/sam2.1-hiera-base-plus-ONNX/resolve/main/onnx/prompt_encoder_mask_decoder.onnx sam2_base_plus__prompt_encoder_mask_decoder.onnx
 https://huggingface.co/onnx-community/sam2.1-hiera-base-plus-ONNX/resolve/main/onnx/prompt_encoder_mask_decoder.onnx_data sam2_base_plus__prompt_encoder_mask_decoder.onnx_data
+https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/medusa-viper-models/RealESRGAN_x4plus.onnx

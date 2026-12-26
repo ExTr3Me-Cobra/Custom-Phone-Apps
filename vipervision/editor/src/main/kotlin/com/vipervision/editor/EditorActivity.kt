@@ -239,7 +239,7 @@ class EditorActivity : ComposeActivity() {
                     AlertDialog(
                         onDismissRequest = {},
                         title = { Text("This will take a while") },
-                        text = { Text("${ask.best} will take about ${ask.seconds} seconds on this photo. Use ${ask.quick} instead?") },
+                        text = { Text("${ask.best} will take ${BestModels.timeText(ask.seconds)} on this photo. Use ${ask.quick} instead?") },
                         confirmButton = { TextButton(onClick = { ask.useQuick.complete(true) }) { Text("Use the quick one") } },
                         dismissButton = { TextButton(onClick = { ask.useQuick.complete(false) }) { Text("Wait for the best") } }
                     )
@@ -488,10 +488,20 @@ class EditorActivity : ComposeActivity() {
         }
         runCatching {
             // A stronger model this phone can't run: its quick stand-in, straight away.
-            val quick = quickFor(tool, picked)
-            if (quick != null) {
-                Retinexformer.unavailable(this@EditorActivity)?.let {
+            val strong = strongFor(tool, picked)
+            val quick = strong?.quick
+            if (strong != null && quick != null) {
+                strong.unavailable(this@EditorActivity)?.let {
                     fellBack = it
+                    choice = quick
+                }
+            }
+            if (quick != null && choice === picked) {
+                // A stronger model that can't be downloaded now (no connection…) isn't a failed tool either.
+                runCatching { fetch(choice) }.onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    ViperLog.error("AI", "${picked.title} couldn't be downloaded; using ${quick.title}", it)
+                    fellBack = "it couldn't be downloaded"
                     choice = quick
                 }
             }
@@ -512,18 +522,18 @@ class EditorActivity : ComposeActivity() {
             val full = withContext(Dispatchers.IO) { decodeImage(this@EditorActivity, input, maxSide) }
             ViperLog.i("AI", "Input ${ViperLog.describe(full)} (memory cap ${maxSide}px), from ${if (input == source) "the original" else "the previous step"}")
             // A stronger model that would take very long on this photo: asks first.
-            if (quick != null && choice === picked) {
-                val seconds = runCatching {
-                    withContext(Dispatchers.Default) { Retinexformer.estimateSeconds(this@EditorActivity, full.width, full.height) }
-                }.onFailure {
-                    BestModels.markFailed(this@EditorActivity, BestModels.RETINEXFORMER, it)
+            if (strong != null && quick != null && choice === picked) {
+                controller.busyMessage = "Checking how long ${picked.title.substringBefore(" (")} will take…"
+                val seconds = runCatching { estimateSeconds(strong, picked, full) }.onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    BestModels.markFailed(this@EditorActivity, strong.key, it)
                     fellBack = "it didn't work on this phone"
                     choice = quick
                 }.getOrDefault(0f)
                 ViperLog.i("AI", "${picked.title} would take about ${seconds.toInt()} s on this photo")
-                if (choice === picked && seconds > BestModels.SLOW_SECONDS) {
+                if (choice === picked && (strong.alwaysAsk || seconds > BestModels.SLOW_SECONDS)) {
                     val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
-                    controller.bestAsk = BestAsk(picked.title, quick.title, seconds.toInt(), answer)
+                    controller.bestAsk = BestAsk(picked.title, quick.title, seconds, answer)
                     val useQuick = answer.await()
                     controller.bestAsk = null
                     if (useQuick) {
@@ -540,12 +550,21 @@ class EditorActivity : ComposeActivity() {
                     if (total > 1) controller.busyMessage = "${tool.label} ($name)… ${min(done + 1, total)} of $total"
                 }
             }
-            val output = if (quick != null && choice === picked) {
+            val output = if (strong != null && quick != null && choice === picked) {
                 // The stronger model failing (out of memory, a part it can't run…) never fails
                 // the tool: the quick one runs instead, and it's remembered for this phone.
-                runCatching { run(choice) }.getOrElse {
+                val started = System.currentTimeMillis()
+                runCatching {
+                    run(choice).also {
+                        // How fast it really was, for the next estimate (Retinexformer notes its own).
+                        if (strong.key == BestModels.X4PLUS) BestModels.noteSpeed(
+                            this@EditorActivity, strong.key, full.width * full.height / 1e6f, System.currentTimeMillis() - started
+                        )
+                    }
+                }.getOrElse {
                     if (it is kotlinx.coroutines.CancellationException) throw it
-                    ViperLog.error("AI", "${picked.title} failed; running ${quick.title} instead", it)
+                    BestModels.markFailed(this@EditorActivity, strong.key, it)
+                    withContext(Dispatchers.IO) { aiRunner.release() }
                     fellBack = "it didn't work on this phone"
                     choice = quick
                     fetch(quick)
@@ -560,7 +579,7 @@ class EditorActivity : ComposeActivity() {
                     if (tool == AiTool.RemoveBackground) ", ${ViperLog.transparency(result.preview)}" else "")
             controller.addPixelStep(controller.state.pixelSteps + PixelStep.Ai(tool, choice.modelName), result)
             // Which model ran, whenever there was more than one it could have been.
-            if (quickFor(tool, picked) != null) {
+            if (strongFor(tool, picked) != null) {
                 val note = fellBack?.let { "${tool.label}: used ${choice.title} (${picked.title.substringBefore(" (")}: $it)" }
                     ?: "${tool.label}: ${choice.title}"
                 Toast.makeText(this@EditorActivity, note, if (fellBack != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
@@ -575,9 +594,38 @@ class EditorActivity : ComposeActivity() {
         controller.isBusy = false
     }
 
-    /** The quick model to fall back to when [picked] is a stronger one; null when it isn't. */
-    private fun quickFor(tool: AiTool, picked: AiChoice): AiChoice? =
-        if (picked.modelName == Retinexformer.FILE) tool.choices.first { it.modelName == "zero_dcepp.onnx" } else null
+    /** What [picked] falls back to and when, if it's one of the stronger models; null when it isn't. */
+    private fun strongFor(tool: AiTool, picked: AiChoice): StrongChoice? = when (picked.modelName) {
+        Retinexformer.FILE -> StrongChoice(
+            BestModels.RETINEXFORMER, tool.choices.first { it.modelName == "zero_dcepp.onnx" }, Retinexformer.MIN_RAM_MB, alwaysAsk = false
+        )
+        // Slow on any phone, so its time is always shown first.
+        BestModels.X4PLUS_FILE -> StrongChoice(
+            BestModels.X4PLUS, tool.choices.first { !it.optional }, BestModels.X4PLUS_RAM_MB, alwaysAsk = true
+        )
+        else -> null
+    }
+
+    /**
+     * About how long the stronger model [choice] takes on [full], from its speed on this phone:
+     * the last real run's, or (the first time) one small piece timed now.
+     */
+    private suspend fun estimateSeconds(strong: StrongChoice, choice: AiChoice, full: Bitmap): Float {
+        if (strong.key == BestModels.RETINEXFORMER) {
+            return withContext(Dispatchers.Default) { Retinexformer.estimateSeconds(this@EditorActivity, full.width, full.height) }
+        }
+        val megapixels = full.width * full.height / 1e6f
+        BestModels.estimateSeconds(this, strong.key, megapixels)?.let { return it }
+        val side = 96
+        val piece = withContext(Dispatchers.Default) { Bitmap.createScaledBitmap(full, side, side, true) }
+        aiRunner.run(choice, piece) { _, _ -> }.recycle() // loads the model; not timed
+        val started = System.currentTimeMillis()
+        aiRunner.run(choice, piece) { _, _ -> }.recycle()
+        // Pieces of a real photo overlap a little: a tenth more work than its pixels.
+        BestModels.noteSpeed(this, strong.key, side * side / 1e6f / 1.1f, max(1L, System.currentTimeMillis() - started))
+        if (piece !== full) piece.recycle()
+        return BestModels.estimateSeconds(this, strong.key, megapixels) ?: 0f
+    }
 
     /** Try all: every model of [tool] on a screen-sized copy of the photo, to compare (see AiTrial). */
     private fun CoroutineScope.tryAll(tool: AiTool) = launch {
@@ -592,7 +640,11 @@ class EditorActivity : ComposeActivity() {
                 val n = "${i + 1} of ${tool.choices.size}"
                 runCatching {
                     // A stronger model this phone can't run isn't downloaded just to fail.
-                    if (choice.modelName == Retinexformer.FILE) Retinexformer.unavailable(this@EditorActivity)?.let { error(it) }
+                    strongFor(tool, choice)?.let { strong ->
+                        strong.unavailable(this@EditorActivity)?.let { error(it) }
+                        // The slow, always-asked ones are only compared once they're on the phone.
+                        if (strong.alwaysAsk && !aiRunner.isReady(choice)) error("not downloaded: pick it once to add it to Try all")
+                    }
                     if (!aiRunner.isReady(choice) || choice.isBundled) {
                         controller.busyMessage = "Downloading ${choice.title} ($n)…"
                         aiRunner.download(choice) { controller.busyMessage = "Downloading ${choice.title} ($n)… ${(it * 100).toInt()}%" }

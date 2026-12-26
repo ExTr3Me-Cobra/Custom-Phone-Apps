@@ -138,6 +138,12 @@ enum class AiTool(val label: String, val description: String, val choices: List<
             AiChoice(
                 "RealESRGAN_x2plus.ort", "Real-ESRGAN 2× (natural)",
                 "Twice the size with a natural look, for photos that only need a bit more."
+            ),
+            AiChoice(
+                BestModels.X4PLUS_FILE, "Real-ESRGAN x4plus (best quality, slow)",
+                "Four times the size with the most natural detail. Very slow: it tells you how " +
+                        "long this photo will take before it starts, and you can pick the quick one instead.",
+                optional = true
             )
         )
     ),
@@ -225,7 +231,8 @@ class AiRunner(private val repository: AiToolsRepository<Bitmap>, private val co
             // that have a strength setting (face restoration blends by it).
             params = NeuralParams(
                 strength = if (model.isFaceRestoration) 100f else 65f,
-                chunkSize = 512,
+                // The full Real-ESRGAN x4plus takes over a GB for a 256 px piece: smaller pieces.
+                chunkSize = if (choice.modelName == BestModels.X4PLUS_FILE) 256 else 512,
                 overlap = 16,
                 enableChunking = !model.isNonChunkable
             )

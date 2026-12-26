@@ -188,6 +188,10 @@ jobs:
           mkdir -p slim pack/assets/vv_models
           gh release download "$TAG" --repo "$REPO" --pattern ViperVision.apk --dir slim
           gh release download vipervision-ai-models --repo "$REPO" --dir pack/assets/vv_models
+          # The optional stronger models (about 1.1 GB) aren't packed: the app downloads the ones
+          # asked for from Settings → AI models, and every tool works without them.
+          (cd pack/assets/vv_models && rm -f ppocrv5_server_det.onnx retinexformer_lol_v2_real.onnx RealESRGAN_x4plus.onnx \
+            depth_anything_v2_base__* sam2_small__* sam2_base_plus__*)
           # The names and sizes the app looks for (AndroidDownloadManager.copyBundled).
           (cd pack/assets/vv_models && for f in *; do [ "$f" = index.txt ] && continue; echo "$f $(stat -c%s "$f")"; done > index.txt)
           cat pack/assets/vv_models/index.txt

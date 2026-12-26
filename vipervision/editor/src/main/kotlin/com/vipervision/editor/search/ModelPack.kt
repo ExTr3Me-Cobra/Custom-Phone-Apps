@@ -179,6 +179,11 @@ object ModelPack {
                 neural(NeuralModel.entries.first { it.name == com.vipervision.editor.Retinexformer.FILE }),
                 usedBy = "Low light: also cleans up noise and colour",
                 key = com.vipervision.editor.BestModels.RETINEXFORMER, minRamMb = com.vipervision.editor.Retinexformer.MIN_RAM_MB
+            ),
+            Optional(
+                neural(NeuralModel.entries.first { it.name == com.vipervision.editor.BestModels.X4PLUS_FILE }),
+                usedBy = "AI upscale: best quality, slow (shows its time before it starts)",
+                key = com.vipervision.editor.BestModels.X4PLUS, minRamMb = com.vipervision.editor.BestModels.X4PLUS_RAM_MB
             )
         )
     }
