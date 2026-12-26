@@ -192,7 +192,10 @@ class DirectoryAdapter(
             findItem(R.id.vv_cab_merge).isVisible = selectedKeys.size >= 2 &&
                 getSelectedPaths().none { it == FAVORITES || it == RECYCLE_BIN }
 
-            findItem(R.id.cab_lock).isVisible = selectedPaths.any { !config.isFolderProtected(it) }
+            // Viper Vision: no Lock folder, Create Shortcut, Exclude, Hide folder or Move to Locked
+            // album here (Unlock and Unhide stay for folders already locked or hidden).
+            findItem(R.id.cab_lock).isVisible = false
+            findItem(R.id.cab_exclude).isVisible = false
             findItem(R.id.cab_unlock).isVisible = selectedPaths.any { config.isFolderProtected(it) }
 
             findItem(R.id.cab_empty_recycle_bin).isVisible = isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
@@ -200,9 +203,9 @@ class DirectoryAdapter(
             findItem(R.id.cab_empty_disable_recycle_bin).isVisible = false
             findItem(R.id.cab_change_order).isVisible = false
 
-            findItem(R.id.cab_create_shortcut).isVisible = isOneItemSelected
+            findItem(R.id.cab_create_shortcut).isVisible = false
             // Viper Vision: every photo and video of the picked albums into the Locked album.
-            findItem(R.id.vv_cab_move_locked).isVisible = selectedPaths.none { it == FAVORITES || it == RECYCLE_BIN }
+            findItem(R.id.vv_cab_move_locked).isVisible = false
 
             checkHideBtnVisibility(this, selectedPaths)
             checkPinBtnVisibility(this, selectedPaths)
@@ -283,8 +286,7 @@ class DirectoryAdapter(
     }
 
     private fun checkHideBtnVisibility(menu: Menu, selectedPaths: ArrayList<String>) {
-        menu.findItem(R.id.cab_hide).isVisible =
-            (!isRPlus() || isExternalStorageManager()) && selectedPaths.any { !it.doesThisOrParentHaveNoMedia(HashMap(), null) }
+        menu.findItem(R.id.cab_hide).isVisible = false
 
         menu.findItem(R.id.cab_unhide).isVisible =
             (!isRPlus() || isExternalStorageManager()) && selectedPaths.any { it.doesThisOrParentHaveNoMedia(HashMap(), null) }
