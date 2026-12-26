@@ -69,4 +69,4 @@ a new release. The code is in `app/src/main/java/com/rammonitor/app/`:
 | `widget/RamWidget.kt` | The circle widget |
 | `ui/` | The four screens |
 
-The icon is drawn by `art/make_icon.py` (run it, then `art/render.js`, to change it).
+The icon is `art/ram_constrictor.png`; `art/ram_constrictor_transparent.png` is the same with a clear background, which the app uses.
