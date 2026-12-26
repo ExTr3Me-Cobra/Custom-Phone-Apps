@@ -1834,7 +1834,13 @@ export function openViperVision() {
   window.addEventListener('resize', layout);
   window.addEventListener('resize', demiPlace);
   // While this window is open with a picture, Medusa keeps the picture and the loaded AI models.
-  keepAlive = setInterval(() => { if (sid() && !S.busy) send('/history', { sid: sid(), do: 'info' }).catch((e) => gone(e)); }, 60000);
+  keepAlive = setInterval(() => {
+    if (sid() && !S.busy) send('/history', { sid: sid(), do: 'info' }).catch((e) => gone(e));
+    else if (!sid()) getJson('/models').catch(() => {});      // no picture yet: the window still says it is open
+  }, 60000);
+  // The window is open and nobody is chatting: Viper Vision takes the graphics card now, before a picture is
+  // even picked, so every tool is loaded by the time one is needed.
+  send('/models', { do: 'all' }).catch(() => {});
   document.body.appendChild(page);
   document.body.classList.add('ls-viper-open');     // see viper.css: lets the background animation show
   render();

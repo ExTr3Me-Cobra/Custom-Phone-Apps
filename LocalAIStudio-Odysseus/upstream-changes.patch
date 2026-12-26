@@ -781,10 +781,10 @@ index 0000000..05a1994
 +  box-shadow: 0 0 0 2px rgba(0,0,0,.6); pointer-events: none; }
 diff --git a/localstudio/static/viper.js b/localstudio/static/viper.js
 new file mode 100644
-index 0000000..b330ae5
+index 0000000..b90e951
 --- /dev/null
 +++ b/localstudio/static/viper.js
-@@ -0,0 +1,1841 @@
+@@ -0,0 +1,1847 @@
 +// Viper Vision inside Medusa: Viper Vision's photo editing tools, laid out for a desktop window
 +// and drawn with Medusa's own theme (colours, font, borders).
 +//
@@ -2621,7 +2621,13 @@ index 0000000..b330ae5
 +  window.addEventListener('resize', layout);
 +  window.addEventListener('resize', demiPlace);
 +  // While this window is open with a picture, Medusa keeps the picture and the loaded AI models.
-+  keepAlive = setInterval(() => { if (sid() && !S.busy) send('/history', { sid: sid(), do: 'info' }).catch((e) => gone(e)); }, 60000);
++  keepAlive = setInterval(() => {
++    if (sid() && !S.busy) send('/history', { sid: sid(), do: 'info' }).catch((e) => gone(e));
++    else if (!sid()) getJson('/models').catch(() => {});      // no picture yet: the window still says it is open
++  }, 60000);
++  // The window is open and nobody is chatting: Viper Vision takes the graphics card now, before a picture is
++  // even picked, so every tool is loaded by the time one is needed.
++  send('/models', { do: 'all' }).catch(() => {});
 +  document.body.appendChild(page);
 +  document.body.classList.add('ls-viper-open');     // see viper.css: lets the background animation show
 +  render();
@@ -3903,7 +3909,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..ee9baef 100644
+index d9be926..e7c9ce3 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -4242,8 +4248,8 @@ index d9be926..ee9baef 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=360">
-+<script type="module" src="/lo/static/localstudio.js?v=360"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=361">
++<script type="module" src="/lo/static/localstudio.js?v=361"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>

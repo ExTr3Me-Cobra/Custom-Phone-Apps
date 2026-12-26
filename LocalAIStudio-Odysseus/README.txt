@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.60 (built on Odysseus)
+MEDUSA AI STUDIO 3.61 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -213,7 +213,8 @@ Rotate and crop, Adjust, and Draw and decorate.
   not download them again. Three small ones come inside Medusa itself. If one is ever missing you
   can also download it in Viper Vision (three dots > AI models), from the same place. Demi cannot
   download them. The part that runs the models has no network access at all.
-- While a picture is open and you are not chatting, Viper Vision takes the graphics card: Demi's
+- While the Viper Vision window is open and you are not chatting (even before you pick a
+  picture), Viper Vision takes the graphics card: Demi's
   chat model is unloaded and every Viper Vision model is loaded, so any tool starts at once. When
   you send Demi a message (the Ask Demi box, the chat, the phone), the Viper Vision models are let
   go and Demi loads on the spot (that first answer takes longer); a tool she uses loads only what

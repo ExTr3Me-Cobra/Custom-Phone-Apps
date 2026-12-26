@@ -294,6 +294,7 @@ def register(app, require_header) -> None:
     # ---- AI models ---------------------------------------------------------------------------------
     @app.get("/lo/api/viper/models")
     async def vv_models():
+        _seen[0] = time.time()               # the window asks this while it is open without a picture
         return JSONResponse(await asyncio.to_thread(viper_ai.overview), headers=_NO_STORE)
 
     @app.post("/lo/api/viper/models")
