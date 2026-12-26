@@ -50,6 +50,8 @@ jobs:
               copy) gh release download vipervision-ai-models --repo "$REPO" -p "$name" -D work ;;
               url) curl -fL --retry 4 --retry-delay 5 -o "$out" "$src" ;;
               file) cp "$DIR/$name" "$out" ;;
+              lamafix) gh release download "$TAG" --repo "$REPO" -p "$src" -D work/l \
+                       && python "$DIR/lama_f32.py" "work/l/$src" "$out" ;;
               esrgan) curl -fL --retry 4 --retry-delay 5 -o work/in.pth "$src" && python "$DIR/esr2onnx.py" work/in.pth "$out" ;;
               merge) mkdir -p work/m && curl -fL --retry 4 --retry-delay 5 -o "work/m/${src##*/}" "$src" \
                        && curl -fL --retry 4 --retry-delay 5 -o "work/m/${src##*/}_data" "${src}_data" \
