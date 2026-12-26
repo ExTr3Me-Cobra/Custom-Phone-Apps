@@ -1,0 +1,34 @@
+# Every AI model Medusa's Viper Vision uses. The workflow medusa-models.yml puts each one into the release
+# "medusa-viper-models" of this repository, which is the only place Medusa's installer downloads them from.
+# name  sha256 (or - for files copied from the phone app's release)  how  where
+#   copy: from this repository's vipervision-ai-models release     url: downloaded once from there
+#   file: kept in this folder     esrgan / merge: made by the script named, from the files given
+face_detection_yunet_2023mar.onnx - copy -
+gfpgan_v1.4.onnx - copy -
+codeformer.onnx - copy -
+onnx__enhance__scunet__scunet_color-GAN.onnx - copy -
+onnx__enhance__scunet__scunet_color-PSNR.onnx - copy -
+deblurring_nafnet_2025may.onnx - copy -
+upscalers__1x-Fatality-DeBlur.onnx - copy -
+onnx__enhance__fbcnn__fbcnn_color_fp16.onnx - copy -
+onnx__enhance__other-models__1x_SBDV-DeJPEG-Lite_130000_G.ort - copy -
+zero_dcepp.onnx - copy -
+onnx__enhance__other-models__nanomodels__1xOverExposureCorrection_compact-fp16.onnx - copy -
+onnx__enhance__upscale__x4-UltraSharpV2_Lite_fp16_op17.ort - copy -
+onnx__enhance__upscale__RealESRGAN-x4v3.ort - copy -
+onnx__enhance__upscale__RealESRGAN_x2plus.ort - copy -
+birefnet_swin_tiny.ort - copy -
+onnx__inpaint__lama__LaMa_dynamic.onnx - copy -
+onnx__model.onnx - copy -
+bisenet_resnet_18.onnx - copy -
+encoder.onnx - copy -
+decoder.onnx - copy -
+paddleocr__paddleocr_v5_en.zip - copy -
+birefnet_general.onnx 58f621f00f5d756097615970a88a791584600dcf7c45b18a0a6267535a1ebd3c url https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-epoch_244.onnx
+depth_anything_v2_large.onnx 36ab02ffa2094c74e00ec3fd85ca6641811a91ac4f494a5812d193a3764a359b url https://github.com/fabio-sim/Depth-Anything-ONNX/releases/download/v2.0.0/depth_anything_v2_vitl.onnx
+ppocrv5_server_det.onnx 10803475a591f7dc623e24670fb5752ec94d39a1f8cf069aac1b6f0ce19cfc85 url https://huggingface.co/PaddlePaddle/PP-OCRv5_server_det_onnx/resolve/main/inference.onnx
+4x-UltraSharpV2_fp32_op17.onnx 6c0201e3403745f39a9aa5273c50ed084cf6c4af5a71a4654c30252cf19bf0a5 url https://huggingface.co/Kim2091/UltraSharpV2/resolve/main/4x-UltraSharpV2_fp32_op17.onnx
+retinexformer_lol_v2_real.onnx 22119f716526a25880f69465b36c55d776b5ebfa800862e09b660bee2ba9fb93 file -
+sam2.1_large_decoder.onnx 69359ef24477f4e5ba4de16fdaf7d3c307275ecce9116fdcb66ab2c951f4c41c file -
+RealESRGAN_x4plus.onnx 35904bc848990977376ba0a15744ea8f387d668fff1ae6f8860f88cc508303bb esrgan https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth
+sam2.1_large_encoder.onnx 104f089a280074567e2896deb252d113f1fdb5b7855a19ea8aff2365b60224b2 merge https://huggingface.co/onnx-community/sam2.1-hiera-large-ONNX/resolve/main/onnx/vision_encoder.onnx
