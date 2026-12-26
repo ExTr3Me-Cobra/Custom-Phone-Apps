@@ -144,7 +144,7 @@ TOOLS: dict[str, dict] = {
     },
 }
 # These come from Medusa's own helpers and are already worded for it.
-OWN_PREFIXES = ("mcp__lsfiles__", "mcp__lsweb__", "mcp__memory__", "mcp__rag__")
+OWN_PREFIXES = ("mcp__lsfiles__", "mcp__lsviper__", "mcp__lsweb__", "mcp__memory__", "mcp__rag__")
 
 # Rule blocks Odysseus adds to the instructions. Each is a heading plus the lines under it.
 _DROP_HEADINGS = (

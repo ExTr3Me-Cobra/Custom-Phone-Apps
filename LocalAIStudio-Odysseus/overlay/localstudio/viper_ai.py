@@ -581,11 +581,9 @@ def live(s: viper.Session, tool: str, params: dict, max_side: int, blobs: dict):
                 left += g
             else:
                 sel = m if sel is None else np.maximum(sel, m)
-        if sel is not None:
-            st["blemish_sel"] = sel
-        st["blemish_left"] = left
-        if sel is None:
-            raise ViperError("No clear edge was found there. Paint a little more of it.")
+        if left:                       # strokes with no clear edge under them stay as they were painted
+            sel = _worker.call("mask_of", left, pw, ph, sel)
+        st["blemish_sel"] = sel
         return _Counted(Image.fromarray(sel, "L"), len(left))
     raise ViperError("That tool is not known.")
 

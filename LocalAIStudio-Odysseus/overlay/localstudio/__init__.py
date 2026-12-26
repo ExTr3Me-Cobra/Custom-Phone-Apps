@@ -136,6 +136,15 @@ def _patch_builtin_mcp() -> None:
     except Exception:
         logger.exception("Could not set the web helper's log")
     b._BUILTIN_SERVICE_ENV["lsfiles"] = ()
+    # Demi's picture editing: the helper only passes her steps to this app, with a key made at startup.
+    b._BUILTIN_SERVERS["lsviper"] = ("localstudio/viper_server.py", "Medusa AI Studio: Picture editing")
+    b._BUILTIN_SERVICE_ENV["lsviper"] = ("LS_VIPER_URL", "LS_VIPER_KEY")
+    try:
+        from localstudio import viper_api
+        os.environ["LS_VIPER_URL"] = "http://127.0.0.1:" + os.environ.get("APP_PORT", "7000")
+        os.environ["LS_VIPER_KEY"] = viper_api.DEMI_KEY
+    except Exception:
+        logger.exception("Could not set up picture editing for the assistant")
 
 
 def find_ffmpeg() -> str:

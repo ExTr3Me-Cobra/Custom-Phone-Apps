@@ -201,6 +201,13 @@ def get(sid: str) -> Session:
         return s
 
 
+def latest():
+    """The picture used most recently, or None."""
+    with _lock:
+        _sweep()
+        return max(_sessions.values(), key=lambda x: x.used) if _sessions else None
+
+
 def close(sid: str) -> None:
     with _lock:
         _sessions.pop(str(sid or ""), None)

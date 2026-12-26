@@ -302,8 +302,7 @@ def sam_encode(rgb: np.ndarray) -> dict:
     return {k: np.asarray(v, np.float32) for k, v in zip(names, out)}
 
 
-def sam_logits(emb: dict, points, box=None) -> np.ndarray:
-    """points: [(x, y, positive)] as fractions. box: (l, t, r, b) fractions or None. Returns 256 x 256 scores."""
+def _sam_run(emb: dict, points, box):
     coords, labels = [], []
     if box is not None:
         l, t, r, b = [min(1.0, max(0.0, float(v))) for v in box]
@@ -312,17 +311,31 @@ def sam_logits(emb: dict, points, box=None) -> np.ndarray:
     for (x, y, pos) in points:
         coords.append((min(1.0, max(0.0, float(x))) * 1024, min(1.0, max(0.0, float(y))) * 1024))
         labels.append(1 if pos else 0)
-    if not coords:
-        raise EngineError("Nothing is marked yet.")
     feeds = {"image_embed": emb["image_embed"], "high_res_0": emb["high_res_0"], "high_res_1": emb["high_res_1"],
              "point_coords": np.array([coords], np.float32), "point_labels": np.array([labels], np.int64)}
     logits, iou = run("sam_dec", feeds, ["mask_logits", "iou"])
-    logits = np.asarray(logits, np.float32).reshape(-1, 256, 256)
-    iou = np.asarray(iou, np.float32).reshape(-1)
-    best = 0
+    return np.asarray(logits, np.float32).reshape(-1, 256, 256), np.asarray(iou, np.float32).reshape(-1)
+
+
+def sam_logits(emb: dict, points, box=None) -> np.ndarray:
+    """points: [(x, y, positive)] as fractions. box: (l, t, r, b) fractions or None. Returns 256 x 256 scores."""
+    if not points and box is None:
+        raise EngineError("Nothing is marked yet.")
+    logits, iou = _sam_run(emb, points, box)
     if len(points) == 1 and box is None and len(iou) >= 4:
-        best = 1 + int(np.argmax(iou[1:4]))
-    return logits[best]
+        return logits[1 + int(np.argmax(iou[1:4]))]
+    best = logits[0]
+    wanted = [(x, y) for x, y, pos in points if pos]
+    if box is not None and wanted:
+        # With the box, the model sometimes settles on one small part (a face, not the person). The
+        # answer that holds more of what was painted wins.
+        def held(m):
+            return sum(1 for x, y in wanted if m[min(255, int(y * 256)), min(255, int(x * 256))] > 0)
+        if held(best) < len(wanted):
+            alt, alt_iou = _sam_run(emb, points, None)
+            if held(alt[0]) > held(best):
+                best = alt[0]
+    return best
 
 
 def sam_mask(logits: np.ndarray, w: int, h: int) -> np.ndarray:

@@ -77,6 +77,8 @@ def fake(tool: str, content: str):
         return "No documents in the Library match."
     if tool in ("create_document", "update_document", "edit_document", "suggest_document"):
         return "Document saved to the Library. The user can open it from the Library."
+    if tool == "mcp__lsviper__edit_picture":
+        return "Done (test chat: no picture was touched). The change shows in Viper Vision now."
     if tool == "mcp__lsfiles__create_file":
         return "File created. Download link: /lo/files/test-file"
     return None

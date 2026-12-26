@@ -117,7 +117,12 @@ def _completed_change(ledger: EvidenceLedger) -> bool:
         if (tool in _CHANGE_TOOLS or verb in _CHANGE_ACTIONS
                 or "export" in tool.lower() or "save" in tool.lower()):
             return True
-    return False
+    return _edited_picture(ledger)
+
+
+def _edited_picture(ledger: EvidenceLedger) -> bool:
+    """Medusa: the picture tool ran this turn, so "I brightened it" is backed by something real."""
+    return any(tool == "mcp__lsviper__edit_picture" for tool, _ in getattr(ledger, "ran_ok", ()))
 
 
 def _supported_prose(text: str, ledger: EvidenceLedger, decision: CompletionDecision) -> tuple[str, str]:
@@ -146,8 +151,10 @@ def _supported_prose(text: str, ledger: EvidenceLedger, decision: CompletionDeci
             elif claim == 'execution':
                 # A generic assertion cannot be tied confidently to a receipt;
                 # one naming operations this turn completed can.
-                if not ledger._supports_operation_claim(scope):
+                if not ledger._supports_operation_claim(scope) and not _edited_picture(ledger):
                     why = 'no matching operation supports the execution claim'
+            elif claim == 'terminal' and _edited_picture(ledger):
+                pass
             elif claim == 'terminal' and decision.status not in {CompletionStatus.SATISFIED, CompletionStatus.VERIFIED}:
                 why = incomplete or 'no successful execution supports completion'
             if why:

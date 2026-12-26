@@ -136,11 +136,14 @@ def main() -> None:
             out = E.erase(out, m.astype(np.float32) / 255.0, grow=grow, plain=True)
         return out
 
+    def mask_of(strokes, w, h, base):
+        return np.rint(E.strokes_mask(strokes, w, h, base=base) * 255.0).astype(np.uint8)
+
     table = {
         "ping": lambda: E.loaded(), "warm": E.warm, "unload": E.unload, "loaded": E.loaded,
         "enhance": E.enhance, "matte": E.matte, "restore_faces": E.restore_faces, "faces": faces,
         "sam_encode": E.sam_encode, "sam_masks": sam_masks, "depth": E.depth, "detect_text": E.detect_text,
-        "erase": E.erase, "erase_marked": erase_marked, "erase_quads": erase_quads, "refine": refine, "auto_borders": auto_borders,
+        "erase": E.erase, "erase_marked": erase_marked, "erase_quads": erase_quads, "refine": refine, "mask_of": mask_of, "auto_borders": auto_borders,
         "portrait": F.portrait, "relight_prepare": F.relight_prepare, "relight": F.relight, "retouch": F.retouch,
         "red_eye": F.red_eye,
     }

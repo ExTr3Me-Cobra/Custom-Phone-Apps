@@ -9,7 +9,7 @@ import { COMMANDS, LEGACY_ALIASES } from '/static/js/slashCommands.js?v=20260921
 
 import { initPhone } from '/lo/static/phone.js?v=2';
 import { initRings } from './rings.js?v=1';
-import { openViperVision } from './viper.js?v=4';
+import { openViperVision } from './viper.js?v=6';
 // Same URL (query string included) as the app's own files use, so this is the same module instance.
 import themeModule from '/static/js/theme.js?v=20260911organsrain1';
 

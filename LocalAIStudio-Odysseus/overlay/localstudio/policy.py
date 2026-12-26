@@ -24,6 +24,7 @@ logger = logging.getLogger("localstudio.policy")
 
 WEB_TOOL = "mcp__lsweb__ask_web"
 FILE_TOOL = "mcp__lsfiles__create_file"
+VIPER_TOOL = "mcp__lsviper__edit_picture"
 
 # The only tools the agent may use. Everything here only reads your files,
 # works inside the app's own library/gallery, or makes a download for you.
@@ -34,7 +35,7 @@ ALLOWED_TOOLS = frozenset({
     "search_chats", "manage_memory", "list_sessions",
     "update_plan", "ask_user",
 })
-ALLOWED_MCP_PREFIXES = ("mcp__memory__", "mcp__rag__", "mcp__lsfiles__", "mcp__lsweb__")
+ALLOWED_MCP_PREFIXES = ("mcp__memory__", "mcp__rag__", "mcp__lsfiles__", "mcp__lsweb__", "mcp__lsviper__")
 
 # Everything Odysseus offers that is not allowed. Sent as "disabled" so the
 # model is never even told about these tools (the allowlist is the real lock).
@@ -205,6 +206,16 @@ def _instructions(session_id: str) -> str:
         "DOWNLOADABLE FILES: when the user asks for a Word document, a .txt, .md, .csv, .ps1, .html or "
         f"similar file, call {FILE_TOOL} with filename, format and the full content (Markdown for Word), "
         "then give the user the download link it returns.",
+        f"PICTURE EDITING: {VIPER_TOOL} edits a picture with Viper Vision's tools (adjust, crop, rotate, resize, text, "
+        "remove background, restore faces, denoise, deblur, upscale, red eye, portrait blur, relight, face retouch, "
+        "erase a thing, remove text and more). Use picture \"open\" for the picture the user has open in Viper Vision; "
+        "for a file, find its full path with glob or ls first and you get back a download link to a new copy (the "
+        "user's file is never changed). Put every step of one request into ONE call, in order. Use gentle amounts "
+        "unless asked for a strong effect (an adjust of 15 to 30 is clearly visible). You cannot see the picture "
+        "through this tool: if a step needs a spot in the picture and you don't know where it is, ask the user, or "
+        "for a file look with inspect_media first. If the tool says a model is not downloaded, tell the user to "
+        "download it in Viper Vision (three dots, AI models); you cannot download it. Afterwards say in a sentence "
+        "what you did; never claim an edit you did not make with the tool.",
         "ARTIFACTS: for a self-contained web page, app, game, chart, diagram or document the user will "
         "look at or use, put it in ONE fenced block whose language is artifact-html, artifact-react, "
         "artifact-svg, artifact-mermaid or artifact-markdown. The first line inside the block must be "
@@ -677,7 +688,7 @@ def patch_media_paths() -> None:
 
 
 def _wanted_tools() -> frozenset:
-    return ALLOWED_TOOLS | {FILE_TOOL} | ({WEB_TOOL} if state.internet_enabled() else set())
+    return ALLOWED_TOOLS | {FILE_TOOL, VIPER_TOOL} | ({WEB_TOOL} if state.internet_enabled() else set())
 
 
 def patch_authority() -> None:
@@ -798,6 +809,7 @@ def patch_capabilities() -> None:
         WEB_TOOL: T._capabilities(T.ToolEffect.BROKERED_NETWORK_READ,
                                   result_integrity=T.ResultIntegrity.EXTERNAL_UNTRUSTED),
         FILE_TOOL: T._capabilities(T.ToolEffect.USER_INTERACTION),
+        VIPER_TOOL: T._capabilities(T.ToolEffect.USER_INTERACTION),
     }
 
     def capabilities_for_tool(tool_name):
@@ -821,7 +833,7 @@ def patch_effect_notes() -> None:
         return
 
     def effect_disclosures(self):
-        return tuple(f for f in original(self) if FILE_TOOL not in f and WEB_TOOL not in f)
+        return tuple(f for f in original(self) if FILE_TOOL not in f and WEB_TOOL not in f and VIPER_TOOL not in f)
 
     effect_disclosures._localstudio = True
     EvidenceLedger.effect_disclosures = effect_disclosures

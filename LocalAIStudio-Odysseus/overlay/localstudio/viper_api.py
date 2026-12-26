@@ -22,6 +22,7 @@ from . import viper, viper_ops
 logger = logging.getLogger("localstudio.viper")
 
 _NO_STORE = {"Cache-Control": "no-store"}
+DEMI_KEY = secrets.token_hex(24)     # handed only to Demi's picture helper process
 MAX_VIEW = 4096
 
 # ---- long jobs (AI tools, model downloads) ------------------------------------------------------------
@@ -105,7 +106,25 @@ def _fail(e: Exception) -> HTTPException:
     return HTTPException(409 if isinstance(e, viper.ViperError) else 400, str(e))
 
 
+_seen = [time.time()]            # when Viper Vision last asked for anything
+
+
+def _idle_watch() -> None:
+    """Viper Vision's window checks in while it is open. A few minutes after it stops (the window or
+    the app was closed), the AI helper is stopped so the models leave memory."""
+    from . import viper_ai
+    while True:
+        time.sleep(30)
+        try:
+            busy = any(not j["done"] for j in list(_jobs.values()))
+            if not busy and time.time() - _seen[0] > 180 and viper_ai._worker.alive():
+                viper_ai.unload()
+        except Exception:
+            pass
+
+
 def _session(sid) -> viper.Session:
+    _seen[0] = time.time()
     try:
         return viper.get(sid)
     except viper.ViperError as e:
@@ -132,6 +151,7 @@ def _apply_list(img, ops: list, blobs: dict | None = None):
 
 def register(app, require_header) -> None:
     from . import viper_ai
+    threading.Thread(target=_idle_watch, name="viper-idle", daemon=True).start()
 
     @app.post("/lo/api/viper/open")
     async def vv_open(request: Request):
@@ -156,12 +176,14 @@ def register(app, require_header) -> None:
         return JSONResponse(s.info(), headers=_NO_STORE)
 
     @app.get("/lo/api/viper/view")
-    async def vv_view(sid: str, max: int = 1600, v: int = 0, original: int = 0):
+    async def vv_view(sid: str, max: int = 1600, v: int = 0, original: int = 0, flat: int = 0):
         s = _session(sid)
 
         def work():
             if original:
                 return viper.encode_view(viper.fit(s.original, _max(max)))
+            if flat:                                   # with the cut-away parts showing again (to paint them back)
+                return viper.encode_view(viper.preview_base(s, _max(max) or 1600).convert("RGB"))
             return viper.encode_view(viper.preview_base(s, _max(max)) if _max(max) else s.img)
         data, mime = await asyncio.to_thread(work)
         return Response(data, media_type=mime, headers=_NO_STORE)
@@ -269,6 +291,7 @@ def register(app, require_header) -> None:
     async def vv_models_do(request: Request):
         require_header(request)
         body = await request.json()
+        _seen[0] = time.time()
         act = str(body.get("do") or "")
         ids = [str(i) for i in (body.get("ids") or [])][:64]
         if act == "download":
@@ -399,6 +422,60 @@ def register(app, require_header) -> None:
         _run_job(job, work)
         return JSONResponse(_job_view(job), headers=_NO_STORE)
 
+    @app.post("/lo/api/viper/demi")
+    async def vv_demi(request: Request):
+        """Only Demi's own picture helper may call this: it carries a key made when the app started."""
+        import hmac
+        if not hmac.compare_digest(request.headers.get("X-Viper-Key", ""), DEMI_KEY):
+            raise HTTPException(403, "Not allowed.")
+        body = await request.json()
+        body = body if isinstance(body, dict) else {}
+        if body.get("job"):                       # the helper asks how its edit is getting on
+            job = _jobs.get(str(body["job"]))
+            if not job or job["kind"] != "demi":
+                raise HTTPException(404, "That edit is not known.")
+            return JSONResponse({"done": bool(job["done"]), "result": job["result"]}, headers=_NO_STORE)
+        job = _new_job("demi")
+        job["state"] = "running"
+        threading.Thread(target=_demi_edit, args=(body, job), name="viper-demi", daemon=True).start()
+        return JSONResponse({"job": job["id"]}, headers=_NO_STORE)
+
+    @app.post("/lo/api/viper/demi/target")
+    async def vv_demi_target(request: Request):
+        """The Ask Demi box says which picture it sits on, so "the open picture" is that one."""
+        require_header(request)
+        body = await request.json()
+        s = _session(body.get("sid"))
+        _demi_target[0] = s.id
+        return JSONResponse(s.info(), headers=_NO_STORE)
+
+    @app.post("/lo/api/viper/demi/chat")
+    async def vv_demi_chat(request: Request):
+        """A chat for the Ask Demi box: an ordinary chat with Demi, made by the app itself."""
+        require_header(request)
+        import os
+        import httpx
+        from . import state
+        body = await request.json()
+        s = _session(body.get("sid"))
+        _demi_target[0] = s.id
+        root = "http://127.0.0.1:" + os.environ.get("APP_PORT", "7000")
+        try:
+            async with httpx.AsyncClient(timeout=30, trust_env=False) as c:
+                r = await c.post(root + "/api/session", data={"name": "Viper Vision: " + s.name[:60], "model": state.MODEL_MAIN,
+                                                              "endpoint_url": state.OLLAMA_URL + "/v1", "skip_validation": "true"})
+            chat = str((r.json() or {}).get("id") or "")
+        except Exception:
+            chat = ""
+        if not chat:
+            raise HTTPException(503, "Demi could not be reached. Try again in a moment.")
+        return JSONResponse({"chat": chat}, headers=_NO_STORE)
+
+    @app.get("/lo/api/viper/info")
+    async def vv_info(sid: str, request: Request):
+        require_header(request)
+        return JSONResponse(_session(sid).info(), headers=_NO_STORE)
+
     @app.get("/lo/api/viper/job")
     async def vv_job(id: str):
         job = _jobs.get(id)
@@ -438,6 +515,63 @@ def register(app, require_header) -> None:
             else:
                 s.candidates.clear()
         return JSONResponse(s.info(), headers=_NO_STORE)
+
+
+_demi_target = [""]              # the picture the Ask Demi box was opened on
+
+
+def _demi_edit(body: dict, job: dict) -> None:
+    """Demi's steps on the open picture or on a file of the user's (read only). Runs in its own thread;
+    the answer is left on the job."""
+    try:
+        job["result"] = _demi_work(body, job)
+    finally:
+        job["state"], job["done"] = "done", time.time()
+
+
+def _demi_work(body: dict, job: dict) -> dict:
+    from . import state, viper_demi
+    steps = body.get("steps")
+    source = str(body.get("picture") or "open").strip()
+    is_open = source.lower() in ("open", "current", "viper", "viper vision", "")
+    try:
+        if is_open:
+            try:
+                s = viper.get(_demi_target[0]) if _demi_target[0] else viper.latest()
+            except viper.ViperError:
+                s = viper.latest()
+            if s is None:
+                return {"ok": False, "text": "No picture is open in Viper Vision. Ask the user to open one there, or give "
+                                             "the full path of a picture file (find it with glob or ls)."}
+        else:
+            s = viper_demi.read_file(source)
+        with _ai_lock:
+            done, stopped = viper_demi.run(s, steps, _progress(job))
+        _seen[0] = time.time()
+        info = s.info()
+        size = f"{info['w']} x {info['h']}"
+        if not done:
+            return {"ok": False, "text": stopped or "Nothing was done."}
+        text = "Done: " + "; ".join(done) + f". The picture is now {size}."
+        if stopped:
+            text += " NOTE: " + stopped
+        if is_open:
+            return {"ok": True, "text": text + " The change shows in Viper Vision now, and the user can take it back "
+                                               "with Undo there. Tell them briefly what you did."}
+        data, name, _ = viper.export(s, str(body.get("format") or ""))
+        token = secrets.token_hex(16)
+        folder = state.exports_dir() / token
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(data)
+        return {"ok": True, "text": text + f" The original file was not changed. Give the user this download link exactly: "
+                                           f"[Download {name}](/lo/exports/{token}/{name})"}
+    except (viper.ViperError, viper_ops.OpError) as e:
+        return {"ok": False, "text": str(e)}
+    except MemoryError:
+        return {"ok": False, "text": "This PC ran out of memory for that."}
+    except Exception as e:
+        logger.exception("Demi's picture edit failed")
+        return {"ok": False, "text": _plain(e)}
 
 
 class _Shadow:
