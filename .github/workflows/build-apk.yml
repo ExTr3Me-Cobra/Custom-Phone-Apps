@@ -9,7 +9,7 @@ permissions:
 
 # One build at a time, so every build signs with the same saved key.
 concurrency:
-  group: ram-monitor-build
+  group: ram-constrictor-build
   cancel-in-progress: false
 
 jobs:
@@ -47,7 +47,7 @@ jobs:
           if [ ! -f signing/rammonitor.keystore ]; then
             keytool -genkeypair -v -keystore signing/rammonitor.keystore -alias rammonitor \
               -keyalg RSA -keysize 2048 -validity 36500 \
-              -storepass android -keypass android -dname "CN=RAM Monitor"
+              -storepass android -keypass android -dname "CN=Ram Constrictor"
           fi
           keytool -list -v -keystore signing/rammonitor.keystore -storepass android | grep SHA256
 
@@ -55,22 +55,22 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --stacktrace -PsignKeystore=$PWD/signing/rammonitor.keystore
-          cp app/build/outputs/apk/release/app-release.apk RamMonitor.apk
+          cp app/build/outputs/apk/release/app-release.apk RamConstrictor.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: RamMonitor-apk
-          path: RamMonitor.apk
+          name: RamConstrictor-apk
+          path: RamConstrictor.apk
 
       # Not marked "latest", so the Vibrate Only download stays at the top of the Releases page.
       - name: Publish download on the Releases page
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ram-monitor-${{ github.run_number }}
+          tag_name: ram-constrictor-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: RAM Monitor (build ${{ github.run_number }})
+          name: Ram Constrictor (build ${{ github.run_number }})
           body: |
-            On your phone, tap **RamMonitor.apk** below to download it, then open it to install.
+            On your phone, tap **RamConstrictor.apk** below to download it, then open it to install.
             See the README on this branch for the first-time setup steps.
-          files: RamMonitor.apk
+          files: RamConstrictor.apk
           make_latest: false

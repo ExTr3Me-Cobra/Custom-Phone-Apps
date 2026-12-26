@@ -1,4 +1,4 @@
-# RAM Monitor
+# Ram Constrictor
 
 An Android app (made for Samsung Galaxy / One UI) that shows what is using your phone's memory,
 now and over the last 30 days, and can clear apps out of it.
@@ -16,12 +16,12 @@ now and over the last 30 days, and can clear apps out of it.
 ## Install on your phone
 
 1. On your phone, open this repository on GitHub, tap **Releases** and open the newest one named
-   **RAM Monitor**.
-2. Tap **RamMonitor.apk** to download it, then open the downloaded file.
+   **Ram Constrictor**.
+2. Tap **RamConstrictor.apk** to download it, then open the downloaded file.
 3. If the phone says installing unknown apps is blocked, tap **Settings** in that message and
    allow your browser (or My Files) to install apps. If Samsung's **Auto Blocker** stops it, turn
    it off in Settings > Security and privacy > Auto Blocker, install, then turn it back on.
-4. Open **RAM Monitor**. It opens on the **Setup** tab; follow the steps there.
+4. Open **Ram Constrictor**. It opens on the **Setup** tab; follow the steps there.
 
 ## The one-time setup, and why
 
@@ -32,7 +32,7 @@ phone's own **Wireless debugging** the way a computer would:
 1. Turn on **Wireless debugging** in Developer options (needs Wi-Fi). Tick "Always allow on this
    network".
 2. In the app tap **Start pairing**, then in Wireless debugging tap **Pair device with pairing
-   code**. Type the 6-digit code into the RAM Monitor notification (the code disappears if you
+   code**. Type the 6-digit code into the Ram Constrictor notification (the code disappears if you
    leave that Settings screen, which is why it is typed into a notification).
 3. The app connects and starts a small background helper. From then on it works without Wi-Fi.
 
@@ -68,3 +68,5 @@ a new release. The code is in `app/src/main/java/com/rammonitor/app/`:
 | `MonitorService.kt` | Always-running monitor |
 | `widget/RamWidget.kt` | The circle widget |
 | `ui/` | The four screens |
+
+The icon is drawn by `art/make_icon.py` (run it, then `art/render.js`, to change it).

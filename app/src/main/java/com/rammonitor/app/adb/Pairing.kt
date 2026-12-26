@@ -97,10 +97,10 @@ object Pairing {
             Thread.sleep(1500)
             val ok = Shell.ensure(app)
             if (ok) {
-                notify(app, "RAM Monitor is connected", "All set. You can go back to the app.", false, done = true)
+                notify(app, "Ram Constrictor is connected", "All set. You can go back to the app.", false, done = true)
                 stop()
             } else {
-                notify(app, "Paired, but not connected yet", "Go back to RAM Monitor and tap Connect. (${Shell.status.value})", false, done = true)
+                notify(app, "Paired, but not connected yet", "Go back to Ram Constrictor and tap Connect. (${Shell.status.value})", false, done = true)
             }
             onDone(ok)
         }

@@ -62,7 +62,7 @@ class AdbManager private constructor(ctx: Context) : AbsAdbConnectionManager() {
             val ext = CertificateExtensions()
             ext.set("SubjectKeyIdentifier", SubjectKeyIdentifierExtension(KeyIdentifier(pair.public).identifier))
             ext.set("PrivateKeyUsage", PrivateKeyUsageExtension(notBefore, notAfter))
-            val name = X500Name("CN=RAM Monitor")
+            val name = X500Name("CN=Ram Constrictor")
             val info = X509CertInfo()
             info.set("version", CertificateVersion(2))
             info.set("serialNumber", CertificateSerialNumber(Random().nextInt() and Int.MAX_VALUE))
@@ -84,7 +84,7 @@ class AdbManager private constructor(ctx: Context) : AbsAdbConnectionManager() {
 
     override fun getPrivateKey(): PrivateKey = key
     override fun getCertificate(): Certificate = cert
-    override fun getDeviceName(): String = "RAM Monitor"
+    override fun getDeviceName(): String = "Ram Constrictor"
 
     /** Runs one command over ADB and returns what it printed. */
     fun shell(cmd: String, maxMs: Long = 15000): String {

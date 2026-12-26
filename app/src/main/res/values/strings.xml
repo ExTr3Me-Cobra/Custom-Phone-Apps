@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">RAM Monitor</string>
-    <string name="widget_desc">A circle that fills with the RAM in use. Tap to open RAM Monitor.</string>
+    <string name="app_name">Ram Constrictor</string>
+    <string name="widget_desc">A circle that fills with the RAM in use. Tap to open Ram Constrictor.</string>
 </resources>

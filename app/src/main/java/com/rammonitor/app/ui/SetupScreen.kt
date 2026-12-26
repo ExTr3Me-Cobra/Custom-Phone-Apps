@@ -107,7 +107,7 @@ fun SetupScreen(connected: Boolean) {
         }
 
         Step("2. Pair", connected) {
-            Text("Tap Start pairing. Then in Developer options tap the words \"Wireless debugging\", then \"Pair device with pairing code\". A notification from RAM Monitor asks for the code: pull it down, tap Enter code and type the 6 digits. Don't leave the Settings screen while the code is showing.")
+            Text("Tap Start pairing. Then in Developer options tap the words \"Wireless debugging\", then \"Pair device with pairing code\". A notification from Ram Constrictor asks for the code: pull it down, tap Enter code and type the 6 digits. Don't leave the Settings screen while the code is showing.")
             Button(onClick = {
                 if (ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) startPairing()
                 else askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)

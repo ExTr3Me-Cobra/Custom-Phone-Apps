@@ -64,7 +64,7 @@ class MonitorService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("RAM Monitor is running")
+            .setContentTitle("Ram Constrictor is running")
             .setContentText("Tap and hold to hide this notification.")
             .setContentIntent(open)
             .setOngoing(true)
