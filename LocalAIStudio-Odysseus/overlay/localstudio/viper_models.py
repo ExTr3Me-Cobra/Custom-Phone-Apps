@@ -15,7 +15,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-MIRROR = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/vipervision-ai-models/"
+MIRROR = "https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/medusa-viper-models/"
 HF = "https://huggingface.co/T8RIN/imagetoolbox-models/resolve/main/"
 BUNDLED = Path(__file__).resolve().parent / "models"
 
@@ -71,9 +71,37 @@ _M = {
     # The text finder arrives as a zip; only its detector is kept (det.onnx, checked on its own).
     "ocr": ("PaddleOCR (reads text)", "paddleocr_det.onnx", 12265739, "c33e0f2da0fb8d4c8bd3255822e62d4fcd62f8ff67baa0b478d5017678cd8864",
             "paddleocr__paddleocr_v5_en.zip", HF + "paddleocr/paddleocr_v5_en.zip"),
+    # Larger models for a PC (the ones above were chosen for a phone). Where one of these is on this PC, it is used.
+    "birefnet_full": ("BiRefNet General (full size)", "birefnet_general.onnx", 972666916,
+              "58f621f00f5d756097615970a88a791584600dcf7c45b18a0a6267535a1ebd3c",
+              "birefnet_general.onnx", "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-epoch_244.onnx"),
+    "sam_enc_l": ("SAM 2.1 Large (Smart select)", "sam2.1_large_encoder.onnx", 889896520,
+              "104f089a280074567e2896deb252d113f1fdb5b7855a19ea8aff2365b60224b2",
+              "sam2.1_large_encoder.onnx", "https://huggingface.co/onnx-community/sam2.1-hiera-large-ONNX (vision_encoder, weights folded into one file)"),
+    "sam_dec_l": ("SAM 2.1 Large (Smart select, part 2)", "sam2.1_large_decoder.onnx", 21162352,
+              "69359ef24477f4e5ba4de16fdaf7d3c307275ecce9116fdcb66ab2c951f4c41c",
+              "sam2.1_large_decoder.onnx", "https://huggingface.co/onnx-community/sam2.1-hiera-large-ONNX (prompt_encoder_mask_decoder, weights folded into one file)"),
+    "depth_l": ("Depth Anything V2 Large", "depth_anything_v2_large.onnx", 1337368922,
+              "36ab02ffa2094c74e00ec3fd85ca6641811a91ac4f494a5812d193a3764a359b",
+              "depth_anything_v2_large.onnx", "https://github.com/fabio-sim/Depth-Anything-ONNX/releases/download/v2.0.0/depth_anything_v2_vitl.onnx"),
+    "ocr_server": ("PaddleOCR v5 server (reads text)", "ppocrv5_server_det.onnx", 88116791,
+              "10803475a591f7dc623e24670fb5752ec94d39a1f8cf069aac1b6f0ce19cfc85",
+              "ppocrv5_server_det.onnx", "https://huggingface.co/PaddlePaddle/PP-OCRv5_server_det_onnx/resolve/main/inference.onnx"),
+    "esrgan4plus": ("RealESRGAN x4 Plus", "RealESRGAN_x4plus.onnx", 66864303,
+              "35904bc848990977376ba0a15744ea8f387d668fff1ae6f8860f88cc508303bb",
+              "RealESRGAN_x4plus.onnx", "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth (turned into ONNX)"),
+    "ultrasharp_full": ("UltraSharp x4 V2", "4x-UltraSharpV2_fp32_op17.onnx", 51800517,
+              "6c0201e3403745f39a9aa5273c50ed084cf6c4af5a71a4654c30252cf19bf0a5",
+              "4x-UltraSharpV2_fp32_op17.onnx", "https://huggingface.co/Kim2091/UltraSharpV2/resolve/main/4x-UltraSharpV2_fp32_op17.onnx"),
+    "retinex": ("Retinexformer", "retinexformer_lol_v2_real.onnx", 6717054,
+              "22119f716526a25880f69465b36c55d776b5ebfa800862e09b660bee2ba9fb93",
+              "retinexformer_lol_v2_real.onnx", "https://huggingface.co/CaiYuanhao/Retinexformer/resolve/main/LOL_v2_real.pth (turned into ONNX)"),
 }
 _OCR_DET = (4748769, "d7fe3ea74652890722c0f4d02458b7261d9f5ae6c92904d05707c9eb155c7924")
 SHIPPED = ("u2netp", "yunet", "ocr")       # these come inside Medusa itself
+# A model on the left is swapped for the larger one on the right wherever that one is on this PC. The two
+# halves of Smart select only change together.
+BETTER = {"birefnet": "birefnet_full", "depth": "depth_l", "ocr": "ocr_server", "sam_enc": "sam_enc_l", "sam_dec": "sam_dec_l"}
 
 # What each tool needs. "choices" tools run one model the user picks; the rest need all of "needs".
 TOOLS = {
@@ -82,9 +110,9 @@ TOOLS = {
     "denoise": {"label": "Denoise", "choices": ["scunet_gan", "scunet_psnr"]},
     "deblur": {"label": "Deblur", "choices": ["nafnet", "fatality"]},
     "jpeg": {"label": "JPEG cleanup", "choices": ["fbcnn", "sbdv"]},
-    "lowlight": {"label": "Low light", "choices": ["zerodce"]},
+    "lowlight": {"label": "Low light", "choices": ["retinex", "zerodce"]},
     "exposure": {"label": "Fix exposure", "choices": ["overexposure"]},
-    "upscale": {"label": "AI upscale", "choices": ["ultrasharp", "esrgan4", "esrgan2"]},
+    "upscale": {"label": "AI upscale", "choices": ["ultrasharp_full", "esrgan4plus", "ultrasharp", "esrgan4", "esrgan2"]},
     "redeye": {"label": "Red eye", "needs": ["yunet"]},
     "cutout": {"label": "Manual background remover", "needs": ["sam_enc", "sam_dec"], "extra": ["birefnet"]},
     "blemish": {"label": "Blemish remover", "needs": ["lama"], "extra": ["sam_enc", "sam_dec"]},
@@ -98,8 +126,9 @@ CHOICE_LABELS = {
     "u2netp": "U2NetP (instant)", "birefnet": "BiRefNet (best edges)", "gfpgan": "GFPGAN 1.4 (natural)",
     "codeformer": "CodeFormer (heavy repair)", "scunet_gan": "SCUNet Real (natural)", "scunet_psnr": "SCUNet Smooth (cleanest)",
     "nafnet": "NAFNet (motion blur)", "fatality": "Fatality (soft focus)", "fbcnn": "FBCNN (best)", "sbdv": "DeJPEG Lite (fast)",
-    "zerodce": "Zero-DCE++", "overexposure": "Overexposure Correction", "ultrasharp": "UltraSharp V2 Lite 4× (sharpest)",
-    "esrgan4": "Real-ESRGAN 4× (quick)", "esrgan2": "Real-ESRGAN 2× (natural)",
+    "zerodce": "Zero-DCE++ (instant)", "retinex": "Retinexformer (best, less noise)", "overexposure": "Overexposure Correction",
+    "ultrasharp_full": "UltraSharp V2 4× (sharpest, slow)", "esrgan4plus": "Real-ESRGAN Plus 4× (detailed)",
+    "ultrasharp": "UltraSharp V2 Lite 4× (quick)", "esrgan4": "Real-ESRGAN 4× (quickest)", "esrgan2": "Real-ESRGAN 2× (natural)",
 }
 
 _dir_lock = threading.Lock()
@@ -143,15 +172,37 @@ def have(mid: str) -> bool:
     return st.st_size == want
 
 
+def real(mid: str) -> str:
+    """The model actually used for this id: the larger one where it is on this PC."""
+    b = BETTER.get(mid)
+    if not b:
+        return mid
+    if mid in ("sam_enc", "sam_dec"):
+        return b if have("sam_enc_l") and have("sam_dec_l") else mid
+    return b if have(b) else mid
+
+
+def usable(mid: str) -> bool:
+    return have(mid) or real(mid) != mid
+
+
 def missing(ids) -> list[str]:
-    return [m for m in ids if not have(m)]
+    return [m for m in ids if not usable(m)]
+
+
+def first_choice(tool: str) -> str:
+    """The best choice of a tool that is on this PC (the list runs best first); the first one when none is."""
+    c = (TOOLS.get(tool) or {}).get("choices") or []
+    if tool == "bg":
+        return c[0] if c else ""                      # the instant one stays the default here
+    return next((m for m in c if have(m)), c[0] if c else "")
 
 
 def tool_models(tool: str, choice: str = "") -> list[str]:
     t = TOOLS.get(tool) or {}
     out = list(t.get("needs") or [])
     if t.get("choices"):
-        out.append(choice if choice in t["choices"] else t["choices"][0])
+        out.append(choice if choice in t["choices"] else first_choice(tool))
     return out
 
 

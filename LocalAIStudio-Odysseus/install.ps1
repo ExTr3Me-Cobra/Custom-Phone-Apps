@@ -1,4 +1,4 @@
-# Medusa AI Studio 3.62 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.63 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -111,7 +111,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        MEDUSA AI STUDIO 3.62 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.63 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -280,8 +280,8 @@ if (-not (Test-Path -LiteralPath (Join-Path $vvGpu 'onnxruntime'))) {
 
 # Viper Vision's AI models. They come from the owner's own GitHub repository (never from the models'
 # original sites), are checked, and are kept in the data folder, so an update finds them already there.
-Write-Step 'Getting Viper Vision''s AI models (about 2.0 GB the first time; updates skip this)'
-$vvUrl = 'https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/vipervision-ai-models/'
+Write-Step 'Getting Viper Vision''s AI models (about 5.5 GB the first time; updates only fetch what is new)'
+$vvUrl = 'https://github.com/ExTr3Me-Cobra/Custom-Phone-Apps/releases/download/medusa-viper-models/'
 $vvDir = Join-Path $DataDir 'viper_models'
 New-Item -ItemType Directory -Force -Path $vvDir | Out-Null
 $vvModels = @(
@@ -303,7 +303,15 @@ $vvModels = @(
     @{ File = 'depth_anything_v2_small.onnx'; Size = 99060839; Sha = 'AFB6A5C28F3B6BF1618C6E43F02073EF9DFDC70E937502D51603E57B0A1DF10C'; From = 'onnx__model.onnx' },
     @{ File = 'bisenet_resnet_18.onnx'; Size = 53205356; Sha = '2218B6183C26CA5C83303232D682A536C670C13EA9695F716C777D1F244EEFE9'; From = 'bisenet_resnet_18.onnx' },
     @{ File = 'sam2.1_encoder.onnx'; Size = 109473919; Sha = '4FDA6E68561E27808CEDFFA8689749A622BBA5F11BA66F4CA4E3A8A9F6360DB5'; From = 'encoder.onnx' },
-    @{ File = 'sam2.1_decoder.onnx'; Size = 20655795; Sha = '0AE944E08E55814C19AFA4D143EF07B1A3DBAD2DECD77C15EC3AB220B9F57247'; From = 'decoder.onnx' }
+    @{ File = 'sam2.1_decoder.onnx'; Size = 20655795; Sha = '0AE944E08E55814C19AFA4D143EF07B1A3DBAD2DECD77C15EC3AB220B9F57247'; From = 'decoder.onnx' },
+    @{ File = '4x-UltraSharpV2_fp32_op17.onnx'; Size = 51800517; Sha = '6C0201E3403745F39A9AA5273C50ED084CF6C4AF5A71A4654C30252CF19BF0A5'; From = '4x-UltraSharpV2_fp32_op17.onnx' },
+    @{ File = 'RealESRGAN_x4plus.onnx'; Size = 66864303; Sha = '35904BC848990977376BA0A15744EA8F387D668FFF1AE6F8860F88CC508303BB'; From = 'RealESRGAN_x4plus.onnx' },
+    @{ File = 'birefnet_general.onnx'; Size = 972666916; Sha = '58F621F00F5D756097615970A88A791584600DCF7C45B18A0A6267535A1EBD3C'; From = 'birefnet_general.onnx' },
+    @{ File = 'depth_anything_v2_large.onnx'; Size = 1337368922; Sha = '36AB02FFA2094C74E00EC3FD85CA6641811A91AC4F494A5812D193A3764A359B'; From = 'depth_anything_v2_large.onnx' },
+    @{ File = 'ppocrv5_server_det.onnx'; Size = 88116791; Sha = '10803475A591F7DC623E24670FB5752EC94D39A1F8CF069AAC1B6F0CE19CFC85'; From = 'ppocrv5_server_det.onnx' },
+    @{ File = 'retinexformer_lol_v2_real.onnx'; Size = 6717054; Sha = '22119F716526A25880F69465B36C55D776B5EBFA800862E09B660BEE2BA9FB93'; From = 'retinexformer_lol_v2_real.onnx' },
+    @{ File = 'sam2.1_large_decoder.onnx'; Size = 21162352; Sha = '69359EF24477F4E5BA4DE16FDAF7D3C307275ECCE9116FDCB66AB2C951F4C41C'; From = 'sam2.1_large_decoder.onnx' },
+    @{ File = 'sam2.1_large_encoder.onnx'; Size = 889896520; Sha = '104F089A280074567E2896DEB252D113F1FDB5B7855A19EA8AFF2365B60224B2'; From = 'sam2.1_large_encoder.onnx' }
 )
 $vvNeed = @($vvModels | Where-Object { $f = Join-Path $vvDir $_.File; -not ((Test-Path -LiteralPath $f) -and ((Get-Item -LiteralPath $f).Length -eq $_.Size)) })
 if ($vvNeed.Count -eq 0) {
@@ -569,7 +577,7 @@ if (@(Get-InstalledModels) -contains $OldTrialTag) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.62'; odysseus = $OdyCommit; search = $searchOk; searchError = $searchError; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.63'; odysseus = $OdyCommit; search = $searchOk; searchError = $searchError; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell

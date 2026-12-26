@@ -161,6 +161,7 @@ def main() -> None:
             E.PATHS.update(msg["paths"])
         fn = table.get(msg.get("fn"))
         try:
+            E._cpu_only.update(m for m in (msg.get("cpu") or []) if m not in E._sessions)
             if msg.get("use") is not None:
                 # Only the open tool's models stay loaded, so memory (the graphics card's above all) is not
                 # filled with models from tools that were used earlier.

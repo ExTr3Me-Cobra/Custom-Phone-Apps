@@ -26,7 +26,8 @@ _CHOICE = {  # the words Demi may use for a model -> the model
     "denoise": {"natural": "scunet_gan", "smooth": "scunet_psnr"},
     "deblur": {"motion": "nafnet", "soft_focus": "fatality"},
     "jpeg": {"best": "fbcnn", "fast": "sbdv"},
-    "upscale": {"4x": "ultrasharp", "4x_quick": "esrgan4", "2x": "esrgan2"},
+    "upscale": {"4x": "", "4x_quick": "esrgan4", "2x": "esrgan2"},      # "" = the best one on this PC
+    "lowlight": {"best": "", "fast": "zerodce"},
 }
 STEPS_HELP = (
     "Steps (each is an object with \"do\" and its settings; positions x, y are fractions of the picture from "
@@ -116,7 +117,7 @@ def _mask_at(s, x, y):
 
 def _subject(s):
     rgb, _ = viper_ai._split(s.img)
-    mid = "birefnet" if viper_models.have("birefnet") else "u2netp"
+    mid = "birefnet" if viper_models.usable("birefnet") else "u2netp"
     viper_ai._focus("bg", mid)
     prev = viper_ai._preview(s)
     m = viper_ai._worker.call("matte", prev, mid)

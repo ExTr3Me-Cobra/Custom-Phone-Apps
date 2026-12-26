@@ -32,12 +32,12 @@ RESERVE = 800                    # MiB left free for the model that is running (
 DEMI_DEFAULT = 5600              # MiB held back for Demi's model until its real size has been seen
 # Most likely to be needed first; the big one-click repair models last.
 ORDER = ("sam_enc", "sam_dec", "depth", "bisenet", "lama", "ocr", "birefnet", "zerodce", "overexposure",
-         "esrgan4", "ultrasharp", "esrgan2", "fatality", "nafnet", "sbdv", "scunet_gan", "fbcnn", "gfpgan",
+         "retinex", "esrgan4plus", "esrgan4", "ultrasharp", "esrgan2", "ultrasharp_full", "fatality", "nafnet", "sbdv", "scunet_gan", "fbcnn", "gfpgan",
          "scunet_psnr", "codeformer")
 PINNED = ("u2netp", "yunet")     # tiny, and the helper never lets go of them
 
 _lock = threading.RLock()
-_s = {"open": False, "gen": 0, "demi_mb": DEMI_DEFAULT, "smi": None, "last": {}, "cost": {}, "filled": []}
+_s = {"open": False, "gen": 0, "demi_mb": DEMI_DEFAULT, "smi": None, "last": {}, "cost": {}, "filled": [], "cpu": set()}
 
 
 def _test_total():
@@ -49,7 +49,7 @@ def _test_total():
 
 def cost(mid: str) -> float:
     """MiB a model takes on the card: measured when it was loaded, else judged from its file."""
-    return _s["cost"].get(mid) or (viper_models.size(mid) / MB * 1.6 + 40)
+    return _s["cost"].get(mid) or (viper_models.size(viper_models.real(mid)) / MB * 1.6 + 40)
 
 
 def _demi_loaded_mb() -> float:
@@ -128,7 +128,24 @@ def keep_set(need, status: dict):
         gone = victims.pop(0)
         keep.remove(gone)
         room += cost(gone)
+    # Still no room with everything else gone: the biggest of the new models run on the processor this
+    # time. That is slower, but Demi's model stays where it is and the card is not overfilled.
+    for m in sorted(missing, key=cost, reverse=True):
+        if room >= want:
+            break
+        with _lock:
+            new = m not in _s["cpu"]
+            _s["cpu"].add(m)
+        if new:
+            logger.info("Viper Vision runs %s on the processor: no room for it on the graphics card beside the chat model", m)
+        want -= cost(m)
     return list(dict.fromkeys(keep + need))
+
+
+def on_processor() -> list:
+    """Models that did not fit on the card beside Demi's model and run on the processor instead."""
+    with _lock:
+        return sorted(_s["cpu"])
 
 
 def _fill(gen: int) -> None:
@@ -148,7 +165,7 @@ def _fill(gen: int) -> None:
             if not current():
                 return
             loaded = list((w.status or {}).get("loaded") or [])
-            if mid in loaded or not viper_models.have(mid):
+            if mid in loaded or not viper_models.usable(mid):
                 continue
             room = _room(loaded)
             if room is None:
@@ -164,7 +181,7 @@ def _fill(gen: int) -> None:
                 after = _free_mb(list((w.status or {}).get("loaded") or []))
                 if before is not None and after is not None and before - after > 1:
                     with _lock:
-                        _s["cost"][mid] = max(before - after, viper_models.size(mid) / MB * 0.8)
+                        _s["cost"][mid] = max(before - after, viper_models.size(viper_models.real(mid)) / MB * 0.8)
         with _lock:
             _s["filled"] = done
         logger.info("Viper Vision loaded ahead of use: %s", ", ".join(done) or "nothing (no room beside the chat model)")
@@ -187,6 +204,7 @@ def leave() -> None:
     with _lock:
         _s["open"] = False
         _s["gen"] += 1
+        _s["cpu"].clear()              # the helper stops, so the next one decides afresh
     viper_ai.unload()
 
 

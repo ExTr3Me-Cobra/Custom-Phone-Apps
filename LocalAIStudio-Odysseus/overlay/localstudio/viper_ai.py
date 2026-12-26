@@ -50,7 +50,8 @@ class _Worker:
         self.use = None                 # the models of the tool in use; the helper lets go of the others
 
     def _paths(self) -> dict:
-        return {m: str(viper_models.path(m)) for m in viper_models._M if viper_models.have(m)}
+        # A model's id leads to the larger file where that one is on this PC.
+        return {m: str(viper_models.path(viper_models.real(m))) for m in viper_models._M if viper_models.usable(m)}
 
     def _start(self) -> None:
         env = dict(os.environ)
@@ -97,7 +98,7 @@ class _Worker:
         with self.lock:
             if not self.alive():
                 self._start()
-            data = pickle.dumps({"fn": fn, "args": list(args), "kw": kw, "paths": self._paths(), "use": viper_room.keep_set(self.use, self.status)}, protocol=pickle.HIGHEST_PROTOCOL)
+            data = pickle.dumps({"fn": fn, "args": list(args), "kw": kw, "paths": self._paths(), "use": viper_room.keep_set(self.use, self.status), "cpu": viper_room.on_processor()}, protocol=pickle.HIGHEST_PROTOCOL)
             try:
                 self.proc.stdin.write(struct.pack("<Q", len(data)))
                 self.proc.stdin.write(data)
@@ -147,7 +148,7 @@ def unload() -> None:
 
 def warm(tool: str, ids=None) -> None:
     """Load a tool's models ahead of use, so its first run does not wait for them."""
-    want = [m for m in (ids or _all_models(tool)) if viper_models.have(m) and m != "yunet"]
+    want = [m for m in (ids or _all_models(tool)) if viper_models.usable(m) and m != "yunet"]
     if tool in viper_models.TOOLS:
         _focus(tool, next((m for m in want if m in (viper_models.TOOLS[tool].get("choices") or [])), ""))
     if want:
@@ -159,7 +160,7 @@ def warm(tool: str, ids=None) -> None:
 
 def _all_models(tool: str) -> list[str]:
     t = viper_models.TOOLS.get(tool) or {}
-    return list(t.get("needs") or []) + list(t.get("extra") or []) + list(t.get("choices") or [])[:1]
+    return list(t.get("needs") or []) + list(t.get("extra") or []) + ([viper_models.first_choice(tool)] if t.get("choices") else [])
 
 
 def _focus(tool: str, choice: str = "") -> None:
@@ -256,7 +257,7 @@ def run(s: viper.Session, tool: str, model: str, params: dict, report) -> tuple[
     if not t or tool not in ("bg", "faces", "denoise", "deblur", "jpeg", "lowlight", "exposure", "upscale", "redeye"):
         raise ViperError("That tool is not known.")
     choices = t.get("choices") or []
-    mid = model if model in choices else (choices[0] if choices else "")
+    mid = model if model in choices else viper_models.first_choice(tool)
     _need(viper_models.tool_models(tool, mid))
     _focus(tool, mid)
     with s.lock:
@@ -317,7 +318,7 @@ def prepare(s: viper.Session, tool: str, report) -> dict:
             st["sam"] = _worker.call("sam_encode", prev, report=report)
         if tool == "selective":
             st.setdefault("objects", [])
-        return {"ready": True, "alpha": s.img.mode == "RGBA", "can_refine": viper_models.have("birefnet")}
+        return {"ready": True, "alpha": s.img.mode == "RGBA", "can_refine": viper_models.usable("birefnet")}
     if tool == "blemish":
         st.pop("blemish_sel", None)
         _worker.call("warm", ["lama"], report=report)
@@ -332,7 +333,7 @@ def prepare(s: viper.Session, tool: str, report) -> dict:
     if tool == "portrait":
         if "matte" not in st:
             report(0.6, "Finding the subject")
-            st["matte"] = _worker.call("matte", prev, "birefnet" if viper_models.have("birefnet") else "u2netp", report=report)
+            st["matte"] = _worker.call("matte", prev, "birefnet" if viper_models.usable("birefnet") else "u2netp", report=report)
         depth, matte = st["depth"], st["matte"]
         sel_small = _resize_mask(matte, depth.shape[1], depth.shape[0])
         has = float((matte >= 128).mean()) >= 0.005

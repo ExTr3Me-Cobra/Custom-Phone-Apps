@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.62 (built on Odysseus)
+MEDUSA AI STUDIO 3.63 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -207,12 +207,19 @@ Rotate and crop, Adjust, and Draw and decorate.
 - The picture is handed to Medusa on this PC (from the phone app: over your own Tailscale link to
   this PC) and is held in memory only while you edit. Your original file is never changed. A result
   leaves only as a download you ask for with Save.
-- The AI tools use model files (about 2 GB). The installer downloads all of them from your own
-  GitHub repository (the "vipervision-ai-models" release), never from the models' original sites,
+- The AI tools use model files (about 5.5 GB). The installer downloads all of them from your own
+  GitHub repository (the "medusa-viper-models" release), never from the models' original sites,
   and checks each file. They are kept in the data folder, so an update finds them there and does
   not download them again. Three small ones come inside Medusa itself. If one is ever missing you
   can also download it in Viper Vision (three dots > AI models), from the same place. Demi cannot
   download them. The part that runs the models has no network access at all.
+- Several tools have a small model (chosen for a phone) and a large one for a PC. Where the large
+  one is on this PC it is used: Smart select (SAM 2.1 Large), background removal and Refine edges
+  (BiRefNet General), Portrait blur and Relight (Depth Anything V2 Large), Remove text (the
+  PaddleOCR server model). Low light and AI upscale list their better models first (Retinexformer;
+  UltraSharp V2 and Real-ESRGAN Plus) and keep the quick ones as choices. The large models give
+  better results and take longer, up to about 20 seconds for a tool on a big picture; UltraSharp
+  V2 on a large picture takes longer still. The small models stay as the fallback.
 - The graphics card is shared so that whatever you ask for finishes soonest. Demi's chat model is
   never unloaded (loading it again is the slowest thing there is), and her share of the card is
   kept free for her. When the Viper Vision window opens, even before you pick a picture, its

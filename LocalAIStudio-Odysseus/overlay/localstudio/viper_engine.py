@@ -187,6 +187,7 @@ ENHANCE = {   # id: (scale, tile, smallest padded side)
     "scunet_gan": (1, 256, 256), "scunet_psnr": (1, 256, 256), "nafnet": (1, 512, 512), "fatality": (1, 512, 8),
     "fbcnn": (1, 512, 8), "sbdv": (1, 512, 8), "zerodce": (1, 512, 8), "overexposure": (1, 512, 8),
     "ultrasharp": (4, 512, 8), "esrgan4": (4, 512, 8), "esrgan2": (2, 512, 8),
+    "esrgan4plus": (4, 512, 8), "ultrasharp_full": (4, 256, 64), "retinex": (1, 1024, 64),
 }
 OVERLAP = 16
 STRENGTH = 0.65
@@ -280,9 +281,9 @@ def matte(rgb: np.ndarray, mid: str = "u2netp") -> np.ndarray:
     small = bilinear(rgb, sw, sh)
     S = 320 if mid == "u2netp" else 1024
     x = bilinear(small, S, S).astype(np.float32) / 255.0
-    if mid == "u2netp":
-        x = (x - MEAN) / STD
     s = session(mid)
+    if mid == "u2netp" or s.get_inputs()[0].name == "input_image":      # the full-size BiRefNet wants this too
+        x = (x - MEAN) / STD
     y = run(mid, {s.get_inputs()[0].name: _nchw(x)}, [s.get_outputs()[0].name])[0]
     m = np.asarray(y, np.float32).reshape(S, S)
     if m.min() < -0.5 or m.max() > 1.5:                 # raw scores rather than 0..1
@@ -297,6 +298,10 @@ def matte(rgb: np.ndarray, mid: str = "u2netp") -> np.ndarray:
 def sam_encode(rgb: np.ndarray) -> dict:
     x = bilinear(rgb, 1024, 1024).astype(np.float32) / 255.0
     x = (x - MEAN) / STD
+    if session("sam_enc").get_inputs()[0].name == "pixel_values":       # the large model, laid out another way
+        out = run("sam_enc", {"pixel_values": _nchw(x)}, ["image_embeddings.0", "image_embeddings.1", "image_embeddings.2"])
+        return {"high_res_0": np.asarray(out[0], np.float32), "high_res_1": np.asarray(out[1], np.float32),
+                "image_embed": np.asarray(out[2], np.float32), "large": True}
     names = ["image_embed", "high_res_0", "high_res_1"]
     out = run("sam_enc", {"image": _nchw(x)}, names)
     return {k: np.asarray(v, np.float32) for k, v in zip(names, out)}
@@ -311,6 +316,18 @@ def _sam_run(emb: dict, points, box):
     for (x, y, pos) in points:
         coords.append((min(1.0, max(0.0, float(x))) * 1024, min(1.0, max(0.0, float(y))) * 1024))
         labels.append(1 if pos else 0)
+    large = session("sam_dec").get_inputs()[0].name == "input_points"
+    if large != bool(emb.get("large")):
+        raise EngineError("The selection model changed. Open the tool again.")
+    if large:
+        feeds = {"image_embeddings.0": emb["high_res_0"], "image_embeddings.1": emb["high_res_1"], "image_embeddings.2": emb["image_embed"],
+                 "input_points": np.array([[coords]], np.float32), "input_labels": np.array([[labels]], np.int64),
+                 "input_boxes": np.zeros((1, 0, 4), np.float32)}
+        iou, masks = run("sam_dec", feeds, ["iou_scores", "pred_masks"])
+        masks = np.asarray(masks, np.float32).reshape(-1, 256, 256)
+        iou = np.asarray(iou, np.float32).reshape(-1)
+        best = int(np.argmax(iou))                     # first the single best answer, then the three it chose from
+        return np.concatenate([masks[best:best + 1], masks]), np.concatenate([iou[best:best + 1], iou])
     feeds = {"image_embed": emb["image_embed"], "high_res_0": emb["high_res_0"], "high_res_1": emb["high_res_1"],
              "point_coords": np.array([coords], np.float32), "point_labels": np.array([labels], np.int64)}
     logits, iou = run("sam_dec", feeds, ["mask_logits", "iou"])
@@ -374,11 +391,18 @@ def stroke_prompt(strokes, shown_w: float, aspect: float):
 def depth(rgb: np.ndarray) -> np.ndarray:
     """Relative depth, 0 = farthest, 1 = nearest, at the model's own size (long side 518)."""
     H, W = rgb.shape[:2]
-    k = 518 / max(W, H)
-    w = max(14, round(W * k / 14) * 14)
-    h = max(14, round(H * k / 14) * 14)
+    inp = session("depth").get_inputs()[0]
+    if inp.shape[2] == 518 and inp.shape[3] == 518:       # the large model takes one fixed size
+        w = h = 518
+    else:
+        k = 518 / max(W, H)
+        w = max(14, round(W * k / 14) * 14)
+        h = max(14, round(H * k / 14) * 14)
     x = (bilinear(rgb, w, h).astype(np.float32) / 255.0 - MEAN) / STD
-    raw = np.asarray(run("depth", {"pixel_values": _nchw(x)})[0], np.float32).reshape(h, w)
+    raw = np.asarray(run("depth", {inp.name: _nchw(x)})[0], np.float32).reshape(h, w)
+    if w == h and W != H:                                  # back to the picture's own shape
+        k = 518 / max(W, H)
+        raw = resize(raw, max(14, round(W * k)), max(14, round(H * k)))
     flat = np.sort(raw.ravel())
     n = flat.size
     low, high = flat[int(n * 0.01)], flat[int((n - 1) * 0.99)]
