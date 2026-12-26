@@ -29,6 +29,7 @@ object Daemon {
             exitProcess(2)
         }
         System.err.println("ramd: listening on $port")
+        leaveAdbGroup()
         // Stop by itself once the app is uninstalled.
         Thread {
             var misses = 0
@@ -44,6 +45,24 @@ object Daemon {
             val s = try { server.accept() } catch (e: Exception) { continue }
             Thread { try { handle(s, token) } catch (e: Throwable) { } finally { try { s.close() } catch (e: Exception) { } } }.start()
         }
+    }
+
+    /**
+     * Android stops everything in the debugging service's process group when that service is
+     * restarted, which can happen when Wi-Fi drops or wireless debugging switches off. Moving to
+     * the top-level group keeps the helper alive through that.
+     */
+    private fun leaveAdbGroup() {
+        val pid = try { java.io.File("/proc/self").canonicalFile.name.toInt() } catch (e: Exception) { return }
+        for (dir in listOf("/acct", "/dev/cg2_bpf", "/sys/fs/cgroup", "/dev/memcg/apps")) {
+            try {
+                java.io.File(dir, "cgroup.procs").appendText("$pid\n")
+                System.err.println("ramd: moved to $dir")
+                return
+            } catch (e: Exception) {
+            }
+        }
+        System.err.println("ramd: could not leave the debugging group")
     }
 
     private fun handle(s: Socket, token: String) {
