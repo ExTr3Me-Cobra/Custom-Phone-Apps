@@ -1,4 +1,4 @@
-# Medusa AI Studio 3.64 (built on Odysseus) - Windows installer and updater.
+# Medusa AI Studio 3.65 (built on Odysseus) - Windows installer and updater.
 # Safe to run again at any time: it keeps your chats, memory and settings, skips what is
 # already installed and resumes interrupted model downloads.
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads non-ASCII characters in scripts without a BOM.)
@@ -111,7 +111,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir, $TempDir, $DataDir, $LogD
 try { Start-Transcript -Path (Join-Path $LogDir 'install.log') -Append | Out-Null } catch {}
 
 Write-Host '============================================================' -ForegroundColor Green
-Write-Host '        MEDUSA AI STUDIO 3.64 (Odysseus) - INSTALLER' -ForegroundColor Green
+Write-Host '        MEDUSA AI STUDIO 3.65 (Odysseus) - INSTALLER' -ForegroundColor Green
 Write-Host '============================================================' -ForegroundColor Green
 Write-Host 'Installs a private AI chat app that runs entirely on this PC.'
 Write-Host 'Internet is only needed now, to download Python, Ollama, the app, web search and the two AI models.'
@@ -318,7 +318,8 @@ $vvNeed = @($vvModels | Where-Object { $f = Join-Path $vvDir $_.File; -not ((Tes
 if ($vvNeed.Count -eq 0) {
     Write-Host 'All of them are already on this PC: nothing to download.' -ForegroundColor Green
 } else {
-    $vvBytes = ($vvNeed | Measure-Object -Property Size -Sum).Sum
+    $vvBytes = [long]0
+    foreach ($m in $vvNeed) { $vvBytes += [long]$m.Size }
     $vvFree = Get-FreeGB $vvDir
     if ($vvFree -lt ([math]::Ceiling($vvBytes / 1GB) + 2)) {
         Write-Host "Skipping: not enough free disk space ($vvFree GB left). The models can be downloaded later inside Viper Vision." -ForegroundColor Yellow
@@ -578,7 +579,7 @@ if (@(Get-InstalledModels) -contains $OldTrialTag) {
 
 # ---------------------------------------------------------------------------------------
 Write-Step 'Creating shortcuts'
-$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.64'; odysseus = $OdyCommit; search = $searchOk; searchError = $searchError; searchDistro = $SearchDistro; searchPort = $SearchPort }
+$cfg = [ordered]@{ port = $Port; ollama = $ollama; python = $venvPy; version = '3.65'; odysseus = $OdyCommit; search = $searchOk; searchError = $searchError; searchDistro = $SearchDistro; searchPort = $SearchPort }
 [IO.File]::WriteAllText((Join-Path $InstallDir 'install.json'), ($cfg | ConvertTo-Json), $Utf8NoBom)
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $shell = New-Object -ComObject WScript.Shell
