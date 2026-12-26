@@ -20,13 +20,15 @@ object Daemon {
 
     @JvmStatic
     fun main(args: Array<String>) {
-        val token = System.getenv("RAMD_TOKEN") ?: exitProcess(1)
-        val port = System.getenv("RAMD_PORT")?.toIntOrNull() ?: exitProcess(1)
+        val token = System.getenv("RAMD_TOKEN") ?: run { System.err.println("ramd: no token"); exitProcess(1) }
+        val port = System.getenv("RAMD_PORT")?.toIntOrNull() ?: run { System.err.println("ramd: no port"); exitProcess(1) }
         val server = try {
             ServerSocket(port, 16, InetAddress.getByName("127.0.0.1"))
         } catch (e: Exception) {
+            System.err.println("ramd: cannot listen on $port: $e")
             exitProcess(2)
         }
+        System.err.println("ramd: listening on $port")
         // Stop by itself once the app is uninstalled.
         Thread {
             var misses = 0

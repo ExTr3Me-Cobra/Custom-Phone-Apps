@@ -97,19 +97,25 @@ object Shell {
             Prefs.setPaired(app, true)
             status.value = "Starting the background helper…"
             val apk = app.applicationInfo.sourceDir
-            val start = "pkill -f 'rammonitor.app.daemon.[D]aemon'; pkill -x ramd; sleep 0.5; " +
+            // Stop an older helper first. (It is found by its short name "ramd". Searching by the
+            // long class name would also match, and kill, the very command that starts the new one.)
+            exec(app, "__exit__", 2000)
+            val log = "/data/local/tmp/ramd.log"
+            val start = "pkill -x ramd; sleep 0.5; " +
                 "export CLASSPATH='$apk'; export RAMD_TOKEN=${Prefs.token(app)}; export RAMD_PORT=${Prefs.DAEMON_PORT}; " +
                 "S=; command -v setsid >/dev/null 2>&1 && S=setsid; " +
-                "\$S app_process /system/bin --nice-name=ramd com.rammonitor.app.daemon.Daemon </dev/null >/dev/null 2>&1 & " +
+                "\$S app_process /system/bin --nice-name=ramd com.rammonitor.app.daemon.Daemon </dev/null >$log 2>&1 & " +
                 "sleep 1; echo started"
             adb.shell(start, 8000)
             var ok = false
-            for (i in 0 until 12) {
+            for (i in 0 until 16) {
                 if (alive(app)) { ok = true; break }
                 Thread.sleep(500)
             }
             if (!ok) {
-                status.value = "The helper did not start."
+                // Show what the helper itself said, so the cause is visible.
+                val why = try { adb.shell("tail -n 6 $log; echo; ps -A | grep -c ramd", 5000).trim().takeLast(400) } catch (e: Throwable) { "" }
+                status.value = "The helper did not start." + if (why.isNotEmpty()) "\n$why" else ""
                 return false
             }
             grantSelf(app)
