@@ -23,7 +23,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -108,17 +108,15 @@ internal fun ReorderableBubbleRow(
             // Keyed, so a bubble keeps its own state (and the hold on it) as it moves along.
             androidx.compose.runtime.key(key) {
             val lifted = dragging == key
+            // Where this bubble's slot is on screen, to follow the finger in screen terms.
+            val placed = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
             Box(
                 Modifier
                     .zIndex(if (lifted) 1f else 0f)
                     .onSizeChanged { if (it.width > 0) itemWidth = it.width.toFloat() }
-                    .graphicsLayer {
-                        translationX = if (lifted) offset else 0f
-                        val s = if (lifted) 1.12f else 1f
-                        scaleX = s
-                        scaleY = s
-                        alpha = if (lifted) 0.92f else 1f
-                    }
+                    .onGloballyPositioned { placed[0] = it }
+                    // Before the lift's move and zoom (graphicsLayer, below), so those don't
+                    // change what the finger's position is measured against.
                     .pointerInput(key) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -136,6 +134,13 @@ internal fun ReorderableBubbleRow(
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             dragging = key
                             offset = 0f
+                            // The finger is followed by where it is on screen. Measured against
+                            // the bubble itself it jumped a whole place every time the bubble
+                            // changed places (its slot moves under the finger), which threw it
+                            // back and forth.
+                            fun onScreen(change: androidx.compose.ui.input.pointer.PointerInputChange): Float? =
+                                placed[0]?.takeIf { it.isAttached }?.localToRoot(change.position)?.x
+                            var last = onScreen(down)
                             try {
                                 while (true) {
                                     val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
@@ -143,7 +148,9 @@ internal fun ReorderableBubbleRow(
                                         change.consume()
                                         break
                                     }
-                                    moveBy(change.positionChange().x)
+                                    val now = onScreen(change)
+                                    if (now != null && last != null) moveBy(now - last!!)
+                                    if (now != null) last = now
                                     change.consume()
                                 }
                             } finally {
@@ -153,6 +160,13 @@ internal fun ReorderableBubbleRow(
                                 prefs.edit().putString(prefKey, order.joinToString(",")).apply()
                             }
                         }
+                    }
+                    .graphicsLayer {
+                        translationX = if (lifted) offset else 0f
+                        val s = if (lifted) 1.12f else 1f
+                        scaleX = s
+                        scaleY = s
+                        alpha = if (lifted) 0.92f else 1f
                     }
             ) { content() }
             }
