@@ -9,6 +9,7 @@ import com.cobrakeys.app.data.Settings
 import com.cobrakeys.app.data.Song
 import com.cobrakeys.app.level.Note
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 
 /** What the game screen needs to know to draw a play and pass taps on. */
@@ -59,6 +60,17 @@ class GameSession(private val context: Context, val song: Song, private val note
     private var speed = 1f
     private val leadMs = approachMs + 1800
 
+    /**
+     * How long this phone takes between "play" and sound actually moving, in ms. Play is pressed this
+     * much early so the music lands on time. Measured on every start and remembered.
+     */
+    private var startLead = Settings.prefs(context).getInt("startLead", 80).coerceIn(0, 350)
+    private var lineMedia = 0.0
+    private var lineRealNs = 0L
+    private var measuring = false
+    private var askedNs = 0L
+    private var owed = 0.0
+
     private var leadStartNs = System.nanoTime()
     private var baseMedia = 0.0
     private var baseRealNs = 0L
@@ -84,6 +96,16 @@ class GameSession(private val context: Context, val song: Song, private val note
         )
         setDataSource(Library.audio(song.id).path)
         prepare()
+        // Starting a player for the first time is slow (the phone opens its sound output). Doing that
+        // once now, silently, makes the real start during the game quick and smooth.
+        try {
+            setVolume(0f, 0f)
+            start()
+            pause()
+            seekTo(0)
+            setVolume(1f, 1f)
+        } catch (_: Exception) {
+        }
         setOnCompletionListener { songEnded() }
     }
 
@@ -100,44 +122,93 @@ class GameSession(private val context: Context, val song: Song, private val note
         state = LEAD_IN
     }
 
-    private fun startAudio(nowNs: Long) {
+    /**
+     * Presses play. [from] is where the game's clock stands in the song right now, in ms; the clock keeps
+     * running from there in real time and is then eased onto the player's own position, never snapped.
+     */
+    private fun startAudio(nowNs: Long, from: Double) {
         try {
             player.start()
             if (speed != 1f) player.playbackParams = PlaybackParams().setSpeed(speed)
         } catch (_: Exception) {
         }
-        baseMedia = try { player.currentPosition.toDouble() } catch (_: Exception) { 0.0 }
+        baseMedia = from
         baseRealNs = nowNs
+        lineMedia = from
+        lineRealNs = nowNs
+        measuring = true
+        askedNs = 0L
+        owed = 0.0
         state = PLAYING
     }
+
+    private fun position(): Double = try { player.currentPosition.toDouble() } catch (_: Exception) { 0.0 }
 
     private fun songEnded() {
         if (state != PLAYING) return
         if (round < rounds - 1) {
             round++
             speed = 1f + 0.12f * round
-            baseMedia = 0.0
-            baseRealNs = System.nanoTime()
-            try {
-                player.seekTo(0)
-                player.start()
-                player.playbackParams = PlaybackParams().setSpeed(speed)
-            } catch (_: Exception) {
-            }
+            try { player.seekTo(0) } catch (_: Exception) {}
+            startAudio(System.nanoTime(), -startLead.toDouble())
         }
     }
 
-    /** Where the music is right now, in ms. The player only reports this roughly, so it is smoothed. */
+    /**
+     * Where the music is right now, in ms. The game's clock runs on real time, which is smooth, and is
+     * eased toward what the player reports, which is accurate but coarse. It is only ever nudged a little
+     * per frame, so tiles never jump.
+     */
     private fun mediaNow(nowNs: Long): Double {
-        var est = baseMedia + (nowNs - baseRealNs) / 1e6 * speed
-        val pos = try { if (player.isPlaying) player.currentPosition else -1 } catch (_: Exception) { -1 }
-        if (pos >= 0) {
-            val err = pos - est
-            est = if (abs(err) > 120) pos.toDouble() else est + err * 0.04
-            baseMedia = est
-            baseRealNs = nowNs
+        val dt = (nowNs - baseRealNs) / 1e6
+        var est = baseMedia + dt * speed
+        // Asking the player where it is costs a little each time, so it is asked ten times a second, not every frame.
+        if (nowNs - askedNs >= 100_000_000L) {
+            askedNs = nowNs
+            val heard = heardPosition(nowNs)
+            if (heard > 0) {
+                if (measuring && heard >= 150) {
+                    // How far off the early press of "play" was this time; next time it is pressed that much better.
+                    measuring = false
+                    val line = lineMedia + (nowNs - lineRealNs) / 1e6 * speed
+                    val late = line - heard
+                    if (late > -400 && late < 400) {
+                        startLead = (startLead + late * 0.6).toInt().coerceIn(0, 350)
+                        Settings.prefs(context).edit().putInt("startLead", startLead).apply()
+                    }
+                }
+                owed = heard - est
+                if (owed > 500 || owed < -500) {
+                    est = heard
+                    owed = 0.0
+                }
+            }
         }
+        // Whatever the clock is off by is paid back gently: at most 8% faster or slower.
+        val step = owed.coerceIn(-dt * 0.08, dt * 0.08)
+        est += step
+        owed -= step
+        baseMedia = est
+        baseRealNs = nowNs
         return est
+    }
+
+    /** The player's own idea of where it is, or -1 while it isn't moving yet. */
+    private fun heardPosition(nowNs: Long): Double {
+        try {
+            if (!player.isPlaying) return -1.0
+            val pos = player.currentPosition.toDouble()
+            if (pos <= 0) return -1.0
+            // The precise clock, when the phone offers one and it agrees with the plain position.
+            val ts = player.timestamp
+            if (ts != null && ts.mediaClockRate > 0f) {
+                val exact = ts.anchorMediaTimeUs / 1000.0 + (nowNs - ts.anchorSystemNanoTime) / 1e6 * ts.mediaClockRate
+                if (exact > 0 && exact - pos < 150 && pos - exact < 150) return exact
+            }
+            return pos
+        } catch (_: Exception) {
+            return -1.0
+        }
     }
 
     override fun frame(): Int {
@@ -145,8 +216,10 @@ class GameSession(private val context: Context, val song: Song, private val note
         when (state) {
             LEAD_IN -> {
                 val t = -leadMs + ((nowNs - leadStartNs) / 1_000_000).toInt()
-                if (t >= 0) startAudio(nowNs) else frozen = t
-                if (state == LEAD_IN) engine.update(frozen - offsetMs)
+                frozen = t
+                // "Play" is pressed a moment before the song is due, because sound takes a moment to start.
+                if (t >= -startLead) startAudio(nowNs, t.toDouble())
+                engine.update(frozen - offsetMs)
                 return frozen - offsetMs
             }
             COUNT_IN -> {
@@ -154,14 +227,15 @@ class GameSession(private val context: Context, val song: Song, private val note
                     if (pausedInLead) {
                         leadStartNs = nowNs - (frozen + leadMs) * 1_000_000L
                         state = LEAD_IN
-                    } else startAudio(nowNs)
+                    } else startAudio(nowNs, position() - startLead)
                 }
                 return frozen - offsetMs
             }
             PLAYING -> {
                 var media = mediaNow(nowNs)
                 if (round < rounds - 1) media = min(media, roundMs.toDouble())
-                frozen = (round.toLong() * roundMs + media).toInt()
+                // Never backwards: while the music catches up after a start, tiles wait rather than hop back.
+                frozen = max(frozen, (round.toLong() * roundMs + media).toInt())
                 val now = frozen - offsetMs
                 engine.update(now)
                 if (ducked && nowNs > duckUntilNs) {
