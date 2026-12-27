@@ -61,7 +61,7 @@ object Mem {
     }
 
     private val PROC_LINE =
-        Regex("""^\s*([\d,]+)K: (.+?) \(pid (\d+)(?: / [^)]*)?\)(?:\s*\(\s*([\d,]+)K in swap\))?\s*$""")
+        Regex("""^\s*([\d,]+)K: (.+?) \(pid (\d+)[^)]*\)(?:.*?\(\s*([\d,]+)K in swap\))?.*$""")
     private val CAT_LINE = Regex("""^\s*([\d,]+)K: ([^(]+?)\s*(?:\(.*)?$""")
     private val RESUMED = Regex(""" u\d+ ([A-Za-z0-9_.]+)/""")
 
@@ -103,7 +103,7 @@ object Mem {
         for (l in oomLines) {
             val m = PROC_LINE.find(l)
             if (m != null) stateOf[m.groupValues[3].toInt()] = cat
-            else CAT_LINE.find(l)?.let { cat = it.groupValues[2].trim() }
+            else if (!l.contains("(pid ")) CAT_LINE.find(l)?.let { cat = it.groupValues[2].trim() }
         }
 
         val uidOf = HashMap<Int, Int>()

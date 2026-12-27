@@ -187,10 +187,13 @@ object Shell {
      * Freeze: switches an app off completely until it is unfrozen. Nothing can start it.
      * System apps are refused. Returns null on success, else why not.
      */
-    fun freeze(ctx: Context, key: String): String? {
+    fun freeze(ctx: Context, key: String, allowSystem: Boolean = false): String? {
         val pkg = keyPkg(key)
         val info = try { ctx.packageManager.getApplicationInfo(pkg, 0) } catch (e: Exception) { return "App not found." }
-        if ((info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) return "System apps can't be frozen."
+        if ((info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) {
+            // Only the hand-checked extras of the safe preset, and only while the phone isn't relying on them.
+            if (!allowSystem || keyUser(key) != 0 || !SystemPreset.mayFreeze(ctx, pkg)) return "System apps can't be frozen."
+        }
         if (pkg == ctx.packageName) return "That's this app."
         if (!alive(ctx)) return "Not connected. Open Setup."
         if (!helperCurrent(ctx)) return "The helper is from an older version. Tap Connect in Setup once (on Wi-Fi), then try again."

@@ -61,6 +61,10 @@ object Prefs {
         writeMap(ctx, "frozen", m)
     }
 
+    /** Apps whose rule or freeze came from the safe system preset. */
+    fun preset(ctx: Context): Set<String> = readMap(ctx, "preset").keys
+    fun setPreset(ctx: Context, keys: Set<String>) = writeMap(ctx, "preset", keys.associateWith { 1L })
+
     /** Whether system apps are listed one by one (and can be cleared) or shown as one read-only bundle. */
     fun showSystem(ctx: Context) = sp(ctx).getBoolean("showSystem", true)
     fun setShowSystem(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("showSystem", v).apply()

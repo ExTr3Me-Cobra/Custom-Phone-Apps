@@ -18,6 +18,10 @@ now and over the last 30 days, and can clear apps out of it.
   start a frozen app. System apps can't be frozen. If Ram Constrictor is uninstalled while it is
   connected, its helper unfreezes everything within about 6 minutes; otherwise re-enable the apps
   in Settings > Apps (filter: Disabled).
+* **Safe system preset** (Auto kill tab): offers an auto setting for the system apps on a
+  hand-checked list (`SystemPreset.kt`); all other system apps stay protected, as does anything
+  the phone is relying on right now (default apps, keyboard, active services, wallpaper). You
+  choose Skip, Soft, Force or Freeze per app, and "Remove preset" takes it all back.
 * **System apps:** a switch at the bottom of Setup shows them one by one, or as one protected
   entry that can't be changed.
 * **Widget:** a circle that fills with the share of RAM in use (green, amber from 70%, red from

@@ -67,6 +67,9 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
     var skip by remember { mutableStateOf(Prefs.skipPerceptible(ctx)) }
     var picking by remember { mutableStateOf(false) }
     var pickingFreeze by remember { mutableStateOf(false) }
+    var presetOpen by remember { mutableStateOf(false) }
+    var presetNote by remember { mutableStateOf("") }
+    var presetKeys by remember { mutableStateOf(Prefs.preset(ctx)) }
     var frozen by remember { mutableStateOf(Prefs.frozen(ctx)) }
     var freezeNote by remember { mutableStateOf("") }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -132,6 +135,26 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
             }
         }
         item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Safe system preset", fontWeight = FontWeight.Bold)
+                    Text("Gives the system apps that are safe to manage an auto setting in one go. Only apps on a checked list are offered; everything the phone depends on stays protected. You choose per app before anything is applied.",
+                        style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = connected, onClick = { presetOpen = true }) { Text("Open preset") }
+                        if (presetKeys.isNotEmpty()) TextButton(onClick = {
+                            presetNote = "Working…"
+                            scope.launch {
+                                presetNote = withContext(Dispatchers.IO) { com.rammonitor.app.SystemPreset.undo(ctx) { presetNote = it } }
+                                rules = Prefs.rules(ctx); forced = Prefs.forceKeys(ctx); frozen = Prefs.frozen(ctx); presetKeys = Prefs.preset(ctx)
+                            }
+                        }) { Text("Remove preset (${presetKeys.size})") }
+                    }
+                    if (presetNote.isNotEmpty()) Text(presetNote, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                 Text("Frozen apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Button(onClick = { pickingFreeze = true }) { Text("Freeze app") }
@@ -167,6 +190,10 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
     }
 
     if (picking) AppPicker(exclude = rules.keys, allowSystem = showSystem, onDismiss = { picking = false }) { pkg -> picking = false; editing = pkg }
+    if (presetOpen) PresetDialog(onDismiss = { presetOpen = false }) { note ->
+        presetOpen = false; presetNote = note
+        rules = Prefs.rules(ctx); forced = Prefs.forceKeys(ctx); frozen = Prefs.frozen(ctx); presetKeys = Prefs.preset(ctx)
+    }
     if (pickingFreeze) AppPicker(exclude = frozen, allowSystem = false, onDismiss = { pickingFreeze = false }) { pkg ->
         pickingFreeze = false
         freezeJob { Shell.freeze(ctx, pkg) }
@@ -283,5 +310,92 @@ private fun AppPicker(exclude: Set<String>, allowSystem: Boolean, onDismiss: () 
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun PresetDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var plan by remember { mutableStateOf<com.rammonitor.app.SystemPreset.Plan?>(null) }
+    var loaded by remember { mutableStateOf(false) }
+    var choice by remember { mutableStateOf(mapOf<String, com.rammonitor.app.SystemPreset.Mode>()) }
+    var minutes by remember { mutableStateOf(30) }
+    var fixRisky by remember { mutableStateOf(true) }
+    var working by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val p = withContext(Dispatchers.IO) { Mem.snapshot(ctx); com.rammonitor.app.SystemPreset.plan(ctx) }
+        plan = p; loaded = true
+        // Start from what each app has now; apps with nothing get soft clear, the gentlest setting.
+        if (p != null) choice = p.items.associate { it.pkg to (if (it.current == com.rammonitor.app.SystemPreset.Mode.SKIP || (it.current == com.rammonitor.app.SystemPreset.Mode.FORCE && !it.canForce)) com.rammonitor.app.SystemPreset.Mode.SOFT else it.current) }
+    }
+    AlertDialog(
+        onDismissRequest = { if (working.isEmpty()) onDismiss() },
+        title = { Text("Safe system preset") },
+        text = {
+            val p = plan
+            if (!loaded) Text("Checking your system apps…")
+            else if (p == null) Text("Not connected. Open Setup first.")
+            else if (working.isNotEmpty()) Text(working)
+            else LazyColumn(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    Text("${p.items.size} system apps can be managed. ${p.protectedCount} are protected and are not offered.", style = MaterialTheme.typography.bodySmall)
+                    Text("Clear after this long in the background:", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(10, 30, 60, 180).forEach { m ->
+                            FilterChip(selected = minutes == m, onClick = { minutes = m }, label = { Text(fmtMinutes(m)) })
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = { choice = p.items.associate { it.pkg to com.rammonitor.app.SystemPreset.Mode.SOFT } }) { Text("All soft clear") }
+                        TextButton(onClick = { choice = p.items.associate { it.pkg to com.rammonitor.app.SystemPreset.Mode.SKIP } }) { Text("All skip") }
+                    }
+                }
+                if (p.risky.isNotEmpty()) item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Fix ${p.risky.size} risky rules you have now", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Switch(fixRisky, onCheckedChange = { fixRisky = it })
+                            }
+                            p.risky.forEach { (pkg, why) ->
+                                Text("${Mem.label(ctx.packageManager, pkg)}: $why", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text("Protected apps lose their rule; the others change to soft clear.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                items(p.items, key = { it.pkg }) { item ->
+                    val now = choice[item.pkg] ?: com.rammonitor.app.SystemPreset.Mode.SKIP
+                    Column(Modifier.fillMaxWidth()) {
+                        Row {
+                            Text(item.label, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
+                            if (item.kb > 0) Text(fmtKb(item.kb), style = MaterialTheme.typography.bodySmall)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(now == com.rammonitor.app.SystemPreset.Mode.SKIP, { choice = choice + (item.pkg to com.rammonitor.app.SystemPreset.Mode.SKIP) }, { Text("Skip") })
+                            FilterChip(now == com.rammonitor.app.SystemPreset.Mode.SOFT, { choice = choice + (item.pkg to com.rammonitor.app.SystemPreset.Mode.SOFT) }, { Text("Soft") })
+                            if (item.canForce) FilterChip(now == com.rammonitor.app.SystemPreset.Mode.FORCE, { choice = choice + (item.pkg to com.rammonitor.app.SystemPreset.Mode.FORCE) }, { Text("Force") })
+                            if (item.freezeLoss != null) FilterChip(now == com.rammonitor.app.SystemPreset.Mode.FREEZE, { choice = choice + (item.pkg to com.rammonitor.app.SystemPreset.Mode.FREEZE) }, { Text("Freeze") })
+                        }
+                        if (now == com.rammonitor.app.SystemPreset.Mode.FREEZE) Text("Frozen, you lose: ${item.freezeLoss}", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val p = plan
+            if (p != null && working.isEmpty()) TextButton(onClick = {
+                working = "Applying…"
+                scope.launch {
+                    val note = withContext(Dispatchers.IO) {
+                        com.rammonitor.app.SystemPreset.apply(ctx, p, choice, minutes, fixRisky) { working = it }
+                    }
+                    onDone(note)
+                }
+            }) { Text("Apply") }
+        },
+        dismissButton = { if (working.isEmpty()) TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
