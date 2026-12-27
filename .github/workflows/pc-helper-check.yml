@@ -1,0 +1,47 @@
+name: PC helper check
+
+# Installs the PC helper on a real Windows machine exactly as the one-line installer does (processor
+# version of PyTorch, since these machines have no graphics card), has it split a short sound with the
+# real Demucs model, then plays the phone's part: sends a music file and fetches the split parts back.
+
+on:
+  push:
+    paths: ['pc/**', '.github/workflows/pc-helper-check.yml']
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install with the installer
+        shell: pwsh
+        env:
+          COBRA_FORGE_CI: '1'
+          COBRA_FORGE_CPU: '1'
+          COBRA_FORGE_SOURCE: ${{ github.workspace }}\pc
+        run: ./pc/install.ps1
+
+      - name: Song matching and phone conversation tests
+        shell: pwsh
+        run: |
+          $root = "$env:LOCALAPPDATA\Cobra Keys Forge"
+          $env:PATH = "$root\bin;$env:PATH"
+          & "$root\bin\uv.exe" pip install --python "$root\env\Scripts\python.exe" pytest
+          & "$root\env\Scripts\python.exe" -m pytest -q pc/test_forge.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: A phone sends a song and gets the real split back
+        shell: pwsh
+        run: |
+          $root = "$env:LOCALAPPDATA\Cobra Keys Forge"
+          $env:COBRA_FORGE_CPU = '1'
+          & "$root\env\Scripts\python.exe" pc/check_real.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: The helper's log
+        if: always()
+        shell: pwsh
+        run: Get-Content "$env:LOCALAPPDATA\Cobra Keys Forge\forge.log" -ErrorAction SilentlyContinue
