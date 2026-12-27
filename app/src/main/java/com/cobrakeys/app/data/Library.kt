@@ -109,7 +109,37 @@ object Library {
         tmp.renameTo(index)
     }
 
+    private fun levelsFile(id: String) = File(dir, "$id.levels.json")
+
+    /**
+     * The song's levels. They are made the first time they are needed and saved; from then on the saved
+     * ones are used as they are, so the level stays the same from play to play and from app version to
+     * app version. Null when the song hasn't been listened to yet.
+     */
+    fun levels(song: Song): Map<com.cobrakeys.app.level.Difficulty, List<com.cobrakeys.app.level.Note>>? {
+        val file = levelsFile(song.id)
+        if (file.exists()) {
+            val saved = try { com.cobrakeys.app.level.Levels.decode(file.readText()) } catch (_: Exception) { null }
+            if (saved != null && saved.size == com.cobrakeys.app.level.Difficulty.entries.size) return saved
+        }
+        val analysis = loadAnalysis(song.id) ?: return null
+        val made = com.cobrakeys.app.level.Levels.make(analysis, song.durationMs)
+        try {
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(com.cobrakeys.app.level.Levels.encode(made))
+            tmp.renameTo(file)
+        } catch (_: Exception) {
+        }
+        return made
+    }
+
+    /** Throws the song's saved levels away, so they are built afresh by the level maker this app has now. */
+    fun forgetLevels(id: String) {
+        levelsFile(id).delete()
+    }
+
     fun saveAnalysis(id: String, a: Analysis, stem: String? = null) {
+        if (stem == null) forgetLevels(id)          // new sound, so the old levels no longer fit
         DataOutputStream(analysisFile(id, stem).outputStream().buffered()).use { out ->
             out.writeInt(0xC0B7A2)
             out.writeFloat(a.hopMs)

@@ -324,6 +324,19 @@ class LevelTest {
     }
 
     @Test
+    fun savedLevelsComeBackExactly() {
+        val (audio, _) = plucks(20, 400)
+        val made = com.cobrakeys.app.level.Levels.make(analyze(audio), 20000)
+        val back = com.cobrakeys.app.level.Levels.decode(com.cobrakeys.app.level.Levels.encode(made))!!
+        assertEquals(Difficulty.entries.size, back.size)
+        for (d in Difficulty.entries) {
+            assertTrue(made[d]!!.size > 5)
+            assertEquals(made[d]!!.map { Triple(it.t, it.lane, it.hold) }, back[d]!!.map { Triple(it.t, it.lane, it.hold) })
+        }
+        assertEquals(null, com.cobrakeys.app.level.Levels.decode("not a level file"))
+    }
+
+    @Test
     fun timingReportAddsUp() {
         val d = com.cobrakeys.app.game.Diag()
         d.started(80)

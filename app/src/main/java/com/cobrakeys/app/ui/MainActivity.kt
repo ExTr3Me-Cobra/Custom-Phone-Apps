@@ -325,6 +325,7 @@ private fun SongRow(song: Song, onClick: () -> Unit) {
 private fun SongSheet(song: Song, close: () -> Unit) {
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmRebuild by remember { mutableStateOf(false) }
     val keys = if (SHOW_PARTS) Parts.keysFor(song.stems) else listOf("ALL")
     var chosen by remember { mutableStateOf(Settings.part(context)) }
     val part = if (chosen in keys) chosen else "ALL"
@@ -405,11 +406,32 @@ private fun SongSheet(song: Song, close: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
                 ) { Text("Use a music file of the full song") }
             }
+            if (song.ready) TextButton(onClick = { confirmRebuild = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Rebuild this song's levels")
+            }
             TextButton(onClick = { confirmDelete = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("Remove from my songs", color = MaterialTheme.colorScheme.error)
             }
         }
     }
+    if (confirmRebuild) AlertDialog(
+        onDismissRequest = { confirmRebuild = false },
+        title = { Text("Rebuild the levels?") },
+        text = {
+            Text(
+                "This song's levels are saved and never change by themselves. Rebuilding makes them again with the " +
+                    "level maker in this version of the app, and clears the song's best scores, since they were set on the old levels.",
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmRebuild = false
+                Library.forgetLevels(song.id)
+                Library.put(song.copy(best = emptyMap()))
+            }) { Text("Rebuild") }
+        },
+        dismissButton = { TextButton(onClick = { confirmRebuild = false }) { Text("Cancel") } },
+    )
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Remove this song?") },

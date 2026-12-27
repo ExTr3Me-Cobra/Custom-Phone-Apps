@@ -84,12 +84,16 @@ class GameActivity : ComponentActivity() {
         partKey = intent.getStringExtra("part") ?: "ALL"
         val stem = Parts.stem(partKey)
         val part = Part.entries.firstOrNull { it.name == partKey } ?: Part.ALL
-        val analysis = song?.let { Library.loadAnalysis(it.id) }
+        // One instrument's levels (switched off for now) are still made on the spot and need what was heard.
+        val analysis = if (stem != null || part != Part.ALL) song?.let { Library.loadAnalysis(it.id) } else null
         val stemAnalysis = if (song != null && stem != null) Library.loadAnalysis(song.id, stem) else null
         val made = try {
-            if (song == null || analysis == null || !Library.audio(song.id).exists()) null
+            if (song == null || !Library.audio(song.id).exists()) null
             else {
-                val notes = if (stem == null) LevelGenerator.generate(analysis, difficulty, song.durationMs, part)
+                // The whole-song levels are saved with the song and used as saved.
+                val notes = if (stem == null && part == Part.ALL) Library.levels(song)?.get(difficulty) ?: emptyList()
+                else if (analysis == null) emptyList()
+                else if (stem == null) LevelGenerator.generate(analysis, difficulty, song.durationMs, part)
                 else if (stemAnalysis == null) emptyList()
                 else LevelGenerator.generate(stemAnalysis, difficulty, song.durationMs, stem = stem, whole = analysis)
                 if (notes.size < 4) null else GameSession(this, song, notes)
