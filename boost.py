@@ -1057,8 +1057,13 @@ class _Saver:
         try:  # it crashed on this PC recently: start on the efficiency cores straight away
             mark = core.data_dir() / CALM_MARK
             if mark.is_file():
+                said = mark.read_text('utf-8', 'replace')
+                bios = core.firmware_id()
                 if time.time() - mark.stat().st_mtime > CALM_DAYS * 86400:
                     mark.unlink()     # a driver or firmware update may have fixed it: the fast cores get another try
+                elif bios and f'bios: {bios}\n' not in said:
+                    mark.unlink()     # the crash was under another BIOS (or an older note): the fast cores get another try
+                    lg.info('the BIOS changed since the encoder crashed: trying the fast cores again')
                 else:
                     self.calm = core.efficiency_cores()
         except OSError:
@@ -1134,7 +1139,7 @@ class _Saver:
             if self.calm:
                 lg.warning('from here the encoder runs on the efficiency cores only (mask %#x)', self.calm)
                 try:
-                    (core.data_dir() / CALM_MARK).write_text('the encoder crashed on the fast cores\n')
+                    (core.data_dir() / CALM_MARK).write_text(f'the encoder crashed on the fast cores\nbios: {core.firmware_id()}\n')
                 except OSError:
                     pass
         return False

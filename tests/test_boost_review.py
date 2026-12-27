@@ -124,7 +124,20 @@ old = time.time() - (boost.CALM_DAYS + 1) * 86400
 os.utime(mark, (old, old))
 boost.run(str(dec), str(tmp / 'calm.mp4'), tmp / 'w4', lambda *a: None, lambda: False, 'test', interp='rife')
 assert not mark.exists(), 'an old crash mark should expire'
-print('efficiency cores: crash-only, and the mark expires: OK')
+# A BIOS update clears a recent mark; the same BIOS keeps it.
+os.environ['BASILISK_TEST_FIRMWARE'] = 'TEST-BIOS 2 01/01/2026'
+mark.write_text('the encoder crashed on the fast cores\nbios: TEST-BIOS 1 01/01/2025\n')
+boost.run(str(dec), str(tmp / 'calm2.mp4'), tmp / 'w5', lambda *a: None, lambda: False, 'test', interp='rife')
+assert not mark.exists(), 'a mark from another BIOS should be cleared'
+mark.write_text('the encoder crashed on the fast cores\n')
+boost.run(str(dec), str(tmp / 'calm3.mp4'), tmp / 'w6', lambda *a: None, lambda: False, 'test', interp='rife')
+assert not mark.exists(), 'a mark from before BIOS notes should be cleared'
+mark.write_text('the encoder crashed on the fast cores\nbios: TEST-BIOS 2 01/01/2026\n')
+boost.run(str(dec), str(tmp / 'calm4.mp4'), tmp / 'w7', lambda *a: None, lambda: False, 'test', interp='rife')
+assert mark.exists(), 'a recent mark from this BIOS should stay'
+mark.unlink()
+del os.environ['BASILISK_TEST_FIRMWARE']
+print('efficiency cores: crash-only, the mark expires, and a BIOS update clears it: OK')
 
 # 7) A pack file stored in one piece is checked and renamed, not copied.
 import hashlib  # noqa: E402

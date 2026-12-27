@@ -126,6 +126,25 @@ def efficiency_cores() -> int:
         return 0
 
 
+def firmware_id() -> str:
+    """The PC's BIOS version and date, as Windows reports them ('' elsewhere or if unknown). A BIOS update
+    often carries processor fixes, so a crash seen under an older BIOS says little about the new one."""
+    if os.name != 'nt':
+        return os.environ.get('BASILISK_TEST_FIRMWARE', '')
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'HARDWARE\DESCRIPTION\System\BIOS') as key:
+            parts = []
+            for name in ('BIOSVersion', 'BIOSReleaseDate'):
+                try:
+                    parts.append(str(winreg.QueryValueEx(key, name)[0]).strip())
+                except OSError:
+                    parts.append('')
+        return ' '.join(x for x in parts if x)
+    except OSError:
+        return ''
+
+
 def pin(proc, mask: int) -> bool:
     """Keeps a started program on the given processor cores."""
     try:
