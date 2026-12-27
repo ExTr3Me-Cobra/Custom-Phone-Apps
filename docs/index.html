@@ -69,6 +69,7 @@
   <div class="top"><button class="plain" id="sheetBack">Back</button><button class="plain" id="remove">Remove</button></div>
   <h1 id="sheetTitle"></h1>
   <div class="dim" id="sheetArtist"></div>
+  <button class="line" id="rate" style="margin-top:10px"></button>
   <div id="diffs" style="margin-top:10px"></div>
   <div class="dim" id="sheetNote" style="margin-top:12px"></div>
   <button class="line" id="share" style="margin-top:14px">Share song</button>
@@ -82,9 +83,12 @@
   <input type="range" id="speed" min="1" max="5" step="1">
   <label>Perfect line: <span id="lineV"></span>% of the way down</label>
   <input type="range" id="line" min="50" max="90" step="1">
+  <button class="line" id="moveLine" style="margin-top:6px">Move the perfect line on the screen</button>
   <label>Sound timing: <span id="offsetV"></span></label>
   <input type="range" id="offset" min="-300" max="400" step="5">
   <div class="dim">If tiles reach the line before you hear the note (common with Bluetooth earbuds), slide right. If they arrive after it, slide left.</div>
+  <button class="line" id="tapTest" style="margin-top:10px">Set it with a tap test</button>
+  <label id="buzzRow" style="margin-top:18px"><input type="checkbox" id="buzz" style="width:auto;margin-right:8px">Vibrate on every tap</label>
   <label style="margin-top:18px">Levels</label>
   <div class="dim">Levels are saved and never change by themselves. After an update that changes how levels are made, this makes every song's levels afresh and clears all best scores.</div>
   <button class="line" id="rebuildAll" style="margin-top:10px">Rebuild all songs</button>
@@ -92,8 +96,16 @@
   <button class="line" id="tutorial" style="margin-top:6px">Play the tutorial again</button>
 </div>
 
+<div id="tap" class="screen">
+  <div class="top"><button class="plain" id="tapBack">Back</button></div>
+  <h1>Tap test</h1>
+  <div class="dim" id="tapNote"></div>
+  <button id="tapPad" style="flex:1;margin:16px 0;font-size:22px">Start</button>
+</div>
+
 <div id="game" class="screen">
   <canvas id="c"></canvas>
+  <button id="lineDone" hidden style="position:absolute;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:3">Done</button>
   <div id="shade"></div>
 </div>
 
@@ -112,6 +124,8 @@ const prefs = {
   get speed() { return +(localStorage.speed || 3); }, set speed(v) { localStorage.speed = v; },
   get line() { return +(localStorage.line || 80); }, set line(v) { localStorage.line = v; },
   get offset() { return +(localStorage.offset || 0); }, set offset(v) { localStorage.offset = v; },
+  get fast() { return localStorage.fast === '1'; }, set fast(v) { localStorage.fast = v ? '1' : '0'; },
+  get buzz() { return localStorage.buzz !== '0'; }, set buzz(v) { localStorage.buzz = v ? '1' : '0'; },
 };
 
 // ---------------------------------------------------------------- saved songs (IndexedDB, on this device only)
@@ -216,7 +230,7 @@ async function rebuild(song, note) {
   let job = { analysis: song.analysis, durationMs: song.durationMs, themeText: song.title + '|' + song.artist + '|' + song.id };
   if (!job.analysis) { const heard = await listenable(song.audio); job = { ...job, samples: heard.samples, durationMs: heard.durationMs }; }
   const made = await makeLevels(job, p => note && note(p));
-  const { decoded, ...keep } = song;
+  const { decoded, fast, ...keep } = song;
   await putSong({ ...keep, durationMs: job.durationMs, levels: made.doc, analysis: made.analysis, best: {}, added: Date.now() });
 }
 /** The song as one file, the same kind the Android app shares, to give to someone else's Cobra Keys. */
@@ -246,15 +260,15 @@ const RED = a => `rgba(229,72,77,${a == null ? 1 : a})`;
 // ---------------------------------------------------------------- the rules (the same as the Android app's)
 const PENDING = 0, HIT = 1, HOLDING = 2, HELD = 3, MISSED = 4;
 class Engine {
-  constructor(notes, keySize) {
+  constructor(notes, keySize, stretch = 1) {
     this.tiles = notes.map(n => ({ t: n[0], lane: n[1], hold: n[2], to: n.length > 3 ? n[3] : n[1], state: PENDING, at: 0, pointer: -1, held: 0, crossed: 0, fingerLane: -1, reached: false, wiggleX: NaN, wiggleWay: 0, wiggleAt: -1e5, wiggleRate: 0 }))
       .sort((a, b) => a.t - b.t);
     for (const t of this.tiles) t.slide = t.to !== t.lane;
-    this.early = 380; this.late = 210;
-    this.perfectWithin = Math.floor(70 * keySize); this.greatWithin = Math.floor(140 * keySize);
+    this.early = Math.floor(380 * stretch); this.late = Math.floor(210 * stretch);
+    this.perfectWithin = Math.floor(70 * stretch * keySize); this.greatWithin = Math.floor(140 * stretch * keySize);
     this.first = 0; this.score = 0; this.combo = 0; this.maxCombo = 0;
     this.perfect = 0; this.great = 0; this.good = 0; this.misses = 0; this.missedTiles = 0; this.wrongTaps = 0; this.resolved = 0;
-    this.boostUntil = -1e9; this.boostFrom = 0; this.boostMs = 10000; this.cleanHits = 0; this.clock = -1e9;
+    this.boostUntil = -1e9; this.boostFrom = 0; this.boostMs = Math.floor(10000 * stretch); this.cleanHits = 0; this.clock = -1e9;
     this.sparks = []; this.lastJudge = 0; this.lastJudgeAt = -1e6;
     this.flashAt = [-1e6, -1e6, -1e6, -1e6]; this.flashBad = [false, false, false, false];
   }
@@ -402,11 +416,17 @@ async function startPlay(song, diff) {
     return;
   }
   song.decoded = buffer;
+  const rate = song.lesson == null && prefs.fast ? 1.5 : 1;
+  if (rate !== 1 && !song.fast) {
+    shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>');
+    await new Promise(ok => setTimeout(ok, 30));
+    song.fast = quicker(buffer, rate);
+  }
   const doc = song.levels;
   const notes = (doc.levels[diff] || []).filter(n => n[0] >= FIRST_TILE_MS);
   const theme = doc.theme || [141, 150];
   play = {
-    song, diff, engine: new Engine(notes, KEY_SIZE[diff]), keySize: KEY_SIZE[diff],
+    song, diff, rate, scoreKey: diff + (rate === 1 ? '' : '@1.5'), engine: new Engine(notes, KEY_SIZE[diff], rate), keySize: KEY_SIZE[diff],
     beats: doc.beats || [], bar: doc.bar || [4, 0], theme,
     approach: APPROACH[prefs.speed - 1], line: prefs.line / 100, offset: prefs.offset,
     hint: song.hint || '', totalMs: Math.round(buffer.duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
@@ -415,19 +435,48 @@ async function startPlay(song, diff) {
   begin(0);
   resize(); requestAnimationFrame(frame);
 }
+/**
+ * The same sound played [rate] times as fast at the same pitch: short overlapping pieces of it are laid closer
+ * together, each nudged by a few ms to where it joins on most smoothly.
+ */
+function quicker(buffer, rate) {
+  const sr = buffer.sampleRate, ch = buffer.numberOfChannels, n = buffer.length;
+  const N = 2 * Math.round(sr * 0.023), Hs = N / 2, Ha = Hs * rate, reach = Math.round(sr * 0.006);
+  const frames = Math.max(1, Math.floor((n - N - reach) / Ha)), outLen = frames * Hs + N;
+  const out = ctx.createBuffer(ch, outLen, sr), src = [], dst = [];
+  for (let c = 0; c < ch; c++) { src.push(buffer.getChannelData(c)); dst.push(out.getChannelData(c)); }
+  const win = new Float32Array(N); for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(6.2832 * i / N);
+  const a = src[0]; let prev = 0;
+  for (let k = 0; k < frames; k++) {
+    const want = Math.round(k * Ha); let at = want;
+    if (k > 0) {
+      // What would have followed the last piece naturally; pick the nearby start that looks most like it.
+      const natural = prev + Hs; let best = -Infinity;
+      for (let d = -reach; d <= reach; d += 2) {
+        const cand = want + d; if (cand < 0 || cand + N >= n || natural + Hs >= n) continue;
+        let sum = 0; for (let i = 0; i < Hs; i += 8) sum += a[cand + i] * a[natural + i];
+        if (sum > best) { best = sum; at = cand; }
+      }
+    }
+    const to = k * Hs;
+    for (let c = 0; c < ch; c++) { const s = src[c], d = dst[c]; for (let i = 0; i < N && at + i < n; i++) d[to + i] += s[at + i] * win[i]; }
+    prev = at;
+  }
+  return out;
+}
 /** Starts (or carries on) the sound so that song time [fromMs] comes after a short run-up. */
 function begin(fromMs) {
   const p = play;
-  const src = ctx.createBufferSource(); src.buffer = p.song.decoded; src.connect(ctx.destination);
-  const at = ctx.currentTime + LEAD_MS / 1000;
-  src.start(at, Math.max(0, fromMs) / 1000);
-  p.source = src; p.startAt = at - Math.max(0, fromMs) / 1000;
+  const src = ctx.createBufferSource(); src.buffer = p.rate === 1 ? p.song.decoded : p.song.fast; src.connect(ctx.destination);
+  const at = ctx.currentTime + LEAD_MS / 1000, from = Math.max(0, fromMs) / 1000 / p.rate;
+  src.start(at, from);
+  p.source = src; p.startAt = at - from;
 }
 /** Where the song is now, in ms, as the ear hears it: the sound clock, less the delay of the output and the player's own setting. */
 function songNow() {
   const p = play;
   const delay = ((ctx.outputLatency || ctx.baseLatency || 0) * 1000);
-  return (ctx.currentTime - p.startAt) * 1000 - delay - p.offset;
+  return ((ctx.currentTime - p.startAt) * 1000 - delay - p.offset) * p.rate;
 }
 function stopSound() { try { play.source.onended = null; play.source.stop(); } catch (e) {} }
 function pause() {
@@ -445,11 +494,11 @@ function shade(html) { const s = $('shade'); s.classList.toggle('on', html != nu
 async function finish() {
   const p = play, e = p.engine; p.over = true; stopSound();
   if (p.song.lesson != null) { lessonDone(p.song.lesson, e); return; }
-  const old = (p.song.best || {})[p.diff];
+  const old = (p.song.best || {})[p.scoreKey];
   const isBest = !old || e.score > old.score;
-  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.diff]: { score: e.score, accuracy: e.accuracy, stars: e.stars } }); const { decoded, ...keep } = p.song; await putSong(keep); }
+  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars } }); const { decoded, fast, ...keep } = p.song; await putSong(keep); }
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
-  shade(`<h2>Song complete</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}</div><div class="stars">${stars}</div>
+  shade(`<h2>Song complete</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div><div class="stars">${stars}</div>
     <div class="big">${e.score}</div>${isBest ? '<div class="gold">New best score</div>' : ''}
     <div class="stats"><div><b>${e.accuracy}%</b>Accuracy</div><div><b>${e.maxCombo}</b>Streak</div><div><b>${e.missedTiles}</b>Missed</div><div><b>${e.wrongTaps}</b>Wrong taps</div></div>
     <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>
@@ -664,7 +713,8 @@ canvas.addEventListener('pointerdown', ev => {
   if (ev.clientY < safeTop + 70 && ev.clientX > W - 70) { pause(); return; }
   // A touch reaches the page a few ms after the finger landed; judge it by when it landed.
   const lag = Math.max(0, Math.min(100, performance.now() - ev.timeStamp));
-  const now = songNow() - lag, e = p.engine;
+  if (prefs.buzz && navigator.vibrate) navigator.vibrate(8);
+  const now = songNow() - lag * p.rate, e = p.engine;
   const laneF = Math.max(0, Math.min(LANES - 0.001, ev.clientX / W * LANES)), lane = Math.floor(laneF), frac = laneF - lane;
   const hit = e.tap(ev.pointerId, lane, now) || (frac < 0.24 && lane > 0 && e.tap(ev.pointerId, lane - 1, now)) || (frac > 0.76 && lane < LANES - 1 && e.tap(ev.pointerId, lane + 1, now));
   if (!hit && now > -600) e.wrongTap(lane, now);
@@ -764,11 +814,12 @@ function showSheet(s) {
   $('diffs').innerHTML = '';
   for (const d of DIFFS) {
     const notes = s.levels.levels[d]; if (!notes || notes.length < 4) continue;
-    const b = document.createElement('button'); b.className = 'diff'; const best = (s.best || {})[d];
+    const b = document.createElement('button'); b.className = 'diff'; const best = (s.best || {})[d + (prefs.fast ? '@1.5' : '')];
     b.innerHTML = `<span>${LABEL[d]}</span><small>${best ? 'Best ' + best.score + ' · ' + best.accuracy + '%' : notes.length + ' tiles'}</small>`;
     b.onclick = () => startPlay(s, d);
     $('diffs').appendChild(b);
   }
+  $('rate').textContent = 'Song speed: ' + (prefs.fast ? '1.5x' : 'normal');
   $('sheetNote').textContent = 'Tap a tile as its dot crosses the line. Hold the long ones, and wiggle your finger while holding for extra points. Drag the slanted ones along the line.';
 }
 $('sheetBack').onclick = showHome;
@@ -791,6 +842,7 @@ $('file').onchange = async ev => {
   await showHome();
   if (bad.length) say(bad.join('\n'));
 };
+$('rate').onclick = () => { prefs.fast = !prefs.fast; showSheet(current); };
 $('share').onclick = () => current && shareSong(current);
 $('rebuildOne').onclick = async () => {
   if (!current || busy || !confirm('Make the levels for "' + current.title + '" afresh? Its best scores are cleared.')) return;
@@ -818,6 +870,77 @@ $('openSettings').onclick = () => {
 };
 $('settingsBack').onclick = showHome;
 $('tutorial').onclick = () => showLesson(0);
+if (!navigator.vibrate) $('buzzRow').style.display = 'none';
+$('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.target.checked; };
+
+// The tap test: clicks play at a steady beat and the player taps along; how late the taps come is how late the sound is heard.
+const CLICK_MS = 600, CLICKS = 20;
+let test = null;
+function tapIntro() {
+  test = null; show('tap'); $('tapPad').textContent = 'Start';
+  $('tapNote').textContent = 'You will hear ' + CLICKS + ' clicks. Tap the big button exactly on each click, as if you were playing. Use the earbuds or speaker you play with.';
+}
+$('tapTest').onclick = tapIntro;
+$('tapBack').onclick = () => { if (test) test.nodes.forEach(o => { try { o.stop(); } catch (e) {} }); test = null; $('openSettings').onclick(); };
+$('tapPad').onpointerdown = ev => {
+  ev.preventDefault();
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (!test) {
+    ctx.resume();
+    const first = ctx.currentTime + 1; test = { first, taps: [], nodes: [] };
+    for (let k = 0; k < CLICKS; k++) {
+      const o = ctx.createOscillator(), v = ctx.createGain(), at = first + k * CLICK_MS / 1000;
+      o.frequency.value = k % 4 === 0 ? 1500 : 1000; v.gain.setValueAtTime(0.5, at); v.gain.exponentialRampToValueAtTime(0.001, at + 0.05);
+      o.connect(v); v.connect(ctx.destination); o.start(at); o.stop(at + 0.06); test.nodes.push(o);
+    }
+    $('tapPad').textContent = 'Tap on every click'; $('tapNote').textContent = 'Listen, then tap along.';
+    const mine = test; setTimeout(() => { if (test === mine) tapResult(); }, (1 + CLICKS * CLICK_MS / 1000 + 0.5) * 1000);
+    return;
+  }
+  if (test.done) return;
+  const lag = Math.max(0, Math.min(100, performance.now() - ev.timeStamp));
+  test.taps.push((ctx.currentTime - test.first) * 1000 - lag);
+};
+function tapResult() {
+  const late = [];
+  for (const t of test.taps) { const k = Math.round(t / CLICK_MS); if (k >= 4 && k < CLICKS) late.push(t - k * CLICK_MS); }
+  test.done = true;
+  if (late.length < 8) { $('tapNote').textContent = 'Not enough taps to measure (' + late.length + '). Tap on every click.'; $('tapPad').textContent = 'Try again'; test = null; return; }
+  late.sort((a, b) => a - b);
+  const heard = late[late.length >> 1], spread = late[Math.floor(late.length * 0.8)] - late[Math.floor(late.length * 0.2)];
+  const known = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
+  const o = Math.max(-300, Math.min(400, Math.round((heard - known) / 5) * 5));
+  prefs.offset = o;
+  $('tapNote').textContent = 'Your taps came ' + Math.round(heard) + ' ms after the clicks' + (spread > 90 ? ', but they were uneven, so try again for a better reading' : '') +
+    '. Sound timing is now set to ' + (o === 0 ? 'no change' : o > 0 ? 'tiles ' + o + ' ms later' : 'tiles ' + -o + ' ms earlier') + '.';
+  $('tapPad').textContent = 'Try again'; test = null;
+}
+
+// Moving the perfect line: the real play screen with a line to drag.
+let lining = false;
+function lineScreen() {
+  lining = true; show('game'); shade(null); resize(); $('lineDone').hidden = false;
+  const paint = () => {
+    if (!lining) return;
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const laneW = W / LANES, y = H * prefs.line / 100;
+    g.fillStyle = '#0b120e'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1;
+    for (let k = 1; k < LANES; k++) { g.beginPath(); g.moveTo(k * laneW, 0); g.lineTo(k * laneW, H); g.stroke(); }
+    const th = laneW * 0.72;
+    g.fillStyle = '#2ee66b'; rr(laneW + 3, y - th / 2, laneW - 6, th, 10); g.fillStyle = '#fff'; circle(laneW * 1.5, y, 9);
+    g.fillStyle = 'rgba(46,230,107,.5)'; rr(laneW * 2 + 3, y - th * 2.2, laneW - 6, th, 10);
+    g.strokeStyle = '#ffd84a'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+    g.fillStyle = '#ffd84a'; g.textAlign = 'center'; g.font = '600 15px system-ui, sans-serif';
+    g.fillText('Drag the line up or down · ' + prefs.line + '% of the way down', W / 2, safeTop + 34, W - 24);
+    requestAnimationFrame(paint);
+  };
+  paint();
+}
+const dragLine = ev => { if (lining && (ev.buttons || ev.pointerType === 'touch')) prefs.line = Math.max(50, Math.min(90, Math.round(ev.clientY / H * 100))); };
+canvas.addEventListener('pointerdown', dragLine); canvas.addEventListener('pointermove', dragLine);
+$('moveLine').onclick = lineScreen;
+$('lineDone').onclick = () => { lining = false; $('lineDone').hidden = true; $('openSettings').onclick(); };
 
 // The notch: how far down the top band has to start.
 (() => { const probe = document.createElement('div'); probe.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top);width:0'; document.body.appendChild(probe); safeTop = probe.offsetHeight || 0; })();
