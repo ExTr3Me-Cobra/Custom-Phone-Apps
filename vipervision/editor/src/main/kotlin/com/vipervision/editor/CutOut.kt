@@ -203,23 +203,64 @@ class CutOutSession internal constructor(
 internal const val CUT_RGB = 0xFF3B30
 internal const val RESTORE_RGB = 0x34C759
 
-/** Turns Smart select's painting into Segment Anything prompts: points along the strokes (the box is always null now). */
+/**
+ * Turns Smart select's painting into Segment Anything prompts: points along the strokes (the box
+ * is always null now).
+ *
+ * [other] is what the other colour painted (Restore's green when these are Cut out's red, and
+ * the other way round). Two overlapping things, like a cat walking behind a rifle, can't be
+ * painted without one colour's stroke crossing the other's: where a stroke crosses the other
+ * colour's paint, its points there are left out, so it doesn't claim that thing too. A stroke
+ * painted wholly on the other colour is meant ("not this part after all") and stays. With
+ * [otherIsNot], the other colour's points also go along as "not this".
+ * Tested on such a photo: a green line over the cat, straight across the rifle, took most of the
+ * rifle away before (stronger Smart select model); now only the cat.
+ */
 internal fun samPrompt(
     strokes: List<ScreenStroke>,
     shownWidthPx: Float,
-    aspect: Float
+    aspect: Float,
+    other: List<ScreenStroke> = emptyList(),
+    otherIsNot: Boolean = false
 ): Pair<List<MobileSAM.Point>, RectF?> {
-    val points = mutableListOf<MobileSAM.Point>()
     // No box around the painting. One used to go along, and Smart select then kept inside it:
     // paint a single line across an object and it found next to nothing (0.11 match on 56 photos
     // with known outlines; 0.84 from the points alone, and no worse for fully painted objects).
     val box: RectF? = null
-    for (stroke in strokes) {
+    fun picks(stroke: ScreenStroke): List<Offset> {
         val pts = stroke.points
-        val picks = if (pts.size <= 3) pts else listOf(pts.first(), pts[pts.size / 4], pts[pts.size / 2], pts[pts.size * 3 / 4], pts.last())
-        picks.forEach { points += MobileSAM.Point(it.x, it.y, positive = !stroke.exclude) }
+        return if (pts.size <= 3) pts else listOf(pts.first(), pts[pts.size / 4], pts[pts.size / 2], pts[pts.size * 3 / 4], pts.last())
     }
-    // Keep the prompt small: the decoder works best with a handful of points.
+    // Distances in screen px: x by the shown width, y by the shown height.
+    val shownHeightPx = if (aspect > 0f) shownWidthPx / aspect else shownWidthPx
+    fun onPaint(p: Offset, paint: List<ScreenStroke>): Boolean = shownWidthPx > 0f && paint.any { stroke ->
+        if (stroke.exclude) return@any false
+        val pts = stroke.points
+        fun px(o: Offset) = Offset(o.x * shownWidthPx, o.y * shownHeightPx)
+        val at = px(p)
+        if (pts.size == 1) return@any (px(pts[0]) - at).getDistance() <= stroke.radiusPx
+        (0 until pts.size - 1).any { i ->
+            val a = px(pts[i])
+            val ab = px(pts[i + 1]) - a
+            val length = ab.x * ab.x + ab.y * ab.y
+            val t = if (length <= 0f) 0f else (((at.x - a.x) * ab.x + (at.y - a.y) * ab.y) / length).coerceIn(0f, 1f)
+            (Offset(a.x + ab.x * t, a.y + ab.y * t) - at).getDistance() <= stroke.radiusPx
+        }
+    }
+    /** A stroke's points, less those where it only crosses [paint]. */
+    fun clear(stroke: ScreenStroke, paint: List<ScreenStroke>): List<Offset> {
+        val all = picks(stroke)
+        val free = all.filterNot { onPaint(it, paint) }
+        return if (free.isEmpty()) all else free
+    }
+    val points = mutableListOf<MobileSAM.Point>()
+    for (stroke in strokes) clear(stroke, other).forEach { points += MobileSAM.Point(it.x, it.y, positive = !stroke.exclude) }
+    if (otherIsNot) {
+        val mine = strokes.filterNot { it.exclude }
+        for (stroke in other) if (!stroke.exclude) {
+            picks(stroke).filterNot { onPaint(it, mine) }.forEach { points += MobileSAM.Point(it.x, it.y, positive = false) }
+        }
+    }
     // Spread over everything painted (not just the latest strokes, now that no box covers the rest).
     fun spread(all: List<MobileSAM.Point>) = if (all.size <= 12) all else List(12) { all[it * all.size / 12] }
     val include = spread(points.filter { it.positive })
@@ -260,7 +301,9 @@ private fun CutOutContent(
         // Both modes work on the cut-out so far, which is normally prepared already.
         val live = session.samSession.takeIf { session.samSource != null }
         val source = if (live != null) session.samSource!! else current
-        val (points, box) = samPrompt(strokes, paint.shownWidthPx, source.width.toFloat() / source.height)
+        // What the other colour painted: see samPrompt. Restore also names Cut out's paint "not this".
+        val other = (if (restore) session.cutPaint else session.restorePaint).strokes.toList()
+        val (points, box) = samPrompt(strokes, paint.shownWidthPx, source.width.toFloat() / source.height, other, otherIsNot = restore)
         return if (live != null) session.samLock.withLock { live.segment(points = points, box = box, outputImage = source) }
         else BestModels.openSam(source, announce = false).use { it.segment(points = points, box = box, outputImage = source) }
     }
@@ -453,13 +496,14 @@ private fun CutOutContent(
             val aspect = preview.width.toFloat() / preview.height
             runCatching {
                 withContext(Dispatchers.Default) {
-                    fun pick(strokes: List<ScreenStroke>, paint: PaintSession): Bitmap {
-                        val (points, box) = samPrompt(strokes, paint.shownWidthPx, aspect)
+                    // The same prompts as Process, so the tints show what it will do.
+                    fun pick(strokes: List<ScreenStroke>, paint: PaintSession, other: List<ScreenStroke>, otherIsNot: Boolean): Bitmap {
+                        val (points, box) = samPrompt(strokes, paint.shownWidthPx, aspect, other, otherIsNot)
                         return sam.segment(points = points, box = box, outputImage = preview)
                     }
                     session.samLock.withLock {
-                        val green = if (restores) pick(restore, session.restorePaint) else null
-                        val red = if (cuts) pick(cut, session.cutPaint) else null
+                        val green = if (restores) pick(restore, session.restorePaint, cut, true) else null
+                        val red = if (cuts) pick(cut, session.cutPaint, restore, false) else null
                         val redLeft = if (red != null && green != null) subtract(red, green).also { red.recycle() } else red
                         session.cutPreview = redLeft?.let { SoftMask.ofAlpha(it).tint(CUT_RGB, 0.45f).also { _ -> it.recycle() } }
                         session.restorePreview = green?.let { SoftMask.ofAlpha(it).tint(RESTORE_RGB, 0.45f).also { _ -> it.recycle() } }
