@@ -68,6 +68,7 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
     var picking by remember { mutableStateOf(false) }
     var pickingFreeze by remember { mutableStateOf(false) }
     var presetOpen by remember { mutableStateOf(false) }
+    var harshSleep by remember { mutableStateOf(Prefs.harshSleep(ctx)) }
     var asleep by remember { mutableStateOf(Prefs.sleepKeys(ctx)) }
     var harsh by remember { mutableStateOf<Pair<com.rammonitor.app.SystemPreset.Plan, Map<String, com.rammonitor.app.SystemPreset.Mode>>?>(null) }
     var presetNote by remember { mutableStateOf("") }
@@ -153,6 +154,14 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
                     Text("Safe system preset", fontWeight = FontWeight.Bold)
                     Text("\"Apply harshest safe\" gives every system app on a checked list the strongest setting it can safely take, and soft clears the apps you installed after 1 minute in the background. Everything the phone depends on stays protected.",
                         style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Also put soft cleared apps to sleep (test)", fontWeight = FontWeight.Medium)
+                            Text("On: every app this button soft clears is also kept asleep. Off: pressing the button wakes them again. Takes effect when you press the button.",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(harshSleep, onCheckedChange = { harshSleep = it; Prefs.setHarshSleep(ctx, it) })
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = connected, onClick = {
                             presetNote = "Checking your system apps…"
@@ -229,6 +238,7 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
                         Text("Soft clear after ${com.rammonitor.app.SystemPreset.HARSH_MINUTES} min: ${fresh.count { it == M[1] }} background apps.")
                         if (kept > 0) Text("$kept system apps already have a setting from you and keep it.")
                         Text("${p.protectedCount} system apps stay protected and untouched.")
+                        Text(if (harshSleep) "Sleep test is ON: everything this button soft clears is also kept asleep." else "Sleep test is off: apps this button put to sleep are woken.", fontWeight = FontWeight.Medium)
                         Text("Your own apps: soft clear after ${com.rammonitor.app.SystemPreset.USER_MINUTES} min on ${p.userApps.size} apps. Apps that already have a rule keep it." +
                             if (p.userSkipped.isEmpty()) "" else " Left alone because the phone is using them: " +
                                 p.userSkipped.joinToString(", ") { Mem.label(ctx.packageManager, it.first) } + ".",
@@ -246,9 +256,9 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
                     harsh = null; presetNote = "Applying…"
                     scope.launch {
                         presetNote = withContext(Dispatchers.IO) {
-                            com.rammonitor.app.SystemPreset.apply(ctx, p, choice, com.rammonitor.app.SystemPreset.HARSH_MINUTES, true, com.rammonitor.app.SystemPreset.USER_MINUTES, keepExisting = true) { presetNote = it }
+                            com.rammonitor.app.SystemPreset.apply(ctx, p, choice, com.rammonitor.app.SystemPreset.HARSH_MINUTES, true, com.rammonitor.app.SystemPreset.USER_MINUTES, keepExisting = true, sleep = harshSleep) { presetNote = it }
                         }
-                        rules = Prefs.rules(ctx); forced = Prefs.forceKeys(ctx); frozen = Prefs.frozen(ctx); presetKeys = Prefs.preset(ctx)
+                        rules = Prefs.rules(ctx); forced = Prefs.forceKeys(ctx); frozen = Prefs.frozen(ctx); presetKeys = Prefs.preset(ctx); asleep = Prefs.sleepKeys(ctx)
                     }
                 }) { Text("Apply") }
             },

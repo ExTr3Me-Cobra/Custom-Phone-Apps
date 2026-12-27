@@ -222,7 +222,7 @@ object SystemPreset {
      */
     fun apply(
         ctx: Context, plan: Plan, choice: Map<String, Mode>, minutes: Int, fixRisky: Boolean,
-        userSoftMinutes: Int? = null, keepExisting: Boolean = false, progress: (String) -> Unit,
+        userSoftMinutes: Int? = null, keepExisting: Boolean = false, sleep: Boolean? = null, progress: (String) -> Unit,
     ): String {
         val mine = Prefs.preset(ctx).toMutableSet()
         var soft = 0; var hard = 0; var froze = 0; var fixed = 0
@@ -261,7 +261,19 @@ object SystemPreset {
             Prefs.setRule(ctx, pkg, userSoftMinutes); Prefs.setForce(ctx, pkg, false); mine.add(pkg); own++
         }
         Prefs.setPreset(ctx, mine)
+        var slept = 0; var woken = 0
+        if (sleep != null) {
+            // Everything the preset soft clears, from this press or an earlier one.
+            val rulesNow = Prefs.rules(ctx); val forceNow = Prefs.forceKeys(ctx); val asleep = Prefs.sleepKeys(ctx)
+            if (sleep) {
+                for (pkg in mine) if (pkg in rulesNow && pkg !in forceNow && pkg !in asleep) { Prefs.setSleep(ctx, pkg, true); slept++ }
+            } else {
+                woken = wake(ctx, mine.filter { it in asleep }, progress)
+            }
+        }
         return buildString {
+            if (slept > 0) append("Put to sleep: $slept. ")
+            if (woken > 0) append("Woken: $woken. ")
             if (own > 0) append("Your apps: soft clear on $own. System apps: ")
             append("Soft clear $soft, force stop $hard, frozen $froze")
             if (fixed > 0) append(", $fixed risky rules fixed")
@@ -270,10 +282,22 @@ object SystemPreset {
         }
     }
 
+    /** Takes apps out of sleep and tells Android to treat them normally again. */
+    private fun wake(ctx: Context, pkgs: List<String>, progress: (String) -> Unit): Int {
+        if (pkgs.isEmpty()) return 0
+        progress("Waking ${pkgs.size} apps")
+        for (pkg in pkgs) Prefs.setSleep(ctx, pkg, false)
+        for (part in pkgs.chunked(30)) {
+            Shell.exec(ctx, part.joinToString("; ") { "am set-standby-bucket --user 0 $it active" }, 60000)
+        }
+        return pkgs.size
+    }
+
     /** Takes back everything the preset set: its rules are removed and its frozen apps unfrozen. */
     fun undo(ctx: Context, progress: (String) -> Unit): String {
         val mine = Prefs.preset(ctx)
         val frozen = Prefs.frozen(ctx)
+        wake(ctx, mine.filter { it in Prefs.sleepKeys(ctx) }, progress)
         var n = 0
         val failed = ArrayList<String>()
         for (pkg in mine) {

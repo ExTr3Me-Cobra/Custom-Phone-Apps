@@ -86,6 +86,10 @@ object Prefs {
         writeMap(ctx, "sleep", m)
     }
 
+    /** Test switch: whether "Apply harshest safe" also puts the apps it soft clears to sleep. */
+    fun harshSleep(ctx: Context) = sp(ctx).getBoolean("harshSleep", false)
+    fun setHarshSleep(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("harshSleep", v).apply()
+
     /** Apps this app froze (switched off until unfrozen). */
     fun frozen(ctx: Context): Set<String> = readMap(ctx, "frozen").keys
 
