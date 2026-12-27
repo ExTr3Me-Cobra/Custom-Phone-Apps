@@ -401,7 +401,7 @@ def one(s: viper.Session, step: dict, report) -> str:
         if float((m >= 128).mean()) > 0.6:
             raise ViperError("That would erase most of the picture. Pick a smaller thing.")
         viper_ai._focus("blemish")
-        out = viper_ai._worker.call("erase", rgb, m.astype(np.float32) / 255.0, report=report)
+        out = viper_ai._worker.call("erase" if step.get("box") else "erase_thing", rgb, m.astype(np.float32) / 255.0, report=report)
         out, label = viper_ai._join(out, alpha), "Erase"
     elif do == "remove_text":
         viper_ai.prepare(s, "removetext", report)

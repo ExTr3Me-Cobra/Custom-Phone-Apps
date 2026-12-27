@@ -735,7 +735,7 @@ def fill_flat(rgb: np.ndarray, mask: np.ndarray):
         coef = np.linalg.lstsq(A[inl], vals[inl], rcond=None)[0]
     res = vals - A @ coef
     inl = np.abs(res).max(axis=1) <= 14.0
-    if float(inl.mean()) < 0.62:
+    if float(inl.mean()) < 0.86:       # something else crosses here (writing over a rocket, a face): the model keeps it
         return None
     yy, xx = np.nonzero(m)
     patch = np.stack([np.ones(len(yy), np.float32), xx.astype(np.float32), yy.astype(np.float32)], axis=1) @ coef
@@ -764,6 +764,18 @@ def erase(rgb: np.ndarray, mask: np.ndarray, grow: float | None = None, plain: b
         filled = fill(rgb, big)
     soft = np.clip(_softened(_grown(mask, grow), grow), 0, 1)[..., None]
     return np.clip(rgb.astype(np.float32) * (1 - soft) + filled.astype(np.float32) * soft, 0, 255).astype(np.uint8)
+
+
+def erase_thing(rgb: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Remove a whole object (found by name or pointed at). Its outline is taken with a wide margin, so no
+    rim or soft shadow of it is left for the fill to continue, and the fill runs twice: the second pass
+    clears what the first one left of the shape."""
+    H, W = rgb.shape[:2]
+    if mask.shape[:2] != (H, W):
+        mask = bilinear(mask.astype(np.float32), W, H)
+    grow = max(4.0, 0.024 * max(W, H))
+    once = erase(rgb, mask, grow=grow)
+    return erase(once, mask, grow=grow)
 
 
 def strokes_mask(strokes, w: int, h: int, grow_px: float = 0.0, base: np.ndarray | None = None) -> np.ndarray:

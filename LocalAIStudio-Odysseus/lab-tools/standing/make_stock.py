@@ -37,7 +37,7 @@ def write(im, lines):
 save(astro, "astro.jpg"); save(cat, "cat.jpg"); save(coffee, "coffee.jpg"); save(rocket, "rocket.jpg")
 save(pic(arr(astro) ** 1.8 * 0.28), "astro_dark.jpg")
 save(noisy(pic(arr(astro) ** 2.0 * 0.07), 5), "astro_dark_hard.jpg")
-save(pic(arr(astro) * 1.75 + 0.12), "astro_over.jpg")
+save(pic(arr(astro) * 1.3 + 0.10), "astro_over.jpg")     # washed out, but the face is still there to bring back
 save(astro.resize((160, 160), Image.LANCZOS), "astro_small.jpg", 85)
 save(astro.filter(ImageFilter.GaussianBlur(2.0)), "astro_blur.jpg")
 save(motion(cat, 13), "cat_motion.jpg")
