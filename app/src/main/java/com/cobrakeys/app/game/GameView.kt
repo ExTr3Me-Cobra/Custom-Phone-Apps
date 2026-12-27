@@ -74,7 +74,8 @@ class GameView(context: Context, private val session: Play) : View(context) {
         val h = height.toFloat()
         val laneW = w / lanes
         val hitY = h * lineAt
-        val tapH = min(h * 0.12f, laneW * 1.2f)
+        val bigH = min(h * 0.12f, laneW * 1.2f)             // a full-size key; hit effects stay this big
+        val tapH = bigH * session.keySize
         val pxPerMs = hitY / session.approachMs
         val pad = 3 * dp
         val corner = 10 * dp
@@ -217,9 +218,9 @@ class GameView(context: Context, private val session: Play) : View(context) {
                     val cx = (left + right) / 2
                     val cy = headY
                     tilePaint.color = withAlpha(0xFF06140C.toInt(), 0.55f * alpha)
-                    canvas.drawCircle(cx, cy, tapH * 0.17f, tilePaint)
+                    canvas.drawCircle(cx, cy, min(bigH * 0.17f, tapH * 0.36f), tilePaint)
                     tilePaint.color = withAlpha(0xFFFFFFFF.toInt(), 0.95f * alpha)
-                    canvas.drawCircle(cx, cy, tapH * 0.09f, tilePaint)
+                    canvas.drawCircle(cx, cy, min(bigH * 0.09f, tapH * 0.19f), tilePaint)
                 }
             }
             i++
@@ -247,18 +248,18 @@ class GameView(context: Context, private val session: Play) : View(context) {
                     canvas.drawRect(burst.lane * laneW, hitY - (k + 1) * h * 0.055f, (burst.lane + 1) * laneW, hitY - k * h * 0.055f, fill)
                 }
                 fill.color = withAlpha(0xFFFFFFFF.toInt(), 0.85f * (1f - p))
-                canvas.drawCircle(cx, hitY, tapH * 0.34f * (1f - p * 0.6f), fill)
+                canvas.drawCircle(cx, hitY, bigH * 0.34f * (1f - p * 0.6f), fill)
                 ring.color = withAlpha(gold, 1f - p)
                 ring.strokeWidth = 5 * dp * (1f - p) + dp
-                canvas.drawCircle(cx, hitY, tapH * (0.4f + 0.95f * out), ring)
+                canvas.drawCircle(cx, hitY, bigH * (0.4f + 0.95f * out), ring)
                 ring.color = withAlpha(0xFFFFFFFF.toInt(), 0.8f * (1f - p))
                 ring.strokeWidth = 2 * dp
-                canvas.drawCircle(cx, hitY, tapH * (0.3f + 0.6f * out), ring)
+                canvas.drawCircle(cx, hitY, bigH * (0.3f + 0.6f * out), ring)
                 ring.strokeWidth = 3 * dp
                 for (k in 0 until 10) {
                     val angle = (k * 36 + 12) * Math.PI / 180
-                    val r0 = tapH * (0.5f + 1.05f * out)
-                    val r1 = r0 + tapH * 0.3f * (1f - p)
+                    val r0 = bigH * (0.5f + 1.05f * out)
+                    val r1 = r0 + bigH * 0.3f * (1f - p)
                     ring.color = withAlpha(if (k % 2 == 0) gold else 0xFFFFFFFF.toInt(), 1f - p)
                     canvas.drawLine(
                         cx + (Math.cos(angle) * r0).toFloat(), hitY + (Math.sin(angle) * r0).toFloat(),
@@ -267,10 +268,10 @@ class GameView(context: Context, private val session: Play) : View(context) {
                 }
             } else {
                 fill.color = withAlpha(green, 0.3f * (1f - p))
-                canvas.drawCircle(cx, hitY, tapH * 0.3f, fill)
+                canvas.drawCircle(cx, hitY, bigH * 0.3f, fill)
                 ring.color = withAlpha(if (burst.judge == 2) green else 0xFFB8D8C6.toInt(), 0.95f * (1f - p))
                 ring.strokeWidth = 4 * dp * (1f - p) + dp
-                canvas.drawCircle(cx, hitY, tapH * (0.35f + 0.6f * out), ring)
+                canvas.drawCircle(cx, hitY, bigH * (0.35f + 0.6f * out), ring)
             }
             b++
         }
@@ -339,7 +340,7 @@ class GameView(context: Context, private val session: Play) : View(context) {
                 when (engine.lastJudge) { 1 -> gold; 2 -> green; 3 -> 0xFFB8D8C6.toInt(); else -> red }, 1f - k * k
             )
             val word = when (engine.lastJudge) { 1 -> "Perfect"; 2 -> "Great"; 3 -> "Good"; else -> "Miss" }
-            canvas.drawText(word, w / 2, hitY + tapH / 2 + 44 * dp - k * 8 * dp, text)
+            canvas.drawText(word, w / 2, hitY + bigH / 2 + 44 * dp - k * 8 * dp, text)
         }
 
         // 3, 2, 1 on the beats that lead up to the first tile (or half-second steps when resuming from a pause).

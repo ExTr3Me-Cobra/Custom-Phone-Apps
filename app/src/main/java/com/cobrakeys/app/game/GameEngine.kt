@@ -38,11 +38,13 @@ class GameEngine(
     private val noFail: Boolean,
     /** How fast the song plays (1 = normal). Tap windows are in song time, so they widen to stay the same in real time. */
     stretch: Float = 1f,
+    /** How big the keys are (1 = full size). Smaller keys leave as much less time for a Perfect and a Great. */
+    keySize: Float = 1f,
 ) {
     private val early = (EARLY * stretch).toInt()
     private val late = (LATE * stretch).toInt()
-    private val perfectWithin = (PERFECT * stretch).toInt()
-    private val greatWithin = (GREAT * stretch).toInt()
+    private val perfectWithin = (PERFECT * stretch * keySize).toInt()
+    private val greatWithin = (GREAT * stretch * keySize).toInt()
 
     companion object {
         /** A tile can be tapped this long before its moment... */

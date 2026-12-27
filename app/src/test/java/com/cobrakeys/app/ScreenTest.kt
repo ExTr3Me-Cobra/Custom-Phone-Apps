@@ -76,6 +76,10 @@ class ScreenTest {
         boost.now = quick[26].t + 60
         shot(boost, "boost")
 
+        // Expert's half-size keys.
+        val small = object : Play by Fake(quick, quick[20].t + 60, GameSession.PLAYING) { override val keySize = 0.5f }
+        shot(small, "smallkeys")
+
         // The run-up: beat lines, then 3, 2, 1 on the beats before the first tile (here at 2000 ms, beats every 500).
         val late = notes.map { Note(it.t + 1600, it.lane, it.hold) }
         shot(Fake(late, -900, GameSession.LEAD_IN), "runup")

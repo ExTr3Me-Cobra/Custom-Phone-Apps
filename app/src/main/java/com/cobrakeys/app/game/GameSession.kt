@@ -17,6 +17,8 @@ interface Play {
     val bar: IntArray get() = intArrayOf(4, 0)
     /** The song's look: the hue of its keys and of its background (0..359). */
     val theme: IntArray get() = com.cobrakeys.app.level.Theme.usual
+    /** How tall the keys are drawn, as a share of their full size: 0.75 on Hard, 0.5 on Expert. */
+    val keySize: Float get() = 1f
     val songRate: Float get() = 1f
     val diag: Diag
     val engine: GameEngine
@@ -38,6 +40,7 @@ class GameSession(
     override val beats: FloatArray = FloatArray(0),
     override val bar: IntArray = intArrayOf(4, 0),
     override val theme: IntArray = com.cobrakeys.app.level.Theme.usual,
+    override val keySize: Float = 1f,
 ) : Play {
     companion object {
         const val LEAD_IN = 0
@@ -77,7 +80,7 @@ class GameSession(
 
     /** How fast the song itself plays: 1 or 1.5. */
     override val songRate = Settings.songSpeed(context) / 100f
-    override var engine = GameEngine(levelNotes, rounds, roundMs, HEARTS, noFail, songRate)
+    override var engine = GameEngine(levelNotes, rounds, roundMs, HEARTS, noFail, songRate, keySize)
         private set
     override var state = LEAD_IN
         private set
@@ -155,7 +158,7 @@ class GameSession(
         sound.release()
         sound = newSound()
         jumps = 0
-        engine = GameEngine(levelNotes, rounds, roundMs, HEARTS, noFail, songRate)
+        engine = GameEngine(levelNotes, rounds, roundMs, HEARTS, noFail, songRate, keySize)
         diag = Diag()
         readLead()
         offsetMs = Settings.offset(context)

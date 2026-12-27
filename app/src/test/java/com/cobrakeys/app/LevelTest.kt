@@ -475,6 +475,11 @@ class LevelTest {
         for (k in 0..26) hit(y, k)
         y.update(1000 + 28 * 300)
         assertTrue(y.misses > 0 && !y.boosted(1000 + 28 * 300))
+        // Half-size keys (Expert) halve the time for a Perfect: 50 ms late is a Perfect on full keys, a Great on half ones.
+        val full = GameEngine(notes, 1, 60000, 5, true)
+        val half = GameEngine(notes, 1, 60000, 5, true, 1f, 0.5f)
+        full.update(1050); full.tap(0, 0, 1050); half.update(1050); half.tap(0, 0, 1050)
+        assertEquals(1, full.perfect); assertEquals(0, half.perfect); assertEquals(1, half.great)
         // Only Perfects count: 30 hits that are each 100 ms late (Great) start nothing, and don't wipe the count either.
         val g = GameEngine(notes, 1, 60000, 5, true)
         for (k in 0 until 10) hit(g, k)

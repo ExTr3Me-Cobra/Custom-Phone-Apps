@@ -62,6 +62,9 @@ class GameActivity : ComponentActivity() {
     /** "ALL", "BEAT", "MELODY", or "stem:drums" and the like for an instrument the PC split off. */
     private var partKey = "ALL"
 
+    /** Hard's keys are three quarters of the full size, Expert's half; the time for a Perfect and a Great shrinks with them. */
+    private fun keySizeFor(d: Difficulty) = when (d) { Difficulty.HARD -> 0.75f; Difficulty.EXPERT -> 0.5f; else -> 1f }
+
     /** Best scores are kept apart for each difficulty and each part of the music. */
     private val scoreKey get() = Parts.scoreKey(partKey, difficulty) +
         com.cobrakeys.app.data.Settings.songSpeed(this).let { if (it == 100) "" else "_x$it" }
@@ -96,7 +99,7 @@ class GameActivity : ComponentActivity() {
                 else if (stem == null) LevelGenerator.generate(analysis, difficulty, song.durationMs, part)
                 else if (stemAnalysis == null) emptyList()
                 else LevelGenerator.generate(stemAnalysis, difficulty, song.durationMs, stem = stem, whole = analysis)
-                if (notes.size < 4) null else Library.extras(song).let { GameSession(this, song, notes, it.beats, it.bar, it.theme) }
+                if (notes.size < 4) null else Library.extras(song).let { GameSession(this, song, notes, it.beats, it.bar, it.theme, keySizeFor(difficulty)) }
             }
         } catch (_: Exception) {
             null
