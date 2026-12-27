@@ -143,9 +143,58 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
         }
     }
 
-    val s = snap
+    // Bulk mode: pick one auto setting, then tap apps to give it to them (and clear them right away).
+    var bulk by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }      // minutes, force stop?
+    var bulkAsk by remember { mutableStateOf(false) }
+    var frozen by remember { mutableStateOf<com.rammonitor.app.data.Snapshot?>(null) }
+    var picked by remember { mutableStateOf(setOf<String>()) }
+
+    fun bulkTap(app: AppMem) {
+        val (minutes, force) = bulk ?: return
+        if (app.pkg == ctx.packageName) return
+        if (app.key in picked) {            // tap again to take the setting back off
+            Prefs.setRule(ctx, app.key, null); Prefs.setForce(ctx, app.key, false)
+            picked = picked - app.key
+        } else {
+            Prefs.setRule(ctx, app.key, minutes); Prefs.setForce(ctx, app.key, force)
+            picked = picked + app.key
+            scope.launch(Dispatchers.IO) {
+                val now = System.currentTimeMillis()
+                if (force) {
+                    if (Shell.forceStop(ctx, app.pkg, app.user)) Prefs.addKill(ctx, Prefs.Kill(now, app.key, app.kb, false))
+                } else if (Shell.softClear(ctx, app.pkg, app.user)) {
+                    Thread.sleep(900)
+                    val names = Shell.processNames(ctx)
+                    if (names != null && !Shell.isRunning(names, app.pkg)) Prefs.addKill(ctx, Prefs.Kill(now, app.key, app.kb, false, soft = true))
+                }
+            }
+        }
+        rules = Prefs.rules(ctx); forced = Prefs.forceKeys(ctx)
+    }
+
+    // While picking, the list stands still so apps don't move under your finger.
+    val s = frozen ?: snap
     val biggest = s?.apps?.firstOrNull()?.kb ?: 1L
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize()) {
+    bulk?.let { (minutes, force) ->
+        Card(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp),
+            colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        ) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Bulk: ${if (force) "force stop" else "soft clear"} ${fmtMinutes(minutes)}", fontWeight = FontWeight.Bold)
+                    Text("Tap each app to give it this setting. It is ${if (force) "stopped" else "cleared"} right away. ${picked.size} picked.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Button(onClick = {
+                    bulk = null; frozen = null; picked = emptySet()
+                    scope.launch(Dispatchers.IO) { Mem.snapshot(ctx) }
+                }) { Text("Done") }
+            }
+        }
+    }
+    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
@@ -190,8 +239,11 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
         }
         if (s != null) {
             item {
-                Text("${s.apps.size} apps in RAM, biggest first", style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) {
+                    Text("${s.apps.size} apps in RAM, biggest first", style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f))
+                    if (bulk == null) OutlinedButton(onClick = { bulkAsk = true }) { Text("Bulk auto") }
+                }
             }
             items(s.apps, key = { it.key }) { app ->
                 AppRow(
@@ -199,7 +251,8 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
                     note = note?.takeIf { it.first == app.key }?.second,
                     isSelf = app.pkg == ctx.packageName,
                     onSoft = { doSoft(app) },
-                    onToggle = { expanded = if (expanded == app.key) null else app.key },
+                    picked = app.key in picked, bulkMode = bulk != null,
+                    onToggle = { if (bulk != null) bulkTap(app) else expanded = if (expanded == app.key) null else app.key },
                     onStop = { if (app.system) confirm = app else doStop(app) },
                     onRule = { ruleFor = app },
                 )
@@ -221,6 +274,12 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
                 }
             }
         }
+    }
+    }
+
+    if (bulkAsk) MinutesDialog("the apps you tap", null, false, onDismiss = { bulkAsk = false }) { minutes, force ->
+        bulkAsk = false
+        if (minutes != null) { expanded = null; picked = emptySet(); frozen = snap; bulk = minutes to force }
     }
 
     confirm?.let { app ->
@@ -246,12 +305,18 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
 @Composable
 private fun AppRow(
     app: AppMem, biggest: Long, open: Boolean, busy: Boolean, rule: Int?, ruleForce: Boolean, note: String?, isSelf: Boolean,
+    picked: Boolean, bulkMode: Boolean,
     onSoft: () -> Unit, onToggle: () -> Unit, onStop: () -> Unit, onRule: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    Card(Modifier.fillMaxWidth().clickable(onClick = onToggle)) {
+    Card(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle),
+        colors = if (picked) androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        else androidx.compose.material3.CardDefaults.cardColors(),
+    ) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (bulkMode) { Text(if (picked) "☑" else "☐", fontSize = 22.sp); Spacer(Modifier.width(8.dp)) }
                 AppIcon(app.pkg)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
