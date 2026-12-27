@@ -67,6 +67,17 @@ fun SetupScreen(connected: Boolean) {
     var working by remember { mutableStateOf(false) }
     var showSystem by remember { mutableStateOf(com.rammonitor.app.Prefs.showSystem(ctx)) }
     var helperOld by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportNote by remember { mutableStateOf("") }
+    var report by remember { mutableStateOf("") }
+    val saveReport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            exportNote = try {
+                ctx.contentResolver.openOutputStream(uri)?.use { it.write(report.toByteArray()) }
+                "Saved (${report.length / 1024} KB)."
+            } catch (e: Exception) { "Could not save: ${e.message}" }
+        }
+    }
     LaunchedEffect(connected) { helperOld = connected && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { !Shell.helperCurrent(ctx) } }
     var refresh by remember { mutableIntStateOf(0) }
 
@@ -177,6 +188,22 @@ fun SetupScreen(connected: Boolean) {
                         style = MaterialTheme.typography.bodySmall)
                 }
                 androidx.compose.material3.Switch(showSystem, onCheckedChange = { showSystem = it; com.rammonitor.app.Prefs.setShowSystem(ctx, it) })
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Export system apps report", fontWeight = FontWeight.Bold)
+                Text("Saves a text file listing every system app and Android process: what it is, what it does on the phone, and how it has used memory. It holds app names and settings, no personal content. Best made while connected, after the app has run for a few days.",
+                    style = MaterialTheme.typography.bodySmall)
+                Button(enabled = !exporting, onClick = {
+                    exporting = true
+                    thread {
+                        report = try { com.rammonitor.app.Report.build(ctx) } catch (e: Throwable) { "Report failed: $e" }
+                        exporting = false
+                        try { saveReport.launch("ram-constrictor-system-apps.txt") } catch (e: Exception) { }
+                    }
+                }) { Text(if (exporting) "Building report…" else "Export") }
+                if (exportNote.isNotEmpty()) Text(exportNote, style = MaterialTheme.typography.bodySmall)
             }
         }
         Spacer(Modifier.height(24.dp))

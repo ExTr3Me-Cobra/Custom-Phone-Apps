@@ -80,14 +80,14 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "history.db",
     data class AppStat(val key: String, val avgKb: Long, val maxKb: Long, val share: Float)
 
     /** Apps ranked by their average RAM over the period (time not running counts as zero). */
-    fun topApps(from: Long, to: Long): List<AppStat> {
+    fun topApps(from: Long, to: Long, limit: Int = 60): List<AppStat> {
         val db = readableDatabase
         val n = db.rawQuery("SELECT COUNT(DISTINCT ts) FROM appmem WHERE ts>=? AND ts<=?",
             arrayOf(from.toString(), to.toString())).use { c -> if (c.moveToFirst()) c.getLong(0) else 0 }
         if (n == 0L) return emptyList()
         return db.rawQuery(
             "SELECT a.pkg, SUM(m.kb)/$n, MAX(m.kb), COUNT(*) FROM appmem m JOIN app a ON a.id=m.app " +
-                "WHERE m.ts>=? AND m.ts<=? GROUP BY m.app ORDER BY 2 DESC LIMIT 60",
+                "WHERE m.ts>=? AND m.ts<=? GROUP BY m.app ORDER BY 2 DESC LIMIT $limit",
             arrayOf(from.toString(), to.toString())
         ).use { c ->
             buildList { while (c.moveToNext()) add(AppStat(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3).toFloat() / n)) }
