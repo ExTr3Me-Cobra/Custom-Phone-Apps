@@ -71,7 +71,7 @@ class GameView(context: Context, private val session: Play) : View(context) {
             fill.color = if (l % 2 == 0) 0xFF0E1511.toInt() else 0xFF0B110E.toInt()
             canvas.drawRect(l * laneW, 0f, (l + 1) * laneW, h, fill)
         }
-        // No bar or line marks where to tap: hitting in time is up to the player's ear.
+        // A thin line marks the perfect moment: a tile is perfect when its middle crosses it.
         // A tap still lights its lane for a moment, green for a hit and red for a miss.
         for (l in 0 until lanes) {
             val age = now - engine.laneFlashAt[l]
@@ -82,6 +82,8 @@ class GameView(context: Context, private val session: Play) : View(context) {
         }
         fill.color = 0xFF1C2A22.toInt()
         for (l in 1 until lanes) canvas.drawRect(l * laneW - dp / 2, 0f, l * laneW + dp / 2, h, fill)
+        fill.color = withAlpha(green, 0.55f)
+        canvas.drawRect(0f, hitY - dp, w, hitY + dp, fill)
 
         // Tiles.
         val tiles = engine.tiles
