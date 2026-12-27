@@ -288,7 +288,8 @@ class GameEngine(
         tile.pointer = -1
         resolved++
         if (tile.slide) {
-            add(50)
+            // A slide followed to its end pays for its length as a hold does, and the same bonus.
+            add(heldMs / 8 + 50)
             return
         }
         add(heldMs / 8)
