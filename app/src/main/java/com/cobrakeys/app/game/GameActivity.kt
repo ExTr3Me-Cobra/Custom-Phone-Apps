@@ -204,7 +204,7 @@ class GameActivity : ComponentActivity() {
             )
             Text(
                 s.song.title + " · " + difficulty.label + (if (partKey == "ALL") "" else " · " + Parts.label(partKey)) +
-                    (if (s.songRate == 1f) "" else if (s.songRate == 1.5f) " · 1.5x" else " · 2x"),
+                    (if (s.songRate == 1f) "" else " · 1.5x"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             )
             if (completed) {
@@ -245,13 +245,12 @@ class GameActivity : ComponentActivity() {
                 if (tuned) Text("Done. The next play uses the new timing.", color = Gold, textAlign = TextAlign.Center)
                 else {
                     Text(
-                        "Your taps were about ${kotlin.math.abs(lean)} ms ${if (lean < 0) "early" else "late"} all song. " +
+                        "Your taps were about ${Math.round(kotlin.math.abs(lean) / s.songRate)} ms ${if (lean < 0) "early" else "late"} all song. " +
                             "If they were on the beat to your ear, the game can move its timing onto them.",
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                     )
                     OutlinedButton(onClick = {
-                        val to = (s.offset + lean).coerceIn(-300, 400)
-                        com.cobrakeys.app.data.Settings.setOffset(this@GameActivity, to)
+                        com.cobrakeys.app.data.Settings.nudgeOffset(this@GameActivity, Math.round(lean / s.songRate))
                         tuned = true
                     }, shape = RoundedCornerShape(14.dp)) { Text("Line the game up to my taps") }
                 }

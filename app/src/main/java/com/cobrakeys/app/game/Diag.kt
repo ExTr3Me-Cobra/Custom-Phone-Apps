@@ -123,7 +123,7 @@ class Diag {
         val out = StringBuilder("Cobra Keys timing report\n")
         for (h in header) out.append(h).append('\n')
 
-        out.append("\nTAPS (minus = early, plus = late, in ms)\n")
+        out.append("\nTAPS (minus = early, plus = late, in ms of song time; at 1.5x song speed divide by 1.5 for real ms)\n")
         val errs = hits.map { it[1] }
         if (errs.size < 5) out.append("  too few hits to say anything (${errs.size} hits, $misses missed)\n")
         else {

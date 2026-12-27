@@ -14,6 +14,7 @@ import kotlin.math.min
 
 /** What the game screen needs to know to draw a play and pass taps on. */
 interface Play {
+    val songRate: Float get() = 1f
     val diag: Diag
     val engine: GameEngine
     val state: Int
@@ -58,8 +59,8 @@ class GameSession(private val context: Context, val song: Song, private val note
     override val rounds = if (roundMs < 60000 && Settings.loopClips(context)) 3 else 1
     private val levelNotes = notes.filter { it.t + it.hold < roundMs - 100 }
 
-    /** How fast the song itself plays: 1, 1.5 or 2. */
-    val songRate = Settings.songSpeed(context) / 100f
+    /** How fast the song itself plays: 1 or 1.5. */
+    override val songRate = Settings.songSpeed(context) / 100f
     override var engine = GameEngine(levelNotes, rounds, roundMs, HEARTS, noFail, songRate)
         private set
     override var state = LEAD_IN
@@ -181,7 +182,7 @@ class GameSession(private val context: Context, val song: Song, private val note
             round++
             speed = songRate * (1f + 0.12f * round)
             try { player.seekTo(0) } catch (_: Exception) {}
-            startAudio(System.nanoTime(), -startLead.toDouble())
+            startAudio(System.nanoTime(), -startLead * speed.toDouble())
         }
     }
 
@@ -203,7 +204,7 @@ class GameSession(private val context: Context, val song: Song, private val note
                     // How far off the early press of "play" was this time; next time it is pressed that much better.
                     measuring = false
                     val line = lineMedia + (nowNs - lineRealNs) / 1e6 * speed
-                    val late = line - heard
+                    val late = (line - heard) / speed      // in real ms, whatever the song's speed
                     diag.startMeasured(late)
                     if (late > -2000 && late < 2000) {
                         startLead = (startLead + late * 0.8).toInt().coerceIn(0, MAX_LEAD)
@@ -255,19 +256,20 @@ class GameSession(private val context: Context, val song: Song, private val note
         val nowNs = System.nanoTime()
         when (state) {
             LEAD_IN -> {
-                val t = -leadMs + ((nowNs - leadStartNs) / 1_000_000).toInt()
+                // The count-in runs in song time too, so tiles fall at one speed before and after the music starts.
+                val t = -leadMs + ((nowNs - leadStartNs) / 1e6 * songRate).toInt()
                 frozen = t
                 // "Play" is pressed a moment before the song is due, because sound takes a moment to start.
-                if (t >= -startLead) startAudio(nowNs, t.toDouble())
+                if (t >= -startLead * songRate) startAudio(nowNs, t.toDouble())
                 engine.update(frozen - shift)
                 return frozen - shift
             }
             COUNT_IN -> {
                 if (nowNs - countStartNs >= COUNT_MS * 1_000_000L) {
                     if (pausedInLead) {
-                        leadStartNs = nowNs - (frozen + leadMs) * 1_000_000L
+                        leadStartNs = nowNs - ((frozen + leadMs) / songRate * 1e6).toLong()
                         state = LEAD_IN
-                    } else startAudio(nowNs, position() - startLead)
+                    } else startAudio(nowNs, position() - startLead * speed.toDouble())
                 }
                 return frozen - shift
             }

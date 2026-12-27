@@ -12,6 +12,7 @@ import org.junit.Test
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.exp
 import kotlin.math.sin
 
@@ -106,6 +107,42 @@ class LevelTest {
         println("tiles ${notes.size}, off the real note by: average ${"%.1f".format(off.average())} ms, worst ${"%.1f".format(off.max())} ms")
         assertTrue(off.max() <= 4.0)
         assertTrue(notes.any { abs(it - late) <= 12 })
+    }
+
+    /** A steady beat with louder sounds scattered between the beats: Easy must walk the beat, not chase the loud ones. */
+    @Test
+    fun easyAndNormalFollowTheMainBeat() {
+        val beat = 500.0
+        val seconds = 40
+        val audio = FloatArray(seconds * sr)
+        fun pluck(at: Double, loud: Float, hz: Double) {
+            val start = (at * sr / 1000).toInt()
+            for (i in 0 until sr / 6) {
+                if (start + i >= audio.size) break
+                audio[start + i] += loud * (Math.sin(2 * Math.PI * hz * i / sr) * Math.exp(-i / (sr * 0.04))).toFloat()
+            }
+        }
+        val onBeat = ArrayList<Double>()
+        val half = ArrayList<Double>()
+        var k = 0
+        while (300 + (k + 1) * beat < seconds * 1000 - 600) {
+            val t = 300 + k * beat
+            pluck(t, 0.6f, 180.0); onBeat += t
+            pluck(t + beat / 2, 0.45f, 300.0); half += t + beat / 2
+            if (k % 3 != 0) pluck(t + beat * (if (k % 2 == 0) 0.25 else 0.75), 0.9f, 900.0)   // loud, between beats
+            k++
+        }
+        val a = analyze(audio)
+        fun share(notes: List<Note>, real: List<Double>) = notes.count { n -> real.any { abs(it - n.t) <= 25 } } * 100 / max(1, notes.size)
+        val easy = LevelGenerator.generate(a, Difficulty.EASY, seconds * 1000)
+        val normal = LevelGenerator.generate(a, Difficulty.NORMAL, seconds * 1000)
+        val hard = LevelGenerator.generate(a, Difficulty.HARD, seconds * 1000)
+        println("easy ${easy.size} tiles, ${share(easy, onBeat)}% on the beat; normal ${normal.size} tiles, " +
+            "${share(normal, onBeat + half)}% on beats and half beats; hard ${hard.size} tiles; ${onBeat.size} beats")
+        assertTrue(share(easy, onBeat) >= 90)
+        assertTrue(abs(easy.size - onBeat.size) <= 4)
+        assertTrue(share(normal, onBeat + half) >= 90)
+        assertTrue(hard.size > easy.size)
     }
 
     @Test

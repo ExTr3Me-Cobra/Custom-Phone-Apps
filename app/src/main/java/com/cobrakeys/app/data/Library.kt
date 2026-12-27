@@ -149,12 +149,22 @@ object Settings {
     /** Sound timing is remembered apart for Bluetooth and for the phone's own sound. */
     private fun offsetKey(c: Context) = if (bluetooth(c)) "offsetBluetooth" else "offset"
     /** Positive when the sound arrives late (Bluetooth earbuds), in ms; for the sound output in use now. */
-    fun offset(c: Context) = prefs(c).getInt(offsetKey(c), 0)
+    fun offset(c: Context) = baseOffset(c) + if (songSpeed(c) == 100) 0 else prefs(c).getInt(offsetKey(c) + "Fast", 0)
+    /** Sound timing as the slider and the tap-along set it, before the extra for faster song speed. */
+    fun baseOffset(c: Context) = prefs(c).getInt(offsetKey(c), 0)
+    /**
+     * Moves sound timing by [ms]. At a faster song speed only that speed's own extra moves (speeding a song
+     * up adds a little delay of its own), so normal speed keeps its timing.
+     */
+    fun nudgeOffset(c: Context, ms: Int) {
+        if (songSpeed(c) == 100) setOffset(c, baseOffset(c) + ms)
+        else prefs(c).edit().putInt(offsetKey(c) + "Fast", (prefs(c).getInt(offsetKey(c) + "Fast", 0) + ms).coerceIn(-300, 300)).apply()
+    }
     /** Whether sound timing was ever set for the sound output in use now. */
     fun offsetKnown(c: Context) = prefs(c).contains(offsetKey(c))
     fun setOffset(c: Context, ms: Int) = prefs(c).edit().putInt(offsetKey(c), ms.coerceIn(-300, 400)).apply()
-    /** How fast the song itself plays, in percent: 100, 150 or 200. */
-    fun songSpeed(c: Context) = prefs(c).getInt("songSpeed", 100).let { if (it == 150 || it == 200) it else 100 }
+    /** How fast the song itself plays, in percent: 100 or 150. */
+    fun songSpeed(c: Context) = if (prefs(c).getInt("songSpeed", 100) == 150) 150 else 100
     fun noFail(c: Context) = prefs(c).getBoolean("noFail", false)
     fun buzz(c: Context) = prefs(c).getBoolean("buzz", true)
     fun loopClips(c: Context) = prefs(c).getBoolean("loopClips", true)

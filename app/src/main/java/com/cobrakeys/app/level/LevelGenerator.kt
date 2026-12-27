@@ -142,6 +142,26 @@ object LevelGenerator {
     }
 
     /**
+     * Where [t] sits in its beat: 0 on the beat, 2 halfway between two beats, 1 or 3 on the quarter steps;
+     * -1 when it is not close to any of them, or the song has no steady beat.
+     */
+    fun stepOf(t: Int, beats: FloatArray): Int {
+        val m = beats.size
+        if (m < 2) return -1
+        var k = beats.binarySearch(t.toFloat())
+        if (k < 0) k = -k - 2
+        val start: Float
+        val step: Float
+        if (k < 0) { step = (beats[1] - beats[0]) / 4f; start = beats[0] }
+        else if (k >= m - 1) { step = (beats[m - 1] - beats[m - 2]) / 4f; start = beats[m - 1] }
+        else { step = (beats[k + 1] - beats[k]) / 4f; start = beats[k] }
+        if (step <= 0f) return -1
+        val index = ((t - start) / step).roundToInt()
+        if (abs(start + index * step - t) > min(35f, step * 0.3f)) return -1
+        return ((index % 4) + 4) % 4
+    }
+
+    /**
      * [a] is what was heard in the sound the tiles should follow. For one instrument split off by the PC
      * helper, that is the instrument alone: pass [stem] (its name) and the whole song as [whole], whose
      * beat sets how close together tiles may be.
@@ -206,10 +226,30 @@ object LevelGenerator {
         }
         val gapFrames = minGap / hop
 
-        // Strongest sounds first; a weaker one only gets a tile if it is far enough from the rest.
+        // Each step looks at a short stretch of sound; its time is the middle of that stretch.
+        // (Checked against a click track in the tests: tiles land within a few ms of the real note.)
+        val halfFrameMs = hop * AudioAnalyzer.FRAME / AudioAnalyzer.HOP / 2f
+        fun timeOf(frame: Int) = (frame * hop + halfFrameMs).toInt()
+        val grid = beats(whole)
+
+        // Easy and Normal follow the backbone of the song. A sound on the beat counts for much more than
+        // an equally loud one between beats, so Easy walks the main beat and Normal adds the half beats,
+        // and only a clearly bigger sound off the beat pushes its way in. Hard and Expert take whatever is loudest.
+        val weights = when (difficulty) {
+            Difficulty.EASY -> floatArrayOf(1f, 0.22f, 0.45f, 0.22f, 0.22f)
+            Difficulty.NORMAL -> floatArrayOf(1f, 0.4f, 0.85f, 0.4f, 0.4f)
+            else -> null
+        }
+        fun weight(h: Hit): Float {
+            if (weights == null || grid.size < 2) return h.strength
+            val step = stepOf(timeOf(h.frame), grid)
+            return h.strength * weights[if (step < 0) 4 else step]
+        }
+
+        // Most important sounds first; a lesser one only gets a tile if it is far enough from the rest.
         val taken = BooleanArray(n)
         val chosen = ArrayList<Hit>()
-        for (h in hits.sortedByDescending { it.strength }) {
+        for (h in hits.sortedByDescending { weight(it) }) {
             val lo = max(0, (h.frame - gapFrames).toInt())
             val hi = min(n - 1, (h.frame + gapFrames).toInt())
             var free = true
@@ -221,13 +261,7 @@ object LevelGenerator {
         }
         chosen.sortBy { it.frame }
 
-        // Each step looks at a short stretch of sound; its time is the middle of that stretch.
-        // (Checked against a click track in the tests: tiles land within a few ms of the real note.)
-        val halfFrameMs = hop * AudioAnalyzer.FRAME / AudioAnalyzer.HOP / 2f
-        fun timeOf(frame: Int) = (frame * hop + halfFrameMs).toInt()
-
         // Tiles that are close to the beat are put exactly on it, so a Perfect is in time with the music.
-        val grid = beats(whole)
         val times = IntArray(chosen.size) { onBeat(max(0, timeOf(chosen[it].frame)), grid) }
         val strengths = chosen.map { it.strength }.sorted()
         // The share of hits big enough for two tiles at once: the top eighth on Hard, the top third on Expert.

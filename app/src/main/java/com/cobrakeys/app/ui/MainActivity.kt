@@ -220,7 +220,7 @@ private fun App() {
                         fontSize = 13.sp, modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = { showSync = true }) { Text("Sync") }
-                    TextButton(onClick = { Settings.setOffset(context, Settings.offset(context)); looks++ }) { Text("Skip") }
+                    TextButton(onClick = { Settings.setOffset(context, Settings.baseOffset(context)); looks++ }) { Text("Skip") }
                 }
             }
             if (Library.songs.isEmpty()) Empty()
@@ -356,7 +356,7 @@ private fun SongSheet(song: Song, close: () -> Unit) {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Song speed", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    for ((v, name) in listOf(100 to "Normal", 150 to "1.5x", 200 to "2x")) FilterChip(
+                    for ((v, name) in listOf(100 to "Normal", 150 to "1.5x")) FilterChip(
                         selected = songSpeed == v,
                         onClick = { songSpeed = v; Settings.prefs(context).edit { putInt("songSpeed", v) } },
                         label = { Text(name, fontSize = 13.sp, maxLines = 1) },
@@ -471,7 +471,7 @@ private fun SettingsSheet(sync: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { Settings.prefs(context) }
     var speed by remember { mutableFloatStateOf(Settings.speed(context).toFloat()) }
-    var offset by remember { mutableFloatStateOf(Settings.offset(context).toFloat()) }
+    var offset by remember { mutableFloatStateOf(Settings.baseOffset(context).toFloat()) }
     var noFail by remember { mutableStateOf(Settings.noFail(context)) }
     var buzz by remember { mutableStateOf(Settings.buzz(context)) }
     var loop by remember { mutableStateOf(Settings.loopClips(context)) }
