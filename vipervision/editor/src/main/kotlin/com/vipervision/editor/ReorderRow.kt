@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -59,7 +58,11 @@ internal fun ReorderableBubbleRow(
     var offset by remember { mutableFloatStateOf(0f) }
     var itemWidth by remember { mutableFloatStateOf(with(density) { 80.dp.toPx() }) }
     var rowWidth by remember { mutableFloatStateOf(0f) }
-    val slot = itemWidth + with(density) { spacing.toPx() }
+    val gap = with(density) { spacing.toPx() }
+    // Read when used, not once: the gesture handler below lives across redraws, and a width
+    // noted when it started (before the bubbles were measured) put the swap points in the wrong
+    // places for the rest of the drag.
+    fun slot() = itemWidth + gap
     val side = with(density) { sidePadding.toPx() }
     val edge = with(density) { 56.dp.toPx() }
 
@@ -67,11 +70,11 @@ internal fun ReorderableBubbleRow(
         val key = dragging ?: return
         offset += dx
         var i = order.indexOf(key)
-        while (offset > slot / 2 && i < order.lastIndex) {
-            order.add(i + 1, order.removeAt(i)); i++; offset -= slot
+        while (offset > slot() / 2 && i < order.lastIndex) {
+            order.add(i + 1, order.removeAt(i)); i++; offset -= slot()
         }
-        while (offset < -slot / 2 && i > 0) {
-            order.add(i - 1, order.removeAt(i)); i--; offset += slot
+        while (offset < -slot() / 2 && i > 0) {
+            order.add(i - 1, order.removeAt(i)); i--; offset += slot()
         }
     }
 
@@ -82,7 +85,7 @@ internal fun ReorderableBubbleRow(
             withFrameNanos { }
             val key = dragging ?: break
             val i = order.indexOf(key)
-            val x = side + i * slot + offset - scroll.value
+            val x = side + i * slot() + offset - scroll.value
             val step = when {
                 rowWidth <= 0f -> 0f
                 x < edge * 0.5f && scroll.value > 0 -> -10f
@@ -99,76 +102,72 @@ internal fun ReorderableBubbleRow(
     Row(
         Modifier
             .onSizeChanged { rowWidth = it.width.toFloat() }
+            // One gesture handler on the row itself, which never moves: the finger is measured
+            // against the row, and which bubble it is on is worked out from where the bubbles
+            // sit. (Handled on each bubble instead, the measuring moved with the bubble every
+            // time it changed places or the row scrolled, and the drag jumped about.)
+            .pointerInput(order) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    // A tap or a scroll isn't ours; only a hold that stays put.
+                    val notHeld = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                                ?: return@withTimeoutOrNull true
+                            if (!change.pressed) return@withTimeoutOrNull true
+                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull true
+                        }
+                        @Suppress("UNREACHABLE_CODE") true
+                    }
+                    if (notHeld != null) return@awaitEachGesture
+                    // The bubble under the finger.
+                    val along = down.position.x + scroll.value - side
+                    val index = kotlin.math.floor(along / slot()).toInt()
+                    if (along < 0f || index !in order.indices || along - index * slot() > itemWidth) return@awaitEachGesture
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    offset = 0f
+                    dragging = order[index]
+                    var last = down.position.x
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            moveBy(change.position.x - last)
+                            last = change.position.x
+                            change.consume()
+                        }
+                    } finally {
+                        // However the hold ends, the bubble drops into its place.
+                        dragging = null
+                        offset = 0f
+                        prefs.edit().putString(prefKey, order.joinToString(",")).apply()
+                    }
+                }
+            }
             .horizontalScroll(scroll)
             .padding(horizontal = sidePadding),
         horizontalArrangement = Arrangement.spacedBy(spacing)
     ) {
         for (key in order) {
             val content = byKey[key] ?: continue
-            // Keyed, so a bubble keeps its own state (and the hold on it) as it moves along.
+            // Keyed, so a bubble keeps its own state as it moves along.
             androidx.compose.runtime.key(key) {
-            val lifted = dragging == key
-            // Where this bubble's slot is on screen, to follow the finger in screen terms.
-            val placed = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
-            Box(
-                Modifier
-                    .zIndex(if (lifted) 1f else 0f)
-                    .onSizeChanged { if (it.width > 0) itemWidth = it.width.toFloat() }
-                    .onGloballyPositioned { placed[0] = it }
-                    // Before the lift's move and zoom (graphicsLayer, below), so those don't
-                    // change what the finger's position is measured against.
-                    .pointerInput(key) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            // A tap or a scroll isn't ours; only a hold that stays put.
-                            val notHeld = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                                while (true) {
-                                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
-                                        ?: return@withTimeoutOrNull true
-                                    if (!change.pressed) return@withTimeoutOrNull true
-                                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull true
-                                }
-                                @Suppress("UNREACHABLE_CODE") true
-                            }
-                            if (notHeld != null) return@awaitEachGesture
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            dragging = key
-                            offset = 0f
-                            // The finger is followed by where it is on screen. Measured against
-                            // the bubble itself it jumped a whole place every time the bubble
-                            // changed places (its slot moves under the finger), which threw it
-                            // back and forth.
-                            fun onScreen(change: androidx.compose.ui.input.pointer.PointerInputChange): Float? =
-                                placed[0]?.takeIf { it.isAttached }?.localToRoot(change.position)?.x
-                            var last = onScreen(down)
-                            try {
-                                while (true) {
-                                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        change.consume()
-                                        break
-                                    }
-                                    val now = onScreen(change)
-                                    if (now != null && last != null) moveBy(now - last!!)
-                                    if (now != null) last = now
-                                    change.consume()
-                                }
-                            } finally {
-                                // However the hold ends, the bubble drops into its place.
-                                dragging = null
-                                offset = 0f
-                                prefs.edit().putString(prefKey, order.joinToString(",")).apply()
-                            }
+                val lifted = dragging == key
+                Box(
+                    Modifier
+                        .zIndex(if (lifted) 1f else 0f)
+                        .onSizeChanged { if (it.width > 0) itemWidth = it.width.toFloat() }
+                        .graphicsLayer {
+                            translationX = if (lifted) offset else 0f
+                            val s = if (lifted) 1.12f else 1f
+                            scaleX = s
+                            scaleY = s
+                            alpha = if (lifted) 0.92f else 1f
                         }
-                    }
-                    .graphicsLayer {
-                        translationX = if (lifted) offset else 0f
-                        val s = if (lifted) 1.12f else 1f
-                        scaleX = s
-                        scaleY = s
-                        alpha = if (lifted) 0.92f else 1f
-                    }
-            ) { content() }
+                ) { content() }
             }
         }
     }
