@@ -54,6 +54,7 @@ class MonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Prefs.refreshSoftOnly(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "Background monitor", NotificationManager.IMPORTANCE_MIN).apply {

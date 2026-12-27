@@ -46,10 +46,25 @@ object Prefs {
     /** Rules that force stop. All other rules soft clear (free the RAM, keep notifications). */
     /**
      * Apps that are only ever soft cleared. A force stop makes Android switch off an app's
-     * accessibility service, which breaks Viper Vision's screenshot toolbar and camera shortcut.
+     * accessibility service (and cuts off a notification listener), which breaks apps built on one.
+     * The named apps are always covered; [refreshSoftOnly] adds every other installed app that
+     * has an accessibility service, switched on or not.
      */
-    private val SOFT_ONLY = setOf("com.vipervision.app")
-    fun softOnly(keyOrPkg: String) = keyOrPkg.substringBefore('@') in SOFT_ONLY
+    @Volatile private var softOnlyPkgs = setOf(
+        "com.vipervision.app", "com.vibrateonly.app", "com.motiondots.app", "com.screentint.app",
+        "com.glowalerts.app", "com.notifdoctor.app",
+    )
+    fun softOnly(keyOrPkg: String) = keyOrPkg.substringBefore('@') in softOnlyPkgs
+
+    fun refreshSoftOnly(ctx: Context) {
+        try {
+            val found = ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+                .installedAccessibilityServiceList.mapNotNull { it.resolveInfo?.serviceInfo }
+                .filter { (it.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 }
+                .map { it.packageName }
+            softOnlyPkgs = softOnlyPkgs + found
+        } catch (e: Exception) { }
+    }
 
     fun forceKeys(ctx: Context): Set<String> = readMap(ctx, "force").keys.filterNot { softOnly(it) }.toSet()
 
