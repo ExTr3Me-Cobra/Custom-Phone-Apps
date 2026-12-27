@@ -306,8 +306,8 @@ private fun CutOutContent(
         // What the other colour painted: see samPrompt. Restore also names Cut out's paint "not this".
         val other = (if (restore) session.cutPaint else session.restorePaint).strokes.toList()
         val (points, box) = samPrompt(strokes, paint.shownWidthPx, source.width.toFloat() / source.height, other, otherIsNot = restore)
-        return if (live != null) session.samLock.withLock { live.segment(points = points, box = box, outputImage = source) }
-        else BestModels.openSam(source, announce = false).use { it.segment(points = points, box = box, outputImage = source) }
+        return if (live != null) session.samLock.withLock { live.segment(points = points, box = box, outputImage = source, crisp = true) }
+        else BestModels.openSam(source, announce = false).use { it.segment(points = points, box = box, outputImage = source, crisp = true) }
     }
 
     /**
@@ -377,6 +377,9 @@ private fun CutOutContent(
     /** Refine edges: BiRefNet redraws the edge of the cut-out as it is now. Every tap runs it again. */
     suspend fun refineNow() {
         if (session.busyMessage != null) return
+        // With red or green still painted: those are processed first, then the edge is refined
+        // (two steps for Undo: the refining, then the processing).
+        if (session.hasHighlights && !process()) return
         session.busyMessage = "Refining edges… (this can take a minute)"
         var previous: Bitmap? = null
         runCatching {
@@ -501,7 +504,7 @@ private fun CutOutContent(
                     // The same prompts as Process, so the tints show what it will do.
                     fun pick(strokes: List<ScreenStroke>, paint: PaintSession, other: List<ScreenStroke>, otherIsNot: Boolean): Bitmap {
                         val (points, box) = samPrompt(strokes, paint.shownWidthPx, aspect, other, otherIsNot)
-                        return sam.segment(points = points, box = box, outputImage = preview)
+                        return sam.segment(points = points, box = box, outputImage = preview, crisp = true)
                     }
                     session.samLock.withLock {
                         val green = if (restores) pick(restore, session.restorePaint, cut, true) else null

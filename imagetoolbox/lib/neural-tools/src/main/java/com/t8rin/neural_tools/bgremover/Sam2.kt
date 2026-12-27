@@ -83,6 +83,8 @@ object Sam2 : NeuralTool() {
     private val std = floatArrayOf(0.229f, 0.224f, 0.225f)
     private const val SIDE = 1024
     private const val MASK = 256
+    /** How much steeper the in-or-out curve is for a crisp result (see Session.segment). */
+    private const val CRISP = 6f
 
     fun isDownloaded() = models.isDownloaded()
     fun files() = models.specs()
@@ -157,7 +159,13 @@ object Sam2 : NeuralTool() {
             points: List<MobileSAM.Point>,
             runOptions: OrtSession.RunOptions? = null,
             box: RectF? = null,
-            outputImage: Bitmap
+            outputImage: Bitmap,
+            /**
+             * Viper Vision: a clean in-or-out result with only a thin soft edge. Without it, the
+             * places the model is unsure about come out partly see-through, as a faint grid-like
+             * haze over things near the selection (it works on a coarse 256 px grid).
+             */
+            crisp: Boolean = false
         ): Bitmap {
             require(points.any { it.positive } || box != null) { "Select a foreground point first" }
             val outputWidth = outputImage.width
@@ -231,7 +239,7 @@ object Sam2 : NeuralTool() {
                             val top = logits[v0 * MASK + u0] * (1 - fu) + logits[v0 * MASK + u1] * fu
                             val bottom = logits[v1 * MASK + u0] * (1 - fu) + logits[v1 * MASK + u1] * fu
                             val logit = top * (1 - fv) + bottom * fv
-                            val opacity = 1f / (1f + exp(-logit.coerceIn(-20f, 20f)))
+                            val opacity = 1f / (1f + exp(-(if (crisp) logit * CRISP else logit).coerceIn(-20f, 20f)))
                             val i = oy * outputWidth + ox
                             val alpha = ((pixels[i] ushr 24) * opacity).roundToInt().coerceIn(0, 255)
                             pixels[i] = (alpha shl 24) or (pixels[i] and 0xFFFFFF)
