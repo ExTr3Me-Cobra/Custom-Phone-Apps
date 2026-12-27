@@ -21,6 +21,19 @@ netguard.install()
 
 from localstudio import kit  # noqa: E402
 
+# Everything the tools need is loaded NOW, before the server starts listening. On Windows a module
+# that is first imported in the middle of a call can freeze the helper until the next message
+# arrives (a first spreadsheet call once waited ten minutes).
+try:
+    from localstudio import lab as _lab  # noqa: E402,F401
+except Exception:
+    pass
+try:
+    import codecs  # noqa: E402,F401
+    import openpyxl  # noqa: E402,F401
+except Exception:
+    pass
+
 server = Server("lskit")
 
 _S = {"type": "string"}
