@@ -192,6 +192,11 @@ object Settings {
     fun prefs(c: Context) = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     /** 1 (slow tiles) to 5 (fast tiles). */
     fun speed(c: Context) = prefs(c).getInt("speed", 3)
+    /** How far down the screen the perfect line sits, as a share of its height (0.8 = four fifths down). */
+    fun line(c: Context) = (prefs(c).getInt("linePercent", 80) / 100f).coerceIn(LINE_MIN, LINE_MAX)
+    fun setLine(c: Context, share: Float) { prefs(c).edit().putInt("linePercent", Math.round(share.coerceIn(LINE_MIN, LINE_MAX) * 100)).commit() }
+    const val LINE_MIN = 0.5f
+    const val LINE_MAX = 0.9f
     /** Whether sound is going to a Bluetooth speaker or earbuds, which delay it. */
     /**
      * Whether the game's sound is going out over Bluetooth right now. Newer earbuds use a kind of Bluetooth

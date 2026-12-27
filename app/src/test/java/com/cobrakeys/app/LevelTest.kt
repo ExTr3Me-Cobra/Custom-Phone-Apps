@@ -383,11 +383,20 @@ class LevelTest {
         good.update(1000); assertTrue(good.tap(7, 0, 1000))
         good.drag(7, 1, 1100); good.drag(7, 2, 1200); good.drag(7, 3, 1300)
         good.release(7, 1320); good.update(1500)
-        assertEquals(1, good.combo); assertTrue(good.tiles[0].reached)
-        // Pressed but never dragged: it ends the streak and scores less.
+        assertEquals(4, good.combo); assertTrue(good.tiles[0].reached); assertEquals(0, good.misses)
+        // Pressed but never dragged: a miss.
         val lazy = engine()
         lazy.update(1000); assertTrue(lazy.tap(7, 0, 1000)); lazy.update(1500)
-        assertEquals(0, lazy.combo); assertTrue(lazy.score < good.score)
+        assertEquals(0, lazy.combo); assertEquals(1, lazy.misses); assertTrue(lazy.score < good.score)
+        // Whipped straight across at once, far ahead of the slide: a miss too. It has to be followed.
+        val rushed = engine()
+        rushed.update(1000); assertTrue(rushed.tap(7, 0, 1000))
+        rushed.drag(7, 1, 1010); rushed.drag(7, 2, 1020); rushed.drag(7, 3, 1030); rushed.update(1600)
+        assertEquals(1, rushed.misses); assertTrue(!rushed.tiles[0].reached)
+        // Let go halfway: a miss.
+        val dropped = engine()
+        dropped.update(1000); assertTrue(dropped.tap(7, 0, 1000)); dropped.drag(7, 1, 1120); dropped.release(7, 1150)
+        assertEquals(1, dropped.misses)
         // Saved and read back, a slide is still a slide.
         val back = com.cobrakeys.app.level.Levels.decode(com.cobrakeys.app.level.Levels.encode(mapOf(Difficulty.EXPERT to listOf(Note(1000, 0, 400, 3), Note(2000, 2, 0)))))!![Difficulty.EXPERT]!!
         assertTrue(back[0].to == 3 && back[0].hold == 400 && back[1].to == 2)

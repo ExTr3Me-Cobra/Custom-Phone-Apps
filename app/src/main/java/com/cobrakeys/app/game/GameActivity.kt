@@ -269,7 +269,7 @@ class GameActivity : ComponentActivity() {
         val version = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "?" }
         val hz = try { display?.refreshRate?.toInt() ?: 0 } catch (_: Exception) { 0 }
         val gaps = s.engine.tiles.toList().zipWithNext { a, b -> b.t - a.t }.filter { it > 0 }
-        val tapY = (view?.height ?: 0) * 0.8f
+        val tapY = (view?.height ?: 0) * (view?.lineAt ?: 0.8f)
         @Suppress("DEPRECATION") val bluetooth = audio.isBluetoothA2dpOn
         val header = listOf(
             "app $version, ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}",

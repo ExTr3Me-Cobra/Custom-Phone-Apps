@@ -501,6 +501,7 @@ private fun SettingsSheet(sync: () -> Unit, close: () -> Unit) {
     var speed by remember { mutableFloatStateOf(Settings.speed(context).toFloat()) }
     var offset by remember { mutableFloatStateOf(Settings.baseOffset(context).toFloat()) }
     var buzz by remember { mutableStateOf(Settings.buzz(context)) }
+    var line by remember { mutableFloatStateOf(Settings.line(context)) }
     var loop by remember { mutableStateOf(Settings.loopClips(context)) }
 
     ModalBottomSheet(onDismissRequest = close, containerColor = Card) {
@@ -517,6 +518,18 @@ private fun SettingsSheet(sync: () -> Unit, close: () -> Unit) {
                 value = speed, onValueChange = { speed = it.roundToInt().toFloat() }, valueRange = 1f..5f, steps = 3,
                 onValueChangeFinished = { prefs.edit { putInt("speed", speed.roundToInt()) } },
             )
+
+            Spacer(Modifier.height(6.dp))
+            Text("Perfect line: ${(line * 100).roundToInt()}% of the way down", fontWeight = FontWeight.SemiBold)
+            Text(
+                "Drag the line to where you want to tap. Higher gives your thumbs more room below it; tiles still take the same time to reach it.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LinePicker(
+                line, intArrayOf(1700, 1400, 1150, 950, 780)[speed.roundToInt().coerceIn(1, 5) - 1],
+                onChange = { line = (it * 100).roundToInt() / 100f }, onDone = { Settings.setLine(context, line) },
+            )
+            if ((line * 100).roundToInt() != 80) TextButton(onClick = { line = 0.8f; Settings.setLine(context, 0.8f) }) { Text("Put it back where it was") }
 
             val ms = offset.roundToInt()
             Text(

@@ -7,8 +7,11 @@ import kotlin.math.min
 class Tile(val t: Int, val lane: Int, val hold: Int, val to: Int = lane) {
     /** A slide: pressed in [lane] and dragged to lane [to] while it lasts. */
     val slide get() = to != lane
-    /** For a slide: the finger got to the lane it ends in. */
+    /** For a slide: the finger got to the lane it ends in, having crossed every lane on the way in time. */
     var reached = false
+    /** For a slide: how many lanes along the finger has been counted so far, and the lane it is over now. */
+    var crossed = 0
+    var fingerLane = -1
     var state = PENDING
     /** Game time of the tap (HIT/HOLDING/HELD) or of the miss. */
     var at = 0
@@ -116,6 +119,8 @@ class GameEngine(
                 resolved++
                 missedTiles++
                 miss(tile.lane, now, MISS_COST)
+            } else if (tile.state == Tile.HOLDING && tile.slide) {
+                follow(tile, now)
             } else if (tile.state == Tile.HOLDING && now >= tile.t + tile.hold) {
                 finishHold(tile, tile.hold)
             }
@@ -152,6 +157,7 @@ class GameEngine(
                 if (tile.hold > 0) {
                     tile.state = Tile.HOLDING
                     tile.pointer = pointer
+                    tile.fingerLane = lane
                 } else {
                     tile.state = Tile.HIT
                     resolved++
@@ -180,21 +186,62 @@ class GameEngine(
             val tile = tiles[i]
             if (tile.t - early > now) break
             if (tile.state == Tile.HOLDING && tile.pointer == pointer) {
-                finishHold(tile, (now - tile.t).coerceIn(0, tile.hold))
+                // Letting go of a slide before its last lane loses it.
+                if (tile.slide) { follow(tile, now); if (tile.state == Tile.HOLDING) dropSlide(tile, now) }
+                else finishHold(tile, (now - tile.t).coerceIn(0, tile.hold))
             }
             i++
         }
     }
 
-    /** The finger [pointer] is now over [lane]: a slide it is holding is done once it gets to the slide's last lane. */
+    /** The finger [pointer] is now over [lane]; a slide it is holding is carried along. */
     fun drag(pointer: Int, lane: Int, now: Int) {
         var i = first
         while (i < tiles.size) {
             val tile = tiles[i]
             if (tile.t - early > now) break
-            if (tile.state == Tile.HOLDING && tile.pointer == pointer && tile.slide && lane == tile.to) tile.reached = true
+            if (tile.state == Tile.HOLDING && tile.pointer == pointer && tile.slide) {
+                tile.fingerLane = lane
+                follow(tile, now)
+            }
             i++
         }
+    }
+
+    /**
+     * A slide is followed, not just finished: it crosses into each lane on its way at a set moment (evenly
+     * spread over its length), and the finger has to be in that lane around that moment, as for a tile. Each
+     * lane reached in time counts like a hit; racing ahead, lagging behind or letting go loses the slide.
+     */
+    private fun follow(tile: Tile, now: Int) {
+        val steps = abs(tile.to - tile.lane)
+        val way = if (tile.to > tile.lane) 1 else -1
+        while (tile.state == Tile.HOLDING && tile.crossed < steps) {
+            val due = tile.t + tile.hold * (tile.crossed + 1) / steps
+            val lane = tile.lane + way * (tile.crossed + 1)
+            if (now > due + greatWithin) { dropSlide(tile, now); return }
+            if (tile.fingerLane != lane || now < due - greatWithin) return
+            tile.crossed++
+            combo++
+            if (combo > maxCombo) maxCombo = combo
+            score += 60 * (100 + min(combo, 100)) / 100
+            laneFlashAt[lane] = now
+            laneFlashBad[lane] = false
+        }
+        if (tile.state == Tile.HOLDING && tile.crossed >= steps) {
+            tile.reached = true
+            finishHold(tile, tile.hold)
+        }
+    }
+
+    /** A slide that was started and then lost: a miss, like a tile that went by. */
+    private fun dropSlide(tile: Tile, now: Int) {
+        tile.state = Tile.HELD
+        tile.held = (now - tile.t).coerceIn(0, tile.hold)
+        tile.pointer = -1
+        resolved++
+        missedTiles++
+        miss((tile.lane + (if (tile.to > tile.lane) 1 else -1) * tile.crossed).coerceIn(0, 3), now, MISS_COST)
     }
 
     private fun finishHold(tile: Tile, heldMs: Int) {
@@ -203,14 +250,7 @@ class GameEngine(
         tile.pointer = -1
         resolved++
         if (tile.slide) {
-            // A slide is worth its full length once the finger arrived; one that never got there ends the streak.
-            if (tile.reached) {
-                tile.held = tile.hold
-                score += tile.hold / 8 + 50
-            } else {
-                score += heldMs / 16
-                combo = 0
-            }
+            score += 50
             return
         }
         score += heldMs / 8

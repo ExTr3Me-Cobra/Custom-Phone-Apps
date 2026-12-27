@@ -660,7 +660,9 @@ object LevelGenerator {
                         val low = hand * 2
                         notes += Note(t, if (slideUp[i]) low else low + 1, length, if (slideUp[i]) low + 1 else low)
                         busyUntil[hand] = t + length + 120
-                        i = e
+                        // Only the run's first note is used up: the rest stay as taps, which the busy hand hands
+                        // to the other one. So a short slide is one hand sliding while the other keeps tapping
+                        // the run, which is more to do than tapping it, not less.
                         continue
                     }
                 }

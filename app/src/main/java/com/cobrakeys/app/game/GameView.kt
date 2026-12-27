@@ -44,7 +44,7 @@ class GameView(context: Context, private val session: Play) : View(context) {
         // Keep the phone's "swipe from the edge to go back" from stealing taps on the outer lanes.
         val band = (200 * dp).toInt()
         val edge = (40 * dp).toInt()
-        val top = max(0, (h * 0.8f).toInt() - band / 2)
+        val top = max(0, (h * lineAt).toInt() - band / 2)
         systemGestureExclusionRects = listOf(Rect(0, top, edge, top + band), Rect(w - edge, top, w, top + band))
     }
 
@@ -60,7 +60,7 @@ class GameView(context: Context, private val session: Play) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         val laneW = w / lanes
-        val hitY = h * 0.8f
+        val hitY = h * lineAt
         val tapH = min(h * 0.12f, laneW * 1.2f)
         val pxPerMs = hitY / session.approachMs
         val pad = 3 * dp
@@ -299,6 +299,8 @@ class GameView(context: Context, private val session: Play) : View(context) {
         return runUpNow
     }
 
+    /** Where the perfect line sits, as a share of the screen's height; set in Settings. */
+    val lineAt = com.cobrakeys.app.data.Settings.line(context)
     private val slidePath = android.graphics.Path()
     private val slideBlue = 0xFF35B8E8.toInt()
 
