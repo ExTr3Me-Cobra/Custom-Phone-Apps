@@ -25,6 +25,8 @@ import java.net.Socket
  */
 object Monitor {
     private var started = false
+    /** How to undo everything [start] set up. */
+    private val undo = ArrayList<() -> Unit>()
     private lateinit var app: Context
 
     @Volatile var net = "none"; private set
@@ -50,11 +52,16 @@ object Monitor {
     fun powerSave(): Boolean = power.isPowerSaveMode
     fun charging(): Boolean = app.getSystemService(BatteryManager::class.java).isCharging
 
+    /** Always called when the app starts, so the "right now" readings work even while switched off. */
+    fun attach(context: Context) {
+        app = context.applicationContext
+    }
+
     @Synchronized
     fun start(context: Context) {
+        app = context.applicationContext
         if (started) return
         started = true
-        app = context.applicationContext
         Store.event("monitor", "started (the app was started or restarted by Android)")
         Store.event("doze", when (idle()) { 2 -> "deep on"; 1 -> "light on"; else -> "off" })
         Store.event("screen", if (screenOn()) "on" else "off")
@@ -89,13 +96,16 @@ object Monitor {
                 }
             }
         }
-        runCatching { ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED) }
+        runCatching {
+            ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            undo += { app.unregisterReceiver(receiver) }
+        }
             .onFailure { Store.event("monitor", "couldn't watch the phone's state (${it.message})") }
 
         val cm = app.getSystemService(ConnectivityManager::class.java)
         Store.event("net", "none")
         runCatching {
-            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            val callback = object : ConnectivityManager.NetworkCallback() {
                 private var links = ""
 
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
@@ -146,7 +156,9 @@ object Monitor {
                     blocked = isBlocked
                     Store.event("blocked", if (isBlocked) "on (Android is cutting this app off from the network)" else "off")
                 }
-            })
+            }
+            cm.registerDefaultNetworkCallback(callback)
+            undo += { cm.unregisterNetworkCallback(callback) }
         }.onFailure { Store.event("monitor", "couldn't watch the network (${it.message})") }
 
         // The VPN itself: when its tunnel comes up and when it drops.
@@ -155,7 +167,7 @@ object Monitor {
                 .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                 .build()
-            cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
+            val callback = object : ConnectivityManager.NetworkCallback() {
                 private val up = HashSet<Network>()
 
                 override fun onAvailable(network: Network) {
@@ -169,13 +181,15 @@ object Monitor {
                     if (none) vpn = false
                     Store.event("vpn", if (none) "dropped" else "one tunnel dropped, another is still up")
                 }
-            })
+            }
+            cm.registerNetworkCallback(request, callback)
+            undo += { cm.unregisterNetworkCallback(callback) }
         }.onFailure { Store.event("monitor", "couldn't watch the VPN (${it.message})") }
 
         // The real connections underneath (Wi-Fi, mobile data), which a VPN otherwise hides.
         runCatching {
             val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
-            cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
+            val callback = object : ConnectivityManager.NetworkCallback() {
                 private val seen = HashMap<Network, String>()
 
                 private fun changed() {
@@ -200,8 +214,20 @@ object Monitor {
                     synchronized(seen) { seen.remove(network) }
                     changed()
                 }
-            })
+            }
+            cm.registerNetworkCallback(request, callback)
+            undo += { cm.unregisterNetworkCallback(callback) }
         }.onFailure { Store.event("monitor", "couldn't watch Wi-Fi and mobile data (${it.message})") }
+    }
+
+    /** Stops watching everything (the big off switch). */
+    @Synchronized
+    fun stop() {
+        if (!started) return
+        started = false
+        undo.forEach { runCatching(it) }
+        undo.clear()
+        net = "none"; netDetail = ""; under = "none"; vpn = false; validated = false; blocked = false
     }
 
     /**

@@ -64,3 +64,6 @@ Leave it running for a day or two. After a flood, open it and read the verdict, 
 * The record is kept for 90 days, on the phone only. The report includes, for every flood, each
   notification in it and the full timeline from 10 minutes before the wait began until 2 minutes
   after.
+
+The big switch at the top of the app turns Notification Doctor off completely: no recording, no
+checks, no notification in the shade. What was already recorded is kept.

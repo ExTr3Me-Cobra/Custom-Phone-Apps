@@ -20,6 +20,10 @@ class Listener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        if (!Master.on(this)) {
+            runCatching { requestUnbind() }
+            return
+        }
         runCatching { activeNotifications?.forEach { seen[it.key] = sentTime(it).first } }
         Store.event("listener", "connected")
         KeepAlive.start(this)
@@ -27,6 +31,7 @@ class Listener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         if (instance === this) instance = null
+        if (!Master.on(this)) return
         Store.event("listener", "disconnected (Android cut off notification access for a moment)")
         runCatching { requestRebind(ComponentName(this, Listener::class.java)) }
     }
@@ -46,6 +51,7 @@ class Listener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) {
+        if (!Master.on(this)) return
         val recv = System.currentTimeMillis()
         val n = sbn.notification
         if (sbn.packageName == packageName) return
@@ -68,6 +74,15 @@ class Listener : NotificationListenerService() {
         @Volatile
         var instance: Listener? = null
             private set
+
+        /** Off switch: tells Android to stop sending this app notifications at all. */
+        fun unbind() {
+            runCatching { instance?.requestUnbind() }
+        }
+
+        fun rebind(context: Context) {
+            runCatching { requestRebind(ComponentName(context, Listener::class.java)) }
+        }
 
         fun isEnabled(context: Context): Boolean {
             val flat = AndroidSettings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: return false

@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.scale
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -103,6 +104,7 @@ private fun Screen() {
         tick++
         KeepAlive.start(context)
     }
+    var on by remember(tick) { mutableStateOf(Master.on(context)) }
     val snap by produceState(Snapshot(), changes, tick) {
         value = withContext(Dispatchers.IO) {
             Snapshot(
@@ -142,8 +144,34 @@ private fun Screen() {
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())) {
         Text("Notification Doctor", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(16.dp))
+        Surface(
+            color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+        ) {
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (on) "On" else "Off", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (on) "Recording. Switch off to stop Notification Doctor completely."
+                        else "Nothing is running or being recorded. What was recorded is kept.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                Switch(
+                    checked = on,
+                    onCheckedChange = {
+                        on = it
+                        Master.set(context, it)
+                        tick++
+                    },
+                    modifier = Modifier.scale(1.4f).padding(start = 20.dp, end = 8.dp),
+                )
+            }
+        }
         Note(
-            if (!listener) "Not recording yet: finish step 1 below."
+            if (!on) "Switched off. Flip the switch above to start recording again."
+            else if (!listener) "Not recording yet: finish step 1 below."
             else "Recording since ${if (snap.since > 0) Diagnosis.time(snap.since) else "just now"}. Leave it running and use the phone as normal. " +
                 "After the next flood of late notifications, open this and read the verdict.",
         )
