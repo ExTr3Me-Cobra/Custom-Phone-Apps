@@ -588,6 +588,7 @@ def demi_note(s, text: str = "", spot=None, look: bool = False, report=None, tar
     from . import viper_demi
     if target:
         _demi_target[0] = s.id
+    _last_demi.pop(s.id, None)              # a new message from the user: the same kind of step may be meant again
     _seen[0] = time.time()
     info = s.info()
     out = [f'Viper Vision is open with the picture "{info["name"]}", {info["w"]} x {info["h"]} pixels. Edit it with picture "open".']

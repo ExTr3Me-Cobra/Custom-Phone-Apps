@@ -2784,7 +2784,7 @@ index 3472b59..c78cb42 100644
              kind=EvidenceKind.TOOL_RESULT,
              success=success,
 diff --git a/src/agent_loop.py b/src/agent_loop.py
-index f6693b1..16fcf8e 100644
+index f6693b1..dfb70e3 100644
 --- a/src/agent_loop.py
 +++ b/src/agent_loop.py
 @@ -694,6 +694,12 @@ def _canonical_native_tool_name_for_offered(
@@ -3082,7 +3082,19 @@ index f6693b1..16fcf8e 100644
          }:
              continue
          output = str(event.get("output") or "").strip().lower()
-@@ -16994,19 +16940,64 @@ def _empty_response_fallback(
+@@ -15494,6 +15440,11 @@ def _resolve_tool_blocks(
+         # falling back to DSML). Dropping the whole parser would silently lose
+         # those too. Non-native / textual-only models keep every pattern,
+         # fenced blocks included, since that's their *only* tool channel.
++        try:      # Medusa: a picture-tool call the model wrote out as text instead of calling
++            from localstudio import policy as _ls_policy
++            round_response = _ls_policy.rescue_picture_call(round_response, declared_tool_names)
++        except Exception:
++            pass
+         tool_blocks = parse_tool_blocks(
+             round_response,
+             skip_fenced=(is_api_model and not allow_fenced_for_api),
+@@ -16994,19 +16945,64 @@ def _empty_response_fallback(
          # Reuse the deterministic renderer that handles normal terminal tool
          # completion. Context-only snapshots are evidence, not the user action,
          # so prefer the initiating non-context tool when one exists.
@@ -3148,7 +3160,7 @@ index f6693b1..16fcf8e 100644
      if _visible_response_text(round_reasoning):
          return round_reasoning, None
      _error_msg = "The model returned an empty response. Please try again or switch to a different model."
-@@ -22474,6 +22465,11 @@ async def stream_agent_loop(
+@@ -22474,6 +22470,11 @@ async def stream_agent_loop(
                  ),
                  usage_source="real" if direct_has_real_usage else "estimated",
              )
@@ -3160,7 +3172,7 @@ index f6693b1..16fcf8e 100644
              failure_note = f"[Agent stopped: {failure_message}]"
              terminal_round = (
                  f"{direct_response.strip()}\n\n{failure_note}"
-@@ -23234,6 +23230,10 @@ async def stream_agent_loop(
+@@ -23234,6 +23235,10 @@ async def stream_agent_loop(
          # caller-policy snapshot must not claim Web is disabled after the
          # route has explicitly admitted a concrete search/fetch operation.
          _web_search_unavailable_turn = False
@@ -3171,7 +3183,7 @@ index f6693b1..16fcf8e 100644
      _base_relevant_tools = None if _relevant_tools is None else set(_relevant_tools)
      _native_terminal_runtime = bool(
          isinstance(client_runtime_context, dict)
-@@ -25368,6 +25368,19 @@ async def stream_agent_loop(
+@@ -25368,6 +25373,19 @@ async def stream_agent_loop(
          re.IGNORECASE,
      )
  
@@ -3191,7 +3203,7 @@ index f6693b1..16fcf8e 100644
      def _looks_like_unfinished_action_promise(text: str) -> bool:
          """Catch a trailing action/answer promise without scanning old prose.
  
-@@ -25382,7 +25395,8 @@ async def stream_agent_loop(
+@@ -25382,7 +25400,8 @@ async def stream_agent_loop(
          if not visible:
              return False
          if len(visible) < 400:
@@ -3201,7 +3213,7 @@ index f6693b1..16fcf8e 100644
          trailing = visible[-600:].strip()
          if "```" in trailing:
              return False
-@@ -25395,7 +25409,8 @@ async def stream_agent_loop(
+@@ -25395,7 +25414,8 @@ async def stream_agent_loop(
          ):
              return True
          match = _INTENT_RE.search(trailing)
@@ -3211,7 +3223,7 @@ index f6693b1..16fcf8e 100644
  
      _awaiting_user = False  # set by ask_user → end the turn and wait for a choice
  
-@@ -26166,8 +26181,8 @@ async def stream_agent_loop(
+@@ -26166,8 +26186,8 @@ async def stream_agent_loop(
              break
          if _web_search_unavailable_turn:
              full_response = (
@@ -3222,7 +3234,7 @@ index f6693b1..16fcf8e 100644
              )
              round_texts.append(full_response)
              round_models.append(actual_model)
-@@ -27019,6 +27034,9 @@ async def stream_agent_loop(
+@@ -27019,6 +27039,9 @@ async def stream_agent_loop(
                  or _parse_qwen_explicit_session_find(_last_user)
                  or _parse_qwen_explicit_admin_request(_last_user)
              )
@@ -3232,7 +3244,7 @@ index f6693b1..16fcf8e 100644
              if (
                  _preemptive_explicit_request
                  and _preemptive_explicit_request[0] in {
-@@ -27415,6 +27433,12 @@ async def stream_agent_loop(
+@@ -27415,6 +27438,12 @@ async def stream_agent_loop(
                  # Let the completion gate retain the original failure even
                  # when earlier tool evidence supplies useful fallback prose.
                  yield chunk
@@ -3245,7 +3257,7 @@ index f6693b1..16fcf8e 100644
                  terminal_status = None
                  try:
                      error_line = next(
-@@ -27701,7 +27725,11 @@ async def stream_agent_loop(
+@@ -27701,7 +27730,11 @@ async def stream_agent_loop(
                              "the workspace. No file was changed. Retry the request; the "
                              "workspace bridge is still connected."
                              if _workspace_read_requires_mutation
@@ -3258,7 +3270,7 @@ index f6693b1..16fcf8e 100644
                          )
                      yield f'data: {json.dumps({"type": "final_response", "content": _failure_text})}\n\n'
                  # A terminal provider/request failure is not a completed Agent
-@@ -27882,7 +27910,8 @@ async def stream_agent_loop(
+@@ -27882,7 +27915,8 @@ async def stream_agent_loop(
                          # Keep a textual tool wrapper in round_response so it
                          # can reach the policy executor, but do not show the
                          # wrapper in the chat before the blocked result.
@@ -3268,7 +3280,7 @@ index f6693b1..16fcf8e 100644
                              # A broad memory listing is rendered as a compact
                              # count below; never stream the raw 200+ entry dump.
                              continue
-@@ -29015,6 +29044,10 @@ async def stream_agent_loop(
+@@ -29015,6 +29049,10 @@ async def stream_agent_loop(
              _qwen_explicit_tool, _qwen_explicit_args = _explicit_theme_change_request
          elif _explicit_open_panel_request:
              _qwen_explicit_tool, _qwen_explicit_args = _explicit_open_panel_request
@@ -3279,7 +3291,7 @@ index f6693b1..16fcf8e 100644
          _spam_confirmation_blocks = []
          if not guide_only and _contextual_email_followup:
              _spam_confirmation_blocks = _contextual_spam_confirmation_blocks(
-@@ -29763,6 +29796,13 @@ async def stream_agent_loop(
+@@ -29763,6 +29801,13 @@ async def stream_agent_loop(
                      _memory_filtered_blocks.append(_block)
                      if _idx < len(converted_calls):
                          _memory_filtered_calls.append(converted_calls[_idx])
@@ -3293,7 +3305,7 @@ index f6693b1..16fcf8e 100644
                  else:
                      _memory_dropped = True
              if _memory_dropped:
-@@ -30264,9 +30304,8 @@ async def stream_agent_loop(
+@@ -30264,9 +30309,8 @@ async def stream_agent_loop(
                      round_response += _synth
                      full_response += _synth
                  else:
@@ -3305,7 +3317,7 @@ index f6693b1..16fcf8e 100644
                      yield f'data: {json.dumps({"delta": _fb})}\n\n'
                      round_response += _fb
                      full_response += _fb
-@@ -30283,7 +30322,8 @@ async def stream_agent_loop(
+@@ -30283,7 +30327,8 @@ async def stream_agent_loop(
          )
          _oversized_svg = None
          if (
@@ -3315,7 +3327,7 @@ index f6693b1..16fcf8e 100644
              and session_id
              and "create_document" not in (disabled_tools or set())
          ):
-@@ -30369,6 +30409,10 @@ async def stream_agent_loop(
+@@ -30369,6 +30414,10 @@ async def stream_agent_loop(
          if tool_blocks and (
              _is_tool_preamble(cleaned_round)
              or _looks_like_agent_reasoning_preamble(cleaned_round)
@@ -3326,7 +3338,7 @@ index f6693b1..16fcf8e 100644
              or (
                  _contextual_weather_status_followup
                  and cleaned_round.rstrip().endswith("?")
-@@ -30615,6 +30659,31 @@ async def stream_agent_loop(
+@@ -30615,6 +30664,31 @@ async def stream_agent_loop(
              yield f'data: {json.dumps({"type": "agent_step", "round": round_num + 1})}\n\n'
              continue
  
@@ -3358,7 +3370,7 @@ index f6693b1..16fcf8e 100644
          if not tool_blocks:
              # A terminal model can keep emitting long prose after artifact
              # recovery has explicitly narrowed the surface to a required
-@@ -31101,7 +31170,12 @@ async def stream_agent_loop(
+@@ -31101,7 +31175,12 @@ async def stream_agent_loop(
                      _state_actions,
                  )
                  and not guide_only
@@ -3371,7 +3383,7 @@ index f6693b1..16fcf8e 100644
                  if round_texts:
                      round_texts.pop()
                  if round_models:
-@@ -31131,6 +31205,7 @@ async def stream_agent_loop(
+@@ -31131,6 +31210,7 @@ async def stream_agent_loop(
                  )
                  and _intent_nudge_count < _MAX_INTENT_NUDGES
                  and not guide_only
@@ -3379,7 +3391,7 @@ index f6693b1..16fcf8e 100644
              ):
                  _intent_nudge_count += 1
                  if round_texts:
-@@ -31400,6 +31475,20 @@ async def stream_agent_loop(
+@@ -31400,6 +31480,20 @@ async def stream_agent_loop(
                      else _intent_text[-180:].strip()
                  )
                  logger.info(f"[agent] intent-without-action nudge #{_intent_nudge_count} on round {round_num}: {_matched_phrase!r}")
@@ -3400,7 +3412,7 @@ index f6693b1..16fcf8e 100644
                  _lower_phrase = _matched_phrase.lower()
                  _answer_promise = bool(re.search(
                      r"\b(?:provide|give|state|report|answer|respond|summarize|conclude)\b",
-@@ -32950,10 +33039,15 @@ async def stream_agent_loop(
+@@ -32950,10 +33044,15 @@ async def stream_agent_loop(
                      )
                  except (TypeError, json.JSONDecodeError):
                      _read_block_path = full_command
@@ -3416,7 +3428,7 @@ index f6693b1..16fcf8e 100644
                  ):
                      block = type(block)(block.tool_type, _requested_file)
                      full_command = _requested_file
-@@ -36537,7 +36631,8 @@ async def stream_agent_loop(
+@@ -36537,7 +36636,8 @@ async def stream_agent_loop(
              logger.info("[agent] completed explicit memory search")
              break
  
@@ -3426,7 +3438,7 @@ index f6693b1..16fcf8e 100644
              # The memory tool already produced the bounded user-facing answer.
              # Do not spend a second model round asking for prose around it.
              full_response = _memory_listing_summary
-@@ -37726,6 +37821,11 @@ async def stream_agent_loop(
+@@ -37726,6 +37826,11 @@ async def stream_agent_loop(
      )
      if _fallback_chunk:
          yield _fallback_chunk
@@ -3438,7 +3450,7 @@ index f6693b1..16fcf8e 100644
  
      # Do not persist raw textual tool-call JSON / role markers as assistant
      # prose. Local finetunes may emit those before the parser catches and
-@@ -38301,7 +38401,18 @@ async def stream_agent_loop(
+@@ -38301,7 +38406,18 @@ async def stream_agent_loop(
      ):
          yield f"data: {json.dumps({'type': 'final_response', 'content': full_response.strip()})}\n\n"
  
@@ -3917,7 +3929,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..8fec9c7 100644
+index d9be926..b1d2c47 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -4256,8 +4268,8 @@ index d9be926..8fec9c7 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=366">
-+<script type="module" src="/lo/static/localstudio.js?v=366"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=367">
++<script type="module" src="/lo/static/localstudio.js?v=367"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>
