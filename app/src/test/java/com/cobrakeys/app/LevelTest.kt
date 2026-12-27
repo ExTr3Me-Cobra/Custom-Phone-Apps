@@ -294,6 +294,44 @@ class LevelTest {
         }
     }
 
+    /** The microphone check's sums: a noisy, muffled, late copy of a song must be found to be exactly that late. */
+    @Test
+    fun microphoneCheckFindsTheRealDelay() {
+        // A tune with an uneven rhythm, as real music has (a dead-even one would fit at many delays alike).
+        val rnd = java.util.Random(3)
+        val audio = FloatArray(40 * sr)
+        var at = 400
+        while (at < 39000) {
+            val start = at * sr / 1000
+            val hz = 180.0 + rnd.nextInt(8) * 55
+            val loud = 0.3f + rnd.nextFloat() * 0.5f
+            for (i in 0 until sr / 4) if (start + i < audio.size) audio[start + i] += loud * (sin(2 * PI * hz * i / sr) * exp(-i / (sr * 0.06))).toFloat()
+            at += intArrayOf(150, 300, 300, 450, 600)[rnd.nextInt(5)]
+        }
+        val song = analyze(audio)
+        for (lateMs in listOf(-120, 0, 185, 430)) {
+            // What a microphone would pick up from 12 s to 22 s: quieter, hissy, a little muffled.
+            val from = 12 * sr
+            val heard = FloatArray(10 * sr)
+            var smooth = 0f
+            for (i in heard.indices) {
+                val src = from + i - lateMs * sr / 1000
+                smooth += 0.35f * ((if (src in audio.indices) audio[src] else 0f) - smooth)
+                heard[i] = 0.3f * smooth + (rnd.nextGaussian() * 0.01).toFloat()
+            }
+            val rec = analyze(heard)
+            val half = rec.hopMs * 2
+            val pos = FloatArray(rec.size) { 12000f + it * rec.hopMs + half }
+            val found = com.cobrakeys.app.game.MicMath.delay(song, rec.flux[0], pos)
+            println("really $lateMs ms late: measured ${found?.get(0)} (sureness ${found?.get(1)})")
+            assertTrue(found != null && abs(found[0] - lateMs) <= 4f)
+        }
+        // Silence in the room: no answer, not a made-up one.
+        val hiss = FloatArray(10 * sr) { (rnd.nextGaussian() * 0.01).toFloat() }
+        val quiet = analyze(hiss)
+        assertEquals(null, com.cobrakeys.app.game.MicMath.delay(song, quiet.flux[0], FloatArray(quiet.size) { 12000f + it * quiet.hopMs }))
+    }
+
     @Test
     fun findsThreeAndFourBeatBars() {
         // A beat every 500 ms, the first of every bar hit three times as hard; the bar starts on beat 2.

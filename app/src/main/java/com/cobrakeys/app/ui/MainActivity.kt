@@ -326,6 +326,7 @@ private fun SongSheet(song: Song, close: () -> Unit) {
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmRebuild by remember { mutableStateOf(false) }
+    var micCheck by remember { mutableStateOf(false) }
     val keys = if (SHOW_PARTS) Parts.keysFor(song.stems) else listOf("ALL")
     var chosen by remember { mutableStateOf(Settings.part(context)) }
     val part = if (chosen in keys) chosen else "ALL"
@@ -409,11 +410,15 @@ private fun SongSheet(song: Song, close: () -> Unit) {
             if (song.ready) TextButton(onClick = { confirmRebuild = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("Rebuild this song's levels")
             }
+            if (song.ready) TextButton(onClick = { micCheck = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Check timing with the microphone")
+            }
             TextButton(onClick = { confirmDelete = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("Remove from my songs", color = MaterialTheme.colorScheme.error)
             }
         }
     }
+    if (micCheck) MicCheckDialog(song) { micCheck = false }
     if (confirmRebuild) AlertDialog(
         onDismissRequest = { confirmRebuild = false },
         title = { Text("Rebuild the levels?") },
