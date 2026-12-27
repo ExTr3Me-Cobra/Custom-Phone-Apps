@@ -68,6 +68,7 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
     var picking by remember { mutableStateOf(false) }
     var pickingFreeze by remember { mutableStateOf(false) }
     var presetOpen by remember { mutableStateOf(false) }
+    var harsh by remember { mutableStateOf<Pair<com.rammonitor.app.SystemPreset.Plan, Map<String, com.rammonitor.app.SystemPreset.Mode>>?>(null) }
     var presetNote by remember { mutableStateOf("") }
     var presetKeys by remember { mutableStateOf(Prefs.preset(ctx)) }
     var frozen by remember { mutableStateOf(Prefs.frozen(ctx)) }
@@ -140,8 +141,19 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
                     Text("Safe system preset", fontWeight = FontWeight.Bold)
                     Text("Gives the system apps that are safe to manage an auto setting in one go. Only apps on a checked list are offered; everything the phone depends on stays protected. You choose per app before anything is applied.",
                         style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = connected, onClick = { presetOpen = true }) { Text("Open preset") }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = connected, onClick = {
+                            presetNote = "Checking your system apps…"
+                            scope.launch {
+                                val p = withContext(Dispatchers.IO) {
+                                    Mem.snapshot(ctx)
+                                    com.rammonitor.app.SystemPreset.plan(ctx)?.let { it to com.rammonitor.app.SystemPreset.harshest(ctx, it) }
+                                }
+                                presetNote = if (p == null) "Not connected. Open Setup first." else ""
+                                harsh = p
+                            }
+                        }) { Text("Apply harshest safe") }
+                        TextButton(enabled = connected, onClick = { presetOpen = true }) { Text("Choose per app") }
                         if (presetKeys.isNotEmpty()) TextButton(onClick = {
                             presetNote = "Working…"
                             scope.launch {
@@ -190,6 +202,40 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
     }
 
     if (picking) AppPicker(exclude = rules.keys, allowSystem = showSystem, onDismiss = { picking = false }) { pkg -> picking = false; editing = pkg }
+    harsh?.let { (p, choice) ->
+        val M = com.rammonitor.app.SystemPreset.Mode.entries
+        val freeze = p.items.filter { choice[it.pkg] == M[3] && it.current != M[3] }
+        AlertDialog(
+            onDismissRequest = { harsh = null },
+            title = { Text("Apply harshest safe settings?") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                    item {
+                        Text("Force stop after ${com.rammonitor.app.SystemPreset.HARSH_MINUTES} min in the background: ${choice.values.count { it == M[2] }} apps you open yourself.")
+                        Text("Soft clear after ${com.rammonitor.app.SystemPreset.HARSH_MINUTES} min: ${choice.values.count { it == M[1] }} background apps.")
+                        Text("${p.protectedCount} system apps stay protected and untouched.")
+                        if (p.risky.isNotEmpty()) Text("${p.risky.size} risky rules you have now are fixed.")
+                        Text(if (freeze.isEmpty()) "Nothing new is frozen." else "Frozen (${freeze.size}), not opened by you in 30 days:",
+                            fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                    }
+                    items(freeze, key = { it.pkg }) { Text("• ${it.label}: ${it.freezeLoss}", style = MaterialTheme.typography.bodySmall) }
+                    item { Text("\"Remove preset\" takes all of it back.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    harsh = null; presetNote = "Applying…"
+                    scope.launch {
+                        presetNote = withContext(Dispatchers.IO) {
+                            com.rammonitor.app.SystemPreset.apply(ctx, p, choice, com.rammonitor.app.SystemPreset.HARSH_MINUTES, true) { presetNote = it }
+                        }
+                        rules = Prefs.rules(ctx); forced = Prefs.forceKeys(ctx); frozen = Prefs.frozen(ctx); presetKeys = Prefs.preset(ctx)
+                    }
+                }) { Text("Apply") }
+            },
+            dismissButton = { TextButton(onClick = { harsh = null }) { Text("Cancel") } },
+        )
+    }
     if (presetOpen) PresetDialog(onDismiss = { presetOpen = false }) { note ->
         presetOpen = false; presetNote = note
         rules = Prefs.rules(ctx); forced = Prefs.forceKeys(ctx); frozen = Prefs.frozen(ctx); presetKeys = Prefs.preset(ctx)

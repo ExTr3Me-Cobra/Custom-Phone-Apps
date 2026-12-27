@@ -165,6 +165,31 @@ object SystemPreset {
         return Plan(items.sortedWith(compareByDescending<Item> { it.kb }.thenBy { it.label.lowercase() }), protectedCount, risky)
     }
 
+    /**
+     * The harshest setting each app can safely take: freeze where allowed, else force stop where
+     * allowed, else soft clear. An app you opened in the last 30 days is never frozen (it would
+     * vanish from the phone); without usage access nothing is frozen at all.
+     */
+    fun harshest(ctx: Context, plan: Plan): Map<String, Mode> {
+        val used: Map<String, Long>? = try {
+            val now = System.currentTimeMillis()
+            ctx.getSystemService(android.app.usage.UsageStatsManager::class.java)
+                .queryAndAggregateUsageStats(now - 30 * 86400000L, now)
+                .takeIf { it.isNotEmpty() && AutoKill.hasUsageAccess(ctx) }?.mapValues { it.value.totalTimeInForeground }
+        } catch (e: Exception) { null }
+        return plan.items.associate { item ->
+            val unused = used != null && (used[item.pkg] ?: 0L) < 1000L
+            item.pkg to when {
+                item.current == Mode.FREEZE -> Mode.FREEZE
+                item.freezeLoss != null && unused -> Mode.FREEZE
+                item.canForce -> Mode.FORCE
+                else -> Mode.SOFT
+            }
+        }
+    }
+
+    const val HARSH_MINUTES = 5
+
     /** Whether [pkg] may be frozen although it is a system app. */
     fun mayFreeze(ctx: Context, pkg: String): Boolean {
         if (pkg !in FREEZE) return false
