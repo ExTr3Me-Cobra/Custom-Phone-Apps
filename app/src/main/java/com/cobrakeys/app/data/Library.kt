@@ -193,8 +193,24 @@ object Settings {
     /** 1 (slow tiles) to 5 (fast tiles). */
     fun speed(c: Context) = prefs(c).getInt("speed", 3)
     /** Whether sound is going to a Bluetooth speaker or earbuds, which delay it. */
+    /**
+     * Whether the game's sound is going out over Bluetooth right now. Newer earbuds use a kind of Bluetooth
+     * sound the old check didn't know, so they were taken for the phone's speaker; all kinds count now.
+     */
     fun bluetooth(c: Context): Boolean = try {
-        @Suppress("DEPRECATION") c.getSystemService(android.media.AudioManager::class.java).isBluetoothA2dpOn
+        val am = c.getSystemService(android.media.AudioManager::class.java)
+        val kinds = setOf(
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER, 30 /* BLE broadcast */, android.media.AudioDeviceInfo.TYPE_HEARING_AID,
+        )
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val game = android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_GAME)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build()
+            am.getAudioDevicesForAttributes(game).any { it.type in kinds }
+        } else {
+            @Suppress("DEPRECATION") val classic = am.isBluetoothA2dpOn
+            classic || am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any { it.type in kinds && it.type != android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+        }
     } catch (_: Exception) { false }
     /** Sound timing is remembered apart for Bluetooth and for the phone's own sound. */
     private fun offsetKey(c: Context) = if (bluetooth(c)) "offsetBluetooth" else "offset"
@@ -208,11 +224,17 @@ object Settings {
      */
     fun nudgeOffset(c: Context, ms: Int) {
         if (songSpeed(c) == 100) setOffset(c, baseOffset(c) + ms)
-        else prefs(c).edit().putInt(offsetKey(c) + "Fast", (prefs(c).getInt(offsetKey(c) + "Fast", 0) + ms).coerceIn(-300, 300)).apply()
+        else prefs(c).edit().putInt(offsetKey(c) + "Fast", (prefs(c).getInt(offsetKey(c) + "Fast", 0) + ms).coerceIn(-300, 300)).commit()
     }
     /** Whether sound timing was ever set for the sound output in use now. */
     fun offsetKnown(c: Context) = prefs(c).contains(offsetKey(c))
-    fun setOffset(c: Context, ms: Int) = prefs(c).edit().putInt(offsetKey(c), ms.coerceIn(-300, 400)).apply()
+    /** Written to the phone's storage at once (not "soon"), so closing the app right after can't lose it. */
+    fun setOffset(c: Context, ms: Int) { prefs(c).edit().putInt(offsetKey(c), ms.coerceIn(-300, 400)).commit() }
+    /** Both saved values, for showing: "Bluetooth -40 ms, phone speaker not set". */
+    fun savedOffsets(c: Context): String {
+        fun one(key: String) = if (prefs(c).contains(key)) "${prefs(c).getInt(key, 0)} ms" else "not set yet"
+        return "Bluetooth ${one("offsetBluetooth")}, phone speaker ${one("offset")}"
+    }
     /** How fast the song itself plays, in percent: 100 or 150. */
     fun songSpeed(c: Context) = if (prefs(c).getInt("songSpeed", 100) == 150) 150 else 100
     fun noFail(c: Context) = prefs(c).getBoolean("noFail", false)

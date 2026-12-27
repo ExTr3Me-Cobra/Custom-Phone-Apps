@@ -520,7 +520,8 @@ private fun SettingsSheet(sync: () -> Unit, close: () -> Unit) {
             )
             Text(
                 "If tiles reach the line before you hear the note (common with Bluetooth earbuds), slide right. " +
-                    "If they arrive after it, slide left. Bluetooth and the phone's speaker each keep their own value.",
+                    "If they arrive after it, slide left. Bluetooth and the phone's speaker each keep their own value, " +
+                    "and both are kept when the app closes or updates. Saved now: " + Settings.savedOffsets(context) + ".",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Slider(

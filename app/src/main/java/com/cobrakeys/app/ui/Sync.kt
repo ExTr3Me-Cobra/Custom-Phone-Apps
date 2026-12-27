@@ -1,9 +1,11 @@
 package com.cobrakeys.app.ui
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.MediaPlayer
-import android.os.SystemClock
+import com.cobrakeys.app.game.PlayerSound
+import com.cobrakeys.app.game.Sound
+import com.cobrakeys.app.game.TrackSound
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,43 +101,54 @@ fun SyncSound(close: () -> Unit) {
     var done by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<Int?>(null) }
     val errors = remember { ArrayList<Int>() }
-    val holder = remember { arrayOfNulls<MediaPlayer>(1) }
+    val holder = remember { arrayOfNulls<Sound>(1) }
+    val lengthMs = SyncTrack.FIRST + SyncTrack.CLICKS * SyncTrack.EVERY + 300
 
+    // The clicks are played by the very player the game uses, and taps are timed on the same clock the tiles
+    // follow, so the delay measured here is the game's delay.
     DisposableEffect(run) {
         errors.clear(); taps = 0; done = false; outcome = null
-        val player = try {
-            MediaPlayer().apply {
-                // The same kind of player the game uses, so the delay measured here is the game's delay.
-                setAudioAttributes(
-                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
-                )
-                setDataSource(SyncTrack.file(context).path)
-                prepare()
-                setOnCompletionListener {
-                    outcome = SyncTrack.result(errors)
-                    outcome?.let { Settings.setOffset(context, it) }
-                    done = true
-                }
-                start()
-            }
-        } catch (_: Exception) { null }
-        holder[0] = player
-        if (player == null) done = true
+        val path = SyncTrack.file(context).path
+        val sound: Sound? = try { TrackSound(path, 0f) } catch (_: Exception) {
+            try { PlayerSound(path) } catch (_: Exception) { null }
+        }
+        holder[0] = sound
+        if (sound == null) done = true else sound.begin(1f)
         onDispose {
+            holder[0]?.release()
             holder[0] = null
-            try { player?.release() } catch (_: Exception) {}
+        }
+    }
+    LaunchedEffect(run) {
+        while (!done) {
+            delay(50)
+            var sound = holder[0] ?: break
+            if (sound.failed) {
+                // The game's own player couldn't play the clicks: use the phone's, as the game would.
+                sound.release()
+                val plain = try { PlayerSound(SyncTrack.file(context).path) } catch (_: Exception) { null }
+                holder[0] = plain
+                if (plain == null) { done = true; break }
+                errors.clear(); taps = 0
+                plain.begin(1f)
+                sound = plain
+            }
+            val now = System.nanoTime()
+            val pos = sound.position(now)
+            if (sound.ended(now) || (!pos.isNaN() && pos >= lengthMs)) {
+                sound.pause()
+                outcome = SyncTrack.result(errors)
+                outcome?.let { Settings.setOffset(context, it) }
+                done = true
+            }
         }
     }
 
-    /** Where the sound was, by the player's own clock, at [uptimeMs] (when the finger landed). */
+    /** Where the sound was, by the game's clock, at [uptimeMs] (when the finger landed). */
     fun positionAt(uptimeMs: Long): Double? {
         val p = holder[0] ?: return null
-        return try {
-            if (!p.isPlaying) return null
-            val ts = p.timestamp
-            if (ts != null && ts.mediaClockRate > 0f) ts.anchorMediaTimeUs / 1000.0 + (uptimeMs * 1e6 - ts.anchorSystemNanoTime) / 1e6 * ts.mediaClockRate
-            else p.currentPosition - (SystemClock.uptimeMillis() - uptimeMs).toDouble()
-        } catch (_: Exception) { null }
+        val pos = p.position(uptimeMs * 1_000_000L)
+        return if (pos.isNaN()) null else pos
     }
 
     AlertDialog(
