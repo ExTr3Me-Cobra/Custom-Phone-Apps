@@ -774,6 +774,17 @@ def erase_thing(rgb: np.ndarray, mask: np.ndarray) -> np.ndarray:
     if mask.shape[:2] != (H, W):
         mask = bilinear(mask.astype(np.float32), W, H)
     grow = max(4.0, 0.024 * max(W, H))
+    b = _bbox(mask >= 0.5)
+    if b is not None and float((mask >= 0.5).sum()) < 0.3 * max(1, (b[2] - b[0]) * (b[3] - b[1])):
+        # A thin, spread-out thing (a tripod, a fence, a cable): the fill model likes to draw such lines
+        # back in. A rough fill from the surroundings first leaves it nothing to continue.
+        wide = (_grown(mask.astype(np.float32), grow) > 0.5).astype(np.uint8) * 255
+        rgb = cv2.inpaint(np.ascontiguousarray(rgb), wide, 5, cv2.INPAINT_TELEA)
+    # On a plain background (a coin on cloth, a bird in the sky) the background is simply continued:
+    # among look-alikes the fill model would draw another one in the gap.
+    big = _grown(mask.astype(np.float32), 2 * grow) > 0.5
+    if fill_flat(rgb, big) is not None:
+        return erase(rgb, mask, grow=grow, plain=True)
     once = erase(rgb, mask, grow=grow)
     return erase(once, mask, grow=grow)
 

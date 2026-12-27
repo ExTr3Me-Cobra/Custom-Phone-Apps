@@ -50,7 +50,9 @@ STEPS_HELP = (
     "remove_shadows 0-100, darken_background 0-100, warmth.\n"
     "face_retouch: skin, eyes, teeth, lips 0-100; complexion and beard -100 to 100.\n"
     "A THING BY NAME: wherever a step takes a spot, \"find\": \"a few plain words\" (\"red car\", \"man on the left\", "
-    "\"dog\") works instead: the editor looks for it in the picture. Use this when the user names a thing and did not point.\n"
+    "\"dog\") works instead: the editor looks for it in the picture. Use this when the user names a thing and did not point. "
+    "When there are several, say which by place: \"coin top left\", \"tower far left\", \"biggest tree\". For a PART of a person "
+    "or thing name the part (\"face\", \"hair\", \"cup handle\"), never \"subject\" or a guessed spot.\n"
     "selective_adjust: target \"subject\", \"background\", [x, y] (the thing at that spot) or find, then the adjust settings; "
     "add \"except\": true to change everything BUT the target (black and white except one thing = ONE step: "
     "find that thing, saturation -100, except true; do not desaturate the whole picture first).\n"
@@ -60,6 +62,12 @@ STEPS_HELP = (
     "says what was used and how sure the editor is: if it is not sure, tell the user. "
     "Or box [left, top, right, bottom].\n"
     "background: color (a name or hex code): puts a plain colour behind the subject (cuts the subject out first if needed).\n"
+    "recolor: find (or at [x, y]) and color (a name or hex code): gives that thing another colour, keeping its light and shade "
+    "(\"make the red car blue\"). warmth and tint cannot do this.\n"
+    "auto_tone: no settings needed: fixes a faded, flat, hazy or washed-out picture from measurements (black point, white "
+    "point, midtones, colour strength). Use it instead of guessing adjust numbers; strength 0-100 for less.\n"
+    "point_at: find (or at [x, y]), text optional, color: draws an arrow to that thing and writes the label beside it.\n"
+    "count: find \"words\": changes nothing, says how many of that thing the editor finds.\n"
     "find: find \"words\": changes nothing, only says where that thing is (to check it is there before acting).\n"
     "look: changes nothing, only gives the editor's measurements of the picture as it is now (brightness, sharpness, "
     "noise, what is in it).\n"
@@ -117,6 +125,9 @@ def _quiet(*a, **k):
     pass
 
 
+_WRITING = r"(all |the |any |every )*(text|writing|words?|letters?|lettering|watermarks?|captions?|titles?|headings?|headlines?|subtitles?|labels?)"
+
+
 def _mask_at(s, x, y):
     """The thing at one spot, as a mask the size of the picture."""
     viper_ai.prepare(s, "selective", _quiet)
@@ -149,14 +160,190 @@ def _where(box) -> str:
     return f"{down} {across}, {big} (centre about {round(cx * 100)} percent from the left, {round(cy * 100)} from the top)"
 
 
+_POS = (            # where among several: the words, and which one they mean
+    ("tl", r"\b(?:top|upper)[\s-]*left\b|\bleft[\s-]*(?:top|upper)\b"),
+    ("tr", r"\b(?:top|upper)[\s-]*right\b|\bright[\s-]*(?:top|upper)\b"),
+    ("bl", r"\b(?:bottom|lower)[\s-]*left\b|\bleft[\s-]*(?:bottom|lower)\b"),
+    ("br", r"\b(?:bottom|lower)[\s-]*right\b|\bright[\s-]*(?:bottom|lower)\b"),
+    ("l", r"\bleft[\s-]*most\b|\bleft\b"),
+    ("r", r"\bright[\s-]*most\b|\bright\b"),
+    ("t", r"\b(?:top|upper|uppermost|highest)\b"),
+    ("b", r"\b(?:bottom|lower|lowest)\b"),
+    ("c", r"\b(?:middle|centre|center|central)\b"),
+    ("big", r"\b(?:biggest|largest)\b"),
+    ("small", r"\b(?:smallest|tiniest)\b"),
+)
+_POS_WORDS = {"tl": "top left", "tr": "top right", "bl": "bottom left", "br": "bottom right", "l": "far left", "r": "far right",
+              "t": "top", "b": "bottom", "c": "middle", "big": "biggest of them", "small": "smallest of them"}
+_FILLER = r"\b(?:in|on|at|to|of|the|a|an|one|that|which|is|side|corner|edge|part|picture|image|photo|frame|far|very|hand|most|near|from|its)\b"
+
+
+def _split_pos(words: str) -> tuple[str, str]:
+    """"coin in the top left corner" -> ("coin", "tl"). No position word -> (words, "")."""
+    w = " " + str(words).lower() + " "
+    for key, rx in _POS:
+        m = re.search(rx, w)
+        if m:
+            rest = " ".join(re.sub(_FILLER, " ", w[:m.start()] + " " + w[m.end():]).split())
+            return rest, key
+    return str(words), ""
+
+
+def _hits(s, words: str, limit: int = 6, least: float = 0.3) -> list:
+    return viper_ai._worker.call("find", viper_ai._preview(s), str(words), limit, least)
+
+
+def _centre(box):
+    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+
+def _area(box) -> float:
+    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
+
+
+def _singles(hits: list) -> list:
+    """Without the boxes that only hold several of the others (the whole group of coins, not a coin)."""
+    out = []
+    for h in hits:
+        l, t, r, b = h["box"]
+        held = sum(1 for o in hits if o is not h and l <= _centre(o["box"])[0] <= r and t <= _centre(o["box"])[1] <= b)
+        if held < 2:
+            out.append(h)
+    return out or hits
+
+
+def _by_pos(hits: list, pos: str) -> dict:
+    corner = {"tl": (0, 0), "tr": (1, 0), "bl": (0, 1), "br": (1, 1), "c": (0.5, 0.5)}
+    if pos in corner:
+        cx, cy = corner[pos]
+        return min(hits, key=lambda h: math.hypot(_centre(h["box"])[0] - cx, _centre(h["box"])[1] - cy))
+    key = {"l": lambda h: _centre(h["box"])[0], "r": lambda h: -_centre(h["box"])[0], "t": lambda h: _centre(h["box"])[1],
+           "b": lambda h: -_centre(h["box"])[1], "big": lambda h: -_area(h["box"]), "small": lambda h: _area(h["box"])}[pos]
+    return min(hits, key=key)
+
+
+def _part(s, words: str, whole: dict):
+    """"cup handle" often comes back as the whole cup. If the last word alone ("handle") is found as a
+    clearly smaller thing inside it, that is what was meant."""
+    low = str(words).lower()
+    if " of " in low:
+        head = low.split(" of ", 1)[0]
+    else:
+        head = (re.findall(r"[a-z][a-z'-]+", low) or [""])[-1]
+    head = " ".join(t for t in head.split() if t not in ("the", "a", "an"))
+    if not head or head == " ".join(low.split()) or _area(whole["box"]) < 0.02:
+        return None
+    l, t, r, b = whole["box"]
+    best = None
+    for c in _hits(s, head, 6, 0.25):
+        cx, cy = _centre(c["box"])
+        if l <= cx <= r and t <= cy <= b and _area(c["box"]) < 0.45 * _area(whole["box"]) and (best is None or c["score"] > best["score"]):
+            best = c
+    if best is None:
+        return None
+    _said.append(f'"{str(words)[:60]}" first came back as the whole thing; the editor took the smaller "{head}" inside it instead')
+    return dict(best, score=max(best["score"], SURE))
+
+
 def _found(s, words: str, every: bool = False) -> list:
-    """Boxes of the named thing, surest first."""
+    """Boxes of the named thing, surest first. "the coin top left" picks by place among all the coins."""
     viper_ai._need(["finder"])
     viper_ai._worker.use = ["finder", "sam_enc", "sam_dec", "lama"]
-    hits = viper_ai._worker.call("find", viper_ai._preview(s), str(words))
+    noun, pos = _split_pos(words)
+    if pos and noun:
+        many = _singles([h for h in _hits(s, noun, 40, 0.3) if h["score"] >= 0.35])
+        if len(many) >= 2:
+            pick = _by_pos(many, pos)
+            _said.append(f'of {len(many)} things that look like "{noun[:40]}", the editor took the one at the {_POS_WORDS[pos]}')
+            return [dict(pick, score=max(pick["score"], SURE))]
+        if len(many) == 1:
+            return many
+    hits = _hits(s, words)
     if not hits:
         raise ViperError(f'Nothing was found that looks like "{str(words)[:60]}". Try other words, or ask the user to point at it.')
+    if not every:
+        part = _part(s, words, hits[0])
+        if part:
+            return [part]
     return hits if every else hits[:1]
+
+
+def _counted(s, words: str) -> list:
+    viper_ai._need(["finder"])
+    viper_ai._worker.use = ["finder", "sam_enc", "sam_dec", "lama"]
+    noun = _split_pos(words)[0] or str(words)
+    return _singles([h for h in _hits(s, noun, 60, 0.3) if h["score"] >= 0.35])
+
+
+def _is_graphic(s) -> bool:
+    """A chart, drawing or screenshot: dead-flat smooth areas in a picture that was not saved as JPEG."""
+    if s.source_format == "JPEG":
+        return False
+    try:
+        return float(viper_ai._worker.call("stats", viper_ai._preview(s))["noise"]) < 0.2
+    except Exception:
+        return False
+
+
+def _auto_tone(rgb: np.ndarray, strength: float = 1.0) -> np.ndarray:
+    """Black point, white point, midtones and colour strength set from what is measured in the picture."""
+    x = rgb.astype(np.float32) / 255.0
+    wts = np.array([0.299, 0.587, 0.114], np.float32)
+    luma = x @ wts
+    lo, hi = (float(v) for v in np.percentile(luma, [0.5, 99.5]))
+    if hi - lo < 0.04:
+        raise ViperError("auto_tone did nothing: the picture is one flat tone.")
+    y = np.clip((x - lo) / (hi - lo), 0.0, 1.0)
+    med = float(np.median(y @ wts))
+    gamma = 1.0
+    if med > 0.58 or med < 0.4:
+        gamma = float(np.clip(math.log(0.5) / math.log(min(0.98, max(0.02, med))), 0.65, 1.6))
+        y = y ** gamma
+    chroma = float((y.max(2) - y.min(2)).mean())
+    boost = 1.0
+    if 0.03 < chroma < 0.2:                      # faded colour, but not a black-and-white picture
+        boost = min(1.6, 0.22 / chroma)
+        grey = (y @ wts)[..., None]
+        y = np.clip(grey + (y - grey) * boost, 0.0, 1.0)
+    if lo < 0.03 and hi > 0.97 and gamma == 1.0 and boost == 1.0:
+        raise ViperError("auto_tone did nothing: this picture already uses the full range from black to white, its midtones "
+                         "are balanced and its colour is not faded. For a change of taste use adjust.")
+    out = x + (y - x) * float(np.clip(strength, 0.0, 1.0))
+    return np.rint(np.clip(out, 0.0, 1.0) * 255.0).astype(np.uint8)
+
+
+def _recolour(rgb: np.ndarray, sel: np.ndarray, colour) -> np.ndarray:
+    """Give the selected thing another colour, keeping its light and shade. Parts of it that have a
+    different colour (a badge on a jacket) or none (white straps) are left alone."""
+    import cv2
+    hsv = cv2.cvtColor(np.ascontiguousarray(rgb), cv2.COLOR_RGB2HSV).astype(np.float32)        # H 0..180, S and V 0..255
+    th, ts, tv = (float(v) for v in cv2.cvtColor(np.uint8([[list(colour)]]), cv2.COLOR_RGB2HSV)[0, 0])
+    inside = sel > 0.5
+    if not inside.any():
+        raise ViperError("Nothing was selected to recolour.")
+    strong = inside & (hsv[..., 1] > 40) & (hsv[..., 2] > 30)
+    grey_thing = int(strong.sum()) < 0.08 * int(inside.sum())
+    if grey_thing:
+        w = sel.astype(np.float32)
+        med_s, med_v = 1.0, float(np.median(hsv[..., 2][inside]))
+    else:
+        ang = hsv[..., 0][strong] * (math.pi / 90.0)
+        dom = (math.degrees(math.atan2(float(np.sin(ang).mean()), float(np.cos(ang).mean()))) % 360.0) / 2.0
+        dist = np.abs(hsv[..., 0] - dom)
+        dist = np.minimum(dist, 180.0 - dist)
+        w = np.clip((40.0 - dist) / 18.0, 0.0, 1.0) * np.clip((hsv[..., 1] - 25.0) / 30.0, 0.0, 1.0) * sel.astype(np.float32)
+        med_s, med_v = float(np.median(hsv[..., 1][strong])), float(np.median(hsv[..., 2][strong]))
+    new = hsv.copy()
+    lift = float(np.clip((tv / 255.0) / max(0.05, med_v / 255.0), 0.4, 1.7)) ** 0.75
+    if ts < 30:                                  # to white, grey or black: the colour goes, the light changes
+        new[..., 1] = 0.0
+    else:
+        new[..., 0] = th
+        new[..., 1] = np.clip(ts * 0.85 + (hsv[..., 1] - med_s) * 0.6, 0.0, 255.0) if not grey_thing else ts * 0.8
+    new[..., 2] = np.clip(hsv[..., 2] * lift, 0.0, 255.0)
+    painted = cv2.cvtColor(np.clip(new, 0, 255).astype(np.uint8), cv2.COLOR_HSV2RGB).astype(np.float32)
+    w = cv2.GaussianBlur(w, (0, 0), 1.0)[..., None]
+    return np.rint(rgb.astype(np.float32) * (1.0 - w) + painted * w).astype(np.uint8)
 
 
 _said: list = []          # what a step acted on, for the answer Demi gets (she cannot see the picture)
@@ -252,7 +439,10 @@ def measure(s: viper.Session) -> str:
     if b < 36:
         tips.append("low_light for the darkness (better than adjust alone)")
     elif b > 66 or st["bright"] > 6:
-        tips.append("fix_exposure for the washed-out look (then at most one gentle adjust; several stacked adjusts turn it grey)")
+        tips.append("auto_tone for the washed-out look (it sets black, white and midtones from measurements, which works better "
+                    "than guessed adjust amounts); fix_exposure is the AI alternative")
+    if st["contrast"] < 11 and not (b > 66 or st["bright"] > 6):
+        tips.append("auto_tone for the flat, faded look")
     if st["noise"] > 8:
         tips.append("denoise for the grain")
     elif st["noise"] < 0.2 and s.source_format == "JPEG":
@@ -297,6 +487,72 @@ def one(s: viper.Session, step: dict, report) -> str:
             raise ViperError('find needs the words to look for: {"do": "find", "find": "red car"}.')
         hits = _found(s, step["find"], True)
         return f'Found "{str(step["find"])[:60]}" (nothing changed): ' + "; ".join(_where(h["box"]) for h in hits[:4])
+    if do == "count":
+        if not step.get("find"):
+            raise ViperError('count needs the words for the thing to count: {"do": "count", "find": "coin"}.')
+        many = _counted(s, step["find"])
+        if not many:
+            return f'Counted (nothing changed): the editor finds nothing that looks like "{str(step["find"])[:60]}"'
+        return (f'Counted (nothing changed): the editor finds {len(many)} thing{"s" if len(many) != 1 else ""} that look like '
+                f'"{str(step["find"])[:60]}"' + ("" if len(many) > 4 else ": " + "; ".join(_where(h["box"]) for h in many))
+                + ". This is the editor's own count from the picture: say \"I count " + str(len(many)) + "\", and that small, "
+                "overlapping or half-hidden ones can be missed")
+    if do == "shape" and str(step.get("kind") or "") in ("arrow", "line"):
+        same = all(isinstance(step.get(a), (int, float)) and isinstance(step.get(b), (int, float)) and abs(step[a] - step[b]) < 0.01
+                   for a, b in (("x1", "x2"), ("y1", "y2")))
+        if step.get("find") and step.get("kind") == "arrow":
+            do = "point_at"
+        elif same:
+            raise ViperError("That arrow starts and ends at the same spot, so nothing would show. To point at a named thing use "
+                             '{"do": "point_at", "find": "spoon", "text": "spoon"}: the editor finds it and draws the arrow and label.')
+    if do == "point_at":
+        if step.get("find"):
+            hit = _found(s, step["find"])[0]
+            if hit["score"] < SURE:
+                raise ViperError(f'Nothing was found that clearly looks like "{str(step["find"])[:60]}". Try other words, or ask the user to point at it.')
+            box = hit["box"]
+            _said.append(f'the arrow points at "{str(step["find"])[:60]}", found at {_where(box)}')
+        elif step.get("at"):
+            x, y = _pt(step["at"])
+            box = [x - 0.01, y - 0.01, x + 0.01, y + 0.01]
+        else:
+            raise ViperError('point_at needs the thing to point at: "find": "spoon", or "at": [x, y].')
+        W, H = img.size
+        short = min(W, H)
+        cx, cy = _centre(box)
+        hw, hh = (box[2] - box[0]) / 2, (box[3] - box[1]) / 2
+        length, room = 0.17 * short, 0.09 * short
+        best = None
+        for dx, dy in ((1, -1), (-1, -1), (1, 1), (-1, 1), (0, -1), (1, 0), (-1, 0), (0, 1)):
+            n = math.hypot(dx, dy)
+            ux, uy = dx / n, dy / n
+            tip = (cx + ux * hw * 0.55, cy + uy * hh * 0.55)
+            tail = (tip[0] + ux * length / W, tip[1] + uy * length / H)
+            lab = (tail[0] + ux * room / W, tail[1] + uy * room / H)
+            ok = (0.06 <= lab[0] <= 0.94 and 0.06 <= lab[1] <= 0.94, 0.02 <= tail[0] <= 0.98 and 0.02 <= tail[1] <= 0.98)
+            if best is None or ok > best[0]:
+                best = (ok, tip, tail, lab)
+            if all(ok):
+                break
+        _, tip, tail, lab = best
+        colour = step.get("color") or step.get("colour") or "#ff3b30"
+        out = viper_ops.run(img, {"op": "shape", "kind": "arrow", "x1": tail[0], "y1": tail[1], "x2": tip[0], "y2": tip[1],
+                                  "color": colour, "width": step.get("width") or 0.014})
+        words = str(step.get("text") or step.get("label") or "").strip()
+        if words:
+            out = viper_ops.run(out, {"op": "text", "text": words, "x": min(0.92, max(0.08, lab[0])), "y": min(0.94, max(0.06, lab[1])),
+                                      "size": step.get("size") or 0.055, "color": colour, "bold": True, "outline": "#ffffff"})
+        s.commit(out, "Point at")
+        return "arrow" + (" and label" if words else "")
+    if do in ("denoise", "jpeg_cleanup", "low_light", "fix_exposure", "deblur", "auto_tone") and not step.get("force") and _is_graphic(s):
+        raise ViperError(f"{do} was not run: this picture is a graphic, chart, drawing or screenshot, not a photo, and photo repair "
+                         "would only tint or soften it. It has no noise, blur or exposure fault to repair. Tell the user that; if "
+                         'they still want it, add "force": true to the step.')
+    if do == "auto_tone":
+        rgb, alpha = viper_ai._split(img)
+        out = viper_ai._join(_auto_tone(rgb, _pct(step.get("strength"), 1.0)), alpha)
+        s.commit(out, "Auto tone")
+        return "auto tone"
     if do == "look":
         return "Looked (nothing changed): " + measure(s)
     if do == "undo":
@@ -410,6 +666,8 @@ def one(s: viper.Session, step: dict, report) -> str:
             sel = _target(s, step, "target")[0].astype(np.float32) / 255.0
         if step.get("except"):                             # everything BUT the target
             sel = 1.0 - sel
+            _said.append("\"except\" was set, so everything BUT that thing was changed and the thing itself was left as it "
+                         "is (to change the thing itself, leave \"except\" out)")
         rgb, alpha = viper_ai._split(s.img)
         out, label = viper_ai._join(viper_ai._selective(rgb, sel, vals, {}), alpha), "Selective adjust"
     elif do == "keep_only":
@@ -418,6 +676,27 @@ def one(s: viper.Session, step: dict, report) -> str:
         if alpha is not None:
             m = np.rint(alpha.astype(np.float32) * m.astype(np.float32) / 255.0).astype(np.uint8)
         out, label = viper_ai._join(rgb, m), "Cut out"
+    elif do == "erase" and re.fullmatch(_WRITING, str(step.get("find") or "").lower().strip()):
+        # Writing is taken out by the text remover, which follows the letters; the object eraser would take a guess.
+        generic = re.fullmatch(r"(all |the |any |every )*(text|writing|words?|letters?|lettering|watermarks?)", str(step["find"]).lower().strip())
+        _said.append("writing is removed with remove_text, so that was used")
+        return one(s, {"do": "remove_text"} if generic else {"do": "remove_text", "find": step["find"]}, report)
+    elif do == "recolor":
+        from PIL import ImageColor
+        word = str(step.get("color") or step.get("colour") or step.get("to") or step.get("into") or "").strip()
+        try:
+            colour = ImageColor.getrgb(word)[:3]
+        except ValueError:
+            raise ViperError(f'recolor needs "color": a colour name or hex code such as "blue" or "#1e90ff" (got "{word[:30]}").') from None
+        target = step.get("target")
+        if isinstance(target, str) and target.lower() in ("subject", "main subject", "the subject", "foreground"):
+            sel = _subject(s)
+        elif step.get("find") or target is not None or step.get("at") is not None:
+            sel = _target(s, step, "target" if target is not None else "at")[0]
+        else:
+            raise ViperError('recolor needs the thing to recolour: "find": "jacket", or "at": [x, y].')
+        rgb, alpha = viper_ai._split(s.img)
+        out, label = viper_ai._join(_recolour(rgb, sel.astype(np.float32) / 255.0, colour), alpha), "Recolour"
     elif do == "erase":
         viper_ai._need(["lama"])
         rgb, alpha = viper_ai._split(s.img)
@@ -429,7 +708,7 @@ def one(s: viper.Session, step: dict, report) -> str:
               int(min(l, r) * W):max(int(min(l, r) * W) + 1, int(math.ceil(max(l, r) * W)))] = 255
         else:
             m = _target(s, step)[0]
-            if (step.get("find") or isinstance(step.get("at"), str)) and float((m >= 128).mean()) > 0.3 and not step.get("big"):
+            if (step.get("find") or isinstance(step.get("at"), str)) and float((m >= 128).mean()) > 0.15 and not step.get("big"):
                 said = _said.pop() if _said else ""
                 raise ViperError("Nothing was erased: " + said + ". That is too much of the picture to erase cleanly and it may be "
                                  "the wrong thing. Try other words, ask the user to point at it, or add \"big\": true to the step "
@@ -498,7 +777,7 @@ def snapshot(s: viper.Session):
     return {"rgb": _thumb(img), "size": img.size, "clear": alpha}
 
 
-def change_report(before: dict, s: viper.Session, moved_parts: bool = False) -> str:
+def change_report(before: dict, s: viper.Session, moved_parts: bool = False, meant_flat: bool = False) -> str:
     """Measured, not seen: how the picture differs from before the steps. Demi cannot see the picture, so
     this is how she knows whether an edit did much, little, or too much."""
     after = snapshot(s)
@@ -528,6 +807,21 @@ def change_report(before: dict, s: viper.Session, moved_parts: bool = False) -> 
         out.append(f"colour strength went from {sa:.0f} to {sb:.0f} out of 100")
     blown_a, blown_b = float((la > 250).mean()) * 100, float((lb > 250).mean()) * 100
     black_a, black_b = float((la < 5).mean()) * 100, float((lb < 5).mean()) * 100
+    def lost(now, was):
+        """Did the newly clipped part hold detail before? A flat grey that became black (a washed-out
+        picture getting its black back) lost nothing."""
+        new = now & ~was
+        if int(new.sum()) < 40 or la.shape != lb.shape:
+            return True
+        lo, hi = np.percentile(la[new], [5, 95])
+        return float(hi - lo) > 18.0
+
+    if meant_flat:                               # a plain background or a new colour was asked for
+        blown_b, black_b = blown_a, black_a
+    if blown_b - blown_a > 4 and not lost(lb > 250, la > 250):
+        blown_b = blown_a
+    if black_b - black_a > 6 and not lost(lb < 5, la < 5):
+        black_b = black_a
     if blown_b - blown_a > 4:
         out.append(f"WARNING: {blown_b:.0f} percent of it is now pure white (was {blown_a:.0f}); bright detail was lost, so the step was "
                    "probably too strong: undo and use less")

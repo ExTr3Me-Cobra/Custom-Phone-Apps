@@ -714,7 +714,8 @@ def _demi_work(body: dict, job: dict) -> dict:
         try:
             if s.undo or not is_open:
                 text += viper_demi.change_report(before, s, moved_parts=bool(
-                    re.search(r"\b(rotate|flip|crop|straighten|resize|upscale)\b", " ".join(done).lower())))
+                    re.search(r"\b(rotate|flip|crop|straighten|resize|upscale)\b", " ".join(done).lower())),
+                    meant_flat=bool(re.search(r"background colour|recolour|point at", " ".join(done).lower())))
         except Exception as e:
             logger.info("Viper Vision could not measure the change: %s", str(e)[:160])
         if is_open:

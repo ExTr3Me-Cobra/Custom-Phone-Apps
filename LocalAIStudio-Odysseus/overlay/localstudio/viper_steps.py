@@ -18,7 +18,7 @@ ADJUST_KEYS = ("brightness", "exposure", "contrast", "highlights", "shadows", "s
 STEPS = ("adjust", "rotate", "flip", "straighten", "crop", "resize", "text", "shape", "remove_background",
          "restore_faces", "denoise", "deblur", "jpeg_cleanup", "low_light", "fix_exposure", "upscale", "red_eye",
          "portrait_blur", "relight", "face_retouch", "selective_adjust", "keep_only", "erase", "find", "look",
-         "remove_text", "background", "undo", "revert")
+         "remove_text", "background", "recolor", "auto_tone", "point_at", "count", "undo", "revert")
 
 
 class StepError(Exception):
@@ -46,7 +46,7 @@ _STEP_ALIASES = {
     "mirror": "flip", "scale": "resize", "downscale": "resize", "shrink": "resize",
     "isolate": "keep_only", "extract": "keep_only", "cut_out": "keep_only", "cutout": "keep_only", "keep": "keep_only",
     "select": "selective_adjust", "local_adjust": "selective_adjust", "adjust_area": "selective_adjust",
-    "recolor": "selective_adjust", "recolour": "selective_adjust", "adjust_selective": "selective_adjust",
+    "adjust_selective": "selective_adjust",
     "lighting": "relight", "light": "relight", "brighten_face": "relight",
     "redeye": "red_eye", "remove_red_eye": "red_eye", "fix_red_eye": "red_eye",
     "dejpeg": "jpeg_cleanup", "deblock": "jpeg_cleanup", "jpeg_fix": "jpeg_cleanup", "compression_cleanup": "jpeg_cleanup",
@@ -55,6 +55,14 @@ _STEP_ALIASES = {
     "auto_exposure": "fix_exposure", "exposure_fix": "fix_exposure", "dehaze": "fix_exposure",
     "reset": "revert", "restore_original": "revert", "original": "revert",
     "level": "straighten", "deskew": "straighten",
+    "recolour": "recolor", "change_color": "recolor", "change_colour": "recolor", "color_change": "recolor",
+    "colour_change": "recolor", "hue": "recolor", "hue_shift": "recolor", "tint_object": "recolor", "repaint": "recolor",
+    "auto_levels": "auto_tone", "levels": "auto_tone", "auto_contrast": "auto_tone", "autotone": "auto_tone",
+    "auto_enhance": "auto_tone", "punch": "auto_tone", "pop": "auto_tone", "defade": "auto_tone", "dehaze": "auto_tone",
+    "normalize": "auto_tone", "normalise": "auto_tone", "auto_fix": "auto_tone", "auto_color": "auto_tone",
+    "annotate": "point_at", "arrow_to": "point_at", "point_to": "point_at", "point": "point_at",
+    "callout": "point_at",
+    "count_objects": "count", "how_many": "count", "count_things": "count", "tally": "count",
     "fill_background": "background", "replace_background": "background", "background_color": "background",
     "background_colour": "background", "set_background": "background", "change_background": "background",
     "new_background": "background", "flatten": "background",
@@ -221,13 +229,16 @@ def tidy(step) -> tuple[dict, list[str]]:
     step = {**extra, **step, "do": do}
 
     # a named thing, however it was called
-    if do in ("erase", "keep_only", "selective_adjust", "find", "remove_text", "portrait_blur", "relight", "text") and not step.get("find"):
-        words = _first(step, _FIND_KEYS if do != "text" else ("object", "thing", "near", "on"))
+    if do in ("erase", "keep_only", "selective_adjust", "find", "remove_text", "portrait_blur", "relight", "text",
+              "recolor", "point_at", "count") and not step.get("find"):
+        keys = ("object", "thing", "near", "on") if do == "text" else ("object", "thing", "item", "what", "of", "to") if do == "point_at" \
+            else _FIND_KEYS + ("text", "target") if do in ("find", "count") else _FIND_KEYS
+        words = _first(step, keys)
         if isinstance(words, str) and words.strip() and do != "text":
             step["find"] = words.strip()
         elif isinstance(words, str) and words.strip():
             step["find"] = words.strip()
-    for k in ("all", "except", "big", "again", "bold", "shadow", "keep_subject_sharp"):
+    for k in ("all", "except", "big", "again", "bold", "shadow", "keep_subject_sharp", "force"):
         if k in step:
             step[k] = flag(step[k])
     for a, b in (("everything", "all"), ("every", "all"), ("all_matches", "all"), ("invert", "except"), ("inverse", "except"),
@@ -236,7 +247,7 @@ def tidy(step) -> tuple[dict, list[str]]:
             step[b] = flag(step.pop(a))
 
     # a spot, however it was called
-    if do in ("erase", "keep_only", "remove_text"):
+    if do in ("erase", "keep_only", "remove_text", "recolor", "point_at"):
         spot = _first(step, ("at", "position", "pos", "point", "location", "center", "centre", "spot"))
         if spot is None and step.get("x") is not None and step.get("y") is not None:
             spot = [step["x"], step["y"]]

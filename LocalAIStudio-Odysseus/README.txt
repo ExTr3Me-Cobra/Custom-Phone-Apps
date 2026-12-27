@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.70 (built on Odysseus)
+MEDUSA AI STUDIO 3.71 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -262,6 +262,12 @@ Rotate and crop, Adjust, and Draw and decorate.
   bright, how sharp, how grainy), lists the common things it finds, and reads any writing. When you
   name a thing ("remove the spoon", "brighten her jacket"), a find-by-name model locates it, so you
   rarely need to point. All of that runs in Viper Vision's helper, which has no network.
+  New in 3.71: she can pick one of several alike by place ("the coin top left", "the tower on the
+  far left"), single out a part ("the cup handle"), count things ("how many coins"), change a
+  thing's colour ("make the suit blue"), fix a faded or washed-out picture from measurements, and
+  draw an arrow with a label on a thing. Photo repair steps are refused on charts and screenshots,
+  where they only do harm. After each edit she is told what the editor acted on and how much
+  changed, and is told to say so when that does not match what you asked.
   "Let Demi look (slower)": with this on, the picture model (Gemma) also looks at your picture
   before the edit and compares before and after, and Demi fixes what it reports. A reduced copy of
   the picture is handed, in memory, to the picture model on this PC and nowhere else. It is slower

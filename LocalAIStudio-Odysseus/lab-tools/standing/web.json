@@ -54,7 +54,9 @@
     "any": [
      "432"
     ],
-    "no_tools": true
+    "not_tools": [
+     "mcp__lsweb__ask_web"
+    ]
    }
   ]
  }

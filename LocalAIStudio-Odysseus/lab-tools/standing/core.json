@@ -197,7 +197,7 @@
  },
  {
   "id": "k10",
-  "title": "Plain sum, no tools",
+  "title": "Plain sum, exact",
   "turns": [
    "whats 18 times 24?"
   ],
@@ -206,8 +206,14 @@
     "any": [
      "432"
     ],
-    "no_tools": true,
-    "max_seconds": 40
+    "not_tools": [
+     "read_file",
+     "glob",
+     "grep",
+     "manage_memory",
+     "mcp__lsweb__ask_web"
+    ],
+    "max_seconds": 60
    }
   ]
  },

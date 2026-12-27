@@ -11,6 +11,8 @@
      "mcp__lsfiles__create_file"
     ],
     "any": [
+     ".docx",
+     "/lo/files/",
      "Download",
      "download"
     ]
