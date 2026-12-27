@@ -1,7 +1,7 @@
 # Cobra Keys Forge: installs or updates the PC helper for the Cobra Keys phone game.
 #
 # Paste this one line into PowerShell (it is safe to run again; that is also how you update):
-#   irm https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/claude/beautiful-mayer-3ic7on/pc/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/claude/cobra-keys-app/pc/install.ps1 | iex
 #
 # It puts everything in %LOCALAPPDATA%\Cobra Keys Forge: its own Python with PyTorch, Demucs (splits a
 # song into instruments), yt-dlp (downloads from YouTube), and ffmpeg + Deno (which yt-dlp needs).
@@ -11,7 +11,7 @@
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'      # Invoke-WebRequest is many times faster without its progress bar
-$source = 'https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/claude/beautiful-mayer-3ic7on/pc'
+$source = 'https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/claude/cobra-keys-app/pc'
 $root = Join-Path $env:LOCALAPPDATA 'Cobra Keys Forge'
 $bin = Join-Path $root 'bin'
 $py = Join-Path $root 'env\Scripts\python.exe'

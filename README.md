@@ -35,7 +35,7 @@ The helper can also split a song into drums, bass, vocals, guitar, piano and oth
 **Install it on the PC** (also how you update it; safe to run again). Open PowerShell and paste:
 
 ```
-irm https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/claude/beautiful-mayer-3ic7on/pc/install.ps1 | iex
+irm https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/claude/cobra-keys-app/pc/install.ps1 | iex
 ```
 
 It sets up its own Python with PyTorch, Demucs, yt-dlp, ffmpeg and Deno in
