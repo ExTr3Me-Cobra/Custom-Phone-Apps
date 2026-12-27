@@ -25,6 +25,7 @@ object Forge {
     class Status(
         val id: String, val state: String, val message: String, val progress: Double?,
         val song: String?, val stems: List<Stem>, val matchTitle: String?,
+        val title: String = "", val artist: String = "",
     )
 
     fun host(c: Context): String = Settings.prefs(c).getString("forgeHost", "") ?: ""
@@ -111,6 +112,12 @@ object Forge {
         return status(JSONObject(String(request("POST", pc.host, code, "/jobs", body.toString().toByteArray()))))
     }
 
+    /** Has the PC fetch one YouTube video, named by its link. */
+    fun startUrl(pc: Pc, code: String, url: String): Status {
+        val body = JSONObject().put("url", url).put("split", SPLIT)
+        return status(JSONObject(String(request("POST", pc.host, code, "/jobs", body.toString().toByteArray()))))
+    }
+
     fun upload(pc: Pc, code: String, file: File, title: String): Status {
         val path = "/upload?title=" + URLEncoder.encode(title, "UTF-8") + "&ext=audio"
         val c = open("POST", pc.host, code, path, 600000)
@@ -148,6 +155,7 @@ object Forge {
             if (o.isNull("progress")) null else o.optDouble("progress"),
             o.optString("song").ifEmpty { null }, stems,
             o.optJSONObject("match")?.optString("title")?.ifEmpty { null },
+            o.optString("title"), o.optString("artist"),
         )
     }
 

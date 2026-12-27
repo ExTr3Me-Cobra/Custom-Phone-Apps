@@ -152,6 +152,42 @@ def ydl_options() -> dict:
     }
 
 
+MAX_SECONDS = 600      # no song longer than ten minutes
+
+
+def youtube_id(url: str):
+    """The video a YouTube link points at, or None when it isn't a link to one video."""
+    try:
+        u = urllib.parse.urlparse(url.strip())
+    except ValueError:
+        return None
+    host = (u.hostname or '').lower()
+    if u.scheme not in ('http', 'https'):
+        return None
+    vid = None
+    if host == 'youtu.be':
+        vid = u.path.strip('/').split('/')[0]
+    elif host in ('youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'):
+        if u.path == '/watch':
+            vid = (urllib.parse.parse_qs(u.query).get('v') or [''])[0]
+        else:
+            m = re.fullmatch(r'/(?:shorts|live|embed)/([\w-]+)/?', u.path)
+            vid = m.group(1) if m else None
+    return vid if vid and re.fullmatch(r'[\w-]{6,20}', vid) else None
+
+
+def look(video: str) -> dict:
+    """What a YouTube video is: {'id', 'title', 'channel', 'duration', 'url'}."""
+    import yt_dlp
+    url = 'https://www.youtube.com/watch?v=' + video
+    with yt_dlp.YoutubeDL(ydl_options()) as ydl:
+        info = ydl.extract_info(url, download=False) or {}
+    title = info.get('track') or info.get('title') or 'YouTube song'
+    channel = info.get('artist') or info.get('channel') or info.get('uploader') or ''
+    return {'id': video, 'title': str(title)[:200], 'channel': re.sub(r' - Topic$', '', str(channel))[:200],
+            'duration': info.get('duration'), 'url': url}
+
+
 def search(title: str, artist: str, seconds: float, say) -> dict:
     """The best matching YouTube result as {'id', 'title', 'channel', 'duration', 'url'}."""
     import yt_dlp
@@ -170,6 +206,8 @@ def search(title: str, artist: str, seconds: float, say) -> dict:
             continue
         for entry in (info or {}).get('entries') or []:
             if not entry or not entry.get('id'):
+                continue
+            if (entry.get('duration') or 0) > MAX_SECONDS:
                 continue
             seen += 1
             cand = {'id': entry['id'], 'title': entry.get('title') or '', 'duration': entry.get('duration'),
@@ -323,7 +361,8 @@ def make_stems(src: Path, folder: Path, say) -> list:
 
 class Job:
     def __init__(self, key: str, title: str, artist: str, seconds: float, upload: Path | None = None,
-                 split: bool = True):
+                 split: bool = True, video: str | None = None):
+        self.video = video          # a YouTube video the phone named itself: no search, this one
         self.split = split          # False: the phone only wants the song, not its instruments
         self.id = secrets.token_hex(8)
         self.key, self.title, self.artist, self.seconds, self.upload = key, title, artist, seconds, upload
@@ -364,6 +403,8 @@ def cached(folder: Path):
 
 def run(job: Job):
     done = cached(job.folder)
+    if done and job.video and done.get('match'):
+        job.title, job.artist = done['match'].get('title') or job.title, done['match'].get('channel') or job.artist
     if done and (done.get('split', True) or not job.split):
         os.utime(job.folder / 'done.json')
         job.result, job.state, job.message = done, 'done', 'Ready'
@@ -380,7 +421,18 @@ def run(job: Job):
         if job.upload:
             song = job.folder / ('song' + job.upload.suffix)
             shutil.move(str(job.upload), song)
+        elif job.video:
+            job.say('Looking at the YouTube link')
+            found = look(job.video)
+            if (found.get('duration') or 0) > MAX_SECONDS:
+                raise RuntimeError('That video is longer than 10 minutes.')
+            job.title, job.artist = found['title'], found['channel']
+            match = {k: found.get(k) for k in ('title', 'channel', 'duration', 'url')}
+            job.say('Downloading the song', 0)
+            song = download(found['url'], job.folder, job.say)
         else:
+            if job.seconds > MAX_SECONDS:
+                raise RuntimeError('That song is longer than 10 minutes.')
             job.say('Looking for the song on YouTube')
             found = search(job.title, job.artist, job.seconds, job.say)
             log('match:', found['title'], '|', found['channel'], '|', found.get('duration'), 's | score', found['score'])
@@ -531,6 +583,12 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == '/jobs':
             try:
                 doc = json.loads(self.rfile.read(length).decode('utf-8'))
+                if doc.get('url'):
+                    video = youtube_id(str(doc['url'])[:500])
+                    if not video:
+                        return self.send_json({'error': 'That is not a link to a YouTube video.'}, 400)
+                    return self.send_json(add_job(Job('ytv-' + re.sub(r'\W', '_', video), 'YouTube song', '', 0,
+                                                      split=doc.get('split') is not False, video=video)).public())
                 title, artist = str(doc['title'])[:200], str(doc.get('artist') or '')[:200]
                 seconds = float(doc.get('seconds') or 0)
                 split = doc.get('split') is not False

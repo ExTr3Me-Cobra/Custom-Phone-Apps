@@ -137,7 +137,8 @@ class MainActivity : ComponentActivity() {
                 if (uri != null) Importer.files(this, listOf(uri))
                 else if (text != null) {
                     if (Spotify.looksLikeSpotify(text)) Importer.spotify(this, text)
-                    else Importer.message.value = "That wasn't a Spotify link. In Spotify, open a song's ⋮ menu, tap Share, then Cobra Keys."
+                    else if (Importer.looksLikeYouTube(text)) Importer.youtube(this, text)
+                    else Importer.message.value = "That wasn't a Spotify or YouTube link. In Spotify or YouTube, tap Share on a song, then Cobra Keys."
                 }
             }
             Intent.ACTION_SEND_MULTIPLE -> {
@@ -187,7 +188,7 @@ private fun App() {
                     Button(
                         onClick = { showSpotify = true }, modifier = Modifier.weight(1f).height(54.dp),
                         shape = RoundedCornerShape(14.dp),
-                    ) { Text("Add from Spotify", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                    ) { Text("Add from Spotify or YouTube", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
                     OutlinedButton(
                         onClick = { pickFiles.launch(arrayOf("audio/*")) }, modifier = Modifier.weight(1f).height(54.dp),
                         shape = RoundedCornerShape(14.dp),
@@ -485,20 +486,21 @@ private fun SpotifyDialog(close: () -> Unit) {
         val clip = try {
             context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
         } catch (_: Exception) { null }
-        mutableStateOf(if (clip != null && Spotify.looksLikeSpotify(clip)) clip.trim() else "")
+        mutableStateOf(if (clip != null && (Spotify.looksLikeSpotify(clip) || Importer.looksLikeYouTube(clip))) clip.trim() else "")
     }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Add from Spotify") },
+        title = { Text("Add from Spotify or YouTube") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Easiest: in Spotify, tap Share on a song, album or playlist and pick Cobra Keys.\n\n" +
-                        "Or paste a Spotify link here:"
+                    "Easiest: in Spotify or YouTube, tap Share and pick Cobra Keys.\n\n" +
+                        "Or paste a Spotify or YouTube link here. A YouTube link needs the PC helper. " +
+                        "Songs longer than 10 minutes are not taken."
                 )
                 OutlinedTextField(
                     value = link, onValueChange = { link = it }, singleLine = true,
-                    placeholder = { Text("https://open.spotify.com/…") }, modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Spotify or YouTube link") }, modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
                     if (Forge.isSetUp(context)) "With your PC on and the phone on your home Wi-Fi, the PC fetches the whole song. " +
@@ -512,7 +514,8 @@ private fun SpotifyDialog(close: () -> Unit) {
         confirmButton = {
             TextButton(enabled = link.isNotBlank(), onClick = {
                 if (Spotify.looksLikeSpotify(link)) Importer.spotify(context, link)
-                else Importer.message.value = "That doesn't look like a Spotify link."
+                else if (Importer.looksLikeYouTube(link)) Importer.youtube(context, link)
+                else Importer.message.value = "That doesn't look like a Spotify or YouTube link."
                 close()
             }) { Text("Add") }
         },

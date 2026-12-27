@@ -56,8 +56,10 @@ object Importer {
                     var noClip = 0
                     var already = 0
                     var failed = 0
+                    var tooLong = 0
                     var pcProblem: String? = null
                     for ((n, t) in tracks.withIndex()) {
+                        if (t.durationMs > MAX_MS) { tooLong++; continue }
                         val old = onMain { Library.findSpotify(t.id) }
                         // A song that is already here as a 30 second clip is upgraded when the PC can be reached.
                         if (old != null && !(pc != null && old.preview)) { already++; continue }
@@ -108,10 +110,59 @@ object Importer {
                     if (noClip > 0) parts += "$noClip had no preview clip on Spotify; tap one to give it a music file."
                     if (already > 0) parts += "$already already in your list."
                     if (failed > 0) parts += "$failed could not be downloaded."
+                    if (tooLong > 0) parts += if (tracks.size == 1) "That song is longer than 10 minutes, so it wasn't added." else "$tooLong longer than 10 minutes were left out."
                     val quiet = tracks.size == 1 && pcProblem == null && (full == 1 || (added == 1 && !Forge.isSetUp(app)))
                     done(if (quiet) null else parts.joinToString(" "))
                 } catch (e: Exception) {
                     done("Couldn't get that from Spotify: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+        }
+    }
+
+    /** No song longer than this is taken in. */
+    const val MAX_MS = 10 * 60 * 1000
+    private const val TOO_LONG = "it is longer than 10 minutes"
+
+    /** A file's length in ms as its own header states it; 0 when it doesn't say. */
+    private fun statedLength(file: File): Int = try {
+        val r = android.media.MediaMetadataRetriever()
+        try {
+            r.setDataSource(file.path)
+            r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull() ?: 0
+        } finally { r.release() }
+    } catch (_: Exception) { 0 }
+
+    private val YOUTUBE = Regex("""https?://(?:www\.|m\.|music\.)?(?:youtube\.com/(?:watch\?[^\s]*v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{6,20})[^\s]*""")
+    fun looksLikeYouTube(text: String) = YOUTUBE.containsMatchIn(text)
+
+    /** A YouTube link: the PC fetches that video, and it becomes a song here. */
+    fun youtube(context: Context, text: String) {
+        val app = context.applicationContext
+        scope.launch {
+            oneAtATime.withLock {
+                val id = UUID.randomUUID().toString()
+                try {
+                    val found = YOUTUBE.find(text)
+                    if (found == null) { done("That doesn't look like a link to a YouTube video."); return@withLock }
+                    say("Looking for your PC…")
+                    val pc = Forge.connect(app)
+                    if (pc == null) {
+                        done("A YouTube link needs your PC: it fetches the song. Is Cobra Keys Forge running, and is the phone on the same Wi-Fi?")
+                        return@withLock
+                    }
+                    val code = Forge.code(app)
+                    val video = found.groupValues[1]
+                    val job = Forge.startUrl(pc, code, "https://www.youtube.com/watch?v=$video")
+                    val base = Song(id, "YouTube song", "", "file", null, false, 0, false)
+                    val song = fromPc(app, pc, job, base, "YouTube song", fetchSong = true)
+                    val named = Forge.poll(pc, code, job.id)
+                    try { Spotify.download("https://i.ytimg.com/vi/$video/hqdefault.jpg", Library.cover(id)) } catch (_: Exception) {}
+                    ui { Library.put(song.copy(title = named.title.ifEmpty { "YouTube song" }, artist = named.artist)) }
+                    done(null)
+                } catch (e: Exception) {
+                    Library.audio(id).delete(); Library.cover(id).delete()
+                    done("Your PC couldn't get that video: ${e.message ?: e.javaClass.simpleName}")
                 }
             }
         }
@@ -130,9 +181,11 @@ object Importer {
                         val label = if (uris.size > 1) "${n + 1} of ${uris.size}: $name" else name
                         say("Copying $label")
                         copy(app, uri, Library.audio(id))
+                        if (statedLength(Library.audio(id)) > MAX_MS) throw java.io.IOException(TOO_LONG)
                         val meta = readTags(Library.audio(id), id)
                         say("Building the level for $label")
                         val r = Decoder.analyze(Library.audio(id).path) { p -> say("Building the level for $label (${(p * 100).toInt()}%)") }
+                        if (r.durationMs > MAX_MS) throw java.io.IOException(TOO_LONG)
                         Library.saveAnalysis(id, r.analysis)
                         val song = Song(id, meta.first ?: name, meta.second ?: "", "file", null, false, r.durationMs, true)
                         ui { Library.put(song) }
@@ -171,7 +224,9 @@ object Importer {
                 say("$label\nFetching the song from your PC")
                 Forge.fetch(pc, code, job.id, job.song ?: throw java.io.IOException("it sent no song"), temp)
                 say("$label\nBuilding the levels")
+                if (statedLength(temp) > MAX_MS) throw java.io.IOException(TOO_LONG)
                 val r = Decoder.analyze(temp.path)
+                if (r.durationMs > MAX_MS) throw java.io.IOException(TOO_LONG)
                 temp.copyTo(Library.audio(song.id), overwrite = true)
                 Library.saveAnalysis(song.id, r.analysis)
                 ms = r.durationMs
@@ -263,7 +318,9 @@ object Importer {
                     val song = onMain { Library.find(songId) } ?: return@withLock
                     say("Copying the file for ${song.title}")
                     copy(app, uri, temp)
+                    if (statedLength(temp) > MAX_MS) throw java.io.IOException(TOO_LONG)
                     val r = Decoder.analyze(temp.path) { p -> say("Building the level for ${song.title} (${(p * 100).toInt()}%)") }
+                    if (r.durationMs > MAX_MS) throw java.io.IOException(TOO_LONG)
                     temp.copyTo(Library.audio(songId), overwrite = true)
                     Library.saveAnalysis(songId, r.analysis)
                     if (!Library.cover(songId).exists()) readTags(Library.audio(songId), songId)

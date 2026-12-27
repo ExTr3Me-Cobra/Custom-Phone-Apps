@@ -59,6 +59,16 @@ def http(method, url, code, body=None):
         return r.read()
 
 
+def test_youtube_links():
+    assert forge.youtube_id('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=x') == 'dQw4w9WgXcQ'
+    assert forge.youtube_id('https://youtu.be/dQw4w9WgXcQ?si=abc') == 'dQw4w9WgXcQ'
+    assert forge.youtube_id('https://music.youtube.com/watch?v=dQw4w9WgXcQ') == 'dQw4w9WgXcQ'
+    assert forge.youtube_id('https://youtube.com/shorts/dQw4w9WgXcQ') == 'dQw4w9WgXcQ'
+    assert forge.youtube_id('https://www.youtube.com/playlist?list=PL123') is None
+    assert forge.youtube_id('https://example.com/watch?v=dQw4w9WgXcQ') is None
+    assert forge.youtube_id('file:///etc/passwd') is None
+
+
 def test_upload_split_and_fetch():
     """A phone sends a music file; the helper splits it and hands back the song and the parts."""
     work = tempfile.mkdtemp()
