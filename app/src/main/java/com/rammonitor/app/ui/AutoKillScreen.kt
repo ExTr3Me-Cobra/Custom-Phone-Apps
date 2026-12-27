@@ -139,7 +139,7 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Safe system preset", fontWeight = FontWeight.Bold)
-                    Text("Gives the system apps that are safe to manage an auto setting in one go. Only apps on a checked list are offered; everything the phone depends on stays protected. You choose per app before anything is applied.",
+                    Text("\"Apply harshest safe\" gives every system app on a checked list the strongest setting it can safely take, and soft clears the apps you installed after 1 minute in the background. Everything the phone depends on stays protected.",
                         style = MaterialTheme.typography.bodySmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = connected, onClick = {
@@ -214,6 +214,10 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
                         Text("Force stop after ${com.rammonitor.app.SystemPreset.HARSH_MINUTES} min in the background: ${choice.values.count { it == M[2] }} apps you open yourself.")
                         Text("Soft clear after ${com.rammonitor.app.SystemPreset.HARSH_MINUTES} min: ${choice.values.count { it == M[1] }} background apps.")
                         Text("${p.protectedCount} system apps stay protected and untouched.")
+                        Text("Your own apps: soft clear after ${com.rammonitor.app.SystemPreset.USER_MINUTES} min on ${p.userApps.size} apps. Apps that already have a rule keep it." +
+                            if (p.userSkipped.isEmpty()) "" else " Left alone because the phone is using them: " +
+                                p.userSkipped.joinToString(", ") { Mem.label(ctx.packageManager, it.first) } + ".",
+                            modifier = Modifier.padding(top = 8.dp))
                         if (p.risky.isNotEmpty()) Text("${p.risky.size} risky rules you have now are fixed.")
                         Text(if (freeze.isEmpty()) "Nothing new is frozen." else "Frozen (${freeze.size}), not opened by you in 30 days:",
                             fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
@@ -227,7 +231,7 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
                     harsh = null; presetNote = "Applying…"
                     scope.launch {
                         presetNote = withContext(Dispatchers.IO) {
-                            com.rammonitor.app.SystemPreset.apply(ctx, p, choice, com.rammonitor.app.SystemPreset.HARSH_MINUTES, true) { presetNote = it }
+                            com.rammonitor.app.SystemPreset.apply(ctx, p, choice, com.rammonitor.app.SystemPreset.HARSH_MINUTES, true, com.rammonitor.app.SystemPreset.USER_MINUTES) { presetNote = it }
                         }
                         rules = Prefs.rules(ctx); forced = Prefs.forceKeys(ctx); frozen = Prefs.frozen(ctx); presetKeys = Prefs.preset(ctx)
                     }

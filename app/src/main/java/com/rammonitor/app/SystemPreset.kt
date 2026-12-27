@@ -100,7 +100,13 @@ object SystemPreset {
     class Item(val pkg: String, val label: String, val kb: Long, val canForce: Boolean, val freezeLoss: String?, val current: Mode)
 
     /** [risky]: rules you already have that the preset would not allow (app key to why). */
-    class Plan(val items: List<Item>, val protectedCount: Int, val risky: List<Pair<String, String>>)
+    class Plan(
+        val items: List<Item>, val protectedCount: Int, val risky: List<Pair<String, String>>,
+        /** Apps you installed that have no rule yet and that a soft clear can't break. */
+        val userApps: List<String> = emptyList(),
+        /** Apps you installed that are left alone, with why. */
+        val userSkipped: List<Pair<String, String>> = emptyList(),
+    )
 
     /** Why the phone needs this app right now, or null. Checked fresh every time. */
     private class Live(ctx: Context) {
@@ -146,9 +152,17 @@ object SystemPreset {
         val inRam = Mem.latest.value?.apps?.associate { it.pkg to it.kb } ?: emptyMap()
         val items = ArrayList<Item>(); val risky = ArrayList<Pair<String, String>>()
         var protectedCount = 0
+        val userApps = ArrayList<String>(); val userSkipped = ArrayList<Pair<String, String>>()
         for (ai in pm.getInstalledApplications(0)) {
-            if (!isSystem(ai)) continue
             val pkg = ai.packageName
+            if (!isSystem(ai)) {
+                // Your own apps: soft clear only removes an app Android itself counts as idle, so the
+                // only ones left out are those the phone is leaning on right now, and ones you already set up.
+                if (pkg == ctx.packageName || !ai.enabled || pkg in rules || pkg in frozen) continue
+                val why = live.reason(ai)
+                if (why != null) userSkipped.add(pkg to why) else userApps.add(pkg)
+                continue
+            }
             val why = if (pkg !in SOFT) "not on the safe list" else live.reason(ai)
             if (why != null) {
                 protectedCount++
@@ -164,7 +178,7 @@ object SystemPreset {
             if (!ai.enabled && current != Mode.FREEZE) continue                  // already switched off in Settings
             items.add(Item(pkg, Mem.label(pm, pkg), inRam[pkg] ?: 0, pkg in FORCE, FREEZE[pkg], current))
         }
-        return Plan(items.sortedWith(compareByDescending<Item> { it.kb }.thenBy { it.label.lowercase() }), protectedCount, risky)
+        return Plan(items.sortedWith(compareByDescending<Item> { it.kb }.thenBy { it.label.lowercase() }), protectedCount, risky, userApps, userSkipped)
     }
 
     /**
@@ -191,6 +205,7 @@ object SystemPreset {
     }
 
     const val HARSH_MINUTES = 5
+    const val USER_MINUTES = 1
 
     /** Whether [pkg] may be frozen although it is a system app. */
     fun mayFreeze(ctx: Context, pkg: String): Boolean {
@@ -203,7 +218,10 @@ object SystemPreset {
      * Applies the choices. Returns a short account of what was done.
      * Everything set here is remembered, so [undo] can take it all back.
      */
-    fun apply(ctx: Context, plan: Plan, choice: Map<String, Mode>, minutes: Int, fixRisky: Boolean, progress: (String) -> Unit): String {
+    fun apply(
+        ctx: Context, plan: Plan, choice: Map<String, Mode>, minutes: Int, fixRisky: Boolean,
+        userSoftMinutes: Int? = null, progress: (String) -> Unit,
+    ): String {
         val mine = Prefs.preset(ctx).toMutableSet()
         var soft = 0; var hard = 0; var froze = 0; var fixed = 0
         val failed = ArrayList<String>()
@@ -232,8 +250,13 @@ object SystemPreset {
                 }
             }
         }
+        var own = 0
+        if (userSoftMinutes != null) for (pkg in plan.userApps) {
+            Prefs.setRule(ctx, pkg, userSoftMinutes); Prefs.setForce(ctx, pkg, false); mine.add(pkg); own++
+        }
         Prefs.setPreset(ctx, mine)
         return buildString {
+            if (own > 0) append("Your apps: soft clear on $own. System apps: ")
             append("Soft clear $soft, force stop $hard, frozen $froze")
             if (fixed > 0) append(", $fixed risky rules fixed")
             append(".")
