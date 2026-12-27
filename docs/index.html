@@ -23,6 +23,8 @@
   .screen.on { display: flex; }
   h1 { font-size: 26px; margin: 4px 0 2px; }
   .dim { color: #9fb5a8; font-size: 14px; }
+  #homeNote { white-space: pre-line; }
+  button:disabled { opacity: .5; }
   button { font: inherit; color: #06140c; background: #2ee66b; border: 0; border-radius: 14px; padding: 14px 18px;
     font-weight: 700; width: 100%; margin-top: 10px; }
   button.line { background: transparent; color: #2ee66b; border: 1px solid #2c4034; }
@@ -69,6 +71,8 @@
   <div class="dim" id="sheetArtist"></div>
   <div id="diffs" style="margin-top:10px"></div>
   <div class="dim" id="sheetNote" style="margin-top:12px"></div>
+  <button class="line" id="share" style="margin-top:14px">Share song</button>
+  <button class="line" id="rebuildOne">Rebuild this song's levels</button>
 </div>
 
 <div id="settings" class="screen">
@@ -81,6 +85,9 @@
   <label>Sound timing: <span id="offsetV"></span></label>
   <input type="range" id="offset" min="-300" max="400" step="5">
   <div class="dim">If tiles reach the line before you hear the note (common with Bluetooth earbuds), slide right. If they arrive after it, slide left.</div>
+  <label style="margin-top:18px">Levels</label>
+  <div class="dim">Levels are saved and never change by themselves. After an update that changes how levels are made, this makes every song's levels afresh and clears all best scores.</div>
+  <button class="line" id="rebuildAll" style="margin-top:10px">Rebuild all songs</button>
 </div>
 
 <div id="game" class="screen">
@@ -135,10 +142,93 @@ async function importPack(file) {
   const doc = JSON.parse(await file.text());
   if (doc.format !== 'cobra-keys-song' || !doc.levels || !doc.audio) throw new Error('not a Cobra Keys song file');
   const song = { id: String(doc.id || file.name), title: doc.title || file.name, artist: doc.artist || '', durationMs: doc.durationMs || 0,
-    levels: doc.levels, audio: b64ToBytes(doc.audio).buffer, audioType: doc.audioType || 'audio/mp4', best: {} };
+    levels: doc.levels, audio: b64ToBytes(doc.audio).buffer, audioType: doc.audioType || 'audio/mp4', best: {}, added: Date.now() };
   const old = (await allSongs()).find(s => s.id === song.id);
   if (old && JSON.stringify(old.levels) === JSON.stringify(song.levels)) song.best = old.best || {};
   await putSong(song);
+}
+
+// ---------------------------------------------------------------- making a song from a music file
+const MAX_MS = 600000, RATE = 22050;
+const say = text => { $('homeNote').textContent = text; };
+/** The sound of a music file as one channel at 22050 Hz, which is what the level maker listens to. */
+async function listenable(bytes) {
+  const AC = window.AudioContext || window.webkitAudioContext, OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const decode = (c, b) => new Promise((ok, no) => { const p = c.decodeAudioData(b, ok, no); if (p && p.catch) p.catch(no); });
+  let buf;
+  try { buf = await decode(new OC(1, 1, RATE), bytes.slice(0)); }            // decoded straight to 22050 Hz
+  catch (e) { if (!ctx) ctx = new AC(); buf = await decode(ctx, bytes.slice(0)); }
+  const n = buf.length, ch = buf.numberOfChannels, mono = new Float32Array(n);
+  for (let c = 0; c < ch; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += d[i]; }
+  if (ch > 1) for (let i = 0; i < n; i++) mono[i] /= ch;
+  const durationMs = Math.round(buf.duration * 1000);
+  if (buf.sampleRate === RATE) return { samples: mono, durationMs };
+  // A browser that would not decode at 22050 Hz: average down to it.
+  const step = buf.sampleRate / RATE, out = new Float32Array(Math.floor(n / step));
+  for (let i = 0; i < out.length; i++) {
+    const a = Math.floor(i * step), b = Math.max(a + 1, Math.min(n, Math.floor((i + 1) * step)));
+    let sum = 0; for (let k = a; k < b; k++) sum += mono[k];
+    out[i] = sum / (b - a);
+  }
+  return { samples: out, durationMs };
+}
+/** Makes the levels in the background, from the sound or from what was heard in it before. */
+function makeLevels(job, onProgress) {
+  return new Promise((ok, no) => {
+    const w = new Worker('maker.js');
+    w.onmessage = ev => {
+      const m = ev.data;
+      if (m.progress != null) onProgress && onProgress(m.progress);
+      else { w.terminate(); m.done ? ok(m) : no(new Error(m.error)); }
+    };
+    w.onerror = e => { w.terminate(); no(new Error(e.message || 'the level maker would not start')); };
+    w.postMessage(job, job.samples ? [job.samples.buffer] : []);
+  });
+}
+async function idOf(bytes) {
+  if (crypto.subtle) { const h = new Uint8Array(await crypto.subtle.digest('SHA-1', bytes)); return 'web' + [...h.slice(0, 8)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+  return 'web' + bytes.byteLength + '-' + Date.now();
+}
+/** "Artist - Title.mp3" gives both names; anything else is the title. */
+function namesFrom(fileName) {
+  const base = fileName.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/_/g, ' ').trim();
+  const cut = base.indexOf(' - ');
+  return cut > 0 ? { artist: base.slice(0, cut).trim(), title: base.slice(cut + 3).trim() } : { artist: '', title: base || 'Song' };
+}
+async function importMusic(file) {
+  const names = namesFrom(file.name);
+  say('Listening to ' + names.title);
+  const bytes = await file.arrayBuffer();
+  let heard;
+  try { heard = await listenable(bytes); } catch (e) { throw new Error('this browser could not read its sound'); }
+  if (heard.durationMs > MAX_MS) throw new Error('it is longer than 10 minutes');
+  if (heard.durationMs < 10000) throw new Error('it is shorter than 10 seconds');
+  const id = await idOf(bytes);
+  const made = await makeLevels({ samples: heard.samples, durationMs: heard.durationMs, themeText: names.title + '|' + names.artist + '|' + id },
+    p => say('Making the levels for ' + names.title + ' (' + Math.round(p * 100) + '%)'));
+  await putSong({ id, title: names.title, artist: names.artist, durationMs: heard.durationMs, levels: made.doc, analysis: made.analysis,
+    audio: bytes, audioType: file.type || 'audio/mpeg', best: {}, added: Date.now() });
+}
+/** Makes a song's levels afresh with the level maker this page has now. Best scores go, since the levels change. */
+async function rebuild(song, note) {
+  let job = { analysis: song.analysis, durationMs: song.durationMs, themeText: song.title + '|' + song.artist + '|' + song.id };
+  if (!job.analysis) { const heard = await listenable(song.audio); job = { ...job, samples: heard.samples, durationMs: heard.durationMs }; }
+  const made = await makeLevels(job, p => note && note(p));
+  const { decoded, ...keep } = song;
+  await putSong({ ...keep, durationMs: job.durationMs, levels: made.doc, analysis: made.analysis, best: {}, added: Date.now() });
+}
+/** The song as one file, the same kind the Android app shares, to give to someone else's Cobra Keys. */
+async function shareSong(song) {
+  const bytes = new Uint8Array(song.audio); let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  const text = JSON.stringify({ format: 'cobra-keys-song', v: 1, id: song.id, title: song.title, artist: song.artist, durationMs: song.durationMs,
+    audioType: song.audioType, levels: song.levels, audio: btoa(bin) });
+  const name = (song.title || 'song').replace(/[^\w .-]+/g, '').trim().slice(0, 60) + '.cobrakeys';
+  const file = new File([text], name, { type: 'application/octet-stream' });
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: song.title }); return; } }
+  catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
 // ---------------------------------------------------------------- colours
@@ -583,8 +673,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 let current = null;
 async function showHome() {
   show('home');
-  const songs = (await allSongs()).sort((a, b) => a.title.localeCompare(b.title));
-  $('homeNote').textContent = songs.length ? '' : 'No songs yet.';
+  const songs = (await allSongs()).sort((a, b) => (b.added || 0) - (a.added || 0) || a.title.localeCompare(b.title));   // newest first
+  $('homeNote').textContent = songs.length ? '' : 'No songs yet. Add a music file from this device, or a song file someone shared with you.';
+  window.scrollTo(0, 0);
   $('songs').innerHTML = '';
   for (const s of songs) {
     const best = Math.max(0, ...Object.values(s.best || {}).map(b => b.stars || 0));
@@ -611,12 +702,38 @@ function showSheet(s) {
 $('sheetBack').onclick = showHome;
 $('remove').onclick = async () => { if (current && confirm('Remove "' + current.title + '" from this device?')) { await dropSong(current.id); showHome(); } };
 $('add').onclick = () => $('file').click();
+let busy = false;
 $('file').onchange = async ev => {
-  let bad = 0;
-  for (const f of ev.target.files) { try { await importPack(f); } catch (e) { bad++; } }
+  if (busy) return;
+  busy = true; $('add').disabled = true;
+  const files = [...ev.target.files], bad = [];
   ev.target.value = '';
+  for (const f of files) {
+    try {
+      // A song file shared from Cobra Keys is a JSON document; anything else is taken as music.
+      const pack = /\.cobrakeys$/i.test(f.name) || (await f.slice(0, 1).text()) === '{';
+      if (pack) await importPack(f); else await importMusic(f);
+    } catch (e) { bad.push(f.name + ': ' + (e && e.message || 'could not be added')); }
+  }
+  busy = false; $('add').disabled = false;
   await showHome();
-  if (bad) $('homeNote').textContent = bad + (bad === 1 ? ' file was' : ' files were') + ' not a Cobra Keys song file.';
+  if (bad.length) say(bad.join('\n'));
+};
+$('share').onclick = () => current && shareSong(current);
+$('rebuildOne').onclick = async () => {
+  if (!current || busy || !confirm('Make the levels for "' + current.title + '" afresh? Its best scores are cleared.')) return;
+  busy = true; const song = current; show('home'); say('Rebuilding the levels for ' + song.title);
+  try { await rebuild(song, p => say('Rebuilding the levels for ' + song.title + ' (' + Math.round(p * 100) + '%)')); await showHome(); }
+  catch (e) { await showHome(); say('Could not rebuild that song: ' + (e.message || e)); }
+  busy = false;
+};
+$('rebuildAll').onclick = async () => {
+  if (busy || !confirm('Make every song\'s levels afresh? All best scores are cleared.')) return;
+  busy = true; show('home');
+  const songs = (await allSongs()).sort((a, b) => (a.added || 0) - (b.added || 0)); let failed = 0;
+  for (let i = 0; i < songs.length; i++) { say('Rebuilding levels: ' + (i + 1) + ' of ' + songs.length + '\n' + songs[i].title); try { await rebuild(songs[i]); } catch (e) { failed++; } }
+  busy = false; await showHome();
+  say((songs.length - failed) + ' rebuilt.' + (failed ? ' ' + failed + ' could not be.' : ''));
 };
 $('openSettings').onclick = () => {
   show('settings');
