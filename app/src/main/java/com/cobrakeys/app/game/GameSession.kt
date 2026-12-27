@@ -14,6 +14,8 @@ import kotlin.math.min
 
 /** What the game screen needs to know to draw a play and pass taps on. */
 interface Play {
+    /** When the song's beats fall (ms), for the lines of the run-up; may be empty. */
+    val beats: FloatArray get() = FloatArray(0)
     val songRate: Float get() = 1f
     val diag: Diag
     val engine: GameEngine
@@ -30,7 +32,10 @@ interface Play {
 }
 
 /** One play of one song: the music, the clock that keeps tiles in step with it, and the rules. */
-class GameSession(private val context: Context, val song: Song, private val notes: List<Note>) : Play {
+class GameSession(
+    private val context: Context, val song: Song, private val notes: List<Note>,
+    override val beats: FloatArray = FloatArray(0),
+) : Play {
     companion object {
         const val LEAD_IN = 0
         const val PLAYING = 1
@@ -40,6 +45,7 @@ class GameSession(private val context: Context, val song: Song, private val note
         const val COUNT_MS = 1500
         const val HEARTS = 5
         const val MAX_LEAD = 1500
+        const val FIRST_TILE_MS = 2000
     }
 
     /** How long a tile takes from the top of the screen to the tap line, in song time. */
@@ -58,7 +64,9 @@ class GameSession(private val context: Context, val song: Song, private val note
     val roundMs: Int = player.duration.takeIf { it > 0 } ?: song.durationMs
     /** Short clips (Spotify previews) are played three times over, a little faster each time. */
     override val rounds = if (roundMs < 60000 && Settings.loopClips(context)) 3 else 1
-    private val levelNotes = notes.filter { it.t + it.hold < roundMs - 100 }
+    // No tiles in the song's first two seconds: the music needs a moment to get going and the game's clock
+    // to settle on it, and the run-up (beat lines, then 3, 2, 1) has to end before the first tile lands.
+    private val levelNotes = notes.filter { it.t >= FIRST_TILE_MS && it.t + it.hold < roundMs - 100 }
 
     /** How fast the song itself plays: 1 or 1.5. */
     override val songRate = Settings.songSpeed(context) / 100f

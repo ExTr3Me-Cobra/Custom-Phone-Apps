@@ -23,6 +23,7 @@ import java.io.File
 class ScreenTest {
     private class Fake(notes: List<Note>, var now: Int, override var state: Int) : Play {
         override val diag = com.cobrakeys.app.game.Diag()
+        override val beats = FloatArray(60) { it * 500f }
         override val engine = GameEngine(notes, 3, 30000, 5, false)
         override val approachMs = 1150
         override val noFail = false
@@ -66,7 +67,9 @@ class ScreenTest {
         play.now = 5700
         shot(play, "playing")
 
-        val lead = Fake(notes, -900, GameSession.LEAD_IN)
-        shot(lead, "countdown")
+        // The run-up: beat lines, then 3, 2, 1 on the beats before the first tile (here at 2000 ms, beats every 500).
+        val late = notes.map { Note(it.t + 1600, it.lane, it.hold) }
+        shot(Fake(late, -900, GameSession.LEAD_IN), "runup")
+        shot(Fake(late, 1150, GameSession.PLAYING), "countdown")
     }
 }

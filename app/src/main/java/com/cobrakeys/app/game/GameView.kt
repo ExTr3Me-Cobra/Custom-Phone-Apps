@@ -85,6 +85,26 @@ class GameView(context: Context, private val session: Play) : View(context) {
         fill.color = withAlpha(green, 0.55f)
         canvas.drawRect(0f, hitY - dp, w, hitY + dp, fill)
 
+        // The run-up: until the first tile lands, a line comes down for every beat (a brighter one every
+        // fourth, counted back from the beat the first tile is on), so the song's pulse is there to see
+        // before anything has to be tapped.
+        val firstTile = engine.tiles.firstOrNull()?.t ?: 0
+        val run = runUp(firstTile)
+        if (now < firstTile) {
+            var k = Math.floor(((now - (h - hitY) / pxPerMs) - run.anchor) / run.period.toDouble()).toInt()
+            while (true) {
+                val beatAt = run.anchor + k * run.period
+                if (beatAt > firstTile + 1 || beatAt - now > session.approachMs * 1.05f) break
+                val y = hitY - (beatAt - now) * pxPerMs
+                val bar = ((k % 4) + 4) % 4 == 0
+                val fade = ((firstTile - now) / 400f).coerceIn(0f, 1f)
+                fill.color = withAlpha(if (bar) 0xFFB8D8C6.toInt() else 0xFF5E7A6B.toInt(), (if (bar) 0.75f else 0.5f) * fade)
+                val thick = if (bar) 1.5f * dp else dp * 0.75f
+                canvas.drawRect(0f, y - thick, w, y + thick, fill)
+                k++
+            }
+        }
+
         // Tiles.
         val tiles = engine.tiles
         var i = engine.first
@@ -198,21 +218,58 @@ class GameView(context: Context, private val session: Play) : View(context) {
             canvas.drawText(word, w / 2, hitY + tapH / 2 + 44 * dp - k * 8 * dp, text)
         }
 
-        // Count down before the music starts or carries on.
+        // 3, 2, 1 on the beats that lead up to the first tile (or half-second steps when resuming from a pause).
         var count = 0
-        if (session.state == GameSession.LEAD_IN && now < 0 && now >= -1800) count = (-now + 599) / 600
-        else if (session.state == GameSession.COUNT_IN) count = (session.countInLeft() + 499) / 500
+        var into = 0f                                   // how far through the current number, 0 to 1
+        if (session.state == GameSession.COUNT_IN) {
+            val left = session.countInLeft()
+            count = (left + 499) / 500
+            into = 1f - (left - (count - 1) * 500) / 500f
+        } else if (now < run.anchor) {
+            val beatsLeft = (run.anchor - now) / run.countEvery
+            count = Math.ceil(beatsLeft.toDouble()).toInt()
+            into = 1f - (beatsLeft - (count - 1))
+        }
         if (count in 1..3) {
-            text.textSize = 96 * dp
-            text.color = withAlpha(0xFFFFFFFF.toInt(), 0.9f)
+            text.textSize = (96 + 22 * (1f - into)) * dp
+            text.color = withAlpha(0xFFFFFFFF.toInt(), 0.92f * (1f - into * into * 0.7f))
             canvas.drawText(count.toString(), w / 2, h * 0.42f, text)
-        } else if (session.state == GameSession.LEAD_IN && now < -1800) {
+        } else if (count > 3 && session.state != GameSession.COUNT_IN) {
             text.textSize = 22 * dp
             text.color = 0xFFB8D8C6.toInt()
             canvas.drawText("Get ready", w / 2, h * 0.4f, text)
         }
 
         if (session.state != GameSession.OVER && session.state != GameSession.PAUSED) postInvalidateOnAnimation()
+    }
+
+    /** The beat the run-up counts down to ([anchor], ms), the beat length there, and how long each of 3, 2, 1 lasts. */
+    private class RunUp(val anchor: Float, val period: Float, val countEvery: Float)
+    private var runUpFor = Int.MIN_VALUE
+    private var runUpNow = RunUp(0f, 500f, 500f)
+
+    private fun runUp(firstTile: Int): RunUp {
+        if (firstTile == runUpFor) return runUpNow
+        val beats = session.beats
+        var anchor = firstTile.toFloat()
+        var period = 500f
+        if (beats.size >= 2) {
+            // The last beat at or just before the first tile; the count ends on it.
+            var k = beats.indexOfLast { it <= firstTile + 30f }
+            if (k < 0) {
+                period = beats[1] - beats[0]
+                anchor = beats[0] - Math.ceil(((beats[0] - firstTile) / period).toDouble()).toFloat() * period
+            } else {
+                if (k > beats.size - 2) k = beats.size - 2
+                period = beats[k + 1] - beats[k]
+                anchor = beats.indexOfLast { it <= firstTile + 30f }.let { beats[it] }
+            }
+            if (period < 200f || period > 2000f) period = 500f
+        }
+        // A fast song counts every second beat, so each number stays up long enough to read.
+        runUpFor = firstTile
+        runUpNow = RunUp(anchor, period, if (period < 400f) period * 2 else period)
+        return runUpNow
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

@@ -126,11 +126,27 @@ object Library {
         val made = com.cobrakeys.app.level.Levels.make(analysis, song.durationMs)
         try {
             val tmp = File(file.path + ".tmp")
-            tmp.writeText(com.cobrakeys.app.level.Levels.encode(made))
+            tmp.writeText(com.cobrakeys.app.level.Levels.encode(made, com.cobrakeys.app.level.LevelGenerator.beats(analysis)))
             tmp.renameTo(file)
         } catch (_: Exception) {
         }
         return made
+    }
+
+    /** When the song's beats fall (ms), for the lines of the run-up; empty when it has no steady beat. */
+    fun beats(song: Song): FloatArray {
+        val file = levelsFile(song.id)
+        val saved = try { com.cobrakeys.app.level.Levels.decodeBeats(file.readText()) } catch (_: Exception) { null }
+        if (saved != null) return saved
+        // A level file from before beats were saved in it: work them out, and add them to the file.
+        val analysis = loadAnalysis(song.id) ?: return FloatArray(0)
+        val beats = com.cobrakeys.app.level.LevelGenerator.beats(analysis)
+        try {
+            val levels = com.cobrakeys.app.level.Levels.decode(file.readText())
+            if (levels != null) file.writeText(com.cobrakeys.app.level.Levels.encode(levels, beats))
+        } catch (_: Exception) {
+        }
+        return beats
     }
 
     /** Throws the song's saved levels away, so they are built afresh by the level maker this app has now. */
