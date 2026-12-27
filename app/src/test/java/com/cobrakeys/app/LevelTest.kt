@@ -145,6 +145,69 @@ class LevelTest {
         assertTrue(hard.size > easy.size)
     }
 
+    /**
+     * A tune made of phrase A (twice), phrase B, then A again, with long ringing notes and light ticks over them.
+     * The A bars must get the same keys each time; no two tiles down together may share a hand; Expert must
+     * hold the ringing notes.
+     */
+    @Test
+    fun repeatsKeepTheirKeysAndHandsStayApart() {
+        val beat = 500.0
+        val bars = 16
+        val seconds = (bars * 4 * beat / 1000).toInt() + 3
+        val audio = FloatArray(seconds * sr)
+        fun note(at: Double, loud: Float, hz: Double, ringMs: Double) {
+            val start = (at * sr / 1000).toInt()
+            val len = (ringMs * 4 * sr / 1000).toInt()
+            for (i in 0 until len) {
+                if (start + i >= audio.size) break
+                audio[start + i] += loud * (Math.sin(2 * Math.PI * hz * i / sr) * Math.exp(-i / (sr * ringMs / 1000))).toFloat()
+            }
+        }
+        // Steps are quarters of a beat. Phrase A and B: (step, pitch).
+        val phraseA = listOf(0 to 220.0, 2 to 330.0, 4 to 440.0, 6 to 330.0, 8 to 660.0, 10 to 440.0, 12 to 330.0, 14 to 220.0)
+        val phraseB = listOf(0 to 660.0, 3 to 550.0, 4 to 440.0, 7 to 330.0, 8 to 220.0, 11 to 330.0, 12 to 440.0, 15 to 550.0)
+        val kinds = "AAABAAABAALLAAAB"                   // L = a long ringing note with quiet ticks over it
+        val startOf = { bar: Int -> 400 + bar * 4 * beat }
+        for (bar in 0 until bars) when (kinds[bar]) {
+            'L' -> {
+                note(startOf(bar), 0.8f, 330.0, 900.0)
+                for (st in listOf(4, 6, 8, 10)) note(startOf(bar) + st * beat / 4, 0.12f, 3000.0, 15.0)
+            }
+            else -> for ((st, hz) in if (kinds[bar] == 'A') phraseA else phraseB) note(startOf(bar) + st * beat / 4, 0.6f, hz, 60.0)
+        }
+        val a = analyze(audio)
+        for (d in Difficulty.entries) {
+            val notes = LevelGenerator.generate(a, d, seconds * 1000)
+            fun barLanes(bar: Int) = notes.filter { it.t >= startOf(bar) - 30 && it.t < startOf(bar + 1) - 30 }
+                .map { Math.round((it.t - startOf(bar)) / (beat / 4)).toInt() to it.lane }
+            val firstA = barLanes(1)                     // bar 0 may be cut differently at the very start
+            // "The same keys": every tile the two bars both have is in the same lane (a bar may lack a tile
+            // the other has, when the music just before it differs), and they share most of their tiles.
+            fun sameKeys(x: List<Pair<Int, Int>>, y: List<Pair<Int, Int>>): Boolean {
+                val shared = x.map { it.first }.toSet().intersect(y.map { it.first }.toSet())
+                val steps = max(x.map { it.first }.toSet().size, y.map { it.first }.toSet().size)
+                return shared.size >= steps - 1 && x.filter { it.first in shared } == y.filter { it.first in shared }
+            }
+            val sameAs = (2 until bars).filter { kinds[it] == 'A' }.count { sameKeys(barLanes(it), firstA) }
+            val ofA = (2 until bars).count { kinds[it] == 'A' }
+            // Hands: any two tiles down within 100 ms of each other, or one during another's hold, are on different hands.
+            var clash = 0
+            for (x in notes.indices) for (y in x + 1 until notes.size) {
+                val p = notes[x]; val q = notes[y]
+                if (q.t > p.t + p.hold + 100) break
+                if (q.t < p.t + max(p.hold, 100) && p.lane / 2 == q.lane / 2) clash++
+            }
+            val holds = notes.count { it.hold > 0 }
+            println("$d: ${notes.size} tiles, A bars with the same keys as the first: $sameAs of $ofA, same-hand clashes $clash, holds $holds, keys of an A bar $firstA")
+            assertEquals(0, clash)
+            assertTrue(sameAs >= ofA - 1)
+            // The long ringing notes are held on Expert; the short notes of the A and B bars never are.
+            if (d == Difficulty.EXPERT) assertTrue(holds >= 1)
+            assertEquals(0, notes.count { n -> n.hold > 0 && (0 until bars).any { kinds[it] != 'L' && n.t >= startOf(it) - 30 && n.t < startOf(it + 1) - 30 } && n.t > startOf(1) })
+        }
+    }
+
     @Test
     fun easyHasFewerTilesThanHard() {
         val (audio, _) = plucks(30, 250)

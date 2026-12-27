@@ -162,6 +162,25 @@ object LevelGenerator {
     }
 
     /**
+     * Which quarter-of-a-beat step [t] sits on, counted from the song's first beat (step 0, 4, 8... are beats);
+     * -1 when it is not close to a step, comes before the first beat, or the song has no steady beat.
+     */
+    fun gridPos(t: Int, beats: FloatArray): Int {
+        val m = beats.size
+        if (m < 2) return -1
+        var k = beats.binarySearch(t.toFloat())
+        if (k < 0) k = -k - 2
+        if (k < 0) k = 0
+        if (k > m - 2) k = m - 2
+        val step = (beats[k + 1] - beats[k]) / 4f
+        if (step <= 0f) return -1
+        val index = ((t - beats[k]) / step).roundToInt()
+        if (abs(beats[k] + index * step - t) > min(35f, step * 0.3f)) return -1
+        val pos = k * 4 + index
+        return if (pos < 0) -1 else pos
+    }
+
+    /**
      * [a] is what was heard in the sound the tiles should follow. For one instrument split off by the PC
      * helper, that is the instrument alone: pass [stem] (its name) and the whole song as [whole], whose
      * beat sets how close together tiles may be.
@@ -268,14 +287,22 @@ object LevelGenerator {
         val doubles = if (difficulty == Difficulty.EXPERT) 0.66f else 0.88f
         val strong = strengths[(strengths.size * doubles).toInt().coerceAtMost(strengths.size - 1)]
 
-        val notes = ArrayList<Note>(chosen.size + 16)
+        // ---- First pass: a lane and a length for every tile.
+        val count = chosen.indices.firstOrNull { times[it] > durationMs - 150 } ?: chosen.size
+        if (count == 0) return emptyList()
+        val lanes = IntArray(count)
+        val holds = IntArray(count)
+        // On Hard and Expert, the biggest hits get a tile for each hand.
+        val twin = BooleanArray(count) { difficulty >= Difficulty.HARD && chosen[it].strength >= strong }
+        // On Expert, a big note that rings on is held even while much smaller sounds pass (they go to the
+        // other hand). "Big" is at least as strong as most tiles.
+        val big = strengths[(strengths.size * 0.6f).toInt().coerceAtMost(strengths.size - 1)]
         var prevLane = -1
         var prevBright = 0.5f
         var prevTime = -100000
-        for (i in chosen.indices) {
+        for (i in 0 until count) {
             val h = chosen[i]
             val t = times[i]
-            if (t > durationMs - 150) break
 
             // Lower sounds lean left, higher sounds lean right, compared with the notes around this one.
             val lo = max(0, i - 6)
@@ -292,32 +319,129 @@ object LevelGenerator {
                 if (lane < 0) lane = 1
                 if (lane >= LANES) lane = LANES - 2
             }
+            lanes[i] = lane
 
             // A long note that keeps ringing becomes a hold tile.
-            val next = if (i + 1 < chosen.size) times[i + 1] else durationMs
-            val gap = next - t
-            var hold = 0
-            if (gap >= max(700f, minGap * 1.6f)) {
+            fun rings(gap: Int): Boolean {
                 val from = h.frame + (120f / hop).toInt()
                 val to = min(n - 1, h.frame + ((gap - 200) / hop).toInt())
-                if (to > from) {
-                    var sum = 0f
-                    for (k in from..to) sum += a.energy[k]
-                    val sustain = sum / (to - from + 1) / max(0.001f, a.energy[min(n - 1, h.frame + 2)])
-                    if (sustain > 0.72f) hold = min(gap - 300, 2400)
-                }
+                if (to <= from) return false
+                var sum = 0f
+                for (k in from..to) sum += a.energy[k]
+                return sum / (to - from + 1) / max(0.001f, a.energy[min(n - 1, h.frame + 2)]) > 0.72f
             }
-            notes += Note(t, lane, hold)
-
-            // On Hard and Expert, the biggest hits get two tiles at once.
-            val room = if (difficulty == Difficulty.EXPERT) 180 else 260
-            if (difficulty >= Difficulty.HARD && hold == 0 && h.strength >= strong &&
-                gap >= room && t - prevTime >= room
-            ) notes += Note(t, (lane + 2) % LANES, 0)
+            val next = if (i + 1 < chosen.size) times[i + 1] else durationMs
+            val gap = next - t
+            if (gap >= max(700f, minGap * 1.6f) && rings(gap)) holds[i] = min(gap - 300, 2400)
+            else if (difficulty == Difficulty.EXPERT && h.strength >= big && a.flux[2][h.frame] > 0f) {
+                // Expert: a sung or played note (not a drum) that rings on. It is held until the next big sound
+                // (one as strong as most tiles, or one that makes the music clearly louder) or until it has
+                // faded to half, whichever comes first. Small sounds on the way are left for the other hand.
+                var k = i + 1
+                while (k < chosen.size) {
+                    val f = chosen[k].frame
+                    if (chosen[k].strength >= big) break
+                    if (a.energy[min(n - 1, f + 2)] > 1.3f * a.energy[max(0, f - 2)]) break
+                    k++
+                }
+                val until = if (k < chosen.size) times[k] else durationMs
+                val start = a.energy[min(n - 1, h.frame + 2)]
+                var f = h.frame + (120f / hop).toInt()
+                while (f < n && a.energy[f] >= 0.5f * start) f++
+                val rang = ((f - h.frame) * hop).toInt()
+                val length = min(min(until - t - 250, rang), 2400)
+                if (length >= 350) holds[i] = length
+            }
 
             prevLane = lane
             prevBright = h.bright
             prevTime = t
+        }
+
+        // ---- A part of the song that comes round again gets the same keys again.
+        // Each beat looks back for the first earlier beat that sat in the same surroundings: the beat before
+        // it and the two after it have tiles on the same quarter steps, sounding alike (low or high) step for
+        // step. It then takes that beat's lanes. Where a part changes (the last beat before a new section)
+        // the wide view finds nothing, so a narrower one is tried: this beat and one neighbour.
+        if (grid.size >= 8) {
+            val ranked = (0 until count).map { chosen[it].bright }.sorted()
+            val level = IntArray(count) { i ->              // 0 = among the lowest quarter of sounds ... 3 = highest
+                var pos = ranked.binarySearch(chosen[i].bright)
+                if (pos < 0) pos = -pos - 1
+                (pos * 4 / max(1, ranked.size)).coerceIn(0, 3)
+            }
+            var steps = 0
+            for (i in 0 until count) steps = max(steps, gridPos(times[i], grid) + 1)
+            val beatCount = (steps + 3) / 4
+            val at = IntArray((beatCount + 4) * 4) { -1 }   // for each quarter step of the song, the tile on it or -1
+            for (i in 0 until count) {
+                val pos = gridPos(times[i], grid)
+                if (pos >= 0 && at[pos] < 0) at[pos] = i
+            }
+            /** Do the [length] beats from beat [x] look like the [length] beats from beat [y]? */
+            fun alike(x: Int, y: Int, length: Int): Boolean {
+                if (x < 0 || y < 0) return false
+                var both = 0; var either = 0; var near = 0; var same = 0
+                for (st in 0 until length * 4) {
+                    val p = at[x * 4 + st]; val q = at[y * 4 + st]
+                    if (p >= 0 || q >= 0) either++
+                    if (p >= 0 && q >= 0) {
+                        both++
+                        val d = abs(level[p] - level[q])
+                        if (d <= 1) near++
+                        if (d == 0) same++
+                    }
+                }
+                return both >= 2 && both >= either * 0.8f && near >= both * 0.85f && same >= both * 0.6f
+            }
+            // (first beat of the view relative to this beat, how many beats it covers), widest first
+            val views = arrayOf(intArrayOf(-1, 4), intArrayOf(0, 2), intArrayOf(-1, 2))
+            for (beatNo in 1 until beatCount) {
+                var from = -1
+                for (view in views) {
+                    // Only beats a whole number of bars back are looked at (music repeats bar on bar), which
+                    // also keeps a bar's own four beats free to differ from each other.
+                    var old = beatNo % 4
+                    while (old < beatNo) {
+                        if (alike(beatNo + view[0], old + view[0], view[1])) { from = old; break }
+                        old += 4
+                    }
+                    if (from >= 0) break
+                }
+                if (from < 0) continue
+                for (st in 0 until 4) {
+                    val p = at[beatNo * 4 + st]; val q = at[from * 4 + st]
+                    if (p >= 0 && q >= 0) { lanes[p] = lanes[q]; twin[p] = twin[q] }
+                }
+            }
+        }
+
+        // ---- Tiles for both hands at once, and the rule that keeps them playable:
+        // two tiles that are down at the same moment are never both on the left pair of lanes or both on the right.
+        val notes = ArrayList<Note>(count + 16)
+        val busyUntil = IntArray(2) { Int.MIN_VALUE }       // per hand (left lanes 0-1, right lanes 2-3)
+        val room = if (difficulty == Difficulty.EXPERT) 180 else 260
+        var lastTime = -100000
+        for (i in 0 until count) {
+            val t = times[i]
+            var lane = lanes[i]
+            var hold = holds[i]
+            val next = if (i + 1 < count) times[i + 1] else durationMs
+            if (busyUntil[lane / 2] > t) lane = (lane + 2) % LANES          // that hand is holding: use the other
+            if (busyUntil[lane / 2] > t) continue                           // both hands are holding: no tile
+            val otherHand = 1 - lane / 2
+            if (hold > 0 && busyUntil[otherHand] > t) hold = 0              // one hold at a time
+            notes += Note(t, lane, hold)
+            // A tile closer than a tenth of a second to the next one counts as "at the same time" too.
+            busyUntil[lane / 2] = if (hold > 0) t + hold + 120 else t + 100
+
+            if (twin[i] && hold == 0 &&
+                next - t >= room && t - lastTime >= room && busyUntil[otherHand] <= t
+            ) {
+                notes += Note(t, (lane + 2) % LANES, 0)
+                busyUntil[otherHand] = t + 100
+            }
+            lastTime = t
         }
         return notes
     }
