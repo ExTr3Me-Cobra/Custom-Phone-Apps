@@ -158,7 +158,10 @@ def _digits_besides_dates(run: str) -> int:
     Everything else still counts, so card, phone and account numbers are refused as before.
     """
     left, small = 0, 0
-    for tok in re.findall(r"\d+", run):
+    toks = re.findall(r"\d+", run)
+    if sum(1 for t in toks if len(t) <= 2) > 3:       # "06 12 23 31 05" is a phone number in pairs, not a date
+        return sum(len(t) for t in toks)
+    for tok in toks:
         if len(tok) == 4 and 1900 <= int(tok) <= 2099:
             continue
         if len(tok) <= 2 and 1 <= int(tok) <= 31 and small < 3:
@@ -185,7 +188,10 @@ def check(session_id: str, question: str) -> tuple[bool, str]:
                 return False, "The question contained an email address. Leave personal details out of web questions."
         q_no_urls = _URL.sub(" ", q)
         for m in _LONGNUM.finditer(q_no_urls):
-            if _digits_besides_dates(m.group()) >= 5 and not typed_ok(m.group().strip()):
+            run = m.group()
+            if not typed_ok(run.strip()):       # numbers the user typed themselves are theirs to send, one by one too
+                run = " ".join(t for t in re.findall(r"\d+", run) if not (len(t) >= 3 and typed_ok(t)))
+            if _digits_besides_dates(run) >= 5 and not typed_ok(m.group().strip()):
                 return False, "The question contained a long number (5+ digits). Leave account numbers, IDs and similar out of web questions."
         for m in _URL.finditer(q):
             url = m.group().rstrip(".,;:)!?'\"")
@@ -198,13 +204,19 @@ def check(session_id: str, question: str) -> tuple[bool, str]:
                 return False, "The question contained a file path from this computer. Leave local paths out of web questions."
         private = c.private
         public = c.public | c.typed
+        c.web_calls += 1                      # counted here, under the lock, and given back if refused below
     private = private | _ambient_private(session_id)
-    hits = (_shingles(q) & private) - public
+    w = _words(q)
+    # A name is a name however it is typed: "john smith" must match the "John Smith" in a file.
+    pairs = {("#name", w[i], w[i + 1]) for i in range(len(w) - 1)}
+    hits = ((_shingles(q) | pairs) & private) - public
+    # ...unless the user typed that name themselves in this chat (then it is theirs to ask about).
+    hits = {h for h in hits if not (h[0] == "#name" and typed_ok(" ".join(h[1:])))}
     if hits:
+        with _lock:
+            _chat(session_id).web_calls -= 1
         hit = next(iter(hits))
         sample = " ".join(hit[1:] if hit[0].startswith("#") else hit)
         return False, ("The question repeated private text from your files, memory or this chat "
                        f"(\"{sample}\"). Rephrase it as a general question without private details.")
-    with _lock:
-        _chat(session_id).web_calls += 1
     return True, ""

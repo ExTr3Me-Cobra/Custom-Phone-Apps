@@ -39,7 +39,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "3.1"
+VERSION = "3.2"
 HERE = Path(__file__).resolve().parent
 
 # ------------------------------------------------------------------ limits
@@ -879,8 +879,10 @@ class Runner:
                     ask = ev.get("ask_user") if isinstance(ev.get("ask_user"), dict) else {}
                     calls.append({"name": str(ev.get("tool") or ""), "arguments": str(ev.get("command") or "")[:2000],
                                   "result": ("NEEDS APPROVAL: " + str(ask.get("reason") or ""))[:600]})
-                elif kind == "tool_output" and calls and (job.get("files") or (job.get("viper") and "lsviper" in calls[-1]["name"])):
-                    # Only ever made-up test files or a stand-in answer, so it is safe to report.
+                elif kind == "tool_output" and calls and (job.get("files") or (job.get("viper") and "lsviper" in calls[-1]["name"])
+                                                           or calls[-1]["name"].startswith("mcp__lskit__")):
+                    # Only ever made-up test files, a stand-in answer, or arithmetic on what the test itself
+                    # wrote (the exact-answer tools), so it is safe to report.
                     calls[-1]["result"] = str(ev.get("output") or ev.get("error") or "")[:1500]
                 elif kind == "metrics" and isinstance(ev.get("data"), dict):
                     metrics = ev["data"]

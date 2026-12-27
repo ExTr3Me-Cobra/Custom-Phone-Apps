@@ -38,7 +38,10 @@ server = Server("lsfiles")
 
 def _safe_name(filename: str, ext: str) -> str:
     stem = Path(str(filename or "").replace("\\", "/").split("/")[-1]).stem or "document"
-    stem = re.sub(r"[^\w\- .()]+", "_", stem).strip(" ._")[:80] or "document"
+    # No brackets: a ")" in the name would cut the download link short in the chat window.
+    stem = re.sub(r"[^\w\- .]+", "_", stem).strip(" ._")[:80] or "document"
+    if stem.upper() in ("CON", "PRN", "AUX", "NUL") or re.fullmatch(r"(?i)(COM|LPT)\d", stem):
+        stem += "_file"                                  # names Windows keeps for devices
     return f"{stem}.{ext}"
 
 
@@ -53,7 +56,7 @@ def make_file(filename: str, fmt: str, content: str, title: str = "") -> dict:
         raise ValueError("That file is too large to create.")
     if fmt == "docx":
         name = _safe_name(filename, "docx")
-        data = markdown_to_docx(content, title or Path(name).stem)
+        data = markdown_to_docx(content, title)
     elif fmt in TEXT_FORMATS:
         ext = TEXT_FORMATS[fmt]
         name = _safe_name(filename, ext)

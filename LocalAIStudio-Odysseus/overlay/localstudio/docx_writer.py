@@ -31,7 +31,11 @@ def _docx_p(text: str, style: str = "", extra: str = "") -> str:
 
 def markdown_to_docx(md: str, title: str = "") -> bytes:
     """Turn a Markdown answer into a simple Word document (headings, lists, bold/italic, code, tables)."""
+    md = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(md or ""))      # characters Word calls a corrupt file
     body, lines, i = [], md.replace("\r\n", "\n").split("\n"), 0
+    first = next((ln.strip() for ln in lines if ln.strip()), "")
+    if title and re.sub(r"^#+\s*", "", first).strip().lower() == str(title).strip().lower():
+        title = ""                                        # the text already opens with that heading
     code_props = '<w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/><w:spacing w:after="0"/>'
     while i < len(lines):
         line = lines[i]
@@ -52,6 +56,8 @@ def markdown_to_docx(md: str, title: str = "") -> bytes:
                 if not re.match(r"^\s*\|?[\s:|-]+\|?\s*$", lines[i]):
                     rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
                 i += 1
+            if not rows:
+                continue
             cols = max(len(r) for r in rows)
             border = "".join(f'<w:{b} w:val="single" w:sz="4" w:color="999999"/>'
                              for b in ("top", "left", "bottom", "right", "insideH", "insideV"))

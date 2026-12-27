@@ -9,6 +9,7 @@ import asyncio
 import io
 import json
 import logging
+import re
 import secrets
 import threading
 import time
@@ -17,7 +18,7 @@ import urllib.parse
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from . import viper, viper_models, viper_ops
+from . import viper, viper_models, viper_ops, viper_steps
 
 logger = logging.getLogger("localstudio.viper")
 
@@ -231,7 +232,7 @@ def register(app, require_header) -> None:
 
         def work():
             with s.lock:
-                if "v" in body and int(body["v"]) != s.version:
+                if str(body.get("v", "")).strip().lstrip("-").isdigit() and int(body["v"]) != s.version:
                     raise viper.ViperError("The picture changed in the meantime. Try that again.")
                 img, label = _apply_list(s.img, ops, blobs)
                 if img is not s.img:
@@ -641,7 +642,17 @@ def _demi_work(body: dict, job: dict) -> dict:
     from . import state, viper_demi
     steps = body.get("steps")
     source = str(body.get("picture") or "open").strip()
-    is_open = source.lower() in ("open", "current", "viper", "viper vision", "")
+    is_open = source.lower() in ("open", "current", "viper", "viper vision", "") or bool(
+        re.fullmatch(r"(the )?(currently )?(open|opened|current)( picture| image| photo| one)?( in viper vision)?", source.lower()))
+    if not is_open and not source.startswith("lab:") and not re.search(r"[\\/]", source):
+        # The open picture's own name (Demi is told it) means the open picture, not a file to go hunting for.
+        try:
+            cur = (viper.get(_demi_target[0]) if _demi_target[0] else None) or viper.latest()
+        except viper.ViperError:
+            cur = viper.latest()
+        stem = lambda n: re.sub(r"\.[A-Za-z0-9]{2,5}$", "", str(n)).strip().lower()
+        if cur is not None and stem(cur.info().get("name", "")) == stem(source):
+            is_open = True
     lab_pic = None
     if source.startswith("lab:"):                 # a Demi Lab picture test: its own stock picture, and only that
         from . import lab
@@ -662,22 +673,34 @@ def _demi_work(body: dict, job: dict) -> dict:
                                              "the full path of a picture file (find it with glob or ls)."}
         else:
             s = viper_demi.read_file(source)
-        kinds = tuple(str(st.get("do") or "") for st in steps if isinstance(st, dict)
-                      and str(st.get("do") or "") not in ("find", "look", "undo", "")) if isinstance(steps, list) else ()
+        if isinstance(steps, dict):
+            steps = [steps]
+        fmt = str(body.get("format") or "").strip().strip(".").upper().split(" ")[0].replace("JPG", "JPEG")
+        if fmt and fmt not in viper.FORMATS and not is_open:        # said before the work, not after a long upscale
+            return {"ok": False, "text": "Nothing was done: format must be jpg, png or webp (or leave it out to keep the file's own)."}
+
+        def _sig(st):       # one step as sent, for telling a true repeat from the same tool on another thing
+            return json.dumps({k: v for k, v in st.items() if k != "again"}, sort_keys=True, default=str) if isinstance(st, dict) else str(st)
+        sent = [_sig(st) for st in steps] if isinstance(steps, list) else []
+        changing = [g for g in sent if not re.search(r'"(do|op|tool|action)": "(find|look|undo|revert)"', g)]
         first = steps[0] if isinstance(steps, list) and steps and isinstance(steps[0], dict) else {}
         last = _last_demi.get(s.id)
-        if (is_open and kinds and last and last[1] == kinds and time.time() - last[0] < 180 and first.get("do") != "undo"
-                and not any(isinstance(st, dict) and st.get("again") for st in steps)):
-            # The same kind of steps twice in a row piles the effect up (twice as warm, twice as dark).
-            return {"ok": False, "text": "Nothing was done: these same steps (" + ", ".join(kinds) + ") were applied to this "
-                                         "picture a moment ago and are still in it. Doing them again would pile the effect up. "
-                                         "If the first result was fine, just tell the user what you did. To redo it differently, "
-                                         "start the steps with {\"do\": \"undo\"} once per change to take back. Only if the user "
-                                         "asked for MORE of the same, add \"again\": true to a step."}
+        if (is_open and changing and last and time.time() - last[0] < 180 and first.get("do") != "undo"
+                and all(g in last[1] for g in changing)
+                and not any(isinstance(st, dict) and viper_steps.flag(st.get("again")) for st in steps)):
+            # The very same steps twice in a row pile the effect up (twice as warm, twice as dark).
+            return {"ok": False, "text": "Nothing was done: exactly these steps were applied to this picture a moment ago and are "
+                                         "still in it. Doing them again would pile the effect up. If the first result was fine, just "
+                                         "tell the user what you did. To redo it differently, start the steps with {\"do\": \"undo\"} "
+                                         "once per change to take back. Only if the user asked for MORE of the same, add "
+                                         "\"again\": true to a step."}
+        before = viper_demi.snapshot(s)
         with _ai_lock:
             done, stopped = viper_demi.run(s, steps, _progress(job))
-        if done and kinds:
-            _last_demi[s.id] = (time.time(), kinds)
+        if done and changing:
+            # Only the steps that really ran count as "in the picture" (a run that stopped early did the first ones).
+            ran = [g for g in sent[:len(done) + stopped.count(" changed nothing: ")] if g in changing]
+            _last_demi[s.id] = (time.time(), ran)
             while len(_last_demi) > 8:
                 _last_demi.pop(next(iter(_last_demi)))
         _seen[0] = time.time()
@@ -688,6 +711,12 @@ def _demi_work(body: dict, job: dict) -> dict:
         text = "Done: " + "; ".join(done) + f". The picture is now {size}."
         if stopped:
             text += " NOTE: " + stopped
+        try:
+            if s.undo or not is_open:
+                text += viper_demi.change_report(before, s, moved_parts=bool(
+                    re.search(r"\b(rotate|flip|crop|straighten|resize|upscale)\b", " ".join(done).lower())))
+        except Exception as e:
+            logger.info("Viper Vision could not measure the change: %s", str(e)[:160])
         if is_open:
             asked = _look.get(s.id)
             if asked:
@@ -709,7 +738,7 @@ def _demi_work(body: dict, job: dict) -> dict:
                     logger.info("Viper Vision after-look failed: %s", str(e)[:160])
             return {"ok": True, "text": text + " The change shows in Viper Vision now, and the user can take it back "
                                                "with Undo there. Tell them briefly what you did."}
-        data, name, _ = viper.export(s, str(body.get("format") or ""))
+        data, name, _ = viper.export(s, fmt)
         token = secrets.token_hex(16)
         folder = state.exports_dir() / token
         folder.mkdir(parents=True, exist_ok=True)

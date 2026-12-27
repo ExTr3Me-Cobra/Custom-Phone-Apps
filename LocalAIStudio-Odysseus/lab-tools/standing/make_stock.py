@@ -57,3 +57,25 @@ if len(sys.argv) > 3:
         a = a * (1 - w) + np.array([0.86, 0.06, 0.05], np.float32) * w
         a[r2 < 1.3] = [1.0, 0.85, 0.8]
     save(pic(a), "astro_redeye.jpg", 95)
+
+# ---- more variety (3.70): three more free photos, and flaws the first set did not cover -------------
+#   camera.png              photographer with a camera on a tripod, Lav Varshney, CC0 (black and white)
+#   coins.png               Greek coins from Pompeii, Brooklyn Museum, no known copyright restrictions
+#   hubble_deep_field.jpg   Hubble eXtreme Deep Field, NASA, public domain
+import os
+if os.path.exists(f"{src}/camera.png"):
+    camera, coins, stars = load("camera.png"), load("coins.png"), load("hubble_deep_field.jpg")
+    save(camera, "camera.jpg"); save(coins, "coins.jpg")
+    save(camera.rotate(-5, resample=Image.BICUBIC, expand=False), "camera_tilt.jpg")
+    save(stars.resize((800, 698), Image.LANCZOS), "stars.jpg"); save(stars.resize((240, 209), Image.LANCZOS), "stars_small.jpg", 88)
+    save(pic(arr(cat) * np.array([1.18, 0.98, 0.62], np.float32)), "cat_orange.jpg")          # a strong orange cast
+    save(pic(arr(coffee) * 0.42 + 0.33), "coffee_flat.jpg")                                    # faded, no contrast
+    save(astro.rotate(90, expand=True), "astro_sideways.jpg")                                  # lying on its side
+    # a drawn chart, not a photo: flat colour and writing, saved as PNG (photo repair tools should be left alone)
+    chart = Image.new("RGB", (640, 400), (250, 250, 252)); d = ImageDraw.Draw(chart)
+    d.text((24, 14), "SALES BY REGION", font=font(26), fill=(30, 30, 40))
+    for i, (name, v, col) in enumerate([("North", 140, (66, 133, 244)), ("South", 210, (219, 68, 55)), ("East", 95, (244, 180, 0)), ("West", 260, (15, 157, 88))]):
+        x = 70 + i * 140
+        d.rectangle((x, 350 - v, x + 90, 350), fill=col); d.text((x + 18, 358), name, font=font(18), fill=(30, 30, 40))
+    d.line((50, 350, 610, 350), fill=(30, 30, 40), width=2)
+    chart.save(f"{out}/chart.png")

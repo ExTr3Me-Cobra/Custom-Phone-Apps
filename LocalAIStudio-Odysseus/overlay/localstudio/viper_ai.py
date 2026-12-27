@@ -381,7 +381,10 @@ def prepare(s: viper.Session, tool: str, report) -> dict:
         report(0.2, "Reading the depth of the picture")
         st["depth"] = _worker.call("depth", prev, report=report)
     if tool == "portrait":
-        if "matte" not in st:
+        if st.get("no_subject"):
+            mid = float(st["depth"][st["depth"].shape[0] // 2, st["depth"].shape[1] // 2])
+            return {"ready": True, "has_subject": False, "focus_depth": mid, "focus": [0.5, 0.5]}
+        if st.get("matte") is None:
             report(0.6, "Finding the subject")
             st["matte"] = _worker.call("matte", prev, "birefnet" if viper_models.usable("birefnet") else "u2netp", report=report)
         depth, matte = st["depth"], st["matte"]
@@ -394,6 +397,7 @@ def prepare(s: viper.Session, tool: str, report) -> dict:
             centre = [float((xs.mean() + 0.5) / depth.shape[1]), float((ys.mean() + 0.5) / depth.shape[0])]
         if not has:
             st["matte"] = None
+            st["no_subject"] = True
         st["subject_depth"], st["subject_centre"] = subject_depth, centre
         mid = float(depth[depth.shape[0] // 2, depth.shape[1] // 2])
         return {"ready": True, "has_subject": subject_depth is not None,

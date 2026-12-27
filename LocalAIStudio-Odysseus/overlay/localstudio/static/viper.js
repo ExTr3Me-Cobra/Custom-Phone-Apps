@@ -368,6 +368,7 @@ async function demiSend() {
 async function take(files) {
   const list = Array.from(files || []);
   if (!list.length) return;
+  if (S.busy) { say('Wait for the tool that is running to finish (or stop it), then open the picture.'); return; }
   if (list.length > 1) { S.msg = 'One picture at a time. Pick a single file.'; return render(); }
   const f = list[0];
   if (!TYPES.includes(f.type)) { S.msg = 'That file is not a picture this editor can open. Pick a JPG, PNG, WebP, GIF or BMP.'; return render(); }
@@ -503,7 +504,7 @@ function previewSoon(wait = 0) {
       if (!ops.length) { S.adjustBusy = false; showBase(); return; }
       const r = await send('/preview', { sid: sid(), ops, max: 1280 });
       const b = await r.blob();
-      if (page && adjustOps().length && !(G.canvas && G.canvas.style.display === 'block')) setShown(b);
+      if (page && adjustOps().length && !S.compare && !S.cands && !(G.canvas && G.canvas.style.display === 'block')) setShown(b);
     } catch (e) { oops(e); }
     S.adjustBusy = false;
     if (S.adjustAgain) { S.adjustAgain = false; previewSoon(0); }
@@ -600,7 +601,7 @@ function glStart() {
     for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     G.uni = {};
     ['px', 'hasTone', ...ADJUST.map(([n]) => n.toLowerCase())].forEach((n) => { G.uni[n] = gl.getUniformLocation(prog, n); });
-    c.addEventListener('webglcontextlost', () => { G.key = ''; G.gl = null; glHide(); if (page && S.info) showBase(); });
+    c.addEventListener('webglcontextlost', () => { G.key = ''; G.gl = null; glHide(); c.remove(); if (G.canvas === c) G.canvas = null; if (page && S.info) showBase(); });
     G.canvas = c; G.gl = gl; G.key = '';
     return true;
   } catch (e) { G.off = true; G.gl = null; return false; }
@@ -611,9 +612,10 @@ const glWanted = () => !!(S.info && adjustOps().length && S.tab === 'adjust' && 
 function glLater() {
   if (!G.canvas || G.canvas.style.display !== 'block' || !el.img) return;
   const im = el.img;
-  const done = () => { im.removeEventListener('load', done); clearTimeout(t); if (!glWanted()) glHide(); };
+  const done = () => { im.removeEventListener('load', done); im.removeEventListener('error', done); clearTimeout(t); if (!glWanted()) glHide(); };
   im.addEventListener('load', done);
-  const t = setTimeout(done, 1200);
+  im.addEventListener('error', done);
+  const t = setTimeout(done, 8000);          // a large picture over a slow link: wait for it rather than flash the old one
 }
 function glPaint() {
   G.frame = 0;
@@ -649,7 +651,7 @@ function glAdjust() {
         G.key = key;
         clearTimeout(previewSoon.t);
         glPaint();
-      } catch (e) { G.off = true; }
+      } catch (e) { G.off = true; glHide(); }
     };
     im.onerror = () => { if (G.loading === key) G.loading = ''; };
     im.src = `${API}/view?sid=${sid()}&max=1280&v=${S.info.v}`;
@@ -1083,6 +1085,7 @@ function paintNow() {
 // ---- pointer --------------------------------------------------------------------------------------------------------------
 function onDown(e) {
   if (!S.info || S.busy) return;
+  if (drag && drag.id !== undefined && drag.id !== e.pointerId) return;      // a second finger or the palm: one stroke at a time
   if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
   e.preventDefault();
   if (D.pointing) {                                // the Ask Demi box asked where something is
@@ -1166,6 +1169,7 @@ function onMove(e) {
   if (!S.info) return;
   const p = at(e);
   if (S.st && S.st.ready && mode() === 'paint') { S.st.hover = inside(p) ? p : null; ring(S.st.hover); }
+  if (drag && drag.id !== undefined && drag.id !== e.pointerId) return;
   if (!drag) { const c = cursorFor(p); if (onMove.c !== c || el.over.style.cursor !== c) { onMove.c = c; el.over.style.cursor = c; } return; }
   if (drag.kind === 'pan') { S.pan.x = drag.px + e.clientX - drag.sx; S.pan.y = drag.py + e.clientY - drag.sy; layout(); return; }
   if (drag.kind === 'crop') dragCrop(p);
@@ -1196,13 +1200,14 @@ function onMove(e) {
 }
 function onUp(e) {
   const d = drag;
+  if (d && d.id !== undefined && d.id !== e.pointerId) return;
   drag = null;
   if (!d || !S.info) return;
   if (d.kind === 'crop' || d.kind === 'quad') { paint(); return; }
   if (d.kind === 'stroke') { drawSide(); return; }
   if (d.kind === 'lm' || d.kind === 'lh') { S.guides = []; paint(); if (d.kind === 'lh') drawSide(); return; }
   const st = S.st;
-  if (d.kind === 'paint') { drawSide(); if (st.tool === 'cutout') cutPreview(); return; }
+  if (d.kind === 'paint') { if (!st) return; drawSide(); if (st.tool === 'cutout') cutPreview(); return; }
   if (d.kind === 'tap' && st && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 8 && inside(d.p)) tapTool(d.p);
 }
 function cursorFor(p) {
@@ -1647,7 +1652,7 @@ function render() {
   const q = (s) => root.querySelector(s);
   el = { bar: q('.vv-bar'), rail: q('.vv-rail'), stage: q('.vv-stage'), clip: q('.vv-clip'), img: q('.vv-clip img'), over: q('.vv-over'), ring: q('.vv-ring'), side: q('.vv-side'),
     busy: q('.vv-busy'), toast: q('.vv-toast'), zoomText: q('.vv-zoom-t') };
-  el.over.addEventListener('pointerdown', onDown);
+  el.over.addEventListener('pointerdown', (e) => { onDown(e); if (drag && drag.id === undefined) drag.id = e.pointerId; });
   el.over.addEventListener('pointermove', onMove);
   el.over.addEventListener('pointerup', onUp);
   el.over.addEventListener('pointercancel', () => { drag = null; });
@@ -1970,6 +1975,7 @@ function onKey(e) {
   if (e.key === '0') { S.zoom = 1; S.pan = { x: 0, y: 0 }; layout(); }
 }
 function onKeyUp(e) { if (e.key === ' ') S.space = false; }
+window.addEventListener('blur', () => { S.space = false; });
 
 export function openViperVision() {
   if (page) return;

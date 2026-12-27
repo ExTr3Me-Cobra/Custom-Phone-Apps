@@ -37,6 +37,7 @@ def choose(session_id: str, message: str, has_image: bool, editor: bool) -> tupl
     """Return (model, reason)."""
     sid = str(session_id or "")
     msg = (message or "").strip()
+    sticky_since = 0.0
     if has_image or editor:
         pick, why = state.MODEL_VISION, "picture" if has_image else "image editor"
     else:
@@ -44,6 +45,7 @@ def choose(session_id: str, message: str, has_image: bool, editor: bool) -> tupl
         if (last and last[0] == state.MODEL_VISION and time.time() - last[1] < _STICKY_SECONDS
                 and len(msg) <= 300 and not _CODE_WORDS.search(msg)):
             pick, why = state.MODEL_VISION, "follow-up about a picture"
+            sticky_since = last[1]            # the window runs from the picture itself, not from each follow-up
         else:
             pick, why = state.MODEL_MAIN, "text"
     if pick == state.MODEL_MAIN and state.unfiltered_enabled():
@@ -52,7 +54,7 @@ def choose(session_id: str, message: str, has_image: bool, editor: bool) -> tupl
             pick, why = alt, why + ", unfiltered"
         else:
             why += " (unfiltered model not installed)"
-    _last[sid] = (pick, time.time())
+    _last[sid] = (pick, sticky_since or time.time())
     return pick, why
 
 

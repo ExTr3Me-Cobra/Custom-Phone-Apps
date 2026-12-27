@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import os
 import logging
 import re
 
@@ -25,6 +26,11 @@ logger = logging.getLogger("localstudio.policy")
 WEB_TOOL = "mcp__lsweb__ask_web"
 FILE_TOOL = "mcp__lsfiles__create_file"
 VIPER_TOOL = "mcp__lsviper__edit_picture"
+# Exact answers (kit.py). The first four only work on what they are given; the table tool reads one
+# spreadsheet file inside the user's folder.
+KIT_PURE = frozenset({"mcp__lskit__calculate", "mcp__lskit__date_calc", "mcp__lskit__text_tool", "mcp__lskit__random"})
+KIT_TABLE = "mcp__lskit__table"
+KIT_TOOLS = KIT_PURE | {KIT_TABLE}
 
 # The only tools the agent may use. Everything here only reads your files,
 # works inside the app's own library/gallery, or makes a download for you.
@@ -35,7 +41,7 @@ ALLOWED_TOOLS = frozenset({
     "search_chats", "manage_memory", "list_sessions",
     "update_plan", "ask_user",
 })
-ALLOWED_MCP_PREFIXES = ("mcp__memory__", "mcp__rag__", "mcp__lsfiles__", "mcp__lsweb__", "mcp__lsviper__")
+ALLOWED_MCP_PREFIXES = ("mcp__memory__", "mcp__rag__", "mcp__lsfiles__", "mcp__lsweb__", "mcp__lsviper__", "mcp__lskit__")
 
 # Everything Odysseus offers that is not allowed. Sent as "disabled" so the
 # model is never even told about these tools (the allowlist is the real lock).
@@ -59,7 +65,7 @@ ALL_KNOWN_TOOLS = (
 BLOCKED_TOOLS = tuple(t for t in ALL_KNOWN_TOOLS if t not in ALLOWED_TOOLS)
 
 # Arguments that would make a read-only tool write something.
-_WRITE_ARGS = {"inspect_media": ("output_path", "exports", "timestamp_path")}
+_WRITE_ARGS = {"inspect_media": ("output_path", "exports", "timestamp_path", "export", "export_path")}
 
 
 web_helper_up = None      # None until the first message; then whether the web helper is connected
@@ -80,7 +86,9 @@ def tool_allowed(tool: str) -> bool:
         return True
     if tool == WEB_TOOL:
         return state.internet_enabled()
-    return tool.startswith(ALLOWED_MCP_PREFIXES) and not tool.startswith("mcp__lsweb__")
+    # Exact names only: a whole prefix would also admit helpers Medusa never offers (the RAG server can
+    # index any folder on any drive).
+    return tool in (FILE_TOOL, VIPER_TOOL) or tool in KIT_TOOLS
 
 
 # ------------------------------------------------------------ chat form
@@ -128,9 +136,11 @@ async def rewrite_chat_form(request, form_data, chat_handler):
         if not lab.valid(request):
             from fastapi import HTTPException
             raise HTTPException(403, "Demi Lab key refused.")
-        lab.mark(session_id, str(form_data.get("lab_system") or ""), _truthy(form_data.get("lab_files")),
-                 str(form_data.get("lab_model") or ""), _truthy(form_data.get("lab_web")),
-                 _truthy(form_data.get("lab_real")), viper=_truthy(form_data.get("lab_viper")))
+        if not lab.mark(session_id, str(form_data.get("lab_system") or ""), _truthy(form_data.get("lab_files")),
+                        str(form_data.get("lab_model") or ""), _truthy(form_data.get("lab_web")),
+                        _truthy(form_data.get("lab_real")), viper=_truthy(form_data.get("lab_viper"))):
+            from fastapi import HTTPException          # never run a test as an ordinary chat (real tools, real memory)
+            raise HTTPException(400, "A test chat needs its own chat id.")
     if lab.is_lab(session_id):
         items = [(k, v) for k, v in items if k not in ("no_memory", "attachments", "use_rag")]
         items += [("no_memory", "true"), ("attachments", "[]"), ("use_rag", "false")]
@@ -198,10 +208,20 @@ def _instructions(session_id: str) -> str:
         "tell them briefly that you saved it. Saving means calling manage_memory FIRST: never say something is saved, noted or remembered unless you called the tool in this turn. Don't save passing details or anything they ask you to "
         "keep out of memory. Memories you are shown are background: use them quietly, don't recite "
         "them unless asked.",
-        "FILES: you can READ everything in the user's own folder (Desktop, Documents, Downloads, Pictures and the rest), never change it, and nothing outside that folder. " + _folders_line() + " read_file opens text, code, CSV, PDF, Word, Excel, PowerPoint and epub files directly and returns their text, so call read_file on the file itself and never say a format can't be read without trying it. PICTURES: there are two different jobs. (1) The user wants to SEE a picture (show me, put it here, pick one): find it with glob or ls, whose result ends with a ready image line for each picture, and put that line into your reply exactly as given; that needs no inspect_media. (2) The user asks what a picture shows, says, totals or contains (a receipt, a sign, a chart, a screenshot): call inspect_media on it and answer from what it reports; do not just show the picture. Do both only when asked for both. An image line is only ever one you were given by a tool: never write one yourself and never put a file path inside ![...](...). Use inspect_media only to look at pictures (photos, screenshots, receipts, charts). Find things with ls (list a folder), glob (find by name) and grep (search inside files), always giving a folder path, and always set ignore_case to true when you grep. Pass read_file and inspect_media the full path exactly as ls or glob showed it, never the bare file name. If a file isn't where you expected, list the folder or search for its name before saying you can't find it. Order matters: when something might be in past chats or memory, check those FIRST (search_chats, manage_memory); when they have nothing, ALWAYS go on to search the files before you answer. A search by file name that finds nothing is not the end either: the words may be inside a file with another name, so grep the folders for the key words (one word at a time works best) or ls them before saying you can't find it. Files on this PC are found only with ls, glob and grep; manage_documents is not a file search (it only lists documents written inside Medusa), so never use it to look for a file. If a file the user named can't be found after searching by name, say so and ask where it is. If past chats and memory have nothing, search the files before giving up. When the user mentions something that could be in a file (a trip, a lease, a meeting, a budget), always look in their files in the same turn. Answer from what the file actually says and never guess its contents. read_file ends with a count of the lines it returned: use that count (minus one for a header row) when asked how many rows or lines, never count by eye. Refer to files by name or short path, not the full path. You can never change, move or delete the user's files.",
+        "FILES: you can READ everything in the user's own folder (Desktop, Documents, Downloads, Pictures and the rest), never change it, and nothing outside that folder. " + _folders_line() + " read_file opens text, code, CSV, PDF, Word, Excel, PowerPoint and epub files directly and returns their text, so call read_file on the file itself and never say a format can't be read without trying it. PICTURES: there are two different jobs. (1) The user wants to SEE a picture (show me, put it here, pick one): find it with glob or ls, whose result ends with a ready image line for each picture, and put that line into your reply exactly as given; that needs no inspect_media. (2) The user asks what a picture shows, says, totals or contains (a receipt, a sign, a chart, a screenshot): call inspect_media on it and answer from what it reports; do not just show the picture. Do both only when asked for both. An image line is only ever one you were given by a tool: never write one yourself and never put a file path inside ![...](...). Use inspect_media only to look at pictures (photos, screenshots, receipts, charts). Find things with ls (list a folder), glob (find by name) and grep (search inside files), always giving a folder path, and always set ignore_case to true when you grep. Pass read_file and inspect_media the full path exactly as ls or glob showed it, never the bare file name. If a file isn't where you expected, list the folder or search for its name before saying you can't find it. Order matters: when something might be in past chats or memory, check those FIRST (search_chats, manage_memory); when they have nothing, ALWAYS go on to search the files before you answer. A search by file name that finds nothing is not the end either: the words may be inside a file with another name, so grep the folders for the key words (one word at a time works best) or ls them before saying you can't find it. Files on this PC are found only with ls, glob and grep; manage_documents is not a file search (it only lists documents written inside Medusa), so never use it to look for a file. Only after a search by name AND a search inside files both find nothing, say so and ask where it is. If past chats and memory have nothing, search the files before giving up. When the user mentions something that could be in a file (a trip, a lease, a meeting, a budget), always look in their files in the same turn. Answer from what the file actually says and never guess its contents. read_file ends with a count of the lines it returned: use that count (minus one for a header row) when asked how many rows or lines, never count by eye. For totals, averages or counts from a .csv or .xlsx, use mcp__lskit__table instead of reading the file. When you mention a file to the user, use its name or a short path (tools still need the full path). You can never change, move or delete the user's files.",
         "CODE: you never run commands. When the user needs something done on their computer, write a "
         "PowerShell script in a ```powershell block, explain what it does and tell them to run it "
-        "themselves. Use PowerShell, not Python or bash, unless the user asks to see another language. Use only commands and .NET classes that really exist in Windows PowerShell 5.1 and never invent one (to let the user pick a folder, use System.Windows.Forms.FolderBrowserDialog after Add-Type -AssemblyName System.Windows.Forms: create one dialog, call ShowDialog once, then read its SelectedPath). When the user says a folder they pick, always show that picker.. Keep scripts as short as the job allows. Windows PowerShell 5.1 has no ternary (a ? b : c), no && or || between commands and no ??; comparisons are -gt -lt -ge -le -eq -ne (a bare > or < is file redirection, a classic bug: '$x > 5' writes a file named 5), -and -or -not join conditions, 1KB 1MB 1GB are valid number literals, and Get-ChildItem returns folders too unless you add -File; before using Windows Forms, run Add-Type -AssemblyName System.Windows.Forms. A script that deletes, renames, moves or overwrites anything must carry -WhatIf on those commands so the first run only shows what would happen, and you tell the user to remove -WhatIf to do it for real. Stick to the folders the user named; don't add system folders on your own.",
+        "themselves. Use PowerShell, not Python or bash, unless the user asks to see another language. Use only commands and .NET classes that really exist in Windows PowerShell 5.1 and never invent one (to let the user pick a folder, use System.Windows.Forms.FolderBrowserDialog after Add-Type -AssemblyName System.Windows.Forms: create one dialog, call ShowDialog once, then read its SelectedPath). When the user wants to pick the folder themselves, always show that picker. Keep scripts as short as the job allows. Windows PowerShell 5.1 has no ternary (a ? b : c), no && or || between commands and no ??; comparisons are -gt -lt -ge -le -eq -ne (a bare > or < is file redirection, a classic bug: '$x > 5' writes a file named 5), -and -or -not join conditions, 1KB 1MB 1GB are valid number literals, and Get-ChildItem returns folders too unless you add -File; before using Windows Forms, run Add-Type -AssemblyName System.Windows.Forms. A script that deletes, renames, moves or overwrites anything must carry -WhatIf on those commands so the first run only shows what would happen, and you tell the user to remove -WhatIf to do it for real. Stick to the folders the user named; don't add system folders on your own.",
+        "EXACT ANSWERS: never work figures out in your head when a tool can. Call mcp__lskit__calculate for any "
+        "arithmetic beyond a single trivial step (totals, percentages, averages, tips, unit conversions such as "
+        "'5 miles in km'); mcp__lskit__date_calc for days between dates, a date plus or minus a span, or the weekday of "
+        "a date; mcp__lskit__text_tool to count letters or words ('how many r in strawberry'), sort or de-duplicate a "
+        "list, compare two texts, or test a regular expression; mcp__lskit__table for totals, averages, counts, "
+        "filters and top rows from a .csv or .xlsx file (far more reliable than reading the file and adding it up "
+        "yourself; use action describe first if you do not know the columns); mcp__lskit__random whenever the user "
+        "wants a random pick, number, dice roll, shuffle or password. Give the tool's figure in your answer as it is "
+        "and do not re-do the sum yourself. These tools are instant; a plain everyday question that needs no figure "
+        "needs no tool.",
         f"LIBRARY: the Library holds documents written inside Medusa. Call create_document only when the user asks to save or write something into the Library; an ordinary answer, however long, goes in your reply.",
         "DOWNLOADABLE FILES: when the user asks for a Word document, a .txt, .md, .csv, .ps1, .html or "
         f"similar file, call {FILE_TOOL} with filename, format and the full content (Markdown for Word), "
@@ -249,6 +269,12 @@ def _instructions(session_id: str) -> str:
     if lab.files_on(session_id):
         parts.append(lab.files_note())
     persona = state.get_persona(session_id)
+    try:        # a line of the user's own that looks like one of the app's old rule headings must not be swept out with them
+        from .purge import _DROP_HEADINGS
+        for k in ("personality", "rules"):
+            persona[k] = "\n".join(ln + ":" if ln.strip() in _DROP_HEADINGS else ln for ln in persona[k].split("\n"))
+    except Exception:
+        pass
     if persona["personality"]:
         parts.append("PERSONALITY FOR THIS CHAT (set by the user):\n" + persona["personality"])
     if persona["rules"]:
@@ -356,6 +382,8 @@ def wrap_tool_executor(module) -> None:
                 ok, out = lab.viper_call(content)      # a picture test: the lab's own stock picture, nothing else
                 if not ok:
                     return f"{tool}: TEST CHAT", {"output": out, "exit_code": 0, "blocked": True}
+            elif tool in KIT_PURE and not lab.warm_only(sid):
+                ok, out = True, content      # arithmetic on what the test itself wrote: touches nothing
             else:
                 ok, out = lab.file_call(tool, content) if lab.files_on(sid) else (False, lab.STUB)
             if not ok:
@@ -385,7 +413,7 @@ def wrap_tool_executor(module) -> None:
         except ValueError:
             args = {}
         for bad in _WRITE_ARGS.get(tool, ()):
-            if isinstance(args, dict) and args.get(bad):
+            if isinstance(args, dict) and (args.get(bad) or bad in json.dumps(args.get("frames") or args.get("options") or "")):
                 return f"{tool}: BLOCKED", {"error": f"Saving output ('{bad}') is not allowed: files are read-only.",
                                             "exit_code": 1, "blocked": True}
         if tool == WEB_TOOL:
@@ -402,14 +430,18 @@ def wrap_tool_executor(module) -> None:
             braces = _brace_patterns(args.get("pattern")) if tool == "glob" and isinstance(args, dict) else []
             if braces:
                 # The file finder has no {jpg,png} lists, so each choice is searched in turn.
-                desc, found = "", []
+                desc, found, failed = "", [], None
                 for pat in braces:
                     desc, part = await original(block._replace(content=json.dumps({**args, "pattern": pat})),
                                                 session_id, *rest, **kwargs)
+                    if isinstance(part, dict) and part.get("error"):
+                        failed = part
                     text = str(part.get("output") or "") if isinstance(part, dict) and not part.get("error") else ""
                     found += [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("No files matching")
                               and ln not in found]
                 result = {"output": "\n".join(found) or f"No files matching '{args.get('pattern')}'", "exit_code": 0}
+                if failed is not None and not found:
+                    result = failed                 # the real reason (outside the folder, protected), not "nothing found"
             else:
                 desc, result = await original(block, session_id, *rest, **kwargs)
             if (tool == "glob" and isinstance(result, dict) and not result.get("error")
@@ -470,7 +502,11 @@ def wrap_tool_executor(module) -> None:
                 body = result.get(key)
                 if isinstance(body, str) and body.strip():
                     n = len([ln for ln in body.splitlines() if ln.strip()])
-                    result[key] = body.rstrip("\n") + f"\n\n[Counted for you: the text above has {n} non-empty lines.]"
+                    part = "[truncated at" in body[-400:] or (isinstance(args, dict) and (args.get("offset") or args.get("limit")))
+                    result[key] = body.rstrip("\n") + (
+                        "\n\n[This is only PART of the file, so do not count rows or lines from it. For totals or counts over a "
+                        "whole .csv or .xlsx use mcp__lskit__table; for other files read the rest with offset.]" if part else
+                        f"\n\n[Counted for you: the text above has {n} non-empty lines.]")
                     break
         text = ""
         if isinstance(result, dict):
@@ -578,6 +614,12 @@ def picture_line(raw_path, root=None) -> str:
         path.relative_to(home)
     except ValueError:
         return ""
+    try:                                   # the same protected places the file tools refuse
+        from src.agent_runtime import path_policy
+        if not root and path_policy._is_sensitive_path(str(path)):
+            return ""
+    except Exception:
+        return ""
     token = hashlib.sha256(str(path).encode("utf-8", "replace")).hexdigest()[:16]
     known = _load_pictures()
     if known.get(token) != str(path):
@@ -585,8 +627,10 @@ def picture_line(raw_path, root=None) -> str:
         if len(known) > 3000:
             for old in list(known)[:500]:
                 known.pop(old, None)
-        try:
-            _pictures_file().write_text(json.dumps(known), encoding="utf-8")
+        try:                                   # written whole, then swapped in: a crash cannot leave half a list
+            tmp = _pictures_file().with_suffix(".tmp")
+            tmp.write_text(json.dumps(known), encoding="utf-8")
+            os.replace(tmp, _pictures_file())
         except OSError:
             return ""
     name = re.sub(r"[\[\]()\n]", " ", path.name)
@@ -610,6 +654,12 @@ def picture_file(token: str):
     else:
         return None
     if path.suffix.lower() not in _PICTURE_TYPES or not path.is_file():
+        return None
+    try:
+        from src.agent_runtime import path_policy
+        if path_policy._is_sensitive_path(str(path.resolve())):
+            return None
+    except Exception:
         return None
     return path, _PICTURE_TYPES[path.suffix.lower()]
 
@@ -690,7 +740,8 @@ def patch_media_paths() -> None:
             raise ValueError("That path can't be read: it is outside the user's own folder. "
                              + _folders_line()) from None
         from src.agent_runtime.resources import _control_plane_path
-        if _control_plane_path(str(resolved)):
+        from src.agent_runtime import path_policy
+        if _control_plane_path(str(resolved)) or path_policy._is_sensitive_path(str(resolved)):
             raise ValueError("That path can't be read: it is protected.")
         if not resolved.is_file():
             raise FileNotFoundError(f"File not found: {raw}")
@@ -701,7 +752,7 @@ def patch_media_paths() -> None:
 
 
 def _wanted_tools() -> frozenset:
-    return ALLOWED_TOOLS | {FILE_TOOL, VIPER_TOOL} | ({WEB_TOOL} if state.internet_enabled() else set())
+    return ALLOWED_TOOLS | {FILE_TOOL, VIPER_TOOL} | KIT_TOOLS | ({WEB_TOOL} if state.internet_enabled() else set())
 
 
 def patch_authority() -> None:
@@ -824,6 +875,11 @@ def patch_capabilities() -> None:
         FILE_TOOL: T._capabilities(T.ToolEffect.USER_INTERACTION),
         VIPER_TOOL: T._capabilities(T.ToolEffect.USER_INTERACTION),
     }
+    try:      # the exact-answer tools: plain arithmetic on what they are given, or (table) reading like read_file
+        ours.update({t: T._capabilities(T.ToolEffect.USER_INTERACTION) for t in KIT_PURE})
+        ours[KIT_TABLE] = original("read_file")
+    except Exception:
+        logger.exception("Could not declare the exact-answer tools")
 
     def capabilities_for_tool(tool_name):
         return ours.get(tool_name) or original(tool_name)
@@ -846,7 +902,7 @@ def patch_effect_notes() -> None:
         return
 
     def effect_disclosures(self):
-        return tuple(f for f in original(self) if FILE_TOOL not in f and WEB_TOOL not in f and VIPER_TOOL not in f)
+        return tuple(f for f in original(self) if FILE_TOOL not in f and WEB_TOOL not in f and VIPER_TOOL not in f and "mcp__lskit__" not in f)
 
     effect_disclosures._localstudio = True
     EvidenceLedger.effect_disclosures = effect_disclosures

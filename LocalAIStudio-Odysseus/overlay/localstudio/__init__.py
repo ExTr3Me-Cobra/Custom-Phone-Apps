@@ -35,7 +35,7 @@ _DENY_DIR_PARTS = (
     "/bitwarden", "/1password", "/keepass", "/lastpass", "/dashlane", "/nordpass", "/proton pass",
     "/roboform", "/enpass", "/keeper",
     "/discord/local storage", "/discord/leveldb", "/telegram desktop/tdata", "/signal/",
-    "/whatsapp", "/steam/config", "/exodus/", "/electrum/", "/ethereum/keystore", "/atomic/",
+    "/whatsapp", "whatsappdesktop", "/steam/config", "/exodus/", "/electrum/", "/ethereum/keystore", "/atomic/",
     "/metamask", "/ledger live", "/.aws/", "/.azure/", "/.kube/", "/.docker/", "/.config/gh/",
     "/.gcloud", "/gcloud/", "/expressvpn", "/nordvpn", "/openvpn/config",
     "/localaistudio/data/", "/localaistudio/app/data/",
@@ -53,9 +53,13 @@ _DENY_EXT = (".kdbx", ".kdb", ".pfx", ".p12", ".pem", ".key", ".ppk", ".ovpn", "
 
 def _extra_sensitive(path: str) -> bool:
     p = "/" + re.sub(r"[\\/]+", "/", str(path or "")).casefold().strip("/") + "/"
-    if any(part in p for part in _DENY_DIR_PARTS):
-        return True
     name = p.rstrip("/").rsplit("/", 1)[-1].rstrip(". ")
+    # A protected place is a FOLDER (WhatsApp's data, a password manager's store). An ordinary file whose
+    # name merely contains the word ("WhatsApp Image 2026-01-01.jpeg" in Downloads) is not inside one.
+    is_file_name = bool(re.search(r"\.[a-z0-9]{1,5}$", name))
+    where = p.rstrip("/").rsplit("/", 1)[0] + "/" if is_file_name else p
+    if any(part in where for part in _DENY_DIR_PARTS):
+        return True
     return name in _DENY_FILES or name.endswith(_DENY_EXT)
 
 
@@ -136,6 +140,9 @@ def _patch_builtin_mcp() -> None:
     except Exception:
         logger.exception("Could not set the web helper's log")
     b._BUILTIN_SERVICE_ENV["lsfiles"] = ()
+    # Exact answers: arithmetic, dates, text counting, spreadsheet totals. No network, nothing written.
+    b._BUILTIN_SERVERS["lskit"] = ("localstudio/kit_server.py", "Medusa AI Studio: Exact answers")
+    b._BUILTIN_SERVICE_ENV["lskit"] = ()
     # Demi's picture editing: the helper only passes her steps to this app, with a key made at startup.
     b._BUILTIN_SERVERS["lsviper"] = ("localstudio/viper_server.py", "Medusa AI Studio: Picture editing")
     b._BUILTIN_SERVICE_ENV["lsviper"] = ("LS_VIPER_URL", "LS_VIPER_KEY")
@@ -521,7 +528,10 @@ def install(app) -> None:
     _NO_EXEC = ("/api/shell/", "/api/codex", "/api/claude/")
     # Removed features that change things: email, Cookbook (starts model servers) and
     # adding model providers (the two local models are fixed; only this process registers them).
-    _NO_WRITE = ("/api/email", "/api/cookbook", "/api/model-endpoints")
+    _NO_WRITE = ("/api/email", "/api/cookbook", "/api/model-endpoints",
+                 # Features Medusa does not have, whose routes could start a program on this PC or act on a
+                 # timer: adding tool servers (a "server" is any program), scheduled tasks, skills, webhooks.
+                 "/api/mcp", "/api/tasks", "/api/skills", "/api/webhooks", "/api/v1/chat", "/api/hwfit")
 
     @app.middleware("http")
     async def _localstudio_headers(request: Request, call_next):
@@ -532,6 +542,16 @@ def install(app) -> None:
             return JSONResponse({"detail": refused[1]}, status_code=refused[0],
                                 headers={"Cache-Control": "no-store"})
         phone.note_request(request)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and not phone.is_remote(request):
+            # (A paired phone's requests are checked the same way inside phone.gate.) A change may only be asked for by Medusa's own page. Another website open in a browser on this
+            # PC can aim a form at 127.0.0.1; the browser says where such a request came from, and it is refused.
+            origin = (request.headers.get("origin") or "").strip().lower()
+            host = (request.headers.get("host") or "").strip().lower()
+            site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+            if site == "cross-site" or (origin and origin.split("://", 1)[-1] != host):
+                diag.write("page-request", f"{request.method} {path} refused: it came from another site")
+                return JSONResponse({"detail": "That request did not come from Medusa's own page."}, status_code=403,
+                                    headers={"Cache-Control": "no-store"})
         if path.startswith(_NO_EXEC):
             return JSONResponse({"detail": "Running commands is disabled in Medusa AI Studio."}, status_code=403)
         if (path.startswith(_NO_WRITE) and request.method not in ("GET", "HEAD", "OPTIONS")

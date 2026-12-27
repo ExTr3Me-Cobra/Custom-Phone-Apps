@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.69 (built on Odysseus)
+MEDUSA AI STUDIO 3.70 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -16,6 +16,20 @@ After a successful install, the installer deletes the downloaded Medusa AI Studi
 Local AI Studio ZIPs (old and new) from Downloads, Desktop and Documents, plus their extracted
 folders. The folder you ran INSTALL.bat from is deleted a few seconds after the installer
 closes. Your installed app, chats and memory are not touched.
+
+
+EXACT ANSWERS (new in 3.70)
+---------------------------
+Language models are poor at arithmetic and counting, so Demi now has small tools that do those
+jobs exactly instead of guessing:
+- calculate: sums, percentages, averages, unit conversions (5 miles in km, 72 F to C).
+- date_calc: days between dates, a date plus or minus a span, the weekday of a date.
+- text_tool: count letters or words, sort or de-duplicate a list, compare two texts, test a pattern.
+- table: totals, averages, counts, filters and top rows from a .csv or .xlsx file in your folder.
+- random: a real random pick, number, dice roll, shuffle or password.
+They run on this PC only. They have no network, write nothing and run no commands. The table tool
+only READS a spreadsheet inside your own folder (the same folder the other file tools can read);
+the others touch no file at all. Currency conversion is not included, because rates need the web.
 
 
 INSTALL (one time)
@@ -146,9 +160,14 @@ What it can and cannot do:
   If she asks for a tool, the request is written down and not run. This also holds for tests sent
   through the Medusa app: they run in a separate test chat with tools, memory and your document
   library switched off, and the test chat is deleted afterwards.
+- Exact-answer tools in a test: Demi's calculator, date, text and random tools really run in a test
+  chat, because they only work on what the test itself wrote (they open no file and reach no
+  network). Her spreadsheet tool can only read the made-up folder described below, and only in a
+  round that allows that folder.
 - Picture tests: a round can let Demi's picture tool really run, but only on one of the stock
-  pictures that come with Demi Lab (lab\stock: a NASA astronaut photo, a cat, a coffee cup and a
-  rocket, with flaws added on purpose). Whatever picture she names, the tool is pointed at that
+  pictures that come with Demi Lab (lab\stock: a NASA astronaut photo, a cat, a coffee cup, a
+  rocket, a photographer, old coins, a Hubble star field and a drawn chart, some with flaws added
+  on purpose). Whatever picture she names, the tool is pointed at that
   stock picture. Your own pictures, files and Viper Vision window are never touched. The stock
   picture before and after her edit goes to your private repository with the results. Do not put
   your own pictures in lab\stock.

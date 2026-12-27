@@ -50,7 +50,7 @@ _viper: set = set()              # test chats that may really edit the lab's own
 _pic = {"token": "", "s": None, "name": ""}      # the one stock picture a picture test has open
 
 # Read-only tools a test chat may use on the made-up files. Every other tool gets the stand-in answer.
-FILE_TOOLS = frozenset({"read_file", "grep", "glob", "ls", "extract_text", "inspect_media"})
+FILE_TOOLS = frozenset({"read_file", "grep", "glob", "ls", "extract_text", "inspect_media", "mcp__lskit__table"})
 _PATTERN_KEYS = ("pattern", "glob")
 _DROP_KEYS = ("output_path", "exports", "timestamp_path", "caption")
 
@@ -109,20 +109,13 @@ def valid(request) -> bool:
 
 
 def mark(chat_id: str, system: str = "", files: bool = False, model: str = "", web: bool = False,
-         real: bool = False, warm: bool = False, viper: bool = False) -> None:
+         real: bool = False, warm: bool = False, viper: bool = False) -> bool:
     chat_id = str(chat_id or "")
     if not chat_id:
-        return
+        return False
     with _lock:
-        if len(_chats) > 500 and chat_id not in _chats:
-            old = next(iter(_chats))
-            _chats.pop(old)
-            _files.discard(old)
-            _web.discard(old)
-            _real.discard(old)
-            _warm.discard(old)
-            _viper.discard(old)
-            _models.pop(old, None)
+        if len(_chats) > 5000 and chat_id not in _chats:
+            return False            # never forget an old test chat (it would turn into an ordinary one): refuse new ones
         _chats[chat_id] = str(system or "")[:MAX_SYSTEM]
         if files and files_dir():
             _files.add(chat_id)
@@ -136,6 +129,7 @@ def mark(chat_id: str, system: str = "", files: bool = False, model: str = "", w
             _warm.add(chat_id)
         if viper:
             _viper.add(chat_id)
+    return True
 
 
 def model_for(chat_id: str) -> str | None:
@@ -243,7 +237,8 @@ def viper_call(content: str):
         args = {}
     if not isinstance(args, dict):
         args = {}
-    return True, json.dumps({"picture": "lab:" + token, "steps": args.get("steps")})
+    keep = {k: v for k, v in args.items() if k not in ("picture", "format")}     # the steps, however they were sent
+    return True, json.dumps({**keep, "picture": "lab:" + token})
 
 
 def real_on(chat_id: str) -> bool:
@@ -329,6 +324,9 @@ def real_call(tool: str, content: str):
             return "say", STUB, None
         if tool == "create_document":
             head, sep, rest = raw.lstrip("\n").partition("\n")
+            # The Library takes a page's title from its <title> tag when there is one: label that too.
+            rest = re.sub(r"(?i)(<title[^>]*>)\s*(?!" + re.escape(LABEL) + ")", lambda m: m.group(1) + LABEL + " ", rest, count=1)
+            head = re.sub(r"(?i)(<title[^>]*>)\s*(?!" + re.escape(LABEL) + ")", lambda m: m.group(1) + LABEL + " ", head, count=1)
             return "run", _label(head or "Untitled") + sep + rest, False
         if tool == "manage_documents":
             a = json.loads(text) if text.startswith("{") else {"action": text.split("\n", 1)[0]}

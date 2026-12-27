@@ -117,13 +117,16 @@ def effort_note(payload) -> None:
 # here by plain rules, and what is found is handed to Demi as a fact to pass on.
 _SCRIPT_MARK = "SCRIPT CHECK:"
 _PS_HINT = re.compile(r"(?i)powershell|\.ps1\b|\$\w+\s*=|\b(Get|Set|Remove|New|Copy|Move|Write|Test|Start|Stop)-[A-Za-z]+|\$_")
+# Other languages write "if ($a > 5)" too (PHP, Perl) or get pasted to be converted: then the rule does not apply.
+_NOT_PS = re.compile(r"(?i)<\?php|\bphp\b|\bperl\b|c#|\bcsharp\b|\bjavascript\b|\btypescript\b|\bjava\b|\bpython\b|\bbash\b|"
+                     r"\bc\+\+|\bfunction\s*\(|=>\s*\{|```(?!\s*(powershell|ps1|pwsh)?\s*\n)\w+")
 _PS_COND = re.compile(r"(?is)\b(?:if|elseif|while|until)\s*\(|(?:Where-Object|where|\?)\s*\{")
 _PS_WRONG = [
     (re.compile(r"(?<![-=<>2&|])>=(?!=)"), ">=", "-ge"),
     (re.compile(r"(?<![-=<>&|])<=(?!=)"), "<=", "-le"),
     (re.compile(r"(?<![=!<>])==(?!=)"), "==", "-eq"),
     (re.compile(r"!="), "!=", "-ne"),
-    (re.compile(r"(?<![-=<>2&|>])>(?![>=&])"), ">", "-gt"),
+    (re.compile(r"(?<![-=<>2&|>*\d])>(?![>=&])"), ">", "-gt"),
     (re.compile(r"(?<![-=<>&|<])<(?![<=#])"), "<", "-lt"),
     (re.compile(r"&&"), "&&", "-and"),
     (re.compile(r"\|\|"), "||", "-or"),
@@ -146,12 +149,13 @@ def _condition_bodies(text: str):
             depth -= ch == closer
             i += 1
         if not depth:
-            yield re.sub(r"'[^']*'|\"[^\"]*\"", "''", text[m.end():i - 1])
+            body = re.sub(r"'[^']*'|\"[^\"]*\"", "''", text[m.end():i - 1])
+            yield re.sub(r"\[[\w.,\s<>\[\]]*\]", "[]", body)          # a type such as [List<string>] is not a comparison
 
 
 def script_problems(text: str) -> list:
     text = str(text or "")
-    if len(text) > 40000 or not _PS_HINT.search(text):
+    if len(text) > 40000 or not _PS_HINT.search(text) or _NOT_PS.search(text):
         return []
     found = []
     for body in _condition_bodies(text):
@@ -174,8 +178,8 @@ def script_note(payload) -> None:
     if not found:
         return
     listed = "; ".join(f"it uses {w} inside a condition, which must be {r}" for w, r in found)
-    note = (_SCRIPT_MARK + " the PowerShell in the user's message was checked by a rule-based checker and has a real "
-            "bug: " + listed + ". In PowerShell > and < are file redirection, not comparisons (so 'if ($a > 5)' "
+    note = (_SCRIPT_MARK + " the script in the user's message was checked by a rule-based checker. If it is PowerShell, it "
+            "has a real bug: " + listed + ". In PowerShell > and < are file redirection, not comparisons (so 'if ($a > 5)' "
             "writes a file named 5 and never compares), and ==, !=, && and || are not PowerShell 5.1 operators. "
             "Tell the user about this bug first and show the corrected line. Then mention anything else you see.")
     payload["messages"] = [{**first, "content": first["content"] + "\n\n" + note}] + list(messages[1:])

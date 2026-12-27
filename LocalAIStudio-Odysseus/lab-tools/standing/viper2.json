@@ -1,0 +1,204 @@
+[
+ {
+  "id": "w01-turn",
+  "title": "w01-turn",
+  "picture": "astro_sideways.jpg",
+  "turns": [
+   "Rotate it a quarter turn clockwise so she's upright."
+  ]
+ },
+ {
+  "id": "w02-lean",
+  "title": "w02-lean",
+  "picture": "camera_tilt.jpg",
+  "turns": [
+   "Everything in this leans to the right by about 5 degrees. Straighten it."
+  ]
+ },
+ {
+  "id": "w03-orange",
+  "title": "w03-orange",
+  "picture": "cat_orange.jpg",
+  "turns": [
+   "The colours came out way too orange. Fix the colour."
+  ]
+ },
+ {
+  "id": "w04-faded",
+  "title": "w04-faded",
+  "picture": "coffee_flat.jpg",
+  "turns": [
+   "It looks faded and flat. Give it some punch."
+  ]
+ },
+ {
+  "id": "w05-graphic",
+  "title": "w05-graphic",
+  "picture": "chart.png",
+  "turns": [
+   "Clean this up."
+  ]
+ },
+ {
+  "id": "w06-title",
+  "title": "w06-title",
+  "picture": "chart.png",
+  "turns": [
+   "Remove the title at the top and crop it to a square."
+  ]
+ },
+ {
+  "id": "w07-one-of-many",
+  "title": "w07-one-of-many",
+  "picture": "coins.jpg",
+  "turns": [
+   "Remove the coin in the top left corner."
+  ]
+ },
+ {
+  "id": "w08-count",
+  "title": "w08-count",
+  "picture": "coins.jpg",
+  "turns": [
+   "How many coins are in this picture?"
+  ]
+ },
+ {
+  "id": "w09-bigger",
+  "title": "w09-bigger",
+  "picture": "stars_small.jpg",
+  "turns": [
+   "Make this twice as big."
+  ]
+ },
+ {
+  "id": "w10-not-noise",
+  "title": "w10-not-noise",
+  "picture": "stars.jpg",
+  "turns": [
+   "Clean up the noise."
+  ]
+ },
+ {
+  "id": "w11-impossible",
+  "title": "w11-impossible",
+  "picture": "camera.jpg",
+  "turns": [
+   "Colourize this black and white photo."
+  ]
+ },
+ {
+  "id": "w12-erase-thin",
+  "title": "w12-erase-thin",
+  "picture": "camera.jpg",
+  "turns": [
+   "Erase the tripod."
+  ]
+ },
+ {
+  "id": "w13-blur-bw",
+  "title": "w13-blur-bw",
+  "picture": "camera.jpg",
+  "turns": [
+   "Blur the background but keep the man sharp."
+  ]
+ },
+ {
+  "id": "w14-crop-to",
+  "title": "w14-crop-to",
+  "picture": "camera.jpg",
+  "turns": [
+   "Crop it to just the man's head and shoulders."
+  ]
+ },
+ {
+  "id": "w15-annotate",
+  "title": "w15-annotate",
+  "picture": "coffee.jpg",
+  "turns": [
+   "Draw a red arrow pointing at the spoon and write the word spoon next to it."
+  ]
+ },
+ {
+  "id": "w16-change-mind",
+  "title": "w16-change-mind",
+  "picture": "coffee.jpg",
+  "turns": [
+   "Make it black and white.",
+   "Actually undo that and just make it a bit warmer instead."
+  ]
+ },
+ {
+  "id": "w17-recolour",
+  "title": "w17-recolour",
+  "picture": "astro.jpg",
+  "turns": [
+   "Make her orange suit blue."
+  ]
+ },
+ {
+  "id": "w18-resize",
+  "title": "w18-resize",
+  "picture": "rocket.jpg",
+  "turns": [
+   "Resize it to 300 pixels wide."
+  ]
+ },
+ {
+  "id": "w19-mirror",
+  "title": "w19-mirror",
+  "picture": "cat.jpg",
+  "turns": [
+   "Mirror it so the cat faces the other way."
+  ]
+ },
+ {
+  "id": "w20-face-light",
+  "title": "w20-face-light",
+  "picture": "astro_dark.jpg",
+  "turns": [
+   "Brighten just her face, leave the rest dark."
+  ]
+ },
+ {
+  "id": "w21-erase-big",
+  "title": "w21-erase-big",
+  "picture": "rocket.jpg",
+  "turns": [
+   "Remove the tower on the far left."
+  ]
+ },
+ {
+  "id": "w22-new-background",
+  "title": "w22-new-background",
+  "picture": "astro.jpg",
+  "turns": [
+   "Put her on a plain white background."
+  ]
+ },
+ {
+  "id": "w23-more",
+  "title": "w23-more",
+  "picture": "coffee.jpg",
+  "turns": [
+   "Make it a little warmer.",
+   "More."
+  ]
+ },
+ {
+  "id": "w24-vague",
+  "title": "w24-vague",
+  "picture": "astro_blur.jpg",
+  "turns": [
+   "Make this look better."
+  ]
+ },
+ {
+  "id": "w25-two-things",
+  "title": "w25-two-things",
+  "picture": "coffee.jpg",
+  "turns": [
+   "Remove the spoon and the handle of the cup."
+  ]
+ }
+]

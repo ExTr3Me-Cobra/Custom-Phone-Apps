@@ -108,7 +108,7 @@ def unfiltered_model(refresh: bool = False) -> str | None:
     import time
     import urllib.request
     found, when = _unfiltered_found
-    if not refresh and when and (found or time.time() - when < 60):
+    if not refresh and when and time.time() - when < 60:
         return found
     name = None
     try:
@@ -129,7 +129,9 @@ def unfiltered_model(refresh: bool = False) -> str | None:
 
 def get_persona(session_id: str) -> dict:
     with _lock:
-        p = _load()["personas"].get(str(session_id or ""), {})
+        all_p = _load().get("personas")
+        p = all_p.get(str(session_id or ""), {}) if isinstance(all_p, dict) else {}
+        p = p if isinstance(p, dict) else {}
         return {"personality": str(p.get("personality") or ""), "rules": str(p.get("rules") or "")}
 
 

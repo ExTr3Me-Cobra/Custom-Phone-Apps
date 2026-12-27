@@ -142,7 +142,7 @@ def decode(data: bytes) -> tuple[Image.Image, str, bytes | None, bytes | None]:
             raise ViperError(f"That picture is too large to edit here ({probe.width} x {probe.height}). "
                              f"The limit is {MAX_PIXELS // 1_000_000} megapixels.")
         exif = probe.info.get("exif")
-        icc = probe.info.get("icc_profile")
+        icc = probe.info.get("icc_profile") if probe.mode in ("RGB", "RGBA") else None   # a CMYK or grey profile does not fit the RGB result
         try:
             probe.seek(0)                                   # an animation: its first frame
         except Exception:
@@ -155,7 +155,15 @@ def decode(data: bytes) -> tuple[Image.Image, str, bytes | None, bytes | None]:
         raise ViperError("That picture is too large to edit here.")
     except Exception:
         raise ViperError("That picture could not be opened. It may be damaged.")
-    has_alpha = img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info)
+    if img.mode.startswith("I;16") or img.mode in ("I", "F"):
+        # 16-bit grey (scans, astronomy, depth maps): bring the range down to 8 bits, or it opens all white.
+        import numpy as np
+        a = np.asarray(img).astype(np.float64)
+        top = 255.0 if a.max() <= 255 else 65535.0 if a.max() <= 65535 else float(a.max())
+        if img.mode == "F" and a.max() <= 1.0:
+            top = 1.0
+        img = Image.fromarray(np.clip(a / top * 255.0 + 0.5, 0, 255).astype(np.uint8), "L")
+    has_alpha = img.mode in ("RGBA", "LA", "PA") or "transparency" in img.info
     if has_alpha:
         img = img.convert("RGBA")
         if img.getextrema()[3][0] == 255:
@@ -266,8 +274,16 @@ def export(s: Session, fmt: str = "", quality: int = 95, max_side: int = 0, keep
     fmt = str(fmt or "").upper().replace("JPG", "JPEG") or default_format(s)
     if fmt not in FORMATS:
         raise ViperError("Pick JPG, PNG or WebP.")
-    quality = max(1, min(100, int(quality or 95)))
-    img = fit(img, max(0, int(max_side or 0)))
+    try:
+        quality = max(1, min(100, int(float(quality or 95))))
+        max_side = max(0, int(float(max_side or 0)))
+    except (TypeError, ValueError):
+        quality, max_side = 95, 0
+    img = fit(img, max_side)
+    if fmt == "WEBP" and max(img.size) > 16383:
+        raise ViperError("WebP cannot hold a picture with a side over 16,383 pixels. Pick JPG or PNG.")
+    if fmt == "JPEG" and max(img.size) > 65535:
+        raise ViperError("JPG cannot hold a picture with a side over 65,535 pixels. Pick PNG.")
     kw: dict = {}
     if fmt == "JPEG":
         if img.mode == "RGBA":                              # JPG has no see-through: put a plain colour behind
@@ -295,5 +311,8 @@ def export(s: Session, fmt: str = "", quality: int = 95, max_side: int = 0, keep
         out = io.BytesIO()
         kw.pop("exif", None)
         kw.pop("icc_profile", None)
-        img.save(out, fmt, **kw)
+        try:
+            img.save(out, fmt, **kw)
+        except Exception as e:
+            raise ViperError(f"The picture could not be saved as {FORMATS[fmt][0] if fmt in FORMATS else fmt} ({type(e).__name__}). Try another format.") from None
     return out.getvalue(), export_name(s, fmt), FORMATS[fmt][1]

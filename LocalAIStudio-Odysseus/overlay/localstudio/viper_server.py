@@ -88,6 +88,10 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
         return [TextContent(type="text", text=f"Unknown tool {name}")]
     args = arguments if isinstance(arguments, dict) else {}
     steps = args.get("steps")
+    if steps is None:                                # the list under another name, or one step given directly
+        steps = next((args[k] for k in ("step", "edits", "operations", "actions", "ops") if args.get(k)), None)
+        if steps is None and (args.get("do") or args.get("op")):
+            steps = [{k: v for k, v in args.items() if k not in ("picture", "format")}]
     if isinstance(steps, str):                       # some models send the list as text
         try:
             steps = json.loads(steps)

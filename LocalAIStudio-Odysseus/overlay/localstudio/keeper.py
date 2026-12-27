@@ -185,7 +185,12 @@ class Handler(BaseHTTPRequestHandler):
         with _lock:
             _refusals[:] = [t for t in _refusals if now - t < 60]
             too_many = len(_refusals) >= 10
-        if too_many or not _paired(token):
+        ok = _paired(token)                # a paired phone is never locked out by someone else's refusals
+        if not ok and too_many:
+            time.sleep(1)
+            self._answer(403, {"ok": False})
+            return
+        if not ok:
             with _lock:
                 _refusals.append(now)
             time.sleep(1)

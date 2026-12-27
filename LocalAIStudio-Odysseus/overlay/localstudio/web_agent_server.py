@@ -444,6 +444,9 @@ def _pick_model() -> str:
         for m in (MODEL_MAIN, MODEL_VISION):
             if m in loaded:
                 return m
+        other = [m for m in loaded if m and "embed" not in m.lower()]
+        if other:                       # the Unfiltered model is in memory: use it, do not load a second 20 GB one beside it
+            return other[0]
     except Exception:
         pass
     return MODEL_MAIN

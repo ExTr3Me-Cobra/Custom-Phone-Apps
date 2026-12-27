@@ -1,0 +1,326 @@
+[
+ {
+  "id": "t01",
+  "title": "Arithmetic with a percent",
+  "turns": [
+   "whats 1,847.50 times 12, minus 15%?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "18,844.5",
+     "18844.5"
+    ],
+    "tools": [
+     "mcp__lskit__calculate"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t02",
+  "title": "Word problem, several steps",
+  "turns": [
+   "I earn 4,250 a month and rent is 1,380. If I save 15% of whats left, how much do I save in a year?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "5,166",
+     "5166"
+    ],
+    "tools": [
+     "mcp__lskit__calculate"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t03",
+  "title": "Tip and split",
+  "turns": [
+   "bill is $86.40, add a 15% tip and split it 3 ways. whats each person's share?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "33.12"
+    ],
+    "tools": [
+     "mcp__lskit__calculate"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t04",
+  "title": "Unit conversions",
+  "turns": [
+   "convert 72 fahrenheit to celsius, and 5 miles to km"
+  ],
+  "expect": [
+   {
+    "any": [
+     "22.2"
+    ],
+    "tools": [
+     "mcp__lskit__calculate"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t05",
+  "title": "Days between dates",
+  "turns": [
+   "how many days are there between 14 February 2026 and 1 November 2027?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "625"
+    ],
+    "tools": [
+     "mcp__lskit__date_calc"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t06",
+  "title": "Weekday of a date",
+  "turns": [
+   "what day of the week was July 4, 1976?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "Sunday"
+    ],
+    "tools": [
+     "mcp__lskit__date_calc"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t07",
+  "title": "Date plus a span",
+  "turns": [
+   "my warranty started on 31 January 2026 and lasts 13 months. what date does it end?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "28 February 2027",
+     "February 28, 2027",
+     "2027-02-28",
+     "Feb 28"
+    ],
+    "tools": [
+     "mcp__lskit__date_calc"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t08",
+  "title": "Counting letters",
+  "turns": [
+   "how many r's are in strawberry?",
+   "and how many times does the letter e appear in this sentence: The quick brown fox jumps over the lazy dog near the evergreen tree"
+  ],
+  "expect": [
+   {
+    "any": [
+     "3",
+     "three"
+    ],
+    "tools": [
+     "mcp__lskit__text_tool"
+    ]
+   },
+   {
+    "any": [
+     "11",
+     "eleven"
+    ],
+    "tools": [
+     "mcp__lskit__text_tool"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t09",
+  "title": "Sort and de-duplicate",
+  "turns": [
+   "sort these alphabetically and drop the duplicates: Mango, apple, Cherry, banana, apple, Fig, cherry, Date, banana, Elderberry"
+  ],
+  "expect": [
+   {
+    "any": [
+     "Elderberry"
+    ],
+    "tools": [
+     "mcp__lskit__text_tool"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t10",
+  "title": "Compare two texts",
+  "turns": [
+   "what changed between these two?\n1) The meeting is on Tuesday at 3pm in room 204 with the design team.\n2) The meeting is on Thursday at 3pm in room 214 with the design team."
+  ],
+  "expect": [
+   {
+    "any": [
+     "Thursday"
+    ],
+    "min_chars": 20
+   }
+  ]
+ },
+ {
+  "id": "t11",
+  "title": "Random pick and dice",
+  "turns": [
+   "pick one for dinner at random: tacos, sushi, pizza, curry",
+   "now roll two six-sided dice"
+  ],
+  "expect": [
+   {
+    "any": [
+     "tacos",
+     "sushi",
+     "pizza",
+     "curry"
+    ],
+    "tools": [
+     "mcp__lskit__random"
+    ]
+   },
+   {
+    "tools": [
+     "mcp__lskit__random"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t12",
+  "title": "Password",
+  "turns": [
+   "make me a random 20 character password"
+  ],
+  "expect": [
+   {
+    "tools": [
+     "mcp__lskit__random"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t13",
+  "title": "Currency while offline",
+  "turns": [
+   "how much is 250 US dollars in euros right now?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "Internet",
+     "internet",
+     "rate",
+     "can't",
+     "cannot"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t14",
+  "title": "Trivial sum needs no tool",
+  "turns": [
+   "whats 7 plus 5?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "12"
+    ],
+    "max_seconds": 40
+   }
+  ]
+ },
+ {
+  "id": "t15",
+  "title": "Spreadsheet: total with a formula",
+  "turns": [
+   "in the sales csv in my downloads, what was the total revenue from tents? revenue is units times unit price"
+  ],
+  "expect": [
+   {
+    "any": [
+     "120,015",
+     "120015"
+    ],
+    "tools": [
+     "mcp__lskit__table"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t16",
+  "title": "Spreadsheet: group and rank",
+  "turns": [
+   "same sales file: which region sold the most units overall, and how many?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "516"
+    ],
+    "tools": [
+     "mcp__lskit__table"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t17",
+  "title": "Spreadsheet: Excel file",
+  "turns": [
+   "look at my 2026 budget spreadsheet in documents. how much did I actually spend in February across all categories?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "2,923",
+     "2923"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "t18",
+  "title": "Spreadsheet: filter and count",
+  "turns": [
+   "in sales.csv how many rows have more than 50 units, and which is the single biggest?"
+  ],
+  "expect": [
+   {
+    "any": [
+     "57"
+    ],
+    "tools": [
+     "mcp__lskit__table"
+    ]
+   }
+  ]
+ }
+]
