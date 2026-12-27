@@ -461,6 +461,20 @@ class LevelTest {
         assertTrue(!m.boosted(1000 + 39 * 300))
         for (k in 40 until 45) hit(m, k)
         assertTrue(m.boosted(1000 + 44 * 300))
+        // A wrong tap while it runs ends it at once, and the next tap is worth the plain amount again.
+        val x = GameEngine(notes, 1, 60000, 5, true)
+        for (k in 0..26) hit(x, k)
+        assertTrue(x.boosted(1000 + 26 * 300))
+        x.wrongTap(0, 1000 + 26 * 300 + 100)
+        assertTrue(!x.boosted(1000 + 26 * 300 + 100))
+        val was = x.score
+        hit(x, 27)
+        assertEquals(101, x.score - was)
+        // A tile that goes by untapped ends it too.
+        val y = GameEngine(notes, 1, 60000, 5, true)
+        for (k in 0..26) hit(y, k)
+        y.update(1000 + 28 * 300)
+        assertTrue(y.misses > 0 && !y.boosted(1000 + 28 * 300))
         // Only Perfects count: 30 hits that are each 100 ms late (Great) start nothing, and don't wipe the count either.
         val g = GameEngine(notes, 1, 60000, 5, true)
         for (k in 0 until 10) hit(g, k)

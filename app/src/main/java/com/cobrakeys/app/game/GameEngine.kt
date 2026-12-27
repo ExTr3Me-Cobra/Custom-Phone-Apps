@@ -299,6 +299,7 @@ class GameEngine(
         score = (score - cost).coerceAtLeast(0)
         combo = 0
         cleanHits = 0
+        if (now < boostUntil) boostUntil = now           // a mistake ends a running multiplier at once
         if (!noFail && hearts > 0) hearts--
         lastJudge = 4
         lastJudgeAt = now

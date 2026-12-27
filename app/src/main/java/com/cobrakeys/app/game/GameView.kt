@@ -194,16 +194,6 @@ class GameView(context: Context, private val session: Play) : View(context) {
                 tilePaint.color = withAlpha(color, alpha)
                 rect.set(left - grow, top - grow, right + grow, bottom + grow)
                 canvas.drawRoundRect(rect, corner, corner, tilePaint)
-                if (tile.state == Tile.PENDING && bottom - tapH / 2 > 0) {
-                    // A dot in the middle of every tile (on a hold: of its head), exactly where it meets the line.
-                    // Quick tiles that overlap into one block can still be counted by their dots.
-                    val cx = (left + right) / 2
-                    val cy = headY
-                    tilePaint.color = withAlpha(0xFF06140C.toInt(), 0.55f * alpha)
-                    canvas.drawCircle(cx, cy, tapH * 0.17f, tilePaint)
-                    tilePaint.color = withAlpha(0xFFFFFFFF.toInt(), 0.95f * alpha)
-                    canvas.drawCircle(cx, cy, tapH * 0.09f, tilePaint)
-                }
                 if (tile.state == Tile.PENDING || tile.state == Tile.HOLDING) {
                     // A light strip across the top edge, and a bright head on hold tiles.
                     tilePaint.color = withAlpha(0xFFFFFFFF.toInt(), 0.22f)
@@ -220,6 +210,16 @@ class GameView(context: Context, private val session: Play) : View(context) {
                             canvas.drawRoundRect(rect, corner, corner, tilePaint)
                         }
                     }
+                }
+                if (tile.state == Tile.PENDING && bottom - tapH / 2 > 0) {
+                    // Drawn last, so it sits on top of a hold's bright head. A dot in the middle of every tile (on a hold: of its head), exactly where it meets the line.
+                    // Quick tiles that overlap into one block can still be counted by their dots.
+                    val cx = (left + right) / 2
+                    val cy = headY
+                    tilePaint.color = withAlpha(0xFF06140C.toInt(), 0.55f * alpha)
+                    canvas.drawCircle(cx, cy, tapH * 0.17f, tilePaint)
+                    tilePaint.color = withAlpha(0xFFFFFFFF.toInt(), 0.95f * alpha)
+                    canvas.drawCircle(cx, cy, tapH * 0.09f, tilePaint)
                 }
             }
             i++

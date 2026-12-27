@@ -522,14 +522,14 @@ private fun SettingsSheet(sync: () -> Unit, close: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Text("Perfect line: ${(line * 100).roundToInt()}% of the way down", fontWeight = FontWeight.SemiBold)
             Text(
-                "Drag the line to where you want to tap. Higher gives your thumbs more room below it; tiles still take the same time to reach it.",
+                "Opens the game screen with tiles falling, where you drag the line to where you want to tap. " +
+                    "Higher gives your thumbs more room below it; tiles still take the same time to reach it.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            LinePicker(
-                line, intArrayOf(1700, 1400, 1150, 950, 780)[speed.roundToInt().coerceIn(1, 5) - 1],
-                onChange = { line = (it * 100).roundToInt() / 100f }, onDone = { Settings.setLine(context, line) },
-            )
-            if ((line * 100).roundToInt() != 80) TextButton(onClick = { line = 0.8f; Settings.setLine(context, 0.8f) }) { Text("Put it back where it was") }
+            val moved = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+            ) { line = Settings.line(context) }
+            OutlinedButton(onClick = { moved.launch(Intent(context, LineActivity::class.java)) }) { Text("Move the perfect line") }
 
             val ms = offset.roundToInt()
             Text(
