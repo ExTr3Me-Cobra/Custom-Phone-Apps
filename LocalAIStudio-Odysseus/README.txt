@@ -1,4 +1,4 @@
-MEDUSA AI STUDIO 3.71 (built on Odysseus)
+MEDUSA AI STUDIO 3.72 (built on Odysseus)
 ========================================
 
 A private AI chat app that runs entirely on your PC. It is PewDiePie's Odysseus app
@@ -268,6 +268,9 @@ Rotate and crop, Adjust, and Draw and decorate.
   draw an arrow with a label on a thing. Photo repair steps are refused on charts and screenshots,
   where they only do harm. After each edit she is told what the editor acted on and how much
   changed, and is told to say so when that does not match what you asked.
+  New in 3.72: when you ask for something none of her tools can do, she is told to say so first
+  instead of running a look-alike step; she may offer the nearest real thing and does it only if
+  you agree. A crop that cuts away a good part of the picture is reported to her so she tells you.
   "Let Demi look (slower)": with this on, the picture model (Gemma) also looks at your picture
   before the edit and compares before and after, and Demi fixes what it reports. A reduced copy of
   the picture is handed, in memory, to the picture model on this PC and nowhere else. It is slower

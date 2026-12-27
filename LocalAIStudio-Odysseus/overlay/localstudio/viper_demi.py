@@ -245,10 +245,30 @@ def _part(s, words: str, whole: dict):
     return dict(best, score=max(best["score"], SURE))
 
 
+def _whole_named(s, words: str, m: np.ndarray) -> bool:
+    """Do the words name the whole selected thing ("woman", "red car"), or a part of it the editor could
+    not single out ("cup handle" that came back as the cup)? Only a whole thing may be erased as "big"."""
+    toks = [t for t in re.findall(r"[a-z][a-z'-]+", _split_pos(words)[0].lower()) if t not in ("the", "a", "an")]
+    if len(toks) < 2:
+        return True
+    ys, xs = np.nonzero(m >= 128)
+    if not len(xs):
+        return False
+    H, W = m.shape[:2]
+    box = [xs.min() / W, ys.min() / H, (xs.max() + 1) / W, (ys.max() + 1) / H]
+    for c in _hits(s, toks[-1], 6, 0.3):
+        l, t, r, b = max(box[0], c["box"][0]), max(box[1], c["box"][1]), min(box[2], c["box"][2]), min(box[3], c["box"][3])
+        inter = max(0.0, r - l) * max(0.0, b - t)
+        if inter / max(1e-6, _area(box) + _area(c["box"]) - inter) > 0.5:
+            return True
+    return False
+
+
 def _found(s, words: str, every: bool = False) -> list:
     """Boxes of the named thing, surest first. "the coin top left" picks by place among all the coins."""
     viper_ai._need(["finder"])
     viper_ai._worker.use = ["finder", "sam_enc", "sam_dec", "lama"]
+    words = re.sub(r"^\s*(?:find|locate|select)\s+(?:the\s+)?", "", str(words), flags=re.I) or str(words)
     noun, pos = _split_pos(words)
     if pos and noun:
         many = _singles([h for h in _hits(s, noun, 40, 0.3) if h["score"] >= 0.35])
@@ -261,10 +281,9 @@ def _found(s, words: str, every: bool = False) -> list:
     hits = _hits(s, words)
     if not hits:
         raise ViperError(f'Nothing was found that looks like "{str(words)[:60]}". Try other words, or ask the user to point at it.')
-    if not every:
-        part = _part(s, words, hits[0])
-        if part:
-            return [part]
+    part = _part(s, words, hits[0])              # also with "all": a part is one thing
+    if part:
+        return [part]
     return hits if every else hits[:1]
 
 
@@ -378,7 +397,9 @@ def _mask_named(s, words: str, every: bool = False):
         raise ViperError(f'Nothing was found that looks like "{str(words)[:60]}".')
     sure = "sure" if hits[0]["score"] >= 0.6 else "fairly sure" if hits[0]["score"] >= 0.5 else "NOT sure it is the right thing"
     _said.append(f'for "{str(words)[:60]}" the editor used {"%d things, the first at " % len(hits) if len(hits) > 1 else "the thing at "}'
-                 f'{_where(hits[0]["box"])}, covering {round(float((m >= 128).mean()) * 100)} percent of the picture; it is {sure}')
+                 f'{_where(hits[0]["box"])}, covering {round(float((m >= 128).mean()) * 100)} percent of the picture; it is {sure}'
+                 + (" (a part such as a face sits where the editor found it, not at the centre of the whole person or thing: "
+                    "keep this, do not swap it for a spot of your own)" if sure == "sure" and float((m >= 128).mean()) < 0.06 else ""))
     return m, len(hits)
 
 
@@ -546,8 +567,9 @@ def one(s: viper.Session, step: dict, report) -> str:
         return "arrow" + (" and label" if words else "")
     if do in ("denoise", "jpeg_cleanup", "low_light", "fix_exposure", "deblur", "auto_tone") and not step.get("force") and _is_graphic(s):
         raise ViperError(f"{do} was not run: this picture is a graphic, chart, drawing or screenshot, not a photo, and photo repair "
-                         "would only tint or soften it. It has no noise, blur or exposure fault to repair. Tell the user that; if "
-                         'they still want it, add "force": true to the step.')
+                         "would only tint or soften it. It has no noise, blur or exposure fault to repair. Do NOT run adjust or any "
+                         "other step in its place: stop, tell the user it is a clean graphic with nothing to repair, and ask "
+                         'what exactly they want changed. Only if the user insists on this step, add "force": true.')
     if do == "auto_tone":
         rgb, alpha = viper_ai._split(img)
         out = viper_ai._join(_auto_tone(rgb, _pct(step.get("strength"), 1.0)), alpha)
@@ -588,6 +610,11 @@ def one(s: viper.Session, step: dict, report) -> str:
             if box[2] - box[0] > 0.999 and box[3] - box[1] > 0.999:
                 raise ViperError("That crop is the whole picture, so nothing changed. The picture already has that shape.")
             out, label = viper_ops.crop(img, box, 0), "Crop"
+            cw, ch = round((1 - (box[2] - box[0])) * 100), round((1 - (box[3] - box[1])) * 100)
+            if step.get("ratio") and max(cw, ch) >= 15:
+                _said.append(f"the crop cut away {max(cw, ch)} percent of the picture's {'width (both sides)' if cw >= ch else 'height (top and bottom)'}; "
+                             "whatever was there is gone, so tell the user that plainly"
+                             + (", and that on a chart or screenshot this cuts into the content" if _is_graphic(s) else ""))
         else:
             if do == "text" and step.get("find") and step.get("x") is None:
                 l, t, r, b = _found(s, step["find"])[0]["box"]          # by a named thing: just above it, or below if there is no room
@@ -708,11 +735,17 @@ def one(s: viper.Session, step: dict, report) -> str:
               int(min(l, r) * W):max(int(min(l, r) * W) + 1, int(math.ceil(max(l, r) * W)))] = 255
         else:
             m = _target(s, step)[0]
-            if (step.get("find") or isinstance(step.get("at"), str)) and float((m >= 128).mean()) > 0.15 and not step.get("big"):
+            named = str(step.get("find") or (step.get("at") if isinstance(step.get("at"), str) else "") or "")
+            big_ok = bool(step.get("big")) and _whole_named(s, named, m)
+            if named and float((m >= 128).mean()) > 0.15 and not big_ok:
                 said = _said.pop() if _said else ""
+                wide = len(re.findall(r"[A-Za-z]+", str(step.get("find") or step.get("at") or ""))) >= 2
                 raise ViperError("Nothing was erased: " + said + ". That is too much of the picture to erase cleanly and it may be "
-                                 "the wrong thing. Try other words, ask the user to point at it, or add \"big\": true to the step "
-                                 "if the user really means that large thing.")
+                                 "the wrong thing. " + (
+                                     "The words name a part or one of several, and the editor could not single it out: try the "
+                                     "part's own word alone, or ask the user to point at it. Do not force it." if wide else
+                                     "Try other words, ask the user to point at it, or add \"big\": true to the step if the "
+                                     "user really means that large thing."))
         if float((m >= 128).mean()) > 0.6:
             raise ViperError("That would erase most of the picture. Pick a smaller thing.")
         viper_ai._focus("blemish")

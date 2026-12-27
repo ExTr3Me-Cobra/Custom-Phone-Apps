@@ -34,6 +34,20 @@ try:
 except Exception:
     pass
 
+try:
+    # The first spreadsheet call used to load the app's settings module in the middle of the call,
+    # and on Windows that froze until the next message came in. Walk the whole path once now.
+    kit._allowed_roots()
+    Path.home().resolve()
+    for _enc in ("utf-8-sig", "utf-16", "cp1252", "latin-1"):
+        b"a,b".decode(_enc, "replace")
+    import csv as _csv, io as _io  # noqa: E402
+    list(_csv.reader(_io.StringIO("a,b\n1,2")))
+    kit.calculate("1+1")
+    kit.date_calc({"action": "today"})
+except Exception:
+    pass
+
 server = Server("lskit")
 
 _S = {"type": "string"}
