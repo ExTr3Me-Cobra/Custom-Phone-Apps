@@ -7,6 +7,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.provider.Settings
 import com.rammonitor.app.adb.AdbManager
+import com.rammonitor.app.data.keyPkg
+import com.rammonitor.app.data.keyUser
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.DataOutputStream
 import java.net.InetSocketAddress
@@ -65,7 +67,7 @@ object Shell {
     @Synchronized
     fun ensure(ctx: Context): Boolean {
         val app = ctx.applicationContext
-        if (alive(app)) return true
+        if (alive(app) && helperCurrent(app)) return true      // an older helper is replaced below
         if (!onWifi(app)) {
             status.value = "Not on Wi-Fi. Wireless debugging only works on Wi-Fi."
             return false
@@ -169,6 +171,50 @@ object Shell {
         exec(ctx, "ps -A -o NAME", 15000)?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
 
     fun isRunning(names: Set<String>, pkg: String) = names.any { it == pkg || it.startsWith("$pkg:") }
+
+    /** False when the running helper is from an older version of the app (it lacks the freeze safety net). */
+    fun helperCurrent(ctx: Context): Boolean =
+        exec(ctx, "__version__", 4000)?.trim() == "ramd ${com.rammonitor.app.daemon.Daemon.VERSION}"
+
+    /** Writes the list of frozen apps where the helper can read it after the app is uninstalled. */
+    private fun syncFrozen(ctx: Context) {
+        val lines = Prefs.frozen(ctx).joinToString("\\n") { "${keyUser(it)} ${keyPkg(it)}" }
+        val f = com.rammonitor.app.daemon.Daemon.FROZEN_FILE
+        exec(ctx, if (lines.isEmpty()) "rm -f $f" else "printf '$lines\\n' > $f", 8000)
+    }
+
+    /**
+     * Freeze: switches an app off completely until it is unfrozen. Nothing can start it.
+     * System apps are refused. Returns null on success, else why not.
+     */
+    fun freeze(ctx: Context, key: String): String? {
+        val pkg = keyPkg(key)
+        val info = try { ctx.packageManager.getApplicationInfo(pkg, 0) } catch (e: Exception) { return "App not found." }
+        if ((info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) return "System apps can't be frozen."
+        if (pkg == ctx.packageName) return "That's this app."
+        if (!alive(ctx)) return "Not connected. Open Setup."
+        if (!helperCurrent(ctx)) return "The helper is from an older version. Tap Connect in Setup once (on Wi-Fi), then try again."
+        // The list is saved first, so the safety net knows about the app even if something fails after.
+        Prefs.setFrozen(ctx, key, true)
+        syncFrozen(ctx)
+        val out = exec(ctx, "pm disable-user --user ${keyUser(key)} $pkg", 20000)
+        if (out == null || !out.contains("disabled")) {
+            Prefs.setFrozen(ctx, key, false); syncFrozen(ctx)
+            return "Android refused: ${out?.trim()?.take(120) ?: "no answer"}"
+        }
+        return null
+    }
+
+    fun unfreeze(ctx: Context, key: String): String? {
+        if (!alive(ctx)) return "Not connected. Open Setup."
+        val out = exec(ctx, "pm enable --user ${keyUser(key)} ${keyPkg(key)}", 20000)
+        if (out == null || !(out.contains("enabled") || out.contains("Unknown package") || out.contains("not found"))) {
+            return "Android refused: ${out?.trim()?.take(120) ?: "no answer"}"
+        }
+        Prefs.setFrozen(ctx, key, false)
+        syncFrozen(ctx)
+        return null
+    }
 
     fun forceStop(ctx: Context, pkg: String, user: Int): Boolean =
         exec(ctx, "am force-stop --user $user $pkg", 15000) != null

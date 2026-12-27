@@ -65,6 +65,9 @@ fun SetupScreen(connected: Boolean) {
     var code by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
+    var showSystem by remember { mutableStateOf(com.rammonitor.app.Prefs.showSystem(ctx)) }
+    var helperOld by remember { mutableStateOf(false) }
+    LaunchedEffect(connected) { helperOld = connected && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { !Shell.helperCurrent(ctx) } }
     var refresh by remember { mutableIntStateOf(0) }
 
     // Re-check the ticks whenever you come back to this screen.
@@ -90,6 +93,7 @@ fun SetupScreen(connected: Boolean) {
             Column(Modifier.padding(16.dp)) {
                 Text(if (connected) "✅ Connected. Everything works." else "❌ Not connected", fontWeight = FontWeight.Bold)
                 if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
+                if (helperOld) Text("⚠️ The helper is from an older version. Tap Connect (step 3) once while on Wi-Fi to update it; Freeze needs that.")
                 Text((if (usage) "✅" else "❌") + " Can see when apps were last on screen (auto kill)")
                 Text((if (battery) "✅" else "❌") + " Protected from battery saving")
                 Text((if (Shell.canWriteSecure(ctx)) "✅" else "❌") + " Reconnects by itself after a restart")
@@ -163,6 +167,16 @@ fun SetupScreen(connected: Boolean) {
                 Text("• After the phone restarts, the app reconnects by itself the first time it is on a Wi-Fi network where you ticked \"Always allow\". Until then only total RAM is recorded.")
                 Text("• Once connected it keeps working without Wi-Fi.")
                 Text("• Turning off USB debugging or Developer options disconnects it.")
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Show system apps", fontWeight = FontWeight.Bold)
+                    Text("On: apps that came with the phone are listed one by one and can be cleared, stopped or given an auto setting. Off: they show as one protected \"System apps\" entry that can't be changed. Auto settings you already gave them keep running; remove those on the Auto kill tab. System apps can never be frozen.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                androidx.compose.material3.Switch(showSystem, onCheckedChange = { showSystem = it; com.rammonitor.app.Prefs.setShowSystem(ctx, it) })
             }
         }
         Spacer(Modifier.height(24.dp))

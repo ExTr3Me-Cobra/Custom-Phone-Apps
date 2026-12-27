@@ -48,6 +48,8 @@ import com.rammonitor.app.data.fmtKb
 import com.rammonitor.app.data.keyPkg
 import com.rammonitor.app.data.keyUser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import com.rammonitor.app.Shell
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -64,6 +66,19 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
     var forced by remember { mutableStateOf(Prefs.forceKeys(ctx)) }
     var skip by remember { mutableStateOf(Prefs.skipPerceptible(ctx)) }
     var picking by remember { mutableStateOf(false) }
+    var pickingFreeze by remember { mutableStateOf(false) }
+    var frozen by remember { mutableStateOf(Prefs.frozen(ctx)) }
+    var freezeNote by remember { mutableStateOf("") }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val showSystem = remember { Prefs.showSystem(ctx) }
+    fun freezeJob(work: () -> String?) {
+        freezeNote = "Working…"
+        scope.launch {
+            val err = withContext(Dispatchers.IO) { work() }
+            freezeNote = err ?: ""
+            frozen = Prefs.frozen(ctx)
+        }
+    }
     var editing by remember { mutableStateOf<String?>(null) }
     val kills = remember(rules) { Prefs.kills(ctx) }
     val timeFmt = remember { SimpleDateFormat("d MMM HH:mm", Locale.getDefault()) }
@@ -116,6 +131,28 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
                 }
             }
         }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                Text("Frozen apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Button(onClick = { pickingFreeze = true }) { Text("Freeze app") }
+            }
+            Text("A frozen app is switched off completely until you unfreeze it here: nothing can start it. System apps can't be frozen. If you uninstall Ram Constrictor while it is connected, everything is unfrozen for you within about 6 minutes.",
+                style = MaterialTheme.typography.bodySmall)
+            if (freezeNote.isNotEmpty()) Text(freezeNote, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if (frozen.size > 1) TextButton(onClick = {
+                freezeJob { frozen.mapNotNull { Shell.unfreeze(ctx, it) }.firstOrNull() }
+            }) { Text("Unfreeze all") }
+        }
+        items(frozen.sortedBy { keyLabel(ctx, it).lowercase() }, key = { "frozen:$it" }) { key ->
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(keyPkg(key))
+                    Spacer(Modifier.width(12.dp))
+                    Text(keyLabel(ctx, key), fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { freezeJob { Shell.unfreeze(ctx, key) } }) { Text("Unfreeze") }
+                }
+            }
+        }
         if (kills.isNotEmpty()) {
             item { Text("Recently stopped", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
             items(kills.take(30)) { k ->
@@ -129,7 +166,11 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
         }
     }
 
-    if (picking) AppPicker(exclude = rules.keys, onDismiss = { picking = false }) { pkg -> picking = false; editing = pkg }
+    if (picking) AppPicker(exclude = rules.keys, allowSystem = showSystem, onDismiss = { picking = false }) { pkg -> picking = false; editing = pkg }
+    if (pickingFreeze) AppPicker(exclude = frozen, allowSystem = false, onDismiss = { pickingFreeze = false }) { pkg ->
+        pickingFreeze = false
+        freezeJob { Shell.freeze(ctx, pkg) }
+    }
     editing?.let { key ->
         MinutesDialog(keyLabel(ctx, key), rules[key], key in forced, onDismiss = { editing = null }) { minutes, force ->
             Prefs.setRule(ctx, key, minutes)
@@ -186,11 +227,11 @@ fun MinutesDialog(label: String, current: Int?, currentForce: Boolean, onDismiss
     )
 }
 
-private class PickApp(val pkg: String, val label: String, val launchable: Boolean)
+private class PickApp(val pkg: String, val label: String, val launchable: Boolean, val system: Boolean)
 
 /** Lists every installed app. System apps (no home screen icon) show when you search or tick the chip. */
 @Composable
-private fun AppPicker(exclude: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+private fun AppPicker(exclude: Set<String>, allowSystem: Boolean, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
     var apps by remember { mutableStateOf<List<PickApp>?>(null) }
     var query by remember { mutableStateOf("") }
@@ -200,8 +241,10 @@ private fun AppPicker(exclude: Set<String>, onDismiss: () -> Unit, onPick: (Stri
             val pm = ctx.packageManager
             val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             val launchable = pm.queryIntentActivities(launch, 0).map { it.activityInfo.packageName }.toSet()
-            pm.getInstalledApplications(0).map { it.packageName }.filter { it != ctx.packageName }
-                .map { PickApp(it, Mem.label(pm, it), it in launchable) }
+            pm.getInstalledApplications(0).filter { it.packageName != ctx.packageName }
+                .map { PickApp(it.packageName, Mem.label(pm, it.packageName), it.packageName in launchable,
+                    (it.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) }
+                .filter { allowSystem || !it.system }
                 .sortedWith(compareBy({ !it.launchable }, { it.label.lowercase() }))
         }
     }
@@ -210,8 +253,8 @@ private fun AppPicker(exclude: Set<String>, onDismiss: () -> Unit, onPick: (Stri
         title = { Text("Pick an app") },
         text = {
             Column {
-                OutlinedTextField(query, { query = it }, label = { Text("Search all apps") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                FilterChip(selected = showSystem, onClick = { showSystem = !showSystem }, label = { Text("Show system apps") })
+                OutlinedTextField(query, { query = it }, label = { Text("Search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (allowSystem) FilterChip(selected = showSystem, onClick = { showSystem = !showSystem }, label = { Text("Show hidden system apps") })
                 val list = apps
                 if (list == null) Text("Loading…", Modifier.padding(16.dp))
                 else {
@@ -230,7 +273,7 @@ private fun AppPicker(exclude: Set<String>, onDismiss: () -> Unit, onPick: (Stri
                                 Spacer(Modifier.width(12.dp))
                                 Column {
                                     Text(app.label)
-                                    if (!app.launchable) Text("System · ${app.pkg}", style = MaterialTheme.typography.bodySmall)
+                                    if (app.system) Text("System · ${app.pkg}", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }

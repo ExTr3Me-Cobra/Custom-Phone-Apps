@@ -17,6 +17,8 @@ import kotlin.system.exitProcess
  */
 object Daemon {
     private const val PKG = "com.rammonitor.app"
+    const val VERSION = 2
+    const val FROZEN_FILE = "/data/local/tmp/ramd_frozen"
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -30,14 +32,17 @@ object Daemon {
         }
         System.err.println("ramd: listening on $port")
         leaveAdbGroup()
-        // Stop by itself once the app is uninstalled.
+        // Once the app is uninstalled: unfreeze everything it froze, then stop.
         Thread {
             var misses = 0
             while (true) {
-                Thread.sleep(10 * 60 * 1000L)
+                Thread.sleep(2 * 60 * 1000L)
                 val out = try { run("pm path $PKG") } catch (e: Exception) { "package:" }
                 misses = if (out.contains("package:")) 0 else misses + 1
-                if (misses >= 2) exitProcess(0)
+                if (misses >= 3) {
+                    try { unfreezeAll() } catch (e: Throwable) { }
+                    exitProcess(0)
+                }
             }
         }.apply { isDaemon = true }.start()
 
@@ -65,6 +70,18 @@ object Daemon {
         System.err.println("ramd: could not leave the debugging group")
     }
 
+    /** The safety net: the app keeps a list of what it froze in [FROZEN_FILE], one "user package" per line. */
+    private fun unfreezeAll() {
+        val f = java.io.File(FROZEN_FILE)
+        if (!f.exists()) return
+        for (line in f.readLines()) {
+            val parts = line.trim().split(" ")
+            if (parts.size != 2 || parts[0].toIntOrNull() == null || !parts[1].matches(Regex("[A-Za-z0-9_.]+"))) continue
+            run("pm enable --user ${parts[0]} ${parts[1]}")
+        }
+        f.delete()
+    }
+
     private fun handle(s: Socket, token: String) {
         s.soTimeout = 5000
         val input = DataInputStream(s.getInputStream())
@@ -72,6 +89,7 @@ object Daemon {
         val cmd = input.readUTF()
         if (!MessageDigest.isEqual(got.toByteArray(), token.toByteArray())) return
         if (cmd == "__exit__") exitProcess(0)
+        if (cmd == "__version__") { s.getOutputStream().write("ramd $VERSION".toByteArray()); return }
         s.soTimeout = 0
         val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
         try {

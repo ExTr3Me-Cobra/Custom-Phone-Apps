@@ -146,6 +146,8 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
     // Bulk mode: pick one auto setting, then tap apps to give it to them (and clear them right away).
     var bulk by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }      // minutes, force stop?
     var bulkAsk by remember { mutableStateOf(false) }
+    var freezeAsk by remember { mutableStateOf<AppMem?>(null) }
+    val showSystem = remember { Prefs.showSystem(ctx) }
     var frozen by remember { mutableStateOf<com.rammonitor.app.data.Snapshot?>(null) }
     var picked by remember { mutableStateOf(setOf<String>()) }
 
@@ -174,7 +176,10 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
 
     // While picking, the list stands still so apps don't move under your finger.
     val s = frozen ?: snap
-    val biggest = s?.apps?.firstOrNull()?.kb ?: 1L
+    // With system apps hidden (Setup), they are shown as one read-only bundle.
+    val listed = s?.apps?.filter { showSystem || !it.system } ?: emptyList()
+    val bundled = s?.apps?.filter { !showSystem && it.system } ?: emptyList()
+    val biggest = listed.firstOrNull()?.kb ?: 1L
     Column(Modifier.fillMaxSize()) {
     bulk?.let { (minutes, force) ->
         Card(
@@ -240,22 +245,45 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
         if (s != null) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) {
-                    Text("${s.apps.size} apps in RAM, biggest first", style = MaterialTheme.typography.titleSmall,
+                    Text("${listed.size} apps in RAM, biggest first", style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f))
                     if (bulk == null) OutlinedButton(onClick = { bulkAsk = true }) { Text("Bulk auto") }
                 }
             }
-            items(s.apps, key = { it.key }) { app ->
+            items(listed, key = { it.key }) { app ->
                 AppRow(
                     app, biggest, expanded == app.key, busy == app.key, rules[app.key], app.key in forced,
                     note = note?.takeIf { it.first == app.key }?.second,
                     isSelf = app.pkg == ctx.packageName,
-                    onSoft = { doSoft(app) },
+                    onSoft = { doSoft(app) }, onFreeze = { freezeAsk = app },
                     picked = app.key in picked, bulkMode = bulk != null,
                     onToggle = { if (bulk != null) bulkTap(app) else expanded = if (expanded == app.key) null else app.key },
                     onStop = { if (app.system) confirm = app else doStop(app) },
                     onRule = { ruleFor = app },
                 )
+            }
+            if (bundled.isNotEmpty()) item {
+                val open = expanded == "(system apps)"
+                Card(Modifier.fillMaxWidth().clickable { expanded = if (open) null else "(system apps)" }) {
+                    Column(Modifier.padding(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("System apps", fontWeight = FontWeight.Medium)
+                                Text("${bundled.size} apps that came with the phone. Protected: turn on \"Show system apps\" in Setup to manage them.",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(fmtKb(bundled.sumOf { it.kb }), fontWeight = FontWeight.Bold)
+                        }
+                        if (open) bundled.forEach { a ->
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            Row {
+                                Text(a.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Text(fmtKb(a.kb), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
             }
             item {
                 val open = expanded == "(system)"
@@ -282,6 +310,28 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
         if (minutes != null) { expanded = null; picked = emptySet(); frozen = snap; bulk = minutes to force }
     }
 
+    freezeAsk?.let { app ->
+        AlertDialog(
+            onDismissRequest = { freezeAsk = null },
+            title = { Text("Freeze ${app.label}?") },
+            text = { Text("It is switched off completely: nothing can start it, it gets no notifications, and its icon disappears until you unfreeze it on the Auto kill tab. Its data is kept. After unfreezing you may need to put its icon back on the home screen.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    freezeAsk = null
+                    busy = app.key; note = null
+                    scope.launch {
+                        val err = withContext(Dispatchers.IO) {
+                            Shell.freeze(ctx, app.key).also { if (it == null) { Thread.sleep(700); Mem.snapshot(ctx) } }
+                        }
+                        if (err != null) note = app.key to err
+                        busy = null
+                    }
+                }) { Text("Freeze") }
+            },
+            dismissButton = { TextButton(onClick = { freezeAsk = null }) { Text("Cancel") } },
+        )
+    }
+
     confirm?.let { app ->
         AlertDialog(
             onDismissRequest = { confirm = null },
@@ -306,7 +356,7 @@ fun LiveScreen(connected: Boolean, openSetup: () -> Unit) {
 private fun AppRow(
     app: AppMem, biggest: Long, open: Boolean, busy: Boolean, rule: Int?, ruleForce: Boolean, note: String?, isSelf: Boolean,
     picked: Boolean, bulkMode: Boolean,
-    onSoft: () -> Unit, onToggle: () -> Unit, onStop: () -> Unit, onRule: () -> Unit,
+    onSoft: () -> Unit, onFreeze: () -> Unit, onToggle: () -> Unit, onStop: () -> Unit, onRule: () -> Unit,
 ) {
     val ctx = LocalContext.current
     Card(
@@ -353,6 +403,7 @@ private fun AppRow(
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         ) { Text("Force stop") }
                         OutlinedButton(onClick = onRule) { Text("Auto") }
+                        if (!app.system) OutlinedButton(onClick = onFreeze, enabled = !busy) { Text("Freeze") }
                     }
                     TextButton(onClick = {
                         try {

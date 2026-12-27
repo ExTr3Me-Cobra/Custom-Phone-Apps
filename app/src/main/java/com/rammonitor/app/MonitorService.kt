@@ -91,7 +91,7 @@ class MonitorService : Service() {
         RamWidget.updateAll(this)
 
         val alive = Shell.alive(this)
-        if (!alive) reconnectIfNeeded(false)
+        if (!alive || ticks % 30 == 0) reconnectIfNeeded(false)     // also replaces a helper from an older version
         if (Shell.connected.value) {
             if (ticks % 5 == 0) Mem.snapshot(this)?.let { db.addApps(it) }
             AutoKill.tick(this)
@@ -102,7 +102,7 @@ class MonitorService : Service() {
 
     /** Tries to restart the helper, at most every 10 minutes unless [force]. Only once paired. */
     private fun reconnectIfNeeded(force: Boolean) {
-        if (!Prefs.paired(this) || Shell.alive(this)) return
+        if (!Prefs.paired(this) || (Shell.alive(this) && Shell.helperCurrent(this))) return
         val now = System.currentTimeMillis()
         if (!force && now - lastEnsure < 10 * 60000L) return
         if (!Shell.onWifi(this)) return

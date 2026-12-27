@@ -14,6 +14,12 @@ now and over the last 30 days, and can clear apps out of it.
   notification wakes up is cleared again (less and less often if it keeps coming back by itself).
   Apps on screen are never touched, and by default neither are apps playing music, in a call or
   navigating.
+* **Freeze:** switches an app off completely until you unfreeze it (Auto kill tab). Nothing can
+  start a frozen app. System apps can't be frozen. If Ram Constrictor is uninstalled while it is
+  connected, its helper unfreezes everything within about 6 minutes; otherwise re-enable the apps
+  in Settings > Apps (filter: Disabled).
+* **System apps:** a switch at the bottom of Setup shows them one by one, or as one protected
+  entry that can't be changed.
 * **Widget:** a circle that fills with the share of RAM in use (green, amber from 70%, red from
   85%). Tapping it opens the app.
 

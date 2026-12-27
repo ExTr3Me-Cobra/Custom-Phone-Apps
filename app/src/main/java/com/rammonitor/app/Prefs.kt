@@ -52,6 +52,19 @@ object Prefs {
         writeMap(ctx, "force", m)
     }
 
+    /** Apps this app froze (switched off until unfrozen). */
+    fun frozen(ctx: Context): Set<String> = readMap(ctx, "frozen").keys
+
+    fun setFrozen(ctx: Context, key: String, on: Boolean) {
+        val m = readMap(ctx, "frozen").toMutableMap()
+        if (on) m[key] = 1 else m.remove(key)
+        writeMap(ctx, "frozen", m)
+    }
+
+    /** Whether system apps are listed one by one (and can be cleared) or shown as one read-only bundle. */
+    fun showSystem(ctx: Context) = sp(ctx).getBoolean("showSystem", true)
+    fun setShowSystem(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("showSystem", v).apply()
+
     fun lastActive(ctx: Context): Map<String, Long> = readMap(ctx, "lastActive")
     fun setLastActive(ctx: Context, m: Map<String, Long>) = writeMap(ctx, "lastActive", m)
 
