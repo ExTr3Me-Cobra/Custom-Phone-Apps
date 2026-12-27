@@ -1,0 +1,191 @@
+package com.cobrakeys.app
+
+import com.cobrakeys.app.game.GameEngine
+import com.cobrakeys.app.game.Tile
+import com.cobrakeys.app.level.AudioAnalyzer
+import com.cobrakeys.app.level.Difficulty
+import com.cobrakeys.app.level.LevelGenerator
+import com.cobrakeys.app.level.Note
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sin
+
+class LevelTest {
+    private val sr = 22050
+
+    /** A plucked note every half second (120 beats a minute), each at a different pitch. */
+    private fun plucks(seconds: Int, everyMs: Int): Pair<FloatArray, List<Int>> {
+        val out = FloatArray(seconds * sr)
+        val times = ArrayList<Int>()
+        var t = 500
+        var k = 0
+        while (t < seconds * 1000 - 600) {
+            times += t
+            val start = t * sr / 1000
+            val hz = 220.0 * Math.pow(2.0, ((k * 5) % 12) / 12.0)
+            for (i in 0 until sr / 2) {
+                if (start + i >= out.size) break
+                val s = i.toDouble() / sr
+                out[start + i] += (0.6 * exp(-s * 7) * (sin(2 * PI * hz * s) + 0.4 * sin(4 * PI * hz * s))).toFloat()
+            }
+            t += everyMs
+            k++
+        }
+        return out to times
+    }
+
+    private fun analyze(samples: FloatArray) = AudioAnalyzer(sr).also {
+        var i = 0
+        val chunk = FloatArray(4096)
+        while (i < samples.size) {
+            val n = minOf(4096, samples.size - i)
+            System.arraycopy(samples, i, chunk, 0, n)
+            it.feed(chunk, n)
+            i += n
+        }
+    }.finish()
+
+    @Test
+    fun findsEveryNoteAtTheRightTime() {
+        val (audio, times) = plucks(30, 500)
+        val a = analyze(audio)
+        val notes = LevelGenerator.generate(a, Difficulty.NORMAL, 30000)
+        println("tempo ${LevelGenerator.tempo(a)}, ${notes.size} notes for ${times.size} plucks")
+        var worst = 0
+        var sum = 0
+        for (t in times) {
+            val nearest = notes.minBy { abs(it.t - t) }
+            val off = nearest.t - t
+            sum += off
+            worst = maxOf(worst, abs(off))
+        }
+        println("average offset ${sum.toFloat() / times.size} ms, worst $worst ms")
+        assertTrue("worst offset $worst", worst <= 25)
+        assertTrue("average offset", abs(sum.toFloat() / times.size) <= 8)
+        assertTrue(abs(notes.size - times.size) <= 2)
+        assertEquals(120f, LevelGenerator.tempo(a), 2f)
+        assertTrue(notes.all { it.lane in 0..3 })
+        assertTrue("uses several lanes", notes.map { it.lane }.toSet().size >= 3)
+    }
+
+    @Test
+    fun easyHasFewerTilesThanHard() {
+        val (audio, _) = plucks(30, 250)
+        val a = analyze(audio)
+        val easy = LevelGenerator.generate(a, Difficulty.EASY, 30000)
+        val normal = LevelGenerator.generate(a, Difficulty.NORMAL, 30000)
+        val hard = LevelGenerator.generate(a, Difficulty.HARD, 30000)
+        println("easy ${easy.size}, normal ${normal.size}, hard ${hard.size}")
+        assertTrue(easy.size < normal.size)
+        assertTrue(normal.size <= hard.size)
+        for (level in listOf(easy, normal)) {
+            for (i in 1 until level.size) assertTrue(level[i].t - level[i - 1].t >= 200)
+        }
+    }
+
+    /** Runs on a real recording when one is given: -Dsong=/path/to/mono-22050-s16le.raw */
+    @Test
+    fun realSong() {
+        val path = System.getProperty("song") ?: return
+        val bytes = File(path).readBytes()
+        val audio = FloatArray(bytes.size / 2) {
+            ((bytes[it * 2].toInt() and 0xff) or (bytes[it * 2 + 1].toInt() shl 8)).toShort() / 32768f
+        }
+        val a = analyze(audio)
+        val ms = audio.size * 1000L / sr
+        println("song ${ms / 1000}s, tempo ${LevelGenerator.tempo(a)}")
+        // Where the test song's tune notes and drum hits really are, when known.
+        fun truth(name: String) = File("$path.$name").takeIf { it.exists() }?.readLines()?.map { it.trim().toInt() }
+        val tune = truth("tune")
+        val drums = truth("drums")
+        fun share(notes: List<Note>, real: List<Int>?) =
+            if (real == null || notes.isEmpty()) -1 else notes.count { n -> real.any { abs(it - n.t) <= 45 } } * 100 / notes.size
+        for (part in com.cobrakeys.app.level.Part.entries) for (d in Difficulty.entries) {
+            val notes = LevelGenerator.generate(a, d, ms.toInt(), part)
+            val lanes = IntArray(4)
+            notes.forEach { lanes[it.lane]++ }
+            println("$part $d: ${notes.size} tiles, ${"%.2f".format(notes.size * 1000f / ms)}/s, holds ${notes.count { it.hold > 0 }}, lanes ${lanes.toList()}, on a tune note ${share(notes, tune)}%, on a drum hit ${share(notes, drums)}%")
+            if (part == com.cobrakeys.app.level.Part.ALL) File(path + "." + d.name.lowercase() + ".txt").writeText(notes.joinToString("\n") { "${it.t} ${it.lane} ${it.hold}" })
+        }
+    }
+
+    @Test
+    fun engineScoresHitsMissesAndHolds() {
+        val notes = listOf(Note(1000, 0, 0), Note(1500, 1, 0), Note(2000, 2, 800), Note(4000, 3, 0))
+        val e = GameEngine(notes, 1, 5000, 3, false)
+        e.update(900)
+        assertTrue(e.tap(0, 0, 1010))
+        assertEquals(1, e.perfect)
+        // Wrong lane: nothing there.
+        assertTrue(!e.tap(0, 3, 1100))
+        e.wrongTap(3, 1100)
+        assertEquals(2, e.hearts)
+        assertEquals(0, e.combo)
+        // The second tile goes by untouched.
+        e.update(1800)
+        assertEquals(Tile.MISSED, e.tiles[1].state)
+        assertEquals(1, e.hearts)
+        // Hold the third all the way.
+        assertTrue(e.tap(5, 2, 2100))
+        assertEquals(Tile.HOLDING, e.tiles[2].state)
+        e.update(2850)
+        assertEquals(Tile.HELD, e.tiles[2].state)
+        assertTrue(!e.finished)
+        assertTrue(e.tap(0, 3, 3990))
+        assertTrue(e.finished)
+        assertTrue(!e.dead)
+        assertEquals(2, e.misses)
+    }
+
+    @Test
+    fun engineRepeatsTheSongForEachRound() {
+        val e = GameEngine(listOf(Note(1000, 0, 0), Note(2000, 1, 0)), 3, 3000, 5, false)
+        assertEquals(6, e.total)
+        assertEquals(listOf(1000, 2000, 4000, 5000, 7000, 8000), e.tiles.map { it.t })
+    }
+}
+
+class SpotifyTest {
+    private val id = "4uLU6hMCjMI75M1A2tKUQC"
+
+    @Test
+    fun readsLinksInSharedText() {
+        val r = com.cobrakeys.app.data.Spotify.findRef("Here's a song for you… Title by Someone\nhttps://open.spotify.com/intl-de/track/$id?si=abc")!!
+        assertEquals("track", r.type)
+        assertEquals(id, r.id)
+        assertEquals("playlist", com.cobrakeys.app.data.Spotify.findRef("spotify:playlist:37i9dQZF1DXcBWIGoYBM5M")!!.type)
+        assertTrue(com.cobrakeys.app.data.Spotify.looksLikeSpotify("https://spotify.link/AbCd123"))
+        assertTrue(!com.cobrakeys.app.data.Spotify.looksLikeSpotify("hello there"))
+    }
+
+    @Test
+    fun readsASongPage() {
+        val html = """<html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":
+            {"type":"track","name":"A Song","uri":"spotify:track:$id","title":"A Song","artists":[{"name":"One"},{"name":"Two"}],
+            "duration":213000,"audioPreview":{"url":"https://p.scdn.co/mp3-preview/abc","format":"MP3_96"},
+            "visualIdentity":{"image":[{"url":"https://i.scdn.co/image/small","maxWidth":64},{"url":"https://i.scdn.co/image/mid","maxWidth":300}]}}}}}}}</script></html>"""
+        val t = com.cobrakeys.app.data.Spotify.parseEmbed(html, com.cobrakeys.app.data.Spotify.Ref("track", id)).single()
+        assertEquals("A Song", t.title)
+        assertEquals("One, Two", t.artist)
+        assertEquals("https://p.scdn.co/mp3-preview/abc", t.previewUrl)
+        assertEquals("https://i.scdn.co/image/mid", t.coverUrl)
+    }
+
+    @Test
+    fun readsAPlaylistPage() {
+        val html = """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":
+            {"type":"playlist","name":"Mix","coverArt":{"sources":[{"url":"https://i.scdn.co/image/list","width":300}]},"trackList":[
+            {"uri":"spotify:track:$id","title":"First","subtitle":"Band","duration":1000,"audioPreview":{"url":"https://p.scdn.co/mp3-preview/1"}},
+            {"uri":"spotify:track:1111111111111111111111","title":"Second","subtitle":"Other","duration":1000,"audioPreview":null}]}}}}}}</script>"""
+        val list = com.cobrakeys.app.data.Spotify.parseEmbed(html, com.cobrakeys.app.data.Spotify.Ref("playlist", "37i9dQZF1DXcBWIGoYBM5M"))
+        assertEquals(2, list.size)
+        assertEquals("Band", list[0].artist)
+        assertEquals(null, list[1].previewUrl)
+        assertEquals("https://i.scdn.co/image/list", list[1].coverUrl)
+    }
+}

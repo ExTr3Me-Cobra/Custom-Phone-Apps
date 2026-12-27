@@ -1,0 +1,258 @@
+package com.cobrakeys.app.game
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.view.MotionEvent
+import android.view.View
+import kotlin.math.max
+import kotlin.math.min
+
+/** Draws the falling tiles and takes the taps. */
+class GameView(context: Context, private val session: Play) : View(context) {
+    private val lanes = 4
+    private val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+    }
+    private val rect = RectF()
+    private val vibrator = context.getSystemService(Vibrator::class.java)
+    private var topInset = 0f
+    private val dp = resources.displayMetrics.density
+
+    private val green = 0xFF2EE66B.toInt()
+    private val greenDeep = 0xFF1FAE52.toInt()
+    private val gold = 0xFFF5D547.toInt()
+    private val red = 0xFFE5484D.toInt()
+
+    init {
+        setOnApplyWindowInsetsListener { _, insets ->
+            topInset = (insets.displayCutout?.safeInsetTop ?: 0).toFloat()
+            insets
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        // Keep the phone's "swipe from the edge to go back" from stealing taps on the outer lanes.
+        val band = (200 * dp).toInt()
+        val edge = (40 * dp).toInt()
+        val top = max(0, (h * 0.8f).toInt() - band / 2)
+        systemGestureExclusionRects = listOf(Rect(0, top, edge, top + band), Rect(w - edge, top, w, top + band))
+    }
+
+    private fun withAlpha(color: Int, alpha: Float) =
+        (color and 0x00FFFFFF) or ((alpha.coerceIn(0f, 1f) * 255).toInt() shl 24)
+
+    override fun onDraw(canvas: Canvas) {
+        val now = session.frame()
+        val engine = session.engine
+        // A tile that slipped past dips the music and buzzes, like a wrong tap does.
+        if (engine.misses > seenMisses) mistake()
+        seenMisses = engine.misses
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val laneW = w / lanes
+        val hitY = h * 0.8f
+        val tapH = min(h * 0.12f, laneW * 1.2f)
+        val pxPerMs = hitY / session.approachMs
+        val pad = 3 * dp
+        val corner = 10 * dp
+
+        canvas.drawColor(0xFF0A0F0C.toInt())
+        for (l in 0 until lanes) {
+            fill.color = if (l % 2 == 0) 0xFF0E1511.toInt() else 0xFF0B110E.toInt()
+            canvas.drawRect(l * laneW, 0f, (l + 1) * laneW, h, fill)
+        }
+        // The tap zone.
+        fill.color = 0xFF14211A.toInt()
+        canvas.drawRect(0f, hitY - tapH / 2, w, hitY + tapH / 2, fill)
+        for (l in 0 until lanes) {
+            val age = now - engine.laneFlashAt[l]
+            if (age in 0..220) {
+                fill.color = withAlpha(if (engine.laneFlashBad[l]) red else green, 0.45f * (1f - age / 220f))
+                canvas.drawRect(l * laneW, hitY - tapH / 2, (l + 1) * laneW, hitY + tapH / 2, fill)
+            }
+        }
+        fill.color = 0xFF1C2A22.toInt()
+        for (l in 1 until lanes) canvas.drawRect(l * laneW - dp / 2, 0f, l * laneW + dp / 2, h, fill)
+        fill.color = withAlpha(green, 0.55f)
+        canvas.drawRect(0f, hitY - dp, w, hitY + dp, fill)
+
+        // Tiles.
+        val tiles = engine.tiles
+        var i = engine.first
+        while (i < tiles.size) {
+            val tile = tiles[i]
+            if (tile.t - now > session.approachMs * 1.25f) break
+            val left = tile.lane * laneW + pad
+            val right = (tile.lane + 1) * laneW - pad
+            val headY = hitY - (tile.t - now) * pxPerMs
+            var bottom = headY + tapH / 2
+            val top = headY - tapH / 2 - tile.hold * pxPerMs
+            var alpha = 1f
+            var color = if (tile.hold > 0) greenDeep else green
+            var grow = 0f
+            when (tile.state) {
+                Tile.HIT -> {
+                    val age = now - tile.at
+                    if (age > 170) { i++; continue }
+                    alpha = 1f - age / 170f
+                    grow = age / 170f * 6 * dp
+                    color = gold
+                }
+                Tile.HOLDING -> {
+                    bottom = min(bottom, hitY + tapH / 2)
+                    color = gold
+                }
+                Tile.HELD -> {
+                    val age = now - (tile.at + tile.held)
+                    if (age > 200) { i++; continue }
+                    alpha = 1f - max(0, age) / 200f
+                    bottom = min(bottom, hitY + tapH / 2)
+                    color = gold
+                }
+                Tile.MISSED -> {
+                    color = 0xFF5A2224.toInt()
+                    alpha = 0.8f
+                }
+            }
+            if (bottom > 0 && top < h && bottom - top > 2) {
+                tilePaint.color = withAlpha(color, alpha)
+                rect.set(left - grow, top - grow, right + grow, bottom + grow)
+                canvas.drawRoundRect(rect, corner, corner, tilePaint)
+                if (tile.state == Tile.PENDING || tile.state == Tile.HOLDING) {
+                    // A light strip across the top edge, and a bright head on hold tiles.
+                    tilePaint.color = withAlpha(0xFFFFFFFF.toInt(), 0.22f)
+                    rect.set(left + 5 * dp, top + 5 * dp, right - 5 * dp, top + 9 * dp)
+                    canvas.drawRoundRect(rect, 2 * dp, 2 * dp, tilePaint)
+                    if (tile.hold > 0) {
+                        tilePaint.color = withAlpha(0xFFFFFFFF.toInt(), 0.16f)
+                        val mid = (left + right) / 2
+                        rect.set(mid - 3 * dp, top + 14 * dp, mid + 3 * dp, bottom - tapH * 0.5f)
+                        if (rect.bottom > rect.top) canvas.drawRoundRect(rect, 3 * dp, 3 * dp, tilePaint)
+                        if (tile.state == Tile.PENDING) {
+                            tilePaint.color = green
+                            rect.set(left, bottom - tapH, right, bottom)
+                            canvas.drawRoundRect(rect, corner, corner, tilePaint)
+                        }
+                    }
+                }
+            }
+            i++
+        }
+
+        // A dark band keeps the score readable when tiles pass behind it.
+        val y0 = topInset
+        val bandEnd = y0 + 84 * dp
+        fill.color = 0xD90A0F0C.toInt()
+        canvas.drawRect(0f, 0f, w, bandEnd, fill)
+        for (k in 0 until 6) {
+            fill.color = withAlpha(0xFF0A0F0C.toInt(), 0.85f * (5 - k) / 6f)
+            canvas.drawRect(0f, bandEnd + k * 4 * dp, w, bandEnd + (k + 1) * 4 * dp, fill)
+        }
+
+        // Progress along the top, then score, combo and hearts.
+        fill.color = 0xFF1C2A22.toInt()
+        canvas.drawRect(0f, y0, w, y0 + 3 * dp, fill)
+        fill.color = green
+        canvas.drawRect(0f, y0, w * (now.toFloat() / session.totalMs).coerceIn(0f, 1f), y0 + 3 * dp, fill)
+
+        text.color = 0xFFFFFFFF.toInt()
+        text.textSize = 34 * dp
+        canvas.drawText(engine.score.toString(), w / 2, y0 + 46 * dp, text)
+        if (engine.combo >= 3) {
+            text.textSize = 16 * dp
+            text.color = gold
+            canvas.drawText("${engine.combo} in a row", w / 2, y0 + 68 * dp, text)
+        }
+        if (!session.noFail) {
+            for (k in 0 until engine.maxHearts) {
+                fill.color = if (k < engine.hearts) red else 0xFF2A3630.toInt()
+                canvas.drawCircle(18 * dp + k * 16 * dp, y0 + 22 * dp, 5.5f * dp, fill)
+            }
+        }
+        if (session.rounds > 1) {
+            text.textSize = 13 * dp
+            text.color = 0xFF9DB5A8.toInt()
+            text.textAlign = Paint.Align.RIGHT
+            canvas.drawText("Round ${session.round + 1}/${session.rounds}", w - 14 * dp, y0 + 27 * dp, text)
+            text.textAlign = Paint.Align.CENTER
+        }
+
+        // "Perfect" and friends pop up under the tap zone, clear of the tiles.
+        val judgeAge = now - engine.lastJudgeAt
+        if (engine.lastJudge != 0 && judgeAge in 0..450) {
+            val k = judgeAge / 450f
+            text.textSize = (22 + 4 * (1 - k)) * dp
+            text.color = withAlpha(
+                when (engine.lastJudge) { 1 -> gold; 2 -> green; 3 -> 0xFFB8D8C6.toInt(); else -> red }, 1f - k * k
+            )
+            val word = when (engine.lastJudge) { 1 -> "Perfect"; 2 -> "Great"; 3 -> "Good"; else -> "Miss" }
+            canvas.drawText(word, w / 2, hitY + tapH / 2 + 44 * dp - k * 8 * dp, text)
+        }
+
+        // Count down before the music starts or carries on.
+        var count = 0
+        if (session.state == GameSession.LEAD_IN && now < 0 && now >= -1800) count = (-now + 599) / 600
+        else if (session.state == GameSession.COUNT_IN) count = (session.countInLeft() + 499) / 500
+        if (count in 1..3) {
+            text.textSize = 96 * dp
+            text.color = withAlpha(0xFFFFFFFF.toInt(), 0.9f)
+            canvas.drawText(count.toString(), w / 2, h * 0.42f, text)
+        } else if (session.state == GameSession.LEAD_IN && now < -1800) {
+            text.textSize = 22 * dp
+            text.color = 0xFFB8D8C6.toInt()
+            canvas.drawText("Get ready", w / 2, h * 0.4f, text)
+        }
+
+        if (session.state != GameSession.OVER && session.state != GameSession.PAUSED) postInvalidateOnAnimation()
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val live = session.state == GameSession.PLAYING || session.state == GameSession.LEAD_IN
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (!live) return true
+                val index = e.actionIndex
+                val now = session.frame()
+                val laneF = (e.getX(index) / width * lanes).coerceIn(0f, lanes - 0.001f)
+                val lane = laneF.toInt()
+                val frac = laneF - lane
+                val engine = session.engine
+                val pointer = e.getPointerId(index)
+                // A tap that lands just over the line into the next lane still counts.
+                val hit = engine.tap(pointer, lane, now) ||
+                    (frac < 0.24f && lane > 0 && engine.tap(pointer, lane - 1, now)) ||
+                    (frac > 0.76f && lane < lanes - 1 && engine.tap(pointer, lane + 1, now))
+                if (!hit && now > -600) {
+                    engine.wrongTap(lane, now)
+                    mistake()
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (live) session.engine.release(e.getPointerId(e.actionIndex), session.frame())
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (live) for (k in 0 until e.pointerCount) session.engine.release(e.getPointerId(k), session.frame())
+            }
+        }
+        return true
+    }
+
+    private var seenMisses = 0
+
+    private fun mistake() {
+        seenMisses = session.engine.misses
+        session.duck()
+        if (session.buzz) try { vibrator?.vibrate(VibrationEffect.createOneShot(35, 120)) } catch (_: Exception) {}
+    }
+
+    fun wake() = postInvalidateOnAnimation()
+}

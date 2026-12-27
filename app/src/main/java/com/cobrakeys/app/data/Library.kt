@@ -1,0 +1,148 @@
+package com.cobrakeys.app.data
+
+import android.content.Context
+import androidx.compose.runtime.mutableStateListOf
+import com.cobrakeys.app.level.Analysis
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+
+data class Best(val score: Int, val stars: Int, val accuracy: Int)
+
+data class Song(
+    val id: String,
+    val title: String,
+    val artist: String,
+    /** "spotify" or "file" */
+    val source: String,
+    val spotifyId: String?,
+    /** True while the song only has Spotify's 30 second preview clip. */
+    val preview: Boolean,
+    val durationMs: Int,
+    /** False when there is no sound to play yet (Spotify had no preview for it). */
+    val ready: Boolean,
+    val best: Map<String, Best> = emptyMap(),
+)
+
+/** The saved songs. Change it from the main thread only. */
+object Library {
+    val songs = mutableStateListOf<Song>()
+    private lateinit var dir: File
+    private lateinit var index: File
+    private var loaded = false
+
+    fun init(context: Context) {
+        if (loaded) return
+        loaded = true
+        dir = File(context.filesDir, "songs").apply { mkdirs() }
+        index = File(context.filesDir, "songs.json")
+        try {
+            if (index.exists()) {
+                val arr = JSONArray(index.readText())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val best = HashMap<String, Best>()
+                    o.optJSONObject("best")?.let { b ->
+                        for (k in b.keys()) {
+                            val v = b.getJSONObject(k)
+                            best[k] = Best(v.optInt("score"), v.optInt("stars"), v.optInt("accuracy"))
+                        }
+                    }
+                    songs += Song(
+                        o.getString("id"), o.optString("title"), o.optString("artist"),
+                        o.optString("source", "file"),
+                        if (o.isNull("spotifyId")) null else o.optString("spotifyId"),
+                        o.optBoolean("preview"), o.optInt("durationMs"), o.optBoolean("ready", true), best
+                    )
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun audio(id: String) = File(dir, "$id.audio")
+    fun cover(id: String) = File(dir, "$id.jpg")
+    private fun analysisFile(id: String) = File(dir, "$id.ana")
+
+    fun find(id: String) = songs.firstOrNull { it.id == id }
+    fun findSpotify(spotifyId: String) = songs.firstOrNull { it.spotifyId == spotifyId }
+
+    fun put(song: Song) {
+        val i = songs.indexOfFirst { it.id == song.id }
+        if (i >= 0) songs[i] = song else songs.add(0, song)
+        save()
+    }
+
+    fun delete(id: String) {
+        songs.removeAll { it.id == id }
+        audio(id).delete(); cover(id).delete(); analysisFile(id).delete()
+        save()
+    }
+
+    fun recordResult(id: String, difficulty: String, result: Best) {
+        val song = find(id) ?: return
+        val old = song.best[difficulty]
+        if (old != null && old.score >= result.score) return
+        put(song.copy(best = song.best + (difficulty to result)))
+    }
+
+    private fun save() {
+        val arr = JSONArray()
+        for (s in songs) {
+            val best = JSONObject()
+            for ((k, v) in s.best) best.put(k, JSONObject().put("score", v.score).put("stars", v.stars).put("accuracy", v.accuracy))
+            arr.put(
+                JSONObject().put("id", s.id).put("title", s.title).put("artist", s.artist)
+                    .put("source", s.source).put("spotifyId", s.spotifyId ?: JSONObject.NULL)
+                    .put("preview", s.preview).put("durationMs", s.durationMs).put("ready", s.ready)
+                    .put("best", best)
+            )
+        }
+        val tmp = File(index.path + ".tmp")
+        tmp.writeText(arr.toString())
+        tmp.renameTo(index)
+    }
+
+    fun saveAnalysis(id: String, a: Analysis) {
+        DataOutputStream(analysisFile(id).outputStream().buffered()).use { out ->
+            out.writeInt(0xC0B7A2)
+            out.writeFloat(a.hopMs)
+            out.writeInt(a.size)
+            for (p in 0 until 3) for (v in a.flux[p]) out.writeFloat(v)
+            for (p in 0 until 3) for (v in a.bright[p]) out.writeFloat(v)
+            for (v in a.energy) out.writeFloat(v)
+        }
+    }
+
+    fun loadAnalysis(id: String): Analysis? = try {
+        DataInputStream(analysisFile(id).inputStream().buffered()).use { inp ->
+            if (inp.readInt() != 0xC0B7A2) return null
+            val hop = inp.readFloat()
+            val n = inp.readInt()
+            Analysis(
+                hop,
+                Array(3) { FloatArray(n) { inp.readFloat() } },
+                Array(3) { FloatArray(n) { inp.readFloat() } },
+                FloatArray(n) { inp.readFloat() },
+            )
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+object Settings {
+    private const val FILE = "settings"
+    fun prefs(c: Context) = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    /** 1 (slow tiles) to 5 (fast tiles). */
+    fun speed(c: Context) = prefs(c).getInt("speed", 3)
+    /** Positive when the sound arrives late (Bluetooth earbuds), in ms. */
+    fun offset(c: Context) = prefs(c).getInt("offset", 0)
+    fun noFail(c: Context) = prefs(c).getBoolean("noFail", false)
+    fun buzz(c: Context) = prefs(c).getBoolean("buzz", true)
+    fun loopClips(c: Context) = prefs(c).getBoolean("loopClips", true)
+    /** The part of the music picked last time (a [com.cobrakeys.app.level.Part] name). */
+    fun part(c: Context) = prefs(c).getString("part", "ALL") ?: "ALL"
+}

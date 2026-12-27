@@ -1,0 +1,71 @@
+package com.cobrakeys.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.test.core.app.ApplicationProvider
+import com.cobrakeys.app.game.GameEngine
+import com.cobrakeys.app.game.GameSession
+import com.cobrakeys.app.game.GameView
+import com.cobrakeys.app.game.Play
+import com.cobrakeys.app.level.Note
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Draws the game screen to PNG files (build/screens) so its look can be checked without a phone. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w411dp-h914dp-xxhdpi")
+class ScreenTest {
+    private class Fake(notes: List<Note>, var now: Int, override var state: Int) : Play {
+        override val engine = GameEngine(notes, 3, 30000, 5, false)
+        override val approachMs = 1150
+        override val noFail = false
+        override val buzz = false
+        override val rounds = 3
+        override val round = 0
+        override val totalMs = 90000L
+        override fun frame(): Int { engine.update(now); return now }
+        override fun countInLeft() = 900
+        override fun duck() {}
+    }
+
+    private fun shot(play: Play, name: String) {
+        val view = GameView(ApplicationProvider.getApplicationContext(), play)
+        val w = 1080
+        val h = 2400
+        view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, w, h)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bmp))
+        val dir = File("build/screens").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun drawsTheGame() {
+        val notes = List(120) { Note(400 + it * 330, (it * 7 + it / 3) % 4, 0) }
+        val withHold = notes.filter { it.t < 5200 || it.t > 6600 } + Note(5300, 2, 1000)
+
+        // Mid-song: a few tiles hit, one missed, one being held.
+        val play = Fake(withHold.sortedBy { it.t }, 0, GameSession.PLAYING)
+        val e = play.engine
+        var t = 0
+        while (t < 5700) {
+            e.update(t)
+            for (tile in e.tiles) {
+                if (tile.t in (t - 16)..t && tile.state == 0 && tile.t !in 3000..3600) e.tap(tile.lane, tile.lane, t + if (tile.t % 3 == 0) 90 else 10)
+            }
+            t += 16
+        }
+        play.now = 5700
+        shot(play, "playing")
+
+        val lead = Fake(notes, -900, GameSession.LEAD_IN)
+        shot(lead, "countdown")
+    }
+}

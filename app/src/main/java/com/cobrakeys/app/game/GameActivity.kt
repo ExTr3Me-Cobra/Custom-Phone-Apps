@@ -1,0 +1,239 @@
+package com.cobrakeys.app.game
+
+import android.os.Bundle
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.cobrakeys.app.data.Best
+import com.cobrakeys.app.data.Library
+import com.cobrakeys.app.level.Difficulty
+import com.cobrakeys.app.level.LevelGenerator
+import com.cobrakeys.app.level.Part
+import com.cobrakeys.app.ui.CobraTheme
+import com.cobrakeys.app.ui.Gold
+
+class GameActivity : ComponentActivity() {
+    private var session: GameSession? = null
+    private var view: GameView? = null
+
+    /** 0 playing, 1 paused, 2 finished the song, 3 out of hearts */
+    private var overlay by mutableStateOf(0)
+    private var newBest by mutableStateOf(false)
+    private var difficulty = Difficulty.NORMAL
+    private var part = Part.ALL
+
+    /** Best scores are kept apart for each difficulty and each part of the music. */
+    private val scoreKey get() = if (part == Part.ALL) difficulty.name else part.name + "_" + difficulty.name
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Library.init(applicationContext)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+
+        val song = Library.find(intent.getStringExtra("song") ?: "")
+        difficulty = Difficulty.entries.firstOrNull { it.name == intent.getStringExtra("difficulty") } ?: Difficulty.NORMAL
+        part = Part.entries.firstOrNull { it.name == intent.getStringExtra("part") } ?: Part.ALL
+        val analysis = song?.let { Library.loadAnalysis(it.id) }
+        val made = try {
+            if (song == null || analysis == null || !Library.audio(song.id).exists()) null
+            else {
+                val notes = LevelGenerator.generate(analysis, difficulty, song.durationMs, part)
+                if (notes.size < 4) null else GameSession(this, song, notes)
+            }
+        } catch (_: Exception) {
+            null
+        }
+        if (made == null || made.engine.total < 4) {
+            made?.release()
+            Toast.makeText(this, if (part == Part.ALL) "Couldn't make a level from this song. It may be too quiet or too short."
+                else "Couldn't hear enough ${part.label.lowercase()} in this song to make a level. Try Everything.", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        session = made
+        made.onOver = { completed -> finished(made, completed) }
+        val gameView = GameView(this, made)
+        view = gameView
+
+        setContent {
+            CobraTheme {
+                Box(Modifier.fillMaxSize()) {
+                    AndroidView(factory = { gameView }, modifier = Modifier.fillMaxSize())
+                    BackHandler(enabled = overlay == 0) { pauseGame() }
+                    when (overlay) {
+                        1 -> PauseScreen()
+                        2, 3 -> ResultScreen(made)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun finished(s: GameSession, completed: Boolean) {
+        val e = s.engine
+        newBest = false
+        if (completed && !s.noFail) {
+            val old = Library.find(s.song.id)?.best?.get(scoreKey)
+            newBest = old == null || e.score > old.score
+            Library.recordResult(s.song.id, scoreKey, Best(e.score, e.stars(), e.accuracy))
+        }
+        overlay = if (completed) 2 else 3
+    }
+
+    private fun pauseGame() {
+        val s = session ?: return
+        if (s.state == GameSession.OVER) return
+        s.pause()
+        overlay = 1
+    }
+
+    private fun resumeGame() {
+        overlay = 0
+        session?.resume()
+        view?.wake()
+    }
+
+    private fun again() {
+        overlay = 0
+        session?.restart()
+        view?.wake()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (overlay == 0) pauseGame()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        session?.release()
+    }
+
+    @Composable
+    private fun Shade(content: @Composable () -> Unit) {
+        Box(Modifier.fillMaxSize().background(Color(0xE60A0F0C)), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.padding(28.dp).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) { content() }
+        }
+    }
+
+    @Composable
+    private fun PauseScreen() {
+        BackHandler { resumeGame() }
+        Shade {
+            Text("Paused", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { resumeGame() }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Carry on", fontSize = 17.sp)
+            }
+            OutlinedButton(onClick = { again() }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Start again", fontSize = 17.sp)
+            }
+            OutlinedButton(onClick = { finish() }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Back to songs", fontSize = 17.sp)
+            }
+        }
+    }
+
+    @Composable
+    private fun ResultScreen(s: GameSession) {
+        val e = s.engine
+        val completed = overlay == 2
+        Shade {
+            Text(
+                if (completed) "Song complete" else "Out of hearts",
+                fontSize = 28.sp, fontWeight = FontWeight.Bold,
+            )
+            Text(
+                s.song.title + " · " + difficulty.label + (if (part == Part.ALL) "" else " · " + part.label),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            )
+            if (completed) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (k in 1..3) Icon(
+                        Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(52.dp),
+                        tint = if (k <= e.stars()) Gold else Color(0xFF2A3630),
+                    )
+                }
+            }
+            Text(e.score.toString(), fontSize = 52.sp, fontWeight = FontWeight.Bold)
+            if (newBest) Text("New best score", color = Gold, fontWeight = FontWeight.Bold)
+            if (completed && s.noFail) Text(
+                "Practice mode is on, so this score isn't saved.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Stat("Accuracy", "${e.accuracy}%")
+                Stat("Best streak", e.maxCombo.toString())
+                Stat("Missed", e.misses.toString())
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Stat("Perfect", e.perfect.toString())
+                Stat("Great", e.great.toString())
+                Stat("Good", e.good.toString())
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { again() }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp)) {
+                Text(if (completed) "Play again" else "Try again", fontSize = 17.sp)
+            }
+            OutlinedButton(onClick = { finish() }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Back to songs", fontSize = 17.sp)
+            }
+        }
+    }
+
+    @Composable
+    private fun Stat(label: String, value: String) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

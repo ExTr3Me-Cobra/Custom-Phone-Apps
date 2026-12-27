@@ -1,0 +1,180 @@
+package com.cobrakeys.app.game
+
+import com.cobrakeys.app.level.Note
+import kotlin.math.abs
+import kotlin.math.min
+
+class Tile(val t: Int, val lane: Int, val hold: Int) {
+    var state = PENDING
+    /** Game time of the tap (HIT/HOLDING/HELD) or of the miss. */
+    var at = 0
+    /** Finger holding this tile, or -1. */
+    var pointer = -1
+    /** How long the hold lasted in the end. */
+    var held = 0
+
+    companion object {
+        const val PENDING = 0
+        const val HIT = 1
+        const val HOLDING = 2
+        const val HELD = 3
+        const val MISSED = 4
+    }
+}
+
+/** The rules of the game, with no drawing and no sound, so they can be tested on their own. */
+class GameEngine(
+    notes: List<Note>,
+    rounds: Int,
+    roundMs: Int,
+    val maxHearts: Int,
+    private val noFail: Boolean,
+) {
+    companion object {
+        /** A tile can be tapped this long before its moment... */
+        const val EARLY = 380
+        /** ...and this long after it. */
+        const val LATE = 210
+        const val PERFECT = 70
+        const val GREAT = 140
+    }
+
+    val tiles: Array<Tile> = Array(notes.size * rounds) {
+        val n = notes[it % notes.size]
+        Tile(n.t + (it / notes.size) * roundMs, n.lane, n.hold)
+    }.also { arr -> arr.sortBy { it.t } }
+
+    /** Everything before this index is finished and off screen. */
+    var first = 0
+        private set
+
+    var score = 0; private set
+    var combo = 0; private set
+    var maxCombo = 0; private set
+    var hearts = maxHearts; private set
+    var perfect = 0; private set
+    var great = 0; private set
+    var good = 0; private set
+    var misses = 0; private set
+    private var resolved = 0
+
+    /** 1 perfect, 2 great, 3 good, 4 miss; with the game time it happened, for the pop-up text. */
+    var lastJudge = 0; private set
+    var lastJudgeAt = -100000; private set
+    val laneFlashAt = IntArray(4) { -100000 }
+    val laneFlashBad = BooleanArray(4)
+
+    val dead get() = hearts <= 0 && !noFail
+    val finished get() = resolved >= tiles.size
+    val total get() = tiles.size
+
+    /** 0..100 */
+    val accuracy: Int
+        get() = if (tiles.isEmpty()) 0
+        else ((perfect * 1.0 + great * 0.75 + good * 0.5) / tiles.size * 100).toInt()
+
+    fun stars() = when {
+        dead -> 0
+        accuracy >= 92 -> 3
+        accuracy >= 75 -> 2
+        accuracy >= 50 -> 1
+        else -> 0
+    }
+
+    fun update(now: Int) {
+        var i = first
+        while (i < tiles.size) {
+            val tile = tiles[i]
+            if (tile.t - EARLY > now) break
+            if (tile.state == Tile.PENDING && now > tile.t + LATE) {
+                tile.state = Tile.MISSED
+                tile.at = now
+                resolved++
+                miss(tile.lane, now)
+            } else if (tile.state == Tile.HOLDING && now >= tile.t + tile.hold) {
+                finishHold(tile, tile.hold)
+            }
+            i++
+        }
+        while (first < tiles.size) {
+            val tile = tiles[first]
+            val over = tile.state != Tile.PENDING && tile.state != Tile.HOLDING
+            if (over && now > tile.t + tile.hold + 1500) first++ else break
+        }
+    }
+
+    /** A finger came down on [lane]. True if it hit a tile. */
+    fun tap(pointer: Int, lane: Int, now: Int): Boolean {
+        if (dead) return false
+        var i = first
+        while (i < tiles.size) {
+            val tile = tiles[i]
+            if (tile.t - EARLY > now) break
+            if (tile.lane == lane && tile.state == Tile.PENDING) {
+                val off = abs(now - tile.t)
+                val judge = if (off <= PERFECT) 1 else if (off <= GREAT) 2 else 3
+                when (judge) {
+                    1 -> perfect++
+                    2 -> great++
+                    else -> good++
+                }
+                combo++
+                if (combo > maxCombo) maxCombo = combo
+                val base = if (judge == 1) 100 else if (judge == 2) 70 else 40
+                score += base * (100 + min(combo, 100)) / 100
+                tile.at = now
+                if (tile.hold > 0) {
+                    tile.state = Tile.HOLDING
+                    tile.pointer = pointer
+                } else {
+                    tile.state = Tile.HIT
+                    resolved++
+                }
+                lastJudge = judge
+                lastJudgeAt = now
+                laneFlashAt[lane] = now
+                laneFlashBad[lane] = false
+                return true
+            }
+            i++
+        }
+        return false
+    }
+
+    /** A tap that hit nothing. */
+    fun wrongTap(lane: Int, now: Int) {
+        if (dead) return
+        miss(lane, now)
+    }
+
+    fun release(pointer: Int, now: Int) {
+        var i = first
+        while (i < tiles.size) {
+            val tile = tiles[i]
+            if (tile.t - EARLY > now) break
+            if (tile.state == Tile.HOLDING && tile.pointer == pointer) {
+                finishHold(tile, (now - tile.t).coerceIn(0, tile.hold))
+            }
+            i++
+        }
+    }
+
+    private fun finishHold(tile: Tile, heldMs: Int) {
+        tile.state = Tile.HELD
+        tile.held = heldMs
+        tile.pointer = -1
+        resolved++
+        score += heldMs / 8
+        if (heldMs >= tile.hold - 150) score += 50
+    }
+
+    private fun miss(lane: Int, now: Int) {
+        misses++
+        combo = 0
+        if (!noFail && hearts > 0) hearts--
+        lastJudge = 4
+        lastJudgeAt = now
+        laneFlashAt[lane] = now
+        laneFlashBad[lane] = true
+    }
+}
