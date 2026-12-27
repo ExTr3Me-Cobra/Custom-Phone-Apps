@@ -157,7 +157,7 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Also put soft cleared apps to sleep (test)", fontWeight = FontWeight.Medium)
-                            Text("On: every app this button soft clears is also kept asleep. Off: pressing the button wakes them again. Takes effect when you press the button.",
+                            Text("On: every app you installed that this button soft clears is also kept asleep. System apps are not put to sleep. Off: pressing the button wakes them again. Takes effect when you press the button.",
                                 style = MaterialTheme.typography.bodySmall)
                         }
                         Switch(harshSleep, onCheckedChange = { harshSleep = it; Prefs.setHarshSleep(ctx, it) })
@@ -238,7 +238,7 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
                         Text("Soft clear after ${com.rammonitor.app.SystemPreset.HARSH_MINUTES} min: ${fresh.count { it == M[1] }} background apps.")
                         if (kept > 0) Text("$kept system apps already have a setting from you and keep it.")
                         Text("${p.protectedCount} system apps stay protected and untouched.")
-                        Text(if (harshSleep) "Sleep test is ON: everything this button soft clears is also kept asleep." else "Sleep test is off: apps this button put to sleep are woken.", fontWeight = FontWeight.Medium)
+                        Text(if (harshSleep) "Sleep test is ON: the installed apps this button soft clears are also kept asleep." else "Sleep test is off: apps this button put to sleep are woken.", fontWeight = FontWeight.Medium)
                         Text("Your own apps: soft clear after ${com.rammonitor.app.SystemPreset.USER_MINUTES} min on ${p.userApps.size} apps. Apps that already have a rule keep it." +
                             if (p.userSkipped.isEmpty()) "" else " Left alone because the phone is using them: " +
                                 p.userSkipped.joinToString(", ") { Mem.label(ctx.packageManager, it.first) } + ".",

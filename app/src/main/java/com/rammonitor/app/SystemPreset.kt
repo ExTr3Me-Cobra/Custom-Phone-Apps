@@ -266,7 +266,12 @@ object SystemPreset {
             // Everything the preset soft clears, from this press or an earlier one.
             val rulesNow = Prefs.rules(ctx); val forceNow = Prefs.forceKeys(ctx); val asleep = Prefs.sleepKeys(ctx)
             if (sleep) {
-                for (pkg in mine) if (pkg in rulesNow && pkg !in forceNow && pkg !in asleep) { Prefs.setSleep(ctx, pkg, true); slept++ }
+                // Only apps you installed. System apps on the list do jobs for the rest of the phone
+                // (calendar sync, app updates, weather), which sleep would hold back.
+                val pm = ctx.packageManager
+                fun system(pkg: String) = try { isSystem(pm.getApplicationInfo(pkg, 0)) } catch (e: Exception) { true }
+                for (pkg in mine) if (pkg in rulesNow && pkg !in forceNow && pkg !in asleep && !system(pkg)) { Prefs.setSleep(ctx, pkg, true); slept++ }
+                woken = wake(ctx, mine.filter { it in asleep && system(it) }, progress)
             } else {
                 woken = wake(ctx, mine.filter { it in asleep }, progress)
             }

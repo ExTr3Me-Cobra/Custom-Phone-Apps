@@ -38,6 +38,9 @@ object Report {
         val whitelist = HashMap<String, MutableSet<String>>()
         val roles = HashMap<String, MutableSet<String>>()
         var disabledList = emptySet<String>()
+        var standbyRaw = ""
+        val asked = HashMap<String, String>()
+        val asleep = Prefs.sleepKeys(ctx)
         if (connected) {
             Shell.exec(ctx, "am get-standby-bucket", 20000)?.lines()?.forEach {
                 val p = it.split(":").map(String::trim)
@@ -52,6 +55,20 @@ object Report {
                 val role = line.substringBefore('=', "")
                 line.substringAfter('=', "").split(Regex("[;,\\s]+")).filter { it.contains('.') }.forEach {
                     roles.getOrPut(it) { sortedSetOf() }.add(role)
+                }
+            }
+            standbyRaw = Shell.exec(ctx,
+                "dumpsys usagestats 2>/dev/null | grep -i -m8 -E 'AppIdleEnabled|AllowRestrictedBucket|mIsCharging|mSystemServicesReady'; " +
+                    "echo \"app_standby_enabled=\$(settings get global app_standby_enabled)\"; " +
+                    "echo \"enable_restricted_bucket=\$(settings get global enable_restricted_bucket)\"; " +
+                    "echo 'first lines of am get-standby-bucket:'; am get-standby-bucket 2>&1 | head -4", 30000)?.trim() ?: ""
+            // The bulk list has proved unreliable, so every app with a rule is also asked about one by one.
+            val ask = (Prefs.rules(ctx).keys + Prefs.sleepKeys(ctx)).map { com.rammonitor.app.data.keyPkg(it) }.distinct()
+                .filter { it.matches(Regex("[A-Za-z0-9_.]+")) }
+            for (part in ask.chunked(40)) {
+                Shell.exec(ctx, part.joinToString("; ") { "echo \"$it=\$(am get-standby-bucket $it 2>&1 | tail -1)\"" }, 60000)?.lines()?.forEach {
+                    val p = it.split("=")
+                    if (p.size == 2 && p[1].isNotBlank()) asked[p[0].trim()] = bucketName(p[1].trim())
                 }
             }
             disabledList = Shell.exec(ctx, "pm list packages -d", 20000)?.lines()
@@ -93,6 +110,10 @@ object Report {
         sb.appendLine("enabled notification listeners: $listeners")
         sb.appendLine("active device admins: ${admins.joinToString(", ")}")
         sb.appendLine("apps on screen when generated: ${snap?.resumed?.joinToString(", ") ?: "?"}")
+        sb.appendLine("ram constrictor: ${Prefs.rules(ctx).size} rules (${Prefs.forceKeys(ctx).size} force stop), ${asleep.size} kept asleep, " +
+            "${Prefs.frozen(ctx).size} frozen, ${Prefs.preset(ctx).size} set by the harshest button, sleep test switch ${if (Prefs.harshSleep(ctx)) "on" else "off"}")
+        sb.appendLine("app standby on this phone:")
+        standbyRaw.lines().forEach { sb.appendLine("  $it") }
         sb.appendLine()
         sb.appendLine("LEGEND")
         sb.appendLine("flags: SYSTEM came with the phone; UPDATED a newer version was installed over it; PERSISTENT Android keeps it running and restarts it at once;")
@@ -148,7 +169,7 @@ object Report {
             if (binds.isNotEmpty()) sb.appendLine("binds: ${binds.joinToString(" ")}")
             if (special.isNotEmpty()) sb.appendLine("active as: ${special.joinToString(" ")}")
             roles[pkg]?.let { sb.appendLine("roles: ${it.joinToString(" ")}") }
-            val extra = listOfNotNull(buckets[pkg]?.let { "standby: $it" }, whitelist[pkg]?.let { "battery-list: ${it.joinToString("+")}" })
+            val extra = listOfNotNull((asked[pkg]?.let { "$it (asked directly)" } ?: buckets[pkg])?.let { "standby: $it" }, whitelist[pkg]?.let { "battery-list: ${it.joinToString("+")}" })
             if (extra.isNotEmpty()) sb.appendLine(extra.joinToString(" | "))
             val m = inRam[pkg]
             sb.appendLine(if (m == null) "now: not in memory" else "now: ${fmtKb(m.kb)} in ${m.procs.size} process(es): " +
@@ -157,6 +178,7 @@ object Report {
             val mine = listOfNotNull(
                 rules[pkg]?.let { "rule: ${if (pkg in force) "force stop" else "soft clear"} after $it min" },
                 if (pkg in frozen) "frozen by Ram Constrictor" else null,
+                if (pkg in asleep) "kept asleep" else null,
                 kills[pkg]?.let { "cleared: $it" },
             )
             if (mine.isNotEmpty()) sb.appendLine(mine.joinToString(" | "))
@@ -171,6 +193,19 @@ object Report {
             history[Db.SYSTEM_KEY]?.let { sb.appendLine("30d: avg ${fmtKb(it.avgKb)}, peak ${fmtKb(it.maxKb)}") }
         }
 
+        sb.appendLine()
+        sb.appendLine("=== USER-INSTALLED APPS WITH A RULE ===")
+        sb.appendLine("package | label | rule | asleep | standby (asked directly) | memory now | 30 days")
+        val systemPkgs = system.map { it.packageName }.toSet()
+        for ((key, minutes) in rules.toSortedMap()) {
+            val pkg = com.rammonitor.app.data.keyPkg(key)
+            if (pkg in systemPkgs) continue
+            val m = snap?.apps?.firstOrNull { it.key == key }
+            val h = history[key]
+            sb.appendLine("$key | ${Mem.label(pm, pkg)} | ${if (key in force) "force stop" else "soft clear"} after $minutes min | " +
+                "${if (key in asleep) "asleep" else "-"} | ${asked[pkg] ?: "?"} | ${if (m == null) "not in memory" else fmtKb(m.kb) + " " + m.state} | " +
+                (h?.let { "avg ${fmtKb(it.avgKb)}, peak ${fmtKb(it.maxKb)}, in memory ${(it.share * 100).toInt().coerceAtMost(100)}%" } ?: "-"))
+        }
         sb.appendLine()
         sb.appendLine("=== USER-INSTALLED APPS IN MEMORY NOW (for comparison) ===")
         snap?.apps?.filter { !it.system }?.forEach { sb.appendLine("${it.pkg} | ${it.label} | ${it.state} | ${fmtKb(it.kb)}") }
