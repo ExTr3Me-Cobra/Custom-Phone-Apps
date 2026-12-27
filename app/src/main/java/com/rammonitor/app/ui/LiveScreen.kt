@@ -398,7 +398,7 @@ private fun AppRow(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!isSelf) {
                         Button(onClick = onSoft, enabled = !busy) { Text(if (busy) "Working…" else "Soft clear") }
-                        Button(
+                        if (!Prefs.softOnly(app.pkg)) Button(
                             onClick = onStop, enabled = !busy,
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         ) { Text("Force stop") }

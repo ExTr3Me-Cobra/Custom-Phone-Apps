@@ -44,11 +44,18 @@ object Prefs {
     }
 
     /** Rules that force stop. All other rules soft clear (free the RAM, keep notifications). */
-    fun forceKeys(ctx: Context): Set<String> = readMap(ctx, "force").keys
+    /**
+     * Apps that are only ever soft cleared. A force stop makes Android switch off an app's
+     * accessibility service, which breaks Viper Vision's screenshot toolbar and camera shortcut.
+     */
+    private val SOFT_ONLY = setOf("com.vipervision.app")
+    fun softOnly(keyOrPkg: String) = keyOrPkg.substringBefore('@') in SOFT_ONLY
+
+    fun forceKeys(ctx: Context): Set<String> = readMap(ctx, "force").keys.filterNot { softOnly(it) }.toSet()
 
     fun setForce(ctx: Context, key: String, force: Boolean) {
         val m = readMap(ctx, "force").toMutableMap()
-        if (force) m[key] = 1 else m.remove(key)
+        if (force && !softOnly(key)) m[key] = 1 else m.remove(key)
         writeMap(ctx, "force", m)
     }
 

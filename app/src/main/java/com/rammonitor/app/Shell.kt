@@ -220,5 +220,6 @@ object Shell {
     }
 
     fun forceStop(ctx: Context, pkg: String, user: Int): Boolean =
-        exec(ctx, "am force-stop --user $user $pkg", 15000) != null
+        if (Prefs.softOnly(pkg)) softClear(ctx, pkg, user)        // never force stopped, whatever asked for it
+        else exec(ctx, "am force-stop --user $user $pkg", 15000) != null
 }
