@@ -51,6 +51,7 @@ object SystemPreset {
         com.google.android.printservice.recommendation com.samsung.android.mcfds com.samsung.android.mcfserver com.samsung.android.beaconmanager
         com.samsung.android.intellivoiceservice com.samsung.SMT com.sec.android.app.camera com.samsung.android.app.contacts com.samsung.android.samsungpass
         com.samsung.android.mobileservice com.samsung.android.scs com.samsung.android.scpm com.samsung.android.app.aodservice
+        com.samsung.android.honeyboard
     """.split(Regex("\\s+")).filter { it.isNotEmpty() }.toSet()
 
     /** Apps you open yourself: a force stop costs nothing but their background work and notifications. */
@@ -81,6 +82,7 @@ object SystemPreset {
         "com.samsung.android.bixby.agent" to "Bixby",
         "com.sec.android.easyMover" to "Smart Switch (moving data to a new phone)",
         "com.sec.android.easyMover.Agent" to "Smart Switch agent",
+        "com.samsung.android.honeyboard" to "Samsung Keyboard (only offered while another keyboard is your default)",
         "com.android.egg" to "Android Easter egg",
         "com.android.dreams.basic" to "Basic screen savers",
         "com.android.dreams.phototable" to "Photo screen savers",
