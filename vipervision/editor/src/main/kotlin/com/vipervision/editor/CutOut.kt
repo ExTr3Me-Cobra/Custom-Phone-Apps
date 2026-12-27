@@ -118,8 +118,9 @@ class CutOutSession internal constructor(
     var busyMessage by mutableStateOf<String?>(null)
 
     /**
-     * What's highlighted in each mode: Cut out's marks what to keep, Restore's what to bring
-     * back. Both are kept when switching modes; nothing happens to the photo until Process.
+     * What's highlighted in each mode: Cut out's (red) marks what to keep, Restore's (green)
+     * erases from that: what not to keep after all. Both stay when switching modes; nothing
+     * happens to the photo until Process.
      */
     val cutPaint = PaintSession(PaintPurpose.Heal).apply { brushRadiusDp = 22f }
     val restorePaint = PaintSession(PaintPurpose.Heal).apply { brushRadiusDp = 22f }
@@ -173,7 +174,7 @@ class CutOutSession internal constructor(
         internal set
     internal var samSession: Sam2.Session? = null
 
-    /** The mode: Restore (what's highlighted is brought back from the original photo) or Cut out (kept alone). */
+    /** The mode: Restore (green: what's highlighted is taken out of the red, "not this part") or Cut out (red: kept). */
     var smartRestore by mutableStateOf(false)
     internal val samLock = Mutex()
 
@@ -185,13 +186,8 @@ class CutOutSession internal constructor(
         samPreviewSource = null
     }
 
-    /**
-     * After the cut-out changed: Cut out mode works on the cut-out, so it's prepared again;
-     * Restore works on the original photo, which is still the same.
-     */
-    internal fun cutOutChanged() {
-        if (!smartRestore) resetSmart()
-    }
+    /** After the cut-out changed: Smart select works on the cut-out, so it's prepared again. */
+    internal fun cutOutChanged() = resetSmart()
 
     private companion object {
         const val MAX_CHANGES = 4
@@ -266,18 +262,18 @@ private fun CutOutContent(
     /** What [strokes] select, cut out of the cut-out so far (or, for Restore, of the original photo). */
     suspend fun select(restore: Boolean, strokes: List<ScreenStroke>, current: Bitmap): Bitmap {
         val paint = if (restore) session.restorePaint else session.cutPaint
-        // The prepared photo is the right one when its mode is on; the other mode's is prepared just for this.
-        val live = session.samSession.takeIf { session.smartRestore == restore && session.samSource != null }
-        val source = if (live != null) session.samSource!! else
-            (if (restore) component.internalBitmap ?: error("no original") else current).scaledToFit(SMART_MAX_SIDE)
+        // Both modes work on the cut-out so far, which is normally prepared already.
+        val live = session.samSession.takeIf { session.samSource != null }
+        val source = if (live != null) session.samSource!! else current
         val (points, box) = samPrompt(strokes, paint.shownWidthPx, source.width.toFloat() / source.height)
         return if (live != null) session.samLock.withLock { live.segment(points = points, box = box, outputImage = source) }
         else BestModels.openSam(source, announce = false).use { it.segment(points = points, box = box, outputImage = source) }
     }
 
     /**
-     * Process: cuts out what's highlighted in Cut out mode, then brings back what's highlighted
-     * in Restore mode. False if it didn't (nothing highlighted, or it failed).
+     * Process: keeps what's highlighted in Cut out mode (red), less what's highlighted in
+     * Restore mode (green: "not this part"). Green alone takes its part out of the cut-out as
+     * it is. False if it didn't (nothing highlighted, or it failed).
      */
     suspend fun process(): Boolean {
         if (session.busyMessage != null) return false
@@ -299,7 +295,7 @@ private fun CutOutContent(
                 var result = if (cuts) select(false, cut, current) else current
                 if (restores) {
                     val selection = select(true, restore, current)
-                    val joined = addBack(result, selection)
+                    val joined = subtract(result, selection)
                     selection.recycle()
                     if (result !== current && result !== before) result.recycle()
                     result = joined
@@ -327,14 +323,7 @@ private fun CutOutContent(
     suspend fun undo() {
         if (session.busyMessage != null) return
         when (val step = session.steps.removeLastOrNull() ?: return) {
-            is CutOutSession.Step.Painted -> {
-                (if (step.restore) session.restorePaint else session.cutPaint).strokes.removeLastOrNull()
-                // The other mode's tint isn't worked out again until that mode is on: without
-                // it, its remaining paint still shows.
-                if (step.restore != session.smartRestore) {
-                    if (step.restore) session.restorePreview = null else session.cutPreview = null
-                }
-            }
+            is CutOutSession.Step.Painted -> (if (step.restore) session.restorePaint else session.cutPaint).strokes.removeLastOrNull()
             is CutOutSession.Step.Changed -> {
                 component.applySubjectSelection(step.previous)
                 step.cut?.let { session.cutPaint.strokes.apply { clear(); addAll(it) } }
@@ -426,7 +415,7 @@ private fun CutOutContent(
     }
 
     // Smart select: prepare SAM 2.1 on the current cut-out, then re-segment after every stroke.
-    LaunchedEffect(session.setupRuns, component.bitmap, session.smartRestore) {
+    LaunchedEffect(session.setupRuns, component.bitmap) {
         if (component.bitmap == null) return@LaunchedEffect
         if (!Sam2.isDownloaded()) {
             onNeedSamDownload()
@@ -438,9 +427,7 @@ private fun CutOutContent(
                 withContext(Dispatchers.Default) {
                     // Big camera photos are capped at 16 MP so the extra copies Smart select
                     // needs don't run the phone out of memory.
-                    // Restore picks from the original photo (what was erased can't be seen in the cut-out).
-                    val full = if (session.smartRestore) component.internalBitmap ?: error("no original")
-                    else component.getErasedBitmap(false) ?: error("no photo")
+                    val full = component.getErasedBitmap(false) ?: error("no photo")
                     val source = full.scaledToFit(SMART_MAX_SIDE)
                     session.samSource = source
                     session.samPreviewSource = source.scaledToFit(1536)
@@ -458,24 +445,32 @@ private fun CutOutContent(
             }
             session.busyMessage = null
         }
-        snapshotFlow { session.smartPaint.strokes.toList() }.collectLatest { strokes ->
+        // The tints: what red would keep, with what green takes out of it shown in green instead.
+        snapshotFlow { session.cutPaint.strokes.toList() to session.restorePaint.strokes.toList() }.collectLatest { (cut, restore) ->
             val preview = session.samPreviewSource ?: return@collectLatest
             val sam = session.samSession ?: return@collectLatest
-            // This runs for the mode that's on; the other mode's tint stays as it was.
-            val restore = session.smartRestore
-            fun show(tint: Bitmap?) = if (restore) session.restorePreview = tint else session.cutPreview = tint
-            if (strokes.none { !it.exclude }) {
-                show(null)
-                return@collectLatest
-            }
+            val cuts = cut.any { !it.exclude }
+            val restores = restore.any { !it.exclude }
+            if (!cuts) session.cutPreview = null
+            if (!restores) session.restorePreview = null
+            if (!cuts && !restores) return@collectLatest
             delay(120)
-            val (points, box) = samPrompt(strokes, session.smartPaint.shownWidthPx, preview.width.toFloat() / preview.height)
-            show(runCatching {
+            val aspect = preview.width.toFloat() / preview.height
+            runCatching {
                 withContext(Dispatchers.Default) {
-                    val selection = session.samLock.withLock { sam.segment(points = points, box = box, outputImage = preview) }
-                    SoftMask.ofAlpha(selection).tint(if (restore) RESTORE_RGB else CUT_RGB, 0.45f).also { selection.recycle() }
+                    fun pick(strokes: List<ScreenStroke>, paint: PaintSession): Bitmap {
+                        val (points, box) = samPrompt(strokes, paint.shownWidthPx, aspect)
+                        return sam.segment(points = points, box = box, outputImage = preview)
+                    }
+                    session.samLock.withLock {
+                        val green = if (restores) pick(restore, session.restorePaint) else null
+                        val red = if (cuts) pick(cut, session.cutPaint) else null
+                        val redLeft = if (red != null && green != null) subtract(red, green).also { red.recycle() } else red
+                        session.cutPreview = redLeft?.let { SoftMask.ofAlpha(it).tint(CUT_RGB, 0.45f).also { _ -> it.recycle() } }
+                        session.restorePreview = green?.let { SoftMask.ofAlpha(it).tint(RESTORE_RGB, 0.45f).also { _ -> it.recycle() } }
+                    }
                 }
-            }.getOrNull())
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         }
     }
 
@@ -613,20 +608,16 @@ private fun CutOutContent(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                if (session.smartRestore) "Roughly paint over what to bring back (green), then tap Process. Green wins over red."
+                if (session.smartRestore) "Paint green over what NOT to keep: it's taken out of the red, then tap Process."
                 else "Roughly paint over what to keep (red), then tap Process — the AI finds its exact edge.",
                 color = Color.Gray, fontSize = 12.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(8.dp))
-            // Switching modes keeps the highlights of both (a dot marks a mode that has some); never
-            // while Smart select is mid-run (closing it then crashes in native code).
+            // Switching modes keeps the highlights of both (a dot marks a mode that has some).
             fun switchTo(restore: Boolean) {
-                if (session.smartRestore == restore || session.busyMessage != null) return
-                scope.launch {
-                    session.samLock.withLock { session.resetSmart() }
-                    (if (restore) session.restorePaint else session.cutPaint).brushRadiusDp = session.smartPaint.brushRadiusDp
-                    session.smartRestore = restore
-                }
+                if (session.smartRestore == restore) return
+                (if (restore) session.restorePaint else session.cutPaint).brushRadiusDp = session.smartPaint.brushRadiusDp
+                session.smartRestore = restore
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Pill(if (session.cutPaint.strokes.isNotEmpty()) "Cut out •" else "Cut out", !session.smartRestore) { switchTo(false) }
@@ -717,8 +708,8 @@ internal fun Checkerboard(modifier: Modifier, imageWidth: Int, imageHeight: Int)
     }
 }
 
-/** [current] (the cut-out so far) with what [selection] covers brought back, at full opacity. */
-private fun addBack(current: Bitmap, selection: Bitmap): Bitmap {
+/** [current] with what [selection] covers taken out (made see-through by how solid the selection is). */
+private fun subtract(current: Bitmap, selection: Bitmap): Bitmap {
     val w = current.width
     val h = current.height
     val sel = if (selection.width == w && selection.height == h) selection else Bitmap.createScaledBitmap(selection, w, h, true)
@@ -729,9 +720,8 @@ private fun addBack(current: Bitmap, selection: Bitmap): Bitmap {
         current.getPixels(a, 0, w, 0, y, w, 1)
         sel.getPixels(b, 0, w, 0, y, w, 1)
         for (x in 0 until w) {
-            val ca = a[x] ushr 24
-            val sa = b[x] ushr 24
-            a[x] = if (sa > ca) (sa shl 24) or (b[x] and 0xFFFFFF) else a[x]
+            val keep = (a[x] ushr 24) * (255 - (b[x] ushr 24)) / 255
+            a[x] = (keep shl 24) or (a[x] and 0xFFFFFF)
         }
         result.setPixels(a, 0, w, 0, y, w, 1)
     }
