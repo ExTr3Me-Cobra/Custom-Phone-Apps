@@ -162,10 +162,14 @@ class CutOutSession internal constructor(
         internal set
 
     /**
-     * Smart select's latest guess at screen size, as a green tint over what would be kept (the
-     * photo itself isn't cut until Process / ✓), or null.
+     * Smart select's latest guess for each mode at screen size, as a tint over what would be
+     * kept (Cut out, red) or brought back (Restore, green), or null. The photo itself isn't
+     * changed until Process / ✓. Both are drawn, Restore's on top: where they overlap Restore
+     * wins, as it does when processed (cut out first, then brought back).
      */
-    var samPreview by mutableStateOf<Bitmap?>(null)
+    var cutPreview by mutableStateOf<Bitmap?>(null)
+        internal set
+    var restorePreview by mutableStateOf<Bitmap?>(null)
         internal set
     internal var samSession: Sam2.Session? = null
 
@@ -179,7 +183,6 @@ class CutOutSession internal constructor(
         samSession = null
         samSource = null
         samPreviewSource = null
-        samPreview = null
     }
 
     /**
@@ -199,6 +202,10 @@ class CutOutSession internal constructor(
         lifecycle.destroy()
     }
 }
+
+/** The highlight colours: Cut out (what to keep) red, Restore (what to bring back) green. */
+internal const val CUT_RGB = 0xFF3B30
+internal const val RESTORE_RGB = 0x34C759
 
 /** Turns Smart select's painting into Segment Anything prompts: a box around what's painted, and points. */
 internal fun samPrompt(
@@ -305,6 +312,8 @@ private fun CutOutContent(
             component.applySubjectSelection(it)
             session.cutPaint.strokes.clear()
             session.restorePaint.strokes.clear()
+            session.cutPreview = null
+            session.restorePreview = null
             session.samLock.withLock { session.cutOutChanged() }
         }.onFailure {
             ViperLog.error("CUTOUT", "process failed", it)
@@ -318,7 +327,14 @@ private fun CutOutContent(
     suspend fun undo() {
         if (session.busyMessage != null) return
         when (val step = session.steps.removeLastOrNull() ?: return) {
-            is CutOutSession.Step.Painted -> (if (step.restore) session.restorePaint else session.cutPaint).strokes.removeLastOrNull()
+            is CutOutSession.Step.Painted -> {
+                (if (step.restore) session.restorePaint else session.cutPaint).strokes.removeLastOrNull()
+                // The other mode's tint isn't worked out again until that mode is on: without
+                // it, its remaining paint still shows.
+                if (step.restore != session.smartRestore) {
+                    if (step.restore) session.restorePreview = null else session.cutPreview = null
+                }
+            }
             is CutOutSession.Step.Changed -> {
                 component.applySubjectSelection(step.previous)
                 step.cut?.let { session.cutPaint.strokes.apply { clear(); addAll(it) } }
@@ -445,18 +461,21 @@ private fun CutOutContent(
         snapshotFlow { session.smartPaint.strokes.toList() }.collectLatest { strokes ->
             val preview = session.samPreviewSource ?: return@collectLatest
             val sam = session.samSession ?: return@collectLatest
+            // This runs for the mode that's on; the other mode's tint stays as it was.
+            val restore = session.smartRestore
+            fun show(tint: Bitmap?) = if (restore) session.restorePreview = tint else session.cutPreview = tint
             if (strokes.none { !it.exclude }) {
-                session.samPreview = null
+                show(null)
                 return@collectLatest
             }
             delay(120)
             val (points, box) = samPrompt(strokes, session.smartPaint.shownWidthPx, preview.width.toFloat() / preview.height)
-            session.samPreview = runCatching {
+            show(runCatching {
                 withContext(Dispatchers.Default) {
                     val selection = session.samLock.withLock { sam.segment(points = points, box = box, outputImage = preview) }
-                    SoftMask.ofAlpha(selection).tint(0x34C759, 0.45f).also { selection.recycle() }
+                    SoftMask.ofAlpha(selection).tint(if (restore) RESTORE_RGB else CUT_RGB, 0.45f).also { selection.recycle() }
                 }
-            }.getOrNull()
+            }.getOrNull())
         }
     }
 
@@ -515,21 +534,31 @@ private fun CutOutContent(
                         contentScale = ContentScale.Fit,
                         modifier = with(zoom) { Modifier.fillMaxSize().zoomed() }
                     )
-                    session.samPreview?.let { tint ->
-                        Image(
-                            bitmap = remember(tint) { tint.asImageBitmap() },
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = with(zoom) { Modifier.fillMaxSize().zoomed() }
-                        )
+                    // Cut out's highlights (red) underneath, Restore's (green) on top. The mode
+                    // that's on is painted into; the other's are only shown.
+                    for (restore in listOf(false, true)) {
+                        (if (restore) session.restorePreview else session.cutPreview)?.let { tint ->
+                            Image(
+                                bitmap = remember(tint) { tint.asImageBitmap() },
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = with(zoom) { Modifier.fillMaxSize().zoomed() }
+                            )
+                        }
+                        val paint = if (restore) session.restorePaint else session.cutPaint
+                        val color = Color(0xFF000000 or (if (restore) RESTORE_RGB else CUT_RGB).toLong()).copy(alpha = 0.5f)
+                        if (restore == session.smartRestore) {
+                            PaintOverlay(
+                                imageWidth = shown.width,
+                                imageHeight = shown.height,
+                                session = paint,
+                                zoom = zoom,
+                                brushColor = color
+                            )
+                        } else {
+                            PaintedStrokes(shown.width, shown.height, paint.strokes, zoom, color)
+                        }
                     }
-                    PaintOverlay(
-                        imageWidth = shown.width,
-                        imageHeight = shown.height,
-                        session = session.smartPaint,
-                        zoom = zoom,
-                        brushColor = Color(0xFF34C759).copy(alpha = 0.5f)
-                    )
                     var adjusting by remember { mutableStateOf(false) }
                     if (adjusting) {
                         Box(
@@ -584,8 +613,8 @@ private fun CutOutContent(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                if (session.smartRestore) "Roughly paint over what to bring back, then tap Process — the AI finds its exact edge."
-                else "Roughly paint over what to keep, then tap Process — the AI finds its exact edge.",
+                if (session.smartRestore) "Roughly paint over what to bring back (green), then tap Process. Green wins over red."
+                else "Roughly paint over what to keep (red), then tap Process — the AI finds its exact edge.",
                 color = Color.Gray, fontSize = 12.sp, textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(8.dp))

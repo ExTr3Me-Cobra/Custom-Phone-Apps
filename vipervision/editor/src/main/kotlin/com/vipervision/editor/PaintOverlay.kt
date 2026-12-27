@@ -270,6 +270,27 @@ internal fun PaintOverlay(
     }
 }
 
+/** [strokes] over the photo, only shown (not painted into): lined up like [PaintOverlay]'s. */
+@Composable
+internal fun PaintedStrokes(imageWidth: Int, imageHeight: Int, strokes: List<ScreenStroke>, zoom: PaintZoom, color: Color) {
+    Canvas(Modifier.fillMaxSize().then(with(zoom) { Modifier.zoomed() })) {
+        val image = fittedImageRect(size.width, size.height, imageWidth, imageHeight)
+        fun toScreen(p: Offset) = Offset(image.left + p.x * image.width, image.top + p.y * image.height)
+        for (stroke in strokes) {
+            if (stroke.points.size == 1) {
+                drawCircle(color, stroke.radiusPx, toScreen(stroke.points.first()))
+                continue
+            }
+            val path = Path()
+            stroke.points.forEachIndexed { i, p ->
+                val s = toScreen(p)
+                if (i == 0) path.moveTo(s.x, s.y) else path.lineTo(s.x, s.y)
+            }
+            drawPath(path, color, style = Stroke(width = stroke.radiusPx * 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
 /** Draws [block] with [color] made solid, then the whole lot at [color]'s see-through-ness. */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.evenly(
     color: Color,
