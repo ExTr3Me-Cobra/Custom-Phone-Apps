@@ -15,6 +15,8 @@ interface Play {
     val beats: FloatArray get() = FloatArray(0)
     /** Beats in a bar, and the number of the beat that starts one. */
     val bar: IntArray get() = intArrayOf(4, 0)
+    /** The song's look: the hue of its keys and of its background (0..359). */
+    val theme: IntArray get() = com.cobrakeys.app.level.Theme.usual
     val songRate: Float get() = 1f
     val diag: Diag
     val engine: GameEngine
@@ -35,6 +37,7 @@ class GameSession(
     private val context: Context, val song: Song, private val notes: List<Note>,
     override val beats: FloatArray = FloatArray(0),
     override val bar: IntArray = intArrayOf(4, 0),
+    override val theme: IntArray = com.cobrakeys.app.level.Theme.usual,
 ) : Play {
     companion object {
         const val LEAD_IN = 0

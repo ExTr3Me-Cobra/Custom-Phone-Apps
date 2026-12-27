@@ -402,6 +402,28 @@ class LevelTest {
         assertTrue(back[0].to == 3 && back[0].hold == 400 && back[1].to == 2)
     }
 
+    /** Every song gets its own colours, the same every time, saved with its levels; never the gold of a hit or the red of a miss. */
+    @Test
+    fun everySongGetsItsOwnColours() {
+        val seen = HashSet<Int>()
+        for (k in 0 until 200) {
+            val t = com.cobrakeys.app.level.Theme.fromText("Song $k|Band ${k % 7}|id$k")
+            assertTrue(com.cobrakeys.app.level.Theme.fromText("Song $k|Band ${k % 7}|id$k").contentEquals(t))
+            assertTrue(t[0] !in 30..82 && t[0] in 17..342)
+            val apart = minOf(abs(t[0] - t[1]), 360 - abs(t[0] - t[1]))
+            assertTrue(apart >= 100)
+            seen += t[0] / 20
+        }
+        println("key colours spread over ${seen.size} of 18 bands")
+        assertTrue(seen.size >= 12)
+        // A cover that is mostly blue with some orange: blue keys on an orange-tinted background.
+        val bands = FloatArray(36); bands[22] = 50f; bands[21] = 20f; bands[2] = 15f
+        assertTrue(com.cobrakeys.app.level.Theme.fromBands(bands)!!.contentEquals(intArrayOf(225, 25)))
+        assertEquals(null, com.cobrakeys.app.level.Theme.fromBands(FloatArray(36)))
+        val saved = com.cobrakeys.app.level.Levels.encode(mapOf(Difficulty.EASY to listOf(Note(1000, 0, 0))), theme = intArrayOf(225, 25))
+        assertTrue(com.cobrakeys.app.level.Levels.decodeTheme(saved)!!.contentEquals(intArrayOf(225, 25)))
+    }
+
     @Test
     fun findsThreeAndFourBeatBars() {
         // A beat every 500 ms, the first of every bar hit three times as hard; the bar starts on beat 2.

@@ -90,6 +90,8 @@ class GameEngine(
 
     /** Every hit so far: the tile's time, how many ms late the tap was (minus = early), and the judgement. */
     val hitLog = ArrayList<IntArray>()
+    /** Every hit so far, for the screen's effects: the lane and the judgement (1 perfect, 2 great, 3 good). */
+    val sparks = ArrayList<IntArray>()
 
     /** 1 perfect, 2 great, 3 good, 4 miss; with the game time it happened, for the pop-up text. */
     var lastJudge = 0; private set
@@ -144,6 +146,7 @@ class GameEngine(
                 val off = abs(now - tile.t)
                 hitLog += intArrayOf(tile.t, now - tile.t, if (off <= perfectWithin) 1 else if (off <= greatWithin) 2 else 3)
                 val judge = if (off <= perfectWithin) 1 else if (off <= greatWithin) 2 else 3
+                sparks += intArrayOf(lane, judge)
                 when (judge) {
                     1 -> perfect++
                     2 -> great++
@@ -222,6 +225,7 @@ class GameEngine(
             if (now > due + greatWithin) { dropSlide(tile, now); return }
             if (tile.fingerLane != lane || now < due - greatWithin) return
             tile.crossed++
+            sparks += intArrayOf(lane, if (abs(now - due) <= perfectWithin) 1 else 2)
             combo++
             if (combo > maxCombo) maxCombo = combo
             score += 60 * (100 + min(combo, 100)) / 100

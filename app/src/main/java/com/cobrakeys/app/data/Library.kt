@@ -127,30 +127,37 @@ object Library {
         try {
             val tmp = File(file.path + ".tmp")
             val beats = com.cobrakeys.app.level.LevelGenerator.beats(analysis)
-            tmp.writeText(com.cobrakeys.app.level.Levels.encode(made, beats, com.cobrakeys.app.level.LevelGenerator.bar(analysis, beats)))
+            tmp.writeText(com.cobrakeys.app.level.Levels.encode(made, beats, com.cobrakeys.app.level.LevelGenerator.bar(analysis, beats), makeTheme(song)))
             tmp.renameTo(file)
         } catch (_: Exception) {
         }
         return made
     }
 
-    /** The song's beats (ms) and its bar (beats in a bar, the beat that starts one), for the beat lines. */
-    fun rhythm(song: Song): Pair<FloatArray, IntArray> {
+    /** What is saved beside a song's levels: its beats (ms), its bar (beats in a bar, the beat that starts one), its look. */
+    class Extras(val beats: FloatArray, val bar: IntArray, val theme: IntArray)
+
+    private fun makeTheme(song: Song) =
+        com.cobrakeys.app.level.Theme.fromCover(cover(song.id)) ?: com.cobrakeys.app.level.Theme.fromText(song.title + "|" + song.artist + "|" + song.id)
+
+    fun extras(song: Song): Extras {
         val file = levelsFile(song.id)
         val text = try { file.readText() } catch (_: Exception) { "" }
         val savedBeats = com.cobrakeys.app.level.Levels.decodeBeats(text)
         val savedBar = com.cobrakeys.app.level.Levels.decodeBar(text)
-        if (savedBeats != null && savedBar != null) return savedBeats to savedBar
+        val savedTheme = com.cobrakeys.app.level.Levels.decodeTheme(text)
+        if (savedBeats != null && savedBar != null && savedTheme != null) return Extras(savedBeats, savedBar, savedTheme)
         // A level file from before these were saved in it: work them out, and add them to the file.
-        val analysis = loadAnalysis(song.id) ?: return (savedBeats ?: FloatArray(0)) to intArrayOf(4, 0)
-        val beats = com.cobrakeys.app.level.LevelGenerator.beats(analysis)
-        val bar = com.cobrakeys.app.level.LevelGenerator.bar(analysis, beats)
+        val analysis = if (savedBeats == null || savedBar == null) loadAnalysis(song.id) else null
+        val beats = savedBeats ?: analysis?.let { com.cobrakeys.app.level.LevelGenerator.beats(it) } ?: FloatArray(0)
+        val bar = savedBar ?: analysis?.let { com.cobrakeys.app.level.LevelGenerator.bar(it, beats) } ?: intArrayOf(4, 0)
+        val theme = savedTheme ?: makeTheme(song)
         try {
             val levels = com.cobrakeys.app.level.Levels.decode(text)
-            if (levels != null) file.writeText(com.cobrakeys.app.level.Levels.encode(levels, beats, bar))
+            if (levels != null) file.writeText(com.cobrakeys.app.level.Levels.encode(levels, beats, bar, theme))
         } catch (_: Exception) {
         }
-        return beats to bar
+        return Extras(beats, bar, theme)
     }
 
     /** Throws the song's saved levels away, so they are built afresh by the level maker this app has now. */

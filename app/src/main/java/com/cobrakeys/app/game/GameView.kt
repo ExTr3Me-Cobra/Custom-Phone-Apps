@@ -28,8 +28,21 @@ class GameView(context: Context, private val session: Play) : View(context) {
     private var topInset = 0f
     private val dp = resources.displayMetrics.density
 
-    private val green = 0xFF2EE66B.toInt()
-    private val greenDeep = 0xFF1FAE52.toInt()
+    // The song's own colours: its keys in one hue, its background in another (see Theme).
+    private fun hsv(h: Int, s: Float, v: Float) = android.graphics.Color.HSVToColor(floatArrayOf(((h % 360) + 360) % 360f, s, v))
+    private val keyHue = session.theme[0]
+    private val bgHue = session.theme[1]
+    private val green = hsv(keyHue, 0.78f, 0.92f)
+    private val greenDeep = hsv(keyHue, 0.82f, 0.68f)
+    private val bgTop = hsv(bgHue, 0.6f, 0.2f)
+    private val bgBottom = hsv(bgHue, 0.65f, 0.05f)
+    private val bgPaint = Paint()
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    /** A hit's flash on the line: which lane, when (real ms), and how good the hit was. */
+    private class Burst(val lane: Int, val at: Long, val judge: Int)
+    private val bursts = ArrayList<Burst>()
+    private var seenSparks = 0
     private val gold = 0xFFF5D547.toInt()
     private val red = 0xFFE5484D.toInt()
 
@@ -66,11 +79,11 @@ class GameView(context: Context, private val session: Play) : View(context) {
         val pad = 3 * dp
         val corner = 10 * dp
 
-        canvas.drawColor(0xFF0A0F0C.toInt())
-        for (l in 0 until lanes) {
-            fill.color = if (l % 2 == 0) 0xFF0E1511.toInt() else 0xFF0B110E.toInt()
-            canvas.drawRect(l * laneW, 0f, (l + 1) * laneW, h, fill)
-        }
+        // The song's background: its colour, lighter at the top and near black at the bottom, every other lane a shade darker.
+        if (bgPaint.shader == null) bgPaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h, bgTop, bgBottom, android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+        fill.color = 0x24000000
+        for (l in 1 until lanes step 2) canvas.drawRect(l * laneW, 0f, (l + 1) * laneW, h, fill)
         // A thin line marks the perfect moment: a tile is perfect when its middle crosses it.
         // A tap still lights its lane for a moment, green for a hit and red for a miss.
         for (l in 0 until lanes) {
@@ -80,7 +93,7 @@ class GameView(context: Context, private val session: Play) : View(context) {
                 canvas.drawRect(l * laneW, 0f, (l + 1) * laneW, h, fill)
             }
         }
-        fill.color = 0xFF1C2A22.toInt()
+        fill.color = 0x30FFFFFF
         for (l in 1 until lanes) canvas.drawRect(l * laneW - dp / 2, 0f, l * laneW + dp / 2, h, fill)
         fill.color = withAlpha(green, 0.55f)
         canvas.drawRect(0f, hitY - dp, w, hitY + dp, fill)
@@ -205,6 +218,57 @@ class GameView(context: Context, private val session: Play) : View(context) {
             i++
         }
 
+        // Every hit flashes on the line: a ring that opens out in the key's colour, and for a Perfect a gold
+        // burst with a beam of light up the lane and sparks flying off.
+        val clock = SystemClock.uptimeMillis()
+        if (engine.sparks.size < seenSparks) { seenSparks = 0; bursts.clear() }
+        while (seenSparks < engine.sparks.size) {
+            val s = engine.sparks[seenSparks++]
+            bursts += Burst(s[0], clock, s[1])
+        }
+        var b = 0
+        while (b < bursts.size) {
+            val burst = bursts[b]
+            val perfect = burst.judge == 1
+            val life = if (perfect) 430f else 280f
+            val p = (clock - burst.at) / life
+            if (p >= 1f) { bursts.removeAt(b); continue }
+            val cx = (burst.lane + 0.5f) * laneW
+            val out = 1f - (1f - p) * (1f - p)           // fast at first, then easing
+            if (perfect) {
+                for (k in 0 until 8) {
+                    fill.color = withAlpha(gold, 0.26f * (1f - p) * (8 - k) / 8f)
+                    canvas.drawRect(burst.lane * laneW, hitY - (k + 1) * h * 0.055f, (burst.lane + 1) * laneW, hitY - k * h * 0.055f, fill)
+                }
+                fill.color = withAlpha(0xFFFFFFFF.toInt(), 0.85f * (1f - p))
+                canvas.drawCircle(cx, hitY, tapH * 0.34f * (1f - p * 0.6f), fill)
+                ring.color = withAlpha(gold, 1f - p)
+                ring.strokeWidth = 5 * dp * (1f - p) + dp
+                canvas.drawCircle(cx, hitY, tapH * (0.4f + 0.95f * out), ring)
+                ring.color = withAlpha(0xFFFFFFFF.toInt(), 0.8f * (1f - p))
+                ring.strokeWidth = 2 * dp
+                canvas.drawCircle(cx, hitY, tapH * (0.3f + 0.6f * out), ring)
+                ring.strokeWidth = 3 * dp
+                for (k in 0 until 10) {
+                    val angle = (k * 36 + 12) * Math.PI / 180
+                    val r0 = tapH * (0.5f + 1.05f * out)
+                    val r1 = r0 + tapH * 0.3f * (1f - p)
+                    ring.color = withAlpha(if (k % 2 == 0) gold else 0xFFFFFFFF.toInt(), 1f - p)
+                    canvas.drawLine(
+                        cx + (Math.cos(angle) * r0).toFloat(), hitY + (Math.sin(angle) * r0).toFloat(),
+                        cx + (Math.cos(angle) * r1).toFloat(), hitY + (Math.sin(angle) * r1).toFloat(), ring,
+                    )
+                }
+            } else {
+                fill.color = withAlpha(green, 0.3f * (1f - p))
+                canvas.drawCircle(cx, hitY, tapH * 0.3f, fill)
+                ring.color = withAlpha(if (burst.judge == 2) green else 0xFFB8D8C6.toInt(), 0.95f * (1f - p))
+                ring.strokeWidth = 4 * dp * (1f - p) + dp
+                canvas.drawCircle(cx, hitY, tapH * (0.35f + 0.6f * out), ring)
+            }
+            b++
+        }
+
         // A dark band keeps the score readable when tiles pass behind it.
         val y0 = topInset
         val bandEnd = y0 + 84 * dp
@@ -312,7 +376,9 @@ class GameView(context: Context, private val session: Play) : View(context) {
     /** Where the perfect line sits, as a share of the screen's height; set in Settings. */
     val lineAt = com.cobrakeys.app.data.Settings.line(context)
     private val slidePath = android.graphics.Path()
-    private val slideBlue = 0xFF35B8E8.toInt()
+    // Slides get a colour of their own: well away from the keys' colour, and never near the gold of a hit or the red of a miss.
+    private val slideBlue = intArrayOf(165, 120, 210, 90, 250).map { (session.theme[0] + it) % 360 }
+        .first { it in 95..335 }.let { hsv(it, 0.75f, 0.95f) }
 
     /**
      * A slide: a slanted band from the lane it starts in to the lane it ends in. Press its bright head on the
