@@ -38,6 +38,7 @@ class GameSession(private val context: Context, val song: Song, private val note
         const val OVER = 4
         const val COUNT_MS = 1500
         const val HEARTS = 5
+        const val MAX_LEAD = 1500
     }
 
     /** How long a tile takes from the top of the screen to the tap line, in song time. */
@@ -70,7 +71,22 @@ class GameSession(private val context: Context, val song: Song, private val note
      * How long this phone takes between "play" and sound actually moving, in ms. Play is pressed this
      * much early so the music lands on time. Measured on every start and remembered.
      */
-    private var startLead = Settings.prefs(context).getInt("startLead", 80).coerceIn(0, 350)
+    private var startLead = 80
+    /** Bluetooth earbuds and speakers take far longer to start than the phone's own speaker, so each is remembered apart. */
+    private var leadKey = "startLead"
+
+    private fun readLead() {
+        val bluetooth = try {
+            @Suppress("DEPRECATION") context.getSystemService(android.media.AudioManager::class.java).isBluetoothA2dpOn
+        } catch (_: Exception) { false }
+        leadKey = if (bluetooth) "startLeadBluetooth" else "startLead"
+        startLead = Settings.prefs(context).getInt(leadKey, if (bluetooth) 600 else 80).coerceIn(0, MAX_LEAD)
+    }
+    private var payUntilNs = 0L
+
+    init {
+        readLead()          // after the lines above, which would otherwise overwrite what it read
+    }
     private var lineMedia = 0.0
     private var lineRealNs = 0L
     private var measuring = false
@@ -121,6 +137,7 @@ class GameSession(private val context: Context, val song: Song, private val note
         player = newPlayer()
         engine = GameEngine(levelNotes, rounds, roundMs, HEARTS, noFail)
         diag = Diag()
+        readLead()
         lastEnd = lastTileEnd()
         round = 0
         speed = 1f
@@ -140,6 +157,8 @@ class GameSession(private val context: Context, val song: Song, private val note
             if (speed != 1f) player.playbackParams = PlaybackParams().setSpeed(speed)
         } catch (_: Exception) {
         }
+        // For the first moments the clock may close on the music faster, before the first tiles arrive.
+        payUntilNs = nowNs + 1_500_000_000L
         baseMedia = from
         baseRealNs = nowNs
         lineMedia = from
@@ -183,13 +202,13 @@ class GameSession(private val context: Context, val song: Song, private val note
                     val line = lineMedia + (nowNs - lineRealNs) / 1e6 * speed
                     val late = line - heard
                     diag.startMeasured(late)
-                    if (late > -400 && late < 400) {
-                        startLead = (startLead + late * 0.6).toInt().coerceIn(0, 350)
-                        Settings.prefs(context).edit().putInt("startLead", startLead).apply()
+                    if (late > -2000 && late < 2000) {
+                        startLead = (startLead + late * 0.8).toInt().coerceIn(0, MAX_LEAD)
+                        Settings.prefs(context).edit().putInt(leadKey, startLead).apply()
                     }
                 }
                 owed = gap
-                val snap = owed > 500 || owed < -500
+                val snap = owed > 250 || owed < -250
                 if (snap) {
                     est = heard
                     owed = 0.0
@@ -198,7 +217,8 @@ class GameSession(private val context: Context, val song: Song, private val note
             }
         }
         // Whatever the clock is off by is paid back gently: at most 8% faster or slower.
-        val step = owed.coerceIn(-dt * 0.08, dt * 0.08)
+        val pay = if (nowNs < payUntilNs) 0.3 else 0.08
+        val step = owed.coerceIn(-dt * pay, dt * pay)
         est += step
         owed -= step
         baseMedia = est
