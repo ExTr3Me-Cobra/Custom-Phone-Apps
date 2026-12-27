@@ -101,3 +101,16 @@ splits a test tune with the real Demucs model, and plays the phone's part agains
 
 `./gradlew test` checks the level maker and the rules, and draws the game screen to
 `app/build/screens/` so it can be looked at without a phone.
+
+### How tiles stay in time with the music
+
+The level's times are counts of the song's samples, taken when the level maker listened to the
+file. During a play the game decodes the same file the same way (`game/Sound.kt`), counts the
+samples it hands to the phone's sound output, and asks the phone how many have come out of the
+speaker; that count is the game's clock. Both sides count the same samples, so the level and the
+music cannot slide apart over a song. Silence is played before the song, so the clock is locked
+before the first note. If the game's own player can't play a file, the phone's ordinary music
+player takes over (the timing report says which was used).
+
+The level maker follows a song that changes speed, and only moves a tile onto a beat line where
+the sounds around it prove the line is right; elsewhere a tile stays where its sound was heard.

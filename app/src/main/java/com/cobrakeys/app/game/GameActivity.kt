@@ -277,6 +277,7 @@ class GameActivity : ComponentActivity() {
             "song: ${s.song.title} (${s.song.source}${if (s.song.preview) ", 30 s clip" else ""}), ${s.song.durationMs / 1000} s, ${difficulty.label}, " +
                 "${s.engine.total} tiles, closest two ${gaps.minOrNull() ?: 0} ms apart",
             "settings: tile speed ${com.cobrakeys.app.data.Settings.speed(this)} (${s.approachMs} ms top to tap point), sound timing ${s.offset}, rounds ${s.rounds}, song speed ${s.songRate}x",
+            "sound: ${s.soundInfo}",
             "song length: the player says ${s.roundMs} ms, the file says ${s.song.durationMs} ms, the level maker heard " +
                 "${Library.loadAnalysis(s.song.id)?.let { (it.size * it.hopMs).toInt() } ?: 0} ms; last tile at ${s.engine.tiles.lastOrNull()?.t ?: 0} ms",
             "tap point: ${tapY.toInt()} px down; a tile moves ${"%.3f".format(tapY / s.approachMs)} px per ms",

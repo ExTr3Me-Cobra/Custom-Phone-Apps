@@ -50,6 +50,74 @@ object LevelGenerator {
     }
 
     /**
+     * The length of a beat at every step of the song, in analysis steps. Songs change speed (some a great
+     * deal), so the speed is measured in overlapping eight-second stretches, and the run of speeds is chosen
+     * that fits every stretch well without leaping about from one stretch to the next.
+     */
+    private fun beatLengths(a: Analysis, env: FloatArray, overall: Float): FloatArray {
+        val n = a.size
+        val whole = 60000f / overall / a.hopMs
+        val win = (8000f / a.hopMs).toInt()
+        val hopW = (2000f / a.hopMs).toInt()
+        if (n < win * 2) return FloatArray(n) { whole }
+        val starts = ArrayList<Int>()
+        var s0 = 0
+        while (s0 + win <= n) { starts += s0; s0 += hopW }
+        val speeds = FloatArray(141) { 60f + it }
+        val score = Array(starts.size) { w ->
+            val from = starts[w]
+            val row = FloatArray(speeds.size)
+            var top = 1e-9f
+            for (c in speeds.indices) {
+                val lag = 60000f / speeds[c] / a.hopMs
+                var sum = 0.0
+                var i = from
+                while (i + lag * 2 < from + win) {
+                    sum += env[i] * (env[(i + lag).toInt()] + 0.5f * env[(i + lag * 2).toInt()])
+                    i++
+                }
+                // The same leaning as for the whole song: a tie goes to the speed nearer 120.
+                val octaves = ln(speeds[c] / 120.0) / ln(2.0)
+                row[c] = (sum * exp(-0.5 * (octaves / 0.7) * (octaves / 0.7))).toFloat()
+                if (row[c] > top) top = row[c]
+            }
+            for (c in row.indices) row[c] /= top
+            row
+        }
+        // The best run of speeds: each stretch's own fit, less a charge for changing speed between stretches.
+        val best = Array(starts.size) { FloatArray(speeds.size) }
+        val back = Array(starts.size) { IntArray(speeds.size) }
+        val logs = FloatArray(speeds.size) { (ln(speeds[it].toDouble()) / ln(2.0)).toFloat() }
+        for (c in speeds.indices) best[0][c] = score[0][c]
+        for (w in 1 until starts.size) {
+            for (c in speeds.indices) {
+                var top = Float.NEGATIVE_INFINITY
+                var at = 0
+                for (p in speeds.indices) {
+                    val jump = logs[c] - logs[p]
+                    val v = best[w - 1][p] - 6f * jump * jump
+                    if (v > top) { top = v; at = p }
+                }
+                best[w][c] = score[w][c] + top
+                back[w][c] = at
+            }
+        }
+        val pick = IntArray(starts.size)
+        var c = 0
+        for (k in speeds.indices) if (best[starts.size - 1][k] > best[starts.size - 1][c]) c = k
+        for (w in starts.size - 1 downTo 0) { pick[w] = c; c = back[w][c] }
+        // Between the middles of two stretches the beat length slides evenly from one to the other.
+        val length = FloatArray(starts.size) { 60000f / speeds[pick[it]] / a.hopMs }
+        return FloatArray(n) { i ->
+            val x = (i - win / 2f) / hopW
+            val w0 = x.toInt().coerceIn(0, starts.size - 1)
+            val w1 = (w0 + 1).coerceAtMost(starts.size - 1)
+            val f = (x - w0).coerceIn(0f, 1f)
+            length[w0] * (1 - f) + length[w1] * f
+        }
+    }
+
+    /**
      * When each beat of the song falls, in ms. The beats follow the music itself, so a song that speeds
      * up or slows down a little is still followed. Empty when the song has no steady beat to hold on to.
      */
@@ -75,17 +143,22 @@ object LevelGenerator {
 
         // Walk through the song finding the chain of beats that lands on the most new sounds while
         // staying evenly spaced (each beat may come a little sooner or later than the last, at a cost).
-        val lo = max(1, (period / 2).roundToInt())
-        val hi = (period * 2).roundToInt()
-        val cost = FloatArray(hi + 1) { d -> if (d < lo) 0f else { val x = ln(d / period); -100f * x * x } }
+        val lengths = beatLengths(a, raw, bpm)
+        val longest = lengths.max()
+        val hi = (longest * 2).roundToInt()
+        val logOf = FloatArray(hi + 2) { if (it == 0) 0f else ln(it.toFloat()) }
         val total = FloatArray(n)
         val from = IntArray(n)
         for (i in 0 until n) {
             var best = Float.NEGATIVE_INFINITY
             var at = -1
-            var d = lo
-            while (d <= hi && i - d >= 0) {
-                val v = total[i - d] + cost[d]
+            val here = lengths[i]
+            val logHere = ln(here)
+            var d = max(1, (here / 2).roundToInt())
+            val far = min(hi, (here * 2).roundToInt())
+            while (d <= far && i - d >= 0) {
+                val x = logOf[d] - logHere
+                val v = total[i - d] - 100f * x * x
                 if (v > best) { best = v; at = i - d }
                 d++
             }
@@ -93,7 +166,7 @@ object LevelGenerator {
             from[i] = at
         }
         var end = n - 1
-        for (i in max(0, n - hi) until n) if (total[i] > total[end]) end = i
+        for (i in max(0, n - (lengths[n - 1] * 2).roundToInt()) until n) if (total[i] > total[end]) end = i
         val chain = ArrayList<Int>()
         var i = end
         while (i >= 0) { chain += i; i = from[i] }
@@ -153,6 +226,21 @@ object LevelGenerator {
         val three = lean(3)
         val four = lean(4)
         return if (three.first > four.first * 1.1f && three.first > 1.15f) intArrayOf(3, three.second) else intArrayOf(4, four.second)
+    }
+
+    /** The even step (a beat, or one of the three steps between two beats) nearest to [t], and the step's length; null without beats. */
+    private fun tickNear(t: Float, beats: FloatArray): FloatArray? {
+        val m = beats.size
+        if (m < 2) return null
+        var k = beats.binarySearch(t)
+        if (k < 0) k = -k - 2
+        val start: Float
+        val step: Float
+        if (k < 0) { step = (beats[1] - beats[0]) / 4f; start = beats[0] }
+        else if (k >= m - 1) { step = (beats[m - 1] - beats[m - 2]) / 4f; start = beats[m - 1] }
+        else { step = (beats[k + 1] - beats[k]) / 4f; start = beats[k] }
+        if (step <= 0f) return null
+        return floatArrayOf(start + ((t - start) / step).roundToInt() * step, step)
     }
 
     /**
@@ -320,7 +408,36 @@ object LevelGenerator {
         chosen.sortBy { it.frame }
 
         // Tiles that are close to the beat are put exactly on it, so a Perfect is in time with the music.
-        val times = IntArray(chosen.size) { onBeat(max(0, timeOf(chosen[it].frame)), grid) }
+        // Only where the beat lines are proven, though: the sounds around a tile must themselves sit tightly on
+        // the lines. Where they don't (the song wanders, or the beat was misjudged there), the tile stays
+        // exactly where its sound was heard, so no tile is ever dragged away from the music.
+        val heard = IntArray(hits.size) { timeOf(hits[it].frame) }
+        val miss = FloatArray(hits.size) { val tick = tickNear(heard[it].toFloat(), grid); if (tick == null) Float.NaN else heard[it] - tick[0] }
+        var winLo = 0
+        var winHi = 0
+        val near = ArrayList<Float>()
+        val times = IntArray(chosen.size) { c ->
+            val t = max(0, timeOf(chosen[c].frame))
+            while (winLo < heard.size && heard[winLo] < t - 1200) winLo++
+            while (winHi < heard.size && heard[winHi] <= t + 1200) winHi++
+            near.clear()
+            for (j in winLo until winHi) if (!miss[j].isNaN()) near += miss[j]
+            var out = t
+            if (near.size >= 4) {
+                near.sort()
+                val lean = near[near.size / 2]
+                val spread = near.map { abs(it - lean) }.sorted()[near.size / 2]
+                // (Sounds are timed to the nearest 12 ms step, so a spread up to 9 ms is what a perfect fit looks like.)
+                if (spread <= 9f && abs(lean) <= 15f) {
+                    val tick = tickNear(t - lean, grid)
+                    if (tick != null) {
+                        val on = tick[0] + lean
+                        if (abs(on - t) <= min(35f, tick[1] * 0.3f)) out = max(0, on.roundToInt())
+                    }
+                }
+            }
+            out
+        }
         val strengths = chosen.map { it.strength }.sorted()
         // ---- First pass: a lane and a length for every tile.
         val count = chosen.indices.firstOrNull { times[it] > durationMs - 150 } ?: chosen.size

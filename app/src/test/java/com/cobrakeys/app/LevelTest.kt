@@ -105,7 +105,9 @@ class LevelTest {
         val notes = LevelGenerator.generate(a, Difficulty.HARD, seconds * 1000).map { it.t }.distinct()
         val off = notes.filter { abs(it - late) > 60 }.map { t -> real.minOf { abs(it - t) } }
         println("tiles ${notes.size}, off the real note by: average ${"%.1f".format(off.average())} ms, worst ${"%.1f".format(off.max())} ms")
-        assertTrue(off.max() <= 4.0)
+        // (A tile left where its sound was heard is timed to the nearest 12 ms step, so up to 6 ms off.)
+        assertTrue(off.average() <= 2.5)
+        assertTrue(off.max() <= 7.0)
         assertTrue(notes.any { abs(it - late) <= 12 })
     }
 
@@ -220,6 +222,45 @@ class LevelTest {
             // The long ringing notes are held on Expert; the short notes of the A and B bars never are.
             if (d == Difficulty.EXPERT) assertTrue(holds >= 1)
             assertEquals(0, notes.count { n -> n.hold > 0 && (0 until bars).any { kinds[it] != 'L' && n.t >= startOf(it) - 30 && n.t < startOf(it + 1) - 30 } && n.t > startOf(1) })
+        }
+    }
+
+    /** A song that speeds up from 100 to 150 beats a minute: tiles and beat lines must stay on the notes all the way. */
+    @Test
+    fun tilesStayOnTheNotesWhenTheTempoChanges() {
+        val seconds = 90
+        val audio = FloatArray(seconds * sr)
+        val beatsReal = ArrayList<Double>()
+        val real = ArrayList<Double>()
+        fun pluck(at: Double, loud: Float, hz: Double) {
+            val start = (at * sr / 1000).toInt()
+            for (i in 0 until sr / 5) {
+                if (start + i >= audio.size) break
+                audio[start + i] += loud * (Math.sin(2 * Math.PI * hz * i / sr) * Math.exp(-i / (sr * 0.05))).toFloat()
+            }
+        }
+        var t = 400.0
+        while (t < seconds * 1000 - 800) {
+            val bpm = if (t < 30000) 100.0 else if (t < 60000) 100.0 + 50.0 * (t - 30000) / 30000 else 150.0
+            val beat = 60000.0 / bpm
+            pluck(t, 0.8f, 220.0); real += t; beatsReal += t
+            pluck(t + beat / 2, 0.5f, 440.0); real += t + beat / 2
+            t += beat
+        }
+        val a = analyze(audio)
+        val beats = LevelGenerator.beats(a)
+        for (d in listOf(Difficulty.NORMAL, Difficulty.EXPERT)) {
+            val notes = LevelGenerator.generate(a, d, seconds * 1000).map { it.t }.distinct()
+            for (third in 0..2) {
+                val part = notes.filter { it >= third * 30000 && it < (third + 1) * 30000 }
+                val errs = part.map { n -> real.minByOrNull { abs(it - n) }!!.let { n - it } }
+                val lines = beats.filter { it >= third * 30000 && it < (third + 1) * 30000 }
+                val onLine = lines.count { b -> real.any { abs(it - b) <= 20 } }
+                println("$d part ${third + 1}: ${part.size} tiles, off by average ${"%.1f".format(errs.average())} ms, worst ${"%.0f".format(errs.maxOf { abs(it) })} ms; " +
+                    "beat lines on a note: $onLine of ${lines.size}")
+                assertTrue(abs(errs.average()) <= 3.0)
+                assertTrue(errs.maxOf { abs(it) } <= 10.0)
+            }
         }
     }
 

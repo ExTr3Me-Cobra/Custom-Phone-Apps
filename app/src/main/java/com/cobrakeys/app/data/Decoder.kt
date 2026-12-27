@@ -11,9 +11,8 @@ import java.nio.ByteOrder
 /** Plays a music file through the analyzer as fast as the phone can decode it (nothing is heard). */
 object Decoder {
     /**
-     * [stretch] is how the file's own clock ran against a plain count of its samples (1 = the same). The
-     * music player keeps time by the file's clock, so the analysis is put on that clock too; otherwise a
-     * level made from a file whose two clocks disagree slowly slides out of step with the music.
+     * [stretch] is how the file's own clock ran against a plain count of its samples (1 = the same); only
+     * for the record, since levels and the game's player both go by the count of samples.
      */
     class Result(val analysis: Analysis, val durationMs: Int, val stretch: Double = 1.0)
 
@@ -145,8 +144,8 @@ object Decoder {
             // By the file's clock the sound ran from firstUs to endUs; by counting samples it ran framesIn / rate.
             val counted = framesIn * 1_000_000.0 / rate
             val stretch = if (counted > 5_000_000 && firstUs != Long.MIN_VALUE) (endUs - firstUs) / counted else 1.0
-            val a = if (stretch > 0.98 && stretch < 1.02 && Math.abs(stretch - 1.0) > 0.00003)
-                Analysis((heard.hopMs * stretch).toFloat(), heard.flux, heard.bright, heard.energy) else heard
+            // The analysis stays on the plain count of samples: the game's player counts the same samples.
+            val a = heard
             val heardMs = (a.size * a.hopMs).toInt()
             val ms = if (totalUs > 0) (totalUs / 1000).toInt() else heardMs
             return Result(a, ms, stretch)
