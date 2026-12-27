@@ -142,8 +142,19 @@ object Settings {
     fun prefs(c: Context) = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     /** 1 (slow tiles) to 5 (fast tiles). */
     fun speed(c: Context) = prefs(c).getInt("speed", 3)
-    /** Positive when the sound arrives late (Bluetooth earbuds), in ms. */
-    fun offset(c: Context) = prefs(c).getInt("offset", 0)
+    /** Whether sound is going to a Bluetooth speaker or earbuds, which delay it. */
+    fun bluetooth(c: Context): Boolean = try {
+        @Suppress("DEPRECATION") c.getSystemService(android.media.AudioManager::class.java).isBluetoothA2dpOn
+    } catch (_: Exception) { false }
+    /** Sound timing is remembered apart for Bluetooth and for the phone's own sound. */
+    private fun offsetKey(c: Context) = if (bluetooth(c)) "offsetBluetooth" else "offset"
+    /** Positive when the sound arrives late (Bluetooth earbuds), in ms; for the sound output in use now. */
+    fun offset(c: Context) = prefs(c).getInt(offsetKey(c), 0)
+    /** Whether sound timing was ever set for the sound output in use now. */
+    fun offsetKnown(c: Context) = prefs(c).contains(offsetKey(c))
+    fun setOffset(c: Context, ms: Int) = prefs(c).edit().putInt(offsetKey(c), ms.coerceIn(-300, 400)).apply()
+    /** How fast the song itself plays, in percent: 100, 150 or 200. */
+    fun songSpeed(c: Context) = prefs(c).getInt("songSpeed", 100).let { if (it == 150 || it == 200) it else 100 }
     fun noFail(c: Context) = prefs(c).getBoolean("noFail", false)
     fun buzz(c: Context) = prefs(c).getBoolean("buzz", true)
     fun loopClips(c: Context) = prefs(c).getBoolean("loopClips", true)

@@ -29,7 +29,14 @@ class GameEngine(
     roundMs: Int,
     val maxHearts: Int,
     private val noFail: Boolean,
+    /** How fast the song plays (1 = normal). Tap windows are in song time, so they widen to stay the same in real time. */
+    stretch: Float = 1f,
 ) {
+    private val early = (EARLY * stretch).toInt()
+    private val late = (LATE * stretch).toInt()
+    private val perfectWithin = (PERFECT * stretch).toInt()
+    private val greatWithin = (GREAT * stretch).toInt()
+
     companion object {
         /** A tile can be tapped this long before its moment... */
         const val EARLY = 380
@@ -88,8 +95,8 @@ class GameEngine(
         var i = first
         while (i < tiles.size) {
             val tile = tiles[i]
-            if (tile.t - EARLY > now) break
-            if (tile.state == Tile.PENDING && now > tile.t + LATE) {
+            if (tile.t - early > now) break
+            if (tile.state == Tile.PENDING && now > tile.t + late) {
                 tile.state = Tile.MISSED
                 tile.at = now
                 resolved++
@@ -112,11 +119,11 @@ class GameEngine(
         var i = first
         while (i < tiles.size) {
             val tile = tiles[i]
-            if (tile.t - EARLY > now) break
+            if (tile.t - early > now) break
             if (tile.lane == lane && tile.state == Tile.PENDING) {
                 val off = abs(now - tile.t)
-                hitLog += intArrayOf(tile.t, now - tile.t, if (off <= PERFECT) 1 else if (off <= GREAT) 2 else 3)
-                val judge = if (off <= PERFECT) 1 else if (off <= GREAT) 2 else 3
+                hitLog += intArrayOf(tile.t, now - tile.t, if (off <= perfectWithin) 1 else if (off <= greatWithin) 2 else 3)
+                val judge = if (off <= perfectWithin) 1 else if (off <= greatWithin) 2 else 3
                 when (judge) {
                     1 -> perfect++
                     2 -> great++
@@ -155,7 +162,7 @@ class GameEngine(
         var i = first
         while (i < tiles.size) {
             val tile = tiles[i]
-            if (tile.t - EARLY > now) break
+            if (tile.t - early > now) break
             if (tile.state == Tile.HOLDING && tile.pointer == pointer) {
                 finishHold(tile, (now - tile.t).coerceIn(0, tile.hold))
             }

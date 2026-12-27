@@ -11,7 +11,7 @@ import kotlin.math.sqrt
 /** One tile: when it should be tapped (ms into the song), which lane, and how long to hold (0 = tap). */
 class Note(val t: Int, val lane: Int, val hold: Int)
 
-enum class Difficulty(val label: String) { EASY("Easy"), NORMAL("Normal"), HARD("Hard") }
+enum class Difficulty(val label: String) { EASY("Easy"), NORMAL("Normal"), HARD("Hard"), EXPERT("Expert") }
 
 /** Turns what the analyzer heard into tiles. */
 object LevelGenerator {
@@ -171,6 +171,9 @@ object LevelGenerator {
         val globalMean = (prefix[n] / n).toFloat()
         val half = max(4, (350f / hop).toInt())
 
+        // Expert also takes the quieter sounds the other levels pass over.
+        val clear = if (difficulty == Difficulty.EXPERT) 1.06f else 1.15f
+        val loud = if (difficulty == Difficulty.EXPERT) 0.1f else 0.2f
         val hits = ArrayList<Hit>()
         for (i in 3 until n - 3) {
             val v = env[i]
@@ -180,7 +183,7 @@ object LevelGenerator {
             val lo = max(0, i - half)
             val hi = min(n, i + half + 1)
             val local = ((prefix[hi] - prefix[lo]) / (hi - lo)).toFloat()
-            if (v > local * 1.15f + globalMean * 0.2f) hits += Hit(i, v - local, brightness[i])
+            if (v > local * clear + globalMean * loud) hits += Hit(i, v - local, brightness[i])
         }
         if (hits.isEmpty()) return emptyList()
 
@@ -199,6 +202,7 @@ object LevelGenerator {
             Difficulty.EASY -> (beat * 0.9f).coerceIn(380f, 620f)
             Difficulty.NORMAL -> (beat * 0.45f).coerceIn(210f, 330f)
             Difficulty.HARD -> (beat * 0.23f).coerceIn(125f, 190f)
+            Difficulty.EXPERT -> (beat * 0.125f).coerceIn(80f, 115f)
         }
         val gapFrames = minGap / hop
 
@@ -226,7 +230,9 @@ object LevelGenerator {
         val grid = beats(whole)
         val times = IntArray(chosen.size) { onBeat(max(0, timeOf(chosen[it].frame)), grid) }
         val strengths = chosen.map { it.strength }.sorted()
-        val strong = strengths[(strengths.size * 0.88f).toInt().coerceAtMost(strengths.size - 1)]
+        // The share of hits big enough for two tiles at once: the top eighth on Hard, the top third on Expert.
+        val doubles = if (difficulty == Difficulty.EXPERT) 0.66f else 0.88f
+        val strong = strengths[(strengths.size * doubles).toInt().coerceAtMost(strengths.size - 1)]
 
         val notes = ArrayList<Note>(chosen.size + 16)
         var prevLane = -1
@@ -269,9 +275,10 @@ object LevelGenerator {
             }
             notes += Note(t, lane, hold)
 
-            // On Hard, the biggest hits get two tiles at once.
-            if (difficulty == Difficulty.HARD && hold == 0 && h.strength >= strong &&
-                gap >= 260 && t - prevTime >= 260
+            // On Hard and Expert, the biggest hits get two tiles at once.
+            val room = if (difficulty == Difficulty.EXPERT) 180 else 260
+            if (difficulty >= Difficulty.HARD && hold == 0 && h.strength >= strong &&
+                gap >= room && t - prevTime >= room
             ) notes += Note(t, (lane + 2) % LANES, 0)
 
             prevLane = lane

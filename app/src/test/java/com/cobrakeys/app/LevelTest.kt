@@ -193,6 +193,21 @@ class LevelTest {
     }
 
     @Test
+    fun fasterSongsKeepTheSameRealTapWindowAndSyncMeasures() {
+        // At double speed a tap 60 ms late in real time is 120 ms late in song time: still Perfect.
+        val e = GameEngine(listOf(Note(1000, 0, 0)), 1, 5000, 5, false, 2f)
+        assertTrue(e.tap(1, 0, 1120))
+        assertEquals(1, e.perfect)
+        val plain = GameEngine(listOf(Note(1000, 0, 0)), 1, 5000, 5, false)
+        assertTrue(plain.tap(1, 0, 1120))
+        assertEquals(0, plain.perfect)
+        // Tap-along: steady taps 83 ms after each click give a timing of 85; scattered taps are refused.
+        assertEquals(85, com.cobrakeys.app.ui.SyncTrack.result(listOf(80, 85, 83, 90, 70, 84, 82, 95, 83)))
+        assertEquals(null, com.cobrakeys.app.ui.SyncTrack.result(listOf(-200, 150, 20, -90, 240, -30, 110, -160)))
+        assertEquals(null, com.cobrakeys.app.ui.SyncTrack.result(listOf(80, 85)))
+    }
+
+    @Test
     fun timingReportAddsUp() {
         val d = com.cobrakeys.app.game.Diag()
         d.started(80)

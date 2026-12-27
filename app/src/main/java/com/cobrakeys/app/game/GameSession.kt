@@ -58,13 +58,17 @@ class GameSession(private val context: Context, val song: Song, private val note
     override val rounds = if (roundMs < 60000 && Settings.loopClips(context)) 3 else 1
     private val levelNotes = notes.filter { it.t + it.hold < roundMs - 100 }
 
-    override var engine = GameEngine(levelNotes, rounds, roundMs, HEARTS, noFail)
+    /** How fast the song itself plays: 1, 1.5 or 2. */
+    val songRate = Settings.songSpeed(context) / 100f
+    override var engine = GameEngine(levelNotes, rounds, roundMs, HEARTS, noFail, songRate)
         private set
     override var state = LEAD_IN
         private set
     override var round = 0
         private set
-    private var speed = 1f
+    private var speed = songRate
+    /** Sound timing is a real-time delay; the game counts in song time, which runs faster when the song does. */
+    private val shift get() = (offsetMs * speed).toInt()
     private val leadMs = approachMs + 1800
 
     /**
@@ -76,9 +80,7 @@ class GameSession(private val context: Context, val song: Song, private val note
     private var leadKey = "startLead"
 
     private fun readLead() {
-        val bluetooth = try {
-            @Suppress("DEPRECATION") context.getSystemService(android.media.AudioManager::class.java).isBluetoothA2dpOn
-        } catch (_: Exception) { false }
+        val bluetooth = Settings.bluetooth(context)
         leadKey = if (bluetooth) "startLeadBluetooth" else "startLead"
         startLead = Settings.prefs(context).getInt(leadKey, if (bluetooth) 600 else 80).coerceIn(0, MAX_LEAD)
     }
@@ -135,13 +137,13 @@ class GameSession(private val context: Context, val song: Song, private val note
     fun restart() {
         try { player.release() } catch (_: Exception) {}
         player = newPlayer()
-        engine = GameEngine(levelNotes, rounds, roundMs, HEARTS, noFail)
+        engine = GameEngine(levelNotes, rounds, roundMs, HEARTS, noFail, songRate)
         diag = Diag()
         readLead()
         offsetMs = Settings.offset(context)
         lastEnd = lastTileEnd()
         round = 0
-        speed = 1f
+        speed = songRate
         ducked = false
         frozen = -leadMs
         leadStartNs = System.nanoTime()
@@ -177,7 +179,7 @@ class GameSession(private val context: Context, val song: Song, private val note
         if (state != PLAYING) return
         if (round < rounds - 1) {
             round++
-            speed = 1f + 0.12f * round
+            speed = songRate * (1f + 0.12f * round)
             try { player.seekTo(0) } catch (_: Exception) {}
             startAudio(System.nanoTime(), -startLead.toDouble())
         }
@@ -257,8 +259,8 @@ class GameSession(private val context: Context, val song: Song, private val note
                 frozen = t
                 // "Play" is pressed a moment before the song is due, because sound takes a moment to start.
                 if (t >= -startLead) startAudio(nowNs, t.toDouble())
-                engine.update(frozen - offsetMs)
-                return frozen - offsetMs
+                engine.update(frozen - shift)
+                return frozen - shift
             }
             COUNT_IN -> {
                 if (nowNs - countStartNs >= COUNT_MS * 1_000_000L) {
@@ -267,14 +269,14 @@ class GameSession(private val context: Context, val song: Song, private val note
                         state = LEAD_IN
                     } else startAudio(nowNs, position() - startLead)
                 }
-                return frozen - offsetMs
+                return frozen - shift
             }
             PLAYING -> {
                 var media = mediaNow(nowNs)
                 if (round < rounds - 1) media = min(media, roundMs.toDouble())
                 // Never backwards: while the music catches up after a start, tiles wait rather than hop back.
                 frozen = max(frozen, (round.toLong() * roundMs + media).toInt())
-                val now = frozen - offsetMs
+                val now = frozen - shift
                 diag.frame(nowNs, frozen, speed)
                 engine.update(now)
                 if (ducked && nowNs > duckUntilNs) {
@@ -286,7 +288,7 @@ class GameSession(private val context: Context, val song: Song, private val note
                 else if (now > totalMs + 1500) end(true)
                 return now
             }
-            else -> return frozen - offsetMs
+            else -> return frozen - shift
         }
     }
 

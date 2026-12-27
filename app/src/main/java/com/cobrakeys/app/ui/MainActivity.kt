@@ -153,6 +153,11 @@ private fun App() {
     val context = LocalContext.current
     var showSpotify by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showSync by remember { mutableStateOf(false) }
+    // Looked at again whenever the screen comes back (earbuds may have connected) or a setting changed.
+    var looks by remember { mutableStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { looks++; onPauseOrDispose { } }
+    val syncKnown = remember(looks) { Settings.offsetKnown(context) }
     var opened by remember { mutableStateOf<String?>(null) }
     val status by Importer.status
     val message by Importer.message
@@ -201,6 +206,23 @@ private fun App() {
                     Text(status ?: "", maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
+            // Sound reaches the ear later on some outputs (Bluetooth most of all). Until the output in use
+            // has been measured once, offer the ten-second tap-along that measures it.
+            if (Library.songs.isNotEmpty() && !syncKnown) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp)).background(Card).padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Sync the sound for " + (if (Settings.bluetooth(context)) "Bluetooth" else "this phone's speaker") +
+                            " so Perfect matches what you hear. Takes 10 seconds.",
+                        fontSize = 13.sp, modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { showSync = true }) { Text("Sync") }
+                    TextButton(onClick = { Settings.setOffset(context, Settings.offset(context)); looks++ }) { Text("Skip") }
+                }
+            }
             if (Library.songs.isEmpty()) Empty()
             else LazyColumn(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
@@ -212,7 +234,8 @@ private fun App() {
     }
 
     if (showSpotify) SpotifyDialog { showSpotify = false }
-    if (showSettings) SettingsSheet { showSettings = false }
+    if (showSettings) SettingsSheet(sync = { showSettings = false; showSync = true }) { showSettings = false; looks++ }
+    if (showSync) SyncSound { showSync = false; looks++ }
     opened?.let { id ->
         val song = Library.songs.firstOrNull { it.id == id }
         if (song == null) opened = null else SongSheet(song) { opened = null }
@@ -305,6 +328,7 @@ private fun SongSheet(song: Song, close: () -> Unit) {
     var chosen by remember { mutableStateOf(Settings.part(context)) }
     val part = if (chosen in keys) chosen else "ALL"
     val pcReady = Forge.isSetUp(context)
+    var songSpeed by remember { mutableStateOf(Settings.songSpeed(context)) }
     val pickFull = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             Importer.attach(context, song.id, uri)
@@ -330,8 +354,16 @@ private fun SongSheet(song: Song, close: () -> Unit) {
                         label = { Text(Parts.label(key), fontSize = 13.sp, maxLines = 1) },
                     )
                 }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Song speed", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    for ((v, name) in listOf(100 to "Normal", 150 to "1.5x", 200 to "2x")) FilterChip(
+                        selected = songSpeed == v,
+                        onClick = { songSpeed = v; Settings.prefs(context).edit { putInt("songSpeed", v) } },
+                        label = { Text(name, fontSize = 13.sp, maxLines = 1) },
+                    )
+                }
                 for (d in Difficulty.entries) {
-                    val best = song.best[Parts.scoreKey(part, d)]
+                    val best = song.best[Parts.scoreKey(part, d) + if (songSpeed == 100) "" else "_x$songSpeed"]
                     Button(
                         onClick = {
                             close()
@@ -435,7 +467,7 @@ private fun SpotifyDialog(close: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsSheet(close: () -> Unit) {
+private fun SettingsSheet(sync: () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { Settings.prefs(context) }
     var speed by remember { mutableFloatStateOf(Settings.speed(context).toFloat()) }
@@ -461,18 +493,19 @@ private fun SettingsSheet(close: () -> Unit) {
 
             val ms = offset.roundToInt()
             Text(
-                "Sound timing: " + if (ms == 0) "no change" else if (ms > 0) "tiles $ms ms later" else "tiles ${-ms} ms earlier",
+                "Sound timing (" + (if (Settings.bluetooth(context)) "Bluetooth" else "phone speaker") + "): " + if (ms == 0) "no change" else if (ms > 0) "tiles $ms ms later" else "tiles ${-ms} ms earlier",
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
                 "If tiles reach the line before you hear the note (common with Bluetooth earbuds), slide right. " +
-                    "If they arrive after it, slide left.",
+                    "If they arrive after it, slide left. Bluetooth and the phone's speaker each keep their own value.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Slider(
                 value = offset, onValueChange = { offset = (it / 10).roundToInt() * 10f }, valueRange = -300f..400f,
-                onValueChangeFinished = { prefs.edit { putInt("offset", offset.roundToInt()) } },
+                onValueChangeFinished = { Settings.setOffset(context, offset.roundToInt()) },
             )
+            OutlinedButton(onClick = sync, shape = RoundedCornerShape(14.dp)) { Text("Set it by tapping along to clicks") }
 
             PcHelper()
 

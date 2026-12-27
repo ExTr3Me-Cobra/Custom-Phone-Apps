@@ -63,7 +63,8 @@ class GameActivity : ComponentActivity() {
     private var partKey = "ALL"
 
     /** Best scores are kept apart for each difficulty and each part of the music. */
-    private val scoreKey get() = Parts.scoreKey(partKey, difficulty)
+    private val scoreKey get() = Parts.scoreKey(partKey, difficulty) +
+        com.cobrakeys.app.data.Settings.songSpeed(this).let { if (it == 100) "" else "_x$it" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -202,7 +203,8 @@ class GameActivity : ComponentActivity() {
                 fontSize = 28.sp, fontWeight = FontWeight.Bold,
             )
             Text(
-                s.song.title + " · " + difficulty.label + (if (partKey == "ALL") "" else " · " + Parts.label(partKey)),
+                s.song.title + " · " + difficulty.label + (if (partKey == "ALL") "" else " · " + Parts.label(partKey)) +
+                    (if (s.songRate == 1f) "" else if (s.songRate == 1.5f) " · 1.5x" else " · 2x"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             )
             if (completed) {
@@ -249,7 +251,7 @@ class GameActivity : ComponentActivity() {
                     )
                     OutlinedButton(onClick = {
                         val to = (s.offset + lean).coerceIn(-300, 400)
-                        com.cobrakeys.app.data.Settings.prefs(this@GameActivity).edit().putInt("offset", to).apply()
+                        com.cobrakeys.app.data.Settings.setOffset(this@GameActivity, to)
                         tuned = true
                     }, shape = RoundedCornerShape(14.dp)) { Text("Line the game up to my taps") }
                 }
@@ -274,7 +276,7 @@ class GameActivity : ComponentActivity() {
             "screen $hz Hz, ${view?.width}x${view?.height}; sound outputs (type numbers) $outs, Bluetooth sound ${if (bluetooth) "on" else "off"}",
             "song: ${s.song.title} (${s.song.source}${if (s.song.preview) ", 30 s clip" else ""}), ${s.song.durationMs / 1000} s, ${difficulty.label}, " +
                 "${s.engine.total} tiles, closest two ${gaps.minOrNull() ?: 0} ms apart",
-            "settings: tile speed ${com.cobrakeys.app.data.Settings.speed(this)} (${s.approachMs} ms top to tap point), sound timing ${s.offset}, rounds ${s.rounds}",
+            "settings: tile speed ${com.cobrakeys.app.data.Settings.speed(this)} (${s.approachMs} ms top to tap point), sound timing ${s.offset}, rounds ${s.rounds}, song speed ${s.songRate}x",
             "tap point: ${tapY.toInt()} px down; a tile moves ${"%.3f".format(tapY / s.approachMs)} px per ms",
         )
         val text = s.diag.report(header, s.engine.hitLog, s.engine.misses, s.totalMs, s.offset)
