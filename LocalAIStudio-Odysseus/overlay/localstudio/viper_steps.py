@@ -223,7 +223,8 @@ def tidy(step) -> tuple[dict, list[str]]:
         verb, do = _ADJUST_VERBS[do], "adjust"
     do = _STEP_ALIASES.get(do, do)
     if do not in STEPS:
-        raise StepError(f'Unknown step "{do or "?"}". The steps are: ' + ", ".join(STEPS) + ".")
+        raise StepError(f'Unknown step "{do or "?"}". The steps are: ' + ", ".join(STEPS) + ". If none of them does "
+                        "what the user asked, do not substitute one: tell the user it cannot be done here.")
     for k in _DO_KEYS:
         step.pop(k, None)
     step = {**extra, **step, "do": do}
