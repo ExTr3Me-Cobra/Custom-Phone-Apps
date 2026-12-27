@@ -356,11 +356,19 @@ class LevelTest {
         for (j in 0 until 8) pluck(20000.0 + j * 100, 0.6f, 200.0 * Math.pow(2.0, (7 - j) * 3 / 12.0))
         for (j in 0 until 3) pluck(30000.0 + j * 110, 0.6f, 300.0 * Math.pow(2.0, j * 4 / 12.0))
         val a = analyze(audio)
+        var fewer = 0
         for (d in Difficulty.entries) {
             val notes = LevelGenerator.generate(a, d, seconds * 1000)
             val slides = notes.filter { it.to != it.lane }
             println("$d: ${notes.size} tiles, slides ${slides.map { "${it.t}: ${it.lane}>${it.to} for ${it.hold}" }}")
-            if (d != Difficulty.EXPERT) { assertEquals(0, slides.size); continue }
+            // Every difficulty may have slides, never more than the one above it; each stays within the screen and a hand rule.
+            assertTrue(slides.size >= fewer || d == Difficulty.EASY)
+            fewer = slides.size
+            for (sl in slides) assertTrue(sl.lane in 0..3 && sl.to in 0..3 && sl.hold >= 180)
+            if (d != Difficulty.EXPERT) {
+                if (d != Difficulty.HARD) for (sl in slides) for (n in notes) assertTrue(n === sl || n.t < sl.t - 90 || n.t > sl.t + sl.hold + 90 || n.lane / 2 != sl.lane / 2)
+                continue
+            }
             val up = slides.single { abs(it.t - 10000) < 150 }
             assertTrue(up.lane == 0 && up.to == 3 && up.hold in 550..750)
             val down = slides.single { abs(it.t - 20000) < 150 }

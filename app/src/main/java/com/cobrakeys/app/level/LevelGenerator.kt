@@ -506,8 +506,9 @@ object LevelGenerator {
             val next = if (i + 1 < chosen.size) times[i + 1] else durationMs
             val gap = next - t
             if (gap >= max(700f, minGap * 1.6f) && rings(gap)) holds[i] = min(gap - 300, 2400)
-            else if (difficulty == Difficulty.EXPERT && h.strength >= big && a.flux[2][h.frame] > 0f) {
-                // Expert: a sung or played note (not a drum) that rings on. It is held until the next big sound
+            else if (h.strength >= big && a.flux[2][h.frame] > 0f) {
+                // Every difficulty, the harder the more (an easier one wants the note to ring for longer before
+                // it makes a hold of it): a sung or played note (not a drum) that rings on. It is held until the next big sound
                 // (one as strong as most tiles, or one that makes the music clearly louder) or until it has
                 // faded to half, whichever comes first. Small sounds on the way are left for the other hand.
                 var k = i + 1
@@ -522,8 +523,11 @@ object LevelGenerator {
                 var f = h.frame + (120f / hop).toInt()
                 while (f < n && a.energy[f] >= 0.5f * start) f++
                 val rang = ((f - h.frame) * hop).toInt()
-                val length = min(min(until - t - 250, rang), 2400)
-                if (length >= 350) holds[i] = length
+                // Below Expert the hold also ends before the next tile, so it never pushes one out of its place.
+                val room = if (difficulty == Difficulty.EXPERT) until else min(until, next)
+                val length = min(min(room - t - 250, rang), 2400)
+                val atLeast = when (difficulty) { Difficulty.EXPERT -> 350; Difficulty.HARD -> 500; Difficulty.NORMAL -> 700; Difficulty.EASY -> 900 }
+                if (length >= atLeast) holds[i] = length
             }
 
             prevLane = lane
@@ -607,7 +611,8 @@ object LevelGenerator {
             return opens || closes
         }
 
-        // ---- Slides (Expert only). A quick run of notes climbing or falling in pitch (a scale run, a sweep
+        // ---- Slides. They are found on Expert, whose tiles are close enough together to show a run; the other
+        // difficulties take some of Expert's slides (see the end of generate). A quick run of notes climbing or falling in pitch (a scale run, a sweep
         // down the keys) becomes one tile that is dragged the way the music moves: up is left to right. A short
         // run is a slide across one hand's two lanes; a long one sweeps the whole way across.
         val slideEnd = IntArray(count) { -1 }      // on a run's first tile: its last tile
@@ -682,6 +687,26 @@ object LevelGenerator {
                 busyUntil[otherHand] = t + 100
             }
         }
+        if (difficulty == Difficulty.EXPERT) return notes
+
+        // ---- The other difficulties take some of Expert's slides: Hard every second one, Normal every third,
+        // Easy every fourth. A slide stands in place of the tiles that were there, with a clear gap either side.
+        // It is left out where a hold is already down. On Easy a sweep across all four lanes becomes a slide
+        // across one hand's two.
+        val oneIn = when (difficulty) { Difficulty.HARD -> 2; Difficulty.NORMAL -> 3; else -> 4 }
+        val slides = generate(a, Difficulty.EXPERT, durationMs, part, stem, whole).filter { it.to != it.lane }
+        val clearMs = minGap.toInt()
+        for ((k, sl) in slides.withIndex()) {
+            if (k % oneIn != 0) continue
+            val from = sl.t - clearMs
+            val until = sl.t + sl.hold + clearMs
+            if (notes.any { it.hold > 0 && it.t < until && it.t + it.hold > from }) continue
+            notes.removeAll { it.t in from..until }
+            notes += if (difficulty == Difficulty.EASY && abs(sl.to - sl.lane) > 1) {
+                if (sl.to > sl.lane) Note(sl.t, 0, sl.hold, 1) else Note(sl.t, LANES - 1, sl.hold, LANES - 2)
+            } else sl
+        }
+        notes.sortBy { it.t }
         return notes
     }
 }
