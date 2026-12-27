@@ -280,7 +280,7 @@ private fun SongRow(song: Song, onClick: () -> Unit) {
                 when {
                     !song.ready -> "Needs a music file"
                     song.preview -> "30 second clip"
-                    song.stems.isEmpty() -> "Full song · " + length(song.durationMs)
+                    song.stems.isEmpty() || !SHOW_PARTS -> "Full song · " + length(song.durationMs)
                     else -> "Full song · " + length(song.durationMs) + " · ${song.stems.size} instruments"
                 },
                 fontSize = 12.sp, color = if (song.ready) MaterialTheme.colorScheme.onSurfaceVariant else Gold,
@@ -301,7 +301,7 @@ private fun SongRow(song: Song, onClick: () -> Unit) {
 private fun SongSheet(song: Song, close: () -> Unit) {
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
-    val keys = Parts.keysFor(song.stems)
+    val keys = if (SHOW_PARTS) Parts.keysFor(song.stems) else listOf("ALL")
     var chosen by remember { mutableStateOf(Settings.part(context)) }
     val part = if (chosen in keys) chosen else "ALL"
     val pcReady = Forge.isSetUp(context)
@@ -322,8 +322,8 @@ private fun SongSheet(song: Song, close: () -> Unit) {
                 }
             }
             if (song.ready) {
-                Text("Tiles follow", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (keys.size > 1) Text("Tiles follow", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (keys.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (key in keys) FilterChip(
                         selected = part == key,
                         onClick = { chosen = key; Settings.prefs(context).edit { putString("part", key) } },
@@ -360,7 +360,7 @@ private fun SongSheet(song: Song, close: () -> Unit) {
                     onClick = { Importer.upgradeOnPc(context, song.id); close() },
                     modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
                 ) { Text("Get the full song from my PC") }
-            } else if (song.ready && song.stems.isEmpty() && pcReady) {
+            } else if (SHOW_PARTS && song.ready && song.stems.isEmpty() && pcReady) {
                 OutlinedButton(
                     onClick = { Importer.upgradeOnPc(context, song.id); close() },
                     modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
@@ -488,6 +488,13 @@ private fun SettingsSheet(close: () -> Unit) {
         }
     }
 }
+
+/**
+ * Whether a song offers levels that follow one instrument (drums, vocals...) besides the whole song.
+ * Off for now: every level follows the whole song. The PC still splits songs, so turning this back on
+ * brings the instrument levels back for songs already in the list.
+ */
+private const val SHOW_PARTS = false
 
 /** Settings for Cobra Keys Forge, the helper program on the player's PC. */
 @Composable
