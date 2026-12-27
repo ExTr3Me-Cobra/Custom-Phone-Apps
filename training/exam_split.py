@@ -50,6 +50,20 @@ def is_exam(tracking):
     return bool(t) and (t in FINAL or zlib.crc32(("exam:" + t).encode()) % 100 < SHARE)
 
 
+# --- New damaged labels: about half train (owner, Dec 27; before: every one went to the damaged exam) ---
+# Decided once, when the label is first added (tools/add_crops.py --damaged), by a fixed rule on the package's tracking number.
+# A held-out package never trains: final-exam packages (~20%) stay held out in real_crops, everyday exam packages go to the
+# damaged exam. Of the rest (~58% of new packages) DAMAGED_TRAIN_SHARE% train, which makes about half of ALL new damaged labels.
+# It says nothing about a label already filed: a label in real_damaged_test stays test material for good.
+DAMAGED_TRAIN_SHARE = 87
+
+
+def damaged_trains(tracking):
+    """True when a NEW damaged label goes to training, False when it stays test material."""
+    t = _norm(tracking)
+    return bool(t) and not is_exam(t) and zlib.crc32(("damaged:" + t).encode()) % 100 < DAMAGED_TRAIN_SHARE
+
+
 # --- UPS Character Crops follow their package (Dec 24) ---
 # A UPS Character Crop is named by its 1Z, but the tests are split by the package's USPS number. The shared Digit Reader of
 # Dec 23 held UPS crops out by the 1Z alone and so trained on UPS digits cut from photos of photo-exam packages and of

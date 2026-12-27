@@ -98,6 +98,29 @@ object CrashLog {
                 try { Thread.sleep(2000) } catch (e: InterruptedException) { return@Thread }
             }
         }, "heartbeat").apply { isDaemon = true; start() }
+        // The plain sign of life, from a thread that does nothing else (the heartbeat above can wait on a native snapshot).
+        Thread({
+            while (true) {
+                if (screenShowing) signOfLife()
+                try { Thread.sleep(2000) } catch (e: InterruptedException) { return@Thread }
+            }
+        }, "sign-of-life").apply { isDaemon = true; start() }
+    }
+
+    @Volatile private var screenShowing = false
+    private var signs = 0L
+    private val signLock = Any()
+
+    /** The app's screen came up / went away: told to the Halt Watcher at once, before Android may freeze the app in the background. */
+    fun screen(showing: Boolean) { screenShowing = showing; signOfLife() }
+
+    private fun signOfLife() = synchronized(signLock) {
+        val d = dir ?: return@synchronized
+        runCatching {
+            val tmp = File(d, WatchService.ALIVE + ".tmp")
+            tmp.writeText("${android.os.Process.myPid()} ${++signs} ${if (screenShowing) WatchService.SHOWING else "hidden"}")
+            tmp.renameTo(File(d, WatchService.ALIVE))
+        }
     }
 
     /** An error the app caught and survived (the scan failed): recorded like a crash. */

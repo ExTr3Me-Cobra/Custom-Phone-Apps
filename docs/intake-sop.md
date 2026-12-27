@@ -132,8 +132,12 @@ photos.list lines below (numbers only from each scan's own REAL NUMBER; blanks f
 - [ ] **Owner's review page (owner, Dec 17; full exports and Export Last Label alike):** every Digit Crop / Character Crop added in this step
       goes on https://claude.ai/artifact/6WqoGuY6xvu7Y7hSzZ5zqh before the step is ticked: USPS Digit Crops (kind `usps`, mark source `add`), damaged-exam Digit
       Crops (`exam`), UPS label Character Crops (`ups`), UPS Sticker Character Crops (`stk`), each with `nw:1`. Report the count in the final report.
-- [ ] Grow the exam: if the export has a well-cut, genuinely damaged label, move its crops (after the
-      eye check) to `training/real_damaged_test/` instead (never trained on). It holds 323 digits (Dec 19); keep growing it.
+- [ ] **Damaged labels are split (owner, Dec 27; before: all went to the damaged exam):** list EVERY genuinely damaged label (after the eye check)
+      in the `--damaged` file; `tools/add_crops.py` sends about half of the new ones to training and the rest to the damaged exam
+      (`training/real_damaged_test/`, never trained on; 733 digits Dec 26). The package number decides by a fixed rule
+      (`exam_split.damaged_trains`), never a person. Final-exam and photo-exam packages never train. A label already in the damaged exam stays
+      there, with every later photo, Digit Crop and hand recrop of it. Damaged labels that went to training: their Reds are cropper cases that may be
+      tuned on, and their whole number line goes into the Digit Locator's hand truth (`tools/hand_truth_sheets.py`).
 
 **5. Label knowledge (by eye, owner's rule: only near-100%-consistent signs become rules)**
 - [ ] Look at every new package photo: banner text after "USPS TRACKING #", postage box, vendor /

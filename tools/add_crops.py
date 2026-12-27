@@ -4,8 +4,9 @@
   python3 -I tools/add_crops.py <export>/training_crops --rejects FILE [--damaged FILE] [--review DIR] [--dry-run]
 
 --rejects  Digit Crop names rejected by eye, one per line (the file given to crop_sheets.py)
---damaged  tracking numbers whose number line is really damaged, one per line: those labels go to the
-           damaged exam (training/real_damaged_test), never to training
+--damaged  tracking numbers whose number line is really damaged, one per line (list ALL of them): about half of those
+           labels go to training, the rest to the damaged exam (training/real_damaged_test); a fixed rule on the
+           package number decides (exam_split.damaged_trains; owner, Dec 27), never a person, never one crop at a time
 --review   the review page's scratch folder: every added Digit Crop is appended to its crops.json
            (source `add` / `exam`, nw:1); republish the page afterwards
 
@@ -23,7 +24,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 TRAIN = os.path.join(HERE, '..', 'training')
 sys.path.insert(0, TRAIN)
-from exam_split import is_final
+from exam_split import damaged_trains, is_final
 
 
 def lines(path):
@@ -65,7 +66,7 @@ def main():
             continue
         if t in known:
             skipped[t] = known[t]
-        elif t in dmg and not is_final(t):
+        elif t in dmg and not is_final(t) and not damaged_trains(t):
             exam.append((f, d, t, p))
         else:
             e = export.get(f, {})
@@ -75,6 +76,9 @@ def main():
         print('%d of those labels are final-exam packages (training/final_exam.txt): held out of every training, damaged or not' % len(fin))
     print('%d Digit Crops to training (%d labels), %d to the damaged exam (%d labels), %d rejected by eye' % (
         len(train), len({r[4] for r in train}), len(exam), len({r[2] for r in exam}), len(rej)))
+    dt_train = sorted({r[4] for r in train if r[4] in dmg and not is_final(r[4])})
+    if dmg:
+        print('damaged labels: %d to training%s, %d to the damaged exam' % (len(dt_train), ' (' + ', '.join(dt_train) + ')' if dt_train else '', len({r[2] for r in exam})))
     for t, why in sorted(skipped.items()):
         print('  skipped %s: already in %s' % (t, why))
     # A mark key that already carries a mark is never reused (review page audit, Dec 19): the new entry would show the old mark

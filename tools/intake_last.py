@@ -14,7 +14,7 @@ SHORT INTAKE CHECKLIST (every line, in this order; deviating = ask the owner fir
  [ ] 1. Answer the owner's question about this label (what happened, why).
  [ ] 2. Archived to the private repo (exports/ + photos/<date>-last-<id>/, photos.list or ups.list line with the true number).
  [ ] 3. Scan order check above: every flag becomes a Scan Planner change behind a switch (Scan Order Lab, then Report Card).
- [ ] 4. Photo looked at by eye (helper agent): real damage on the number line? -> damaged exam, never training; label signs
+ [ ] 4. Photo looked at by eye (helper agent): real damage on the number line? -> --damaged file (add_crops.py splits); label signs
         (postage_eye_notes.txt, PostageCues); 9261 29 dual-label sign line above.
  [ ] 5. Digit Crops: tools/crop_sheets.py -> helper-agent first pass -> Claude's check -> tools/add_crops.py --dry-run, then for real.
  [ ] 6. Review page: tools/review_page.py (number line pictures, yellow boxes, digit count check, browser test) -> publish.

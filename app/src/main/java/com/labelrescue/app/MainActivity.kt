@@ -12,6 +12,9 @@ class MainActivity : ComponentActivity() {
     // running either way; without it the notification is just hidden.
     private val askNotes = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
 
+    override fun onStart() { super.onStart(); com.labelrescue.app.data.CrashLog.screen(true) }
+    override fun onStop() { com.labelrescue.app.data.CrashLog.screen(false); super.onStop() }
+
     override fun onResume() {
         super.onResume()
         // The helper may have died or been put away while the app was in the background: bind it again before the next scan.
