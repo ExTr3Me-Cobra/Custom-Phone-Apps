@@ -57,6 +57,7 @@ class GameActivity : ComponentActivity() {
     /** 0 playing, 1 paused, 2 finished the song, 3 out of hearts */
     private var overlay by mutableStateOf(0)
     private var newBest by mutableStateOf(false)
+    private var tuned by mutableStateOf(false)
     private var difficulty = Difficulty.NORMAL
     /** "ALL", "BEAT", "MELODY", or "stem:drums" and the like for an instrument the PC split off. */
     private var partKey = "ALL"
@@ -124,6 +125,7 @@ class GameActivity : ComponentActivity() {
     private fun finished(s: GameSession, completed: Boolean) {
         val e = s.engine
         newBest = false
+        tuned = false
         if (completed && !s.noFail) {
             val old = Library.find(s.song.id)?.best?.get(scoreKey)
             newBest = old == null || e.score > old.score
@@ -233,6 +235,24 @@ class GameActivity : ComponentActivity() {
             }
             OutlinedButton(onClick = { finish() }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp)) {
                 Text("Back to songs", fontSize = 17.sp)
+            }
+            // When the taps were steadily early or late all song, one tap moves the game's timing onto them.
+            val errs = e.hitLog.map { it[1] }.sorted()
+            val lean = if (errs.size >= 30) errs[errs.size / 2] else 0
+            if (lean <= -20 || lean >= 20) {
+                if (tuned) Text("Done. The next play uses the new timing.", color = Gold, textAlign = TextAlign.Center)
+                else {
+                    Text(
+                        "Your taps were about ${kotlin.math.abs(lean)} ms ${if (lean < 0) "early" else "late"} all song. " +
+                            "If they were on the beat to your ear, the game can move its timing onto them.",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                    )
+                    OutlinedButton(onClick = {
+                        val to = (s.offset + lean).coerceIn(-300, 400)
+                        com.cobrakeys.app.data.Settings.prefs(this@GameActivity).edit().putInt("offset", to).apply()
+                        tuned = true
+                    }, shape = RoundedCornerShape(14.dp)) { Text("Line the game up to my taps") }
+                }
             }
             TextButton(onClick = { shareTiming(s) }) { Text("Send timing report") }
         }

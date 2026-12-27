@@ -43,7 +43,7 @@ class GameSession(private val context: Context, val song: Song, private val note
 
     /** How long a tile takes from the top of the screen to the tap line, in song time. */
     override val approachMs = intArrayOf(1700, 1400, 1150, 950, 780)[Settings.speed(context).coerceIn(1, 5) - 1]
-    private val offsetMs = Settings.offset(context)
+    private var offsetMs = Settings.offset(context)
     override val noFail = Settings.noFail(context)
     override val buzz = Settings.buzz(context)
 
@@ -138,6 +138,7 @@ class GameSession(private val context: Context, val song: Song, private val note
         engine = GameEngine(levelNotes, rounds, roundMs, HEARTS, noFail)
         diag = Diag()
         readLead()
+        offsetMs = Settings.offset(context)
         lastEnd = lastTileEnd()
         round = 0
         speed = 1f
