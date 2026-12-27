@@ -23,4 +23,7 @@ internal object BiRefNetTinyBackgroundRemover : GenericBackgroundRemover(
 ) {
     // Viper Vision: see GenericBackgroundRemover.lowMemory.
     override val lowMemory: Boolean = true
+
+    // Viper Vision: see GenericBackgroundRemover.outputIsScores.
+    override val outputIsScores: Boolean = true
 }

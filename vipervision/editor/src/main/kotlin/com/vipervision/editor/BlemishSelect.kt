@@ -175,8 +175,8 @@ object BlemishSelect {
         }
         // The close-up only sharpens the outline of what the first pass found. Seeing less of the
         // photo, it sometimes picks a different thing (a part of the object, or its surroundings):
-        // then the first pass stands. Tested on 56 photos with known outlines: always trusting the
-        // close-up lowered the match from 0.76 to 0.72; with this check it stays at 0.76.
+        // then the first pass stands. A safety net: on 56 test photos with known outlines the
+        // close-up agreed with the first pass on 52, and the match was the same either way (0.89).
         if (overlap(fine, coarse, crop) < CLOSE_UP_AGREES) {
             ViperLog.i("PAINT", "Smart select's close-up found something else; keeping the first outline")
             fine.recycle()

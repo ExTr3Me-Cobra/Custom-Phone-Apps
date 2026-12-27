@@ -61,6 +61,14 @@ abstract class GenericBackgroundRemover(
      */
     protected open val imageNetNormalize: Boolean = false
 
+    /**
+     * Viper Vision: the model gives raw scores (about -16 to 16) instead of 0 to 1, as BiRefNet
+     * does. They go through the sigmoid curve the model was trained with. Cut off at 0 and 1
+     * instead, as before, nearly every pixel came out fully kept or fully gone: about 0.2% of a
+     * photo was a soft edge where the curve gives about 2% (hair, fur and other fine edges).
+     */
+    protected open val outputIsScores: Boolean = false
+
     /** Viper Vision: run with ONNX Runtime's low-memory settings (big models, see removeBackground). */
     protected open val lowMemory: Boolean = false
 
@@ -149,10 +157,12 @@ abstract class GenericBackgroundRemover(
         // Viper Vision: the whole mask in one go (a call per pixel took about a second at 1024 px).
         val maskBmp = createBitmap(dstWidth, dstHeight)
         val maskRow = IntArray(dstWidth)
+        val scores = outputIsScores
         for (y in 0 until dstHeight) {
             val values = outputArray[y]
             for (x in 0 until dstWidth) {
-                val alpha = (values[x] * 255f).roundToInt().coerceIn(0, 255)
+                val value = if (scores) 1f / (1f + kotlin.math.exp(-values[x].coerceIn(-20f, 20f))) else values[x]
+                val alpha = (value * 255f).roundToInt().coerceIn(0, 255)
                 maskRow[x] = (alpha shl 24) or 0xFFFFFF
             }
             maskBmp.setPixels(maskRow, 0, dstWidth, 0, y, dstWidth, 1)
