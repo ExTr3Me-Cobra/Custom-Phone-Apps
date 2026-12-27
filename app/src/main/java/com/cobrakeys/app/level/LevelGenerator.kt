@@ -122,6 +122,40 @@ object LevelGenerator {
     }
 
     /**
+     * The song's time signature, as far as tiles and lines need it: how many beats make a bar (3 or 4) and
+     * which beat (its number in [beats], below the bar length) starts one. Found from where the song leans:
+     * the first beat of a bar is, on average, hit harder than the rest. Four when the song gives no clear answer.
+     */
+    fun bar(a: Analysis, beats: FloatArray): IntArray {
+        if (beats.size < 24) return intArrayOf(4, 0)
+        val all = a.flux[Part.ALL.ordinal]
+        val low = a.flux[Part.BEAT.ordinal]
+        val accent = FloatArray(beats.size) { k ->
+            val frame = (beats[k] / a.hopMs).toInt()
+            var v = 0f
+            for (i in max(0, frame - 3)..min(a.size - 1, frame + 3)) v = max(v, all[i] + low[i])
+            v
+        }
+        val mean = max(1e-9f, accent.average().toFloat())
+        fun lean(n: Int): Pair<Float, Int> {
+            var best = 0f
+            var at = 0
+            for (p in 0 until n) {
+                var sum = 0f
+                var c = 0
+                var k = p
+                while (k < accent.size) { sum += accent[k]; c++; k += n }
+                val v = sum / c / mean
+                if (v > best) { best = v; at = p }
+            }
+            return best to at
+        }
+        val three = lean(3)
+        val four = lean(4)
+        return if (three.first > four.first * 1.1f && three.first > 1.15f) intArrayOf(3, three.second) else intArrayOf(4, four.second)
+    }
+
+    /**
      * Moves a tile onto the song's beat when it is already close to it: onto the beat itself or one of the
      * three even steps between two beats. A sound that sits clearly off those steps (a triplet, a swung
      * note, a singer coming in late) is left exactly where it was heard.
@@ -254,6 +288,7 @@ object LevelGenerator {
         val halfFrameMs = hop * AudioAnalyzer.FRAME / AudioAnalyzer.HOP / 2f
         fun timeOf(frame: Int) = (frame * hop + halfFrameMs).toInt()
         val grid = beats(whole)
+        val barLen = bar(whole, grid)[0]
 
         // Easy and Normal follow the backbone of the song. A sound on the beat counts for much more than
         // an equally loud one between beats, so Easy walks the main beat and Normal adds the half beats,
@@ -398,11 +433,11 @@ object LevelGenerator {
                 var from = -1
                 for (view in views) {
                     // Only beats a whole number of bars back are looked at (music repeats bar on bar), which
-                    // also keeps a bar's own four beats free to differ from each other.
-                    var old = beatNo % 4
+                    // also keeps a bar's own beats free to differ from each other.
+                    var old = beatNo % barLen
                     while (old < beatNo) {
                         if (alike(beatNo + view[0], old + view[0], view[1])) { from = old; break }
-                        old += 4
+                        old += barLen
                     }
                     if (from >= 0) break
                 }

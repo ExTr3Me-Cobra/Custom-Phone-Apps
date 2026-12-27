@@ -24,6 +24,7 @@ class ScreenTest {
     private class Fake(notes: List<Note>, var now: Int, override var state: Int) : Play {
         override val diag = com.cobrakeys.app.game.Diag()
         override val beats = FloatArray(60) { it * 500f }
+        override val bar = intArrayOf(4, 1)
         override val engine = GameEngine(notes, 3, 30000, 5, false)
         override val approachMs = 1150
         override val noFail = false

@@ -15,7 +15,7 @@ object Levels {
     fun make(a: Analysis, durationMs: Int): Map<Difficulty, List<Note>> =
         Difficulty.entries.associateWith { LevelGenerator.generate(a, it, durationMs) }
 
-    fun encode(levels: Map<Difficulty, List<Note>>, beats: FloatArray = FloatArray(0)): String {
+    fun encode(levels: Map<Difficulty, List<Note>>, beats: FloatArray = FloatArray(0), bar: IntArray = intArrayOf(4, 0)): String {
         val all = JSONObject()
         for ((d, notes) in levels) {
             val arr = JSONArray()
@@ -25,7 +25,15 @@ object Levels {
         val ticks = JSONArray()
         for (b in beats) ticks.put(Math.round(b))
         return JSONObject().put("format", 1).put("maker", MAKER).put("lanes", LevelGenerator.LANES)
-            .put("beats", ticks).put("levels", all).toString()
+            .put("beats", ticks).put("bar", JSONArray().put(bar[0]).put(bar[1])).put("levels", all).toString()
+    }
+
+    /** Beats in a bar and the beat that starts one, as saved in [text]; null when the file has none. */
+    fun decodeBar(text: String): IntArray? = try {
+        val arr = JSONObject(text).optJSONArray("bar")
+        if (arr == null || arr.getInt(0) !in 2..7) null else intArrayOf(arr.getInt(0), arr.getInt(1))
+    } catch (_: Exception) {
+        null
     }
 
     /** When the song's beats fall (ms), as saved in [text]; null when the file has none. */

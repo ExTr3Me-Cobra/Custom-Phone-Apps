@@ -96,7 +96,7 @@ class GameActivity : ComponentActivity() {
                 else if (stem == null) LevelGenerator.generate(analysis, difficulty, song.durationMs, part)
                 else if (stemAnalysis == null) emptyList()
                 else LevelGenerator.generate(stemAnalysis, difficulty, song.durationMs, stem = stem, whole = analysis)
-                if (notes.size < 4) null else GameSession(this, song, notes, Library.beats(song))
+                if (notes.size < 4) null else Library.rhythm(song).let { GameSession(this, song, notes, it.first, it.second) }
             }
         } catch (_: Exception) {
             null

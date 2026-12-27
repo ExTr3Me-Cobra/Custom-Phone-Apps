@@ -224,6 +224,32 @@ class LevelTest {
     }
 
     @Test
+    fun findsThreeAndFourBeatBars() {
+        // A beat every 500 ms, the first of every bar hit three times as hard; the bar starts on beat 2.
+        fun song(perBar: Int): com.cobrakeys.app.level.Analysis {
+            val n = 12000
+            val flux = Array(3) { FloatArray(n) }
+            val energy = FloatArray(n) { 1f }
+            for (beat in 0 until n / 50 - 1) {
+                val v = if ((beat - 2 + perBar * 100) % perBar == 0) 3f else 1f
+                for (p in 0..2) flux[p][beat * 50 + 10] = v
+            }
+            return com.cobrakeys.app.level.Analysis(10f, flux, Array(3) { FloatArray(n) }, energy)
+        }
+        for (perBar in 3..4) {
+            val a = song(perBar)
+            val beats = LevelGenerator.beats(a)
+            val bar = LevelGenerator.bar(a, beats)
+            assertEquals(perBar, bar[0])
+            // The beat it calls the start of a bar is one of the hard ones.
+            val start = beats[bar[1] + bar[0] * 4]
+            val beatNo = Math.round((start - 100) / 500f)
+            println("bar of $perBar: found ${bar[0]}, starting at beat $beatNo (${start.toInt()} ms)")
+            assertEquals(0, (beatNo - 2 + perBar * 100) % perBar)
+        }
+    }
+
+    @Test
     fun easyHasFewerTilesThanHard() {
         val (audio, _) = plucks(30, 250)
         val a = analyze(audio)

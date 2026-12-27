@@ -16,6 +16,8 @@ import kotlin.math.min
 interface Play {
     /** When the song's beats fall (ms), for the lines of the run-up; may be empty. */
     val beats: FloatArray get() = FloatArray(0)
+    /** Beats in a bar, and the number of the beat that starts one. */
+    val bar: IntArray get() = intArrayOf(4, 0)
     val songRate: Float get() = 1f
     val diag: Diag
     val engine: GameEngine
@@ -35,6 +37,7 @@ interface Play {
 class GameSession(
     private val context: Context, val song: Song, private val notes: List<Note>,
     override val beats: FloatArray = FloatArray(0),
+    override val bar: IntArray = intArrayOf(4, 0),
 ) : Play {
     companion object {
         const val LEAD_IN = 0

@@ -126,27 +126,31 @@ object Library {
         val made = com.cobrakeys.app.level.Levels.make(analysis, song.durationMs)
         try {
             val tmp = File(file.path + ".tmp")
-            tmp.writeText(com.cobrakeys.app.level.Levels.encode(made, com.cobrakeys.app.level.LevelGenerator.beats(analysis)))
+            val beats = com.cobrakeys.app.level.LevelGenerator.beats(analysis)
+            tmp.writeText(com.cobrakeys.app.level.Levels.encode(made, beats, com.cobrakeys.app.level.LevelGenerator.bar(analysis, beats)))
             tmp.renameTo(file)
         } catch (_: Exception) {
         }
         return made
     }
 
-    /** When the song's beats fall (ms), for the lines of the run-up; empty when it has no steady beat. */
-    fun beats(song: Song): FloatArray {
+    /** The song's beats (ms) and its bar (beats in a bar, the beat that starts one), for the beat lines. */
+    fun rhythm(song: Song): Pair<FloatArray, IntArray> {
         val file = levelsFile(song.id)
-        val saved = try { com.cobrakeys.app.level.Levels.decodeBeats(file.readText()) } catch (_: Exception) { null }
-        if (saved != null) return saved
-        // A level file from before beats were saved in it: work them out, and add them to the file.
-        val analysis = loadAnalysis(song.id) ?: return FloatArray(0)
+        val text = try { file.readText() } catch (_: Exception) { "" }
+        val savedBeats = com.cobrakeys.app.level.Levels.decodeBeats(text)
+        val savedBar = com.cobrakeys.app.level.Levels.decodeBar(text)
+        if (savedBeats != null && savedBar != null) return savedBeats to savedBar
+        // A level file from before these were saved in it: work them out, and add them to the file.
+        val analysis = loadAnalysis(song.id) ?: return (savedBeats ?: FloatArray(0)) to intArrayOf(4, 0)
         val beats = com.cobrakeys.app.level.LevelGenerator.beats(analysis)
+        val bar = com.cobrakeys.app.level.LevelGenerator.bar(analysis, beats)
         try {
-            val levels = com.cobrakeys.app.level.Levels.decode(file.readText())
-            if (levels != null) file.writeText(com.cobrakeys.app.level.Levels.encode(levels, beats))
+            val levels = com.cobrakeys.app.level.Levels.decode(text)
+            if (levels != null) file.writeText(com.cobrakeys.app.level.Levels.encode(levels, beats, bar))
         } catch (_: Exception) {
         }
-        return beats
+        return beats to bar
     }
 
     /** Throws the song's saved levels away, so they are built afresh by the level maker this app has now. */

@@ -85,20 +85,42 @@ class GameView(context: Context, private val session: Play) : View(context) {
         fill.color = withAlpha(green, 0.55f)
         canvas.drawRect(0f, hitY - dp, w, hitY + dp, fill)
 
-        // The run-up: until the first tile lands, a line comes down for every beat (a brighter one every
-        // fourth, counted back from the beat the first tile is on), so the song's pulse is there to see
-        // before anything has to be tapped.
+        // Beat lines, all through the song: one for every beat, a brighter one where a bar starts. Tiles sit
+        // on these lines (or evenly between them), so the song's pulse is there to see and to check by ear.
         val firstTile = engine.tiles.firstOrNull()?.t ?: 0
         val run = runUp(firstTile)
-        if (now < firstTile) {
-            var k = Math.floor(((now - (h - hitY) / pxPerMs) - run.anchor) / run.period.toDouble()).toInt()
-            while (true) {
-                val beatAt = run.anchor + k * run.period
-                if (beatAt > firstTile + 1 || beatAt - now > session.approachMs * 1.05f) break
-                val y = hitY - (beatAt - now) * pxPerMs
-                val bar = ((k % 4) + 4) % 4 == 0
-                val fade = ((firstTile - now) / 400f).coerceIn(0f, 1f)
-                fill.color = withAlpha(if (bar) 0xFFB8D8C6.toInt() else 0xFF5E7A6B.toInt(), (if (bar) 0.75f else 0.5f) * fade)
+        val beats = session.beats
+        val tracked = beats.size >= 2
+        if (tracked || now < firstTile) {
+            val last = beats.size - 1
+            val p0 = if (tracked) beats[1] - beats[0] else run.period
+            val p1 = if (tracked) beats[last] - beats[last - 1] else run.period
+            // Beat number k, also before the first tracked beat and after the last one.
+            fun beatAt(k: Int): Float = when {
+                !tracked -> run.anchor + k * run.period
+                k < 0 -> beats[0] + k * p0
+                k > last -> beats[last] + (k - last) * p1
+                else -> beats[k]
+            }
+            val from = now - (h - hitY) / pxPerMs
+            var k = when {
+                !tracked -> Math.floor(((from - run.anchor) / run.period).toDouble()).toInt()
+                from < beats[0] -> Math.floor(((from - beats[0]) / max(1f, p0)).toDouble()).toInt()
+                from > beats[last] -> last + Math.floor(((from - beats[last]) / max(1f, p1)).toDouble()).toInt()
+                else -> java.util.Arrays.binarySearch(beats, from).let { if (it >= 0) it else -it - 2 }
+            }
+            val n = if (tracked) session.bar[0] else 4
+            val phase = if (tracked) session.bar[1] else 0
+            val before = now < firstTile
+            var drawn = 0
+            while (drawn++ < 64) {
+                val at = beatAt(k)
+                if (at - now > session.approachMs * 1.05f || (!tracked && at > firstTile + 1)) break
+                val y = hitY - (at - now) * pxPerMs
+                val bar = (((k - phase) % n) + n) % n == 0
+                // Clear before the first tile, quieter once there are tiles to watch.
+                val strength = if (before) 1f else 0.55f
+                fill.color = withAlpha(if (bar) 0xFFB8D8C6.toInt() else 0xFF5E7A6B.toInt(), (if (bar) 0.75f else 0.5f) * strength)
                 val thick = if (bar) 1.5f * dp else dp * 0.75f
                 canvas.drawRect(0f, y - thick, w, y + thick, fill)
                 k++
