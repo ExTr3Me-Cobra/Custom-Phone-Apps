@@ -88,6 +88,8 @@
   <label style="margin-top:18px">Levels</label>
   <div class="dim">Levels are saved and never change by themselves. After an update that changes how levels are made, this makes every song's levels afresh and clears all best scores.</div>
   <button class="line" id="rebuildAll" style="margin-top:10px">Rebuild all songs</button>
+  <label style="margin-top:18px">Tutorial</label>
+  <button class="line" id="tutorial" style="margin-top:6px">Play the tutorial again</button>
 </div>
 
 <div id="game" class="screen">
@@ -340,7 +342,7 @@ class Engine {
         if (since >= 1 && since <= 400) {
           const rate = 1000 / since;
           tile.wiggleRate = tile.wiggleRate <= 0 ? rate : tile.wiggleRate * 0.6 + rate * 0.4;
-          this.add(Math.max(1, Math.min(8, Math.floor(600 / since))));
+          const got = Math.max(1, Math.min(8, Math.floor(600 / since))); this.wiggles = (this.wiggles || 0) + 1; this.add(got);
         } else tile.wiggleRate = 0;
       }
     }
@@ -407,7 +409,7 @@ async function startPlay(song, diff) {
     song, diff, engine: new Engine(notes, KEY_SIZE[diff]), keySize: KEY_SIZE[diff],
     beats: doc.beats || [], bar: doc.bar || [4, 0], theme,
     approach: APPROACH[prefs.speed - 1], line: prefs.line / 100, offset: prefs.offset,
-    totalMs: Math.round(buffer.duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
+    hint: song.hint || '', totalMs: Math.round(buffer.duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
   };
   shade(null);
   begin(0);
@@ -435,12 +437,14 @@ function pause() {
   $('go').onclick = () => { shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); requestAnimationFrame(frame); };
   $('again').onclick = () => startPlay(p.song, p.diff);
   $('quit').onclick = quit;
+  if (p.song.lesson != null && !localStorage.tutorialDone) $('quit').remove();   // the first tutorial has to be finished
 }
 function quit() { if (play) { play.over = true; stopSound(); } play = null; showHome(); }
 function shade(html) { const s = $('shade'); s.classList.toggle('on', html != null); s.innerHTML = html || ''; }
 
 async function finish() {
   const p = play, e = p.engine; p.over = true; stopSound();
+  if (p.song.lesson != null) { lessonDone(p.song.lesson, e); return; }
   const old = (p.song.best || {})[p.diff];
   const isBest = !old || e.score > old.score;
   if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.diff]: { score: e.score, accuracy: e.accuracy, stars: e.stars } }); const { decoded, ...keep } = p.song; await putSong(keep); }
@@ -581,6 +585,14 @@ function draw(p, now) {
   }
 
   // The top band: progress, score, streak, the multiplier, and a pause button.
+  if (p.hint && now < p.totalMs - 1500) {
+    // The tutorial points at the Perfect line.
+    g.textAlign = 'center'; g.font = '600 15px system-ui, sans-serif';
+    const tw = Math.min(W - 24, g.measureText(p.hint).width + 28), ty = Math.min(H - 44, hitY + 50);
+    g.fillStyle = 'rgba(0,0,0,.72)'; rr(W / 2 - tw / 2, ty, tw, 34, 10);
+    g.beginPath(); g.moveTo(W / 2 - 9, ty + 1); g.lineTo(W / 2, ty - 10); g.lineTo(W / 2 + 9, ty + 1); g.fill();
+    g.fillStyle = '#ffd84a'; g.fillText(p.hint, W / 2, ty + 22, W - 40);
+  }
   const y0 = safeTop;
   g.fillStyle = 'rgba(10,15,12,.85)'; g.fillRect(0, 0, W, y0 + 84);
   for (let k = 0; k < 6; k++) { g.fillStyle = `rgba(10,15,12,${0.85 * (5 - k) / 6})`; g.fillRect(0, y0 + 84 + k * 4, W, 4); }
@@ -669,6 +681,66 @@ for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type,
 for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) canvas.addEventListener(type, ev => ev.preventDefault(), { passive: false });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
+// ---------------------------------------------------------------- the tutorial
+// Four short lessons on a little made-up piano tune: taps, holds, wobbling a hold, and slides.
+const C4 = 261.63, E4 = 329.63, G4 = 392, C5 = 523.25, LANE_NOTE = [C4, E4, G4, C5];
+const TAPS = [0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 3, 2, 1, 0, 1, 2].map((lane, k) => [2000 + 500 * k, lane, 0]);
+const HOLDS = [1, 2, 0, 3, 1].map((lane, k) => [2000 + 2000 * k, lane, 1200]);
+const SLIDES = [[0, 1], [3, 2], [0, 3], [3, 0], [2, 3]].map(([a, b], k) => [2000 + 2000 * k, a, Math.abs(a - b) === 3 ? 1000 : 700, b]);
+const LESSONS = [
+  { title: 'Tap the tiles', notes: TAPS, hint: 'The Perfect line: tap as the dot gets here',
+    text: 'Tiles fall down four lanes. Tap each one as its white dot crosses the bright line near the bottom. That is the Perfect line. The closer to it you tap, the more points you get.' },
+  { title: 'Hold the long ones', notes: HOLDS, hint: 'Press here and keep holding',
+    text: 'Long tiles are holds. Press as the dot reaches the Perfect line and keep your finger down until the whole tile has passed.' },
+  { title: 'Expert technique: wobble', notes: HOLDS, hint: 'Hold, and wobble your finger side to side',
+    text: 'While you hold a long tile, wobble your finger quickly from side to side. Every wobble earns extra points, and the faster you shake, the more you get. The tile wobbles with you.' },
+  { title: 'Slide along the line', notes: SLIDES, hint: 'Slide your finger along this line',
+    text: 'Slanted tiles are slides. Press where one starts, then slide your finger sideways along the Perfect line to the lane where it ends. It only counts while your finger stays on the line.' },
+];
+/** A plain piano-like tune for a lesson: one note for every tile, a rising run for every slide. */
+function lessonSound(notes) {
+  const sr = ctx.sampleRate, last = notes[notes.length - 1], n = Math.ceil((last[0] + last[2] + 2200) / 1000 * sr);
+  const buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
+  const tone = (atMs, freq, lenMs) => {
+    const from = Math.floor(atMs / 1000 * sr), ring = lenMs > 0 ? 1.6 : 0.45, len = Math.min(n - from, Math.floor((lenMs / 1000 + 1.2) * sr));
+    for (let i = 0; i < len; i++) {
+      const t = i / sr, off = lenMs > 0 ? Math.max(0, t - lenMs / 1000) : 0;
+      const env = Math.min(1, t * 400) * Math.exp(-t / ring) * Math.exp(-off * 9);
+      const w = 6.2832 * freq * t;
+      d[from + i] += 0.2 * env * (Math.sin(w) + 0.5 * Math.sin(2 * w) + 0.22 * Math.sin(3 * w) + 0.1 * Math.sin(4 * w));
+    }
+  };
+  for (const [t, lane, hold, to] of notes) {
+    if (to == null || to === lane) { tone(t, LANE_NOTE[lane], hold); continue; }
+    const steps = Math.abs(to - lane), way = to > lane ? 1 : -1;
+    for (let k = 0; k <= steps; k++) tone(t + hold * k / steps, LANE_NOTE[lane + way * k], k === steps ? 300 : 0);
+  }
+  return buf;
+}
+function showLesson(i) {
+  const L = LESSONS[i]; show('game'); g.clearRect(0, 0, canvas.width, canvas.height);
+  const again = !!localStorage.tutorialDone;
+  shade(`<div class="dim">Tutorial · ${i + 1} of ${LESSONS.length}</div><h2>${L.title}</h2><div class="dim" style="max-width:320px;line-height:1.45">${L.text}</div>
+    <button id="go">Start</button>${again ? '<button class="line" id="quit">Back to songs</button>' : ''}`);
+  $('go').onclick = () => {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const last = L.notes[L.notes.length - 1], beats = []; for (let t = 0; t < last[0] + 2500; t += 500) beats.push(t);
+    startPlay({ lesson: i, hint: L.hint, title: L.title, artist: '', best: {}, decoded: lessonSound(L.notes),
+      levels: { levels: { EASY: L.notes }, beats, bar: [4, 0], theme: [141, 150] } }, 'EASY');
+  };
+  if (again) $('quit').onclick = showHome;
+}
+function lessonDone(i, e) {
+  const L = LESSONS[i], total = L.notes.length, hit = total - e.missedTiles, lastOne = i === LESSONS.length - 1;
+  const good = hit >= Math.ceil(total * 0.6) && (i !== 2 || (e.wiggles || 0) >= 6);
+  const line = i === 2 ? `You hit ${hit} of ${total} and wobbled ${e.wiggles || 0} times.` : `You hit ${hit} of ${total}.`;
+  const tip = good ? 'Nicely done.' : i === 2 ? 'Try again and shake your finger side to side while holding.' : 'Have another go, or move on.';
+  shade(`<div class="dim">Tutorial · ${i + 1} of ${LESSONS.length}</div><h2>${L.title}</h2><div class="big">${e.score}</div><div class="dim">${line} ${tip}</div>
+    <button id="next">${lastOne ? 'Finish the tutorial' : 'Next lesson'}</button><button class="line" id="again">Try again</button>`);
+  $('again').onclick = () => showLesson(i);
+  $('next').onclick = () => { play = null; if (lastOne) { localStorage.tutorialDone = '1'; showHome(); } else showLesson(i + 1); };
+}
+
 // ---------------------------------------------------------------- the screens
 let current = null;
 async function showHome() {
@@ -745,11 +817,12 @@ $('openSettings').onclick = () => {
   sync();
 };
 $('settingsBack').onclick = showHome;
+$('tutorial').onclick = () => showLesson(0);
 
 // The notch: how far down the top band has to start.
 (() => { const probe = document.createElement('div'); probe.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top);width:0'; document.body.appendChild(probe); safeTop = probe.offsetHeight || 0; })();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-showHome();
+if (localStorage.tutorialDone) showHome(); else showLesson(0);   // the first visit starts with the tutorial
 </script>
 </body>
 </html>
