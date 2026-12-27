@@ -8,8 +8,11 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** One tile: when it should be tapped (ms into the song), which lane, and how long to hold (0 = tap). */
-class Note(val t: Int, val lane: Int, val hold: Int)
+/**
+ * One tile: when it should be tapped (ms into the song), which lane, and how long to hold (0 = tap).
+ * A slide starts in [lane] and is dragged to lane [to] over its [hold]; for every other tile [to] is [lane].
+ */
+class Note(val t: Int, val lane: Int, val hold: Int, val to: Int = lane)
 
 enum class Difficulty(val label: String) { EASY("Easy"), NORMAL("Normal"), HARD("Hard"), EXPERT("Expert") }
 
@@ -603,8 +606,65 @@ object LevelGenerator {
             val closes = i == count - 1 || times[i + 1] - times[i] >= pause
             return opens || closes
         }
-        for (i in 0 until count) {
+
+        // ---- Slides (Expert only). A quick run of notes climbing or falling in pitch (a scale run, a sweep
+        // down the keys) becomes one tile that is dragged the way the music moves: up is left to right. A short
+        // run is a slide across one hand's two lanes; a long one sweeps the whole way across.
+        val slideEnd = IntArray(count) { -1 }      // on a run's first tile: its last tile
+        val slideUp = BooleanArray(count)
+        val slideFull = BooleanArray(count)
+        if (difficulty == Difficulty.EXPERT) {
+            var s0 = 0
+            while (s0 < count - 2) {
+                // As far as the notes keep coming quickly and keep moving one way in pitch.
+                var e = s0
+                var dir = 0
+                while (e + 1 < count && holds[e] == 0 && holds[e + 1] == 0 && times[e + 1] - times[e] in 1..170 && times[e + 1] - times[s0] <= 1000) {
+                    val step = chosen[e + 1].bright - chosen[e].bright
+                    val way = if (step > 0.004f) 1 else if (step < -0.004f) -1 else 0
+                    if (way == 0 || (dir != 0 && way != dir)) break
+                    dir = way
+                    e++
+                }
+                val n = e - s0 + 1
+                val length = times[e] - times[s0]
+                val climb = abs(chosen[e].bright - chosen[s0].bright)
+                if (n >= 3 && length >= 180 && climb >= 0.04f) {
+                    slideEnd[s0] = e
+                    slideUp[s0] = dir > 0
+                    slideFull[s0] = n >= 5 && length >= 400
+                    s0 = e + 1
+                } else s0++
+            }
+        }
+
+        var i = -1
+        while (++i < count) {
             val t = times[i]
+            if (slideEnd[i] >= 0) {
+                val e = slideEnd[i]
+                val length = times[e] - t
+                if (slideFull[i]) {
+                    // A sweep takes both hands' lanes: nothing else is down while it lasts.
+                    if (busyUntil[0] <= t && busyUntil[1] <= t) {
+                        notes += Note(t, if (slideUp[i]) 0 else LANES - 1, length, if (slideUp[i]) LANES - 1 else 0)
+                        busyUntil[0] = t + length + 120
+                        busyUntil[1] = t + length + 120
+                        i = e
+                        continue
+                    }
+                } else {
+                    var hand = lanes[i] / 2
+                    if (busyUntil[hand] > t) hand = 1 - hand
+                    if (busyUntil[hand] <= t) {
+                        val low = hand * 2
+                        notes += Note(t, if (slideUp[i]) low else low + 1, length, if (slideUp[i]) low + 1 else low)
+                        busyUntil[hand] = t + length + 120
+                        i = e
+                        continue
+                    }
+                }
+            }
             var lane = lanes[i]
             var hold = holds[i]
             if (busyUntil[lane / 2] > t) lane = (lane + 2) % LANES          // that hand is holding: use the other

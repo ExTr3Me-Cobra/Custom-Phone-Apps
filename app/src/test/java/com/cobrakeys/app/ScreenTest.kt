@@ -52,7 +52,7 @@ class ScreenTest {
     @Test
     fun drawsTheGame() {
         val notes = List(120) { Note(400 + it * 330, (it * 7 + it / 3) % 4, 0) }
-        val withHold = notes.filter { it.t < 5200 || it.t > 6600 } + Note(5300, 2, 1000)
+        val withHold = notes.filter { it.t < 5200 || it.t > 6600 } + Note(5300, 2, 1000) + Note(5750, 0, 300, 1) + Note(6150, 3, 420, 0)
 
         // Mid-song: a few tiles hit, one missed, one being held.
         val play = Fake(withHold.sortedBy { it.t }, 0, GameSession.PLAYING)

@@ -19,7 +19,7 @@ object Levels {
         val all = JSONObject()
         for ((d, notes) in levels) {
             val arr = JSONArray()
-            for (n in notes) arr.put(JSONArray().put(n.t).put(n.lane).put(n.hold))
+            for (n in notes) arr.put(JSONArray().put(n.t).put(n.lane).put(n.hold).also { if (n.to != n.lane) it.put(n.to) })
             all.put(d.name, arr)
         }
         val ticks = JSONArray()
@@ -55,7 +55,8 @@ object Levels {
                 val arr = all.optJSONArray(d.name) ?: continue
                 out[d] = List(arr.length()) { i ->
                     val n = arr.getJSONArray(i)
-                    Note(n.getInt(0), n.getInt(1).coerceIn(0, LevelGenerator.LANES - 1), n.getInt(2))
+                    val lane = n.getInt(1).coerceIn(0, LevelGenerator.LANES - 1)
+                    Note(n.getInt(0), lane, n.getInt(2), n.optInt(3, lane).coerceIn(0, LevelGenerator.LANES - 1))
                 }
             }
             out

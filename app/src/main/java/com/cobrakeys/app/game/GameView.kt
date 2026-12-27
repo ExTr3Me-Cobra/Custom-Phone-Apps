@@ -133,6 +133,11 @@ class GameView(context: Context, private val session: Play) : View(context) {
         while (i < tiles.size) {
             val tile = tiles[i]
             if (tile.t - now > session.approachMs * 1.25f) break
+            if (tile.slide) {
+                drawSlide(canvas, tile, now, laneW, hitY, tapH, pxPerMs, pad, corner, h)
+                i++
+                continue
+            }
             val left = tile.lane * laneW + pad
             val right = (tile.lane + 1) * laneW - pad
             val headY = hitY - (tile.t - now) * pxPerMs
@@ -294,6 +299,69 @@ class GameView(context: Context, private val session: Play) : View(context) {
         return runUpNow
     }
 
+    private val slidePath = android.graphics.Path()
+    private val slideBlue = 0xFF35B8E8.toInt()
+
+    /**
+     * A slide: a slanted band from the lane it starts in to the lane it ends in. Press its bright head on the
+     * line, then drag along the band; while it is held, a gold block shows where the finger should be.
+     */
+    private fun drawSlide(
+        canvas: Canvas, tile: Tile, now: Int, laneW: Float, hitY: Float, tapH: Float, pxPerMs: Float, pad: Float, corner: Float, h: Float,
+    ) {
+        var alpha = 1f
+        var color = slideBlue
+        var from = 0f                                   // how much of the slide is already behind the line
+        when (tile.state) {
+            Tile.HOLDING -> { from = ((now - tile.t).toFloat() / tile.hold).coerceIn(0f, 1f); color = gold }
+            Tile.HELD -> {
+                val age = now - (tile.at + tile.held)
+                if (age > 200) return
+                alpha = 1f - max(0, age) / 200f
+                from = (tile.held.toFloat() / tile.hold).coerceIn(0f, 1f)
+                color = if (tile.reached) gold else 0xFF5A2224.toInt()
+            }
+            Tile.MISSED -> { color = 0xFF5A2224.toInt(); alpha = 0.8f }
+        }
+        fun xAt(p: Float) = (tile.lane + (tile.to - tile.lane) * p) * laneW
+        fun yAt(p: Float) = hitY - (tile.t + tile.hold * p - now) * pxPerMs
+        val x0 = xAt(from); val y0 = yAt(from)
+        val x1 = xAt(1f); val y1 = yAt(1f)
+        if (y1 > h + tapH || y0 < -tapH) return
+        slidePath.rewind()
+        slidePath.moveTo(x0 + pad, y0)
+        slidePath.lineTo(x0 + laneW - pad, y0)
+        slidePath.lineTo(x1 + laneW - pad, y1)
+        slidePath.lineTo(x1 + pad, y1)
+        slidePath.close()
+        tilePaint.color = withAlpha(color, alpha * 0.55f)
+        canvas.drawPath(slidePath, tilePaint)
+        // The lane it ends in, as a solid cap, and a light line down the middle to follow.
+        tilePaint.color = withAlpha(color, alpha)
+        rect.set(x1 + pad, y1 - tapH * 0.35f, x1 + laneW - pad, y1 + tapH * 0.15f)
+        canvas.drawRoundRect(rect, corner, corner, tilePaint)
+        tilePaint.color = withAlpha(0xFFFFFFFF.toInt(), alpha * 0.35f)
+        tilePaint.strokeWidth = 4 * dp
+        canvas.drawLine(x0 + laneW / 2, y0, x1 + laneW / 2, y1, tilePaint)
+        if (tile.state == Tile.PENDING || tile.state == Tile.HOLDING) {
+            // The head: where the finger goes now.
+            tilePaint.color = if (tile.state == Tile.HOLDING) gold else slideBlue
+            rect.set(x0 + pad, y0 - tapH / 2, x0 + laneW - pad, y0 + tapH / 2)
+            canvas.drawRoundRect(rect, corner, corner, tilePaint)
+            tilePaint.color = withAlpha(0xFFFFFFFF.toInt(), 0.85f)
+            // An arrow on the head, pointing the way to drag.
+            val way = if (tile.to > tile.lane) 1f else -1f
+            val cx = x0 + laneW / 2; val cy = y0
+            val a = tapH * 0.18f
+            slidePath.rewind()
+            slidePath.moveTo(cx + way * a, cy)
+            slidePath.lineTo(cx - way * a * 0.6f, cy - a)
+            slidePath.lineTo(cx - way * a * 0.6f, cy + a)
+            slidePath.close()
+            canvas.drawPath(slidePath, tilePaint)
+        }
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val live = session.state == GameSession.PLAYING || session.state == GameSession.LEAD_IN
         when (e.actionMasked) {
@@ -316,6 +384,16 @@ class GameView(context: Context, private val session: Play) : View(context) {
                 if (!hit && now > -600) {
                     engine.wrongTap(lane, now)
                     mistake()
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                // A finger sliding across the lanes carries a slide tile along.
+                if (live) {
+                    val now = session.frame()
+                    for (k in 0 until e.pointerCount) {
+                        val lane = (e.getX(k) / width * lanes).toInt().coerceIn(0, lanes - 1)
+                        session.engine.drag(e.getPointerId(k), lane, now)
+                    }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {

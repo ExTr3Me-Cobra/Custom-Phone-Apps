@@ -4,7 +4,11 @@ import com.cobrakeys.app.level.Note
 import kotlin.math.abs
 import kotlin.math.min
 
-class Tile(val t: Int, val lane: Int, val hold: Int) {
+class Tile(val t: Int, val lane: Int, val hold: Int, val to: Int = lane) {
+    /** A slide: pressed in [lane] and dragged to lane [to] while it lasts. */
+    val slide get() = to != lane
+    /** For a slide: the finger got to the lane it ends in. */
+    var reached = false
     var state = PENDING
     /** Game time of the tap (HIT/HOLDING/HELD) or of the miss. */
     var at = 0
@@ -61,7 +65,7 @@ class GameEngine(
 
     val tiles: Array<Tile> = Array(notes.size * rounds) {
         val n = notes[it % notes.size]
-        Tile(n.t + (it / notes.size) * roundMs, n.lane, n.hold)
+        Tile(n.t + (it / notes.size) * roundMs, n.lane, n.hold, n.to)
     }.also { arr -> arr.sortBy { it.t } }
 
     /** Everything before this index is finished and off screen. */
@@ -182,11 +186,33 @@ class GameEngine(
         }
     }
 
+    /** The finger [pointer] is now over [lane]: a slide it is holding is done once it gets to the slide's last lane. */
+    fun drag(pointer: Int, lane: Int, now: Int) {
+        var i = first
+        while (i < tiles.size) {
+            val tile = tiles[i]
+            if (tile.t - early > now) break
+            if (tile.state == Tile.HOLDING && tile.pointer == pointer && tile.slide && lane == tile.to) tile.reached = true
+            i++
+        }
+    }
+
     private fun finishHold(tile: Tile, heldMs: Int) {
         tile.state = Tile.HELD
         tile.held = heldMs
         tile.pointer = -1
         resolved++
+        if (tile.slide) {
+            // A slide is worth its full length once the finger arrived; one that never got there ends the streak.
+            if (tile.reached) {
+                tile.held = tile.hold
+                score += tile.hold / 8 + 50
+            } else {
+                score += heldMs / 16
+                combo = 0
+            }
+            return
+        }
         score += heldMs / 8
         if (heldMs >= tile.hold - 150) score += 50
     }

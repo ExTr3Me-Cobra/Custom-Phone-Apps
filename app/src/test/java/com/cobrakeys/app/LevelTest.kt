@@ -332,6 +332,67 @@ class LevelTest {
         assertEquals(null, com.cobrakeys.app.game.MicMath.delay(song, quiet.flux[0], FloatArray(quiet.size) { 12000f + it * quiet.hopMs }))
     }
 
+    /** Expert turns a quick run up or down the keys into a slide the same way; the other levels have none. */
+    @Test
+    fun runsBecomeSlidesOnExpert() {
+        val seconds = 40
+        val audio = FloatArray(seconds * sr)
+        fun pluck(at: Double, loud: Float, hz: Double) {
+            val start = (at * sr / 1000).toInt()
+            for (i in 0 until sr / 6) {
+                if (start + i >= audio.size) break
+                audio[start + i] += loud * (Math.sin(2 * Math.PI * hz * i / sr) * Math.exp(-i / (sr * 0.03))).toFloat()
+            }
+        }
+        // A plain tune (pitches hopping about), with a run up the keys at 10 s, a run down at 20 s, and a short climb at 30 s.
+        var t = 500.0
+        var k = 0
+        while (t < seconds * 1000 - 800) {
+            val inRun = (t in 9600.0..11400.0) || (t in 19600.0..21400.0) || (t in 29700.0..30800.0)
+            if (!inRun) pluck(t, 0.6f, 220.0 * Math.pow(2.0, ((k * 7) % 12) / 12.0))
+            t += 400; k++
+        }
+        for (j in 0 until 8) pluck(10000.0 + j * 100, 0.6f, 200.0 * Math.pow(2.0, j * 3 / 12.0))
+        for (j in 0 until 8) pluck(20000.0 + j * 100, 0.6f, 200.0 * Math.pow(2.0, (7 - j) * 3 / 12.0))
+        for (j in 0 until 3) pluck(30000.0 + j * 110, 0.6f, 300.0 * Math.pow(2.0, j * 4 / 12.0))
+        val a = analyze(audio)
+        for (d in Difficulty.entries) {
+            val notes = LevelGenerator.generate(a, d, seconds * 1000)
+            val slides = notes.filter { it.to != it.lane }
+            println("$d: ${notes.size} tiles, slides ${slides.map { "${it.t}: ${it.lane}>${it.to} for ${it.hold}" }}")
+            if (d != Difficulty.EXPERT) { assertEquals(0, slides.size); continue }
+            val up = slides.single { abs(it.t - 10000) < 150 }
+            assertTrue(up.lane == 0 && up.to == 3 && up.hold in 550..750)
+            val down = slides.single { abs(it.t - 20000) < 150 }
+            assertTrue(down.lane == 3 && down.to == 0 && down.hold in 550..750)
+            val short = slides.single { abs(it.t - 30000) < 150 }
+            assertTrue(short.to == short.lane + 1 && short.lane / 2 == short.to / 2)
+            assertEquals(3, slides.size)
+            // Nothing else is down during a sweep, and nothing on the same hand during a short slide.
+            for (s in slides) for (n in notes) if (n !== s && n.t >= s.t - 90 && n.t <= s.t + s.hold + 90) {
+                assertTrue(abs(s.to - s.lane) == 1 && n.lane / 2 != s.lane / 2)
+            }
+        }
+    }
+
+    @Test
+    fun slidesScoreWhenTheFingerArrives() {
+        fun engine() = GameEngine(listOf(Note(1000, 0, 400, 3), Note(3000, 1, 0)), 1, 10000, 5, true)
+        // Pressed on time and dragged all the way: full credit, streak kept.
+        val good = engine()
+        good.update(1000); assertTrue(good.tap(7, 0, 1000))
+        good.drag(7, 1, 1100); good.drag(7, 2, 1200); good.drag(7, 3, 1300)
+        good.release(7, 1320); good.update(1500)
+        assertEquals(1, good.combo); assertTrue(good.tiles[0].reached)
+        // Pressed but never dragged: it ends the streak and scores less.
+        val lazy = engine()
+        lazy.update(1000); assertTrue(lazy.tap(7, 0, 1000)); lazy.update(1500)
+        assertEquals(0, lazy.combo); assertTrue(lazy.score < good.score)
+        // Saved and read back, a slide is still a slide.
+        val back = com.cobrakeys.app.level.Levels.decode(com.cobrakeys.app.level.Levels.encode(mapOf(Difficulty.EXPERT to listOf(Note(1000, 0, 400, 3), Note(2000, 2, 0)))))!![Difficulty.EXPERT]!!
+        assertTrue(back[0].to == 3 && back[0].hold == 400 && back[1].to == 2)
+    }
+
     @Test
     fun findsThreeAndFourBeatBars() {
         // A beat every 500 ms, the first of every bar hit three times as hard; the bar starts on beat 2.
