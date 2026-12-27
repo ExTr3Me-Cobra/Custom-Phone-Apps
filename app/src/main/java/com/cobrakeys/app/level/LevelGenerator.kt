@@ -336,8 +336,9 @@ object LevelGenerator {
         val half = max(4, (350f / hop).toInt())
 
         // Expert also takes the quieter sounds the other levels pass over.
-        val clear = if (difficulty == Difficulty.EXPERT) 1.06f else 1.15f
-        val loud = if (difficulty == Difficulty.EXPERT) 0.1f else 0.2f
+        // Hard takes some of them too.
+        val clear = when (difficulty) { Difficulty.EXPERT -> 1.03f; Difficulty.HARD -> 1.09f; else -> 1.15f }
+        val loud = when (difficulty) { Difficulty.EXPERT -> 0.06f; Difficulty.HARD -> 0.13f; else -> 0.2f }
         // Near-silence (the fade at the very end, the hiss before the song starts) gets no tiles: a sound
         // only counts where the music is at least a twentieth as loud as it usually is.
         val loudness = a.energy.sorted()[n / 2]
@@ -388,8 +389,8 @@ object LevelGenerator {
         val minGap = when (difficulty) {
             Difficulty.EASY -> (beat * 0.9f).coerceIn(380f, 620f)
             Difficulty.NORMAL -> (beat * 0.45f).coerceIn(210f, 330f)
-            Difficulty.HARD -> (beat * 0.23f).coerceIn(125f, 190f)
-            Difficulty.EXPERT -> (beat * 0.125f).coerceIn(80f, 115f)
+            Difficulty.HARD -> (beat * 0.19f).coerceIn(100f, 150f)
+            Difficulty.EXPERT -> (beat * 0.11f).coerceIn(60f, 90f)
         }
         val gapFrames = minGap / hop
 
@@ -595,13 +596,12 @@ object LevelGenerator {
         // A run of tiles with no real pause in it is a sequence; a pause is a gap at least twice the usual
         // gap between tiles (and at least a third of a second). Two tiles at once, one for each hand, are
         // only ever the first or the last tile of a sequence: an opening or a closing accent, never mid-run.
-        // Hard gives them to the stronger half of those tiles, Expert to all of them.
+        // Hard and Expert give them to all of those tiles.
         val gaps = (1 until count).map { times[it] - times[it - 1] }.sorted()
         val pause = max(350, if (gaps.isEmpty()) 350 else gaps[gaps.size / 2] * 2)
         val middling = strengths[strengths.size / 2]
         fun twin(i: Int): Boolean {
             if (difficulty < Difficulty.HARD) return false
-            if (difficulty == Difficulty.HARD && chosen[i].strength < middling) return false
             val opens = i == 0 || times[i] - times[i - 1] >= pause
             val closes = i == count - 1 || times[i + 1] - times[i] >= pause
             return opens || closes
