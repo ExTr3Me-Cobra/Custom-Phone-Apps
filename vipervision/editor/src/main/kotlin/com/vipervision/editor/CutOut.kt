@@ -202,6 +202,8 @@ class CutOutSession internal constructor(
 /** The highlight colours: Cut out (what to keep) red, Restore (what to bring back) green. */
 internal const val CUT_RGB = 0xFF3B30
 internal const val RESTORE_RGB = 0x34C759
+/** How dark the preview tints are: the same as a stroke looks once it lies on its tint (0.5 over 0.45 before). */
+internal const val TINT_OPACITY = 0.72f
 
 /**
  * Turns Smart select's painting into Segment Anything prompts: points along the strokes (the box
@@ -505,8 +507,8 @@ private fun CutOutContent(
                         val green = if (restores) pick(restore, session.restorePaint, cut, true) else null
                         val red = if (cuts) pick(cut, session.cutPaint, restore, false) else null
                         val redLeft = if (red != null && green != null) subtract(red, green).also { red.recycle() } else red
-                        session.cutPreview = redLeft?.let { SoftMask.ofAlpha(it).tint(CUT_RGB, 0.45f).also { _ -> it.recycle() } }
-                        session.restorePreview = green?.let { SoftMask.ofAlpha(it).tint(RESTORE_RGB, 0.45f).also { _ -> it.recycle() } }
+                        session.cutPreview = redLeft?.let { SoftMask.ofAlpha(it).tint(CUT_RGB, TINT_OPACITY).also { _ -> it.recycle() } }
+                        session.restorePreview = green?.let { SoftMask.ofAlpha(it).tint(RESTORE_RGB, TINT_OPACITY).also { _ -> it.recycle() } }
                     }
                 }
             }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
