@@ -193,6 +193,30 @@ class LevelTest {
     }
 
     @Test
+    fun timingReportAddsUp() {
+        val d = com.cobrakeys.app.game.Diag()
+        d.started(80)
+        var ns = 1_000_000_000L
+        var game = 0.0
+        for (f in 0 until 600) {                 // ten seconds at 60 frames a second, one long frame
+            val dt = if (f == 300) 60.0 else 16.667
+            ns += (dt * 1e6).toLong(); game += dt
+            d.frame(ns, game.toInt(), 1f)
+            if (f == 12) d.startMeasured(25.0)
+            if (f % 6 == 0) d.poll(if (f < 30) 20.0 else 2.0, true, false)
+        }
+        d.touch(7)
+        val hits = (0 until 40).map { intArrayOf(it * 250, 30 + it % 5, 1) }
+        val text = d.report(listOf("test phone"), hits, 2, 10000, 10)
+        println(text)
+        assertTrue(text.contains("average 1.0, slowest 1.0, fastest 1.0"))
+        assertTrue(text.contains("over 50 ms: 1"))
+        assertTrue(text.contains("middle 32"))
+        assertTrue(text.contains("try 42"))
+        assertTrue(text.contains("times the tiles moved backwards: 0"))
+    }
+
+    @Test
     fun engineRepeatsTheSongForEachRound() {
         val e = GameEngine(listOf(Note(1000, 0, 0), Note(2000, 1, 0)), 3, 3000, 5, false)
         assertEquals(6, e.total)

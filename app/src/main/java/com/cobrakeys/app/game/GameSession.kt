@@ -14,6 +14,7 @@ import kotlin.math.min
 
 /** What the game screen needs to know to draw a play and pass taps on. */
 interface Play {
+    val diag: Diag
     val engine: GameEngine
     val state: Int
     val approachMs: Int
@@ -45,6 +46,11 @@ class GameSession(private val context: Context, val song: Song, private val note
     override val noFail = Settings.noFail(context)
     override val buzz = Settings.buzz(context)
 
+    /** Timing notes for this play; see [Diag]. */
+    override var diag: Diag = Diag()
+        private set
+    val offset: Int get() = offsetMs
+
     private var player: MediaPlayer = newPlayer()
     val roundMs: Int = player.duration.takeIf { it > 0 } ?: song.durationMs
     /** Short clips (Spotify previews) are played three times over, a little faster each time. */
@@ -69,6 +75,7 @@ class GameSession(private val context: Context, val song: Song, private val note
     private var lineRealNs = 0L
     private var measuring = false
     private var askedNs = 0L
+    private var lastExact = false
     private var owed = 0.0
 
     private var leadStartNs = System.nanoTime()
@@ -113,6 +120,7 @@ class GameSession(private val context: Context, val song: Song, private val note
         try { player.release() } catch (_: Exception) {}
         player = newPlayer()
         engine = GameEngine(levelNotes, rounds, roundMs, HEARTS, noFail)
+        diag = Diag()
         lastEnd = lastTileEnd()
         round = 0
         speed = 1f
@@ -137,6 +145,7 @@ class GameSession(private val context: Context, val song: Song, private val note
         lineMedia = from
         lineRealNs = nowNs
         measuring = true
+        diag.started(startLead)
         askedNs = 0L
         owed = 0.0
         state = PLAYING
@@ -167,21 +176,25 @@ class GameSession(private val context: Context, val song: Song, private val note
             askedNs = nowNs
             val heard = heardPosition(nowNs)
             if (heard > 0) {
+                val gap = heard - est
                 if (measuring && heard >= 150) {
                     // How far off the early press of "play" was this time; next time it is pressed that much better.
                     measuring = false
                     val line = lineMedia + (nowNs - lineRealNs) / 1e6 * speed
                     val late = line - heard
+                    diag.startMeasured(late)
                     if (late > -400 && late < 400) {
                         startLead = (startLead + late * 0.6).toInt().coerceIn(0, 350)
                         Settings.prefs(context).edit().putInt("startLead", startLead).apply()
                     }
                 }
-                owed = heard - est
-                if (owed > 500 || owed < -500) {
+                owed = gap
+                val snap = owed > 500 || owed < -500
+                if (snap) {
                     est = heard
                     owed = 0.0
                 }
+                diag.poll(gap, lastExact, snap)
             }
         }
         // Whatever the clock is off by is paid back gently: at most 8% faster or slower.
@@ -203,8 +216,12 @@ class GameSession(private val context: Context, val song: Song, private val note
             val ts = player.timestamp
             if (ts != null && ts.mediaClockRate > 0f) {
                 val exact = ts.anchorMediaTimeUs / 1000.0 + (nowNs - ts.anchorSystemNanoTime) / 1e6 * ts.mediaClockRate
-                if (exact > 0 && exact - pos < 150 && pos - exact < 150) return exact
+                if (exact > 0 && exact - pos < 150 && pos - exact < 150) {
+                    lastExact = true
+                    return exact
+                }
             }
+            lastExact = false
             return pos
         } catch (_: Exception) {
             return -1.0
@@ -237,6 +254,7 @@ class GameSession(private val context: Context, val song: Song, private val note
                 // Never backwards: while the music catches up after a start, tiles wait rather than hop back.
                 frozen = max(frozen, (round.toLong() * roundMs + media).toInt())
                 val now = frozen - offsetMs
+                diag.frame(nowNs, frozen, speed)
                 engine.update(now)
                 if (ducked && nowNs > duckUntilNs) {
                     ducked = false
@@ -267,6 +285,7 @@ class GameSession(private val context: Context, val song: Song, private val note
         if (state == PLAYING) {
             pausedInLead = false
             try { player.pause() } catch (_: Exception) {}
+            diag.gap()
             state = PAUSED
         } else if (state == LEAD_IN) {
             pausedInLead = true

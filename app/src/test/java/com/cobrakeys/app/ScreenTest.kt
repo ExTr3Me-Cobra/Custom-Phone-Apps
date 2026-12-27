@@ -22,6 +22,7 @@ import java.io.File
 @Config(sdk = [35], qualifiers = "w411dp-h914dp-xxhdpi")
 class ScreenTest {
     private class Fake(notes: List<Note>, var now: Int, override var state: Int) : Play {
+        override val diag = com.cobrakeys.app.game.Diag()
         override val engine = GameEngine(notes, 3, 30000, 5, false)
         override val approachMs = 1150
         override val noFail = false

@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -233,7 +234,42 @@ class GameActivity : ComponentActivity() {
             OutlinedButton(onClick = { finish() }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp)) {
                 Text("Back to songs", fontSize = 17.sp)
             }
+            TextButton(onClick = { shareTiming(s) }) { Text("Send timing report") }
         }
+    }
+
+    /** Hands this play's timing notes to the Share menu, to copy or send. */
+    private fun shareTiming(s: GameSession) {
+        val audio = getSystemService(android.media.AudioManager::class.java)
+        val outs = try {
+            audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).map { it.type }.distinct().joinToString(",")
+        } catch (_: Exception) { "?" }
+        val version = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "?" }
+        val hz = try { display?.refreshRate?.toInt() ?: 0 } catch (_: Exception) { 0 }
+        val gaps = s.engine.tiles.toList().zipWithNext { a, b -> b.t - a.t }.filter { it > 0 }
+        val tapY = (view?.height ?: 0) * 0.8f
+        @Suppress("DEPRECATION") val bluetooth = audio.isBluetoothA2dpOn
+        val header = listOf(
+            "app $version, ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}",
+            "screen $hz Hz, ${view?.width}x${view?.height}; sound outputs (type numbers) $outs, Bluetooth sound ${if (bluetooth) "on" else "off"}",
+            "song: ${s.song.title} (${s.song.source}${if (s.song.preview) ", 30 s clip" else ""}), ${s.song.durationMs / 1000} s, ${difficulty.label}, " +
+                "${s.engine.total} tiles, closest two ${gaps.minOrNull() ?: 0} ms apart",
+            "settings: tile speed ${com.cobrakeys.app.data.Settings.speed(this)} (${s.approachMs} ms top to tap point), sound timing ${s.offset}, rounds ${s.rounds}",
+            "tap point: ${tapY.toInt()} px down; a tile moves ${"%.3f".format(tapY / s.approachMs)} px per ms",
+        )
+        val text = s.diag.report(header, s.engine.hitLog, s.engine.misses, s.totalMs, s.offset)
+        try {
+            java.io.File(filesDir, "timing-report.txt").writeText(text)
+        } catch (_: Exception) {
+        }
+        startActivity(
+            android.content.Intent.createChooser(
+                android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_SUBJECT, "Cobra Keys timing report")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, text),
+                "Send timing report",
+            )
+        )
     }
 
     @Composable

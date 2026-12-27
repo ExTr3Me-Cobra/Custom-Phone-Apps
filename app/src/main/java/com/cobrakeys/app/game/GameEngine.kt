@@ -58,6 +58,9 @@ class GameEngine(
     var misses = 0; private set
     private var resolved = 0
 
+    /** Every hit so far: the tile's time, how many ms late the tap was (minus = early), and the judgement. */
+    val hitLog = ArrayList<IntArray>()
+
     /** 1 perfect, 2 great, 3 good, 4 miss; with the game time it happened, for the pop-up text. */
     var lastJudge = 0; private set
     var lastJudgeAt = -100000; private set
@@ -112,6 +115,7 @@ class GameEngine(
             if (tile.t - EARLY > now) break
             if (tile.lane == lane && tile.state == Tile.PENDING) {
                 val off = abs(now - tile.t)
+                hitLog += intArrayOf(tile.t, now - tile.t, if (off <= PERFECT) 1 else if (off <= GREAT) 2 else 3)
                 val judge = if (off <= PERFECT) 1 else if (off <= GREAT) 2 else 3
                 when (judge) {
                     1 -> perfect++

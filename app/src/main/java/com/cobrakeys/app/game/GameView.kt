@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.MotionEvent
@@ -218,7 +219,10 @@ class GameView(context: Context, private val session: Play) : View(context) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (!live) return true
                 val index = e.actionIndex
-                val now = session.frame()
+                // The phone hands a touch over a few ms after the finger landed; judge it by when it landed.
+                val lag = (SystemClock.uptimeMillis() - e.eventTime).toInt().coerceIn(0, 100)
+                session.diag.touch(lag)
+                val now = session.frame() - lag
                 val laneF = (e.getX(index) / width * lanes).coerceIn(0f, lanes - 0.001f)
                 val lane = laneF.toInt()
                 val frac = laneF - lane
