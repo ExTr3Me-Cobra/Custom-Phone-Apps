@@ -42,6 +42,16 @@ class GameEngine(
         const val EARLY = 380
         /** ...and this long after it. */
         const val LATE = 210
+        /** Stars out of five for an accuracy in percent. */
+        fun starsFor(accuracy: Int) = when {
+            accuracy >= 95 -> 5
+            accuracy >= 88 -> 4
+            accuracy >= 78 -> 3
+            accuracy >= 65 -> 2
+            accuracy >= 50 -> 1
+            else -> 0
+        }
+
         /** Points lost for a tile that went by untapped, and for a tap that hit nothing. */
         const val MISS_COST = 60
         const val WRONG_TAP_COST = 30
@@ -89,13 +99,7 @@ class GameEngine(
         get() = if (tiles.isEmpty()) 0
         else ((perfect * 1.0 + great * 0.75 + good * 0.5) / tiles.size * 100).toInt()
 
-    fun stars() = when {
-        dead -> 0
-        accuracy >= 92 -> 3
-        accuracy >= 75 -> 2
-        accuracy >= 50 -> 1
-        else -> 0
-    }
+    fun stars() = if (dead) 0 else starsFor(accuracy)
 
     fun update(now: Int) {
         var i = first

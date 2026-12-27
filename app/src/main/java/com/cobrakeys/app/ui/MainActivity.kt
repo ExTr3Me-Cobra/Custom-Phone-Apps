@@ -309,10 +309,11 @@ private fun SongRow(song: Song, onClick: () -> Unit) {
                 fontSize = 12.sp, color = if (song.ready) MaterialTheme.colorScheme.onSurfaceVariant else Gold,
             )
         }
-        val stars = song.best.values.maxOfOrNull { it.stars } ?: 0
+        // Worked out from the saved accuracy, so scores from when there were three stars show out of five too.
+        val stars = song.best.values.maxOfOrNull { com.cobrakeys.app.game.GameEngine.starsFor(it.accuracy) } ?: 0
         if (stars > 0) Row {
-            for (k in 1..3) Icon(
-                Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(18.dp),
+            for (k in 1..5) Icon(
+                Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(15.dp),
                 tint = if (k <= stars) Gold else Color(0xFF2A3630),
             )
         }

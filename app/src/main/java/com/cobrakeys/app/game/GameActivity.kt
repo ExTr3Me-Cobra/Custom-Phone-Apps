@@ -209,8 +209,8 @@ class GameActivity : ComponentActivity() {
             )
             if (completed) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (k in 1..3) Icon(
-                        Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(52.dp),
+                    for (k in 1..5) Icon(
+                        Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(44.dp),
                         tint = if (k <= e.stars()) Gold else Color(0xFF2A3630),
                     )
                 }
