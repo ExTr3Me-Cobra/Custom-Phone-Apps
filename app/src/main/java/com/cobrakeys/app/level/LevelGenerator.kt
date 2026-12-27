@@ -593,23 +593,10 @@ object LevelGenerator {
             }
         }
 
-        // ---- Tiles for both hands at once, and the rule that keeps them playable:
-        // two tiles that are down at the same moment are never both on the left pair of lanes or both on the right.
+        // ---- One hand per tile, and the rule that keeps holds playable: a tile that comes while a hold or a
+        // slide is down is never on the same pair of lanes (left 0-1, right 2-3) as it.
         val notes = ArrayList<Note>(count + 16)
         val busyUntil = IntArray(2) { Int.MIN_VALUE }       // per hand (left lanes 0-1, right lanes 2-3)
-        // A run of tiles with no real pause in it is a sequence; a pause is a gap at least twice the usual
-        // gap between tiles (and at least a third of a second). Two tiles at once, one for each hand, are
-        // only ever the first or the last tile of a sequence: an opening or a closing accent, never mid-run.
-        // Hard and Expert give them to all of those tiles.
-        val gaps = (1 until count).map { times[it] - times[it - 1] }.sorted()
-        val pause = max(350, if (gaps.isEmpty()) 350 else gaps[gaps.size / 2] * 2)
-        val middling = strengths[strengths.size / 2]
-        fun twin(i: Int): Boolean {
-            if (difficulty < Difficulty.HARD) return false
-            val opens = i == 0 || times[i] - times[i - 1] >= pause
-            val closes = i == count - 1 || times[i + 1] - times[i] >= pause
-            return opens || closes
-        }
 
         // ---- Slides. They are found on Expert, whose tiles are close enough together to show a run; the other
         // difficulties take some of Expert's slides (see the end of generate). A quick run of notes climbing or falling in pitch (a scale run, a sweep
@@ -685,10 +672,7 @@ object LevelGenerator {
             // A tile closer than a tenth of a second to the next one counts as "at the same time" too.
             busyUntil[lane / 2] = if (hold > 0) t + hold + 120 else t + 100
 
-            if (hold == 0 && busyUntil[otherHand] <= t && twin(i)) {
-                notes += Note(t, (lane + 2) % LANES, 0)
-                busyUntil[otherHand] = t + 100
-            }
+            // Two single taps never come at the same moment, on any difficulty.
         }
         if (difficulty == Difficulty.EXPERT) return notes
 

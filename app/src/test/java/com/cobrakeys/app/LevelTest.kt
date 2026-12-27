@@ -213,8 +213,7 @@ class LevelTest {
             }
             println("$d: two-at-once ${pairs.size}, of them in the middle of a sequence $midRun")
             assertEquals(0, midRun)
-            if (d >= Difficulty.HARD) assertTrue(pairs.isNotEmpty())
-            if (d < Difficulty.HARD) assertTrue(pairs.isEmpty())
+            assertTrue(pairs.isEmpty())
             val holds = notes.count { it.hold > 0 }
             println("$d: ${notes.size} tiles, A bars with the same keys as the first: $sameAs of $ofA, same-hand clashes $clash, holds $holds, keys of an A bar $firstA")
             assertEquals(0, clash)
