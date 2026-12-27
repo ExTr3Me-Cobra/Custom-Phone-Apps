@@ -168,6 +168,12 @@ class CutOutSession internal constructor(
      * changed until Process / ✓. Both are drawn, Restore's on top: where they overlap Restore
      * wins, as it does when processed (cut out first, then brought back).
      */
+    /**
+     * Refine edges on paint that isn't processed yet: what Process would give, with its edge
+     * refined, for exactly these highlights. Process applies it as it is; painting more drops it.
+     */
+    class Refined(val result: Bitmap, val cut: List<ScreenStroke>, val restore: List<ScreenStroke>)
+    var refined: Refined? = null
     var cutPreview by mutableStateOf<Bitmap?>(null)
         internal set
     var restorePreview by mutableStateOf<Bitmap?>(null)
@@ -310,6 +316,19 @@ private fun CutOutContent(
         else BestModels.openSam(source, announce = false).use { it.segment(points = points, box = box, outputImage = source, crisp = true) }
     }
 
+    /** What Process gives for these highlights on [current]: red's selection (or [current]), less green's. */
+    suspend fun pending(cut: List<ScreenStroke>, restore: List<ScreenStroke>, current: Bitmap): Bitmap {
+        var result = if (cut.any { !it.exclude }) select(false, cut, current) else current
+        if (restore.any { !it.exclude }) {
+            val selection = select(true, restore, current)
+            val joined = subtract(result, selection)
+            selection.recycle()
+            if (result !== current) result.recycle()
+            result = joined
+        }
+        return result
+    }
+
     /**
      * Process: keeps what's highlighted in Cut out mode (red), less what's highlighted in
      * Restore mode (green: "not this part"). Green alone takes its part out of the cut-out as
@@ -331,16 +350,9 @@ private fun CutOutContent(
             withContext(Dispatchers.Default) {
                 val before = component.getErasedBitmap(false) ?: error("no photo")
                 previous = before
-                val current = before.scaledToFit(SMART_MAX_SIDE)
-                var result = if (cuts) select(false, cut, current) else current
-                if (restores) {
-                    val selection = select(true, restore, current)
-                    val joined = subtract(result, selection)
-                    selection.recycle()
-                    if (result !== current && result !== before) result.recycle()
-                    result = joined
-                }
-                result
+                // Already refined for exactly these highlights (Refine edges before Process): that.
+                session.refined?.takeIf { it.cut == cut && it.restore == restore }?.result
+                    ?: pending(cut, restore, before.scaledToFit(SMART_MAX_SIDE))
             }
         }.onSuccess {
             ViperLog.i("CUTOUT", "Processed: ${cut.size} cut out and ${restore.size} restore highlights, ${ViperLog.transparency(it)}")
@@ -348,6 +360,7 @@ private fun CutOutContent(
             component.applySubjectSelection(it)
             session.cutPaint.strokes.clear()
             session.restorePaint.strokes.clear()
+            session.refined = null
             session.cutPreview = null
             session.restorePreview = null
             session.samLock.withLock { session.cutOutChanged() }
@@ -377,9 +390,38 @@ private fun CutOutContent(
     /** Refine edges: BiRefNet redraws the edge of the cut-out as it is now. Every tap runs it again. */
     suspend fun refineNow() {
         if (session.busyMessage != null) return
-        // With red or green still painted: those are processed first, then the edge is refined
-        // (two steps for Undo: the refining, then the processing).
-        if (session.hasHighlights && !process()) return
+        // With red or green still painted, nothing is cut yet: the edge of what they select is
+        // refined, the tints show it, and Process then applies exactly that.
+        if (session.hasHighlights) {
+            val cut = session.cutPaint.strokes.toList()
+            val restore = session.restorePaint.strokes.toList()
+            session.busyMessage = "Refining edges… (this can take a minute)"
+            runCatching {
+                withContext(Dispatchers.Default) {
+                    val before = component.getErasedBitmap(false) ?: error("no photo")
+                    val current = before.scaledToFit(SMART_MAX_SIDE)
+                    val original = (component.internalBitmap ?: error("no original"))
+                        .let { if (it.width == current.width && it.height == current.height) it else Bitmap.createScaledBitmap(it, current.width, current.height, true) }
+                    val rough = pending(cut, restore, current)
+                    val result = EdgeRefiner.refine(original, rough)
+                    // The tints: red is what stays; green alone, what it takes out of the cut-out.
+                    val kept = SoftMask.ofAlpha(result)
+                    val red = if (cut.any { !it.exclude }) kept.tint(CUT_RGB, TINT_OPACITY) else null
+                    val green = if (red == null) subtract(current, result).let { gone -> SoftMask.ofAlpha(gone).tint(RESTORE_RGB, TINT_OPACITY).also { gone.recycle() } } else null
+                    Triple(result, red, green)
+                }
+            }.onSuccess { (result, red, green) ->
+                ViperLog.i("CUTOUT", "Refine edges on pending highlights: ${ViperLog.transparency(result)}")
+                session.refined = CutOutSession.Refined(result, cut, restore)
+                if (red != null) session.cutPreview = red
+                if (green != null) session.restorePreview = green
+            }.onFailure {
+                ViperLog.error("CUTOUT", "Refine edges (pending) failed", it)
+                Toast.makeText(context, "Refine edges failed: ${it.message}", Toast.LENGTH_LONG).show()
+            }
+            session.busyMessage = null
+            return
+        }
         session.busyMessage = "Refining edges… (this can take a minute)"
         var previous: Bitmap? = null
         runCatching {
@@ -490,6 +532,7 @@ private fun CutOutContent(
         }
         // The tints: what red would keep, with what green takes out of it shown in green instead.
         snapshotFlow { session.cutPaint.strokes.toList() to session.restorePaint.strokes.toList() }.collectLatest { (cut, restore) ->
+            session.refined?.let { if (it.cut == cut && it.restore == restore) return@collectLatest else session.refined = null }
             val preview = session.samPreviewSource ?: return@collectLatest
             val sam = session.samSession ?: return@collectLatest
             val cuts = cut.any { !it.exclude }
