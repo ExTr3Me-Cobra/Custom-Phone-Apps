@@ -283,17 +283,11 @@ object LevelGenerator {
         // Tiles that are close to the beat are put exactly on it, so a Perfect is in time with the music.
         val times = IntArray(chosen.size) { onBeat(max(0, timeOf(chosen[it].frame)), grid) }
         val strengths = chosen.map { it.strength }.sorted()
-        // The share of hits big enough for two tiles at once: the top eighth on Hard, the top third on Expert.
-        val doubles = if (difficulty == Difficulty.EXPERT) 0.66f else 0.88f
-        val strong = strengths[(strengths.size * doubles).toInt().coerceAtMost(strengths.size - 1)]
-
         // ---- First pass: a lane and a length for every tile.
         val count = chosen.indices.firstOrNull { times[it] > durationMs - 150 } ?: chosen.size
         if (count == 0) return emptyList()
         val lanes = IntArray(count)
         val holds = IntArray(count)
-        // On Hard and Expert, the biggest hits get a tile for each hand.
-        val twin = BooleanArray(count) { difficulty >= Difficulty.HARD && chosen[it].strength >= strong }
         // On Expert, a big note that rings on is held even while much smaller sounds pass (they go to the
         // other hand). "Big" is at least as strong as most tiles.
         val big = strengths[(strengths.size * 0.6f).toInt().coerceAtMost(strengths.size - 1)]
@@ -411,7 +405,7 @@ object LevelGenerator {
                 if (from < 0) continue
                 for (st in 0 until 4) {
                     val p = at[beatNo * 4 + st]; val q = at[from * 4 + st]
-                    if (p >= 0 && q >= 0) { lanes[p] = lanes[q]; twin[p] = twin[q] }
+                    if (p >= 0 && q >= 0) lanes[p] = lanes[q]
                 }
             }
         }
@@ -420,13 +414,24 @@ object LevelGenerator {
         // two tiles that are down at the same moment are never both on the left pair of lanes or both on the right.
         val notes = ArrayList<Note>(count + 16)
         val busyUntil = IntArray(2) { Int.MIN_VALUE }       // per hand (left lanes 0-1, right lanes 2-3)
-        val room = if (difficulty == Difficulty.EXPERT) 180 else 260
-        var lastTime = -100000
+        // A run of tiles with no real pause in it is a sequence; a pause is a gap at least twice the usual
+        // gap between tiles (and at least a third of a second). Two tiles at once, one for each hand, are
+        // only ever the first or the last tile of a sequence: an opening or a closing accent, never mid-run.
+        // Hard gives them to the stronger half of those tiles, Expert to all of them.
+        val gaps = (1 until count).map { times[it] - times[it - 1] }.sorted()
+        val pause = max(350, if (gaps.isEmpty()) 350 else gaps[gaps.size / 2] * 2)
+        val middling = strengths[strengths.size / 2]
+        fun twin(i: Int): Boolean {
+            if (difficulty < Difficulty.HARD) return false
+            if (difficulty == Difficulty.HARD && chosen[i].strength < middling) return false
+            val opens = i == 0 || times[i] - times[i - 1] >= pause
+            val closes = i == count - 1 || times[i + 1] - times[i] >= pause
+            return opens || closes
+        }
         for (i in 0 until count) {
             val t = times[i]
             var lane = lanes[i]
             var hold = holds[i]
-            val next = if (i + 1 < count) times[i + 1] else durationMs
             if (busyUntil[lane / 2] > t) lane = (lane + 2) % LANES          // that hand is holding: use the other
             if (busyUntil[lane / 2] > t) continue                           // both hands are holding: no tile
             val otherHand = 1 - lane / 2
@@ -435,13 +440,10 @@ object LevelGenerator {
             // A tile closer than a tenth of a second to the next one counts as "at the same time" too.
             busyUntil[lane / 2] = if (hold > 0) t + hold + 120 else t + 100
 
-            if (twin[i] && hold == 0 &&
-                next - t >= room && t - lastTime >= room && busyUntil[otherHand] <= t
-            ) {
+            if (hold == 0 && busyUntil[otherHand] <= t && twin(i)) {
                 notes += Note(t, (lane + 2) % LANES, 0)
                 busyUntil[otherHand] = t + 100
             }
-            lastTime = t
         }
         return notes
     }

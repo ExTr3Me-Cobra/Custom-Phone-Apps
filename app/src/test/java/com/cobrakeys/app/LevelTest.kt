@@ -198,6 +198,21 @@ class LevelTest {
                 if (q.t > p.t + p.hold + 100) break
                 if (q.t < p.t + max(p.hold, 100) && p.lane / 2 == q.lane / 2) clash++
             }
+            // Two tiles at once only open or close a sequence (a run of tiles without a pause).
+            val moments = notes.map { it.t }.distinct().sorted()
+            val between = moments.zipWithNext { x, y -> y - x }.sorted()
+            val pause = max(350, between[between.size / 2] * 2)
+            val pairs = moments.filter { m -> notes.count { it.t == m } > 1 }
+            val midRun = pairs.count { m ->
+                val k = moments.indexOf(m)
+                val opens = k == 0 || m - moments[k - 1] >= pause
+                val closes = k == moments.size - 1 || moments[k + 1] - m >= pause
+                !opens && !closes
+            }
+            println("$d: two-at-once ${pairs.size}, of them in the middle of a sequence $midRun")
+            assertEquals(0, midRun)
+            if (d >= Difficulty.HARD) assertTrue(pairs.isNotEmpty())
+            if (d < Difficulty.HARD) assertTrue(pairs.isEmpty())
             val holds = notes.count { it.hold > 0 }
             println("$d: ${notes.size} tiles, A bars with the same keys as the first: $sameAs of $ofA, same-hand clashes $clash, holds $holds, keys of an A bar $firstA")
             assertEquals(0, clash)
