@@ -329,6 +329,7 @@ private fun SongSheet(song: Song, close: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmRebuild by remember { mutableStateOf(false) }
     var micCheck by remember { mutableStateOf(false) }
+    var packing by remember { mutableStateOf(false) }
     val keys = if (SHOW_PARTS) Parts.keysFor(song.stems) else listOf("ALL")
     var chosen by remember { mutableStateOf(Settings.part(context)) }
     val part = if (chosen in keys) chosen else "ALL"
@@ -412,6 +413,30 @@ private fun SongSheet(song: Song, close: () -> Unit) {
             if (song.ready) TextButton(onClick = { confirmRebuild = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("Rebuild this song's levels")
             }
+            // One file with the levels and the sound, for the web player on another phone.
+            if (song.ready) TextButton(
+                enabled = !packing,
+                onClick = {
+                    packing = true
+                    Thread {
+                        val file = try { com.cobrakeys.app.data.Pack.make(context.applicationContext, song) } catch (_: Throwable) { null }
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            packing = false
+                            if (file == null) android.widget.Toast.makeText(context, "This song could not be made into a file.", android.widget.Toast.LENGTH_LONG).show()
+                            else try {
+                                val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".share", file)
+                                val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, uri)
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                send.clipData = android.content.ClipData.newRawUri(file.name, uri)
+                                context.startActivity(Intent.createChooser(send, "Share song"))
+                            } catch (_: Throwable) {
+                                android.widget.Toast.makeText(context, "The song file could not be shared.", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }.start()
+                },
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) { Text(if (packing) "Getting the song file ready..." else "Share song (for the web player)") }
             if (song.ready) TextButton(onClick = { micCheck = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("Check timing with the microphone")
             }

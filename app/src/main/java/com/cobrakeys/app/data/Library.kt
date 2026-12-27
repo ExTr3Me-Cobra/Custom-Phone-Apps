@@ -111,6 +111,13 @@ object Library {
 
     private fun levelsFile(id: String) = File(dir, "$id.levels.json")
 
+    /** The song's saved level file as text (levels, beats, bar and colours), made first if need be; null when it has none. */
+    fun levelsText(song: Song): String? {
+        if (levels(song) == null) return null
+        extras(song)
+        return try { levelsFile(song.id).readText() } catch (_: Exception) { null }
+    }
+
     /**
      * The song's levels. They are made the first time they are needed and saved; from then on the saved
      * ones are used as they are, so the level stays the same from play to play and from app version to

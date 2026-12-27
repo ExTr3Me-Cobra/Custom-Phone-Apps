@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cobra Keys</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cobra Keys">
+<meta name="theme-color" content="#0a0f0c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #0a0f0c; color: #e8f2ec; overflow: hidden;
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+  .screen { position: fixed; inset: 0; display: none; flex-direction: column;
+    padding: calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 14px); overflow-y: auto; }
+  .screen.on { display: flex; }
+  h1 { font-size: 26px; margin: 4px 0 2px; }
+  .dim { color: #9fb5a8; font-size: 14px; }
+  button { font: inherit; color: #06140c; background: #2ee66b; border: 0; border-radius: 14px; padding: 14px 18px;
+    font-weight: 700; width: 100%; margin-top: 10px; }
+  button.line { background: transparent; color: #2ee66b; border: 1px solid #2c4034; }
+  button.plain { background: transparent; color: #2ee66b; width: auto; padding: 8px 10px; margin: 0; }
+  button:active { opacity: .7; }
+  .row { display: flex; align-items: center; gap: 12px; background: #131c17; border-radius: 14px; padding: 12px 14px; margin-top: 8px; }
+  .row .grow { flex: 1; min-width: 0; }
+  .row b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .swatch { width: 40px; height: 40px; border-radius: 10px; flex: none; }
+  .top { display: flex; align-items: center; justify-content: space-between; }
+  .diff { display: flex; justify-content: space-between; align-items: center; }
+  .diff small { font-weight: 500; }
+  #game { padding: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  #shade { position: absolute; inset: 0; background: rgba(10,15,12,.97); display: none; flex-direction: column; align-items: center;
+    justify-content: center; padding: 28px; text-align: center; gap: 8px; overflow-y: auto; }
+  #shade.on { display: flex; }
+  #shade h2 { font-size: 28px; margin: 0; }
+  .stars { font-size: 40px; letter-spacing: 4px; color: #2a3630; }
+  .stars i { color: #f5d547; font-style: normal; }
+  .big { font-size: 52px; font-weight: 800; }
+  .stats { display: flex; justify-content: space-evenly; width: 100%; margin: 6px 0; }
+  .stats div b { display: block; font-size: 22px; }
+  .stats div { font-size: 13px; color: #9fb5a8; } .stats div b { color: #fff; }
+  label { display: block; margin-top: 16px; font-weight: 600; }
+  input[type=range] { width: 100%; accent-color: #2ee66b; }
+  .gold { color: #f5d547; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<div id="home" class="screen on">
+  <div class="top"><h1>Cobra Keys</h1><button class="plain" id="openSettings">Settings</button></div>
+  <div class="dim" id="homeNote"></div>
+  <div id="songs"></div>
+  <button id="add">Add a song</button>
+  <div class="dim" style="margin-top:10px">A song is a file made by the Cobra Keys app on Android (Share song). It stays on this device; nothing is uploaded.</div>
+  <input type="file" id="file" multiple hidden>
+</div>
+
+<div id="sheet" class="screen">
+  <div class="top"><button class="plain" id="sheetBack">Back</button><button class="plain" id="remove">Remove</button></div>
+  <h1 id="sheetTitle"></h1>
+  <div class="dim" id="sheetArtist"></div>
+  <div id="diffs" style="margin-top:10px"></div>
+  <div class="dim" id="sheetNote" style="margin-top:12px"></div>
+</div>
+
+<div id="settings" class="screen">
+  <div class="top"><button class="plain" id="settingsBack">Back</button></div>
+  <h1>Settings</h1>
+  <label>Tile speed: <span id="speedV"></span></label>
+  <input type="range" id="speed" min="1" max="5" step="1">
+  <label>Perfect line: <span id="lineV"></span>% of the way down</label>
+  <input type="range" id="line" min="50" max="90" step="1">
+  <label>Sound timing: <span id="offsetV"></span></label>
+  <input type="range" id="offset" min="-300" max="400" step="5">
+  <div class="dim">If tiles reach the line before you hear the note (common with Bluetooth earbuds), slide right. If they arrive after it, slide left.</div>
+</div>
+
+<div id="game" class="screen">
+  <canvas id="c"></canvas>
+  <div id="shade"></div>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const show = id => { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); };
+const DIFFS = ['EASY', 'NORMAL', 'HARD', 'EXPERT'];
+const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert' };
+const KEY_SIZE = { EASY: 1, NORMAL: 1, HARD: 0.75, EXPERT: 0.5 };
+const APPROACH = [1700, 1400, 1150, 950, 780];
+const LANES = 4;
+
+// ---------------------------------------------------------------- settings (kept on this device)
+const prefs = {
+  get speed() { return +(localStorage.speed || 3); }, set speed(v) { localStorage.speed = v; },
+  get line() { return +(localStorage.line || 80); }, set line(v) { localStorage.line = v; },
+  get offset() { return +(localStorage.offset || 0); }, set offset(v) { localStorage.offset = v; },
+};
+
+// ---------------------------------------------------------------- saved songs (IndexedDB, on this device only)
+let dbp = null;
+function db() {
+  return dbp || (dbp = new Promise((ok, no) => {
+    const r = indexedDB.open('cobra-keys', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('songs', { keyPath: 'id' });
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  }));
+}
+async function store(mode, fn) {
+  const d = await db();
+  return new Promise((ok, no) => {
+    const tx = d.transaction('songs', mode); const out = fn(tx.objectStore('songs'));
+    tx.oncomplete = () => ok(out && out.result); tx.onerror = () => no(tx.error);
+  });
+}
+const allSongs = () => store('readonly', s => s.getAll());
+const putSong = song => store('readwrite', s => s.put(song));
+const dropSong = id => store('readwrite', s => s.delete(id));
+
+function b64ToBytes(text) {
+  const bin = atob(text); const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+/** Reads a song file shared from the Android app: one JSON document with the levels and the sound inside. */
+async function importPack(file) {
+  const doc = JSON.parse(await file.text());
+  if (doc.format !== 'cobra-keys-song' || !doc.levels || !doc.audio) throw new Error('not a Cobra Keys song file');
+  const song = { id: String(doc.id || file.name), title: doc.title || file.name, artist: doc.artist || '', durationMs: doc.durationMs || 0,
+    levels: doc.levels, audio: b64ToBytes(doc.audio).buffer, audioType: doc.audioType || 'audio/mp4', best: {} };
+  const old = (await allSongs()).find(s => s.id === song.id);
+  if (old && JSON.stringify(old.levels) === JSON.stringify(song.levels)) song.best = old.best || {};
+  await putSong(song);
+}
+
+// ---------------------------------------------------------------- colours
+function hsv(h, s, v, a) {
+  h = ((h % 360) + 360) % 360; const c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return `rgba(${Math.round((r + m) * 255)},${Math.round((g + m) * 255)},${Math.round((b + m) * 255)},${a == null ? 1 : a})`;
+}
+const GOLD = a => `rgba(245,213,71,${a == null ? 1 : a})`;
+const WHITE = a => `rgba(255,255,255,${a == null ? 1 : a})`;
+const RED = a => `rgba(229,72,77,${a == null ? 1 : a})`;
+
+// ---------------------------------------------------------------- the rules (the same as the Android app's)
+const PENDING = 0, HIT = 1, HOLDING = 2, HELD = 3, MISSED = 4;
+class Engine {
+  constructor(notes, keySize) {
+    this.tiles = notes.map(n => ({ t: n[0], lane: n[1], hold: n[2], to: n.length > 3 ? n[3] : n[1], state: PENDING, at: 0, pointer: -1, held: 0, crossed: 0, fingerLane: -1, reached: false }))
+      .sort((a, b) => a.t - b.t);
+    for (const t of this.tiles) t.slide = t.to !== t.lane;
+    this.early = 380; this.late = 210;
+    this.perfectWithin = Math.floor(70 * keySize); this.greatWithin = Math.floor(140 * keySize);
+    this.first = 0; this.score = 0; this.combo = 0; this.maxCombo = 0;
+    this.perfect = 0; this.great = 0; this.good = 0; this.misses = 0; this.missedTiles = 0; this.wrongTaps = 0; this.resolved = 0;
+    this.boostUntil = -1e9; this.boostFrom = 0; this.boostMs = 10000; this.cleanHits = 0; this.clock = -1e9;
+    this.sparks = []; this.lastJudge = 0; this.lastJudgeAt = -1e6;
+    this.flashAt = [-1e6, -1e6, -1e6, -1e6]; this.flashBad = [false, false, false, false];
+  }
+  get finished() { return this.resolved >= this.tiles.length; }
+  get accuracy() { return this.tiles.length ? Math.floor((this.perfect + this.great * 0.75 + this.good * 0.5) / this.tiles.length * 100) : 0; }
+  get stars() { const a = this.accuracy; return a >= 95 ? 5 : a >= 88 ? 4 : a >= 78 ? 3 : a >= 65 ? 2 : a >= 50 ? 1 : 0; }
+  boosted(now) { return now < this.boostUntil; }
+  add(points) { this.score += this.clock < this.boostUntil ? points * 2 : points; }
+  clean(now, perfect) {
+    if (now < this.boostUntil || !perfect) return;
+    if (++this.cleanHits >= 25) { this.cleanHits = 0; this.boostFrom = now; this.boostUntil = now + this.boostMs; }
+  }
+  streakPoints(base) { return Math.floor(base * (100 + Math.min(this.combo, 100)) / 100); }
+  update(now) {
+    this.clock = now;
+    for (let i = this.first; i < this.tiles.length; i++) {
+      const tile = this.tiles[i];
+      if (tile.t - this.early > now) break;
+      if (tile.state === PENDING && now > tile.t + this.late) {
+        tile.state = MISSED; tile.at = now; this.resolved++; this.missedTiles++; this.miss(tile.lane, now, 60);
+      } else if (tile.state === HOLDING && tile.slide) this.follow(tile, now);
+      else if (tile.state === HOLDING && now >= tile.t + tile.hold) this.finishHold(tile, tile.hold);
+    }
+    while (this.first < this.tiles.length) {
+      const tile = this.tiles[this.first];
+      if (tile.state !== PENDING && tile.state !== HOLDING && now > tile.t + tile.hold + 1500) this.first++; else break;
+    }
+  }
+  tap(pointer, lane, now) {
+    this.clock = now;
+    for (let i = this.first; i < this.tiles.length; i++) {
+      const tile = this.tiles[i];
+      if (tile.t - this.early > now) break;
+      if (tile.lane === lane && tile.state === PENDING) {
+        const off = Math.abs(now - tile.t);
+        const judge = off <= this.perfectWithin ? 1 : off <= this.greatWithin ? 2 : 3;
+        this.sparks.push([lane, judge]);
+        if (judge === 1) this.perfect++; else if (judge === 2) this.great++; else this.good++;
+        this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+        this.add(this.streakPoints(judge === 1 ? 100 : judge === 2 ? 70 : 40));
+        this.clean(now, judge === 1);
+        tile.at = now;
+        if (tile.hold > 0) { tile.state = HOLDING; tile.pointer = pointer; tile.fingerLane = lane; }
+        else { tile.state = HIT; this.resolved++; }
+        this.lastJudge = judge; this.lastJudgeAt = now; this.flashAt[lane] = now; this.flashBad[lane] = false;
+        return true;
+      }
+    }
+    return false;
+  }
+  wrongTap(lane, now) { this.wrongTaps++; this.miss(lane, now, 30); }
+  release(pointer, now) {
+    this.clock = now;
+    for (let i = this.first; i < this.tiles.length; i++) {
+      const tile = this.tiles[i];
+      if (tile.t - this.early > now) break;
+      if (tile.state === HOLDING && tile.pointer === pointer) {
+        if (tile.slide) { this.follow(tile, now); if (tile.state === HOLDING) this.dropSlide(tile, now); }
+        else this.finishHold(tile, Math.max(0, Math.min(tile.hold, now - tile.t)));
+      }
+    }
+  }
+  drag(pointer, lane, now) {
+    this.clock = now;
+    for (let i = this.first; i < this.tiles.length; i++) {
+      const tile = this.tiles[i];
+      if (tile.t - this.early > now) break;
+      if (tile.state === HOLDING && tile.pointer === pointer && tile.slide) { tile.fingerLane = lane; this.follow(tile, now); }
+    }
+  }
+  /** A slide crosses into each lane on its way at a set moment; the finger has to be in that lane around then. */
+  follow(tile, now) {
+    const steps = Math.abs(tile.to - tile.lane), way = tile.to > tile.lane ? 1 : -1;
+    while (tile.state === HOLDING && tile.crossed < steps) {
+      const due = tile.t + Math.floor(tile.hold * (tile.crossed + 1) / steps);
+      const lane = tile.lane + way * (tile.crossed + 1);
+      if (now > due + this.greatWithin) { this.dropSlide(tile, now); return; }
+      if (tile.fingerLane !== lane || now < due - this.greatWithin) return;
+      tile.crossed++;
+      const perfect = Math.abs(now - due) <= this.perfectWithin;
+      this.sparks.push([lane, perfect ? 1 : 2]);
+      this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+      this.add(this.streakPoints(60));
+      this.clean(now, perfect);
+      this.flashAt[lane] = now; this.flashBad[lane] = false;
+    }
+    if (tile.state === HOLDING && tile.crossed >= steps) { tile.reached = true; this.finishHold(tile, tile.hold); }
+  }
+  dropSlide(tile, now) {
+    tile.state = HELD; tile.held = Math.max(0, Math.min(tile.hold, now - tile.t)); tile.pointer = -1;
+    this.resolved++; this.missedTiles++;
+    this.miss(Math.max(0, Math.min(3, tile.lane + (tile.to > tile.lane ? 1 : -1) * tile.crossed)), now, 60);
+  }
+  finishHold(tile, heldMs) {
+    tile.state = HELD; tile.held = heldMs; tile.pointer = -1; this.resolved++;
+    if (tile.slide) { this.add(Math.floor(heldMs / 8) + 50); return; }
+    this.add(Math.floor(heldMs / 8));
+    if (heldMs >= tile.hold - 150) this.add(50);
+  }
+  miss(lane, now, cost) {
+    this.misses++; this.score = Math.max(0, this.score - cost); this.combo = 0; this.cleanHits = 0;
+    if (now < this.boostUntil) this.boostUntil = now;
+    this.lastJudge = 4; this.lastJudgeAt = now; this.flashAt[lane] = now; this.flashBad[lane] = true;
+  }
+}
+
+// ---------------------------------------------------------------- one play of a song
+const FIRST_TILE_MS = 2000, LEAD_MS = 1200;
+let ctx = null;          // the sound output, made on the first tap (phones only allow sound after a touch)
+let play = null;
+const canvas = $('c'), g = canvas.getContext('2d');
+
+async function startPlay(song, diff) {
+  show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>');
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.resume();
+  let buffer;
+  try {
+    buffer = song.decoded || await new Promise((ok, no) => ctx.decodeAudioData(song.audio.slice(0), ok, no));
+  } catch (e) {
+    shade('<h2>This song would not open</h2><div class="dim">This browser could not read its sound.</div><button id="x">Back</button>');
+    $('x').onclick = () => { show('sheet'); };
+    return;
+  }
+  song.decoded = buffer;
+  const doc = song.levels;
+  const notes = (doc.levels[diff] || []).filter(n => n[0] >= FIRST_TILE_MS);
+  const theme = doc.theme || [141, 150];
+  play = {
+    song, diff, engine: new Engine(notes, KEY_SIZE[diff]), keySize: KEY_SIZE[diff],
+    beats: doc.beats || [], bar: doc.bar || [4, 0], theme,
+    approach: APPROACH[prefs.speed - 1], line: prefs.line / 100, offset: prefs.offset,
+    totalMs: Math.round(buffer.duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
+  };
+  shade(null);
+  begin(0);
+  resize(); requestAnimationFrame(frame);
+}
+/** Starts (or carries on) the sound so that song time [fromMs] comes after a short run-up. */
+function begin(fromMs) {
+  const p = play;
+  const src = ctx.createBufferSource(); src.buffer = p.song.decoded; src.connect(ctx.destination);
+  const at = ctx.currentTime + LEAD_MS / 1000;
+  src.start(at, Math.max(0, fromMs) / 1000);
+  p.source = src; p.startAt = at - Math.max(0, fromMs) / 1000;
+}
+/** Where the song is now, in ms, as the ear hears it: the sound clock, less the delay of the output and the player's own setting. */
+function songNow() {
+  const p = play;
+  const delay = ((ctx.outputLatency || ctx.baseLatency || 0) * 1000);
+  return (ctx.currentTime - p.startAt) * 1000 - delay - p.offset;
+}
+function stopSound() { try { play.source.onended = null; play.source.stop(); } catch (e) {} }
+function pause() {
+  const p = play; if (!p || p.paused || p.over) return;
+  p.paused = true; p.pausedAt = songNow(); stopSound();
+  shade('<h2>Paused</h2><button id="go">Carry on</button><button class="line" id="again">Start again</button><button class="line" id="quit">Back to songs</button>');
+  $('go').onclick = () => { shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); requestAnimationFrame(frame); };
+  $('again').onclick = () => startPlay(p.song, p.diff);
+  $('quit').onclick = quit;
+}
+function quit() { if (play) { play.over = true; stopSound(); } play = null; showHome(); }
+function shade(html) { const s = $('shade'); s.classList.toggle('on', html != null); s.innerHTML = html || ''; }
+
+async function finish() {
+  const p = play, e = p.engine; p.over = true; stopSound();
+  const old = (p.song.best || {})[p.diff];
+  const isBest = !old || e.score > old.score;
+  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.diff]: { score: e.score, accuracy: e.accuracy, stars: e.stars } }); const { decoded, ...keep } = p.song; await putSong(keep); }
+  let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
+  shade(`<h2>Song complete</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}</div><div class="stars">${stars}</div>
+    <div class="big">${e.score}</div>${isBest ? '<div class="gold">New best score</div>' : ''}
+    <div class="stats"><div><b>${e.accuracy}%</b>Accuracy</div><div><b>${e.maxCombo}</b>Streak</div><div><b>${e.missedTiles}</b>Missed</div><div><b>${e.wrongTaps}</b>Wrong taps</div></div>
+    <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>
+    <button id="again">Play again</button><button class="line" id="quit">Back to songs</button>`);
+  $('again').onclick = () => startPlay(p.song, p.diff);
+  $('quit').onclick = quit;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------------------------------------------------------------- drawing
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = Math.min(3, window.devicePixelRatio || 1);
+  W = canvas.clientWidth; H = canvas.clientHeight;
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+}
+addEventListener('resize', resize);
+function rr(x, y, w, h, r) {
+  if (w <= 0 || h <= 0) return;
+  r = Math.max(0, Math.min(r, w / 2, h / 2)); g.beginPath();
+  g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); g.fill();
+}
+function circle(x, y, r, stroke) { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 6.2832); stroke ? g.stroke() : g.fill(); }
+/** A key's colour while the multiplier runs: sweeping back and forth from green through blue to pink. */
+function boostColor(clock, tileT, deep) {
+  const span = 250; let x = ((clock * 0.45 + tileT * 0.35) % (span * 2) + span * 2) % (span * 2);
+  if (x > span) x = span * 2 - x;
+  return hsv(88 + x, 0.8, deep ? 0.78 : 1);
+}
+function frame() {
+  const p = play; if (!p || p.paused || p.over) return;
+  const now = songNow(), e = p.engine;
+  e.update(now);
+  draw(p, now);
+  const lastTile = e.tiles.length ? e.tiles[e.tiles.length - 1] : null;
+  if (now > p.totalMs + 300 || (e.finished && lastTile && now > lastTile.t + lastTile.hold + 2500 && now > p.totalMs - 4000)) { finish(); return; }
+  requestAnimationFrame(frame);
+}
+function draw(p, now) {
+  const e = p.engine, clock = performance.now();
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const laneW = W / LANES, hitY = H * p.line, pxPerMs = hitY / p.approach;
+  const bigH = Math.min(H * 0.12, laneW * 1.2), tapH = bigH * p.keySize, pad = 3, corner = 10;
+  const keyHue = p.theme[0], bgHue = p.theme[1];
+  const key = hsv(keyHue, 0.78, 0.92), keyDeep = hsv(keyHue, 0.82, 0.68);
+  const slideHue = [165, 120, 210, 90, 250].map(d => (keyHue + d) % 360).find(h => h >= 95 && h <= 335);
+  const boost = e.boosted(now);
+
+  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, hsv(bgHue, 0.6, 0.2)); bg.addColorStop(1, hsv(bgHue, 0.65, 0.05));
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.fillStyle = 'rgba(0,0,0,.14)'; for (let l = 1; l < LANES; l += 2) g.fillRect(l * laneW, 0, laneW, H);
+  for (let l = 0; l < LANES; l++) {
+    const age = now - e.flashAt[l];
+    if (age >= 0 && age <= 220) { g.fillStyle = e.flashBad[l] ? RED(0.16 * (1 - age / 220)) : hsv(keyHue, 0.78, 0.92, 0.16 * (1 - age / 220)); g.fillRect(l * laneW, 0, laneW, H); }
+  }
+  g.fillStyle = 'rgba(255,255,255,.19)'; for (let l = 1; l < LANES; l++) g.fillRect(l * laneW - 0.5, 0, 1, H);
+  g.fillStyle = hsv(keyHue, 0.78, 0.92, 0.55); g.fillRect(0, hitY - 1, W, 2);
+
+  // Beat lines: one for every beat, a brighter one where a bar starts.
+  const firstT = e.tiles.length ? e.tiles[0].t : 0;
+  for (let i = 0; i < p.beats.length; i++) {
+    const y = hitY - (p.beats[i] - now) * pxPerMs;
+    if (y < 0 || y > H) continue;
+    const barStart = ((i - p.bar[1]) % p.bar[0] + p.bar[0]) % p.bar[0] === 0;
+    g.fillStyle = WHITE(barStart ? 0.3 : 0.12); g.fillRect(0, y - (barStart ? 1 : 0.5), W, barStart ? 2 : 1);
+  }
+
+  // Tiles.
+  for (let i = e.first; i < e.tiles.length; i++) {
+    const tile = e.tiles[i];
+    const headY = hitY - (tile.t - now) * pxPerMs;
+    if (headY < -tapH - tile.hold * pxPerMs - 40) break;
+    if (tile.slide) { drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, clock); continue; }
+    const left = tile.lane * laneW + pad, wide = laneW - pad * 2;
+    let bottom = headY + tapH / 2; const top = headY - tapH / 2 - tile.hold * pxPerMs;
+    let color = boost ? boostColor(clock, tile.t, tile.hold > 0) : tile.hold > 0 ? keyDeep : key, alpha = 1;
+    if (tile.state === HIT) { const age = now - tile.at; if (age > 160) continue; alpha = 1 - age / 160; color = GOLD(alpha); }
+    else if (tile.state === HOLDING) { color = GOLD(); bottom = Math.min(bottom, hitY + tapH / 2); }
+    else if (tile.state === HELD) { const age = now - (tile.t + tile.held); if (age > 200) continue; alpha = 1 - Math.max(0, age) / 200; color = GOLD(alpha); bottom = Math.min(bottom, hitY + tapH / 2); }
+    else if (tile.state === MISSED) { const age = now - tile.at; if (age > 300) continue; alpha = 0.5 * (1 - age / 300); color = RED(alpha); }
+    if (bottom < 0 || top > H) continue;
+    g.fillStyle = color; rr(left, top, wide, bottom - top, corner);
+    if (tile.state === PENDING || tile.state === HOLDING) {
+      g.fillStyle = WHITE(0.22); rr(left + 5, top + 5, wide - 10, 4, 2);
+      if (tile.hold > 0) {
+        const mid = left + wide / 2;
+        if (bottom - tapH * 0.5 > top + 14) { g.fillStyle = WHITE(0.16); rr(mid - 3, top + 14, 6, bottom - tapH * 0.5 - top - 14, 3); }
+        if (tile.state === PENDING) { g.fillStyle = boost ? boostColor(clock, tile.t, false) : key; rr(left, bottom - tapH, wide, tapH, corner); }
+      }
+    }
+    if (tile.state === PENDING) {
+      g.fillStyle = 'rgba(6,20,12,.55)'; circle(left + wide / 2, headY, Math.min(bigH * 0.17, tapH * 0.36));
+      g.fillStyle = WHITE(0.95); circle(left + wide / 2, headY, Math.min(bigH * 0.09, tapH * 0.19));
+    }
+  }
+
+  // Hit effects on the line: a ring in the key's colour; for a Perfect a gold burst with a beam and sparks.
+  while (p.seen < e.sparks.length) { const s = e.sparks[p.seen++]; p.bursts.push({ lane: s[0], judge: s[1], at: clock }); }
+  p.bursts = p.bursts.filter(b => clock - b.at < (b.judge === 1 ? 430 : 280));
+  for (const b of p.bursts) {
+    const perfect = b.judge === 1, q = (clock - b.at) / (perfect ? 430 : 280), cx = (b.lane + 0.5) * laneW, out = 1 - (1 - q) * (1 - q);
+    if (perfect) {
+      for (let k = 0; k < 8; k++) { g.fillStyle = GOLD(0.26 * (1 - q) * (8 - k) / 8); g.fillRect(b.lane * laneW, hitY - (k + 1) * H * 0.055, laneW, H * 0.055); }
+      g.fillStyle = WHITE(0.85 * (1 - q)); circle(cx, hitY, bigH * 0.34 * (1 - q * 0.6));
+      g.strokeStyle = GOLD(1 - q); g.lineWidth = 5 * (1 - q) + 1; circle(cx, hitY, bigH * (0.4 + 0.95 * out), true);
+      g.strokeStyle = WHITE(0.8 * (1 - q)); g.lineWidth = 2; circle(cx, hitY, bigH * (0.3 + 0.6 * out), true);
+      g.lineWidth = 3;
+      for (let k = 0; k < 10; k++) {
+        const a = (k * 36 + 12) * Math.PI / 180, r0 = bigH * (0.5 + 1.05 * out), r1 = r0 + bigH * 0.3 * (1 - q);
+        g.strokeStyle = k % 2 ? WHITE(1 - q) : GOLD(1 - q);
+        g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, hitY + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, hitY + Math.sin(a) * r1); g.stroke();
+      }
+    } else {
+      g.fillStyle = hsv(keyHue, 0.78, 0.92, 0.3 * (1 - q)); circle(cx, hitY, bigH * 0.3);
+      g.strokeStyle = b.judge === 2 ? hsv(keyHue, 0.78, 0.92, 0.95 * (1 - q)) : `rgba(184,216,198,${0.95 * (1 - q)})`;
+      g.lineWidth = 4 * (1 - q) + 1; circle(cx, hitY, bigH * (0.35 + 0.6 * out), true);
+    }
+  }
+
+  // The top band: progress, score, streak, the multiplier, and a pause button.
+  const y0 = safeTop;
+  g.fillStyle = 'rgba(10,15,12,.85)'; g.fillRect(0, 0, W, y0 + 84);
+  for (let k = 0; k < 6; k++) { g.fillStyle = `rgba(10,15,12,${0.85 * (5 - k) / 6})`; g.fillRect(0, y0 + 84 + k * 4, W, 4); }
+  g.fillStyle = '#1c2a22'; g.fillRect(0, y0, W, 3);
+  g.fillStyle = key; g.fillRect(0, y0, W * Math.max(0, Math.min(1, now / p.totalMs)), 3);
+  g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '800 34px -apple-system,Roboto,sans-serif';
+  g.fillText(String(e.score), W / 2, y0 + 46);
+  if (e.combo >= 3) { g.font = '700 16px -apple-system,Roboto,sans-serif'; g.fillStyle = GOLD(); g.fillText(e.combo + ' in a row', W / 2, y0 + 68); }
+  if (boost) {
+    const left = Math.max(0, Math.min(1, (e.boostUntil - now) / e.boostMs)), shadeC = boostColor(clock, 0, false);
+    g.fillStyle = shadeC; g.font = '800 26px -apple-system,Roboto,sans-serif'; g.fillText('x2', W / 2 + 96, y0 + 46);
+    g.fillRect(W / 2 - 60 * left, y0 + 76, 120 * left, 4);
+    const age = now - e.boostFrom;
+    if (age >= 0 && age <= 900) { g.globalAlpha = (1 - age / 900) * 0.9; g.font = `800 ${70 + 60 * age / 900}px -apple-system,Roboto,sans-serif`; g.fillText('x2', W / 2, H * 0.34); g.globalAlpha = 1; }
+  }
+  g.fillStyle = WHITE(0.8); g.fillRect(W - 34, y0 + 26, 5, 20); g.fillRect(W - 24, y0 + 26, 5, 20);
+
+  // 3, 2, 1 on the beats before the first tile.
+  if (now < firstT) {
+    const beat = beatLength(p, firstT), n = Math.ceil((firstT - now) / beat);
+    if (n >= 1 && n <= 3) {
+      const into = 1 - ((firstT - now) / beat - (n - 1));
+      g.fillStyle = WHITE(0.9 * (1 - into * 0.6)); g.font = `800 ${110 + 30 * into}px -apple-system,Roboto,sans-serif`; g.fillText(String(n), W / 2, H * 0.42);
+    }
+  }
+  // Perfect, Great, Good, Miss.
+  const age = now - e.lastJudgeAt;
+  if (e.lastJudge && age >= 0 && age < 420) {
+    const k = age / 420, word = ['', 'Perfect', 'Great', 'Good', 'Miss'][e.lastJudge];
+    g.globalAlpha = 1 - k * k; g.font = '800 26px -apple-system,Roboto,sans-serif';
+    g.fillStyle = [0, GOLD(), key, 'rgb(184,216,198)', RED()][e.lastJudge];
+    g.fillText(word, W / 2, hitY + bigH / 2 + 44 - k * 8); g.globalAlpha = 1;
+  }
+}
+function beatLength(p, at) {
+  const b = p.beats; let best = 500;
+  for (let i = 1; i < b.length; i++) if (b[i] >= at - 4000) { best = b[i] - b[i - 1]; break; }
+  return best > 200 && best < 1500 ? best : 500;
+}
+/** A slide: a slanted band from the lane it starts in to the lane it ends in. Tap its head on the line, then drag along the line. */
+function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, clock) {
+  const pad = 3, corner = 10;
+  let color = boost ? boostColor(clock, tile.t + 900, false) : hsv(slideHue, 0.75, 0.95); const headColor = color;
+  let from = 0, alpha = 1;
+  if (tile.state === HOLDING) { from = Math.max(0, Math.min(1, (now - tile.t) / tile.hold)); color = GOLD(); }
+  else if (tile.state === HELD) { const age = now - (tile.t + tile.held); if (age > 260) return; alpha = 1 - Math.max(0, age) / 260; from = tile.held / tile.hold; color = tile.reached ? GOLD(alpha) : `rgba(90,34,36,${alpha})`; }
+  else if (tile.state === MISSED) { const age = now - tile.at; if (age > 300) return; alpha = 0.5 * (1 - age / 300); color = RED(alpha); }
+  const xAt = f => (tile.lane + (tile.to - tile.lane) * f) * laneW, yAt = f => hitY - (tile.t + tile.hold * f - now) * pxPerMs;
+  const x0 = xAt(from), y0 = yAt(from), x1 = xAt(1), y1 = yAt(1);
+  if (y1 > innerHeight + tapH || y0 < -tapH) return;
+  g.globalAlpha = tile.state === PENDING || tile.state === HOLDING ? 0.55 : 0.55 * alpha;
+  g.fillStyle = color; g.beginPath(); g.moveTo(x0 + pad, y0); g.lineTo(x0 + laneW - pad, y0); g.lineTo(x1 + laneW - pad, y1); g.lineTo(x1 + pad, y1); g.closePath(); g.fill();
+  g.globalAlpha = 1;
+  g.fillStyle = color; rr(x1 + pad, y1 - tapH * 0.35, laneW - pad * 2, tapH * 0.5, corner);
+  if (tile.state === PENDING || tile.state === HOLDING) {
+    g.fillStyle = tile.state === HOLDING ? GOLD() : headColor; rr(x0 + pad, y0 - tapH / 2, laneW - pad * 2, tapH, corner);
+    const way = tile.to > tile.lane ? 1 : -1, cx = x0 + laneW / 2, a = tapH * 0.18;
+    g.fillStyle = WHITE(0.9); g.beginPath(); g.moveTo(cx + way * a, y0); g.lineTo(cx - way * a * 0.6, y0 - a); g.lineTo(cx - way * a * 0.6, y0 + a); g.closePath(); g.fill();
+  }
+}
+
+// ---------------------------------------------------------------- touch
+let safeTop = 0;
+function laneOf(x) { return Math.max(0, Math.min(LANES - 1, Math.floor(x / W * LANES))); }
+canvas.addEventListener('pointerdown', ev => {
+  ev.preventDefault();
+  const p = play; if (!p || p.paused || p.over) return;
+  try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+  if (ev.clientY < safeTop + 70 && ev.clientX > W - 70) { pause(); return; }
+  // A touch reaches the page a few ms after the finger landed; judge it by when it landed.
+  const lag = Math.max(0, Math.min(100, performance.now() - ev.timeStamp));
+  const now = songNow() - lag, e = p.engine;
+  const laneF = Math.max(0, Math.min(LANES - 0.001, ev.clientX / W * LANES)), lane = Math.floor(laneF), frac = laneF - lane;
+  const hit = e.tap(ev.pointerId, lane, now) || (frac < 0.24 && lane > 0 && e.tap(ev.pointerId, lane - 1, now)) || (frac > 0.76 && lane < LANES - 1 && e.tap(ev.pointerId, lane + 1, now));
+  if (!hit && now > -600) e.wrongTap(lane, now);
+});
+canvas.addEventListener('pointermove', ev => {
+  const p = play; if (!p || p.paused || p.over) return;
+  // A slide only follows a finger that stays on the perfect line: within about a key's height of it.
+  const reach = Math.max(Math.min(H * 0.12, W / LANES * 1.2) * 0.9, 56);
+  const onLine = Math.abs(ev.clientY - H * p.line) <= reach;
+  p.engine.drag(ev.pointerId, onLine ? laneOf(ev.clientX) : -1, songNow());
+});
+for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, songNow()); });
+for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) canvas.addEventListener(type, ev => ev.preventDefault(), { passive: false });
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+// ---------------------------------------------------------------- the screens
+let current = null;
+async function showHome() {
+  show('home');
+  const songs = (await allSongs()).sort((a, b) => a.title.localeCompare(b.title));
+  $('homeNote').textContent = songs.length ? '' : 'No songs yet.';
+  $('songs').innerHTML = '';
+  for (const s of songs) {
+    const best = Math.max(0, ...Object.values(s.best || {}).map(b => b.stars || 0));
+    const row = document.createElement('div'); row.className = 'row';
+    const th = s.levels.theme || [141, 150];
+    row.innerHTML = `<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})"></div><div class="grow"><b>${esc(s.title)}</b><span class="dim">${esc(s.artist)}</span></div><span class="gold">${'★'.repeat(best)}</span>`;
+    row.onclick = () => showSheet(s);
+    $('songs').appendChild(row);
+  }
+}
+function showSheet(s) {
+  current = s; show('sheet');
+  $('sheetTitle').textContent = s.title; $('sheetArtist').textContent = s.artist;
+  $('diffs').innerHTML = '';
+  for (const d of DIFFS) {
+    const notes = s.levels.levels[d]; if (!notes || notes.length < 4) continue;
+    const b = document.createElement('button'); b.className = 'diff'; const best = (s.best || {})[d];
+    b.innerHTML = `<span>${LABEL[d]}</span><small>${best ? 'Best ' + best.score + ' · ' + best.accuracy + '%' : notes.length + ' tiles'}</small>`;
+    b.onclick = () => startPlay(s, d);
+    $('diffs').appendChild(b);
+  }
+  $('sheetNote').textContent = 'Tap a tile as its dot crosses the line. Hold the long ones. Drag the slanted ones along the line.';
+}
+$('sheetBack').onclick = showHome;
+$('remove').onclick = async () => { if (current && confirm('Remove "' + current.title + '" from this device?')) { await dropSong(current.id); showHome(); } };
+$('add').onclick = () => $('file').click();
+$('file').onchange = async ev => {
+  let bad = 0;
+  for (const f of ev.target.files) { try { await importPack(f); } catch (e) { bad++; } }
+  ev.target.value = '';
+  await showHome();
+  if (bad) $('homeNote').textContent = bad + (bad === 1 ? ' file was' : ' files were') + ' not a Cobra Keys song file.';
+};
+$('openSettings').onclick = () => {
+  show('settings');
+  const sync = () => {
+    $('speedV').textContent = prefs.speed; $('lineV').textContent = prefs.line;
+    const o = prefs.offset; $('offsetV').textContent = o === 0 ? 'no change' : o > 0 ? `tiles ${o} ms later` : `tiles ${-o} ms earlier`;
+  };
+  for (const k of ['speed', 'line', 'offset']) { $(k).value = prefs[k]; $(k).oninput = ev => { prefs[k] = +ev.target.value; sync(); }; }
+  sync();
+};
+$('settingsBack').onclick = showHome;
+
+// The notch: how far down the top band has to start.
+(() => { const probe = document.createElement('div'); probe.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top);width:0'; document.body.appendChild(probe); safeTop = probe.offsetHeight || 0; })();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+showHome();
+</script>
+</body>
+</html>

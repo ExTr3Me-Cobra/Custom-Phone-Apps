@@ -114,3 +114,14 @@ player takes over (the timing report says which was used).
 
 The level maker follows a song that changes speed, and only moves a tile onto a beat line where
 the sounds around it prove the line is right; elsewhere a tile stays where its sound was heard.
+
+## The web player (for an iPhone)
+
+`docs/` holds a one-page web version of the game. It plays the same levels by the same rules (taps, holds,
+slides, the x2 multiplier, each song's colours). It has no songs of its own: in the Android app, a song's
+sheet has "Share song (for the web player)", which makes one `.cobrakeys` file holding that song's levels
+and its sound. Send the file to the other phone, open the web player there and choose "Add a song". Songs
+stay in that browser's own storage; nothing is uploaded.
+
+To put the page online: repo Settings, Pages, "Deploy from a branch", this branch, folder `/docs`.
+On the iPhone, open the page in Safari, then Share, "Add to Home Screen", so it opens full screen like an app.
