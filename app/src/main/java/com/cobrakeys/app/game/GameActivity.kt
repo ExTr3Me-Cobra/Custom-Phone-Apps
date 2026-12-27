@@ -278,6 +278,7 @@ class GameActivity : ComponentActivity() {
                 "${s.engine.total} tiles, closest two ${gaps.minOrNull() ?: 0} ms apart",
             "settings: tile speed ${com.cobrakeys.app.data.Settings.speed(this)} (${s.approachMs} ms top to tap point), sound timing ${s.offset}, rounds ${s.rounds}, song speed ${s.songRate}x",
             "sound: ${s.soundInfo}",
+            "output delay the phone states (ms), by sixths of the song: ${s.soundDelays.ifEmpty { "unknown" }}",
             "song length: the player says ${s.roundMs} ms, the file says ${s.song.durationMs} ms, the level maker heard " +
                 "${Library.loadAnalysis(s.song.id)?.let { (it.size * it.hopMs).toInt() } ?: 0} ms; last tile at ${s.engine.tiles.lastOrNull()?.t ?: 0} ms",
             Library.loadAnalysis(s.song.id).let { a ->

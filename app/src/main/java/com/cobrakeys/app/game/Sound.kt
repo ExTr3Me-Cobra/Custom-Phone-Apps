@@ -24,6 +24,8 @@ interface Sound {
     val exact: Boolean
     /** True when the sound broke down and another way of playing it should be tried. */
     val failed: Boolean
+    /** For the timing report: how far the sound output says it runs behind, through the song; "" when unknown. */
+    fun delays(): String = ""
     /** For the timing report. */
     fun info(): String
     /** Plays the song from the top, after [preRollMs] of silence. */
@@ -80,6 +82,17 @@ class TrackSound(private val path: String, private val hopMs: Float) : Sound {
     private var lastPos = Double.NaN
     private var lastFrames = 0L
     private val stamp = AudioTimestamp()
+    private val delayAt = ArrayList<Float>()
+    private val delayMs = ArrayList<Float>()
+
+    override fun delays(): String {
+        if (delayAt.size < 30 || durationMs <= 0) return ""
+        val parts = (0 until 6).map { k ->
+            val v = delayMs.filterIndexed { i, _ -> delayAt[i] >= durationMs * k / 6f && delayAt[i] < durationMs * (k + 1) / 6f }.sorted()
+            if (v.isEmpty()) "-" else Math.round(v[v.size / 2]).toString()
+        }
+        return parts.joinToString(" ")
+    }
     private var infoRate = 0
     private var infoScale = 1.0
 
@@ -113,6 +126,7 @@ class TrackSound(private val path: String, private val hopMs: Float) : Sound {
 
     override fun begin(speed: Float) {
         stop()
+        delayAt.clear(); delayMs.clear()
         lastPos = Double.NaN
         lastFrames = 0
         val r = Run(speed)
@@ -166,6 +180,14 @@ class TrackSound(private val path: String, private val hopMs: Float) : Sound {
             if (t.getTimestamp(stamp) && stamp.nanoTime >= r.playNs && stamp.framePosition > 0 && nowNs - stamp.nanoTime < 3_000_000_000L) {
                 frames = stamp.framePosition + (nowNs - stamp.nanoTime) / 1e9 * r.rate * r.speed
                 exact = true
+                // For the report: frames the phone has taken in, less frames it says have come out, is the delay
+                // the phone believes its output has (over Bluetooth, mostly the earbuds). If that belief shifts
+                // during a song while the earbuds' real delay doesn't, tiles shift against the sound.
+                val head = t.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                if (delayAt.size < 20000) {
+                    delayAt += ((frames - r.leadFrames) * r.msPerFrame).toFloat()
+                    delayMs += ((head - frames) * 1000.0 / r.rate / r.speed).toFloat()
+                }
             } else if (nowNs - r.playNs > 500_000_000L) {
                 // A phone that gives no such stamps: how many frames it has taken, less what is still on its way out.
                 val head = t.playbackHeadPosition.toLong() and 0xFFFFFFFFL

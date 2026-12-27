@@ -64,6 +64,7 @@ class GameSession(
     private var plainPlayer = false
     private var sound: Sound = newSound()
     val soundInfo: String get() = sound.info()
+    val soundDelays: String get() = sound.delays()
     val roundMs: Int = sound.durationMs.takeIf { it > 0 } ?: song.durationMs
     /** Short clips (Spotify previews) are played three times over, a little faster each time. */
     override val rounds = if (roundMs < 60000 && Settings.loopClips(context)) 3 else 1
