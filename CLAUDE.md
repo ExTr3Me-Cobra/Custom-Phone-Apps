@@ -222,7 +222,7 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
   HaltJudgeTest; no switch: it only acts on a dead app): on the owner's phone /proc hides the app from the watcher process (its diary said "gone" in
   the second it started), so it never watched. Now the app writes crash_logs/alive.txt every 2 s while its screen shows (CrashLog.signOfLife, own
   thread) beside heartbeat.txt; both silent for 25 s with the screen showing and the watcher itself awake = record halted-*.txt and close the app; in
-  the background it never acts; a debuggable build is never closed. **Cannot be tested without the phone. Next export: watcher.txt must say "watching
+  the background it never acts; a debuggable build is never closed. Fresh-agent review the same day (first build superseded): a full storage could have left an old "showing" sign and closed a healthy app -> alive.txt is deleted when it cannot be written (= the watcher does nothing); all of the app's screens count, not only the main one; a failed bind is tried again. **Cannot be tested without the phone. Next export: watcher.txt must say "watching
   process N by its signs of life" and "first sign of life", no "gone" while the app runs, and no halted-*.txt from a scan that was only slow.**
   **Export 20261226-1058 finished:** its four pictures are two pictures twice; rerun on shipped code: edited test label right at 99%, ...818619 (damaged
   exam, described only) true number second at 36%, no confident-wrong. Step 10: 660M tokens, 98% context re-reads (225k per turn, 2,874 turns).

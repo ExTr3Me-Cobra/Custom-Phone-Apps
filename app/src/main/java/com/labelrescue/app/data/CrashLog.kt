@@ -75,12 +75,20 @@ object CrashLog {
     /** Halt Watcher (see [WatchService]) + the heartbeat it reads: what the app was doing, saved every 2 s while a native
      *  call runs or the camera is open, else every 15 s. */
     private fun startHaltWatcher(ctx: Context, d: File) {
+        followScreens(ctx)
+        startSigns(d)   // before the bind: a bind that fails must not cost the heartbeat
         if (watcherOn) return
-        watcherOn = true
-        ctx.bindService(
+        watcherOn = ctx.bindService(
             android.content.Intent(ctx, WatchService::class.java).setData(android.net.Uri.parse("labelrescue://watch/" + android.os.Process.myPid())).putExtra(WatchService.KEY_PID, android.os.Process.myPid()).putExtra(WatchService.KEY_DIR, d.path),
             watcherLink, Context.BIND_AUTO_CREATE,
         )
+        if (!watcherOn) note("Halt Watcher could not be started (tried again at the next start of the app's screen)")
+    }
+
+    private var signsOn = false
+    private fun startSigns(d: File) {
+        if (signsOn) return
+        signsOn = true
         Thread({
             var last = 0L
             while (true) {
@@ -111,16 +119,36 @@ object CrashLog {
     private var signs = 0L
     private val signLock = Any()
 
-    /** The app's screen came up / went away: told to the Halt Watcher at once, before Android may freeze the app in the background. */
-    fun screen(showing: Boolean) { screenShowing = showing; signOfLife() }
+    private var shown = 0
+    private var following = false
+
+    /** Counts the app's own screens (all of them, not only the main one) as they come up and go away. The Halt Watcher is told
+     *  at once, before Android may freeze the app in the background. */
+    private fun followScreens(ctx: Context) {
+        if (following) return
+        val a = ctx.applicationContext as? android.app.Application ?: return
+        following = true
+        a.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: android.app.Activity) { shown++; tell() }
+            override fun onActivityStopped(activity: android.app.Activity) { if (shown > 0) shown--; tell() }
+            private fun tell() { screenShowing = shown > 0; signOfLife() }
+            override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) {}
+            override fun onActivityResumed(activity: android.app.Activity) {}
+            override fun onActivityPaused(activity: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, out: android.os.Bundle) {}
+            override fun onActivityDestroyed(activity: android.app.Activity) {}
+        })
+    }
 
     private fun signOfLife() = synchronized(signLock) {
         val d = dir ?: return@synchronized
-        runCatching {
+        val written = runCatching {
             val tmp = File(d, WatchService.ALIVE + ".tmp")
             tmp.writeText("${android.os.Process.myPid()} ${++signs} ${if (screenShowing) WatchService.SHOWING else "hidden"}")
             tmp.renameTo(File(d, WatchService.ALIVE))
-        }
+        }.getOrDefault(false)
+        // Storage full: an old "showing" left behind would look like a halted app. No file = the watcher does nothing.
+        if (!written) runCatching { File(d, WatchService.ALIVE).delete() }
     }
 
     /** An error the app caught and survived (the scan failed): recorded like a crash. */

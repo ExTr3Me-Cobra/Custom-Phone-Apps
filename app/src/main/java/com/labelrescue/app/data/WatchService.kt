@@ -21,7 +21,7 @@ import java.util.Locale
  * process and looks at the app once a second: at its signs of life (Dec 27: the owner's phone hides the app's state from this
  * process, which is why the watcher never acted; see [HaltJudge]) and, where a phone shows it, at its state. When the app is halted it
  * writes crash_logs/halted-<time>.txt (thread states + the app's last heartbeat: what was running) and closes the app,
- * so it restarts in seconds and the next export names what was in flight. A halt by a debugger (tracing stop) is left alone.
+ * so the owner can open it again at once instead of waiting minutes, and the next export names what was in flight. A halt by a debugger (tracing stop) is left alone.
  */
 class WatchService : Service() {
     @Volatile private var pid = 0
@@ -82,7 +82,8 @@ class WatchService : Service() {
                 say("app halted: $why: writing the record and closing it")
                 runCatching { record(p, why) }.onFailure { say("record failed: ${it.javaClass.simpleName}: ${it.message}") }
                 android.os.Process.killProcess(p)
-                say("closed")
+                runCatching { Thread.sleep(2000) }
+                say(if (gone(p)) "closed" else "still there 2 s after closing it")
                 return
             }
             try { Thread.sleep(1000) } catch (e: InterruptedException) { return }
