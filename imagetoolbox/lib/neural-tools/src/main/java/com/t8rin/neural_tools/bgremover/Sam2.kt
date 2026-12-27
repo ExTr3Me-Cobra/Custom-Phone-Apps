@@ -81,6 +81,44 @@ object Sam2 : NeuralTool() {
 
     private val mean = floatArrayOf(0.485f, 0.456f, 0.406f)
     private val std = floatArrayOf(0.229f, 0.224f, 0.225f)
+    /** The side of the grid [Session.outline] answers on. */
+    const val GRID = 256
+
+    /**
+     * Viper Vision: [outputImage] with everything outside [logits] (a [GRID]×[GRID] grid, above 0:
+     * in; see [Session.outline]) made transparent. [crisp]: see [Session.segment].
+     */
+    fun render(logits: FloatArray, outputImage: Bitmap, crisp: Boolean = false): Bitmap {
+        val outputWidth = outputImage.width
+        val outputHeight = outputImage.height
+        val pixels = IntArray(outputWidth * outputHeight)
+        outputImage.getPixels(pixels, 0, outputWidth, 0, 0, outputWidth, outputHeight)
+        val last = MASK - 1f
+        for (oy in 0 until outputHeight) {
+            val v = ((oy + 0.5f) * MASK / outputHeight - 0.5f).coerceIn(0f, last)
+            val v0 = floor(v).toInt()
+            val v1 = minOf(v0 + 1, MASK - 1)
+            val fv = v - v0
+            for (ox in 0 until outputWidth) {
+                val u = ((ox + 0.5f) * MASK / outputWidth - 0.5f).coerceIn(0f, last)
+                val u0 = floor(u).toInt()
+                val u1 = minOf(u0 + 1, MASK - 1)
+                val fu = u - u0
+                val top = logits[v0 * MASK + u0] * (1 - fu) + logits[v0 * MASK + u1] * fu
+                val bottom = logits[v1 * MASK + u0] * (1 - fu) + logits[v1 * MASK + u1] * fu
+                val logit = top * (1 - fv) + bottom * fv
+                val opacity = 1f / (1f + exp(-(if (crisp) logit * CRISP else logit).coerceIn(-20f, 20f)))
+                val i = oy * outputWidth + ox
+                val alpha = ((pixels[i] ushr 24) * opacity).roundToInt().coerceIn(0, 255)
+                pixels[i] = (alpha shl 24) or (pixels[i] and 0xFFFFFF)
+            }
+        }
+        return createBitmap(outputWidth, outputHeight).apply {
+            setPixels(pixels, 0, outputWidth, 0, 0, outputWidth, outputHeight)
+            setHasAlpha(true)
+        }
+    }
+
     private const val SIDE = 1024
     private const val MASK = 256
     /** How much steeper the in-or-out curve is for a crisp result (see Session.segment). */
@@ -166,10 +204,19 @@ object Sam2 : NeuralTool() {
              * haze over things near the selection (it works on a coarse 256 px grid).
              */
             crisp: Boolean = false
-        ): Bitmap {
+        ): Bitmap = render(outline(points, runOptions, box), outputImage, crisp)
+
+        /**
+         * Viper Vision: how sure the model is that each cell of its [GRID]×[GRID] grid over the
+         * photo belongs to the object (above 0: in), for the best-scored outline. For combining
+         * several selections before anything is drawn; [render] turns it into a cut-out.
+         */
+        fun outline(
+            points: List<MobileSAM.Point>,
+            runOptions: OrtSession.RunOptions? = null,
+            box: RectF? = null
+        ): FloatArray {
             require(points.any { it.positive } || box != null) { "Select a foreground point first" }
-            val outputWidth = outputImage.width
-            val outputHeight = outputImage.height
             val count = points.size + if (box != null) 2 else 0
             val coords = FloatArray(count * 2)
             val labels = LongArray(count)
@@ -223,32 +270,7 @@ object Sam2 : NeuralTool() {
                     val logits = FloatArray(MASK * MASK)
                     masks.position(best * MASK * MASK)
                     masks.get(logits)
-                    val pixels = IntArray(outputWidth * outputHeight)
-                    outputImage.getPixels(pixels, 0, outputWidth, 0, 0, outputWidth, outputHeight)
-                    val last = MASK - 1f
-                    for (oy in 0 until outputHeight) {
-                        val v = ((oy + 0.5f) * MASK / outputHeight - 0.5f).coerceIn(0f, last)
-                        val v0 = floor(v).toInt()
-                        val v1 = minOf(v0 + 1, MASK - 1)
-                        val fv = v - v0
-                        for (ox in 0 until outputWidth) {
-                            val u = ((ox + 0.5f) * MASK / outputWidth - 0.5f).coerceIn(0f, last)
-                            val u0 = floor(u).toInt()
-                            val u1 = minOf(u0 + 1, MASK - 1)
-                            val fu = u - u0
-                            val top = logits[v0 * MASK + u0] * (1 - fu) + logits[v0 * MASK + u1] * fu
-                            val bottom = logits[v1 * MASK + u0] * (1 - fu) + logits[v1 * MASK + u1] * fu
-                            val logit = top * (1 - fv) + bottom * fv
-                            val opacity = 1f / (1f + exp(-(if (crisp) logit * CRISP else logit).coerceIn(-20f, 20f)))
-                            val i = oy * outputWidth + ox
-                            val alpha = ((pixels[i] ushr 24) * opacity).roundToInt().coerceIn(0, 255)
-                            pixels[i] = (alpha shl 24) or (pixels[i] and 0xFFFFFF)
-                        }
-                    }
-                    createBitmap(outputWidth, outputHeight).apply {
-                        setPixels(pixels, 0, outputWidth, 0, 0, outputWidth, outputHeight)
-                        setHasAlpha(true)
-                    }
+                    logits
                 }
             } finally {
                 tensors.values.forEach(OnnxTensor::close)
