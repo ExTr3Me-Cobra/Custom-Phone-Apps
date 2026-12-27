@@ -209,27 +209,63 @@ object Settings {
      * Whether the game's sound is going out over Bluetooth right now. Newer earbuds use a kind of Bluetooth
      * sound the old check didn't know, so they were taken for the phone's speaker; all kinds count now.
      */
-    fun bluetooth(c: Context): Boolean = try {
+    fun bluetooth(c: Context): Boolean = bluetoothDevice(c) != null
+
+    /** The Bluetooth device the game's sound goes to right now, by its name ("" when it gives none); null on the phone's own sound. */
+    fun bluetoothDevice(c: Context): String? = try {
         val am = c.getSystemService(android.media.AudioManager::class.java)
         val kinds = setOf(
             android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
             android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER, 30 /* BLE broadcast */, android.media.AudioDeviceInfo.TYPE_HEARING_AID,
         )
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
+        val all = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).filter { it.type in kinds }
+        val used = if (android.os.Build.VERSION.SDK_INT >= 33) {
             val game = android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_GAME)
                 .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build()
-            am.getAudioDevicesForAttributes(game).any { it.type in kinds }
+            am.getAudioDevicesForAttributes(game).firstOrNull { it.type in kinds }
         } else {
             @Suppress("DEPRECATION") val classic = am.isBluetoothA2dpOn
-            classic || am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any { it.type in kinds && it.type != android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+            all.firstOrNull { classic || it.type != android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
         }
-    } catch (_: Exception) { false }
-    /** Sound timing is remembered apart for Bluetooth and for the phone's own sound. */
-    private fun offsetKey(c: Context) = if (bluetooth(c)) "offsetBluetooth" else "offset"
+        used?.let { (it.productName?.toString() ?: "").trim().take(60) }
+    } catch (_: Exception) { null }
+
+    /** The sound output in use now, in words: "the phone's speaker", or the headset's own name. */
+    fun outputName(c: Context): String {
+        val d = bluetoothDevice(c) ?: return "the phone's speaker"
+        return if (d.isEmpty()) "Bluetooth" else d
+    }
+
+    /**
+     * Sound timing is remembered apart for the phone's own sound and for every Bluetooth device, by its name.
+     * Where nothing was ever set, the timing the microphone check measured on this phone is used: the speaker's
+     * sound comes out 20 ms after the game's clock, a Bluetooth headset's 80 ms before what the phone states.
+     */
+    const val SPEAKER_USUAL = 20
+    const val BLUETOOTH_USUAL = -80
+    fun offsetKey(c: Context): String {
+        val d = bluetoothDevice(c) ?: return "offset"
+        return if (d.isEmpty()) "offsetBluetooth" else "offsetBt:$d"
+    }
+    private fun usual(key: String) = if (key == "offset") SPEAKER_USUAL else BLUETOOTH_USUAL
+
+    /**
+     * Once: timings saved before the microphone check measured them (the speaker's, and one for all Bluetooth
+     * devices together) are dropped, so the measured ones take their place.
+     */
+    fun measuredDefaults(c: Context) {
+        val p = prefs(c)
+        if (p.getBoolean("measuredDefaults", false)) return
+        p.edit().remove("offset").remove("offsetBluetooth").putBoolean("measuredDefaults", true).commit()
+    }
+
+    /** The output the tap-along was last offered for; kept only while the app is open, so it is offered again at every start. */
+    var offeredFor: String? = null
+
     /** Positive when the sound arrives late (Bluetooth earbuds), in ms; for the sound output in use now. */
     fun offset(c: Context) = baseOffset(c) + if (songSpeed(c) == 100) 0 else prefs(c).getInt(offsetKey(c) + "Fast", 0)
     /** Sound timing as the slider and the tap-along set it, before the extra for faster song speed. */
-    fun baseOffset(c: Context) = prefs(c).getInt(offsetKey(c), 0)
+    fun baseOffset(c: Context) = offsetKey(c).let { prefs(c).getInt(it, usual(it)) }
     /**
      * Moves sound timing by [ms]. At a faster song speed only that speed's own extra moves (speeding a song
      * up adds a little delay of its own), so normal speed keeps its timing.
@@ -242,10 +278,14 @@ object Settings {
     fun offsetKnown(c: Context) = prefs(c).contains(offsetKey(c))
     /** Written to the phone's storage at once (not "soon"), so closing the app right after can't lose it. */
     fun setOffset(c: Context, ms: Int) { prefs(c).edit().putInt(offsetKey(c), ms.coerceIn(-300, 400)).commit() }
-    /** Both saved values, for showing: "Bluetooth -40 ms, phone speaker not set". */
+    /** Every saved value, for showing: "phone speaker 20 ms, Galaxy Buds -80 ms". */
     fun savedOffsets(c: Context): String {
-        fun one(key: String) = if (prefs(c).contains(key)) "${prefs(c).getInt(key, 0)} ms" else "not set yet"
-        return "Bluetooth ${one("offsetBluetooth")}, phone speaker ${one("offset")}"
+        val p = prefs(c)
+        val parts = ArrayList<String>()
+        parts += "phone speaker ${p.getInt("offset", SPEAKER_USUAL)} ms"
+        for ((k, v) in p.all) if (k.startsWith("offsetBt:") && !k.endsWith("Fast") && v is Int) parts += "${k.removePrefix("offsetBt:")} $v ms"
+        if (p.contains("offsetBluetooth")) parts += "other Bluetooth ${p.getInt("offsetBluetooth", 0)} ms"
+        return parts.joinToString(", ") + ". A Bluetooth device not listed starts at $BLUETOOTH_USUAL ms."
     }
     /** How fast the song itself plays, in percent: 100 or 150. */
     fun songSpeed(c: Context) = if (prefs(c).getInt("songSpeed", 100) == 150) 150 else 100

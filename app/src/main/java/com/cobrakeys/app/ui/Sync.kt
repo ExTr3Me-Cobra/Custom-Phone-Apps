@@ -95,7 +95,7 @@ object SyncTrack {
 @Composable
 fun SyncSound(close: () -> Unit) {
     val context = LocalContext.current
-    val where = if (Settings.bluetooth(context)) "Bluetooth sound" else "this phone's own sound"
+    val where = Settings.outputName(context)
     var run by remember { mutableIntStateOf(0) }
     var taps by remember { mutableIntStateOf(0) }
     var done by remember { mutableStateOf(false) }

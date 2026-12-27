@@ -39,7 +39,7 @@ fun MicCheckDialog(song: Song, close: () -> Unit) {
     var started by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     var applied by remember { mutableStateOf<Int?>(null) }
-    val where = if (Settings.bluetooth(context)) "Bluetooth" else "the phone's speaker"
+    val where = Settings.outputName(context)
 
     fun begin() {
         windows.clear(); done = false; applied = null; started = true

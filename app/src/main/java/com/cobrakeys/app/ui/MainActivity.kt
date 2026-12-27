@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Library.init(applicationContext)
+        Settings.measuredDefaults(applicationContext)
         enableEdgeToEdge()
         setContent { CobraTheme { App() } }
         if (savedInstanceState == null) handle(intent)
@@ -157,7 +158,8 @@ private fun App() {
     // Looked at again whenever the screen comes back (earbuds may have connected) or a setting changed.
     var looks by remember { mutableStateOf(0) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { looks++; onPauseOrDispose { } }
-    val syncKnown = remember(looks) { Settings.offsetKnown(context) }
+    // The tap-along is offered once each time the app is opened, and again whenever the sound moves to another output.
+    val syncKnown = remember(looks) { Settings.offeredFor == Settings.offsetKey(context) }
     var opened by remember { mutableStateOf<String?>(null) }
     val status by Importer.status
     val message by Importer.message
@@ -215,12 +217,12 @@ private fun App() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Sync the sound for " + (if (Settings.bluetooth(context)) "Bluetooth" else "this phone's speaker") +
-                            " so Perfect matches what you hear. Takes 10 seconds.",
+                        "Sound is on " + Settings.outputName(context) + ", timing " + Settings.baseOffset(context) + " ms. " +
+                            "Tap along for 10 seconds to check it, or skip to keep it.",
                         fontSize = 13.sp, modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = { showSync = true }) { Text("Sync") }
-                    TextButton(onClick = { Settings.setOffset(context, Settings.baseOffset(context)); looks++ }) { Text("Skip") }
+                    TextButton(onClick = { Settings.offeredFor = Settings.offsetKey(context); looks++ }) { Text("Skip") }
                 }
             }
             if (Library.songs.isEmpty()) Empty()
@@ -235,7 +237,7 @@ private fun App() {
 
     if (showSpotify) SpotifyDialog { showSpotify = false }
     if (showSettings) SettingsSheet(sync = { showSettings = false; showSync = true }) { showSettings = false; looks++ }
-    if (showSync) SyncSound { showSync = false; looks++ }
+    if (showSync) SyncSound { showSync = false; Settings.offeredFor = Settings.offsetKey(context); looks++ }
     opened?.let { id ->
         val song = Library.songs.firstOrNull { it.id == id }
         if (song == null) opened = null else SongSheet(song) { opened = null }
@@ -533,13 +535,13 @@ private fun SettingsSheet(sync: () -> Unit, close: () -> Unit) {
 
             val ms = offset.roundToInt()
             Text(
-                "Sound timing (" + (if (Settings.bluetooth(context)) "Bluetooth" else "phone speaker") + "): " + if (ms == 0) "no change" else if (ms > 0) "tiles $ms ms later" else "tiles ${-ms} ms earlier",
+                "Sound timing (" + Settings.outputName(context) + "): " + if (ms == 0) "no change" else if (ms > 0) "tiles $ms ms later" else "tiles ${-ms} ms earlier",
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
                 "If tiles reach the line before you hear the note (common with Bluetooth earbuds), slide right. " +
-                    "If they arrive after it, slide left. Bluetooth and the phone's speaker each keep their own value, " +
-                    "and both are kept when the app closes or updates. Saved now: " + Settings.savedOffsets(context) + ".",
+                    "If they arrive after it, slide left. The phone's speaker and each Bluetooth device keep their own value, " +
+                    "kept when the app closes or updates. Saved now: " + Settings.savedOffsets(context),
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Slider(
