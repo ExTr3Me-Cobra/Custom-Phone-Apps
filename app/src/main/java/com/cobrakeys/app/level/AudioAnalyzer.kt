@@ -13,6 +13,25 @@ enum class Part(val label: String) {
     ALL("Everything"), BEAT("Drums & bass"), MELODY("Melody & vocals")
 }
 
+/** The choices under "Tiles follow", as short keys that are stored and passed between screens. */
+object Parts {
+    /** The choices for a song: real instruments when the PC split it, otherwise the two the phone can tell apart. */
+    fun keysFor(stems: List<String>): List<String> =
+        if (stems.isEmpty()) Part.entries.map { it.name }
+        else listOf("ALL") + listOf("drums", "bass", "vocals", "guitar", "piano", "other").filter { it in stems }.map { "stem:$it" }
+
+    fun stem(key: String): String? = if (key.startsWith("stem:")) key.substring(5) else null
+
+    fun label(key: String): String = when (val s = stem(key)) {
+        null -> (Part.entries.firstOrNull { it.name == key } ?: Part.ALL).label
+        "other" -> "Other instruments"
+        else -> s.replaceFirstChar { it.uppercase() }
+    }
+
+    fun scoreKey(key: String, difficulty: Difficulty) =
+        if (key == "ALL") difficulty.name else key.replace(':', '_') + "_" + difficulty.name
+}
+
 /**
  * What the analyzer heard, one value per step of about 12 ms, for each [Part] (indexed by its ordinal):
  * [flux] how much new sound started, [bright] whether that new sound was low (0) or high (1).

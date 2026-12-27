@@ -49,18 +49,39 @@ object Importer {
                         done("Spotify didn't share any songs for that link. It may be private, or Spotify changed its page.")
                         return@withLock
                     }
+                    say("Looking for your PC…")
+                    val pc = Forge.connect(app)
                     var added = 0
+                    var full = 0
                     var noClip = 0
                     var already = 0
                     var failed = 0
+                    var pcProblem: String? = null
                     for ((n, t) in tracks.withIndex()) {
-                        if (onMain { Library.findSpotify(t.id) } != null) { already++; continue }
+                        val old = onMain { Library.findSpotify(t.id) }
+                        // A song that is already here as a 30 second clip is upgraded when the PC can be reached.
+                        if (old != null && !(pc != null && old.preview)) { already++; continue }
                         val label = if (tracks.size > 1) "${n + 1} of ${tracks.size}: ${t.title}" else t.title
-                        val id = UUID.randomUUID().toString()
+                        val id = old?.id ?: UUID.randomUUID().toString()
                         try {
                             say("Getting $label")
-                            if (tracks.size > 1 || t.coverUrl == null) Spotify.coverFor(t.id)?.let { t.coverUrl = it }
-                            t.coverUrl?.let { url -> try { Spotify.download(url, Library.cover(id)) } catch (_: Exception) {} }
+                            if (old == null) {
+                                if (tracks.size > 1 || t.coverUrl == null) Spotify.coverFor(t.id)?.let { t.coverUrl = it }
+                                t.coverUrl?.let { url -> try { Spotify.download(url, Library.cover(id)) } catch (_: Exception) {} }
+                            }
+                            val base = old ?: Song(id, t.title, t.artist, "spotify", t.id, true, t.durationMs, false)
+                            if (pc != null) {
+                                try {
+                                    val job = Forge.startJob(pc, Forge.code(app), t.title, t.artist, t.durationMs / 1000.0, t.id)
+                                    val song = fromPc(app, pc, job, base, label, fetchSong = true)
+                                    ui { Library.put(song) }
+                                    full++
+                                    continue
+                                } catch (e: Exception) {
+                                    pcProblem = e.message ?: e.javaClass.simpleName
+                                }
+                            }
+                            if (old != null) continue      // the clip that is already here stays
                             var ready = false
                             var ms = t.durationMs
                             if (t.previewUrl != null) {
@@ -72,19 +93,23 @@ object Importer {
                                 ready = true
                                 added++
                             } else noClip++
-                            val song = Song(id, t.title, t.artist, "spotify", t.id, true, ms, ready)
+                            val song = base.copy(durationMs = ms, ready = ready)
                             ui { Library.put(song) }
                         } catch (e: Exception) {
                             failed++
-                            Library.audio(id).delete(); Library.cover(id).delete()
+                            if (old == null) { Library.audio(id).delete(); Library.cover(id).delete() }
                         }
                     }
                     val parts = ArrayList<String>()
-                    if (added > 0) parts += if (added == 1) "1 song is ready to play." else "$added songs are ready to play."
+                    if (full > 0) parts += if (full == 1) "1 full song is ready, split into its instruments." else "$full full songs are ready, split into their instruments."
+                    if (added > 0) parts += if (added == 1) "1 song is ready as a 30 second clip." else "$added songs are ready as 30 second clips."
+                    if (pcProblem != null) parts += "Your PC couldn't do ${if (tracks.size == 1) "it" else "some"}: $pcProblem"
+                    else if (pc == null && Forge.isSetUp(app) && added > 0) parts += "Your PC wasn't reachable, so no full songs this time. Open a song later and tap \"Get the full song from my PC\"."
                     if (noClip > 0) parts += "$noClip had no preview clip on Spotify; tap one to give it a music file."
                     if (already > 0) parts += "$already already in your list."
                     if (failed > 0) parts += "$failed could not be downloaded."
-                    done(if (tracks.size == 1 && added == 1) null else parts.joinToString(" "))
+                    val quiet = tracks.size == 1 && pcProblem == null && (full == 1 || (added == 1 && !Forge.isSetUp(app)))
+                    done(if (quiet) null else parts.joinToString(" "))
                 } catch (e: Exception) {
                     done("Couldn't get that from Spotify: ${e.message ?: e.javaClass.simpleName}")
                 }
@@ -122,6 +147,94 @@ object Importer {
         }
     }
 
+    /**
+     * Waits for the PC to finish a song, then fetches it: the song itself (when [fetchSong]) and each
+     * instrument. Every one is listened to here to find its notes; the instrument files are not kept.
+     * Returns the song as it should now be saved.
+     */
+    private fun fromPc(app: Context, pc: Forge.Pc, first: Forge.Status, song: Song, label: String, fetchSong: Boolean): Song {
+        val code = Forge.code(app)
+        var job = first
+        val started = System.currentTimeMillis()
+        while (job.state != "done") {
+            if (job.state == "error") throw java.io.IOException(job.message.ifEmpty { "it could not make this song" })
+            if (System.currentTimeMillis() - started > 30 * 60 * 1000) throw java.io.IOException("it took too long")
+            val pct = job.progress?.let { " (${(it * 100).toInt()}%)" } ?: ""
+            say("$label\nPC: ${job.message}$pct")
+            Thread.sleep(700)
+            job = Forge.poll(pc, code, job.id)
+        }
+        val temp = File(app.cacheDir, "from-pc.audio")
+        try {
+            var ms = song.durationMs
+            if (fetchSong) {
+                say("$label\nFetching the song from your PC")
+                Forge.fetch(pc, code, job.id, job.song ?: throw java.io.IOException("it sent no song"), temp)
+                say("$label\nBuilding the levels")
+                val r = Decoder.analyze(temp.path)
+                temp.copyTo(Library.audio(song.id), overwrite = true)
+                Library.saveAnalysis(song.id, r.analysis)
+                ms = r.durationMs
+            }
+            val stems = ArrayList<String>()
+            for ((n, stem) in job.stems.withIndex()) {
+                if (!Regex("[a-z]{2,12}").matches(stem.name)) continue
+                say("$label\nBuilding the ${stem.name} levels (${n + 1} of ${job.stems.size})")
+                try {
+                    Forge.fetch(pc, code, job.id, stem.file, temp)
+                    Library.saveAnalysis(song.id, Decoder.analyze(temp.path).analysis, stem.name)
+                    stems += stem.name
+                } catch (_: Exception) {
+                    // One instrument failing doesn't spoil the song.
+                }
+            }
+            // Scores for the 30 second clip were for a different level.
+            val best = if (fetchSong && song.preview) emptyMap() else song.best
+            return song.copy(preview = if (fetchSong) false else song.preview, ready = true, durationMs = ms, stems = stems, best = best)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /**
+     * For a song already in the list: has the PC fetch the full song (a Spotify song that is only a clip)
+     * or split the song's own file into instruments (a music file).
+     */
+    fun upgradeOnPc(context: Context, songId: String) {
+        val app = context.applicationContext
+        scope.launch {
+            oneAtATime.withLock {
+                try {
+                    val song = onMain { Library.find(songId) } ?: return@withLock
+                    say("Looking for your PC…")
+                    val pc = Forge.connect(app)
+                    if (pc == null) {
+                        done("Couldn't reach your PC. Is Cobra Keys Forge running, and is the phone on the same Wi-Fi?")
+                        return@withLock
+                    }
+                    val code = Forge.code(app)
+                    val fromYouTube = song.source == "spotify" && song.preview
+                    val job = if (fromYouTube) {
+                        // The song's real length (the clip here is only 30 seconds) helps pick the right match.
+                        val seconds = try {
+                            Spotify.fetch(Spotify.Ref("track", song.spotifyId ?: "")).firstOrNull()?.durationMs?.div(1000.0) ?: 0.0
+                        } catch (_: Exception) { 0.0 }
+                        Forge.startJob(pc, code, song.title, song.artist, seconds, song.spotifyId ?: song.id)
+                    }
+                    else {
+                        say("${song.title}\nSending the song to your PC")
+                        Forge.upload(pc, code, Library.audio(song.id), song.title)
+                    }
+                    val updated = fromPc(app, pc, job, song, song.title, fetchSong = fromYouTube)
+                    ui { Library.put(updated) }
+                    done(if (updated.stems.isEmpty()) "Your PC finished, but found no separate instruments in this song." else null)
+                } catch (e: Exception) {
+                    done("Your PC couldn't do it: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+        }
+    }
+
     /** Swaps a song's sound for a music file of the whole song. */
     fun attach(context: Context, songId: String, uri: Uri) {
         val app = context.applicationContext
@@ -137,7 +250,7 @@ object Importer {
                     Library.saveAnalysis(songId, r.analysis)
                     if (!Library.cover(songId).exists()) readTags(Library.audio(songId), songId)
                     // The old scores were for a different (shorter) level.
-                    ui { Library.put(song.copy(preview = false, ready = true, durationMs = r.durationMs, best = emptyMap())) }
+                    ui { Library.put(song.copy(preview = false, ready = true, durationMs = r.durationMs, best = emptyMap(), stems = emptyList())) }
                     done(null)
                 } catch (e: Exception) {
                     done("Couldn't use that file: ${e.message ?: e.javaClass.simpleName}")

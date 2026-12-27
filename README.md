@@ -5,32 +5,65 @@ a song and you tap each one as it reaches the line. The songs are yours. Share o
 give the game a music file, and it listens to the song and builds the level itself.
 
 * **Add from Spotify:** in Spotify, tap **Share** on a song, album or playlist and pick
-  **Cobra Keys** (or copy the link and use **Add from Spotify** in the game). Each song arrives with
-  its title, artist and cover.
+  **Cobra Keys** in Android's share menu (under "More" if it isn't in the first row; after the
+  first use Android tends to suggest it at the top). Or copy the link and use **Add from Spotify**
+  in the game. Each song arrives with its title, artist and cover.
 * **Add music file:** any MP3, M4A, FLAC, OGG or WAV on the phone. You can also share a music file
   to Cobra Keys from My Files.
 * **Three levels per song:** Easy, Normal and Hard. Easy follows the main beats, Hard catches the
   quick notes too and doubles up tiles on the biggest hits.
-* **Tiles follow:** Everything, Drums & bass, or Melody & vocals. Each gives a different level for
-  the same song.
+* **Tiles follow:** the whole song or one instrument (drums, bass, vocals, guitar, piano...). Each
+  gives a different set of levels for the same song.
 * **Hold tiles:** long notes become tall tiles; keep your finger down until they end.
 * **Five hearts:** a missed tile or a tap on an empty lane costs one, and the music dips for a
   moment. Practice mode (Settings) turns hearts off.
 * **Stars and best scores** are kept per song, level and part.
 
-## What you get from Spotify (please read)
+## Whole songs, split into instruments: the PC helper
 
-Spotify does not let any other app have a song's full audio. What its public pages do hand out is a
-**30 second clip** of each song, so that is what a Spotify song plays in Cobra Keys. To make a round
-longer, the game plays the clip three times, a little faster each time (switch off in Settings).
+Spotify does not let any other app have a song's full audio. So the game comes with a helper for
+your Windows PC, **Cobra Keys Forge**. When you add a Spotify song while the PC is on and the phone
+is on the same Wi-Fi:
 
-To play a **whole song**, open it in the list and tap **Use a music file of the full song**, or add
-the file directly with **Add music file**.
+1. the phone tells the PC the song's title, artist and length;
+2. the PC finds the closest match on YouTube (it prefers the record itself over videos, live
+   versions, covers and remixes, and checks the length matches), and downloads its sound;
+3. the PC splits the song into **drums, bass, vocals, guitar, piano and other instruments** with
+   Demucs, on your graphics card if it is an NVIDIA one;
+4. the phone fetches the song and a small file per instrument, and builds a set of levels for each.
 
-A few songs have no clip on Spotify. They show "Needs a music file".
+Then "Tiles follow" offers the real instruments that are in the song. A music file you added
+yourself can be split the same way: open the song and tap **Split into instruments on my PC**.
 
-This part reads Spotify's public player page, which Spotify can rearrange whenever it likes. If
-adding from Spotify stops working, that is the likely reason.
+**Install it on the PC** (also how you update it; safe to run again). Open PowerShell and paste:
+
+```
+irm https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/claude/beautiful-mayer-3ic7on/pc/install.ps1 | iex
+```
+
+It sets up its own Python with PyTorch, Demucs, yt-dlp, ffmpeg and Deno in
+`%LOCALAPPDATA%\Cobra Keys Forge`, the same versions Basilisk 7's GPU pack uses, so with Basilisk 7
+installed most of the big download is already on the PC. Windows asks once for permission to let
+phones on your home network reach it. When it finishes, a page opens showing this PC's 6-digit code.
+
+**On the phone:** Settings (the cog) > PC helper > **Find my PC**, then type the code.
+
+Good to know:
+
+* The helper starts with Windows and has no window. **Cobra Keys Forge** in the Start menu opens
+  its page (http://localhost:47707): the code, and what it is working on.
+* Away from home or with the PC off, a Spotify song arrives as Spotify's 30 second clip instead
+  (played three times, a little faster each time). Open it later at home and tap
+  **Get the full song from my PC**.
+* Only phones on your home network that know the code can use it. It talks to YouTube and nothing else.
+* It keeps yt-dlp up to date by itself every few days, because YouTube changes often. If downloads
+  stop working, run the install line again.
+* YouTube only. Deezer's streams are copy-protected, and this doesn't get around copy protection.
+* Download only what you have the right to.
+
+Without the PC helper everything still works: Spotify songs are 30 second clips, music files are
+whole songs, and "Tiles follow" offers Everything, Drums & bass, or Melody & vocals, told apart by
+the phone itself (rougher than a real split).
 
 ## Install on your phone
 
@@ -42,7 +75,8 @@ adding from Spotify stops working, that is the likely reason.
    it off in Settings > Security and privacy > Auto Blocker, install, then turn it back on.
 4. Open **Cobra Keys** and add a song.
 
-No permissions are asked for. The game uses the internet only to fetch from Spotify.
+No permissions are asked for. The game uses the internet only to fetch from Spotify and to talk
+to your own PC.
 
 ## Good to know
 
@@ -62,8 +96,12 @@ No permissions are asked for. The game uses the internet only to fetch from Spot
 
 GitHub Actions (`.github/workflows/build-apk.yml`) builds the APK on every push to this branch and
 attaches it to a new release. The code is in `app/src/main/java/com/cobrakeys/app/`:
-`level/` makes the levels, `game/` is the game itself, `data/` holds the song list and the Spotify
-and file import, `ui/` is the song list screen.
+`level/` makes the levels, `game/` is the game itself, `data/` holds the song list, the Spotify and
+file import and the PC helper's client, `ui/` is the song list screen.
+
+The PC helper is in `pc/`: `forge.py` (the program), `install.ps1` (the installer). On every change
+to it, the **PC helper check** workflow installs it on a Windows machine with the real installer,
+splits a test tune with the real Demucs model, and plays the phone's part against it.
 
 `./gradlew test` checks the level maker and the rules, and draws the game screen to
 `app/build/screens/` so it can be looked at without a phone.

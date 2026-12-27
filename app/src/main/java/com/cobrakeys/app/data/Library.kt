@@ -24,6 +24,8 @@ data class Song(
     /** False when there is no sound to play yet (Spotify had no preview for it). */
     val ready: Boolean,
     val best: Map<String, Best> = emptyMap(),
+    /** Instruments the PC helper split this song into ("drums", "bass", "vocals", ...); empty if it hasn't. */
+    val stems: List<String> = emptyList(),
 )
 
 /** The saved songs. Change it from the main thread only. */
@@ -54,7 +56,8 @@ object Library {
                         o.getString("id"), o.optString("title"), o.optString("artist"),
                         o.optString("source", "file"),
                         if (o.isNull("spotifyId")) null else o.optString("spotifyId"),
-                        o.optBoolean("preview"), o.optInt("durationMs"), o.optBoolean("ready", true), best
+                        o.optBoolean("preview"), o.optInt("durationMs"), o.optBoolean("ready", true), best,
+                        o.optJSONArray("stems")?.let { a -> List(a.length()) { a.optString(it) } } ?: emptyList(),
                     )
                 }
             }
@@ -64,7 +67,8 @@ object Library {
 
     fun audio(id: String) = File(dir, "$id.audio")
     fun cover(id: String) = File(dir, "$id.jpg")
-    private fun analysisFile(id: String) = File(dir, "$id.ana")
+    /** [stem] null is the whole song; otherwise one instrument the PC split off. */
+    private fun analysisFile(id: String, stem: String? = null) = File(dir, if (stem == null) "$id.ana" else "$id.$stem.ana")
 
     fun find(id: String) = songs.firstOrNull { it.id == id }
     fun findSpotify(spotifyId: String) = songs.firstOrNull { it.spotifyId == spotifyId }
@@ -77,7 +81,7 @@ object Library {
 
     fun delete(id: String) {
         songs.removeAll { it.id == id }
-        audio(id).delete(); cover(id).delete(); analysisFile(id).delete()
+        dir.listFiles { f -> f.name.startsWith("$id.") }?.forEach { it.delete() }
         save()
     }
 
@@ -97,7 +101,7 @@ object Library {
                 JSONObject().put("id", s.id).put("title", s.title).put("artist", s.artist)
                     .put("source", s.source).put("spotifyId", s.spotifyId ?: JSONObject.NULL)
                     .put("preview", s.preview).put("durationMs", s.durationMs).put("ready", s.ready)
-                    .put("best", best)
+                    .put("best", best).put("stems", JSONArray(s.stems))
             )
         }
         val tmp = File(index.path + ".tmp")
@@ -105,8 +109,8 @@ object Library {
         tmp.renameTo(index)
     }
 
-    fun saveAnalysis(id: String, a: Analysis) {
-        DataOutputStream(analysisFile(id).outputStream().buffered()).use { out ->
+    fun saveAnalysis(id: String, a: Analysis, stem: String? = null) {
+        DataOutputStream(analysisFile(id, stem).outputStream().buffered()).use { out ->
             out.writeInt(0xC0B7A2)
             out.writeFloat(a.hopMs)
             out.writeInt(a.size)
@@ -116,8 +120,8 @@ object Library {
         }
     }
 
-    fun loadAnalysis(id: String): Analysis? = try {
-        DataInputStream(analysisFile(id).inputStream().buffered()).use { inp ->
+    fun loadAnalysis(id: String, stem: String? = null): Analysis? = try {
+        DataInputStream(analysisFile(id, stem).inputStream().buffered()).use { inp ->
             if (inp.readInt() != 0xC0B7A2) return null
             val hop = inp.readFloat()
             val n = inp.readInt()

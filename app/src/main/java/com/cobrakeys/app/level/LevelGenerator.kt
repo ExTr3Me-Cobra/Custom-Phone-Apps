@@ -47,14 +47,25 @@ object LevelGenerator {
         return best
     }
 
-    fun generate(a: Analysis, difficulty: Difficulty, durationMs: Int, part: Part = Part.ALL): List<Note> {
+    /**
+     * [a] is what was heard in the sound the tiles should follow. For one instrument split off by the PC
+     * helper, that is the instrument alone: pass [stem] (its name) and the whole song as [whole], whose
+     * beat sets how close together tiles may be.
+     */
+    fun generate(
+        a: Analysis, difficulty: Difficulty, durationMs: Int, part: Part = Part.ALL,
+        stem: String? = null, whole: Analysis = a,
+    ): List<Note> {
         val n = a.size
         if (n < 20) return emptyList()
         val hop = a.hopMs
 
         // Smooth a little, then compare each moment with the half second around it.
         val raw = a.flux[part.ordinal]
-        val brightness = a.bright[part.ordinal]
+        // Lanes go by pitch. For a split-off instrument that plays notes, the pitch of the note itself is
+        // used where one was heard; drums go by how bright the hit was (kick left, cymbals right).
+        val brightness = if (stem == null || stem == "drums") a.bright[part.ordinal]
+        else FloatArray(n) { if (a.flux[2][it] > 0f) a.bright[2][it] else a.bright[0][it] }
         val env = FloatArray(n)
         for (i in 0 until n) {
             val p = raw[max(0, i - 1)]
@@ -81,14 +92,14 @@ object LevelGenerator {
 
         // When following one part of the music, faint traces of the other parts are left out:
         // only sounds at least a third as strong as that part's typical clear note count.
-        if (part != Part.ALL && hits.size >= 8) {
+        if ((part != Part.ALL || stem != null) && hits.size >= 8) {
             val byStrength = hits.map { it.strength }.sorted()
             val floor = byStrength[byStrength.size * 3 / 4] * 0.33f
             hits.removeAll { it.strength < floor }
         }
 
         // How close together tiles may be: wider apart on Easy, tighter on Hard, in step with the beat.
-        val bpm = tempo(a)
+        val bpm = tempo(whole)
         val beat = if (bpm > 0f) 60000f / bpm else 500f
         val minGap = when (difficulty) {
             Difficulty.EASY -> (beat * 0.9f).coerceIn(380f, 620f)

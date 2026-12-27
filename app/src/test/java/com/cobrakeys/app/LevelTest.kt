@@ -88,6 +88,21 @@ class LevelTest {
         }
     }
 
+    @Test
+    fun aSplitOffInstrumentIgnoresTheFaintLeftoversOfOtherInstruments() {
+        // An instrument that plays for 10 seconds, then only a faint trace of the rest of the band.
+        val (loud, times) = plucks(10, 500)
+        val (trace, _) = plucks(20, 400)
+        val audio = FloatArray(30 * sr) { if (it < loud.size) loud[it] else trace[it - loud.size] * 0.02f }
+        val stem = analyze(audio)
+        val notes = LevelGenerator.generate(stem, Difficulty.NORMAL, 30000, stem = "guitar", whole = stem)
+        println("${notes.size} notes for ${times.size} real ones; after 10 s: ${notes.count { it.t > 10200 }}")
+        assertTrue(abs(notes.size - times.size) <= 2)
+        assertEquals(0, notes.count { it.t > 10200 })
+        assertEquals(listOf("ALL", "stem:drums", "stem:vocals", "stem:other"), com.cobrakeys.app.level.Parts.keysFor(listOf("other", "vocals", "drums")))
+        assertEquals("stem_drums_HARD", com.cobrakeys.app.level.Parts.scoreKey("stem:drums", Difficulty.HARD))
+    }
+
     /** Runs on a real recording when one is given: -Dsong=/path/to/mono-22050-s16le.raw */
     @Test
     fun realSong() {

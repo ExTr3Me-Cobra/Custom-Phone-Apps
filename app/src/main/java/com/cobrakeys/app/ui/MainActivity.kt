@@ -73,6 +73,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.IntentCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import com.cobrakeys.app.R
 import androidx.core.content.edit
 import com.cobrakeys.app.data.Importer
 import com.cobrakeys.app.data.Library
@@ -81,7 +85,15 @@ import com.cobrakeys.app.data.Song
 import com.cobrakeys.app.data.Spotify
 import com.cobrakeys.app.game.GameActivity
 import com.cobrakeys.app.level.Difficulty
-import com.cobrakeys.app.level.Part
+import com.cobrakeys.app.level.Parts
+import com.cobrakeys.app.data.Forge
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
@@ -91,6 +103,22 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent { CobraTheme { App() } }
         if (savedInstanceState == null) handle(intent)
+        offerInShareMenu()
+    }
+
+    /** Asks Android to suggest "Add to Cobra Keys" at the top of the Share menu (in Spotify and elsewhere). */
+    private fun offerInShareMenu() {
+        try {
+            val shortcut = ShortcutInfoCompat.Builder(this, "add-song")
+                .setShortLabel("Add to Cobra Keys")
+                .setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher))
+                .setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+                .setCategories(setOf("com.cobrakeys.app.category.ADD_SONG"))
+                .setLongLived(true)
+                .build()
+            ShortcutManagerCompat.pushDynamicShortcut(this, shortcut)
+        } catch (_: Exception) {
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -252,7 +280,8 @@ private fun SongRow(song: Song, onClick: () -> Unit) {
                 when {
                     !song.ready -> "Needs a music file"
                     song.preview -> "30 second clip"
-                    else -> "Full song · " + length(song.durationMs)
+                    song.stems.isEmpty() -> "Full song · " + length(song.durationMs)
+                    else -> "Full song · " + length(song.durationMs) + " · ${song.stems.size} instruments"
                 },
                 fontSize = 12.sp, color = if (song.ready) MaterialTheme.colorScheme.onSurfaceVariant else Gold,
             )
@@ -272,7 +301,10 @@ private fun SongRow(song: Song, onClick: () -> Unit) {
 private fun SongSheet(song: Song, close: () -> Unit) {
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
-    var part by remember { mutableStateOf(Part.entries.firstOrNull { it.name == Settings.part(context) } ?: Part.ALL) }
+    val keys = Parts.keysFor(song.stems)
+    var chosen by remember { mutableStateOf(Settings.part(context)) }
+    val part = if (chosen in keys) chosen else "ALL"
+    val pcReady = Forge.isSetUp(context)
     val pickFull = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             Importer.attach(context, song.id, uri)
@@ -291,20 +323,20 @@ private fun SongSheet(song: Song, close: () -> Unit) {
             }
             if (song.ready) {
                 Text("Tiles follow", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (p in Part.entries) FilterChip(
-                        selected = part == p,
-                        onClick = { part = p; Settings.prefs(context).edit { putString("part", p.name) } },
-                        label = { Text(p.label, fontSize = 13.sp, maxLines = 1) },
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (key in keys) FilterChip(
+                        selected = part == key,
+                        onClick = { chosen = key; Settings.prefs(context).edit { putString("part", key) } },
+                        label = { Text(Parts.label(key), fontSize = 13.sp, maxLines = 1) },
                     )
                 }
                 for (d in Difficulty.entries) {
-                    val best = song.best[if (part == Part.ALL) d.name else part.name + "_" + d.name]
+                    val best = song.best[Parts.scoreKey(part, d)]
                     Button(
                         onClick = {
                             close()
                             context.startActivity(
-                                Intent(context, GameActivity::class.java).putExtra("song", song.id).putExtra("difficulty", d.name).putExtra("part", part.name)
+                                Intent(context, GameActivity::class.java).putExtra("song", song.id).putExtra("difficulty", d.name).putExtra("part", part)
                             )
                         },
                         modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp),
@@ -318,11 +350,23 @@ private fun SongSheet(song: Song, close: () -> Unit) {
                     "Give it a music file of the song and the game will build its level.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (song.preview) {
+            if (song.preview && song.source == "spotify") {
                 if (song.ready) Text(
-                    "This is Spotify's 30 second clip. Have the song as a music file? Add it to play the whole thing.",
+                    if (pcReady) "This is Spotify's 30 second clip. Your PC can fetch the whole song and split it into instruments."
+                    else "This is Spotify's 30 second clip. For whole songs, set up the PC helper in Settings, or add the song as a music file.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (pcReady) Button(
+                    onClick = { Importer.upgradeOnPc(context, song.id); close() },
+                    modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
+                ) { Text("Get the full song from my PC") }
+            } else if (song.ready && song.stems.isEmpty() && pcReady) {
+                OutlinedButton(
+                    onClick = { Importer.upgradeOnPc(context, song.id); close() },
+                    modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
+                ) { Text("Split into instruments on my PC") }
+            }
+            if (song.preview) {
                 OutlinedButton(
                     onClick = { pickFull.launch(arrayOf("audio/*")) },
                     modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
@@ -370,8 +414,10 @@ private fun SpotifyDialog(close: () -> Unit) {
                     placeholder = { Text("https://open.spotify.com/…") }, modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "Spotify only gives other apps a 30 second clip of each song, so that is what you play. " +
-                        "The game repeats the clip three times, faster each time.",
+                    if (Forge.isSetUp(context)) "With your PC on and the phone on your home Wi-Fi, the PC fetches the whole song and " +
+                        "splits it into instruments. Otherwise you get Spotify's 30 second clip, which you can upgrade later."
+                    else "Spotify only gives other apps a 30 second clip of each song, so that is what you play, three times over " +
+                        "and faster each time. For whole songs split into instruments, set up the PC helper in Settings.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -428,6 +474,8 @@ private fun SettingsSheet(close: () -> Unit) {
                 onValueChangeFinished = { prefs.edit { putInt("offset", offset.roundToInt()) } },
             )
 
+            PcHelper()
+
             Toggle("Practice mode", "No hearts, so the song never ends early. Scores aren't saved.", noFail) {
                 noFail = it; prefs.edit { putBoolean("noFail", it) }
             }
@@ -439,6 +487,71 @@ private fun SettingsSheet(close: () -> Unit) {
             }
         }
     }
+}
+
+/** Settings for Cobra Keys Forge, the helper program on the player's PC. */
+@Composable
+private fun PcHelper() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var host by remember { mutableStateOf(Forge.host(context)) }
+    var name by remember { mutableStateOf(Forge.name(context)) }
+    var code by remember { mutableStateOf(Forge.code(context)) }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember {
+        mutableStateOf(if (Forge.isSetUp(context)) "Set up with $name. Songs from Spotify arrive whole and split into instruments while the PC is on." else "")
+    }
+
+    fun check(entered: String) = scope.launch {
+        busy = true
+        val pc = withContext(Dispatchers.IO) { Forge.hello(host, entered) }
+        busy = false
+        if (pc == null) note = "The PC stopped answering. Tap Find my PC again."
+        else if (!pc.paired) note = "That code isn't the one on the PC's page. Check it and type it again."
+        else {
+            Forge.save(context, host, pc.name, entered)
+            note = "Connected to ${pc.name}. It splits songs on ${pc.device ?: "the processor"}."
+        }
+    }
+
+    Text("PC helper", fontWeight = FontWeight.SemiBold)
+    Text(
+        "Cobra Keys Forge on your Windows PC fetches the whole song and splits it into drums, bass, vocals and more, " +
+            "each with its own levels. Install it on the PC first (the README has the one line to paste), then:",
+        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(enabled = !busy, shape = RoundedCornerShape(14.dp), onClick = {
+            scope.launch {
+                busy = true
+                note = "Looking on your Wi-Fi…"
+                val found = withContext(Dispatchers.IO) { Forge.discover() }
+                busy = false
+                if (found == null) note = "No PC answered. Check that Cobra Keys Forge is running on the PC and the phone is on the same Wi-Fi."
+                else {
+                    host = found.first
+                    name = found.second
+                    Forge.save(context, host, name)
+                    if (code.length == 6) check(code) else note = "Found ${found.second}. Now type the 6-digit code shown on the PC."
+                }
+            }
+        }) { Text("Find my PC") }
+        OutlinedTextField(
+            value = code, singleLine = true, enabled = host.isNotEmpty() && !busy,
+            onValueChange = { v ->
+                code = v.filter { it.isDigit() }.take(6)
+                if (code.length == 6) check(code)
+            },
+            label = { Text("Code") }, modifier = Modifier.width(130.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+    }
+    if (note.isNotEmpty()) Text(note, fontSize = 13.sp, color = Green)
+    if (Forge.isSetUp(context) || host.isNotEmpty()) TextButton(onClick = {
+        Forge.forget(context); host = ""; name = ""; code = ""; note = "PC helper switched off."
+    }) { Text("Stop using a PC") }
+    Spacer(Modifier.height(6.dp))
 }
 
 @Composable

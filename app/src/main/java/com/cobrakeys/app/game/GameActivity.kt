@@ -45,6 +45,7 @@ import com.cobrakeys.app.data.Library
 import com.cobrakeys.app.level.Difficulty
 import com.cobrakeys.app.level.LevelGenerator
 import com.cobrakeys.app.level.Part
+import com.cobrakeys.app.level.Parts
 import com.cobrakeys.app.ui.CobraTheme
 import com.cobrakeys.app.ui.Gold
 
@@ -56,10 +57,11 @@ class GameActivity : ComponentActivity() {
     private var overlay by mutableStateOf(0)
     private var newBest by mutableStateOf(false)
     private var difficulty = Difficulty.NORMAL
-    private var part = Part.ALL
+    /** "ALL", "BEAT", "MELODY", or "stem:drums" and the like for an instrument the PC split off. */
+    private var partKey = "ALL"
 
     /** Best scores are kept apart for each difficulty and each part of the music. */
-    private val scoreKey get() = if (part == Part.ALL) difficulty.name else part.name + "_" + difficulty.name
+    private val scoreKey get() = Parts.scoreKey(partKey, difficulty)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,12 +78,17 @@ class GameActivity : ComponentActivity() {
 
         val song = Library.find(intent.getStringExtra("song") ?: "")
         difficulty = Difficulty.entries.firstOrNull { it.name == intent.getStringExtra("difficulty") } ?: Difficulty.NORMAL
-        part = Part.entries.firstOrNull { it.name == intent.getStringExtra("part") } ?: Part.ALL
+        partKey = intent.getStringExtra("part") ?: "ALL"
+        val stem = Parts.stem(partKey)
+        val part = Part.entries.firstOrNull { it.name == partKey } ?: Part.ALL
         val analysis = song?.let { Library.loadAnalysis(it.id) }
+        val stemAnalysis = if (song != null && stem != null) Library.loadAnalysis(song.id, stem) else null
         val made = try {
             if (song == null || analysis == null || !Library.audio(song.id).exists()) null
             else {
-                val notes = LevelGenerator.generate(analysis, difficulty, song.durationMs, part)
+                val notes = if (stem == null) LevelGenerator.generate(analysis, difficulty, song.durationMs, part)
+                else if (stemAnalysis == null) emptyList()
+                else LevelGenerator.generate(stemAnalysis, difficulty, song.durationMs, stem = stem, whole = analysis)
                 if (notes.size < 4) null else GameSession(this, song, notes)
             }
         } catch (_: Exception) {
@@ -89,8 +96,8 @@ class GameActivity : ComponentActivity() {
         }
         if (made == null || made.engine.total < 4) {
             made?.release()
-            Toast.makeText(this, if (part == Part.ALL) "Couldn't make a level from this song. It may be too quiet or too short."
-                else "Couldn't hear enough ${part.label.lowercase()} in this song to make a level. Try Everything.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (partKey == "ALL") "Couldn't make a level from this song. It may be too quiet or too short."
+                else "Couldn't hear enough ${Parts.label(partKey).lowercase()} in this song to make a level. Try Everything.", Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -192,7 +199,7 @@ class GameActivity : ComponentActivity() {
                 fontSize = 28.sp, fontWeight = FontWeight.Bold,
             )
             Text(
-                s.song.title + " · " + difficulty.label + (if (part == Part.ALL) "" else " · " + part.label),
+                s.song.title + " · " + difficulty.label + (if (partKey == "ALL") "" else " · " + Parts.label(partKey)),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             )
             if (completed) {

@@ -41,6 +41,15 @@ jobs:
           & "$root\env\Scripts\python.exe" pc/check_real.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      # Information only: YouTube often turns GitHub's machines away, which says nothing about a home PC.
+      - name: Try a real YouTube search and download (allowed to fail)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $root = "$env:LOCALAPPDATA\Cobra Keys Forge"
+          & "$root\env\Scripts\python.exe" pc/check_youtube.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: The helper's log
         if: always()
         shell: pwsh
