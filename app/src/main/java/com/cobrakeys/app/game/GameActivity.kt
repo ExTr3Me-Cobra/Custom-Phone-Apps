@@ -280,6 +280,14 @@ class GameActivity : ComponentActivity() {
             "sound: ${s.soundInfo}",
             "song length: the player says ${s.roundMs} ms, the file says ${s.song.durationMs} ms, the level maker heard " +
                 "${Library.loadAnalysis(s.song.id)?.let { (it.size * it.hopMs).toInt() } ?: 0} ms; last tile at ${s.engine.tiles.lastOrNull()?.t ?: 0} ms",
+            Library.loadAnalysis(s.song.id).let { a ->
+                if (a == null) "the end: no analysis" else {
+                    val usual = a.energy.sorted()[a.size / 2]
+                    fun lastAbove(share: Float) = (a.energy.indexOfLast { it >= usual * share } * a.hopMs).toInt()
+                    "the end: music last at half its usual loudness at ${lastAbove(0.5f)} ms, a fifth at ${lastAbove(0.2f)}, a twentieth at ${lastAbove(0.05f)}; " +
+                        "last tiles at ${s.engine.tiles.takeLast(6).joinToString(" ") { it.t.toString() }}"
+                }
+            },
             "tap point: ${tapY.toInt()} px down; a tile moves ${"%.3f".format(tapY / s.approachMs)} px per ms",
         )
         val text = s.diag.report(header, s.engine.hitLog, s.engine.misses, s.totalMs, s.offset)

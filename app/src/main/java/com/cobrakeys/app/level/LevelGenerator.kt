@@ -352,6 +352,25 @@ object LevelGenerator {
         }
         if (hits.isEmpty()) return emptyList()
 
+        // A note that is struck makes the music louder for a moment. A sound that is only ringing on and dying
+        // away (the last chord of a song, a long held note) wavers as it fades, and that wavering can look like
+        // new notes; but the music hardly gets louder with it. So a faint "new sound" during which the
+        // music does not clearly get louder is no note, and gets no tile.
+        if (hits.size >= 8) {
+            val typical = hits.map { it.strength }.sorted()[hits.size / 2]
+            hits.removeAll { h ->
+                var before = 0f
+                for (i in max(0, h.frame - 6)..max(0, h.frame - 2)) before = max(before, a.energy[i])
+                var after = 0f
+                for (i in h.frame..min(n - 1, h.frame + 4)) after = max(after, a.energy[i])
+                var recent = 0f
+                for (i in max(0, h.frame - (3000f / hop).toInt())..max(0, h.frame - 2)) recent = max(recent, a.energy[i])
+                // Faint (under a quarter of a usual note), and the music grew by less than half, or by little
+                // next to how loud it was in the last three seconds: wavering, not a note.
+                h.strength < typical * 0.25f && (after < before * 1.5f || after - before < recent * 0.2f)
+            }
+        }
+
         // When following one part of the music, faint traces of the other parts are left out:
         // only sounds at least a third as strong as that part's typical clear note count.
         if ((part != Part.ALL || stem != null) && hits.size >= 8) {

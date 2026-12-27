@@ -140,6 +140,20 @@ class Diag {
                 val part = hits.filter { it[0] >= k * third && (k == 2 || it[0] < (k + 1) * third) }.map { it[1] }
                 if (part.isNotEmpty()) out.append("  $name of the song: average ${one(part.average())} over ${part.size} hits\n")
             }
+            // Tiles with room around them show the sound's own timing; tiles in fast runs also show the player rushing.
+            val byTime = hits.sortedBy { it[0] }
+            val roomy = byTime.filterIndexed { i, h ->
+                (i == 0 || h[0] - byTime[i - 1][0] >= 300) && (i == byTime.size - 1 || byTime[i + 1][0] - h[0] >= 300)
+            }
+            val fast = byTime.filter { it !in roomy }
+            for ((label, group) in listOf("tiles with room (300 ms clear either side)" to roomy, "tiles in fast runs" to fast)) {
+                out.append("  $label:")
+                for (k in 0..2) {
+                    val part = group.filter { it[0] >= k * third && (k == 2 || it[0] < (k + 1) * third) }.map { it[1] }
+                    out.append(if (part.isEmpty()) " -" else " ${one(part.average())} (${part.size})")
+                }
+                out.append("  by thirds\n")
+            }
             out.append("  spread of taps, 20 ms steps from -200 to +200:\n   ")
             val bins = IntArray(20)
             for (e in errs) bins[((e + 200) / 20).coerceIn(0, 19)]++

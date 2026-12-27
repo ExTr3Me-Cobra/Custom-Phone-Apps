@@ -264,6 +264,36 @@ class LevelTest {
         }
     }
 
+    /** A song that ends on a big chord left to ring and die away, with a little hiss: nothing to tap once it has been struck. */
+    @Test
+    fun noTilesWhileTheLastChordDiesAway() {
+        val seconds = 40
+        val audio = FloatArray(seconds * sr)
+        val rnd = java.util.Random(7)
+        fun tone(at: Double, loud: Float, hz: Double, ringS: Double, lengthS: Double) {
+            val start = (at * sr / 1000).toInt()
+            for (i in 0 until (sr * lengthS).toInt()) {
+                if (start + i >= audio.size) break
+                audio[start + i] += loud * (Math.sin(2 * Math.PI * hz * i / sr) * Math.exp(-i / (sr * ringS))).toFloat()
+            }
+        }
+        var t = 500.0
+        var k = 0
+        while (t < 30000) { tone(t, 0.5f, 220.0 * Math.pow(2.0, ((k * 5) % 12) / 12.0), 0.08, 0.4); t += 250; k++ }
+        val last = 30250.0
+        // The chord: strings a little out of tune with each other, so the dying sound throbs.
+        for (hz in doubleArrayOf(110.0, 110.7, 164.8, 165.9, 220.0, 221.3, 277.2, 279.0, 329.6, 331.5, 440.0, 443.1)) tone(last, 0.16f, hz, 2.5, 9.0)
+        for (i in audio.indices) audio[i] += (rnd.nextGaussian() * 0.002).toFloat()
+        val a = analyze(audio)
+        for (d in Difficulty.entries) {
+            val notes = LevelGenerator.generate(a, d, seconds * 1000)
+            val after = notes.filter { it.t > last + 120 }
+            println("$d: ${notes.size} tiles, after the last chord was struck: ${after.size} ${after.map { it.t - last.toInt() }}")
+            assertTrue(notes.any { abs(it.t - last) <= 40 })
+            assertEquals(0, after.size)
+        }
+    }
+
     @Test
     fun findsThreeAndFourBeatBars() {
         // A beat every 500 ms, the first of every bar hit three times as hard; the bar starts on beat 2.
