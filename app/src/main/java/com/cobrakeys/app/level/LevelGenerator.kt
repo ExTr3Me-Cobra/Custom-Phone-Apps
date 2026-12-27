@@ -618,6 +618,7 @@ object LevelGenerator {
         val slideEnd = IntArray(count) { -1 }      // on a run's first tile: its last tile
         val slideUp = BooleanArray(count)
         val slideFull = BooleanArray(count)
+        var lastSlideAt = -100000
         if (difficulty == Difficulty.EXPERT) {
             var s0 = 0
             while (s0 < count - 2) {
@@ -634,7 +635,9 @@ object LevelGenerator {
                 val n = e - s0 + 1
                 val length = times[e] - times[s0]
                 val climb = abs(chosen[e].bright - chosen[s0].bright)
-                if (n >= 3 && length >= 180 && climb >= 0.04f) {
+                // Slides are kept rare: at least eight seconds from the start of one to the start of the next.
+                if (n >= 3 && length >= 180 && climb >= 0.04f && times[s0] - lastSlideAt >= 8000) {
+                    lastSlideAt = times[s0]
                     slideEnd[s0] = e
                     slideUp[s0] = dir > 0
                     slideFull[s0] = n >= 5 && length >= 400

@@ -11,6 +11,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.MotionEvent
 import android.view.View
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -505,7 +506,11 @@ class GameView(context: Context, private val session: Play) : View(context) {
                 if (live) {
                     val now = session.frame()
                     for (k in 0 until e.pointerCount) {
-                        val lane = (e.getX(k) / width * lanes).toInt().coerceIn(0, lanes - 1)
+                        // The slide only follows a finger that stays on the perfect line: within about a key's
+                        // height above or below it. Off the line, the finger counts as being in no lane.
+                        val reach = max(min(height * 0.12f, width / lanes * 1.2f) * 0.9f, 56 * dp)
+                        val onLine = abs(e.getY(k) - height * lineAt) <= reach
+                        val lane = if (onLine) (e.getX(k) / width * lanes).toInt().coerceIn(0, lanes - 1) else -1
                         session.engine.drag(e.getPointerId(k), lane, now)
                     }
                 }
