@@ -5,6 +5,8 @@ import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** One tile: when it should be tapped (ms into the song), which lane, and how long to hold (0 = tap). */
 class Note(val t: Int, val lane: Int, val hold: Int)
@@ -45,6 +47,98 @@ object LevelGenerator {
             bpm += 0.5f
         }
         return best
+    }
+
+    /**
+     * When each beat of the song falls, in ms. The beats follow the music itself, so a song that speeds
+     * up or slows down a little is still followed. Empty when the song has no steady beat to hold on to.
+     */
+    fun beats(a: Analysis): FloatArray {
+        val bpm = tempo(a)
+        val n = a.size
+        if (bpm <= 0f) return FloatArray(0)
+        val hop = a.hopMs
+        val period = 60000f / bpm / hop          // one beat, in analysis steps
+        val raw = a.flux[0]
+        val e = FloatArray(n)
+        var mean = 0.0
+        for (i in 0 until n) {
+            e[i] = 0.25f * raw[max(0, i - 1)] + 0.5f * raw[i] + 0.25f * raw[min(n - 1, i + 1)]
+            mean += e[i]
+        }
+        mean /= n
+        var spread = 0.0
+        for (v in e) spread += (v - mean) * (v - mean)
+        spread = sqrt(spread / n)
+        if (spread <= 0.0) return FloatArray(0)
+        for (i in 0 until n) e[i] = (e[i] / spread).toFloat()
+
+        // Walk through the song finding the chain of beats that lands on the most new sounds while
+        // staying evenly spaced (each beat may come a little sooner or later than the last, at a cost).
+        val lo = max(1, (period / 2).roundToInt())
+        val hi = (period * 2).roundToInt()
+        val cost = FloatArray(hi + 1) { d -> if (d < lo) 0f else { val x = ln(d / period); -100f * x * x } }
+        val total = FloatArray(n)
+        val from = IntArray(n)
+        for (i in 0 until n) {
+            var best = Float.NEGATIVE_INFINITY
+            var at = -1
+            var d = lo
+            while (d <= hi && i - d >= 0) {
+                val v = total[i - d] + cost[d]
+                if (v > best) { best = v; at = i - d }
+                d++
+            }
+            total[i] = e[i] + if (at >= 0) best else 0f
+            from[i] = at
+        }
+        var end = n - 1
+        for (i in max(0, n - hi) until n) if (total[i] > total[end]) end = i
+        val chain = ArrayList<Int>()
+        var i = end
+        while (i >= 0) { chain += i; i = from[i] }
+        chain.reverse()
+        val m = chain.size
+        if (m < 8) return FloatArray(0)
+
+        // Is there really a beat? The music should do far more on the beats than in between.
+        var onBeat = 0.0
+        for (b in chain) onBeat += max(e[b], max(e[max(0, b - 1)], e[min(n - 1, b + 1)]))
+        if (onBeat / m < 1.6 * (mean / spread)) return FloatArray(0)
+
+        // Each beat was found to the nearest step (about a hundredth of a second). Drawing a straight
+        // line through the few beats around it gives its time more finely, and steadier.
+        val halfFrameMs = hop * AudioAnalyzer.FRAME / AudioAnalyzer.HOP / 2f
+        return FloatArray(m) { k ->
+            val a0 = max(0, k - 4)
+            val b0 = min(m - 1, k + 4)
+            val c = b0 - a0 + 1
+            var sx = 0.0; var sy = 0.0; var sxx = 0.0; var sxy = 0.0
+            for (j in a0..b0) { sx += j; sy += chain[j]; sxx += j.toDouble() * j; sxy += j.toDouble() * chain[j] }
+            val slope = (c * sxy - sx * sy) / (c * sxx - sx * sx)
+            val frame = (sy - slope * sx) / c + slope * k
+            (frame * hop + halfFrameMs).toFloat()
+        }
+    }
+
+    /**
+     * Moves a tile onto the song's beat when it is already close to it: onto the beat itself or one of the
+     * three even steps between two beats. A sound that sits clearly off those steps (a triplet, a swung
+     * note, a singer coming in late) is left exactly where it was heard.
+     */
+    fun onBeat(t: Int, beats: FloatArray): Int {
+        val m = beats.size
+        if (m < 2) return t
+        var k = beats.binarySearch(t.toFloat())
+        if (k < 0) k = -k - 2                     // the beat at or before t
+        val start: Float
+        val step: Float
+        if (k < 0) { step = (beats[1] - beats[0]) / 4f; start = beats[0] }
+        else if (k >= m - 1) { step = (beats[m - 1] - beats[m - 2]) / 4f; start = beats[m - 1] }
+        else { step = (beats[k + 1] - beats[k]) / 4f; start = beats[k] }
+        if (step <= 0f) return t
+        val tick = start + ((t - start) / step).roundToInt() * step
+        return if (abs(tick - t) <= min(35f, step * 0.3f)) max(0, tick.roundToInt()) else t
     }
 
     /**
@@ -128,7 +222,9 @@ object LevelGenerator {
         val halfFrameMs = hop * AudioAnalyzer.FRAME / AudioAnalyzer.HOP / 2f
         fun timeOf(frame: Int) = (frame * hop + halfFrameMs).toInt()
 
-        val times = IntArray(chosen.size) { max(0, timeOf(chosen[it].frame)) }
+        // Tiles that are close to the beat are put exactly on it, so a Perfect is in time with the music.
+        val grid = beats(whole)
+        val times = IntArray(chosen.size) { onBeat(max(0, timeOf(chosen[it].frame)), grid) }
         val strengths = chosen.map { it.strength }.sorted()
         val strong = strengths[(strengths.size * 0.88f).toInt().coerceAtMost(strengths.size - 1)]
 

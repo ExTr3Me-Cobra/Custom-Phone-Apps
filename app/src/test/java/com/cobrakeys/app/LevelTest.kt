@@ -73,6 +73,41 @@ class LevelTest {
         assertTrue("uses several lanes", notes.map { it.lane }.toSet().size >= 3)
     }
 
+    /** A band at an awkward speed (104.3 beats a minute), with quieter notes between the beats and one late singer. */
+    @Test
+    fun tilesLandOnTheBeat() {
+        val beat = 60000.0 / 104.3
+        val seconds = 60
+        val audio = FloatArray(seconds * sr)
+        val real = ArrayList<Double>()
+        fun pluck(at: Double, loud: Float, hz: Double) {
+            val start = (at * sr / 1000).toInt()
+            for (i in 0 until sr / 5) {
+                if (start + i >= audio.size) break
+                audio[start + i] += loud * (Math.sin(2 * Math.PI * hz * i / sr) * Math.exp(-i / (sr * 0.05))).toFloat()
+            }
+        }
+        var k = 0
+        while ((k + 1) * beat < seconds * 1000 - 500) {
+            val t = 300 + k * beat
+            pluck(t, 0.8f, 220.0); real += t
+            if (k % 2 == 1) { pluck(t + beat / 2, 0.5f, 440.0); real += t + beat / 2 }
+            k++
+        }
+        val late = 300 + 20 * beat + beat * 0.36          // well off any even step: must stay where it is
+        pluck(late, 0.7f, 660.0)
+        val a = analyze(audio)
+        val beats = LevelGenerator.beats(a)
+        val spacing = (1 until beats.size).map { beats[it] - beats[it - 1] }
+        println("beats: ${beats.size}, spacing ${spacing.min()}..${spacing.max()} ms (real ${"%.2f".format(beat)})")
+        assertTrue(spacing.all { abs(it - beat) < 3 })
+        val notes = LevelGenerator.generate(a, Difficulty.HARD, seconds * 1000).map { it.t }.distinct()
+        val off = notes.filter { abs(it - late) > 60 }.map { t -> real.minOf { abs(it - t) } }
+        println("tiles ${notes.size}, off the real note by: average ${"%.1f".format(off.average())} ms, worst ${"%.1f".format(off.max())} ms")
+        assertTrue(off.max() <= 4.0)
+        assertTrue(notes.any { abs(it - late) <= 12 })
+    }
+
     @Test
     fun easyHasFewerTilesThanHard() {
         val (audio, _) = plucks(30, 250)
