@@ -155,7 +155,7 @@ const RED = a => `rgba(229,72,77,${a == null ? 1 : a})`;
 const PENDING = 0, HIT = 1, HOLDING = 2, HELD = 3, MISSED = 4;
 class Engine {
   constructor(notes, keySize) {
-    this.tiles = notes.map(n => ({ t: n[0], lane: n[1], hold: n[2], to: n.length > 3 ? n[3] : n[1], state: PENDING, at: 0, pointer: -1, held: 0, crossed: 0, fingerLane: -1, reached: false }))
+    this.tiles = notes.map(n => ({ t: n[0], lane: n[1], hold: n[2], to: n.length > 3 ? n[3] : n[1], state: PENDING, at: 0, pointer: -1, held: 0, crossed: 0, fingerLane: -1, reached: false, wiggleX: NaN, wiggleWay: 0, wiggleAt: -1e5, wiggleRate: 0 }))
       .sort((a, b) => a.t - b.t);
     for (const t of this.tiles) t.slide = t.to !== t.lane;
     this.early = 380; this.late = 210;
@@ -231,6 +231,28 @@ class Engine {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
       if (tile.state === HOLDING && tile.pointer === pointer && tile.slide) { tile.fingerLane = lane; this.follow(tile, now); }
+    }
+  }
+  /** Shaking the finger from side to side while it holds a key earns extra points: more the sooner each turn follows the last. */
+  wiggle(pointer, x, now) {
+    this.clock = now;
+    for (let i = this.first; i < this.tiles.length; i++) {
+      const tile = this.tiles[i];
+      if (tile.t - this.early > now) break;
+      if (tile.state !== HOLDING || tile.pointer !== pointer || tile.slide) continue;
+      if (Number.isNaN(tile.wiggleX)) tile.wiggleX = x;
+      const moved = x - tile.wiggleX;
+      if (tile.wiggleWay === 0) { if (Math.abs(moved) >= 2.5) { tile.wiggleWay = moved > 0 ? 1 : -1; tile.wiggleX = x; } }
+      else if (moved * tile.wiggleWay > 0) tile.wiggleX = x;
+      else if (Math.abs(moved) >= 2.5) {
+        tile.wiggleWay = -tile.wiggleWay; tile.wiggleX = x;
+        const since = now - tile.wiggleAt; tile.wiggleAt = now;
+        if (since >= 1 && since <= 400) {
+          const rate = 1000 / since;
+          tile.wiggleRate = tile.wiggleRate <= 0 ? rate : tile.wiggleRate * 0.6 + rate * 0.4;
+          this.add(Math.max(1, Math.min(8, Math.floor(600 / since))));
+        } else tile.wiggleRate = 0;
+      }
     }
   }
   /** A slide crosses into each lane on its way at a set moment; the finger has to be in that lane around then. */
@@ -415,6 +437,21 @@ function draw(p, now) {
     else if (tile.state === HELD) { const age = now - (tile.t + tile.held); if (age > 200) continue; alpha = 1 - Math.max(0, age) / 200; color = GOLD(alpha); bottom = Math.min(bottom, hitY + tapH / 2); }
     else if (tile.state === MISSED) { const age = now - tile.at; if (age > 300) continue; alpha = 0.5 * (1 - age / 300); color = RED(alpha); }
     if (bottom < 0 || top > H) continue;
+    // A held key that is being wiggled snakes from side to side, faster and tighter the faster the finger shakes.
+    const shake = tile.state === HOLDING && tile.hold > 0 ? tile.wiggleRate * Math.max(0, Math.min(1, 1 - (now - tile.wiggleAt) / 400)) : 0;
+    if (shake > 0.5) {
+      const speed = Math.min(1, shake / 22), reach = laneW * (0.05 + 0.07 * speed), wave = 70 - 48 * speed, phase = clock * shake * 0.0031416;
+      const off = y => reach * Math.sin((bottom - y) / wave * 6.2832 + phase);
+      g.fillStyle = color; g.beginPath(); g.moveTo(left + off(top), top);
+      for (let y = top; y < bottom; y += 4) g.lineTo(left + off(y), y);
+      g.lineTo(left + off(bottom), bottom); g.lineTo(left + wide + off(bottom), bottom);
+      for (let y = bottom; y > top; y -= 4) g.lineTo(left + wide + off(y), y);
+      g.lineTo(left + wide + off(top), top); g.closePath(); g.fill();
+      g.strokeStyle = WHITE(0.35 + 0.4 * speed); g.lineWidth = 3; g.beginPath(); g.moveTo(left + wide / 2 + off(top + 6), top + 6);
+      for (let y = top + 6; y < bottom - 6; y += 4) g.lineTo(left + wide / 2 + off(y), y);
+      g.stroke();
+      continue;
+    }
     g.fillStyle = color; rr(left, top, wide, bottom - top, corner);
     if (tile.state === PENDING || tile.state === HOLDING) {
       g.fillStyle = WHITE(0.22); rr(left + 5, top + 5, wide - 10, 4, 2);
@@ -536,6 +573,7 @@ canvas.addEventListener('pointermove', ev => {
   const reach = Math.max(Math.min(H * 0.12, W / LANES * 1.2) * 0.9, 56);
   const onLine = Math.abs(ev.clientY - H * p.line) <= reach;
   p.engine.drag(ev.pointerId, onLine ? laneOf(ev.clientX) : -1, songNow());
+  p.engine.wiggle(ev.pointerId, ev.clientX, songNow());
 });
 for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, songNow()); });
 for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) canvas.addEventListener(type, ev => ev.preventDefault(), { passive: false });
@@ -568,7 +606,7 @@ function showSheet(s) {
     b.onclick = () => startPlay(s, d);
     $('diffs').appendChild(b);
   }
-  $('sheetNote').textContent = 'Tap a tile as its dot crosses the line. Hold the long ones. Drag the slanted ones along the line.';
+  $('sheetNote').textContent = 'Tap a tile as its dot crosses the line. Hold the long ones, and wiggle your finger while holding for extra points. Drag the slanted ones along the line.';
 }
 $('sheetBack').onclick = showHome;
 $('remove').onclick = async () => { if (current && confirm('Remove "' + current.title + '" from this device?')) { await dropSong(current.id); showHome(); } };

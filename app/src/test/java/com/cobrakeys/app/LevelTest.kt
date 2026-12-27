@@ -498,6 +498,35 @@ class LevelTest {
         assertTrue(g.boosted(1000 + 54 * 300))
     }
 
+    /** Shaking the finger while holding a key earns extra points, more the faster it shakes; holding still earns none extra. */
+    @Test
+    fun wigglingAHeldKeyEarnsMoreTheFasterItIs() {
+        fun held(turnEveryMs: Int): Int {
+            val e = GameEngine(listOf(Note(1000, 1, 2000), Note(5000, 0, 0), Note(5300, 0, 0), Note(5600, 0, 0)), 1, 60000, 5, true)
+            e.update(1000); e.tap(7, 1, 1000)
+            var x = 100f
+            var t = 1000
+            if (turnEveryMs > 0) while (t < 2900) {
+                // The finger goes 6 dp one way, then 6 dp back, in small steps.
+                for (k in 1..3) e.wiggle(7, x + 2f * k * (if ((t / turnEveryMs) % 2 == 0) 1 else -1), t + k * turnEveryMs / 4)
+                x += 6f * (if ((t / turnEveryMs) % 2 == 0) 1 else -1)
+                t += turnEveryMs
+            }
+            e.update(3000)
+            return e.score
+        }
+        val still = held(0); val slow = held(250); val fast = held(60)
+        println("a 2 second hold: held still $still points, wiggled slowly $slow, wiggled fast $fast")
+        assertTrue(slow > still && fast > slow + 100)
+        // A finger that only drifts one way, or trembles by less than the smallest move, earns nothing extra.
+        val e = GameEngine(listOf(Note(1000, 1, 2000), Note(5000, 0, 0), Note(5300, 0, 0), Note(5600, 0, 0)), 1, 60000, 5, true)
+        e.update(1000); e.tap(7, 1, 1000)
+        for (k in 0 until 100) e.wiggle(7, 100f + k * 0.5f, 1000 + k * 15)
+        for (k in 0 until 100) e.wiggle(7, 150f + (k % 2) * 1.5f, 2500 + k * 4)
+        e.update(3000)
+        assertEquals(still, e.score)
+    }
+
     @Test
     fun findsThreeAndFourBeatBars() {
         // A beat every 500 ms, the first of every bar hit three times as hard; the bar starts on beat 2.

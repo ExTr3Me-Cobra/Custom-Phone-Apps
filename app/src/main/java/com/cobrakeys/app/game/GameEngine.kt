@@ -19,6 +19,14 @@ class Tile(val t: Int, val lane: Int, val hold: Int, val to: Int = lane) {
     var pointer = -1
     /** How long the hold lasted in the end. */
     var held = 0
+    /**
+     * Wiggling a held key: where the finger last turned round (sideways, in dp), which way it is going
+     * (-1, 0, 1), when it last turned, and how fast it is turning (turns a second, smoothed).
+     */
+    var wiggleX = Float.NaN
+    var wiggleWay = 0
+    var wiggleAt = -100000
+    var wiggleRate = 0f
 
     companion object {
         const val PENDING = 0
@@ -62,6 +70,10 @@ class GameEngine(
         }
 
         /** Points lost for a tile that went by untapped, and for a tap that hit nothing. */
+        const val WIGGLE_MOVE = 2.5f
+        const val WIGGLE_SLOWEST = 400
+        const val WIGGLE_PER_MS = 600
+        const val WIGGLE_MOST = 8
         const val BOOST_AFTER = 25
         const val BOOST_MS = 10000
         const val MISS_COST = 60
@@ -224,6 +236,41 @@ class GameEngine(
                 // Letting go of a slide before its last lane loses it.
                 if (tile.slide) { follow(tile, now); if (tile.state == Tile.HOLDING) dropSlide(tile, now) }
                 else finishHold(tile, (now - tile.t).coerceIn(0, tile.hold))
+            }
+            i++
+        }
+    }
+
+    /**
+     * The finger [pointer] is at [x] (sideways, in dp). Shaking it from side to side while it holds a key
+     * earns extra points: every time it turns round counts, and the sooner after the last turn, the more
+     * (from 1 point for a slow wobble to [WIGGLE_MOST] for a fast buzz). A turn only counts after the finger
+     * has really moved ([WIGGLE_MOVE] dp), and not when it comes later than [WIGGLE_SLOWEST] ms after the last.
+     */
+    fun wiggle(pointer: Int, x: Float, now: Int) {
+        clock = now
+        var i = first
+        while (i < tiles.size) {
+            val tile = tiles[i]
+            if (tile.t - early > now) break
+            if (tile.state == Tile.HOLDING && tile.pointer == pointer && !tile.slide) {
+                if (tile.wiggleX.isNaN()) tile.wiggleX = x
+                val moved = x - tile.wiggleX
+                if (tile.wiggleWay == 0) {
+                    if (abs(moved) >= WIGGLE_MOVE) { tile.wiggleWay = if (moved > 0) 1 else -1; tile.wiggleX = x }
+                } else if (moved * tile.wiggleWay > 0) {
+                    tile.wiggleX = x                          // still going the same way: the far point moves on
+                } else if (abs(moved) >= WIGGLE_MOVE) {
+                    tile.wiggleWay = -tile.wiggleWay
+                    tile.wiggleX = x
+                    val since = now - tile.wiggleAt
+                    tile.wiggleAt = now
+                    if (since in 1..WIGGLE_SLOWEST) {
+                        val rate = 1000f / since
+                        tile.wiggleRate = if (tile.wiggleRate <= 0f) rate else tile.wiggleRate * 0.6f + rate * 0.4f
+                        add((WIGGLE_PER_MS / since).coerceIn(1, WIGGLE_MOST))
+                    } else tile.wiggleRate = 0f
+                }
             }
             i++
         }

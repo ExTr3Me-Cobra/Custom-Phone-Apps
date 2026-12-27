@@ -76,6 +76,16 @@ class ScreenTest {
         boost.now = quick[26].t + 60
         shot(boost, "boost")
 
+        // A held key being wiggled fast (left) and slowly (right): what is left of it snakes with the finger.
+        val wig = Fake(listOf(Note(1000, 0, 1500), Note(1000, 2, 1500), Note(4000, 1, 0), Note(4300, 1, 0), Note(4600, 1, 0)), 0, GameSession.PLAYING)
+        wig.engine.update(1000); wig.engine.tap(1, 0, 1000); wig.engine.tap(2, 2, 1000)
+        var tw = 1000
+        while (tw < 1400) { tw += 50; wig.engine.wiggle(1, 100f + (if ((tw / 50) % 2 == 0) 6f else -6f), tw) }
+        tw = 1000
+        while (tw < 1400) { tw += 200; wig.engine.wiggle(2, 100f + (if ((tw / 200) % 2 == 0) 6f else -6f), tw) }
+        wig.now = 1420
+        shot(wig, "wiggle")
+
         // Expert's half-size keys.
         val small = object : Play by Fake(quick, quick[20].t + 60, GameSession.PLAYING) { override val keySize = 0.5f }
         shot(small, "smallkeys")

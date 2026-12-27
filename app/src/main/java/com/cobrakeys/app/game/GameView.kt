@@ -194,6 +194,39 @@ class GameView(context: Context, private val session: Play) : View(context) {
             }
             if (bottom > 0 && top < h && bottom - top > 2) {
                 tilePaint.color = withAlpha(color, alpha)
+                // A held key that is being wiggled wiggles too: what is left of it snakes from side to side,
+                // faster and in tighter waves the faster the finger shakes.
+                val shake = if (tile.state == Tile.HOLDING && tile.hold > 0) {
+                    tile.wiggleRate * (1f - (now - tile.wiggleAt) / (GameEngine.WIGGLE_SLOWEST * session.songRate)).coerceIn(0f, 1f)
+                } else 0f
+                if (shake > 0.5f) {
+                    val speed = (shake / 22f).coerceIn(0f, 1f)
+                    val reach = laneW * (0.05f + 0.07f * speed)
+                    val wave = (70f - 48f * speed) * dp
+                    val phase = clock * shake * 0.0031416f
+                    val step = 4 * dp
+                    fun off(y: Float) = reach * kotlin.math.sin((bottom - y) / wave * 6.2832f + phase)
+                    slidePath.rewind()
+                    var y = top
+                    slidePath.moveTo(left + off(y), y)
+                    while (y < bottom) { y = min(bottom, y + step); slidePath.lineTo(left + off(y), y) }
+                    slidePath.lineTo(right + off(bottom), bottom)
+                    while (y > top) { y = max(top, y - step); slidePath.lineTo(right + off(y), y) }
+                    slidePath.close()
+                    canvas.drawPath(slidePath, tilePaint)
+                    tilePaint.color = withAlpha(0xFFFFFFFF.toInt(), 0.35f + 0.4f * speed)
+                    tilePaint.style = Paint.Style.STROKE
+                    tilePaint.strokeWidth = 3 * dp
+                    slidePath.rewind()
+                    y = top + 6 * dp
+                    val mid = (left + right) / 2
+                    slidePath.moveTo(mid + off(y), y)
+                    while (y < bottom - 6 * dp) { y += step; slidePath.lineTo(mid + off(y), y) }
+                    canvas.drawPath(slidePath, tilePaint)
+                    tilePaint.style = Paint.Style.FILL
+                    i++
+                    continue
+                }
                 rect.set(left - grow, top - grow, right + grow, bottom + grow)
                 canvas.drawRoundRect(rect, corner, corner, tilePaint)
                 if (tile.state == Tile.PENDING || tile.state == Tile.HOLDING) {
@@ -512,6 +545,8 @@ class GameView(context: Context, private val session: Play) : View(context) {
                         val onLine = abs(e.getY(k) - height * lineAt) <= reach
                         val lane = if (onLine) (e.getX(k) / width * lanes).toInt().coerceIn(0, lanes - 1) else -1
                         session.engine.drag(e.getPointerId(k), lane, now)
+                        // Shaking a finger that holds a key earns extra points (see GameEngine.wiggle).
+                        session.engine.wiggle(e.getPointerId(k), e.getX(k) / dp, now)
                     }
                 }
             }
