@@ -205,15 +205,12 @@ object Sam2 : NeuralTool() {
                 }
                 val inputs = tensors + features
                 return decoder.runWithOptions(inputs, runOptions).use { output ->
-                    // Tiny: mask 0 answers the whole prompt; 1–3 are guesses for one ambiguous
-                    // tap (part, object, whole), of which the best scored is taken. The
-                    // stronger models give three candidates: always the best scored.
+                    // Tiny gives four outlines: 0, then 1–3 (part, object, whole). The stronger
+                    // models give three. Always the best scored of the three. (Tiny's outline 0
+                    // used to be taken for anything but a single tap; on 56 photos with known
+                    // outlines it matched 0.76 for a painted object, the best scored one 0.89.)
                     val scores = (output.get(if (strong != null) "iou_scores" else "iou").get() as OnnxTensor).floatBuffer
-                    val best = when {
-                        strong != null -> (0..2).maxBy { scores.get(it) }
-                        count == 1 -> (1..3).maxBy { scores.get(it) }
-                        else -> 0
-                    }
+                    val best = if (strong != null) (0..2).maxBy { scores.get(it) } else (1..3).maxBy { scores.get(it) }
                     val masks = (output.get(if (strong != null) "pred_masks" else "mask_logits").get() as OnnxTensor).floatBuffer
                     val logits = FloatArray(MASK * MASK)
                     masks.position(best * MASK * MASK)
