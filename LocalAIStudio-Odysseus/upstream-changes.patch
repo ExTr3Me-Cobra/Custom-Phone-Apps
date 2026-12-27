@@ -566,10 +566,10 @@ index 0000000..1eba40a
 +}
 diff --git a/localstudio/static/viper.css b/localstudio/static/viper.css
 new file mode 100644
-index 0000000..d6b947f
+index 0000000..c462369
 --- /dev/null
 +++ b/localstudio/static/viper.css
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,214 @@
 +/* Viper Vision inside Medusa. Viper Vision's tools laid out for a desktop window, in Medusa's
 +   theme: every colour comes from the theme's own variables, so the screen follows whatever
 +   theme is picked. Every rule starts with the page's id so Medusa's own button styles lose. */
@@ -642,7 +642,11 @@ index 0000000..d6b947f
 +#ls-viper-page .vv-clip { position: absolute; overflow: hidden; border-radius: 2px; box-shadow: 0 6px 30px rgba(0,0,0,.4);
 +  background: repeating-conic-gradient(#8a8a8a 0% 25%, #b9b9b9 0% 50%) 0 0 / 20px 20px; }
 +#ls-viper-page .vv-clip img { display: block; width: 100%; height: 100%; -webkit-user-drag: none; }
++#ls-viper-page .vv-clip canvas.vv-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: none; pointer-events: none; }
 +#ls-viper-page .vv-over { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
++#ls-viper-page .vv-ring { position: absolute; left: 0; top: 0; box-sizing: border-box; border-radius: 50%; pointer-events: none; will-change: transform;
++  border: 1.5px solid #fff; outline: 1px dashed rgba(0,0,0,.6); outline-offset: -1.5px; }
++#ls-viper-page .vv-ring[hidden] { display: none; }
 +#ls-viper-page .vv-busy { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.45); z-index: 2; }
 +#ls-viper-page .vv-busy[hidden], #ls-viper-page .vv-toast[hidden] { display: none; }
 +#ls-viper-page .vv-busy-card, #ls-viper-page .vv-dl { width: min(340px, 86%); padding: 18px; border-radius: 16px; background: var(--vv-panel); border: 1px solid var(--vv-line);
@@ -782,10 +786,10 @@ index 0000000..d6b947f
 +#ls-viper-page .vv-demi-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 diff --git a/localstudio/static/viper.js b/localstudio/static/viper.js
 new file mode 100644
-index 0000000..3740027
+index 0000000..589319b
 --- /dev/null
 +++ b/localstudio/static/viper.js
-@@ -0,0 +1,1854 @@
+@@ -0,0 +1,2017 @@
 +// Viper Vision inside Medusa: Viper Vision's photo editing tools, laid out for a desktop window
 +// and drawn with Medusa's own theme (colours, font, borders).
 +//
@@ -1273,14 +1277,15 @@ index 0000000..3740027
 +function showBase() {
 +  if (!el.img || !S.info) return;
 +  layout();
++  if (!glWanted()) glLater();
 +  if (S.compare) { el.img.src = `${API}/view?sid=${sid()}&max=1600&original=1`; return; }
 +  if (S.cands) { const c = S.cands[S.cand]; el.img.src = `${API}/candidate?sid=${sid()}&key=${encodeURIComponent(c.key)}&max=1600`; return; }
 +  if (S.st && S.st.ready && liveWanted()) { liveSoon(0); return; }
-+  if (adjustOps().length && S.tab === 'adjust') { previewSoon(0); return; }
++  if (adjustOps().length && S.tab === 'adjust') { if (!glAdjust()) previewSoon(0); return; }
 +  S.viewMax = wantMax();
 +  el.img.src = `${API}/view?sid=${sid()}&max=${S.viewMax}&v=${S.info.v}`;
 +}
-+function previewSoon(wait = 70) {
++function previewSoon(wait = 0) {
 +  clearTimeout(previewSoon.t);
 +  previewSoon.t = setTimeout(async () => {
 +    if (S.adjustBusy) { S.adjustAgain = true; return; }
@@ -1290,11 +1295,158 @@ index 0000000..3740027
 +      if (!ops.length) { S.adjustBusy = false; showBase(); return; }
 +      const r = await send('/preview', { sid: sid(), ops, max: 1280 });
 +      const b = await r.blob();
-+      if (page && adjustOps().length) setShown(b);
++      if (page && adjustOps().length && !(G.canvas && G.canvas.style.display === 'block')) setShown(b);
 +    } catch (e) { oops(e); }
 +    S.adjustBusy = false;
 +    if (S.adjustAgain) { S.adjustAgain = false; previewSoon(0); }
 +  }, wait);
++}
++
++// ---- sliders drawn at once -----------------------------------------------------------------------------------
++// The Adjust sliders are worked out by the graphics chip of the device showing this page, so the picture
++// follows the slider with no trip to Medusa in between. It is the same arithmetic Medusa uses when the
++// change is made part of the picture (viper_ops.adjust_array); where the chip cannot do it, the sliders
++// fall back to previews made by Medusa.
++const G = { off: false, canvas: null, gl: null, uni: null, key: '', loading: '', frame: 0 };
++const GL_VERT = 'attribute vec2 p; varying vec2 uv; void main(){ uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(p, 0.0, 1.0); }';
++const GL_FRAG = `precision highp float;
++varying vec2 uv; uniform sampler2D img; uniform vec2 px;
++uniform float brightness, contrast, saturation, exposure, highlights, shadows, warmth, tint, sharpness, vignette;
++uniform float hasTone;
++vec3 sat01(vec3 c) { return clamp(c, 0.0, 1.0); }
++vec3 before(vec3 a) {
++  a = sat01(a + brightness * 0.6);
++  a = sat01((a - 0.5) * (1.0 + contrast * 0.8) + 0.5);
++  float l = dot(a, vec3(0.2125, 0.7154, 0.0721));
++  a = sat01(vec3(l) + (a - vec3(l)) * (1.0 + saturation));
++  a = sat01(a * pow(2.0, exposure * 2.0));
++  if (hasTone > 0.5) {
++    float sh = max(1.0 + shadows, 1e-4), hl = 1.0 + highlights, hd = max(2.0 - hl, 1e-4);
++    float lum = (a.r + a.g + a.b) * 0.3;
++    float shadow = clamp(pow(lum, 1.0 / sh) - 0.76 * pow(lum, 2.0 / sh) - lum, 0.0, 1.0);
++    float inv = clamp(1.0 - lum, 0.0, 1.0);
++    float highlight = clamp(1.0 - (pow(inv, 1.0 / hd) - 0.8 * pow(inv, 2.0 / hd)) - lum, -1.0, 0.0);
++    float gain = lum > 1e-6 ? (lum + shadow + highlight) / max(lum, 1e-6) : 0.0;
++    vec3 res = a * gain;
++    float cl = (lum - 0.5) * 1.5 + 0.5;
++    res = res + (1.0 - res) * (cl * cl * cl) * (clamp(hl, 1.0, 2.0) - 1.0);
++    float d = 1.0 - cl;
++    res = res * (1.0 - (d * d * d) * (1.0 - clamp(sh, 0.0, 1.0)));
++    a = sat01(res);
++  }
++  if (tint != 0.0) {
++    float q = dot(a, vec3(0.114, -0.322, 0.311));
++    float dq = clamp(q + tint * 0.05226, -0.5226, 0.5226) - q;
++    a = a + dq * vec3(1.0, -1.105, 1.702);
++  }
++  float temp = warmth > 0.0 ? 0.798 * warmth : 0.8 * warmth;
++  if (temp != 0.0) {
++    vec3 warm = vec3(0.93, 0.54, 0.0);
++    vec3 lo = 2.0 * a * warm, hi = 1.0 - 2.0 * (1.0 - a) * (1.0 - warm);
++    vec3 pr = vec3(a.r < 0.5 ? lo.r : hi.r, a.g < 0.5 ? lo.g : hi.g, a.b < 0.5 ? lo.b : hi.b);
++    a = a + (pr - a) * temp;
++  }
++  return sat01(a);
++}
++void main() {
++  vec4 t = texture2D(img, uv);
++  vec3 a = before(t.rgb);
++  if (sharpness != 0.0) {
++    vec3 around = before(texture2D(img, uv + vec2(0.0, -px.y)).rgb) + before(texture2D(img, uv + vec2(0.0, px.y)).rgb)
++                + before(texture2D(img, uv + vec2(-px.x, 0.0)).rgb) + before(texture2D(img, uv + vec2(px.x, 0.0)).rgb);
++    if (sharpness >= 0.0) a = a * (1.0 + 4.0 * sharpness) - around * sharpness;
++    else a = a * (1.0 + 0.8 * sharpness) + (around / 4.0) * (-0.8 * sharpness);
++    a = sat01(a);
++  }
++  if (vignette != 0.0) {
++    float start = 0.85 - 0.55 * abs(vignette);
++    float u = clamp((length(uv - 0.5) - start) / 0.45, 0.0, 1.0);
++    a = a + ((vignette > 0.0 ? 0.0 : 1.0) - a) * (u * u * (3.0 - 2.0 * u));
++  }
++  gl_FragColor = vec4(a * t.a, t.a);
++}`;
++function glStart() {
++  if (G.off) return false;
++  if (G.gl && !G.gl.isContextLost()) return true;
++  try {
++    const c = document.createElement('canvas');
++    c.className = 'vv-gl';
++    const gl = c.getContext('webgl', { premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false });
++    if (!gl || gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT).precision < 23) throw new Error('no webgl');
++    const shader = (kind, src) => {
++      const sh = gl.createShader(kind);
++      gl.shaderSource(sh, src); gl.compileShader(sh);
++      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh) || 'shader');
++      return sh;
++    };
++    const prog = gl.createProgram();
++    gl.attachShader(prog, shader(gl.VERTEX_SHADER, GL_VERT)); gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, GL_FRAG));
++    gl.linkProgram(prog);
++    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link');
++    gl.useProgram(prog);
++    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
++    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
++    const at = gl.getAttribLocation(prog, 'p');
++    gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
++    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
++    for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
++    G.uni = {};
++    ['px', 'hasTone', ...ADJUST.map(([n]) => n.toLowerCase())].forEach((n) => { G.uni[n] = gl.getUniformLocation(prog, n); });
++    c.addEventListener('webglcontextlost', () => { G.key = ''; G.gl = null; glHide(); if (page && S.info) showBase(); });
++    G.canvas = c; G.gl = gl; G.key = '';
++    return true;
++  } catch (e) { G.off = true; G.gl = null; return false; }
++}
++function glHide() { if (G.canvas) G.canvas.style.display = 'none'; }
++const glWanted = () => !!(S.info && adjustOps().length && S.tab === 'adjust' && !S.compare && !S.cands && !(S.st && S.st.ready && liveWanted()));
++/** Take the chip's picture away once the picture underneath has caught up, so nothing flashes. */
++function glLater() {
++  if (!G.canvas || G.canvas.style.display !== 'block' || !el.img) return;
++  const im = el.img;
++  const done = () => { im.removeEventListener('load', done); clearTimeout(t); if (!glWanted()) glHide(); };
++  im.addEventListener('load', done);
++  const t = setTimeout(done, 1200);
++}
++function glPaint() {
++  G.frame = 0;
++  const gl = G.gl;
++  if (!gl || !page || !el.clip || G.key !== `${sid()}:${S.info && S.info.v}` || !glWanted()) return;
++  const v = (n) => clamp((S.vals[n] || 0), -100, 100) / 100;
++  ADJUST.forEach(([n]) => gl.uniform1f(G.uni[n.toLowerCase()], v(n.toLowerCase())));
++  gl.uniform1f(G.uni.hasTone, v('highlights') || v('shadows') ? 1 : 0);
++  gl.uniform2f(G.uni.px, 1 / G.canvas.width, 1 / G.canvas.height);
++  gl.viewport(0, 0, G.canvas.width, G.canvas.height);
++  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
++  if (G.canvas.parentNode !== el.clip) el.clip.appendChild(G.canvas);
++  G.canvas.style.display = 'block';
++}
++/** Show the sliders' effect at once. False when Medusa has to make the preview instead. */
++function glAdjust() {
++  if (!S.info || !el.clip || !glStart()) return false;
++  const key = `${sid()}:${S.info.v}`;
++  if (G.key === key) { if (!G.frame) G.frame = requestAnimationFrame(glPaint); return true; }
++  if (G.loading !== key) {
++    G.loading = key;
++    const im = new Image();
++    im.onload = () => {
++      if (G.loading !== key) return;
++      G.loading = '';
++      const gl = G.gl;
++      if (!gl || !page || !S.info || key !== `${sid()}:${S.info.v}`) return;
++      try {
++        G.canvas.width = im.naturalWidth; G.canvas.height = im.naturalHeight;
++        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
++        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
++        if (gl.getError() !== gl.NO_ERROR) throw new Error('texture');
++        G.key = key;
++        clearTimeout(previewSoon.t);
++        glPaint();
++      } catch (e) { G.off = true; }
++    };
++    im.onerror = () => { if (G.loading === key) G.loading = ''; };
++    im.src = `${API}/view?sid=${sid()}&max=1280&v=${S.info.v}`;
++  }
++  return false;            // until the picture is on the chip, Medusa makes the first previews
 +}
 +
 +function layout() {
@@ -1610,9 +1762,25 @@ index 0000000..3740027
 +  ctx.drawImage(c, R.x, R.y, R.w, R.h);
 +  ctx.globalAlpha = 1;
 +}
++/** Redraw the marks over the picture: at most once per screen refresh, however often it is asked for. */
 +function paint() {
++  if (!paint.f) paint.f = requestAnimationFrame(() => { paint.f = 0; paintNow(); });
++}
++/** The brush ring: an element of its own that only moves, so following the mouse never redraws anything. */
++function ring(p) {
++  const r = el.ring;
++  if (!r) return;
++  const st = S.st;
++  if (!p || ON_TOUCH || !st || !st.ready || mode() !== 'paint') { if (!r.hidden) r.hidden = true; return; }
++  const rad = st.shape === 'poly' ? 4 : st.brush;
++  if (ring.rad !== rad) { ring.rad = rad; r.style.width = r.style.height = 2 * rad + 'px'; }
++  r.style.transform = `translate3d(${p.x - rad}px, ${p.y - rad}px, 0)`;
++  if (r.hidden) r.hidden = false;
++}
++function paintNow() {
 +  const c = el.over;
 +  if (!c || !S.info) return;
++  if (el.ring && !el.ring.hidden && mode() !== 'paint') el.ring.hidden = true;
 +  const d = dpr(), ctx = c.getContext('2d');
 +  ctx.setTransform(d, 0, 0, d, 0, 0);
 +  ctx.clearRect(0, 0, c.width / d, c.height / d);
@@ -1680,11 +1848,6 @@ index 0000000..3740027
 +      if (st.mask) { ctx.globalAlpha = 1; ctx.drawImage(st.mask, R.x, R.y, R.w, R.h); }
 +      const strokes = st.poly ? st.strokes.concat([st.poly]) : st.strokes;
 +      if (strokes.length) paintStrokes(ctx, strokes, st.tool === 'cutout' ? '#34C759' : '#FF3B30');
-+      if (st.hover && !ON_TOUCH) {
-+        ctx.beginPath(); ctx.arc(st.hover.x, st.hover.y, st.shape === 'poly' ? 4 : st.brush, 0, Math.PI * 2);
-+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
-+        ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
-+      }
 +    }
 +    if (st.tool === 'removetext') {
 +      ctx.fillStyle = 'rgba(255,59,48,.42)'; ctx.strokeStyle = '#FF3B30'; ctx.lineWidth = 1.5;
@@ -1794,8 +1957,8 @@ index 0000000..3740027
 +function onMove(e) {
 +  if (!S.info) return;
 +  const p = at(e);
-+  if (S.st && S.st.ready && mode() === 'paint') { S.st.hover = inside(p) ? p : null; if (!drag) paint(); }
-+  if (!drag) { el.over.style.cursor = cursorFor(p); return; }
++  if (S.st && S.st.ready && mode() === 'paint') { S.st.hover = inside(p) ? p : null; ring(S.st.hover); }
++  if (!drag) { const c = cursorFor(p); if (onMove.c !== c || el.over.style.cursor !== c) { onMove.c = c; el.over.style.cursor = c; } return; }
 +  if (drag.kind === 'pan') { S.pan.x = drag.px + e.clientX - drag.sx; S.pan.y = drag.py + e.clientY - drag.sy; layout(); return; }
 +  if (drag.kind === 'crop') dragCrop(p);
 +  else if (drag.kind === 'quad') S.crop.quad[drag.i] = [clamp(p.fx, 0, 1), clamp(p.fy, 0, 1)];
@@ -1803,8 +1966,12 @@ index 0000000..3740027
 +    const f = [clamp(p.fx, 0, 1), clamp(p.fy, 0, 1)], pts = drag.s.points;
 +    if (drag.line) pts[1] = f;
 +    else {
-+      const last = pts[pts.length - 1];
-+      if (Math.hypot((f[0] - last[0]) * R.w, (f[1] - last[1]) * R.h) >= 1.5) pts.push(f);
++      // every position the mouse reported since the last screen refresh, so a fast stroke stays a smooth curve
++      const many = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
++      for (const ev of (many.length ? many : [e])) {
++        const q = at(ev), g = [clamp(q.fx, 0, 1), clamp(q.fy, 0, 1)], last = pts[pts.length - 1];
++        if (Math.hypot((g[0] - last[0]) * R.w, (g[1] - last[1]) * R.h) >= 1.5) pts.push(g);
++      }
 +    }
 +  } else if (drag.kind === 'lm') {
 +    drag.l.x = clamp(p.fx - drag.dx, -0.2, 1.2); drag.l.y = clamp(p.fy - drag.dy, -0.2, 1.2);
@@ -1838,7 +2005,7 @@ index 0000000..3740027
 +    return { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', move: 'move' }[h] || 'default';
 +  }
 +  if (m === 'draw' || m === 'tap') return inside(p) ? 'crosshair' : 'default';
-+  if (m === 'paint') return inside(p) ? 'none' : 'default';
++  if (m === 'paint') return inside(p) ? 'crosshair' : 'default';      // the real pointer stays: a drawn one always trails it
 +  if (m === 'layers') return layerAt(p) >= 0 ? 'move' : 'default';
 +  return S.zoom > 1 ? 'grab' : 'default';
 +}
@@ -1953,7 +2120,7 @@ index 0000000..3740027
 +  if ((r.headers.get('content-type') || '').startsWith('application/json')) return r.json();
 +  return { blob: await r.blob(), count: +(r.headers.get('X-Viper-Count') || 0) };
 +}
-+function liveSoon(wait = 90, extra) {
++function liveSoon(wait = 0, extra) {
 +  clearTimeout(liveSoon.t);
 +  const st = S.st;
 +  liveSoon.t = setTimeout(async () => {
@@ -2254,7 +2421,7 @@ index 0000000..3740027
 +      <nav class="vv-rail" aria-label="Tool groups">${TABS.map(([id, label, icon]) => `<button type="button" class="vv-rail-b${id === 'ai' ? ' vv-rail-ai' : ''}" data-act="tab" data-id="${id}">${ico(icon, 24)}<span>${esc(label)}</span></button>`).join('')}</nav>
 +      <div class="vv-stage" data-drop>
 +        <div class="vv-clip"><img alt="" draggable="false"></div>
-+        <canvas class="vv-over"></canvas>
++        <canvas class="vv-over"></canvas><div class="vv-ring" hidden></div>
 +        <div class="vv-busy" hidden><div class="vv-busy-card"><div class="vv-busy-t"></div><div class="vv-barline"><div class="vv-bar-fill"></div></div><button type="button" class="vv-btn" data-act="cancel">Cancel</button></div></div>
 +        <div class="vv-toast" role="status" hidden></div>
 +        <div class="vv-zoom vv-group">${iconBtn('minus', 'Zoom out', 'data-act="zoom" data-id="out"')}<span class="vv-zoom-t">Fit</span>${iconBtn('plus', 'Zoom in', 'data-act="zoom" data-id="in"')}<button type="button" class="vv-tbtn" data-act="zoom" data-id="fit">Fit</button><button type="button" class="vv-tbtn" data-act="zoom" data-id="100">100%</button></div>
@@ -2270,13 +2437,13 @@ index 0000000..3740027
 +  if (!S.info) { el = {}; root.innerHTML = landing(); demiDraw(); return; }
 +  root.innerHTML = editor();
 +  const q = (s) => root.querySelector(s);
-+  el = { bar: q('.vv-bar'), rail: q('.vv-rail'), stage: q('.vv-stage'), clip: q('.vv-clip'), img: q('.vv-clip img'), over: q('.vv-over'), side: q('.vv-side'),
++  el = { bar: q('.vv-bar'), rail: q('.vv-rail'), stage: q('.vv-stage'), clip: q('.vv-clip'), img: q('.vv-clip img'), over: q('.vv-over'), ring: q('.vv-ring'), side: q('.vv-side'),
 +    busy: q('.vv-busy'), toast: q('.vv-toast'), zoomText: q('.vv-zoom-t') };
 +  el.over.addEventListener('pointerdown', onDown);
 +  el.over.addEventListener('pointermove', onMove);
 +  el.over.addEventListener('pointerup', onUp);
 +  el.over.addEventListener('pointercancel', () => { drag = null; });
-+  el.over.addEventListener('pointerleave', () => { if (S.st) { S.st.hover = null; paint(); } });
++  el.over.addEventListener('pointerleave', () => { if (S.st) S.st.hover = null; ring(null); });
 +  el.over.addEventListener('dblclick', () => {
 +    if (mode() === 'draw' && S.draw.poly) { finishPoly(); drawSide(); }
 +    const st = S.st;
@@ -2537,7 +2704,7 @@ index 0000000..3740027
 +  const k = r.dataset.k, v = +r.value;
 +  r.parentNode.querySelector('output').textContent = r.value;
 +  const st = S.st;
-+  if (k.startsWith('adj.')) { const had = !!adjustOps().length; S.vals[k.slice(4)] = v; if (had !== !!adjustOps().length) drawBar(); previewSoon(); } else if (k === 'crop.angle') { S.crop.angle = v; layout(); } else if (k.startsWith('draw.')) S.draw[k.slice(5)] = v;
++  if (k.startsWith('adj.')) { const had = !!adjustOps().length; S.vals[k.slice(4)] = v; if (had !== !!adjustOps().length) drawBar(); if (!adjustOps().length) showBase(); else if (!glAdjust()) previewSoon(); } else if (k === 'crop.angle') { S.crop.angle = v; layout(); } else if (k.startsWith('draw.')) S.draw[k.slice(5)] = v;
 +  else if (k.startsWith('l.')) { const L = S.layers[S.sel]; if (L) { L[k.slice(2)] = v; paint(); } } else if (!st) return;
 +  else if (k === 'st.brush') st.brush = v;
 +  else if (k.startsWith('sv.')) {
@@ -2601,7 +2768,7 @@ index 0000000..3740027
 +  fresh();
 +  if (!document.getElementById('ls-viper-css')) {
 +    const link = document.createElement('link');
-+    link.id = 'ls-viper-css'; link.rel = 'stylesheet'; link.href = new URL('./viper.css?v=7', import.meta.url).href;
++    link.id = 'ls-viper-css'; link.rel = 'stylesheet'; link.href = new URL('./viper.css?v=8', import.meta.url).href;
 +    document.head.appendChild(link);
 +  }
 +  page = $('<div id="ls-viper-page" role="dialog" aria-modal="true" aria-label="Viper Vision"><div class="vv-root"></div></div>');
@@ -3929,7 +4096,7 @@ index 0b421d2..8929f52 100644
      cleaned = _strip_bare_invoke_markup(cleaned)
      cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
 diff --git a/static/index.html b/static/index.html
-index d9be926..4346bad 100644
+index d9be926..96fdbcc 100644
 --- a/static/index.html
 +++ b/static/index.html
 @@ -3,9 +3,18 @@
@@ -4268,8 +4435,8 @@ index d9be926..4346bad 100644
  <script type="module" src="/static/js/settings.js?v=20260912writingstyle3"></script>
  <script type="module" src="/static/js/assistant.js?v=20260912firefoxjscleanup1"></script>
 +<!-- Medusa AI Studio interface layer -->
-+<link rel="stylesheet" href="/lo/static/localstudio.css?v=368">
-+<script type="module" src="/lo/static/localstudio.js?v=368"></script>
++<link rel="stylesheet" href="/lo/static/localstudio.css?v=369">
++<script type="module" src="/lo/static/localstudio.js?v=369"></script>
  <script type="module" src="/static/app.js?v=20261117settingssearch1"></script>  <!-- app.js must be LAST -->
    <script type="module" src="/static/js/init.js?v=20260829chatstyle12"></script>
  <script type="module" src="/static/js/a11y.js"></script>
