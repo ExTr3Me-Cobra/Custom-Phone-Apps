@@ -76,7 +76,7 @@ object Importer {
                                 try {
                                     val job = Forge.startJob(pc, Forge.code(app), t.title, t.artist, t.durationMs / 1000.0, t.id)
                                     val song = fromPc(app, pc, job, base, label, fetchSong = true)
-                                    ui { Library.put(song) }
+                                    ui { Library.putOnTop(song) }
                                     full++
                                     continue
                                 } catch (e: Exception) {
@@ -96,7 +96,7 @@ object Importer {
                                 added++
                             } else noClip++
                             val song = base.copy(durationMs = ms, ready = ready)
-                            ui { Library.put(song) }
+                            ui { Library.putOnTop(song) }
                         } catch (e: Exception) {
                             failed++
                             if (old == null) { Library.audio(id).delete(); Library.cover(id).delete() }
@@ -158,7 +158,7 @@ object Importer {
                     val song = fromPc(app, pc, job, base, "YouTube song", fetchSong = true)
                     val named = Forge.poll(pc, code, job.id)
                     try { Spotify.download("https://i.ytimg.com/vi/$video/hqdefault.jpg", Library.cover(id)) } catch (_: Exception) {}
-                    ui { Library.put(song.copy(title = named.title.ifEmpty { "YouTube song" }, artist = named.artist)) }
+                    ui { Library.putOnTop(song.copy(title = named.title.ifEmpty { "YouTube song" }, artist = named.artist)) }
                     done(null)
                 } catch (e: Exception) {
                     Library.audio(id).delete(); Library.cover(id).delete()
@@ -188,7 +188,7 @@ object Importer {
                         if (r.durationMs > MAX_MS) throw java.io.IOException(TOO_LONG)
                         Library.saveAnalysis(id, r.analysis)
                         val song = Song(id, meta.first ?: name, meta.second ?: "", "file", null, false, r.durationMs, true)
-                        ui { Library.put(song) }
+                        ui { Library.putOnTop(song) }
                     } catch (e: Exception) {
                         failed++
                         lastError = e.message ?: e.javaClass.simpleName
@@ -281,7 +281,7 @@ object Importer {
                         Forge.upload(pc, code, Library.audio(song.id), song.title)
                     }
                     val updated = fromPc(app, pc, job, song, song.title, fetchSong = fromYouTube)
-                    ui { Library.put(updated) }
+                    ui { Library.putOnTop(updated) }
                     done(if (Forge.SPLIT && updated.stems.isEmpty()) "Your PC finished, but found no separate instruments in this song." else null)
                 } catch (e: Exception) {
                     done("Your PC couldn't do it: ${e.message ?: e.javaClass.simpleName}")
@@ -299,11 +299,43 @@ object Importer {
                     val r = Decoder.analyze(Library.audio(songId).path) { p -> say("Rebuilding the levels for ${song.title} (${(p * 100).toInt()}%)") }
                     Library.saveAnalysis(songId, r.analysis)
                     Library.levels(song)
-                    ui { Library.put(song.copy(durationMs = r.durationMs, best = emptyMap())) }
+                    ui { Library.putOnTop(song.copy(durationMs = r.durationMs, best = emptyMap())) }
                     done(null)
                 } catch (e: Exception) {
                     done("Couldn't rebuild that song: ${e.message ?: e.javaClass.simpleName}")
                 }
+            }
+        }
+    }
+
+    /**
+     * Makes every song's levels afresh with the level maker this app has now, one song after another. A song's
+     * saved listening is used when it is there (the sound hasn't changed), so this is quick; best scores go,
+     * since the levels change. The list keeps its order.
+     */
+    fun rebuildAll(context: Context) {
+        scope.launch {
+            oneAtATime.withLock {
+                val all = onMain { Library.songs.filter { it.ready } }
+                var made = 0
+                var failed = 0
+                for ((n, song) in all.withIndex().reversed()) {
+                    try {
+                        say("Rebuilding levels: ${all.size - n} of ${all.size}\n${song.title}")
+                        var ms = song.durationMs
+                        if (Library.loadAnalysis(song.id) == null) {
+                            val r = Decoder.analyze(Library.audio(song.id).path)
+                            Library.saveAnalysis(song.id, r.analysis)
+                            ms = r.durationMs
+                        } else Library.forgetLevels(song.id)
+                        if (Library.levels(song) == null) throw java.io.IOException("no levels")
+                        ui { Library.putOnTop(song.copy(durationMs = ms, best = emptyMap())) }
+                        made++
+                    } catch (_: Exception) {
+                        failed++
+                    }
+                }
+                done((if (made == 1) "1 song was rebuilt." else "$made songs were rebuilt.") + if (failed > 0) " $failed could not be." else "")
             }
         }
     }
@@ -325,7 +357,7 @@ object Importer {
                     Library.saveAnalysis(songId, r.analysis)
                     if (!Library.cover(songId).exists()) readTags(Library.audio(songId), songId)
                     // The old scores were for a different (shorter) level.
-                    ui { Library.put(song.copy(preview = false, ready = true, durationMs = r.durationMs, best = emptyMap(), stems = emptyList())) }
+                    ui { Library.putOnTop(song.copy(preview = false, ready = true, durationMs = r.durationMs, best = emptyMap(), stems = emptyList())) }
                     done(null)
                 } catch (e: Exception) {
                     done("Couldn't use that file: ${e.message ?: e.javaClass.simpleName}")

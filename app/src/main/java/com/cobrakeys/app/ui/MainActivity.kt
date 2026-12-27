@@ -156,6 +156,10 @@ private fun App() {
     var showSpotify by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showSync by remember { mutableStateOf(false) }
+    // A song that was just added or rebuilt goes to the top of the list, and the list scrolls up to show it.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val topped = Library.topped.intValue
+    androidx.compose.runtime.LaunchedEffect(topped) { if (topped > 0) listState.animateScrollToItem(0) }
     // Looked at again whenever the screen comes back (earbuds may have connected) or a setting changed.
     var looks by remember { mutableStateOf(0) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { looks++; onPauseOrDispose { } }
@@ -228,6 +232,7 @@ private fun App() {
             }
             if (Library.songs.isEmpty()) Empty()
             else LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -560,6 +565,23 @@ private fun SettingsSheet(sync: () -> Unit, close: () -> Unit) {
                 androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
             ) { line = Settings.line(context) }
             OutlinedButton(onClick = { moved.launch(Intent(context, LineActivity::class.java)) }) { Text("Move the perfect line") }
+
+            Spacer(Modifier.height(6.dp))
+            Text("Levels", fontWeight = FontWeight.SemiBold)
+            Text(
+                "Levels are saved and never change by themselves. After an update that changes how levels are made, " +
+                    "this makes every song's levels afresh. It clears all best scores, since they were set on the old levels.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            var confirmAll by remember { mutableStateOf(false) }
+            OutlinedButton(enabled = Library.songs.any { it.ready }, onClick = { confirmAll = true }) { Text("Rebuild all songs") }
+            if (confirmAll) AlertDialog(
+                onDismissRequest = { confirmAll = false },
+                title = { Text("Rebuild all songs?") },
+                text = { Text("Every song's levels are made afresh with this version of the app, and all best scores are cleared.") },
+                confirmButton = { TextButton(onClick = { confirmAll = false; close(); Importer.rebuildAll(context) }) { Text("Rebuild all") } },
+                dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Cancel") } },
+            )
 
             val ms = offset.roundToInt()
             Text(

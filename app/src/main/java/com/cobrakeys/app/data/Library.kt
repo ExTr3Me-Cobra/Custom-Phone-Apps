@@ -79,6 +79,17 @@ object Library {
         save()
     }
 
+    /** Counts up whenever a song goes to the top of the list, so the screen can scroll up to show it. */
+    val topped = androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** Saves a song that was just added or rebuilt, as the first in the list. */
+    fun putOnTop(song: Song) {
+        songs.removeAll { it.id == song.id }
+        songs.add(0, song)
+        save()
+        topped.intValue++
+    }
+
     fun delete(id: String) {
         songs.removeAll { it.id == id }
         dir.listFiles { f -> f.name.startsWith("$id.") }?.forEach { it.delete() }
