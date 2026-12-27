@@ -205,14 +205,17 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
     harsh?.let { (p, choice) ->
         val M = com.rammonitor.app.SystemPreset.Mode.entries
         val freeze = p.items.filter { choice[it.pkg] == M[3] && it.current != M[3] }
+        val fresh = p.items.filter { it.current == M[0] }.map { choice[it.pkg] }
+        val kept = p.items.count { it.current != M[0] }
         AlertDialog(
             onDismissRequest = { harsh = null },
             title = { Text("Apply harshest safe settings?") },
             text = {
                 LazyColumn(Modifier.heightIn(max = 460.dp)) {
                     item {
-                        Text("Force stop after ${com.rammonitor.app.SystemPreset.HARSH_MINUTES} min in the background: ${choice.values.count { it == M[2] }} apps you open yourself.")
-                        Text("Soft clear after ${com.rammonitor.app.SystemPreset.HARSH_MINUTES} min: ${choice.values.count { it == M[1] }} background apps.")
+                        Text("Force stop after ${com.rammonitor.app.SystemPreset.HARSH_MINUTES} min in the background: ${fresh.count { it == M[2] }} apps you open yourself.")
+                        Text("Soft clear after ${com.rammonitor.app.SystemPreset.HARSH_MINUTES} min: ${fresh.count { it == M[1] }} background apps.")
+                        if (kept > 0) Text("$kept system apps already have a setting from you and keep it.")
                         Text("${p.protectedCount} system apps stay protected and untouched.")
                         Text("Your own apps: soft clear after ${com.rammonitor.app.SystemPreset.USER_MINUTES} min on ${p.userApps.size} apps. Apps that already have a rule keep it." +
                             if (p.userSkipped.isEmpty()) "" else " Left alone because the phone is using them: " +
@@ -231,7 +234,7 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
                     harsh = null; presetNote = "Applying…"
                     scope.launch {
                         presetNote = withContext(Dispatchers.IO) {
-                            com.rammonitor.app.SystemPreset.apply(ctx, p, choice, com.rammonitor.app.SystemPreset.HARSH_MINUTES, true, com.rammonitor.app.SystemPreset.USER_MINUTES) { presetNote = it }
+                            com.rammonitor.app.SystemPreset.apply(ctx, p, choice, com.rammonitor.app.SystemPreset.HARSH_MINUTES, true, com.rammonitor.app.SystemPreset.USER_MINUTES, keepExisting = true) { presetNote = it }
                         }
                         rules = Prefs.rules(ctx); forced = Prefs.forceKeys(ctx); frozen = Prefs.frozen(ctx); presetKeys = Prefs.preset(ctx)
                     }

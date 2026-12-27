@@ -196,7 +196,9 @@ object SystemPreset {
         return plan.items.associate { item ->
             val unused = used != null && (used[item.pkg] ?: 0L) < 1000L
             item.pkg to when {
-                item.current == Mode.FREEZE -> Mode.FREEZE
+                // Whatever you already set is kept; only a force stop the app can't safely take becomes soft clear.
+                item.current == Mode.FORCE && !item.canForce -> Mode.SOFT
+                item.current != Mode.SKIP -> item.current
                 item.freezeLoss != null && unused -> Mode.FREEZE
                 item.canForce -> Mode.FORCE
                 else -> Mode.SOFT
@@ -220,7 +222,7 @@ object SystemPreset {
      */
     fun apply(
         ctx: Context, plan: Plan, choice: Map<String, Mode>, minutes: Int, fixRisky: Boolean,
-        userSoftMinutes: Int? = null, progress: (String) -> Unit,
+        userSoftMinutes: Int? = null, keepExisting: Boolean = false, progress: (String) -> Unit,
     ): String {
         val mine = Prefs.preset(ctx).toMutableSet()
         var soft = 0; var hard = 0; var froze = 0; var fixed = 0
@@ -237,7 +239,11 @@ object SystemPreset {
                 Mode.SKIP -> if (fixRisky && item.current == Mode.FORCE && !item.canForce) {
                     Prefs.setForce(ctx, pkg, false); fixed++
                 }
-                Mode.SOFT, Mode.FORCE -> {
+                Mode.SOFT, Mode.FORCE -> if (keepExisting && item.current == mode) {
+                    // already set by you: its time stays as it is
+                } else if (keepExisting && item.current == Mode.FORCE) {
+                    Prefs.setForce(ctx, pkg, false); fixed++                 // risky force stop: same time, now soft clear
+                } else {
                     if (item.current == Mode.FREEZE) { progress("Unfreezing ${item.label}"); Shell.unfreeze(ctx, pkg) }
                     Prefs.setRule(ctx, pkg, minutes); Prefs.setForce(ctx, pkg, mode == Mode.FORCE)
                     mine.add(pkg); if (mode == Mode.FORCE) hard++ else soft++
