@@ -419,15 +419,15 @@ private fun SongSheet(song: Song, close: () -> Unit) {
         title = { Text("Rebuild the levels?") },
         text = {
             Text(
-                "This song's levels are saved and never change by themselves. Rebuilding makes them again with the " +
-                    "level maker in this version of the app, and clears the song's best scores, since they were set on the old levels.",
+                "This song's levels are saved and never change by themselves. Rebuilding listens to the song again and makes them " +
+                    "afresh with this version of the app, and clears the song's best scores, since they were set on the old levels.",
             )
         },
         confirmButton = {
             TextButton(onClick = {
                 confirmRebuild = false
-                Library.forgetLevels(song.id)
-                Library.put(song.copy(best = emptyMap()))
+                close()
+                Importer.relisten(context, song.id)
             }) { Text("Rebuild") }
         },
         dismissButton = { TextButton(onClick = { confirmRebuild = false }) { Text("Cancel") } },

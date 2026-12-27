@@ -213,10 +213,14 @@ object LevelGenerator {
         // Expert also takes the quieter sounds the other levels pass over.
         val clear = if (difficulty == Difficulty.EXPERT) 1.06f else 1.15f
         val loud = if (difficulty == Difficulty.EXPERT) 0.1f else 0.2f
+        // Near-silence (the fade at the very end, the hiss before the song starts) gets no tiles: a sound
+        // only counts where the music is at least a twentieth as loud as it usually is.
+        val loudness = a.energy.sorted()[n / 2]
         val hits = ArrayList<Hit>()
         for (i in 3 until n - 3) {
             val v = env[i]
             if (v <= 0f) continue
+            if (a.energy[min(n - 1, i + 2)] < loudness * 0.05f) continue
             if (v < env[i - 1] || v < env[i - 2] || v < env[i - 3]) continue
             if (v <= env[i + 1] || v < env[i + 2] || v < env[i + 3]) continue
             val lo = max(0, i - half)

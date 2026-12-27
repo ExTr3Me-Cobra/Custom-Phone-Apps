@@ -235,6 +235,24 @@ object Importer {
         }
     }
 
+    /** Listens to a song's own sound again and makes its levels afresh; its best scores go, since the levels change. */
+    fun relisten(context: Context, songId: String) {
+        scope.launch {
+            oneAtATime.withLock {
+                try {
+                    val song = onMain { Library.find(songId) } ?: return@withLock
+                    val r = Decoder.analyze(Library.audio(songId).path) { p -> say("Rebuilding the levels for ${song.title} (${(p * 100).toInt()}%)") }
+                    Library.saveAnalysis(songId, r.analysis)
+                    Library.levels(song)
+                    ui { Library.put(song.copy(durationMs = r.durationMs, best = emptyMap())) }
+                    done(null)
+                } catch (e: Exception) {
+                    done("Couldn't rebuild that song: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+        }
+    }
+
     /** Swaps a song's sound for a music file of the whole song. */
     fun attach(context: Context, songId: String, uri: Uri) {
         val app = context.applicationContext

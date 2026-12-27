@@ -10,7 +10,12 @@ import java.nio.ByteOrder
 
 /** Plays a music file through the analyzer as fast as the phone can decode it (nothing is heard). */
 object Decoder {
-    class Result(val analysis: Analysis, val durationMs: Int)
+    /**
+     * [stretch] is how the file's own clock ran against a plain count of its samples (1 = the same). The
+     * music player keeps time by the file's clock, so the analysis is put on that clock too; otherwise a
+     * level made from a file whose two clocks disagree slowly slides out of step with the music.
+     */
+    class Result(val analysis: Analysis, val durationMs: Int, val stretch: Double = 1.0)
 
     fun analyze(path: String, progress: (Float) -> Unit = {}): Result {
         val extractor = MediaExtractor()
@@ -45,6 +50,9 @@ object Decoder {
             var count = 0
             val out = FloatArray(8192)
             var lastUs = 0L
+            var firstUs = Long.MIN_VALUE
+            var endUs = 0L
+            var framesIn = 0L
 
             val info = MediaCodec.BufferInfo()
             var inputDone = false
@@ -121,6 +129,10 @@ object Decoder {
                         }
                         if (n > 0) analyzer.feed(out, n)
                         lastUs = info.presentationTimeUs
+                        val bufferFrames = info.size / (if (isFloat) 4 else 2) / channels
+                        if (firstUs == Long.MIN_VALUE) firstUs = lastUs
+                        framesIn += bufferFrames
+                        endUs = lastUs + bufferFrames * 1_000_000L / rate
                         if (totalUs > 0) progress((lastUs.toFloat() / totalUs).coerceIn(0f, 1f))
                     }
                     codec.releaseOutputBuffer(outIndex, false)
@@ -129,10 +141,15 @@ object Decoder {
                     outputDone = true
                 }
             }
-            val a = analyzer?.finish() ?: throw IllegalStateException("Could not read the sound in this file.")
+            val heard = analyzer?.finish() ?: throw IllegalStateException("Could not read the sound in this file.")
+            // By the file's clock the sound ran from firstUs to endUs; by counting samples it ran framesIn / rate.
+            val counted = framesIn * 1_000_000.0 / rate
+            val stretch = if (counted > 5_000_000 && firstUs != Long.MIN_VALUE) (endUs - firstUs) / counted else 1.0
+            val a = if (stretch > 0.98 && stretch < 1.02 && Math.abs(stretch - 1.0) > 0.00003)
+                Analysis((heard.hopMs * stretch).toFloat(), heard.flux, heard.bright, heard.energy) else heard
             val heardMs = (a.size * a.hopMs).toInt()
             val ms = if (totalUs > 0) (totalUs / 1000).toInt() else heardMs
-            return Result(a, ms)
+            return Result(a, ms, stretch)
         } finally {
             try { codec?.stop() } catch (_: Exception) {}
             try { codec?.release() } catch (_: Exception) {}
