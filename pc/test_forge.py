@@ -101,6 +101,26 @@ def test_upload_split_and_fetch():
         time.sleep(0.5)
         again = json.loads(http('GET', f'{base}/jobs/{again["id"]}', code))
         assert again['state'] == 'done'
+        # A phone that only wants the song gets no instruments, and the song is not split.
+        import shutil
+        folder = os.path.join(work, 'songs', 'yt-abc')
+        os.makedirs(folder)
+        shutil.copy(src, os.path.join(folder, 'song.wav'))
+        json.dump({'song': 'song.wav', 'stems': [], 'split': False}, open(os.path.join(folder, 'done.json'), 'w'))
+        body = {'title': 'T', 'artist': 'A', 'key': 'abc', 'split': False}
+        plain = json.loads(http('POST', base + '/jobs', code, json.dumps(body).encode()))
+        time.sleep(0.5)
+        plain = json.loads(http('GET', f'{base}/jobs/{plain["id"]}', code))
+        assert plain['state'] == 'done' and plain['stems'] == [] and plain['song'] == 'song.wav', plain
+        # Asked later for the instruments too, it splits the song it already has instead of fetching it again.
+        body['split'] = True
+        full = json.loads(http('POST', base + '/jobs', code, json.dumps(body).encode()))
+        for _ in range(100):
+            full = json.loads(http('GET', f'{base}/jobs/{full["id"]}', code))
+            if full['state'] in ('done', 'error'):
+                break
+            time.sleep(0.2)
+        assert full['state'] == 'done' and sorted(x['name'] for x in full['stems']) == ['bass', 'other'], full
         # The "is there a PC here?" shout gets an answer.
         import socket
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

@@ -100,8 +100,14 @@ object Forge {
         return pc
     }
 
+    /**
+     * Whether the PC splits songs into instruments, for levels that follow one instrument. Off for now:
+     * the PC only fetches the whole song, which is quicker, and every level follows the whole song.
+     */
+    const val SPLIT = false
+
     fun startJob(pc: Pc, code: String, title: String, artist: String, seconds: Double, key: String): Status {
-        val body = JSONObject().put("title", title).put("artist", artist).put("seconds", seconds).put("key", key)
+        val body = JSONObject().put("title", title).put("artist", artist).put("seconds", seconds).put("key", key).put("split", SPLIT)
         return status(JSONObject(String(request("POST", pc.host, code, "/jobs", body.toString().toByteArray()))))
     }
 

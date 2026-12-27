@@ -12,14 +12,12 @@ give the game a music file, and it listens to the song and builds the level itse
   to Cobra Keys from My Files.
 * **Three levels per song:** Easy, Normal and Hard. Easy follows the main beats, Hard catches the
   quick notes too and doubles up tiles on the biggest hits.
-* **Tiles follow:** the whole song or one instrument (drums, bass, vocals, guitar, piano...). Each
-  gives a different set of levels for the same song.
 * **Hold tiles:** long notes become tall tiles; keep your finger down until they end.
 * **Five hearts:** a missed tile or a tap on an empty lane costs one, and the music dips for a
   moment. Practice mode (Settings) turns hearts off.
 * **Stars and best scores** are kept per song, level and part.
 
-## Whole songs, split into instruments: the PC helper
+## Whole songs: the PC helper
 
 Spotify does not let any other app have a song's full audio. So the game comes with a helper for
 your Windows PC, **Cobra Keys Forge**. When you add a Spotify song while the PC is on and the phone
@@ -28,12 +26,11 @@ is on the same Wi-Fi:
 1. the phone tells the PC the song's title, artist and length;
 2. the PC finds the closest match on YouTube (it prefers the record itself over videos, live
    versions, covers and remixes, and checks the length matches), and downloads its sound;
-3. the PC splits the song into **drums, bass, vocals, guitar, piano and other instruments** with
-   Demucs, on your graphics card if it is an NVIDIA one;
-4. the phone fetches the song and a small file per instrument, and builds a set of levels for each.
+3. the phone fetches the song and builds its levels.
 
-Then "Tiles follow" offers the real instruments that are in the song. A music file you added
-yourself can be split the same way: open the song and tap **Split into instruments on my PC**.
+The helper can also split a song into drums, bass, vocals, guitar, piano and other instruments
+(with Demucs, on an NVIDIA graphics card if there is one) so levels can follow one instrument.
+**That is switched off for now** (`SPLIT` in `data/Forge.kt`): every level follows the whole song.
 
 **Install it on the PC** (also how you update it; safe to run again). Open PowerShell and paste:
 
@@ -61,9 +58,8 @@ Good to know:
 * YouTube only. Deezer's streams are copy-protected, and this doesn't get around copy protection.
 * Download only what you have the right to.
 
-Without the PC helper everything still works: Spotify songs are 30 second clips, music files are
-whole songs, and "Tiles follow" offers Everything, Drums & bass, or Melody & vocals, told apart by
-the phone itself (rougher than a real split).
+Without the PC helper everything still works: Spotify songs are 30 second clips, and music files
+are whole songs.
 
 ## Install on your phone
 

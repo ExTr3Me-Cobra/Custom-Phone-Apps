@@ -322,7 +322,9 @@ def make_stems(src: Path, folder: Path, say) -> list:
 # ------------------------------------------------------------------ jobs
 
 class Job:
-    def __init__(self, key: str, title: str, artist: str, seconds: float, upload: Path | None = None):
+    def __init__(self, key: str, title: str, artist: str, seconds: float, upload: Path | None = None,
+                 split: bool = True):
+        self.split = split          # False: the phone only wants the song, not its instruments
         self.id = secrets.token_hex(8)
         self.key, self.title, self.artist, self.seconds, self.upload = key, title, artist, seconds, upload
         self.state = 'waiting'
@@ -362,27 +364,35 @@ def cached(folder: Path):
 
 def run(job: Job):
     done = cached(job.folder)
-    if done:
+    if done and (done.get('split', True) or not job.split):
         os.utime(job.folder / 'done.json')
         job.result, job.state, job.message = done, 'done', 'Ready'
         return
-    shutil.rmtree(job.folder, ignore_errors=True)
-    job.folder.mkdir(parents=True, exist_ok=True)
     job.state = 'working'
     match = None
-    if job.upload:
-        song = job.folder / ('song' + job.upload.suffix)
-        shutil.move(str(job.upload), song)
+    if done:
+        # The song is already here from a time the phone didn't want it split: only the split is left.
+        song = job.folder / done['song']
+        match = done.get('match')
     else:
-        job.say('Looking for the song on YouTube')
-        match = search(job.title, job.artist, job.seconds, job.say)
-        log('match:', match['title'], '|', match['channel'], '|', match.get('duration'), 's | score', match['score'])
-        job.say('Downloading the song', 0)
-        song = download(match['url'], job.folder, job.say)
-    stems = make_stems(song, job.folder, job.say)
-    doc = {'song': song.name, 'stems': stems, 'device': SPLITTER.device_name}
+        shutil.rmtree(job.folder, ignore_errors=True)
+        job.folder.mkdir(parents=True, exist_ok=True)
+        if job.upload:
+            song = job.folder / ('song' + job.upload.suffix)
+            shutil.move(str(job.upload), song)
+        else:
+            job.say('Looking for the song on YouTube')
+            found = search(job.title, job.artist, job.seconds, job.say)
+            log('match:', found['title'], '|', found['channel'], '|', found.get('duration'), 's | score', found['score'])
+            match = {k: found.get(k) for k in ('title', 'channel', 'duration', 'url', 'score')}
+            job.say('Downloading the song', 0)
+            song = download(found['url'], job.folder, job.say)
+    doc = {'song': song.name, 'stems': [], 'split': job.split}
+    if job.split:
+        doc['stems'] = make_stems(song, job.folder, job.say)
+        doc['device'] = SPLITTER.device_name
     if match:
-        doc['match'] = {k: match.get(k) for k in ('title', 'channel', 'duration', 'url', 'score')}
+        doc['match'] = match
     (job.folder / 'done.json').write_text(json.dumps(doc), 'utf-8')
     job.result, job.state, job.message = doc, 'done', 'Ready'
 
@@ -523,11 +533,12 @@ class Handler(BaseHTTPRequestHandler):
                 doc = json.loads(self.rfile.read(length).decode('utf-8'))
                 title, artist = str(doc['title'])[:200], str(doc.get('artist') or '')[:200]
                 seconds = float(doc.get('seconds') or 0)
+                split = doc.get('split') is not False
             except (ValueError, KeyError):
                 return self.send_json({'error': 'bad request'}, 400)
             key = re.sub(r'\W', '', str(doc.get('key') or ''))[:40] or \
                 hashlib.sha1(f'{title}|{artist}'.encode('utf-8')).hexdigest()[:20]
-            return self.send_json(add_job(Job('yt-' + key, title, artist, seconds)).public())
+            return self.send_json(add_job(Job('yt-' + key, title, artist, seconds, split=split)).public())
         if url.path == '/upload':
             q = urllib.parse.parse_qs(url.query)
             title = (q.get('title') or ['Song'])[0][:200]
@@ -650,9 +661,6 @@ def main():
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=beacon, daemon=True).start()
     threading.Thread(target=keep_ytdlp_fresh, daemon=True).start()
-    # Load the splitter now so the first song doesn't wait for it.
-    if not os.environ.get('COBRA_FORGE_FAKE_SPLIT'):
-        threading.Thread(target=lambda: _quiet(SPLITTER.load), daemon=True).start()
     log(f'Cobra Keys Forge is running. Code for the phone: {code}. Status page: http://localhost:{PORT}')
     try:
         server.serve_forever()

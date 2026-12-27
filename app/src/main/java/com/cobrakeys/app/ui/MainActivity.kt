@@ -352,7 +352,7 @@ private fun SongSheet(song: Song, close: () -> Unit) {
             )
             if (song.preview && song.source == "spotify") {
                 if (song.ready) Text(
-                    if (pcReady) "This is Spotify's 30 second clip. Your PC can fetch the whole song and split it into instruments."
+                    if (pcReady) "This is Spotify's 30 second clip. Your PC can fetch the whole song."
                     else "This is Spotify's 30 second clip. For whole songs, set up the PC helper in Settings, or add the song as a music file.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -414,10 +414,10 @@ private fun SpotifyDialog(close: () -> Unit) {
                     placeholder = { Text("https://open.spotify.com/…") }, modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    if (Forge.isSetUp(context)) "With your PC on and the phone on your home Wi-Fi, the PC fetches the whole song and " +
-                        "splits it into instruments. Otherwise you get Spotify's 30 second clip, which you can upgrade later."
+                    if (Forge.isSetUp(context)) "With your PC on and the phone on your home Wi-Fi, the PC fetches the whole song. " +
+                        "Otherwise you get Spotify's 30 second clip, which you can upgrade later."
                     else "Spotify only gives other apps a 30 second clip of each song, so that is what you play, three times over " +
-                        "and faster each time. For whole songs split into instruments, set up the PC helper in Settings.",
+                        "and faster each time. For whole songs, set up the PC helper in Settings.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -489,12 +489,8 @@ private fun SettingsSheet(close: () -> Unit) {
     }
 }
 
-/**
- * Whether a song offers levels that follow one instrument (drums, vocals...) besides the whole song.
- * Off for now: every level follows the whole song. The PC still splits songs, so turning this back on
- * brings the instrument levels back for songs already in the list.
- */
-private const val SHOW_PARTS = false
+/** Whether a song offers levels that follow one instrument besides the whole song. Goes with the PC's splitting. */
+private const val SHOW_PARTS = Forge.SPLIT
 
 /** Settings for Cobra Keys Forge, the helper program on the player's PC. */
 @Composable
@@ -506,7 +502,7 @@ private fun PcHelper() {
     var code by remember { mutableStateOf(Forge.code(context)) }
     var busy by remember { mutableStateOf(false) }
     var note by remember {
-        mutableStateOf(if (Forge.isSetUp(context)) "Set up with $name. Songs from Spotify arrive whole and split into instruments while the PC is on." else "")
+        mutableStateOf(if (Forge.isSetUp(context)) "Set up with $name. Songs from Spotify arrive whole while the PC is on." else "")
     }
 
     fun check(entered: String) = scope.launch {
@@ -517,14 +513,13 @@ private fun PcHelper() {
         else if (!pc.paired) note = "That code isn't the one on the PC's page. Check it and type it again."
         else {
             Forge.save(context, host, pc.name, entered)
-            note = "Connected to ${pc.name}. It splits songs on ${pc.device ?: "the processor"}."
+            note = "Connected to ${pc.name}."
         }
     }
 
     Text("PC helper", fontWeight = FontWeight.SemiBold)
     Text(
-        "Cobra Keys Forge on your Windows PC fetches the whole song and splits it into drums, bass, vocals and more, " +
-            "each with its own levels. Install it on the PC first (the README has the one line to paste), then:",
+        "Cobra Keys Forge on your Windows PC fetches the whole song. Install it on the PC first (the README has the one line to paste), then:",
         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

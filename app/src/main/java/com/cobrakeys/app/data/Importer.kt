@@ -101,7 +101,7 @@ object Importer {
                         }
                     }
                     val parts = ArrayList<String>()
-                    if (full > 0) parts += if (full == 1) "1 full song is ready, split into its instruments." else "$full full songs are ready, split into their instruments."
+                    if (full > 0) parts += if (full == 1) "1 full song is ready." else "$full full songs are ready."
                     if (added > 0) parts += if (added == 1) "1 song is ready as a 30 second clip." else "$added songs are ready as 30 second clips."
                     if (pcProblem != null) parts += "Your PC couldn't do ${if (tracks.size == 1) "it" else "some"}: $pcProblem"
                     else if (pc == null && Forge.isSetUp(app) && added > 0) parts += "Your PC wasn't reachable, so no full songs this time. Open a song later and tap \"Get the full song from my PC\"."
@@ -227,7 +227,7 @@ object Importer {
                     }
                     val updated = fromPc(app, pc, job, song, song.title, fetchSong = fromYouTube)
                     ui { Library.put(updated) }
-                    done(if (updated.stems.isEmpty()) "Your PC finished, but found no separate instruments in this song." else null)
+                    done(if (Forge.SPLIT && updated.stems.isEmpty()) "Your PC finished, but found no separate instruments in this song." else null)
                 } catch (e: Exception) {
                     done("Your PC couldn't do it: ${e.message ?: e.javaClass.simpleName}")
                 }
