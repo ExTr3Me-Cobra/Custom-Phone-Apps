@@ -146,14 +146,16 @@ abstract class GenericBackgroundRemover(
             }
         }
 
+        // Viper Vision: the whole mask in one go (a call per pixel took about a second at 1024 px).
         val maskBmp = createBitmap(dstWidth, dstHeight)
-        var i = 0
+        val maskRow = IntArray(dstWidth)
         for (y in 0 until dstHeight) {
+            val values = outputArray[y]
             for (x in 0 until dstWidth) {
-                val alpha = (outputArray[y][x] * 255f).roundToInt().coerceIn(0, 255)
-                maskBmp[x, y] = Color.argb(alpha, 255, 255, 255)
-                i++
+                val alpha = (values[x] * 255f).roundToInt().coerceIn(0, 255)
+                maskRow[x] = (alpha shl 24) or 0xFFFFFF
             }
+            maskBmp.setPixels(maskRow, 0, dstWidth, 0, y, dstWidth, 1)
         }
 
         val maskScaled = if (trainedSize == null) {

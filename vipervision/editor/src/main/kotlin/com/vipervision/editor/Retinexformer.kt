@@ -54,7 +54,7 @@ object Retinexformer {
     private fun open(context: Context): OrtSession {
         val options = OrtSession.SessionOptions().apply {
             addConfigEntry("mlas.disable_kleidiai", "1")
-            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
+            setIntraOpNumThreads(com.t8rin.neural_tools.FastCores.threads)
             // A quarter less memory at its peak, for a little speed.
             setMemoryPatternOptimization(false)
             setCPUArenaAllocator(false)

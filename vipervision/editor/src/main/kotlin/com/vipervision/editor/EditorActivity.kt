@@ -932,7 +932,9 @@ class EditorActivity : ComposeActivity() {
             val choices = AiTool.RemoveBackground.choices
             val choice = choices.firstOrNull { !it.isBundled && aiRunner.isReady(it) } ?: choices.first { it.isBundled }
             if (choice.isBundled) aiRunner.download(choice) {}
-            val subject = runCatching { withContext(Dispatchers.Default) { aiRunner.run(choice, preview) { _, _ -> } } }
+            val subject = runCatching {
+                BestModels.subject(preview, choice.modelName) { withContext(Dispatchers.Default) { aiRunner.run(choice, preview) { _, _ -> } } }
+            }
                 .onFailure { ViperLog.error("BLUR", "Couldn't find the subject (depth only)", it) }
                 .getOrNull()
             ViperLog.i("BLUR", "Depth ${depth.width}x${depth.height}; subject with ${choice.title}: ${subject?.let(ViperLog::transparency)}")
@@ -1271,6 +1273,7 @@ class EditorActivity : ComposeActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        BestModels.forgetResults()
         // This editor's steps go with it (its undo history doesn't outlive it either).
         if (::source.isInitialized) {
             openEditors.remove(stepFolder.name)

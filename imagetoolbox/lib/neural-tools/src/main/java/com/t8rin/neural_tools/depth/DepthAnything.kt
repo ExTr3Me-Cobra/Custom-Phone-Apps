@@ -97,7 +97,7 @@ object DepthAnything : NeuralTool() {
         val environment = OrtEnvironment.getEnvironment()
         val raw = OrtSession.SessionOptions().apply {
             addConfigEntry("mlas.disable_kleidiai", "1")
-            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
+            setIntraOpNumThreads(com.t8rin.neural_tools.FastCores.threads)
         }.use { options ->
             environment.createSession((if (best) bestModels else models).file("model.onnx").absolutePath, options).use { session ->
                 OnnxTensor.createTensor(environment, buffer, longArrayOf(1, 3, h.toLong(), w.toLong())).use { input ->

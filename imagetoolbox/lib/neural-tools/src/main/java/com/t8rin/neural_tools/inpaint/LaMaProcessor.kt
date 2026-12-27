@@ -79,7 +79,7 @@ object LaMaProcessor : NeuralTool() {
     }
 
     private var sessionHolder: OrtSession? = null
-    private var sessionThreads = 4
+    private var sessionThreads = com.t8rin.neural_tools.FastCores.threads
     private val session: OrtSession
         get() = sessionHolder ?: run {
             val options = OrtSession.SessionOptions().apply {
@@ -195,7 +195,7 @@ object LaMaProcessor : NeuralTool() {
         try {
             val selection =
                 maskBounds(fullMask) ?: return image.copy(Bitmap.Config.ARGB_8888, false)
-            val threadCount = (threads.takeIf { it > 0 } ?: 4).coerceIn(
+            val threadCount = (threads.takeIf { it > 0 } ?: com.t8rin.neural_tools.FastCores.threads).coerceIn(
                 1, Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
             )
             if (sessionThreads != threadCount) {

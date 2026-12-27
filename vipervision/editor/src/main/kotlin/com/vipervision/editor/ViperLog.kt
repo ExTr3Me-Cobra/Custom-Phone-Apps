@@ -225,7 +225,7 @@ object ViperLog {
         val manager = context.getSystemService(ActivityManager::class.java)
         val heapClass = manager?.largeMemoryClass ?: 0
         return "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), " +
-                "CPU ${Build.SUPPORTED_ABIS.firstOrNull()}, ${Runtime.getRuntime().availableProcessors()} cores, " +
+                "CPU ${Build.SUPPORTED_ABIS.firstOrNull()}, ${com.t8rin.neural_tools.FastCores.summary}, " +
                 "app heap limit $heapClass MB"
     }
 

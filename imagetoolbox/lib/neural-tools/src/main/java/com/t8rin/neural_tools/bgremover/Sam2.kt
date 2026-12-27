@@ -260,7 +260,7 @@ object Sam2 : NeuralTool() {
 
         private fun options() = OrtSession.SessionOptions().apply {
             addConfigEntry("mlas.disable_kleidiai", "1")
-            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
+            setIntraOpNumThreads(com.t8rin.neural_tools.FastCores.threads)
         }
     }
 }

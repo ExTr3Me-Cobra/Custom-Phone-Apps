@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
 /** Viper Vision's smaller AI models (faces, face parts, in-between video frames). */
 private fun sessionOptions() = OrtSession.SessionOptions().apply {
     addConfigEntry("mlas.disable_kleidiai", "1")
-    setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
+    setIntraOpNumThreads(com.t8rin.neural_tools.FastCores.threads)
 }
 
 /** YuNet (OpenCV Zoo, MIT): finds faces and their eyes, nose and mouth corners. Run with OpenCV. */

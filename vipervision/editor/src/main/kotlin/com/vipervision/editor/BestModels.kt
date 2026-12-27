@@ -90,6 +90,46 @@ object BestModels {
      * also what runs if Base fails; decided by itself, no question asked).
      */
     fun depth(context: Context, image: android.graphics.Bitmap): Pair<com.t8rin.neural_tools.depth.DepthAnything.Depth, String> {
+        // Portrait blur and Relight both need the depth of the same photo: worked out once.
+        val tag = "best=${com.t8rin.neural_tools.depth.DepthAnything.isBestDownloaded()}"
+        depthResult?.takeIf { it.isFor(image, tag) }?.let {
+            ViperLog.i("MODELS", "depth: reusing the one already worked out for this photo")
+            return it.value
+        }
+        return workOutDepth(context, image).also { depthResult = Kept(image, tag, it) }
+    }
+
+    /**
+     * The subject's cut-out for [image] by the background remover [model], through [make] unless
+     * this same photo was already done (opening Portrait blur a second time is then immediate
+     * instead of another 10+ seconds).
+     */
+    suspend fun subject(image: android.graphics.Bitmap, model: String, make: suspend () -> android.graphics.Bitmap): android.graphics.Bitmap {
+        subjectResult?.takeIf { it.isFor(image, model) && !it.value.isRecycled }?.let {
+            ViperLog.i("MODELS", "subject: reusing the cut-out already made for this photo")
+            return it.value
+        }
+        return make().also { subjectResult = Kept(image, model, it) }
+    }
+
+    /** Drops the kept depth and subject (when the editor closes). */
+    fun forgetResults() {
+        depthResult = null
+        subjectResult = null
+    }
+
+    /** A model's result for one photo exactly as it was then (same picture, not changed since). */
+    private class Kept<T>(image: android.graphics.Bitmap, private val tag: String, val value: T) {
+        private val image = java.lang.ref.WeakReference(image)
+        private val generation = image.generationId
+        fun isFor(other: android.graphics.Bitmap, tag: String) =
+            image.get() === other && generation == other.generationId && this.tag == tag
+    }
+
+    @Volatile private var depthResult: Kept<Pair<com.t8rin.neural_tools.depth.DepthAnything.Depth, String>>? = null
+    @Volatile private var subjectResult: Kept<android.graphics.Bitmap>? = null
+
+    private fun workOutDepth(context: Context, image: android.graphics.Bitmap): Pair<com.t8rin.neural_tools.depth.DepthAnything.Depth, String> {
         val depthTool = com.t8rin.neural_tools.depth.DepthAnything
         // Depth is always worked out at 518 px on the long side: about 0.2 megapixels.
         val megapixels = 0.2f
