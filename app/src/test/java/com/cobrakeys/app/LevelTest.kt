@@ -424,6 +424,45 @@ class LevelTest {
         assertTrue(com.cobrakeys.app.level.Levels.decodeTheme(saved)!!.contentEquals(intArrayOf(225, 25)))
     }
 
+    /** 25 clean hits in a row double the score for ten seconds; it doesn't stack, and a mistake starts the count again. */
+    @Test
+    fun twentyFiveCleanHitsDoubleTheScoreForTenSeconds() {
+        val notes = List(120) { Note(1000 + it * 300, it % 4, 0) }
+        fun hit(e: GameEngine, k: Int) { val t = 1000 + k * 300; e.update(t); assertTrue(e.tap(k, k % 4, t)) }
+        val e = GameEngine(notes, 1, 60000, 5, true)
+        for (k in 0 until 24) hit(e, k)
+        assertTrue(!e.boosted(1000 + 23 * 300))
+        hit(e, 24)
+        val began = 1000 + 24 * 300
+        assertTrue(e.boosted(began) && e.boostUntil == began + 10000)
+        // The same tap is worth twice as much while it runs.
+        val plain = GameEngine(notes, 1, 60000, 5, true)
+        for (k in 0..24) hit(plain, k)
+        val before = e.score
+        hit(e, 25)
+        val twice = e.score - before
+        // (a 26th perfect hit at a streak of 26 is 100 * 1.26 = 126 points, doubled)
+        assertEquals(252, twice)
+        // 25 more hits while it runs don't stretch it or start another.
+        for (k in 26..57) hit(e, k)
+        assertEquals(began + 10000, e.boostUntil)
+        assertTrue(e.boosted(began + 9999) && !e.boosted(began + 10000))
+        // After it ends the count starts from nothing: 25 more clean hits bring it back.
+        // (it ended at 18200 ms; tile 58 is the first after that, so tile 82 is the 25th)
+        for (k in 58..81) hit(e, k)
+        assertTrue(!e.boosted(1000 + 81 * 300))
+        hit(e, 82)
+        assertTrue(e.boosted(1000 + 82 * 300))
+        // A wrong tap wipes the count.
+        val m = GameEngine(notes, 1, 60000, 5, true)
+        for (k in 0 until 20) hit(m, k)
+        m.wrongTap(0, 1000 + 20 * 300 - 100)
+        for (k in 20 until 40) hit(m, k)
+        assertTrue(!m.boosted(1000 + 39 * 300))
+        for (k in 40 until 45) hit(m, k)
+        assertTrue(m.boosted(1000 + 44 * 300))
+    }
+
     @Test
     fun findsThreeAndFourBeatBars() {
         // A beat every 500 ms, the first of every bar hit three times as hard; the bar starts on beat 2.

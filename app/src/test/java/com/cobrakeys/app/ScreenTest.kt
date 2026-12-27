@@ -69,6 +69,13 @@ class ScreenTest {
         play.now = 5700
         shot(play, "playing")
 
+        // The multiplier: 25 clean hits, then every key in flowing colours and "x2" by the score.
+        val quick = List(120) { Note(400 + it * 180, (it * 7 + it / 3) % 4, if (it == 33) 500 else 0) }
+        val boost = Fake(quick, 0, GameSession.PLAYING)
+        for (k in 0 until 27) { boost.engine.update(quick[k].t); boost.engine.tap(k, quick[k].lane, quick[k].t) }
+        boost.now = quick[26].t + 60
+        shot(boost, "boost")
+
         // The run-up: beat lines, then 3, 2, 1 on the beats before the first tile (here at 2000 ms, beats every 500).
         val late = notes.map { Note(it.t + 1600, it.lane, it.hold) }
         shot(Fake(late, -900, GameSession.LEAD_IN), "runup")

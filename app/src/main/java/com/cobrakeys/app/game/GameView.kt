@@ -140,6 +140,13 @@ class GameView(context: Context, private val session: Play) : View(context) {
             }
         }
 
+        // While the multiplier runs, every key's colour flows through the rainbow (skipping the gold of a hit
+        // and the red of a miss), each key a little ahead of the one after it.
+        val clock = SystemClock.uptimeMillis()
+        val boost = engine.boosted(now)
+        boostNow = boost
+        boostClock = clock
+
         // Tiles.
         val tiles = engine.tiles
         var i = engine.first
@@ -157,7 +164,7 @@ class GameView(context: Context, private val session: Play) : View(context) {
             var bottom = headY + tapH / 2
             val top = headY - tapH / 2 - tile.hold * pxPerMs
             var alpha = 1f
-            var color = if (tile.hold > 0) greenDeep else green
+            var color = if (boost) boostColor(clock, tile.t, tile.hold > 0) else if (tile.hold > 0) greenDeep else green
             var grow = 0f
             when (tile.state) {
                 Tile.HIT -> {
@@ -208,7 +215,7 @@ class GameView(context: Context, private val session: Play) : View(context) {
                         rect.set(mid - 3 * dp, top + 14 * dp, mid + 3 * dp, bottom - tapH * 0.5f)
                         if (rect.bottom > rect.top) canvas.drawRoundRect(rect, 3 * dp, 3 * dp, tilePaint)
                         if (tile.state == Tile.PENDING) {
-                            tilePaint.color = green
+                            tilePaint.color = if (boost) boostColor(clock, tile.t, false) else green
                             rect.set(left, bottom - tapH, right, bottom)
                             canvas.drawRoundRect(rect, corner, corner, tilePaint)
                         }
@@ -220,7 +227,6 @@ class GameView(context: Context, private val session: Play) : View(context) {
 
         // Every hit flashes on the line: a ring that opens out in the key's colour, and for a Perfect a gold
         // burst with a beam of light up the lane and sparks flying off.
-        val clock = SystemClock.uptimeMillis()
         if (engine.sparks.size < seenSparks) { seenSparks = 0; bursts.clear() }
         while (seenSparks < engine.sparks.size) {
             val s = engine.sparks[seenSparks++]
@@ -292,6 +298,23 @@ class GameView(context: Context, private val session: Play) : View(context) {
             text.textSize = 16 * dp
             text.color = gold
             canvas.drawText("${engine.combo} in a row", w / 2, y0 + 68 * dp, text)
+        }
+        if (boost) {
+            // "x2" beside the score, a bar under it running down, and a big "x2" as it begins.
+            val left = ((engine.boostUntil - now).toFloat() / engine.boostMs).coerceIn(0f, 1f)
+            val shade = boostColor(clock, 0, false)
+            text.textSize = 26 * dp
+            text.color = shade
+            canvas.drawText("x2", w / 2 + 96 * dp, y0 + 46 * dp, text)
+            fill.color = shade
+            canvas.drawRect(w / 2 - 60 * dp * left, y0 + 76 * dp, w / 2 + 60 * dp * left, y0 + 80 * dp, fill)
+            val age = now - engine.boostFrom
+            if (age in 0..900) {
+                val k = age / 900f
+                text.textSize = (70 + 60 * k) * dp
+                text.color = withAlpha(shade, (1f - k) * 0.9f)
+                canvas.drawText("x2", w / 2, h * 0.34f, text)
+            }
         }
         if (!session.noFail) {
             for (k in 0 until engine.maxHearts) {
@@ -375,6 +398,17 @@ class GameView(context: Context, private val session: Play) : View(context) {
 
     /** Where the perfect line sits, as a share of the screen's height; set in Settings. */
     val lineAt = com.cobrakeys.app.data.Settings.line(context)
+    private var boostNow = false
+    private var boostClock = 0L
+
+    /** A key's colour while the multiplier runs: sweeping back and forth from green through blue to pink. */
+    private fun boostColor(clock: Long, tileT: Int, deep: Boolean): Int {
+        val span = 250                                   // hues 88..338: no gold, no red
+        var x = ((clock * 0.45f + tileT * 0.35f) % (span * 2) + span * 2) % (span * 2)
+        if (x > span) x = span * 2 - x
+        return hsv(88 + x.toInt(), 0.8f, if (deep) 0.78f else 1f)
+    }
+
     private val slidePath = android.graphics.Path()
     // Slides get a colour of their own: well away from the keys' colour, and never near the gold of a hit or the red of a miss.
     private val slideBlue = intArrayOf(165, 120, 210, 90, 250).map { (session.theme[0] + it) % 360 }
@@ -388,7 +422,8 @@ class GameView(context: Context, private val session: Play) : View(context) {
         canvas: Canvas, tile: Tile, now: Int, laneW: Float, hitY: Float, tapH: Float, pxPerMs: Float, pad: Float, corner: Float, h: Float,
     ) {
         var alpha = 1f
-        var color = slideBlue
+        var color = if (boostNow) boostColor(boostClock, tile.t + 900, false) else slideBlue
+        val headColor = color
         var from = 0f                                   // how much of the slide is already behind the line
         when (tile.state) {
             Tile.HOLDING -> { from = ((now - tile.t).toFloat() / tile.hold).coerceIn(0f, 1f); color = gold }
@@ -423,7 +458,7 @@ class GameView(context: Context, private val session: Play) : View(context) {
         canvas.drawLine(x0 + laneW / 2, y0, x1 + laneW / 2, y1, tilePaint)
         if (tile.state == Tile.PENDING || tile.state == Tile.HOLDING) {
             // The head: where the finger goes now.
-            tilePaint.color = if (tile.state == Tile.HOLDING) gold else slideBlue
+            tilePaint.color = if (tile.state == Tile.HOLDING) gold else headColor
             rect.set(x0 + pad, y0 - tapH / 2, x0 + laneW - pad, y0 + tapH / 2)
             canvas.drawRoundRect(rect, corner, corner, tilePaint)
             tilePaint.color = withAlpha(0xFFFFFFFF.toInt(), 0.85f)

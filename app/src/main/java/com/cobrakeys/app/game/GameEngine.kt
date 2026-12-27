@@ -60,6 +60,8 @@ class GameEngine(
         }
 
         /** Points lost for a tile that went by untapped, and for a tap that hit nothing. */
+        const val BOOST_AFTER = 25
+        const val BOOST_MS = 10000
         const val MISS_COST = 60
         const val WRONG_TAP_COST = 30
         const val PERFECT = 70
@@ -77,6 +79,30 @@ class GameEngine(
 
     var score = 0; private set
     var combo = 0; private set
+
+    /**
+     * The multiplier: [BOOST_AFTER] hits in a row with no miss and no wrong tap double every point scored for
+     * the next ten seconds. It does not stack: while it runs, hits don't count towards another, and the
+     * count starts again from nothing when it ends.
+     */
+    var boostUntil = Int.MIN_VALUE; private set
+    var boostFrom = 0; private set
+    val boostMs = (BOOST_MS * stretch).toInt()
+    private var cleanHits = 0
+    private var clock = Int.MIN_VALUE
+    fun boosted(now: Int) = now < boostUntil
+
+    private fun add(points: Int) { score += if (clock < boostUntil) points * 2 else points }
+
+    /** One more hit with no mistake since the last one. */
+    private fun clean(now: Int) {
+        if (now < boostUntil) return
+        if (++cleanHits >= BOOST_AFTER) {
+            cleanHits = 0
+            boostFrom = now
+            boostUntil = now + boostMs
+        }
+    }
     var maxCombo = 0; private set
     var hearts = maxHearts; private set
     var perfect = 0; private set
@@ -111,6 +137,7 @@ class GameEngine(
     fun stars() = if (dead) 0 else starsFor(accuracy)
 
     fun update(now: Int) {
+        clock = now
         var i = first
         while (i < tiles.size) {
             val tile = tiles[i]
@@ -138,6 +165,7 @@ class GameEngine(
     /** A finger came down on [lane]. True if it hit a tile. */
     fun tap(pointer: Int, lane: Int, now: Int): Boolean {
         if (dead) return false
+        clock = now
         var i = first
         while (i < tiles.size) {
             val tile = tiles[i]
@@ -155,7 +183,8 @@ class GameEngine(
                 combo++
                 if (combo > maxCombo) maxCombo = combo
                 val base = if (judge == 1) 100 else if (judge == 2) 70 else 40
-                score += base * (100 + min(combo, 100)) / 100
+                add(base * (100 + min(combo, 100)) / 100)
+                clean(now)
                 tile.at = now
                 if (tile.hold > 0) {
                     tile.state = Tile.HOLDING
@@ -184,6 +213,7 @@ class GameEngine(
     }
 
     fun release(pointer: Int, now: Int) {
+        clock = now
         var i = first
         while (i < tiles.size) {
             val tile = tiles[i]
@@ -199,6 +229,7 @@ class GameEngine(
 
     /** The finger [pointer] is now over [lane]; a slide it is holding is carried along. */
     fun drag(pointer: Int, lane: Int, now: Int) {
+        clock = now
         var i = first
         while (i < tiles.size) {
             val tile = tiles[i]
@@ -228,7 +259,8 @@ class GameEngine(
             sparks += intArrayOf(lane, if (abs(now - due) <= perfectWithin) 1 else 2)
             combo++
             if (combo > maxCombo) maxCombo = combo
-            score += 60 * (100 + min(combo, 100)) / 100
+            add(60 * (100 + min(combo, 100)) / 100)
+            clean(now)
             laneFlashAt[lane] = now
             laneFlashBad[lane] = false
         }
@@ -254,11 +286,11 @@ class GameEngine(
         tile.pointer = -1
         resolved++
         if (tile.slide) {
-            score += 50
+            add(50)
             return
         }
-        score += heldMs / 8
-        if (heldMs >= tile.hold - 150) score += 50
+        add(heldMs / 8)
+        if (heldMs >= tile.hold - 150) add(50)
     }
 
     /** A mistake ends the streak and takes [cost] points off (the score never goes below zero). */
@@ -266,6 +298,7 @@ class GameEngine(
         misses++
         score = (score - cost).coerceAtLeast(0)
         combo = 0
+        cleanHits = 0
         if (!noFail && hearts > 0) hearts--
         lastJudge = 4
         lastJudgeAt = now
