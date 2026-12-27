@@ -54,6 +54,8 @@ object AutoKill {
     private val lastSoftAt = HashMap<String, Long>()
 
     /** Called about once a minute by the monitor. */
+    private val sleptAt = HashMap<String, Long>()
+
     fun tick(ctx: Context) {
         val rules = Prefs.rules(ctx)
         if (rules.isEmpty()) return
@@ -66,6 +68,11 @@ object AutoKill {
             if (last == 0L) { la[key] = now; false } else now - last >= minutes * 60000L
         }.keys
         if (due.isEmpty()) { Prefs.setLastActive(ctx, la); return }
+
+        // Apps kept asleep: renewed every 10 minutes while idle, since opening the app wakes it fully again.
+        for (key in Prefs.sleepKeys(ctx)) {
+            if (key in due && now - (sleptAt[key] ?: 0) > 10 * 60000L && Shell.setAsleep(ctx, keyPkg(key), keyUser(key), true)) sleptAt[key] = now
+        }
 
         // A quick look at what is running; most of the time none of the due apps are.
         val names = Shell.processNames(ctx)

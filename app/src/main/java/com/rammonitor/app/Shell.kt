@@ -219,6 +219,14 @@ object Shell {
         return null
     }
 
+    /**
+     * Puts an app in Android's "restricted" usage bucket (asleep = true) or back to normal.
+     * Restricted apps get about one background job and one alarm a day; pushed notifications still wake them.
+     * Android lifts it by itself whenever you open the app, so it is set again while the app is idle.
+     */
+    fun setAsleep(ctx: Context, pkg: String, user: Int, asleep: Boolean): Boolean =
+        exec(ctx, "am set-standby-bucket --user $user $pkg ${if (asleep) "restricted" else "active"}", 15000) != null
+
     fun forceStop(ctx: Context, pkg: String, user: Int): Boolean =
         if (Prefs.softOnly(pkg)) softClear(ctx, pkg, user)        // never force stopped, whatever asked for it
         else exec(ctx, "am force-stop --user $user $pkg", 15000) != null

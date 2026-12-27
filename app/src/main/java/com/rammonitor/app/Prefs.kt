@@ -74,6 +74,18 @@ object Prefs {
         writeMap(ctx, "force", m)
     }
 
+    /**
+     * Apps kept asleep: besides being cleared, Android is told to hold back their own background
+     * work (jobs, alarms, syncs), which is what brings them straight back. Push notifications still arrive.
+     */
+    fun sleepKeys(ctx: Context): Set<String> = readMap(ctx, "sleep").keys
+
+    fun setSleep(ctx: Context, key: String, on: Boolean) {
+        val m = readMap(ctx, "sleep").toMutableMap()
+        if (on) m[key] = 1 else m.remove(key)
+        writeMap(ctx, "sleep", m)
+    }
+
     /** Apps this app froze (switched off until unfrozen). */
     fun frozen(ctx: Context): Set<String> = readMap(ctx, "frozen").keys
 

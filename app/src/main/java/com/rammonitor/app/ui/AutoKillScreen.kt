@@ -68,6 +68,7 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
     var picking by remember { mutableStateOf(false) }
     var pickingFreeze by remember { mutableStateOf(false) }
     var presetOpen by remember { mutableStateOf(false) }
+    var asleep by remember { mutableStateOf(Prefs.sleepKeys(ctx)) }
     var harsh by remember { mutableStateOf<Pair<com.rammonitor.app.SystemPreset.Plan, Map<String, com.rammonitor.app.SystemPreset.Mode>>?>(null) }
     var presetNote by remember { mutableStateOf("") }
     var presetKeys by remember { mutableStateOf(Prefs.preset(ctx)) }
@@ -121,6 +122,8 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
                 Button(onClick = { picking = true }) { Text("Add app") }
             }
             if (rules.isEmpty()) Text("No apps picked. Nothing is stopped automatically.")
+            else Text("Sleep: for a soft cleared app that keeps coming back. Android then holds back the app's own background work, so it stays out of RAM, while pushed notifications still get through.",
+                style = MaterialTheme.typography.bodySmall)
         }
         items(rules.entries.sortedBy { keyLabel(ctx, it.key).lowercase() }, key = { it.key }) { (key, minutes) ->
             Card(Modifier.fillMaxWidth().clickable { editing = key }) {
@@ -129,9 +132,18 @@ fun AutoKillScreen(connected: Boolean, openSetup: () -> Unit) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(keyLabel(ctx, key), fontWeight = FontWeight.Medium)
-                        Text((if (key in forced) "Force stopped " else "Soft cleared ") + fmtMinutes(minutes) + " off screen", style = MaterialTheme.typography.bodySmall)
+                        Text((if (key in forced) "Force stopped " else "Soft cleared ") + fmtMinutes(minutes) + " off screen" +
+                            if (key in asleep) ", kept asleep" else "", style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton(onClick = { Prefs.setRule(ctx, key, null); Prefs.setForce(ctx, key, false); rules = Prefs.rules(ctx); forced = Prefs.forceKeys(ctx) }) { Text("Remove") }
+                    if (key !in forced) TextButton(onClick = {
+                        val on = key !in asleep
+                        Prefs.setSleep(ctx, key, on); asleep = Prefs.sleepKeys(ctx)
+                        scope.launch(Dispatchers.IO) { Shell.setAsleep(ctx, keyPkg(key), keyUser(key), on) }
+                    }) { Text(if (key in asleep) "Wake" else "Sleep") }
+                    TextButton(onClick = {
+                        if (key in asleep) { Prefs.setSleep(ctx, key, false); asleep = Prefs.sleepKeys(ctx); scope.launch(Dispatchers.IO) { Shell.setAsleep(ctx, keyPkg(key), keyUser(key), false) } }
+                        Prefs.setRule(ctx, key, null); Prefs.setForce(ctx, key, false); rules = Prefs.rules(ctx); forced = Prefs.forceKeys(ctx)
+                    }) { Text("Remove") }
                 }
             }
         }
