@@ -424,7 +424,7 @@ class LevelTest {
         assertTrue(com.cobrakeys.app.level.Levels.decodeTheme(saved)!!.contentEquals(intArrayOf(225, 25)))
     }
 
-    /** 25 clean hits in a row double the score for ten seconds; it doesn't stack, and a mistake starts the count again. */
+    /** 25 Perfects with no mistake between them double the score for ten seconds; it doesn't stack, and a mistake starts the count again. */
     @Test
     fun twentyFiveCleanHitsDoubleTheScoreForTenSeconds() {
         val notes = List(120) { Note(1000 + it * 300, it % 4, 0) }
@@ -461,6 +461,15 @@ class LevelTest {
         assertTrue(!m.boosted(1000 + 39 * 300))
         for (k in 40 until 45) hit(m, k)
         assertTrue(m.boosted(1000 + 44 * 300))
+        // Only Perfects count: 30 hits that are each 100 ms late (Great) start nothing, and don't wipe the count either.
+        val g = GameEngine(notes, 1, 60000, 5, true)
+        for (k in 0 until 10) hit(g, k)
+        for (k in 10 until 40) { val t = 1000 + k * 300 + 100; g.update(t); assertTrue(g.tap(k, k % 4, t)) }
+        assertTrue(!g.boosted(1000 + 39 * 300 + 100))
+        for (k in 40 until 54) hit(g, k)
+        assertTrue(!g.boosted(1000 + 53 * 300))
+        hit(g, 54)
+        assertTrue(g.boosted(1000 + 54 * 300))
     }
 
     @Test

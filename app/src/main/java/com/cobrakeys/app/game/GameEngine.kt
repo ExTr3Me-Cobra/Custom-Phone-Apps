@@ -81,7 +81,7 @@ class GameEngine(
     var combo = 0; private set
 
     /**
-     * The multiplier: [BOOST_AFTER] hits in a row with no miss and no wrong tap double every point scored for
+     * The multiplier: [BOOST_AFTER] Perfect hits with no miss and no wrong tap between them double every point scored for
      * the next ten seconds. It does not stack: while it runs, hits don't count towards another, and the
      * count starts again from nothing when it ends.
      */
@@ -94,9 +94,9 @@ class GameEngine(
 
     private fun add(points: Int) { score += if (clock < boostUntil) points * 2 else points }
 
-    /** One more hit with no mistake since the last one. */
-    private fun clean(now: Int) {
-        if (now < boostUntil) return
+    /** A hit with no mistake since the last one. Only a Perfect counts towards the multiplier; a Great or Good neither counts nor resets. */
+    private fun clean(now: Int, perfect: Boolean) {
+        if (now < boostUntil || !perfect) return
         if (++cleanHits >= BOOST_AFTER) {
             cleanHits = 0
             boostFrom = now
@@ -184,7 +184,7 @@ class GameEngine(
                 if (combo > maxCombo) maxCombo = combo
                 val base = if (judge == 1) 100 else if (judge == 2) 70 else 40
                 add(base * (100 + min(combo, 100)) / 100)
-                clean(now)
+                clean(now, judge == 1)
                 tile.at = now
                 if (tile.hold > 0) {
                     tile.state = Tile.HOLDING
@@ -260,7 +260,7 @@ class GameEngine(
             combo++
             if (combo > maxCombo) maxCombo = combo
             add(60 * (100 + min(combo, 100)) / 100)
-            clean(now)
+            clean(now, abs(now - due) <= perfectWithin)
             laneFlashAt[lane] = now
             laneFlashBad[lane] = false
         }
