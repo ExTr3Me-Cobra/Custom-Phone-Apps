@@ -42,6 +42,9 @@ class GameEngine(
         const val EARLY = 380
         /** ...and this long after it. */
         const val LATE = 210
+        /** Points lost for a tile that went by untapped, and for a tap that hit nothing. */
+        const val MISS_COST = 60
+        const val WRONG_TAP_COST = 30
         const val PERFECT = 70
         const val GREAT = 140
     }
@@ -63,6 +66,9 @@ class GameEngine(
     var great = 0; private set
     var good = 0; private set
     var misses = 0; private set
+    /** Tiles that went by untapped, and taps that hit nothing: the two kinds of [misses]. */
+    var missedTiles = 0; private set
+    var wrongTaps = 0; private set
     private var resolved = 0
 
     /** Every hit so far: the tile's time, how many ms late the tap was (minus = early), and the judgement. */
@@ -100,7 +106,8 @@ class GameEngine(
                 tile.state = Tile.MISSED
                 tile.at = now
                 resolved++
-                miss(tile.lane, now)
+                missedTiles++
+                miss(tile.lane, now, MISS_COST)
             } else if (tile.state == Tile.HOLDING && now >= tile.t + tile.hold) {
                 finishHold(tile, tile.hold)
             }
@@ -155,7 +162,8 @@ class GameEngine(
     /** A tap that hit nothing. */
     fun wrongTap(lane: Int, now: Int) {
         if (dead) return
-        miss(lane, now)
+        wrongTaps++
+        miss(lane, now, WRONG_TAP_COST)
     }
 
     fun release(pointer: Int, now: Int) {
@@ -179,8 +187,10 @@ class GameEngine(
         if (heldMs >= tile.hold - 150) score += 50
     }
 
-    private fun miss(lane: Int, now: Int) {
+    /** A mistake ends the streak and takes [cost] points off (the score never goes below zero). */
+    private fun miss(lane: Int, now: Int, cost: Int) {
         misses++
+        score = (score - cost).coerceAtLeast(0)
         combo = 0
         if (!noFail && hearts > 0) hearts--
         lastJudge = 4

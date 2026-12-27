@@ -472,7 +472,6 @@ private fun SettingsSheet(sync: () -> Unit, close: () -> Unit) {
     val prefs = remember { Settings.prefs(context) }
     var speed by remember { mutableFloatStateOf(Settings.speed(context).toFloat()) }
     var offset by remember { mutableFloatStateOf(Settings.baseOffset(context).toFloat()) }
-    var noFail by remember { mutableStateOf(Settings.noFail(context)) }
     var buzz by remember { mutableStateOf(Settings.buzz(context)) }
     var loop by remember { mutableStateOf(Settings.loopClips(context)) }
 
@@ -509,9 +508,6 @@ private fun SettingsSheet(sync: () -> Unit, close: () -> Unit) {
 
             PcHelper()
 
-            Toggle("Practice mode", "No hearts, so the song never ends early. Scores aren't saved.", noFail) {
-                noFail = it; prefs.edit { putBoolean("noFail", it) }
-            }
             Toggle("Repeat short clips", "Plays a 30 second clip three times, a little faster each time.", loop) {
                 loop = it; prefs.edit { putBoolean("loopClips", it) }
             }

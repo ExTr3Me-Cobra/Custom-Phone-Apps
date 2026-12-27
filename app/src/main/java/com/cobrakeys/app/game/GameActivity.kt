@@ -127,7 +127,7 @@ class GameActivity : ComponentActivity() {
         val e = s.engine
         newBest = false
         tuned = false
-        if (completed && !s.noFail) {
+        if (completed) {
             val old = Library.find(s.song.id)?.best?.get(scoreKey)
             newBest = old == null || e.score > old.score
             Library.recordResult(s.song.id, scoreKey, Best(e.score, e.stars(), e.accuracy))
@@ -217,14 +217,11 @@ class GameActivity : ComponentActivity() {
             }
             Text(e.score.toString(), fontSize = 52.sp, fontWeight = FontWeight.Bold)
             if (newBest) Text("New best score", color = Gold, fontWeight = FontWeight.Bold)
-            if (completed && s.noFail) Text(
-                "Practice mode is on, so this score isn't saved.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Stat("Accuracy", "${e.accuracy}%")
-                Stat("Best streak", e.maxCombo.toString())
-                Stat("Missed", e.misses.toString())
+                Stat("Streak", e.maxCombo.toString())
+                Stat("Missed", e.missedTiles.toString())
+                Stat("Wrong taps", e.wrongTaps.toString())
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Stat("Perfect", e.perfect.toString())

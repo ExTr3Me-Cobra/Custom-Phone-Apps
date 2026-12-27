@@ -45,7 +45,8 @@ class GameSession(private val context: Context, val song: Song, private val note
     /** How long a tile takes from the top of the screen to the tap line, in song time. */
     override val approachMs = intArrayOf(1700, 1400, 1150, 950, 780)[Settings.speed(context).coerceIn(1, 5) - 1]
     private var offsetMs = Settings.offset(context)
-    override val noFail = Settings.noFail(context)
+    /** A song can't be failed: there are no hearts. Mistakes cost points instead (see [GameEngine]). */
+    override val noFail = true
     override val buzz = Settings.buzz(context)
 
     /** Timing notes for this play; see [Diag]. */

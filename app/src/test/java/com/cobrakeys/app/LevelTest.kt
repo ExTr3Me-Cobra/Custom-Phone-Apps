@@ -245,6 +245,22 @@ class LevelTest {
     }
 
     @Test
+    fun mistakesCostPointsButNeverEndTheSong() {
+        val notes = (0 until 12).map { Note(1000 + it * 500, 0, 0) }
+        val e = GameEngine(notes, 1, 10000, 5, true)
+        assertTrue(e.tap(1, 0, 1000)); assertTrue(e.tap(1, 0, 1500))
+        val before = e.score
+        e.wrongTap(2, 1700)
+        assertEquals(before - GameEngine.WRONG_TAP_COST, e.score)
+        e.update(2400)                       // the third tile went by untapped
+        assertEquals(before - GameEngine.WRONG_TAP_COST - GameEngine.MISS_COST, e.score)
+        e.update(9000)                       // and so did all the rest: far more misses than hearts
+        assertEquals(0, e.score)
+        assertEquals(10, e.missedTiles); assertEquals(1, e.wrongTaps)
+        assertTrue(!e.dead && e.finished)
+    }
+
+    @Test
     fun timingReportAddsUp() {
         val d = com.cobrakeys.app.game.Diag()
         d.started(80)
