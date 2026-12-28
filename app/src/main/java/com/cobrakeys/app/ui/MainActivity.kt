@@ -390,7 +390,7 @@ private fun SongSheet(song: Song, close: () -> Unit) {
                     }
                 }
             } else Text(
-                "Spotify has no preview clip for this song, so there is nothing to play yet. " +
+                "This song has no sound yet. " +
                     "Give it a music file of the song and the game will build its level.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -509,9 +509,8 @@ private fun SpotifyDialog(close: () -> Unit) {
                 )
                 Text(
                     if (Forge.isSetUp(context)) "With your PC on and the phone on your home Wi-Fi, the PC fetches the whole song. " +
-                        "Otherwise you get Spotify's 30 second clip, which you can upgrade later."
-                    else "Spotify only gives other apps a 30 second clip of each song, so that is what you play, three times over " +
-                        "and faster each time. For whole songs, set up the PC helper in Settings.",
+                        "Without it, the song is listed but has no sound until you give it a music file."
+                    else "A Spotify link needs the PC helper to get the song's sound. Set it up in Settings.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

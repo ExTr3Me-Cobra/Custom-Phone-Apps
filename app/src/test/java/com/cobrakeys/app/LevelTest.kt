@@ -735,7 +735,6 @@ class SpotifyTest {
         val t = com.cobrakeys.app.data.Spotify.parseEmbed(html, com.cobrakeys.app.data.Spotify.Ref("track", id)).single()
         assertEquals("A Song", t.title)
         assertEquals("One, Two", t.artist)
-        assertEquals("https://p.scdn.co/mp3-preview/abc", t.previewUrl)
         assertEquals("https://i.scdn.co/image/mid", t.coverUrl)
     }
 
@@ -748,7 +747,6 @@ class SpotifyTest {
         val list = com.cobrakeys.app.data.Spotify.parseEmbed(html, com.cobrakeys.app.data.Spotify.Ref("playlist", "37i9dQZF1DXcBWIGoYBM5M"))
         assertEquals(2, list.size)
         assertEquals("Band", list[0].artist)
-        assertEquals(null, list[1].previewUrl)
         assertEquals("https://i.scdn.co/image/list", list[1].coverUrl)
     }
 }

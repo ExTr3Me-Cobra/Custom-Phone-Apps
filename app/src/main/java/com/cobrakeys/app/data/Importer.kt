@@ -51,9 +51,8 @@ object Importer {
                     }
                     say("Looking for your PC…")
                     val pc = Forge.connect(app)
-                    var added = 0
                     var full = 0
-                    var noClip = 0
+                    var silent = 0
                     var already = 0
                     var failed = 0
                     var tooLong = 0
@@ -61,7 +60,7 @@ object Importer {
                     for ((n, t) in tracks.withIndex()) {
                         if (t.durationMs > MAX_MS) { tooLong++; continue }
                         val old = onMain { Library.findSpotify(t.id) }
-                        // A song that is already here as a 30 second clip is upgraded when the PC can be reached.
+                        // A song that is already here without its full sound gets it when the PC can be reached.
                         if (old != null && !(pc != null && old.preview)) { already++; continue }
                         val label = if (tracks.size > 1) "${n + 1} of ${tracks.size}: ${t.title}" else t.title
                         val id = old?.id ?: UUID.randomUUID().toString()
@@ -83,20 +82,10 @@ object Importer {
                                     pcProblem = e.message ?: e.javaClass.simpleName
                                 }
                             }
-                            if (old != null) continue      // the clip that is already here stays
-                            var ready = false
-                            var ms = t.durationMs
-                            if (t.previewUrl != null) {
-                                Spotify.download(t.previewUrl, Library.audio(id))
-                                say("Building the level for $label")
-                                val r = Decoder.analyze(Library.audio(id).path)
-                                Library.saveAnalysis(id, r.analysis)
-                                ms = r.durationMs
-                                ready = true
-                                added++
-                            } else noClip++
-                            val song = base.copy(durationMs = ms, ready = ready)
-                            ui { Library.putOnTop(song) }
+                            if (old != null) continue      // what is already here stays
+                            // No sound without the PC: the song is listed, and waits for the PC or a music file.
+                            silent++
+                            ui { Library.putOnTop(base) }
                         } catch (e: Exception) {
                             failed++
                             if (old == null) { Library.audio(id).delete(); Library.cover(id).delete() }
@@ -104,14 +93,13 @@ object Importer {
                     }
                     val parts = ArrayList<String>()
                     if (full > 0) parts += if (full == 1) "1 full song is ready." else "$full full songs are ready."
-                    if (added > 0) parts += if (added == 1) "1 song is ready as a 30 second clip." else "$added songs are ready as 30 second clips."
                     if (pcProblem != null) parts += "Your PC couldn't do ${if (tracks.size == 1) "it" else "some"}: $pcProblem"
-                    else if (pc == null && Forge.isSetUp(app) && added > 0) parts += "Your PC wasn't reachable, so no full songs this time. Open a song later and tap \"Get the full song from my PC\"."
-                    if (noClip > 0) parts += "$noClip had no preview clip on Spotify; tap one to give it a music file."
+                    else if (pc == null && Forge.isSetUp(app) && silent > 0) parts += "Your PC wasn't reachable, so there is no sound yet. Open a song later and tap \"Get the full song from my PC\"."
+                    if (silent > 0) parts += if (silent == 1) "1 song has no sound yet; tap it to give it a music file." else "$silent songs have no sound yet; tap one to give it a music file."
                     if (already > 0) parts += "$already already in your list."
                     if (failed > 0) parts += "$failed could not be downloaded."
                     if (tooLong > 0) parts += if (tracks.size == 1) "That song is longer than 10 minutes, so it wasn't added." else "$tooLong longer than 10 minutes were left out."
-                    val quiet = tracks.size == 1 && pcProblem == null && (full == 1 || (added == 1 && !Forge.isSetUp(app)))
+                    val quiet = tracks.size == 1 && pcProblem == null && full == 1
                     done(if (quiet) null else parts.joinToString(" "))
                 } catch (e: Exception) {
                     done("Couldn't get that from Spotify: ${e.message ?: e.javaClass.simpleName}")

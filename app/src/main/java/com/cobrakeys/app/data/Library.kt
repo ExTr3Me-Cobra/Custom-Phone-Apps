@@ -18,7 +18,7 @@ data class Song(
     /** "spotify" or "file" */
     val source: String,
     val spotifyId: String?,
-    /** True while the song only has Spotify's 30 second preview clip. */
+    /** True while the full song has not been fetched (older versions gave such a song a 30 second clip). */
     val preview: Boolean,
     val durationMs: Int,
     /** False when there is no sound to play yet (Spotify had no preview for it). */

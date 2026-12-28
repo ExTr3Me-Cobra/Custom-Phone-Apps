@@ -8,12 +8,12 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * Reads a shared Spotify link. Spotify does not hand full songs to other apps, so what comes back
- * is what its own "embed" player shows the public: title, artist, cover, and a 30 second preview clip.
+ * Reads a shared Spotify link: which songs it is, with their title, artist, cover and length. No sound comes
+ * from Spotify.
  */
 object Spotify {
     class Ref(val type: String, val id: String)
-    class Track(val id: String, val title: String, val artist: String, val previewUrl: String?, var coverUrl: String?, val durationMs: Int)
+    class Track(val id: String, val title: String, val artist: String, var coverUrl: String?, val durationMs: Int)
 
     private val LINK = Regex("(?:open\\.spotify\\.com/(?:intl-[A-Za-z-]+/)?(?:embed/)?|spotify:)(track|playlist|album)[/:]([A-Za-z0-9]{22})")
     private val SHORT = Regex("https?://(?:spotify\\.link|spotify\\.app\\.link)/[A-Za-z0-9_-]+")
@@ -37,7 +37,7 @@ object Spotify {
         if (tracks.isEmpty() && ref.type == "track") {
             // The page changed shape. The title at least comes from Spotify's official link-preview service.
             val o = oembed(ref.id) ?: return emptyList()
-            return listOf(Track(ref.id, o.optString("title", "Spotify song"), "", null, o.optString("thumbnail_url").ifEmpty { null }, 0))
+            return listOf(Track(ref.id, o.optString("title", "Spotify song"), "", o.optString("thumbnail_url").ifEmpty { null }, 0))
         }
         return tracks
     }
@@ -89,12 +89,11 @@ object Spotify {
                     ?: findObject(root) { it.optString("uri") == "spotify:track:${ref.id}" && (it.has("title") || it.has("name")) }
                 if (o != null) track(o, ref.id, null)?.let { return listOf(it) }
             }
-            // Last resort: look for the clip's address anywhere in the page.
+            // Last resort: the page at least names the song in its title.
             val m = Regex("\"audioPreview\"\\s*:\\s*\\{[^}]*?\"url\"\\s*:\\s*\"([^\"]+)\"").find(html)
             if (m != null) {
-                val url = m.groupValues[1].replace("\\u002F", "/").replace("\\/", "/")
                 val title = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL).find(html)?.groupValues?.get(1)?.trim() ?: "Spotify song"
-                return listOf(Track(ref.id, title, "", url, null, 0))
+                return listOf(Track(ref.id, title, "", null, 0))
             }
         }
         return emptyList()
@@ -113,8 +112,7 @@ object Spotify {
                 artist = names.joinToString(", ")
             }
         }
-        val preview = o.optJSONObject("audioPreview")?.optString("url")?.takeIf { it.startsWith("http") }
-        return Track(id, title, artist.replace('\u00a0', ' '), preview, cover(o) ?: fallbackCover, o.optInt("duration"))
+        return Track(id, title, artist.replace('\u00a0', ' '), cover(o) ?: fallbackCover, o.optInt("duration"))
     }
 
     /** The cover picture closest to 300 pixels wide. */
